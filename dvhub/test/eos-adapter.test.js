@@ -852,6 +852,38 @@ test('pullGridSetpoints: Akku halten → gridSetpointW-Regel mit closedLoopHold,
   assert.equal(ev.powerW, 12000);
 });
 
+// 24.11.2026: Plan-Vorschau — echtes Halten heißt „Akku halten“, der
+// Eigenverbrauch (Akku versorgt das Haus, Netz ≈ 0) nicht mehr „Halten“.
+test('getOptimizationSolution: Etiketten für Akku halten, Netzbezug, Netzladen und Eigenverbrauch', async () => {
+  const sol = holdSolution();
+  sol.solution.data['2026-06-06T21:00:00Z'] = {
+    battery1_soc_factor: 0.55, grid_consumption_energy_wh: 0, grid_feedin_energy_wh: 0,
+    loadforecast_energy_wh: 250, pvforecast_ac_energy_wh: 0,
+    genetic_discharge_allowed_factor: 1, genetic_ac_charge_factor: 0, genetic_dc_charge_factor: 1,
+  };
+  const mock = await createMockEos((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(sol));
+  });
+  try {
+    const adapter = createEosAdapter({
+      getCfg: () => ({ optimizer: { eosProxy: { url: `http://127.0.0.1:${mock.port}` } } }),
+      pushLog: () => {},
+    });
+    const out = await adapter.getOptimizationSolution();
+    const pick = (r) => [r.zeitplanAction, r.zeitplanLabel, r.batteryHold];
+    assert.deepEqual(out.rows.map(pick), [
+      ['battery_hold', 'Akku halten (Netz deckt Last)', true],
+      ['battery_hold', 'Akku halten (Netz deckt Last)', true],
+      ['grid_draw', 'Netzbezug', false],
+      ['grid_charge', 'Akku lädt aus dem Netz', false],
+      ['hold', 'Eigenverbrauch', false],
+    ]);
+  } finally {
+    await mock.close();
+  }
+});
+
 test('pullGridSetpoints: Akku halten ist aus, solange eosGridHoldEnabled nicht gesetzt ist', async () => {
   assert.deepEqual(await holdSlots(undefined), []);
 });

@@ -548,6 +548,9 @@ export function createFamilyService(ctx) {
         target: r.target || null,
         gridW: r.target === 'gridSetpointW' && Number.isFinite(Number(r.value)) ? Number(r.value) : null,
         value: Number.isFinite(Number(r.value)) ? Number(r.value) : null,
+        // EOS „Akku halten“ (closedLoopHold): positiver Sollwert, aber kein
+        // Netzladen — die Familienansicht zeigte ihn sonst als „Netzladen“.
+        hold: r.closedLoopHold === true,
         enabled: r.enabled !== false
       }));
 

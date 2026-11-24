@@ -508,7 +508,10 @@
         case 'pv_charge_export': return { txt: '\u2600\u26a1 Laden + \u00dcberschuss', cls: 'fam-eos-exp' };
         case 'charge':         return { txt: '\u2600 Akku l\u00e4dt', cls: 'fam-eos-chg' };
         case 'grid_draw':      return { txt: '\u2193 Netzbezug', cls: 'fam-eos-imp' };
-        case 'hold':           return { txt: '\u2192 Halten', cls: '' };
+        // Echtes Halten (Entladen verboten, Netz deckt Last) — Text vom Server.
+        case 'battery_hold':   return { txt: '\u23f8 ' + (r.zeitplanLabel || 'Akku halten'), cls: 'fam-eos-imp' };
+        // 'hold' = Eigenverbrauch: Netz \u2248 0, der Akku versorgt das Haus (24.11.2026).
+        case 'hold':           return { txt: '\u2192 Eigenverbrauch', cls: '' };
         default:               return { txt: r.zeitplanLabel || r.zeitplanAction, cls: '' };
       }
     }
@@ -518,7 +521,8 @@
     if (typeof r.gridFeedinWh === 'number' && r.gridFeedinWh > 1) return { txt: '\u26a1 Einspeisen', cls: 'fam-eos-exp' };
     if (d >= 1) return { txt: '\u2600 Akku l\u00e4dt', cls: 'fam-eos-chg' };
     if (d <= -1) return { txt: '\u2193 Entladen', cls: '' };
-    return { txt: '\u2192 Halten', cls: '' };
+    if (typeof r.gridConsumptionWh === 'number' && r.gridConsumptionWh > 1) return { txt: '\u2193 Netzbezug', cls: 'fam-eos-imp' };
+    return { txt: '\u2192 Eigenverbrauch', cls: '' };
   }
 
   function loadEosForecastPanel(key) {
@@ -2318,6 +2322,9 @@
     if (!s) return '—';
     if (s.target === 'gridSetpointW' && typeof s.gridW === 'number') {
       if (s.gridW < 0) return 'Einspeisen ' + formatKw(Math.abs(s.gridW) / 1000);
+      // EOS hält den Akku: der positive Sollwert ist Netzbezug für die Last,
+      // kein Laden aus dem Netz (24.11.2026).
+      if (s.hold === true) return 'Akku halten (Netz deckt Last)';
       if (s.gridW > 0) return 'Netzladen ' + formatKw(s.gridW / 1000);
       return 'Halten (0 W)';
     }

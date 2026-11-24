@@ -47,6 +47,10 @@ const HOLD_SETPOINT_W = -40;
  * @param {number} [p.bufferW]            dcExportMode buffer kept off the grid
  * @param {number} [p.akkuAcLimitW]       battery AC export cap (default 16000)
  * @param {number} [p.connectionLimitW]   grid connection cap (default: POWER_LIMIT_DEFAULTS.inverterMaxPowerW)
+ * @param {boolean} [p.batteryHold]       EOS hält den Akku: Entladen verboten und
+ *                                        kein Netzladen (eos-adapter row.batteryHold).
+ *                                        Dann heißt ein Slot ohne Einspeisung/PV-Laden
+ *                                        „Akku halten“ statt „Netzbezug“/„Eigenverbrauch“.
  * @returns {{action:string, label:string, target:string,
  *            batteryExportW:number, gridSetpointW:number}}
  */
@@ -62,7 +66,8 @@ export function classifyEosSlotAction({
   stopSocPct = null,
   bufferW = 100,
   akkuAcLimitW = 16000,
-  connectionLimitW = POWER_LIMIT_DEFAULTS.inverterMaxPowerW
+  connectionLimitW = POWER_LIMIT_DEFAULTS.inverterMaxPowerW,
+  batteryHold = false
 } = {}) {
   const pv = Math.max(0, Number(pvW) || 0);
   const feedin = Math.max(0, Number(feedinW) || 0);
@@ -144,7 +149,7 @@ export function classifyEosSlotAction({
   // SOBALD PV kommt — nachts ist PV=0, es lädt also nichts. Ohne diese
   // pvPresent-Bedingung zeigte der Inspector fälschlich „Akku lädt (PV)" für
   // jeden Nacht-Slot (SoC fällt, pv=0) — die wiederkehrende Verwirrung. Ohne PV
-  // fällt der Slot korrekt auf Netzbezug/Halten durch.
+  // fällt der Slot korrekt auf Netzbezug/Eigenverbrauch durch.
   if (charging && pvPresent) {
     return {
       action: 'charge',
@@ -155,7 +160,22 @@ export function classifyEosSlotAction({
     };
   }
 
-  // Netzbezug zur Lastdeckung (Akku leer / hält) — Hebel ist ebenfalls Halten.
+  // Echtes Akku-Halten (24.11.2026): EOS verbietet das Entladen und lädt nicht
+  // aus dem Netz — der Akku bleibt stehen, das Netz deckt die Last. Vorher stand
+  // hier „Netzbezug“ wie bei leerem Akku, und das Durchfallen unten hieß „Halten“,
+  // obwohl dort der Akku das Haus versorgt und der SoC fällt. Eigene action-ID,
+  // damit die Oberfläche das echte Halten unterscheiden kann.
+  if (batteryHold === true) {
+    return {
+      action: 'battery_hold',
+      label: imp > EPS_W ? 'Akku halten (Netz deckt Last)' : 'Akku halten',
+      target: 'gridSetpointW',
+      batteryExportW: 0,
+      gridSetpointW: HOLD_SETPOINT_W
+    };
+  }
+
+  // Netzbezug zur Lastdeckung (Akku leer o. ä., Entladen erlaubt).
   if (imp > EPS_W) {
     return {
       action: 'grid_draw',
@@ -166,10 +186,13 @@ export function classifyEosSlotAction({
     };
   }
 
-  // Halten / Eigenverbrauch.
+  // Eigenverbrauch: Netz ≈ 0, der Akku deckt das Haus (SoC fällt) bzw. PV
+  // deckt die Last. Das ist KEIN Akku-Halten (24.11.2026: „Halten“ las sich
+  // als „Akku halten“, während der Akku von 69 % auf 50 % entlud). Die
+  // action-ID 'hold' bleibt für ältere Oberflächen/Apps unverändert.
   return {
     action: 'hold',
-    label: 'Halten',
+    label: 'Eigenverbrauch',
     target: 'gridSetpointW',
     batteryExportW: 0,
     gridSetpointW: HOLD_SETPOINT_W

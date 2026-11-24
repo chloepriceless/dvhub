@@ -113,11 +113,51 @@ test('grid draw: importing to cover load, no export/charge → Halten', () => {
   assert.equal(r.gridSetpointW, -40);
 });
 
-test('hold: nothing flowing → Halten', () => {
+test('hold: nothing flowing → Eigenverbrauch', () => {
   const r = classifyEosSlotAction({ pvW: 0, feedinW: 0, importW: 0 });
   assert.equal(r.action, 'hold');
+  assert.equal(r.label, 'Eigenverbrauch');
   assert.equal(r.target, 'gridSetpointW');
   assert.equal(r.gridSetpointW, -40);
+});
+
+// Prod 24.11.2026: 16:30–00:00 kein Netzbezug, Entladen erlaubt, SoC 69 % → 50 %.
+// Der Akku versorgt das Haus — das ist Eigenverbrauch, kein „Halten“.
+test('Eigenverbrauch: Akku deckt das Haus (Netz ≈ 0, Entladen erlaubt) heißt nicht „Halten“', () => {
+  const r = classifyEosSlotAction({
+    pvW: 0, feedinW: 0, importW: 0, loadW: 900, dischargeAllowed: true, dcChargeFactor: 1, socPct: 69, batteryHold: false
+  });
+  assert.equal(r.action, 'hold', 'action-ID bleibt für ältere Oberflächen gleich');
+  assert.equal(r.label, 'Eigenverbrauch');
+  assert.doesNotMatch(r.label, /Halten/);
+});
+
+test('Akku halten: Entlade-Verbot + Netzbezug → battery_hold „Akku halten (Netz deckt Last)“', () => {
+  const r = classifyEosSlotAction({ pvW: 0, feedinW: 0, importW: 1400, loadW: 1400, dischargeAllowed: false, socPct: 60, batteryHold: true });
+  assert.equal(r.action, 'battery_hold');
+  assert.equal(r.label, 'Akku halten (Netz deckt Last)');
+  assert.equal(r.target, 'gridSetpointW');
+  assert.equal(r.batteryExportW, 0);
+  assert.equal(r.gridSetpointW, -40);
+});
+
+test('Akku halten ohne nennenswerten Netzbezug → „Akku halten“', () => {
+  const r = classifyEosSlotAction({ pvW: 0, feedinW: 0, importW: 0, batteryHold: true });
+  assert.equal(r.action, 'battery_hold');
+  assert.equal(r.label, 'Akku halten');
+});
+
+test('Netzbezug ohne Halten (Akku leer, Entladen erlaubt) bleibt „Netzbezug“', () => {
+  const r = classifyEosSlotAction({ pvW: 0, feedinW: 0, importW: 800, dischargeAllowed: true, socPct: 5, batteryHold: false });
+  assert.equal(r.action, 'grid_draw');
+  assert.equal(r.label, 'Netzbezug');
+});
+
+test('Akku halten überdeckt weder PV-Laden noch PV-Einspeisung', () => {
+  const charge = classifyEosSlotAction({ pvW: 4000, feedinW: 0, dcChargeFactor: 1, batteryHold: true });
+  assert.equal(charge.action, 'charge');
+  const exp = classifyEosSlotAction({ pvW: 8000, feedinW: 5000, batteryHold: true });
+  assert.equal(exp.action, 'pv_export');
 });
 
 test('co-export respects the SoC floor → drops to PV-only export', () => {

@@ -5795,7 +5795,11 @@ function renderEosInspector(payload) {
         case 'pv_charge_export': return { html: '☀⚡ Akku lädt + Überschuss', cls: 'plan-export' };
         case 'charge':     return { html: '☀ Akku lädt (PV)', cls: 'plan-pv-charge' };
         case 'grid_draw':  return { html: '⊘ Netzbezug', cls: 'plan-grid-disabled' };
-        case 'hold':       return { html: '→ Halten', cls: 'plan-self' };
+        // Echtes Halten (Entladen verboten, Netz deckt Last) — Text vom Server,
+        // er unterscheidet „Akku halten“ mit und ohne Netzbezug.
+        case 'battery_hold': return { html: '⏸ ' + (r.zeitplanLabel || 'Akku halten'), cls: 'plan-grid-disabled' };
+        // 'hold' = Eigenverbrauch: Netz ≈ 0, der Akku versorgt das Haus (24.11.2026).
+        case 'hold':       return { html: '→ Eigenverbrauch', cls: 'plan-self' };
         default:           return { html: escHtmlForecastInspector(r.zeitplanLabel || r.zeitplanAction), cls: 'plan-self' };
       }
     }
@@ -5809,7 +5813,7 @@ function renderEosInspector(payload) {
                           : { html: '⤵ Netz-Laden', cls: 'plan-grid-charge' };
     if (d <= -1) return { html: '↓ Entladen', cls: 'plan-self' };
     if (bezug) return { html: '⊘ Halten (Netz)', cls: 'plan-grid-disabled' };
-    return { html: '→ Halten', cls: 'plan-self' };
+    return { html: '→ Eigenverbrauch', cls: 'plan-self' };
   }
   // Grid flow per slot: consumption (Bezug) vs feed-in (Einspeisung), Wh.
   // Label kept short (arrow + value) — direction is in the arrow, the

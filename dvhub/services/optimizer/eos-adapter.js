@@ -672,6 +672,12 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         (imp != null || exp != null) && slotHoursForSetpoint > 0
           ? Math.round(((Number(imp) || 0) - (Number(exp) || 0)) / slotHoursForSetpoint)
           : null;
+      // Akku halten: EOS verbietet das Entladen und laedt nicht aus dem Netz.
+      // Dann soll die Last (Haus + E-Auto) aus dem Netz kommen, der Akku bleibt
+      // stehen. null = die Loesung sagt dazu nichts (keine Faktoren).
+      row.batteryHold = row._dischargeAllowedFactor == null
+        ? null
+        : row._dischargeAllowedFactor === 0 && !(Number(row._acChargeFactor) > 0);
       // Wh → W for the slot, then classify into a Zeitplan lever.
       const h = slotHoursForSetpoint > 0 ? slotHoursForSetpoint : 0.25;
       const action = classifyEosSlotAction({
@@ -683,19 +689,16 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         dcChargeFactor: row._dcChargeFactor || 0,
         socPct: row.socPct,
         stopSocPct: null, // forecast preview — runtime applies the live floor
-        bufferW, akkuAcLimitW, connectionLimitW
+        bufferW, akkuAcLimitW, connectionLimitW,
+        // Echtes Halten bekommt ein eigenes Etikett („Akku halten (Netz deckt
+        // Last)“) statt „Netzbezug“ — unterscheidbar vom Eigenverbrauch.
+        batteryHold: row.batteryHold === true
       });
       row.zeitplanAction = action.action;
       row.zeitplanLabel = action.label;
       row.zeitplanTarget = action.target;
       row.zeitplanBatteryExportW = action.batteryExportW;
       row.zeitplanGridSetpointW = action.gridSetpointW;
-      // Akku halten: EOS verbietet das Entladen und laedt nicht aus dem Netz.
-      // Dann soll die Last (Haus + E-Auto) aus dem Netz kommen, der Akku bleibt
-      // stehen. null = die Loesung sagt dazu nichts (keine Faktoren).
-      row.batteryHold = row._dischargeAllowedFactor == null
-        ? null
-        : row._dischargeAllowedFactor === 0 && !(Number(row._acChargeFactor) > 0);
       // EOS laedt in diesem Slot aus dem Netz (nur moeglich, wenn DVhub es EOS
       // erlaubt hat: max_ac_charge_power_w > 0, siehe eos-config-sync).
       row.gridCharge = Number(row._acChargeFactor) > 0;
