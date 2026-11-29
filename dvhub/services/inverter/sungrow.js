@@ -27,6 +27,7 @@ import { createModbusHealth, classifyModbusError, modbusRequestInfo } from './mo
 import { releaseBackoffNextAt } from '../release-backoff.js';
 import { bootStamp, monoNow as sharedMonoNow, monoStampAge, monoStampOf } from '../mono-clock.js';
 import { curtailmentTestRunning } from '../curtailment-test.js';
+import { isGridChargeLicensed } from '../optimizer/grid-storage.js';
 
 /** Doku-Adresse → Draht-Adresse. */
 export const wire = (docAddress) => Number(docAddress) - 1;
@@ -2367,6 +2368,8 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   function noGridChargeForce() {
     const cfg = getCfg();
     return cfg?.optimizer?.allowGridCharge !== true
+      // Gemerkter EOS-Netzlade-Sollwert: je Takt dieselbe Freigabe wie beim Planen (MiSpeL), nicht nur beim Annehmen.
+      || (st.target?.eosGridCharge === true && !isGridChargeLicensed(cfg))
       || st.target?.noGridCharge === true || NO_GRID_CHARGE_SOURCES.has(String(st.target?.source));
   }
 
@@ -2862,7 +2865,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
    * Neuer bzw. bestätigter Netz-Sollwert aus applyControlTarget (alle Tore davor sind durchlaufen).
    * Ein geänderter Wert regelt sofort, ein gleicher frischt nur den Sollwert auf (Nachführen im Takt).
    */
-  function applySetpoint(setpointW, source, { noGridCharge = false, releaseForFloor = false } = {}) {
+  function applySetpoint(setpointW, source, { noGridCharge = false, releaseForFloor = false, eosGridCharge = false } = {}) {
     st.acceptSeq += 1;
     return serial(async () => {
       syncEndpoint(getCfg());
@@ -2881,7 +2884,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       // Absicherung C); der WR deckt die Last/lädt PV mit seinem eigenen SoC-Wissen.
       // at = Empfangszeit in Wanduhr (Status), monoAt = dieselbe monoton (Alter des Sollwerts, A22). Der Sollwert
       // kommt ohne eigenen Zeitstempel (schedule-eval → applySetpoint) — maßgeblich ist die Empfangszeit hier.
-      st.target = { setpointW: Number(setpointW), source, at: now(), monoAt: monoNow(), noGridCharge: noGridCharge === true, releaseForFloor: releaseForFloor === true };
+      st.target = { setpointW: Number(setpointW), source, at: now(), monoAt: monoNow(), noGridCharge: noGridCharge === true, releaseForFloor: releaseForFloor === true, eosGridCharge: eosGridCharge === true };
       st.revokedReason = null;
       const cfg = getCfg();
       const opts = resolveSungrowEmsOptions(sungrowEmsConf(cfg) || {});

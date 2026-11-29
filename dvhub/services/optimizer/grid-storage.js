@@ -57,6 +57,26 @@ export function isGridChargeLicensed(cfg) {
   return isMispelReleased(cfg);
 }
 
+/**
+ * Netzlade-Regel aus dem EOS-Plan: positiver Netz-Sollwert einer Plan-Regel, die nicht vom eingebauten Planer
+ * stammt. „Akku halten“ (closedLoopHold) ist kein Netzladen: der Bezug deckt nur die Last. Eine Plan-Regel ohne
+ * Angabe des Planers zählt als EOS (strengere Freigabe).
+ */
+export function isEosGridChargeRule(rule) {
+  return rule?.source === 'forecast_optimizer' && rule?.optimizer !== 'internal'
+    && rule?.target === 'gridSetpointW' && Number(rule?.value) > 0
+    && !(rule?.optimizer === 'eos' && rule?.closedLoopHold === true);
+}
+
+/**
+ * Darf DVhub einen positiven Netz-Sollwert AUSFÜHREN? Für EOS-Netzladen gilt dieselbe Freigabe wie beim Planen
+ * (isGridChargeLicensed). Alle anderen Quellen (Handeingabe, Regeln von Hand, eingebauter Planer, EMHASS) hängen
+ * wie bisher am Schalter „Netzladen erlaubt“.
+ */
+export function mayExecuteGridCharge(cfg, { eos = false } = {}) {
+  return eos ? isGridChargeLicensed(cfg) : Boolean(cfg?.optimizer?.allowGridCharge);
+}
+
 /** Netzbezug in Watt (positiv = Bezug) aus dem Zählerwert und seiner Vorzeichenregel. */
 export function gridImportW(meterTotalW, gridPositiveMeans) {
   const v = Number(meterTotalW);

@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isMispelReleased } from './grid-storage.js';
+import { isGridChargeLicensed, isMispelReleased } from './grid-storage.js';
 import { applyConfidenceGating } from './confidence-gate.js';
 import { normalizeForecast, averageSlotConfidence, aggregateTo1h } from './forecast-normalizer.js';
 import { buildHeuristicSchedule } from './heuristic-optimizer.js';
@@ -43,6 +43,18 @@ export function keepLastEosPlan(last, nowMs, maxAgeMs) {
   if (schedule.length === 0) return null;
   const gridSetpoints = Array.isArray(last.gridSetpoints) ? last.gridSetpoints.filter(open) : [];
   return { schedule, gridSetpoints, at: last.at };
+}
+
+/**
+ * Netz-Sollwerte des EOS-Plans, die JETZT gestellt werden dürfen. Ein gemerkter Plan (keepLastEosPlan, auch aus der
+ * Datei nach einem Neustart) kann Netzlade-Slots aus der Zeit tragen, als Netzladen freigegeben war; es gilt dieselbe
+ * Freigabe wie beim Abruf (pullGridSetpoints). Der gemerkte Plan selbst bleibt unverändert: kommt die Freigabe
+ * zurück, gelten seine Netzlade-Slots wieder. „Akku halten“ und Einspeisung bleiben unberührt.
+ */
+export function releasedEosGridSlots(slots, cfg) {
+  const list = Array.isArray(slots) ? slots : [];
+  if (isGridChargeLicensed(cfg)) return list;
+  return list.filter((s) => !(s?.lever !== 'dcExportMode' && Number(s?.powerW) > 0 && s?.closedLoopHold !== true));
 }
 
 /**
@@ -910,7 +922,7 @@ export function createOptimizerService(ctx) {
       let gridSlots;
       let dvRules = [];
       if (source === 'eos') {
-        gridSlots = Array.isArray(eosGridSetpoints) ? eosGridSetpoints : [];
+        gridSlots = releasedEosGridSlots(eosGridSetpoints, getCfg());
       } else {
         gridSlots = optimizerSlotsToGridSetpoints(winningSchedule, pvSlots, loadSlots);
         // dvRules ALREADY carry grid setpoints in powerW (e.g. 0 = self-consume) —
