@@ -8,6 +8,8 @@
 // mit der Laufzeit seit Systemstart (/proc/uptime + boot_id in der Datei), nicht mit der Wanduhr; nach einem Neustart
 // der Maschine gilt ein Lebenszeichen aus dem früheren Start als alt.
 // M30: Dazu liest er das Lebenszeichen in /run (services/inverter/sungrow-forced-guard.js) und nimmt das kleinere Alter.
+// Den Ordner dafür legt er zu Beginn jedes Laufs an und prüft ihn. `--prepare` (sungrow-provision.sh) macht nur das:
+// keine Konfiguration, kein Modbus.
 //
 // systemd (Beispiel):
 //   # sungrow-forced-watchdog.service  (Type=oneshot)
@@ -22,7 +24,7 @@ import { loadConfigFile } from '../config-model.js';
 import { createModbusTransport } from '../transport-modbus.js';
 import { wire, sungrowEmsConf } from '../services/inverter/sungrow.js';
 import { sungrowForcedSafeOff, readForcedMarker, readForcedHeartbeat, watchdogShouldRelease, forcedConnections, unsafeConfigWithMarker } from '../services/inverter/sungrow-forced-safeoff.js';
-import { readRunHeartbeat, runHeartbeatAge, runHeartbeatPath } from '../services/inverter/sungrow-forced-guard.js';
+import { ensureServiceRunDir, readRunHeartbeat, runHeartbeatAge, runHeartbeatPath, shouldReportOnce } from '../services/inverter/sungrow-forced-guard.js';
 import { readBootClock } from '../services/mono-clock.js';
 
 const MODE_ADDR = wire(13050);
@@ -36,6 +38,12 @@ async function main() {
   const dataDir = process.env.DATA_DIR || path.dirname(configPath);
   const statePath = path.join(dataDir, 'sungrow_ems_state.json');
   const heartbeatPath = path.join(dataDir, 'sungrow_forced_heartbeat.json');
+
+  const runDir = ensureServiceRunDir({ dataDir });
+  if (shouldReportOnce(runDir.ok ? null : runDir.reason)) {
+    warn('Ordner in /run nicht nutzbar — es zählt nur das Lebenszeichen im Datenordner (bei voller Platte kann es veralten). Meldung nur einmal je Grund.', runDir);
+  }
+  if (process.argv.includes('--prepare')) { log('Ordner in /run geprüft', runDir); return; }
 
   let cfg;
   try { cfg = loadConfigFile(configPath).effectiveConfig; }
@@ -65,8 +73,9 @@ async function main() {
     // A23 b: Alter über die Laufzeit seit Systemstart (bootMs/bootId der Datei gegen /proc), sonst Wanduhr wie bisher.
     const heartbeat = readForcedHeartbeat(heartbeatPath);
     // M30: zusätzlich /run; es gilt das kleinere Alter. Erst beide Dateien lesen, dann die Uhr (nie negative Alter).
-    const runFile = runHeartbeatPath({ dataDir });
-    const runHeartbeat = runFile ? readRunHeartbeat(runFile) : null;
+    // /run zählt nur in einem geprüften Ordner und nur mit einer Datei des Dienstnutzers.
+    const runFile = runDir.ok ? runHeartbeatPath({ dataDir }) : null;
+    const runHeartbeat = runFile ? readRunHeartbeat(runFile, { uid: runDir.uid }) : null;
     const boot = readBootClock();
     const runAgeMs = runHeartbeatAge(runHeartbeat, { boot, masterKey });
     const d = watchdogShouldRelease({ liveMode, markerOwned: marker.owned, heartbeat, heartbeatAt: heartbeat?.at ?? null, runAgeMs, nowMs: Date.now(), boot, staleMs: STALE_MS });

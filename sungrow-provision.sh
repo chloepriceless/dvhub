@@ -108,6 +108,41 @@ if ! is_sungrow || [[ -f "$DATA_DIR/.no-sungrow-watchdog" ]]; then
   exit 0
 fi
 
+# M30: Der Watchdog (root) legt für DVhub einen Ordner in /run an (Lebenszeichen, das ein voller Datenträger nicht
+# altern lässt). Wem er gehören soll, steht nur in der echten DVhub-Unit, nie in einer Annahme. Ausgabe: "uid gid" oder
+# nichts. Ohne Angabe (Unit nicht geladen, DynamicUser, unbekannter Nutzer/Gruppe) ändert der Watchdog keine Rechte,
+# und es gilt wie bisher nur das Lebenszeichen im Datenordner.
+unit_prop() { systemctl show -p "$1" --value "${SERVICE_NAME}.service" 2>/dev/null; }
+service_ids() {
+  local user group uid gid=""
+  [[ "$(unit_prop LoadState)" == "loaded" ]] || return 1
+  [[ "$(unit_prop DynamicUser)" == "no" ]] || return 1
+  user="$(unit_prop User)" || return 1
+  group="$(unit_prop Group)" || return 1
+  if [[ -z "$user" ]]; then
+    uid=0; gid=0   # kein User= → systemd startet DVhub als root
+  else
+    uid="$(id -u -- "$user" 2>/dev/null)" || uid=""
+    gid="$(id -g -- "$user" 2>/dev/null)" || gid=""
+    # Numerischer Nutzer ohne Konto: systemd nimmt die Zahl; die Gruppe muss dann in Group= stehen.
+    [[ -z "$uid" && "$user" =~ ^[0-9]+$ ]] && uid="$user"
+  fi
+  if [[ "$group" =~ ^[0-9]+$ ]]; then
+    gid="$group"
+  elif [[ -n "$group" ]]; then
+    gid="$(getent group "$group" 2>/dev/null | cut -d: -f3)" || gid=""
+  fi
+  [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ ]] || return 1
+  echo "$uid $gid"
+}
+WD_USER_ENV=""
+SERVICE_IDS="$(service_ids || true)"
+if [[ -n "$SERVICE_IDS" ]]; then
+  WD_USER_ENV=$'\n'"Environment=DVHUB_SERVICE_UID=${SERVICE_IDS% *}"$'\n'"Environment=DVHUB_SERVICE_GID=${SERVICE_IDS#* }"
+else
+  echo "  Sungrow-Absicherung: Dienstnutzer aus der Unit nicht eindeutig — kein Ordner in /run (Lebenszeichen wie bisher)."
+fi
+
 NEW_WD_SVC="$(cat <<WDSVC
 # Von sungrow-provision.sh verwaltet (Absicherung C4) — nicht von Hand ändern.
 [Unit]
@@ -118,7 +153,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 Environment=DV_APP_CONFIG=${CONFIG_PATH}
-Environment=DATA_DIR=${DATA_DIR}
+Environment=DATA_DIR=${DATA_DIR}${WD_USER_ENV}
 ExecStart=${NODE_BIN} ${APP_DIR}/scripts/sungrow-forced-watchdog.mjs
 WDSVC
 )"
@@ -146,6 +181,14 @@ fi
 
 if [[ "$CHANGED" == "1" ]]; then
   systemctl daemon-reload || true
+fi
+# M30: den Ordner in /run schon vor dem Dienststart anlegen (der Timer läuft nach dem Hochfahren erst nach 90 s).
+# Best effort — scheitert es, schreibt DVhub wie bisher nur in den Datenordner, und der Watchdog versucht es jede Minute.
+WD_SCRIPT="${APP_DIR}/scripts/sungrow-forced-watchdog.mjs"
+if [[ -n "$SERVICE_IDS" && -x "$NODE_BIN" ]] && grep -q -- "'--prepare'" "$WD_SCRIPT" 2>/dev/null; then
+  PREPARE=(env "DATA_DIR=${DATA_DIR}" "DVHUB_SERVICE_UID=${SERVICE_IDS% *}" "DVHUB_SERVICE_GID=${SERVICE_IDS#* }" "$NODE_BIN" "$WD_SCRIPT" --prepare)
+  if command -v timeout >/dev/null 2>&1; then PREPARE=(timeout -k 2 8 "${PREPARE[@]}"); fi
+  "${PREPARE[@]}" || true
 fi
 # Timer immer sicherstellen (enable ist idempotent).
 systemctl enable --now dvhub-sungrow-watchdog.timer >/dev/null 2>&1 || true

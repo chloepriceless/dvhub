@@ -96,6 +96,19 @@ Betreiber die Frist, gilt für die Erkennung eines Hängers die im Gerät zuletz
 
 **Moduswechsel zur Laufzeit:** erst Befehl Stopp + Modus 0 (bestätigt), der neue Modus folgt im nächsten Takt.
 
+**Box-Watchdog (nur native Installation, nicht in Docker/LXC):** Forced mode hat keinen geräteeigenen Rückfall. Ein
+systemd-Timer prüft jede Minute: Steht der Master in Modus 2, besitzt DVhub ihn (Merker) und ist das Lebenszeichen
+mindestens 120 s alt, setzt er beide WR auf Stopp und den Master auf Modus 0. DVhub schreibt das Lebenszeichen alle 5 s
+aus dem Regeltakt, zuerst in den Datenordner (`sungrow_forced_heartbeat.json`) und dann nach
+`/run/dvhub-sungrow/heartbeat-<Kennung>.json` (M30). Es zählt das jüngere. So veraltet es nicht, wenn nur der
+Datenordner nicht beschreibbar ist, z. B. bei voller Platte. `/run` zählt nur mit Laufzeit aus demselben Systemstart, für
+dieselbe Verbindung, in einem geprüften Ordner und als Datei des Dienstnutzers. Es kann eine Rücknahme nur verhindern,
+nie auslösen. Nach `/run` schreibt nur, wer regulär schreiben darf; gelöscht wird dort nichts. Den Ordner legt der
+Watchdog an (Besitzer laut DVhub-Unit, 0750); ist er nicht nutzbar, steht der Grund einmal im Journal
+(`journalctl -u dvhub-sungrow-watchdog`), und es gilt nur der Datenordner. **Das sichert eine volle Platte nicht
+vollständig ab.** Die Grenzen stehen im Changelog, vor allem: Passt der Besitz-Merker beim Eintritt nicht auf die
+Platte, nimmt der Watchdog nach einem Hänger nichts zurück.
+
 **Fremdes EMS:** Modus 4 (VPP) ist immer fremd. Modus 3 ist nur dann DVhubs eigener, wenn DVhub ihn gesetzt hat;
 das merkt sich DVhub in `sungrow_ems_state.json` im Datenordner (übersteht Neustarts). Fremdes Modus 3/4 wird nie
 überschrieben, auch nicht im Not-Halt.

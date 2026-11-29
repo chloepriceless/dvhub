@@ -89,7 +89,7 @@ const dropUndefined = (o) => Object.fromEntries(Object.entries(o).filter(([, v])
 
 export async function box({ bootId = 'boot-a' } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-m30-')));
-  const dir = { etc: path.join(root, 'etc'), data: path.join(root, 'data'), run: path.join(root, 'run') };
+  const dir = { etc: path.join(root, 'etc'), data: path.join(root, 'data'), run: path.join(root, 'run'), wd: path.join(root, 'run-wd') };
   for (const d of [path.join(dir.etc, 'hersteller'), dir.data, dir.run]) fs.mkdirSync(d, { recursive: true });
   const image = sungrowImage();
   const mb = await modbusMock(image.holding);
@@ -113,7 +113,11 @@ export async function box({ bootId = 'boot-a' } = {}) {
   const c = { wall: Date.UTC(2026, 10, 29, 12, 0, 0), mono: 1000, bootMs: 5_000_000, bootId };
   const sync = () => setBoot({ bootMs: c.bootMs, bootId: c.bootId });
   sync();
-  const env = { DVHUB_SUNGROW_RUN_DIR: dir.run };
+  // Der Dienstnutzer ist im Test der eigene Benutzer (Skripte und Regler laufen unter ihm).
+  const env = {
+    DVHUB_SUNGROW_RUN_DIR: dir.run, DVHUB_SUNGROW_WATCHDOG_RUN_DIR: dir.wd,
+    DVHUB_SERVICE_UID: String(process.getuid()), DVHUB_SERVICE_GID: String(fs.statSync(dir.run).gid),
+  };
   const paths = {
     marker: path.join(dir.data, 'sungrow_ems_state.json'),
     dataHb: path.join(dir.data, 'sungrow_forced_heartbeat.json'),
