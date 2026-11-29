@@ -277,16 +277,128 @@ describe('OHMRAKEL42 erkennen', () => {
     assert.equal(caps.evChargeStart, false);
     assert.equal(caps.evSocValue, false);
   });
-  it('fehlt ein Merkmal oder gibt es noch GENETIC-Schlüssel, ist es kein OHMRAKEL42', () => {
-    const variants = [
-      (c) => { delete c.optimization.search; }, (c) => { delete c.optimization.search.effort; }, (c) => { delete c.optimization.interval_sec; },
-      (c) => { delete c.devices.grid_connection; }, (c) => { c.optimization.genetic = { interval_sec: 900 }; },
-      (c) => { c.optimization.algorithm = 'GENETIC'; }, (c) => { c.optimization.interval = 900; }, (c) => { delete c.feedintariff; },
-    ];
-    for (const change of variants) {
-      const c = freshConfig(); change(c);
-      assert.notEqual(detectEosCapabilities(c).flavor, EOS_FLAVOR.OHMRAKEL42, change.toString());
+  // Unsere OHM-Version bringt alte rc3-Felder als veraltet zurück (KOMPAT). Sie
+  // zeigt sie und nimmt sie an, rechnet aber weiter mit OHMRAKEL42.
+  const legacy = (c) => {
+    Object.assign(c.optimization, {
+      algorithm: 'GENETIC', interval: 900,
+      genetic: { interval_sec: 900, horizon_hours: 24, tail_horizon_hours: 48, generations: 400, individuals: 300, fitness_cache_max_entries: 0, penalties: {} },
+      genetic0: { interval_sec: 3600 },
+    });
+    return c;
+  };
+  const genetic = (extra = {}) => ({
+    optimization: { algorithm: 'GENETIC', genetic: { interval_sec: 900, horizon_hours: 24, tail_horizon_hours: 48, penalties: {}, ...extra }, genetic0: {}, self_consumption_interpolator: 'scipy' },
+    feedintariff: { provider: null, direct_marketing_enabled: false },
+    devices: { batteries: { battery1: { charge_start_datetime: null, soc_value_steps: null } }, inverters: { inverter1: { max_grid_import_power_w: null } }, electric_vehicles: {}, home_appliances: {} },
+  });
+
+  it('OHM mit und ohne alte Felder, rc3, af0059e5 und unbekanntes EOS sind eindeutig', () => {
+    const rc3 = genetic();
+    rc3.devices = { batteries: { battery1: {} }, inverters: {}, electric_vehicles: {}, home_appliances: {} };
+    for (const [name, config, flavor, supported] of [
+      ['OHM ohne alte Felder', freshConfig(), 'ohmrakel42', true],
+      ['OHM mit alten Feldern', legacy(freshConfig()), 'ohmrakel42', true],
+      ['GENETIC 0.4.0rc3', rc3, 'upstream-genetic', true],
+      ['unser af0059e5', genetic({ fitness_cache_max_entries: 0 }), 'upstream-genetic', true],
+      ['unbekanntes EOS', { optimization: {}, feedintariff: {}, devices: {} }, 'unknown', false],
+    ]) {
+      const caps = detectEosCapabilities(config);
+      assert.deepEqual([caps.flavor, caps.supported], [flavor, supported], name);
     }
+    // Ein GENETIC-Schalter gibt es bei OHM nicht, auch wenn EOS das Feld zeigt.
+    assert.equal(detectEosCapabilities(legacy(freshConfig())).fitnessCacheLimit, false);
+    assert.equal(detectEosCapabilities(genetic({ fitness_cache_max_entries: 0 })).fitnessCacheLimit, true);
+  });
+
+  it('nur ein Teil der OHM-Merkmale, mit oder ohne alte Felder: nicht eindeutig, nie GENETIC', () => {
+    const changes = [
+      (c) => { delete c.optimization.search; }, (c) => { delete c.optimization.search.effort; }, (c) => { delete c.optimization.interval_sec; },
+      (c) => { delete c.optimization.penalties; }, (c) => { delete c.devices.grid_connection; },
+      (c) => { delete c.devices.grid_connection.import_limit_w; }, (c) => { delete c.feedintariff; },
+    ];
+    for (const change of changes) {
+      for (const base of [freshConfig(), legacy(freshConfig())]) {
+        change(base);
+        const caps = detectEosCapabilities(base);
+        assert.deepEqual([caps.flavor, caps.supported], ['ohmrakel42-unclear', false], change.toString());
+        assert.match(caps.reason, /OHMRAKEL42/);
+      }
+    }
+  });
+
+  it('OHM mit alten Feldern: nie ein GENETIC-Feld, weder im Abgleich noch per Knopf, Lauf und Plan geprüft', async () => {
+    ohm = await createOhm();
+    legacy(ohm.cfg);
+    const before = structuredClone({ genetic: ohm.cfg.optimization.genetic, genetic0: ohm.cfg.optimization.genetic0, algorithm: ohm.cfg.optimization.algorithm });
+    const t = setup(ohm, { eosGeneticGenerations: 100, eosFitnessCacheMaxEntries: 5000 });
+    assert.equal((await t.sync.sync()).ok, true);
+    const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } });
+    c.state.optimizer = t.state.optimizer;
+    t.ctx.state = c.state;
+    await call(c, '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.deepEqual(ohm.puts.filter((p) => /genetic|algorithm|optimization\/interval$/.test(p.section)), []);
+    assert.deepEqual({ genetic: ohm.cfg.optimization.genetic, genetic0: ohm.cfg.optimization.genetic0, algorithm: ohm.cfg.optimization.algorithm }, before);
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    assert.ok((await pull(t)).solution);
+  });
+
+  it('nicht eindeutig: nichts schreiben (Abgleich, Auto, Knopf), kein Lauf, kein Plan', async () => {
+    for (const known of [false, true]) {
+      ohm = await createOhm();
+      legacy(ohm.cfg);
+      const t = setup(ohm, { eosOptimizeEv: true, evCapacityWh: 75_000, evMaxChargeW: 11_000 }, {}, { plugged: true, socPct: 40 });
+      if (known) { // vorher sicher erkannt, dann hinter derselben Adresse getauscht
+        t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+      }
+      delete ohm.cfg.optimization.search;
+      const res = await t.sync.sync();
+      assert.equal(res.skipped, 'eos_unsupported');
+      await t.sync.syncEv();
+      assert.deepEqual(ohm.puts, []);
+      assert.equal(t.state.optimizer.eos.flavor, 'ohmrakel42-unclear');
+      const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } });
+      c.state.optimizer = t.state.optimizer;
+      t.ctx.state = c.state;
+      const pressed = await call(c, '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+      assert.equal(pressed.status, 409);
+      assert.deepEqual(ohm.puts, []);
+      assert.equal((await t.trigger.trigger('test')).ok, false);
+      assert.deepEqual(ohm.optimizeBodies, []);
+      ohm.solution = { id: 'optimization-genetic@1', generated_at: new Date().toISOString(), solution: { data: { [new Date().toISOString()]: {} } } };
+      assert.equal(await t.adapter.getOptimizationSolution(10), null, 'auch ein Plan mit fremder Kennung bleibt draußen');
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Knopf bei altem GENETIC-Merker: verrät die erste Antwort ein nicht eindeutiges EOS, hört er auf', async () => {
+    ohm = await createOhm();
+    legacy(ohm.cfg);
+    delete ohm.cfg.optimization.search;
+    const t = setup(ohm);
+    t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+    const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } });
+    c.state.optimizer = t.state.optimizer;
+    t.ctx.state = c.state;
+    const pressed = await call(c, '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+    assert.equal(pressed.status, 409);
+    // Die Geräteliste lehnt EOS ab (400). Die erste angenommene Anfrage verrät es, danach kommt keine mehr.
+    assert.deepEqual(ohm.puts.map((p) => p.section).filter((x) => !ohm.rejected.includes(x)), ['devices/max_batteries']);
+    assert.equal(ohm.puts.at(-1).section, 'devices/max_batteries');
+    assert.deepEqual(ohm.puts.filter((p) => p.section === 'ems/mode'), []);
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+  });
+
+  it('Web-Prozess übernimmt „nicht eindeutig“ und gibt es nach einem Wechsel wieder frei', () => {
+    const state = { optimizer: { eos: { flavor: 'upstream-genetic' } } };
+    applyRuntimeEosRun(state, { eosFlavor: 'ohmrakel42-unclear', eosOhm: null });
+    assert.equal(state.optimizer.eos.flavor, 'ohmrakel42-unclear');
+    applyRuntimeEosRun(state, { eosFlavor: null, eosOhm: null });
+    assert.equal(state.optimizer.eos.flavor, 'ohmrakel42-unclear', 'unbekannt ist keine Entwarnung');
+    applyRuntimeEosRun(state, { eosFlavor: 'upstream-genetic', eosOhm: null });
+    assert.equal(state.optimizer.eos.flavor, 'upstream-genetic');
   });
 });
 

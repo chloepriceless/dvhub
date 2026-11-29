@@ -365,8 +365,12 @@ export function applyRuntimeEosRun(state, snapshot) {
   // Anderes EOS hinter derselben Adresse: auch die geerbte Kennung ersetzen,
   // sonst verlangte der Web-Prozess weiter eine Freigabe, die es nie gibt. Ist
   // die Fassung im Runtime-Prozess noch unbekannt, bleibt sie vorsichtig stehen.
-  if (snapshot.eosFlavor && state.optimizer?.eos?.flavor === 'ohmrakel42' && snapshot.eosFlavor !== 'ohmrakel42') {
-    state.optimizer.eos = { ...state.optimizer.eos, flavor: snapshot.eosFlavor };
+  // „Nicht eindeutig“ gilt auch hier sofort: ohne Freigabe kein Plan.
+  const known = state.optimizer?.eos?.flavor;
+  if (snapshot.eosFlavor && snapshot.eosFlavor !== known
+    && (String(known).startsWith('ohmrakel42') || snapshot.eosFlavor === 'ohmrakel42-unclear')) {
+    state.optimizer = state.optimizer || {};
+    state.optimizer.eos = { ...(state.optimizer.eos || {}), flavor: snapshot.eosFlavor };
   }
   const run = snapshot.eosRun;
   if (!run || typeof run !== 'object') return newlyApproved;

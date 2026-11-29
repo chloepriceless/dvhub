@@ -20,6 +20,7 @@ test('EOS-Vertrag: Anfragen und Planauswertung wie vor der OHMRAKEL42-Übersetzu
       const before = baseline[variant].runs[name];
       assert.deepEqual(run.requests.map((r) => `${r.method} ${r.url}`), before.requests.map((r) => `${r.method} ${r.url}`), `${variant}/${name}: Pfade`);
       assert.deepEqual(run.requests, before.requests, `${variant}/${name}: Inhalte`);
+      assert.deepEqual(run.requests.filter((r) => /\/v1\/profile\/|grid_connection|\/optimization\/(interval_sec|horizon_hours|tail_horizon_hours|penalties|search|terminal_value|measurement_max_age)/.test(r.url)), [], `${variant}/${name}: kein OHM-Pfad`);
       assert.deepEqual(run.results, before.results, `${variant}/${name}: Auswertung`);
       assert.deepEqual(run.logs, before.logs, `${variant}/${name}: Protokoll`);
     }

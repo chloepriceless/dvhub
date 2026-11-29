@@ -28,7 +28,7 @@ import { resolveEosProxy } from './services/optimizer/eos-adapter.js';
 import { resolveEosMinSocPct } from './services/optimizer/eos-config-sync.js';
 import { eosPlanFeedInBasis, controlHorizonMode } from './services/optimizer/eos-forecast-bridge.js';
 import { eosSlowRunHint } from './services/optimizer/eos-run-hint.js';
-import { EOS_FLAVOR, isOhmrakel42Answer } from './services/optimizer/eos-capabilities.js';
+import { EOS_FLAVOR, EOS_OHM_UNCLEAR_REASON, isOhmrakel42Answer } from './services/optimizer/eos-capabilities.js';
 import { isOhmState, ohmNotice } from './services/optimizer/eos-ohmrakel.js';
 import { eosHorizonHint } from './services/optimizer/eos-horizon-hint.js';
 import { planControlFor } from './services/optimizer/eos-run-trigger.js';
@@ -7333,6 +7333,9 @@ export function createApiRoutes(ctx) {
         for (const [section, error] of Object.entries(r.errors || {})) results[section] = { ok: false, error };
         return json(res, r.ok ? 200 : 207, { ok: r.ok, results, ohmrakel42: true });
       };
+      // Nur ein Teil der OHM-Merkmale: in keiner Form schreiben.
+      const unclear = () => json(res, 409, { ok: false, error: 'eos_ohmrakel42_unclear', detail: EOS_OHM_UNCLEAR_REASON });
+      if (flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR) return unclear();
       if (isOhmState(state) || flavor === EOS_FLAVOR.OHMRAKEL42) return syncOhm();
       // Steht hinter der Adresse eines erkannten anderen EOS jetzt OHMRAKEL42,
       // verrät es schon die erste Antwort (EOS schickt seine ganze Config
@@ -7425,8 +7428,8 @@ export function createApiRoutes(ctx) {
       // EMS Mode: schalte automatische Optimierung scharf.
       results.ems_mode = await putEos('/ems/mode', 'OPTIMIZATION');
       if (ohmAnswered) {
-        await ctx.eosConfigSync?.detectFlavor?.({ fresh: true });
-        return syncOhm();
+        const now = await ctx.eosConfigSync?.detectFlavor?.({ fresh: true });
+        return now === EOS_FLAVOR.OHMRAKEL42_UNCLEAR ? unclear() : syncOhm();
       }
 
       const allOk = Object.values(results).every((r) => r && r.ok);

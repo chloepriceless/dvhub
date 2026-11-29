@@ -15,7 +15,7 @@ import { buildScheduleRules, insertOptimizerRules, optimizerSlotsToGridSetpoints
 import { createEosAdapter, resolveEosProxy } from './eos-adapter.js';
 import { createEosFirstPlanWatch, isFreshEosSolution } from './eos-first-plan.js';
 import { createEosRunTrigger, dvhubTriggersEosRuns } from './eos-run-trigger.js';
-import { fetchApprovedOhmPlan, isOhmState } from './eos-ohmrakel.js';
+import { fetchApprovedOhmPlan, isOhmLikeState, isOhmState } from './eos-ohmrakel.js';
 import { controlHorizonMode } from './eos-forecast-bridge.js';
 import { socDriftReplan, sparseEosCadence } from './eos-replan-triggers.js';
 import { buildEosOptimization, pickEmsIntervalSec } from './eos-config-sync.js';
@@ -867,7 +867,7 @@ export function createOptimizerService(ctx) {
           // Übernahme geprüft war. Er gilt auch dann weiter, wenn jetzt ein
           // Rücklesen scheitert: Seine Werte stimmten. Pläne ohne diesen
           // Vermerk (vor dem Umstieg gemerkt) können ungeprüft sein.
-          : (isOhmState(state) && lastEosPlan?.ohmVerified !== true
+          : (isOhmLikeState(state) && lastEosPlan?.ohmVerified !== true
             ? null
             : keepLastEosPlan(lastEosPlan, Date.now(), eosPlanKeepMs(cfg)));
         if (freshPlan && eosGridSetpoints) {

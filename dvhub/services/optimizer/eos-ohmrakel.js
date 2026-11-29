@@ -42,6 +42,9 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /** Läuft laut letzter Erkennung ein OHMRAKEL42? */
 export const isOhmState = (state) => state?.optimizer?.eos?.flavor === EOS_FLAVOR.OHMRAKEL42;
 
+/** Wie isOhmState, auch bei nicht eindeutiger Erkennung: ohne Freigabe gilt kein Plan. */
+export const isOhmLikeState = (state) => isOhmState(state) || state?.optimizer?.eos?.flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR;
+
 /** Stammt die Lösung bzw. der Plan laut eigener Kennung von OHMRAKEL42? */
 export function isOhmDocument(doc) {
   return /ohmrakel42/i.test(String(doc?.id ?? '')) || /ohmrakel42/i.test(String(doc?.comment ?? ''));
@@ -488,7 +491,7 @@ export function verifyOhmSolution(native, { expectation, soc = {}, startedAt, do
 
 /** Muss diese Antwort (Lösung oder Plan) freigegeben sein, bevor DVhub sie nutzt? */
 export function needsOhmApproval(doc, state) {
-  return isOhmState(state) || isOhmDocument(doc);
+  return isOhmLikeState(state) || isOhmDocument(doc);
 }
 
 /**

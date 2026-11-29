@@ -27,9 +27,12 @@ export const EOS_FLAVOR = Object.freeze({
   UPSTREAM_MAIN: 'upstream-main',
   UPSTREAM_GENETIC: 'upstream-genetic',
   OHMRAKEL42: 'ohmrakel42',
+  // Nur ein Teil der OHM-Merkmale: nichts schreiben, kein Lauf, kein Plan.
+  OHMRAKEL42_UNCLEAR: 'ohmrakel42-unclear',
   UNKNOWN: 'unknown',
 });
 
+export const EOS_OHM_UNCLEAR_REASON = 'EOS sieht nach OHMRAKEL42 aus, aber nicht alle Merkmale passen. DVhub schreibt nichts und übernimmt keinen Plan.';
 export const EOS_UNSUPPORTED_REASON = 'EOS-Version wird nicht mehr unterstützt — DVhub braucht EOS 0.4';
 
 // Frühester Ladestart am Fahrzeug (Gegenstück zu min_soc_deadline_datetime):
@@ -99,20 +102,28 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const hasKey = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
 
 /**
- * EOS mit OHMRAKEL42 (Branch ohmrakel42, geprüft an d3745ea0)? Die Planung
- * liegt direkt unter `optimization`, ein `search`-Block ersetzt GENETIC, und
- * der Netzanschluss ist ein eigener Abschnitt. Alle Merkmale müssen zusammen
- * auftreten und alle früheren Schlüssel fehlen — sonst bleibt es bei der
- * bisherigen Erkennung. `devices.batteries` kann bei einem frischen EOS leer
- * sein und zählt deshalb nicht.
+ * EOS mit OHMRAKEL42 (Branch ohmrakel42, geprüft an d3745ea0)? Erkannt wird es
+ * NUR an eigenen Merkmalen: dem `search`-Block, der Planung direkt unter
+ * `optimization` und dem Netzanschluss als eigenem Abschnitt. `search` mit
+ * diesen Schlüsseln und `grid_connection` gibt es weder in 0.4.0rc3 (525dad18)
+ * noch in unserem af0059e5 oder in main (c563043a). Alte Felder wie
+ * optimization.algorithm oder optimization.genetic.* zählen nicht: Unsere
+ * OHM-Version zeigt sie als veraltet weiter an. `devices.batteries` kann bei
+ * einem frischen EOS leer sein und zählt deshalb auch nicht.
+ * @returns {boolean|null} true = eindeutig, false = kein Merkmal von OHM,
+ *   null = nur ein Teil davon. Dann schreibt DVhub nichts: In GENETIC-Form
+ *   könnte es ein OHM treffen und umgekehrt.
  */
-function isOhmrakel42Config(optimization, devices) {
+function isOhmrakel42Config(optimization, devices, directMarketingFlag) {
   const search = optimization && optimization.search;
   const grid = devices && devices.grid_connection;
-  return ['interval_sec', 'horizon_hours', 'tail_horizon_hours', 'terminal_value_mode', 'penalties'].every((k) => hasKey(optimization, k))
-    && ['algorithm', 'genetic', 'genetic0', 'interval'].every((k) => !hasKey(optimization, k))
-    && ['effort', 'time_budget_seconds'].every((k) => hasKey(search, k))
-    && ['import_limit_w', 'export_limit_w', 'import_limit_penalty_eur_per_kwh'].every((k) => hasKey(grid, k));
+  const searchKeys = ['effort', 'time_budget_seconds'];
+  const gridKeys = ['import_limit_w', 'export_limit_w', 'import_limit_penalty_eur_per_kwh'];
+  if (![...searchKeys.map((k) => hasKey(search, k)), ...gridKeys.map((k) => hasKey(grid, k))].some(Boolean)) return false;
+  const complete = directMarketingFlag
+    && ['interval_sec', 'horizon_hours', 'tail_horizon_hours', 'terminal_value_mode', 'penalties'].every((k) => hasKey(optimization, k))
+    && searchKeys.every((k) => hasKey(search, k)) && gridKeys.every((k) => hasKey(grid, k));
+  return complete ? true : null;
 }
 
 /**
@@ -135,10 +146,12 @@ export function detectEosCapabilities(config, health = {}) {
   // `isObj` schließt Arrays aus, eine leere Abbildung bleibt also erkennbar.
   const deviceMap = DEVICE_SECTIONS.some((k) => isObj(devices && devices[k]));
 
-  const ohmrakel42 = isOhmrakel42Config(optimization, devices) && directMarketingFlag;
+  const ohmMatch = isOhmrakel42Config(optimization, devices, directMarketingFlag);
+  const ohmrakel42 = ohmMatch === true;
 
   let flavor = EOS_FLAVOR.UNKNOWN;
   if (ohmrakel42) flavor = EOS_FLAVOR.OHMRAKEL42;
+  else if (ohmMatch === null) flavor = EOS_FLAVOR.OHMRAKEL42_UNCLEAR;
   else if (directMarketingFlag && optimizationInterval) flavor = EOS_FLAVOR.UPSTREAM_DM;
   else if (geneticIntervalSec && !optimizationInterval) {
     flavor = (deviceMap || directMarketingFlag) ? EOS_FLAVOR.UPSTREAM_GENETIC : EOS_FLAVOR.UPSTREAM_MAIN;
@@ -157,7 +170,8 @@ export function detectEosCapabilities(config, health = {}) {
   // OHMRAKEL42 führt sie am Netzanschluss (devices.grid_connection).
   const gridImportLimit = ohmrakel42 || inverters.some((inv) => hasKey(inv, EOS_GRID_IMPORT_LIMIT_FIELD));
   // Fitness-Cache-Grenze (PR #1376) und feste Zeitzone (PR #1377), DV-EOS rc1.5.
-  const fitnessCacheLimit = hasKey(genetic, 'fitness_cache_max_entries');
+  // Reiner GENETIC-Wert: an OHMRAKEL42 nie senden, auch wenn es ihn anzeigt.
+  const fitnessCacheLimit = !ohmrakel42 && hasKey(genetic, 'fitness_cache_max_entries');
   const general = cfg && isObj(cfg.general) ? cfg.general : null;
   const timezoneOverride = hasKey(general, 'timezone_override');
   // SciPy-freie Eigenverbrauchstabelle als Schalter (PR #1378, DV-EOS rc1.6).
@@ -184,7 +198,7 @@ export function detectEosCapabilities(config, health = {}) {
     version: (isObj(health) && health.version) || null,
     reachable,
     supported,
-    reason: supported === false ? EOS_UNSUPPORTED_REASON : null,
+    reason: supported !== false ? null : ohmMatch === null ? EOS_OHM_UNCLEAR_REASON : EOS_UNSUPPORTED_REASON,
     inverterEfficiencyCurve,
     inverterConfigured: inverters.length > 0,
     gridImportLimit,
@@ -200,12 +214,13 @@ export function detectEosCapabilities(config, health = {}) {
 }
 
 /**
- * Verrät die Antwort auf einen PUT /v1/config/… ein OHMRAKEL42? EOS antwortet
- * darauf mit seiner ganzen Config. So fällt ein Wechsel hinter derselben
- * Adresse ohne zusätzliche Anfrage auf. Jede andere Antwort: false.
+ * Verrät die Antwort auf einen PUT /v1/config/… ein OHMRAKEL42, auch ein nicht
+ * eindeutiges? EOS antwortet darauf mit seiner ganzen Config. So fällt ein
+ * Wechsel hinter derselben Adresse ohne zusätzliche Anfrage auf. Danach wird
+ * immer neu erkannt. Jede andere Antwort: false.
  */
 export function isOhmrakel42Answer(data) {
-  return isObj(data) && detectEosCapabilities(data).flavor === EOS_FLAVOR.OHMRAKEL42;
+  return isObj(data) && [EOS_FLAVOR.OHMRAKEL42, EOS_FLAVOR.OHMRAKEL42_UNCLEAR].includes(detectEosCapabilities(data).flavor);
 }
 
 /**
@@ -215,7 +230,7 @@ export function isOhmrakel42Answer(data) {
  * @returns {{evChargeStart:boolean, evSocValue:boolean}|null}
  */
 export function ohmEvFieldsInAnswer(data) {
-  if (!isOhmrakel42Answer(data)) return null;
+  if (!isObj(data) || detectEosCapabilities(data).flavor !== EOS_FLAVOR.OHMRAKEL42) return null;
   const devices = [data.devices.batteries, data.devices.electric_vehicles].flatMap((d) => (isObj(d) ? Object.values(d) : []));
   if (!devices.length) return null;
   const { evChargeStart, evSocValue } = detectEosCapabilities(data);
