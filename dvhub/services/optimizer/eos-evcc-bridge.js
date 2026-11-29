@@ -1843,8 +1843,11 @@ export function createEosEvccBridge(deps) {
     const p = boxMax.get(key);
     const e = owned.get(key);
     // Nie mehr als DVhubs eigener Ladebefehl, sonst nie mehr als die
-    // eingestellte Höchstleistung (wie im normalen Takt).
-    const ownA = e?.cmd === 'charge' && Number(e.currentA) >= NORM_MIN_A ? Number(e.currentA) : bc.maxCurrentA;
+    // eingestellte Höchstleistung (wie im normalen Takt). Liegt die unter dem
+    // Mindeststrom (nur einphasig), gilt hier allein die Grenze — ein kleinerer
+    // Strom würde abgelehnt; ob die Box stoppt, entscheidet der normale Takt.
+    const configuredA = bc.maxCurrentA >= Math.max(NORM_MIN_A, bc.minCurrentA) ? bc.maxCurrentA : Infinity;
+    const ownA = e?.cmd === 'charge' && Number(e.currentA) >= NORM_MIN_A ? Number(e.currentA) : configuredA;
     const amps = Math.min(lim.amps, ownA);
     let res;
     let stopped = lim.amps === 0;

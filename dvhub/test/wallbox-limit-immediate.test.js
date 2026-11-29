@@ -379,6 +379,16 @@ describe('sofort, Höchstleistung der Einstellung', () => {
     });
   });
 
+  test('evcc: Liegt die Höchstleistung unter dem Mindeststrom, gilt sofort die Grenze', async () => {
+    const evcc = await evccServer([{ mode: 'now', minCurrent: 10, phasesConfigured: 1 }]);
+    evcc.fail = (cmd) => (/^maxcurrent\/1\/[0-9](\.\d+)?$/.test(cmd) ? 'reject' : null); // unter 10 A lehnt evcc ab
+    await withRig({ evcc, enabled: true, opt: { evPhases: 1, evMinCurrentA: 10, evOnePhaseMaxCurrentA: 8 } }, async (r) => {
+      r.s.cap = 3000; // einphasig 13 A
+      await r.bridge.limitsChanged();
+      assert.equal(evcc.amps(), 13);
+    });
+  });
+
   test('goe: ohne eigene Höchstleistung gilt weiter nur die Grenze', async () => {
     await withRig({ device: 'goe', enabled: true }, async (r) => {
       r.dev.handSet(16);
