@@ -18,14 +18,9 @@ export function forecastSolarLocation(cfg) {
   return { lat, lon };
 }
 
-/** kWp für Forecast.Solar: forecast.pv.totalKwp, sonst Summe pvPlants, plus PV am zweiten Sungrow-WR (Punkt 5). */
+/** kWp für Forecast.Solar: Größe der ganzen Anlage, beide WR genau einmal (effective-pv.js). */
 export function forecastSolarKwp(cfg) {
-  const pv = cfg?.forecast?.pv || {};
-  let kwp = pv.totalKwp;
-  if (!kwp && Array.isArray(cfg?.userEnergyPricing?.pvPlants)) {
-    kwp = cfg.userEnergyPricing.pvPlants.reduce((sum, p) => sum + (p.kwp || 0), 0);
-  }
-  return effectivePvKwp(cfg, kwp);
+  return effectivePvKwp(cfg);
 }
 
 /**
@@ -42,7 +37,7 @@ export function resolveForecastSolarParams(cfg) {
   if (!loc) return null;
   const { lat, lon } = loc;
 
-  // kWp: forecast.pv.totalKwp -> sum of pvPlants, plus PV am zweiten Sungrow-WR (Punkt 5)
+  // kWp: Größe der ganzen Anlage (effective-pv.js)
   const kwp = forecastSolarKwp(cfg);
   if (!kwp) return null;
 

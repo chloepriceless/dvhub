@@ -57,6 +57,7 @@ test('Strings vor pvPlants-Geometrie', async () => {
 });
 
 test('ohne Stufe „detailed“ bleibt es bei pvPlants bzw. den Einzelfeldern', async () => {
-  const body = await inlineBody({ configLevel: 'standard', strings, totalKwp: 12, tiltDeg: 30, azimuthDeg: 160 });
-  assert.deepEqual(body.strings, [{ slope: 30, orientation: 160, power_kw: 12 }]);
+  // totalKwp wie nach dem Laden: DVhub bildet es immer aus den Strings (migratePvTotalKwp).
+  const body = await inlineBody({ configLevel: 'standard', strings, totalKwp: 24.5, tiltDeg: 30, azimuthDeg: 160 });
+  assert.deepEqual(body.strings, [{ slope: 30, orientation: 160, power_kw: 24.5 }]);
 });

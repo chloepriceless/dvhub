@@ -11,7 +11,6 @@ const twoWr = {
 
 test('effectivePvKwp: totalKwp + PV des zweiten WR (Feldbox 12,32 + 11,88 = 24,2)', () => {
   assert.equal(effectivePvKwp(twoWr), 24.2);
-  assert.equal(effectivePvKwp(twoWr, 12.32), 24.2);   // Aufrufer gibt Basis vor
   assert.equal(secondInverterPvKwp(twoWr), 11.88);
 });
 
@@ -23,9 +22,11 @@ test('effectivePvKwp: ohne zweiten WR nur die Basis', () => {
   assert.equal(effectivePvKwp({ manufacturer: 'sungrow', forecast: { pv: { totalKwp: 10 } }, sungrow: { secondInverter: { host: '', pvKwp: 5 } } }), 10);
 });
 
-test('effectivePvKwp: Basis aus pvPlants-Summe, wenn totalKwp fehlt', () => {
-  const cfg = { manufacturer: 'sungrow', forecast: { pv: {} }, userEnergyPricing: { pvPlants: [{ kwp: 6 }, { kwp: 6.32 }] }, sungrow: { secondInverter: { host: 'x', pvKwp: 11.88 } } };
+test('effectivePvKwp: pvPlants-Summe ist schon die ganze Anlage, wenn totalKwp fehlt (M34: 24,2 statt 36,08)', () => {
+  const cfg = { manufacturer: 'sungrow', forecast: { pv: {} }, userEnergyPricing: { pvPlants: [{ kwp: 12.32 }, { kwp: 11.88 }] }, sungrow: { secondInverter: { host: 'x', pvKwp: 11.88 } } };
   assert.equal(effectivePvKwp(cfg), 24.2);
+  // Ganz ohne Größe bleibt es beim zweiten WR.
+  assert.equal(effectivePvKwp({ ...cfg, userEnergyPricing: { pvPlants: [] } }), 11.88);
   // Keine Basis und kein Slave → null.
   assert.equal(effectivePvKwp({ forecast: { pv: {} } }), null);
 });
@@ -49,7 +50,6 @@ const twoWrDetailed = {
 test('effectivePvKwp: detaillierte Strings decken BEIDE WR → Zweit-WR NICHT addieren (24,2 statt 36,08)', () => {
   assert.equal(stringsCoverWholePlant(twoWrDetailed), true);
   assert.equal(effectivePvKwp(twoWrDetailed), 24.2);        // Basis aus String-Summe
-  assert.equal(effectivePvKwp(twoWrDetailed, 24.2), 24.2);  // Aufrufer reicht totalKwp als Basis durch
 });
 
 test('effectivePvKwp: simple/kein strings → Zweit-WR wie bisher addieren (12,32 + 11,88 = 24,2)', () => {
@@ -60,12 +60,12 @@ test('effectivePvKwp: simple/kein strings → Zweit-WR wie bisher addieren (12,3
   };
   assert.equal(stringsCoverWholePlant(simple), false);
   assert.equal(effectivePvKwp(simple), 24.2);
-  assert.equal(effectivePvKwp(simple, 12.32), 24.2);
 });
 
-test('stringsCoverWholePlant: nur bei detailed UND nicht-leerem strings-Array', () => {
+test('stringsCoverWholePlant: Strings mit kWp, egal welcher configLevel (M34)', () => {
   assert.equal(stringsCoverWholePlant({ forecast: { pv: { configLevel: 'detailed', strings: [] } } }), false);
-  assert.equal(stringsCoverWholePlant({ forecast: { pv: { configLevel: 'simple', strings: [{ kwp: 5 }] } } }), false);
+  assert.equal(stringsCoverWholePlant({ forecast: { pv: { configLevel: 'detailed', strings: [{ kwp: 0 }] } } }), false);
+  assert.equal(stringsCoverWholePlant({ forecast: { pv: { configLevel: 'simple', strings: [{ kwp: 5 }] } } }), true);
   assert.equal(stringsCoverWholePlant({ forecast: { pv: { configLevel: 'standard' } } }), false);
   assert.equal(stringsCoverWholePlant({ forecast: { pv: {} } }), false);
 });

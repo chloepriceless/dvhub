@@ -17,45 +17,32 @@ export function secondInverterPvKwp(cfg) {
 }
 
 /**
- * Beschreiben die konfigurierten Strings bereits die GANZE Anlage (beide WR)?
+ * Beschreiben die eingetragenen Strings bereits die GANZE Anlage (beide WR)?
  *
- * M13 (Feld 16.11.): Im Detail-Modus (forecast.pv.configLevel === 'detailed' mit nicht-leerem
- * forecast.pv.strings) sind die Strings über BEIDE WR erfasst — totalKwp = String-Summe (von
+ * M13 (Feld 16.11.): Die Strings sind über BEIDE WR erfasst — totalKwp = String-Summe (von
  * migratePvTotalKwp synchron gehalten). Dann darf sungrow.secondInverter.pvKwp NICHT zusätzlich
  * addiert werden, sonst zählt der zweite WR doppelt (z. B. 24,2 + 11,88 = 36,08 statt 24,2).
- * Ohne Strings (simple/standard) beschreibt totalKwp nur den Master-WR → Zweit-WR addieren.
+ * M34 (Christin 29.11.2026, „überall korrigieren“): Das gilt bei jedem configLevel, denn auch
+ * totalKwp wird immer aus den Strings gebildet. Ohne Strings mit kWp beschreibt totalKwp nur
+ * den Master-WR → Zweit-WR addieren.
  */
 export function stringsCoverWholePlant(cfg) {
-  const pv = cfg?.forecast?.pv || {};
-  return pv.configLevel === 'detailed' && Array.isArray(pv.strings) && pv.strings.length > 0;
+  return stringsKwp(cfg?.forecast?.pv) > 0;
 }
 
 /**
- * Effektive PV-Gesamtgröße (kWp) = Basis + PV des zweiten WR. baseKwp: schon berechnete Basis des Aufrufers
- * (z. B. totalKwp oder pvPlants-Summe); fehlt sie, leitet die Funktion sie aus forecast.pv ab.
- *
- * M13: Decken die Strings die ganze Anlage (beide WR) ab, ist die Basis die String-Summe und der
- * zweite WR wird NICHT addiert — unabhängig davon, ob der Aufrufer totalKwp als Basis durchreicht.
+ * Effektive PV-Gesamtgröße (kWp) für Prognose und Anzeige, auf zwei Stellen gerundet. Reihenfolge:
+ *   1. plantSizeKwp(): Strings (beide WR) oder totalKwp plus zweiter WR.
+ *   2. Summe der PV-Anlagen (userEnergyPricing.pvPlants). Sie beschreiben schon die ganze Anlage, der
+ *      zweite WR kommt nicht noch einmal dazu (M34: 24,2 statt 36,08).
+ *   3. Nur der zweite WR, wenn sonst nichts eingetragen ist (wie bisher).
  */
-export function effectivePvKwp(cfg, baseKwp = null) {
-  const pv = cfg?.forecast?.pv || {};
-  const wholePlant = stringsCoverWholePlant(cfg);
-  let base = Number(baseKwp);
-  if (!(Number.isFinite(base) && base > 0)) {
-    if (wholePlant) {
-      // Detail-Modus: Basis = String-Summe (ganze Anlage, beide WR).
-      base = pv.strings.reduce((s, x) => s + (Number(x?.kwp) || 0), 0);
-    } else {
-      base = Number(pv.totalKwp);
-      if (!(Number.isFinite(base) && base > 0) && Array.isArray(pv.strings)) base = pv.strings.reduce((s, x) => s + (Number(x?.kwp) || 0), 0);
-      if (!(Number.isFinite(base) && base > 0) && Array.isArray(cfg?.userEnergyPricing?.pvPlants)) base = cfg.userEnergyPricing.pvPlants.reduce((s, p) => s + (Number(p?.kwp) || 0), 0);
-    }
-  }
-  base = Number.isFinite(base) && base > 0 ? base : 0;
-  // Zweit-WR nur addieren, wenn die Strings NICHT schon beide WR abdecken.
-  const second = wholePlant ? 0 : secondInverterPvKwp(cfg);
-  const total = Math.round((base + second) * 100) / 100;
-  return total > 0 ? total : null;
+export function effectivePvKwp(cfg) {
+  const plants = cfg?.userEnergyPricing?.pvPlants;
+  const total = plantSizeKwp(cfg)
+    || (Array.isArray(plants) ? plants.reduce((sum, p) => sum + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0) : 0)
+    || secondInverterPvKwp(cfg);
+  return total > 0 ? Math.round(total * 100) / 100 : null;
 }
 
 /**

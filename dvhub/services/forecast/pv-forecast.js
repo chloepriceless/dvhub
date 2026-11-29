@@ -79,8 +79,8 @@ export function buildPvlibInput(cfg) {
     };
   }
 
-  // Punkt 5: PV am zweiten Sungrow-WR zur Gesamtgröße dazuzählen (simple/standard nutzen totalKwp).
-  const effKwp = effectivePvKwp(cfg, pv.totalKwp) ?? pv.totalKwp;
+  // simple/standard: Größe der ganzen Anlage, beide Sungrow-WR genau einmal (effective-pv.js).
+  const effKwp = effectivePvKwp(cfg) ?? pv.totalKwp;
   if (level === 'standard') {
     // Standard mode: use configured tilt and azimuth
     return {

@@ -223,7 +223,7 @@ export function resolvePlants(cfg) {
   // Legacy single-string fallback: cfg.forecast.pv.totalKwp/tiltDeg/azimuthDeg (+ PV zweiter WR, Punkt 5).
   if (plants.length === 0 && Number(fc.pv?.totalKwp) > 0) {
     plants.push({
-      kwp: effectivePvKwp(cfg, Number(fc.pv.totalKwp)),
+      kwp: effectivePvKwp(cfg),
       tiltDeg: Number(fc.pv.tiltDeg ?? 35),
       azimuthDeg: Number(fc.pv.azimuthDeg ?? 180)
     });
