@@ -30,6 +30,7 @@ import { vollastViertelstunden, extensionFromVollast } from './eeg-extension.js'
 // Sweep package 6: shared 2-decimal rounding helper (was a local round2 duplicate).
 import { round2 } from './server-utils.js';
 import { finiteOrNull } from './util.js';
+import { controlPlantsKwp, premiumKwpOf, premiumPlantsKwp, visiblePlants } from './services/forecast/effective-pv.js';
 // WS3 (2026-05-30): PVGIS-derived monthly expected production (real array
 // geometry) replaces the crude static monthly-distribution estimate.
 import { readCachedPvgisMonthly } from './pvgis-expected-production.js';
@@ -1022,7 +1023,7 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
   const missingMonths = new Set();
 
   for (const plant of plants) {
-    const kwp = Number(plant?.kwp);
+    const kwp = Number(premiumKwpOf(plant));
     const commissionedAt = typeof plant?.commissionedAt === 'string' ? plant.commissionedAt : '';
     if (!Number.isFinite(kwp) || kwp <= 0) continue;
     // Fehlt der Monat, kommt null: Number(null) wäre ein AW von 0 ct.
@@ -1056,14 +1057,16 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
   };
 }
 
+// Anzeige (Volllaststunden, Ertrag ohne PVGIS): ohne eingetragene Größe nichts erfinden.
 function summarizeConfiguredPvCapacity(pvPlants) {
-  const plants = Array.isArray(pvPlants) ? pvPlants : [];
-  const configuredPvCapacityKwp = round2(plants.reduce((sum, plant) => {
-    const kwp = Number(plant?.kwp);
-    if (!Number.isFinite(kwp) || kwp <= 0) return sum;
-    return sum + kwp;
-  }, 0));
+  const configuredPvCapacityKwp = round2(controlPlantsKwp(visiblePlants(pvPlants)));
   return configuredPvCapacityKwp > 0 ? configuredPvCapacityKwp : null;
+}
+
+// §51 gilt wie die Marktprämie für die bestätigte Größe.
+function summarizePremiumCapacity(pvPlants) {
+  const kwp = round2(premiumPlantsKwp(pvPlants));
+  return kwp > 0 ? kwp : null;
 }
 
 function resolveMarketValueMode(pricingConfig) {
@@ -1766,7 +1769,7 @@ export function createHistoryRuntime({
       let weightedCt = 0;
       let resolved = 0;
       for (const plant of plants) {
-        const kwp = Number(plant?.kwp);
+        const kwp = Number(premiumKwpOf(plant));
         if (!Number.isFinite(kwp) || kwp <= 0) continue;
         const ctFull = avSummary.getApplicableValueCtKwh({ commissionedAt: plant.commissionedAt, kwp, feedType: 'full' });
         const ctPartial = avSummary.getApplicableValueCtKwh({ commissionedAt: plant.commissionedAt, kwp, feedType: 'partial' });
@@ -1803,7 +1806,7 @@ export function createHistoryRuntime({
     })();
     const negPriceRule = getEegNegativePriceRule({
       commissionedAt: earliestCommissionedAt,
-      kwp: summarizeConfiguredPvCapacity(pricingConfig?.pvPlants)
+      kwp: summarizePremiumCapacity(pricingConfig?.pvPlants)
     });
 
     const solarMarketValueSummary = solarMarketValues || getSolarMarketValueSummary({
@@ -3068,7 +3071,7 @@ export function createHistoryRuntime({
   function mispelNegPriceRule() {
     const plants = getPricingConfig()?.pvPlants;
     const dates = (Array.isArray(plants) ? plants : []).map((p) => (typeof p?.commissionedAt === 'string' ? p.commissionedAt : '')).filter(Boolean).sort();
-    return getEegNegativePriceRule({ commissionedAt: dates[0], kwp: summarizeConfiguredPvCapacity(plants) });
+    return getEegNegativePriceRule({ commissionedAt: dates[0], kwp: summarizePremiumCapacity(plants) });
   }
 
   function markAwZero(slots, rule, streak) {
@@ -3133,7 +3136,8 @@ export function createHistoryRuntime({
     const fc = Number(getForecastConfig()?.pv?.totalKwp);
     if (Number.isFinite(fc) && fc > 0) return fc;
     const plants = getPricingConfig()?.pvPlants;
-    const sum = Array.isArray(plants) ? plants.reduce((a, p) => a + (Number(p?.kwp) || 0), 0) : 0;
+    // Nur feste Anlagen: Eine Verknüpfung allein ändert die MiSpeL-Größe nicht (Entwurf 14.2).
+    const sum = controlPlantsKwp(Array.isArray(plants) ? plants.filter((p) => p?.kwpSource !== 'plant') : []);
     return sum > 0 ? sum : null;
   }
 

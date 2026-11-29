@@ -16,6 +16,7 @@
 // wird NICHT gesendet), Frequenz nur 45–55 Hz (sonst weggelassen).
 
 import { freshGridVoltage, GRID_VOLTAGE_MAX_AGE_MS } from '../grid-voltage.js';
+import { basePlantsKwp } from '../forecast/effective-pv.js';
 
 export const ORTSNETZ_API_URL = 'https://www.ortsnetz-auslastung.de/v1/measurements';
 export const ORTSNETZ_INTERVAL_MS = 5 * 60_000;
@@ -86,8 +87,8 @@ export function createOrtsnetz(ctx, deps = {}) {
       const s = ctx.licenseService?.getState?.();
       if (isNum(s?.system_kwp) && s.system_kwp > 0) return Number(s.system_kwp);
     } catch { /* optional */ }
-    const plants = cfgOf().userEnergyPricing?.pvPlants;
-    const sum = Array.isArray(plants) ? plants.reduce((a, p) => a + (Number(p?.kwp) || 0), 0) : 0;
+    // Wie die Lizenzgröße darüber (basePlantsKwp).
+    const sum = basePlantsKwp(cfgOf().userEnergyPricing?.pvPlants);
     return sum > 0 ? sum : null;
   }
 

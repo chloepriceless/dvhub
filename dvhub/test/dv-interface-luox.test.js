@@ -309,3 +309,59 @@ test('Modbus Plexlog: unbekannter Wert → Meldung + Systemwarnung; Ein über Ad
     assert.ok(events.some((e) => e[0] === 'clearForcedOff' && e[1] === 'fc16_addr0_00ff'));
   });
 });
+
+// ── Verknüpfte PV-Anlage (M34, C3) ───────────────────────────────────────────
+const { pvConfig, ZWEITER_WR } = await import('./helpers/pv-plant-config.js');
+const luoxCfg = (o = {}) => ({ ...pvConfig({ ...o }), controlWrite: { dvFeedInLimitW: { enabled: true } } });
+
+test('LUOX: ohne Verknüpfung 0 W, verknüpft die aktuelle Größe, ein fester Wert hat Vorrang', () => {
+  assert.equal(luoxReferencePowerW(luoxCfg()), 0);
+  assert.equal(luoxReferencePowerW(luoxCfg({ confirmedKwp: 24.2 })), 24200);
+  assert.equal(luoxReferencePowerW(luoxCfg({ totalKwp: 12.32, confirmedKwp: 24.2, extra: ZWEITER_WR })), 24200);
+  assert.equal(luoxReferencePowerW(luoxCfg({ totalKwp: 30, confirmedKwp: 24.2 })), 30000, 'offene Zubau-Frage: aktuelle Größe');
+  assert.equal(luoxReferencePowerW(luoxCfg({ totalKwp: null, confirmedKwp: 12, last: { lastSizeKwp: 30, lastBaseKwp: 30 } })), 30000, 'Größe gelöscht: zuletzt eingetragene');
+  const fest = { kwp: 20, commissionedAt: '2023-03-01' };
+  assert.equal(luoxReferencePowerW(luoxCfg({ confirmedKwp: 24.2, pvPlants: [fest] })), 24200, 'alte feste Anlage zählt nicht dazu');
+  assert.equal(luoxReferencePowerW(luoxCfg({ pvPlants: [fest] })), 20000, 'feste Anlagen wie bisher');
+  assert.equal(luoxReferencePowerW({ ...luoxCfg({ confirmedKwp: 24.2 }), dvInterface: { luox: { referencePowerW: 39000 } } }), 39000);
+});
+
+function luoxRig(first) {
+  let cfg = first;
+  let t = 1_000_000;
+  const calls = [];
+  const state = { ctrl: { forcedOff: false, offUntil: 0 } };
+  const c = createDvLimitController({
+    state, getCfg: () => cfg, now: () => t,
+    setForcedOff: (reason, opts) => { calls.push(['off', reason]); state.ctrl.forcedOff = true; state.ctrl.offUntil = opts.until; },
+    clearForcedOff: () => { calls.push(['on']); state.ctrl.forcedOff = false; },
+    applyDvFeedInLimit: async (w) => { calls.push(['limit', w]); }
+  });
+  return { c, state, calls, save: (next) => { cfg = next; }, advance: (ms) => { t += ms; } };
+}
+
+for (const neu of [36.08, 30, 12]) {
+  test(`LUOX: Speichern (24,2 → ${neu} kWp) ändert eine laufende Teilvorgabe nicht, erst der nächste Befehl`, async () => {
+    const { c, state, calls, save, advance } = luoxRig(luoxCfg({ confirmedKwp: 24.2 }));
+    c.watchdogRefresh();
+    assert.equal((await c.setDvLimitPct(50, 'r50')).limitW, 12100);
+    await new Promise((r) => setImmediate(r));
+    const vorher = calls.length;
+    save(luoxCfg({ totalKwp: neu, confirmedKwp: 24.2 }));
+    for (let i = 0; i < 3; i++) { advance(60_000); c.watchdogRefresh(); c.expireIfNeeded(); await new Promise((r) => setImmediate(r)); }
+    assert.equal(calls.length, vorher, 'kein neuer Schreibvorgang durch Speichern oder Watchdog');
+    assert.equal(state.ctrl.dvLimitPct, 50);
+    assert.equal((await c.setDvLimitPct(50, 'neuer Befehl')).limitW, Math.round(neu * 500));
+  });
+}
+
+test('LUOX: „aus, weil die Referenz fehlt“ bleibt nach dem Verknüpfen aus, bis ein neuer Befehl kommt', async () => {
+  const { c, state, calls, save, advance } = luoxRig(luoxCfg());
+  c.watchdogRefresh();
+  assert.equal(c.setDvLimitPct(50, 'r50').fallback, true);
+  save(luoxCfg({ confirmedKwp: 24.2 }));
+  for (let i = 0; i < 3; i++) { advance(60_000); c.watchdogRefresh(); c.expireIfNeeded(); await new Promise((r) => setImmediate(r)); }
+  assert.equal(state.ctrl.forcedOff, true);
+  assert.equal(calls.some((x) => x[0] === 'limit' || x[0] === 'on'), false);
+  assert.equal((await c.setDvLimitPct(50, 'neuer Befehl')).limitW, 12100);
+});

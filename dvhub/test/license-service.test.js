@@ -1597,3 +1597,66 @@ test('under-report: ohne Messung oder ohne eingetragene kWp kein Plausibilitäts
   svc.updatePlantExceedsLicense(52400);
   assert.equal(svc.getState().pv_peak_implausible, false);
 });
+
+// ── Verknüpfte PV-Anlage (M34, C3): Grundlage der Lizenz ─────────────────────
+const { pvConfig, ZWEITER_WR } = await import('./helpers/pv-plant-config.js');
+function lizenzMit(maxKwp, start) {
+  const { ctx, privateKey } = capSetup();
+  let cfg = { licensing: { keygenAccount: 'test1' }, ...start };
+  ctx.getCfg = () => cfg;
+  writeCapacityState(ctx._appDir, {
+    signedKey: mintSignedKey(privateKey, { license: { id: 'lic-1' } }),
+    machineFile: mintMachineFile(privateKey, 'fp', null, 'lic-1', { maxKwp })
+  });
+  const svc = createLicenseService(ctx);
+  svc.loadStateFromDisk();
+  return { svc, speichern: (next) => { cfg = { licensing: cfg.licensing, ...next }; } };
+}
+const stand = (svc) => [svc.getState().system_kwp, svc.isProActive(), svc.isSupportEligible()];
+
+test('capacity (M34): ein Datum allein ändert die Lizenzgröße nicht (zweiter WR ohne Dachflächen: 12,32)', () => {
+  const ohne = { totalKwp: 12.32, extra: ZWEITER_WR };
+  const { svc, speichern } = lizenzMit(20, pvConfig(ohne));
+  assert.deepEqual(stand(svc), [12.32, true, true]);
+  speichern(pvConfig({ ...ohne, confirmedKwp: 24.2 }));
+  assert.deepEqual(stand(svc), [12.32, true, true]);
+});
+
+test('capacity (M34): nach einer festen Anlage zählt die ganze Anlage, die alte kommt nicht dazu', () => {
+  const fest = { kwp: 24.2, commissionedAt: '2023-03-01' };
+  const { svc, speichern } = lizenzMit(24, pvConfig({ totalKwp: 12.32, pvPlants: [fest], extra: ZWEITER_WR }));
+  assert.deepEqual(stand(svc), [24.2, true, true]);
+  speichern(pvConfig({ totalKwp: 12.32, pvPlants: [fest], confirmedKwp: 24.2, extra: ZWEITER_WR }));
+  assert.deepEqual(stand(svc), [24.2, true, true], 'nicht 12,32 (Lizenz umgangen) und nicht 48,4 (doppelt)');
+});
+
+test('capacity (M34): Dachflächen 12,32 + 11,88 und zweiter WR ergeben mit und ohne Datum 24,2, nie 36,08', () => {
+  const dach = { ...ZWEITER_WR, forecast: { pv: { strings: [{ kwp: 12.32 }, { kwp: 11.88 }] } } };
+  const { svc, speichern } = lizenzMit(24, pvConfig({ extra: dach }));
+  assert.deepEqual(stand(svc), [24.2, true, true]);
+  speichern(pvConfig({ confirmedKwp: 24.2, extra: dach }));
+  assert.deepEqual(stand(svc), [24.2, true, true]);
+});
+
+test('capacity (M34): nur volle kWp, 24,996 passt verknüpft und unverknüpft in 24 kWp, 25 nicht', () => {
+  const { svc, speichern } = lizenzMit(24, pvConfig({ totalKwp: 24.996 }));
+  assert.deepEqual(stand(svc), [24.996, true, true]);
+  speichern(pvConfig({ totalKwp: 24.996, confirmedKwp: 24.996 }));
+  assert.deepEqual(stand(svc), [24.996, true, true]);
+  speichern(pvConfig({ totalKwp: 25, confirmedKwp: 24.996 }));
+  assert.deepEqual(stand(svc), [25, false, true]);
+});
+
+test('capacity (M34): offene Zubau-Frage zählt sofort, Löschen umgeht die Grenze nicht, der Support bleibt', () => {
+  const { svc, speichern } = lizenzMit(24, pvConfig({ totalKwp: 12, confirmedKwp: 12 }));
+  assert.deepEqual(stand(svc), [12, true, true]);
+  speichern(pvConfig({ totalKwp: 30, confirmedKwp: 12 }));
+  assert.deepEqual(stand(svc), [30, false, true]);
+  speichern(pvConfig({ totalKwp: null, confirmedKwp: 12, last: { lastSizeKwp: 30, lastBaseKwp: 30 } }));
+  assert.deepEqual(stand(svc), [30, false, true]);
+});
+
+test('capacity (M34): nie verknüpft und keine Größe bleibt wie bisher (0, Pro aktiv)', () => {
+  const { svc } = lizenzMit(24, pvConfig({ totalKwp: null }));
+  assert.deepEqual(stand(svc), [0, true, true]);
+});

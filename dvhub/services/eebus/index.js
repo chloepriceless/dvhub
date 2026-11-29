@@ -27,6 +27,7 @@ import { createLimitStateMachine } from './limit-state.js';
 import { readApplianceId } from '../support-tunnel.js';
 import { isReadOnlyMode, noteBlockedWrite } from '../../read-only-guard.js';
 import { meterImport } from '../import-limit/core.js';
+import { controlPlantsKwp } from '../forecast/effective-pv.js';
 
 export const EEBUS_DEFAULT_PORT = 4712;
 const RESTART_DELAYS_MS = [5_000, 10_000, 30_000, 60_000];
@@ -494,8 +495,7 @@ export function createEebusService(ctx, deps = {}) {
   }
 
   function defaultProductionNominal() {
-    const plants = Array.isArray(getCfg()?.userEnergyPricing?.pvPlants) ? getCfg().userEnergyPricing.pvPlants : [];
-    const kwp = plants.reduce((s, p) => s + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
+    const kwp = controlPlantsKwp(getCfg()?.userEnergyPricing?.pvPlants);
     return kwp > 0 ? Math.round(kwp * 1000) : 30_000;
   }
 

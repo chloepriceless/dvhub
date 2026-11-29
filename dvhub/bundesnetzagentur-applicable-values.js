@@ -30,6 +30,7 @@ import crypto from 'node:crypto';
 // shared sign-aware helper is behavior-equivalent to the previous plain Math.round body.
 import { round2 as sharedRound2 } from './server-utils.js';
 import { outboundFetch } from './services/outbound-fetch.js';
+import { premiumKwpOf } from './services/forecast/effective-pv.js';
 const round2 = (value) => sharedRound2(value, { nullOnInvalid: true });
 
 const BUNDESNETZAGENTUR_BASE_URL = 'https://www.bundesnetzagentur.de';
@@ -280,7 +281,7 @@ function monthKeys(referenceData) {
  */
 export function applicableValuesNeeded(cfg) {
   const plants = cfg?.userEnergyPricing?.pvPlants;
-  return Array.isArray(plants) && plants.some((plant) => Number(plant?.kwp) > 0
+  return Array.isArray(plants) && plants.some((plant) => Number(premiumKwpOf(plant)) > 0
     && /^\d{4}-\d{2}/.test(String(plant?.commissionedAt || '')));
 }
 
@@ -333,7 +334,7 @@ function buildApplicableValueSummary(referenceData, { year, pvPlants = [], feedT
   for (const plant of Array.isArray(pvPlants) ? pvPlants : []) {
     const monthKey = typeof plant?.commissionedAt === 'string' ? plant.commissionedAt.slice(0, 7) : '';
     if (!/^\d{4}-\d{2}$/.test(monthKey) || monthKey in applicableValueCtKwhByMonth) continue;
-    const ctKwh = selectApplicableValueCtKwh(referenceData, { ...plant, feedType });
+    const ctKwh = selectApplicableValueCtKwh(referenceData, { ...plant, kwp: premiumKwpOf(plant), feedType });
     if (Number.isFinite(ctKwh)) applicableValueCtKwhByMonth[monthKey] = ctKwh;
   }
   if (Object.keys(applicableValueCtKwhByMonth).length === 0) {

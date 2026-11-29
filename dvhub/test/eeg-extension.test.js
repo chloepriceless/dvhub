@@ -208,3 +208,27 @@ test('countNegativeQuarterSlots: one row = one quarter-hour regardless of resolu
   const out = countNegativeQuarterSlots(rows);
   assert.equal(out.count, 2);
 });
+
+test('GET /api/eeg/extension (M34): neues Datum gilt sofort, ohne Änderung kommt der gemerkte Stand', async () => {
+  const ctx = makeCtx({ pvPlants: [] });
+  let pvPlants = [];
+  const cfg = ctx.getCfg();
+  ctx.getCfg = () => ({ ...cfg, userEnergyPricing: { ...(cfg.userEnergyPricing || {}), pvPlants } });
+  const routes = createApiRoutes(ctx);
+  const abruf = async () => {
+    const res = mockRes();
+    await routes.handleRequest({ method: 'GET', url: '/api/eeg/extension', headers: { host: 'dvhub.test' }, socket: { remoteAddress: '192.168.1.5' } }, res, new URL('http://dvhub.test/api/eeg/extension'));
+    return JSON.parse(res._captured.body);
+  };
+  assert.equal((await abruf()).commissionedAt, null);
+  assert.equal((await abruf()).cached, true);
+  pvPlants = [{ commissionedAt: '2025-06-01', kwpSource: 'plant', kwp: 30, premiumKwp: 24.2, baseKwp: 30 }];
+  const neu = await abruf();
+  assert.equal(neu.cached, undefined);
+  assert.equal(neu.commissionedAt, '2025-06-01');
+  assert.equal((await abruf()).cached, true);
+  pvPlants = [{ ...pvPlants[0], kwp: 36 }];
+  assert.equal((await abruf()).cached, true, 'bestätigte Größe unverändert: keine neue Abfrage');
+  pvPlants = [{ ...pvPlants[0], premiumKwp: 36 }];
+  assert.equal((await abruf()).cached, undefined);
+});

@@ -36,6 +36,7 @@ import { getEegNegativePriceRule } from './eeg-rules.js';
 import { haDiscoveryEntityCount } from './services/mqtt/ha-discovery.js';
 import { createPickupSink } from './services/gate/pickup.js';
 import { buildDataflow } from './services/dataflow.js';
+import { forecastPlants, premiumPlantsKwp } from './services/forecast/effective-pv.js';
 import { applyManualControlWrite, setEmergencyStop, applyEvConfigPatch, controlFailureStatus } from './services/control-commands.js';
 import { validateSchedulableDevice, loadSchedulableDevices, isSchedulableDevice, allowedEndpointsForKind, DEVICE_KINDS, ENDPOINT_TYPES } from './services/devices/schedulable.js';
 import { resolveEvDeparture, parseEvDeparturePatch, summarizeEvPlan, effectiveWeeklyPlan, effectiveLegacyWeeklyPlan, weeklyMigrationNotice, previewEvDeparture, targetSocPct, describeEvOnce } from './services/optimizer/ev-departure.js';
@@ -1043,7 +1044,7 @@ export function createApiRoutes(ctx) {
   // a full-history query — cache it; negative-price slots only accrue every
   // 15 min anyway.
   const EEG_EXTENSION_CACHE_MS = 15 * 60 * 1000;
-  const eegExtensionCache = { payload: null, at: 0 };
+  const eegExtensionCache = { payload: null, at: 0, key: null };
 
   // ── Admin health payload builder ────────────────────────────────────
   // Plan 09-06 Task 3: every checks[] entry carries additive
@@ -7037,7 +7038,8 @@ export function createApiRoutes(ctx) {
       let slope = 30;
       let orientation = 180;
       let kwp = 1;
-      const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
+      // Wirksame Anlagen: Eine verknüpfte hat ihre kWp nur dort.
+      const plants = forecastPlants(getCfg());
       // Largest configured plane wins for a representative probe.
       const biggest = plants
         .filter(p => Number(p?.kwp) > 0
@@ -7700,19 +7702,21 @@ export function createApiRoutes(ctx) {
     // has the exchanges report the count centrally for all affected plants.
     if (url.pathname === '/api/eeg/extension' && req.method === 'GET') {
       if (!ctx.telemetryStore?.querySeries) return json(res, 503, { ok: false, error: 'telemetry store not available' });
+      const cfg = getCfg();
+      const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
+      const commissioned = plants
+        .map((p) => (typeof p?.commissionedAt === 'string' ? p.commissionedAt : ''))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d))
+        .sort();
+      const earliest = commissioned[0] || null;
+      const totalKwp = premiumPlantsKwp(plants);
+      // Datum oder (bestätigte) Größe geändert → neu rechnen, nicht bis zu 15 min alt anzeigen.
+      const cacheKey = `${earliest}|${totalKwp}`;
       const cached = eegExtensionCache.payload;
-      if (cached && (Date.now() - eegExtensionCache.at) < EEG_EXTENSION_CACHE_MS) {
+      if (cached && eegExtensionCache.key === cacheKey && (Date.now() - eegExtensionCache.at) < EEG_EXTENSION_CACHE_MS) {
         return json(res, 200, { ...cached, cached: true });
       }
       try {
-        const cfg = getCfg();
-        const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
-        const commissioned = plants
-          .map((p) => (typeof p?.commissionedAt === 'string' ? p.commissionedAt : ''))
-          .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d))
-          .sort();
-        const earliest = commissioned[0] || null;
-        const totalKwp = plants.reduce((a, p) => a + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
         const rule = getEegNegativePriceRule({ commissionedAt: earliest, kwp: totalKwp });
 
         if (!earliest || rule.rule === 'none') {
@@ -7723,6 +7727,7 @@ export function createApiRoutes(ctx) {
           };
           eegExtensionCache.payload = payload;
           eegExtensionCache.at = Date.now();
+          eegExtensionCache.key = cacheKey;
           return json(res, 200, payload);
         }
 
@@ -7738,6 +7743,7 @@ export function createApiRoutes(ctx) {
           };
           eegExtensionCache.payload = payload;
           eegExtensionCache.at = Date.now();
+          eegExtensionCache.key = cacheKey;
           return json(res, 200, payload);
         }
 
@@ -7775,6 +7781,7 @@ export function createApiRoutes(ctx) {
         };
         eegExtensionCache.payload = payload;
         eegExtensionCache.at = Date.now();
+        eegExtensionCache.key = cacheKey;
         return json(res, 200, payload);
       } catch (e) {
         return json(res, 500, { ok: false, error: e.message });

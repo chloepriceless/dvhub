@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { solarElevationDeg, elevationBand } from './solar-position.js';
 import { calibrate, estimateWouldHaveW, binKeyFor } from './calibration.js';
 import { localDate } from '../../tz-fast.js';
+import { controlPlantsKwp, forecastPlants } from '../forecast/effective-pv.js';
 
 const ARRAY_ID = 'total'; // single aggregated array (prod has one plant)
 
@@ -264,9 +265,7 @@ export function createCurtailmentService(ctx, { store }) {
 
   function resolveInputs() {
     const cfg = getCfg();
-    const plants = cfg.userEnergyPricing?.pvPlants;
-    const kWp = Number(cfg.userEnergyPricing?.totalKwp)
-      || (Array.isArray(plants) ? plants.reduce((s, p) => s + (Number(p.kwp) || 0), 0) : 0);
+    const kWp = Number(cfg.userEnergyPricing?.totalKwp) || controlPlantsKwp(forecastPlants(cfg));
     const lat = cfg.forecast?.location?.latitude ?? cfg.schedule?.smallMarketAutomation?.location?.latitude;
     const lon = cfg.forecast?.location?.longitude ?? cfg.schedule?.smallMarketAutomation?.location?.longitude;
     return { kWp, lat, lon };

@@ -15,6 +15,7 @@
 //
 // Input- und Holding-Register sind getrennte Bereiche (Plexlog teilt einen).
 
+import { controlPlantsKwp } from './services/forecast/effective-pv.js';
 import { pickMonoNow, stampMono, monoStampAge, monoDeadlinePassed, monoNow as sharedMonoNow } from './services/mono-clock.js';
 
 /**
@@ -62,9 +63,7 @@ export function luoxFeedInW(state, cfg) {
 export function luoxReferencePowerW(cfg) {
   const fixed = Number(cfg?.dvInterface?.luox?.referencePowerW);
   if (Number.isFinite(fixed) && fixed > 0) return Math.round(fixed);
-  const plants = Array.isArray(cfg?.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
-  const kwp = plants.reduce((sum, p) => sum + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
-  return Math.round(kwp * 1000);
+  return Math.round(controlPlantsKwp(cfg?.userEnergyPricing?.pvPlants) * 1000);
 }
 
 export function luoxInputRegisters(state, cfg) {

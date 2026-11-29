@@ -35,6 +35,7 @@
 // Wanduhr (Anzeige, Protokoll).
 
 import { pickMonoNow, createStampAge, monoStampOf } from '../mono-clock.js';
+import { basePlantsKwp } from '../forecast/effective-pv.js';
 
 export const FEED_IN_CAP_MODES = Object.freeze(['', 'none', 'pct60', 'pct70', 'pct', 'watts']);
 export const FEED_IN_CAP_TICK_MS = 5000;
@@ -47,8 +48,7 @@ const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinit
 
 /** Installierte PV-Leistung (kWp): Summe der PV-Anlagen, sonst Prognose-kWp. */
 export function installedKwp(cfg) {
-  const list = Array.isArray(cfg?.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
-  const sum = list.reduce((a, p) => a + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
+  const sum = basePlantsKwp(cfg?.userEnergyPricing?.pvPlants);
   if (sum > 0) return Math.round(sum * 1000) / 1000;
   const total = Number(cfg?.forecast?.pv?.totalKwp);
   return Number.isFinite(total) && total > 0 ? total : null;

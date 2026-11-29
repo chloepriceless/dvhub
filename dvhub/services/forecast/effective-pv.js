@@ -63,12 +63,41 @@ export function plantSizeKwp(cfg) {
   return Number.isFinite(total) && total > 0 ? cleanKwp(total + secondInverterPvKwp(cfg)) : null;
 }
 
+// ── Welche Größe gilt wofür? (M34, Entwurf 14.2) ────────────────────────────
+// Feste Anlagen haben nur kwp und rechnen überall damit wie bisher. Eine mit „Meine Anlage“ verknüpfte
+// Anlage hat drei Werte (services/pv-plants.js): kwp, premiumKwp und baseKwp.
+
+const sumKwp = (plants, kwpOf) => (Array.isArray(plants) ? plants : [])
+  .reduce((sum, p) => { const k = Number(kwpOf(p)); return sum + (Number.isFinite(k) && k > 0 ? k : 0); }, 0);
+
+/** Marktprämie, anzulegender Wert, §51: bestätigte Größe, solange die Zubau-Frage offen ist. */
+export function premiumKwpOf(plant) {
+  return plant?.premiumKwp ?? plant?.kwp;
+}
+
+export function premiumPlantsKwp(plants) {
+  return sumKwp(plants, premiumKwpOf);
+}
+
+/** Lizenz und Prozent-Deckel: ein Datum allein ändert diese Größe nicht. */
+export function basePlantsKwp(plants) {
+  return sumKwp(plants, (p) => p?.baseKwp ?? p?.kwp);
+}
+
+/** LUOX und EEBUS: aktuelle Größe (fehlt sie, die zuletzt eingetragene). */
+export function controlPlantsKwp(plants) {
+  return sumKwp(plants, (p) => p?.kwp);
+}
+
 /**
- * PV-Anlagen, aus denen Prognosen Fläche und kWp lesen dürfen (pvnode, PVGIS). Eine verknüpfte Anlage ohne
- * eingetragene Größe fehlt hier: Ihre gemerkte Größe gilt nur für Lizenz, Deckel, LUOX und EEBUS.
+ * Prognosen, Anzeigen und Abregelung: Eine verknüpfte Anlage ohne eingetragene Größe fehlt hier. Ihre
+ * gemerkte Größe gilt nur für Lizenz, Deckel, LUOX und EEBUS.
  */
 export function forecastPlants(cfg) {
-  const plants = cfg?.userEnergyPricing?.pvPlants;
+  return visiblePlants(cfg?.userEnergyPricing?.pvPlants);
+}
+
+export function visiblePlants(plants) {
   return Array.isArray(plants) ? plants.filter((p) => p?.sizeMissing !== true) : [];
 }
 

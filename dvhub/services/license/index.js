@@ -51,6 +51,7 @@ import path from 'node:path';
 import { hasNotificationProvider, createProviderFromConfig } from '../notifications/index.js';
 import { verifyKeygenSignedKey, verifyKeygenMachineFile, readApplianceId, decodeKeygenPayload } from './keygen-verify.js';
 import { cleanKwp, fitsLicensedKwp } from './kwp-tier.js';
+import { basePlantsKwp } from '../forecast/effective-pv.js';
 
 const KEYGEN_BASE = 'https://license.dvhub.de';
 // Strix L-0006 (30.10.2026): der Aktivierungs-Proxy bekommt den Lizenzschlüssel
@@ -1349,7 +1350,7 @@ export function createLicenseService(ctx) {
 
   /**
    * getSystemKwp: total installed PV capacity (kWp) this box DECLARES — summed
-   * over userEnergyPricing.pvPlants[].kwp, with forecast.pv.totalKwp as fallback.
+   * over userEnergyPricing.pvPlants (basePlantsKwp), with forecast.pv.totalKwp as fallback.
    * This is the number the licence's tier ceiling (max_kwp) is checked against.
    * (Anti-under-report plausibility vs the measured PV peak is a separate, soft
    * flag in the optimizer/telemetry path — not a gate here.)
@@ -1358,7 +1359,7 @@ export function createLicenseService(ctx) {
     const cfg = (typeof getCfg === 'function' ? getCfg() : null) || {};
     const plants = cfg?.userEnergyPricing?.pvPlants;
     if (Array.isArray(plants) && plants.length) {
-      const sum = plants.reduce((a, p) => a + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
+      const sum = basePlantsKwp(plants);
       if (sum > 0) return cleanKwp(sum);
     }
     const total = Number(cfg?.forecast?.pv?.totalKwp);
