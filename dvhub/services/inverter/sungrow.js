@@ -20,10 +20,11 @@ import fs from 'node:fs';
 
 import { meterImport } from '../import-limit/core.js';
 import { atomicWriteControlState } from '../../control-state-io.js';
-import { ReadOnlyViolation } from '../../read-only-guard.js';
+import { isReadOnlyMode, ReadOnlyViolation } from '../../read-only-guard.js';
 import { GateBlockedError } from '../gate/index.js';
 import { c2AllowsRelease, createLegacyGate, inverterReleaseState, modbusLegacySink, SUNGROW_GATE_DEVICES } from '../gate/legacy.js';
 import { createModbusHealth, classifyModbusError, modbusRequestInfo } from './modbus-health.js';
+import { createForcedHeartbeat } from './sungrow-forced-guard.js';
 import { releaseBackoffNextAt } from '../release-backoff.js';
 import { bootStamp, monoNow as sharedMonoNow, monoStampAge, monoStampOf } from '../mono-clock.js';
 import { curtailmentTestRunning } from '../curtailment-test.js';
@@ -833,7 +834,7 @@ export function sungrowSecondView(state, cfg) {
  * übergibt das eine Tor des Prozesses (server.js `ctx.gate` → schedule-eval.js), Master und Slave schließen ihren
  * Transport daran an. Ohne `gate` (Tests, Einzelaufbau) legt der Aktuator ein eigenes mit denselben Richtlinien an.
  */
-export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, modbusHealth = null, gate: injectedGate = null }) {
+export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, modbusHealth = null, gate: injectedGate = null }) {
   // Modbus-Gesundheit dieser Verbindung (N5/M7b): zählt jede Anfrage/jeden Fehler transparent. wrap() legt sich vor
   // den Transport; der Rest des Aktuators nutzt nur noch `transport` (gezählt). snapshot() geht in publish() an die
   // Kachel. Ein von außen übergebener Zähler (Master: ctx.sungrowMasterHealth) wird GETEILT — dann zählen Poll UND
@@ -987,15 +988,15 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // auf ≥ 5 s (Datei-I/O nicht in jedem 1-s-Takt). Nur der Master schreibt sie (der Slave folgt).
   // Drossel monoton (A21, Christin 23.11.2026): mit der Wanduhr blieb die Datei nach einem Rücksprung der Uhr um die
   // Sprungweite alt (der Watchdog hielte DVhub für hängend); in der Datei steht weiter die Wanduhrzeit.
+  // M30: zusätzlich nach /run (sungrow-forced-guard.js), damit ein voller Datenträger das Lebenszeichen nicht altern
+  // lässt. Nur, solange DVhub regulär schreiben darf: Eine Instanz im Lese-Modus darf dort keinen Hänger verdecken.
+  const forcedHeartbeat = forcedHeartbeatPath && !isSlave
+    ? createForcedHeartbeat({ dataPath: forcedHeartbeatPath, runPath: resolveForcedRunHeartbeatPath }) : null;
+  // Dieselben Sperren wie Tor und Transport: Lese-Modus, Not-Halt, Freigabezustand.
+  const regularWritesAllowed = (cfg) => !isReadOnlyMode() && state.ctrl?.discretionaryWritesPaused !== true && inverterReleaseState(cfg) === 'open';
   function touchForcedHeartbeat() {
-    if (!forcedHeartbeatPath || isSlave) return;
-    const t = now();
-    const m = monoNow();
-    const last = st.lastForcedHeartbeatFileMono;
-    if (last != null && m - last >= 0 && m - last < 5000) return;
-    st.lastForcedHeartbeatFileMono = m;
-    try { atomicWriteControlState(forcedHeartbeatPath, { at: t, endpointKey: st.endpointKey, ...bootStamp() }); } // A23 b: bootMs/bootId für den Watchdog
-    catch (e) { logOnce(e?.message || 'x', 'sungrow_ems_heartbeat_file_error', { error: e?.message || String(e) }, 'warn'); }
+    const r = forcedHeartbeat?.touch({ at: now(), mono: monoNow(), endpointKey: st.endpointKey, stamp: bootStamp, runAllowed: regularWritesAllowed(getCfg()) }); // A23 b: bootMs/bootId für den Watchdog
+    if (r && !r.data.ok) logOnce(r.data.error || 'x', 'sungrow_ems_heartbeat_file_error', { error: r.data.error }, 'warn');
   }
 
   // Modus 4 (VPP) ist immer fremd; Modus 3 (External EMS) nur dann nicht, wenn DVhub ihn selbst gesetzt hat

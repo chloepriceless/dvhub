@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 
 import { wire, EMS_MODE, EMS_CMD, resolveSecondInverter, endpointKeyOf } from './sungrow.js';
+import { selectForcedHeartbeat } from './sungrow-forced-guard.js';
 
 const MODE_ADDR = wire(13050);
 const CMD_ADDR = wire(13051);
@@ -100,14 +101,15 @@ export function forcedHeartbeatAge({ heartbeat = null, heartbeatAt = null, nowMs
  * (DVhub lebt): NICHTS tun. Das Alter misst A23 b (Christin 23.11.2026) mit der Laufzeit seit Systemstart statt der
  * Wanduhr, wenn die Datei sie trägt: Nach einem Rücksprung der Systemzeit hielt der Watchdog ein totes DVhub um die
  * Sprungweite länger für lebendig, nach einem Sprung vorwärts nahm er ein lebendes zurück.
+ * M30: `runAgeMs` = Alter des Lebenszeichens in /run (runHeartbeatAge); es gilt das kleinere der beiden Alter.
  */
-export function watchdogShouldRelease({ liveMode, markerOwned, heartbeatAt = null, heartbeat = null, nowMs, boot = null, staleMs = 120000 }) {
+export function watchdogShouldRelease({ liveMode, markerOwned, heartbeatAt = null, heartbeat = null, runAgeMs = Infinity, nowMs, boot = null, staleMs = 120000 }) {
   if (liveMode !== EMS_MODE.FORCED) return { release: false, reason: 'mode_not_forced' };
   if (!markerOwned) return { release: false, reason: 'not_owned' };
   // A23 b: Alter monoton über die Laufzeit seit Systemstart, sobald Datei und Watchdog sie kennen (forcedHeartbeatAge).
-  const { ageMs, clock } = forcedHeartbeatAge({ heartbeat, heartbeatAt, nowMs, boot });
-  if (ageMs < staleMs) return { release: false, reason: 'heartbeat_fresh', ageMs, clock };
-  return { release: true, reason: 'orphaned_forced', ageMs, clock };
+  const age = selectForcedHeartbeat({ runAgeMs, data: forcedHeartbeatAge({ heartbeat, heartbeatAt, nowMs, boot }) });
+  if (age.ageMs < staleMs) return { release: false, reason: 'heartbeat_fresh', ...age };
+  return { release: true, reason: 'orphaned_forced', ...age };
 }
 
 /**

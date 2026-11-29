@@ -7,6 +7,7 @@
 // mehr nach → beide WR sicher zurück (Master Modus 0, beide 0xCC). Das Alter misst er seit A23 b (Christin 23.11.2026)
 // mit der Laufzeit seit Systemstart (/proc/uptime + boot_id in der Datei), nicht mit der Wanduhr; nach einem Neustart
 // der Maschine gilt ein Lebenszeichen aus dem früheren Start als alt.
+// M30: Dazu liest er das Lebenszeichen in /run (services/inverter/sungrow-forced-guard.js) und nimmt das kleinere Alter.
 //
 // systemd (Beispiel):
 //   # sungrow-forced-watchdog.service  (Type=oneshot)
@@ -21,6 +22,7 @@ import { loadConfigFile } from '../config-model.js';
 import { createModbusTransport } from '../transport-modbus.js';
 import { wire, sungrowEmsConf } from '../services/inverter/sungrow.js';
 import { sungrowForcedSafeOff, readForcedMarker, readForcedHeartbeat, watchdogShouldRelease, forcedConnections, unsafeConfigWithMarker } from '../services/inverter/sungrow-forced-safeoff.js';
+import { readRunHeartbeat, runHeartbeatAge, runHeartbeatPath } from '../services/inverter/sungrow-forced-guard.js';
 import { readBootClock } from '../services/mono-clock.js';
 
 const MODE_ADDR = wire(13050);
@@ -62,7 +64,12 @@ async function main() {
 
     // A23 b: Alter über die Laufzeit seit Systemstart (bootMs/bootId der Datei gegen /proc), sonst Wanduhr wie bisher.
     const heartbeat = readForcedHeartbeat(heartbeatPath);
-    const d = watchdogShouldRelease({ liveMode, markerOwned: marker.owned, heartbeat, heartbeatAt: heartbeat?.at ?? null, nowMs: Date.now(), boot: readBootClock(), staleMs: STALE_MS });
+    // M30: zusätzlich /run; es gilt das kleinere Alter. Erst beide Dateien lesen, dann die Uhr (nie negative Alter).
+    const runFile = runHeartbeatPath({ dataDir });
+    const runHeartbeat = runFile ? readRunHeartbeat(runFile) : null;
+    const boot = readBootClock();
+    const runAgeMs = runHeartbeatAge(runHeartbeat, { boot, masterKey });
+    const d = watchdogShouldRelease({ liveMode, markerOwned: marker.owned, heartbeat, heartbeatAt: heartbeat?.at ?? null, runAgeMs, nowMs: Date.now(), boot, staleMs: STALE_MS });
     if (!d.release) { log('kein Eingriff', { ...d, liveMode }); return; }
 
     log('verwaister Forced mode — Rücknahme', d);

@@ -219,6 +219,7 @@ import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './service
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
+import { runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -1295,7 +1296,8 @@ const DV_SEQ_WRITEDAY_PATH = path.join(DATA_DIR || __dirname, 'dv_seq_writeday.j
 const SUNGROW_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_state.json');
 const SUNGROW_SLAVE_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_slave_state.json');
 // Lebenszeichen für den unabhängigen Box-Watchdog (Absicherung C4, Dauer-Forced): der Master-Aktuator frischt es
-// auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es.
+// auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es. M30: dazu eine Datei in /run
+// (sungrow-forced-guard.js), damit ein voller Datenträger es nicht altern lässt.
 const SUNGROW_FORCED_HEARTBEAT_PATH = path.join(DATA_DIR || __dirname, 'sungrow_forced_heartbeat.json');
 // Peak Shaving (GitHub #28): eine von DVhub aufgehobene Akku-Sperre (Victron
 // 2704) steht gespeichert im GX — der Merker sorgt dafür, dass ein neuer
@@ -1534,6 +1536,7 @@ const ctx = {
   sungrowEmsStatePath: SUNGROW_EMS_STATE_PATH,
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
   sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
+  resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,
