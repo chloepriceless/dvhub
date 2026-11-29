@@ -1534,3 +1534,28 @@ for (const quelle of ['Steuerbox', 'Einstellung']) {
     assert.equal(gesperrt(s), true);
   });
 }
+
+test('LPP: ein laufender eigener Failsafe bleibt der eigene, auch wenn danach einer eingestellt wird (Codex e483de3e)', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  s.setCfg((cfg) => ({ ...cfg, eebus: { ...cfg.eebus, grid: { failsafeProductionW: 40_000 } } }));
+  await s.svc.reload();
+  await s.speichern(verknuepft(30));
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 24_200);
+  assert.equal(gesperrt(s), false);
+});
+
+test('LPP: ein laufender eingestellter Failsafe bleibt eine echte Grenze, auch wenn er danach gelöscht wird', async () => {
+  const s = await mitGroesse(verknuepft(24.2), { eebus: { grid: { failsafeProductionW: 27_000 } } });
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  s.setCfg((cfg) => ({ ...cfg, eebus: { ...cfg.eebus, grid: {} } }));
+  await s.speichern(verknuepft(30));
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 27_000);
+  assert.equal(gesperrt(s), true);
+});

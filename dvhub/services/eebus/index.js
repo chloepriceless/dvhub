@@ -254,7 +254,10 @@ export function createEebusService(ctx, deps = {}) {
     return Math.max(4200, Number(ctx.p14a?.pminW?.()) || 0);
   }
 
+  // Herkunft des Failsafe der laufenden LPP-Maschine: Spätere Einstellungen ändern ihn nicht.
+  let lppFailsafeFromConfig = false;
   function makeMachine(kind, c) {
+    if (kind === 'lpp') lppFailsafeFromConfig = Boolean(c.grid.failsafeProductionW);
     return kind === 'lpc'
       ? createLimitStateMachine({ kind, failsafeW: c.grid.failsafeConsumptionW || autoFailsafeConsumptionW(), failsafeDurationS: c.grid.failsafeConsumptionDurationS, now: deps.now, monoNow: deps.monoNow })
       // 0 = keine Vorgabe → Nennleistung: ein Abbruch zur Steuerbox darf die
@@ -1304,7 +1307,7 @@ export function createEebusService(ctx, deps = {}) {
       // Gleiche Grenze, aber die Anlage ist größer geworden: sofort sperren, wenn nur die Sperre sie
       // einhält. Gelockert wird nur mit einer anderen Grenze. Der eigene Failsafe ist die Nennleistung
       // beim Start. Er soll nichts einschränken und sperrt deshalb auch hier nicht.
-      const ownFailsafe = lpp.state === 'failsafe' && !ui.grid.lpp.failsafeWFromEg && !cfgNow().grid.failsafeProductionW;
+      const ownFailsafe = lpp.state === 'failsafe' && !ui.grid.lpp.failsafeWFromEg && !lppFailsafeFromConfig;
       if (tooLarge && onlyBlockProtects && !ownFailsafe && !ui.applied.productionBlock) {
         setProductionBlock(true);
         pushLog('eebus_production_block_tightened', { limitW: productionW });
