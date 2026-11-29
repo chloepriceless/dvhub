@@ -1283,6 +1283,34 @@ test('getCapKwp: Pro M (100) with declared 60 -> 60', () => {
   assert.equal(svc.getCapKwp(), 60);
 });
 
+// Christin 2026-11-29: Für die Lizenzstufe zählt nur die Zahl vor dem Komma —
+// sonst passten Anlagen zwischen 24 und 25 kWp in keine Stufe (XS 24, XL ab 25).
+for (const [kwpList, cap, fits] of [
+  [[24.2], 24, true],
+  [[24.99], 24, true],
+  [[12.1, 12.8], 24, true],
+  [[25], 24, false],
+  // Binäre Reste beim Addieren dürfen die Grenze nicht verschieben:
+  [[0.2, 20.9, 3.9], 24, false], // binär 24.999999999999996
+  [[100.9], 100, true],
+  [[101], 100, false]
+]) {
+  test(`licence tier counts whole kWp only: ${kwpList.join(' + ')} on ${cap} -> ${fits ? 'fits' : 'too large'}`, () => {
+    const { ctx, privateKey } = capSetup({ userEnergyPricing: { pvPlants: kwpList.map((kwp) => ({ kwp })) } });
+    writeCapacityState(ctx._appDir, {
+      signedKey: mintSignedKey(privateKey, { license: { id: 'lic-1' } }),
+      machineFile: mintMachineFile(privateKey, 'fp', null, 'lic-1', { maxKwp: cap })
+    });
+    const svc = createLicenseService(ctx);
+    svc.loadStateFromDisk();
+    assert.equal(svc.getState().capacity_ok, fits);
+    assert.equal(svc.isProActive(), fits);
+    // Passt die Anlage, wird nichts gekappt; sonst gilt der Tarif-Deckel.
+    const declared = svc.getState().system_kwp;
+    assert.equal(svc.getCapKwp(), fits ? declared : cap);
+  });
+}
+
 test('getCapKwp: totalKwp fallback when no pvPlants', () => {
   const svc = createLicenseService(mockCtx({ cfg: { forecast: { pv: { totalKwp: 45 } } } }));
   svc.setMaxKwpForTest(50);

@@ -15,6 +15,7 @@ import { supportTunnelKeptConfigRoots, isSupportTunnelKeptMigrationFile } from '
 import { mergeAgainstBaseWithConflicts } from '../services/config-base-merge.js';
 import { isInternalHost, isAllowedOutboundUrl } from '../services/host-address.js';
 import { validateVpnProfileFile } from '../vpn-manager.js';
+import { fitsLicensedKwp } from '../services/license/kwp-tier.js';
 
 // VPN-Profile eines Geräte-Tausch-Pakets (config/vpn/profiles/<name>/<datei>):
 // nur gefährliche Inhalte blockieren — siehe validateVpnProfileByProtocol.
@@ -485,7 +486,7 @@ export function createConfigRoutes(deps) {
         const lic = licenseService?.getState?.();
         const maxKwp = Number(lic?.max_kwp);
         const sysKwp = Number(lic?.system_kwp);
-        if (Number.isFinite(maxKwp) && maxKwp > 0 && Number.isFinite(sysKwp) && sysKwp > maxKwp) {
+        if (Number.isFinite(maxKwp) && maxKwp > 0 && Number.isFinite(sysKwp) && !fitsLicensedKwp(sysKwp, maxKwp)) {
           licenseCapWarning = {
             maxKwp,
             systemKwp: sysKwp,

@@ -141,6 +141,14 @@ describe('POST /api/config — Lizenz-kWp Increment 4 (nicht-blockierende Warnun
     assert.equal(body.licenseCapWarning, null);
   });
 
+  it('only whole kWp count: 24.99 fits a 24 kWp tier, 25 does not (Christin 2026-11-29)', async () => {
+    const small = await savePvPlants(mockCtx({ licenseState: { max_kwp: 24, system_kwp: 24.99 } }), [{ kwp: 24.99, commissionedAt: '2022-01-01' }]);
+    assert.equal(small.status, 200, small.body);
+    assert.equal(JSON.parse(small.body).licenseCapWarning, null);
+    const large = await savePvPlants(mockCtx({ licenseState: { max_kwp: 24, system_kwp: 25 } }), [{ kwp: 25, commissionedAt: '2022-01-01' }]);
+    assert.equal(JSON.parse(large.body).licenseCapWarning.systemKwp, 25);
+  });
+
   it('no warning for Community/Pro L/legacy (max_kwp == null, fail-open)', async () => {
     const ctx = mockCtx({ licenseState: { max_kwp: null, system_kwp: 200 } });
     const captured = await savePvPlants(ctx, [{ kwp: 200, commissionedAt: '2022-01-01' }]);

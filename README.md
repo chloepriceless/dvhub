@@ -28,6 +28,7 @@ Linux-Hardware, ohne Cloud-Zwang. Getestet mit Victron und LUOX Energy (ehem. Lu
 >
 > **Pro enthält:** DV-Schnittstelle mit VPN-Manager · Akkudoktor-EOS-Optimierung (Akku, E-Auto, Geräte) ·
 > Wallbox-Steuerung · Historie über den Tag hinaus (Woche bis Gesamtzeitraum) · Familien-Dashboard.
+> Für die Lizenzgrenze zählt nur die volle kWp-Zahl: 24,9 kWp gelten als 24 kWp.
 > Das Jahresabo enthält zusätzlich bevorzugten Support per E-Mail. Preise inkl. MwSt., Kauf über Polar.
 >
 > **[Preise und Vergleich auf dvhub.de →](https://dvhub.de/#preise)** ·

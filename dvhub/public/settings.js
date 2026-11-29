@@ -668,7 +668,9 @@ function pvPlantsLicenseCapWarning(plants = [], licenseState = null) {
     const k = Number(p?.kwp);
     return sum + (Number.isFinite(k) && k > 0 ? k : 0);
   }, 0);
-  if (totalKwp <= maxKwp) return null;
+  // Nur die Zahl vor dem Komma zählt (wie services/license/kwp-tier.js); vorher
+  // binäre Reste vom Addieren entfernen.
+  if (Math.floor(Math.round(totalKwp * 1e6) / 1e6) <= maxKwp) return null;
   const total = Math.round(totalKwp * 100) / 100;
   return `Ihre Lizenz deckt ${maxKwp} kWp ab, konfiguriert sind ${total} kWp. `
     + `Die über dem Tarif liegende PV-Leistung wird in Anzeige, Prognose und EOS-Planung `

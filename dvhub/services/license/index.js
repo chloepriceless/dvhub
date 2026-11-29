@@ -49,6 +49,7 @@ import path from 'node:path';
 
 import { hasNotificationProvider, createProviderFromConfig } from '../notifications/index.js';
 import { verifyKeygenSignedKey, verifyKeygenMachineFile, readApplianceId, decodeKeygenPayload } from './keygen-verify.js';
+import { cleanKwp, fitsLicensedKwp } from './kwp-tier.js';
 
 const KEYGEN_BASE = 'https://license.dvhub.de';
 // Strix L-0006 (30.10.2026): der Aktivierungs-Proxy bekommt den Lizenzschlüssel
@@ -1356,7 +1357,7 @@ export function createLicenseService(ctx) {
     const plants = cfg?.userEnergyPricing?.pvPlants;
     if (Array.isArray(plants) && plants.length) {
       const sum = plants.reduce((a, p) => a + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
-      if (sum > 0) return sum;
+      if (sum > 0) return cleanKwp(sum);
     }
     const total = Number(cfg?.forecast?.pv?.totalKwp);
     if (Number.isFinite(total) && total > 0) return total;
@@ -1380,14 +1381,14 @@ export function createLicenseService(ctx) {
    *     maxKwp is ever capacity-gated.
    *   - systemKwp == 0   -> plant not configured yet -> ok (never gate a fresh box
    *     before the operator has entered pvPlants).
-   *   - else             -> systemKwp <= max_kwp.
+   *   - else             -> whole kWp only: floor(systemKwp) <= max_kwp (kwp-tier.js).
    */
   function capacityOk() {
     const cap = state.license.max_kwp;
     if (cap == null) return true;
     const kwp = getSystemKwp();
     if (kwp <= 0) return true;
-    return kwp <= cap;
+    return fitsLicensedKwp(kwp, cap);
   }
 
   /**
@@ -1430,7 +1431,8 @@ export function createLicenseService(ctx) {
     const cap = state.license.max_kwp;
     if (!(Number.isFinite(cap) && cap > 0)) return null; // Community / Legacy → no cap
     const declared = getSystemKwp();
-    return declared > 0 ? Math.min(declared, cap) : cap;
+    // Passt die Anlage in die Stufe (nur volle kWp zählen), wird nichts gekappt.
+    return declared > 0 && fitsLicensedKwp(declared, cap) ? declared : cap;
   }
 
   // ---------------- Under-Report-Erkennung + Grace-then-Gate (Increment 5) ----

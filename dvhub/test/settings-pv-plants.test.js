@@ -139,6 +139,14 @@ test('licence cap warning: warns with both numbers when total exceeds the tier',
   assert.match(warning, /upgrad/i);
 });
 
+test('licence cap warning: only whole kWp count (24.99 fits 24, 25 does not)', () => {
+  assert.equal(pvPlantsLicenseCapWarning([{ kwp: 24.2 }], { max_kwp: 24 }), null);
+  assert.equal(pvPlantsLicenseCapWarning([{ kwp: 24.99 }], { max_kwp: 24 }), null);
+  assert.match(pvPlantsLicenseCapWarning([{ kwp: 25 }], { max_kwp: 24 }), /25 kWp/);
+  // 0.2 + 20.9 + 3.9 ergibt binär 24.999999999999996.
+  assert.match(pvPlantsLicenseCapWarning([{ kwp: 0.2 }, { kwp: 20.9 }, { kwp: 3.9 }], { max_kwp: 24 }), /25 kWp/);
+});
+
 test('licence cap warning: ignores invalid/negative kWp entries in the sum', () => {
   const plants = [{ kwp: 55 }, { kwp: 'x' }, { kwp: -10 }, {}]; // effective 55 > 50
   const warning = pvPlantsLicenseCapWarning(plants, { max_kwp: 50 });
