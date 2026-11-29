@@ -149,6 +149,8 @@ public struct StatusDetail: Equatable, Sendable {
     public var batteryDirectUseW: Double?
     public var batteryToGridW: Double?
     // Heute (Zähler der Box)
+    /// Tag der Zählerwerte (YYYY-MM-DD); nil: Der Zähler hat noch nichts geliefert.
+    public var costsDay: String?
     public var importKwh: Double?
     public var exportKwh: Double?
     public var costEur: Double?
@@ -216,11 +218,15 @@ public struct StatusDetail: Equatable, Sendable {
         d.activeSetpointSource = active["gridSetpointW"]?["source"]?.string
         d.activeMinSocPct = active["minSocPct"]?["value"]?.number
         let costs = v["costs"] ?? .null
-        d.importKwh = costs["importKwh"]?.number
-        d.exportKwh = costs["exportKwh"]?.number
-        d.costEur = costs["costEur"]?.number
-        d.revenueEur = costs["revenueEur"]?.number
-        d.netEur = costs["netEur"]?.number
+        d.costsDay = costs["day"]?.string
+        // Ohne Zählerwerte meldet die Box day: null und Mengen von 0 — das ist kein Messwert.
+        if costs["day"]?.isNull != true {
+            d.importKwh = costs["importKwh"]?.number
+            d.exportKwh = costs["exportKwh"]?.number
+            d.costEur = costs["costEur"]?.number
+            d.revenueEur = costs["revenueEur"]?.number
+            d.netEur = costs["netEur"]?.number
+        }
         d.spotNowCtKwh = costs["priceNowCtKwh"]?.number
         d.importPriceNowCtKwh = costs["userImportPriceNowCtKwh"]?.number
         if let c = v["userEnergyPricing"]?["current"]?["importPriceCtKwh"]?.number { d.importPriceNowCtKwh = c }
@@ -277,6 +283,8 @@ public struct HistorySummary: Equatable, Sendable {
     /// Zeitraum der Antwort (`range.start`/`range.end` der Box, Tag der Box in ihrer Zeitzone — 23 bis 25 Stunden).
     public var rangeStart: Date? = nil
     public var rangeEnd: Date? = nil
+    /// Arbeitspreis des Netzbezugs (Woche, Monat, Jahr).
+    public var tariff: TariffReport? = nil
 
     public func kpi(_ k: String) -> Double? { kpis[k] }
 
@@ -330,7 +338,8 @@ public struct HistorySummary: Equatable, Sendable {
         }
         return HistorySummary(view: view, date: date, kpis: kpis, rows: rows, dayPrices: prices,
                               rangeStart: parseISODate(v["range"]?["start"]?.string),
-                              rangeEnd: parseISODate(v["range"]?["end"]?.string))
+                              rangeEnd: parseISODate(v["range"]?["end"]?.string),
+                              tariff: view == .day ? nil : TariffReport.from(kpis: .object(kp)))
     }
 
     static func slotRow(_ r: JSONValue) -> HistoryRow? {

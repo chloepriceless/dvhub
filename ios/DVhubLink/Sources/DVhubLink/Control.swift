@@ -293,6 +293,17 @@ public struct EVState: Equatable, Sendable {
     public var planEnergyKwh: Double?
     public var planSocAtDeparture: Double?
     public var planError: String?
+    /// Ladeplan von EOS; nil: keiner, oder EOS plant gerade kein Auto.
+    public var chargePlan: ChargePlan?
+    public var arrivalAt: Date?
+    public var maxChargeW: Double?
+    /// Ist das Auto bei EOS angemeldet? nil: unbekannt.
+    public var registered: Bool?
+    public var registrationReason: String?
+    /// „preplan“, „plugged“ oder „always“.
+    public var registrationMode: String?
+    public var chargeStartAt: Date?
+    public var preplanBlocked: String?
     public var override: Override?
     public var overrideLimits: OverrideLimits?
     public var lastCommandError: String?
@@ -309,6 +320,12 @@ public struct EVState: Equatable, Sendable {
         s.vehicle = Vehicle(title: veh["title"]?.string, socPct: veh["socPct"]?.number, rangeKm: veh["rangeKm"]?.number,
                             connected: veh["connected"]?.bool, charging: veh["charging"]?.bool,
                             chargePowerW: veh["chargePowerW"]?.number, plugged: veh["plugged"]?.bool)
+        s.registered = veh["registered"]?.bool
+        s.registrationReason = veh["registrationReason"]?.string
+        s.registrationMode = veh["registrationMode"]?.string
+        s.chargeStartAt = parseISODate(veh["chargeStartAt"]?.string)
+        s.preplanBlocked = veh["preplanBlocked"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        s.maxChargeW = v["maxChargeW"]?.number
         let dep = v["departure"] ?? .null
         s.departureEnabled = dep["enabled"]?.bool == true
         s.defaultMinSocPct = dep["defaultMinSocPct"]?.number
@@ -319,12 +336,14 @@ public struct EVState: Equatable, Sendable {
         s.nextDeparture = resolved["departureAt"]?.string.flatMap(parseISODate)
         s.nextTargetSocPct = resolved["targetSocPct"]?.number
         s.nextSource = resolved["source"]?.string
+        s.arrivalAt = parseISODate(resolved["arrivalAt"]?.string)
         s.week = (dep["weeklyDepartures"]?.array ?? []).enumerated().compactMap { i, r in
             guard let day = r["day"]?.number, (1...7).contains(Int(day)) else { return nil }
             return WeekRow(raw: r, index: i, day: Int(day), departure: r["departure"]?.string ?? "", minSocPct: r["minSocPct"]?.number,
                            tripSocPct: r["tripSocPct"]?.number, homeFrom: r["homeFrom"]?.string ?? "", homeFromPrevDay: r["homeFromPrevDay"]?.bool == true)
         }
         let plan = v["plan"] ?? .null
+        s.chargePlan = ChargePlan.from(plan)
         if plan["hasEv"]?.bool == true {
             s.planEnergyKwh = plan["energyKwh"]?.number
             s.planSocAtDeparture = plan["socAtDeparture"]?.number

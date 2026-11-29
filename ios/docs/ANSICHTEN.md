@@ -52,3 +52,115 @@ getrennt (Christin, 14.11.2026).
 | Anlage nicht verbunden | Karte wie bisher |
 
 **Testdaten:** `bezugspreis-prognose.json` (`bandLow`/`bandHigh` = gezeichnete Spanne, `null` = keine).
+
+## Heute bisher: Netzbezug und Einspeisung
+
+Zwei Kacheln, nie gegeneinander verrechnet.
+
+| Wert | Quelle |
+|---|---|
+| Bezug, Einspeisung (kWh) | `GET /api/status` → `costs.importKwh`, `costs.exportKwh` (wie „Kosten heute“ im Web) |
+| Tag der Werte | `costs.day` (`YYYY-MM-DD`) |
+| Verlauf und Spitze (W) | `GET /api/telemetry/series` → `grid_import_w` bzw. `grid_export_w` |
+
+- **`costs.day` ist `null`:** Der Zähler hat noch nichts geliefert. Die Box meldet dann trotzdem `importKwh: 0`
+  (am laufenden Server geprüft). Anzeige „–“, nicht 0. Dasselbe gilt für Kosten und Erlös aus `costs`.
+- **`costs.day` ist nicht heute** (in `timeZone` aus `/api/status`, sonst `Europe/Berlin`): „–“. Ein gemessener Wert 0
+  bleibt 0.
+- **Verlauf und Spitze** erscheinen nur, wenn die Energie aus dem Verlauf zum Zählerwert passt (Regel der Apps): Abstand
+  höchstens `max(0,5 kWh; 20 % des größeren Werts) + Spitze in kW ÷ 6`. Sonst steht nur der Zählerwert da. Der Tageswert
+  wird nie aus dem Verlauf berechnet.
+
+## Preis und Energie in einem Diagramm (Leitstand und Markt)
+
+Beide Ansichten nutzen denselben Baustein.
+
+| Reihe | Quelle | Darstellung |
+|---|---|---|
+| Börsenpreis (ct/kWh) | dvhub.online `/api/prices` (EUR/MWh ÷ 10) | Stufenlinie, durchgezogen |
+| Bezugspreis (ct/kWh brutto) | `/api/status` → `userEnergyPricing.slots[].importPriceCtKwh` | Stufenlinie, gestrichelt |
+| Energie (kW) | `/api/history/summary?view=day&lean=1` → `charts.dayEnergyLines[]`, je Viertelstunde kWh × 4 (wie `drawPriceChart`) | Balken: Quellen über 0, Ziele unter 0 |
+
+- Die Preise können 15 oder 60 Minuten lang gelten, die Energie kommt immer je Viertelstunde. Für den Bezugspreis zählt
+  der Abschnitt, in dem die Zeit liegt. Fehlt er, bleibt eine Lücke.
+- Energie gibt es nur für die Vergangenheit. Für morgen entfallen die Balken und die rechte Achse.
+- Beim Antippen: Zeitraum, beide Preise und je Seite kW **und** kWh. „Jetzt“ ist eine Linie. Reihen unterscheiden sich
+  immer auch durch Form oder Strich, nicht nur durch Farbe.
+- **Achsen (Regel der Apps, `DualAxis`):** links ct/kWh, rechts kW, mit gemeinsamer Nulllinie und gemeinsamem Raster.
+  Je Achse stehen die Teilungen 1; 2; 2,5; 5; 10; 20; 25; 50 × 10^(⌊log₁₀ Spannweite⌋ − 1) zur Wahl. `up`/`down` ist je
+  Teilungspaar die größere aufgerundete Schrittzahl beider Reihen (`up` ≥ 1, zusammen höchstens 7). Es gewinnt das Paar,
+  dessen Reihen die Höhe am besten nutzen (Produkt der Anteile). Eine Leistung liegt auf `kW ÷ kW-Teilung × ct-Teilung`.
+
+## EOS-Plan, Leistung (Leitstand und Fahrplan)
+
+**Daten:** `GET /api/eos/plan?rows=192`. Rechnung wie `leitstand-charts.js eosPlanSeries`: kW = Wh ÷ (`slotMinutes` ÷ 60)
+÷ 1000, ohne Angabe gelten 15 Minuten.
+
+| Reihe | Feld in `output.rows[]` |
+|---|---|
+| PV, Haus, Einspeisung, Bezug (kW) | `pvWh`, `loadWh`, `gridFeedinWh`, `gridConsumptionWh` |
+| Ladestand (%) | `socPct` |
+| Preis (ct/kWh) | `priceCtKwh`, geschätzt ab `control.estimatedFrom` (`priceEstimated`) |
+
+- Ein fehlender Wert oder eine fehlende Zeile trennt die Linie. Bisher zeichnete die iOS-App dort 0.
+- Zeitpunkt: „gerechnet“ aus `output.generatedAt`, sonst „abgerufen“ aus `plan.fetchedAt`. `plan.current: false` heißt
+  „EOS rechnet neu“. Der Bereich ab `estimatedFrom` ist als Preisprognose abgehoben.
+
+| Antwort | Anzeige |
+|---|---|
+| 403 mit `pro_required` | „braucht Pro“ |
+| anderer Status (auch 403 mit `forbidden`) | „nicht verfügbar“ |
+| `reason: eos_off` / `eos_not_answering` | „EOS ist ausgeschaltet“ / „EOS antwortet gerade nicht“ |
+| keine Zeilen | „kein Plan“ |
+
+**Testdaten:** `eos-plan.json`.
+
+## E-Auto: Ladeplan von EOS
+
+**Daten:** `GET /api/ev` → `plan` (`summarizeEvPlan`): `slots[] {ts, powerW, socPct}`, `windows[] {start, end, maxW, kwh}`,
+`energyKwh`, `socAtDeparture`, `targetReachedAt`. `socPct` gilt zu Beginn des Abschnitts. `powerW: null` heißt „EOS plant
+kein Auto“, nicht 0 W. Ziel, Ankunft und Abfahrt stehen in `departure.resolved`. Die Ladestufen fassen Abschnitte mit
+gleicher Leistung zusammen (`ev-tile.js evSteps`).
+
+Die Zustände gelten in dieser Reihenfolge (wie `renderSummary`):
+
+| Bedingung | Anzeige |
+|---|---|
+| `optimizeEv` ist `false` | EOS plant das Auto nicht mit |
+| nicht angemeldet, `vehicle.preplanBlocked` gesetzt | dieser Grund |
+| nicht angemeldet, „nur wenn angesteckt“, `plugged` nicht `true` | wartet aufs Anstecken |
+| sonst nicht angemeldet | nicht bei EOS, mit `registrationReason` |
+| kein Plan oder `hasEv: false` | noch kein Plan, mit `planError` |
+| sonst | der Plan |
+
+**Keine Ladezeit vor der Ankunft (Regel der Apps):** Ist das Auto nicht angesteckt (`plugged` und `connected` nicht
+`true`) und liegt `arrivalAt` in der Zukunft, entfallen alle Abschnitte und Fenster, die vor der Ankunft beginnen. War
+dort Ladung geplant, zeigt die App statt `energyKwh`, `socAtDeparture` und `targetReachedAt` einen Hinweis. Die Summen
+des Servers enthalten diese Ladung.
+
+**Testdaten:** `eauto-ladeplan.json` (`now` = Uhrzeit des Falls).
+
+## Historie: Arbeitspreis (Woche, Monat, Jahr)
+
+**Daten:** `GET /api/history/summary?lean=1` → `kpis` und `kpis.tariff`. Auswahl der Felder wie `history.js
+renderTariffCard`. Ältere Versionen ohne `kpis.tariff` liefern die Werte aus dem Vergleich flach in `kpis`.
+
+| Wert | Feld |
+|---|---|
+| Ø Arbeitspreis, alle Tarife | `userImportPriceWeightedCtKwh` |
+| Bezugskosten | `importPricedCostEur`; `userImportPriceWeightKwh` ist der Bezug mit Preis |
+| Ø dynamisch je kWh | `tariff.avgImportCtKwh` |
+| Ø je Viertelstunde | `tariff.avgSlotCtKwh` |
+| Lastverschiebung (ct/kWh) | `avgSlotCtKwh − avgImportCtKwh`; negativ = teurer |
+| Ersparnis gegen Festpreis | `tariff.fixedCompare.savingsEur`; negativ = mehr bezahlt. Immer mit `ctKwh`, `fixedEur` und `actualEur` zeigen |
+| geschätzte Anbieterpreise | `tariff.estimatedSharePct`, `estimatedImportKwh`; `excludeEstimated` = nicht mitgezählt |
+| Grundgebühr | `tariff.baseFee.eur`, nur wenn `missingDays` 0 ist; getrennt vom Arbeitspreis |
+| §14a | `tariff.p14a.savedDynamicEur`, nur bei `slots` > 0 |
+| Marktprämie | `marketPremiumEur`; steht immer für sich |
+
+Vergleich, in dieser Reihenfolge: nur Festtarif (`variableTariffSlotCount` = 0) → Preise fehlen
+(`variablePriceSlotCount` = 0) → kein Vergleichspreis → kein Netzbezug (`ctKwh` fehlt) → Vergleich. Ohne Vergleich gibt
+es keine Ersparnis, auch nicht 0 €. Ohne Pro gibt es Woche, Monat und Jahr nicht (403 `pro_required`).
+
+**Testdaten:** `arbeitspreis.json`. Dort stehen die Anzeigewerte der Web-Karte als Zahl mit Einheit, „mehr bezahlt“ und
+„teurer“ bedeuten ein negatives Vorzeichen.
