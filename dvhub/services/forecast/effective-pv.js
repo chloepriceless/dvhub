@@ -5,6 +5,8 @@
 // PV am zweiten WR. Prognose, MiSpeL-kWp und Plausibilitätsprüfung nutzen sie, damit die Hilfe des Feldes
 // „PV-Größe zweiter WR" auch im Code greift (Punkt 5).
 
+import { cleanKwp } from '../license/kwp-tier.js';
+
 /** PV am zweiten Sungrow-WR (kWp), wenn ein zweiter WR konfiguriert ist; sonst 0. */
 export function secondInverterPvKwp(cfg) {
   if (cfg?.manufacturer !== 'sungrow') return 0;
@@ -54,4 +56,26 @@ export function effectivePvKwp(cfg, baseKwp = null) {
   const second = wholePlant ? 0 : secondInverterPvKwp(cfg);
   const total = Math.round((base + second) * 100) / 100;
   return total > 0 ? total : null;
+}
+
+/**
+ * Größe der ganzen Anlage (kWp) aus „Meine Anlage“ (M34). Fragt nie userEnergyPricing.pvPlants: Eine mit
+ * „Meine Anlage“ verknüpfte PV-Anlage bekommt ihre Größe von hier, sonst entstünde ein Kreis.
+ *   - Dachflächen mit kWp (egal welcher configLevel) beschreiben beide WR: ihre Summe, auf zwei Stellen
+ *     gerundet wie forecast.pv.totalKwp (migratePvTotalKwp).
+ *   - Sonst beschreibt totalKwp den Haupt-WR, der zweite Sungrow-WR kommt dazu. Nicht auf zwei Stellen
+ *     gerundet: Für die Lizenz zählen volle kWp, aus 24,996 darf nicht 25 werden (kwp-tier.js).
+ *   - Ohne beides null, auch wenn ein zweiter WR eingetragen ist: Er allein ist nicht die Anlage.
+ */
+export function plantSizeKwp(cfg) {
+  const pv = cfg?.forecast?.pv || {};
+  const strings = stringsKwp(pv);
+  if (strings > 0) return Math.round(strings * 100) / 100;
+  const total = Number(pv.totalKwp);
+  return Number.isFinite(total) && total > 0 ? cleanKwp(total + secondInverterPvKwp(cfg)) : null;
+}
+
+function stringsKwp(pv) {
+  if (!Array.isArray(pv?.strings)) return 0;
+  return pv.strings.reduce((sum, s) => sum + (Number(s?.kwp) > 0 ? Number(s.kwp) : 0), 0);
 }
