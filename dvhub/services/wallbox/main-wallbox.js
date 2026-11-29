@@ -175,21 +175,21 @@ export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getA
     const m = String(mode || '').trim().toLowerCase();
     const viaBridge = (req) => {
       const bridge = getBridge();
-      return bridge?.manualMode ? bridge.manualMode({ mode: m, ...req }) : req.send({});
+      return bridge?.manualMode ? bridge.manualMode({ mode: m, ...req }) : req.command({});
     };
     if (!isDirect()) {
       if (!evccIntegration || typeof evccIntegration.setMode !== 'function') return { ok: false, error: 'evcc not available' };
       const lp = Number(loadpoint) || state().loadpointId || 1;
-      const send = () => evccIntegration.setMode(lp, m);
-      return EVCC_MODES.some((x) => x.mode === m) ? viaBridge({ loadpoint: lp, send }) : send();
+      const command = () => evccIntegration.setMode(lp, m);
+      return EVCC_MODES.some((x) => x.mode === m) ? viaBridge({ loadpoint: lp, command }) : command();
     }
     const adapter = getAdapter?.(type());
     if (!adapter || adapter.isConfigured?.() === false) return { ok: false, error: 'Wallbox nicht eingerichtet' };
-    if (m === 'off') return viaBridge({ send: () => adapter.stop() });
-    if (m === 'pv' || m === 'minpv') return viaBridge({ send: () => adapter.release() });
+    if (m === 'off') return viaBridge({ command: () => adapter.stop() });
+    if (m === 'pv' || m === 'minpv') return viaBridge({ command: () => adapter.release() });
     if (m === 'now') {
       // Schnell: mit dem höchsten Strom, den die E-Auto-Einstellungen erlauben.
-      return viaBridge({ send: (opts) => adapter.charge(resolveEvccBridgeConfig(getCfg()).maxCurrentA, opts) });
+      return viaBridge({ command: (opts) => adapter.charge(resolveEvccBridgeConfig(getCfg()).maxCurrentA, opts) });
     }
     return { ok: false, error: `mode must be one of ${DIRECT_MODES.map((x) => x.mode).join('|')}` };
   }

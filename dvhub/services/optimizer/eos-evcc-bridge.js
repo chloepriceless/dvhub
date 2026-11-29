@@ -1950,19 +1950,19 @@ export function createEosEvccBridge(deps) {
 
   // ── Moduswechsel von Hand (Familienansicht, MQTT) ─────────────────────────
   // Läuft im Lock der Brücke. Ohne Grenze geht genau der bisherige Befehl
-  // hinaus (send), ohne Plan-Merker und Datensätze anzufassen. Mit Grenze ist
+  // hinaus (command), ohne Plan-Merker und Datensätze anzufassen. Mit Grenze ist
   // schon der erste Befehl begrenzt; reicht sie nicht, lädt die Box nicht.
   const powerLimitActive = (capW, needW) => ({
     ok: false, error: 'power_limit_active', limitW: capW, minW: needW,
     message: `Leistungsgrenze aktiv (${Math.round(capW)} W) – Laden ist gerade nicht möglich (mindestens ${Math.round(needW)} W).`
   });
-  function manualMode({ mode, loadpoint = null, send: sendRaw }) {
+  function manualMode({ mode, loadpoint = null, command }) {
     return lockedUrgent(async () => {
       if (isPaused()) return { ok: false, error: 'emergency_stop_active' };
       const cfg = getCfg() || {};
       const bc = resolveEvccBridgeConfig(cfg);
       if (mode !== 'off' && !limitsKnown()) return LIMITS_UNKNOWN;
-      return bc.charger === 'evcc' ? manualEvcc(cfg, bc, Number(loadpoint) || bc.loadpoint, mode, sendRaw) : manualDirect(cfg, bc, mode, sendRaw);
+      return bc.charger === 'evcc' ? manualEvcc(cfg, bc, Number(loadpoint) || bc.loadpoint, mode, command) : manualDirect(cfg, bc, mode, command);
     });
   }
 
@@ -1971,7 +1971,7 @@ export function createEosEvccBridge(deps) {
     if (e && (e.deferred === true) !== on) { const next = { ...e }; delete next.deferred; setOwned(key, on ? { ...next, deferred: true } : next); }
   };
 
-  async function manualDirect(cfg, bc, mode, sendRaw) {
+  async function manualDirect(cfg, bc, mode, command) {
     const charger = getCharger(cfg, bc);
     const key = targetKey(bc);
     const ident = charger.limitIdentity;
@@ -1980,7 +1980,7 @@ export function createEosEvccBridge(deps) {
       setDeferred(key, false);
       const proceed = () => !isPaused() && (mode === 'off' || chargeLimit(bc, bc) == null);
       boxMax.set(key, { identity: ident, amps: null, stopping: mode === 'off' });
-      const res = await sendRaw({ proceed });
+      const res = await command({ proceed });
       noteResult(key, ident, res, mode === 'now' ? bc.maxCurrentA : mode === 'off' ? 0 : null);
       if (res?.ok && mode !== 'now' && mode !== 'off') boxMax.delete(key);
       return res;
@@ -2044,13 +2044,13 @@ export function createEosEvccBridge(deps) {
     return { ok: true, mode, deferred: true, message: DEFERRED_TEXT };
   }
 
-  async function manualEvcc(cfg, bc, lpId, mode, sendRaw) {
+  async function manualEvcc(cfg, bc, lpId, mode, command) {
     const key = `evcc:${lpId}`;
     const ident = wallboxIdentity(cfg, 'evcc');
     const capW = loadpointCapW(lpId, bc);
     const apply = async () => {
       if (mode !== 'off') boxMax.delete(`${key}:off`);
-      const res = await sendRaw({});
+      const res = await command({});
       if (mode === 'off') noteResult(`${key}:off`, ident, res, 0);
       return res;
     };
@@ -2522,7 +2522,7 @@ export function createEosEvccBridge(deps) {
       });
     },
     getOverride: () => (override ? { ...override } : null),
-    /** Moduswechsel von Hand (main-wallbox.js): { mode, loadpoint, send(opts) }. */
+    /** Moduswechsel von Hand (main-wallbox.js): { mode, loadpoint, command(opts) }. */
     manualMode,
     /** Eine Leistungsgrenze kann sich geändert haben: strenger gilt sofort. */
     limitsChanged,
