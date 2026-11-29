@@ -187,7 +187,11 @@ export function createWriteDayMirror({ dataDir, runDir = forcedRunDir(), boot = 
       const file = fileOf();
       const b = boot();
       if (!file || !b || !endpointKey) return false;
-      atomicWriteControlState(file, { bootId: b.bootId, endpointKey, key, regs });
+      // Nicht auf die umask verlassen: load() lehnt eine für andere beschreibbare Datei ab (Codex d1cda43f).
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, `${JSON.stringify({ bootId: b.bootId, endpointKey, key, regs })}\n`, { mode: 0o600 });
+      fs.chmodSync(tmp, 0o600); // auch, wenn von einem Abbruch noch eine .tmp-Datei liegt
+      fs.renameSync(tmp, file);
       return true;
     } catch { return false; }
   }

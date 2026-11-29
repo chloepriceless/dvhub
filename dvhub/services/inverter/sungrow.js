@@ -1633,7 +1633,9 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       if (cfg?.victron?.host) {
         writeDayMerged = true;
         for (const [a, n] of Object.entries(writeDayMirror.load({ endpointKey: endpointKeyOf(cfg.victron), key }))) {
-          st.writeDay.regs[a] = Math.max(st.writeDay.regs[a] || 0, n);
+          if (n <= (st.writeDay.regs[a] || 0)) continue;
+          st.writeDay.regs[a] = n;
+          writeDayUnsavedMono = monoNow(); // auch ohne weiteren Moduswechsel auf die Platte bringen (Codex d1cda43f)
         }
       }
     }
@@ -1649,7 +1651,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   }
   // Nur die Datei, kein Write ans Gerät.
   function retryWriteDay() {
-    if (writeDayUnsavedMono == null || monoNow() - writeDayUnsavedMono < 60000) return;
+    if (isReadOnlyMode() || writeDayUnsavedMono == null || monoNow() - writeDayUnsavedMono < 60000) return;
     writeDayBucket(); // an einem neuen Tag ist der alte Stand hinfällig
     if (writeDayUnsavedMono != null) saveWriteDay();
   }

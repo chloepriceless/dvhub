@@ -96,3 +96,29 @@ inBox('T11: /run fehlt → wie vor M30, der Regler läuft weiter', async (b) => 
   assert.equal(b.mode(), EMS_MODE.FORCED);
   assert.equal(left(b.dvhub()), 19, 'von der Platte');
 });
+
+inBox('Codex d1cda43f P2: aus /run übernommener höherer Stand kommt ohne weiteren Moduswechsel auf die Platte; Lese-Modus schreibt ihn nie', async (b) => {
+  fs.writeFileSync(disk(b), JSON.stringify({ key: today(b), regs: { [MODE]: 1 } }));
+  mirror(b).save({ endpointKey: KEY(b), key: today(b), regs: { [MODE]: 20 } });
+  const onDisk = () => JSON.parse(fs.readFileSync(disk(b), 'utf8')).regs[MODE];
+  process.env.DVHUB_READ_ONLY = '1';
+  await b.dvhub({ controlMode: 'external' }).drive(130_000);
+  delete process.env.DVHUB_READ_ONLY;
+  assert.equal(onDisk(), 1, 'Lese-Modus schreibt den Zähler nicht');
+  const inst = b.dvhub({ controlMode: 'external' });
+  await inst.drive(130_000);
+  assert.equal(inst.transport.writes.filter((w) => w.address === MODE).length, 0, 'Budget verbraucht, kein Moduswechsel');
+  assert.equal(onDisk(), 20);
+});
+
+inBox('Codex d1cda43f P2: eigene Datei in /run bleibt auch bei umask 0002 lesbar (0600, auch mit Rest einer .tmp-Datei)', async (b) => {
+  const old = process.umask(0o002);
+  try {
+    const rec = { endpointKey: KEY(b), key: today(b), regs: { [MODE]: 7 } };
+    assert.equal(mirror(b).save(rec), true);
+    fs.writeFileSync(`${runFile(b)}.tmp`, 'Rest', { mode: 0o664 });
+    assert.equal(mirror(b).save(rec), true);
+    assert.equal(fs.statSync(runFile(b)).mode & 0o777, 0o600);
+    assert.deepEqual(mirror(b).load(rec), { [MODE]: 7 });
+  } finally { process.umask(old); }
+});
