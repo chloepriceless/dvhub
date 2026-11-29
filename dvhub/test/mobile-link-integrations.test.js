@@ -373,9 +373,9 @@ describe('mobile-link Rechte — Stand 14.11.2026', () => {
       '/api/family/status', '/api/family/tesla-history', '/api/family/tile-history', '/api/feed-in-cap/status',
       '/api/forecast', '/api/history/mispel', '/api/history/summary', '/api/history/tariff-scatter', '/api/integrations/dataflow',
       '/api/integrations/health', '/api/mobile-link/integrations', '/api/optimizer/status', '/api/schedule',
-      '/api/schedule/automation/config', '/api/status', '/api/storage/status', '/api/telemetry/series',
+      '/api/price/outlook', '/api/schedule/automation/config', '/api/status', '/api/storage/status', '/api/telemetry/series',
       '/api/victron/devices', '/api/vpn/status',
-    ]);
+    ].sort());
     assert.deepEqual([...CONTROL_PATHS].sort(), [
       '/api/control/resume', '/api/control/stop', '/api/control/write', '/api/ev', '/api/ev/override', '/api/schedule/automation/config',
       '/api/schedule/automation/replan', '/api/schedule/config', '/api/schedule/rules', '/api/schedule/rules/toggle',
@@ -385,6 +385,13 @@ describe('mobile-link Rechte — Stand 14.11.2026', () => {
     for (const p of ['/api/config', '/api/ev/preview', '/api/integrations/mqtt/action', '/api/integrations/evcc', '/api/db/backup']) {
       assert.equal(checkRequest(['read', 'control'], 'POST', p).ok, false, p);
     }
+  });
+
+  it('Preisprognose: /api/price/outlook nur lesen, nie schreiben (Christin 29.11.2026)', () => {
+    assert.equal(checkRequest(['read'], 'GET', '/api/price/outlook').ok, true);
+    assert.equal(checkRequest(['read', 'control'], 'POST', '/api/price/outlook').error, 'forbidden');
+    assert.equal(checkRequest(['read', 'control'], 'DELETE', '/api/price/outlook').error, 'method_not_allowed');
+    assert.equal(checkRequest(['read'], 'GET', '/api/price/outlook/mehr').ok, false);
   });
 
   it('Sofort laden: POST und DELETE auf /api/ev/override nur mit „Steuern“; DELETE sonst nirgends', () => {

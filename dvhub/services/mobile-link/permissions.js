@@ -18,6 +18,10 @@
 // Beenden, beides nur mit „Steuern“. DELETE gibt es ausschließlich für diesen
 // einen Pfad (DELETE_PATHS); jede andere Anfrage mit DELETE bleibt 405.
 // /api/ev/preview bleibt zu (die App braucht es nicht).
+//
+// 29.11.2026 (von Christin freigegeben): Preisprognose lesen
+// (/api/price/outlook) für den voraussichtlichen Bezugspreis. Nur GET; die
+// Antwort enthält Preise, Prognosestand und Laufzeit-Hinweise.
 
 export const PERMS = Object.freeze(['read', 'control']);
 
@@ -27,6 +31,7 @@ export const READ_PATHS = new Set([
   '/api/optimizer/status',
   '/api/ev',
   '/api/forecast',
+  '/api/price/outlook',
   '/api/schedule',
   '/api/schedule/automation/config',
   '/api/eos/plan',
