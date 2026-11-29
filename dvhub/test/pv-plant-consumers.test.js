@@ -98,6 +98,23 @@ test('§51-Schwelle: eine noch nicht bestätigte Vergrößerung löst keine ande
   assert.equal(await regel({ totalKwp: 399, confirmedKwp: 450 }), 'tiered');
 });
 
+test('§51-Schwelle: die verknüpfte Größe wird nicht gerundet, feste Anlagen rechnen wie bisher (Codex e0e61b3e)', async () => {
+  const regel = async (o) => (await historie(o).getSummary({ view: 'month', date: '2026-10-10' })).kpis.negPriceRule;
+  assert.equal(await regel({ totalKwp: 1.5, confirmedKwp: 1.996 }), 'none');
+  assert.equal(await regel({ totalKwp: 1.5, confirmedKwp: 2 }), '15min');
+  assert.equal(await regel({ pvPlants: [{ kwp: 1.996, commissionedAt: '2025-06-01' }] }), '15min', 'feste Anlage: Rundung wie bisher');
+});
+
+test('§51-Schwelle in MiSpeL: die verknüpfte Größe wird nicht gerundet (Codex e0e61b3e)', async () => {
+  // MiSpeL nutzt dieselbe Regel: f26 ist die Menge mit anzulegendem Wert, bei −5 ct nach der Viertelstundenregel 0.
+  const f26 = async (o) => {
+    const r = await historie({ ...o }, { mispel: { mode: 'abgrenzung', startDate: '2026-10-01', pvKwp: 1.5, storageKwh: 10 } }).getMispelOverview({ year: 2026 });
+    return r.abgrenzung.monate.find((m) => m.monat === '2026-10').f26;
+  };
+  assert.ok(await f26({ totalKwp: 1.5, confirmedKwp: 1.996 }) > 0);
+  assert.equal(await f26({ totalKwp: 1.5, confirmedKwp: 2 }), 0);
+});
+
 test('MiSpeL: eigener Wert und Gesamt-kWp wie bisher, eine Verknüpfung allein liefert keine Größe', async () => {
   const kwp = async (o, opt) => (await historie(o, { mispel: { mode: 'none' }, ...opt }).getMispelOverview({ year: 2026 })).kwp;
   assert.equal(await kwp({ totalKwp: 12.32, confirmedKwp: 24.2, extra: ZWEITER_WR }), 12.32);

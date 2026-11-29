@@ -1063,9 +1063,12 @@ function summarizeConfiguredPvCapacity(pvPlants) {
   return configuredPvCapacityKwp > 0 ? configuredPvCapacityKwp : null;
 }
 
-// §51 gilt wie die Marktprämie für die bestätigte Größe.
+// §51 gilt wie die Marktprämie für die bestätigte Größe. Die verknüpfte Anlage (immer genau eine) wird nicht
+// gerundet, sonst erreichten 1,996 kWp die 2-kWp-Schwelle. Feste Anlagen rechnen wie bisher.
 function summarizePremiumCapacity(pvPlants) {
-  const kwp = round2(premiumPlantsKwp(pvPlants));
+  const exact = premiumPlantsKwp(pvPlants);
+  const linked = Array.isArray(pvPlants) && pvPlants.some((plant) => plant?.kwpSource === 'plant');
+  const kwp = linked ? exact : round2(exact);
   return kwp > 0 ? kwp : null;
 }
 
