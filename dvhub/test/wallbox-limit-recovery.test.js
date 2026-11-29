@@ -58,6 +58,51 @@ describe('Treiber: ein gemerkter Wert ersetzt keinen Befehl', () => {
     });
   }
 
+  test('Treiber für sich: nach einer verlorenen Antwort wird derselbe Wert wie davor wieder gesendet', async () => {
+    for (const name of MEMO_DRIVERS) {
+      await withRig({ device: name }, async (r) => {
+        const a = r.dev.adapter;
+        assert.equal((await a.charge(6)).ok, true);
+        r.dev.fault('lost', /(5004|261|1000|201|91|528)=/);
+        assert.equal((await a.charge(16)).ok, false);
+        assert.equal(r.dev.amps(), 16);
+        r.dev.fault(null);
+        assert.equal((await a.charge(6)).ok, true);
+        assert.equal(r.dev.amps(), 6, name);
+      });
+    }
+  });
+
+  test('WARP: externe Steuerung an der Box ausgeschaltet → das nächste Senden schaltet sie wieder ein', async () => {
+    await withRig({ device: 'warp', cap: CAP }, async (r) => {
+      await r.tick(1);
+      assert.equal(r.dev.amps(), 6);
+      r.dev.box.en = false;
+      r.advance(60_000);
+      await r.bridge.apply();
+      assert.equal(r.dev.amps(), 6);
+    });
+  });
+
+  test('„Aus“ mit unklarer Antwort: kein Ladebefehl danach, der Stopp wird wiederholt', async () => {
+    for (const name of NAMES) {
+      for (const arrives of ['lost', 'reject']) {
+        await withRig({ device: name, cap: CAP }, async (r) => {
+          await r.tick(1);
+          const k = r.dev.steps.length;
+          r.dev.fault(arrives);
+          await r.mqtt('off');
+          r.dev.fault(null);
+          const after = r.dev.amps();
+          await r.tick(3);
+          assert.deepEqual(stepsOver(r.dev, k, CAP), [], name);
+          if (arrives === 'lost') assert.ok(r.dev.amps() <= after, `${name}: ${r.dev.cmds(k).join(', ')}`);
+          else if (!['goe', 'openevse', 'wattpilot'].includes(name)) assert.equal(r.dev.amps(), 0, `${name}: Stopp wiederholt`);
+        });
+      }
+    }
+  });
+
   test('Nexblue: das Lebenszeichen schreibt nach einem abgelehnten Befehl nie den alten, höheren Strom', async () => {
     await withRig({ device: 'nexblue' }, async (r) => {
       await r.family('now');

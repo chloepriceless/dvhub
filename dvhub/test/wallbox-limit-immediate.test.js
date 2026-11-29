@@ -200,9 +200,11 @@ describe('sofort', () => {
       r.s.deviceCaps['wallbox:evcc:2'] = 5000;
       await r.bridge.limitsChanged();
       assert.deepEqual([e.amps(1), e.amps(2)], [6, 7]);
+      // Der eine wird strenger, der andere lockerer: sofort nur der strengere.
       r.s.cap = 3000;
+      r.s.deviceCaps['wallbox:evcc:2'] = 9000;
       await r.bridge.limitsChanged();
-      assert.equal(e.amps(1), 0);
+      assert.deepEqual([e.amps(1), e.amps(2)], [0, 7]);
       const k = e.steps.length;
       r.s.cap = 9000;
       r.s.deviceCaps = {};
@@ -250,6 +252,46 @@ describe('sofort', () => {
     });
   });
 
+  test('Grenze kommt und geht zwischen zwei Takten: danach gilt wieder der Plan bzw. „Sofort laden“', async () => {
+    for (const start of [(r) => r.post('/api/ev/override', { powerW: 11000 }), (r) => { r.s.enabled = true; return r.tick(1); }]) {
+      for (const cap of [CAP, 3000]) {
+        for (const name of ['goe', 'peblar', 'keba']) {
+          await withRig({ device: name }, async (r) => {
+            await start(r);
+            r.s.cap = cap;
+            await r.bridge.limitsChanged();
+            assert.equal(r.dev.amps(), cap === CAP ? 6 : 0);
+            r.s.cap = null;
+            await r.tick(1);
+            assert.equal(r.dev.amps(), 16, `${name} ${cap}`);
+          });
+        }
+        const e = await evccServer([{ mode: 'off', chargerPhases1p3p: true }]);
+        await withRig({ evcc: e, opt: { evPhaseSwitch: true } }, async (r) => {
+          await start(r);
+          r.s.cap = cap;
+          await r.bridge.limitsChanged();
+          assert.ok(e.watts(1) <= cap);
+          r.s.cap = null;
+          await r.tick(1);
+          assert.equal(e.amps(1), 16, `evcc ${cap}`);
+        });
+      }
+    }
+  });
+
+  test('ein Ladepunkt nimmt nichts an: der andere wird trotzdem sofort begrenzt', async () => {
+    const e = await evccServer([{ mode: 'now' }, { mode: 'now' }]);
+    await withRig({ evcc: e }, async (r) => {
+      await r.tick(1);
+      e.fail = (c) => (c.includes('/1/') ? 'reject' : null);
+      r.s.cap = 3000;
+      r.s.deviceCaps['wallbox:evcc:2'] = CAP;
+      await r.bridge.limitsChanged();
+      assert.equal(e.amps(2), 6);
+    });
+  });
+
   test('Not-Halt und unbekannte Grenze: kein Befehl', async () => {
     for (const x of [{ paused: true }, { known: false }]) {
       await withRig({ device: 'goe' }, async (r) => {
@@ -257,7 +299,15 @@ describe('sofort', () => {
         const k = r.dev.steps.length;
         Object.assign(r.s, x, { cap: CAP });
         await r.bridge.limitsChanged();
+        r.s.cap = 3000;
+        await r.bridge.limitsChanged();
         assert.deepEqual(r.dev.cmds(k), []);
+      });
+      await withRig({ evcc: await evccServer([{ mode: 'now' }]) }, async (r) => {
+        await r.tick(1);
+        Object.assign(r.s, x, { cap: 3000 });
+        await r.bridge.limitsChanged();
+        assert.deepEqual(r.evcc.cmds(), []);
       });
     }
   });

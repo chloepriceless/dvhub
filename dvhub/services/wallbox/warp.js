@@ -61,12 +61,19 @@ export function createWarpAdapter(getSettings) {
         if (!pre.ok) return pre;
         if (!mayProceed(o)) return STEP_ABORTED;
       }
-      if (!(o.limited && slotOn)) {
-        const en = await post('evse/external_enabled', { enabled: true });
-        if (!en.ok) return en;
-        slotOn = true;
+      // War sie schon an: erst der Strom, dann einschalten — an der Box kann sie
+      // inzwischen ausgeschaltet sein. Sonst danach noch einmal der Strom.
+      const known = o.limited && slotOn;
+      if (known) {
+        const cur = await post('evse/external_current', { current: Math.min(32000, mA) });
+        if (!cur.ok) return cur;
         if (!mayProceed(o)) return STEP_ABORTED;
       }
+      const en = await post('evse/external_enabled', { enabled: true });
+      if (!en.ok) return en;
+      slotOn = true;
+      if (known) return { ok: true };
+      if (!mayProceed(o)) return STEP_ABORTED;
       const r = await post('evse/external_current', { current: Math.min(32000, mA) });
       return r.ok ? { ok: true } : r;
     }),
