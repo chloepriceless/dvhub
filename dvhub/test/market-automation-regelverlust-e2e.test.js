@@ -30,6 +30,11 @@ async function waitFor(fn, ms, what) {
 }
 const hand = (id, start, end) => ({ id, enabled: true, target: 'gridSetpointW', start, end, value: -500, source: 'manual' });
 const EVAL_MS = 5000;
+// Von der laufenden Stunde an 12 Stunden (auch über Mitternacht): Zu jeder Uhrzeit liegen künftige Slots darin.
+function suchfenster(jetzt = Date.now()) {
+  const stunde = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  return { searchWindowStart: `${stunde(jetzt)}:00`, searchWindowEnd: `${stunde(jetzt + 12 * 3_600_000)}:00` };
+}
 
 async function anlage(t) {
   const rig = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-regelverlust-e2e-'));
@@ -52,7 +57,7 @@ async function anlage(t) {
     schedule: {
       timezone: 'Europe/Berlin', evaluateMs: EVAL_MS, rules: [hand('alt', '03:00', '03:15'), hand('bleibt', '04:00', '04:15')],
       smallMarketAutomation: {
-        enabled: true, engine: 'milp', searchWindowStart: '00:00', searchWindowEnd: '23:59', targetSlotCount: 2,
+        enabled: true, engine: 'milp', ...suchfenster(), targetSlotCount: 2,
         maxDischargeW: -4000, minSocPct: 30, location: { latitude: 51.1657, longitude: 10.4515 },
       },
     },
