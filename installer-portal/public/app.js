@@ -341,6 +341,34 @@ const fmtAge = (iso) => {
   return `vor ${Math.round(s / 3600)} h`;
 };
 
+// Fernzugriff fehlt der Lizenz wegen (Fehlercodes aus server.js, remoteLicenseError).
+const REMOTE_LICENSE_HINT = {
+  lizenz_erforderlich: 'Ohne gültige Pro-Lizenz sind Fern-Support und Update-Suche nicht möglich.',
+  dvhub_update_erforderlich: 'Diese DVhub-Version lehnt Fern-Support und Update-Suche ab, solange Pro gesperrt ist. '
+    + 'Bitte DVhub zuerst direkt auf der Box auf die neueste Version aktualisieren, das geht im Browser: '
+    + 'Einstellungen → System → Updates (Docker: neues Image). '
+    + 'Ist die Lizenz gültig und nur die Anlage zu groß, geht danach beides.',
+};
+// Lizenzzeile der Karte. Drei Fälle ohne Pro: gültige Lizenz bei zu großer
+// Anlage (Support geht), ältere DVhub-Version (erst aktualisieren), keine gültige Lizenz.
+function licenseText(lic, blocked) {
+  const upTo = lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : '';
+  if (lic.proActive) {
+    return `Lizenz: Pro${upTo}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 2)} kWp` : ''}`;
+  }
+  if (!blocked) {
+    return `Lizenz gültig${upTo}, aber ${lic.capacityOk === false
+      ? 'die Anlage ist größer als die Lizenz' : 'die gemessene PV-Leistung ist höher, als die Lizenz abdeckt, und die Frist ist abgelaufen'}. `
+      + 'Fern-Support und Update-Suche sind möglich, Pro-Funktionen und Live-Werte sind gesperrt. Für Pro eine größere Lizenz einspielen.';
+  }
+  if (blocked === 'dvhub_update_erforderlich') {
+    return `${lic.capacityOk === false
+      ? 'Lizenz vorhanden, aber die Anlage ist größer als die Lizenz: Pro-Funktionen sind gesperrt.'
+      : 'Lizenz vorhanden, aber Pro-Funktionen sind gesperrt.'} ${REMOTE_LICENSE_HINT.dvhub_update_erforderlich}`;
+  }
+  return 'Keine gültige Pro-Lizenz — Status, Support-Tunnel und Updates erst mit Lizenz. Du kannst sie hier einspielen.';
+}
+
 const STATUS = {
   waiting:   ['wartet auf Anlage', 'warn'],
   requested: ['Anfrage eingetroffen', 'teal'],
@@ -445,11 +473,7 @@ function renderCard(list, tpl, pr, openErrors) {
     if (lic) {
       licEl.hidden = false;
       licEl.className = `ap-license ${lic.proActive ? 'lic-ok' : 'lic-none'}`;
-      licEl.textContent = lic.proActive
-        ? `Lizenz: Pro${lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : ''}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 2)} kWp` : ''}`
-        : (lic.capacityOk === false
-          ? 'Lizenz vorhanden, aber die Anlage ist größer als die Lizenz — Pro-Funktionen gesperrt. Größere Lizenz einspielen.'
-          : 'Keine Pro-Lizenz — Status, Support-Tunnel und Updates erst mit Lizenz. Du kannst sie hier einspielen.');
+      licEl.textContent = licenseText(lic, pr.remoteBlocked);
     }
     const sc = pr.sizeCheck;
     const warnEl = $('.ap-sizewarn', card);
@@ -494,6 +518,8 @@ function renderCard(list, tpl, pr, openErrors) {
       const s = pr.lastStatus || {};
       const pro = !lic || lic.proActive;   // ältere DVhub ohne Lizenz-Meldung: wie bisher
       for (const el of card.querySelectorAll('.ap-pro')) el.hidden = !pro;
+      // Fern-Support und Update-Suche auch bei gültiger, aber zu kleiner Lizenz.
+      for (const el of card.querySelectorAll('.ap-remote')) el.hidden = !!pr.remoteBlocked;
       $('.licenseSet', card).classList.toggle('primary', !pro);
       $('.today', card).textContent = fmtEur(s.todayNetEur, true);
       $('.today', card).title = s.todayNetEur == null ? '' : `Einspeisung ${fmtEur(s.todayRevenueEur)} · Bezug ${fmtEur(s.todayCostEur)}`;
@@ -544,7 +570,7 @@ function renderCard(list, tpl, pr, openErrors) {
 
       const queueCmd = async (type, args) => {
         const r = await api(`/api/pairings/${pr.applianceId}/command`, { method: 'POST', body: { type, args } });
-        if (!r.j.ok) return msg(`Kommando-Fehler: ${r.j.error || r.status}`);
+        if (!r.j.ok) return msg(REMOTE_LICENSE_HINT[r.j.error] || `Kommando-Fehler: ${r.j.error || r.status}`);
         msg(r.j.alreadyQueued
           ? 'Ist schon eingereiht — die Anlage holt es beim nächsten Melden ab (≤ 30 s).'
           : `Kommando eingereiht — die Anlage holt es beim nächsten Melden ab (≤ 30 s)${pr.online === false ? ', sie meldet sich aber gerade nicht' : ''}…`);
@@ -587,7 +613,7 @@ function renderCard(list, tpl, pr, openErrors) {
             relay_freischaltung_nicht_eingerichtet: 'Die Relay-Freischaltung ist auf dem Server nicht eingerichtet.',
             relay_antwortet_nicht: 'Das Relay hat nicht rechtzeitig geantwortet — bitte erneut versuchen.',
             relay_key_mismatch: 'Beim Relay ist für diese Anlage ein anderer Schlüssel eingetragen (Neuinstallation?). Bitte von Hand prüfen.',
-            lizenz_erforderlich: 'Ohne Pro-Lizenz ist kein Fern-Support möglich.',
+            ...REMOTE_LICENSE_HINT,
           };
           return msg(`Fern-Support: ${hints[r.j.error] || r.j.error || r.status}${r.j.detail ? ` (${r.j.detail})` : ''}`);
         }

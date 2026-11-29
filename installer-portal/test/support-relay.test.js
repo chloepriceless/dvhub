@@ -194,6 +194,28 @@ test('Fern-Support: erstes Öffnen trägt beim Relay ein und schickt Ports, zwei
   assert.ok(p);
 });
 
+// Christin 29.11.2026: gültige Lizenz, aber die Anlage ist zu groß für sie.
+test('Fern-Support: Anlage zu groß → öffnen mit Relay-Ports; wird die Lizenz beim Warten ungültig, nicht', async (t) => {
+  const d = relayDirs();
+  const { poll, supportOpen } = await paired(t, { RELAY_REQUEST_DIR: path.join(d, 'req'), RELAY_RESULT_DIR: path.join(d, 'res') });
+  const tooBig = { proActive: false, supportEligible: true, status: 'active', maxKwp: 24, systemKwp: 25.2, capacityOk: false };
+  const pub = realPubkey();
+  await poll({ license: tooBig, support: support(pub) });
+  // Das Relay antwortet noch nicht; inzwischen meldet die Anlage: Lizenz gesperrt.
+  const waiting = supportOpen();
+  for (let i = 0; i < 100 && !fs.readdirSync(path.join(d, 'req')).length; i++) await sleep(20);
+  await poll({ license: { ...tooBig, supportEligible: false, status: 'suspended' }, support: support(pub) });
+  startEnrollWatcher(t, d);
+  const lost = await waiting;
+  assert.deepEqual([lost.status, lost.j.error], [409, 'lizenz_erforderlich']);
+  assert.deepEqual((await poll({ license: tooBig, support: support(pub) })).j.commands, [], 'kein Kommando eingereiht');
+  // Lizenz wieder gültig, Anlage weiter zu groß → öffnen geht.
+  const ok = await supportOpen(45);
+  assert.equal(ok.status, 200, ok.text);
+  const cmds = (await poll({ license: tooBig, support: support(pub) })).j.commands;
+  assert.deepEqual(cmds.map((c) => [c.type, c.args]), [['open_tunnel', { ttlMin: 45, shellPort: 49000, webPort: 49001 }]]);
+});
+
 test('Fern-Support: neuer Schlüssel für eine eingetragene Anlage wird vom Relay abgelehnt', async (t) => {
   const d = relayDirs();
   startEnrollWatcher(t, d);

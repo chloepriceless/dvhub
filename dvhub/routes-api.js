@@ -2989,6 +2989,20 @@ export function createApiRoutes(ctx) {
     // Lizenz für den Kunden einspielen — geht auch OHNE aktive Pro-Lizenz.
     'POST /api/installer/license/activate': '/api/license/activate',
   };
+  // Mit gültiger Lizenz auch dann erlaubt, wenn Pro nur wegen der Anlagengröße
+  // gesperrt ist (Christin 29.11.2026). „Update einspielen“ gehört dazu:
+  // Updates sind keine Pro-Funktion (auf der Box gehen sie ohne Lizenz), und
+  // ohne sie bliebe die Suche für Kunden folgenlos, die selbst nicht
+  // aktualisieren können. Die eigenen Freigaben (allowTunnel, allowUpdates)
+  // und die Sperre gegen ältere Versionen gelten unverändert. Status und
+  // Historie fehlen hier absichtlich: sie brauchen aktives Pro.
+  const INSTALLER_SUPPORT_ROUTES = new Set([
+    'GET /api/installer/updates/check',
+    'POST /api/installer/updates/apply',
+    'GET /api/installer/support-tunnel/status',
+    'POST /api/installer/support-tunnel/open',
+    'POST /api/installer/support-tunnel/close',
+  ]);
 
   // CSRF-Nonce für die Einstellungs-Kacheln Datenspende + Eingang HA/Loxone
   // (gleiches Prinzip wie der Installateurs-Portal-Nonce): nur per GET lesbar, cross-origin nicht,
@@ -3293,10 +3307,14 @@ export function createApiRoutes(ctx) {
 
     const delegateKey = `${method} ${p}`;
     const target = INSTALLER_DELEGATE[delegateKey];
-    // Ohne aktive Pro-Lizenz darf das Portal nur eine Lizenz einspielen —
-    // Status, Historie, Updates und Support-Tunnel erst mit Lizenz.
-    if (target && target !== '/api/license/activate' && !ctx.licenseService?.isProActive?.()) {
-      return json(res, 403, { ok: false, error: 'license_required' });
+    // Ohne gültige Lizenz darf das Portal nur eine Lizenz einspielen. Status
+    // und Historie brauchen aktives Pro; Updates und Support-Tunnel gehen auch
+    // mit gültiger Lizenz, deren Anlage zu groß ist.
+    if (target && target !== '/api/license/activate') {
+      const licensed = INSTALLER_SUPPORT_ROUTES.has(delegateKey)
+        ? ctx.licenseService?.isSupportEligible?.()
+        : ctx.licenseService?.isProActive?.();
+      if (!licensed) return json(res, 403, { ok: false, error: 'license_required' });
     }
     // Eingreifende Aktionen brauchen eine eigene Kunden-Freigabe zusätzlich
     // zur Kopplung (Tunnel schließen bleibt immer erlaubt).

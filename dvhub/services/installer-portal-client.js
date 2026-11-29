@@ -44,6 +44,9 @@ export const PAIRING_CODE_RE = /^\d{6}$/;
 export const COMMAND_TYPES = ['open_tunnel', 'close_tunnel', 'updates_check', 'license_activate'];
 // Ohne Pro-Lizenz erlaubt: Lizenz einspielen und Tunnel schließen.
 const LICENSE_FREE_COMMANDS = new Set(['license_activate', 'close_tunnel']);
+// Mit gültiger Lizenz auch dann erlaubt, wenn Pro nur wegen der Anlagengröße
+// gesperrt ist (Christin 29.11.2026). Die Freigaben des Kunden gelten weiter.
+const SUPPORT_COMMANDS = new Set(['open_tunnel', 'updates_check']);
 
 // URL-Validierung für die Portal-Adresse (SSRF-Bremse beim Pairing):
 //   https:// ist überall erlaubt (Portal ist online),
@@ -70,8 +73,11 @@ function roundEur(v) {
 }
 
 // Lizenz der Anlage fürs Portal (Pro aktiv? lizenzierte kWp? eingetragene
-// Anlagengröße?). Ohne Pro darf das Portal nur eine Lizenz einspielen — Status,
-// Support-Tunnel und Updates erst mit aktiver Pro-Lizenz. Kein Schlüssel,
+// Anlagengröße?). Ohne gültige Lizenz darf das Portal nur eine Lizenz
+// einspielen. Status und Tagesberichte brauchen aktives Pro (proActive).
+// Fernsupport und Update-Suche gehen schon mit gültiger Lizenz, auch wenn die
+// Anlage größer ist als die Lizenz (supportEligible). Fehlt supportEligible,
+// ist es eine ältere Box, die beides ohne Pro selbst ablehnt. Kein Schlüssel,
 // keine Maschinendatei (getState schwärzt beides).
 export function buildLicenseInfo(ctx) {
   const ls = ctx.licenseService;
@@ -81,6 +87,7 @@ export function buildLicenseInfo(ctx) {
   const kwp = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * 100) / 100 : null);
   return {
     proActive: typeof ls.isProActive === 'function' ? ls.isProActive() === true : false,
+    supportEligible: supportEligible(ctx),
     status: String(s.effective_status || s.status || 'none'),
     kind: s.license_kind || null,
     maxKwp: kwp(s.max_kwp),
@@ -192,6 +199,15 @@ export async function buildDayReport(ctx, day, { withMonth = true, nowMs = Date.
 
 function proActive(ctx) {
   try { return ctx.licenseService?.isProActive?.() === true; } catch { return false; }
+}
+
+function supportEligible(ctx) {
+  try { return ctx.licenseService?.isSupportEligible?.() === true; } catch { return false; }
+}
+
+function commandLicensed(ctx, type) {
+  if (LICENSE_FREE_COMMANDS.has(type)) return true;
+  return SUPPORT_COMMANDS.has(type) ? supportEligible(ctx) : proActive(ctx);
 }
 
 // Menschenlesbare Namen der Herstellerprofile fürs Portal. Unbekannte (neu im
@@ -815,7 +831,8 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
       const r = await fetchImpl(`${sc.portalUrl}/api/poll`, {
         method: 'POST',
         headers: { 'x-appliance-token': sc.applianceToken },
-        // Ohne Pro-Lizenz nur die Lizenz-Info, keine Live-Werte.
+        // Ohne aktives Pro nur die Lizenz-Info, keine Live-Werte (auch nicht,
+        // wenn supportEligible den Fernsupport erlaubt).
         body: {
           applianceId,
           license: buildLicenseInfo(ctx),
@@ -846,12 +863,14 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
       for (const cmd of commands) {
         if (!cmd || !COMMAND_TYPES.includes(cmd.type)) { results.push({ id: cmd?.id, ok: false, error: 'unknown_command' }); continue; }
         if (!stillCurrent(gen, sc)) return { ok: false, aborted: true };
-        // Ohne aktive Pro-Lizenz ist das Portal auf „Lizenz einspielen“
+        // Ohne gültige Lizenz ist das Portal auf „Lizenz einspielen“
         // beschränkt (je Kommando neu geprüft — ein vorheriges license_activate
         // im selben Durchlauf kann die Lizenz gerade aktiviert haben).
+        // Fernsupport und Update-Suche gehen auch, wenn die Anlage größer ist
+        // als die Lizenz (SUPPORT_COMMANDS).
         // Tunnel schließen geht immer: der Kill-Switch hängt nie an der Lizenz
         // (2026-10-15), wie die lokale Route /api/support/tunnel/close.
-        if (!LICENSE_FREE_COMMANDS.has(cmd.type) && !proActive(ctx)) {
+        if (!commandLicensed(ctx, cmd.type)) {
           results.push({ id: cmd.id, ok: false, status: 403, result: { ok: false, error: 'license_required' } });
           pushLog('installer_portal_command_denied', { type: cmd.type, reason: 'license_required' });
           continue;

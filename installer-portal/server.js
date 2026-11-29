@@ -594,6 +594,9 @@ async function handleApi(req, res, url) {
   const eurOrNull = (v) => (isNum(v) && Math.abs(Number(v)) < 1e7 ? Math.round(Number(v) * 100) / 100 : null);
   const cleanLicense = (l) => (l && typeof l === 'object' ? {
     proActive: l.proActive === true,
+    // Seit 29.11.2026: Lizenz gültig, auch wenn die Anlage zu groß ist.
+    // null = ältere DVhub-Version, die es nicht meldet (nicht dasselbe wie false).
+    supportEligible: typeof l.supportEligible === 'boolean' ? l.supportEligible : null,
     status: String(l.status || 'none').slice(0, 24),
     kind: l.kind ? String(l.kind).slice(0, 24) : null,
     maxKwp: kwpOrNull(l.maxKwp),
@@ -1282,6 +1285,9 @@ async function handleApi(req, res, url) {
     pendingCommands: (pr.commands || []).length,
     results: pr.results || {},
     license: pr.license || null,
+    // null = Fern-Support und Update-Suche sind von der Lizenz her möglich,
+    // sonst der Grund (gleiche Prüfung wie bei den Kommandos).
+    remoteBlocked: remoteLicenseError(pr.license),
     // Passt die angegebene Anlagengröße zur Lizenz? (nur wenn beides bekannt)
     sizeCheck: sizeCheck(pr),
     // Tagesertrag: letzter gemeldeter Tag + Monatsstände (DV-Erlös), vom Portal gespeichert.
@@ -1302,6 +1308,20 @@ async function handleApi(req, res, url) {
     relay: pr.relay ? { shellPort: pr.relay.shellPort, webPort: pr.relay.webPort, enrolledAt: pr.relay.enrolledAt || null } : null,
     relayEnrollAvailable: !!(RELAY_REQUEST_DIR && RELAY_RESULT_DIR),
   });
+  // Fern-Support und Update-Suche: mit aktivem Pro oder mit gültiger Lizenz,
+  // deren Anlage nur zu groß ist (meldet die Anlage als supportEligible; DVhub
+  // prüft es beim Ausführen selbst noch einmal). Ganz alte Anlagen melden keine
+  // Lizenz → nicht blockieren. Fehlt nur supportEligible und Pro ist aus, lehnt
+  // die Anlage beides selbst ab: verboten, aber mit einer Lizenz, die sie als
+  // aktiv meldet, hilft ein DVhub-Update. grace/expired_offline gehören dazu
+  // (Grundstatus aktiv, DVhub sperrt Pro deswegen nicht).
+  function remoteLicenseError(lic) {
+    if (!lic || lic.proActive !== false || lic.supportEligible === true) return null;
+    if (typeof lic.supportEligible !== 'boolean' && ['active', 'grace', 'expired_offline'].includes(lic.status)) {
+      return 'dvhub_update_erforderlich';
+    }
+    return 'lizenz_erforderlich';
+  }
   // Lizenz vorhanden (auch wenn Pro gerade gesperrt ist — „Anlage größer als
   // Lizenz“ sperrt Pro in DVhub selbst, genau dann braucht es den Hinweis).
   function sizeCheck(pr) {
@@ -1423,7 +1443,8 @@ async function handleApi(req, res, url) {
       const check = (cur) => {
         if (!cur || cur.acct !== sess.acct) return [404, 'pairing_nicht_gefunden'];
         if (cur.status !== 'approved') return [409, 'anlage_nicht_freigegeben'];
-        if (cur.license && cur.license.proActive === false) return [409, 'lizenz_erforderlich'];
+        const licErr = remoteLicenseError(cur.license);
+        if (licErr) return [409, licErr];
         if (!cur.support) return [409, 'anlage_meldet_keinen_fernsupport'];
         if (cur.support.capable === false) return [409, 'fernsupport_hier_nicht_moeglich'];
         if (!cur.support.allowTunnel) return [409, 'kunde_hat_fernsupport_nicht_erlaubt'];
@@ -1486,12 +1507,11 @@ async function handleApi(req, res, url) {
       if (!['open_tunnel', 'close_tunnel', 'updates_check', 'license_activate'].includes(type)) {
         return jsonRes(res, 400, { ok: false, error: 'unbekanntes_kommando' });
       }
-      // Ohne aktive Pro-Lizenz nur „Lizenz einspielen“ (DVhub prüft es selbst
-      // noch einmal). Ältere Anlagen melden keine Lizenz → nicht blockieren.
-      // Tunnel schließen geht immer — der Kill-Switch hängt nie an der Lizenz.
-      if (type !== 'license_activate' && type !== 'close_tunnel' && cur.license && cur.license.proActive === false) {
-        return jsonRes(res, 409, { ok: false, error: 'lizenz_erforderlich' });
-      }
+      // Ohne gültige Lizenz nur „Lizenz einspielen“ (DVhub prüft es selbst
+      // noch einmal, siehe remoteLicenseError). Tunnel schließen geht immer —
+      // der Kill-Switch hängt nie an der Lizenz.
+      const licErr = type === 'license_activate' || type === 'close_tunnel' ? null : remoteLicenseError(cur.license);
+      if (licErr) return jsonRes(res, 409, { ok: false, error: licErr });
       let args = {};
       if (type === 'open_tunnel') {
         const ttlMin = Number(b.args?.ttlMin);

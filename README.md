@@ -389,7 +389,7 @@ markiert und steht gesammelt unter [DVhub Pro](#dvhub-pro).
 - **Planbare Verbraucher** — Geschirrspüler & Co. legt EOS in die günstigste bzw. PV-reichste Zeit; Heizstäbe (MYPV Elwa, AC Thor) regelt DVhub dem PV-Überschuss nach — [Anleitung](docs/PLANBARE-GERAETE.md)
 - **Datenspende** *(opt-in)* — Netz, PV, Hausverbrauch, Batterie und alle Geräte alle 10 s an die COMSYS-Datenspende (RWTH Aachen); historische Daten lassen sich nachsenden. API-Schlüssel bleibt lokal (`/var/lib/dvhub/datenspende.json`, 0600)
 - **Ortsnetz-Auslastung** *(opt-in)* — Netzspannung L1–L3 und Netzfrequenz des Netzzählers alle 5 min an die Karte [ortsnetz-auslastung.de](https://www.ortsnetz-auslastung.de) ([Projekt](https://github.com/thomaslehmann1234/datenerfassung-ortsnetz-auslastung)); die Antwort (Ampel je Phase, Speicherempfehlung bei Über-/Unterspannung) erscheint in der Kachel. Quelle bisher: Victron GX per Modbus
-- **Installateurs-Portal** *(opt-in, DVhub Pro)* — Kopplung per Code, Anmeldung mit Signatur; der Installateur liest Status/Historie, Updates und Support-Tunnel brauchen eine eigene Kunden-Freigabe
+- **Installateurs-Portal** *(opt-in, DVhub Pro)* — Kopplung per Code, Anmeldung mit Signatur; der Installateur liest Status/Historie, Updates und Support-Tunnel brauchen eine eigene Kunden-Freigabe und gehen mit gültiger Lizenz auch dann, wenn die Anlage größer ist als die Lizenz
 - **Eingebauter MQTT-Broker** (aedes, gebunden auf Loopback) + Publisher + MQTT-Inspector
 - **Geräte-Schaltung** über Shelly-HTTP- und MQTT-Generic-Adapter (Live-Leistung + schaltbares Relais)
 - **Benachrichtigungen** über **Telegram, Pushover und ntfy**; separater **Uptime-Kuma-Heartbeat** (signiert, SSRF-geschützt)

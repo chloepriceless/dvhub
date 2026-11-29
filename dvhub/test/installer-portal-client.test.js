@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createLicenseService } from '../services/license/index.js';
 import { createInstallerPortalClient, isAllowedPortalUrl, buildCompactStatus, redactPortalResult, buildControlsSummary, SIDECAR_NAME, RELEASE_PENDING_NAME, buildLicenseInfo, nextReportDay } from '../services/installer-portal-client.js';
 
 function tmpDir(withApplianceId = true) {
@@ -31,6 +32,8 @@ function ctxFor(dir, cfg = {}) {
 function proLicense(over = {}) {
   return {
     isProActive: () => over.pro !== false,
+    // Wie im Lizenzdienst: aktives Pro schließt den Support ein.
+    isSupportEligible: () => over.pro !== false || over.support === true,
     getState: () => ({ status: over.pro === false ? 'none' : 'active', max_kwp: over.maxKwp ?? 30, system_kwp: over.systemKwp ?? 29.7, capacity_ok: true, license_kind: null }),
   };
 }
@@ -580,7 +583,7 @@ test('Lizenz im selben Durchlauf aktiviert → folgende Kommandos laufen', async
   const portal = portalStub();
   portal.state.status = 'approved';
   let pro = false;
-  const ctx = { ...ctxFor(dir), licenseService: { isProActive: () => pro, getState: () => ({ status: pro ? 'active' : 'none' }) } };
+  const ctx = { ...ctxFor(dir), licenseService: { isProActive: () => pro, isSupportEligible: () => pro, getState: () => ({ status: pro ? 'active' : 'none' }) } };
   const executed = [];
   const client = createInstallerPortalClient(ctx, {
     fetchImpl: portal.fetchImpl,
@@ -594,8 +597,100 @@ test('Lizenz im selben Durchlauf aktiviert → folgende Kommandos laufen', async
 
 test('buildLicenseInfo: Pro, Tarif-kWp, eingetragene Größe — ohne Schlüssel', () => {
   const info = buildLicenseInfo({ licenseService: proLicense({ maxKwp: 30, systemKwp: 29.7 }) });
-  assert.deepEqual(info, { proActive: true, status: 'active', kind: null, maxKwp: 30, systemKwp: 29.7, capacityOk: true });
+  assert.deepEqual(info, { proActive: true, supportEligible: true, status: 'active', kind: null, maxKwp: 30, systemKwp: 29.7, capacityOk: true });
   assert.equal(buildLicenseInfo({}), null);
+});
+
+// ── Gültige Lizenz, Anlage zu groß (Christin 29.11.2026) ─────────────────────
+// Echter Lizenzdienst: Pro ist nur wegen der Anlagengröße gesperrt.
+function realLicense(dir, { kwp = 25.2, persisted = {} } = {}) {
+  fs.writeFileSync(path.join(dir, 'license_state.json'), JSON.stringify({
+    status: 'active', license_key: 'DVHB-TEST', last_check_ok_at: new Date().toISOString(), online_max_kwp: 24, ...persisted,
+  }));
+  const svc = createLicenseService({ state: {}, appDir: dir, pushLog: () => {}, getCfg: () => ({ userEnergyPricing: { pvPlants: [{ kwp }] } }) });
+  svc.loadStateFromDisk();
+  return svc;
+}
+async function oversizePoll({ installerPortal = { enabled: true, allowTunnel: true }, portalStatus = 'approved', license = {}, commands } = {}) {
+  const dir = tmpDir();
+  const portal = portalStub();
+  portal.state.status = portalStatus;
+  const executed = []; const assigned = []; const summaries = [];
+  const ctx = {
+    ...ctxFor(dir, { installerPortal }),
+    licenseService: realLicense(dir, license),
+    supportTunnel: { assignRelayPorts: (ports) => { assigned.push(ports); return { ok: true }; } },
+    historyApi: { getSummary: async (q) => { summaries.push(q); return { body: { kpis: { netEur: 1 } } }; } },
+  };
+  const client = createInstallerPortalClient(ctx, {
+    fetchImpl: portal.fetchImpl,
+    execCommand: async (cmd) => { executed.push(cmd.type); return { status: 200, json: { ok: true } }; },
+  });
+  await client.claim({ portalUrl: 'https://portal.example.de', pairingCode: '123456' });
+  portal.state.commands = commands ? [...commands] : [
+    { id: 'o', type: 'open_tunnel', args: { ttlMin: 15, shellPort: 49101, webPort: 49102 } },
+    { id: 'u', type: 'updates_check' },
+  ];
+  const res = await client.pollOnce();
+  const polls = portal.calls.filter((c) => c.url.endsWith('/api/poll'));
+  const error = (id) => portal.state.results.find((r) => r.id === id)?.result?.error;
+  return { ctx, client, portal, res, polls, executed, assigned, summaries, error };
+}
+
+test('Anlage zu groß: Fernsupport und Update-Suche laufen, Live-Werte und Tagesbericht bleiben gesperrt', async () => {
+  for (const license of [
+    {},   // eingetragen 25,2 kWp bei 24
+    { kwp: 20, persisted: { plant_exceeds_license: true, plant_exceeds_since: new Date(Date.now() - 15 * 86400_000).toISOString() } },
+  ]) {
+    const r = await oversizePoll({ license });
+    assert.equal(r.ctx.licenseService.isProActive(), false, 'Pro ist gesperrt');
+    assert.deepEqual(r.executed, ['open_tunnel', 'updates_check']);
+    assert.equal(r.assigned.length, 1, 'Relay-Ports übernommen');
+    const lic = r.polls[0].body.license;
+    assert.deepEqual([lic.proActive, lic.supportEligible, lic.status], [false, true, 'active']);
+    await r.client.pollOnce();
+    for (const p of r.portal.calls.filter((c) => c.url.endsWith('/api/poll'))) {
+      assert.equal(p.body.status, null, 'keine Live-Werte');
+      assert.equal(p.body.dayReport, undefined, 'kein Tagesbericht');
+    }
+    assert.deepEqual(r.summaries, [], 'Historie wird nicht einmal gelesen');
+  }
+});
+
+test('Anlage zu groß: Einwilligungen, Freigabe im Portal und Relay-Prüfung gelten unverändert', async () => {
+  const noTunnel = await oversizePoll({ installerPortal: { enabled: true, allowTunnel: false } });
+  assert.deepEqual(noTunnel.executed, ['updates_check']);
+  assert.equal(noTunnel.error('o'), 'tunnel_not_permitted');
+  const off = await oversizePoll({ installerPortal: { enabled: false, allowTunnel: true } });
+  assert.deepEqual([off.res.reason, off.polls.length, off.executed], ['disabled', 0, []]);
+  const pending = await oversizePoll({ portalStatus: 'requested' });
+  assert.deepEqual([pending.polls.length, pending.executed], [1, []], 'ohne Freigabe im Portal keine Kommandos');
+  const badPorts = await oversizePoll({ commands: [{ id: 'o', type: 'open_tunnel', args: { shellPort: 22, webPort: 22 } }] });
+  assert.deepEqual([badPorts.executed, badPorts.assigned, badPorts.error('o')], [[], [], 'invalid_ports']);
+});
+
+test('Anlage zu groß UND Lizenz ungültig: nichts geht, nur Tunnel schließen und Lizenz einspielen', async () => {
+  const commands = [
+    { id: 'o', type: 'open_tunnel', args: {} }, { id: 'u', type: 'updates_check' },
+    { id: 'c', type: 'close_tunnel' }, { id: 'l', type: 'license_activate', args: { key: 'K' } },
+  ];
+  for (const persisted of [
+    { status: 'expired' }, { status: 'suspended' }, { status: 'invalid' }, { status: 'none' },
+    { last_check_ok_at: new Date(Date.now() - 15 * 86400_000).toISOString() },
+    { bind_block: 'machine_slot_taken' }, { bind_block: 'bound_to_other_box' }, { bind_block: 'adopted_from_other_box' },
+  ]) {
+    const r = await oversizePoll({ license: { persisted }, commands });
+    const label = JSON.stringify(persisted);
+    assert.equal(r.polls[0].body.license.supportEligible, false, label);
+    assert.deepEqual(r.executed, ['close_tunnel', 'license_activate'], label);
+    assert.deepEqual([r.error('o'), r.error('u')], ['license_required', 'license_required'], label);
+  }
+});
+
+test('supportEligible: Fehler oder fehlende Prüfung im Lizenzdienst heißt gesperrt', () => {
+  const base = { isProActive: () => false, getState: () => ({ status: 'active' }) };
+  assert.equal(buildLicenseInfo({ licenseService: base }).supportEligible, false);
+  assert.equal(buildLicenseInfo({ licenseService: { ...base, isSupportEligible: () => { throw new Error('x'); } } }).supportEligible, false);
 });
 
 test('buildCompactStatus: Tagesertrag heute in Euro aus den Tageskosten', () => {

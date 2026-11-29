@@ -684,7 +684,9 @@ function pvPlantsLicenseCapWarning(plants = [], licenseState = null) {
  *   - MEASURED: plant_exceeds_license → gemessener PV-Peak > Tarif. Während der
  *     Kulanzfrist nur Upgrade-Nudge; nach Ablauf (plant_gate_active) Pro-Gate zu.
  * Nur bei status==='active' UND gesetztem Tarif (max_kwp) relevant; sonst null
- * (Community/Legacy). Gibt reinen Text zurück (Aufrufer escaped).
+ * (Community/Legacy). Gibt reinen Text zurück (Aufrufer escaped). Ist Pro nur
+ * wegen der Größe gesperrt (support_eligible), sagt er, dass Fernsupport und
+ * Updates über das Installateurs-Portal weiter gehen.
  *
  * @param {object|null} state  license getState() payload
  * @returns {string|null}
@@ -693,11 +695,14 @@ function licenseCapacityMessage(state) {
   if (!state || state.status !== 'active') return null;
   const maxKwp = Number(state.max_kwp);
   if (!(Number.isFinite(maxKwp) && maxKwp > 0)) return null;
+  const support = state.support_eligible === true
+    ? ' Fernsupport und Updates über das Installateurs-Portal bleiben mit Ihrer Freigabe möglich.'
+    : '';
   if (state.capacity_ok === false) {
     const sys = Number(state.system_kwp);
     const sysLabel = Number.isFinite(sys) && sys > 0 ? `${sys} kWp` : 'die eingetragene Leistung';
     return `Eingetragene PV-Leistung (${sysLabel}) übersteigt Ihren Tarif (${maxKwp} kWp). `
-      + `Pro-Funktionen (EOS/Steuerung) sind deaktiviert — bitte auf ein größeres Pro-Tarif upgraden.`;
+      + `Pro-Funktionen (EOS/Steuerung) sind deaktiviert — bitte auf ein größeres Pro-Tarif upgraden.${support}`;
   }
   if (state.plant_exceeds_license && state.pv_peak_implausible === true) {
     // Gemessener Peak passt nicht zur eingetragenen kWp (> 1,3×): meist falsch
@@ -707,7 +712,7 @@ function licenseCapacityMessage(state) {
       + 'Meist ist die PV-Messung falsch zugeordnet (z. B. doppelt gezählt): bitte die PV-Werte im Herstellerprofil prüfen. '
       + `Stimmt die Messung, ist die eingetragene Leistung zu niedrig, und Ihr Tarif (${maxKwp} kWp) reicht nicht.`;
     if (state.plant_gate_active === true) {
-      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert.`;
+      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert.${support}`;
     }
     const until = state.plant_exceeds_grace_until ? String(state.plant_exceeds_grace_until).slice(0, 10) : null;
     return `${base} Ohne Korrektur werden Pro-Funktionen nach der Kulanzfrist${until ? ` (bis ${until})` : ''} deaktiviert.`;
@@ -717,7 +722,7 @@ function licenseCapacityMessage(state) {
     const peakLabel = Number.isFinite(peakW) && peakW > 0 ? `bis ${Math.round(peakW / 100) / 10} kW` : 'mehr';
     const base = `Ihre Anlage erzeugt gemessen ${peakLabel} — mehr als Ihr Tarif (${maxKwp} kWp) abdeckt.`;
     if (state.plant_gate_active === true) {
-      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert — bitte upgraden.`;
+      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert — bitte upgraden.${support}`;
     }
     const until = state.plant_exceeds_grace_until ? String(state.plant_exceeds_grace_until).slice(0, 10) : null;
     return `${base} Bitte auf ein größeres Pro-Tarif upgraden${until ? ` (Kulanzfrist bis ${until})` : ''} — `

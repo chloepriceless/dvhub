@@ -126,3 +126,17 @@ test('Bindungs-Toast: andere Box nur mit Nachweis, Neuversuch nur ohne Sperre', 
   assert.match(blocked, /An diese Box binden/);
   assert.equal(licenseBindErrorText({ error: 'server_error' }), null);
 });
+
+// Christin 29.11.2026: Ist Pro nur wegen der Größe gesperrt, gehen Fernsupport und Updates weiter.
+test('capacity message: sagt nur bei gültiger Lizenz und gesperrtem Pro, dass Fernsupport möglich bleibt', () => {
+  const SUPPORT = /Fernsupport und Updates über das Installateurs-Portal/;
+  const declared = { status: 'active', max_kwp: 24, system_kwp: 25.2, capacity_ok: false };
+  const gated = { status: 'active', max_kwp: 24, system_kwp: 24, capacity_ok: true, plant_exceeds_license: true, observed_peak_w: 30000, plant_gate_active: true };
+  for (const state of [declared, gated, { ...gated, pv_peak_implausible: true }]) {
+    assert.match(licenseCapacityMessage({ ...state, support_eligible: true }), SUPPORT);
+    assert.doesNotMatch(licenseCapacityMessage({ ...state, support_eligible: false }), SUPPORT, 'z. B. Lizenz an anderer Box');
+    assert.doesNotMatch(licenseCapacityMessage(state), SUPPORT);
+  }
+  const grace = { ...gated, plant_gate_active: false, support_eligible: true };
+  assert.doesNotMatch(licenseCapacityMessage(grace), SUPPORT, 'in der Frist ist Pro noch an');
+});

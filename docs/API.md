@@ -423,7 +423,9 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/installer/settings` | Token | Freigaben (Tunnel, Updates), liefert `uiToken` |
 | POST | `/api/installer/settings` | Token+Nonce | Freigaben setzen (Einschränken geht ohne Nonce) |
 
-**Portalseite** (vom Portal aufgerufen, auch über das Internet, durch Kopplung und Signaturen gesichert):
+**Portalseite** (vom Portal aufgerufen, auch über das Internet, durch Kopplung und Signaturen gesichert).
+Status und Historie brauchen aktives Pro. Für Updates und Support-Tunnel reicht eine gültige Lizenz, auch wenn
+die Anlage größer ist als die Lizenz. Sonst antwortet DVhub mit 403 `license_required`:
 
 | Methode | Pfad | Zugang | Beschreibung |
 |---|---|---|---|

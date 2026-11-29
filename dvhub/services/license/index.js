@@ -11,6 +11,7 @@
 //   getState()                — returns a shallow clone of state.license with license_key REPLACED by null
 //   getStatus()               — returns state.license.status (cheap read for requirePro)
 //   requirePro(req,res,feat)  — 403 gate helper; whitelist featureName (V5 ASVS — D-04 / RESEARCH §Security Domain)
+//   isSupportEligible()       — Lizenz gültig, ohne Größenregeln (nur Fernsupport und Updates)
 //   start() / close()         — lifecycle hooks; start() is a no-op here (Plan 03 adds the poller)
 //
 // Internal-only test helpers (Plan 03 poller-tests consume these):
@@ -1318,6 +1319,7 @@ export function createLicenseService(ctx) {
     // UI-Felder (Gate-Status + Grace-Deadline für den Countdown) hier ergänzt.
     s.plant_gate_active = plantGateActive();            // true = Frist abgelaufen → Pro-Gate zu
     s.plant_exceeds_grace_until = plantExceedsGraceUntilIso(); // ISO-Deadline oder null
+    s.support_eligible = isSupportEligible();           // Fernsupport/Updates übers Portal möglich (ohne Größenregeln)
     s.pv_peak_implausible = pvPeakImplausible({ observedPeakW: Number(s.observed_peak_w), systemKwp: s.system_kwp });
     // max_kwp + license_kind ride along via the {...state.license} spread above.
     return s;
@@ -1506,6 +1508,33 @@ export function createLicenseService(ctx) {
   }
 
   /**
+   * licenseValid: Ist die Lizenz selbst gültig? Alle Pro-Prüfungen außer der
+   * Anlagengröße: Status aktiv (nicht widerrufen/gesperrt/abgelaufen; ein
+   * signierter Schlüssel ist beim Laden geprüft), unsignierter Schlüssel nur in
+   * der Offline-Kulanz (Strix L-0001), keine Sperre durch eine andere Box
+   * (L-0005, Klon-Sperre).
+   */
+  function licenseValid() {
+    return state.license.status === 'active' && !unverifiedKeyStale() && !bindingBlocked();
+  }
+
+  /** Größenregeln: eingetragene kWp passen UND keine abgelaufene Frist wegen gemessener Leistung. */
+  function plantSizeOk() {
+    return capacityOk() && !plantGateActive();
+  }
+
+  /**
+   * isSupportEligible: Darf das Installateur-Portal Fernsupport und Updates
+   * nutzen (Christin 29.11.2026)? Ja, sobald die Lizenz gültig ist, auch wenn
+   * Pro nur wegen der Anlagengröße gesperrt ist: Der Kunde hat eine Lizenz und
+   * kann sich ohne Hilfe nicht selbst helfen. Schaltet KEINE Pro-Funktion frei
+   * (dafür isProActive/requirePro) und ersetzt keine Einwilligung des Kunden.
+   */
+  function isSupportEligible() {
+    return licenseValid();
+  }
+
+  /**
    * isProActive: non-HTTP Pro-gate for live services (DV-Schnittstelle, EOS).
    * Shares the EXACT predicate of requirePro() so the HTTP and non-HTTP gates
    * never diverge. effective_status (grace/expired_offline) is deliberately NOT
@@ -1518,8 +1547,7 @@ export function createLicenseService(ctx) {
     // (!plantGateActive() — Increment 5). Mirrors requirePro() exactly so HTTP +
     // non-HTTP gates never diverge. Strix L-0001: an unsigned key only within
     // the offline grace; L-0005: no Pro while another box holds the licence.
-    return state.license.status === 'active' && !unverifiedKeyStale() && !bindingBlocked()
-      && capacityOk() && !plantGateActive();
+    return licenseValid() && plantSizeOk();
   }
 
   /**
@@ -1803,6 +1831,7 @@ export function createLicenseService(ctx) {
     getStatus,
     getBindingNotice,
     isProActive,
+    isSupportEligible,
     getRemoteProof,
     getCapKwp,
     updatePlantExceedsLicense,

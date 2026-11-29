@@ -199,7 +199,8 @@ function makeReq(pathname, { method = 'GET', token = null, body = null, ip = REM
   stream.socket = { remoteAddress: ip };
   return stream;
 }
-function routes(ipCfg = { enabled: true }, { client = null } = {}) {
+const PRO_LICENSE = { isProActive: () => true, isSupportEligible: () => true, requirePro: () => true, getState: () => ({ status: 'active' }), getCapKwp: () => null };
+function routes(ipCfg = { enabled: true }, { client = null, licenseService = PRO_LICENSE } = {}) {
   const dir = freshDataDir();
   const portal = createInstallerPortal({
     getDataDir: () => dir,
@@ -219,7 +220,7 @@ function routes(ipCfg = { enabled: true }, { client = null } = {}) {
     saveAndApplyConfig: (next) => { savedCfg = next; },
     pushLog: (e, d, a) => logs.push({ event: e, detail: d, actor: a }),
     telemetrySafeWrite: () => {},
-    licenseService: { isProActive: () => true, requirePro: () => true, getState: () => ({ status: 'active' }), getCapKwp: () => null },
+    licenseService,
     getAppVersion: () => ({ version: '1.0.6', versionLabel: 'v1.0.6' }),
     installerPortal: portal,
     installerPortalClient: client,
@@ -312,6 +313,51 @@ test('Route: delegierter Endpunkt ohne Session → 401, ungekannte Route → 404
   assert.equal(unknown.status, 404);
 });
 
+// Christin 29.11.2026: gültige Lizenz, Anlage zu groß → Support-Tunnel und
+// Updates gehen über die WAN-Schnittstelle, Status und Historie nicht.
+const WAN_SUPPORT = [
+  ['GET', '/api/installer/updates/check'], ['POST', '/api/installer/updates/apply'],
+  ['GET', '/api/installer/support-tunnel/status'], ['POST', '/api/installer/support-tunnel/open'], ['POST', '/api/installer/support-tunnel/close'],
+];
+const WAN_PRO = [
+  ['GET', '/api/installer/status'], ['GET', '/api/installer/history/summary'], ['GET', '/api/installer/history/raw'],
+];
+const DELEGATED = [502, 'installer_delegate_failed'];   // Tor passiert (httpPort 1 im Test)
+const LICENSE_DENIED = [403, 'license_required'];
+const license = (pro, support) => ({ ...PRO_LICENSE, isProActive: () => pro, isSupportEligible: () => support });
+async function wanCaller(ipCfg, licenseService) {
+  const r = routes(ipCfg, { licenseService });
+  const { sessionToken } = await loginThrough(r);
+  return async ([method, url]) => {
+    const res = await call(r, makeReq(url, { method, body: method === 'POST' ? {} : null, headers: { 'x-installer-session': sessionToken } }));
+    return [res.status, res.body?.error];
+  };
+}
+
+test('Route: Anlage zu groß → nur Support-Tunnel und Updates; ohne gültige Lizenz nichts, mit Pro alles', async () => {
+  const cfg = { enabled: true, allowTunnel: true, allowUpdates: true };
+  const tooBig = await wanCaller(cfg, license(false, true));
+  for (const route of WAN_SUPPORT) assert.deepEqual(await tooBig(route), DELEGATED, route.join(' '));
+  for (const route of WAN_PRO) assert.deepEqual(await tooBig(route), LICENSE_DENIED, route.join(' '));
+  assert.deepEqual(await tooBig(['POST', '/api/installer/license/activate']), DELEGATED);
+  const withoutCheck = { ...PRO_LICENSE, isProActive: () => false, isSupportEligible: undefined };
+  for (const ls of [license(false, false), null, withoutCheck]) {
+    const wan = await wanCaller(cfg, ls);
+    for (const route of [...WAN_SUPPORT, ...WAN_PRO]) assert.deepEqual(await wan(route), LICENSE_DENIED, route.join(' '));
+    assert.deepEqual(await wan(['POST', '/api/installer/license/activate']), DELEGATED);
+  }
+  const pro = await wanCaller(cfg, license(true, true));
+  for (const route of [...WAN_SUPPORT, ...WAN_PRO]) assert.deepEqual(await pro(route), DELEGATED, route.join(' '));
+});
+
+test('Route: Anlage zu groß → die Freigaben des Kunden gelten weiter', async () => {
+  const wan = await wanCaller({ enabled: true }, license(false, true));
+  assert.deepEqual(await wan(['POST', '/api/installer/support-tunnel/open']), [403, 'tunnel_not_permitted']);
+  assert.deepEqual(await wan(['POST', '/api/installer/updates/apply']), [403, 'updates_not_permitted']);
+  const onlyTunnel = await wanCaller({ enabled: true, allowTunnel: true }, license(false, true));
+  assert.deepEqual(await onlyTunnel(['POST', '/api/installer/updates/apply']), [403, 'updates_not_permitted'], 'allowTunnel ersetzt allowUpdates nicht');
+});
+
 test('Route: Settings-Endpunkt — GET liefert enabled, POST schaltet und speichert Config', async () => {
   const r = routes();
   const get = await call(r, makeReq('/api/installer/settings', { token: API_TOKEN }));
@@ -345,7 +391,7 @@ test('Route: deaktiviertes Portal → 503 installer_portal_disabled', async () =
   const cfg = { apiToken: API_TOKEN, httpPort: 1, installerPortal: { enabled: false } };
   const portal = createInstallerPortal({ getDataDir: () => dir, getCfg: () => cfg, pushLog: () => {} });
   const ctx = {
-    state: {}, pushLog: () => {}, telemetrySafeWrite: () => {}, licenseService: { isProActive: () => true, requirePro: () => true, getState: () => ({ status: 'active' }), getCapKwp: () => null },
+    state: {}, pushLog: () => {}, telemetrySafeWrite: () => {}, licenseService: PRO_LICENSE,
     getCfg: () => ({ ...cfg, epex: { enabled: false }, telemetry: { enabled: false }, security: { lanTrust: 'open' }, allowedHosts: [] }),
     getAppVersion: () => ({}), installerPortal: portal,
   };
