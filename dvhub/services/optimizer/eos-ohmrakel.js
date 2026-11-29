@@ -19,7 +19,8 @@
 // Dieses Modul rechnet nur um und vergleicht; HTTP macht eos-config-sync.js.
 
 import { EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_FLAVOR } from './eos-capabilities.js';
-import { EOS_GRID_IMPORT_OFF_W } from '../grid-connection/index.js';
+import { eosGridImportLimitW, EOS_GRID_IMPORT_OFF_W, victronLimitExtra } from '../grid-connection/index.js';
+import { eosPeakShavingTargetW } from '../peak-shaving/index.js';
 import { deriveTerminalValue } from './terminal-value.js';
 
 export const OHM_BATTERY_PROFILE = 'dvhub-battery';
@@ -489,12 +490,125 @@ export function verifyOhmSolution(native, { expectation, soc = {}, startedAt, do
       firstSlotFraction: fraction,
       vehicleIds,
       maxGridChargeDcW,
+      // Für die Netzbezugsgrenze im Plan (limitOhmSlot): Werte genau dieses Laufs.
+      importLimitW: want.get('devices.grid_connection.import_limit_w') ?? null,
+      applianceIds: want.get('devices.home_appliances')?.deviceIds || [],
+      vehicle: vehicleIds.length === 1 ? {
+        id: vehicleIds[0],
+        maxW: want.get(`devices.electric_vehicles.${vehicleIds[0]}.profile_adjustment.max_charge_power_w`) ?? null,
+        rates: want.get(`devices.electric_vehicles.${vehicleIds[0]}.charge_rates`) ?? null,
+      } : null,
       directMarketing,
       batteryExport,
       terminalValue: deriveTerminalValue(native.terminal_value),
       warnings: (Array.isArray(native.warnings) ? native.warnings : [])
         .map((w) => ({ code: String(w?.code ?? ''), devices: Array.isArray(w?.devices) ? w.devices.map(String) : [] })),
     },
+  };
+}
+
+// ── Netzbezugsgrenze im Plan ─────────────────────────────────────────────────
+//
+// OHM bestraft die Grenze nur und plant darüber, wenn das Auto sein Ziel sonst
+// verfehlt (33 statt 28 kW, 29.11.2026). Unser GENETIC kürzt das schon beim
+// Planen. DVhub holt es hier beim Einlesen nach (V1, freigegeben 29.11.2026),
+// nur bei OHM. Der Netzanschluss-Wächter bleibt für alles zuständig, was
+// anders kommt als geplant.
+
+const LIMIT_TOLERANCE_W = 1; // Rundung, keine Überschreitung
+
+/**
+ * Wirksame Netzbezugsgrenze (W): die strengere aus der des geprüften Laufs und
+ * der jetzt gültigen (Netzanschluss samt Victron-Grenze, Peak Shaving, gleiche
+ * Rechnung wie beim Senden an EOS). §14a begrenzt Wallbox und Akku zusätzlich
+ * bei der Ausführung.
+ * @returns {number|null} null = nicht sicher bekannt
+ */
+export function ohmImportLimitW(ctx, planCfg, approved, nowMs = Date.now()) {
+  if (!isNum(approved?.importLimitW)) return null;
+  let current;
+  try {
+    const target = typeof ctx?.peakShaving?.eosTargetW === 'function' ? ctx.peakShaving.eosTargetW(planCfg) : eosPeakShavingTargetW(planCfg);
+    current = eosGridImportLimitW(planCfg, { ...victronLimitExtra(ctx?.state, nowMs, planCfg), peakShavingTargetW: target });
+  } catch { return null; }
+  return isNum(current) ? Math.min(approved.importLimitW, current) : null;
+}
+
+/**
+ * Einen Slot auf die Grenze kürzen. Wie unser GENETIC: zuerst das Netzladen des
+ * Akkus, dann das Auto. Beim Auto nur nach unten, auf eine Stufe, die DVhub für
+ * die Wallbox gesendet hat (`charge_rates` beginnt beim Mindeststrom). Passt
+ * keine, lädt es nicht. Die gekürzte Energie fällt auch beim Netzbezug weg,
+ * sonst zöge ein fester Sollwert sie in den Akku.
+ *
+ * @param {object} p  Energien gelten für `hours` (im angebrochenen Slot weniger)
+ * @param {number} p.importWh      geplanter Netzbezug
+ * @param {number} p.gridChargeWh  davon Netzladen des Akkus, unbekannt = 0
+ * @param {number|null} p.evFactor geplanter Anteil des Autos, null = lädt nicht
+ * @param {{maxW:number, execW:(rate:number)=>number, rates:number[]}|null} p.ev
+ *   maxW = Leistung, mit der EOS gerechnet hat, execW = was die Wallbox bei
+ *   einem Anteil wirklich zieht (dreiphasig, gerundet, mindestens Mindeststrom:
+ *   unter einer Grenze schaltet die Brücke keine Phasen um). null = nicht
+ *   eindeutig: Das Auto lädt dann nicht.
+ * @returns {null|{importWh:number, evFactor:number|null, evCutWh:number|null,
+ *   gridChargeCutWh:number, gridChargeLeftWh:number, unresolvedWh:number,
+ *   evLimitW:number}}
+ *   null = Slot hält die Grenze ein, nichts ändern. evLimitW = so viel darf
+ *   das Auto in diesem Slot höchstens ziehen (setzt die Brücke durch).
+ */
+export function limitOhmSlot({ importWh, gridChargeWh, evFactor, ev, hours, limitW }) {
+  const tolWh = LIMIT_TOLERANCE_W * hours;
+  const limitWh = limitW * hours;
+  const overWh = importWh - limitWh;
+  if (!(overWh > tolWh)) return null;
+  const gridChargeCutWh = Math.min(Math.max(0, gridChargeWh), overWh);
+  const restWh = overWh - gridChargeCutWh;
+  let factor = evFactor;
+  let evCutWh = 0;
+  if (restWh > tolWh && evFactor !== 0 && evFactor !== null) {
+    const rates = Array.isArray(ev?.rates) && ev.rates.every((r) => isNum(r) && r >= 0 && r <= 1) ? ev.rates : null;
+    if (!isNum(ev?.maxW) || !(ev.maxW > 0) || typeof ev.execW !== 'function' || !rates) {
+      factor = null;
+      evCutWh = null;
+    } else {
+      const plannedWh = evFactor * ev.maxW * hours;
+      const allowedW = (plannedWh - restWh) / hours;
+      const drawW = (r) => Math.max(r * ev.maxW, ev.execW(r)); // NaN fällt beim Vergleich heraus
+      factor = Math.max(0, ...rates.filter((r) => r > 0 && r < evFactor && drawW(r) <= allowedW + LIMIT_TOLERANCE_W));
+      evCutWh = plannedWh - factor * ev.maxW * hours;
+    }
+  }
+  const leftWh = Math.max(0, importWh - gridChargeCutWh - (evCutWh ?? 0));
+  const unresolvedWh = Math.max(0, leftWh - limitWh);
+  const evLeftW = factor && isNum(ev?.maxW) ? factor * ev.maxW + Math.max(0, limitWh - leftWh) / hours : 0;
+  return {
+    evLimitW: Math.floor(evLeftW),
+    importWh: leftWh, evFactor: factor, evCutWh, gridChargeCutWh,
+    gridChargeLeftWh: Math.max(0, gridChargeWh) - gridChargeCutWh,
+    unresolvedWh: unresolvedWh > tolWh ? unresolvedWh : 0,
+  };
+}
+
+/**
+ * Kürzungen in noch offenen Slots für Anzeige und Log, sonst null. Mengen in kWh
+ * am Wechselstrom. `unknown`: Grenze nicht sicher bekannt, das Auto lädt nicht.
+ */
+export function summarizeOhmImportLimit(rows, { limitW, slotMs, vehicle, solutionId = null, nowMs = Date.now() }) {
+  if (limitW === null) return vehicle || rows.some((r) => r.limited) ? { solutionId, limitW: null, unknown: true, evSlots: 0, evCutKwh: 0, gridChargeSlots: 0, gridChargeCutKwh: 0, unresolvedSlots: 0, exportSlots: 0, exportCutKwh: 0, from: null, until: null } : null;
+  const open = rows.filter((r) => r.limited && Date.parse(r.ts_utc) + (slotMs > 0 ? slotMs : 0) > nowMs);
+  if (!open.length) return null;
+  const kwh = (key) => Math.round(open.reduce((sum, r) => sum + (r.limited[key] || 0), 0) / 10) / 100;
+  const evRows = open.filter((r) => r.limited.evCutWh !== 0);
+  return {
+    solutionId, limitW, unknown: evRows.some((r) => r.limited.evCutWh === null),
+    evSlots: evRows.length, evCutKwh: kwh('evCutWh'),
+    gridChargeUnknown: open.some((r) => r.limited.gridChargeCutWh === null),
+    gridChargeSlots: open.filter((r) => r.limited.gridChargeCutWh !== 0).length, gridChargeCutKwh: kwh('gridChargeCutWh'),
+    unresolvedSlots: open.filter((r) => r.limited.unresolvedWh > 0).length,
+    exportSlots: open.filter((r) => r.limited.exportCutWh > 0).length, exportCutKwh: kwh('exportCutWh'),
+    from: open[0].ts_utc,
+    until: new Date(Date.parse(open.at(-1).ts_utc) + (slotMs > 0 ? slotMs : 0)).toISOString(),
+    slots: open.slice(0, 24).map((r) => ({ ts: r.ts_utc, ...r.limited, evFactor: r.evChargeFactor })),
   };
 }
 
@@ -590,6 +704,20 @@ export function ohmLimitations(cfg, { inverter, peakShavingTargetW = null, trigg
   return out;
 }
 
+function importLimitText(cut) {
+  if (cut.limitW === null) return 'Netzbezugsgrenze nicht sicher bekannt: Nach Plan lädt weder das E-Auto noch der Akku aus dem Netz.';
+  const n = (v, digits = 1) => v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const slots = (count) => `${count} ${count === 1 ? 'Slot' : 'Slots'}`;
+  const time = (iso) => new Date(iso).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+  const out = [`EOS plant über der Netzbezugsgrenze (${n(cut.limitW / 1000)} kW), DVhub kürzt zwischen ${time(cut.from)} und ${time(cut.until)}:`];
+  const parts = [];
+  if (cut.evSlots) parts.push(`E-Auto in ${slots(cut.evSlots)} (${n(cut.evCutKwh)} kWh weniger${cut.unknown ? ', teils Menge unbekannt' : ''}), es erreicht sein Ziel eventuell nicht`);
+  if (cut.gridChargeSlots) parts.push(`Netzladen des Akkus in ${slots(cut.gridChargeSlots)} (${cut.gridChargeUnknown ? (cut.gridChargeCutKwh > 0 ? `${n(cut.gridChargeCutKwh)} kWh weniger, teils Menge unbekannt` : 'Menge unbekannt') : `${n(cut.gridChargeCutKwh)} kWh weniger`})`);
+  if (cut.exportSlots) parts.push(`Akku-Verkauf danach ausgesetzt (${n(cut.exportCutKwh)} kWh in ${slots(cut.exportSlots)}), bis EOS neu gerechnet hat`);
+  if (cut.unresolvedSlots) parts.push(`in ${slots(cut.unresolvedSlots)} bleibt der geplante Bezug trotzdem darüber (z. B. Hauslast)`);
+  return `${out[0]} ${parts.join('; ')}.`;
+}
+
 /** Text für Leitstand und Inspektor, bei OHM immer mit „(Beta)“; null, wenn kein OHM läuft. */
 export function ohmNotice(state) {
   if (!isOhmState(state)) return null;
@@ -603,9 +731,11 @@ export function ohmNotice(state) {
   if (ohm.rejected?.reason === 'battery_export_locked') {
     parts.push('Plan mit Akku-Verkauf nicht übernommen (Netzstrom-Sperre, feedintariff.direct_marketing_enabled).');
   }
+  const cut = ohm.importLimit || null;
+  if (cut) parts.push(importLimitText(cut));
   const limits = Array.isArray(ohm.limitations) ? ohm.limitations : [];
   const ordered = [...limits].sort((a, b) => (b.field === 'min_soc_percentage') - (a.field === 'min_soc_percentage'));
   if (limits.length) parts.push(`Nicht abbildbar: ${ordered.map((l) => l.text).join(' ')}`);
-  const warn = limits.some((l) => l.field === 'min_soc_percentage');
+  const warn = Boolean(cut) || limits.some((l) => l.field === 'min_soc_percentage');
   return { text: parts.join(' '), severity: blocked ? 'error' : warn ? 'warn' : 'info' };
 }

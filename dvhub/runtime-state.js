@@ -336,7 +336,7 @@ function buildEosRunSnapshot(eosRun = null) {
 // Fassung, damit er überhaupt prüft. Kein OHM → null.
 function buildEosOhmSnapshot(eosOhm = null, eosFlavor = null) {
   if (!eosOhm || typeof eosOhm !== 'object') return null;
-  return { flavor: eosFlavor, ...pickFields(eosOhm, ['check', 'limitations', 'approved', 'rejected']) };
+  return { flavor: eosFlavor, ...pickFields(eosOhm, ['check', 'limitations', 'approved', 'rejected', 'importLimit']) };
 }
 
 /**

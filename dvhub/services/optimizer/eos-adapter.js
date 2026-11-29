@@ -13,7 +13,8 @@ import { createHash } from 'node:crypto';
 import { zoneOffsetMs } from '../../tz-fast.js';
 import { peakShavingThresholdW, detectPlanCapabilities, blockedEosWrite } from './eos-capabilities.js';
 import { deriveTerminalValue } from './terminal-value.js';
-import { needsOhmApproval, ohmPlanRejection } from './eos-ohmrakel.js';
+import { limitOhmSlot, needsOhmApproval, ohmImportLimitW, ohmPlanRejection, summarizeOhmImportLimit } from './eos-ohmrakel.js';
+import { powerToCurrentA, resolveEvccBridgeConfig } from './eos-evcc-bridge.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const EOS_DEFAULT_CONFIDENCE = 0.7;
@@ -462,6 +463,17 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     return slots;
   }
 
+  // Kürzungen auf die Netzbezugsgrenze sichtbar machen (ohmNotice) und beim
+  // Wechsel ins Log. null = nichts gekürzt.
+  function publishOhmImportLimit(summary) {
+    const st = ctx.state;
+    if (!st?.optimizer) return;
+    const before = st.optimizer.eosOhm?.importLimit ?? null;
+    if (summary || before) st.optimizer.eosOhm = { ...(st.optimizer.eosOhm || {}), importLimit: summary };
+    const key = (x) => (x ? JSON.stringify([x.solutionId, x.limitW, x.evSlots, x.gridChargeSlots, x.unresolvedSlots, x.exportSlots, x.unknown]) : null);
+    if (key(summary) !== key(before)) ctx.pushLog?.(summary ? 'eos_ohm_import_limit' : 'eos_ohm_import_limit_clear', summary || {});
+  }
+
   // OHMRAKEL42: Nur ein geprüfter Plan darf weiter (eos-ohmrakel.js). Hier,
   // weil alle Wege — Regeln, E-Auto, Geräte, Anzeige — durch diesen Adapter
   // gehen. Andere EOS-Fassungen: immer null, also keine Wirkung.
@@ -563,17 +575,26 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       const sol = solution !== undefined ? solution : await getOptimizationSolution(8 * 24 * 4);
       if (sol && Array.isArray(sol.rows) && sol.rows.length) {
         const netGridByTs = new Map();
+        const limitedByTs = new Map(); // nur OHMRAKEL42
         for (const r of sol.rows) {
           const t = new Date(r.ts_utc).getTime();
           if (Number.isFinite(t) && typeof r.dvhubSetpointW === 'number') {
             netGridByTs.set(t, r.dvhubSetpointW);
           }
+          if (Number.isFinite(t) && r.limited) limitedByTs.set(t, r);
         }
         for (const s of slots) {
           const sp = netGridByTs.get(s.ts);
           // Net-grid setpoint for the plan display + estimateNetCost. NOT written
           // to powerW (see above) — battery-power consumers must stay untouched.
           if (typeof sp === 'number') s.gridSetpointW = sp;
+          // Akku-Anzeige passend zur Kürzung: weniger Netzladen, kein Verkauf.
+          const cut = limitedByTs.get(s.ts);
+          const cutH = (Number(sol.slotMinutes) / 60) * (cut?.slotFraction ?? 1);
+          if (cut && cut.limited.gridChargeCutWh !== 0 && s.powerW > 0 && cutH > 0) {
+            s.powerW = cut.gridCharge ? Math.max(0, Math.round(s.powerW - cut.limited.gridChargeCutWh / cutH)) : 0;
+          }
+          if (cut?.limited.exportCutWh > 0 && s.powerW < 0) s.powerW = 0;
         }
       }
     } catch { /* no solution → op-mode plan only, no gridSetpointW */ }
@@ -627,9 +648,10 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     const tsKeys = Object.keys(data).sort((a, b) => (epochOf(a) - epochOf(b)) || (a < b ? -1 : a > b ? 1 : 0));
     let socKey = null;
     let evSocKey = null;   // nur gesetzt, wenn das E-Auto in EOS angemeldet ist
+    let sample = {};
     if (tsKeys.length) {
       // OHMRAKEL42: fehlt die Spalte nur im ersten Slot, gibt es sie trotzdem.
-      const sample = ohm ? Object.assign({}, ...tsKeys.map((k) => data[k] || {})) : (data[tsKeys[0]] || {});
+      sample = ohm ? Object.assign({}, ...tsKeys.map((k) => data[k] || {})) : (data[tsKeys[0]] || {});
       socKey = Object.keys(sample).find(k => /_soc_factor$/.test(k) && !/(^|_)ev\d*_/.test(k)) || null;
       evSocKey = Object.keys(sample).find(k => /(^|_)ev\d*_soc_factor$/.test(k)) || null;
     }
@@ -648,6 +670,18 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       r.genetic_discharge_allowed_factor, r.genetic_ac_charge_factor, r.genetic_dc_charge_factor,
       pr.pvforecast_ac_energy_wh, pr.loadforecast_energy_wh, pr.elec_price_amt_kwh, pr.feed_in_tariff_amt_kwh,
     ].every((v) => numOrNull(v) !== null);
+    // OHMs `load_energy_wh` ist die ganze Last: Haus, Auto, Haushaltsgeräte und
+    // Netzladen des Akkus (kernel/simulate.py). Daraus folgt das Netzladen.
+    // Fehlt ein Teil, ist es unbekannt (null) und zählt beim Kürzen nicht.
+    const ohmLoadParts = (r) => {
+      const total = numOrNull(r.load_energy_wh);
+      // Jedes angemeldete Auto und Gerät muss dabei sein, auch wenn seine Spalte
+      // überall fehlt. Sonst sähe sein Verbrauch wie Netzladen aus.
+      const keys = new Set([...ohm.vehicleIds, ...(ohm.applianceIds || [])].map((id) => `${id}_energy_wh`));
+      for (const k of Object.keys(sample)) if (/^appl_.*_energy_wh$/.test(k)) keys.add(k);
+      const others = [...keys].map((k) => numOrNull(r[k]));
+      return total === null || others.includes(null) ? null : { total, others: others.reduce((a, b) => a + b, 0) };
+    };
     // Planbare Verbraucher (2026-09-26): EOS legt An/Aus-Dispatch je home_appliance
     // als Spalten ins Lösungs-DataFrame (aligned zum 15-min-Zeitindex). Die exakten
     // Spaltennamen sind versionsabhängig; wir sammeln generisch alles Appliance-
@@ -688,7 +722,7 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         // SoC des Fahrzeugs. null, wenn EOS kein Fahrzeug plant.
         evChargeFactor: ohmNoVehicle || !evKnown ? null : numOrNull(r.genetic_ev_charge_factor),
         evSocPct: !ohmNoVehicle && evSocKey != null && numOrNull(r[evSocKey]) != null ? Math.round(r[evSocKey] * 100) : null,
-        ...(ohm ? { known } : {}),
+        ...(ohm ? { known, _parts: ohmLoadParts(r) } : {}),
         _dischargeAllowedFactor: known ? numOrNull(r.genetic_discharge_allowed_factor) : null,
         _dcChargeFactor: numOrNull(r.genetic_dc_charge_factor),
         _acChargeFactor: known ? numOrNull(r.genetic_ac_charge_factor) : null,
@@ -714,6 +748,58 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       return null;
     })();
     const slotHoursForSetpoint = slotMinutesForSetpoint / 60;
+    // Nach gekürztem Netzladen fehlt dem Akku Energie, mit der EOS weiterrechnet.
+    // Bis zum nächsten geprüften Lauf (er startet mit dem echten Ladestand) ist
+    // der geplante Ladestand deshalb unbekannt, und DVhub verkauft nichts: sonst
+    // ginge Strom ins Netz, den EOS fürs Haus vorgesehen hat. EOS' eigener Wert
+    // bleibt nur für „Ladestand weicht ab, neu planen“ (eos-replan-triggers.js).
+    const dropBatterySale = (row, share) => {
+      row.eosSocPct = row.socPct;
+      row.socPct = null;
+      row.noExport = true;
+      if (!row.known || share === null || !(slotHoursForSetpoint > 0)) return;
+      const pvSurplusWh = Math.max(0, row.pvWh - row.loadWh) * share;
+      const cutWh = row.gridFeedinWh - pvSurplusWh;
+      if (!(cutWh > slotHoursForSetpoint * share)) return; // unter 1 W
+      row.gridFeedinWh = pvSurplusWh;
+      row.limited = { evCutWh: 0, gridChargeCutWh: 0, unresolvedWh: 0, exportCutWh: cutWh };
+    };
+    const applyOhmLimit = (row, share) => {
+      // Slotlänge oder Anteil des ersten Slots unbekannt: Der Slot bekommt
+      // ohnehin keine Regel, und das Auto lädt nicht.
+      if (share === null || !(slotHoursForSetpoint > 0)) { row.evChargeFactor = null; row.evLimitW = 0; return; }
+      if (ohmLimitW === null) {
+        // Grenze unbekannt: Ob das Auto passt, lässt sich nicht prüfen, es lädt
+        // nicht. Auch kein Netzladen: Sein fester Sollwert enthielte das Auto,
+        // der Strom ginge in den Akku.
+        const charging = row._acChargeFactor > 0;
+        if (charging) row._acChargeFactor = 0;
+        row.evChargeFactor = null;
+        row.evLimitW = 0;
+        row.limited = { exportCutWh: 0, ...row.limited, limitW: ohmLimitW, evCutWh: null, gridChargeCutWh: charging ? null : 0, unresolvedWh: 0 };
+        return;
+      }
+      if (!row.known) return; // ohnehin ohne Regel und ohne Autoladen
+      const hours = slotHoursForSetpoint * share;
+      const gridChargeWh = row._acChargeFactor > 0 && row._parts
+        ? Math.max(0, row._parts.total - row._parts.others - row.loadWh * share) : 0;
+      const cut = limitOhmSlot({
+        importWh: row.gridConsumptionWh, gridChargeWh, evFactor: row.evChargeFactor, ev: ohmEv, hours, limitW: ohmLimitW,
+      });
+      if (!cut) return;
+      // Anteil des Netzladens unbekannt und immer noch darüber: gar kein Netzladen.
+      const chargeUnknown = row._acChargeFactor > 0 && !row._parts && cut.unresolvedWh > 0;
+      row.evLimitW = cut.evLimitW;
+      row.limited = {
+        ...row.limited, limitW: ohmLimitW, plannedImportWh: row.gridConsumptionWh, plannedEvFactor: row.evChargeFactor,
+        evCutWh: cut.evCutWh, gridChargeCutWh: chargeUnknown ? null : cut.gridChargeCutWh, unresolvedWh: cut.unresolvedWh,
+      };
+      row.gridConsumptionWh = cut.importWh;
+      row.evChargeFactor = cut.evFactor;
+      // Kein Netzladen übrig: Der Slot hält den Akku (oder gibt ihn frei), statt
+      // mit festem Sollwert weiterzuladen.
+      if (chargeUnknown || (gridChargeWh > 0 && !(cut.gridChargeLeftWh > 0))) row._acChargeFactor = 0;
+    };
     // OHMRAKEL42 rechnet im angebrochenen ersten Slot nur mit der Restzeit:
     // Seine Netzflüsse gelten für first_slot_fraction des Slots, PV und Last in
     // `prediction` dagegen für den ganzen. Passt der erste Slot nicht zum
@@ -740,9 +826,25 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       || Number(cfg?.optimizer?.maxDischargeW)
       || Number(cfg?.optimizer?.maxChargeW)
       || connectionLimitW;
+    // OHMRAKEL42: wirksame Netzbezugsgrenze und das Auto, mit dem EOS gerechnet hat.
+    const ohmLimitW = ohm ? ohmImportLimitW(ctx, cfg, ohm) : null;
+    const evBc = ohm?.vehicle ? resolveEvccBridgeConfig(cfg) : null;
+    const ohmEv = evBc ? {
+      maxW: ohm.vehicle.maxW, rates: ohm.vehicle.rates,
+      execW: (rate) => powerToCurrentA(rate * evBc.maxChargeW, evBc) * evBc.voltageV * evBc.phases,
+    } : null;
+    let batteryShort = false; // ab hier fehlt dem Akku gekürzte Netzladung
     for (const [rowIndex, row] of allRows.entries()) {
       const share = flowShare(rowIndex);
       if (share !== 1) row.slotFraction = share; // nur OHMRAKEL42
+      // Vor allem anderen auf die Grenze kürzen: Sollwert, Halten, Etikett, Regeln
+      // und die evcc-Brücke nutzen danach dieselben Werte (eos-ohmrakel.js).
+      if (ohm) {
+        if (batteryShort) dropBatterySale(row, share);
+        applyOhmLimit(row, share);
+        // null = Netzladen entfällt, Menge unbekannt
+        if (row.limited && row.limited.gridChargeCutWh !== 0) batteryShort = true;
+      }
       const imp = row.gridConsumptionWh;
       const exp = row.gridFeedinWh;
       // Keep the raw net-grid setpoint for the existing display column.
@@ -789,6 +891,9 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         row.zeitplanBatteryExportW = 0;
         row.zeitplanGridSetpointW = Math.round(Number(row.dvhubSetpointW));
       }
+      if (row.noExport && !(row.batteryHold === true) && Number(exp) > 0) {
+        Object.assign(row, { zeitplanAction: 'hold', zeitplanLabel: 'Eigenverbrauch (Verkauf ausgesetzt)', zeitplanBatteryExportW: 0 });
+      }
       if (ohm && !(row.known && share != null)) {
         Object.assign(row, {
           zeitplanAction: 'unknown', zeitplanLabel: 'Unbekannt (Wert fehlt in EOS)', zeitplanTarget: null,
@@ -796,9 +901,19 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         });
       }
       delete row.known;
+      delete row._parts;
       delete row._dischargeAllowedFactor;
       delete row._dcChargeFactor;
       delete row._acChargeFactor;
+    }
+
+    if (ohm) {
+      // Ab dem ersten Slot mit gekürztem Auto stimmt EOS' Ladestand nicht mehr.
+      const firstCut = allRows.findIndex((row) => row.limited && row.limited.evCutWh !== 0);
+      if (firstCut >= 0) for (const row of allRows.slice(firstCut)) row.evSocPct = null;
+      publishOhmImportLimit(summarizeOhmImportLimit(allRows, {
+        limitW: ohmLimitW, slotMs: slotMinutesForSetpoint * 60_000, vehicle: ohm.vehicleIds.length > 0, solutionId: ohm.solutionId,
+      }));
     }
 
     let slotMinutes = null;
@@ -948,6 +1063,7 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         }
         continue;
       }
+      if (r.noExport === true) continue; // OHMRAKEL42: dem Akku fehlt gekürzte Netzladung
       // Only deliberate EXPORT becomes a forced setpoint. Skip import / hold /
       // self-consumption (gridW ≥ −band) — plant default, and never force charge.
       if (gridW >= -bandW) continue;

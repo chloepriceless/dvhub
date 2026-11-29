@@ -13,7 +13,9 @@ import { buildEvValueInputs } from '../services/optimizer/ev-targets.js';
 import { createEosForecastBridge } from '../services/optimizer/eos-forecast-bridge.js';
 import { createEosAdapter } from '../services/optimizer/eos-adapter.js';
 import { createEosRunTrigger } from '../services/optimizer/eos-run-trigger.js';
-import { buildEvPlan } from '../services/optimizer/eos-evcc-bridge.js';
+import { buildEvPlan, createEosEvccBridge } from '../services/optimizer/eos-evcc-bridge.js';
+import { createEvccAdapter } from '../services/wallbox/adapters.js';
+import { expectedSocPctAt, socDriftReplan } from '../services/optimizer/eos-replan-triggers.js';
 import { loadSchedulableDevices } from '../services/devices/schedulable.js';
 import { createOptimizerService } from '../services/optimizer/index.js';
 import { detectEosCapabilities, EOS_FLAVOR } from '../services/optimizer/eos-capabilities.js';
@@ -152,6 +154,7 @@ async function createOhm({ evFields = [] } = {}) {
         battery1_soc_factor: 0.5, grid_consumption_energy_wh: r.imp, grid_feedin_energy_wh: r.exp, costs_amt: 0, revenue_amt: 0,
         genetic_discharge_allowed_factor: r.dis, genetic_ac_charge_factor: r.ac, genetic_dc_charge_factor: r.pvc ?? 1,
         genetic_ev_charge_factor: vehicles.length ? (r.ev ?? 0.5) : 0, ...(vehicles.length ? { ev11_soc_factor: 0.4 } : {}),
+        ...(r.extra || {}),
       }])) },
       prediction: { data: Object.fromEntries(rows.map(([, p], k) => [iso(k), {
         pvforecast_ac_energy_wh: p.pv, loadforecast_energy_wh: p.load, elec_price_amt_kwh: 0.3, feed_in_tariff_amt_kwh: 'feedIn' in p ? p.feedIn : 0.1,
@@ -1780,6 +1783,392 @@ describe('OHMRAKEL42: Knopf mit gemerkter GENETIC-Fassung hört nach der ersten 
       });
     }
   }
+});
+
+describe('OHMRAKEL42: Plan über der Netzbezugsgrenze wird gekürzt (V1, 29.11.2026)', () => {
+  const EV = { eosOptimizeEv: true, evPlanOnlyWhenPlugged: false, evCapacityWh: 75_000, evMaxChargeW: 11_000, evMinSocPct: 60, evEvccControl: true };
+  // Ein Slot in W, wie d3745ea0 ihn meldet: load_energy_wh = Haus + Auto + Geräte + Netzladen.
+  const slot = ({ house, ev = 0, batt = 0, pv = 0, appl = 0, dis = 0, h = 0.25, share = 1 }) => {
+    const evW = ev * 11_000;
+    const wh = (w) => w * h * share;
+    return [
+      { imp: wh(Math.max(0, house + evW + batt + appl - pv)), exp: 0, dis, ac: batt > 0 ? 0.6 : 0, ev,
+        extra: { load_energy_wh: wh(house + evW + batt + appl), ev11_energy_wh: wh(evW), ...(appl ? { appl_x_energy_wh: wh(appl) } : {}) } },
+      { pv: pv * h, load: house * h },
+    ];
+  };
+  const CALM = { house: 1000, ev: 1 };
+  async function planned(rows, { opt = {}, top = {}, car = { plugged: true, socPct: 40 }, fraction = 1, patch = () => {} } = {}) {
+    ohm = await createOhm();
+    ohm.fraction = fraction;
+    const t = setup(ohm, { ...EV, ...opt }, top, car);
+    await t.sync.sync();
+    ohm.rows = rows;
+    const run = await t.trigger.trigger('test');
+    assert.equal(run.ok, true, JSON.stringify(run));
+    patch(t);
+    return t;
+  }
+  const at = (p, k) => p.solution.rows[k];
+  const rule = (p, k) => p.setpoints.find((x) => x.ts === Date.parse(at(p, k).ts_utc)) ?? null;
+
+  it('Haus 22 kW + Auto 11 kW bei 28 kW: Auto auf 5,5 kW, Bezug 27,5 kW, Halten bleibt', async () => {
+    const t = await planned([slot(CALM), slot({ house: 22_000, ev: 1 }), slot(CALM)]);
+    const p = await pull(t);
+    assert.deepEqual([at(p, 0).evChargeFactor, at(p, 1).evChargeFactor, at(p, 2).evChargeFactor], [1, 0.5, 1]);
+    assert.equal(at(p, 1).dvhubSetpointW, 27_500);
+    assert.equal(at(p, 1).batteryHold, true);
+    assert.equal(rule(p, 1).planAction, 'eos_grid_hold');
+    assert.deepEqual([at(p, 0).evSocPct, at(p, 1).evSocPct, at(p, 2).evSocPct], [40, null, null], 'Ladestand ab dem Kürzen unbekannt');
+    assert.equal('limited' in at(p, 0), false);
+    const cut = t.state.optimizer.eosOhm.importLimit;
+    assert.deepEqual([cut.limitW, cut.evSlots, cut.evCutKwh, cut.unresolvedSlots], [28_000, 1, 1.38, 0]);
+    const notice = ohmNotice(t.state);
+    assert.equal(notice.severity, 'warn');
+    assert.match(notice.text, /Netzbezugsgrenze \(28,0 kW\).*E-Auto in 1 Slot \(1,4 kWh weniger\), es erreicht sein Ziel eventuell nicht/);
+    assert.equal(t.logs.filter((l) => l.type === 'eos_ohm_import_limit').length, 1, 'ein Eintrag, nicht bei jedem Abruf');
+    const [bridge] = buildEvPlan({ slotMinutes: 15, rows: [at(p, 1)] }, { maxChargeW: 11_000, voltageV: 230, phases: 3, minCurrentA: 6, maxCurrentA: 16 });
+    assert.deepEqual([bridge.action, bridge.chargePowerW], ['charge', 5500]);
+  });
+
+  it('unter der kleinsten ladbaren Stufe lädt das Auto gar nicht', async () => {
+    const t = await planned([slot(CALM), slot({ house: 25_000, ev: 1 }), slot(CALM)]);
+    const p = await pull(t);
+    assert.equal(at(p, 1).evChargeFactor, 0);
+    assert.equal(at(p, 1).dvhubSetpointW, 25_000);
+    assert.equal(rule(p, 1).evPlanned, false);
+  });
+
+  it('zuerst gibt das Netzladen des Akkus nach, das Auto lädt weiter; Haushaltsgeräte zählen nicht als Netzladen', async () => {
+    for (const [name, s, want] of [
+      ['Akku gibt 4 kW nach', { house: 4000, ev: 1, batt: 17_000 }, { ev: 1, setpoint: 28_000, action: 'eos_grid_charge' }],
+      ['mit Haushaltsgerät', { house: 4000, ev: 1, batt: 15_000, appl: 2000 }, { ev: 1, setpoint: 28_000, action: 'eos_grid_charge' }],
+      ['Akku reicht nicht, dann das Auto', { house: 22_000, ev: 1, batt: 2000 }, { ev: 0.5, setpoint: 27_500, action: 'eos_grid_hold' }],
+      ['nur Haus und Netzladen', { house: 10_000, batt: 24_000 }, { ev: 0, setpoint: 28_000, action: 'eos_grid_charge' }],
+      ['Netzladen ganz weg', { house: 28_000, batt: 5000 }, { ev: 0, setpoint: 28_000, action: 'eos_grid_hold' }],
+    ]) {
+      const t = await planned([slot(CALM), slot(s), slot(CALM)]);
+      const p = await pull(t);
+      assert.deepEqual({ ev: at(p, 1).evChargeFactor, setpoint: at(p, 1).dvhubSetpointW, action: rule(p, 1)?.planAction }, want, name);
+      assert.equal(rule(p, 1).powerW, want.setpoint, name);
+      assert.equal(at(p, 1).gridCharge, want.action === 'eos_grid_charge', name);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('gekürzter Strom geht nicht in den Akku: Der Sollwert sinkt um Auto UND Netzladen', async () => {
+    const t = await planned([slot(CALM), slot({ house: 22_000, ev: 1, batt: 2000 }), slot(CALM)]);
+    const p = await pull(t);
+    assert.equal(at(p, 1).dvhubSetpointW, 22_000 + 5500, 'genau Haus + gekürztes Auto, nichts für den Akku');
+    assert.ok(p.setpoints.every((x) => x.planAction !== 'eos_grid_export' && x.planAction !== 'eos_pv_export'));
+  });
+
+  it('fehlt eine Lastspalte, zählt Netzladen nicht als sicher: lieber das Auto kürzen', async () => {
+    for (const drop of ['load_energy_wh', 'ev11_energy_wh']) {
+      const rows = [slot(CALM), slot({ house: 4000, ev: 1, batt: 17_000 }), slot(CALM)];
+      rows[1][0].extra[drop] = null;
+      const t = await planned(rows);
+      const p = await pull(t);
+      assert.equal(at(p, 1).evChargeFactor, 0.6, drop);
+      assert.ok(at(p, 1).dvhubSetpointW <= 28_000, drop);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('angebrochener erster Slot und 60-Minuten-Slots', async () => {
+    const t = await planned([slot({ house: 22_000, ev: 1, share: 0.4 }), slot(CALM)], { fraction: 0.4 });
+    const p = await pull(t);
+    assert.deepEqual([at(p, 0).evChargeFactor, at(p, 0).dvhubSetpointW], [0.5, 27_500]);
+    assert.equal(Math.round(at(p, 0).limited.evCutWh), 550); // 5,5 kW × 15 min × 0,4
+    const same = ohmModule.limitOhmSlot({ importWh: 33_000, gridChargeWh: 0, evFactor: 1, ev: { maxW: 11_000, execW: (r) => r * 11_000, rates: [0, 0.4, 0.5, 1] }, hours: 1, limitW: 28_000 });
+    assert.deepEqual([same.evFactor, same.importWh], [0.5, 27_500]);
+  });
+
+  it('eine strengere Grenze gilt sofort, eine lockerere erst nach dem nächsten Lauf', async () => {
+    const rows = () => [slot(CALM), slot({ house: 22_000, ev: 1 }), slot(CALM)];
+    let t = await planned(rows(), { patch: (x) => { x.cfg.gridConnection = { limitKw: 25 }; } }); // Ziel 24 kW
+    let p = await pull(t);
+    assert.deepEqual([at(p, 1).evChargeFactor, t.state.optimizer.eosOhm.importLimit.limitW], [0, 24_000]);
+    await ohm.close();
+    t = await planned(rows(), { patch: (x) => { x.cfg.gridConnection = { limitKw: 60 }; } });
+    p = await pull(t);
+    assert.deepEqual([at(p, 1).evChargeFactor, t.state.optimizer.eosOhm.importLimit.limitW], [0.5, 28_000]);
+    await ohm.close();
+    // Nur Peak Shaving, ohne Netzanschlussgrenze: dieselbe Grenze, die EOS bekommt.
+    t = await planned(rows(), { top: { gridConnection: undefined, updateChannel: 'dev', peakShaving: { enabled: true, gridImportLimitW: 28_300, marginW: 300 } } });
+    assert.equal(ohm.last('devices/grid_connection/import_limit_w'), 28_000);
+    p = await pull(t);
+    assert.deepEqual([at(p, 1).evChargeFactor, at(p, 1).dvhubSetpointW], [0.5, 27_500]);
+    await ohm.close();
+    // Keine Grenze: nichts wird gekürzt.
+    t = await planned(rows(), { top: { gridConnection: undefined } });
+    p = await pull(t);
+    assert.deepEqual([at(p, 1).evChargeFactor, at(p, 1).dvhubSetpointW, t.state.optimizer.eosOhm.importLimit ?? null], [1, 33_000, null]);
+  });
+
+  it('Grenze nicht sicher bekannt: weder Auto noch Netzladen, mit Hinweis', async () => {
+    for (const [name, patch] of Object.entries({
+      'Freigabe ohne Grenze': (t) => { delete t.state.optimizer.eosOhm.approved.importLimitW; },
+      'aktuelle Grenze nicht lesbar': (t) => { t.ctx.peakShaving = { eosTargetW: () => { throw new Error('x'); } }; },
+    })) {
+      const t = await planned([slot(CALM), slot({ house: 4000, batt: 10_000 })], { patch });
+      const p = await pull(t);
+      assert.deepEqual(p.solution.rows.map((x) => x.evChargeFactor), [null, null], name);
+      assert.notEqual(rule(p, 1)?.planAction, 'eos_grid_charge', name);
+      assert.match(ohmNotice(t.state).text, /Netzbezugsgrenze nicht sicher bekannt: Nach Plan lädt weder das E-Auto noch der Akku aus dem Netz/, name);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('rechnet die Brücke inzwischen mit mehr Leistung, zählt die höhere; unklares Auto lädt nicht', async () => {
+    let t = await planned([slot(CALM), slot({ house: 22_000, ev: 1 })], { patch: (x) => { x.cfg.optimizer.evMaxChargeW = 22_000; } });
+    assert.equal(at(await pull(t), 1).evChargeFactor, 0, '0,4 × 22 kW wären schon zu viel');
+    await ohm.close();
+    for (const broken of [null, { id: 'ev11', maxW: null, rates: [0, 1] }, { id: 'ev11', maxW: 11_000, rates: null }, { id: 'ev11', maxW: 11_000, rates: [0, null] }]) {
+      t = await planned([slot(CALM), slot({ house: 22_000, ev: 1 })], { patch: (x) => { x.state.optimizer.eosOhm.approved.vehicle = broken; } });
+      const p = await pull(t);
+      assert.deepEqual([at(p, 0).evChargeFactor, at(p, 1).evChargeFactor], [1, null], JSON.stringify(broken));
+      assert.match(ohmNotice(t.state).text, /Menge unbekannt/);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Hauslast allein über der Grenze: nichts zu kürzen, aber sichtbar', async () => {
+    const t = await planned([slot(CALM), slot({ house: 35_000 })]);
+    const p = await pull(t);
+    assert.equal(at(p, 1).dvhubSetpointW, 35_000); // Plan; der Wächter deckelt beim Ausführen
+    assert.match(ohmNotice(t.state).text, /in 1 Slot bleibt der geplante Bezug trotzdem darüber/);
+  });
+
+  it('Hinweis verschwindet, wenn der nächste Plan die Grenze einhält', async () => {
+    const t = await planned([slot(CALM), slot({ house: 22_000, ev: 1 })]);
+    await pull(t);
+    assert.ok(t.state.optimizer.eosOhm.importLimit);
+    ohm.rows = [slot(CALM), slot(CALM)];
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    await pull(t);
+    assert.equal(t.state.optimizer.eosOhm.importLimit, null);
+    assert.doesNotMatch(ohmNotice(t.state).text, /EOS plant über/);
+    assert.equal(t.logs.filter((l) => l.type === 'eos_ohm_import_limit_clear').length, 1);
+  });
+
+  // Abends Akku-Verkauf (8 kW bei 0,5 kW Haus) und ein PV-Verkauf, dazu wahlweise vorher Netzladen.
+  const SELL = [{ imp: 0, exp: 2000, dis: 1, ac: 0, ev: 0, extra: { load_energy_wh: 125, ev11_energy_wh: 0 } }, { pv: 0, load: 125 }];
+  const PVSELL = [{ imp: 0, exp: 1000, dis: 1, ac: 0, ev: 0, extra: { load_energy_wh: 250, ev11_energy_wh: 0 } }, { pv: 1500, load: 250 }];
+  it('nach gekürztem Netzladen wird nichts verkauft, was nie im Akku ankam', async () => {
+    const charge = { house: 10_000, batt: 24_000 }; // 34 kW geplant, 28 kW erlaubt
+    // Gegenprobe: Netzladen passt unter die Grenze, der Verkauf bleibt.
+    let t = await planned([slot(CALM), slot({ house: 4000, batt: 10_000 }), SELL, PVSELL, slot(CALM)]);
+    let p = await pull(t);
+    assert.equal(rule(p, 2).planAction, 'eos_grid_export');
+    assert.equal(rule(p, 3).planAction, 'eos_pv_export');
+    assert.ok(p.solution.rows.every((x) => Number.isFinite(x.socPct)));
+    await ohm.close();
+    // Verkauf VOR dem gekürzten Netzladen bleibt, danach nicht.
+    t = await planned([SELL, slot(charge), SELL, PVSELL, slot(CALM)]);
+    p = await pull(t);
+    assert.equal(rule(p, 0).planAction, 'eos_grid_export');
+    assert.equal(rule(p, 1).planAction, 'eos_grid_charge');
+    assert.equal(rule(p, 1).powerW, 28_000);
+    assert.equal(rule(p, 2), null, JSON.stringify(rule(p, 2)));
+    assert.equal(rule(p, 3), null, JSON.stringify(rule(p, 3)));
+    assert.equal(at(p, 2).dvhubSetpointW, 0, 'ohne Akku-Verkauf kein Export');
+    assert.equal(at(p, 2).zeitplanBatteryExportW, 0);
+    assert.equal(at(p, 3).zeitplanLabel, 'Eigenverbrauch (Verkauf ausgesetzt)', 'kein Etikett ohne Regel');
+    assert.deepEqual(p.solution.rows.map((x) => Number.isFinite(x.socPct)), [true, true, false, false, false], 'Akkustand danach unbekannt');
+    const cut = t.state.optimizer.eosOhm.importLimit;
+    assert.deepEqual([cut.gridChargeSlots, cut.gridChargeCutKwh, cut.exportSlots, cut.exportCutKwh], [1, 1.5, 1, 2]);
+    assert.match(ohmNotice(t.state).text, /Akku-Verkauf danach ausgesetzt \(2,0 kWh in 1 Slot\)/);
+    // Kostenvergleich und Akku-Anzeige rechnen nicht mehr mit dem Verkauf und dem vollen Netzladen.
+    const s2 = p.plan.find((x) => x.ts === Date.parse(at(p, 2).ts_utc));
+    assert.equal(s2.gridSetpointW, 0);
+    assert.ok(!(s2.powerW < 0), String(s2.powerW));
+    await ohm.close();
+    // Nächster Lauf mit echtem Ladestand: wieder frei.
+    t = await planned([slot(CALM), slot(charge), SELL, slot(CALM)]);
+    await pull(t);
+    ohm.rows = [slot(CALM), SELL, slot(CALM)];
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    p = await pull(t);
+    assert.equal(rule(p, 1).planAction, 'eos_grid_export');
+  });
+
+  it('weicht der Ladestand ab, plant EOS weiter neu, auch nach gekürztem Netzladen', async () => {
+    const t = await planned([slot(CALM), slot({ house: 10_000, batt: 24_000 }), slot(CALM), slot(CALM)]);
+    const p = await pull(t);
+    const nowMs = Date.parse(at(p, 2).ts_utc) + 60_000;
+    assert.equal(at(p, 2).socPct, null);
+    assert.ok(Number.isFinite(expectedSocPctAt(p.solution.rows, nowMs)), 'EOS-Wert nur für den Abgleich');
+    const d = socDriftReplan({ solution: { generatedAt: new Date(nowMs - 3_600_000).toISOString(), rows: p.solution.rows }, liveSocPct: 1, nowMs, intervalSec: 7200 });
+    assert.equal(d.replan, true, JSON.stringify(d));
+  });
+
+  // Echte Brücke und echter evcc-Adapter mit einem Plan; gibt Modus und Ströme zurück.
+  async function drive(solution, { opt = {}, capW = null, lp: over = {} } = {}) {
+    const lp = { id: 1, mode: 'now', connected: true, charging: true, phasesActive: 3, phasesConfigured: 3, ...over };
+    const amps = [];
+    const phases = [];
+    const evcc = {
+      getStatus: () => ({ url: 'http://evcc.local:7070' }), getLoadpoints: () => [lp],
+      setMaxCurrent: async (_id, a) => { amps.push(a); return { ok: true }; },
+      setMode: async (_id, m) => { lp.mode = m; return { ok: true }; },
+      setPhases: async (_id, n) => { phases.push(n); lp.phasesConfigured = n; return { ok: true }; },
+    };
+    const cfg = { evcc: { url: 'http://evcc.local:7070' }, optimizer: { ...EV, evEvccLoadpoint: 1, evPhases: 3, ...opt } };
+    const bridge = createEosEvccBridge({
+      getCfg: () => cfg, getSolution: async () => solution, getGridCapW: () => capW,
+      getCharger: (_c, bc) => createEvccAdapter(evcc, () => bc.loadpoint, () => bc.stopMode),
+      getEvccLoadpoints: () => evcc.getLoadpoints(), pushLog: () => {},
+    });
+    const res = await bridge.tick({ force: true });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    return { mode: lp.mode, amps, phases };
+  }
+
+  it('gekürzt auf 0: hart aus, auch wenn der Stopp-Modus minpv ist (Codex, P1)', async () => {
+    const t = await planned([slot({ house: 25_000, ev: 1 }), slot(CALM)]);
+    const p = await pull(t);
+    assert.equal(at(p, 0).evChargeFactor, 0);
+    for (const evStopMode of ['minpv', 'pv', 'off']) {
+      assert.equal((await drive(p.solution, { opt: { evStopMode } })).mode, 'off', evStopMode);
+    }
+    // Nur das Netzladen gekürzt, Auto gar nicht geplant: minpv zöge 4,14 kW dazu.
+    await ohm.close();
+    const t2 = await planned([slot({ house: 4000, batt: 30_000 }), slot(CALM)]);
+    assert.equal((await drive((await pull(t2)).solution, { opt: { evStopMode: 'minpv' } })).mode, 'off');
+    // Ohne Eingriff gilt der eingestellte Stopp-Modus wie bisher.
+    await ohm.close();
+    const t3 = await planned([slot({ house: 4000 }), slot(CALM)]);
+    assert.equal((await drive((await pull(t3)).solution, { opt: { evStopMode: 'minpv' } })).mode, 'minpv');
+  });
+
+  it('nur Stufen, die die Wallbox dreiphasig wirklich einhält (Codex, P1)', async () => {
+    const onePhase = [0, 0.13, 0.2, 0.25, 0.3, 0.4, 0.5, 1];
+    const t = await planned([slot({ house: 25_000, ev: 1 }), slot(CALM)], { patch: (x) => { x.state.optimizer.eosOhm.approved.vehicle.rates = onePhase; } });
+    const p = await pull(t);
+    assert.equal(at(p, 0).evChargeFactor, 0, '2,75 kW einphasig liefe unter einer Grenze mit 4,14 kW');
+    // Auch ein schon einphasig geplanter Slot bleibt unter der Obergrenze.
+    const sol = { slotMinutes: 15, generatedAt: new Date().toISOString(), rows: [{ ts_utc: new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(), evChargeFactor: 0.25, evLimitW: 3000 }] };
+    for (const capW of [null, 6000]) {
+      const got = await drive(sol, { capW, opt: { evPhaseSwitch: true }, lp: { phases1p3p: true } });
+      assert.equal(got.mode, 'off', `Deckel ${capW}: ${JSON.stringify(got)}`);
+    }
+    sol.rows[0].evLimitW = 5000; // passt dreiphasig
+    const ok = await drive({ ...sol, rows: [{ ...sol.rows[0], evChargeFactor: 0.5 }] });
+    assert.equal(ok.mode, 'now');
+    assert.ok(Math.max(...ok.amps) * 690 <= 5000, String(ok.amps));
+  });
+
+  it('Autospalte fehlt in allen Zeilen: kein erfundenes Netzladen kürzen (Codex, P2)', async () => {
+    const rows = [slot(CALM), slot({ house: 22_000, ev: 1, batt: 2000 }), slot(CALM)];
+    for (const [row] of rows) delete row.extra.ev11_energy_wh;
+    const t = await planned(rows);
+    const p = await pull(t);
+    assert.equal(at(p, 1).evChargeFactor, 0);
+    assert.equal(at(p, 1).dvhubSetpointW, 24_000);
+    assert.equal(t.state.optimizer.eosOhm.importLimit.gridChargeSlots, 0);
+  });
+
+  it('Netzladeanteil unbekannt und immer noch darüber: gar kein Netzladen', async () => {
+    const rows = [slot(CALM), slot({ house: 27_000, batt: 5000 }), SELL, slot(CALM)];
+    rows[1][0].extra.load_energy_wh = null;
+    const t = await planned(rows);
+    const p = await pull(t);
+    assert.equal(at(p, 1).gridCharge, false);
+    assert.notEqual(rule(p, 1)?.planAction, 'eos_grid_charge');
+    assert.equal(rule(p, 2), null, 'auch danach kein Verkauf');
+    assert.match(ohmNotice(t.state).text, /Netzladen des Akkus in 1 Slot \(Menge unbekannt\)/);
+  });
+
+  it('Grenze unbekannt: Der Strom des Autos geht nicht in den Akku (Codex, P2)', async () => {
+    const t = await planned([slot(CALM), slot({ house: 4000, ev: 1, batt: 10_000 }), SELL], { patch: (x) => { delete x.state.optimizer.eosOhm.approved.importLimitW; } });
+    const p = await pull(t);
+    assert.deepEqual([at(p, 1).evChargeFactor, at(p, 1).gridCharge], [null, false]);
+    assert.notEqual(rule(p, 1)?.planAction, 'eos_grid_charge');
+    assert.equal(rule(p, 2), null);
+    assert.equal((await drive({ ...p.solution, rows: p.solution.rows }, { opt: { evStopMode: 'minpv' } })).mode, 'off');
+  });
+
+  it('§14a kommt später dazu: An der Wallbox gilt immer die strengere Vorgabe', async () => {
+    const t = await planned([slot({ house: 22_000, ev: 1 }), slot({ house: 22_000, ev: 1 })]);
+    const p = await pull(t);
+    assert.equal(at(p, 0).evChargeFactor, 0.5); // 5,5 kW nach V1
+    for (const [capW, want] of [
+      [null, { mode: 'now', maxA: 8 }], // ohne §14a: gekürzter Plan
+      [9000, { mode: 'now', maxA: 8 }], // §14a lockerer: V1 bleibt
+      [4200, { mode: 'now', maxA: 6.1 }], // §14a strenger: 4,2 kW
+      [3000, { mode: 'off', maxA: null }], // unter dem Mindeststrom: lädt nicht
+    ]) {
+      const lp = { id: 1, mode: 'now', connected: true, charging: true };
+      const amps = [];
+      const evcc = {
+        getStatus: () => ({ url: 'http://evcc.local:7070' }), getLoadpoints: () => [lp],
+        setMaxCurrent: async (_id, a) => { amps.push(a); return { ok: true }; },
+        setMode: async (_id, m) => { lp.mode = m; return { ok: true }; },
+      };
+      const cfg = { evcc: { url: 'http://evcc.local:7070' }, optimizer: { ...EV, evEvccLoadpoint: 1, evPhases: 3 } };
+      const bridge = createEosEvccBridge({
+        getCfg: () => cfg, getSolution: async () => p.solution, getGridCapW: () => capW,
+        getCharger: (_c, bc) => createEvccAdapter(evcc, () => bc.loadpoint, () => bc.stopMode),
+        getEvccLoadpoints: () => evcc.getLoadpoints(), pushLog: () => {},
+      });
+      await bridge.tick({ force: true });
+      assert.equal(lp.mode, want.mode, `§14a ${capW}`);
+      if (want.maxA !== null) {
+        assert.ok(amps.length > 0 && Math.max(...amps) <= want.maxA, `§14a ${capW}: ${amps}`);
+        assert.ok(Math.max(...amps) * 690 <= Math.min(5520, capW ?? Infinity) + 1, `§14a ${capW}: ${amps}`);
+      }
+    }
+  });
+
+  it('Halten abgeschaltet: kein Netzladen mehr und kein erfundener Sollwert', async () => {
+    const t = await planned([slot(CALM), slot({ house: 28_000, batt: 5000 })], { opt: { eosGridHoldEnabled: false } });
+    const p = await pull(t);
+    assert.equal(at(p, 1).gridCharge, false);
+    assert.ok(!(rule(p, 1)?.powerW > 28_000), JSON.stringify(rule(p, 1)));
+    assert.ok(p.setpoints.every((x) => !['eos_grid_charge', 'eos_grid_export'].includes(x.planAction) || x.ts !== Date.parse(at(p, 1).ts_utc)));
+  });
+
+  it('kleine Grenze und PV: Frei gewordene PV wird nicht zu Akku-Verkauf', async () => {
+    // Grenze 2 kW, Haus 1 kW, PV 2 kW, Auto 4,4 kW = 3,4 kW Bezug. Keine Stufe passt.
+    const t = await planned([slot(CALM), slot({ house: 1000, ev: 0.4, pv: 2000 })], { top: { gridConnection: { limitKw: 3 } } });
+    const limitW = t.state.optimizer.eosOhm.approved.importLimitW;
+    const p = await pull(t);
+    assert.ok(limitW < 3400, String(limitW));
+    assert.equal(at(p, 1).evChargeFactor, 0);
+    assert.ok(at(p, 1).dvhubSetpointW === null || at(p, 1).dvhubSetpointW >= 0, String(at(p, 1).dvhubSetpointW));
+    assert.ok(p.setpoints.every((x) => !(x.powerW < 0)), JSON.stringify(p.setpoints));
+  });
+
+  it('„Sofort laden“ des Nutzers übergeht V1 nicht, der gekürzte Plan gilt erst danach wieder', async () => {
+    const t = await planned([slot({ house: 25_000, ev: 1 }), slot({ house: 25_000, ev: 1 })]);
+    const p = await pull(t);
+    assert.equal(at(p, 0).evChargeFactor, 0);
+    const calls = [];
+    const lp = { id: 1, mode: 'off', connected: true, charging: false };
+    const evcc = {
+      getStatus: () => ({ url: 'http://evcc.local:7070' }), getLoadpoints: () => [lp],
+      setMaxCurrent: async (_id, a) => { calls.push(['strom', a]); return { ok: true }; },
+      setMode: async (_id, m) => { calls.push(['modus', m]); lp.mode = m; return { ok: true }; },
+    };
+    const cfg = { evcc: { url: 'http://evcc.local:7070' }, optimizer: { ...EV, evEvccLoadpoint: 1, evPhases: 3 } };
+    const bridge = createEosEvccBridge({
+      getCfg: () => cfg, getSolution: async () => p.solution,
+      getCharger: (_c, bc) => createEvccAdapter(evcc, () => bc.loadpoint, () => bc.stopMode),
+      getEvccLoadpoints: () => evcc.getLoadpoints(), pushLog: () => {},
+    });
+    await bridge.tick({ force: true });
+    assert.equal(lp.mode, 'off', 'Plan: lädt nicht');
+    const set = await bridge.setOverride({ powerW: 11_000, minutes: 60 });
+    assert.equal(set.ok, true, JSON.stringify(set));
+    assert.equal(lp.mode, 'now', 'von Hand: lädt');
+    await bridge.tick({ force: true });
+    assert.equal(lp.mode, 'now');
+  });
 });
 
 describe('OHMRAKEL42: als Beta erkennbar', () => {

@@ -26,8 +26,10 @@ export function expectedSocPctAt(rows, nowMs) {
     const a = Date.parse(rows[i]?.ts_utc);
     const b = Date.parse(rows[i + 1]?.ts_utc);
     if (!(nowMs >= a && nowMs < b)) continue;
-    const sa = rows[i].socPct;
-    const sb = rows[i + 1].socPct;
+    // eosSocPct gibt es nur bei OHMRAKEL42 nach gekürztem Netzladen: Dort ist der
+    // angezeigte Ladestand unbekannt, der Abgleich braucht aber EOS' Wert.
+    const sa = rows[i].eosSocPct ?? rows[i].socPct;
+    const sb = rows[i + 1].eosSocPct ?? rows[i + 1].socPct;
     if (!Number.isFinite(sa) || !Number.isFinite(sb)) return null;
     return Math.round((sa + ((sb - sa) * (nowMs - a)) / (b - a)) * 10) / 10;
   }
