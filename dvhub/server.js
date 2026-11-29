@@ -219,7 +219,7 @@ import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './service
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
-import { runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
+import { createWriteDayMirror, runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -1537,6 +1537,7 @@ const ctx = {
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
   sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
   resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
+  sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,

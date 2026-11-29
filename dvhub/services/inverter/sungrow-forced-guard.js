@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { atomicWriteControlState } from '../../control-state-io.js';
+import { readBootClock } from '../mono-clock.js';
 
 const RUN_DIR = '/run/dvhub-sungrow';                   // gehört dem Dienstnutzer von DVhub
 const WATCHDOG_RUN_DIR = '/run/dvhub-sungrow-watchdog'; // gehört dem Watchdog (root)
@@ -42,9 +43,13 @@ export function forcedRunDir(env = process.env) {
  * auf einer Box, wie bisher der Datenordner. null, solange der Ordner nicht existiert.
  */
 export function runHeartbeatPath({ dataDir, runDir = forcedRunDir() }) {
-  let real;
-  try { real = fs.realpathSync(dataDir); } catch { return null; }
-  return path.join(runDir, `heartbeat-${crypto.createHash('sha256').update(real).digest('hex').slice(0, 12)}.json`);
+  const id = instanceId(dataDir);
+  return id ? path.join(runDir, `heartbeat-${id}.json`) : null;
+}
+
+/** Kennung einer Instanz aus dem aufgelösten Datenordner; null, solange er nicht existiert. */
+function instanceId(dataDir) {
+  try { return crypto.createHash('sha256').update(fs.realpathSync(dataDir)).digest('hex').slice(0, 12); } catch { return null; }
 }
 
 /**
@@ -167,4 +172,40 @@ export function shouldReportOnce(reason, { dir = process.env.DVHUB_SUNGROW_WATCH
     atomicWriteControlState(file, { reason });
     return true;
   } catch { return reason != null; }
+}
+
+/**
+ * Zweite Ablage des Tages-Schreibzählers in /run (E4 b). Passt er nicht auf die Platte, begann ein neu gestartetes DVhub
+ * mit einem alten Stand und durfte bei External EMS an einem Tag zu oft den Modus wechseln. /run übersteht einen
+ * Dienst-Neustart, aber keinen Neustart der Box (bekannte Grenze). Gilt nur für denselben Systemstart, dieselbe
+ * Verbindung und denselben Tag. Gelöscht wird nichts; was nicht passt, zählt nicht. Wirft nie.
+ */
+export function createWriteDayMirror({ dataDir, runDir = forcedRunDir(), boot = readBootClock }) {
+  const fileOf = () => { const id = instanceId(dataDir); return id ? path.join(runDir, `writeday-${id}.json`) : null; };
+  function save({ endpointKey, key, regs }) {
+    try {
+      const file = fileOf();
+      const b = boot();
+      if (!file || !b || !endpointKey) return false;
+      atomicWriteControlState(file, { bootId: b.bootId, endpointKey, key, regs });
+      return true;
+    } catch { return false; }
+  }
+  /** Zählerstand für Tag und Verbindung, sonst {}. Nur aus einem Ordner und einer Datei, die allein DVhub beschreiben darf. */
+  function load({ endpointKey, key }) {
+    try {
+      const file = fileOf();
+      const b = boot();
+      if (!file || !b) return {};
+      const self = process.getuid();
+      const dir = fs.lstatSync(runDir);
+      const st = fs.lstatSync(file);
+      if (!dir.isDirectory() || dir.uid !== self || (dir.mode & 0o022) !== 0) return {};
+      if (!st.isFile() || st.uid !== self || (st.mode & 0o022) !== 0 || st.size > MAX_FILE_BYTES) return {};
+      const w = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (w?.bootId !== b.bootId || w.endpointKey !== endpointKey || w.key !== key || !w.regs || typeof w.regs !== 'object') return {};
+      return Object.fromEntries(Object.entries(w.regs).filter(([a, n]) => /^\d{1,5}$/.test(a) && Number.isSafeInteger(n) && n >= 0));
+    } catch { return {}; }
+  }
+  return { save, load };
 }

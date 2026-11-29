@@ -94,7 +94,12 @@ test('A2 als root: Besitz nur übergeben, wenn der Ordner root oder dem erwartet
   }
 });
 
-test('A2 mit echtem root (Linux-Suite): Besitz geht an den Besitzer des Datenordners, nur am Ordner selbst', { skip: me !== 0 && 'nur als root' }, (t) => {
+// Die Linux-Suite und die CI laufen ohne root und lassen diesen Test aus. M30_REQUIRE_ROOT=1 (eigener Container mit root)
+// macht daraus eine Pflicht: Ohne root scheitert er dann, statt still ausgelassen zu werden.
+const rootRequired = process.env.M30_REQUIRE_ROOT === '1';
+test('A2 mit echtem root: Besitz geht an den Besitzer des Datenordners, nur am Ordner selbst', { skip: me !== 0 && !rootRequired && 'nur als root' }, (t) => {
+  assert.equal(me, 0, `nicht als root gestartet (uid ${me})`);
+  t.diagnostic(`lief als uid ${me}`);
   const b = tmp(t);
   fs.chownSync(b.data, 12345, 12346);
   fs.mkdirSync(b.run); const file = path.join(b.run, 'x'); fs.writeFileSync(file, '');

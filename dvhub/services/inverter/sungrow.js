@@ -834,7 +834,7 @@ export function sungrowSecondView(state, cfg) {
  * übergibt das eine Tor des Prozesses (server.js `ctx.gate` → schedule-eval.js), Master und Slave schließen ihren
  * Transport daran an. Ohne `gate` (Tests, Einzelaufbau) legt der Aktuator ein eigenes mit denselben Richtlinien an.
  */
-export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, modbusHealth = null, gate: injectedGate = null }) {
+export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, modbusHealth = null, gate: injectedGate = null }) {
   // Modbus-Gesundheit dieser Verbindung (N5/M7b): zählt jede Anfrage/jeden Fehler transparent. wrap() legt sich vor
   // den Transport; der Rest des Aktuators nutzt nur noch `transport` (gezählt). snapshot() geht in publish() an die
   // Kachel. Ein von außen übergebener Zähler (Master: ctx.sungrowMasterHealth) wird GETEILT — dann zählen Poll UND
@@ -954,6 +954,10 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       }
     } catch { /* keine/ungültige Datei → frischer Zähler */ }
   }
+  // E4 b (M30): Passt der Zähler nicht auf die Platte, hält ihn /run über einen Dienst-Neustart. Beim ersten Zugriff mit
+  // bekannter Verbindung gilt je Register der höhere Stand. Das Speichern auf der Platte wird alle 60 s wiederholt.
+  let writeDayMerged = !(writeDayPath && writeDayMirror);
+  let writeDayUnsavedMono = null; // letzter gescheiterter Versuch auf der Platte; null = gespeichert
 
   // Herzschlag geschrieben/übernommen: Wanduhr für Status und Protokoll, monoton für die Lücke (A22).
   function markHeartbeat() {
@@ -1623,8 +1627,31 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // Tages-Schreibzähler je Register, Reset zur lokalen Mitternacht (Verschleißschutz/Transparenz, Punkt 2).
   function writeDayBucket() {
     const key = new Date(now()).toDateString(); // lokaler Tag → Reset um Mitternacht
-    if (st.writeDay.key !== key) st.writeDay = { key, regs: {} };
+    if (st.writeDay.key !== key) { st.writeDay = { key, regs: {} }; writeDayUnsavedMono = null; }
+    if (!writeDayMerged) {
+      const cfg = getCfg();
+      if (cfg?.victron?.host) {
+        writeDayMerged = true;
+        for (const [a, n] of Object.entries(writeDayMirror.load({ endpointKey: endpointKeyOf(cfg.victron), key }))) {
+          st.writeDay.regs[a] = Math.max(st.writeDay.regs[a] || 0, n);
+        }
+      }
+    }
     return st.writeDay;
+  }
+  function saveWriteDay() {
+    const b = st.writeDay;
+    try { atomicWriteControlState(writeDayPath, { key: b.key, regs: b.regs }); writeDayUnsavedMono = null; }
+    catch (e) {
+      writeDayUnsavedMono = monoNow();
+      logOnce(e?.message || 'x', 'sungrow_ems_writeday_persist_error', { error: e?.message || String(e) }, 'warn');
+    }
+  }
+  // Nur die Datei, kein Write ans Gerät.
+  function retryWriteDay() {
+    if (writeDayUnsavedMono == null || monoNow() - writeDayUnsavedMono < 60000) return;
+    writeDayBucket(); // an einem neuen Tag ist der alte Stand hinfällig
+    if (writeDayUnsavedMono != null) saveWriteDay();
   }
   function countWrite(address) {
     const b = writeDayBucket();
@@ -1632,8 +1659,8 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     // A2: nur den budgetrelevanten Moduswechsel (13050) persistieren — hält das 13050-Budget restart-fest und
     // begrenzt das Datei-I/O auf ≤20/Tag (die häufigen 13052/13080-Writes brauchen keine Persistenz).
     if (writeDayPath && address === EMS_MODE_ADDR) {
-      try { atomicWriteControlState(writeDayPath, { key: b.key, regs: b.regs }); }
-      catch (e) { logOnce(e?.message || 'x', 'sungrow_ems_writeday_persist_error', { error: e?.message || String(e) }, 'warn'); }
+      saveWriteDay();
+      writeDayMirror?.save({ endpointKey: st.endpointKey, key: b.key, regs: b.regs });
     }
   }
   // Verbleibendes 13050-Tagesbudget (Moduswechsel). ≤ 0 → nicht mehr wechseln (im Modus bleiben, Punkt 2).
@@ -2922,6 +2949,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     return serial(async () => {
       const cfg = getCfg();
       const conf = sungrowEmsConf(cfg);
+      retryWriteDay();
       // Option A: ausstehende Freigabe wiederholen — im selben Takt wie das Regeln, auch im Not-Halt (H-7). Sonst nichts.
       if (conf && releasePendingAny()) return await retryPendingRelease();
       // Codex 6f356cb8: ohne Schreibweg steht die Freigabe weiter aus — Status auffrischen (Master und Slave), damit

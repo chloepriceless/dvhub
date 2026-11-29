@@ -126,7 +126,7 @@ export async function box({ bootId = 'boot-a' } = {}) {
   const logs = [];
   // Eine DVhub-Instanz an diesem Wechselrichter. dataDir darf jede Schreibweise haben (Verweis, relativ, Schrägstrich).
   // runPath: false = Regler ohne Pfad in /run, schreibt also wie vor M30 nur in den Datenordner.
-  function dvhub({ dataDir = dir.data, runPath = true } = {}) {
+  function dvhub({ dataDir = dir.data, runPath = true, controlMode = null } = {}) {
     const state = { victron: { errors: {}, fieldUpdatedAt: {}, device: sungrowDevice({ endpointKey: endpointKeyOf(cfg.victron) }) }, ctrl: {} };
     const telemetry = () => {
       state.meter = { ok: true, updatedAt: c.wall, grid_total_w: -5000 };
@@ -134,11 +134,12 @@ export async function box({ bootId = 'boot-a' } = {}) {
       for (const f of ['batteryPowerW', 'pvPowerW', 'selfConsumptionW']) state.victron.fieldUpdatedAt[f] = c.wall;
     };
     telemetry();
-    const inst = { cfg, transport: mockSungrow(image), state, telemetry };
+    const inst = { cfg: controlMode ? { ...cfg, sungrow: { ...cfg.sungrow, controlMode } } : cfg, transport: mockSungrow(image), state, telemetry };
     inst.ems = createSungrowEms({
       state, getCfg: () => inst.cfg, transport: inst.transport, pushLog: (event, data, level) => logs.push({ event, data, level }),
       now: () => c.wall, monoNow: () => c.mono,
       statePath: path.join(dataDir, 'sungrow_ems_state.json'), forcedHeartbeatPath: path.join(dataDir, 'sungrow_forced_heartbeat.json'),
+      writeDayMirror: runPath && guard?.createWriteDayMirror ? guard.createWriteDayMirror({ dataDir, runDir: dir.run, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
       resolveForcedRunHeartbeatPath: guard && runPath ? () => guard.runHeartbeatPath({ dataDir, runDir: dir.run }) : null,
     });
     inst.step = async () => { telemetry(); await inst.ems.applySetpoint(-5000, 'rule:abend'); await inst.ems.tick(); };
