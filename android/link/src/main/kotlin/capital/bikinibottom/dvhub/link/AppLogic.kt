@@ -54,7 +54,7 @@ private fun closedMessage(code: Int, reason: String): String = when (reason) {
 /** Ein Feld mit unerwartetem Typ wird null, nie 0. */
 internal object Loose {
     fun num(v: JsonElement?): Double? = v.double
-        ?: v.string?.trim()?.replace(',', '.')?.takeIf { decimal.matches(it) }?.toDoubleOrNull()
+        ?: v.string?.trim()?.replace(',', '.')?.takeIf { decimal.matches(it) }?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     fun int(v: JsonElement?): Int? = num(v)?.takeIf { it == floor(it) && abs(it) < 1e9 }?.toInt()
 

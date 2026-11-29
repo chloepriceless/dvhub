@@ -66,6 +66,13 @@ class BoxTest {
             val stop = conn.request("POST", "/api/control/stop", jsonOf())
             assertEquals(403, stop.status)
             assertEquals("control_not_allowed", stop.body["error"].string)
+            // Unbekannter Pfad: `forbidden` auch bei „Nur anzeigen“, also kein Beleg für ein altes DVhub.
+            val unknown = conn.request("POST", "/api/ev/preview", jsonOf())
+            assertEquals(403, unknown.status)
+            assertEquals("forbidden", unknown.body["error"].string)
+            val delete = conn.request("DELETE", "/api/ev")
+            assertEquals(405, delete.status)
+            assertEquals("method_not_allowed", delete.body["error"].string)
             conn.close()
         }
     }
@@ -85,6 +92,7 @@ class BoxTest {
             assertEquals(false, resume.after?.status?.emergencyStop)
         }
         val config = quick.request("POST", "/api/config", jsonOf())
+        assertEquals(403, config.response.status)
         assertEquals("forbidden", config.response.body["error"].string)
     }
 

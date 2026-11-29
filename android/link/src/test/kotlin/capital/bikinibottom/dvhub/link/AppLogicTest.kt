@@ -82,13 +82,14 @@ class AppLogicTest {
         val s = LiveStatus.from(
             jsonOf(
                 "soc" to "55,5", "batteryPowerW" to "kaputt", "pvTotalW" to 4200, "alarmsActive" to 2.0,
-                "emergencyStop" to "true", "controls" to "unerwartet", "todayNetEur" to 3.21, "loadW" to "1d",
+                "emergencyStop" to "true", "controls" to "unerwartet", "todayNetEur" to 3.21, "loadW" to "1d", "gridExportW" to "1e999",
             ),
         )!!
         assertEquals(55.5, s.soc!!, 0.0)
         assertNull(s.batteryPowerW)
         assertNull(s.loadW)
         assertNull(s.gridImportW)
+        assertNull(s.gridExportW)
         assertEquals(2, s.alarmsActive)
         assertEquals(true, s.emergencyStop)
         assertNull(s.controls)
