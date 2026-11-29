@@ -8,7 +8,8 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
-import { createEosConfigSync } from '../services/optimizer/eos-config-sync.js';
+import { buildEosElectricVehicles, createEosConfigSync } from '../services/optimizer/eos-config-sync.js';
+import { buildEvValueInputs } from '../services/optimizer/ev-targets.js';
 import { createEosForecastBridge } from '../services/optimizer/eos-forecast-bridge.js';
 import { createEosAdapter } from '../services/optimizer/eos-adapter.js';
 import { createEosRunTrigger } from '../services/optimizer/eos-run-trigger.js';
@@ -46,8 +47,11 @@ const STORAGE_KEYS = ['device_id', 'battery_profile', 'profile_adjustment', 'lev
   'max_soc_percentage', 'full_charge_soc_percentage', 'full_charge_allow_grid', 'min_soc_deadline_datetime'];
 const INVERTER_KEYS = ['device_id', 'inverter_profile', 'profile_adjustment', 'battery_id', 'dc_to_ac_efficiency_reference_load_fraction'];
 
-async function createOhm() {
+// evFields: Felder, die das Schema zusätzlich kennt (gemeinsames Speichermodell:
+// GET /v1/config zeigt sie auch mit null und auch am Hausakku).
+async function createOhm({ evFields = [] } = {}) {
   const ohm = {
+    evFields,
     cfg: freshConfig(), profiles: { battery: {}, inverter: {} }, puts: [], gets: [], optimizeBodies: [], rejected: [],
     rawText: {}, tamperConfig: null, tamperNative: null, tamperSolution: null, tamperPlan: null, onOptimize: null, ignorePut: () => false,
     runNo: 0, native: null, plan: null, fraction: 1, controls: null, rows: null, down: false,
@@ -90,7 +94,10 @@ async function createOhm() {
     let v = value;
     if (keys[0] === 'devices' && (last === 'batteries' || last === 'electric_vehicles')) {
       if (Array.isArray(v)) return false;
-      v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, pick(d, STORAGE_KEYS)])); // Rest still verworfen
+      v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, {
+        ...pick(d, STORAGE_KEYS), // Rest still verworfen
+        ...Object.fromEntries(ohm.evFields.map((k) => [k, d[k] ?? null])),
+      }]));
     } else if (path === 'devices/inverters') {
       v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, pick(d, INVERTER_KEYS)]));
     }
@@ -488,6 +495,124 @@ describe('OHMRAKEL42: E-Auto', () => {
       await ohm.close();
     }
     ohm = null;
+  });
+
+  describe('Ladestart und Wertstufen: jedes Feld nur, wenn das Schema es kennt', () => {
+    const START = 'charge_start_datetime';
+    const STEPS = 'soc_value_steps';
+    const evBody = () => ohm.last('devices/electric_vehicles')?.ev11;
+    const steps = [[60, 0.3], [90, 0.2]];
+
+    for (const fields of [[], [START], [STEPS], [START, STEPS]]) {
+      it(`Schema kennt ${fields.join(' und ') || 'keins von beiden'}: genau diese gehen mit, auch als null`, async () => {
+        ohm = await createOhm({ evFields: fields });
+        const t = setup(ohm, { ...EV, ...week(-3, 10) }, {}, { plugged: true, socPct: 40 });
+        await t.sync.sync(); // erster Abgleich: das Schema zeigt sich erst am angelegten Akku
+        assert.equal((await t.trigger.trigger('test')).ok, true);
+        assert.deepEqual([START, STEPS].filter((k) => k in evBody()), fields);
+        for (const k of fields) assert.equal(evBody()[k], null);
+        for (const p of ohm.puts.filter((x) => x.section === 'devices/batteries')) {
+          assert.equal(START in p.body.battery1 || STEPS in p.body.battery1, false, 'nie am Hausakku');
+        }
+        const missing = t.state.optimizer.eosOhm.limitations.map((l) => l.field).filter((f) => f === START || f === STEPS);
+        assert.deepEqual(missing, [START, STEPS].filter((k) => !fields.includes(k)));
+      });
+    }
+
+    it('nicht angesteckt: mit Ladestart-Feld Vorplanung ab Ankunft, ohne das Feld keine Anmeldung', async () => {
+      for (const [fields, register] of [[[START], true], [[START, STEPS], true], [[STEPS], false], [[], false]]) {
+        ohm = await createOhm({ evFields: fields });
+        const t = setup(ohm, { ...EV, ...week(3, 12) }, {}, { plugged: false, socPct: 40 });
+        await t.sync.sync();
+        assert.equal((await t.trigger.trigger('test')).ok, true, fields.join());
+        assert.equal(t.state.optimizer.eosEv.register, register, fields.join());
+        assert.equal(ohm.cfg.devices.max_electric_vehicles, register ? 1 : 0, fields.join());
+        if (register) {
+          assert.equal(t.state.optimizer.eosEv.mode, 'preplan');
+          const at = Date.parse(evBody()[START]);
+          assert.ok(at > Date.now() + 2 * 3600_000 && at < Date.now() + 4 * 3600_000, `Ladestart ${evBody()[START]}`);
+        } else assert.deepEqual(ohm.cfg.devices.electric_vehicles, {});
+        await ohm.close();
+      }
+      ohm = null;
+    });
+
+    it('Auto kommt an: der Ladestart wird gelöscht (null), nichts bleibt stehen', async () => {
+      ohm = await createOhm({ evFields: [START] });
+      const car = { plugged: false, socPct: 40 };
+      const t = setup(ohm, { ...EV, ...week(3, 12) }, {}, car);
+      await t.sync.sync();
+      await t.trigger.trigger('test');
+      assert.ok(ohm.cfg.devices.electric_vehicles.ev11[START]);
+      car.plugged = true;
+      t.ctx.vehicleMqtt.getState = () => ({ ...car, socAt: Date.now() });
+      assert.equal((await t.trigger.trigger('test')).ok, true);
+      assert.equal(ohm.cfg.devices.electric_vehicles.ev11[START], null);
+    });
+
+    it('Rücklesen: anderer, fehlender oder ungültiger Wert heißt kein Lauf; derselbe Zeitpunkt in anderer Zeitzone ist gleich', async () => {
+      const at = new Date(Date.now() + 3 * 3600_000).toISOString();
+      const { buildOhmExpectation, verifyOhmConfig: verify } = ohmModule;
+      const tasks = ohmModule.buildOhmDeviceTasks({
+        batteries: [{ device_id: 'battery1', capacity_wh: 10_000, max_charge_power_w: 5000, charging_efficiency: 0.95, discharging_efficiency: 0.95, min_soc_percentage: 5, max_soc_percentage: 100, charge_rates: [0, 1], min_charge_power_w: 50 }],
+        inverters: [{ device_id: 'inverter1', battery_id: 'battery1', max_power_w: 5000, max_ac_charge_power_w: 5000, ac_to_dc_efficiency: 1, dc_to_ac_efficiency: 0.95, max_grid_import_power_w: 20_000 }],
+        vehicles: [{ device_id: 'ev11', capacity_wh: 50_000, max_charge_power_w: 11_000, charging_efficiency: 0.88, discharging_efficiency: 0.88, min_soc_percentage: 20, max_soc_percentage: 90, charge_rates: [0, 1], min_charge_power_w: 50, min_soc_deadline_datetime: null, [START]: at, [STEPS]: steps }],
+        directMarketing: false,
+      });
+      const want = buildOhmExpectation(tasks.tasks ?? tasks).filter((e) => e.path.endsWith(START) || e.path.endsWith(STEPS));
+      assert.deepEqual(want.map((e) => e.path), [`devices.electric_vehicles.ev11.${START}`, `devices.electric_vehicles.ev11.${STEPS}`]);
+      const check = (ev) => verify({ devices: { electric_vehicles: { ev11: ev } } }, want).map((m) => m.field.split('.').at(-1));
+      const local = new Date(Date.parse(at) + 3600_000).toISOString().replace('Z', '+01:00');
+      assert.deepEqual(check({ [START]: local, [STEPS]: [[60.0, 0.3], [90.0, 0.2]] }), []);
+      for (const bad of [null, undefined, 'NaN', '', 0, new Date(Date.parse(at) + 60_000).toISOString()]) assert.deepEqual(check({ [START]: bad, [STEPS]: steps }), [START], String(bad));
+      for (const bad of [null, undefined, 'NaN', [], [[60, 0.3]], [[60, 0.3], [90, null]], [[60, 0.3], [90, 0.25]]]) assert.deepEqual(check({ [START]: at, [STEPS]: bad }), [STEPS], JSON.stringify(bad));
+    });
+
+    it('echte Wertstufen über den ganzen Weg: gesendet, zurückgelesen, verfälscht heißt kein Lauf', async () => {
+      ohm = await createOhm({ evFields: [START, STEPS] });
+      const t = setup(ohm, { ...EV, ...week(-3, 10, 50) }, {}, { plugged: true, socPct: 40 });
+      const t0 = Math.floor(Date.now() / SLOT) * SLOT;
+      t.state.optimizer.evValueInputs = buildEvValueInputs({
+        priceSlots: Array.from({ length: 4 * 96 }, (_, k) => ({ start: new Date(t0 + k * SLOT).toISOString(), ctKwh: k % 96 < 24 ? 5 : 35 })),
+        importCtOf: (s) => s.ctKwh, feedInCtOf: () => 8, nowMs: t0,
+      });
+      await t.sync.sync();
+      assert.equal((await t.trigger.trigger('test')).ok, true);
+      const sent = evBody()[STEPS];
+      assert.ok(Array.isArray(sent) && sent.length > 0 && sent.every(([soc, v]) => soc > 50 && soc <= 90 && v > 0), JSON.stringify(sent));
+      assert.deepEqual(ohm.cfg.devices.electric_vehicles.ev11[STEPS], sent);
+      ohm.optimizeBodies.length = 0;
+      for (const bad of [null, [], [[90, 99]]]) {
+        ohm.tamperConfig = (c) => { c.devices.electric_vehicles.ev11[STEPS] = bad; };
+        const res = await t.trigger.trigger('test');
+        assert.ok(res.skipped?.includes(`devices.electric_vehicles.ev11.${STEPS}`), `${JSON.stringify(bad)}: ${JSON.stringify(res)}`);
+      }
+      assert.equal(ohm.optimizeBodies.length, 0);
+    });
+
+    it('ungültige oder fehlende Wertstufen gehen als null, nie als leere oder halbe Liste', () => {
+      const cfg = { optimizer: { ...EV, evCapacityWh: 50_000 } };
+      for (const bad of [undefined, null, [], [[90, 0.2], [60, 0.3]], [[60, 'NaN']], [[60, -1]], [[0, 1]], [[60, 0.1], [90, 0.2]]]) {
+        const [ev] = buildEosElectricVehicles(cfg, { supportsDeadline: true, supportsChargeStart: true, supportsSocValue: true, targets: { minSocPct: 20, maxSocPct: 90, steps: bad } });
+        const body = ohmModule.ohmVehicleBody(ev).ev11;
+        assert.deepEqual([body[START], body[STEPS]], [null, null], JSON.stringify(bad));
+      }
+      const [ok] = buildEosElectricVehicles(cfg, { supportsChargeStart: true, supportsSocValue: true, chargeStartAt: '2026-11-29T17:00:00.000Z', targets: { minSocPct: 20, maxSocPct: 90, steps } });
+      const body = ohmModule.ohmVehicleBody(ok).ev11;
+      assert.deepEqual([body[START], body[STEPS]], ['2026-11-29T17:00:00.000Z', steps]);
+    });
+
+    it('Feld verschwindet nach einem EOS-Tausch: kein Lauf mit altem Schema, es wird nicht mehr gesendet', async () => {
+      ohm = await createOhm({ evFields: [START, STEPS] });
+      const t = setup(ohm, { ...EV, ...week(-3, 10) }, {}, { plugged: true, socPct: 40 });
+      await t.sync.sync();
+      assert.equal((await t.trigger.trigger('test')).ok, true);
+      ohm.evFields = [];
+      for (const group of ['batteries', 'electric_vehicles']) for (const d of Object.values(ohm.cfg.devices[group])) { delete d[START]; delete d[STEPS]; }
+      ohm.puts.length = 0;
+      assert.equal((await t.trigger.trigger('test')).ok, true);
+      assert.equal(START in evBody() || STEPS in evBody(), false);
+    });
   });
 
   it('andere Fassung ohne Ladestart: Anmeldung wie bisher', () => {

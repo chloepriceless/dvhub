@@ -18,7 +18,7 @@
 //
 // Dieses Modul rechnet nur um und vergleicht; HTTP macht eos-config-sync.js.
 
-import { EOS_FLAVOR } from './eos-capabilities.js';
+import { EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_FLAVOR } from './eos-capabilities.js';
 import { EOS_GRID_IMPORT_OFF_W } from '../grid-connection/index.js';
 import { deriveTerminalValue } from './terminal-value.js';
 
@@ -208,6 +208,12 @@ export function ohmVehicleBody(ev) {
   const body = storageDevice(ev, OHM_VEHICLE_PROFILE);
   // Immer mitsenden, auch null (wie bei EOS 0.4).
   if ('min_soc_deadline_datetime' in ev) body.min_soc_deadline_datetime = ev.min_soc_deadline_datetime;
+  // Ladestart und Wertstufen stehen nur in `ev`, wenn GET /v1/config sie zeigt
+  // (buildEosElectricVehicles). Dann immer mitsenden, auch null: DVhub plant das
+  // Auto vor, sobald EOS den Ladestart kennt. Ohne ihn lüde EOS vor der Ankunft.
+  for (const key of [EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD]) {
+    if (key in ev) body[key] = ev[key];
+  }
   return { [ev.device_id]: body };
 }
 
@@ -295,6 +301,10 @@ export function buildOhmExpectation(tasks) {
     if ('min_soc_deadline_datetime' in dev) {
       add(`devices.electric_vehicles.${id}.min_soc_deadline_datetime`, { instant: dev.min_soc_deadline_datetime });
     }
+    if (EOS_EV_CHARGE_START_FIELD in dev) {
+      add(`devices.electric_vehicles.${id}.${EOS_EV_CHARGE_START_FIELD}`, { instant: dev[EOS_EV_CHARGE_START_FIELD] });
+    }
+    if (EOS_EV_SOC_VALUE_FIELD in dev) add(`devices.electric_vehicles.${id}.${EOS_EV_SOC_VALUE_FIELD}`, dev[EOS_EV_SOC_VALUE_FIELD]);
   }
   add('devices.max_home_appliances', body('devices/max_home_appliances'));
   ids('devices/home_appliances', 'home_appliances');
@@ -500,7 +510,7 @@ export async function fetchApprovedOhmPlan(monitor, solutionId) {
  * Nichts wird ersetzt oder still weggelassen.
  * @returns {Array<{field:string, want:any, effective:any, text:string}>}
  */
-export function ohmLimitations(cfg, { inverter, peakShavingTargetW = null, triggersRuns = true, ev = null }) {
+export function ohmLimitations(cfg, { inverter, peakShavingTargetW = null, triggersRuns = true, ev = null, chargeStart = false, socValue = false }) {
   const opt = cfg?.optimizer || {};
   const out = [];
   const add = (field, want, effective, text) => out.push({ field, want, effective, text });
@@ -515,9 +525,11 @@ export function ohmLimitations(cfg, { inverter, peakShavingTargetW = null, trigg
     add('peak_shaving_target_w', peakShavingTargetW, null,
       'Peak Shaving: Das Ziel geht nur als Netzbezugsgrenze an OHMRAKEL42, ohne Schwelle im Plan.');
   }
-  if (opt.eosOptimizeEv === true) {
+  if (opt.eosOptimizeEv === true && !chargeStart) {
     add('charge_start_datetime', 'frühester Ladestart', null,
       'E-Auto: OHMRAKEL42 kennt keinen frühesten Ladestart. DVhub meldet das Auto deshalb nur an, wenn es angesteckt ist (keine Vorplanung).');
+  }
+  if (opt.eosOptimizeEv === true && !socValue) {
     add('soc_value_steps', 'Wertstufen', null,
       'E-Auto: OHMRAKEL42 kennt keine Wertstufen. Es plant nur bis zum Mindest-Ladestand, „günstig laden“ bis zum Max-Ladestand entfällt.');
     // „Günstig laden“ ist eingestellt, das Mindestziel schon erreicht und bis

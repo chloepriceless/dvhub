@@ -34,7 +34,7 @@ import { planningCfg, planningMinSocPct } from '../multi-gx/planning.js';
 import { loadSchedulableDevices } from '../devices/schedulable.js';
 import http from 'node:http';
 
-import { createEosCapabilityProbe, EOS_FLAVOR, isOhmrakel42Answer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
+import { createEosCapabilityProbe, EOS_FLAVOR, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
 import {
   buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmLimitations,
   ohmVehicleBody, OHM_NATIVE_SOLUTION_PATH, verifyOhmConfig, verifyOhmSolution,
@@ -646,7 +646,7 @@ export function createEosConfigSync(ctx) {
     onePhaseCharging: (() => { try { return onePhaseChargingAvailable(cfg, ctx.evccIntegration?.getLoadpoints?.() || []); } catch { return false; } })(),
   });
 
-  async function sync({ redetected = false } = {}) {
+  async function sync({ redetected = false, evFieldsChecked = false } = {}) {
     const cfg = getCfg();
     const baseUrl = resolveEosProxy(cfg).url;
 
@@ -950,6 +950,7 @@ export function createEosConfigSync(ctx) {
       publishOhm({
         limitations: ohmLimitations(cfg, {
           inverter: inverters[0], peakShavingTargetW: peakShavingEosTarget(ctx, cfg), triggersRuns: dvhubTriggersEosRuns(cfg),
+          chargeStart: caps.evChargeStart === true, socValue: caps.evSocValue === true,
           // Für die Meldung zählt der EINGESTELLTE Max-Ladestand (ohne Wochenplan bekommt EOS 100 %).
           ev: evList && configuredMaxSocPct(cfg?.optimizer) !== null ? {
             minSocPct: evList[0].min_soc_percentage, socPct: evDecision.socPct,
@@ -1004,7 +1005,15 @@ export function createEosConfigSync(ctx) {
         if (pushLog) pushLog('eos_flavor_changed', { from: caps.flavor, to: EOS_FLAVOR.OHMRAKEL42 });
         capabilityProbe.reset?.();
         invalidateSentConfig();
-        return sync({ redetected: true });
+        return sync({ redetected: true, evFieldsChecked });
+      }
+      // OHMRAKEL42: Ladestart und Wertstufen zeigt EOS erst, wenn es einen Akku
+      // oder ein Auto kennt. Weicht die Antwort von der gemerkten Erkennung ab
+      // (erster Abgleich, EOS getauscht): einmal neu erkennen und abgleichen.
+      const evFields = res.ok && isOhm && !evFieldsChecked ? ohmEvFieldsInAnswer(res.data) : null;
+      if (evFields && (evFields.evChargeStart !== (caps.evChargeStart === true) || evFields.evSocValue !== (caps.evSocValue === true))) {
+        capabilityProbe.reset?.();
+        return sync({ redetected, evFieldsChecked: true });
       }
       if (res.ok) {
         applied.push(t.section);

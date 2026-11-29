@@ -209,6 +209,20 @@ export function isOhmrakel42Answer(data) {
 }
 
 /**
+ * Welche Felder am Auto kennt OHMRAKEL42 laut Antwort auf einen PUT? Die
+ * Antwort ist die ganze Config. Ohne Akku und Auto darin ist das nicht zu
+ * sehen: null. Auch bei jeder anderen Antwort: null.
+ * @returns {{evChargeStart:boolean, evSocValue:boolean}|null}
+ */
+export function ohmEvFieldsInAnswer(data) {
+  if (!isOhmrakel42Answer(data)) return null;
+  const devices = [data.devices.batteries, data.devices.electric_vehicles].flatMap((d) => (isObj(d) ? Object.values(d) : []));
+  if (!devices.length) return null;
+  const { evChargeStart, evSocValue } = detectEosCapabilities(data);
+  return { evChargeStart, evSocValue };
+}
+
+/**
  * Erkennung mit Gedächtnis. `request(baseUrl, method, path, body)` liefert
  * `{ ok, data, error }` (Signatur von eos-config-sync.eosHttpRequest).
  * Ein Fehlversuch wird NICHT gemerkt — sonst bliebe ein kurz nicht
