@@ -7,18 +7,20 @@ import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Dns
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.UnknownHostException
+import java.net.Socket
+import java.net.SocketAddress
 import java.util.concurrent.TimeUnit
 
 interface LinkSocket {
@@ -37,9 +39,9 @@ fun interface SocketFactory {
 
 /**
  * Unverschlüsseltes ws:// ist nur im Heimnetz erlaubt. Auch dort sind die Anlagendaten Ende zu
- * Ende verschlüsselt. Geprüft wird die Adresse, zu der wirklich verbunden wird: Ein Name, der
- * auf eine öffentliche Adresse zeigt, kommt nicht durch. Android kann das nicht selbst, weil
- * die Network Security Config keine Adressbereiche kennt.
+ * Ende verschlüsselt. Geprüft wird am Socket die Adresse, zu der wirklich verbunden wird. Damit
+ * ist egal, wie das Ziel geschrieben ist (Name, 8.8.8.8, 134744072, 8.8.2056 …). Android kann
+ * das nicht selbst, weil die Network Security Config keine Adressbereiche kennt.
  */
 internal object LocalNetwork {
     fun isLocal(address: InetAddress): Boolean {
@@ -54,20 +56,35 @@ internal object LocalNetwork {
         }
     }
 
-    class Blocked(host: String) : UnknownHostException(host)
+    class Blocked : IOException()
 
-    /** Löst Namen auf und lässt nur Adressen im Heimnetz übrig. */
-    class LocalDns(private val system: Dns = Dns.SYSTEM) : Dns {
-        override fun lookup(hostname: String): List<InetAddress> =
-            system.lookup(hostname).filter(::isLocal).ifEmpty { throw Blocked(hostname) }
+    /** Hat ein Name Adressen im Heimnetz, werden nur diese versucht. Die Sperre selbst ist `Sockets`. */
+    class LocalFirstDns(private val system: Dns = Dns.SYSTEM) : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val all = system.lookup(hostname)
+            return all.filter(::isLocal).ifEmpty { all }
+        }
     }
 
-    private val ipv4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    /** Sockets, die sich nur mit Adressen im Heimnetz verbinden. */
+    object Sockets : javax.net.SocketFactory() {
+        private class LocalSocket : Socket() {
+            override fun connect(endpoint: SocketAddress?, timeout: Int) {
+                val address = (endpoint as? InetSocketAddress)?.address
+                if (address == null || !isLocal(address)) throw Blocked()
+                super.connect(endpoint, timeout)
+            }
 
-    /** Adressen als Ziffern fragen kein DNS; sie werden hier geprüft. */
-    fun requireLocalLiteral(url: HttpUrl) {
-        if (!ipv4.matches(url.host) && ':' !in url.host) return
-        if (!isLocal(InetAddress.getByName(url.host))) throw LinkException.CleartextBlocked()
+            override fun connect(endpoint: SocketAddress?) = connect(endpoint, 0)
+        }
+
+        override fun createSocket(): Socket = LocalSocket()
+
+        // OkHttp nutzt nur `createSocket()`. Die übrigen Varianten verbinden sofort und bleiben zu.
+        override fun createSocket(host: String?, port: Int) = throw Blocked()
+        override fun createSocket(host: String?, port: Int, local: InetAddress?, localPort: Int) = throw Blocked()
+        override fun createSocket(host: InetAddress?, port: Int) = throw Blocked()
+        override fun createSocket(host: InetAddress?, port: Int, local: InetAddress?, localPort: Int) = throw Blocked()
     }
 }
 
@@ -82,12 +99,7 @@ class OkHttpLinkSocket private constructor(url: String, connectTimeoutMs: Long) 
         } catch (_: IllegalArgumentException) {
             throw LinkException.NoRoute()
         }
-        val client = if (request.url.isHttps) {
-            shared
-        } else {
-            LocalNetwork.requireLocalLiteral(request.url)
-            cleartext
-        }
+        val client = if (request.url.isHttps) shared else cleartext
         socket = client.newBuilder()
             .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
             .build()
@@ -150,9 +162,13 @@ class OkHttpLinkSocket private constructor(url: String, connectTimeoutMs: Long) 
                 .build()
         }
 
-        /** Ohne Proxy: Sonst löst der Proxy den Namen auf, und die Prüfung greift nicht. */
+        /** Ohne Proxy: Sonst wäre das Ziel des Sockets der Proxy und nicht die Anlage. */
         private val cleartext: OkHttpClient by lazy {
-            shared.newBuilder().proxy(Proxy.NO_PROXY).dns(LocalNetwork.LocalDns()).build()
+            shared.newBuilder()
+                .proxy(Proxy.NO_PROXY)
+                .dns(LocalNetwork.LocalFirstDns())
+                .socketFactory(LocalNetwork.Sockets)
+                .build()
         }
     }
 }

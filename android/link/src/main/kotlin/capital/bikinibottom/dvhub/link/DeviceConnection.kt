@@ -59,6 +59,10 @@ class DeviceConnection private constructor(
     suspend fun welcomePerms(): List<String>? =
         withContext(confined) { welcome["perms"].array?.mapNotNull { it.string } }
 
+    /** Zugangsdaten mit dem, was die verschlüsselte Begrüßung erneuert hat. Null ohne Sitzung. */
+    suspend fun renewedCredentials(): LinkCredentials? =
+        withContext(confined) { welcome?.takeIf { sessionReady }?.let(credentials::applying) }
+
     suspend fun welcomeBoxName(): String? = withContext(confined) { welcome["box"]["name"].string }
 
     private fun startLoops() {
@@ -106,7 +110,7 @@ class DeviceConnection private constructor(
                 mailbox = null
             }
             "box_offline" -> {
-                session = null
+                dropSession()
                 welcome = null
                 handshake = null
                 failWaiting(LinkException.BoxOffline())
@@ -162,6 +166,11 @@ class DeviceConnection private constructor(
         }
     }
 
+    private fun dropSession() {
+        session?.destroy()
+        session = null
+    }
+
     private fun failWaiting(error: LinkException) {
         ready?.completeExceptionally(error)
         ready = null
@@ -173,7 +182,7 @@ class DeviceConnection private constructor(
     private fun finish(error: LinkException?) {
         if (isClosed) return
         isClosed = true
-        session = null
+        dropSession()
         val reason = error ?: LinkException.Closed(1000, "")
         failWaiting(reason)
         mailbox?.completeExceptionally(reason)
@@ -189,7 +198,7 @@ class DeviceConnection private constructor(
 
     /** Beim Verbinden und wenn die Box wieder da ist. */
     private suspend fun startHandshake(timeoutMs: Long = 15_000) = withContext(confined) {
-        session = null
+        dropSession()
         welcome = null
         val hs = DeviceHandshake(boxPublicRaw, signer)
         handshake = hs
@@ -238,7 +247,7 @@ class DeviceConnection private constructor(
             if (mailbox === waiter) mailbox = null
         }
         val key = Base64Url.decode(credentials.mailboxKey, 32)
-        answer["items"].array.orEmpty().mapNotNull { item ->
+        val items = answer["items"].array.orEmpty().mapNotNull { item ->
             val id = item["id"].string ?: return@mapNotNull null
             val d = item["d"].string ?: return@mapNotNull null
             try {
@@ -251,6 +260,8 @@ class DeviceConnection private constructor(
                 null
             }
         }
+        key.wipe()
+        items
     }
 
     override suspend fun ackMailbox(ids: List<String>) = withContext(confined) {
@@ -271,7 +282,27 @@ class DeviceConnection private constructor(
             route: LinkRoute,
             connectTimeoutMs: Long = 5_000,
             socketFactory: SocketFactory = OkHttpLinkSocket.Factory,
-        ): DeviceConnection = withContext(Dispatchers.IO) {
+        ): DeviceConnection {
+            // Wird der Aufrufer abgebrochen, bevor er die fertige Verbindung bekommt, wirft
+            // `withContext` beim Zurückwechseln. Dann hat sie keinen Besitzer und wird hier geschlossen.
+            var finished: DeviceConnection? = null
+            try {
+                return withContext(Dispatchers.IO) {
+                    open(credentials, signer, route, connectTimeoutMs, socketFactory).also { finished = it }
+                }
+            } catch (e: Throwable) {
+                finished?.close()
+                throw e
+            }
+        }
+
+        private suspend fun open(
+            credentials: LinkCredentials,
+            signer: LinkSigner,
+            route: LinkRoute,
+            connectTimeoutMs: Long,
+            socketFactory: SocketFactory,
+        ): DeviceConnection {
             val channel = RelayChannel(socketFactory.open(route.url, connectTimeoutMs))
             var connection: DeviceConnection? = null
             var done = false
@@ -294,7 +325,7 @@ class DeviceConnection private constructor(
                 c.startLoops()
                 if (boxOnline) c.startHandshake()
                 done = true
-                c
+                return c
             } finally {
                 // Gilt auch beim Abbruch: Keine halbfertige Verbindung bleibt offen.
                 if (!done) connection?.close() ?: channel.close()

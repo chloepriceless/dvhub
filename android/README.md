@@ -97,10 +97,13 @@ Geräteschlüssel, Speicherung, Bestätigung und Network Security Config sind ge
   Nachrichteninhalte. Fremde Texte vom Relay zeigt die App nie an.
 - **Kein Klartext außerhalb des Heimnetzes:** Im Heimnetz spricht die Box nur `ws://`, die Anlagendaten darin sind
   trotzdem Ende zu Ende verschlüsselt. Android kann Klartext nicht auf Adressbereiche begrenzen und muss ihn deshalb
-  grundsätzlich zulassen. Darum prüft `:link` jede `ws://`-Verbindung anhand der tatsächlichen Zieladresse: erlaubt sind
-  nur private, lokale und VPN-Adressen (100.64/10), ohne Proxy. Für `dvhub.online` und `dvhub.de` verbietet die Network
+  grundsätzlich zulassen. Darum prüft `:link` bei jeder `ws://`-Verbindung direkt am Socket die Adresse, zu der
+  wirklich verbunden wird, egal wie das Ziel geschrieben ist (auch `134744072` statt `8.8.8.8`). Erlaubt sind nur
+  private, lokale und VPN-Adressen (100.64/10), ohne Proxy. Für `dvhub.online` und `dvhub.de` verbietet die Network
   Security Config Klartext zusätzlich. Während der Verbindung sieht jemand im selben Netz Kennungen und das Ticket.
   Ohne den Geräteschlüssel ist das Ticket nutzlos.
+- **Schlüssel nach Gebrauch löschen:** Sitzungsschlüssel, das gemeinsame Geheimnis und das Kopplungsgeheimnis werden
+  überschrieben. Das ist nur bestmöglich, denn Kopien der Laufzeitumgebung und Felder in Bouncy Castle erreicht es nicht.
 - **Steuern** nur mit der Freigabe „Steuern“, immer mit Rückfrage und Bestätigung am Gerät. Anfragen gehen genau einmal
   hinaus und werden nie automatisch wiederholt, auch nicht nach Abbruch oder neuem Verbinden (getestet). Nach einer
   Zeitüberschreitung ist offen, ob die Box geschaltet hat. Die App sagt das und liest den Zustand neu.
@@ -171,7 +174,7 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-Stand 29.11.2026: 59 Tests grün, keiner übersprungen (49 ohne Netz, 7 Interop, 3 gegen die echte Box), alles mit
+Stand 29.11.2026: 62 Tests grün, keiner übersprungen (52 ohne Netz, 7 Interop, 3 gegen die echte Box), alles mit
 gesperrtem Internetzugang (`sandbox-exec`, ausgehend nur localhost). Im Emulator lief davon noch nichts (○).
 
 ## CI (nur ein Vorschlag, nicht eingerichtet)

@@ -4,6 +4,10 @@
 //
 // X25519, HKDF-SHA256 und ChaCha20-Poly1305 kommen aus Bouncy Castle: Android bietet X25519
 // nicht auf allen Versionen ab minSdk an, und so rechnen Gerät und JVM-Tests denselben Code.
+// Nur die Klassen der „Lightweight API“, kein eingetragener JCA-Provider.
+//
+// Schlüsselmaterial in eigenen Feldern wird nach Gebrauch überschrieben (`wipe`). Das ist nur
+// bestmöglich: Kopien der Laufzeit (GC) und Felder in Bouncy Castle erreicht es nicht.
 
 package capital.bikinibottom.dvhub.link
 
@@ -43,6 +47,8 @@ private const val TAG_LENGTH = 16
 
 private val random = SecureRandom()
 
+internal fun ByteArray.wipe() = fill(0)
+
 internal fun randomBytes(n: Int): ByteArray = ByteArray(n).also(random::nextBytes)
 
 /** Kurzlebiger Schlüssel einer Verbindung. `seed` nur für Prüfwerte vorgeben. */
@@ -63,6 +69,7 @@ internal class Ephemeral(seed: ByteArray? = null) {
             // Wirft bei Punkten kleiner Ordnung (Ergebnis lauter Nullen).
             key.generateSecret(X25519PublicKeyParameters(peerRaw, 0), out, 0)
         } catch (_: IllegalStateException) {
+            out.wipe()
             throw LinkException.BadEphemeral()
         }
         if (out.all { it == 0.toByte() }) throw LinkException.BadEphemeral()
@@ -125,14 +132,19 @@ class LinkSession internal constructor(
 ) {
     private var sendCounter = 0L
     private var recvCounter = 0L
+    private var destroyed = false
 
     /** Der Zähler steigt vor dem Verschlüsseln: So kann sich keine Nonce wiederholen. */
     @Synchronized
-    fun sealBytes(plaintext: ByteArray): String =
-        Base64Url.encode(aeadSeal(sendKey, counterNonce(sendCounter++), plaintext, aad))
+    fun sealBytes(plaintext: ByteArray): String {
+        // Nach `destroy` sind die Schlüssel Nullen: Damit darf nie etwas verschlüsselt werden.
+        if (destroyed) throw LinkException.Handshake("closed")
+        return Base64Url.encode(aeadSeal(sendKey, counterNonce(sendCounter++), plaintext, aad))
+    }
 
     @Synchronized
     fun openBytes(d: String): ByteArray {
+        if (destroyed) throw LinkException.Handshake("closed")
         val plain = aeadOpen(recvKey, counterNonce(recvCounter), Base64Url.decode(d), aad)
         recvCounter++
         return plain
@@ -141,14 +153,30 @@ class LinkSession internal constructor(
     fun seal(value: JsonElement): String = sealBytes(value.encoded().toByteArray(Charsets.UTF_8))
     fun open(d: String): JsonElement = decodeJson(openBytes(d).toString(Charsets.UTF_8))
 
-    /** Gegenseite derselben Sitzung (nur für Tests). */
-    internal fun mirrored() = LinkSession(recvKey, sendKey, aad)
+    /** Überschreibt die Sitzungsschlüssel. Danach verschlüsselt und öffnet diese Sitzung nichts mehr. */
+    @Synchronized
+    fun destroy() {
+        destroyed = true
+        sendKey.wipe()
+        recvKey.wipe()
+    }
+
+    /** Gegenseite derselben Sitzung mit eigenen Kopien der Schlüssel (nur für Tests). */
+    internal fun mirrored() = LinkSession(recvKey.copyOf(), sendKey.copyOf(), aad)
 }
 
+/** Überschreibt `ikm` (das gemeinsame Geheimnis) nach der Ableitung. */
 internal class SessionKeys(ikm: ByteArray, salt: ByteArray, info: String) {
-    private val okm = hkdf(ikm, salt, info, 64)
-    val deviceToBox: ByteArray = okm.copyOfRange(0, 32)
-    val boxToDevice: ByteArray = okm.copyOfRange(32, 64)
+    val deviceToBox: ByteArray
+    val boxToDevice: ByteArray
+
+    init {
+        val okm = hkdf(ikm, salt, info, 64)
+        ikm.wipe()
+        deviceToBox = okm.copyOfRange(0, 32)
+        boxToDevice = okm.copyOfRange(32, 64)
+        okm.wipe()
+    }
 }
 
 internal fun encodeClear(value: JsonElement): String =
@@ -269,7 +297,9 @@ class PairHandshake internal constructor(
             eph.publicRaw, nonce, reply.ephemeral, reply.nonce,
         )
         if (!verifySignature(boxPublicRaw, th, reply.signature)) throw LinkException.BoxSignatureInvalid()
-        val keys = SessionKeys(eph.shared(reply.ephemeral), hmacSha256(secret, th), Labels.PAIR_KEYS)
+        val salt = hmacSha256(secret, th)
+        val keys = SessionKeys(eph.shared(reply.ephemeral), salt, Labels.PAIR_KEYS)
+        salt.wipe()
         done = true
         val sig = signer.sign(transcript(th, "pair-client"))
         val p3 = jsonOf(

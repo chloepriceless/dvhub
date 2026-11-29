@@ -30,9 +30,25 @@ class QuickLink(
     private val lanTimeoutMs: Long = 2_500,
     private val relayTimeoutMs: Long = 8_000,
     private val socketFactory: SocketFactory = OkHttpLinkSocket.Factory,
+    /**
+     * Erneuerte Zugangsdaten aus der Begrüßung (neues Ticket, Relay-Adresse, Rechte): speichern.
+     * Sonst verliert, wer nur Widgets nutzt, nach Ablauf des Tickets den Zugang. Kommt erst nach
+     * der verschlüsselten Anmeldung und nur bei einer Änderung.
+     */
+    private val onCredentials: (LinkCredentials) -> Unit = {},
 ) {
+    private suspend fun <T> connected(block: suspend (DeviceConnection) -> T): T {
+        val conn = connect()
+        try {
+            conn.renewedCredentials()?.takeIf { it != credentials }?.let(onCredentials)
+            return block(conn)
+        } finally {
+            conn.close()
+        }
+    }
+
     /** Über den ersten Weg verbinden, der antwortet. */
-    suspend fun connect(): DeviceConnection {
+    internal suspend fun connect(): DeviceConnection {
         var last: Exception = LinkException.BoxOffline()
         for (route in credentials.routes) {
             try {
@@ -50,14 +66,8 @@ class QuickLink(
     }
 
     /** Aktueller Stand: live von der Box, sonst der letzte aus dem Briefkasten. */
-    suspend fun snapshot(liveTimeoutMs: Long = 6_000): QuickSnapshot {
-        val conn = connect()
-        try {
-            return snapshot(conn, liveTimeoutMs)
-        } finally {
-            conn.close()
-        }
-    }
+    suspend fun snapshot(liveTimeoutMs: Long = 6_000): QuickSnapshot =
+        connected { snapshot(it, liveTimeoutMs) }
 
     class Answer(val response: LinkResponse, val after: QuickSnapshot?)
 
@@ -70,20 +80,15 @@ class QuickLink(
         path: String,
         body: JsonElement? = null,
         timeoutMs: Long = 15_000,
-    ): Answer {
-        val conn = connect()
-        try {
-            if (!conn.isSessionReady()) throw LinkException.BoxOffline()
-            val response = conn.request(method, path, body, timeoutMs)
-            val after = try {
-                snapshot(conn, 4_000)
-            } catch (_: LinkException) {
-                null
-            }
-            return Answer(response, after)
-        } finally {
-            conn.close()
+    ): Answer = connected { conn ->
+        if (!conn.isSessionReady()) throw LinkException.BoxOffline()
+        val response = conn.request(method, path, body, timeoutMs)
+        val after = try {
+            snapshot(conn, 4_000)
+        } catch (_: LinkException) {
+            null
         }
+        Answer(response, after)
     }
 
     private suspend fun snapshot(conn: DeviceConnection, liveTimeoutMs: Long): QuickSnapshot {
@@ -129,6 +134,9 @@ sealed interface ControlOutcome {
     data class StoppedButNotNeutralized(val reason: String?) : ControlOutcome
     data class BoxError(val error: String?) : ControlOutcome
     data object NotAllowed : ControlOutcome
+
+    /** 403 ohne eindeutigen Grund. */
+    data object Refused : ControlOutcome
     data object Busy : ControlOutcome
     data class Rejected(val status: Int) : ControlOutcome
 
@@ -145,11 +153,19 @@ sealed interface ControlOutcome {
             )
             is BoxError -> tr("Die Anlage meldet einen Fehler: %@.", error ?: tr("unbekannt"))
             NotAllowed -> tr("Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben.")
+            Refused -> REFUSED_TEXT
             Busy -> tr("Gerade zu viele Anfragen. Bitte gleich noch einmal.")
             is Rejected -> tr("Die Anlage hat abgelehnt (HTTP %@).", status)
         }
 
     companion object {
+        /** Nennt beide möglichen Gründe, weil der Code allein keinen davon belegt. */
+        val REFUSED_TEXT: String
+            get() = tr(
+                "Die Anlage hat den Befehl abgewiesen. Entweder fehlt die Freigabe „Steuern“ (in DVhub unter " +
+                    "„Handy-App“), oder diese DVhub-Version kennt den Befehl noch nicht.",
+            )
+
         fun from(r: LinkResponse): ControlOutcome {
             val n = r.body["neutralize"]
             return when (r.status) {
@@ -159,7 +175,7 @@ sealed interface ControlOutcome {
                         StoppedButNotNeutralized(n["error"].string)
                     else -> Done
                 }
-                403 -> NotAllowed
+                403 -> if (r.body["error"].string == "control_not_allowed") NotAllowed else Refused
                 429 -> Busy
                 else -> Rejected(r.status)
             }

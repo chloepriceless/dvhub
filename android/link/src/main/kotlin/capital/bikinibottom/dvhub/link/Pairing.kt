@@ -28,6 +28,9 @@ class PairPayload private constructor(
 
     override fun toString() = "PairPayload($boxId)"
 
+    /** Überschreibt das Kopplungsgeheimnis. Danach lässt sich damit nicht mehr koppeln. */
+    fun destroy() = secret.wipe()
+
     companion object {
         fun parse(text: String): PairPayload {
             val trimmed = text.trim()
@@ -166,6 +169,7 @@ suspend fun pairDevice(
     var lastError: Exception = LinkException.NoRoute()
     for (target in candidates) {
         var channel: RelayChannel? = null
+        var session: LinkSession? = null
         try {
             // Bis die Box sich mit dem Schlüssel aus dem QR-Code ausgewiesen hat (p2), ist jeder
             // Fehler ein Grund, den nächsten Weg zu versuchen: Im Heimnetz kann unter der Adresse
@@ -176,6 +180,7 @@ suspend fun pairDevice(
                 ch = RelayChannel(socketFactory.open(target, connectTimeoutMs))
                 channel = ch
                 opened = ch.openPairing(payload, token, signer, name, model, connectTimeoutMs)
+                session = opened.session
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -184,6 +189,7 @@ suspend fun pairDevice(
             }
             return ch.awaitApproval(payload, opened, signer, name, waitTimeoutMs, onWait)
         } finally {
+            session?.destroy()
             channel?.close()
         }
     }

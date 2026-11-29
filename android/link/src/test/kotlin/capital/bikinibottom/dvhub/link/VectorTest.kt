@@ -181,6 +181,21 @@ class VectorTest {
     }
 
     @Test
+    fun destroyedSessionNeverEncryptsWithClearedKeys() {
+        val session = handshake().onHs2(v["deviceHandshake"]["hs2"]!!).session
+        val frame = v["deviceHandshake"]["boxToDevice"].array!!.single()["d"].string!!
+        session.destroy()
+        assertFails<LinkException.Handshake> { session.sealBytes("{}".toByteArray()) }
+        assertFails<LinkException.Handshake> { session.openBytes(frame) }
+        val shared = bytes(32, 5)
+        SessionKeys(shared, ByteArray(32), "test")
+        assertArrayEquals("Gemeinsames Geheimnis überschrieben", ByteArray(32), shared)
+        val payload = PairPayload.parse(v["qrExample"].string!!)
+        payload.destroy()
+        assertArrayEquals(ByteArray(32), payload.secret)
+    }
+
+    @Test
     fun pairHandshakeMatchesNode() {
         val h = v["pairHandshake"]
         val hs = pairing()

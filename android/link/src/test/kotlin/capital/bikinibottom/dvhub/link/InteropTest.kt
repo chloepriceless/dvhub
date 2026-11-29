@@ -165,7 +165,7 @@ class InteropTest {
         assertEquals(ControlOutcome.Done, ControlOutcome.from(resume.response))
         assertEquals(false, resume.after?.status?.emergencyStop)
         val forbidden = quick.request("POST", "/api/config", jsonOf())
-        assertEquals(ControlOutcome.NotAllowed, ControlOutcome.from(forbidden.response))
+        assertEquals(ControlOutcome.Refused, ControlOutcome.from(forbidden.response))
     }
 
     /** SIGUSR1 nimmt die Box vom Netz, SIGUSR2 bringt sie zurück (Prozess der Gegenstelle). */

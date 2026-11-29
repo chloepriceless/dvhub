@@ -263,19 +263,79 @@ class ConnectionTest {
     }
 
     @Test
-    fun namesResolvingToPublicAddressesAreBlocked() {
-        fun dns(vararg ip: String) = LocalNetwork.LocalDns { ip.map(InetAddress::getByName) }
-        assertFails<LocalNetwork.Blocked> { dns("8.8.8.8").lookup("dvhub.local") }
-        // Gemischt: Es bleibt nur die Adresse im Heimnetz.
-        assertEquals(listOf("192.168.1.5"), dns("8.8.8.8", "192.168.1.5").lookup("x").map { it.hostAddress })
+    fun socketRefusesPublicAddressesWhateverTheNameWas() {
+        // Wie nach einer DNS-Antwort: Name des Heimnetzes, aber öffentliche Adresse.
+        val public = InetAddress.getByAddress("dvhub.local", byteArrayOf(8, 8, 8, 8))
+        for (connect in listOf<(java.net.Socket) -> Unit>(
+            { it.connect(java.net.InetSocketAddress(public, 80), 500) },
+            { it.connect(java.net.InetSocketAddress(public, 80)) },
+            { it.connect(java.net.InetSocketAddress.createUnresolved("dvhub.local", 80), 500) },
+        )) LocalNetwork.Sockets.createSocket().use { socket -> assertFails<LocalNetwork.Blocked> { connect(socket) } }
+        assertFails<LocalNetwork.Blocked> { LocalNetwork.Sockets.createSocket("127.0.0.1", 80) }
+        // Gemischte DNS-Antwort: Es bleibt nur die Adresse im Heimnetz.
+        val dns = LocalNetwork.LocalFirstDns { listOf("8.8.8.8", "192.168.1.5").map(InetAddress::getByName) }
+        assertEquals(listOf("192.168.1.5"), dns.lookup("x").map { it.hostAddress })
+    }
+
+    /**
+     * Auch Schreibweisen, die OkHttp selbst als IP-Adresse deutet und ohne DNS anwählt:
+     * 134744072, 8.8.2056 und 8.526344 sind andere Schreibweisen von 8.8.8.8.
+     */
+    @Test
+    fun cleartextToPublicAddressIsRefusedInEveryNotation() = run {
+        val hosts = listOf("8.8.8.8", "[2a01:4f8::1]", "134744072", "8.8.2056", "8.526344", "[::ffff:8.8.8.8]")
+        for (host in hosts) {
+            val error = runCatching {
+                val socket = OkHttpLinkSocket.Factory.open("ws://$host/v1/ws", 1_000)
+                try {
+                    withTimeout(5_000) { socket.receive() }
+                } finally {
+                    socket.close()
+                }
+            }.exceptionOrNull()
+            assertTrue("$host: ${error?.javaClass?.simpleName}", error is LinkException.CleartextBlocked)
+        }
+        assertFails<LinkException.NoRoute> { OkHttpLinkSocket.Factory.open("ws://a:b:c/x", 100) }
+    }
+
+    /**
+     * Abbruch genau zwischen „Verbindung steht“ und der Rückkehr zum Aufrufer: Er bekommt die
+     * Verbindung nie, also muss `connect` sie selbst schließen.
+     */
+    @Test
+    fun cancellationDuringHandoverClosesTheFinishedConnection() = run {
+        val queue = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val manual = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) = queue.put(block)
+        }
+        val socket = FakeSocket(Fixtures.challenge, Fixtures.ok(false))
+        val job = kotlinx.coroutines.CoroutineScope(manual).launch { connect(socket) }
+        fun next() = queue.poll(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("nichts eingereiht")
+        next().run()
+        // Die fertige Verbindung liegt jetzt zur Übergabe bereit, der Aufrufer wird vorher abgebrochen.
+        val handover = next()
+        assertEquals(0, socket.closeCount)
+        job.cancel()
+        handover.run()
+        while (!job.isCompleted) next().run()
+        assertTrue("Verbindung ohne Besitzer blieb offen", socket.closeCount >= 1)
     }
 
     @Test
-    fun cleartextToPublicAddressIsRefusedBeforeConnecting() {
-        for (url in listOf("ws://8.8.8.8/v1/ws", "ws://[2a01:4f8::1]/v1/ws")) {
-            assertFails<LinkException.CleartextBlocked> { OkHttpLinkSocket.Factory.open(url, 100) }
-        }
-        assertFails<LinkException.NoRoute> { OkHttpLinkSocket.Factory.open("ws://a:b:c/x", 100) }
+    fun quickLinkHandsOutRenewedCredentials() = run {
+        val fake = FakeBox(box, dev)
+        fake.welcome = jsonOf(
+            "t" to "welcome", "perms" to listOf("read"), "ticket" to jsonOf("v" to 2),
+            "relay" to "wss://neu.invalid/v1/ws",
+        )
+        val renewed = ArrayList<LinkCredentials>()
+        val quick = QuickLink(
+            Fixtures.credentials(box, dev), dev, socketFactory = { _, _ -> online(fake) },
+            onCredentials = { renewed += it },
+        )
+        quick.request("GET", "/api/status")
+        assertEquals(2L, renewed.single().ticket["v"].long)
+        assertEquals("wss://neu.invalid/v1/ws", renewed.single().relay)
     }
 
     @Test
