@@ -1,0 +1,13 @@
+# Bauausgaben, lokale Pfade und Schlüssel gehören nicht ins Repo.
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+.idea/
+*.iml
+captures/
