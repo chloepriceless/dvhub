@@ -1736,7 +1736,9 @@ describe('OHMRAKEL42: planbare Haushaltsgeräte (Codex d88eb01b)', () => {
     await t.sync.sync();
     assert.equal((await t.trigger.trigger('test')).ok, true);
     for (const key of ['deadline_datetime', 'earliest_start_datetime']) {
-      for (const bad of [null, undefined, 'NaN', '', new Date(Date.now() + 60_000).toISOString()]) {
+      // Abstand zum eingetragenen Wert, nicht zur Uhr: sonst träfe er ihn einmal am Tag.
+      const other = new Date(Date.parse(ohm.cfg.devices.home_appliances.appl_spuel_1[key]) + 60_000).toISOString();
+      for (const bad of [null, undefined, 'NaN', '', other]) {
         ohm.tamperConfig = (c) => { const d = c.devices.home_appliances.appl_spuel_1; if (bad === undefined) delete d[key]; else d[key] = bad; };
         const res = await t.trigger.trigger('test');
         assert.ok(res.skipped?.includes(`devices.home_appliances.appl_spuel_1.${key}`), `${key} = ${bad}: ${JSON.stringify(res)}`);
