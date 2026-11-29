@@ -205,6 +205,12 @@ export function applyGridCap(slot, bc, capW) {
   return currentA === slot.currentA ? slot : { ...slot, currentA, gridCapW: Number(capW) };
 }
 
+/**
+ * Strom im Vergleich mit dem letzten Befehl: Direkte Boxen nehmen nur ganze
+ * Ampere — ein Schritt der Grenze darunter wäre derselbe Befehl noch einmal.
+ */
+const wholeFor = (charger, amps) => (charger === 'evcc' ? amps : Math.floor(Number(amps)));
+
 /** Kleinste Ladeleistung, die der Ladepunkt kann (Mindeststrom × Phasen). */
 export function minChargeW(bc) {
   return Math.ceil(bc.minCurrentA * bc.voltageV * bc.phases);
@@ -303,6 +309,8 @@ const limitStopped = (r) => (r?.ok ? { ok: false, skipped: 'power_limit', error:
 const DEFERRED_TEXT = 'Automatisch gilt nach der Leistungsgrenze.';
 // Nach einem Fehler: Grenze nach 5 s, 10 s und danach alle 30 s erneut senden.
 const LIMIT_RETRY_MS = [5_000, 10_000, 30_000];
+// Eine schwankende Grenze lockert die Wallbox höchstens so oft.
+export const LOOSEN_MIN_MS = 60_000;
 // Ein Moduswechsel wartet nicht auf EOS: Der laufende Takt bricht den Abruf ab.
 const PREEMPTED = Object.freeze({ ok: false, skipped: 'preempted' });
 /**
@@ -369,7 +377,7 @@ export function wallboxIdentity(cfg, charger) {
 export function createEosEvccBridge(deps) {
   const {
     getCfg, getSolution, getCharger: rawGetCharger,
-    getGridCapW = () => null,
+    getGridCapW: rawGridCapW = () => null,
     // Netzanschluss-Wächter: Deckel je Gerät ('wallbox' = eingestellter
     // Ladepunkt bzw. Box, 'wallbox:evcc:<n>' = weitere evcc-Ladepunkte).
     getDeviceCapW = () => null,
@@ -394,6 +402,17 @@ export function createEosEvccBridge(deps) {
     loadOwned = () => null,
     saveOwned = () => {}
   } = deps;
+
+  // Schwankt die Grenze, wird sie höchstens einmal je LOOSEN_MIN_MS lockerer
+  // (schont die Wallbox). Strenger und „keine Grenze“ gelten sofort.
+  let heldCap = null; // { w, raisedAt }
+  function getGridCapW() {
+    const w = rawGridCapW();
+    if (w == null || !Number.isFinite(Number(w))) { heldCap = null; return w; }
+    if (heldCap == null || Number(w) <= heldCap.w) heldCap = { w: Number(w), raisedAt: heldCap?.raisedAt ?? null };
+    else if (heldCap.raisedAt == null || now() - heldCap.raisedAt >= LOOSEN_MIN_MS) heldCap = { w: Number(w), raisedAt: now() };
+    return heldCap.w;
+  }
 
   let timer = null;
   let lastSent = null;       // { key, action, currentA, loadpoint, mode, at }
@@ -443,18 +462,23 @@ export function createEosEvccBridge(deps) {
   // Grenze, entscheidet dieser Nachweis (ensureLimit). Bei evcc steht amps für
   // maxcurrent; „aus“ hat einen eigenen Eintrag (`<ziel>:off`).
   const boxMax = new Map();
-  let limitRetry = { fails: 0, nextAt: 0 };
+  const NO_RETRY = Object.freeze({ fails: 0, nextAt: 0, amps: Infinity });
+  let limitRetry = NO_RETRY;
+  // Ziel → Strom, für den eine Box ohne Ladung gerade keinen Befehl braucht.
+  const idleAt = new Map();
   // Schlüssel des letzten Ladebefehls für einen anderen Strom (ensureLimit).
   let chargeKeyFor = null;
   const limitsKnown = () => getLimitsKnown() !== false;
   function noteResult(key, identity, res, amps) {
     if (res?.ok) {
-      boxMax.set(key, { identity, amps });
-      limitRetry = { fails: 0, nextAt: 0 };
+      boxMax.set(key, { identity, amps: amps == null ? null : wholeFor(key.startsWith('evcc:') ? 'evcc' : key, amps) });
+      limitRetry = NO_RETRY;
     } else if (!res?.aborted) {
-      limitRetry = { fails: limitRetry.fails + 1, nextAt: now() + LIMIT_RETRY_MS[Math.min(limitRetry.fails, LIMIT_RETRY_MS.length - 1)] };
+      limitRetry = { fails: limitRetry.fails + 1, nextAt: now() + LIMIT_RETRY_MS[Math.min(limitRetry.fails, LIMIT_RETRY_MS.length - 1)], amps: Number(amps) || 0 };
     }
   }
+  // Nach einem Fehler warten — außer die Grenze ist seitdem strenger.
+  const mayRetry = (amps) => now() >= limitRetry.nextAt || amps < limitRetry.amps;
   const proven = (key, identity, amps) => {
     const p = boxMax.get(key);
     return p != null && p.identity === identity && p.amps != null && p.amps <= amps;
@@ -604,7 +628,7 @@ export function createEosEvccBridge(deps) {
         // auch der Schreib-Merker des Treibers nicht.
         const p = boxMax.get(key);
         const again = resend || (p != null && p.amps == null)
-          || (lim != null && proven(key, tgt.identity, lim.amps) && p.amps === amps && c.type !== 'evcc' && await chargingAbove(c, lim));
+          || (lim != null && proven(key, tgt.identity, lim.amps) && p.amps === wholeFor(tgt.charger, amps) && c.type !== 'evcc' && await chargingAbove(c, lim));
         const proceed = () => neutralizing || (!isPaused() && !((chargeLimit(tgt, bc)?.amps ?? Infinity) < amps));
         if (!proceed()) return isPaused() ? PAUSED : STEP_ABORTED;
         unsure();
@@ -785,7 +809,7 @@ export function createEosEvccBridge(deps) {
   }
 
   const commandKey = (bc, slot) => (slot.action === 'charge'
-    ? `${bc.charger}:${bc.loadpoint}:charge:${slot.currentA}${slot.phases ? `:${slot.phases}p` : ''}`
+    ? `${bc.charger}:${bc.loadpoint}:charge:${slot.gridCapW != null ? wholeFor(bc.charger, slot.currentA) : slot.currentA}${slot.phases ? `:${slot.phases}p` : ''}`
     : `${bc.charger}:${bc.loadpoint}:stop:${bc.stopMode}`);
 
   // Direkt angesteuerte Wallboxen kennen keine evcc-Modi: "Stopp = Aus" heisst
@@ -975,6 +999,18 @@ export function createEosEvccBridge(deps) {
       : ([1, 2, 3].includes(Number(lp?.phasesConfigured)) ? Number(lp.phasesConfigured) : bc.phases);
     const minA = Math.max(NORM_MIN_A, Number(lp?.minCurrentA) >= 6 ? Number(lp.minCurrentA) : bc.minCurrentA);
     return { ph, minA };
+  }
+  // Grenze an diesem Ladepunkt noch nicht nachgewiesen eingehalten? Ein „aus“
+  // ist streng genug, auch wenn inzwischen wieder mehr erlaubt wäre.
+  function evccUnproven(lp, bc) {
+    const cap = loadpointCapW(lp.id, bc);
+    if (cap == null) return false;
+    const key = `evcc:${Number(lp.id)}`;
+    const ident = wallboxIdentity(getCfg() || {}, 'evcc');
+    if (proven(`${key}:off`, ident, 0)) return false;
+    const { ph, minA } = loadpointParams(lp, bc);
+    const capA = Math.floor(cap / (bc.voltageV * ph));
+    return capA < minA ? mayRetry(0) : !proven(key, ident, capA) && mayRetry(capA);
   }
   // Darf evcc gerade nicht in einen Lademodus? Grenze unter dem Mindeststrom
   // oder maxcurrent darunter noch nicht nachgewiesen.
@@ -1258,7 +1294,7 @@ export function createEosEvccBridge(deps) {
       return { ok: true, override: true, gridCapW: capped.gridCapW };
     }
     const currentA = capped.currentA;
-    const key = `${bc.charger}:${bc.loadpoint}:override:${currentA}`;
+    const key = `${bc.charger}:${bc.loadpoint}:override:${capped.gridCapW != null ? wholeFor(bc.charger, currentA) : currentA}`;
     if (!force && lastSent?.key === key) {
       const drift = charger.type === 'evcc' && st?.ok && (st.raw?.mode ?? null) !== 'now';
       if (!drift) { lastError = null; return { ok: true, unchanged: true, override: true }; }
@@ -1283,7 +1319,7 @@ export function createEosEvccBridge(deps) {
     // Herkunft: gedeckelt (Grenze) oder normal — ein quittierter normaler
     // Befehl löst eine alte Grenz-Herkunft ab (Codex fa219ab7, P2).
     markGridCap(bc, capped.gridCapW != null);
-    chargeKeyFor = (a) => `${bc.charger}:${bc.loadpoint}:override:${a}`;
+    chargeKeyFor = (a) => `${bc.charger}:${bc.loadpoint}:override:${wholeFor(bc.charger, a)}`;
     lastSent = {
       key,
       charger: bc.charger,
@@ -1319,7 +1355,7 @@ export function createEosEvccBridge(deps) {
     // Fable R1 P2-5: nur begrenzen, nicht übernehmen — wo die Box eine reine
     // Strom-Obergrenze kennt. Unter dem Mindeststrom bleibt es beim Stopp.
     if (slot.action === 'charge' && limitOnlyCapable(cfg, charger, bc)) return limitOnlyTick(cfg, bc, charger, slot, capW, force);
-    const key = `${bc.charger}:${bc.loadpoint}:p14a:${slot.action}:${slot.currentA ?? ''}`;
+    const key = `${bc.charger}:${bc.loadpoint}:p14a:${slot.action}:${slot.currentA == null ? '' : wholeFor(bc.charger, slot.currentA)}`;
     // Erzwungen (Wächter: Deckel geändert oder nicht befolgt): ohne Dubletten-Filter.
     if (!force && lastSent?.key === key) return { ok: true, unchanged: true, gridCapW: Number(capW) };
     if (slot.action === 'charge' && !limitsKnown()) return { ok: false, skipped: 'limits_unknown' };
@@ -1329,7 +1365,7 @@ export function createEosEvccBridge(deps) {
       pushLog('paragraph14a_wallbox_error', { charger: charger.type, error: lastError });
       return { ok: false, error: lastError };
     }
-    chargeKeyFor = (a) => `${bc.charger}:${bc.loadpoint}:p14a:charge:${a}`;
+    chargeKeyFor = (a) => `${bc.charger}:${bc.loadpoint}:p14a:charge:${wholeFor(bc.charger, a)}`;
     lastSent = { key, charger: bc.charger, action: res.stopped ? 'stop' : slot.action, currentA: res.stopped ? null : slot.currentA ?? null, loadpoint: bc.loadpoint, at: new Date(now()).toISOString(), gridCap: true };
     markGridCap(bc, true);
     // mode 'charge': Box ohne reine Strom-Obergrenze — die Grenze geht als Ladebefehl raus.
@@ -1374,7 +1410,7 @@ export function createEosEvccBridge(deps) {
       setOwned(key, null);
       e = null;
     }
-    const cmdKey = `${bc.charger}:${bc.loadpoint}:cap-limit:${slot.currentA}`;
+    const cmdKey = `${bc.charger}:${bc.loadpoint}:cap-limit:${wholeFor(bc.charger, slot.currentA)}`;
     if (!force && e?.cmd === 'limit' && e.confirmed === true && lastSent?.key === cmdKey && proven(key, ident, slot.currentA)) return { ok: true, unchanged: true, gridCapW: Number(capW) };
     // Noch unbekannte Grenze: nie lockerer als bisher begrenzt.
     if (!limitsKnown() && !(e?.limitA != null && slot.currentA < e.limitA)) return { ok: false, skipped: 'limits_unknown' };
@@ -1452,7 +1488,9 @@ export function createEosEvccBridge(deps) {
   // maxcurrent (Modus bleibt); darunter Modus „aus“ mit Rückkehr. Ohne Deckel
   // → Ursprungsstrom zurück, den Modus stellt applyPendingRestore zurück.
   // force (Wächter: geändert oder nicht befolgt) sendet ohne Dubletten-Filter.
-  async function evccCapTick(cfg, bc, force) {
+  // tightenOnly (limitsChanged, zwischen den Takten): nur, was noch nicht
+  // nachgewiesen streng genug ist — nichts lockern oder zurückgeben.
+  async function evccCapTick(cfg, bc, force, { tightenOnly = false } = {}) {
     let lps;
     try { lps = getEvccLoadpoints() || []; } catch { lps = []; }
     const commanded = bc.charger === 'evcc' && (override != null || (bc.enabled && isProActive() !== false)) ? bc.loadpoint : null;
@@ -1466,6 +1504,7 @@ export function createEosEvccBridge(deps) {
       const e = owned.get(key);
       const tgt = { ...bc, charger: 'evcc', loadpoint: id };
       if (e && e.identity && e.identity !== ident) { setOwned(key, null); continue; }
+      if (tightenOnly && !evccUnproven(lp, bc)) continue;
       const base = e || { charger: 'evcc', loadpoint: id, identity: ident, cmd: 'limit', confirmed: true, gridCap: false };
       if (capW == null) {
         // Auch ein unquittierter Versuch (Ursprungsstrom gemerkt) wird
@@ -1782,7 +1821,7 @@ export function createEosEvccBridge(deps) {
   const commandsEvcc = (bc) => bc.charger === 'evcc' && (override != null || (bc.enabled && isProActive() !== false));
 
   /** Grenze am eingestellten Ziel durchsetzen, wenn sie nicht nachgewiesen ist. */
-  async function ensureLimit(cfg, bc) {
+  async function ensureLimit(cfg, bc, { immediate = false } = {}) {
     if (isPaused() || !limitsKnown()) return null;
     const evcc = bc.charger === 'evcc';
     if (evcc && !commandsEvcc(bc)) return null;
@@ -1793,7 +1832,7 @@ export function createEosEvccBridge(deps) {
     const key = targetKey(bc);
     const ident = charger.limitIdentity;
     const done = lim.amps === 0 ? proven(evcc ? `${key}:off` : key, ident, 0) : proven(key, ident, lim.amps);
-    if (done || now() < limitRetry.nextAt) return null;
+    if (done || !mayRetry(lim.amps)) return null;
     const p = boxMax.get(key);
     const e = owned.get(key);
     // Nie mehr als DVhubs eigener Ladebefehl.
@@ -1815,7 +1854,7 @@ export function createEosEvccBridge(deps) {
       let st;
       try { st = await charger.status(); } catch { st = null; }
       const unclear = ours && p.amps == null;
-      if (!unclear && (st?.ok ? st.charging === false : !ours)) return null;
+      if (!unclear && (st?.ok ? st.charging === false : !ours && !immediate)) { idleAt.set(key, lim.amps); return null; }
       res = await capOnly(() => charger.charge(amps, { resend: true }));
     }
     if (!res?.ok && !res?.stopped) {
@@ -1827,6 +1866,71 @@ export function createEosEvccBridge(deps) {
     if (amps > 0 && lim.amps > 0 && !res.stopped && lastSent?.action === 'charge' && chargeKeyFor) lastSent = { ...lastSent, key: chargeKeyFor(amps), currentA: amps };
     pushLog('wallbox_limit_enforced', { charger: charger.type, capW: lim.capW, currentA: lim.amps === 0 || res.stopped ? 0 : amps });
     return { ok: true, gridCapW: lim.capW };
+  }
+
+  // ── Neue oder strengere Grenze sofort ─────────────────────────────────────
+  // Ist die Grenze am eingestellten Ziel noch nicht nachgewiesen?
+  function directUnproven(cfg, bc) {
+    const lim = chargeLimit(bc, bc);
+    const key = targetKey(bc);
+    if (!lim) { idleAt.delete(key); return false; }
+    if (bc.charger === 'evcc') return false;
+    const charger = getCharger(cfg, bc);
+    if (!charger?.isConfigured?.() || proven(key, charger.limitIdentity, lim.amps)) return false;
+    if (idleAt.has(key) && idleAt.get(key) <= lim.amps) return false;
+    return mayRetry(lim.amps);
+  }
+  let limitRun = null;
+  /**
+   * Eine Grenze kann sich geändert haben (§14a-Dienst, alle 5 s und bei jeder
+   * Vorgabe). Ist sie nicht schon nachgewiesen eingehalten, setzt die Brücke
+   * sie sofort durch — ohne Takt, ohne EOS-Plan (also auch ohne Planstopp).
+   * Lockerer wird es nur im normalen Takt.
+   */
+  function limitsChanged() {
+    if (limitRun) return limitRun;
+    if (isPaused() || !limitsKnown()) return Promise.resolve(null);
+    const cfg = getCfg() || {};
+    const bc = resolveEvccBridgeConfig(cfg);
+    let lps;
+    try { lps = getEvccLoadpoints() || []; } catch { lps = []; }
+    if (!directUnproven(cfg, bc) && !lps.some((lp) => evccUnproven(lp, bc))) return Promise.resolve({ ok: true, unchanged: true });
+    // Nur ein WARTENDER Lauf wird geteilt: Ein schon begonnener kann die neue
+    // Grenze verpasst haben (bei freiem Schloss beginnt er sofort).
+    let started = false;
+    const run = lockedUrgent(() => { started = true; limitRun = null; return limitTick(); });
+    if (!started) limitRun = run;
+    return run;
+  }
+
+  async function limitTick() {
+    try {
+      if (isPaused() || !limitsKnown()) return null;
+      const cfg = getCfg() || {};
+      const bc = resolveEvccBridgeConfig(cfg);
+      await evccCapTick(cfg, bc, false, { tightenOnly: true });
+      const steered = override != null || (bc.enabled && isProActive() !== false);
+      if (!steered && directUnproven(cfg, bc)) {
+        const charger = getCharger(cfg, bc);
+        const lim = chargeLimit(bc, bc);
+        // Ein Ladebefehl könnte eine Box starten, die gerade nicht lädt: dann
+        // bleibt es beim normalen Takt.
+        let idle = false;
+        if (lim.amps > 0 && !hasLimitApi(charger)) {
+          let st;
+          try { st = await charger.status(); } catch { st = null; }
+          idle = st?.ok === true && st.charging === false;
+        }
+        if (idle) { idleAt.set(targetKey(bc), lim.amps); return { ok: true, idle: true }; }
+        const res = await gridCapOnlyTick(cfg, bc);
+        if (res?.ok === false) return res;
+      }
+      return (await ensureLimit(cfg, bc, { immediate: true })) || { ok: true };
+    } catch (err) {
+      lastError = err?.message || String(err);
+      pushLog('eos_evcc_error', { error: lastError });
+      return { ok: false, error: lastError };
+    }
   }
 
   // ── Moduswechsel von Hand (Familienansicht, MQTT) ─────────────────────────
@@ -1882,7 +1986,7 @@ export function createEosEvccBridge(deps) {
     const prev = owned.get(key);
     const steered = override != null || (bc.enabled && isProActive() !== false);
     const remember = (kind, action) => {
-      if (!steered) lastSent = { key: `${bc.charger}:${bc.loadpoint}:${kind}:${amps}`, charger: bc.charger, action, currentA: amps, loadpoint: bc.loadpoint, identity: ident, at, gridCap: true };
+      if (!steered) lastSent = { key: `${bc.charger}:${bc.loadpoint}:${kind}:${wholeFor(bc.charger, amps)}`, charger: bc.charger, action, currentA: amps, loadpoint: bc.loadpoint, identity: ident, at, gridCap: true };
     };
     if (hasLimitApi(charger)) {
       // Nur begrenzt: Strom von vorher bzw. für „Schnell“ der Höchststrom. Der
@@ -1912,7 +2016,7 @@ export function createEosEvccBridge(deps) {
     if (!res?.ok) return res;
     markGridCap(bc, true);
     remember('p14a:charge', 'charge');
-    chargeKeyFor = steered ? chargeKeyFor : (a) => `${bc.charger}:${bc.loadpoint}:p14a:charge:${a}`;
+    chargeKeyFor = steered ? chargeKeyFor : (a) => `${bc.charger}:${bc.loadpoint}:p14a:charge:${wholeFor(bc.charger, a)}`;
     return limited;
   }
 
@@ -1984,7 +2088,8 @@ export function createEosEvccBridge(deps) {
       // an den Kunden auch für den nächsten (Codex 9e0a7d5c, P2).
       observePhases(cfg, bc);
       // Im Not-Halt kann jeder umstellen: Danach gilt kein Nachweis mehr.
-      if (isPaused()) { boxMax.clear(); limitRetry = { fails: 0, nextAt: 0 }; return { ok: false, skipped: 'paused' }; }
+      idleAt.clear();
+      if (isPaused()) { boxMax.clear(); limitRetry = NO_RETRY; return { ok: false, skipped: 'paused' }; }
       let overrideRes = null;
       if (override) {
         overrideRes = await overrideTick(cfg, bc, force);
@@ -2151,7 +2256,7 @@ export function createEosEvccBridge(deps) {
         return { ok: false, error: lastError };
       }
       lastError = planNote;
-      chargeKeyFor = slot.phases ? null : (a) => commandKey(bc, { action: 'charge', currentA: a });
+      chargeKeyFor = slot.phases ? null : (a) => commandKey(bc, { action: 'charge', currentA: a, gridCapW: 0 });
       const hadGridCap = owned.get(targetKey(bc))?.gridCap === true;
       lastSent = {
         key,
@@ -2404,6 +2509,8 @@ export function createEosEvccBridge(deps) {
     getOverride: () => (override ? { ...override } : null),
     /** Moduswechsel von Hand (main-wallbox.js): { mode, loadpoint, send(opts) }. */
     manualMode,
+    /** Eine Leistungsgrenze kann sich geändert haben: strenger gilt sofort. */
+    limitsChanged,
     /** Steht eine evcc-Rückkehr aus? (Netzanschluss-Wächter: Wallbox bleibt eingeschrieben.) */
     hasPendingRestore: () => pendingRestores().length > 0,
     getStatus() {

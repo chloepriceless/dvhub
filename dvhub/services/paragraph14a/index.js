@@ -643,6 +643,9 @@ export function createParagraph14aService(ctx, deps = {}) {
       if (w != null && merged[id] === w) untilById[id] = null;
     }
     ctx.eebus?.applyConsumptionShares?.(merged, state.ctrl?.eebusConsumptionLimitUntil ?? null, untilById);
+    // Eine neue oder strengere Grenze gilt an der Wallbox sofort (Brücke).
+    Promise.resolve(ctx.eosEvccBridge?.limitsChanged?.())
+      .catch((e) => pushLog('paragraph14a_wallbox_error', { error: e?.message || String(e) }, 'warn'));
   }
 
   function start() {
