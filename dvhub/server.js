@@ -102,6 +102,7 @@ import { createModbusServer } from './modbus-server.js';
 import { createDvLimitController, ctrlDeadlinePassed } from './dv-interface-luox.js';
 import { stampMono, monoNow, readBootClock } from './services/mono-clock.js';
 import { createFeedInLimitArbiter } from './services/feed-in-limit-arbiter.js';
+import { keepLastPlantSize } from './services/pv-plants.js';
 import { setNotHaltProbe } from './services/emergency-stop/policy.js';
 import { createFeedInCap } from './services/feed-in-cap/index.js';
 import { pricingPeriodEndWarning } from './services/pricing-period-warning.js';
@@ -678,6 +679,8 @@ function refreshDerivedBatteryCapacity() {
 // config.json schreiben (config-model.js saveConfigFile, wirft sonst CONFIG_BROKEN).
 function saveAndApplyConfig(nextRawConfig, opts = {}) {
   const previousRaw = rawCfg;
+  // Zuletzt eingetragene Anlagengröße führt der Server (Lizenzgrenze, M34).
+  keepLastPlantSize(nextRawConfig, previousRaw);
   const saved = saveConfigFile(CONFIG_PATH, nextRawConfig, { overwriteBroken: opts?.overwriteBroken === true });
   applyLoadedConfig(saved);
   // Eingetragene kWp & Co. können Pro an- oder abschalten (capacityOk) — DV/EOS

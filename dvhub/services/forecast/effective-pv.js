@@ -33,14 +33,15 @@ export function stringsCoverWholePlant(cfg) {
 /**
  * Effektive PV-Gesamtgröße (kWp) für Prognose und Anzeige, auf zwei Stellen gerundet. Reihenfolge:
  *   1. plantSizeKwp(): Strings (beide WR) oder totalKwp plus zweiter WR.
- *   2. Summe der PV-Anlagen (userEnergyPricing.pvPlants). Sie beschreiben schon die ganze Anlage, der
- *      zweite WR kommt nicht noch einmal dazu (M34: 24,2 statt 36,08).
+ *   2. Summe der festen PV-Anlagen (userEnergyPricing.pvPlants). Sie beschreiben schon die ganze Anlage,
+ *      der zweite WR kommt nicht noch einmal dazu (M34: 24,2 statt 36,08). Eine verknüpfte Anlage zählt
+ *      hier nicht: Ihre Größe kommt selbst von hier.
  *   3. Nur der zweite WR, wenn sonst nichts eingetragen ist (wie bisher).
  */
 export function effectivePvKwp(cfg) {
   const plants = cfg?.userEnergyPricing?.pvPlants;
   const total = plantSizeKwp(cfg)
-    || (Array.isArray(plants) ? plants.reduce((sum, p) => sum + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0) : 0)
+    || (Array.isArray(plants) ? plants.reduce((sum, p) => sum + (p?.kwpSource !== 'plant' && Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0) : 0)
     || secondInverterPvKwp(cfg);
   return total > 0 ? Math.round(total * 100) / 100 : null;
 }
@@ -60,6 +61,18 @@ export function plantSizeKwp(cfg) {
   if (strings > 0) return Math.round(strings * 100) / 100;
   const total = Number(pv.totalKwp);
   return Number.isFinite(total) && total > 0 ? cleanKwp(total + secondInverterPvKwp(cfg)) : null;
+}
+
+/**
+ * Wie plantSizeKwp(), aber ohne Dachflächen nur „Gesamt kWp“ (Haupt-WR). Das ist die Grundlage von Lizenz,
+ * Prozent-Deckel und MiSpeL ohne eingetragene PV-Anlagen (M34 E3: Ein Datum allein ändert sie nicht).
+ */
+export function plantBaseKwp(cfg) {
+  const pv = cfg?.forecast?.pv || {};
+  const strings = stringsKwp(pv);
+  if (strings > 0) return Math.round(strings * 100) / 100;
+  const total = Number(pv.totalKwp);
+  return Number.isFinite(total) && total > 0 ? cleanKwp(total) : null;
 }
 
 function stringsKwp(pv) {

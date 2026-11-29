@@ -16,6 +16,7 @@ import { mergeAgainstBaseWithConflicts } from '../services/config-base-merge.js'
 import { isInternalHost, isAllowedOutboundUrl } from '../services/host-address.js';
 import { validateVpnProfileFile } from '../vpn-manager.js';
 import { fitsLicensedKwp } from '../services/license/kwp-tier.js';
+import { pvPlantSetSaveError } from '../services/pv-plants.js';
 
 // VPN-Profile eines Geräte-Tausch-Pakets (config/vpn/profiles/<name>/<datei>):
 // nur gefährliche Inhalte blockieren — siehe validateVpnProfileByProtocol.
@@ -259,6 +260,9 @@ export function createConfigRoutes(deps) {
       if (unknownRoots.length > 0) {
         return json(res, 400, { ok: false, error: 'unknown_config_paths', paths: unknownRoots });
       }
+      // PV-Anlagen dieser Version (M34, services/pv-plants.js): nie still kürzen, sondern ablehnen.
+      const pvPlantError = pvPlantSetSaveError(body.config, ctx.getRawCfg?.());
+      if (pvPlantError) return json(res, 400, { ok: false, error: pvPlantError });
       // H-3 (Plan 16-02): SSRF guard on epex.priceApiUrl. The /api/epex/*
       // handlers issue a server-side `fetch` to this config-controlled URL —
       // the CSP does not constrain outbound fetch. A config writer could
