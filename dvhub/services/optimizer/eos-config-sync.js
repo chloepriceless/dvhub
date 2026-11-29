@@ -36,7 +36,7 @@ import http from 'node:http';
 
 import { createEosCapabilityProbe, EOS_FLAVOR, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
 import {
-  buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmLimitations,
+  buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmLimitations, ohmProfileTasks, verifyOhmProfile,
   ohmVehicleBody, OHM_NATIVE_SOLUTION_PATH, verifyOhmConfig, verifyOhmSolution,
 } from './eos-ohmrakel.js';
 import { configuredMaxSocPct, resolveEvTargets } from './ev-targets.js';
@@ -44,6 +44,7 @@ import { evChargeRates, onePhaseChargingAvailable, resolveEvccBridgeConfig, effe
 import { dvhubTriggersEosRuns } from './eos-run-trigger.js';
 import { requestHostname } from '../host-address.js';
 import { resolveEosProxy } from './eos-adapter.js';
+import { EOS_DEFAULT_TAIL_HOURS, resolveEosTailHours } from './eos-forecast-bridge.js';
 
 const TIMEOUT_MS = 8_000;
 const BATTERY_DEVICE_ID = 'battery1';   // EOS default — mirrors what EOS bootstraps.
@@ -554,12 +555,13 @@ export function createEosConfigSync(ctx) {
   // OHMRAKEL42 (eos-ohmrakel.js): Soll des letzten Abgleichs. `rev` zählt jede
   // Änderung, damit ein Lauf erkennt, dass sich das Soll während des Rechnens
   // geändert hat — auch wenn es am Ende wieder gleich ist.
-  const ohm = { tasks: null, expectation: null, key: null, rev: 0 };
+  const ohm = { tasks: null, expectation: null, profiles: [], key: null, rev: 0 };
   function setOhmTasks(tasks) {
     const expectation = tasks ? buildOhmExpectation(tasks) : null;
-    const key = expectation ? JSON.stringify(expectation) : null;
+    const profiles = tasks ? ohmProfileTasks(tasks) : [];
+    const key = expectation ? JSON.stringify([expectation, profiles]) : null;
     if (key !== ohm.key) ohm.rev += 1;
-    Object.assign(ohm, { tasks, expectation, key });
+    Object.assign(ohm, { tasks, expectation, profiles, key });
   }
   function publishOhm(patch) {
     if (!state) return;
@@ -846,7 +848,7 @@ export function createEosConfigSync(ctx) {
         ]),
       ...homeApplianceTasks,
       ...(isOhm
-        ? buildOhmOptimizationTasks({ intervalSec: optimization.interval })
+        ? buildOhmOptimizationTasks({ intervalSec: optimization.interval, tailHours: resolveEosTailHours(cfg) ?? EOS_DEFAULT_TAIL_HOURS })
         : [
           { section: 'optimization/algorithm', body: 'GENETIC' },
           { section: 'optimization/genetic/interval_sec', body: optimization.interval },
@@ -1180,11 +1182,19 @@ export function createEosConfigSync(ctx) {
 
   // ── OHMRAKEL42: vor und nach jedem Lauf zurücklesen (eos-ohmrakel.js) ──────
 
-  async function readBack() {
-    const cfg = getCfg();
-    const res = await eosHttpRequest(resolveEosProxy(cfg).url, 'GET', '/v1/config');
+  // Steuerzeitraum: die Forecast-Brücke stellt ihn vor jedem Lauf ein.
+  const controlHorizonH = () => state?.optimizer?.eosControlHorizonH ?? null;
+  async function readBack(horizonHours = controlHorizonH()) {
+    const baseUrl = resolveEosProxy(getCfg()).url;
+    const { expectation, profiles } = ohm;
+    const res = await eosHttpRequest(baseUrl, 'GET', '/v1/config');
     if (!res.ok || !res.data) return [{ field: 'GET /v1/config', want: 'lesbar', got: res.error || 'leer' }];
-    return verifyOhmConfig(res.data, ohm.expectation, { horizonHours: state?.optimizer?.eosControlHorizonH ?? null });
+    const out = verifyOhmConfig(res.data, expectation, { horizonHours });
+    for (const profile of profiles) {
+      const got = await eosHttpRequest(baseUrl, 'GET', profile.path);
+      out.push(...(got.ok && got.data ? verifyOhmProfile(profile, got.data) : [{ field: profile.section, want: 'lesbar', got: got.error || 'leer' }]));
+    }
+    return out;
   }
 
   function reportCheck(phase, mismatches, error = null) {
@@ -1225,7 +1235,7 @@ export function createEosConfigSync(ctx) {
     if (!reportCheck('vor_lauf', mismatches)) {
       return { ok: false, applies: true, error: `OHMRAKEL42: kein Lauf, Werte in EOS stimmen nicht: ${mismatchText(mismatches)}` };
     }
-    return { ok: true, applies: true, token: { rev: ohm.rev, expectation: ohm.expectation } };
+    return { ok: true, applies: true, token: { rev: ohm.rev, expectation: ohm.expectation, horizonHours: controlHorizonH() } };
   }
 
   /**
@@ -1238,7 +1248,8 @@ export function createEosConfigSync(ctx) {
     publishOhm({ approved: null });
     const baseUrl = resolveEosProxy(getCfg()).url;
     const nativeRes = await eosHttpRequest(baseUrl, 'GET', OHM_NATIVE_SOLUTION_PATH);
-    const after = await readBack();
+    // Mit dem Steuerzeitraum von vor dem Lauf: Ein neuer gilt erst für den nächsten.
+    const after = await readBack(token.horizonHours);
     const mismatches = [...after];
     if (ohm.rev !== token.rev) mismatches.push({ field: 'abgleich', want: 'während des Laufs unverändert', got: 'geändert' });
     const run = verifyOhmSolution(nativeRes.ok ? nativeRes.data : null, { expectation: token.expectation, soc, startedAt, doneAt });

@@ -53,7 +53,7 @@ async function createOhm({ evFields = [] } = {}) {
   const ohm = {
     evFields,
     cfg: freshConfig(), profiles: { battery: {}, inverter: {} }, puts: [], gets: [], optimizeBodies: [], rejected: [],
-    rawText: {}, tamperConfig: null, tamperNative: null, tamperSolution: null, tamperPlan: null, onOptimize: null, ignorePut: () => false,
+    rawText: {}, tamperConfig: null, tamperNative: null, tamperSolution: null, tamperPlan: null, tamperProfile: null, onOptimize: null, ignorePut: () => false,
     runNo: 0, native: null, plan: null, fraction: 1, controls: null, rows: null, down: false,
   };
   const effective = (cfg) => {
@@ -170,6 +170,12 @@ async function createOhm({ evFields = [] } = {}) {
       if (req.method === 'GET') {
         ohm.gets.push(req.url);
         if (req.url === '/v1/config') { const c = effective(ohm.cfg); ohm.tamperConfig?.(c); return send(200, c); }
+        if (req.url.startsWith('/v1/profile/')) {
+          const [, , , kind, name] = req.url.split('/');
+          const doc = ohm.profiles[kind]?.[name];
+          if (!doc) return send(404, {});
+          const d = structuredClone(doc); ohm.tamperProfile?.(d, name); return send(200, d);
+        }
         if (req.url === '/v1/health') return send(200, { status: 'alive', version: 'ohm' });
         if (req.url === '/v1/measurement/keys') return send(200, ['battery1-soc-factor', ...Object.keys(ohm.cfg.devices.electric_vehicles).map((id) => `${id}-soc-factor`)]);
         if (req.url === '/v1/energy-management/optimization/solution') {
@@ -189,7 +195,7 @@ async function createOhm({ evFields = [] } = {}) {
       if (req.method === 'PUT' && req.url.startsWith('/v1/profile/')) {
         const [, , , kind, name] = req.url.split('/');
         ohm.puts.push({ section: `profile/${kind}/${name}`, body });
-        ohm.profiles[kind][name] = body;
+        if (!ohm.ignorePut(`profile/${kind}/${name}`)) ohm.profiles[kind][name] = body;
         return send(200, body);
       }
       if (req.method === 'PUT' && req.url === '/v1/config/file') return send(200, {});
@@ -304,7 +310,7 @@ describe('OHMRAKEL42: Werte schreiben', () => {
     const ip = ohm.last('profile/inverter/dvhub-inverter');
     assert.deepEqual(ip.dc_to_ac_efficiency, { load_fraction: [0.05, 0.5, 0.9], efficiency: [0.9, 0.93, 0.89] });
     assert.deepEqual(ip.ac_to_dc_efficiency.efficiency, [1, 1]);
-    assert.equal(ip.power_derating, undefined);
+    assert.equal(ip.power_derating, null);
     const bp = ohm.last('profile/battery/dvhub-battery');
     assert.ok(Math.abs(bp.charge_efficiency.efficiency[0] - Math.sqrt(0.9504)) < 1e-12);
     assert.deepEqual(bp.units, { temperature: 'degC', soc: 'percent', limit: 'W' });
@@ -1244,7 +1250,7 @@ describe('OHMRAKEL42: unbekannte Werte (NaN) sind nie 0, kein Sollwert, keine Fr
     [{ imp: 0, exp: 0, dis: 1, ac: 0, ev: 0 }, { pv: 0, load: 0 }],
   ];
   const ACTIONS = ['eos_grid_charge', 'eos_grid_export', 'eos_pv_export', 'eos_grid_hold'];
-  const SOLUTION = ['grid_consumption_energy_wh', 'grid_feedin_energy_wh', 'battery1_soc_factor', 'genetic_discharge_allowed_factor', 'genetic_ac_charge_factor'];
+  const SOLUTION = ['grid_consumption_energy_wh', 'grid_feedin_energy_wh', 'battery1_soc_factor', 'genetic_discharge_allowed_factor', 'genetic_ac_charge_factor', 'genetic_dc_charge_factor'];
   const PREDICTION = ['pvforecast_ac_energy_wh', 'loadforecast_energy_wh', 'elec_price_amt_kwh', 'feed_in_tariff_amt_kwh'];
   async function planned() {
     ohm = await createOhm();
@@ -1365,6 +1371,110 @@ describe('OHMRAKEL42: unbekannte Werte (NaN) sind nie 0, kein Sollwert, keine Fr
       await ohm.close();
     }
     ohm = null;
+  });
+});
+
+describe('OHMRAKEL42: alle Planungswerte und ganze Profile zurücklesen (Codex 10f1105c)', () => {
+  const expectBlocked = async (t, field, name) => {
+    ohm.optimizeBodies.length = 0;
+    const res = await t.trigger.trigger('test');
+    assert.equal(res.ok, false, name);
+    assert.ok(res.skipped?.includes(field), `${name}: ${JSON.stringify(res)}`);
+    assert.equal(ohm.optimizeBodies.length, 0, name);
+  };
+  async function ready() {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    return t;
+  }
+
+  it('abweichender, fehlender oder unbekannter Planungswert: kein Lauf, mit Feldname', async () => {
+    for (const [path, values] of Object.entries({
+      'optimization.penalties': [{ ev_soc_miss: 0, ac_charge_break_even: 1, battery_full_charge_miss: 10 }, { ev_soc_miss: 10, ac_charge_break_even: 1 }, { ev_soc_miss: 10, ac_charge_break_even: 1, battery_full_charge_miss: 10, fremd: 5 }, null, undefined],
+      'optimization.terminal_value_window_hours': [12, null, 'NaN', undefined],
+      'optimization.tail_horizon_hours': [0, 24, null, undefined],
+      'optimization.measurement_max_age_seconds': [3600, null, undefined],
+      'elecprice.provider': ['ElecPriceAkkudoktor', null, undefined],
+      'feedintariff.provider': ['FeedInTariffFixed', null],
+      'load.provider': [null], 'pvforecast.provider': [null],
+      'devices.batteries.battery1.min_charge_power_w': [500, null, undefined],
+      'devices.batteries.battery1.full_charge_allow_grid': [true, null],
+      'devices.inverters.inverter1.dc_to_ac_efficiency_reference_load_fraction': [0.1, null],
+    })) {
+      const t = await ready(); // je Feld frisch: ein fehlendes Merkmal beendet die OHM-Erkennung
+      for (const value of values) {
+        ohm.tamperConfig = (c) => {
+          const keys = path.split('.');
+          const node = keys.slice(0, -1).reduce((n, k) => n[k], c);
+          if (value === undefined) delete node[keys.at(-1)]; else node[keys.at(-1)] = value;
+        };
+        await expectBlocked(t, path, `${path} = ${JSON.stringify(value)}`);
+      }
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('ein verstellter Ausblick wird vor dem Lauf berichtigt, nicht dauerhaft gesperrt', async () => {
+    const t = await ready();
+    ohm.cfg.optimization.tail_horizon_hours = 0;
+    ohm.cfg.optimization.penalties = { ev_soc_miss: 0 };
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(ohm.cfg.optimization.tail_horizon_hours, 48);
+    assert.equal(ohm.cfg.optimization.penalties.ev_soc_miss, 10);
+  });
+
+  it('das ganze Profil zählt, nicht nur der Bezugspunkt: verstellt → neu gesendet, bleibt es falsch → kein Lauf', async () => {
+    const t = await ready();
+    const own = ohm.profiles.inverter['dvhub-inverter'];
+    const atRef = curveValueAt(own.dc_to_ac_efficiency, 0.5725);
+    const worse = structuredClone(own);
+    worse.dc_to_ac_efficiency.efficiency[0] = 0.5; // weit weg vom Bezugspunkt
+    assert.equal(curveValueAt(worse.dc_to_ac_efficiency, 0.5725), atRef);
+    ohm.profiles.inverter['dvhub-inverter'] = structuredClone(worse);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.deepEqual(ohm.profiles.inverter['dvhub-inverter'], own);
+
+    ohm.profiles.inverter['dvhub-inverter'] = worse;
+    ohm.ignorePut = (s) => s === 'profile/inverter/dvhub-inverter';
+    await expectBlocked(t, 'profile/inverter/dvhub-inverter', 'Kurve verstellt');
+    ohm.ignorePut = () => false;
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+
+    for (const [name, tamper] of Object.entries({
+      'Abregelung eingetragen': (d) => { if ('inverter_model' in d) d.power_derating = { temperature_degC: [0, 1], fraction: [0, 0] }; },
+      'Ladegrenze im Profil': (d) => { if ('inverter_model' in d) d.max_ac_charge_power_w = 1; },
+      'Wirkungsgrad null': (d) => { if ('battery_model' in d) d.charge_efficiency.efficiency[1] = null; },
+      'Leistungskennfeld fehlt': (d) => { if ('battery_model' in d) delete d.discharge_limit_crate; },
+      'Akkuleistung im Profil': (d) => { if ('battery_model' in d) d.max_discharge_power_w = 1; },
+    })) {
+      ohm.tamperProfile = tamper;
+      await expectBlocked(t, 'profile/', name);
+    }
+    ohm.tamperProfile = null;
+    ohm.rawText = { '/v1/profile/inverter/dvhub-inverter': () => '{"x": NaN}' };
+    await expectBlocked(t, 'profile/inverter/dvhub-inverter', 'ungültiges JSON');
+  });
+
+  it('Kurve oder Steuerzeitraum ändern sich während des Laufs: Plan wird nicht übernommen', async () => {
+    const t = await ready();
+    const curve = { ...CURVE, points: [[0.05, 0.6], ...CURVE.points.slice(1)] }; // gleicher Wert am Bezugspunkt
+    ohm.onOptimize = async () => { t.ctx.inverterCurve = { get: () => curve }; await t.sync.sync(); };
+    let res = await t.trigger.trigger('test');
+    assert.equal(res.ok, false);
+    assert.match(res.error, /nicht übernommen/);
+    assert.equal((await pull(t)).solution, null);
+
+    ohm.onOptimize = null;
+    t.state.optimizer.eosControlHorizonH = 24;
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    ohm.onOptimize = () => { ohm.cfg.optimization.horizon_hours = 12; t.state.optimizer.eosControlHorizonH = 12; };
+    res = await t.trigger.trigger('test');
+    assert.equal(res.ok, false);
+    assert.match(res.error, /horizon_hours/);
+    assert.equal((await pull(t)).solution, null);
   });
 });
 

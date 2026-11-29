@@ -643,7 +643,7 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     //    ein Text wie "NaN" ist unbekannt, nie 0. `known` wird unten gelöscht.
     const knownSlot = (r, pr) => !ohm || [
       r.grid_consumption_energy_wh, r.grid_feedin_energy_wh, socKey === null ? null : r[socKey],
-      r.genetic_discharge_allowed_factor, r.genetic_ac_charge_factor,
+      r.genetic_discharge_allowed_factor, r.genetic_ac_charge_factor, r.genetic_dc_charge_factor,
       pr.pvforecast_ac_energy_wh, pr.loadforecast_energy_wh, pr.elec_price_amt_kwh, pr.feed_in_tariff_amt_kwh,
     ].every((v) => numOrNull(v) !== null);
     // Planbare Verbraucher (2026-09-26): EOS legt An/Aus-Dispatch je home_appliance

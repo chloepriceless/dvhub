@@ -65,6 +65,10 @@ export function ohmBatteryProfile(dev, model) {
     battery_model: model,
     technical_min_soc_percent: 0,
     technical_max_soc_percent: 100,
+    // Ausdrücklich leer: Grenzen stehen nur am Gerät, und das Rücklesen prüft es.
+    nominal_capacity_wh: null,
+    max_charge_power_w: null,
+    max_discharge_power_w: null,
     charge_efficiency: flatCurve(dev.charging_efficiency),
     discharge_efficiency: flatCurve(dev.discharging_efficiency),
     units: { temperature: 'degC', soc: 'percent', limit: 'W' },
@@ -88,6 +92,9 @@ export function ohmInverterProfile(inv) {
   return {
     schema_version: '1.0',
     inverter_model: 'DVhub',
+    nominal_power_w: null,
+    max_ac_charge_power_w: null,
+    power_derating: null,
     ac_charge_limits_total_charge: false,
     dc_to_ac_efficiency: { load_fraction: points.map((p) => p[0]), efficiency: points.map((p) => p[1]) },
     ac_to_dc_efficiency: { load_fraction: [0, 1], efficiency: [inv.ac_to_dc_efficiency, inv.ac_to_dc_efficiency] },
@@ -218,13 +225,16 @@ export function ohmVehicleBody(ev) {
 }
 
 /** Raster, Restwert, Strafen: bei OHM direkt unter `optimization`. */
-export function buildOhmOptimizationTasks({ intervalSec }) {
+export function buildOhmOptimizationTasks({ intervalSec, tailHours }) {
   return [
     { section: 'optimization/interval_sec', body: intervalSec },
     { section: 'optimization/terminal_value_mode', body: 'AUTO' },
     { section: 'optimization/terminal_value_window_hours', body: 24 },
     { section: 'optimization/measurement_max_age_seconds', body: 300 },
     { section: 'optimization/penalties', body: { ...OHM_PENALTIES } },
+    // Die Forecast-Brücke sendet den Standard nur einmal je Start. Hier mitsenden,
+    // damit eine Abweichung vor dem Lauf berichtigt wird.
+    { section: 'optimization/tail_horizon_hours', body: tailHours },
   ];
 }
 
@@ -235,84 +245,91 @@ export function eosHorizonPath(state, key) {
 
 // ── Rücklesen ────────────────────────────────────────────────────────────────
 
+// Gesendete Werte, mit denen OHM plant. Nicht dabei: Speicherfristen, Takt und
+// Meldeadresse (measurement/historic_hours, database/*, ems/interval, ems/notify_url).
+const PLANNING_SECTION = /^(optimization|feedintariff|elecprice|load|pvforecast)\/|^devices\/(grid_connection\/|max_)|^ems\/mode$|^general\/timezone_override$/;
+const INSTANT_KEYS = ['min_soc_deadline_datetime', EOS_EV_CHARGE_START_FIELD];
+
 /**
- * Was OHM nach dem Abgleich melden muss, aus den gesendeten Aufgaben.
- * `effective_*` sind OHMs aufgelöste Gerätewerte (Profil + Anpassung), also
- * nicht nur die abgelegte Eingabe.
+ * Was OHM nach dem Abgleich melden muss: jeder gesendete Gerätewert und jeder
+ * Planungswert, also auch jeder künftig ergänzte. Dazu `effective_*`, OHMs
+ * aufgelöste Gerätewerte (Profil + Anpassung) statt nur der abgelegten Eingabe.
+ * Die Profile selbst vergleicht verifyOhmProfile.
  * @returns {Array<{path:string, want:any}>}
  */
 export function buildOhmExpectation(tasks) {
   const body = (section) => tasks.find((t) => t.section === section)?.body;
   const out = [];
   const add = (path, want) => out.push({ path, want });
-  const storage = (group, id, dev) => {
-    const p = `devices.${group}.${id}`;
-    const adj = dev.profile_adjustment;
-    add(`${p}.battery_profile`, dev.battery_profile);
+  const sent = (path, dev) => {
+    for (const [key, value] of Object.entries(dev)) {
+      if (value === undefined) continue; // geht nicht mit
+      if (key === 'profile_adjustment') sent(`${path}.${key}`, value);
+      else add(`${path}.${key}`, INSTANT_KEYS.includes(key) ? { instant: value } : value);
+    }
+  };
+  const ids = (group) => {
+    const map = body(`devices/${group}`) || {};
+    add(`devices.${group}`, { deviceIds: Object.keys(map).sort() });
+    return Object.entries(map).map(([id, dev]) => {
+      sent(`devices.${group}.${id}`, dev);
+      return [`devices.${group}.${id}`, dev];
+    });
+  };
+  const storage = (p, dev) => {
     for (const key of ['nominal_capacity_wh', 'max_charge_power_w', 'max_discharge_power_w']) {
-      add(`${p}.profile_adjustment.${key}`, adj[key]);
-      add(`${p}.effective_${key}`, adj[key]);
+      add(`${p}.effective_${key}`, dev.profile_adjustment[key]);
     }
     add(`${p}.effective_min_soc_percentage`, dev.min_soc_percentage);
     add(`${p}.effective_max_soc_percentage`, dev.max_soc_percentage);
-    add(`${p}.charge_rates`, dev.charge_rates);
-  };
-  const ids = (section, group) => {
-    const map = body(section) || {};
-    add(`devices.${group}`, { deviceIds: Object.keys(map).sort() });
-    return Object.entries(map);
   };
 
-  add('devices.max_batteries', body('devices/max_batteries'));
-  for (const [id, dev] of ids('devices/batteries', 'batteries')) {
-    storage('batteries', id, dev);
-    const p = `devices.batteries.${id}`;
-    for (const key of ['grid_export_rates', 'pv_charge_switchable', 'adapter_supports_discharge_limit', 'levelized_cost_of_storage_amt_kwh']) {
-      add(`${p}.${key}`, dev[key]);
-    }
+  for (const { section, body: value } of tasks) {
+    if (PLANNING_SECTION.test(section)) add(section.replaceAll('/', '.'), isObj(value) ? { exact: value } : value);
+  }
+  for (const [p, dev] of ids('batteries')) {
+    storage(p, dev);
     const profile = body(`profile/battery/${OHM_BATTERY_PROFILE}`);
     add(`${p}.effective_charging_efficiency`, profile.charge_efficiency.efficiency[0]);
     add(`${p}.effective_discharging_efficiency`, profile.discharge_efficiency.efficiency[0]);
   }
-  add('devices.max_inverters', body('devices/max_inverters'));
-  for (const [id, dev] of ids('devices/inverters', 'inverters')) {
-    const p = `devices.inverters.${id}`;
-    const nominalW = dev.profile_adjustment.nominal_power_w;
-    const acW = dev.profile_adjustment.max_ac_charge_power_w;
+  for (const [p, dev] of ids('inverters')) {
     const profile = body(`profile/inverter/${OHM_INVERTER_PROFILE}`);
-    add(`${p}.battery_id`, dev.battery_id);
-    add(`${p}.inverter_profile`, dev.inverter_profile);
-    add(`${p}.profile_adjustment.max_ac_charge_power_w`, acW);
     // Genau der gesendete Wert muss wirken, weder mehr noch weniger.
-    add(`${p}.effective_max_ac_charge_power_w`, acW);
-    add(`${p}.effective_max_power_w`, nominalW);
+    add(`${p}.effective_max_ac_charge_power_w`, dev.profile_adjustment.max_ac_charge_power_w);
+    add(`${p}.effective_max_power_w`, dev.profile_adjustment.nominal_power_w);
     add(`${p}.effective_ac_to_dc_efficiency`, profile.ac_to_dc_efficiency.efficiency[0]);
     add(`${p}.effective_dc_to_ac_efficiency`, curveValueAt(profile.dc_to_ac_efficiency, dev.dc_to_ac_efficiency_reference_load_fraction));
   }
-  add('devices.grid_connection.import_limit_w', body('devices/grid_connection/import_limit_w'));
-  add('devices.grid_connection.import_limit_penalty_eur_per_kwh', body('devices/grid_connection/import_limit_penalty_eur_per_kwh'));
-  add('devices.grid_connection.export_limit_w', body('devices/grid_connection/export_limit_w'));
-  add('devices.max_electric_vehicles', body('devices/max_electric_vehicles'));
-  for (const [id, dev] of ids('devices/electric_vehicles', 'electric_vehicles')) {
-    storage('electric_vehicles', id, dev);
-    add(`devices.electric_vehicles.${id}.min_charge_power_w`, dev.min_charge_power_w);
-    const evProfile = body(`profile/battery/${OHM_VEHICLE_PROFILE}`);
-    if (evProfile) add(`devices.electric_vehicles.${id}.effective_charging_efficiency`, evProfile.charge_efficiency.efficiency[0]);
-    if ('min_soc_deadline_datetime' in dev) {
-      add(`devices.electric_vehicles.${id}.min_soc_deadline_datetime`, { instant: dev.min_soc_deadline_datetime });
-    }
-    if (EOS_EV_CHARGE_START_FIELD in dev) {
-      add(`devices.electric_vehicles.${id}.${EOS_EV_CHARGE_START_FIELD}`, { instant: dev[EOS_EV_CHARGE_START_FIELD] });
-    }
-    if (EOS_EV_SOC_VALUE_FIELD in dev) add(`devices.electric_vehicles.${id}.${EOS_EV_SOC_VALUE_FIELD}`, dev[EOS_EV_SOC_VALUE_FIELD]);
+  for (const [p, dev] of ids('electric_vehicles')) {
+    storage(p, dev);
+    const profile = body(`profile/battery/${OHM_VEHICLE_PROFILE}`);
+    if (profile) add(`${p}.effective_charging_efficiency`, profile.charge_efficiency.efficiency[0]);
   }
-  add('devices.max_home_appliances', body('devices/max_home_appliances'));
-  ids('devices/home_appliances', 'home_appliances');
-  add('optimization.interval_sec', body('optimization/interval_sec'));
-  add('optimization.terminal_value_mode', body('optimization/terminal_value_mode'));
-  add('ems.mode', body('ems/mode'));
-  // Netzstrom-Sperre: false heißt „kein Akku-Verkauf“.
-  add('feedintariff.direct_marketing_enabled', body('feedintariff/direct_marketing_enabled'));
+  ids('home_appliances');
+  return out;
+}
+
+/** Profile, die der Abgleich sendet: `{ path, body }` für GET {path}. */
+export const ohmProfileTasks = (tasks) => tasks
+  .filter((t) => t.section.startsWith('profile/'))
+  .map(({ section, path, body }) => ({ section, path, body }));
+
+/**
+ * Gespeichertes Profil (GET /v1/profile/{Art}/{Name}) mit dem gesendeten
+ * vergleichen, jeden gesendeten Wert einzeln. Die Config zeigt die Kurve nur
+ * an einem Punkt, ein anderer Rest fiele dort nicht auf (Codex 10f1105c).
+ * @returns {Array<{field:string, want:any, got:any}>}
+ */
+export function verifyOhmProfile({ section, body }, got) {
+  const out = [];
+  const walk = (field, want, have) => {
+    if (isObj(want)) {
+      if (!isObj(have)) out.push({ field, want: 'vorhanden', got: shown(have) });
+      else for (const [key, value] of Object.entries(want)) walk(`${field}.${key}`, value, have[key]);
+    } else if (!sameValue(want, have)) out.push({ field, want, got: shown(have) });
+  };
+  walk(section, body, got);
   return out;
 }
 
@@ -335,6 +352,10 @@ function sameValue(want, got) {
     if (got === null && want.deviceIds.length === 0) return true;
     return isObj(got) && sameValue(want.deviceIds, Object.keys(got).sort());
   }
+  if (isObj(want) && isObj(want.exact)) { // genau diese Schlüssel, kein fremder
+    const keys = Object.keys(want.exact);
+    return isObj(got) && Object.keys(got).length === keys.length && keys.every((k) => sameValue(want.exact[k], got[k]));
+  }
   if (isObj(want) && 'instant' in want) {
     if (want.instant === null || want.instant === undefined) return got === null;
     const a = Date.parse(want.instant);
@@ -348,6 +369,7 @@ const shown = (v) => {
   if (v === undefined) return 'fehlt';
   if (isObj(v) && Array.isArray(v.deviceIds)) return v.deviceIds;
   if (isObj(v) && 'instant' in v) return v.instant;
+  if (isObj(v) && isObj(v.exact)) return Object.keys(v.exact);
   // Geräte-Abbildungen nur mit ihren Kennungen nennen, nie den ganzen Inhalt.
   if (isObj(v)) return Object.keys(v);
   return v;
