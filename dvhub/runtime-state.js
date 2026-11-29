@@ -349,7 +349,7 @@ function eosWithFlavor(state, flavor, supported) {
   const unclear = flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR;
   const value = unclear ? false : typeof supported === 'boolean' ? supported : null;
   return {
-    ...(state.optimizer.eos || {}), flavor, supported: value,
+    ...(state.optimizer.eos || {}), flavor, supported: value, fromRuntime: true,
     reason: unclear ? EOS_OHM_UNCLEAR_REASON : value === false ? EOS_UNSUPPORTED_REASON : null,
   };
 }
@@ -368,13 +368,15 @@ export function applyRuntimeEosRun(state, snapshot) {
     state.optimizer = state.optimizer || {};
     state.optimizer.eosPriceTail = snapshot.eosPriceTail;
   }
+  // Nicht erreichbar (unknown, unterstützt unbekannt): die gemerkte Fassung bleibt.
+  const unreachable = snapshot.eosFlavor === EOS_FLAVOR.UNKNOWN && snapshot.eosSupported !== false;
   if (snapshot.eosOhm && typeof snapshot.eosOhm === 'object') {
     const { flavor, ...ohm } = snapshot.eosOhm;
     state.optimizer = state.optimizer || {};
     const id = ohm.approved?.solutionId ?? null;
     if (id && id !== state.optimizer.eosOhm?.approved?.solutionId) newlyApproved = id;
     state.optimizer.eosOhm = ohm;
-    if (flavor) state.optimizer.eos = eosWithFlavor(state, flavor, snapshot.eosSupported);
+    if (flavor && !unreachable) state.optimizer.eos = eosWithFlavor(state, flavor, snapshot.eosSupported);
   } else if ('eosOhm' in snapshot && state.optimizer?.eosOhm) {
     delete state.optimizer.eosOhm;
   }
@@ -383,8 +385,14 @@ export function applyRuntimeEosRun(state, snapshot) {
   // die Fassung im Runtime-Prozess noch unbekannt, bleibt sie vorsichtig stehen.
   // „Nicht eindeutig“ gilt auch hier sofort: ohne Freigabe kein Plan.
   const known = state.optimizer?.eos?.flavor;
-  if (snapshot.eosFlavor && snapshot.eosFlavor !== known
-    && (String(known).startsWith('ohmrakel42') || snapshot.eosFlavor === 'ohmrakel42-unclear')) {
+  // Wer einmal den Stand des
+  // Runtime-Prozesses übernommen hat, folgt ihm weiter: Sonst bliebe der
+  // Web-Prozess nach „unbekannt“ ohne Läufe stehen (Codex 0a7545f2).
+  const follows = String(known).startsWith('ohmrakel42') || state.optimizer?.eos?.fromRuntime === true;
+  const changed = snapshot.eosFlavor !== known
+    || (typeof snapshot.eosSupported === 'boolean' && snapshot.eosSupported !== state.optimizer?.eos?.supported);
+  if (snapshot.eosFlavor && !unreachable && changed
+    && (follows || snapshot.eosFlavor === 'ohmrakel42-unclear')) {
     state.optimizer = state.optimizer || {};
     state.optimizer.eos = eosWithFlavor(state, snapshot.eosFlavor, snapshot.eosSupported);
   }

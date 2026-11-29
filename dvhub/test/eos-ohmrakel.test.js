@@ -473,6 +473,37 @@ describe('OHMRAKEL42 erkennen', () => {
     assert.deepEqual(eos().slice(0, 2), ['old-03', false]);
   });
 
+  it('Web-Prozess erholt sich auch nach einem Zwischenstand „unbekannt“ (Codex 0a7545f2)', () => {
+    const run = (start, steps) => {
+      const state = { optimizer: { eos: { ...start } } };
+      return steps.map((args) => {
+        applyRuntimeEosRun(state, buildRuntimeSnapshot(args));
+        return [state.optimizer.eos.flavor, state.optimizer.eos.supported];
+      });
+    };
+    const ohmState = { flavor: 'ohmrakel42', supported: true };
+    // Runtime startet neu, EOS gerade nicht erreichbar (unknown/null), dann GENETIC.
+    assert.deepEqual(run(ohmState, [{ eosFlavor: 'unknown', eosSupported: null }, { eosFlavor: 'upstream-genetic', eosSupported: true }]),
+      [['ohmrakel42', true], ['upstream-genetic', true]]);
+    assert.deepEqual(run({ flavor: 'ohmrakel42-unclear', supported: false }, [{ eosFlavor: 'unknown', eosSupported: null }, { eosFlavor: 'upstream-genetic', eosSupported: true }]),
+      [['ohmrakel42-unclear', false], ['upstream-genetic', true]]);
+    // Erreichbar, aber fremd (unknown/false), danach GENETIC, dann wieder OHM.
+    assert.deepEqual(run(ohmState, [
+      { eosFlavor: 'unknown', eosSupported: false }, { eosFlavor: 'upstream-genetic', eosSupported: true },
+      { eosFlavor: 'unknown', eosSupported: null }, { eosFlavor: 'ohmrakel42', eosSupported: true, eosOhm: { check: null } },
+    ]), [['unknown', false], ['upstream-genetic', true], ['upstream-genetic', true], ['ohmrakel42', true]]);
+    // Auch mit mitgelieferten OHM-Daten ändert „nicht erreichbar“ nichts.
+    assert.deepEqual(run(ohmState, [{ eosFlavor: 'unknown', eosSupported: null, eosOhm: { check: null } }]), [['ohmrakel42', true]]);
+    // Gleiche Fassung, nur „unterstützt“ ändert sich.
+    assert.deepEqual(run({ flavor: 'ohmrakel42', supported: null }, [{ eosFlavor: 'ohmrakel42', eosSupported: true }, { eosFlavor: 'ohmrakel42', eosSupported: null }]),
+      [['ohmrakel42', true], ['ohmrakel42', true]]);
+    assert.deepEqual(run(ohmState, [{ eosFlavor: 'upstream-genetic', eosSupported: false }, { eosFlavor: 'upstream-genetic', eosSupported: true }]),
+      [['upstream-genetic', false], ['upstream-genetic', true]]);
+    // Nie etwas mit OHM: der eigene Stand des Web-Prozesses bleibt wie bisher unberührt.
+    assert.deepEqual(run({ flavor: 'upstream-genetic', supported: true }, [{ eosFlavor: 'unknown', eosSupported: false }, { eosFlavor: 'dv-fork', eosSupported: false }]),
+      [['upstream-genetic', true], ['upstream-genetic', true]]);
+  });
+
   it('Web-Prozess übernimmt „nicht eindeutig“ und gibt es nach einem Wechsel wieder frei', () => {
     const state = { optimizer: { eos: { flavor: 'upstream-genetic' } } };
     applyRuntimeEosRun(state, { eosFlavor: 'ohmrakel42-unclear', eosOhm: null });
