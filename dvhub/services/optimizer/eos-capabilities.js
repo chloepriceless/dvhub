@@ -49,6 +49,12 @@ export const EOS_EV_CHARGE_START_FIELD = 'charge_start_datetime';
 // Upstream-PR, genügt diese eine Zeile.
 export const EOS_EV_SOC_VALUE_FIELD = 'soc_value_steps';
 
+// Obergrenzen unserer OHM-Version: Darüber lehnt EOS das Auto (je Betrag) bzw.
+// den ganzen Lauf ab (Kapazität × höchster Betrag). Übliche Werte liegen weit
+// darunter (unter 1 €/kWh).
+const SOC_VALUE_MAX_PER_KWH = 10_000;
+const SOC_VALUE_MAX_TOTAL = 10_000_000;
+
 /**
  * Wertstufen so prüfen wie EOS (PR pr/ev-soc-value 04ba0dc:
  * devicesabc.validate_soc_value_steps und der Überlauf-Check am Fahrzeug):
@@ -66,12 +72,13 @@ export function validSocValueSteps(steps, { capacityWh = 50000 } = {}) {
     const soc = Number(st[0]);
     const amount = Number(st[1]);
     if (!Number.isFinite(soc) || !(soc > 0 && soc <= 100)) return null;
-    if (!Number.isFinite(amount) || amount < 0) return null;
+    if (!Number.isFinite(amount) || amount < 0 || amount > SOC_VALUE_MAX_PER_KWH) return null;
     const prev = out[out.length - 1];
     if (prev && (soc <= prev[0] || amount > prev[1])) return null;
     out.push([soc, amount]);
   }
-  if (!Number.isFinite(Number(capacityWh) / 1000 * out[0][1])) return null;
+  const total = Number(capacityWh) / 1000 * out[0][1];
+  if (!Number.isFinite(total) || total > SOC_VALUE_MAX_TOTAL) return null;
   return out;
 }
 
