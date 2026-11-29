@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { zoneOffsetMs } from '../../tz-fast.js';
 import { peakShavingThresholdW, detectPlanCapabilities } from './eos-capabilities.js';
 import { deriveTerminalValue } from './terminal-value.js';
+import { needsOhmApproval, ohmPlanRejection } from './eos-ohmrakel.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const EOS_DEFAULT_CONFIDENCE = 0.7;
@@ -393,7 +394,9 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       default:                     return 0;
     }
   }
-  function convertEosPlanToSlots(planEntries, ctxCfg, planEndTs) {
+  // maxGridChargeW: OHMRAKEL42 meldet die gewünschte Ladestufe, führt sie aber
+  // nur bis zu seiner Netzlade-Grenze aus (sonst zeigte die Kurve 27 statt 24 kW).
+  function convertEosPlanToSlots(planEntries, ctxCfg, planEndTs, { maxGridChargeW = null } = {}) {
     const maxChargeW    = ctxCfg?.optimizer?.maxChargeW    || 5000;
     const maxDischargeW = ctxCfg?.optimizer?.maxDischargeW || 5000;
 
@@ -410,7 +413,10 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       if (!Number.isFinite(baseTs)) continue;
       entries.push({
         baseTs,
-        powerW: planActionToPowerW(entry.operation_mode_id, entry.operation_mode_factor, maxChargeW, maxDischargeW),
+        powerW: (() => {
+          const w = planActionToPowerW(entry.operation_mode_id, entry.operation_mode_factor, maxChargeW, maxDischargeW);
+          return maxGridChargeW != null && w > maxGridChargeW ? maxGridChargeW : w;
+        })(),
         action: entry.operation_mode_id || 'IDLE',
         // Schwellen-Peak-Shaving (EOS-PR D): null ohne Feld (Vanilla) oder aus.
         thresholdW: peakShavingThresholdW(entry),
@@ -454,6 +460,33 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     return slots;
   }
 
+  // OHMRAKEL42: Nur ein geprüfter Plan darf weiter (eos-ohmrakel.js). Hier,
+  // weil alle Wege — Regeln, E-Auto, Geräte, Anzeige — durch diesen Adapter
+  // gehen. Andere EOS-Fassungen: immer null, also keine Wirkung.
+  let lastOhmRejection = null;
+  function ohmRejection(doc, kind) {
+    if (!needsOhmApproval(doc, ctx.state)) return null;
+    let locked;
+    try { locked = ctx.gridShare?.isLocked?.() === true; } catch { locked = true; }
+    const rejection = ohmPlanRejection(doc, kind, ctx.state, { locked });
+    const st = ctx.state;
+    if (!rejection) {
+      if (st?.optimizer?.eosOhm?.rejected) st.optimizer.eosOhm = { ...st.optimizer.eosOhm, rejected: null };
+      lastOhmRejection = null;
+      return null;
+    }
+    const key = `${kind}|${doc?.id}|${rejection.reason}`;
+    if (key !== lastOhmRejection) {
+      lastOhmRejection = key;
+      if (st) {
+        st.optimizer = st.optimizer || {};
+        st.optimizer.eosOhm = { ...(st.optimizer.eosOhm || {}), rejected: { ...rejection, kind, id: doc?.id ?? null, at: Date.now() } };
+      }
+      ctx.pushLog?.('eos_ohm_plan_rejected', { ...rejection, kind, id: doc?.id ?? null });
+    }
+    return rejection;
+  }
+
   let lastPlanThresholdCap = null;
   function publishPlanCaps(caps) {
     const st = ctx.state;
@@ -477,6 +510,17 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     }
 
     const plan = result.data;
+    if (ohmRejection(plan, 'plan')) return null;
+    const ohmPlan = needsOhmApproval(plan, ctx.state) ? ctx.state.optimizer.eosOhm.approved : null;
+    // OHMRAKEL42: Eine Akku-Anweisung ohne Modus, Faktor oder Zeitpunkt hieße
+    // sonst 0 W oder fiele still weg. Dann lieber keinen Plan.
+    if (ohmPlan && (Array.isArray(plan?.instructions) ? plan.instructions : []).some((e) => e?.type === 'FRBCInstruction'
+      && (!e.actuator_id || String(e.actuator_id).startsWith('battery'))
+      && !(typeof e.operation_mode_id === 'string' && e.operation_mode_id && Number.isFinite(e.operation_mode_factor)
+        && typeof e.execution_time === 'string' && Number.isFinite(Date.parse(e.execution_time))))) {
+      ctx.pushLog?.('eos_ohm_plan_incomplete', { id: plan?.id ?? null });
+      return null;
+    }
     // Phase 21 hotfix: EOS v0.3.0 actually returns `instructions`, not the
     // documented `result` array. Accept either for forward/backward compat.
     const entries = Array.isArray(plan?.instructions) ? plan.instructions
@@ -494,7 +538,7 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
 
     let slots;
     try {
-      slots = convertEosPlanToSlots(entries, planningCfg(ctx, getCfg()), planEndTs);
+      slots = convertEosPlanToSlots(entries, planningCfg(ctx, getCfg()), planEndTs, { maxGridChargeW: ohmPlan?.maxGridChargeDcW ?? null });
     } catch {
       return null;
     }
@@ -559,6 +603,10 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     const res = await httpRequest('GET', '/v1/energy-management/optimization/solution');
     if (!res.ok || !res.data) return null;
     const sol = res.data;
+    if (ohmRejection(sol, 'solution')) return null;
+    // Freigabe des geprüften Laufs, nur bei OHMRAKEL42 (sonst null): Anteil des
+    // ersten Slots, Fahrzeuge, Restwert — stehen nicht in dieser Antwort.
+    const ohm = needsOhmApproval(sol, ctx.state) ? ctx.state.optimizer.eosOhm.approved : null;
     const data = sol.solution && sol.solution.data ? sol.solution.data : null;
     if (!data || typeof data !== 'object') return null;
     // EOS' prediction frame (same 15-min time index as the solution) carries the
@@ -578,11 +626,26 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     let socKey = null;
     let evSocKey = null;   // nur gesetzt, wenn das E-Auto in EOS angemeldet ist
     if (tsKeys.length) {
-      const sample = data[tsKeys[0]] || {};
+      // OHMRAKEL42: fehlt die Spalte nur im ersten Slot, gibt es sie trotzdem.
+      const sample = ohm ? Object.assign({}, ...tsKeys.map((k) => data[k] || {})) : (data[tsKeys[0]] || {});
       socKey = Object.keys(sample).find(k => /_soc_factor$/.test(k) && !/(^|_)ev\d*_/.test(k)) || null;
       evSocKey = Object.keys(sample).find(k => /(^|_)ev\d*_soc_factor$/.test(k)) || null;
     }
     const numOrNull = (v) => (typeof v === 'number' && isFinite(v)) ? v : null;
+    // OHMRAKEL42, gleich beim Einlesen (gilt damit für jede spätere Auswertung):
+    //  - Ohne Fahrzeug liefert OHM 0 statt keiner Spalte: „kein Auto“ ist null.
+    //    Ist das Auto inzwischen abgemeldet, gilt das auch für einen Plan von
+    //    davor. Der Anteil ist eine Leistung (nicht Energie) und bleibt auch im
+    //    angebrochenen ersten Slot unverändert.
+    const ohmNoVehicle = ohm && (!ohm.vehicleIds.length || ctx.state?.optimizer?.eosEv?.register === false);
+    //  - Fehlt in einem Slot ein Wert (OHM schickt NaN als null), ist der ganze
+    //    Slot unbekannt: keine Regel, kein Autoladen, Etikett „Unbekannt“. Auch
+    //    ein Text wie "NaN" ist unbekannt, nie 0. `known` wird unten gelöscht.
+    const knownSlot = (r, pr) => !ohm || [
+      r.grid_consumption_energy_wh, r.grid_feedin_energy_wh, socKey === null ? null : r[socKey],
+      r.genetic_discharge_allowed_factor, r.genetic_ac_charge_factor,
+      pr.pvforecast_ac_energy_wh, pr.loadforecast_energy_wh, pr.elec_price_amt_kwh, pr.feed_in_tariff_amt_kwh,
+    ].every((v) => numOrNull(v) !== null);
     // Planbare Verbraucher (2026-09-26): EOS legt An/Aus-Dispatch je home_appliance
     // als Spalten ins Lösungs-DataFrame (aligned zum 15-min-Zeitindex). Die exakten
     // Spaltennamen sind versionsabhängig; wir sammeln generisch alles Appliance-
@@ -595,6 +658,8 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       const r = data[ts] || {};
       const pr = pred[ts] || {};
       const socFactor = socKey != null ? r[socKey] : undefined;
+      const known = knownSlot(r, pr);
+      const evKnown = !ohm || (known && evSocKey != null && numOrNull(r[evSocKey]) != null);
       const appliances = {};
       for (const k of applianceColKeys) { const v = numOrNull(r[k]); if (v != null) appliances[k] = v; }
       return {
@@ -619,11 +684,12 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         // Zeitplan lever; not surfaced directly.
         // E-Auto (optimizer.eosOptimizeEv): Anteil an der max. Ladeleistung und
         // SoC des Fahrzeugs. null, wenn EOS kein Fahrzeug plant.
-        evChargeFactor: numOrNull(r.genetic_ev_charge_factor),
-        evSocPct: evSocKey != null && numOrNull(r[evSocKey]) != null ? Math.round(r[evSocKey] * 100) : null,
-        _dischargeAllowedFactor: numOrNull(r.genetic_discharge_allowed_factor),
+        evChargeFactor: ohmNoVehicle || !evKnown ? null : numOrNull(r.genetic_ev_charge_factor),
+        evSocPct: !ohmNoVehicle && evSocKey != null && numOrNull(r[evSocKey]) != null ? Math.round(r[evSocKey] * 100) : null,
+        ...(ohm ? { known } : {}),
+        _dischargeAllowedFactor: known ? numOrNull(r.genetic_discharge_allowed_factor) : null,
         _dcChargeFactor: numOrNull(r.genetic_dc_charge_factor),
-        _acChargeFactor: numOrNull(r.genetic_ac_charge_factor),
+        _acChargeFactor: known ? numOrNull(r.genetic_ac_charge_factor) : null,
       };
     });
 
@@ -646,6 +712,14 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       return null;
     })();
     const slotHoursForSetpoint = slotMinutesForSetpoint / 60;
+    // OHMRAKEL42 rechnet im angebrochenen ersten Slot nur mit der Restzeit:
+    // Seine Netzflüsse gelten für first_slot_fraction des Slots, PV und Last in
+    // `prediction` dagegen für den ganzen. Passt der erste Slot nicht zum
+    // geprüften Lauf, ist der Anteil unbekannt (null → kein Sollwert).
+    const flowShare = (index) => {
+      if (!ohm || index > 0) return 1;
+      return new Date(tsKeys[0]).getTime() === ohm.startMs ? ohm.firstSlotFraction : null;
+    };
     // WS-EOS (2026-06-01): translate each EOS slot into the DVhub Zeitplan lever
     // it would command — display only, no write path. The operator validates
     // "macht EOS in der Vorhersage die richtigen Sachen?" by reading the per-slot
@@ -664,13 +738,17 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       || Number(cfg?.optimizer?.maxDischargeW)
       || Number(cfg?.optimizer?.maxChargeW)
       || connectionLimitW;
-    for (const row of allRows) {
+    for (const [rowIndex, row] of allRows.entries()) {
+      const share = flowShare(rowIndex);
+      if (share !== 1) row.slotFraction = share; // nur OHMRAKEL42
       const imp = row.gridConsumptionWh;
       const exp = row.gridFeedinWh;
       // Keep the raw net-grid setpoint for the existing display column.
+      // OHMRAKEL42: Alle Werte des Slots müssen da sein, ein fehlender ist nicht 0.
+      const flowsKnown = ohm ? (row.known && share != null) : (imp != null || exp != null);
       row.dvhubSetpointW =
-        (imp != null || exp != null) && slotHoursForSetpoint > 0
-          ? Math.round(((Number(imp) || 0) - (Number(exp) || 0)) / slotHoursForSetpoint)
+        flowsKnown && slotHoursForSetpoint > 0
+          ? Math.round(((Number(imp) || 0) - (Number(exp) || 0)) / (slotHoursForSetpoint * (share ?? 1)))
           : null;
       // Akku halten: EOS verbietet das Entladen und laedt nicht aus dem Netz.
       // Dann soll die Last (Haus + E-Auto) aus dem Netz kommen, der Akku bleibt
@@ -682,9 +760,9 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       const h = slotHoursForSetpoint > 0 ? slotHoursForSetpoint : 0.25;
       const action = classifyEosSlotAction({
         pvW: (Number(row.pvWh) || 0) / h,
-        feedinW: (Number(exp) || 0) / h,
+        feedinW: (Number(exp) || 0) / (h * (share ?? 1)),
         loadW: (Number(row.loadWh) || 0) / h, // enables the "Akku lädt + Überschuss" label
-        importW: (Number(imp) || 0) / h,
+        importW: (Number(imp) || 0) / (h * (share ?? 1)),
         dischargeAllowed: (row._dischargeAllowedFactor || 0) > 0,
         dcChargeFactor: row._dcChargeFactor || 0,
         socPct: row.socPct,
@@ -709,6 +787,13 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         row.zeitplanBatteryExportW = 0;
         row.zeitplanGridSetpointW = Math.round(Number(row.dvhubSetpointW));
       }
+      if (ohm && !(row.known && share != null)) {
+        Object.assign(row, {
+          zeitplanAction: 'unknown', zeitplanLabel: 'Unbekannt (Wert fehlt in EOS)', zeitplanTarget: null,
+          zeitplanBatteryExportW: null, zeitplanGridSetpointW: null,
+        });
+      }
+      delete row.known;
       delete row._dischargeAllowedFactor;
       delete row._dcChargeFactor;
       delete row._acChargeFactor;
@@ -735,7 +820,8 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       // bzw. Gutschrift), nicht aus einer DVhub-Preisannahme. Beantwortet „warum
       // hält EOS den Akku?". null/available:false, wenn EOS keinen Terminalwert
       // liefert (z. B. Lösung ohne Akku).
-      terminalValue: deriveTerminalValue(sol.terminal_value),
+      terminalValue: ohm ? ohm.terminalValue : deriveTerminalValue(sol.terminal_value),
+      ...(ohm ? { planner: 'ohmrakel42', solutionId: ohm.solutionId } : {}),
       rows: allRows.slice(0, previewLimit),
       truncated: allRows.length > previewLimit,
       totalCount: allRows.length,
@@ -903,6 +989,8 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
         // model drifts (2026-06-30, 2026-07-21: export started while the real
         // battery lagged the modelled SoC, full charge 25-45 min late).
         const nextSoc = sol.rows[ri + 1]?.socPct;
+        // OHMRAKEL42: unbekannter Ladestand am Slot-Ende → kein Ersatzwert, keine Regel.
+        if (sol.planner === 'ohmrakel42' && sol.rows[ri + 1] && !Number.isFinite(nextSoc)) continue;
         const targetSocPct = Number.isFinite(nextSoc) ? nextSoc
           : (Number.isFinite(r.socPct) ? r.socPct : null);
         out.push({

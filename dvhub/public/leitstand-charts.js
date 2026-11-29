@@ -1492,7 +1492,8 @@
     var rows = (output && Array.isArray(output.rows)) ? output.rows : [];
     var slotMin = Number(output && output.slotMinutes) || 15;
     function n(v) { return (v === null || v === undefined || v === '' || !isFinite(Number(v))) ? null : Number(v); }
-    function kw(wh) { var v = n(wh); return v === null ? null : v / (slotMin / 60) / 1000; }
+    // share: Anteil des angebrochenen ersten Slots, für den die Netzflüsse gelten (OHMRAKEL42).
+    function kw(wh, share) { var v = n(wh); return v === null ? null : v / (slotMin / 60) / (share || 1) / 1000; }
     var out = { soc: [], pv: [], feed: [], import: [], load: [] };
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -1500,8 +1501,8 @@
       if (!isFinite(x)) continue;
       out.soc.push({ x: x, y: n(r.socPct) });
       out.pv.push({ x: x, y: kw(r.pvWh) });
-      out.feed.push({ x: x, y: kw(r.gridFeedinWh) });
-      out.import.push({ x: x, y: kw(r.gridConsumptionWh) });
+      out.feed.push({ x: x, y: kw(r.gridFeedinWh, r.slotFraction) });
+      out.import.push({ x: x, y: kw(r.gridConsumptionWh, r.slotFraction) });
       out.load.push({ x: x, y: kw(r.loadWh) });
     }
     return out;
@@ -1607,6 +1608,8 @@
     var el = document.getElementById('eosPlanHint');
     if (!el) return;
     var text = eos && eos.runHint && eos.runHint.text ? String(eos.runHint.text) : '';
+    // OHMRAKEL42 (Beta): gesperrte Läufe (mit Feldnamen) und nicht abbildbare Werte zuerst.
+    if (eos && eos.ohmNotice && eos.ohmNotice.text) text = String(eos.ohmNotice.text) + (text ? ' ' + text : '');
     el.textContent = text;
     el.hidden = !text;
   }

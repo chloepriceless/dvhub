@@ -26,6 +26,7 @@ export const EOS_FLAVOR = Object.freeze({
   UPSTREAM_DM: 'upstream-dm',
   UPSTREAM_MAIN: 'upstream-main',
   UPSTREAM_GENETIC: 'upstream-genetic',
+  OHMRAKEL42: 'ohmrakel42',
   UNKNOWN: 'unknown',
 });
 
@@ -98,6 +99,23 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const hasKey = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
 
 /**
+ * EOS mit OHMRAKEL42 (Branch ohmrakel42, geprüft an d3745ea0)? Die Planung
+ * liegt direkt unter `optimization`, ein `search`-Block ersetzt GENETIC, und
+ * der Netzanschluss ist ein eigener Abschnitt. Alle Merkmale müssen zusammen
+ * auftreten und alle früheren Schlüssel fehlen — sonst bleibt es bei der
+ * bisherigen Erkennung. `devices.batteries` kann bei einem frischen EOS leer
+ * sein und zählt deshalb nicht.
+ */
+function isOhmrakel42Config(optimization, devices) {
+  const search = optimization && optimization.search;
+  const grid = devices && devices.grid_connection;
+  return ['interval_sec', 'horizon_hours', 'tail_horizon_hours', 'terminal_value_mode', 'penalties'].every((k) => hasKey(optimization, k))
+    && ['algorithm', 'genetic', 'genetic0', 'interval'].every((k) => !hasKey(optimization, k))
+    && ['effort', 'time_budget_seconds'].every((k) => hasKey(search, k))
+    && ['import_limit_w', 'export_limit_w', 'import_limit_penalty_eur_per_kwh'].every((k) => hasKey(grid, k));
+}
+
+/**
  * @param {object|null} config  Antwort von GET /v1/config
  * @param {{version?: string}} [health] Antwort von GET /v1/health
  * @returns {{flavor: string, version: string|null, reachable: boolean,
@@ -117,8 +135,11 @@ export function detectEosCapabilities(config, health = {}) {
   // `isObj` schließt Arrays aus, eine leere Abbildung bleibt also erkennbar.
   const deviceMap = DEVICE_SECTIONS.some((k) => isObj(devices && devices[k]));
 
+  const ohmrakel42 = isOhmrakel42Config(optimization, devices) && directMarketingFlag;
+
   let flavor = EOS_FLAVOR.UNKNOWN;
-  if (directMarketingFlag && optimizationInterval) flavor = EOS_FLAVOR.UPSTREAM_DM;
+  if (ohmrakel42) flavor = EOS_FLAVOR.OHMRAKEL42;
+  else if (directMarketingFlag && optimizationInterval) flavor = EOS_FLAVOR.UPSTREAM_DM;
   else if (geneticIntervalSec && !optimizationInterval) {
     flavor = (deviceMap || directMarketingFlag) ? EOS_FLAVOR.UPSTREAM_GENETIC : EOS_FLAVOR.UPSTREAM_MAIN;
   } else if (optimizationInterval) flavor = EOS_FLAVOR.DV_FORK;
@@ -128,11 +149,13 @@ export function detectEosCapabilities(config, health = {}) {
   // EOS liefert unbelegte Felder als null mit aus. Ohne Wechselrichter in der
   // Config (allererster Sync) bleibt es false; der nächste Sync holt es nach.
   const inverters = devices && isObj(devices.inverters) ? Object.values(devices.inverters) : [];
-  const inverterEfficiencyCurve = inverters.some((inv) => hasKey(inv, 'dc_to_ac_efficiency_curve'));
+  // OHMRAKEL42 nimmt sie immer an, über ein Geräteprofil (eos-ohmrakel.js).
+  const inverterEfficiencyCurve = ohmrakel42 || inverters.some((inv) => hasKey(inv, 'dc_to_ac_efficiency_curve'));
   // Eigene Netzbezugs-Grenze (unser EOS, nicht Vanilla v0.4.0rc3): erkennbar am
   // Feld im konfigurierten Wechselrichter, wie die Kurve. Ohne Wechselrichter
   // (allererster Sync) false — eos-config-sync erkennt nach dem PUT neu.
-  const gridImportLimit = inverters.some((inv) => hasKey(inv, EOS_GRID_IMPORT_LIMIT_FIELD));
+  // OHMRAKEL42 führt sie am Netzanschluss (devices.grid_connection).
+  const gridImportLimit = ohmrakel42 || inverters.some((inv) => hasKey(inv, EOS_GRID_IMPORT_LIMIT_FIELD));
   // Fitness-Cache-Grenze (PR #1376) und feste Zeitzone (PR #1377), DV-EOS rc1.5.
   const fitnessCacheLimit = hasKey(genetic, 'fitness_cache_max_entries');
   const general = cfg && isObj(cfg.general) ? cfg.general : null;
@@ -154,7 +177,7 @@ export function detectEosCapabilities(config, health = {}) {
   const evSocValue = evDevices.some((d) => hasKey(d, EOS_EV_SOC_VALUE_FIELD));
 
   const reachable = !!cfg;
-  const supported = reachable ? (flavor === EOS_FLAVOR.UPSTREAM_GENETIC && deviceMap) : null;
+  const supported = reachable ? (ohmrakel42 || (flavor === EOS_FLAVOR.UPSTREAM_GENETIC && deviceMap)) : null;
 
   return {
     flavor,
@@ -174,6 +197,15 @@ export function detectEosCapabilities(config, health = {}) {
     evSocValue,
     detectedAt: Date.now(),
   };
+}
+
+/**
+ * Verrät die Antwort auf einen PUT /v1/config/… ein OHMRAKEL42? EOS antwortet
+ * darauf mit seiner ganzen Config. So fällt ein Wechsel hinter derselben
+ * Adresse ohne zusätzliche Anfrage auf. Jede andere Antwort: false.
+ */
+export function isOhmrakel42Answer(data) {
+  return isObj(data) && detectEosCapabilities(data).flavor === EOS_FLAVOR.OHMRAKEL42;
 }
 
 /**

@@ -36,6 +36,7 @@ import { isGridStorageOnly, createStandbyEstimator, resolveStandbyW, buildGridSt
 // erwartete bei Ankunft (ev-registration.js).
 import { evSocForEos } from './ev-registration.js';
 import { dvhubTriggersEosRuns } from './eos-run-trigger.js';
+import { eosHorizonPath } from './eos-ohmrakel.js';
 import { buildEosOptimization } from './eos-config-sync.js';
 import { eosTargetKey, resolveEosProxy } from './eos-adapter.js';
 import http from 'node:http';
@@ -1203,7 +1204,7 @@ export function createEosForecastBridge(ctx) {
     // mehr ein — sonst überschriebe eine verspätete Antwort den Stand des
     // neueren Pushs (Gegenprüfung aa0d76e9, P3).
     const putHorizon = async () => {
-      const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/optimization/genetic/horizon_hours', hours);
+      const res = await eosHttpRequest(baseUrl, 'PUT', eosHorizonPath(state, 'horizon_hours'), hours);
       if (gone()) return { ok: false, abandoned: true };
       if (res.ok) {
         lastHorizonHours = hours;
@@ -1304,7 +1305,7 @@ export function createEosForecastBridge(ctx) {
     const value = want ?? EOS_DEFAULT_TAIL_HOURS;
     if (want === null && lastTailHours === EOS_DEFAULT_TAIL_HOURS) return;
     if (gone()) return;
-    const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/optimization/genetic/tail_horizon_hours', value);
+    const res = await eosHttpRequest(baseUrl, 'PUT', eosHorizonPath(state, 'tail_horizon_hours'), value);
     if (gone()) return;
     if (res.ok) {
       if (lastTailHours !== value && pushLog) pushLog('eos_tail_horizon', { hours: value, previous: lastTailHours });

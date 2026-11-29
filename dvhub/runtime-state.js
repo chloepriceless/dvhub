@@ -330,19 +330,49 @@ function buildEosRunSnapshot(eosRun = null) {
   return pickFields(eosRun, EOS_RUN_FIELDS);
 }
 
-/** Web-Prozess: eosRun aus dem Runtime-Schnappschuss übernehmen (eigene Felder bleiben). */
+// OHMRAKEL42 (eos-ohmrakel.js): Prüfung und Freigabe laufen im Runtime-Prozess.
+// Der Web-Prozess braucht die Freigabe, sonst lehnte er jeden Plan ab, und die
+// Fassung, damit er überhaupt prüft. Kein OHM → null.
+function buildEosOhmSnapshot(eosOhm = null, eosFlavor = null) {
+  if (!eosOhm || typeof eosOhm !== 'object') return null;
+  return { flavor: eosFlavor, ...pickFields(eosOhm, ['check', 'limitations', 'approved', 'rejected']) };
+}
+
+/**
+ * Web-Prozess: eosRun aus dem Runtime-Schnappschuss übernehmen (eigene Felder bleiben).
+ * @returns {string|null} Kennung eines neu freigegebenen OHMRAKEL42-Plans: Der
+ *   Monitor im Web-Prozess muss ihn dann neu holen. Sonst null.
+ */
 export function applyRuntimeEosRun(state, snapshot) {
-  if (!state || !snapshot || typeof snapshot !== 'object') return;
+  if (!state || !snapshot || typeof snapshot !== 'object') return null;
+  let newlyApproved = null;
   // Preisschwanz: wie im Runtime-Prozess, auch null (kein Schwanz-Zustand) —
   // unabhängig davon, ob es schon Läufe gab.
   if ('eosPriceTail' in snapshot) {
     state.optimizer = state.optimizer || {};
     state.optimizer.eosPriceTail = snapshot.eosPriceTail;
   }
+  if (snapshot.eosOhm && typeof snapshot.eosOhm === 'object') {
+    const { flavor, ...ohm } = snapshot.eosOhm;
+    state.optimizer = state.optimizer || {};
+    const id = ohm.approved?.solutionId ?? null;
+    if (id && id !== state.optimizer.eosOhm?.approved?.solutionId) newlyApproved = id;
+    state.optimizer.eosOhm = ohm;
+    if (flavor) state.optimizer.eos = { ...(state.optimizer.eos || {}), flavor };
+  } else if ('eosOhm' in snapshot && state.optimizer?.eosOhm) {
+    delete state.optimizer.eosOhm;
+  }
+  // Anderes EOS hinter derselben Adresse: auch die geerbte Kennung ersetzen,
+  // sonst verlangte der Web-Prozess weiter eine Freigabe, die es nie gibt. Ist
+  // die Fassung im Runtime-Prozess noch unbekannt, bleibt sie vorsichtig stehen.
+  if (snapshot.eosFlavor && state.optimizer?.eos?.flavor === 'ohmrakel42' && snapshot.eosFlavor !== 'ohmrakel42') {
+    state.optimizer.eos = { ...state.optimizer.eos, flavor: snapshot.eosFlavor };
+  }
   const run = snapshot.eosRun;
-  if (!run || typeof run !== 'object') return;
+  if (!run || typeof run !== 'object') return newlyApproved;
   state.optimizer = state.optimizer || {};
   state.optimizer.eosRun = { ...(state.optimizer.eosRun || {}), ...run };
+  return newlyApproved;
 }
 
 export function buildRuntimeSnapshot({
@@ -354,6 +384,8 @@ export function buildRuntimeSnapshot({
   historyImport = null,
   vpn = null,
   eosRun = null,
+  eosOhm = null,
+  eosFlavor = null,
   eosPriceTail = undefined,
   storage = undefined
 } = {}) {
@@ -366,6 +398,8 @@ export function buildRuntimeSnapshot({
     historyImport: buildHistoryImportSnapshot(historyImport),
     vpn: buildVpnSnapshot(vpn),
     eosRun: buildEosRunSnapshot(eosRun),
+    ...(eosOhm ? { eosOhm: buildEosOhmSnapshot(eosOhm, eosFlavor) } : { eosOhm: null }),
+    eosFlavor: eosFlavor || null,
     ...(eosPriceTail === undefined ? {} : { eosPriceTail: buildEosPriceTailSnapshot(eosPriceTail) }),
     ...(storage === undefined ? {} : { storage: buildStorageSnapshot(storage) })
   };

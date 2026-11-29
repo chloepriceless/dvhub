@@ -1,0 +1,1292 @@
+// test/eos-ohmrakel.test.js -- Übersetzung für EOS mit OHMRAKEL42.
+//
+// Das Test-EOS verhält sich wie d3745ea0: Es lehnt entfallene Pfade mit 400 ab,
+// nimmt alte Gerätefelder mit 200 an und verwirft sie still, und es rechnet die
+// effective_*-Werte aus Profil und profile_adjustment selbst aus. Alle Werte
+// sind erfunden bzw. gerundete Anlagengrößen.
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+
+import { createEosConfigSync } from '../services/optimizer/eos-config-sync.js';
+import { createEosForecastBridge } from '../services/optimizer/eos-forecast-bridge.js';
+import { createEosAdapter } from '../services/optimizer/eos-adapter.js';
+import { createEosRunTrigger } from '../services/optimizer/eos-run-trigger.js';
+import { buildEvPlan } from '../services/optimizer/eos-evcc-bridge.js';
+import { createOptimizerService } from '../services/optimizer/index.js';
+import { detectEosCapabilities, EOS_FLAVOR } from '../services/optimizer/eos-capabilities.js';
+import { curveValueAt, ohmNotice, ohmPlanRejection, verifyOhmConfig } from '../services/optimizer/eos-ohmrakel.js';
+import { computeEvRegistration, PREPLAN_NEEDS_CHARGE_START } from '../services/optimizer/ev-registration.js';
+import { applyRuntimeEosRun, buildRuntimeSnapshot } from '../runtime-state.js';
+import { evMaxStopSocPct } from '../services/optimizer/ev-targets.js';
+import { createEosMonitor } from '../services/optimizer/eos-monitor.js';
+import { call, mockCtx } from './helpers/api-routes-harness.js';
+import * as ohmModule from '../services/optimizer/eos-ohmrakel.js';
+
+const SLOT = 900_000;
+const freshConfig = () => ({
+  optimization: {
+    interval_sec: 3600, horizon_hours: 24, tail_horizon_hours: 48, measurement_max_age_seconds: 300,
+    terminal_value_mode: 'AUTO', terminal_value_euro_per_kwh: 0, terminal_value_window_hours: 24, penalties: {},
+    search: { effort: 'NORMAL', time_budget_seconds: null }, self_consumption_interpolator: 'scipy',
+  },
+  feedintariff: { provider: null, direct_marketing_enabled: false },
+  devices: {
+    batteries: {}, inverters: {}, electric_vehicles: {}, home_appliances: {},
+    max_batteries: null, max_inverters: null, max_electric_vehicles: null, max_home_appliances: null,
+    grid_connection: { import_limit_w: null, export_limit_w: null, import_limit_penalty_eur_per_kwh: 10 },
+  },
+  general: { timezone_override: null }, ems: { mode: 'DISABLED', interval: 300, notify_url: null },
+  prediction: { hours: 48 }, elecprice: { provider: null }, load: { provider: null }, pvforecast: { provider: null },
+  measurement: { historic_hours: 100 }, database: { autosave_interval_sec: 10 },
+});
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+const STORAGE_KEYS = ['device_id', 'battery_profile', 'profile_adjustment', 'levelized_cost_of_storage_amt_kwh', 'min_charge_power_w',
+  'charge_rates', 'grid_export_rates', 'pv_charge_switchable', 'adapter_supports_discharge_limit', 'min_soc_percentage',
+  'max_soc_percentage', 'full_charge_soc_percentage', 'full_charge_allow_grid', 'min_soc_deadline_datetime'];
+const INVERTER_KEYS = ['device_id', 'inverter_profile', 'profile_adjustment', 'battery_id', 'dc_to_ac_efficiency_reference_load_fraction'];
+
+async function createOhm() {
+  const ohm = {
+    cfg: freshConfig(), profiles: { battery: {}, inverter: {} }, puts: [], gets: [], optimizeBodies: [], rejected: [],
+    rawText: {}, tamperConfig: null, tamperNative: null, tamperSolution: null, tamperPlan: null, onOptimize: null, ignorePut: () => false,
+    runNo: 0, native: null, plan: null, fraction: 1, controls: null, rows: null, down: false,
+  };
+  const effective = (cfg) => {
+    const out = structuredClone(cfg);
+    for (const group of ['batteries', 'electric_vehicles']) {
+      for (const d of Object.values(out.devices[group] || {})) {
+        const prof = ohm.profiles.battery[d.battery_profile];
+        const adj = d.profile_adjustment || {};
+        const ok = prof && adj.nominal_capacity_wh;
+        const lim = (map, cap) => (ok ? Math.min(prof[map].values[0][0], cap ?? 5000) : null);
+        d.effective_nominal_capacity_wh = ok ? adj.nominal_capacity_wh : null;
+        d.effective_max_charge_power_w = lim('charge_limit_crate', adj.max_charge_power_w);
+        d.effective_max_discharge_power_w = lim('discharge_limit_crate', adj.max_discharge_power_w);
+        d.effective_charging_efficiency = ok ? prof.charge_efficiency.efficiency[0] : null;
+        d.effective_discharging_efficiency = ok ? prof.discharge_efficiency.efficiency[0] : null;
+        d.effective_min_soc_percentage = ok ? d.min_soc_percentage : null;
+        d.effective_max_soc_percentage = ok ? d.max_soc_percentage : null;
+      }
+    }
+    for (const d of Object.values(out.devices.inverters || {})) {
+      const prof = ohm.profiles.inverter[d.inverter_profile || 'generic-hybrid'];
+      const adj = d.profile_adjustment || {};
+      const ok = prof && adj.nominal_power_w;
+      d.effective_max_power_w = ok ? adj.nominal_power_w : null;
+      d.effective_max_ac_charge_power_w = ok ? Math.min(adj.nominal_power_w, adj.max_ac_charge_power_w ?? Infinity) : null;
+      d.effective_ac_to_dc_efficiency = ok ? prof.ac_to_dc_efficiency.efficiency[0] : null;
+      d.effective_dc_to_ac_efficiency = ok ? curveValueAt(prof.dc_to_ac_efficiency, d.dc_to_ac_efficiency_reference_load_fraction) : null;
+    }
+    return out;
+  };
+  ohm.effective = () => effective(ohm.cfg);
+  const put = (path, value) => {
+    const keys = path.split('/');
+    let node = ohm.cfg;
+    for (const k of keys.slice(0, -1)) { node = node[k]; if (!node || typeof node !== 'object') return false; }
+    const last = keys[keys.length - 1];
+    if (!(last in node)) return false;
+    let v = value;
+    if (keys[0] === 'devices' && (last === 'batteries' || last === 'electric_vehicles')) {
+      if (Array.isArray(v)) return false;
+      v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, pick(d, STORAGE_KEYS)])); // Rest still verworfen
+    } else if (path === 'devices/inverters') {
+      v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, pick(d, INVERTER_KEYS)]));
+    }
+    node[last] = v;
+    return true;
+  };
+  const run = (body) => {
+    ohm.runNo += 1;
+    const e = effective(ohm.cfg);
+    const b = e.devices.batteries.battery1;
+    const inv = e.devices.inverters.inverter1;
+    const start = Math.floor(Date.now() / SLOT) * SLOT;
+    const iso = (k) => new Date(start + k * SLOT).toISOString();
+    const dm = e.feedintariff.direct_marketing_enabled;
+    const controls = ohm.controls || { battery1_export: dm ? [0, 0.5] : [0, 0], battery1_pv_charge: [1, 1] };
+    const vehicles = Object.keys(e.devices.electric_vehicles);
+    const now = new Date().toISOString();
+    ohm.native = {
+      id: `ohmrakel42@${ohm.runNo}`, generated_at: now, start_datetime: iso(0), observation_datetime: now,
+      interval_seconds: e.optimization.interval_sec, first_slot_fraction: ohm.fraction,
+      battery_ids: ['battery1'], vehicle_ids: vehicles, appliance_ids: [], thermal_ids: [],
+      optimization_solution_id: `optimization-ohmrakel42@${ohm.runNo}`, energy_management_plan_id: `plan-ohmrakel42@${ohm.runNo}`,
+      storage_limits: {
+        battery1: {
+          capacity_wh: b.effective_nominal_capacity_wh, initial_soc_percentage: body.soc?.battery1 ?? 0,
+          min_soc_percentage: b.effective_min_soc_percentage, max_charge_power_w: b.effective_max_charge_power_w,
+          max_discharge_power_w: b.effective_max_discharge_power_w,
+          max_grid_charge_power_dc_w: inv.effective_max_ac_charge_power_w * inv.effective_ac_to_dc_efficiency, discharging_efficiency: 0.97,
+        },
+        ...Object.fromEntries(vehicles.map((id) => [id, {
+          capacity_wh: e.devices.electric_vehicles[id].effective_nominal_capacity_wh, initial_soc_percentage: body.soc?.[id] ?? 0,
+          min_soc_percentage: 0, max_charge_power_w: e.devices.electric_vehicles[id].effective_max_charge_power_w,
+        }])),
+      },
+      controls, terminal_value: { mode: 'TAIL', battery_energy_wh: 5000, credited_euro: 1, curve: { energy_wh: [0, 10000], marginal_euro_per_kwh: [0.25] } }, warnings: [],
+    };
+    const rows = ohm.rows || [
+      [{ imp: 4800 * ohm.fraction, exp: 0, dis: 0, ac: 0.9 }, { pv: 0, load: 400 }],
+      [{ imp: 0, exp: 3000, dis: 1, ac: 0, pvc: 0 }, { pv: 0, load: 400 }],
+    ];
+    ohm.solution = {
+      id: ohm.native.optimization_solution_id, generated_at: now, comment: 'OHMRAKEL42 optimization solution.', valid_from: iso(0), valid_until: iso(rows.length),
+      total_costs_amt: 1, total_revenues_amt: 1, total_losses_energy_wh: 1,
+      solution: { data: Object.fromEntries(rows.map(([r], k) => [iso(k), {
+        battery1_soc_factor: 0.5, grid_consumption_energy_wh: r.imp, grid_feedin_energy_wh: r.exp, costs_amt: 0, revenue_amt: 0,
+        genetic_discharge_allowed_factor: r.dis, genetic_ac_charge_factor: r.ac, genetic_dc_charge_factor: r.pvc ?? 1,
+        genetic_ev_charge_factor: vehicles.length ? (r.ev ?? 0.5) : 0, ...(vehicles.length ? { ev11_soc_factor: 0.4 } : {}),
+      }])) },
+      prediction: { data: Object.fromEntries(rows.map(([, p], k) => [iso(k), {
+        pvforecast_ac_energy_wh: p.pv, loadforecast_energy_wh: p.load, elec_price_amt_kwh: 0.3, feed_in_tariff_amt_kwh: 'feedIn' in p ? p.feedIn : 0.1,
+      }])) },
+    };
+    ohm.plan = {
+      id: ohm.native.energy_management_plan_id, generated_at: now, comment: 'OHMRAKEL42 energy management plan.',
+      valid_until: iso(rows.length),
+      instructions: [['FORCED_CHARGE', 1], ['GRID_SUPPORT_EXPORT', 0.5]].map(([m, f], k) => ({
+        type: 'FRBCInstruction', actuator_id: 'battery1', resource_id: 'battery1', execution_time: iso(k), operation_mode_id: m, operation_mode_factor: f,
+      })),
+    };
+  };
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+      const body = raw ? JSON.parse(raw) : undefined;
+      if (ohm.down) return send(503, {});
+      // Rohtext je Pfad, z. B. ungültiges JSON mit nacktem NaN.
+      if (req.method === 'GET' && ohm.rawText[req.url]) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(ohm.rawText[req.url]()); }
+      if (req.method === 'GET') {
+        ohm.gets.push(req.url);
+        if (req.url === '/v1/config') { const c = effective(ohm.cfg); ohm.tamperConfig?.(c); return send(200, c); }
+        if (req.url === '/v1/health') return send(200, { status: 'alive', version: 'ohm' });
+        if (req.url === '/v1/measurement/keys') return send(200, ['battery1-soc-factor', ...Object.keys(ohm.cfg.devices.electric_vehicles).map((id) => `${id}-soc-factor`)]);
+        if (req.url === '/v1/energy-management/optimization/solution') {
+          if (!ohm.solution) return send(404, {});
+          const s = structuredClone(ohm.solution); ohm.tamperSolution?.(s); return send(200, s);
+        }
+        if (req.url === '/v1/energy-management/plan') {
+          if (!ohm.plan) return send(404, {});
+          const p = structuredClone(ohm.plan); ohm.tamperPlan?.(p); return send(200, p);
+        }
+        if (req.url === '/v1/energy-management/optimization/solution/OHMRAKEL42') {
+          if (!ohm.native) return send(404, {});
+          const n = structuredClone(ohm.native); ohm.tamperNative?.(n); return send(200, n);
+        }
+        return send(404, {});
+      }
+      if (req.method === 'PUT' && req.url.startsWith('/v1/profile/')) {
+        const [, , , kind, name] = req.url.split('/');
+        ohm.puts.push({ section: `profile/${kind}/${name}`, body });
+        ohm.profiles[kind][name] = body;
+        return send(200, body);
+      }
+      if (req.method === 'PUT' && req.url === '/v1/config/file') return send(200, {});
+      if (req.method === 'PUT' && req.url.startsWith('/v1/config/')) {
+        const section = req.url.slice('/v1/config/'.length);
+        ohm.puts.push({ section, body });
+        // Wie d3745ea0 (und PROD, main): Die Antwort ist die ganze Config.
+        if (ohm.ignorePut(section)) return send(200, effective(ohm.cfg)); // 200, aber wirkungslos
+        if (!put(section, body)) { ohm.rejected.push(section); return send(400, { detail: section }); }
+        return send(200, effective(ohm.cfg));
+      }
+      if (req.method === 'POST' && req.url === '/v1/optimize') {
+        ohm.optimizeBodies.push(body);
+        // Wie d3745ea0: ein Ladestand für ein nicht angemeldetes Gerät bricht den Lauf ab.
+        const known = [...Object.keys(ohm.cfg.devices.batteries), ...Object.keys(ohm.cfg.devices.electric_vehicles)];
+        const unknown = Object.keys(body.soc || {}).filter((id) => !known.includes(id));
+        if (unknown.length) return send(503, { detail: `SoC supplied for unconfigured devices: ['${unknown.join("', '")}'].` });
+        run(body);
+        Promise.resolve(ohm.onOptimize?.()).then(() => send(200, { start_solution: null }));
+        return undefined;
+      }
+      return send(200, {});
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  ohm.url = `http://127.0.0.1:${server.address().port}`;
+  ohm.close = () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); });
+  ohm.last = (section) => ohm.puts.filter((p) => p.section === section).at(-1)?.body;
+  return ohm;
+}
+
+const CURVE = { status: 'ok', pnomW: 24_000, points: [[0.05, 0.9], [0.5, 0.93], [0.9, 0.89]], referenceFrac: 0.5725, referenceEta: 0.906 };
+function setup(ohm, over = {}, top = {}, car = null) {
+  const lock = { on: false };
+  const logs = [];
+  const state = { victron: { soc: 37, minSocPct: 5, evSocPct: 40 }, optimizer: {}, ctrl: {}, schedule: {} };
+  const cfg = {
+    timeZone: 'Europe/Berlin', httpPort: 28599, gridConnection: { limitKw: 29 },
+    userEnergyPricing: { costs: { batteryBaseCtKwh: 3 } }, ...top,
+    optimizer: {
+      eosProxy: { enabled: true, url: ohm.url }, batteryCapacityWh: 77_000, maxChargeW: 27_000, maxDischargeW: 27_000,
+      inverterMaxPowerW: 24_000, roundTripEfficiency: 0.9504, hardFloorSocPct: 5, maxSocPct: 100, eosOptimizationIntervalSec: 900,
+      allowGridCharge: true, eosGridHoldEnabled: true, mispel: { mode: 'pauschal' }, tariff: { feedInMode: 'spot' }, ...over,
+    },
+  };
+  const ctx = {
+    state, getCfg: () => cfg, pushLog: (type, data) => logs.push({ type, data }),
+    gridShare: { isLocked: () => lock.on }, inverterCurve: { get: () => CURVE },
+    vehicleMqtt: { getState: () => (car ? { ...car, socAt: Date.now() } : null) },
+  };
+  const sync = createEosConfigSync(ctx);
+  ctx.eosConfigSync = sync;
+  const adapter = createEosAdapter(ctx, { timeoutMs: 5000 });
+  const trigger = createEosRunTrigger({
+    // Wie index.js: Läufe nur, wenn ein unterstütztes EOS erkannt ist.
+    isActive: () => state.optimizer?.eos?.supported === true, getIntervalSec: () => 900, getSlotSec: () => 900, getHorizonHours: () => null,
+    collectSoc: () => createEosForecastBridge(ctx).socForRun(),
+    postOptimize: (b) => adapter.triggerOptimization(b, 5000),
+    verifyBeforeRun: () => sync.verifyBeforeRun(), verifyAfterRun: (r) => sync.verifyAfterRun(r), state, pushLog: ctx.pushLog,
+  });
+  return { ctx, cfg, state, logs, lock, sync, adapter, trigger };
+}
+const pull = async ({ adapter }) => {
+  const solution = await adapter.getOptimizationSolution(800);
+  const plan = await adapter.pullSchedule({ solution });
+  return { solution, plan, setpoints: await adapter.pullGridSetpoints(undefined, { solution, planSlots: plan }) };
+};
+
+let ohm;
+afterEach(async () => { if (ohm) { await ohm.close(); ohm = null; } });
+
+describe('OHMRAKEL42 erkennen', () => {
+  it('an allen Merkmalen zusammen, auch ohne Geräte', () => {
+    const caps = detectEosCapabilities(freshConfig());
+    assert.equal(caps.flavor, EOS_FLAVOR.OHMRAKEL42);
+    assert.equal(caps.supported, true);
+    assert.equal(caps.inverterEfficiencyCurve, true);
+    assert.equal(caps.gridImportLimit, true);
+    assert.equal(caps.evChargeStart, false);
+    assert.equal(caps.evSocValue, false);
+  });
+  it('fehlt ein Merkmal oder gibt es noch GENETIC-Schlüssel, ist es kein OHMRAKEL42', () => {
+    const variants = [
+      (c) => { delete c.optimization.search; }, (c) => { delete c.optimization.search.effort; }, (c) => { delete c.optimization.interval_sec; },
+      (c) => { delete c.devices.grid_connection; }, (c) => { c.optimization.genetic = { interval_sec: 900 }; },
+      (c) => { c.optimization.algorithm = 'GENETIC'; }, (c) => { c.optimization.interval = 900; }, (c) => { delete c.feedintariff; },
+    ];
+    for (const change of variants) {
+      const c = freshConfig(); change(c);
+      assert.notEqual(detectEosCapabilities(c).flavor, EOS_FLAVOR.OHMRAKEL42, change.toString());
+    }
+  });
+});
+
+describe('OHMRAKEL42: Werte schreiben', () => {
+  it('alle Werte auf OHM-Pfaden, nichts abgelehnt, keine entfallenen Schlüssel', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    const res = await t.sync.sync();
+    assert.equal(res.ok, true, JSON.stringify(res.errors));
+    assert.deepEqual(ohm.rejected, []);
+    assert.deepEqual(ohm.puts.filter((p) => /genetic|algorithm|generations|individuals|fitness_cache/.test(p.section)), []);
+    const b = ohm.last('devices/batteries').battery1;
+    assert.deepEqual(b.profile_adjustment, { nominal_capacity_wh: 77_000, max_charge_power_w: 27_000, max_discharge_power_w: 27_000, full_charge_detect_percentage: 99 });
+    assert.equal(b.levelized_cost_of_storage_amt_kwh, 0.03);
+    assert.deepEqual(b.grid_export_rates, [0.25, 0.5, 0.75, 1]);
+    assert.equal(b.charge_rates.length, 11);
+    assert.equal(b.capacity_wh, undefined);
+    const inv = ohm.last('devices/inverters').inverter1;
+    assert.deepEqual(inv.profile_adjustment, { nominal_power_w: 24_000, max_ac_charge_power_w: 24_000 });
+    assert.equal(inv.dc_to_ac_efficiency_reference_load_fraction, 0.5725);
+    const ip = ohm.last('profile/inverter/dvhub-inverter');
+    assert.deepEqual(ip.dc_to_ac_efficiency, { load_fraction: [0.05, 0.5, 0.9], efficiency: [0.9, 0.93, 0.89] });
+    assert.deepEqual(ip.ac_to_dc_efficiency.efficiency, [1, 1]);
+    assert.equal(ip.power_derating, undefined);
+    const bp = ohm.last('profile/battery/dvhub-battery');
+    assert.ok(Math.abs(bp.charge_efficiency.efficiency[0] - Math.sqrt(0.9504)) < 1e-12);
+    assert.deepEqual(bp.units, { temperature: 'degC', soc: 'percent', limit: 'W' });
+    assert.equal(ohm.last('devices/grid_connection/import_limit_w'), 28_000);
+    assert.equal(ohm.last('devices/grid_connection/import_limit_penalty_eur_per_kwh'), 10);
+    assert.equal(ohm.last('optimization/interval_sec'), 900);
+    assert.equal(ohm.last('optimization/terminal_value_mode'), 'AUTO');
+    assert.deepEqual(ohm.last('optimization/penalties'), { ev_soc_miss: 10, ac_charge_break_even: 1, battery_full_charge_miss: 10 });
+    const order = ohm.puts.map((p) => p.section);
+    assert.ok(order.indexOf('profile/inverter/dvhub-inverter') < order.indexOf('devices/inverters'));
+    assert.ok(order.indexOf('devices/grid_connection/import_limit_w') < order.indexOf('devices/inverters'));
+  });
+
+  it('Netzlade-Sperre steht als 0 in profile_adjustment und wirkt', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { allowGridCharge: false });
+    await t.sync.sync();
+    assert.equal(ohm.last('devices/inverters').inverter1.profile_adjustment.max_ac_charge_power_w, 0);
+    assert.equal(ohm.effective().devices.inverters.inverter1.effective_max_ac_charge_power_w, 0);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+  });
+
+  it('Netzstrom-Sperre: Direktvermarktung und PV-Schalter wechseln immer zusammen', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    for (const locked of [false, true, false]) {
+      t.lock.on = locked;
+      await t.sync.sync();
+      assert.equal(ohm.cfg.feedintariff.direct_marketing_enabled, !locked);
+      assert.equal(ohm.cfg.devices.batteries.battery1.pv_charge_switchable, !locked);
+      assert.deepEqual(ohm.cfg.devices.batteries.battery1.grid_export_rates, [0.25, 0.5, 0.75, 1]);
+      assert.equal((await t.trigger.trigger('test')).ok, true);
+      assert.equal(t.state.optimizer.eosOhm.approved.directMarketing, !locked);
+    }
+  });
+
+  it('feste Vergütung: keine Direktvermarktung, kein PV-Schalter', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { tariff: { feedInMode: 'fixed' } });
+    await t.sync.sync();
+    assert.equal(ohm.cfg.feedintariff.direct_marketing_enabled, false);
+    assert.equal(ohm.cfg.devices.batteries.battery1.pv_charge_switchable, false);
+  });
+
+  it('Steuerzeitraum und Schwanz gehen auf die OHM-Pfade', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    const now = Date.now();
+    const slots = (value, key) => Array.from({ length: 160 }, (_, k) => {
+      const s = Math.floor(now / SLOT) * SLOT + (k - 4) * SLOT;
+      return { start: new Date(s).toISOString(), end: new Date(s + SLOT).toISOString(), [key]: value };
+    });
+    t.ctx.forecastService = { buildForecastResponse: async () => ({ pv: { slots: slots(0, 'powerW') }, load: { slots: slots(800, 'powerW') }, price: { slots: slots(20, 'ctKwh') } }) };
+    await t.sync.sync();
+    await createEosForecastBridge(t.ctx).push();
+    assert.deepEqual(ohm.rejected, []);
+    assert.equal(ohm.cfg.optimization.horizon_hours, t.state.optimizer.eosControlHorizonH);
+    assert.ok(ohm.puts.some((p) => p.section === 'optimization/tail_horizon_hours'));
+    assert.ok(!ohm.puts.some((p) => p.section.includes('genetic')));
+    // Der Steuerzeitraum zählt beim Rücklesen mit.
+    ohm.ignorePut = (s) => s === 'optimization/horizon_hours';
+    ohm.cfg.optimization.horizon_hours += 1;
+    const res = await t.trigger.trigger('test');
+    assert.match(res.skipped, /optimization\.horizon_hours/);
+  });
+
+  it('EOS rechnet bei OHM nie nach eigenem Takt; die Einstellung wird gemeldet', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { eosStartAfterPreviousRun: true });
+    await t.sync.sync();
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    assert.match(ohmNotice(t.state).text, /EOS-eigener Takt/);
+  });
+});
+
+describe('OHMRAKEL42: E-Auto', () => {
+  // Werte wie in Christins Einstellung: 75 kWh, 11 kW, Min 0 %, Max 90 %.
+  const EV = { eosOptimizeEv: true, evPlanOnlyWhenPlugged: false, evCapacityWh: 75_000, evMaxChargeW: 11_000, evMinSocPct: 0, evMaxSocPct: 90 };
+  const hhmm = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  const week = (arrivalH, departureH, minSocPct = 60) => ({
+    evDepartureEnabled: true, evTargetMode: 'percent', evTargetValue: 60,
+    evWeeklyPlan: [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+      day, arrival: hhmm(Date.now() + arrivalH * 3600_000), departure: hhmm(Date.now() + departureH * 3600_000), minSocPct, tripSocPct: 12,
+    })),
+  });
+
+  it('angesteckt: alle Werte auf OHM-Pfaden, zurückgelesen und im Lauf', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { ...EV, ...week(-3, 10) }, {}, { plugged: true, socPct: 40 });
+    assert.equal((await t.sync.sync()).ok, true);
+    assert.deepEqual(ohm.rejected, []);
+    assert.equal(ohm.cfg.devices.max_electric_vehicles, 1);
+    const ev = ohm.last('devices/electric_vehicles').ev11;
+    assert.deepEqual(ev.profile_adjustment, { nominal_capacity_wh: 75_000, max_charge_power_w: 11_000, max_discharge_power_w: 11_000 });
+    assert.equal(ev.battery_profile, 'dvhub-ev');
+    assert.equal(ohm.profiles.battery['dvhub-ev'].charge_efficiency.efficiency[0], 0.88);
+    assert.deepEqual(ev.charge_rates, [0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]); // nur fahrbare Stufen (ab 6 A)
+    assert.deepEqual([ev.min_soc_percentage, ev.max_soc_percentage], [60, 90]);
+    assert.ok(Date.parse(ev.min_soc_deadline_datetime) > Date.now());
+    assert.equal('charge_start_datetime' in ev || 'soc_value_steps' in ev, false);
+    assert.equal((await t.sync.syncEv()).ok, true);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.deepEqual(ohm.optimizeBodies.at(-1).soc, { battery1: 37, ev11: 40 });
+    const p = await pull(t);
+    assert.deepEqual(p.solution.rows.map((r) => [r.evChargeFactor, r.evSocPct]), [[0.5, 40], [0.5, 40]]);
+    const fields = t.state.optimizer.eosOhm.limitations.map((l) => l.field);
+    assert.ok(fields.includes('charge_start_datetime') && fields.includes('soc_value_steps'));
+    assert.match(ohmNotice(t.state).text, /keine Wertstufen.*nur bis zum Mindest-Ladestand/);
+  });
+
+  it('Mindestziel schon erreicht: klare Warnung, kein Ersatzziel, Einstellungen unverändert', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, EV, {}, { plugged: true, socPct: 40 });
+    const before = JSON.stringify(t.cfg);
+    await t.sync.sync();
+    const ev = ohm.last('devices/electric_vehicles').ev11;
+    assert.deepEqual([ev.min_soc_percentage, ev.max_soc_percentage, ev.min_soc_deadline_datetime], [0, 100, null]);
+    assert.equal(JSON.stringify(t.cfg), before);
+    const notice = ohmNotice(t.state);
+    assert.equal(notice.severity, 'warn');
+    assert.match(notice.text, /Nicht abbildbar: ACHTUNG E-Auto: .* lädt OHMRAKEL42 das Auto nicht günstig\. Der Mindest-Ladestand \(0 %\) ist mit 40 % schon erreicht; weiter bis 90 %/);
+    t.cfg.optimizer.evMinSocPct = 60; // echtes Ziel über dem Ladestand: keine Warnung
+    await t.sync.sync();
+    assert.doesNotMatch(ohmNotice(t.state).text, /ACHTUNG/);
+  });
+
+  it('Meldung „nicht günstig“ genau bei Min ≤ Ladestand < Max mit eingestelltem Max', async () => {
+    // Ziel 50/90 aus dem Wochenplan wie auf Prod (29.11., 04:57), evMinSocPct bleibt 0.
+    for (const [socPct, over, warns] of [[80, {}, true], [50, {}, true], [89, {}, true], [49, {}, false], [40, {}, false], [90, {}, false], [80, { evMaxSocPct: null }, false]]) {
+      ohm = await createOhm();
+      const t = setup(ohm, { ...EV, ...week(-3, 5, 50), ...over }, {}, { plugged: true, socPct });
+      t.cfg.optimizer.evWeeklyPlan.forEach((d) => { d.tripSocPct = 0; });
+      await t.sync.sync();
+      const ev = ohm.last('devices/electric_vehicles').ev11;
+      assert.equal(ev.min_soc_percentage, 50);
+      assert.equal(/ACHTUNG E-Auto/.test(ohmNotice(t.state).text), warns, `SoC ${socPct}, ${JSON.stringify(over)}`);
+      assert.match(ohmNotice(t.state).text, /keine Wertstufen/); // der allgemeine Hinweis bleibt immer
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Anteil im angebrochenen ersten Slot bleibt gleich (Leistung, keine Energie)', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, EV, {}, { plugged: true, socPct: 40 });
+    await t.sync.sync();
+    ohm.fraction = 0.1;
+    ohm.rows = [[{ imp: 275, exp: 0, dis: 0, ac: 0, ev: 1 }, { pv: 0, load: 0 }], [{ imp: 0, exp: 0, dis: 0, ac: 0, ev: 0 }, { pv: 0, load: 0 }]];
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    const { solution } = await pull(t);
+    assert.equal(solution.rows[0].evChargeFactor, 1);
+    assert.equal(solution.rows[0].dvhubSetpointW, 11_000);
+    assert.equal(solution.rows[1].evChargeFactor, 0);
+  });
+
+  it('Mindestziel über dem Max-Ladestand hebt die Obergrenze; ohne Max gelten 100 %', async () => {
+    // Wie auf Prod wirkt die Obergrenze nur mit Wochenplan; sonst bleibt es bei 100 %.
+    for (const [over, want] of [[week(-3, 10, 95), [95, 95]], [week(-3, 10, 50), [50, 90]], [{ evMinSocPct: 0 }, [0, 100]], [{ ...week(-3, 10, 50), evMaxSocPct: null }, [50, 100]]]) {
+      ohm = await createOhm();
+      const t = setup(ohm, { ...EV, ...over }, {}, { plugged: true, socPct: 40 });
+      await t.sync.sync();
+      const ev = ohm.last('devices/electric_vehicles').ev11;
+      assert.deepEqual([ev.min_soc_percentage, ev.max_soc_percentage], want);
+      // DVhubs vorhandener Stopp am Max-Ladestand gilt genau dann, wenn EOS die Grenze hat (Codex a7abb7f8, P2).
+      assert.equal(evMaxStopSocPct(t.state), want[1] < 100 ? want[1] : null);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('nicht sicher angesteckt: bei OHM nie angemeldet, mit Grund — auch nach der Ankunftszeit', async () => {
+    for (const [name, over, car] of [
+      ['Ankunft in 3 h', week(3, 12), { plugged: false, socPct: 40 }],
+      ['Ankunft in 3 h, Steckzustand unbekannt', week(3, 12), { socPct: 40 }],
+      ['Ankunft vor 2 h, Auto fehlt noch', week(-2, 10), { plugged: false, socPct: 40 }],
+      ['kein Wochenplan', {}, { plugged: false, socPct: 40 }],
+      ['kein Wochenplan, Steckzustand unbekannt', {}, { socPct: 40 }],
+    ]) {
+      ohm = await createOhm();
+      const t = setup(ohm, { ...EV, ...over }, {}, car);
+      await t.sync.sync();
+      assert.equal(ohm.cfg.devices.max_electric_vehicles, 0, name);
+      assert.deepEqual(ohm.cfg.devices.electric_vehicles, {}, name);
+      assert.equal(t.state.optimizer.eosEv.register, false, name);
+      assert.equal(t.state.optimizer.eosEv.preplanBlocked, PREPLAN_NEEDS_CHARGE_START, name);
+      assert.equal((await t.trigger.trigger('test')).ok, true, name);
+      assert.deepEqual(Object.keys(ohm.optimizeBodies.at(-1).soc), ['battery1'], name);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('andere Fassung ohne Ladestart: Anmeldung wie bisher', () => {
+    const cfg = { optimizer: { ...EV, ...week(3, 12) } };
+    const ctx = { getCfg: () => cfg, state: { optimizer: { eos: { flavor: 'upstream-genetic' } } }, vehicleMqtt: { getState: () => ({ plugged: false, socPct: 40, socAt: Date.now() }) } };
+    const r = computeEvRegistration(ctx, cfg, { chargeStartSupported: false });
+    assert.deepEqual([r.register, r.mode, r.preplanBlocked], [true, 'always', PREPLAN_NEEDS_CHARGE_START]);
+    ctx.state.optimizer.eos.flavor = 'ohmrakel42';
+    assert.equal(computeEvRegistration(ctx, cfg, { chargeStartSupported: false }).register, false);
+  });
+
+  it('abgezogen: abgemeldet, alter Plan ohne Autowerte, neuer Plan ohne Auto', async () => {
+    ohm = await createOhm();
+    const car = { plugged: true, socPct: 40 };
+    const t = setup(ohm, EV, {}, car);
+    await t.sync.sync();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal((await pull(t)).solution.rows[0].evChargeFactor, 0.5);
+    car.plugged = false;
+    await t.sync.sync();
+    assert.equal(ohm.cfg.devices.max_electric_vehicles, 0);
+    assert.deepEqual(ohm.cfg.devices.electric_vehicles, {});
+    let rows = (await pull(t)).solution.rows; // noch der Plan von vorher
+    assert.deepEqual(rows.map((r) => [r.evChargeFactor, r.evSocPct]), [[null, null], [null, null]]);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.deepEqual(t.state.optimizer.eosOhm.approved.vehicleIds, []);
+    rows = (await pull(t)).solution.rows;
+    assert.deepEqual(rows.map((r) => r.evChargeFactor), [null, null]);
+    car.plugged = true;
+    await t.sync.sync();
+    assert.equal(ohm.cfg.devices.max_electric_vehicles, 1);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal((await pull(t)).solution.rows[0].evChargeFactor, 0.5);
+  });
+
+  it('abgemeldetes Auto taucht in EOS wieder auf: erst aufräumen, sonst kein Lauf', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, EV, {}, { plugged: false, socPct: 40 });
+    await t.sync.sync();
+    ohm.cfg.devices.electric_vehicles = { ev11: { device_id: 'ev11' } };
+    const run = await t.trigger.trigger('test');
+    assert.equal(run.ok, true, JSON.stringify(run));
+    assert.deepEqual(ohm.cfg.devices.electric_vehicles, {});
+    assert.deepEqual(Object.keys(ohm.optimizeBodies.at(-1).soc), ['battery1'], 'Ladestände erst nach dem Aufräumen gelesen');
+    ohm.cfg.devices.electric_vehicles = { ev11: { device_id: 'ev11' } };
+    ohm.ignorePut = (s) => s === 'devices/electric_vehicles';
+    ohm.optimizeBodies.length = 0;
+    assert.match((await t.trigger.trigger('test')).skipped, /devices\.electric_vehicles \(Soll \[\], Ist \["ev11"\]\)/);
+    assert.equal(ohm.optimizeBodies.length, 0);
+  });
+
+  it('falscher Autowert beim Rücklesen oder im Lauf: kein Lauf bzw. kein Plan', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { ...EV, ...week(-3, 10) }, {}, { plugged: true, socPct: 40 });
+    await t.sync.sync();
+    for (const [key, value] of Object.entries({
+      effective_max_charge_power_w: 22_000, effective_nominal_capacity_wh: null, effective_min_soc_percentage: 0,
+      effective_max_soc_percentage: 100, min_soc_deadline_datetime: null, charge_rates: [0, 1], effective_charging_efficiency: 1, min_charge_power_w: undefined,
+    })) {
+      ohm.tamperConfig = (c) => { c.devices.electric_vehicles.ev11[key] = value; };
+      const res = await t.trigger.trigger('test');
+      assert.ok(res.skipped?.includes(`devices.electric_vehicles.ev11.${key}`), `${key}: ${JSON.stringify(res)}`);
+    }
+    ohm.tamperConfig = null;
+    for (const [field, tamper] of Object.entries({
+      'storage_limits.ev11.initial_soc_percentage': (n) => { n.storage_limits.ev11.initial_soc_percentage = 0; },
+      'storage_limits.ev11.max_charge_power_w': (n) => { n.storage_limits.ev11.max_charge_power_w = 22_000; },
+      vehicle_ids: (n) => { n.vehicle_ids = []; },
+    })) {
+      ohm.tamperNative = tamper;
+      assert.ok((await t.trigger.trigger('test')).error?.includes(field), field);
+      assert.equal((await pull(t)).solution, null);
+    }
+  });
+});
+
+describe('OHMRAKEL42: Knopf „EOS abgleichen“ (POST /api/eos/sync-from-dvhub)', () => {
+  const routeCtx = (t) => { const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } }); c.state.optimizer = t.state.optimizer; t.ctx.state = c.state; return c; };
+
+  for (const when of ['nach der Erkennung', 'direkt nach dem Start (Fassung noch unbekannt)', 'nach einer gescheiterten Erkennung']) {
+    it(`${when}: nur die Übersetzung, nie die alte Schreibweise und nie OPTIMIZATION`, async () => {
+      ohm = await createOhm();
+      const t = setup(ohm);
+      if (when === 'nach der Erkennung') await t.sync.sync();
+      if (when === 'nach einer gescheiterten Erkennung') {
+        ohm.down = true; await t.sync.sync(); ohm.down = false;
+        assert.equal(t.state.optimizer.eos.reachable, false);
+      }
+      const res = await call(routeCtx(t), '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+      const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+      assert.equal(body.ohmrakel42, true, JSON.stringify(body).slice(0, 300));
+      assert.equal(body.ok, true);
+      assert.deepEqual(ohm.rejected, []);
+      assert.ok(ohm.puts.filter((p) => p.section === 'ems/mode').every((p) => p.body === 'DISABLED'), JSON.stringify(ohm.puts.filter((p) => p.section === 'ems/mode')));
+      assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    });
+  }
+
+  it('erkannte andere Fassung: keine zusätzliche Anfrage, alte Schreibweise wie bisher', async () => {
+    ohm = await createOhm();
+    ohm.cfg = { optimization: { algorithm: 'GENETIC', genetic: { interval_sec: 900 } }, feedintariff: { provider: null, direct_marketing_enabled: false }, devices: { batteries: {}, inverters: {}, electric_vehicles: {}, max_batteries: 0, max_electric_vehicles: 0 }, general: {}, ems: { mode: null }, pvforecast: { provider: null }, load: { provider: null }, elecprice: { provider: null } };
+    const t = setup(ohm);
+    t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+    await call(routeCtx(t), '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+    assert.deepEqual(ohm.gets, []);
+    assert.equal(ohm.last('ems/mode'), 'OPTIMIZATION');
+  });
+
+  it('EOS nicht lesbar und Fassung unbekannt: nichts schreiben, denn es könnte OHM sein', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    ohm.down = true;
+    const res = await call(routeCtx(t), '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+    assert.equal(res.status, 503);
+    assert.deepEqual(ohm.puts, []);
+  });
+
+  it('EOS startet neu, DVhub läuft weiter: 503 nur, solange EOS nicht antwortet', async () => {
+    for (const kind of ['ohm', 'genetic']) {
+      for (const before of ['Fassung erkannt', 'noch nie erreicht', 'Erkennung nach Ausfall verworfen']) {
+        ohm = await createOhm();
+        const t = setup(ohm);
+        const name = `${kind}, ${before}`;
+        if (kind === 'genetic') ohm.cfg = { optimization: { algorithm: 'GENETIC', genetic: { interval_sec: 900 } }, feedintariff: { provider: null, direct_marketing_enabled: false }, devices: { batteries: {}, inverters: {}, electric_vehicles: {}, home_appliances: {}, max_batteries: 0, max_electric_vehicles: 0 }, general: {}, ems: { mode: null }, pvforecast: {}, load: {}, elecprice: {} };
+        const press = async () => (await call(routeCtx(t), '/api/eos/sync-from-dvhub', { method: 'POST', body: {} })).status;
+        if (before !== 'noch nie erreicht') await t.sync.sync();
+        ohm.down = true;
+        if (before === 'Erkennung nach Ausfall verworfen' && kind === 'ohm') {
+          assert.equal((await t.sync.verifyBeforeRun()).ok, false, name);
+          assert.equal(t.state.optimizer.eos.reachable, false, name);
+        }
+        for (let i = 0; i < 3; i += 1) assert.notEqual(await press(), 200, `${name}: EOS ist aus`);
+        ohm.down = false;
+        ohm.puts.length = 0;
+        const status = await press();
+        assert.notEqual(status, 503, `${name}: sofort wieder nutzbar`);
+        assert.equal(ohm.puts.filter((p) => p.section === 'ems/mode').at(-1)?.body, kind === 'ohm' ? 'DISABLED' : 'OPTIMIZATION', name);
+        assert.equal(t.state.optimizer.eos?.reachable ?? null, true, name);
+        await ohm.close();
+      }
+    }
+    ohm = null;
+  });
+});
+
+describe('OHMRAKEL42 steht plötzlich hinter der Adresse eines erkannten anderen EOS', () => {
+  const geneticCfg = () => ({ optimization: { algorithm: 'GENETIC', genetic: { interval_sec: 900, horizon_hours: 24, tail_horizon_hours: 48 } }, feedintariff: { provider: null, direct_marketing_enabled: false }, devices: { batteries: {}, inverters: {}, electric_vehicles: {}, home_appliances: {}, max_batteries: 0, max_inverters: 0, max_electric_vehicles: 0, max_home_appliances: 0 }, general: {}, ems: { mode: null, interval: 300 }, pvforecast: {}, load: {}, elecprice: {}, prediction: { hours: 48 }, measurement: {}, database: {} });
+  const asGenetic = async (over = {}) => {
+    ohm = await createOhm();
+    ohm.cfg = geneticCfg();
+    const t = setup(ohm, over);
+    await t.sync.sync();
+    assert.equal(t.state.optimizer.eos.flavor, 'upstream-genetic');
+    ohm.cfg = freshConfig(); // Wechsel, DVhub läuft weiter und hält die alte Fassung (5 min)
+    ohm.puts.length = 0; ohm.rejected.length = 0; ohm.gets.length = 0;
+    return t;
+  };
+
+  it('Abgleich: schon die erste Antwort verrät OHM, danach nur noch die Übersetzung', async () => {
+    const t = await asGenetic({ eosStartAfterPreviousRun: true }); // alte Form schickte hier OPTIMIZATION
+    t.sync.invalidateSentConfig(); // wie nach einem erkannten EOS-Neustart
+    const res = await t.sync.sync();
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(t.state.optimizer.eos.flavor, 'ohmrakel42');
+    assert.deepEqual(ohm.rejected, [], 'kein alter Schlüssel mehr');
+    assert.equal(ohm.puts[0].section, 'devices/max_batteries');
+    assert.ok(ohm.puts[1].section.startsWith('profile/'), `zweiter Schreibzugriff: ${ohm.puts[1].section}`);
+    assert.deepEqual([...new Set(ohm.puts.filter((p) => p.section === 'ems/mode').map((p) => p.body))], ['DISABLED']);
+    assert.equal(ohm.cfg.devices.inverters.inverter1.profile_adjustment.max_ac_charge_power_w, 24_000);
+  });
+
+  it('Knopf: bricht vor ems/mode ab und nimmt die Übersetzung', async () => {
+    const t = await asGenetic();
+    const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } });
+    c.state.optimizer = t.state.optimizer; t.ctx.state = c.state;
+    const res = await call(c, '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+    const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+    assert.equal(body.ohmrakel42, true);
+    assert.equal(body.ok, true, JSON.stringify(body).slice(0, 300));
+    assert.ok(ohm.puts.filter((p) => p.section === 'ems/mode').every((p) => p.body === 'DISABLED'));
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    assert.equal(t.state.optimizer.eos.flavor, 'ohmrakel42');
+  });
+
+  it('nächster regulärer Abgleich setzt ems.mode zurück, obwohl DISABLED schon ans alte EOS ging', async () => {
+    ohm = await createOhm();
+    let caps = { ...detectEosCapabilities(geneticCfg()), version: 'alt' };
+    ohm.cfg = geneticCfg();
+    const t = setup(ohm);
+    t.ctx.eosCapabilityProbe = { get: async () => caps, reset: () => {} };
+    const sync = createEosConfigSync(t.ctx); // Erkennung über die abgelaufene Merkzeit nachgestellt
+    await sync.sync();
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    ohm.cfg = freshConfig(); ohm.cfg.ems.mode = 'OPTIMIZATION'; ohm.puts.length = 0;
+    caps = { ...detectEosCapabilities(freshConfig()), version: 'neu' };
+    assert.equal((await sync.sync()).ok, true);
+    assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+    assert.equal(ohm.cfg.devices.batteries.battery1.profile_adjustment.nominal_capacity_wh, 77_000);
+  });
+
+  it('vor der Neuerkennung startet DVhub auf OHM keinen Lauf, und kein OHM-Plan wird übernommen', async () => {
+    const t = await asGenetic();
+    const now = Date.now();
+    const slots = (value, key) => Array.from({ length: 160 }, (_, k) => { const s = Math.floor(now / SLOT) * SLOT + (k - 4) * SLOT; return { start: new Date(s).toISOString(), end: new Date(s + SLOT).toISOString(), [key]: value }; });
+    t.ctx.forecastService = { buildForecastResponse: async () => ({ pv: { slots: slots(0, 'powerW') }, load: { slots: slots(800, 'powerW') }, price: { slots: slots(20, 'ctKwh') } }) };
+    const prep = await createEosForecastBridge(t.ctx).prepareRun();
+    assert.equal(prep.ok, false, JSON.stringify(prep));
+    assert.match(prep.error, /horizon/);
+    ohm.cfg = freshConfig();
+    const fresh = setup(ohm); await fresh.sync.sync(); // Geräte anlegen, damit OHM überhaupt rechnen kann
+    await fetch(`${ohm.url}/v1/optimize`, { method: 'POST', body: JSON.stringify({ soc: { battery1: 37 } }) });
+    assert.equal(t.state.optimizer.eos.flavor, 'upstream-genetic');
+    assert.equal(await t.adapter.getOptimizationSolution(10), null);
+  });
+});
+
+describe('OHMRAKEL42: vor dem Lauf zurücklesen', () => {
+  const FAKES = {
+    'devices.inverters.inverter1.effective_max_ac_charge_power_w': (c) => { c.devices.inverters.inverter1.effective_max_ac_charge_power_w = 27_000; },
+    'devices.inverters.inverter1.profile_adjustment.max_ac_charge_power_w': (c) => { c.devices.inverters.inverter1.profile_adjustment.max_ac_charge_power_w = null; },
+    'devices.grid_connection.import_limit_w': (c) => { c.devices.grid_connection.import_limit_w = null; },
+    'devices.batteries.battery1.effective_nominal_capacity_wh': (c) => { c.devices.batteries.battery1.effective_nominal_capacity_wh = 8000; },
+    'devices.batteries.battery1.effective_min_soc_percentage': (c) => { c.devices.batteries.battery1.effective_min_soc_percentage = 0; },
+    'devices.batteries.battery1.effective_max_soc_percentage': (c) => { delete c.devices.batteries.battery1.effective_max_soc_percentage; },
+    'devices.batteries.battery1.effective_max_charge_power_w': (c) => { c.devices.batteries.battery1.effective_max_charge_power_w = '27000'; },
+    'devices.batteries.battery1.pv_charge_switchable': (c) => { c.devices.batteries.battery1.pv_charge_switchable = false; },
+    'devices.batteries.battery1.grid_export_rates': (c) => { c.devices.batteries.battery1.grid_export_rates = []; },
+    'feedintariff.direct_marketing_enabled': (c) => { c.feedintariff.direct_marketing_enabled = false; },
+    'devices.batteries': (c) => { c.devices.batteries.battery2 = {}; },
+    'optimization.interval_sec': (c) => { c.optimization.interval_sec = 3600; },
+  };
+  for (const [field, tamper] of Object.entries(FAKES)) {
+    it(`${field} weicht ab: kein Lauf, Feldname sichtbar`, async () => {
+      ohm = await createOhm();
+      const t = setup(ohm);
+      await t.sync.sync();
+      ohm.tamperConfig = tamper;
+      const blocked = await t.trigger.trigger('test');
+      assert.equal(blocked.ok, false);
+      assert.ok(blocked.skipped.includes(field), blocked.skipped);
+      assert.equal(ohm.optimizeBodies.length, 0);
+      assert.equal(t.state.optimizer.eosOhm.check.ok, false);
+      assert.ok(t.state.optimizer.eosOhm.check.mismatches.some((m) => m.field === field));
+      assert.ok(t.state.optimizer.eosRun.lastError.includes(field));
+      assert.ok(t.logs.some((l) => l.type === 'eos_ohm_check_failed' && l.data.fields.includes(field)));
+      const notice = ohmNotice(t.state);
+      assert.equal(notice.severity, 'error');
+      assert.ok(notice.text.includes(field));
+    });
+  }
+
+  it('Sperre: ein fehlender Wert (null) zählt nie als 0', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, { allowGridCharge: false });
+    await t.sync.sync();
+    for (const value of [null, undefined, '0', false]) {
+      ohm.tamperConfig = (c) => { c.devices.inverters.inverter1.effective_max_ac_charge_power_w = value; };
+      assert.equal((await t.trigger.trigger('test')).ok, false, String(value));
+    }
+    assert.equal(ohm.optimizeBodies.length, 0);
+  });
+
+  it('Netzladen: kleinerer Wert aus Ladeleistung und Wechselrichter, wirksam ist genau der gesendete', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    assert.equal(ohm.effective().devices.inverters.inverter1.effective_max_ac_charge_power_w, 24_000);
+    assert.equal(ohm.effective().devices.inverters.inverter1.effective_max_power_w, 24_000);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(t.state.optimizer.eosOhm.limitations.some((l) => l.field === 'max_ac_charge_power_w'), false);
+    const notice = ohmNotice(t.state);
+    assert.equal(notice.severity, 'info');
+    assert.match(notice.text, /28000 W: OHMRAKEL42 bestraft/);
+    for (const w of [23_999, 24_001, 27_000, 0]) {
+      ohm.tamperConfig = (c) => { c.devices.inverters.inverter1.effective_max_ac_charge_power_w = w; };
+      assert.equal((await t.trigger.trigger('test')).ok, false, `wirksam ${w} W`);
+    }
+    ohm.tamperConfig = null;
+    t.cfg.optimizer.maxChargeW = 10_000; // kleiner als der Wechselrichter
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(ohm.cfg.devices.inverters.inverter1.profile_adjustment.max_ac_charge_power_w, 10_000);
+  });
+
+  it('Einspeisegrenze: gesetzt, entfernt, nach Neustart wieder da und nicht entfernbar', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, {}, { system: { power: { gridConnectionExportLimitW: 27_000 } } });
+    await t.sync.sync();
+    const limit = () => ohm.cfg.devices.grid_connection.export_limit_w;
+    assert.equal(limit(), 27_000);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    // Nicht mehr eingetragen: ausdrücklich null, keine erfundene Grenze.
+    t.cfg.system.power.gridConnectionExportLimitW = 0;
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(limit(), null);
+    assert.equal(ohm.last('devices/grid_connection/export_limit_w'), null);
+    // Alter Wert kommt nach einem EOS-Neustart aus dessen Datei zurück: aufheben, dann rechnen.
+    ohm.cfg.devices.grid_connection.export_limit_w = 27_000;
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(limit(), null);
+    // Lässt er sich nicht aufheben, startet kein Lauf.
+    ohm.cfg.devices.grid_connection.export_limit_w = 27_000;
+    ohm.ignorePut = (section) => section === 'devices/grid_connection/export_limit_w';
+    ohm.optimizeBodies.length = 0;
+    assert.match((await t.trigger.trigger('test')).skipped, /export_limit_w \(Soll null, Ist 27000\)/);
+    assert.equal(ohm.optimizeBodies.length, 0);
+    // Ein fehlendes Feld ist nicht dasselbe wie null.
+    ohm.ignorePut = () => false;
+    ohm.tamperConfig = (c) => { delete c.devices.grid_connection.export_limit_w; };
+    assert.equal((await t.trigger.trigger('test')).ok, false);
+  });
+
+  it('verlorene Werte (EOS-Neustart) schickt DVhub einmal neu und rechnet dann', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    ohm.cfg = freshConfig();
+    ohm.profiles = { battery: {}, inverter: {} };
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(ohm.cfg.devices.batteries.battery1.profile_adjustment.nominal_capacity_wh, 77_000);
+  });
+
+  it('PUT mit 200 ohne Wirkung: kein Lauf', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    ohm.ignorePut = (s) => s === 'devices/inverters';
+    t.cfg.optimizer.allowGridCharge = false; // Sperre gewünscht, kommt nicht an
+    ohm.optimizeBodies.length = 0;
+    const res = await t.trigger.trigger('test');
+    assert.match(res.skipped, /max_ac_charge_power_w \(Soll 0, Ist 24000\)/);
+    assert.equal(ohm.optimizeBodies.length, 0);
+  });
+
+  it('EOS nicht lesbar: kein Lauf', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    ohm.down = true;
+    assert.equal((await t.trigger.trigger('test')).ok, false);
+  });
+
+  it('ohne Soll gilt nichts als geprüft, und ganze Abschnitte werden nie ausgegeben', () => {
+    assert.equal(verifyOhmConfig({}, null).length, 1);
+    const [m] = verifyOhmConfig({ devices: { batteries: { b: { geheim: 'x' } } } }, [{ path: 'devices.batteries', want: { deviceIds: [] } }]);
+    assert.deepEqual(m.got, ['b']);
+  });
+});
+
+describe('OHMRAKEL42: nach dem Lauf prüfen und Plan übernehmen', () => {
+  it('nur der geprüfte Plan wird übernommen; fremde, alte und unbekannte nicht', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    await fetch(`${ohm.url}/v1/optimize`, { method: 'POST', body: JSON.stringify({ soc: { battery1: 37 } }) }); // fremder Lauf
+    let p = await pull(t);
+    assert.deepEqual([p.solution, p.plan, p.setpoints], [null, null, null]);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    p = await pull(t);
+    assert.equal(p.solution.planner, 'ohmrakel42');
+    assert.ok(p.plan.length && p.setpoints.length);
+    await fetch(`${ohm.url}/v1/optimize`, { method: 'POST', body: JSON.stringify({ soc: { battery1: 37 } }) });
+    assert.equal((await pull(t)).solution, null);
+    // Neuer DVhub-Prozess, Fassung noch unbekannt: am Plan selbst erkannt.
+    const fresh = createEosAdapter({ getCfg: t.ctx.getCfg, state: { optimizer: {} } });
+    assert.equal(await fresh.getOptimizationSolution(10), null);
+    assert.equal(await fresh.pullSchedule({ solution: null }), null);
+  });
+
+  const NATIVE = {
+    'storage_limits.battery1.capacity_wh': (n) => { n.storage_limits.battery1.capacity_wh = 8000; },
+    'storage_limits.battery1.max_grid_charge_power_dc_w': (n) => { n.storage_limits.battery1.max_grid_charge_power_dc_w = null; },
+    'storage_limits.battery1.min_soc_percentage': (n) => { n.storage_limits.battery1.min_soc_percentage = 0; },
+    'storage_limits.battery1.initial_soc_percentage': (n) => { n.storage_limits.battery1.initial_soc_percentage = 0; },
+    first_slot_fraction: (n) => { delete n.first_slot_fraction; },
+    optimization_solution_id: (n) => { n.optimization_solution_id = null; },
+    generated_at: (n) => { n.generated_at = '2026-01-01T00:00:00Z'; },
+    interval_seconds: (n) => { n.interval_seconds = 3600; },
+  };
+  for (const [field, tamper] of Object.entries(NATIVE)) {
+    it(`Lauf mit falschem Wert ${field}: Plan bleibt draußen`, async () => {
+      ohm = await createOhm();
+      const t = setup(ohm);
+      await t.sync.sync();
+      ohm.tamperNative = tamper;
+      const res = await t.trigger.trigger('test');
+      assert.equal(res.ok, false);
+      assert.ok(res.error.includes(`loesung.${field}`), res.error);
+      assert.equal(t.state.optimizer.eosOhm.approved, null);
+      assert.equal((await pull(t)).solution, null);
+    });
+  }
+
+  it('Wert ändert sich während des Laufs — auch hin und zurück: Plan bleibt draußen', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    ohm.onOptimize = async () => { t.lock.on = true; await t.sync.sync(); t.lock.on = false; await t.sync.sync(); };
+    const res = await t.trigger.trigger('test');
+    assert.match(res.error, /während des Laufs unverändert/);
+    assert.equal((await pull(t)).solution, null);
+    ohm.onOptimize = () => { ohm.cfg.devices.grid_connection.import_limit_w = 50_000; };
+    assert.match((await t.trigger.trigger('test')).error, /import_limit_w/);
+  });
+
+  it('Sperre gilt: Lauf mit Akku-Verkauf oder abgeschaltetem PV-Laden bleibt draußen', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    t.lock.on = true;
+    await t.sync.sync();
+    for (const [controls, field] of [
+      [{ battery1_export: [0, 0.25], battery1_pv_charge: [1, 1] }, 'controls.battery_export'],
+      [{ battery1_pv_charge: [1, 1] }, 'controls.battery_export'],
+      [{ battery1_export: [0, 0], battery1_pv_charge: [1, 0] }, 'controls.pv_charge'],
+      [{ battery1_export: [0, 0] }, 'controls.pv_charge'],
+    ]) {
+      ohm.controls = controls;
+      const res = await t.trigger.trigger('test');
+      assert.ok(res.error?.includes(field), `${JSON.stringify(controls)}: ${res.error}`);
+      assert.equal((await pull(t)).solution, null);
+    }
+  });
+
+  it('Sperre nicht angekommen oder nur einer der beiden Werte umgestellt: kein Lauf', async () => {
+    for (const section of ['feedintariff/direct_marketing_enabled', 'devices/batteries']) {
+      ohm = await createOhm();
+      const t = setup(ohm);
+      await t.sync.sync();
+      t.lock.on = true;
+      ohm.ignorePut = (s) => s === section;
+      const res = await t.trigger.trigger('test');
+      assert.equal(res.ok, false, section);
+      assert.match(res.skipped, section === 'devices/batteries' ? /pv_charge_switchable/ : /direct_marketing_enabled/);
+      assert.equal(ohm.optimizeBodies.length, 0);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Sperre kommt nach der Freigabe: Plan mit Akku-Verkauf wird nicht mehr übernommen', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    assert.equal(t.state.optimizer.eosOhm.approved.batteryExport, true);
+    assert.ok((await pull(t)).solution);
+    t.lock.on = true;
+    const p = await pull(t);
+    assert.deepEqual([p.solution, p.plan], [null, null]);
+    assert.equal(t.state.optimizer.eosOhm.rejected.field, 'feedintariff.direct_marketing_enabled');
+    assert.match(ohmNotice(t.state).text, /Netzstrom-Sperre/);
+    assert.equal((await t.trigger.trigger('test')).ok, true); // neuer Lauf ohne Verkauf
+    assert.ok((await pull(t)).solution);
+    assert.equal(t.state.optimizer.eosOhm.rejected, null);
+  });
+
+  it('Plan ohne Akku-Verkauf darf auch während der Sperre gelten', () => {
+    const state = { optimizer: { eosOhm: { approved: { solutionId: 's', planId: 'p', batteryExport: false } } } };
+    assert.equal(ohmPlanRejection({ id: 's' }, 'solution', state, { locked: true }), null);
+    assert.equal(ohmPlanRejection({ id: 's' }, 'plan', state, {}).reason, 'not_verified');
+  });
+
+  it('Prozesse getrennt: der Web-Prozess übernimmt Fassung und Freigabe', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    await t.trigger.trigger('test');
+    const snap = JSON.parse(JSON.stringify(buildRuntimeSnapshot({ eosOhm: t.state.optimizer.eosOhm, eosFlavor: t.state.optimizer.eos.flavor })));
+    const web = { optimizer: {} };
+    applyRuntimeEosRun(web, snap);
+    assert.ok(await createEosAdapter({ getCfg: t.ctx.getCfg, state: web }).getOptimizationSolution(10));
+    applyRuntimeEosRun(web, JSON.parse(JSON.stringify(buildRuntimeSnapshot({}))));
+    assert.equal(web.optimizer.eosOhm, undefined);
+  });
+
+  it('Prozesse getrennt: nach dem Wechsel zu GENETIC lehnt der Web-Prozess nichts mehr ab (Codex a7abb7f8, P2)', () => {
+    const web = { optimizer: {} };
+    const ohmSnap = buildRuntimeSnapshot({ eosOhm: { approved: { solutionId: 's' } }, eosFlavor: 'ohmrakel42' });
+    applyRuntimeEosRun(web, JSON.parse(JSON.stringify(ohmSnap)));
+    assert.equal(ohmModule.needsOhmApproval({ id: 'optimization-genetic@1' }, web), true);
+    // Runtime gerade neu gestartet, Fassung noch unbekannt: vorsichtig bleiben.
+    applyRuntimeEosRun(web, JSON.parse(JSON.stringify(buildRuntimeSnapshot({}))));
+    assert.equal(ohmModule.needsOhmApproval({ id: 'optimization-genetic@1' }, web), true);
+    applyRuntimeEosRun(web, JSON.parse(JSON.stringify(buildRuntimeSnapshot({ eosFlavor: 'upstream-genetic' }))));
+    assert.equal(web.optimizer.eos.flavor, 'upstream-genetic');
+    assert.equal(ohmModule.needsOhmApproval({ id: 'optimization-genetic@1' }, web), false);
+    assert.equal(ohmModule.needsOhmApproval({ id: 'optimization-ohmrakel42@1' }, web), true);
+  });
+
+  it('Prozesse getrennt: kommt die Freigabe nach der Meldung, holt der Web-Prozess den Plan neu (Codex a7abb7f8, P2)', async () => {
+    let approved = 'alt';
+    let release;
+    const served = [];
+    const monitor = createEosMonitor({
+      isEnabled: () => true, getHealth: async () => ({ ok: true, data: {} }),
+      fetchSolution: async () => {
+        const mine = approved; // Stand der Freigabe beim Abruf
+        if (!served.length) { served.push(mine); return { generatedAt: 'alt', solutionId: 'alt', rows: [] }; }
+        served.push(mine);
+        if (mine === 'alt') { await new Promise((r) => { release = r; }); return null; } // neuer Plan, noch nicht freigegeben
+        return { generatedAt: mine, solutionId: mine, rows: [] };
+      },
+    });
+    await monitor.refreshSolution({ force: true });
+    const early = monitor.notifySolutionReady(); // Meldung vor der Freigabe, Abruf hängt noch
+    await new Promise((r) => setImmediate(r));
+    const web = { optimizer: {} };
+    const snap = (id) => JSON.parse(JSON.stringify(buildRuntimeSnapshot({ eosOhm: { approved: { solutionId: id } }, eosFlavor: 'ohmrakel42' })));
+    assert.equal(applyRuntimeEosRun(web, snap('alt')), 'alt');
+    assert.equal(applyRuntimeEosRun(web, snap('alt')), null, 'unverändert: kein Abruf je Snapshot');
+    approved = 'neu';
+    const changed = applyRuntimeEosRun(web, snap('neu'));
+    assert.equal(changed, 'neu');
+    const done = ohmModule.fetchApprovedOhmPlan(monitor, changed);
+    release();
+    await early; await done;
+    assert.equal(monitor.peekPlan().data.solutionId, 'neu');
+    const count = served.length;
+    await ohmModule.fetchApprovedOhmPlan(monitor, 'neu');
+    assert.equal(served.length, count, 'schon da: kein weiterer Abruf');
+  });
+
+  it('anderes EOS hinter derselben Adresse: alte Freigabe fällt weg', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm);
+    await t.sync.sync();
+    await t.trigger.trigger('test');
+    ohm.cfg = { optimization: { genetic: { interval_sec: 900 }, algorithm: 'GENETIC' }, feedintariff: {}, devices: { batteries: {}, inverters: {} } };
+    const again = createEosConfigSync(t.ctx);
+    await again.sync();
+    assert.equal(t.state.optimizer.eosOhm, undefined);
+    assert.deepEqual(await again.verifyBeforeRun(), { ok: true, applies: false });
+  });
+});
+
+describe('OHMRAKEL42: Plan lesen', () => {
+  async function planned(over, prepare) {
+    ohm = await createOhm();
+    const t = setup(ohm, over);
+    await t.sync.sync();
+    prepare?.(ohm);
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    return { t, ...(await pull(t)) };
+  }
+
+  it('angebrochener erster Slot: Sollwert über die Restzeit, spätere Slots voll', async () => {
+    for (const fraction of [1, 0.5, 0.1]) {
+      const p = await planned({}, (o) => { o.fraction = fraction; });
+      assert.equal(p.solution.rows[0].dvhubSetpointW, 19_200, `Anteil ${fraction}`);
+      assert.equal(p.solution.rows[0].zeitplanGridSetpointW, 19_200);
+      assert.equal(p.solution.rows[1].dvhubSetpointW, -12_000);
+      assert.deepEqual(p.setpoints.map((s) => [s.planAction, s.powerW]), [['eos_grid_charge', 19_200], ['eos_grid_export', -12_000]]);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Export im angebrochenen Slot: Akku-Anteil aus voller PV- und Last-Prognose', async () => {
+    const p = await planned({}, (o) => {
+      o.fraction = 0.2;
+      // 8 kW PV, 2 kW Last, 10 kW Akku → 16 kW Einspeisung in 20 % des Slots.
+      o.rows = [[{ imp: 0, exp: 800, dis: 1, ac: 0, pvc: 0 }, { pv: 2000, load: 500 }], [{ imp: 0, exp: 0, dis: 1, ac: 0 }, { pv: 0, load: 0 }]];
+    });
+    assert.equal(p.setpoints[0].powerW, -16_000);
+    assert.equal(p.setpoints[0].batteryShareW, 10_000);
+  });
+
+  it('Akku halten, kein PV-Laden (IDLE), Netzladen und Auto', async () => {
+    const p = await planned({}, (o) => {
+      o.rows = [
+        [{ imp: 400, exp: 0, dis: 0, ac: 0 }, { pv: 0, load: 400 }], // NON_EXPORT: halten
+        [{ imp: 0, exp: 1500, dis: 0, ac: 0, pvc: 0 }, { pv: 2000, load: 500 }], // IDLE: PV ganz ins Netz
+        [{ imp: 0, exp: 500, dis: 1, ac: 0 }, { pv: 2000, load: 500 }], // PV lädt 1 kWh, Rest ins Netz
+        [{ imp: 6000, exp: 0, dis: 0, ac: 1 }, { pv: 0, load: 0 }],
+      ];
+    });
+    assert.deepEqual(p.solution.rows.map((r) => r.batteryHold), [true, true, false, false]);
+    assert.deepEqual(p.solution.rows.map((r) => r.gridCharge), [false, false, false, true]);
+    assert.deepEqual(p.solution.rows.map((r) => r.evChargeFactor), [null, null, null, null]);
+    assert.deepEqual(p.setpoints.map((s) => [s.planAction, s.chargeReserveW ?? null]),
+      [['eos_grid_hold', null], ['eos_pv_export', null], ['eos_pv_export', 4000], ['eos_grid_charge', null]]);
+  });
+
+  it('fehlende Felder sind weder 0 noch Freigabe', async () => {
+    const p = await planned({}, (o) => {
+      o.rows = [
+        [{ imp: 4000, exp: undefined, dis: 0, ac: 1 }, { pv: 0, load: 0 }], // Einspeisung fehlt
+        [{ imp: 0, exp: 3000, dis: 1, ac: 0 }, { pv: 0, load: 0, feedIn: undefined }], // Preis fehlt
+        [{ imp: 0, exp: 3000, dis: 1, ac: 0 }, { pv: undefined, load: 0 }], // PV fehlt
+        [{ imp: 4000, exp: 0, dis: 0, ac: undefined }, { pv: 0, load: 0 }], // Ladeanteil fehlt
+        [{ imp: 4000, exp: 0, dis: undefined, ac: undefined }, { pv: 0, load: 0 }],
+      ];
+    });
+    assert.equal(p.solution.rows[0].dvhubSetpointW, null);
+    assert.equal(p.solution.rows[3].batteryHold, null);
+    // Auch nach 0affbfa5 (eigenes Etikett „Akku halten“): nie aus einer fehlenden Angabe.
+    assert.notEqual(p.solution.rows[3].zeitplanAction, 'battery_hold');
+    assert.notEqual(p.solution.rows[4].zeitplanAction, 'battery_hold');
+    assert.equal(p.solution.rows[3].gridCharge, false);
+    assert.deepEqual(p.setpoints, []);
+  });
+
+  it('passt der erste Slot nicht zum geprüften Lauf, gibt es dort keinen Sollwert', async () => {
+    const p = await planned();
+    p.t.state.optimizer.eosOhm.approved.startMs -= SLOT;
+    const again = await pull(p.t);
+    assert.equal(again.solution.rows[0].dvhubSetpointW, null);
+    assert.equal(again.solution.rows[1].dvhubSetpointW, -12_000);
+  });
+
+  it('Akkuplan zeigt höchstens die wirksame Netzladeleistung; Restwert kommt aus dem geprüften Lauf', async () => {
+    const p = await planned();
+    assert.equal(p.plan[0].planAction, 'FORCED_CHARGE');
+    assert.equal(p.plan[0].powerW, 24_000);
+    assert.equal(p.plan[1].powerW, -13_500);
+    assert.equal(p.solution.terminalValue.ctPerKwh, 25);
+  });
+});
+
+describe('OHMRAKEL42: unbekannte Werte (NaN) sind nie 0, kein Sollwert, keine Freigabe', () => {
+  // OHM schickt NaN und Infinity als null (an d3745ea0 mit echter Antwortklasse
+  // geprüft). Text und fehlendes Feld sind für andere Server-Versionen dabei.
+  const FORMS = { null: null, 'Text NaN': 'NaN', fehlt: undefined, 'Text Infinity': 'Infinity', leer: '' };
+  const ROWS = () => [
+    [{ imp: 5000, exp: 0, dis: 0, ac: 1, ev: 1 }, { pv: 0, load: 400 }], // Netzladen + Auto
+    [{ imp: 0, exp: 3000, dis: 1, ac: 0, ev: 1 }, { pv: 0, load: 400 }], // Akku-Verkauf
+    [{ imp: 0, exp: 1000, dis: 1, ac: 0, ev: 1 }, { pv: 2000, load: 500 }], // PV-Einspeisung
+    [{ imp: 3150, exp: 0, dis: 0, ac: 0, ev: 1 }, { pv: 0, load: 400 }], // Halten + Auto
+    [{ imp: 0, exp: 0, dis: 1, ac: 0, ev: 0 }, { pv: 0, load: 0 }],
+  ];
+  const ACTIONS = ['eos_grid_charge', 'eos_grid_export', 'eos_pv_export', 'eos_grid_hold'];
+  const SOLUTION = ['grid_consumption_energy_wh', 'grid_feedin_energy_wh', 'battery1_soc_factor', 'genetic_discharge_allowed_factor', 'genetic_ac_charge_factor'];
+  const PREDICTION = ['pvforecast_ac_energy_wh', 'loadforecast_energy_wh', 'elec_price_amt_kwh', 'feed_in_tariff_amt_kwh'];
+  async function planned() {
+    ohm = await createOhm();
+    const t = setup(ohm, { eosOptimizeEv: true, evCapacityWh: 75_000, evMaxChargeW: 11_000, evMinSocPct: 60 }, {}, { plugged: true, socPct: 40 });
+    await t.sync.sync();
+    ohm.rows = ROWS();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    return t;
+  }
+
+  it('Gegenprobe ohne unbekannte Werte: alle vier Regeln und das Auto sind da', async () => {
+    const t = await planned();
+    const p = await pull(t);
+    assert.deepEqual(p.setpoints.map((s) => s.planAction), ACTIONS);
+    assert.deepEqual(p.solution.rows.map((r) => r.evChargeFactor), [1, 1, 1, 1, 0]);
+  });
+
+  for (const key of [...SOLUTION, ...PREDICTION]) {
+    it(`${key}: keine Regel, kein Autoladen, kein Etikett — in jeder Form und jeder Slot-Art`, async () => {
+      const t = await planned();
+      for (const [form, value] of Object.entries(FORMS)) {
+        for (let slot = 0; slot < ACTIONS.length; slot += 1) {
+          const name = `${form}, Slot ${slot}`;
+          ohm.tamperSolution = (s) => {
+            const frame = SOLUTION.includes(key) ? s.solution.data : s.prediction.data;
+            const row = frame[Object.keys(frame)[slot]];
+            if (value === undefined) delete row[key]; else row[key] = value;
+          };
+          const p = await pull(t);
+          const row = p.solution.rows[slot];
+          const ts = Date.parse(row.ts_utc);
+          assert.equal(p.setpoints.some((s) => s.ts === ts), false, `${name}: Regel trotz unbekanntem Wert`);
+          assert.equal(row.dvhubSetpointW, null, name);
+          assert.equal(row.evChargeFactor, null, name);
+          assert.equal(row.zeitplanAction, 'unknown', name);
+          assert.equal(row.zeitplanGridSetpointW, null, name);
+          assert.equal(row.zeitplanBatteryExportW, null, name);
+          assert.equal(row.batteryHold, null, name);
+          assert.equal(row.gridCharge, false, name);
+          const others = ACTIONS.filter((_, k) => k !== slot && !(key === 'battery1_soc_factor' && k === slot - 1 && ACTIONS[k] === 'eos_pv_export'));
+          assert.deepEqual(p.setpoints.map((s) => s.planAction), others, `${name}: übrige Slots bleiben`);
+        }
+      }
+    });
+  }
+
+  it('Auto: unbekannter Anteil oder Ladestand heißt kein Laden, nicht 0 %', async () => {
+    const t = await planned();
+    for (const key of ['genetic_ev_charge_factor', 'ev11_soc_factor']) {
+      for (const [form, value] of Object.entries(FORMS)) {
+        ohm.tamperSolution = (s) => { const row = Object.values(s.solution.data)[3]; if (value === undefined) delete row[key]; else row[key] = value; };
+        const row = (await pull(t)).solution.rows[3];
+        assert.equal(row.evChargeFactor, null, `${key} ${form}`);
+        if (key === 'ev11_soc_factor') assert.equal(row.evSocPct, null, form);
+        const [slot] = buildEvPlan({ slotMinutes: 15, rows: [row] }, { maxChargeW: 11_000 });
+        assert.deepEqual([slot.action, slot.chargePowerW], [null, null]); // die Brücke sendet dann Stopp
+      }
+    }
+  });
+
+  it('unbekannter Faktor, Modus oder Zeitpunkt im Plan: ganzer Plan bleibt draußen statt 0 W', async () => {
+    const t = await planned();
+    for (const [key, values] of Object.entries({ operation_mode_factor: Object.values(FORMS), operation_mode_id: [null, undefined, ''], execution_time: [null, undefined, 'NaN'] })) {
+      for (const value of values) {
+        ohm.tamperPlan = (p) => { if (value === undefined) delete p.instructions[0][key]; else p.instructions[0][key] = value; };
+        assert.equal((await pull(t)).plan, null, `${key} = ${value}`);
+      }
+    }
+    ohm.tamperPlan = null;
+    assert.ok((await pull(t)).plan.length);
+  });
+
+  it('ungültiges JSON (nacktes NaN) an jeder Stelle, die DVhub liest: kein Lauf bzw. kein Plan', async () => {
+    const bad = () => '{"x": NaN}';
+    const urls = { solution: '/v1/energy-management/optimization/solution', plan: '/v1/energy-management/plan', native: '/v1/energy-management/optimization/solution/OHMRAKEL42' };
+    let t = await planned();
+    ohm.rawText = { [urls.solution]: bad };
+    const p = await pull(t);
+    assert.deepEqual([p.solution, p.setpoints], [null, null]);
+    ohm.rawText = { [urls.plan]: bad };
+    assert.equal((await pull(t)).plan, null);
+    ohm.rawText = { [urls.native]: bad };
+    assert.equal((await t.trigger.trigger('test')).ok, false);
+    ohm.rawText = {};
+    assert.equal((await pull(t)).solution, null, 'nicht freigegeben');
+    for (const url of ['/v1/config', '/v1/measurement/keys']) {
+      await ohm.close();
+      t = await planned();
+      ohm.optimizeBodies.length = 0;
+      ohm.rawText = { [url]: bad };
+      assert.equal((await t.trigger.trigger('test')).ok, false, url);
+      assert.equal(ohm.optimizeBodies.length, 0, url);
+    }
+  });
+
+  it('unbekannte Werte in Config oder Detaillösung: kein Lauf bzw. keine Freigabe', async () => {
+    for (const [form, value] of Object.entries(FORMS)) {
+      const t = await planned(); // je Form frisch, sauberer Lauf davor (sonst bewiese die Ablehnung nichts)
+      assert.equal(t.state.optimizer.eos.flavor, 'ohmrakel42', form);
+      for (const tamper of [
+        (n) => { n.first_slot_fraction = value; }, (n) => { n.storage_limits.battery1.max_grid_charge_power_dc_w = value; },
+        (n) => { n.storage_limits.battery1.initial_soc_percentage = value; }, (n) => { n.storage_limits.ev11.initial_soc_percentage = value; },
+      ]) {
+        ohm.tamperNative = tamper;
+        assert.equal((await t.trigger.trigger('test')).ok, false, `${form} ${tamper}`);
+        assert.equal((await pull(t)).solution, null);
+      }
+      ohm.tamperNative = null;
+      ohm.tamperConfig = (c) => { c.devices.grid_connection.import_limit_w = value; };
+      ohm.optimizeBodies.length = 0;
+      assert.equal((await t.trigger.trigger('test')).ok, false, form);
+      assert.equal(ohm.optimizeBodies.length, 0, form);
+      // Danach immer noch kein ungeprüfter Lauf, auch wenn das fehlende Feld
+      // EOS vorübergehend „unbekannt“ macht.
+      assert.equal((await t.trigger.trigger('test')).ok, false, form);
+      assert.equal(ohm.optimizeBodies.length, 0, form);
+      ohm.tamperConfig = null;
+      await ohm.close();
+    }
+    ohm = null;
+  });
+});
+
+describe('OHMRAKEL42: als Beta erkennbar', () => {
+  const st = (flavor, eosOhm) => ({ optimizer: { eos: { flavor, reachable: true, supported: true }, ...(eosOhm ? { eosOhm } : {}) } });
+  it('mit OHMRAKEL42 immer: nichts zu melden, gesperrter Lauf, abgelehnter Plan', () => {
+    for (const eosOhm of [undefined, {}, { limitations: [] }, { check: { ok: false, mismatches: [], error: 'x' } }, { rejected: { reason: 'battery_export_locked' } }]) {
+      assert.match(ohmNotice(st('ohmrakel42', eosOhm))?.text ?? '', /^EOS mit OHMRAKEL42 \(Beta\)\./, JSON.stringify(eosOhm ?? null));
+    }
+    assert.equal(ohmNotice(st('ohmrakel42')).severity, 'info');
+    assert.equal(ohmNotice(st('ohmrakel42', { check: { ok: false, error: 'x' } })).severity, 'error');
+  });
+  it('mit jeder anderen Fassung nie', () => {
+    for (const flavor of ['upstream-dm', 'upstream-genetic', 'upstream-main', 'dv-fork', 'unknown', undefined]) assert.equal(ohmNotice(st(flavor)), null, String(flavor));
+  });
+});
+
+describe('OHMRAKEL42: schon geladener Plan', () => {
+  const run = async ({ ohmVerified }) => {
+    const { default: fs } = await import('node:fs');
+    const { default: os } = await import('node:os');
+    const { default: path } = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ohm-plan-'));
+    const now = Date.now();
+    const slot = { ts: now - 1000, endTs: now + 3600_000, powerW: 0 };
+    fs.writeFileSync(path.join(dir, 'eos-last-plan.json'), JSON.stringify({ schedule: [slot], gridSetpoints: [], at: now - 60_000, ...(ohmVerified ? { ohmVerified } : {}) }));
+    const state = { victron: { soc: 50 }, schedule: { rules: [] }, optimizer: {} };
+    const logs = [];
+    const price = Array.from({ length: 8 }, (_, k) => ({ start: new Date(now + k * SLOT).toISOString(), end: new Date(now + (k + 1) * SLOT).toISOString(), ctKwh: 20 }));
+    const service = createOptimizerService({
+      state, dataDir: dir, pushLog: (type) => logs.push(type),
+      getCfg: () => ({ schedule: { timezone: 'Europe/Berlin' }, optimizer: { enabled: true, primarySource: 'eos', strategy: 'heuristic', eosProxy: { enabled: true, url: 'http://127.0.0.1:9' } } }),
+      forecastService: { forecastVersion: 1, buildForecastResponse: async () => ({ pv: { slots: [] }, load: { slots: [] }, price: { slots: price } }) },
+      eosAdapter: { getOptimizationSolution: async () => null, pullSchedule: async () => null, pullGridSetpoints: async () => null, getHealth: async () => ({ ok: false }) },
+    });
+    state.optimizer.eos = { flavor: 'ohmrakel42', supported: true };
+    await service.start();
+    for (let i = 0; i < 50 && !state.optimizer.lastRunAt; i += 1) await new Promise((r) => setTimeout(r, 20));
+    await service.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { waiting: state.optimizer.eosWaiting, kept: logs.includes('eos_plan_kept'), error: state.optimizer.error };
+  };
+
+  it('geprüft übernommen: gilt weiter, auch wenn gerade kein neuer Plan kommt', async () => {
+    assert.deepEqual(await run({ ohmVerified: true }), { waiting: false, kept: true, error: null });
+  });
+  it('ohne Vermerk (vor dem Umstieg gemerkt): gilt bei OHMRAKEL42 nicht, die Rückfallebene übernimmt', async () => {
+    assert.deepEqual(await run({ ohmVerified: false }), { waiting: true, kept: false, error: null });
+  });
+});

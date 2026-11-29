@@ -12,6 +12,7 @@
  * vorausschauend: es kann nur steigen, braucht kein neues EOS-Feld und hilft
  * bei zwei Fahrten kurz hintereinander auch ohne Max-Ladestand.
  */
+import { EOS_FLAVOR } from './eos-capabilities.js';
 import { resolveEvDeparture, buildEvTrips } from './ev-departure.js';
 import { effectiveEvMaxChargeW } from './eos-evcc-bridge.js';
 import {
@@ -85,8 +86,13 @@ export function resolveEvTargets(ctx, cfg, { decision = null, valueSupported = f
   const horizonH = Number(ctx?.state?.optimizer?.eosControlHorizonH);
   const runStartMs = Math.ceil(nowMs / SLOT_MS) * SLOT_MS;
   const ctrlEndMs = Number.isFinite(horizonH) && horizonH > 0 ? runStartMs + horizonH * 3600_000 : null;
+  // OHMRAKEL42 kennt keine Wertstufen, nimmt aber den Max-Ladestand an. Er gilt
+  // deshalb auch dort — in EOS und für DVhubs Stopp am Max-Ladestand
+  // (evMaxStopSocPct), wie bei EOS mit Wertstufen. Andere Fassungen ohne
+  // Wertstufen: weiter 100 %.
+  const maxSupported = valueSupported || ctx?.state?.optimizer?.eos?.flavor === EOS_FLAVOR.OHMRAKEL42;
   const d = deriveEvMinMax({
-    nowMs, refMs: preplan ? arrivalMs : nowMs, trips, maxSocPct: valueSupported ? maxCfg : null,
+    nowMs, refMs: preplan ? arrivalMs : nowMs, trips, maxSocPct: maxSupported ? maxCfg : null,
     socPct: decision?.socPct ?? null, ctrlEndMs, propagate: true,
     chargeW, eta: EV_CHARGE_EFFICIENCY, capacityWh, timeZone,
   });

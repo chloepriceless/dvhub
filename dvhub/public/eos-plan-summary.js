@@ -79,7 +79,7 @@
       const e = num(r[whKey]);
       if (e === null || e <= 0) continue;
       wh += e;
-      const w = e / slotH;
+      const w = e / (slotH * (r.slotFraction || 1)); // angebrochener erster Slot (OHMRAKEL42)
       if (w > peakW) { peakW = w; peakAt = r.ts; }
       if (w < BAND_W) continue;
       slots += 1;
@@ -99,7 +99,7 @@
     if (!(limitW > 0)) return null;
     let slots = 0; let maxW = 0;
     for (const r of rows) {
-      const w = (num(r.gridConsumptionWh) || 0) / slotH;
+      const w = (num(r.gridConsumptionWh) || 0) / (slotH * (r.slotFraction || 1));
       if (w > limitW) { slots += 1; if (w > maxW) maxW = w; }
     }
     return { limitKw: round(limitW / 1000, 3), slots, hours: round(slots * slotH, 2), maxKw: round(maxW / 1000, 3) };
