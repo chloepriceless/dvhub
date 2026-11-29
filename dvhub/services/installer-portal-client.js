@@ -78,7 +78,7 @@ export function buildLicenseInfo(ctx) {
   if (!ls || typeof ls.getState !== 'function') return null;
   let s;
   try { s = ls.getState() || {}; } catch { return null; }
-  const kwp = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * 10) / 10 : null);
+  const kwp = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * 100) / 100 : null);
   return {
     proActive: typeof ls.isProActive === 'function' ? ls.isProActive() === true : false,
     status: String(s.effective_status || s.status || 'none'),

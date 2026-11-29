@@ -446,7 +446,7 @@ function renderCard(list, tpl, pr, openErrors) {
       licEl.hidden = false;
       licEl.className = `ap-license ${lic.proActive ? 'lic-ok' : 'lic-none'}`;
       licEl.textContent = lic.proActive
-        ? `Lizenz: Pro${lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : ''}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 1)} kWp` : ''}`
+        ? `Lizenz: Pro${lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : ''}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 2)} kWp` : ''}`
         : (lic.capacityOk === false
           ? 'Lizenz vorhanden, aber die Anlage ist größer als die Lizenz — Pro-Funktionen gesperrt. Größere Lizenz einspielen.'
           : 'Keine Pro-Lizenz — Status, Support-Tunnel und Updates erst mit Lizenz. Du kannst sie hier einspielen.');
@@ -456,8 +456,8 @@ function renderCard(list, tpl, pr, openErrors) {
     if (sc && !sc.ok) {
       warnEl.hidden = false;
       warnEl.textContent = sc.reason === 'size_exceeds_license'
-        ? `⚠ Angegebene Anlagengröße ${fmtNum(sc.sizeKwp, 1)} kWp ist größer als die Lizenz (bis ${fmtNum(sc.maxKwp, 1)} kWp).`
-        : `⚠ DVhub meldet: die Anlage (${fmtNum(sc.systemKwp, 1)} kWp) ist größer als die Lizenz${sc.maxKwp ? ` (bis ${fmtNum(sc.maxKwp, 1)} kWp)` : ''}.`;
+        ? `⚠ Angegebene Anlagengröße ${fmtNum(sc.sizeKwp, 2)} kWp ist größer als die Lizenz (bis ${fmtNum(sc.maxKwp, 1)} kWp).`
+        : `⚠ DVhub meldet: die Anlage (${fmtNum(sc.systemKwp, 2)} kWp) ist größer als die Lizenz${sc.maxKwp ? ` (bis ${fmtNum(sc.maxKwp, 1)} kWp)` : ''}.`;
     }
 
     const msg = (t) => flash(card, t);

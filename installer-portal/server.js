@@ -590,7 +590,7 @@ async function handleApi(req, res, url) {
   // ── Von der Anlage gemeldete Lizenz / Tagesberichte (nur Zahlen, gekappt) ──
   // null/undefined/'' bleiben null — „unbekannt“ ist nicht 0 (Number(null) === 0).
   const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
-  const kwpOrNull = (v) => (isNum(v) && Number(v) > 0 && Number(v) < 100000 ? Math.round(Number(v) * 10) / 10 : null);
+  const kwpOrNull = (v) => (isNum(v) && Number(v) > 0 && Number(v) < 100000 ? Math.round(Number(v) * 100) / 100 : null);
   const eurOrNull = (v) => (isNum(v) && Math.abs(Number(v)) < 1e7 ? Math.round(Number(v) * 100) / 100 : null);
   const cleanLicense = (l) => (l && typeof l === 'object' ? {
     proActive: l.proActive === true,
@@ -1310,7 +1310,8 @@ async function handleApi(req, res, url) {
     if (!lic) return null;
     if (lic.capacityOk === false) return { ok: false, reason: 'plant_exceeds_license', systemKwp: lic.systemKwp, maxKwp: lic.maxKwp };
     if (!lic.proActive) return null;
-    if (lic.maxKwp && size && size > lic.maxKwp) return { ok: false, reason: 'size_exceeds_license', sizeKwp: size, maxKwp: lic.maxKwp };
+    // Nur die Zahl vor dem Komma zählt (wie dvhub/services/license/kwp-tier.js).
+    if (lic.maxKwp && size && Math.floor(size) > lic.maxKwp) return { ok: false, reason: 'size_exceeds_license', sizeKwp: size, maxKwp: lic.maxKwp };
     return { ok: true, maxKwp: lic.maxKwp };
   }
   function lastDayOf(pr) {
@@ -1354,7 +1355,7 @@ async function handleApi(req, res, url) {
       // später jederzeit über /rename ändern.
       name: String(b.name || '').trim().slice(0, 80) || (ownReplace ? existing.name || null : null),
       customer: String(b.customer || '').trim().slice(0, 80) || (ownReplace ? existing.customer || null : null),
-      sizeKwp: Number.isFinite(Number(b.sizeKwp)) && Number(b.sizeKwp) > 0 ? Math.round(Number(b.sizeKwp) * 10) / 10
+      sizeKwp: Number.isFinite(Number(b.sizeKwp)) && Number(b.sizeKwp) > 0 ? Math.round(Number(b.sizeKwp) * 100) / 100
         : (ownReplace ? existing.sizeKwp || null : null),
       createdAt: nowIso(), requestedAt: null, lastSeenAt: null,
       lastStatus: null, commands: [], results: {},
@@ -1396,7 +1397,7 @@ async function handleApi(req, res, url) {
       if (!cur || cur.acct !== sess.acct) return jsonRes(res, 404, { ok: false, error: 'pairing_nicht_gefunden' });
       if (b.name !== undefined) cur.name = String(b.name || '').trim().slice(0, 80) || null;
       if (b.customer !== undefined) cur.customer = String(b.customer || '').trim().slice(0, 80) || null;
-      if (b.sizeKwp !== undefined) cur.sizeKwp = Number.isFinite(Number(b.sizeKwp)) && Number(b.sizeKwp) > 0 ? Math.round(Number(b.sizeKwp) * 10) / 10 : null;
+      if (b.sizeKwp !== undefined) cur.sizeKwp = Number.isFinite(Number(b.sizeKwp)) && Number(b.sizeKwp) > 0 ? Math.round(Number(b.sizeKwp) * 100) / 100 : null;
       writeJsonFile(PAIRINGS_FILE, fresh);
       return jsonRes(res, 200, { ok: true, pairing: pairingView(cur) });
     }

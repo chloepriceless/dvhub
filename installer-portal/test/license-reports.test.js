@@ -151,3 +151,21 @@ test('Lizenzschlüssel: echte signierte Länge (~530 Zeichen) geht, über 4096 n
   assert.equal(ok.status, 200, ok.text);
   assert.equal((await cmd('license_activate', { key: 'k'.repeat(4097) })).status, 400);
 });
+
+// Christin 2026-11-29: Für die Lizenzstufe zählt nur die Zahl vor dem Komma (wie in DVhub).
+test('Größenprüfung: nur volle kWp zählen, die Eingabe behält zwei Nachkommastellen', async (t) => {
+  const { poll, view, p, cookie } = await pairedAppliance(t, 24.99);
+  const xs = { ...pro30, maxKwp: 24, systemKwp: 24.99 };
+  await poll({ license: xs, status: { soc: 50 } });
+  assert.equal((await view()).sizeKwp, 24.99);
+  assert.equal((await view()).license.systemKwp, 24.99);
+  assert.deepEqual((await view()).sizeCheck, { ok: true, maxKwp: 24 });
+  for (const [sizeKwp, expected] of [
+    [24.2, { ok: true, maxKwp: 24 }],
+    [25, { ok: false, reason: 'size_exceeds_license', sizeKwp: 25, maxKwp: 24 }],
+    [24.96, { ok: true, maxKwp: 24 }]
+  ]) {
+    await p.call(`/api/pairings/${AID}/rename`, { method: 'POST', cookie, body: { sizeKwp } });
+    assert.deepEqual((await view()).sizeCheck, expected, `${sizeKwp} kWp`);
+  }
+});
