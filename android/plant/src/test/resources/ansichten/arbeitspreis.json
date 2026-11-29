@@ -1,0 +1,392 @@
+{
+ "source": "dvhub/history-tariff.js finalizeTariffRow; dvhub/public/history.js renderTariffCard (Formatierer durch Zahl + Einheit ersetzt)",
+ "cases": [
+  {
+   "name": "dynamisch günstiger als Festpreis, ein Viertel geschätzt",
+   "input": {
+    "view": "month",
+    "meta": {
+     "unresolved": {
+      "slotCount": 2
+     }
+    },
+    "rows": [],
+    "kpis": {
+     "importKwh": 4,
+     "userImportPriceWeightKwh": 4,
+     "importPricedCostEur": 1,
+     "userImportPriceWeightedCtKwh": 25,
+     "marketPremiumEur": 12.34,
+     "variableTariffSlotCount": 2,
+     "variablePriceSlotCount": 2,
+     "fixedCompareSources": [],
+     "tariff": {
+      "excludeEstimated": false,
+      "variableSlots": 2,
+      "unpricedSlots": 0,
+      "pricedSlots": 2,
+      "estimatedSlots": 1,
+      "estimatedImportKwh": 1,
+      "estimatedSharePct": 25,
+      "importKwh": 4,
+      "importCostEur": 1,
+      "avgImportCtKwh": 25,
+      "avgSlotCtKwh": 30,
+      "avgSpotWeightedCtKwh": 10,
+      "avgMarkupCtKwh": 15,
+      "house": {
+       "importKwh": 4,
+       "avgCtKwh": 25
+      },
+      "battery": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "fixedCompare": {
+       "slots": 2,
+       "importKwh": 4,
+       "ctKwh": 30,
+       "ctKwhWithP14a": 30,
+       "actualEur": 1,
+       "fixedEur": 1.2,
+       "savingsEur": 0.2,
+       "withoutP14a": null
+      },
+      "p14a": null,
+      "baseFee": {
+       "eur": 0,
+       "days": 0,
+       "missingDays": 0,
+       "variableEur": 0,
+       "variableDays": 0,
+       "variableMissingDays": 0
+      },
+      "variableCostWithFeeEur": null,
+      "allImportKwh": 4,
+      "allImportCostEur": 1,
+      "allCostWithFeeEur": null,
+      "fixedCompareWithFee": null,
+      "compareFeeMissingDays": 0
+     }
+    }
+   },
+   "expected": {
+    "historyTariffAvg": "25 ct",
+    "historyTariffImportCost": "1 EUR",
+    "historyTariffDynAvg": "25 ct",
+    "historyTariffDynTimeAvg": "30 ct",
+    "historyTariffShift": "5 ct günstiger",
+    "historyTariffSavings": "0.2 EUR gespart",
+    "historyTariffFixedCost": "1.2 EUR",
+    "historyTariffActualCost": "1 EUR",
+    "historyTariffCompareText": "Mit Festpreis 30 ct hätte der Netzbezug (4 kWh) 1.2 EUR gekostet → 0.2 EUR gespart."
+   }
+  },
+  {
+   "name": "dynamisch teurer: Ersparnis und Lastverschiebung sind negativ",
+   "input": {
+    "view": "month",
+    "meta": {
+     "unresolved": {
+      "slotCount": 2
+     }
+    },
+    "rows": [],
+    "kpis": {
+     "importKwh": 4,
+     "userImportPriceWeightKwh": 4,
+     "importPricedCostEur": 1.4,
+     "userImportPriceWeightedCtKwh": 35,
+     "marketPremiumEur": 12.34,
+     "variableTariffSlotCount": 2,
+     "variablePriceSlotCount": 2,
+     "fixedCompareSources": [],
+     "tariff": {
+      "excludeEstimated": false,
+      "variableSlots": 2,
+      "unpricedSlots": 0,
+      "pricedSlots": 2,
+      "estimatedSlots": 0,
+      "estimatedImportKwh": 0,
+      "estimatedSharePct": 0,
+      "importKwh": 4,
+      "importCostEur": 1.4,
+      "avgImportCtKwh": 35,
+      "avgSlotCtKwh": 30,
+      "avgSpotWeightedCtKwh": 20,
+      "avgMarkupCtKwh": 15,
+      "house": {
+       "importKwh": 4,
+       "avgCtKwh": 35
+      },
+      "battery": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "fixedCompare": {
+       "slots": 2,
+       "importKwh": 4,
+       "ctKwh": 25,
+       "ctKwhWithP14a": 25,
+       "actualEur": 1.4,
+       "fixedEur": 1,
+       "savingsEur": -0.4,
+       "withoutP14a": null
+      },
+      "p14a": null,
+      "baseFee": {
+       "eur": 0,
+       "days": 0,
+       "missingDays": 0,
+       "variableEur": 0,
+       "variableDays": 0,
+       "variableMissingDays": 0
+      },
+      "variableCostWithFeeEur": null,
+      "allImportKwh": 4,
+      "allImportCostEur": 1.4,
+      "allCostWithFeeEur": null,
+      "fixedCompareWithFee": null,
+      "compareFeeMissingDays": 0
+     }
+    }
+   },
+   "expected": {
+    "historyTariffAvg": "35 ct",
+    "historyTariffImportCost": "1.4 EUR",
+    "historyTariffDynAvg": "35 ct",
+    "historyTariffDynTimeAvg": "30 ct",
+    "historyTariffShift": "5 ct teurer",
+    "historyTariffSavings": "0.4 EUR mehr bezahlt",
+    "historyTariffFixedCost": "1 EUR",
+    "historyTariffActualCost": "1.4 EUR",
+    "historyTariffCompareText": "Mit Festpreis 25 ct hätte der Netzbezug (4 kWh) 1 EUR gekostet → 0.4 EUR mehr bezahlt."
+   }
+  },
+  {
+   "name": "kein Vergleichspreis: keine Ersparnis, nicht 0",
+   "input": {
+    "view": "month",
+    "meta": {
+     "unresolved": {
+      "slotCount": 1
+     }
+    },
+    "rows": [],
+    "kpis": {
+     "importKwh": 2,
+     "userImportPriceWeightKwh": 2,
+     "importPricedCostEur": 0.5,
+     "userImportPriceWeightedCtKwh": 25,
+     "marketPremiumEur": 12.34,
+     "variableTariffSlotCount": 1,
+     "variablePriceSlotCount": 1,
+     "fixedCompareSources": [],
+     "tariff": {
+      "excludeEstimated": false,
+      "variableSlots": 1,
+      "unpricedSlots": 0,
+      "pricedSlots": 1,
+      "estimatedSlots": 0,
+      "estimatedImportKwh": 0,
+      "estimatedSharePct": 0,
+      "importKwh": 2,
+      "importCostEur": 0.5,
+      "avgImportCtKwh": 25,
+      "avgSlotCtKwh": 25,
+      "avgSpotWeightedCtKwh": 8,
+      "avgMarkupCtKwh": 17,
+      "house": {
+       "importKwh": 2,
+       "avgCtKwh": 25
+      },
+      "battery": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "fixedCompare": null,
+      "p14a": null,
+      "baseFee": {
+       "eur": 0,
+       "days": 0,
+       "missingDays": 0,
+       "variableEur": 0,
+       "variableDays": 0,
+       "variableMissingDays": 0
+      },
+      "variableCostWithFeeEur": null,
+      "allImportKwh": 2,
+      "allImportCostEur": 0.5,
+      "allCostWithFeeEur": null,
+      "fixedCompareWithFee": null,
+      "compareFeeMissingDays": 0
+     }
+    }
+   },
+   "expected": {
+    "historyTariffAvg": "25 ct",
+    "historyTariffImportCost": "0.5 EUR",
+    "historyTariffDynAvg": "25 ct",
+    "historyTariffDynTimeAvg": "25 ct",
+    "historyTariffShift": "0 ct",
+    "historyTariffSavings": "-",
+    "historyTariffFixedCost": "-",
+    "historyTariffActualCost": "-",
+    "historyTariffCompareText": "Kein Vergleichspreis: unter Einstellungen → Strompreise einen Vergleichs-Festpreis eintragen."
+   }
+  },
+  {
+   "name": "nur Festtarif im Zeitraum",
+   "input": {
+    "view": "month",
+    "meta": {
+     "unresolved": {
+      "slotCount": 1
+     }
+    },
+    "rows": [],
+    "kpis": {
+     "importKwh": 2,
+     "userImportPriceWeightKwh": 2,
+     "importPricedCostEur": 0.54,
+     "userImportPriceWeightedCtKwh": 26.9,
+     "marketPremiumEur": 12.34,
+     "variableTariffSlotCount": 0,
+     "variablePriceSlotCount": 0,
+     "fixedCompareSources": [],
+     "tariff": {
+      "excludeEstimated": false,
+      "variableSlots": 0,
+      "unpricedSlots": 0,
+      "pricedSlots": 0,
+      "estimatedSlots": 0,
+      "estimatedImportKwh": 0,
+      "estimatedSharePct": null,
+      "importKwh": 0,
+      "importCostEur": 0,
+      "avgImportCtKwh": null,
+      "avgSlotCtKwh": null,
+      "avgSpotWeightedCtKwh": null,
+      "avgMarkupCtKwh": null,
+      "house": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "battery": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "fixedCompare": null,
+      "p14a": null,
+      "baseFee": {
+       "eur": 0,
+       "days": 0,
+       "missingDays": 0,
+       "variableEur": 0,
+       "variableDays": 0,
+       "variableMissingDays": 0
+      },
+      "variableCostWithFeeEur": null,
+      "allImportKwh": 2,
+      "allImportCostEur": 0.54,
+      "allCostWithFeeEur": null,
+      "fixedCompareWithFee": null,
+      "compareFeeMissingDays": 0
+     }
+    }
+   },
+   "expected": {
+    "historyTariffAvg": "26.9 ct",
+    "historyTariffImportCost": "0.54 EUR",
+    "historyTariffDynAvg": "Festtarif",
+    "historyTariffDynTimeAvg": "-",
+    "historyTariffShift": "-",
+    "historyTariffSavings": "Festtarif",
+    "historyTariffFixedCost": "-",
+    "historyTariffActualCost": "-",
+    "historyTariffCompareText": "Im Zeitraum galt nur ein Festtarif – kein Vergleich."
+   }
+  },
+  {
+   "name": "kein Netzbezug: kein Durchschnitt, nicht 0",
+   "input": {
+    "view": "month",
+    "meta": {
+     "unresolved": {
+      "slotCount": 1
+     }
+    },
+    "rows": [],
+    "kpis": {
+     "importKwh": 0,
+     "userImportPriceWeightKwh": 0,
+     "importPricedCostEur": 0,
+     "userImportPriceWeightedCtKwh": null,
+     "marketPremiumEur": 12.34,
+     "variableTariffSlotCount": 1,
+     "variablePriceSlotCount": 1,
+     "fixedCompareSources": [],
+     "tariff": {
+      "excludeEstimated": false,
+      "variableSlots": 1,
+      "unpricedSlots": 0,
+      "pricedSlots": 1,
+      "estimatedSlots": 0,
+      "estimatedImportKwh": 0,
+      "estimatedSharePct": null,
+      "importKwh": 0,
+      "importCostEur": 0,
+      "avgImportCtKwh": null,
+      "avgSlotCtKwh": 25,
+      "avgSpotWeightedCtKwh": null,
+      "avgMarkupCtKwh": null,
+      "house": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "battery": {
+       "importKwh": 0,
+       "avgCtKwh": null
+      },
+      "fixedCompare": {
+       "slots": 1,
+       "importKwh": 0,
+       "ctKwh": null,
+       "ctKwhWithP14a": null,
+       "actualEur": 0,
+       "fixedEur": 0,
+       "savingsEur": 0,
+       "withoutP14a": null
+      },
+      "p14a": null,
+      "baseFee": {
+       "eur": 0,
+       "days": 0,
+       "missingDays": 0,
+       "variableEur": 0,
+       "variableDays": 0,
+       "variableMissingDays": 0
+      },
+      "variableCostWithFeeEur": null,
+      "allImportKwh": 0,
+      "allImportCostEur": 0,
+      "allCostWithFeeEur": null,
+      "fixedCompareWithFee": null,
+      "compareFeeMissingDays": 0
+     }
+    }
+   },
+   "expected": {
+    "historyTariffAvg": "-",
+    "historyTariffImportCost": "0 EUR",
+    "historyTariffDynAvg": "-",
+    "historyTariffDynTimeAvg": "25 ct",
+    "historyTariffShift": "-",
+    "historyTariffSavings": "0 EUR",
+    "historyTariffFixedCost": "0 EUR",
+    "historyTariffActualCost": "0 EUR",
+    "historyTariffCompareText": "Kein Netzbezug im dynamischen Tarif – nichts zu vergleichen."
+   }
+  }
+ ]
+}

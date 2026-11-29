@@ -1,0 +1,221 @@
+{
+ "source": "dvhub/public/leitstand-charts.js eosPlanSeries",
+ "cases": [
+  {
+   "name": "15 Minuten: fehlende Werte sind Lücken, 0 bleibt 0",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "available": true,
+    "reason": null,
+    "output": {
+     "slotMinutes": 15,
+     "generatedAt": "2026-11-29T12:58:00.000Z",
+     "rows": [
+      {
+       "ts_utc": "2026-11-29T13:00:00.000Z",
+       "socPct": 40,
+       "pvWh": 500,
+       "loadWh": 250,
+       "gridFeedinWh": 0,
+       "gridConsumptionWh": 1000,
+       "priceCtKwh": 24.5
+      },
+      {
+       "ts_utc": "2026-11-29T13:15:00.000Z",
+       "socPct": null,
+       "pvWh": null,
+       "loadWh": 125,
+       "gridFeedinWh": null,
+       "gridConsumptionWh": null,
+       "priceCtKwh": -1.5
+      },
+      {
+       "ts_utc": "2026-11-29T13:30:00.000Z",
+       "socPct": 42,
+       "pvWh": 100,
+       "loadWh": 125,
+       "gridFeedinWh": 50,
+       "gridConsumptionWh": 0,
+       "priceCtKwh": null
+      }
+     ]
+    },
+    "plan": {
+     "fetchedAt": "2026-11-29T13:00:00.000Z",
+     "current": true
+    },
+    "control": null
+   },
+   "expected": {
+    "soc": [
+     {
+      "x": 1795957200000,
+      "y": 40
+     },
+     {
+      "x": 1795958100000,
+      "y": null
+     },
+     {
+      "x": 1795959000000,
+      "y": 42
+     }
+    ],
+    "pv": [
+     {
+      "x": 1795957200000,
+      "y": 2
+     },
+     {
+      "x": 1795958100000,
+      "y": null
+     },
+     {
+      "x": 1795959000000,
+      "y": 0.4
+     }
+    ],
+    "feed": [
+     {
+      "x": 1795957200000,
+      "y": 0
+     },
+     {
+      "x": 1795958100000,
+      "y": null
+     },
+     {
+      "x": 1795959000000,
+      "y": 0.2
+     }
+    ],
+    "import": [
+     {
+      "x": 1795957200000,
+      "y": 4
+     },
+     {
+      "x": 1795958100000,
+      "y": null
+     },
+     {
+      "x": 1795959000000,
+      "y": 0
+     }
+    ],
+    "load": [
+     {
+      "x": 1795957200000,
+      "y": 1
+     },
+     {
+      "x": 1795958100000,
+      "y": 0.5
+     },
+     {
+      "x": 1795959000000,
+      "y": 0.5
+     }
+    ],
+    "estimatedFrom": null
+   }
+  },
+  {
+   "name": "60 Minuten, ab 14 Uhr UTC geschätzte Preise, EOS rechnet neu",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "available": true,
+    "reason": null,
+    "output": {
+     "slotMinutes": 60,
+     "generatedAt": "2026-11-29T12:58:00.000Z",
+     "rows": [
+      {
+       "ts_utc": "2026-11-29T13:00:00.000Z",
+       "socPct": 40,
+       "pvWh": 1200,
+       "loadWh": 800,
+       "gridFeedinWh": 400,
+       "gridConsumptionWh": 0,
+       "priceCtKwh": 20
+      },
+      {
+       "ts_utc": "2026-11-29T14:00:00.000Z",
+       "socPct": 38,
+       "pvWh": 0,
+       "loadWh": 900,
+       "gridFeedinWh": 0,
+       "gridConsumptionWh": 900,
+       "priceCtKwh": 22,
+       "priceEstimated": true,
+       "priceSource": "residual_load"
+      }
+     ]
+    },
+    "plan": {
+     "fetchedAt": "2026-11-29T13:00:00.000Z",
+     "current": false
+    },
+    "control": {
+     "reason": "price_forecast",
+     "estimatedFrom": "2026-11-29T14:00:00.000Z"
+    }
+   },
+   "expected": {
+    "soc": [
+     {
+      "x": 1795957200000,
+      "y": 40
+     },
+     {
+      "x": 1795960800000,
+      "y": 38
+     }
+    ],
+    "pv": [
+     {
+      "x": 1795957200000,
+      "y": 1.2
+     },
+     {
+      "x": 1795960800000,
+      "y": 0
+     }
+    ],
+    "feed": [
+     {
+      "x": 1795957200000,
+      "y": 0.4
+     },
+     {
+      "x": 1795960800000,
+      "y": 0
+     }
+    ],
+    "import": [
+     {
+      "x": 1795957200000,
+      "y": 0
+     },
+     {
+      "x": 1795960800000,
+      "y": 0.9
+     }
+    ],
+    "load": [
+     {
+      "x": 1795957200000,
+      "y": 0.8
+     },
+     {
+      "x": 1795960800000,
+      "y": 0.9
+     }
+    ],
+    "estimatedFrom": "2026-11-29T14:00:00.000Z"
+   }
+  }
+ ]
+}
