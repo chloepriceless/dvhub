@@ -17,6 +17,7 @@ const DEFAULT_FETCH_COOLDOWN_MS = 6 * 3600_000;
 const OFFICIAL_STATUS = 'official';
 
 import { outboundFetch } from './services/outbound-fetch.js';
+import { solarMarketValueOrNull } from './util.js';
 
 function localizedNames(field) {
   const values = Array.isArray(field) ? field : [field];
@@ -47,8 +48,8 @@ function monthlyMap(year, series) {
     : data.map((_, index) => index + 1);
   return months.reduce((out, monthValue, index) => {
     const month = Number(monthValue);
-    const ctKwh = Number(data[index]);
-    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isFinite(ctKwh)) return out;
+    const ctKwh = solarMarketValueOrNull(data[index]); // noch nicht veröffentlicht: null, nicht 0
+    if (!Number.isInteger(month) || month < 1 || month > 12 || ctKwh === null) return out;
     out[`${year}-${String(month).padStart(2, '0')}`] = ctKwh;
     return out;
   }, {});
@@ -66,8 +67,8 @@ function annualMap(series, requestedYear) {
     : data.map((_, index) => latestCompleteYear - data.length + index + 1);
   return years.reduce((out, yearValue, index) => {
     const year = Number(yearValue);
-    const ctKwh = Number(data[index]);
-    if (!Number.isInteger(year) || !Number.isFinite(ctKwh)) return out;
+    const ctKwh = solarMarketValueOrNull(data[index]);
+    if (!Number.isInteger(year) || ctKwh === null) return out;
     out[year] = ctKwh;
     return out;
   }, {});
@@ -160,8 +161,8 @@ export async function fetchCentralSolarMarketValues({ year, baseUrl, fetchImpl =
   const monthlyCtKwhByMonth = {};
   const monthlySourceByMonth = {};
   for (const [key, value] of Object.entries(body?.monthlyCtKwhByMonth || {})) {
-    const ct = Number(value);
-    if (!/^\d{4}-\d{2}$/.test(key) || !Number.isFinite(ct)) continue;
+    const ct = solarMarketValueOrNull(value);
+    if (!/^\d{4}-\d{2}$/.test(key) || ct === null) continue;
     monthlyCtKwhByMonth[key] = ct;
     monthlySourceByMonth[key] = 'netztransparenz';
   }
@@ -170,12 +171,11 @@ export async function fetchCentralSolarMarketValues({ year, baseUrl, fetchImpl =
     const ct = Number(value);
     if (Number.isInteger(Number(key)) && Number.isFinite(ct) && ct > 0) annualCtKwhByYear[Number(key)] = ct;
   }
-  const running = Number(body?.runningAnnualCtKwh);
   return {
     monthlyCtKwhByMonth,
     monthlySourceByMonth,
     annualCtKwhByYear,
-    runningAnnualCtKwh: body?.runningAnnualCtKwh != null && Number.isFinite(running) ? running : null,
+    runningAnnualCtKwh: solarMarketValueOrNull(body?.runningAnnualCtKwh),
     official: Object.keys(monthlyCtKwhByMonth).length > 0
   };
 }
@@ -235,12 +235,15 @@ async function persistSummary(summary, marketValueStore) {
       source: summary?.monthlySourceByMonth?.[key] || 'energy_charts'
     });
   }
-  // Laufender Jahreswert von dvhub.online (scope 'running', key = Jahr).
-  if (summary?.year != null && Number.isFinite(Number(summary?.runningAnnualCtKwh))) {
+  // Laufender Jahreswert von dvhub.online (scope 'running', key = Jahr). Die direkten
+  // Quellen haben keinen (null) — dann bleibt der letzte Wert stehen. Bis M34 schrieb
+  // Number(null) hier eine 0, auch über einen richtigen Wert.
+  const running = solarMarketValueOrNull(summary?.runningAnnualCtKwh);
+  if (summary?.year != null && running !== null) {
     await marketValueStore.upsertSolarMarketValue({
       scope: 'running',
       key: String(summary.year),
-      ctKwh: Number(summary.runningAnnualCtKwh),
+      ctKwh: running,
       source: 'dvhub_online'
     });
   }
@@ -384,7 +387,9 @@ export function createEnergyChartsMarketValueService({
           error: null,
           cooldownUntil: null
         });
-        return { ok: true, summary };
+        // Kein laufender Jahreswert aus den direkten Quellen: der gespeicherte gilt weiter.
+        const runningAnnualCtKwh = summary.runningAnnualCtKwh ?? persisted?.summary?.runningAnnualCtKwh ?? null;
+        return { ok: true, summary: { ...summary, runningAnnualCtKwh } };
       }).catch(async (error) => {
         await marketValueStore?.markSolarMarketValueAttempt?.({
           year: numericYear,

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 // Sweep package 6: shared 2-decimal rounding helper (was a byte-identical local roundKwh).
 import { round2 } from './server-utils.js';
+import { summarizeSolarMarketValueRows } from './util.js';
 import { resolutionFilterLimit } from './runtime-performance.js';
 import { expandHourlyPriceRows, PRICE_COVERAGE_PAD_MS, sampleEnergyBySlot, vrmNextSampleStartLookup } from './telemetry-runtime.js';
 // Historie: eigene Messwerte zuerst, VRM füllt auf (Christin 05.11.2026, „B“).
@@ -1210,20 +1211,7 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
       const yearPrefix = `${numericYear}-`;
       const nextYearPrefix = `${numericYear + 1}-`;
       const rows = listSolarMarketValuesForYearStmt.all(yearPrefix, nextYearPrefix, numericYear, String(numericYear));
-      const summary = {
-        monthlyCtKwhByMonth: {},
-        annualCtKwhByYear: {}
-      };
-      for (const row of rows) {
-        const entry = mapSolarMarketValueRow(row);
-        if (entry.scope === 'monthly') {
-          summary.monthlyCtKwhByMonth[entry.key] = entry.ctKwh;
-        } else if (entry.scope === 'annual') {
-          summary.annualCtKwhByYear[entry.key] = entry.ctKwh;
-        } else if (entry.scope === 'running') {
-          summary.runningAnnualCtKwh = entry.ctKwh;
-        }
-      }
+      const summary = summarizeSolarMarketValueRows(rows.map((row) => mapSolarMarketValueRow(row)));
       const attempt = mapSolarMarketValueAttemptRow(getSolarMarketValueAttemptStmt.get(numericYear));
       const monthlyKeys = Object.keys(summary.monthlyCtKwhByMonth);
       const annualKeys = Object.keys(summary.annualCtKwhByYear);

@@ -680,6 +680,26 @@ test('premium ON: auto AW from BNetzA summary (no override) + MW → premium app
   } finally { await mock.close(); }
 });
 
+// M34 C4: Number(null) ist 0. Ein Vorjahreswert null ergab sonst den ganzen AW als Aufschlag,
+// ein fehlender AW galt als bekannt (0 ct) und wurde nicht protokolliert.
+for (const [name, extra] of [
+  ['Vorjahreswert null', { overrideAw: 7, mwByYear: { [LAST_YEAR]: null } }],
+  ['Vorjahreswert leer', { overrideAw: 7, mwByYear: { [LAST_YEAR]: '' } }],
+  ['AW null (BNetzA-Monat fehlt)', { mwByYear: { [LAST_YEAR]: 6 }, pvPlants: [{ kwp: 10, commissionedAt: '2019-05-01' }], applicableSummary: { updatedAt: 'x', getApplicableValueCtKwh: () => null } }],
+]) {
+  test(`premium ON, ${name}: kein Aufschlag, Grund im Protokoll`, async () => {
+    const mock = await createMockEos(okHandler);
+    try {
+      const log = [];
+      await createEosForecastBridge(premiumCtx(mock, { gate: true, ...extra, onLog: (event, data) => log.push([event, data]) })).push();
+      closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+      const skip = log.find(([event]) => event === 'eos_feedin_premium_skip');
+      assert.ok(skip, 'Überspringen protokolliert');
+      assert.ok(skip[1].aw === null || skip[1].mw === null, JSON.stringify(skip[1]));
+    } finally { await mock.close(); }
+  });
+}
+
 // prod 2026-09-23 01:51: EOS 0.4 brach jeden Lauf ab, weil Day-Ahead nachts
 // nur bis Mitternacht reicht, der Steuerzeitraum aber fest 24 h war.
 describe('Steuerzeitraum = Preisabdeckung (EOS 0.4)', () => {

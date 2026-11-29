@@ -29,6 +29,7 @@ import { getEegNegativePriceRule, getFeedInCompensationCtKwh, isNegativePriceSlo
 import { vollastViertelstunden, extensionFromVollast } from './eeg-extension.js';
 // Sweep package 6: shared 2-decimal rounding helper (was a local round2 duplicate).
 import { round2 } from './server-utils.js';
+import { finiteOrNull } from './util.js';
 // WS3 (2026-05-30): PVGIS-derived monthly expected production (real array
 // geometry) replaces the crude static monthly-distribution estimate.
 import { readCachedPvgisMonthly } from './pvgis-expected-production.js';
@@ -984,64 +985,74 @@ function applySolarMarketValues({ rows, view, date, kpis, meta, solarMarketValue
   };
 }
 
+/**
+ * Nach kWp gewichteter anzulegender Wert (AW). Fehlt er, nennt status den Grund, der Wert bleibt null
+ * und wird nie 0 (M34, C4):
+ *   ok | override (AW von Hand) | commissioning_missing (keine PV-Anlage) | size_missing (keine kWp) |
+ *   aw_data_missing (noch keine BNetzA-Werte) | aw_month_missing (Monate in missingMonths)
+ */
 export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSummary, applicableValueOverrideCtKwh = null }) {
   const plants = Array.isArray(pvPlants) ? pvPlants : [];
+  const unresolved = (status, resolvedPlantCount = 0, missingMonths = []) => ({
+    weightedApplicableValueCtKwh: null,
+    configuredPlantCount: plants.length,
+    resolvedPlantCount,
+    status,
+    missingMonths
+  });
   const overrideValue = Number(applicableValueOverrideCtKwh);
   if (Number.isFinite(overrideValue) && overrideValue > 0) {
     return {
       weightedApplicableValueCtKwh: round2(overrideValue),
       configuredPlantCount: plants.length,
-      resolvedPlantCount: plants.length
+      resolvedPlantCount: plants.length,
+      status: 'override',
+      missingMonths: []
     };
   }
   const applicableValueCtKwhByMonth = applicableValueSummary?.applicableValueCtKwhByMonth || {};
   const applicableValueLookup = typeof applicableValueSummary?.getApplicableValueCtKwh === 'function'
     ? applicableValueSummary.getApplicableValueCtKwh
     : ({ commissionedAt }) => applicableValueCtKwhByMonth[String(commissionedAt || '').slice(0, 7)];
-  if (!plants.length) {
-    return {
-      weightedApplicableValueCtKwh: null,
-      configuredPlantCount: 0,
-      resolvedPlantCount: 0
-    };
-  }
+  if (!plants.length) return unresolved('commissioning_missing');
 
   let totalKwp = 0;
   let weightedApplicableValueCt = 0;
   let resolvedPlantCount = 0;
+  const missingMonths = new Set();
 
   for (const plant of plants) {
     const kwp = Number(plant?.kwp);
     const commissionedAt = typeof plant?.commissionedAt === 'string' ? plant.commissionedAt : '';
-    const applicableValueCtKwh = Number(applicableValueLookup({
+    if (!Number.isFinite(kwp) || kwp <= 0) continue;
+    // Fehlt der Monat, kommt null: Number(null) wäre ein AW von 0 ct.
+    const applicableValueCtKwh = finiteOrNull(applicableValueLookup({
       commissionedAt,
       kwp
     }));
-    if (!Number.isFinite(kwp) || kwp <= 0) continue;
-    if (!Number.isFinite(applicableValueCtKwh)) {
-      return {
-        weightedApplicableValueCtKwh: null,
-        configuredPlantCount: plants.length,
-        resolvedPlantCount
-      };
-    }
     totalKwp += kwp;
+    if (applicableValueCtKwh === null) {
+      missingMonths.add(commissionedAt.slice(0, 7));
+      continue;
+    }
     weightedApplicableValueCt += kwp * applicableValueCtKwh;
     resolvedPlantCount += 1;
   }
 
-  if (totalKwp <= 0) {
-    return {
-      weightedApplicableValueCtKwh: null,
-      configuredPlantCount: plants.length,
-      resolvedPlantCount
-    };
+  if (totalKwp <= 0) return unresolved('size_missing');
+  if (missingMonths.size > 0) {
+    const hasData = applicableValueSummary?.updatedAt || Object.keys(applicableValueCtKwhByMonth).length > 0;
+    return hasData
+      ? unresolved('aw_month_missing', resolvedPlantCount, [...missingMonths].sort())
+      : unresolved('aw_data_missing', resolvedPlantCount);
   }
 
   return {
     weightedApplicableValueCtKwh: round2(weightedApplicableValueCt / totalKwp),
     configuredPlantCount: plants.length,
-    resolvedPlantCount
+    resolvedPlantCount,
+    status: 'ok',
+    missingMonths: []
   };
 }
 
@@ -1736,6 +1747,12 @@ export function createHistoryRuntime({
       applicableValueOverrideCtKwh: pricingConfig?.applicableValueOverrideCtKwh
     });
     const weightedApplicableValueCtKwh = weightedApplicableValue.weightedApplicableValueCtKwh;
+    // Ein AW von Hand ersetzt nur die Teileinspeisung — der Grund für die
+    // Volleinspeisung kommt weiter aus PV-Anlagen und BNetzA-Werten.
+    const automaticApplicableValue = summarizeWeightedApplicableValue({
+      pvPlants: pricingConfig?.pvPlants,
+      applicableValueSummary
+    });
 
     // Compute weighted AW for Volleinspeisung (full feed) using feedType='full'
     // For pre-EEG 2023 plants, getApplicableValueCtKwh returns null for feedType='full'
@@ -3028,7 +3045,14 @@ export function createHistoryRuntime({
       } : {}),
       meta: {
         ...periodPremiumApplied.meta,
-        sourceSummary
+        sourceSummary,
+        // Warum AW bzw. Volleinspeisung fehlen (Anzeige statt „0,00 €“, M34).
+        applicableValue: {
+          status: weightedApplicableValue.status,
+          missingMonths: weightedApplicableValue.missingMonths,
+          fullFeedStatus: awFullCtKwh != null ? 'ok' : automaticApplicableValue.status,
+          fullFeedMissingMonths: awFullCtKwh != null ? [] : automaticApplicableValue.missingMonths
+        }
       }
     };
   }

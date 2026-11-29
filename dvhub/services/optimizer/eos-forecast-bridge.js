@@ -51,6 +51,7 @@ import { planningSocPct } from '../multi-gx/planning.js';
 // Wertgrundlage des E-Autos. Weiter geschätzt wird nichts.
 import { fillPriceSlotsFromOutlook, realPriceCoverage, SLOT_MS as PRICE_SLOT_MS } from './price-outlook.js';
 import { requestHostname } from '../host-address.js';
+import { finiteOrNull, solarMarketValueOrNull } from '../../util.js';
 import { eosRemoteActive, REMOTE_EOS_PREDICTION_HOURS } from './eos-remote.js';
 // Fristen für den Steuerzeitraum „automatisch“ (05.11.2026): Abfahrt des
 // Autos, Fensterende planbarer Geräte — wie eos-config-sync sie EOS schickt.
@@ -943,8 +944,7 @@ export function createEosForecastBridge(ctx) {
       applicableValueSummary: summary,
       applicableValueOverrideCtKwh: uep.applicableValueOverrideCtKwh,
     });
-    const aw = Number(r?.weightedApplicableValueCtKwh);
-    return Number.isFinite(aw) ? aw : null;
+    return finiteOrNull(r?.weightedApplicableValueCtKwh);
   }
 
   /**
@@ -964,8 +964,7 @@ export function createEosForecastBridge(ctx) {
     } catch {
       return null;
     }
-    const mw = Number(summary?.annualCtKwhByYear?.[lastYear]);
-    return Number.isFinite(mw) ? mw : null;
+    return solarMarketValueOrNull(summary?.annualCtKwhByYear?.[lastYear]);
   }
 
   /**
