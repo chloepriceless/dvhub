@@ -14,6 +14,7 @@ import { createEosForecastBridge } from '../services/optimizer/eos-forecast-brid
 import { createEosAdapter } from '../services/optimizer/eos-adapter.js';
 import { createEosRunTrigger } from '../services/optimizer/eos-run-trigger.js';
 import { buildEvPlan } from '../services/optimizer/eos-evcc-bridge.js';
+import { loadSchedulableDevices } from '../services/devices/schedulable.js';
 import { createOptimizerService } from '../services/optimizer/index.js';
 import { detectEosCapabilities, EOS_FLAVOR } from '../services/optimizer/eos-capabilities.js';
 import { curveValueAt, ohmNotice, ohmPlanRejection, verifyOhmConfig } from '../services/optimizer/eos-ohmrakel.js';
@@ -37,10 +38,13 @@ const freshConfig = () => ({
     max_batteries: null, max_inverters: null, max_electric_vehicles: null, max_home_appliances: null,
     grid_connection: { import_limit_w: null, export_limit_w: null, import_limit_penalty_eur_per_kwh: 10 },
   },
-  general: { timezone_override: null }, ems: { mode: 'DISABLED', interval: 300, notify_url: null },
+  general: { timezone_override: null, latitude: null, longitude: null }, ems: { mode: 'DISABLED', interval: 300, notify_url: null },
   prediction: { hours: 48 }, elecprice: { provider: null }, load: { provider: null }, pvforecast: { provider: null },
   measurement: { historic_hours: 100 }, database: { autosave_interval_sec: 10 },
 });
+// Wie d3745ea0: Zeitpunkte kommen in Ortszeit ohne Millisekunden zurück.
+const localTimes = (dev) => Object.fromEntries(Object.entries(dev).map(([k, v]) => [k, k.endsWith('_datetime') && typeof v === 'string'
+  ? new Date(Date.parse(v) + 3600_000).toISOString().replace(/\.\d+Z$/, '+01:00') : v]));
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 const STORAGE_KEYS = ['device_id', 'battery_profile', 'profile_adjustment', 'levelized_cost_of_storage_amt_kwh', 'min_charge_power_w',
   'charge_rates', 'grid_export_rates', 'pv_charge_switchable', 'adapter_supports_discharge_limit', 'min_soc_percentage',
@@ -95,9 +99,12 @@ async function createOhm({ evFields = [] } = {}) {
     if (keys[0] === 'devices' && (last === 'batteries' || last === 'electric_vehicles')) {
       if (Array.isArray(v)) return false;
       v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, {
-        ...pick(d, STORAGE_KEYS), // Rest still verworfen
-        ...Object.fromEntries(ohm.evFields.map((k) => [k, d[k] ?? null])),
+        ...localTimes(pick(d, STORAGE_KEYS)), // Rest still verworfen
+        ...localTimes(Object.fromEntries(ohm.evFields.map((k) => [k, d[k] ?? null]))),
       }]));
+    } else if (path === 'devices/home_appliances') {
+      if (Object.values(v).some((d) => !Number.isInteger(d.consumption_wh))) return false;
+      v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, { deadline_datetime: null, earliest_start_datetime: null, ...localTimes(d) }]));
     } else if (path === 'devices/inverters') {
       v = Object.fromEntries(Object.entries(v).map(([id, d]) => [id, pick(d, INVERTER_KEYS)]));
     }
@@ -1588,6 +1595,80 @@ describe('OHMRAKEL42: alle Planungswerte und ganze Profile zurücklesen (Codex 1
     assert.match(res.error, /horizon_hours/);
     assert.equal((await pull(t)).solution, null);
   });
+});
+
+describe('OHMRAKEL42: planbare Haushaltsgeräte (Codex d88eb01b)', () => {
+  const device = (id, plan) => ({
+    id, name: id, schedulable: true, kind: 'deferrable', enabled: true, plan, endpoint: { type: 'mqtt_expose' },
+  });
+  const devices = [
+    device('spuel-1', { energyWh: 1200, durationH: 1.5, earliestStart: '08:00', deadline: '18:00' }),
+    device('wasch', { energyWh: 900.4, durationH: 2, deadline: '22:30' }),
+    device('ohne-zeit', { energyWh: 0.3, durationH: 1 }),
+  ];
+
+  it('Zeitfenster in anderer Zeitzone zurück und Verbrauch mit Nachkommastellen: der Lauf geht', async () => {
+    assert.equal(loadSchedulableDevices({ devices }).devices.length, devices.length, 'DVhub lässt diese Werte zu');
+    ohm = await createOhm();
+    const t = setup(ohm, {}, { devices });
+    const res = await t.sync.sync();
+    assert.equal(res.ok, true, JSON.stringify(res.errors));
+    assert.deepEqual(ohm.rejected, []);
+    const got = ohm.cfg.devices.home_appliances;
+    assert.deepEqual(Object.values(got).map((d) => d.consumption_wh), [1200, 900, 1]);
+    assert.match(got.appl_spuel_1.deadline_datetime, /\+01:00$/);
+    const run = await t.trigger.trigger('test');
+    assert.equal(run.ok, true, JSON.stringify(run));
+  });
+
+  it('anderer, fehlender oder ungültiger Zeitpunkt: kein Lauf, mit Feldname', async () => {
+    ohm = await createOhm();
+    const t = setup(ohm, {}, { devices });
+    await t.sync.sync();
+    assert.equal((await t.trigger.trigger('test')).ok, true);
+    for (const key of ['deadline_datetime', 'earliest_start_datetime']) {
+      for (const bad of [null, undefined, 'NaN', '', new Date(Date.now() + 60_000).toISOString()]) {
+        ohm.tamperConfig = (c) => { const d = c.devices.home_appliances.appl_spuel_1; if (bad === undefined) delete d[key]; else d[key] = bad; };
+        const res = await t.trigger.trigger('test');
+        assert.ok(res.skipped?.includes(`devices.home_appliances.appl_spuel_1.${key}`), `${key} = ${bad}: ${JSON.stringify(res)}`);
+      }
+    }
+  });
+});
+
+describe('OHMRAKEL42: Knopf mit gemerkter GENETIC-Fassung hört nach der ersten angenommenen Anfrage auf', () => {
+  const site = { schedule: { timezone: 'Europe/Berlin', smallMarketAutomation: { batteryCapacityKwh: 77, location: { latitude: 50, longitude: 10 } } } };
+  for (const [name, top, first] of [['mit Standort', site, 'general/latitude'], ['ohne Standort', {}, 'devices/max_batteries']]) {
+    for (const unclear of [false, true]) {
+      it(`${name}, ${unclear ? 'nicht eindeutiges EOS' : 'OHMRAKEL42'}: nur ${first} in alter Form`, async () => {
+        ohm = await createOhm();
+        const t = setup(ohm, { eosOptimizeEv: true }, top, { plugged: true, socPct: 40 });
+        if (unclear) delete ohm.cfg.optimization.search;
+        t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+        const before = structuredClone(ohm.cfg);
+        const c = mockCtx({ raw: t.cfg, extra: { eosConfigSync: t.sync } });
+        c.state.optimizer = t.state.optimizer;
+        t.ctx.state = c.state;
+        const res = await call(c, '/api/eos/sync-from-dvhub', { method: 'POST', body: {} });
+        const accepted = ohm.puts.map((p) => p.section).filter((x) => !ohm.rejected.includes(x));
+        assert.equal(accepted[0], first);
+        assert.ok(ohm.rejected.every((x) => x === 'devices/batteries'), JSON.stringify(ohm.rejected));
+        assert.ok(ohm.puts.every((p) => p.section !== 'ems/mode' || p.body === 'DISABLED'));
+        if (unclear) {
+          assert.equal(res.status, 409);
+          assert.deepEqual(accepted, [first], 'danach keine Anfrage mehr');
+          const after = structuredClone(ohm.cfg);
+          if (first === 'general/latitude') after.general.latitude = before.general.latitude; else after.devices.max_batteries = before.devices.max_batteries;
+          assert.deepEqual(after, before, 'sonst ist nichts verändert');
+        } else {
+          // Danach nur noch die Übersetzung (Profile zuerst), nie wieder die alte Form.
+          assert.equal(accepted[1], 'profile/battery/dvhub-battery');
+          assert.deepEqual(ohm.puts.filter((p) => /genetic|algorithm/.test(p.section)), []);
+          assert.equal(ohm.cfg.devices.batteries.battery1.battery_profile, 'dvhub-battery');
+        }
+      });
+    }
+  }
 });
 
 describe('OHMRAKEL42: als Beta erkennbar', () => {

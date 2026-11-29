@@ -36,7 +36,7 @@ import http from 'node:http';
 
 import { createEosCapabilityProbe, EOS_FLAVOR, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
 import {
-  buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmLimitations, ohmProfileTasks, verifyOhmProfile,
+  buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmHomeAppliances, ohmLimitations, ohmProfileTasks, verifyOhmProfile,
   ohmVehicleBody, OHM_NATIVE_SOLUTION_PATH, verifyOhmConfig, verifyOhmSolution,
 } from './eos-ohmrakel.js';
 import { configuredMaxSocPct, resolveEvTargets } from './ev-targets.js';
@@ -784,7 +784,7 @@ export function createEosConfigSync(ctx) {
         const applianceIdMap = built.idMap;
         homeApplianceTasks = [
           { section: 'devices/max_home_appliances', body: built.appliances.length },
-          { section: 'devices/home_appliances', body: asDevices(built.appliances) },
+          { section: 'devices/home_appliances', body: isOhm ? ohmHomeAppliances(asDevices(built.appliances)) : asDevices(built.appliances) },
         ];
         if (state) { state.optimizer = state.optimizer || {}; state.optimizer.eosApplianceIdMap = applianceIdMap; }
       } else {

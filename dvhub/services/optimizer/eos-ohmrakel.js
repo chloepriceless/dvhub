@@ -227,6 +227,16 @@ export function ohmVehicleBody(ev) {
   return { [ev.device_id]: body };
 }
 
+/**
+ * Planbare Haushaltsgeräte: OHM nimmt beim Verbrauch nur ganze Wh an und lehnt
+ * sonst alle Geräte ab (HTTP 400). DVhub erlaubt Nachkommastellen.
+ */
+export function ohmHomeAppliances(map) {
+  return Object.fromEntries(Object.entries(map).map(([id, dev]) => [id, {
+    ...dev, consumption_wh: Math.max(1, Math.round(dev.consumption_wh)),
+  }]));
+}
+
 /** Raster, Restwert, Strafen: bei OHM direkt unter `optimization`. */
 export function buildOhmOptimizationTasks({ intervalSec, tailHours }) {
   return [
@@ -251,7 +261,8 @@ export function eosHorizonPath(state, key) {
 // Gesendete Werte, mit denen OHM plant. Nicht dabei: Speicherfristen, Takt und
 // Meldeadresse (measurement/historic_hours, database/*, ems/interval, ems/notify_url).
 const PLANNING_SECTION = /^(optimization|feedintariff|elecprice|load|pvforecast)\/|^devices\/(grid_connection\/|max_)|^ems\/mode$|^general\/timezone_override$/;
-const INSTANT_KEYS = ['min_soc_deadline_datetime', EOS_EV_CHARGE_START_FIELD];
+// OHM gibt Zeitpunkte in seiner Zeitzone zurück: als Zeitpunkt vergleichen, nicht als Text.
+const isInstantKey = (key) => key.endsWith('_datetime');
 
 /**
  * Was OHM nach dem Abgleich melden muss: jeder gesendete Gerätewert und jeder
@@ -268,7 +279,7 @@ export function buildOhmExpectation(tasks) {
     for (const [key, value] of Object.entries(dev)) {
       if (value === undefined) continue; // geht nicht mit
       if (key === 'profile_adjustment') sent(`${path}.${key}`, value);
-      else add(`${path}.${key}`, INSTANT_KEYS.includes(key) ? { instant: value } : value);
+      else add(`${path}.${key}`, isInstantKey(key) ? { instant: value } : value);
     }
   };
   const ids = (group) => {
