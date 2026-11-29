@@ -354,7 +354,7 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/family/presence` | LAN·dashboard, *Pro* | Anwesenheit (Bildschirmschoner wecken) |
 | POST | `/api/family/presence` | Token, *Pro* | Anwesenheit melden (Webhook aus HA/Loxone) |
 | POST | `/api/family/settings` | Token, *Pro* | Bildschirmschoner-Einstellungen |
-| POST | `/api/family/evcc/mode` | Token, *Pro* | evcc-Lademodus `{ loadpoint, mode: off \| pv \| minpv \| now }` |
+| POST | `/api/family/evcc/mode` | Token, *Pro* | Lademodus `{ loadpoint, mode: off \| pv \| minpv \| now }`. Mit Leistungsgrenze: `limited`/`limitW` (begrenzt), `deferred` (gilt nach der Grenze) oder 409 `power_limit_active`; kurz nach dem Start 409 `limits_unknown` (jeweils mit `message`) |
 | POST | `/api/family/device-output` | Token, *Pro* | Shelly-Relais schalten |
 | GET / POST | `/api/family/mqtt-tiles` | Token, *Pro* | MQTT-Kacheln lesen / setzen |
 | GET | `/api/family/tile-history` | LAN·dashboard, *Pro* | Verlauf einer Kachel (`?id=`) |

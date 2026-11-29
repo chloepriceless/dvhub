@@ -62,6 +62,8 @@ const RELAY_STATE_FILE = 'p14a_relay.json';
 export const RELAY_RESTORED_MAX_MS = 24 * 3600_000;
 // Wiederholte gleiche Relais-Meldungen höchstens so oft speichern.
 const RELAY_CONFIRM_PERSIST_MS = 10 * 60_000;
+// Nach dem Start ohne jede Relais-Meldung: so lange gilt die Vorgabe als unbekannt.
+const RELAY_UNKNOWN_MS = 60_000;
 
 /** Konfiguration mit Vorgaben; ungültige Geräte fallen raus. */
 export function resolveParagraph14aConfig(cfg) {
@@ -167,6 +169,7 @@ export function createParagraph14aService(ctx, deps = {}) {
   });
 
   const cfgNow = () => resolveParagraph14aConfig(getCfg());
+  let firstUpdateAt = null;
 
   // --- Geräte ------------------------------------------------------------------
 
@@ -499,6 +502,7 @@ export function createParagraph14aService(ctx, deps = {}) {
 
   function update() {
     const c = cfgNow();
+    firstUpdateAt ??= now();
     syncRelaySubscription(c);
     const list = devices();
     const pmin = computePmin14a(list);
@@ -652,6 +656,19 @@ export function createParagraph14aService(ctx, deps = {}) {
     timer = null;
   }
 
+  /**
+   * Ist die Vorgabe nach dem Start schon bekannt? Steuerbox: bis sie sich meldet
+   * oder der Failsafe gilt (höchstens 120 s, services/eebus). Relais ohne
+   * gespeicherten Zustand: bis zur ersten Meldung, höchstens 60 s — viele
+   * melden nur Wechsel, dann gilt wie bisher „keine Vorgabe“.
+   */
+  function limitsKnown() {
+    if (firstUpdateAt == null) return false;
+    const c = cfgNow();
+    if (c.relay.enabled && relay.level == null && now() - firstUpdateAt < RELAY_UNKNOWN_MS) return false;
+    return ctx.eebus?.gridLimitKnown?.() !== false;
+  }
+
   /** Mindestleistung der aktuellen Geräteliste (für den Failsafe-Vorgabewert). */
   function pminW() {
     return computePmin14a(devices()).pminW;
@@ -682,5 +699,5 @@ export function createParagraph14aService(ctx, deps = {}) {
     };
   }
 
-  return { start, stop, update, pminW, summary, _relay: relay };
+  return { start, stop, update, pminW, summary, limitsKnown, _relay: relay };
 }

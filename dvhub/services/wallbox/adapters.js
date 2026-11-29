@@ -33,13 +33,14 @@ import http from 'node:http';
 import https from 'node:https';
 import { isReadOnlyMode } from '../../read-only-guard.js';
 import { getWattpilotConnection } from './wattpilot.js';
+import { checkStep, mayProceed, STEP_ABORTED } from './steps.js';
 
 // Lese-Modus (DVHUB_READ_ONLY=1, read-only-guard.js) auch für die Wallbox:
 // eine Zweit-/Testinstanz mit kopierter Prod-Konfiguration darf die echte
 // Wallbox nicht steuern. Lesen (status) bleibt erlaubt.
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 function guardWrites(adapter) {
-  for (const k of ['charge', 'stop', 'release', 'limit', 'unlimit', 'setPhases']) {
+  for (const k of ['charge', 'stop', 'release', 'limit', 'unlimit', 'setPhases', 'restoreCurrent']) {
     const fn = adapter[k];
     if (typeof fn === 'function') adapter[k] = (...a) => (isReadOnlyMode() ? Promise.resolve(READ_ONLY) : fn(...a));
   }
@@ -113,11 +114,22 @@ export function createOpenEvseAdapter(getSettings) {
   const claimUrl = () => `${base()}/claims/${OPENEVSE_DVHUB_CLIENT}`;
   const opts = (extra) => ({ auth: auth(), timeoutMs: Number(getSettings()?.timeoutMs) || 5000, ...extra });
 
+  const post = (body) => request(claimUrl(), opts({ method: 'POST', body: { ...body, auto_release: false } }));
+  // Eigener Auftrag: Objekt, null (keiner) oder undefined (nicht lesbar).
+  async function ownClaim() {
+    const claims = await request(`${base()}/claims`, opts());
+    if (!claims.ok || !Array.isArray(claims.data)) return undefined;
+    return claims.data.find((c) => c && Number(c.client) === OPENEVSE_DVHUB_CLIENT) || null;
+  }
+
   return guardWrites({
     type: 'openevse',
     isConfigured: () => Boolean(base()),
-    async charge(currentA) {
-      return request(claimUrl(), opts({ method: 'POST', body: { state: 'active', charge_current: wholeAmps(currentA), auto_release: false } }));
+    // Mit Leistungsgrenze zusätzlich max_current: es begrenzt auch einen
+    // Auftrag mit höherem Vorrang (Handbedienung an der Box).
+    async charge(currentA, o = {}) {
+      const amps = wholeAmps(currentA);
+      return post({ state: 'active', charge_current: amps, ...(o.limited ? { max_current: amps } : {}) });
     },
     async stop() {
       return request(claimUrl(), opts({ method: 'POST', body: { state: 'disabled', auto_release: false } }));
@@ -131,11 +143,21 @@ export function createOpenEvseAdapter(getSettings) {
     // pausiert weiter nach ihrer eigenen Regel (evse_man.cpp: ein Claim ohne
     // state setzt keinen Zustand, max_current deckelt den Strom).
     // Ersetzt auch einen eigenen Stopp-/Lade-Auftrag in einem Schritt (resume).
-    async limit(currentA) {
-      return request(claimUrl(), opts({ method: 'POST', body: { max_current: wholeAmps(currentA), auto_release: false } }));
+    // Sonst bleibt der eigene Zustand („Schnell“ bzw. „Aus“) stehen.
+    async limit(currentA, { resume = false } = {}) {
+      const amps = wholeAmps(currentA);
+      const own = resume ? null : await ownClaim();
+      if (own === undefined) return { ok: false, error: 'OpenEVSE: Aufträge nicht lesbar' };
+      if (own?.state === 'active') return post({ state: 'active', charge_current: amps, max_current: amps });
+      if (own?.state === 'disabled') return post({ state: 'disabled', max_current: amps });
+      return post({ max_current: amps });
     },
-    // Ohne den Claim gilt wieder, was vorher galt.
-    async unlimit() {
+    // Ohne den Claim gilt wieder, was vorher galt; ein eigener Zustand bleibt.
+    async unlimit({ origCurrentA } = {}) {
+      const own = await ownClaim();
+      if (own === undefined) return { ok: false, error: 'OpenEVSE: Aufträge nicht lesbar' };
+      if (own?.state === 'active') return post({ state: 'active', charge_current: wholeAmps(Number(origCurrentA) >= 6 ? origCurrentA : own.charge_current) });
+      if (own?.state === 'disabled') return post({ state: 'disabled' });
       const res = await request(claimUrl(), opts({ method: 'DELETE' }));
       return res.ok || res.status === 404 ? { ok: true } : res;
     },
@@ -143,7 +165,7 @@ export function createOpenEvseAdapter(getSettings) {
       const claims = await request(`${base()}/claims`, opts());
       if (!claims.ok || !Array.isArray(claims.data)) return { known: false };
       const own = claims.data.find((c) => c && Number(c.client) === OPENEVSE_DVHUB_CLIENT);
-      return { known: true, active: !!own && own.state === undefined && Number(own.max_current) === wholeAmps(ref.limitA) };
+      return { known: true, active: !!own && Number(own.max_current) === wholeAmps(ref.limitA) };
     },
     // Not-Halt: steht DVhubs eigener Auftrag noch auf „aktiv“? Ohne lesbare
     // Auftragsliste: unbekannt.
@@ -190,11 +212,20 @@ export function createGoeAdapter(getSettings) {
     return bad.length ? { ok: false, error: bad.map(([k, v]) => `${k}: ${v}`).join(', ') } : { ok: true };
   };
 
+  async function ampThen(currentA, then, o) {
+    const res = await set(`amp=${wholeAmps(currentA)}`);
+    const cur = expectOk(res);
+    if (!cur.ok) return cur;
+    if (res.data?.amp !== true) return { ok: false, error: 'go-e: Strom nicht bestätigt' };
+    return mayProceed(o) ? expectOk(await set(then)) : STEP_ABORTED;
+  }
+
   return guardWrites({
     type: 'goe',
     isConfigured: () => Boolean(base()),
-    async charge(currentA) {
-      return expectOk(await set(`amp=${wholeAmps(currentA)}&frc=2`));
+    // Mit Leistungsgrenze erst der Strom (ausdrücklich bestätigt), dann laden.
+    async charge(currentA, o = {}) {
+      return o.limited ? ampThen(currentA, 'frc=2', o) : expectOk(await set(`amp=${wholeAmps(currentA)}&frc=2`));
     },
     async stop() {
       return expectOk(await set('frc=1'));
@@ -204,7 +235,9 @@ export function createGoeAdapter(getSettings) {
     },
     // Nur Obergrenze: amp, frc bleibt (von Hand gestoppt bleibt gestoppt).
     // resume: amp und frc=0 in EINER Anfrage — die Box ist nie ohne Grenze frei.
-    async limit(currentA, { resume = false } = {}) {
+    // stepwise (Brücke): amp zuerst und einzeln bestätigt, dann frc=0.
+    async limit(currentA, { resume = false, stepwise = false, proceed } = {}) {
+      if (resume && stepwise) return ampThen(currentA, 'frc=0', { proceed });
       return expectOk(await set(`amp=${wholeAmps(currentA)}${resume ? '&frc=0' : ''}`));
     },
     async unlimit({ origCurrentA } = {}) {
@@ -256,16 +289,17 @@ export function createWattpilotAdapter(getSettings, deps) {
   return guardWrites({
     type: 'wattpilot',
     isConfigured: configured,
-    async charge(currentA) {
+    async charge(currentA, o) {
       const c = conn();
       const st = await c.readStatus();
       if (!st.ok) return st;
       // Nie über dem, was die Box selbst erlaubt (ama = Absicherung/Kabel).
       const max = Number(st.status.ama);
       const amps = Number.isFinite(max) && max >= 6 ? Math.min(wholeAmps(currentA), max) : wholeAmps(currentA);
+      if (!mayProceed(o)) return STEP_ABORTED;
       const amp = await c.setValue('amp', amps);
       if (!amp.ok) return amp;
-      return c.setValue('frc', 2);
+      return mayProceed(o) ? c.setValue('frc', 2) : STEP_ABORTED;
     },
     async stop() {
       return conn().setValue('frc', 1);
@@ -275,14 +309,14 @@ export function createWattpilotAdapter(getSettings, deps) {
     },
     // Nur Obergrenze wie beim go-e: amp (nie über ama), frc bleibt.
     // resume: erst amp (quittiert), dann frc=0 — scheitert amp, bleibt der Stopp.
-    async limit(currentA, { resume = false } = {}) {
+    async limit(currentA, { resume = false, proceed } = {}) {
       const c = conn();
       const st = await c.readStatus();
       if (!st.ok) return st;
       const max = Number(st.status.ama);
       const amp = await c.setValue('amp', Number.isFinite(max) && max >= 6 ? Math.min(wholeAmps(currentA), max) : wholeAmps(currentA));
       if (!amp.ok || !resume) return amp;
-      return c.setValue('frc', 0);
+      return mayProceed({ proceed }) ? c.setValue('frc', 0) : STEP_ABORTED;
     },
     async unlimit({ origCurrentA } = {}) {
       const a = Number(origCurrentA);
@@ -373,12 +407,21 @@ export function createVictronEvcsAdapter(getSettings, deps = {}) {
   return guardWrites({
     type: 'victron',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (t) => {
+    charge: (currentA, opts = {}) => guarded(async (t) => {
       const cur = await readBlock(t);
       const max = Number(cur.maxCurrentA);
       const amps = Number.isFinite(max) && max >= 6 && max !== 0xffff ? Math.min(wholeAmps(currentA), max) : wholeAmps(currentA);
+      checkStep(opts);
+      // Mit Leistungsgrenze den Strom schon vor dem Wechsel auf „Manuell“
+      // setzen (wirkt er dort noch nicht, folgt er gleich noch einmal).
+      if (opts.limited && cur.mode !== EVCS_MANUAL) {
+        try { await write(t, EVCS.setCurrent, amps); } catch { /* in „Automatik“ evtl. nicht schreibbar */ }
+        checkStep(opts);
+      }
       await toManual(t, cur);
+      checkStep(opts);
       await write(t, EVCS.setCurrent, amps);
+      checkStep(opts);
       await write(t, EVCS.startStop, 1);
       return { ok: true };
     }),
@@ -389,6 +432,15 @@ export function createVictronEvcsAdapter(getSettings, deps = {}) {
     }),
     release: () => guarded(async (t) => {
       await write(t, EVCS.mode, EVCS_AUTO);
+      return { ok: true };
+    }),
+    // Not-Halt, begrenzte Handladung: nur der Strom, nie Modus oder Start —
+    // und nur, solange die Box im Handbetrieb lädt.
+    restoreCurrent: (currentA) => guarded(async (t) => {
+      const cur = await readBlock(t);
+      if (cur.mode !== EVCS_MANUAL || cur.startStop !== 1) return { ok: true, skipped: 'not_charging' };
+      const max = Number(cur.maxCurrentA);
+      await write(t, EVCS.setCurrent, Number.isFinite(max) && max >= 6 && max !== 0xffff ? Math.min(wholeAmps(currentA), max) : wholeAmps(currentA));
       return { ok: true };
     }),
     // Not-Halt: Manuell + Start und GENAU DVhubs Strom (nach der Begrenzung
@@ -443,9 +495,10 @@ export function createEvccAdapter(evccIntegration, getLoadpoint, getStopMode) {
     modeHook: true,
     beforeSetMode: null,
     isConfigured: () => Boolean(evccIntegration?.getStatus?.().url),
-    async charge(currentA) {
+    async charge(currentA, o) {
       const cur = await evccIntegration.setMaxCurrent(getLoadpoint(), currentA);
       if (!cur?.ok) return cur || { ok: false, error: 'maxcurrent failed' };
+      if (!mayProceed(o)) return STEP_ABORTED;
       adapter.beforeSetMode?.('now');
       return evccIntegration.setMode(getLoadpoint(), 'now');
     },

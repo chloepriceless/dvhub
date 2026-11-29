@@ -10,6 +10,7 @@
 //   meter/values          power (W), energy_abs (kWh) — nur mit Zähler
 import http from 'node:http';
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { mayProceed, STEP_ABORTED } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 
@@ -47,14 +48,25 @@ export function createWarpAdapter(getSettings) {
     return fn();
   }
   const post = (path, body) => call(host(), path, { ...opts(), body });
+  let slotOn = false; // „externe Steuerung“ von DVhub eingeschaltet und quittiert
 
   return {
     type: 'warp',
     isConfigured: () => Boolean(host()),
-    charge: (currentA) => guarded(async () => {
-      const en = await post('evse/external_enabled', { enabled: true });
-      if (!en.ok) return en;
+    charge: (currentA, o = {}) => guarded(async () => {
       const mA = Math.max(6, Math.floor(Number(currentA))) * 1000;
+      // Mit Leistungsgrenze gilt der neue Strom schon vor dem Einschalten.
+      if (o.limited && !slotOn) {
+        const pre = await post('evse/external_current', { current: Math.min(32000, mA) });
+        if (!pre.ok) return pre;
+        if (!mayProceed(o)) return STEP_ABORTED;
+      }
+      if (!(o.limited && slotOn)) {
+        const en = await post('evse/external_enabled', { enabled: true });
+        if (!en.ok) return en;
+        slotOn = true;
+        if (!mayProceed(o)) return STEP_ABORTED;
+      }
       const r = await post('evse/external_current', { current: Math.min(32000, mA) });
       return r.ok ? { ok: true } : r;
     }),
@@ -64,6 +76,7 @@ export function createWarpAdapter(getSettings) {
     }),
     // Externe Steuerung aus: es gelten wieder die übrigen Ladeslots der Box.
     release: () => guarded(async () => {
+      slotOn = false;
       const r = await post('evse/external_enabled', { enabled: false });
       return r.ok ? { ok: true } : r;
     }),

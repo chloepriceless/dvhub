@@ -999,8 +999,12 @@
       body: JSON.stringify({ loadpoint: loadpoint, mode: mode })
     }).then(function (r) { return r.json(); }).then(function (out) {
       if (out && out.error === 'emergency_stop_active') throw new Error('Not-Halt aktiv — „Aus“ bleibt bis zum Aufheben');
-      if (!out || out.ok !== true) throw new Error((out && out.error) || 'fehlgeschlagen');
-      if (msg) msg.textContent = out.stop ? 'Laden gestoppt ✓' : 'Gesetzt ✓';
+      if (!out || out.ok !== true) throw new Error((out && (out.message || out.error)) || 'fehlgeschlagen');
+      var done = out.stop ? 'Laden gestoppt ✓' : 'Gesetzt ✓';
+      if (out.limited) done = 'Gesetzt ✓ – Leistungsgrenze aktiv (' + Math.round(out.limitW) + ' W)';
+      if (out.deferred) done = out.message;
+      if (msg) msg.textContent = done;
+      if (out.deferred) return;
       if (lastStatus && lastStatus.evcc && Array.isArray(lastStatus.evcc.loadpoints)) {
         var l = lastStatus.evcc.loadpoints.filter(function (x) { return x.id === loadpoint; })[0];
         if (l) l.mode = mode;

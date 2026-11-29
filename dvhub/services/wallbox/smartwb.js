@@ -10,6 +10,7 @@
 // Kein Watchdog: fällt DVhub aus, bleibt die letzte Vorgabe stehen.
 import http from 'node:http';
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { mayProceed, STEP_ABORTED } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 
@@ -41,12 +42,13 @@ export function createSmartwbAdapter(getSettings) {
     const p = r.ok ? r.data?.list?.[0] : null;
     return p && typeof p === 'object' ? { ok: true, p } : { ok: false, error: r.error || 'smartWB: keine Parameter' };
   }
-  async function guarded(fn) {
+  async function guarded(fn, opts) {
     if (isReadOnlyMode()) return READ_ONLY;
     if (!host()) return { ok: false, error: 'smartWB: keine Adresse eingetragen' };
     const pr = await params();
     if (!pr.ok) return pr;
     for (const path of fn(pr.p)) {
+      if (!mayProceed(opts)) return STEP_ABORTED;
       const r = await get(host(), path);
       if (!r.ok) return r;
     }
@@ -56,10 +58,10 @@ export function createSmartwbAdapter(getSettings) {
   return {
     type: 'smartwb',
     isConfigured: () => Boolean(host()),
-    charge: (currentA) => guarded((p) => {
+    charge: (currentA, opts) => guarded((p) => {
       const a = Math.max(6, Math.floor(Number(currentA)));
       return p.alwaysActive ? [`/setCurrent?current=${a}`] : [`/setCurrent?current=${a}`, '/setStatus?active=true'];
-    }),
+    }, opts),
     stop: () => guarded((p) => (p.alwaysActive ? ['/setCurrent?current=0'] : ['/setStatus?active=false'])),
     release: () => guarded((p) => {
       const max = Number(p.maxCurrent) >= 6 ? Math.floor(Number(p.maxCurrent)) : 16;

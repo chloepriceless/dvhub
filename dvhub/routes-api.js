@@ -3871,7 +3871,9 @@ export function createApiRoutes(ctx) {
       else if (ctx.evccIntegration && typeof ctx.evccIntegration.setMode === 'function') result = await ctx.evccIntegration.setMode(loadpoint, mode);
       else return json(res, 503, { ok: false, error: 'wallbox not available' });
       if (!result || result.ok !== true) {
-        return json(res, result?.error === 'emergency_stop_active' ? 409 : 400, result || { ok: false, error: 'mode set failed' });
+        // 409: gerade nicht möglich (Not-Halt, Leistungsgrenze, kurz nach dem Start)
+        const conflict = ['emergency_stop_active', 'power_limit_active', 'limits_unknown'].includes(result?.error);
+        return json(res, conflict ? 409 : 400, result || { ok: false, error: 'mode set failed' });
       }
       pushLog('family_evcc_mode', { loadpoint, mode }, actorContext(req));
       return json(res, 200, result);

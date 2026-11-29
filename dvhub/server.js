@@ -2056,6 +2056,8 @@ const eosEvccBridge = createEosEvccBridge({
     Number.isFinite(state.ctrl?.p14aWallboxCapW) ? state.ctrl.p14aWallboxCapW : null,
     ctx.gridConnection?.capW?.('wallbox') ?? null
   ),
+  // Nach dem Start: bis §14a (Steuerbox, Relais) bekannt ist, nichts freigeben.
+  getLimitsKnown: () => !IS_RUNTIME_PROCESS || ctx.p14a?.limitsKnown?.() !== false,
   // Netzanschluss-Wächter: Deckel je Wallbox-Gerät (auch weitere evcc-Ladepunkte).
   getDeviceCapW: (id) => ctx.gridConnection?.capW?.(id) ?? null,
   getEvccLoadpoints: () => evccIntegration.getLoadpoints(),
@@ -2116,6 +2118,8 @@ ctx.mainWallbox = createMainWallbox({
   evccIntegration,
   chargerStatus: ctx.chargerStatus,
   getAdapter: (type) => directWallboxAdapter(type),
+  // Jeder Moduswechsel von Hand läuft durch die Brücke (Leistungsgrenzen).
+  getBridge: () => ctx.eosEvccBridge,
 });
 
 // Planbare Verbraucher (2026-09-26): Aktor (Endpunkt-Routing) + Aktuierungs-Bridge.

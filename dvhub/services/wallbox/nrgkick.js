@@ -10,6 +10,7 @@
 // Kein Watchdog: fällt DVhub aus, bleibt die letzte Vorgabe stehen.
 import http from 'node:http';
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { mayProceed, STEP_ABORTED } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 const STATUS = { UNKNOWN: 0, STANDBY: 1, CONNECTED: 2, CHARGING: 3, ERROR: 6, WAKEUP: 7 };
@@ -46,7 +47,13 @@ export function createNrgkickAdapter(getSettings) {
   return {
     type: 'nrgkick',
     isConfigured: () => Boolean(String(s().host || '').trim()),
-    charge: (currentA) => control(`current_set=${Math.max(6, Math.floor(Number(currentA)))}&charge_pause=0`),
+    async charge(currentA, opts = {}) {
+      const set = `current_set=${Math.max(6, Math.floor(Number(currentA)))}`;
+      if (!opts.limited) return control(`${set}&charge_pause=0`);
+      const cur = await control(set);
+      if (!cur.ok) return cur;
+      return mayProceed(opts) ? control('charge_pause=0') : STEP_ABORTED;
+    },
     stop: () => control('charge_pause=1'),
     async release() {
       if (isReadOnlyMode()) return READ_ONLY;

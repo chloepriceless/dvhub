@@ -279,7 +279,39 @@ export function createEebusService(ctx, deps = {}) {
     }
   }
 
+  // Hilfsprozess fehlt (z. B. Neubau nach einem Update): Eine gespeicherte
+  // Grenze der Steuerbox gilt trotzdem weiter und läuft ab wie ohne Verbindung
+  // zu ihr. Nur der Bezug (LPC); gespeichert wird dabei nichts.
+  let offline = false;
+  let startedOnce = false;
+  function applySavedLimitOffline(c) {
+    if (offline || !hasGridPeer()) return;
+    const saved = loadJson('grid-state.json');
+    if (!saved?.lpc) return;
+    const lpc = makeMachine('lpc', c);
+    lpc.setEnabled(true);
+    lpc.restore(saved.lpc);
+    if (lpc.effective().limitW == null) return;
+    machines = { lpc, lpp: makeMachine('lpp', c) };
+    offline = true;
+    apply();
+    if (!tickTimer) tickTimer = setIntervalFn(tick, 1_000);
+  }
+
+  /**
+   * Kennt DVhub die Vorgabe der Steuerbox? Nach dem Start nicht, bis sie sich
+   * meldet, eine gespeicherte Grenze gilt oder der Failsafe greift (120 s).
+   */
+  function gridLimitKnown() {
+    if (!cfgNow().enabled || isReadOnlyMode() || !hasGridPeer()) return true;
+    if (!startedOnce) return false;
+    if (!child) return true;
+    const lpc = machines.lpc.effective();
+    return !(lpc.state === 'init' && lpc.limitW == null);
+  }
+
   function saveGridState() {
+    if (offline) return;
     saveJson('grid-state.json', { lpc: machines.lpc.toJSON(), lpp: machines.lpp.toJSON() });
   }
 
@@ -357,6 +389,10 @@ export function createEebusService(ctx, deps = {}) {
   }
 
   async function start() {
+    try { await startProcess(); } finally { startedOnce = true; }
+  }
+
+  async function startProcess() {
     const c = cfgNow();
     lastConfigKey = configKey(c);
     if (!c.enabled) {
@@ -383,6 +419,7 @@ export function createEebusService(ctx, deps = {}) {
         + 'auf nativen Installationen über eebus-provision.sh';
       // Der Bau läuft entkoppelt (post-update.sh): jede Minute nachsehen.
       if (!restartTimer) restartTimer = setTimer(() => { restartTimer = null; start(); }, 60_000);
+      applySavedLimitOffline(c);
       return;
     }
     try {
@@ -391,9 +428,11 @@ export function createEebusService(ctx, deps = {}) {
       ui.status = 'error';
       ui.error = e.message;
       pushLog('eebus_error', { error: e.message });
+      applySavedLimitOffline(c);
       return;
     }
 
+    offline = false;
     machines = { lpc: makeMachine('lpc', c), lpp: makeMachine('lpp', c) };
     const enabled = hasGridPeer();
     machines.lpc.setEnabled(enabled);
@@ -1109,6 +1148,12 @@ export function createEebusService(ctx, deps = {}) {
     };
   }
 
+  /** Kleinster Ladestrom des Autos (OPEV, A) oder null — darunter gilt sein Standardwert. */
+  function evMinCurrentA(ski) {
+    const list = (ui.devices[ski]?.ev?.limits?.opev?.minA || []).filter(Number.isFinite);
+    return list.length ? Math.max(...list) : null;
+  }
+
   function deviceInfo(ski) {
     const d = ui.devices[ski];
     const trusted = cfgNow().trusted.find((t) => t.ski === ski);
@@ -1537,10 +1582,21 @@ export function createEebusService(ctx, deps = {}) {
     if (!d?.entities?.lpc) return { ok: false, error: 'device has no LPC entity' };
     if (notHalt()) return { ok: false, blocked: true, error: 'emergency_stop_active' };
     const active = Number.isFinite(Number(w)) && Number(w) >= 0;
+    // Nie über einer laufenden Leistungsgrenze: Anteil dieses Geräts (§14a und
+    // Netzanschluss), bei der Hauptwallbox auch ihre gemeinsame Grenze.
+    const wb = getCfg()?.wallbox;
+    const isMain = wb?.type === 'eebus' && String(wb.eebus?.ski || '').trim().toLowerCase() === ski;
+    const caps = [lastShares?.[`eebus:${ski}`], ...(isMain ? [state.ctrl?.p14aWallboxCapW, ctx.gridConnection?.capW?.('wallbox')] : [])]
+      .filter((x) => x != null && Number.isFinite(Number(x))).map(Number);
+    const limitW = active ? Math.min(Number(w), ...caps) : 0;
     // Über writeDeviceLimit: die Prüfung der Umsetzung kennt dann diese Vorgabe.
     const dur = Number(durationS) || 0;
     return writeDeviceLimit(d.entities.lpc, {
-      w: active ? Number(w) : 0, durationS: dur, active, owner: 'manual', expiresAt: dur > 0 ? now() + dur * 1000 : null,
+      w: limitW, durationS: dur, active, owner: 'manual', expiresAt: dur > 0 ? now() + dur * 1000 : null,
+    }).then((r) => {
+      // Unklar, was am Gerät steht: Die Aufteilung schreibt ihren Wert neu.
+      if (!r?.ok) deviceLimitCache.delete(d.entities.lpc);
+      return r;
     });
   }
 
@@ -1580,6 +1636,8 @@ export function createEebusService(ctx, deps = {}) {
     applyConsumptionShares,
     setPairing,
     setDeviceLimit,
+    gridLimitKnown,
+    evMinCurrentA,
     setEmsLimit,
     deviceInfo,
     setEvCurrentLimits,
