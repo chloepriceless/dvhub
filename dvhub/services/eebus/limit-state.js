@@ -228,6 +228,7 @@ export function createLimitStateMachine({ kind, failsafeW, failsafeDurationS, no
       limit: s.limit ? { ...s.limit } : null,
       failsafeW: s.failsafeW,
       failsafeDurationS: s.failsafeDurationS,
+      failsafeWFromEg: s.failsafeWFromEg,
     };
   }
 

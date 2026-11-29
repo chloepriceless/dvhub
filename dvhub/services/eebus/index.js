@@ -281,7 +281,12 @@ export function createEebusService(ctx, deps = {}) {
   }
 
   function saveGridState() {
-    saveJson('grid-state.json', { lpc: machines.lpc.toJSON(), lpp: machines.lpp.toJSON() });
+    saveJson('grid-state.json', {
+      lpc: machines.lpc.toJSON(),
+      lpp: machines.lpp.toJSON(),
+      // Für welche Grenze die Einspeisung gesperrt ist: Ein Neustart mit kleinerer Anlage lockert sie nicht.
+      production: { blockedLimitW: ui.applied.productionBlock ? ui.applied.productionLimitW : null },
+    });
   }
 
   // --- Hilfsprozess -----------------------------------------------------------
@@ -409,7 +414,9 @@ export function createEebusService(ctx, deps = {}) {
     }
     // Eine noch gültige, gespeicherte Grenze gilt sofort (limit-state init),
     // nicht erst mit dem ersten Takt (Fable R2 P2-4).
+    restoredBlockLimitW = savedGrid?.production?.blockedLimitW ?? null;
     apply();
+    restoredBlockLimitW = null;
     spawnChild(bin, c);
     if (!tickTimer) tickTimer = setIntervalFn(tick, 1_000);
     if (!gcpTimer) gcpTimer = setIntervalFn(pushGcp, GCP_INTERVAL_MS);
@@ -1247,6 +1254,16 @@ export function createEebusService(ctx, deps = {}) {
     return { ok: true, devices: n };
   }
 
+  let restoredBlockLimitW = null; // nur beim Start: Grenze, für die vor dem Neustart gesperrt war
+  let onlyBlockProtects = false; // die laufende Grenze hält nur die Sperre ein (kein Begrenzer oder Schreibfehler)
+  let productionWrite = 0;
+  function setProductionBlock(on, previousLimitW = ui.applied.productionLimitW) {
+    const before = ui.applied.productionBlock ? previousLimitW : null;
+    ui.applied.productionBlock = on;
+    state.ctrl.eebusProductionBlock = on;
+    if (before !== (on ? ui.applied.productionLimitW : null)) saveGridState();
+  }
+
   function apply() {
     machines.lpc.evaluate();
     machines.lpp.evaluate();
@@ -1274,31 +1291,40 @@ export function createEebusService(ctx, deps = {}) {
     if (consumptionW !== prevConsumptionW) ctx.p14a?.update?.();
     prevConsumptionW = consumptionW;
 
-    // Einspeisung (LPP)
+    applyProductionLimit(lpp);
+  }
+
+  // Einspeisung (LPP)
+  function applyProductionLimit(lpp) {
     const productionW = Number.isFinite(lpp.limitW) ? lpp.limitW : null;
     // Sperren nur, wenn die Grenze unter der Anlagenleistung liegt — ein
     // Failsafe in Höhe der Nennleistung schränkt nichts ein.
-    const blockNeeded = productionW != null && productionW < (cfgNow().grid.productionNominalMaxW || defaultProductionNominal());
-    if (productionW !== ui.applied.productionLimitW) {
-      ui.applied.productionLimitW = productionW;
-      pushLog(productionW == null ? 'eebus_production_released' : 'eebus_production_limited', { limitW: productionW, state: lpp.state });
-      const limiter = getCfg()?.controlWrite?.dvFeedInLimitW?.enabled === true && ctx.feedInLimit;
-      if (limiter) {
-        ui.applied.productionBlock = false;
-        state.ctrl.eebusProductionBlock = false;
-        Promise.resolve(ctx.feedInLimit.set('eebus_lpp', productionW)).catch((e) => {
-          pushLog('eebus_production_limit_error', { error: e?.message || String(e) });
-          // Begrenzer nicht schreibbar: Grenze nur durch Sperren einhaltbar.
-          if (blockNeeded && ui.applied.productionLimitW === productionW) {
-            ui.applied.productionBlock = true;
-            state.ctrl.eebusProductionBlock = true;
-          }
-        });
-      } else {
-        ui.applied.productionBlock = blockNeeded;
-        state.ctrl.eebusProductionBlock = blockNeeded;
+    const tooLarge = productionW != null && productionW < (cfgNow().grid.productionNominalMaxW || defaultProductionNominal());
+    if (productionW === ui.applied.productionLimitW) {
+      // Gleiche Grenze, aber die Anlage ist größer geworden: sofort sperren, wenn nur die Sperre sie
+      // einhält. Gelockert wird nur mit einer anderen Grenze. Der eigene Failsafe ist die Nennleistung
+      // beim Start. Er soll nichts einschränken und sperrt deshalb auch hier nicht.
+      const ownFailsafe = lpp.state === 'failsafe' && !ui.grid.lpp.failsafeWFromEg && !cfgNow().grid.failsafeProductionW;
+      if (tooLarge && onlyBlockProtects && !ownFailsafe && !ui.applied.productionBlock) {
+        setProductionBlock(true);
+        pushLog('eebus_production_block_tightened', { limitW: productionW });
       }
+      return;
     }
+    const previousLimitW = ui.applied.productionLimitW;
+    const blockNeeded = tooLarge || (productionW != null && productionW === restoredBlockLimitW);
+    ui.applied.productionLimitW = productionW;
+    const write = ++productionWrite;
+    pushLog(productionW == null ? 'eebus_production_released' : 'eebus_production_limited', { limitW: productionW, state: lpp.state });
+    onlyBlockProtects = !(getCfg()?.controlWrite?.dvFeedInLimitW?.enabled === true && ctx.feedInLimit);
+    setProductionBlock(onlyBlockProtects && blockNeeded, previousLimitW);
+    if (onlyBlockProtects) return;
+    Promise.resolve(ctx.feedInLimit.set('eebus_lpp', productionW)).catch((e) => {
+      pushLog('eebus_production_limit_error', { error: e?.message || String(e) });
+      if (write === productionWrite) onlyBlockProtects = true;
+      // Begrenzer nicht schreibbar: Grenze nur durch Sperren einhaltbar.
+      if (blockNeeded && ui.applied.productionLimitW === productionW) setProductionBlock(true);
+    });
   }
 
   function applyDeviceLimits(shares, list, lpc) {
