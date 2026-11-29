@@ -1,0 +1,314 @@
+// MoreScreens.kt: „Mehr“ mit Steuern (Not-Halt), Anlagen und Darstellung.
+
+package capital.bikinibottom.dvhub.ui.more
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import capital.bikinibottom.dvhub.core.AppModel
+import capital.bikinibottom.dvhub.core.AppState
+import capital.bikinibottom.dvhub.core.EmergencyStop
+import capital.bikinibottom.dvhub.core.PlantUiState
+import capital.bikinibottom.dvhub.core.StopResult
+import capital.bikinibottom.dvhub.core.StorageState
+import capital.bikinibottom.dvhub.core.SystemController
+import capital.bikinibottom.dvhub.link.LinkCredentials
+import capital.bikinibottom.dvhub.link.tr
+import capital.bikinibottom.dvhub.ui.Area
+import capital.bikinibottom.dvhub.ui.ConfirmDialog
+import capital.bikinibottom.dvhub.ui.dashboard.ConnectionBadge
+import capital.bikinibottom.dvhub.ui.design.Appearance
+import capital.bikinibottom.dvhub.ui.design.AuroraPage
+import capital.bikinibottom.dvhub.ui.design.Brand
+import capital.bikinibottom.dvhub.ui.design.Eyebrow
+import capital.bikinibottom.dvhub.ui.design.GlassCard
+import capital.bikinibottom.dvhub.ui.design.Hairline
+import capital.bikinibottom.dvhub.ui.design.NoticeBanner
+import capital.bikinibottom.dvhub.ui.design.Symbols
+import kotlinx.coroutines.launch
+
+@Composable
+fun MoreScreen(padding: PaddingValues, open: (Area) -> Unit) {
+    val areas = listOf(Area.CONTROL, Area.SYSTEMS, Area.APPEARANCE)
+    AuroraPage(padding) {
+        GlassCard {
+            areas.forEachIndexed { i, area ->
+                if (i > 0) Hairline()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { open(area) }
+                        .heightIn(min = 56.dp)
+                        .testTag("more.${area.name.lowercase()}"),
+                    Arrangement.spacedBy(14.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Icon(area.icon, null, Modifier.size(24.dp), Brand.colors.cyan)
+                    Text(area.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Icon(Symbols.Forward, null, Modifier.size(18.dp), Brand.colors.dim)
+                }
+            }
+        }
+    }
+}
+
+/** Not-Halt. Den Zustand zeigt allein die Anlage, nie eine Vermutung nach dem Tippen. */
+@Composable
+fun ControlScreen(
+    controller: SystemController,
+    plant: PlantUiState,
+    padding: PaddingValues,
+    confirm: suspend (String) -> Boolean,
+) {
+    val c = Brand.colors
+    val scope = rememberCoroutineScope()
+    val emergencyStop = remember(controller) { EmergencyStop(controller) }
+    var asking by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var busy by remember(controller) { mutableStateOf(false) }
+    var result by remember(controller) { mutableStateOf<StopResult?>(null) }
+    val stopped = plant.displayStatus?.emergencyStop
+    val current = plant.isOnline && plant.live != null
+
+    AuroraPage(padding) {
+        GlassCard(tint = if (stopped == true) c.red else c.cyan) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Eyebrow(tr("Not-Halt"), icon = Symbols.Stop, tint = if (stopped == true) c.red else c.cyan)
+                val (title, text) = when (stopped) {
+                    true -> tr("Not-Halt ist aktiv") to tr("DVhub schreibt keine Sollwerte an die Anlage.")
+                    false -> tr("Regelung läuft") to tr("DVhub regelt die Anlage normal.")
+                    null -> tr("Zustand unbekannt") to tr("Die Anlage hat ihren Zustand noch nicht gemeldet.")
+                }
+                Column(Modifier.semantics(mergeDescendants = true) {}.testTag("stopState")) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(text, color = c.text2, style = MaterialTheme.typography.bodyMedium)
+                    if (stopped != null && !current) {
+                        Text(
+                            tr("Letzter bekannter Zustand, nicht aktuell."),
+                            color = c.orange, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                val enabled = plant.canControl && plant.isOnline && !busy
+                if (stopped != true) {
+                    Button(
+                        { asking = true }, Modifier.fillMaxWidth().testTag("stopButton"), enabled = enabled,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.red, contentColor = c.bg0),
+                    ) { Text(tr("Not-Halt auslösen")) }
+                }
+                if (stopped != false) {
+                    OutlinedButton(
+                        { asking = false }, Modifier.fillMaxWidth().testTag("resumeButton"), enabled = enabled,
+                    ) { Text(tr("Not-Halt aufheben")) }
+                }
+                if (busy) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp))
+                        Text(tr("Befehl läuft, Zustand wird geprüft …"))
+                    }
+                }
+            }
+        }
+        result?.let {
+            NoticeBanner(
+                it.message,
+                Modifier.semantics { liveRegion = LiveRegionMode.Assertive }.testTag("stopResult"),
+                icon = if (it.ok) Symbols.Check else Symbols.Warning,
+                tint = if (it.ok) c.green else c.orange,
+            )
+        }
+        when {
+            !plant.canControl -> NoticeBanner(
+                tr(
+                    "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe " +
+                        "„Anzeigen und steuern“ vergeben.",
+                ),
+                icon = Symbols.Lock, tint = c.cyan,
+            )
+            !plant.isOnline -> NoticeBanner(tr("Schalten geht nur, wenn die Anlage verbunden ist."))
+        }
+        Text(
+            if (controller.confirmsOnDevice) {
+                tr("Jede Schaltung bestätigst du am Gerät. Sie steht mit dem Namen dieses Geräts im DVhub-Protokoll.")
+            } else {
+                tr("In der Demo ändert sich nur die Beispielanlage. Es wird nichts geschaltet.")
+            },
+            color = c.text2,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    asking?.let { activate ->
+        val action = if (activate) tr("Not-Halt auslösen") else tr("Not-Halt aufheben")
+        ConfirmDialog(
+            title = "$action?",
+            text = if (activate) tr("DVhub hört auf, Sollwerte an die Anlage zu schreiben.")
+            else tr("DVhub regelt die Anlage danach wieder."),
+            confirm = action,
+            destructive = activate,
+            onClose = { asking = null },
+            onConfirm = {
+                if (!busy) {
+                    busy = true
+                    result = null
+                    scope.launch {
+                        try {
+                            val reason = tr("%@ an %@", action, plant.credentials.boxName)
+                            val allowed = !controller.confirmsOnDevice || confirm(reason)
+                            result = if (allowed) emergencyStop.switch(activate)
+                            else StopResult(tr("Nicht bestätigt. Es wurde nichts gesendet."), false, null)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun SystemsScreen(
+    app: AppState,
+    plant: PlantUiState,
+    model: AppModel,
+    padding: PaddingValues,
+    openPairing: () -> Unit,
+) {
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
+    var failed by rememberSaveable { mutableStateOf(false) }
+    AuroraPage(padding) {
+        if (app.storage != StorageState.OK) NoticeBanner(tr("Deine gekoppelten Anlagen sind gerade nicht lesbar."), icon = Symbols.Lock)
+        if (failed) NoticeBanner(tr("Das hat nicht geklappt. Entsperre das Gerät und versuche es noch einmal."), icon = Symbols.Warning)
+        for (entry in app.entries) {
+            val isDemo = entry.id == app.demo?.id
+            SystemCard(
+                entry, isDemo, selected = entry.id == app.selectedId, plant,
+                choose = { model.select(entry.id) }, remove = { removing = entry.id },
+            )
+        }
+        Button(openPairing, Modifier.fillMaxWidth()) { Text(tr("Anlage koppeln")) }
+        if (app.demo == null) {
+            OutlinedButton(model::startDemo, Modifier.fillMaxWidth().testTag("showDemo")) { Text(tr("Demo ansehen")) }
+        }
+        Text(
+            tr(
+                "Entfernen löscht die Zugangsdaten nur auf diesem Gerät. In DVhub unter Einstellungen → " +
+                    "„Handy-App“ die Kopplung ebenfalls entfernen.",
+            ),
+            color = Brand.colors.text2,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    removing?.let { id ->
+        val isDemo = id == app.demo?.id
+        ConfirmDialog(
+            title = if (isDemo) tr("Demo beenden?") else tr("Anlage von diesem Gerät entfernen?"),
+            text = if (isDemo) tr("Die Beispielanlage verschwindet mit allem, was du darin geändert hast.")
+            else tr("Zum erneuten Verbinden musst du sie neu koppeln."),
+            confirm = if (isDemo) tr("Demo beenden") else tr("Entfernen"),
+            onConfirm = { failed = !model.remove(id) },
+            onClose = { removing = null },
+        )
+    }
+}
+
+@Composable
+private fun SystemCard(
+    entry: LinkCredentials,
+    isDemo: Boolean,
+    selected: Boolean,
+    plant: PlantUiState,
+    choose: () -> Unit,
+    remove: () -> Unit,
+) {
+    val c = Brand.colors
+    GlassCard(Modifier.testTag("system.${entry.id}"), tint = if (selected) c.cyan else null) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp),
+                Arrangement.spacedBy(8.dp),
+                Alignment.CenterVertically,
+            ) {
+                RadioButton(selected, onClick = null)
+                Text(
+                    if (isDemo) tr("%@ (Demo)", entry.boxName) else entry.boxName,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Text(
+                when {
+                    isDemo -> tr("Beispielwerte, kein Weg nach außen, nichts wird geschaltet")
+                    entry.canControl -> tr("Anzeigen und steuern")
+                    else -> tr("Nur anzeigen")
+                },
+                color = c.text2, style = MaterialTheme.typography.bodyMedium,
+            )
+            if (selected) ConnectionBadge(plant.connection)
+            TextButton(remove) { Text(if (isDemo) tr("Demo beenden") else tr("Entfernen"), color = c.red) }
+        }
+    }
+}
+
+@Composable
+fun AppearanceScreen(padding: PaddingValues, current: String, choose: (String) -> Unit) {
+    AuroraPage(padding) {
+        GlassCard {
+            Column(Modifier.selectableGroup()) {
+                for (option in Appearance.entries) {
+                    val selected = option.name.equals(current, ignoreCase = true)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected, role = Role.RadioButton) { choose(option.name.lowercase()) }
+                            .heightIn(min = 56.dp)
+                            .testTag("appearance.${option.name.lowercase()}"),
+                        Arrangement.spacedBy(12.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected, onClick = null)
+                        Text(
+                            when (option) {
+                                Appearance.SYSTEM -> tr("Wie das Gerät")
+                                Appearance.LIGHT -> tr("Hell")
+                                Appearance.DARK -> tr("Dunkel")
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

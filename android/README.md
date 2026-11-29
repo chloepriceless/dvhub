@@ -4,7 +4,8 @@ Native App (Kotlin, Jetpack Compose, Material 3) mit dem Umfang der iPhone-App i
 Anlagendaten laufen Ende zu Ende verschlüsselt, im Heimnetz direkt zur Box und unterwegs über das Relay. Das
 Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOLL.md), Referenz ist der Node-Code.
 
-**Stand 29.11.2026:** Verbindungsbibliothek fertig und getestet, Rest im Bau. Status je Bereich:
+**Stand 29.11.2026:** Verbindungsbibliothek, Auswertung und Demo-Logik, Keystore, Kopplung, Not-Halt und ein erster
+Leitstand laufen. Der Rest ist im Bau. Status je Bereich:
 ✔ fertig und getestet · ◐ im Bau · ○ geplant.
 
 ## Aufbau
@@ -12,10 +13,10 @@ Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOL
 | Modul | Inhalt | Android-Abhängigkeit | Status |
 |---|---|---|---|
 | `:link` | Protokoll, Verschlüsselung, QR-Code, Kopplung, Verbindung, Briefkasten, Einzelabruf | keine | ✔ |
-| `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ◐ |
-| `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ○ |
+| `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo-Daten der neuen Ansichten vorläufig |
+| `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ✔ |
 | `:widgets` | Startbildschirm-Widgets | ja | ○ |
-| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ○ |
+| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Leitstand (ohne „Heute“- und Preiskarte), Not-Halt, Anlagen, Darstellung, Demo |
 
 Ob hinter einer Ansicht eine Anlage oder die Demo steckt, entscheidet sich wie auf iOS nur dort, wo die Verbindung
 entsteht (`PlantConnection`). In den Ansichten gibt es keine Demo-Zweige.
@@ -28,11 +29,11 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 
 | iPhone | Android | Abweichung | Status |
 |---|---|---|---|
-| Koppeln per Kamera, Link `dvhub://` oder Text, Vergleichscode, Freigabe in DVhub | gleich; CameraX mit ZXing | Kein Google-Dienst nötig, läuft auch ohne Play-Dienste. Ein Link koppelt wie auf iOS erst nach Bestätigung. | ◐ |
-| Heimnetz zuerst (2,5 s), dann Relay (8 s), alle 30 s Wechsel zurück, Abstand 1 … 30 s | gleich | Zusätzlich WebSocket-Ping alle 20 s: erkennt tote Verbindungen | Bibliothek ✔, App ○ |
+| Koppeln per Kamera, Link `dvhub://` oder Text, Vergleichscode, Freigabe in DVhub | gleich; CameraX mit ZXing | Kein Google-Dienst nötig, läuft auch ohne Play-Dienste. Ein Link koppelt wie auf iOS erst nach Bestätigung. | ✔, Kamera-Scan ungeprüft |
+| Heimnetz zuerst (2,5 s), dann Relay (8 s), alle 30 s Wechsel zurück, Abstand 1 … 30 s | gleich | Zusätzlich WebSocket-Ping alle 20 s: erkennt tote Verbindungen | ✔ |
 | Ende-zu-Ende-Verschlüsselung, Ticket, Briefkasten | gleich, bitgenau | – | ✔ |
-| Geräteschlüssel in der Secure Enclave | Android Keystore, StrongBox wenn vorhanden | siehe Sicherheitsmodell | ○ |
-| Bestätigung mit Touch ID, Face ID oder Code | BiometricPrompt: Fingerabdruck, Gesicht oder Gerätesperre | Ohne eingerichtete Sperre wird nicht geschaltet | ○ |
+| Geräteschlüssel in der Secure Enclave | Android Keystore, StrongBox wenn vorhanden | siehe Sicherheitsmodell | ✔, StrongBox ungeprüft |
+| Bestätigung mit Touch ID, Face ID oder Code | BiometricPrompt: Fingerabdruck, Gesicht oder Gerätesperre | Ohne eingerichtete Sperre wird nicht geschaltet | ✔ mit PIN, Biometrie ungeprüft |
 | Leitstand: Energiefluss mit Partikeln, Karten „heute“, Erlös und Kosten, Preis, Meldungen, Details | gleich mit Compose Canvas | Mit „Animationen entfernen“ stehen Pfeile | ○ |
 | Markt: Tageskarten mit Ampel und Lage (Residuallast), Preise, Prognose | gleich | – | ○ |
 | Historie: Tag, Woche, Monat, Jahr; Pro-Hinweis | gleich | – | ○ |
@@ -40,8 +41,8 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 | Fahrplan: EOS-Plan (lesend), Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | – | ○ |
 | E-Auto: Zustand, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | – | ○ |
 | Integrationen (Sicht ohne Adressen), System, Not-Halt, Darstellung, Über | gleich | – | ○ |
-| Mehrere Anlagen | gleich | – | ○ |
-| Demo mit Band, ohne Netz | gleich | Dieselbe Beispielanlage, auf Kotlin übertragen | ◐ |
+| Mehrere Anlagen | gleich | – | ✔ in JVM-Tests, im Emulator noch nicht |
+| Demo mit Band, ohne Netz | gleich | Dieselbe Beispielanlage, auf Kotlin übertragen | ◐ Logik ✔, Ansichten fehlen noch |
 | Widgets „Anlage“ und „Heute“, auch auf dem Sperrbildschirm | Glance-Widgets auf dem Startbildschirm | **Keine Widgets auf dem Sperrbildschirm:** Auf Handys gibt es sie nicht auf allen Geräten. Wann Widgets neu laden, entscheidet Android mit. | ○ |
 | Aktualisierung im Hintergrund | WorkManager, frühestens alle 15 Minuten | Läuft nur bei entsperrtem Gerät, weil der Schlüssel sonst gesperrt ist | ○ |
 | Not-Halt im Kontrollzentrum | Kachel in den Schnelleinstellungen | Öffnet wie auf iOS nur die Rückfrage in der App und schaltet nie selbst | ○ |
@@ -86,13 +87,21 @@ Umrechnung der Signaturen (DER ↔ r‖s) und die Punktprüfung übernimmt Bounc
 
 ## Sicherheitsmodell
 
-Geräteschlüssel, Speicherung, Bestätigung und Network Security Config sind geplant, der Rest ist in `:link` gebaut.
-
 - **Geräteschlüssel:** ECDSA P-256 im Android Keystore, nicht exportierbar, je Kopplung ein eigener, in StrongBox, wenn
-  das Gerät sie hat. Auf Geräten ohne Hardware-Keystore schützt nur die Software. Die App zeigt an, welcher Schutz gilt.
+  das Gerät sie hat. Nur bei entsperrtem Gerät nutzbar. Ohne Bildschirmsperre wird nicht gekoppelt (ein Knopf führt zur
+  Einstellung). Schützt das Gerät den Schlüssel nur per Software, geht es nur mit „Trotzdem koppeln“ weiter. Gefragt
+  wird, bevor die App sich verbindet.
+- **Kopplung verloren?** Ist das Gerät gesperrt, ändert die App nichts und liest beim nächsten Öffnen neu. Lassen sich
+  die Daten wirklich nicht mehr öffnen oder fehlt der Geräteschlüssel, erklärt sie das und bietet genau „Neu koppeln“
+  an. Auf Android 15 übersteht die Kopplung eine geänderte und eine entfernte PIN (im Emulator geprüft). Auf Android 9
+  bis 14 ist das ungeprüft. Nach meinem Wissen können ältere Versionen solche Schlüssel beim Entfernen der Sperre
+  verwerfen (zu 70 % safe).
 - **Zugangsdaten** (Ticket, Briefkasten-Schlüssel, Adressen): mit AES-256-GCM verschlüsselt im App-Speicher, der
   Schlüssel liegt ebenfalls im Keystore und ist nur bei entsperrtem Gerät nutzbar. `allowBackup=false` und
   Ausschlussregeln für Sicherung und Geräteumzug. Unverschlüsselt liegen nur Anzeigewerte für die Widgets vor.
+- **Änderungen an Zugangsdaten** laufen nur über `CredentialRepository`: unter einer Sperre neu lesen, mit dem Stand beim
+  Verbinden vergleichen, Ticket prüfen, als Ganzes schreiben. Eine entkoppelte oder neu gekoppelte Anlage kommt so nie
+  zurück. Bisher läuft laut Manifest im APK alles in einem Prozess. Mit den Widgets prüfe ich das noch einmal.
 - **Nichts im Protokoll:** Fehlermeldungen und `toString` enthalten keine Schlüssel, Tickets, Adressen oder
   Nachrichteninhalte. Fremde Texte vom Relay zeigt die App nie an.
 - **Kein Klartext außerhalb des Heimnetzes:** Im Heimnetz spricht die Box nur `ws://`, die Anlagendaten darin sind
@@ -119,7 +128,7 @@ weder SDK-Pakete noch ein JDK nach (`android.builder.sdkDownload=false`,
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25 ANDROID_HOME=~/Library/Android/sdk
-cd android && ./gradlew :app:assembleDebug   # sobald das Modul :app da ist
+cd android && ./gradlew :app:assembleDebug
 ```
 
 **Versionen:** Fest eingetragen sind Gradle 9.5.1, Android-Gradle-Plugin 8.13.2 und Kotlin 2.3.21. Diese Kombination
@@ -174,8 +183,40 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-Stand 29.11.2026: 62 Tests grün, keiner übersprungen (52 ohne Netz, 7 Interop, 3 gegen die echte Box), alles mit
-gesperrtem Internetzugang (`sandbox-exec`, ausgehend nur localhost). Im Emulator lief davon noch nichts (○).
+**Stand 29.11.2026:** 220 JVM-Tests sind grün, keiner übersprungen: `:link` 62 (darunter 7 Interop und 3 gegen die echte
+Box), `:plant` 119, `:shared` 9, `:app` 30. Beim Lauf war das Internet gesperrt (`sandbox-exec`, ausgehend nur
+localhost). Absichtlich eingebaute Fehler in `CredentialRepository` fallen auf: kein Vergleich, keine Sperre, keine
+Ticketprüfung, Zurücksetzen bei gesperrtem Gerät.
+
+**Emulator (Android 15, ohne Internet, Debug-Build):**
+- `KeystoreTest` mit dem echten Keystore: 6 Tests. Ohne Bildschirmsperre läuft einer, mit PIN laufen fünf. Die jeweils
+  anderen werden absichtlich übersprungen.
+- **Kopplung** über einen Link mit der Gegenstelle aus `ios/interop`: Der Link allein koppelt nicht. Vor der Zustimmung
+  zum schwächeren Schlüssel gab es keine Verbindung, und der Vergleichscode stimmte mit dem der Box überein. In den
+  App-Daten war keiner der gesuchten Begriffe im Klartext zu finden. Das Protokoll der App war frei davon, und das des
+  Systems enthielt den Geheimnisteil des Links nicht.
+- **Not-Halt:** Auslösen und Aufheben kamen jeweils erst nach Rückfrage und PIN an, jeweils genau einmal. Nach dem
+  Abbrechen der Rückfrage oder der PIN-Abfrage und ohne Bildschirmsperre kam nichts an. „Aktiv“ zeigt die App erst,
+  wenn die Anlage es bestätigt.
+- Ansichten auf Handy, kleinem Handy mit 200 % Schrift, Foldable und Tablet, hell und dunkel (nicht jede Kombination).
+
+**Noch nicht geprüft:** echte Geräte, Android 9 bis 14, StrongBox, Biometrie, Kamera-Scan, TalkBack, Compose-Tests,
+Android Lint, Akkuverbrauch und Geschwindigkeit. Im überlasteten Emulator dauerte der erste Start der Demo über
+10 Sekunden, auf dem Mac 0,4 bis 1 Sekunde. Das Beheben der abgeschnittenen Beschriftung bei 200 % Schrift habe ich
+noch nicht im Bild nachgesehen. R8 ist für Release-Builds eingestellt, die Größe damit ist aber noch nicht gemessen.
+Das Debug-APK ist ohne R8 37,5 MB groß.
+
+### Emulator und echte Geräte
+
+`avdmanager` scheitert hier mit „null“ (vermutlich wegen Java 25). Das AVD habe ich deshalb von Hand angelegt, im
+eigenen `ANDROID_AVD_HOME`. Tests laufen nur mit festem `adb -s emulator-5584` und eigenem adb-Server, nie mit
+`connectedAndroidTest`, das alle verbundenen Geräte verwendet. Im Debug-Build starten `--ez demo true` die Demo und
+`--ei demoShiftHours -2` verstellt ihre Uhr.
+
+Für einen Test auf einem echten Gerät braucht es Christins Ja, USB-Debugging und eine Bildschirmsperre. Der Debug-Schlüssel
+liegt nur auf diesem Mac, er und das APK werden nicht weitergegeben. Zum Koppeln braucht es eine Testbox im selben Netz
+oder ein Relay. Die echte Anlage nur, wenn Christin das ausdrücklich möchte. Eine später mit anderem Schlüssel signierte
+App lässt sich nicht darüber installieren. Dann muss man sie vorher entfernen und neu koppeln.
 
 ## CI (nur ein Vorschlag, nicht eingerichtet)
 
@@ -202,8 +243,8 @@ Laufzeit von Agenten und Builds. Geschätzt und wegen der hohen Last auf dem Mac
 | Schritt | Dauer | Stand |
 |---|---|---|
 | Plan und Verbindungsbibliothek | 1–2 h | ✔ |
-| Auswertung und Demo (`:plant`, ein eigener Agent) | 2–3 h | ◐ |
-| Keystore, Grundgerüst, Kopplung, Leitstand, Demo, erste Screenshots | 3–4 h | ○ |
+| Auswertung und Demo (`:plant`, ein eigener Agent) | 2–3 h | ✔, Abgleich mit der iOS-Demo offen |
+| Keystore, Grundgerüst, Kopplung, Leitstand, Demo, erste Screenshots | 3–4 h | ✔, „Heute“- und Preiskarte kommen mit den neuen Punkten |
 | Markt, Historie, E-Auto, Steuerung, Nachrichten, Einstellungen | 4–6 h | ○ |
 | Sechs neue Punkte und Bezugspreis-Prognose (nach der Vorlage) | 2–3 h | ○ |
 | Widgets, Kachel, Kurzbefehle, Not-Halt-Benachrichtigung | 2 h | ○ |

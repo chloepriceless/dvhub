@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Im Heimnetz spricht die Box nur ws:// (Anlagendaten darin sind Ende zu Ende verschlüsselt).
+     Android kennt hier keine Adressbereiche. Die Verbindungsbibliothek lässt ws:// deshalb nur zu
+     Adressen im Heimnetz zu (LocalNetwork in :link). Eigene Dienste gehen immer über TLS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">dvhub.online</domain>
+        <domain includeSubdomains="true">dvhub.de</domain>
+    </domain-config>
+</network-security-config>

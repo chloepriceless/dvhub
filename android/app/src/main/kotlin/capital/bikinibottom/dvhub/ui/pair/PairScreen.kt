@@ -1,0 +1,281 @@
+// PairScreen.kt: Koppeln per QR-Code, Link oder eingefügtem Text (wie PairView.swift).
+
+package capital.bikinibottom.dvhub.ui.pair
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import capital.bikinibottom.dvhub.core.PairState
+import capital.bikinibottom.dvhub.link.LinkException
+import capital.bikinibottom.dvhub.link.PairPayload
+import capital.bikinibottom.dvhub.link.tr
+import capital.bikinibottom.dvhub.ui.design.AuroraPage
+import capital.bikinibottom.dvhub.ui.design.Brand
+import capital.bikinibottom.dvhub.ui.design.Eyebrow
+import capital.bikinibottom.dvhub.ui.design.GlassCard
+import capital.bikinibottom.dvhub.ui.design.NoticeBanner
+import capital.bikinibottom.dvhub.ui.design.SectionTitle
+import capital.bikinibottom.dvhub.ui.design.Symbols
+import capital.bikinibottom.dvhub.ui.design.ValueRow
+import java.net.URI
+import java.net.URISyntaxException
+import java.time.Instant
+
+class PairActions(
+    val start: (String) -> Unit,
+    val openLockSettings: () -> Unit,
+    val acceptWeakKey: (Boolean) -> Unit,
+    /** Nur ohne gekoppelte Anlage. */
+    val showDemo: (() -> Unit)? = null,
+)
+
+/**
+ * `link`: Text aus einem dvhub://-Link. Er wird nur angezeigt; gekoppelt wird erst nach
+ * „Koppeln“. Nur ein Treffer des eigenen Scanners startet sofort.
+ */
+@Composable
+fun PairScreen(
+    state: PairState,
+    link: String?,
+    padding: PaddingValues,
+    actions: PairActions,
+    now: Instant = Instant.now(),
+) {
+    // Bewusst nicht `rememberSaveable`: Das Kopplungsgeheimnis gehört nicht in den gespeicherten Zustand.
+    var text by remember(link) { mutableStateOf(link.orEmpty()) }
+    var scanning by remember { mutableStateOf(false) }
+    var noCamera by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanning = true else noCamera = true
+    }
+    val payload = remember(text) {
+        try {
+            PairPayload.parse(text)
+        } catch (_: LinkException) {
+            null
+        }
+    }
+    val busy = state is PairState.Connecting || state is PairState.WaitingForApproval || state is PairState.WeakKey
+
+    AuroraPage(padding) {
+        if (actions.showDemo != null) Welcome(actions.showDemo)
+        PairStatus(state, actions)
+        GlassCard(tint = Brand.colors.cyan) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Eyebrow(tr("QR-Code"), icon = Symbols.Camera, tint = Brand.colors.cyan)
+                if (noCamera) {
+                    Text(
+                        tr("Die Kamera ist nicht verfügbar. Füge stattdessen den Text des QR-Codes ein."),
+                        color = Brand.colors.text2,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Button(
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                            PackageManager.PERMISSION_GRANTED
+                        if (granted) scanning = true else askCamera.launch(Manifest.permission.CAMERA)
+                    },
+                    Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                ) { Text(tr("QR-Code scannen")) }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().testTag("pairText"),
+                    enabled = !busy,
+                    label = { Text(tr("Oder Text des QR-Codes einfügen")) },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    maxLines = 4,
+                    // Das Geheimnis darf nicht in Wörterbuch oder Vorschläge der Tastatur geraten.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Password,
+                    ),
+                )
+                if (payload != null) PairTarget(payload, now)
+                OutlinedButton(
+                    onClick = { actions.start(text) },
+                    Modifier.fillMaxWidth().testTag("pairButton"),
+                    enabled = text.isNotBlank() && !busy,
+                ) { Text(tr("Koppeln")) }
+                Text(
+                    tr("Der Code gilt 5 Minuten und nur für ein Gerät."),
+                    color = Brand.colors.dim,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+
+    if (scanning) {
+        Dialog({ scanning = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize()) {
+                QrScanner(
+                    onCode = { code ->
+                        scanning = false
+                        text = code
+                        actions.start(code)
+                    },
+                    onUnavailable = {
+                        scanning = false
+                        noCamera = true
+                    },
+                )
+                Button(
+                    onClick = { scanning = false },
+                    Modifier.align(Alignment.BottomCenter).padding(32.dp),
+                ) { Text(tr("Schließen")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Welcome(showDemo: () -> Unit) {
+    SectionTitle(tr("DVhub koppeln"))
+    Text(
+        tr(
+            "Öffne in der DVhub-Oberfläche Einstellungen → „Handy-App“ und tippe auf „Handy koppeln“. " +
+                "Scanne dann den QR-Code.",
+        ),
+        color = Brand.colors.text2,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    OutlinedButton(showDemo, Modifier.fillMaxWidth().testTag("showDemo")) { Text(tr("Demo ansehen")) }
+}
+
+@Composable
+private fun PairTarget(payload: PairPayload, now: Instant) {
+    Column(Modifier.testTag("pairSummary")) {
+        Text(tr("Diese Anlage wird gekoppelt"), fontWeight = FontWeight.SemiBold, color = Brand.colors.text)
+        ValueRow(tr("Anlage"), payload.name.ifEmpty { "DVhub" })
+        ValueRow(tr("Kennung"), payload.boxId)
+        if (payload.lan.isNotEmpty()) ValueRow(tr("Heimnetz"), payload.lan.mapNotNull(::hostOf).joinToString(", "))
+        ValueRow(tr("Relay"), payload.relay?.let(::hostOf) ?: "–")
+        if (payload.expires <= now) NoticeBanner(tr("Dieser Code ist abgelaufen."), icon = Symbols.Clock)
+        Text(
+            tr("Nur koppeln, wenn du den Code selbst in deiner DVhub-Oberfläche erzeugt hast."),
+            color = Brand.colors.dim,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+internal fun hostOf(url: String): String? = try {
+    val uri = URI(url)
+    uri.host?.let { if (uri.port >= 0) "$it:${uri.port}" else it }
+} catch (_: URISyntaxException) {
+    null
+}
+
+@Composable
+private fun PairStatus(state: PairState, actions: PairActions) {
+    val c = Brand.colors
+    Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        when (state) {
+            PairState.Idle -> Unit
+            PairState.NeedsScreenLock -> NoticeBanner(
+                tr(
+                    "Richte zuerst eine Bildschirmsperre ein (PIN, Muster oder Passwort). Sie schützt den " +
+                        "Schlüssel zu deiner Anlage. Danach koppelst du mit demselben QR-Code weiter oder " +
+                        "erzeugst in DVhub einen neuen.",
+                ),
+                icon = Symbols.Lock,
+            ) { Button(actions.openLockSettings) { Text(tr("Bildschirmsperre einrichten")) } }
+            PairState.WeakKey -> NoticeBanner(
+                tr(
+                    "Dieses Gerät kann den Schlüssel nicht in geschützter Hardware ablegen, nur per Software. " +
+                        "Er ist dann schwächer geschützt. Auf einem neueren Gerät ist er sicherer.",
+                ),
+                icon = Symbols.Warning,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ actions.acceptWeakKey(false) }) { Text(tr("Abbrechen")) }
+                    OutlinedButton({ actions.acceptWeakKey(true) }) { Text(tr("Trotzdem koppeln")) }
+                }
+            }
+            PairState.Connecting -> Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+                Text(tr("Verbinde mit der Anlage …"), color = c.text)
+            }
+            is PairState.WaitingForApproval -> WaitingCard(state)
+            is PairState.Done -> NoticeBanner(tr("Gekoppelt mit %@", state.name), icon = Symbols.Check, tint = c.green)
+            is PairState.Failed -> NoticeBanner(state.message, icon = Symbols.Warning, tint = c.red)
+        }
+    }
+}
+
+@Composable
+private fun WaitingCard(state: PairState.WaitingForApproval) {
+    val c = Brand.colors
+    GlassCard(Modifier.testTag("waitingForApproval"), tint = c.cyan) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("Warte auf Freigabe in DVhub …"), color = c.text, style = MaterialTheme.typography.titleMedium)
+            Text(
+                tr("Bestätige die Kopplung in der Oberfläche von %@.", state.name.ifEmpty { "DVhub" }),
+                color = c.text2,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Eyebrow(tr("Vergleichscode"))
+            // Ziffer für Ziffer vorlesen, nicht als Zahl.
+            val spoken = state.code.toList().joinToString(" ")
+            Text(
+                state.code.chunked(3).joinToString(" "),
+                Modifier.testTag("pairCode").semantics { contentDescription = spoken },
+                color = c.text,
+                style = MaterialTheme.typography.displaySmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                tr("Muss in DVhub genauso stehen. Steht dort ein anderer Code: ablehnen."),
+                color = c.text,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}

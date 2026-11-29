@@ -28,4 +28,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "dvhub-android"
-include(":link", ":plant")
+include(":link", ":plant", ":shared", ":app")

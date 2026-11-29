@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorläufiges Symbol: eigener Blitz. Das DVhub-Logo kommt vor der ersten Veröffentlichung. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFD421"
+        android:pathData="M58,28L36,60h15l-3,22l24,-34H56z" />
+</vector>

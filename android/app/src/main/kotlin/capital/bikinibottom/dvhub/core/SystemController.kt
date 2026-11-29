@@ -1,0 +1,374 @@
+// SystemController.kt: hält die Verbindung zu einer Anlage (wie SystemController.swift).
+//
+// Er lebt außerhalb der Ansichten: Drehen, Auf- und Zuklappen bauen nur die Oberfläche neu.
+// Neu verbunden wird von selbst, Anfragen dagegen gehen genau einmal hinaus. Alles läuft im
+// übergebenen `scope` mit einem einzigen Thread (in der App der Hauptthread).
+
+package capital.bikinibottom.dvhub.core
+
+import capital.bikinibottom.dvhub.link.LinkCredentials
+import capital.bikinibottom.dvhub.link.LinkEvent
+import capital.bikinibottom.dvhub.link.LinkException
+import capital.bikinibottom.dvhub.link.LinkResponse
+import capital.bikinibottom.dvhub.link.LinkRoute
+import capital.bikinibottom.dvhub.link.LiveStatus
+import capital.bikinibottom.dvhub.link.MailboxState
+import capital.bikinibottom.dvhub.link.PlantConnection
+import capital.bikinibottom.dvhub.link.ReconnectBackoff
+import capital.bikinibottom.dvhub.link.get
+import capital.bikinibottom.dvhub.link.jsonOf
+import capital.bikinibottom.dvhub.link.parseIsoInstant
+import capital.bikinibottom.dvhub.link.string
+import capital.bikinibottom.dvhub.link.tr
+import capital.bikinibottom.dvhub.link.userMessage
+import capital.bikinibottom.dvhub.plant.StatusDetail
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import java.time.Duration
+import java.time.Instant
+
+sealed interface Connection {
+    data object Idle : Connection
+    data object Connecting : Connection
+    data class Online(val route: LinkRoute.Kind) : Connection
+
+    /** Das Relay ist erreichbar, die Anlage nicht. */
+    data class BoxOffline(val route: LinkRoute.Kind) : Connection
+
+    /** `repair`: Hier hilft nur neu koppeln (entkoppelt oder Geräteschlüssel verloren). */
+    data class Offline(val message: String, val repair: Boolean = false) : Connection
+}
+
+data class PlantUiState(
+    val credentials: LinkCredentials,
+    val connection: Connection = Connection.Idle,
+    val live: LiveStatus? = null,
+    val liveAt: Instant? = null,
+    val mailbox: MailboxState = MailboxState(),
+    val boxVersion: String? = null,
+    /** Rechte laut letzter Begrüßung. Sie gelten sofort, auch wenn das Speichern noch aussteht. */
+    val sessionPerms: List<String>? = null,
+    /**
+     * Voller Status (/api/status). Beträge und Mengen von heute kommen nur von hier: Im
+     * Kompakt-Status fehlt der Tag, und ohne Zähler meldet die Box dort 0.
+     */
+    val detail: StatusDetail? = null,
+) {
+    val isOnline get() = connection is Connection.Online
+    val canControl get() = "control" in (sessionPerms ?: credentials.perms)
+
+    /** Live-Wert oder Briefkasten, je nachdem, was jünger ist. */
+    private val preferLive: Boolean
+        get() {
+            if (live == null) return false
+            val stored = mailbox.latestAt?.takeIf { mailbox.latest != null } ?: return true
+            return liveAt != null && liveAt >= stored
+        }
+
+    val displayStatus: LiveStatus?
+        get() = if (preferLive) live else LiveStatus.from(mailbox.latest) ?: live
+    val displayAt: Instant? get() = if (preferLive) liveAt else mailbox.latestAt ?: liveAt
+}
+
+/** Was der Controller dauerhaft ablegt (in der App: DisplayStore). */
+interface MailboxStorage {
+    fun load(boxId: String): MailboxState
+    fun save(boxId: String, state: MailboxState): Boolean
+}
+
+/**
+ * Der Befehl ging hinaus, aber es kam keine Antwort: Offen ist, ob die Anlage ihn ausgeführt
+ * hat. Nie von selbst wiederholen.
+ */
+class OutcomeUnknownException(cause: Throwable) : Exception(cause) {
+    override val message: String
+        get() = tr(
+            "Die Anlage hat nicht geantwortet. Es ist offen, ob sie den Befehl ausgeführt hat. " +
+                "Prüfe erst den angezeigten Zustand, bevor du es noch einmal versuchst.",
+        )
+}
+
+class SystemController(
+    credentials: LinkCredentials,
+    private val dialer: PlantDialer,
+    private val storage: MailboxStorage,
+    private val scope: CoroutineScope,
+    /** `expected` ist der Stand, mit dem verbunden wurde. Liefert den jetzt gespeicherten Stand. */
+    private val renew: (expected: LinkCredentials, renewed: LinkCredentials) -> LinkCredentials = { _, new -> new },
+    private val onStatus: (LiveStatus, Instant) -> Unit = { _, _ -> },
+    private val now: () -> Instant = Instant::now,
+) {
+    private val mutable = MutableStateFlow(
+        PlantUiState(credentials, mailbox = storage.load(credentials.id)),
+    )
+    val state: StateFlow<PlantUiState> = mutable.asStateFlow()
+
+    val confirmsOnDevice get() = dialer.confirmsOnDevice
+
+    private val current get() = mutable.value
+    private var connection: PlantConnection? = null
+    private var loop: Job? = null
+
+    /** Fertige Heimnetz-Verbindung, die die Relay-Verbindung ablösen soll. */
+    private var upgrade: PlantConnection? = null
+
+    fun start() {
+        if (loop?.isActive == true) return
+        val previous = loop
+        loop = scope.launch {
+            // Erst wenn der alte Durchlauf seine Verbindung geschlossen hat.
+            previous?.join()
+            run()
+        }
+    }
+
+    /** Trennt die Verbindung (Hintergrund, andere Anlage gewählt). */
+    fun stop() {
+        loop?.cancel()
+        mutable.update { it.copy(connection = Connection.Idle) }
+    }
+
+    private suspend fun run() {
+        val backoff = ReconnectBackoff()
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                mutable.update { it.copy(connection = Connection.Connecting) }
+                val conn = open()
+                if (conn == null) {
+                    delay(backoff.afterFailure() * 1000)
+                    continue
+                }
+                connection = conn
+                val started = now()
+                try {
+                    serve(conn)
+                } finally {
+                    detailLoop?.cancel()
+                    connection = null
+                    conn.close()
+                }
+                if (upgrade == null) {
+                    val lasted = Duration.between(started, now()).toMillis() / 1000.0
+                    delay(backoff.afterConnection(lasted) * 1000)
+                }
+            }
+        } finally {
+            upgrade?.close()
+            upgrade = null
+        }
+    }
+
+    /** Erster Weg, der antwortet. Sonst null, der Grund steht dann im Zustand. */
+    private suspend fun open(): PlantConnection? {
+        upgrade?.let {
+            upgrade = null
+            return it
+        }
+        var failure: Exception = LinkException.NoRoute()
+        try {
+            val connect = dialer.prepare(current.credentials)
+            for (route in dialer.routes(current.credentials)) {
+                try {
+                    return connect(route)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    // Entkoppelt gilt auf jedem Weg. Antwortet im Heimnetz nur eine andere Box, weiter zum Relay.
+                    if ((e as? LinkException)?.isFinalForDevice == true) break
+                }
+            }
+        } catch (e: LinkException) {
+            failure = e
+        }
+        currentCoroutineContext().ensureActive()
+        showFailure(failure)
+        return null
+    }
+
+    private fun showFailure(e: Exception) {
+        val repair = (e as? LinkException)?.isFinalForDevice == true || e is LinkException.KeyUnavailable
+        mutable.update { it.copy(connection = Connection.Offline(userMessage(e), repair)) }
+    }
+
+    private suspend fun serve(conn: PlantConnection) {
+        val kind = conn.route.kind
+        // Steht die Sitzung schon, liegt `Connected` im Puffer und richtet sie unten ein.
+        if (!conn.isSessionReady()) {
+            mutable.update { it.copy(connection = Connection.BoxOffline(kind)) }
+            loadMailbox(conn)
+        }
+        val probe = if (kind == LinkRoute.Kind.RELAY) scope.launch { probeLan(conn) } else null
+        try {
+            conn.events.collect { event -> handle(event, conn, kind) }
+        } finally {
+            probe?.cancel()
+            // Auf das Ende warten, damit keine eben geöffnete Verbindung liegen bleibt.
+            withContext(NonCancellable) { probe?.join() }
+        }
+    }
+
+    private suspend fun handle(event: LinkEvent, conn: PlantConnection, kind: LinkRoute.Kind) {
+        when (event) {
+            is LinkEvent.Connected -> {
+                mutable.update {
+                    it.copy(
+                        boxVersion = event.welcome["box"]["version"].string,
+                        connection = Connection.Online(kind),
+                    )
+                }
+                adopt(event.welcome)
+                try {
+                    conn.subscribe(true, LIVE_INTERVAL_MS)
+                } catch (_: LinkException) {
+                    return // `Closed` oder `BoxOffline` folgt als Ereignis.
+                }
+                loadMailbox(conn)
+                // Erst die Live-Werte, dann die größere Abfrage.
+                detailLoop?.cancel()
+                detailLoop = scope.launch { pollDetail(conn) }
+            }
+            is LinkEvent.Live -> LiveStatus.from(event.status)?.let { status ->
+                val at = parseIsoInstant(event.ts) ?: now()
+                mutable.update { it.copy(live = status, liveAt = at) }
+                onStatus(status, at)
+            }
+            LinkEvent.BoxOffline -> {
+                mutable.update { it.copy(connection = Connection.BoxOffline(kind)) }
+                loadMailbox(conn)
+            }
+            // Die Box hat ihre Relay-Adresse geändert: übernehmen, bevor sie die alte trennt.
+            is LinkEvent.Message -> if (event.message["t"].string == "relay") {
+                adopt(jsonOf("relay" to event.message["relay"]))
+            }
+            is LinkEvent.Closed -> event.error?.let(::showFailure)
+        }
+    }
+
+    private fun adopt(welcome: JsonElement) {
+        val updated = current.credentials.applying(welcome)
+        mutable.update { it.copy(sessionPerms = updated.perms) }
+        if (updated == current.credentials) return
+        // Nur was gespeichert ist, gilt als neuer Stand: Sonst passte der nächste Vergleich nie mehr.
+        replaceCredentials(renew(current.credentials, updated))
+    }
+
+    /** Anderswo erneuert (Widget, Hintergrundabruf). */
+    fun replaceCredentials(stored: LinkCredentials) = mutable.update { it.copy(credentials = stored) }
+
+    /** Über das Relay verbunden: regelmäßig prüfen, ob das Heimnetz wieder geht. */
+    private suspend fun probeLan(relay: PlantConnection) {
+        val routes = dialer.routes(current.credentials).filter { it.kind == LinkRoute.Kind.LAN }
+        if (routes.isEmpty()) return
+        while (true) {
+            delay(LAN_PROBE_MS)
+            for (route in routes) {
+                val conn = try {
+                    dialer.prepare(current.credentials)(route)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
+                var keep = false
+                try {
+                    // Mitten in einer Anfrage nicht umschalten: Ihr Ergebnis ginge verloren.
+                    if (conn.isSessionReady() && openRequests == 0) {
+                        upgrade = conn
+                        keep = true
+                    }
+                } finally {
+                    if (!keep) conn.close()
+                }
+                if (keep) {
+                    relay.close()
+                    return
+                }
+            }
+        }
+    }
+
+    private suspend fun loadMailbox(conn: PlantConnection) {
+        try {
+            val merged = current.mailbox.merge(conn.fetchMailbox())
+            val changed = merged.state != current.mailbox
+            if (changed) mutable.update { it.copy(mailbox = merged.state) }
+            // Erst quittieren, wenn übernommen und gespeichert ist.
+            val saved = !changed || storage.save(current.credentials.id, merged.state)
+            if (changed) {
+                val status = current.displayStatus
+                val at = current.displayAt
+                if (status != null && at != null) onStatus(status, at)
+            }
+            if (saved && merged.ack.isNotEmpty()) conn.ackMailbox(merged.ack)
+        } catch (_: LinkException) {
+            // Ohne Briefkasten bleibt der letzte bekannte Stand mit Uhrzeit stehen.
+        }
+    }
+
+    private var detailLoop: Job? = null
+
+    /** Hält `detail` aktuell, solange diese Verbindung steht. Nur lesend, mit Abstand. */
+    private suspend fun pollDetail(conn: PlantConnection) {
+        while (true) {
+            if (connection === conn && current.isOnline) {
+                try {
+                    val answer = get("/api/status")
+                    val detail = StatusDetail.from(answer.body)
+                    if (answer.status == 200 && detail != null) mutable.update { it.copy(detail = detail) }
+                } catch (_: LinkException) {
+                    // Der letzte Stand bleibt. Ob er von heute ist, prüft `StatusDetail.today`.
+                }
+            }
+            delay(DETAIL_INTERVAL_MS)
+        }
+    }
+
+    private var openRequests = 0
+
+    /** Lesende Anfrage. */
+    suspend fun get(path: String): LinkResponse = exchange("GET", path, null)
+
+    /**
+     * Schaltbefehl, genau einmal gesendet. Wirft `LinkException.BoxOffline`, wenn er sicher nicht
+     * hinausging, und `OutcomeUnknownException`, wenn er gesendet wurde und keine Antwort kam.
+     */
+    suspend fun send(method: String, path: String, body: JsonElement?): LinkResponse {
+        val ready = connection?.isSessionReady() == true
+        if (!ready || !current.isOnline) throw LinkException.BoxOffline()
+        return try {
+            exchange(method, path, body)
+        } catch (e: LinkException) {
+            throw OutcomeUnknownException(e)
+        }
+    }
+
+    private suspend fun exchange(method: String, path: String, body: JsonElement?): LinkResponse {
+        val conn = connection?.takeIf { current.isOnline } ?: throw LinkException.BoxOffline()
+        openRequests++
+        try {
+            return conn.request(method, path, body)
+        } finally {
+            openRequests--
+        }
+    }
+
+    private companion object {
+        const val LIVE_INTERVAL_MS = 2000
+        const val LAN_PROBE_MS = 30_000L
+        const val DETAIL_INTERVAL_MS = 60_000L
+    }
+}
