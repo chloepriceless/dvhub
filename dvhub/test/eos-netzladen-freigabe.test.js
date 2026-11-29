@@ -111,7 +111,7 @@ test('Freigabe entzogen ohne Standard-Sollwert → genau einmal 0 W, danach wie 
   await r.tick();
   assert.deepEqual(r.writes(), [12000, 0], 'vorher blieb ein dauerhafter Sollwert (2700, MQTT) auf 12 kW stehen');
   assert.deepEqual(r.transport.writes.slice(before).map((w) => w.address), [2716]);
-  assert.equal(r.logs.filter((l) => l.event === 'eos_grid_charge_revoked').length, 1);
+  assert.deepEqual(r.logs.filter((l) => l.event === 'eos_setpoint_ended').map((l) => l.payload.reason), ['eos_grid_charge_revoked']);
 });
 
 test('Rücknahme scheitert am Gerät → nächster Takt versucht sie erneut', async () => {
@@ -140,6 +140,39 @@ test('Not-Halt: Entzug der Freigabe löst keinen Schreibbefehl aus (H-7)', async
   }
 });
 
+test('Codex cda7061f P2: Rücknahme überschreibt keine Vorgabe von Hand, die gerade geschrieben wird', async () => {
+  const r = rig(ANLAGE, { defaultW: null });
+  await r.tick();
+  r.cfg.optimizer.gridChargeWithoutMispel = false;
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const write = r.transport.mbWriteMultiple.bind(r.transport);
+  r.transport.mbWriteMultiple = async (a) => { await gate; return write(a); };
+  const hand = r.evaluator.applyControlTarget('gridSetpointW', 4500, 'api_manual_write');
+  const eos = r.evaluator.applyControlTarget('gridSetpointW', 6000, 'eos_optimization');
+  await new Promise((res) => setImmediate(res));
+  release();
+  assert.equal((await hand).ok, true);
+  assert.equal((await eos).error, 'grid_charge_not_allowed');
+  assert.deepEqual(r.writes(), [12000, 4500], 'vorher: 4500 W, danach 0 W');
+});
+
+test('Codex cda7061f P2: scheitert die gleichzeitige Vorgabe, nimmt der nächste Takt das Netzladen zurück', async () => {
+  const r = rig(ANLAGE, { defaultW: null });
+  await r.tick();
+  r.cfg.optimizer.gridChargeWithoutMispel = false;
+  const write = r.transport.mbWriteMultiple;
+  r.transport.mbWriteMultiple = async () => { await new Promise((res) => setImmediate(res)); throw new Error('timeout'); };
+  const [hand, eos] = await Promise.all([
+    r.evaluator.applyControlTarget('gridSetpointW', 4500, 'api_manual_write'),
+    r.evaluator.applyControlTarget('gridSetpointW', 6000, 'eos_optimization'),
+  ]);
+  assert.deepEqual([hand.ok, eos.ok], [false, false]);
+  r.transport.mbWriteMultiple = write;
+  await r.tick();
+  assert.deepEqual(r.writes(), [12000, 0]);
+});
+
 test('Entzug beendet nur EOS-Netzladen: eine Vorgabe von Hand mit demselben Wert läuft weiter', async () => {
   const r = rig(ANLAGE, { defaultW: -100 });
   await r.tick();
@@ -148,7 +181,8 @@ test('Entzug beendet nur EOS-Netzladen: eine Vorgabe von Hand mit demselben Wert
   await r.tick();
   r.cfg.optimizer.gridChargeWithoutMispel = false;
   await r.tick();
-  assert.deepEqual(r.writes(), [12000]);
+  // Der Wechsel EOS → von Hand schreibt denselben Wert einmal neu (nur ein selbst geschriebener Wert endet mit dem Plan).
+  assert.deepEqual(r.writes(), [12000, 12000]);
   assert.equal(r.state.schedule.active.gridSetpointW.source, 'manual_override_persistent');
 });
 
@@ -314,6 +348,40 @@ test('Sungrow: Freigabe entzogen → schon der nächste Nachführtakt des Aktuat
     assert.equal(state.ctrl.sungrowEms.decision.command === 'charge', want,
       eosGridCharge ? 'EOS-Sollwert: kein Netzladen mehr' : 'andere Quelle: unverändert');
   }
+});
+
+test('Sungrow: Freigabe entzogen, kein neuer Sollwert → der Aktuator vergisst den gemerkten, genau einmal', async () => {
+  const r = sungrowRig(ANLAGE);
+  r.state.schedule.config.defaultGridSetpointW = null;
+  await r.evaluator.evaluateSchedule();
+  assert.equal(r.state.ctrl.sungrowEms.target.setpointW, 5000);
+  r.cfg.optimizer.gridChargeWithoutMispel = false;
+  r.state.schedule.rules = [];
+  await r.evaluator.evaluateSchedule();
+  assert.equal(r.state.ctrl.sungrowEms.target, null);
+  assert.equal(r.state.schedule.active.gridSetpointW.eosGridCharge, undefined);
+  assert.equal(r.calls.length, 1, 'kein Ersatz-Sollwert');
+});
+
+test('Codex cda7061f P2, Sungrow: von Hand derselbe Wert → der Aktuator prüft sofort die Freigabe der neuen Quelle', async () => {
+  const r = sungrowRig(ANLAGE);
+  await r.evaluator.evaluateSchedule();
+  // Vorgabe von Hand mit demselben Wert, noch vor dem 30-s-Keepalive.
+  await r.evaluator.applyControlTarget('gridSetpointW', 5000, 'api_manual_write');
+  r.cfg.optimizer.gridChargeWithoutMispel = false;
+  assert.equal(r.calls.length, 2, 'vorher: Aktuator erfuhr nichts vom Wechsel');
+  assert.deepEqual([r.calls[1].s, r.state.schedule.lastWrite.gridSetpointW.source], ['api_manual_write', 'api_manual_write']);
+  const charge = () => r.state.ctrl.sungrowEms.target.source;
+  assert.equal(charge(), 'api_manual_write');
+  // Dieselbe Quelle noch einmal: wieder „unverändert“, kein weiterer Aufruf.
+  const same = await r.evaluator.applyControlTarget('gridSetpointW', 5000, 'api_manual_write');
+  assert.equal(same.reason, 'unchanged');
+  assert.equal(r.calls.length, 2);
+  // Umgekehrt: übernimmt EOS denselben Wert, gilt die strengere Freigabe sofort wieder.
+  r.cfg.optimizer.gridChargeWithoutMispel = true;
+  await r.evaluator.evaluateSchedule();
+  assert.equal(r.calls.length, 3);
+  assert.equal(charge(), r.state.schedule.active.gridSetpointW.source);
 });
 
 // --- Planung: behaltener EOS-Plan (auch nach einem Neustart aus der Datei) ---------------------------------------

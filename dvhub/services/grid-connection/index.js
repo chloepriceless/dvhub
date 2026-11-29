@@ -1439,9 +1439,11 @@ export function createGridConnectionGuard(ctx, deps = {}) {
     // Erste Decke (vorher keine): der Steuerpfad hat noch keinen angefragten
     // Wert gemerkt — dann ist der zuletzt geschriebene ungedeckelt (Codex
     // 7a44bb81, P2).
-    const use = req || { requestedW: Number(lw.value), source: lw.source, eosGridCharge: lw.eosGridCharge };
-    // EOS-Netzladen bleibt als solches gekennzeichnet: das Tor prüft die Freigabe hier erneut wie beim Planen.
-    Promise.resolve(ctx.applyControlTarget?.('gridSetpointW', use.requestedW, use.source, { eosGridCharge: use.eosGridCharge === true }))
+    const use = req || { requestedW: Number(lw.value), source: lw.source, eosGridCharge: lw.eosGridCharge, storedPlan: lw.storedPlan };
+    // Herkunft aus dem Plan mitgeben: das Tor prüft Netzlade-Freigabe und Planalter hier erneut.
+    Promise.resolve(ctx.applyControlTarget?.('gridSetpointW', use.requestedW, use.source, {
+      eosGridCharge: use.eosGridCharge === true, storedPlan: use.storedPlan || null,
+    }))
       .catch((e) => log('grid_connection_error', { phase: 'reassert_setpoint', error: e?.message || String(e) }, 'warn'));
   }
 

@@ -179,6 +179,78 @@ test('auch „100 % Einspeisung“ (dcExportMode) aus einem abgelaufenen Plan gi
   assert.equal(r.state.schedule.rules.length, 0);
 });
 
+test('Codex d6bc28a6 P1: ohne Standard-Sollwert endet mit der Regel auch ihr stehender Sollwert — genau einmal 0 W', async (t) => {
+  const t0 = Date.now();
+  const kinds = {
+    Netzladen: [{ powerW: 12_000 }, 12000],
+    Einspeisung: [{ powerW: -5000, planAction: 'eos_grid_export' }, -5000],
+    'Akku halten': [{ powerW: 3000, closedLoopHold: true, planAction: 'eos_grid_hold' }, 700],
+    '100 % Einspeisung': [{ lever: 'dcExportMode' }, -1820], // 3000 PV − 1000 Last − 100 Puffer − 80 Verlustaufschlag (8 %)
+  };
+  for (const [name, [over, want]] of Object.entries(kinds)) {
+    const file = optimizerRulesPath(dirFor(t));
+    createOptimizerRuleStore({ file }).save(rulesOf([chargeSlot(t0, { endTs: t0 + 4 * H, ...over })], { planAt: t0 - 12 * H + 30_000 }));
+    const r = evaluatorFor(readOptimizerRules(file, t0), { defaultW: null });
+    if (over.lever) Object.assign(r.state.victron, { pvTotalW: 3000, pvPowerW: 3000 });
+    await r.tick();
+    assert.deepEqual(r.writes(), [want], name);
+    t.mock.timers.enable({ apis: ['Date'], now: t0 + 31_000 });
+    const before = r.transport.writes.length;
+    await r.tick();
+    await r.tick();
+    t.mock.timers.reset();
+    assert.deepEqual(r.writes(), [want, 0], `${name}: vorher blieb der Wert stehen`);
+    assert.deepEqual(r.transport.writes.slice(before).map((w) => w.address), [2716], `${name}: nur der Netz-Sollwert (H-8)`);
+    assert.deepEqual(r.logs.filter((l) => l.event === 'eos_setpoint_ended').map((l) => l.payload.reason), ['eos_plan_expired']);
+  }
+});
+
+test('Ablauf im Not-Halt: kein Schreibbefehl (H-7)', async (t) => {
+  for (const defaultW of [null, -100]) {
+    const file = optimizerRulesPath(dirFor(t));
+    const t0 = Date.now();
+    createOptimizerRuleStore({ file }).save(rulesOf([chargeSlot(t0, { endTs: t0 + 4 * H })], { planAt: t0 - 12 * H + 30_000 }));
+    const r = evaluatorFor(readOptimizerRules(file, t0), { defaultW });
+    await r.tick();
+    Object.assign(r.state.ctrl, { discretionaryWritesPaused: true, pausedAt: t0 });
+    t.mock.timers.enable({ apis: ['Date'], now: t0 + 31_000 });
+    await r.tick();
+    await r.tick();
+    t.mock.timers.reset();
+    assert.deepEqual(r.writes(), [12000], `Standard-Sollwert ${defaultW}`);
+  }
+});
+
+test('Ablauf nimmt nur den Plan-Sollwert zurück: frischer Plan oder Vorgabe von Hand mit demselben Wert läuft weiter', async (t) => {
+  const t0 = Date.now();
+  for (const takeover of ['frischer Plan', 'von Hand']) {
+    const file = optimizerRulesPath(dirFor(t));
+    createOptimizerRuleStore({ file }).save(rulesOf([chargeSlot(t0, { endTs: t0 + 4 * H })], { planAt: t0 - 12 * H + 30_000 }));
+    const r = evaluatorFor(readOptimizerRules(file, t0), { defaultW: null });
+    await r.tick();
+    r.state.schedule.rules = takeover === 'frischer Plan' ? rulesOf([chargeSlot(t0, { endTs: t0 + 4 * H })], { planAt: t0 }) : [];
+    if (takeover === 'von Hand') r.state.schedule.manualOverride.gridSetpointW = { value: 12000, at: t0, persistent: true };
+    await r.tick();
+    t.mock.timers.enable({ apis: ['Date'], now: t0 + 31_000 });
+    await r.tick();
+    t.mock.timers.reset();
+    // Der Wechsel der Herkunft schreibt denselben Wert einmal neu; danach kommt keine 0 W.
+    assert.deepEqual(r.writes(), [12000, 12000], takeover);
+    assert.equal(r.logs.some((l) => l.event === 'eos_setpoint_ended'), false, takeover);
+  }
+});
+
+test('erneut gesendeter Sollwert (Netzanschluss-Wächter) aus einem abgelaufenen Plan wird abgelehnt und zurückgenommen', async (t) => {
+  const t0 = Date.now();
+  const stored = { planAt: t0 - 13 * H, _stored: { ageMs: 0, mono: performance.now() } };
+  const r = evaluatorFor([], { defaultW: null });
+  r.state.schedule.active.gridSetpointW = { value: 12000, source: 'rule:opt-1', at: t0, storedPlan: stored };
+  r.state.schedule.lastWrite.gridSetpointW = { value: 12000, source: 'rule:opt-1', at: t0, storedPlan: stored };
+  const res = await r.evaluator.applyControlTarget('gridSetpointW', 11000, 'rule:opt-1', { eosGridCharge: true, storedPlan: stored });
+  assert.equal(res.error, 'eos_plan_expired');
+  assert.deepEqual(r.writes(), [0]);
+});
+
 test('zurückgestellte Uhr verlängert nichts: es zählt die monotone Zeit seit dem Start', async (t) => {
   const file = optimizerRulesPath(dirFor(t));
   const t0 = Date.now();
