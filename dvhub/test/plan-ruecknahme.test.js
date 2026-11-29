@@ -80,6 +80,25 @@ test('1: Wert am Gerät inzwischen von anderer Seite geändert → DVhub schreib
   }
 });
 
+test('1: Codex 87106ed3 P2: nach einer fremden Änderung erreicht derselbe, wieder freigegebene EOS-Wert das Gerät', async () => {
+  const r = rig({ stored: true });
+  // Dauerhaftes Register ohne Keepalive (2700): nur der Schreib-Merker entscheidet über „unverändert“.
+  for (const conf of [r.cfg.controlWrite.gridSetpointW, r.cfg.points.gridSetpointW]) conf.address = 2700;
+  r.cfg.controlWrite.gridSetpointW.keepaliveMs = 0;
+  const addr = () => r.transport.writes.filter((w) => w.address === 2700).length;
+  await r.tick();
+  assert.equal(addr(), 1);
+  const rules = r.state.schedule.rules;
+  r.readback(3000);
+  r.entzug();
+  await r.tick();
+  assert.equal(addr(), 1, 'fremder Wert bleibt unangetastet');
+  r.cfg.optimizer.gridChargeWithoutMispel = true;
+  r.state.schedule.rules = rules;
+  await r.tick();
+  assert.equal(addr(), 2, 'vorher: „unverändert“, das Gerät bliebe auf 3000 W');
+});
+
 test('1: Rücklesung gleich dem eigenen Wert, oder anders, aber von VOR dem eigenen Write → Rücknahme', async () => {
   for (const [value, offset] of [[12000, 1], [3000, -5000]]) {
     const r = rig();

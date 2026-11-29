@@ -1776,6 +1776,10 @@ export function createScheduleEvaluator(ctx) {
     const owned = planSetpointOwned(held, cfg);
     if (owned === 'unknown') return;
     if (owned === 'foreign') {
+      // Steht nachweislich ein anderer Wert im Gerät, gilt auch der Schreib-Merker nicht mehr: sonst bliebe derselbe,
+      // später wieder erlaubte Wert als „unverändert“ ungeschrieben (Codex 87106ed3 P2). Ein neuerer eigener Write bleibt.
+      const lw = state.schedule.lastWrite?.gridSetpointW;
+      if (lw && Number(lw.value) === Number(held.value)) delete state.schedule.lastWrite.gridSetpointW;
       delete held.eosGridCharge;
       delete held.storedPlan;
       pushLog('eos_setpoint_superseded', { reason, value: held.value, readback: state.victron?.gridSetpointW ?? null });
