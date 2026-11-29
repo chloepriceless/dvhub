@@ -64,6 +64,15 @@ export function plantSizeKwp(cfg) {
 }
 
 /**
+ * PV-Anlagen, aus denen Prognosen Fläche und kWp lesen dürfen (pvnode, PVGIS). Eine verknüpfte Anlage ohne
+ * eingetragene Größe fehlt hier: Ihre gemerkte Größe gilt nur für Lizenz, Deckel, LUOX und EEBUS.
+ */
+export function forecastPlants(cfg) {
+  const plants = cfg?.userEnergyPricing?.pvPlants;
+  return Array.isArray(plants) ? plants.filter((p) => p?.sizeMissing !== true) : [];
+}
+
+/**
  * Wie plantSizeKwp(), aber ohne Dachflächen nur „Gesamt kWp“ (Haupt-WR). Das ist die Grundlage von Lizenz,
  * Prozent-Deckel und MiSpeL ohne eingetragene PV-Anlagen (M34 E3: Ein Datum allein ändert sie nicht).
  */

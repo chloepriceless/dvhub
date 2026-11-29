@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { loadConfigFile, normalizeConfigInput, saveConfigFile } from '../config-model.js';
 import { effectivePvKwp } from '../services/forecast/effective-pv.js';
 import { mergeAgainstBaseWithConflicts } from '../services/config-base-merge.js';
+import { resolvePlants } from '../services/forecast/pvnode-client.js';
+import { resolvePlanesFromConfig } from '../pvgis-expected-production.js';
 import { keepLastPlantSize, parsePvPlantSet, pvPlantSetSaveError } from '../services/pv-plants.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -129,6 +131,32 @@ test('API: eine Verknüpfung braucht eine eingetragene oder schon bekannte Grö�
   assert.equal(pvPlantSetSaveError(config({ set: satz([verknuepft()]) }), config({ pv: {} })), null);
   assert.equal(pvPlantSetSaveError(config({ pv: {}, set: satz([fest]) }), undefined), null, 'feste Anlagen brauchen sie nicht');
   assert.equal(pvPlantSetSaveError(config(), config()), null);
+});
+
+test('API: Größe schon länger gelöscht, Aufrufer schickt das Serverfeld nicht mit: Speichern geht (Codex 7148ff42, P2)', () => {
+  const box = normalizeConfigInput(config({ pv: {}, set: satz([verknuepft(12)], { lastSizeKwp: 30, lastBaseKwp: 30 }) })).rawConfig;
+  const next = config({ pv: {}, set: satz([verknuepft(12)]) });
+  assert.equal(pvPlantSetSaveError(next, box), null);
+  keepLastPlantSize(next, box);
+  assert.deepEqual([wirksam(next).pvPlants[0].kwp, wirksam(next).pvPlants[0].baseKwp], [30, 30]);
+  // Ohne bekannte Größe auf der Box bleibt es bei der Ablehnung, auch wenn dort nur feste Anlagen stehen.
+  assert.equal(pvPlantSetSaveError(config({ pv: {}, set: satz([verknuepft(12)]) }), config({ pv: {}, set: satz([fest]) })), 'pv_plant_set_size_missing');
+});
+
+test('Größe fehlt, Anlage mit Neigung und Richtung: pvnode und PVGIS bekommen keine gemerkte Größe (Codex 7148ff42, P2)', () => {
+  const geometrie = { tiltDeg: 30, azimuthDeg: 180 };
+  const mit = (pv) => normalizeConfigInput(config({ pv, set: satz([verknuepft(24.2, geometrie)], { lastSizeKwp: 30, lastBaseKwp: 30 }) })).effectiveConfig;
+  const ohneGroesse = mit({});
+  assert.equal(ohneGroesse.userEnergyPricing.pvPlants[0].kwp, 30, 'Lizenz, LUOX und EEBUS behalten sie');
+  assert.deepEqual(resolvePlants(ohneGroesse), []);
+  assert.deepEqual(resolvePlanesFromConfig(ohneGroesse), []);
+  // Mit Größe gilt die Geometrie der verknüpften Anlage mit der aktuellen Größe, feste Anlagen wie bisher.
+  const mitGroesse = mit({ totalKwp: 24.2 });
+  assert.deepEqual(resolvePlants(mitGroesse), [{ kwp: 24.2, ...geometrie }]);
+  assert.equal(resolvePlanesFromConfig(mitGroesse)[0].kwp ?? resolvePlanesFromConfig(mitGroesse)[0].peakpower, 24.2);
+  const feste = normalizeConfigInput(config({ pv: {}, pvPlants: [fest] })).effectiveConfig;
+  assert.deepEqual(resolvePlants(feste), [{ kwp: 20, ...geometrie }]);
+  assert.equal(resolvePlanesFromConfig(feste).length, 1);
 });
 
 test('Lizenzschutz: Größe löschen umgeht die Grenze nicht, mitgeschickte kleinere Werte zählen nicht', () => {

@@ -205,12 +205,16 @@ export function keepLastPlantSize(nextRaw, previousRaw) {
   const next = nextRaw?.userEnergyPricing?.pvPlantSet;
   const { set } = parsePvPlantSet(next);
   if (!linkedPlantOf(set)) return;
+  for (const [key, value] of Object.entries(knownSize(previousRaw, set))) if (value != null) next[key] = value;
+}
+
+/** Was die Box über die Größe weiß: die eingetragene, sonst die zuletzt eingetragene. */
+function knownSize(previousRaw, set) {
   const previous = parsePvPlantSet(previousRaw?.userEnergyPricing?.pvPlantSet).set;
-  const known = {
+  return {
     lastSizeKwp: plantSizeKwp(previousRaw) ?? previous?.lastSizeKwp,
     lastBaseKwp: linkedBaseKwp(previousRaw, set) ?? previous?.lastBaseKwp
   };
-  for (const [key, value] of Object.entries(known)) if (value != null) next[key] = value;
 }
 
 /**
@@ -226,7 +230,8 @@ export function pvPlantSetSaveError(nextRaw, previousRaw) {
     const unchanged = JSON.stringify(value) === JSON.stringify(previousRaw?.userEnergyPricing?.pvPlantSet);
     return unchanged ? null : `pv_plant_set_${error}`;
   }
-  if (linkedPlantOf(set) && plantSizeKwp(nextRaw) === null && plantSizeKwp(previousRaw) === null && set.lastSizeKwp === undefined) {
+  if (linkedPlantOf(set) && plantSizeKwp(nextRaw) === null && set.lastSizeKwp === undefined
+      && knownSize(previousRaw, set).lastSizeKwp == null) {
     return 'pv_plant_set_size_missing';
   }
   return null;
@@ -238,7 +243,8 @@ export function pvPlantSetSaveError(nextRaw, previousRaw) {
  *
  * Verknüpfte Anlage: kwp = aktuelle Größe, premiumKwp = bestätigte Größe, solange eine geänderte Größe noch
  * nicht als Korrektur oder Zubau beantwortet ist (Prämie, AW, §51), baseKwp = Grundlage für Lizenz und Deckel.
- * Ohne eingetragene Größe gelten die zuletzt eingetragenen Werte und für die Prämie die bestätigte.
+ * Ohne eingetragene Größe gelten die zuletzt eingetragenen Werte und für die Prämie die bestätigte; die
+ * Anlage trägt dann sizeMissing, denn Prognosen rechnen nicht mit einer gemerkten Größe (forecastPlants).
  * Ohne pvPlantSet bleiben die Einträge Feld für Feld wie bisher.
  */
 export function resolvePvPlants(cfg) {
@@ -264,7 +270,8 @@ export function resolvePvPlants(cfg) {
       ...rest,
       kwp: size ?? set.lastSizeKwp ?? confirmedKwp,
       premiumKwp: confirmedKwp,
-      baseKwp: linkedBaseKwp(cfg, set) ?? set.lastBaseKwp ?? confirmedKwp
+      baseKwp: linkedBaseKwp(cfg, set) ?? set.lastBaseKwp ?? confirmedKwp,
+      ...(size === null && { sizeMissing: true })
     };
   });
   pricing.pvPlantsState = {

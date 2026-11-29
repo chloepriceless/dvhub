@@ -23,7 +23,7 @@
 import pRetry, { AbortError } from 'p-retry';
 
 import { resolvePvnodePlan } from './pvnode-plans.js';
-import { effectivePvKwp } from './effective-pv.js';
+import { effectivePvKwp, forecastPlants } from './effective-pv.js';
 
 const PVNODE_BASE = 'https://api.pvnode.com/v2';
 
@@ -210,7 +210,7 @@ export function resolvePlants(cfg) {
     && fc.pv.strings.some(p => Number(p?.kwp) > 0 && Number.isFinite(Number(p?.tiltDeg)) && Number.isFinite(Number(p?.azimuthDeg)));
   const raw = useStrings
     ? fc.pv.strings
-    : Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
+    : forecastPlants(cfg);
   const plants = raw
     .filter(p => Number(p?.kwp) > 0
       && Number.isFinite(Number(p?.tiltDeg))

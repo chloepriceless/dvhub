@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { forecastPlants } from './services/forecast/effective-pv.js';
 
 const PVGIS_BASE = 'https://re.jrc.ec.europa.eu/api/v5_2/PVcalc';
 const DEFAULT_LOSS_PCT = 14;
@@ -83,7 +84,7 @@ export function resolvePlanesFromConfig(cfg) {
   const strings = cfg?.forecast?.pv?.strings;
   const fromStrings = planesWithGeometry(strings);
   if (fromStrings.length > 0) return fromStrings;
-  return planesWithGeometry(cfg?.userEnergyPricing?.pvPlants);
+  return planesWithGeometry(forecastPlants(cfg));
 }
 
 /**
