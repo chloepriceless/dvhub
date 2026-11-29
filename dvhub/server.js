@@ -683,6 +683,25 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
   };
 }
 
+// Regel-Ablagen, deren letztes Speichern gescheitert ist (Fehler-Ereignis). Nur der erste Fehler einer Störung kommt
+// ins Protokoll; retryFailedRuleSave holt das Speichern nach.
+const failedRuleSaves = new Set();
+let ruleSaveError = null;
+function saveRules(store, event, rules, opts) {
+  ruleSaveError = null;
+  const written = store.save(rules, opts);
+  if (!ruleSaveError) failedRuleSaves.delete(event);
+  else if (!failedRuleSaves.has(event)) {
+    failedRuleSaves.add(event);
+    pushLog(event, { error: ruleSaveError.message }, 'warn');
+  }
+  return written;
+}
+/** Regeltakt: gescheitertes Speichern mit dem dann aktuellen Stand nachholen — nur die Regeln, nie config.json. */
+function retryFailedRuleSave() {
+  if (failedRuleSaves.size) persistConfig('rules_save_retry', { rulesOnly: true });
+}
+
 // Plan 08-09 Task 1: persistConfig delegates to saveAndApplyConfig →
 // saveConfigFile (config-model.js), where backup-on-write writes a
 // timestamped `config.backup-YYYY-MM-DDTHH-MM-SS.json` sibling before each
@@ -698,10 +717,10 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
 // einen Neustart vollständig, bis der nächste Lauf neu plant (2026-10-14).
 const optimizerRuleStore = createOptimizerRuleStore({
   file: optimizerRulesPath(DATA_DIR || __dirname),
-  onError: (e) => pushLog('optimizer_rules_store_error', { error: e.message }, 'warn'),
+  onError: (e) => { ruleSaveError = e; },
 });
 function persistOptimizerRules() {
-  optimizerRuleStore.save(state.schedule.rules);
+  saveRules(optimizerRuleStore, 'optimizer_rules_store_error', state.schedule.rules);
 }
 // Neustart: die zuletzt gültigen Plan-Regeln gleich wieder einsetzen
 // (abgelaufene Slots fallen weg) — der nächste Optimizer-Lauf ersetzt sie.
@@ -717,7 +736,7 @@ function persistOptimizerRules() {
 let rulesMigratedFromConfig = false;
 const scheduleRuleStore = createScheduleRuleStore({
   file: scheduleRulesPath(DATA_DIR || __dirname),
-  onError: (e) => pushLog('schedule_rules_store_error', { error: e.message }, 'warn'),
+  onError: (e) => { ruleSaveError = e; },
 });
 /** Regeln wie früher in der Config geprüft (config-model) — ohne Plan-Regeln. */
 function normalizeManualScheduleRules(rules) {
@@ -735,7 +754,7 @@ function normalizeManualScheduleRules(rules) {
     // Erster Start mit eigener Ablage: Regeln aus der Config übernehmen.
     // Aus der Config genommen werden sie erst, wenn die Ablage geschrieben ist.
     const fromConfig = normalizeManualScheduleRules(state.schedule.rules);
-    if (scheduleRuleStore.save(fromConfig, { force: true })) {
+    if (saveRules(scheduleRuleStore, 'schedule_rules_store_error', fromConfig, { force: true })) {
       console.log(`Zeitplan-Regeln aus der Config übernommen: ${fromConfig.length}`);
       // Herausnehmen erst, wenn der Start weit genug ist (applyLoadedConfig
       // braucht monitoringHeartbeatRestart) — siehe dropMigratedRulesFromConfig.
@@ -756,23 +775,23 @@ function replaceManualScheduleRules(rules) {
   return getManualScheduleRules().length;
 }
 
-function persistConfig(source = 'config_persist') {
+function persistConfig(source = 'config_persist', { rulesOnly = false } = {}) {
   try {
     persistOptimizerRules();
     // Wie früher beim Neuladen der Config: Regeln von Hand normalisiert in den
     // Zustand (Zahlen als Zahlen, unbekannte Felder weg); _wasActive unveränderter
     // Regeln bleibt (mergeLoadedScheduleRules).
     const manual = normalizeManualScheduleRules(state.schedule.rules);
-    const rulesChanged = scheduleRuleStore.save(manual);
+    const rulesChanged = saveRules(scheduleRuleStore, 'schedule_rules_store_error', manual);
     if (rulesChanged) state.schedule.rules = mergeLoadedScheduleRules(state.schedule.rules, manual);
     // Standard-Sollwerte sind Einstellungen und bleiben in der Config; nur
     // wenn sie sich geändert haben, wird die Config geschrieben.
     // Verglichen mit dem, was applyLoadedConfig aus der Config in den Zustand
     // übernimmt — sonst zählte „fehlt in der Config“ gegen null/1 als Änderung.
     const loaded = cfg?.schedule || {};
-    const defaultsChanged = loaded.defaultGridSetpointW !== state.schedule.config.defaultGridSetpointW
+    const defaultsChanged = !rulesOnly && (loaded.defaultGridSetpointW !== state.schedule.config.defaultGridSetpointW
       || loaded.defaultChargeCurrentA !== state.schedule.config.defaultChargeCurrentA
-      || (loaded.defaultFeedExcessDcPv ?? 1) !== state.schedule.config.defaultFeedExcessDcPv;
+      || (loaded.defaultFeedExcessDcPv ?? 1) !== state.schedule.config.defaultFeedExcessDcPv);
     if (defaultsChanged) {
       const current = JSON.parse(JSON.stringify(rawCfg || {}));
       current.schedule = current.schedule || {};
@@ -1496,6 +1515,7 @@ const ctx = {
   telemetrySafeWrite,
   persistConfig,
   persistOptimizerRules,
+  retryFailedRuleSave,
   getManualScheduleRules,
   replaceManualScheduleRules,
   setForcedOff,

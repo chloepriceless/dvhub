@@ -2627,6 +2627,7 @@ export function createScheduleEvaluator(ctx) {
     // bei gleichbleibender Grenze/Sperre kommt sonst kein weiterer Sequenz-Aufruf
     // (Gegenprüfung 50e9df84).
     if (state.ctrl._dvSeqSavedPending) persistDvSeqSaved();
+    ctx.retryFailedRuleSave?.(); // ebenso gescheitertes Speichern der Regeln
     const nowMin = localMinutesOfDay(new Date(now), cfg.schedule.timezone);
 
     // Purge optimizer rules that violate current config.

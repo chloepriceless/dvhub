@@ -10,22 +10,46 @@ import {
 } from './small-market-automation.js';
 
 let highsSolver = null;
+let highsLoading = null;
 
-async function getHiGHS() {
-  if (highsSolver) return highsSolver;
-  try {
-    const mod = await import('highs');
-    highsSolver = await mod.default();
-    return highsSolver;
-  } catch (e) {
-    console.error('HiGHS solver not available:', e.message);
-    return null;
-  }
+/** Der geladene Löser oder null (noch nicht geladen). Lädt nichts. */
+export function loadedMilpSolver() {
+  return highsSolver;
 }
+
+/**
+ * Löser laden; gleichzeitige Aufrufe teilen sich das Laden. null, wenn er nicht verfügbar ist — der nächste Aufruf
+ * versucht es wieder. Wirft nie.
+ */
+export function loadMilpSolver() {
+  if (highsSolver) return Promise.resolve(highsSolver);
+  highsLoading ??= (async () => {
+    try {
+      const mod = await import('highs');
+      highsSolver = await mod.default();
+      return highsSolver;
+    } catch (e) {
+      console.error('HiGHS solver not available:', e.message);
+      return null;
+    } finally {
+      highsLoading = null;
+    }
+  })();
+  return highsLoading;
+}
+
+/** Ergebnis von pickMilpPlanSync, wenn gelöst werden muss, aber `solver` nicht übergeben wurde. */
+export const MILP_NEEDS_SOLVER = Symbol('milp-needs-solver');
 
 function estimateSlotRevenueCt(slot, powerW) {
   const priceCtKwh = toFiniteNumber(slot?.ct_kwh, 0);
   return (Math.abs(toFiniteNumber(powerW, 0)) / 1000) * SLOT_DURATION_HOURS * priceCtKwh;
+}
+
+/** Wie pickMilpPlanSync, lädt den Löser aber selbst, falls er gebraucht wird. */
+export async function pickMilpPlan(args = {}) {
+  const plan = pickMilpPlanSync(args, loadedMilpSolver() ?? undefined);
+  return plan === MILP_NEEDS_SOLVER ? pickMilpPlanSync(args, await loadMilpSolver()) : plan;
 }
 
 /**
@@ -38,8 +62,11 @@ function estimateSlotRevenueCt(slot, powerW) {
  *   - Energy budget: sum( energy(p) * x_p ) <= availableKwh
  *
  * Returns same shape as pickMultiBlockPlan for drop-in compatibility.
+ *
+ * Synchron, ohne Warten. `highs`: der geladene Löser; null = nicht verfügbar (leeres Ergebnis, der Aufrufer plant
+ * mit Greedy); undefined = noch nicht geladen → MILP_NEEDS_SOLVER, aber nur, wenn wirklich gelöst werden muss.
  */
-export async function pickMilpPlan({
+export function pickMilpPlanSync({
   slots = [],
   stages = [],
   maxDischargeW,
@@ -47,7 +74,7 @@ export async function pickMilpPlan({
   perSlotBudgets = null,
   slotDurationMs = 15 * 60 * 1000,
   slotDurationH = SLOT_DURATION_HOURS
-}) {
+}, highs) {
   const emptyResult = { selectedSlotTimestamps: [], totalRevenueCt: 0, chain: [], peakDischargeW: 0, blocks: [], engine: 'milp' };
 
   const ordered = (Array.isArray(slots) ? [...slots] : [])
@@ -189,7 +216,7 @@ export async function pickMilpPlan({
   lp += `Binary\n ${varNames.join(' ')}\nEnd`;
 
   // Solve
-  const highs = await getHiGHS();
+  if (highs === undefined) return MILP_NEEDS_SOLVER;
   if (!highs) {
     console.warn('MILP: HiGHS not available, returning empty result');
     return emptyResult;
