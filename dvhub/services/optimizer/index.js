@@ -19,6 +19,7 @@ import { controlHorizonMode } from './eos-forecast-bridge.js';
 import { socDriftReplan, sparseEosCadence } from './eos-replan-triggers.js';
 import { buildEosOptimization, pickEmsIntervalSec } from './eos-config-sync.js';
 import { enrichPriceSlotsWithCosts } from './cost-model.js';
+import { eosPlanKeepMs, storedPlanMark, storedPlanState } from './plan-age.js';
 import { createMispelTracker } from './mispel-tracker.js';
 import { assessMultiDayHold } from './multi-day.js';
 // Zweite GX am selben Anschluss: Planung sieht beide Akkus als einen.
@@ -221,11 +222,8 @@ export function writeLastEosPlan(file, plan, onError = () => {}) {
   }
 }
 
-/** Wie lange ein gemerkter EOS-Plan weitergefahren wird (Standard 12 h = Regel-Horizont). */
-export function eosPlanKeepMs(cfg) {
-  const h = Number(cfg?.optimizer?.eosPlanKeepHours);
-  return (Number.isFinite(h) && h >= 0 ? h : 12) * 3_600_000;
-}
+// Haltedauer des gemerkten Plans (eosPlanKeepHours): plan-age.js, gilt auch für die abgelegten Regeln.
+export { eosPlanKeepMs };
 
 // MiSpeL-Zaehler: hoechstens so lange gilt eine Momentaufnahme der Netzleistung.
 export const MISPEL_MAX_GAP_MS = 30 * 60 * 1000;
@@ -475,6 +473,9 @@ export function createOptimizerService(ctx) {
   // uebernahm der interne Optimierer (eHive 2026-10-06: 20 Minuten).
   const lastEosPlanFile = lastEosPlanPath(ctx.dataDir ?? process.env.DV_DATA_DIR);
   let lastEosPlan = readLastEosPlan(lastEosPlanFile);
+  // Nur solange der Plan aus der Datei stammt (seit dem Start kein frischer): Regeln daraus bekommen dieselbe Marke
+  // wie die wiederhergestellten (plan-age.js) — sonst gälten sie ohne weiteren Lauf länger als der Plan.
+  let lastEosPlanMark = lastEosPlan ? storedPlanMark(lastEosPlan.at) : null;
   // Zentrale Ablage für die Anzeige (Inspector u. a.): der zuletzt übernommene
   // Plan samt Zeitpunkt. Wer den Plan sehen will, liest hier — kein Aufruf an
   // EOS. Am ctx und nicht in state.optimizer, damit /api/optimizer/status den
@@ -845,19 +846,25 @@ export function createOptimizerService(ctx) {
       let winningSchedule;
       let source;
       let eosWaiting = false;
+      // Wann der EOS-Plan hinter den Regeln zuletzt gültig war: jetzt geholt oder der Zeitpunkt des behaltenen Plans.
+      let eosPlanAt = Date.now();
+      let eosPlanStored = null;
 
       if (primarySource === 'internal') {
         winningSchedule = internalSchedule;
         source = 'internal';
       } else if (primarySource === 'eos') {
         const freshPlan = Array.isArray(eosSchedule) && eosSchedule.length > 0;
-        const kept = (freshPlan && eosGridSetpoints)
+        const storedGone = lastEosPlanMark != null
+          && storedPlanState(lastEosPlan?.at, lastEosPlanMark, eosPlanKeepMs(cfg)) === 'expired';
+        const kept = (freshPlan && eosGridSetpoints) || storedGone
           ? null
           : keepLastEosPlan(lastEosPlan, Date.now(), eosPlanKeepMs(cfg));
         if (freshPlan && eosGridSetpoints) {
           winningSchedule = eosSchedule;
           source = 'eos';
-          lastEosPlan = { schedule: eosSchedule, gridSetpoints: eosGridSetpoints, at: Date.now() };
+          lastEosPlan = { schedule: eosSchedule, gridSetpoints: eosGridSetpoints, at: eosPlanAt };
+          lastEosPlanMark = null;
           writeLastEosPlan(lastEosPlanFile, lastEosPlan, (e) => pushLog('eos_plan_store_error', { error: e.message }));
         } else if (kept) {
           // EOS liefert gerade nichts Verwertbares (Neustart, Umkonfiguration,
@@ -865,6 +872,8 @@ export function createOptimizerService(ctx) {
           winningSchedule = kept.schedule;
           eosGridSetpoints = kept.gridSetpoints;
           source = 'eos';
+          eosPlanAt = kept.at;
+          eosPlanStored = lastEosPlanMark;
           pushLog('eos_plan_kept', {
             planAt: new Date(kept.at).toISOString(),
             openSlots: kept.schedule.length,
@@ -936,8 +945,9 @@ export function createOptimizerService(ctx) {
         slots: finalSlots,
         source: 'forecast_optimizer',
         optimizer: source,
-        getCfg
-      });
+        getCfg,
+        planAt: eosPlanAt
+      }).map((r) => (eosPlanStored ? { ...r, _stored: eosPlanStored } : r));
 
       // 12. Check generation guard again before applying
       if (thisGeneration !== runGeneration) return;

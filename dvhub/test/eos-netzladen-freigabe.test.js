@@ -218,9 +218,8 @@ test('eos/apply: positiver Sollwert braucht dieselbe Freigabe, negativer und 0 n
 // --- Gemerkter Sollwert 1: der Netzanschluss-Wächter sendet ihn erneut ------------------------------------------
 
 async function reassert({ optimizer, entzug }) {
-  let guardCtx;
   const r = rig(optimizer, { defaultW: -100, gridConnection: { limitKw: 29 }, telemetry: { importW: 20000 }, rules: (cfg) => planRule(cfg, { powerW: 34_400 }) });
-  guardCtx = { getCfg: () => r.cfg, state: r.state, pushLog: () => {} };
+  const guardCtx = { getCfg: () => r.cfg, state: r.state, pushLog: () => {} };
   const guard = createGridConnectionGuard(guardCtx);
   const h = makeEvaluator({ cfg: r.cfg, state: r.state, extraCtx: { gridConnection: guard } });
   guardCtx.applyControlTarget = h.evaluator.applyControlTarget;

@@ -31,6 +31,8 @@ import {
   resolvePeakShaving, peakShavingTelemetry, clampGridSetpoint, knownMaxDischargeW, dischargeStep,
   decodeMaxDischargeRaw, DISCHARGE_RELEASE_TICKS, MAX_DISCHARGE_INT32_ADDR, MAX_DISCHARGE_INT16_ADDR
 } from './services/peak-shaving/index.js';
+// EOS-Regeln aus der Ablage gelten nie länger als ihr Plan.
+import { eosPlanKeepMs, planRuleAgeState } from './services/optimizer/plan-age.js';
 // Netzlade-Freigabe: an der Ausführung dieselbe wie beim Planen.
 import { isEosGridChargeRule, isGridChargeLicensed, mayExecuteGridCharge } from './services/optimizer/grid-storage.js';
 // Netzstrom im Akku (Christin 01./02.11.2026): solange der Zähler sperrt, darf
@@ -569,6 +571,7 @@ export function createScheduleEvaluator(ctx) {
     if (r.target !== 'dcExportMode' || r.enabled === false || !scheduleMatch(r, mod)) return false;
     if (r.source === 'forecast_optimizer') {
       if (!(cfg.optimizer?.enabled ?? false) || isProGateClosed()) return false;
+      if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
     }
     return ruleSlotOpen(r, now);
   }
@@ -669,6 +672,8 @@ export function createScheduleEvaluator(ctx) {
       // short-circuits optimizer rules earlier so they never reach the hardware-write path.
       if (r.source === 'forecast_optimizer') {
         if (!optimizerEnabled || proGateClosed) return false;
+        // Nach einem Neustart wiederhergestellt: nur, solange der Plan dahinter nachweisbar noch gilt (plan-age.js).
+        if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow NICHT pauschal verwerfen — sie laufen durchs
@@ -2675,9 +2680,13 @@ export function createScheduleEvaluator(ctx) {
     {
       const before = state.schedule.rules.length;
       let chargeRemoved = false;
+      let expiredRemoved = 0;
       state.schedule.rules = state.schedule.rules.filter(r => {
         if (r.source !== 'forecast_optimizer') return true; // keep non-optimizer rules
         if (!optimizerEnabled) return false; // optimizer off → purge all
+        // Wiederhergestellte EOS-Regel, deren Plan abgelaufen ist. Eine ruhende (Uhr steht noch vor planAt) bleibt.
+        const age = planRuleAgeState(r, eosPlanKeepMs(cfg), now);
+        if (age === 'expired' || age === 'unknown') { expiredRemoved += 1; return false; }
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow nicht pauschal entfernen — sie laufen durchs
@@ -2687,7 +2696,11 @@ export function createScheduleEvaluator(ctx) {
         }
         return true;
       });
-      const removed = before - state.schedule.rules.length;
+      const removed = before - state.schedule.rules.length - expiredRemoved;
+      if (expiredRemoved > 0) {
+        pushLog('optimizer_rules_expired', { removed: expiredRemoved, keepHours: eosPlanKeepMs(cfg) / 3_600_000 });
+        persistConfig();
+      }
       if (removed > 0) {
         const reason = !optimizerEnabled ? 'optimizer_disabled'
           : !allowGridCharge && !allowGridDischarge ? 'grid_charge_and_discharge_blocked'
