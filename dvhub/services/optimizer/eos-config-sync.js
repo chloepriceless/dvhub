@@ -34,7 +34,7 @@ import { planningCfg, planningMinSocPct } from '../multi-gx/planning.js';
 import { loadSchedulableDevices } from '../devices/schedulable.js';
 import http from 'node:http';
 
-import { createEosCapabilityProbe, EOS_FLAVOR, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
+import { createEosCapabilityProbe, EOS_FLAVOR, blockedEosWrite, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
 import {
   buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmHomeAppliances, ohmLimitations, ohmProfileTasks, verifyOhmProfile,
   ohmVehicleBody, OHM_NATIVE_SOLUTION_PATH, verifyOhmConfig, verifyOhmSolution,
@@ -470,7 +470,7 @@ function devicesAsMap(list) {
  * Internal HTTP helper. Mirrors eos-adapter.js — never throws, returns
  * { ok, data?, error? } so the caller can fan out per-section errors.
  */
-function eosHttpRequest(baseUrl, method, path, body) {
+function sendEosRequest(baseUrl, method, path, body) {
   return new Promise((resolve) => {
     try {
       const url = new URL(path, baseUrl);
@@ -518,6 +518,8 @@ function eosHttpRequest(baseUrl, method, path, body) {
  */
 export function createEosConfigSync(ctx) {
   const { getCfg, pushLog, state } = ctx;
+  // Ein nicht eindeutiges EOS bekommt nichts geschrieben (auch persist, syncEv).
+  const eosHttpRequest = async (baseUrl, method, path, body) => blockedEosWrite(state, method) ?? sendEosRequest(baseUrl, method, path, body);
 
   // Erkennung, ob ein EOS 0.4 antwortet (eos-capabilities.js). Ergebnis wird
   // gemerkt (5 min) und in state.optimizer.eos veröffentlicht, sodass

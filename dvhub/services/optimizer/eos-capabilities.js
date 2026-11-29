@@ -224,6 +224,17 @@ export function isOhmrakel42Answer(data) {
 }
 
 /**
+ * Schreibzugriff auf ein nicht eindeutiges EOS? Jede Stelle, die EOS anspricht
+ * (Abgleich, Prognose-Brücke, Adapter), fragt hier vor dem Senden. Nur GET ist
+ * dann erlaubt (Codex a7705378).
+ * @returns {{ok:false, error:string}|null} fertige Antwort statt der Anfrage, sonst null
+ */
+export function blockedEosWrite(state, method) {
+  return method !== 'GET' && state?.optimizer?.eos?.flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR
+    ? { ok: false, error: 'eos_ohmrakel42_unclear' } : null;
+}
+
+/**
  * Welche Felder am Auto kennt OHMRAKEL42 laut Antwort auf einen PUT? Die
  * Antwort ist die ganze Config. Ohne Akku und Auto darin ist das nicht zu
  * sehen: null. Auch bei jeder anderen Antwort: null.

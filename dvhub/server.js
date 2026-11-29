@@ -943,6 +943,7 @@ function buildCurrentRuntimeSnapshot() {
     eosRun: state.optimizer?.eosRun || null,
     eosOhm: state.optimizer?.eosOhm || null,
     eosFlavor: state.optimizer?.eos?.flavor || null,
+    eosSupported: state.optimizer?.eos?.supported ?? null,
     eosPriceTail: state.optimizer?.eosPriceTail || null,
     // Nur der Prozess mit der Platz-Wache meldet ihren Stand (Codex 949b20f2).
     ...(ctx.storageGuard ? {

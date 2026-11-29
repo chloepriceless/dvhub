@@ -1,3 +1,4 @@
+import { EOS_FLAVOR, EOS_OHM_UNCLEAR_REASON, EOS_UNSUPPORTED_REASON } from './services/optimizer/eos-capabilities.js';
 const METER_FIELDS = [
   'ok',
   'updatedAt',
@@ -339,6 +340,21 @@ function buildEosOhmSnapshot(eosOhm = null, eosFlavor = null) {
 }
 
 /**
+ * Übernommene EOS-Fassung samt `supported` und Grund. Ohne beides bliebe
+ * `supported: true` von vorher stehen, und der Web-Prozess ließe Läufe und
+ * GENETIC-Werte an ein nicht eindeutiges EOS zu (Codex a7705378). Ist
+ * `supported` unbekannt, gilt null: keine Läufe, bis es feststeht.
+ */
+function eosWithFlavor(state, flavor, supported) {
+  const unclear = flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR;
+  const value = unclear ? false : typeof supported === 'boolean' ? supported : null;
+  return {
+    ...(state.optimizer.eos || {}), flavor, supported: value,
+    reason: unclear ? EOS_OHM_UNCLEAR_REASON : value === false ? EOS_UNSUPPORTED_REASON : null,
+  };
+}
+
+/**
  * Web-Prozess: eosRun aus dem Runtime-Schnappschuss übernehmen (eigene Felder bleiben).
  * @returns {string|null} Kennung eines neu freigegebenen OHMRAKEL42-Plans: Der
  *   Monitor im Web-Prozess muss ihn dann neu holen. Sonst null.
@@ -358,7 +374,7 @@ export function applyRuntimeEosRun(state, snapshot) {
     const id = ohm.approved?.solutionId ?? null;
     if (id && id !== state.optimizer.eosOhm?.approved?.solutionId) newlyApproved = id;
     state.optimizer.eosOhm = ohm;
-    if (flavor) state.optimizer.eos = { ...(state.optimizer.eos || {}), flavor };
+    if (flavor) state.optimizer.eos = eosWithFlavor(state, flavor, snapshot.eosSupported);
   } else if ('eosOhm' in snapshot && state.optimizer?.eosOhm) {
     delete state.optimizer.eosOhm;
   }
@@ -370,7 +386,7 @@ export function applyRuntimeEosRun(state, snapshot) {
   if (snapshot.eosFlavor && snapshot.eosFlavor !== known
     && (String(known).startsWith('ohmrakel42') || snapshot.eosFlavor === 'ohmrakel42-unclear')) {
     state.optimizer = state.optimizer || {};
-    state.optimizer.eos = { ...(state.optimizer.eos || {}), flavor: snapshot.eosFlavor };
+    state.optimizer.eos = eosWithFlavor(state, snapshot.eosFlavor, snapshot.eosSupported);
   }
   const run = snapshot.eosRun;
   if (!run || typeof run !== 'object') return newlyApproved;
@@ -390,6 +406,7 @@ export function buildRuntimeSnapshot({
   eosRun = null,
   eosOhm = null,
   eosFlavor = null,
+  eosSupported = null,
   eosPriceTail = undefined,
   storage = undefined
 } = {}) {
@@ -404,6 +421,7 @@ export function buildRuntimeSnapshot({
     eosRun: buildEosRunSnapshot(eosRun),
     ...(eosOhm ? { eosOhm: buildEosOhmSnapshot(eosOhm, eosFlavor) } : { eosOhm: null }),
     eosFlavor: eosFlavor || null,
+    eosSupported: typeof eosSupported === 'boolean' ? eosSupported : null,
     ...(eosPriceTail === undefined ? {} : { eosPriceTail: buildEosPriceTailSnapshot(eosPriceTail) }),
     ...(storage === undefined ? {} : { storage: buildStorageSnapshot(storage) })
   };

@@ -58,7 +58,7 @@ async function createOhm({ evFields = [] } = {}) {
     evFields,
     cfg: freshConfig(), profiles: { battery: {}, inverter: {} }, puts: [], gets: [], optimizeBodies: [], rejected: [],
     rawText: {}, tamperConfig: null, tamperNative: null, tamperSolution: null, tamperPlan: null, tamperProfile: null, onOptimize: null, ignorePut: () => false,
-    runNo: 0, native: null, plan: null, fraction: 1, controls: null, rows: null, down: false,
+    writes: [], runNo: 0, native: null, plan: null, fraction: 1, controls: null, rows: null, down: false,
   };
   const effective = (cfg) => {
     const out = structuredClone(cfg);
@@ -172,6 +172,7 @@ async function createOhm({ evFields = [] } = {}) {
       const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
       const body = raw ? JSON.parse(raw) : undefined;
       if (ohm.down) return send(503, {});
+      if (req.method !== 'GET') ohm.writes.push(`${req.method} ${req.url}`);
       // Rohtext je Pfad, z. B. ungültiges JSON mit nacktem NaN.
       if (req.method === 'GET' && ohm.rawText[req.url]) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(ohm.rawText[req.url]()); }
       if (req.method === 'GET') {
@@ -396,6 +397,80 @@ describe('OHMRAKEL42 erkennen', () => {
     assert.equal(ohm.puts.at(-1).section, 'devices/max_batteries');
     assert.deepEqual(ohm.puts.filter((p) => p.section === 'ems/mode'), []);
     assert.equal(ohm.cfg.ems.mode, 'DISABLED');
+  });
+
+  it('nicht eindeutig: auch Prognose-Brücke, Takt, Lauf und Speichern schreiben nichts (Codex a7705378)', async () => {
+    const t0 = Math.floor(Date.now() / SLOT) * SLOT;
+    const mk = (key, v) => Array.from({ length: 4 * 48 }, (_, k) => ({ start: new Date(t0 + k * SLOT).toISOString(), end: new Date(t0 + (k + 1) * SLOT).toISOString(), [key]: v }));
+    const forecastService = { buildForecastResponse: async () => ({ pv: { slots: mk('powerW', 1000) }, load: { slots: mk('powerW', 500) }, price: { slots: mk('ctKwh', 20) } }) };
+    for (const unclear of [false, true]) {
+      ohm = await createOhm();
+      legacy(ohm.cfg);
+      if (unclear) delete ohm.cfg.optimization.search;
+      const t = setup(ohm);
+      t.ctx.forecastService = forecastService;
+      // Alter Stand im selben Prozess: supported war einmal true.
+      t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+      const bridge = createEosForecastBridge(t.ctx);
+      // Wie server.js (Start, Takt, Speichern): erst abgleichen, dann pushen.
+      await t.sync.sync();
+      const push = await bridge.push();
+      const prep = await bridge.prepareRun();
+      await bridge.pushFreshSoc();
+      const interval = await t.adapter.setEmsIntervalSec(300);
+      const saved = await t.sync.persist();
+      const run = await t.adapter.triggerOptimization({ soc: { battery1: 50 } }, 2000);
+      if (!unclear) {
+        assert.ok(ohm.writes.some((w) => w.includes('/v1/prediction/import/')), 'Gegenprobe: sonst schreibt die Brücke');
+        assert.equal(prep.ok, true, JSON.stringify(prep));
+      } else {
+        assert.deepEqual(ohm.writes, []);
+        for (const r of [push, prep, interval, run]) assert.equal(r.ok, false, JSON.stringify(r));
+        assert.notEqual(saved?.ok, true);
+      }
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('EOS getauscht, GENETIC noch gemerkt: die Brücke merkt es an der ersten Antwort, kein weiteres GENETIC-Feld', async () => {
+    const t0 = Math.floor(Date.now() / SLOT) * SLOT;
+    const mk = (key, v) => Array.from({ length: 4 * 48 }, (_, k) => ({ start: new Date(t0 + k * SLOT).toISOString(), end: new Date(t0 + (k + 1) * SLOT).toISOString(), [key]: v }));
+    for (const unclear of [false, true]) {
+      ohm = await createOhm();
+      legacy(ohm.cfg);
+      if (unclear) delete ohm.cfg.optimization.search;
+      const t = setup(ohm);
+      t.ctx.forecastService = { buildForecastResponse: async () => ({ pv: { slots: mk('powerW', 1000) }, load: { slots: mk('powerW', 500) }, price: { slots: mk('ctKwh', 20) } }) };
+      t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
+      const bridge = createEosForecastBridge(t.ctx);
+      const prep = await bridge.prepareRun();
+      assert.equal(prep.ok, false, 'dieser Lauf fällt aus');
+      const config = ohm.writes.filter((w) => w.includes('/v1/config/'));
+      assert.equal(config.length, 1, JSON.stringify(config));
+      assert.equal(t.state.optimizer.eos.flavor, unclear ? 'ohmrakel42-unclear' : 'ohmrakel42');
+      assert.equal(t.state.optimizer.eos.supported, !unclear);
+      await ohm.close();
+    }
+    ohm = null;
+  });
+
+  it('Web-Prozess: `supported` und Grund passen immer zur Fassung (Codex a7705378)', () => {
+    const state = { optimizer: { eos: { flavor: 'upstream-genetic', supported: true, reason: null } } };
+    const eos = () => [state.optimizer.eos.flavor, state.optimizer.eos.supported, Boolean(state.optimizer.eos.reason)];
+    const apply = (args) => applyRuntimeEosRun(state, buildRuntimeSnapshot(args));
+    apply({ eosFlavor: 'ohmrakel42-unclear', eosSupported: false });
+    assert.deepEqual(eos(), ['ohmrakel42-unclear', false, true]);
+    apply({ eosFlavor: null, eosSupported: null });
+    assert.deepEqual(eos(), ['ohmrakel42-unclear', false, true], 'unbekannt ist keine Entwarnung');
+    apply({ eosFlavor: 'upstream-genetic', eosSupported: true });
+    assert.deepEqual(eos(), ['upstream-genetic', true, false]);
+    apply({ eosFlavor: 'ohmrakel42-unclear', eosSupported: false });
+    apply({ eosFlavor: 'ohmrakel42', eosSupported: true, eosOhm: { check: null } });
+    assert.deepEqual(eos(), ['ohmrakel42', true, false]);
+    apply({ eosFlavor: 'ohmrakel42-unclear', eosSupported: false });
+    apply({ eosFlavor: 'old-03', eosSupported: false });
+    assert.deepEqual(eos().slice(0, 2), ['old-03', false]);
   });
 
   it('Web-Prozess übernimmt „nicht eindeutig“ und gibt es nach einem Wechsel wieder frei', () => {
@@ -945,7 +1020,10 @@ describe('OHMRAKEL42 steht plötzlich hinter der Adresse eines erkannten anderen
     t.ctx.forecastService = { buildForecastResponse: async () => ({ pv: { slots: slots(0, 'powerW') }, load: { slots: slots(800, 'powerW') }, price: { slots: slots(20, 'ctKwh') } }) };
     const prep = await createEosForecastBridge(t.ctx).prepareRun();
     assert.equal(prep.ok, false, JSON.stringify(prep));
-    assert.match(prep.error, /horizon/);
+    assert.match(prep.error, /eos_flavor_changed/); // die erste Antwort verrät OHM
+    assert.equal(t.state.optimizer.eos.flavor, 'ohmrakel42');
+    // Auch mit noch gemerkter GENETIC-Fassung (ohne solche Antwort) bleibt der OHM-Plan draußen.
+    t.state.optimizer.eos = { flavor: 'upstream-genetic', reachable: true, supported: true };
     ohm.cfg = freshConfig();
     const fresh = setup(ohm); await fresh.sync.sync(); // Geräte anlegen, damit OHM überhaupt rechnen kann
     await fetch(`${ohm.url}/v1/optimize`, { method: 'POST', body: JSON.stringify({ soc: { battery1: 37 } }) });

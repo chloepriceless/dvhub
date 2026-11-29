@@ -11,7 +11,7 @@ import { requestHostname } from '../host-address.js';
 import { planControlFor, PLAN_MATCH_SLACK_MS, EOS_RUN_TIMEOUT_MS } from './eos-run-trigger.js';
 import { createHash } from 'node:crypto';
 import { zoneOffsetMs } from '../../tz-fast.js';
-import { peakShavingThresholdW, detectPlanCapabilities } from './eos-capabilities.js';
+import { peakShavingThresholdW, detectPlanCapabilities, blockedEosWrite } from './eos-capabilities.js';
 import { deriveTerminalValue } from './terminal-value.js';
 import { needsOhmApproval, ohmPlanRejection } from './eos-ohmrakel.js';
 
@@ -240,6 +240,8 @@ export function createEosAdapter(ctx, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
    * @returns {Promise<{ ok: boolean, data?: any, error?: string }>}
    */
   function httpRequest(method, path, body = null, requestTimeoutMs = timeoutMs) {
+    const blocked = blockedEosWrite(ctx.state, method);
+    if (blocked) return Promise.resolve(blocked);
     const cfg = getCfg();
     const baseUrl = resolveEosProxy(cfg).url;
 
