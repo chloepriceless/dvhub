@@ -869,6 +869,55 @@ test('Heizstab: erwarteter Verbrauch geht als Last an EOS (Vorhaltung in Übersc
   }
 });
 
+test('watchdog: Neustart wird vor dem Abgleich gemeldet, dann gehen alle Geräte raus', async () => {
+  const { createEosConfigSync } = await import('../services/optimizer/eos-config-sync.js');
+  let pid = 1000;
+  const puts = [];
+  const mock = await createMockEos((req, res) => {
+    const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    if (req.method === 'GET' && req.url.startsWith('/v1/health')) return send({ status: 'alive', pid, version: '0.4.0rc3' });
+    if (req.method === 'GET' && req.url === '/v1/config') {
+      return send({
+        optimization: { genetic: { interval_sec: 3600 } }, feedintariff: { direct_marketing_enabled: false },
+        devices: { batteries: { battery1: {} }, electric_vehicles: {}, home_appliances: {} },
+      });
+    }
+    if (req.method === 'PUT' && req.url.startsWith('/v1/config/')) puts.push(req.url.replace('/v1/config/', ''));
+    return okHandler(req, res);
+  });
+  try {
+    const ctx = {
+      getCfg: () => ({ optimizer: { eosProxy: { enabled: true, url: `http://127.0.0.1:${mock.port}` }, batteryCapacityWh: 10000 } }),
+      pushLog: () => {},
+      forecastService: { buildForecastResponse: async () => forecastSlots() },
+      state: { victron: { soc: 50, minSocPct: 5 }, optimizer: {} },
+    };
+    const sync = createEosConfigSync(ctx);
+    await sync.sync();
+    assert.ok(puts.includes('devices/inverters'));
+    const bridge = createEosForecastBridge(ctx);
+    const order = [];
+    let seen = null;
+    bridge.start({
+      fireImmediately: false, intervalMs: 100000, watchdogMs: 20,
+      onEosRestartDetected: ({ key }) => { order.push('gemeldet'); sync.noteEosRestart(key); },
+      beforePush: async () => { order.push('abgleich'); puts.length = 0; await sync.sync(); seen ??= [...puts]; },
+      onEosRestart: () => { order.push('fertig'); },
+    });
+    const healthPolls = () => mock.requests.filter((q) => q.url.startsWith('/v1/health')).length;
+    await waitUntil(() => healthPolls() >= 3);
+    pid = 2000;
+    await waitUntil(() => order.includes('fertig'));
+    bridge.stop();
+    assert.deepEqual(order, ['gemeldet', 'abgleich', 'fertig']);
+    for (const section of ['devices/inverters', 'devices/batteries', 'feedintariff/direct_marketing_enabled', 'ems/mode']) {
+      assert.ok(seen.includes(section), `${section} fehlt im ersten Abgleich: ${seen}`);
+    }
+  } finally {
+    await mock.close();
+  }
+});
+
 test('watchdog: Neustart im Container (PID bleibt 1) löst über den Monitor den Neu-Push aus', async () => {
   const mock = await createMockEos(okHandler);
   try {

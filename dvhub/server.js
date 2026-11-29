@@ -2165,6 +2165,9 @@ ctx.inverterCurve = createInverterCurveCalibrator({
 });
 const eosConfigSync = createEosConfigSync(ctx);
 ctx.eosConfigSync = eosConfigSync;
+// Schon beim Erkennen im Monitor (alle 30 s): Bis die Wache der Brücke reagiert
+// (alle 60 s), ließe ein anderer Abgleich sonst alles Unveränderte aus.
+ctx.eosMonitor?.onRestart?.(() => eosConfigSync.noteEosRestart(`restart#${ctx.eosMonitor.status().restarts}`));
 
 // E-Auto (ev-watch.js): minuetlich Ladestand merken, Steck-Wache,
 // Vorplanung vor einer Ankunft und Abfahrt/Ziel/Ladestart an EOS. Der volle
@@ -3221,11 +3224,10 @@ if (IS_RUNTIME_PROCESS) {
       eosForecastBridge.start({
         intervalMs: _pushIntervalMs,
         fireImmediately: false,
-        onEosRestart: () => {
-          // Neues EOS kennt unsere Werte nicht — beim nächsten Sync alles senden.
-          eosConfigSync.invalidateSentConfig?.();
-          return optimizer.notifyEosRestart();
-        },
+        // Neues EOS kennt unsere Werte nicht: vor dem Abgleich vergessen, was an
+        // das alte ging, sonst bleiben Geräte, Sperren und Grenzen aus.
+        onEosRestartDetected: ({ key }) => eosConfigSync.noteEosRestart(key),
+        onEosRestart: () => optimizer.notifyEosRestart(),
         beforePush: async () => {
           try { await eosConfigSync.sync(); }
           catch (e) {
