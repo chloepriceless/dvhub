@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHistoryRuntime, summarizeWeightedApplicableValue } from '../history-runtime.js';
 import { createBundesnetzagenturApplicableValueService, selectApplicableValueCtKwh } from '../bundesnetzagentur-applicable-values.js';
 import { createEnergyChartsMarketValueService, fetchCentralSolarMarketValues, fetchEnergyChartsSolarMarketValues } from '../energy-charts-market-values.js';
-import { finiteOrNull, solarMarketValueOrNull, summarizeSolarMarketValueRows } from '../util.js';
+import { CONFIRMED_ZERO_SUFFIX, finiteOrNull, solarMarketValueSource, summarizeSolarMarketValueRows } from '../util.js';
 
 const REF = {
   updatedAt: '2026-11-29T12:00:00.000Z',
@@ -121,18 +121,16 @@ test('echter BNetzA-Dienst ohne Werte: „noch keine Werte“, nicht „Monat fe
   assert.equal(r.status, 'aw_data_missing');
 });
 
-test('finiteOrNull und solarMarketValueOrNull: fehlend ist nie 0', () => {
+test('finiteOrNull: fehlend ist nie 0, eine echte 0 bleibt 0', () => {
   for (const leer of [null, undefined, '', ' ', 'abc', true, false, [], {}, Number.NaN, Infinity]) {
     assert.equal(finiteOrNull(leer), null);
-    assert.equal(solarMarketValueOrNull(leer), null);
   }
   assert.equal(finiteOrNull(0), 0);
   assert.equal(finiteOrNull('7.5'), 7.5);
-  assert.equal(solarMarketValueOrNull(0), null); // Altlast: null wurde als 0 gespeichert
-  assert.equal(solarMarketValueOrNull(-0.125), -0.125);
+  assert.equal(finiteOrNull(-0.125), -0.125);
 });
 
-test('Marktwerte: null, leere und 0-Werte fehlen in beiden Quellen', async () => {
+test('Marktwerte: null und leer fehlen; 0 ist bei amtlichen Monaten und beim laufenden Wert echt, bei Energy-Charts nicht', async () => {
   const central = await fetchCentralSolarMarketValues({
     year: 2026, baseUrl: 'http://127.0.0.1:9',
     fetchImpl: async () => ({ ok: true, json: async () => ({
@@ -140,22 +138,29 @@ test('Marktwerte: null, leere und 0-Werte fehlen in beiden Quellen', async () =>
       annualCtKwhByYear: { 2026: null }, runningAnnualCtKwh: ''
     }) })
   });
-  assert.deepEqual(central.monthlyCtKwhByMonth, { '2026-07': -0.5, '2026-09': 8.177, '2026-10': 13.39 });
-  assert.deepEqual(Object.keys(central.monthlySourceByMonth), ['2026-07', '2026-09', '2026-10']);
+  assert.deepEqual(central.monthlyCtKwhByMonth, { '2026-07': -0.5, '2026-08': 0, '2026-09': 8.177, '2026-10': 13.39 });
+  assert.deepEqual(Object.keys(central.monthlySourceByMonth), ['2026-07', '2026-08', '2026-09', '2026-10']);
   assert.deepEqual(central.annualCtKwhByYear, {});
   assert.equal(central.runningAnnualCtKwh, null);
 
   const ec = await fetchEnergyChartsSolarMarketValues({ year: 2026, fetchImpl: ecFetch });
   assert.deepEqual(ec.monthlyCtKwhByMonth, { '2026-01': 11.019 });
   assert.deepEqual(ec.annualCtKwhByYear, { 2025: 4.508 });
+
+  const laufend0 = await fetchCentralSolarMarketValues({
+    year: 2026, baseUrl: 'http://127.0.0.1:9',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ annualCtKwhByYear: { 2025: 0 }, runningAnnualCtKwh: 0 }) })
+  });
+  assert.equal(laufend0.runningAnnualCtKwh, 0);
+  assert.deepEqual(laufend0.annualCtKwhByYear, {}); // Jahreswert kommt von Energy-Charts
 });
 
 // Energy-Charts liefert null für noch nicht veröffentlichte Werte; netztransparenz ist nicht erreichbar.
 async function ecFetch(url) {
   if (String(url).includes('netztransparenz')) throw new Error('ECONNRESET');
   return { ok: true, json: async () => (String(url).includes('month_cent_kwh_')
-    ? [{ name: { de: 'Marktwert Solar' }, data: [11.019, null, ''] }]
-    : [{ name: { de: 'Jahresmarktwert Solar' }, xAxisValues: [2025, 2026], data: [4.508, null] }]) };
+    ? [{ name: { de: 'Marktwert Solar' }, data: [11.019, null, '', 0] }]
+    : [{ name: { de: 'Jahresmarktwert Solar' }, xAxisValues: [2024, 2025, 2026], data: [0, 4.508, null] }]) };
 }
 
 // Speicher wie die echten Datenbanken: Zeilen je scope/key, Lesen über summarizeSolarMarketValueRows.
@@ -188,11 +193,21 @@ test('dvhub.online fällt aus: der laufende Wert 5,784 bleibt gespeichert und in
   assert.equal(s.runningAnnualCtKwh, 5.784);
 });
 
-test('alte Nullen in der Datenbank gelten nicht und machen ein Jahr nicht vollständig', () => {
-  const alt = summarizeSolarMarketValueRows([
-    { scope: 'monthly', key: '2026-10', ctKwh: 13.39 }, { scope: 'monthly', key: '2026-11', ctKwh: 0 },
-    { scope: 'annual', key: '2025', ctKwh: 4.508 }, { scope: 'annual', key: '2026', ctKwh: 0 },
-    { scope: 'running', key: '2026', ctKwh: 0 }
-  ]);
-  assert.deepEqual(alt, { monthlyCtKwhByMonth: { '2026-10': 13.39 }, annualCtKwhByYear: { 2025: 4.508 } });
+test('gespeicherte 0: ohne Bestätigung fehlt sie, mit Bestätigung gilt sie', () => {
+  const zeilen = (zusatz) => [
+    { scope: 'monthly', key: '2026-10', ctKwh: 13.39, source: 'netztransparenz' },
+    { scope: 'monthly', key: '2026-11', ctKwh: 0, source: `netztransparenz${zusatz}` },
+    { scope: 'annual', key: '2025', ctKwh: 4.508, source: 'energy_charts' },
+    { scope: 'annual', key: '2026', ctKwh: 0, source: 'energy_charts' },
+    { scope: 'running', key: '2026', ctKwh: 0, source: `dvhub_online${zusatz}` },
+    { scope: 'running', key: '2026', ctKwh: null }
+  ];
+  assert.deepEqual(summarizeSolarMarketValueRows(zeilen('')), {
+    monthlyCtKwhByMonth: { '2026-10': 13.39 }, annualCtKwhByYear: { 2025: 4.508 }
+  });
+  assert.deepEqual(summarizeSolarMarketValueRows(zeilen(CONFIRMED_ZERO_SUFFIX)), {
+    monthlyCtKwhByMonth: { '2026-10': 13.39, '2026-11': 0 }, annualCtKwhByYear: { 2025: 4.508 }, runningAnnualCtKwh: 0
+  });
+  assert.equal(solarMarketValueSource(0, 'netztransparenz'), 'netztransparenz:confirmed-zero');
+  assert.equal(solarMarketValueSource(5.784, 'dvhub_online'), 'dvhub_online');
 });

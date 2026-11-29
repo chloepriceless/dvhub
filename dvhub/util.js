@@ -7,25 +7,27 @@ export function finiteOrNull(value) {
   return toFiniteNumber(value);
 }
 
-/**
- * Marktwert Solar (ct/kWh) oder null. Genau 0 gilt als „fehlt“: Bis M34 wurde ein fehlender Wert (null)
- * als 0 gespeichert, und dann kam der ganze anzulegende Wert als Marktprämie heraus. Amtliche Werte haben
- * drei Nachkommastellen; negative Monatswerte bleiben gültig.
- */
-export function solarMarketValueOrNull(value) {
-  return finiteOrNull(value) || null;
+// Bis M34 speicherte DVhub einen fehlenden Marktwert (null) als 0 ct; dann kam der ganze anzulegende
+// Wert als Marktprämie heraus. Eine echte 0 aus einer Quelle, die „fehlt“ und 0 unterscheidet, trägt
+// deshalb diesen Zusatz an der Herkunft (source). Eine 0 ohne ihn ist eine Altlast.
+export const CONFIRMED_ZERO_SUFFIX = ':confirmed-zero';
+
+/** Herkunft (source) einer Marktwert-Zeile: Eine 0 wird als bestätigt gekennzeichnet. */
+export function solarMarketValueSource(ctKwh, source) {
+  return ctKwh === 0 ? `${source}${CONFIRMED_ZERO_SUFFIX}` : source;
 }
 
 /**
- * Gespeicherte Marktwerte eines Jahres (beide Datenbanken). Alte Nullen fehlen hier: Sie gelten nicht,
- * zählen nicht als „Jahr vollständig“ und werden deshalb nachgeholt.
- * @param {Array<{scope: string, key: string, ctKwh: number}>} entries
+ * Gespeicherte Marktwerte eines Jahres (beide Datenbanken). Eine unbestätigte 0 gilt als fehlend: Sie
+ * macht ein Jahr nicht „vollständig“ und wird nachgeholt (höchstens einmal am Tag). Nennt die Quelle
+ * wirklich 0, ist sie danach bestätigt und wird nicht weiter abgefragt.
+ * @param {Array<{scope: string, key: string, ctKwh: number, source?: string}>} entries
  */
 export function summarizeSolarMarketValueRows(entries) {
   const summary = { monthlyCtKwhByMonth: {}, annualCtKwhByYear: {} };
-  for (const { scope, key, ctKwh } of entries) {
-    const ct = solarMarketValueOrNull(ctKwh);
-    if (ct === null) continue;
+  for (const { scope, key, ctKwh, source } of entries) {
+    const ct = finiteOrNull(ctKwh);
+    if (ct === null || (ct === 0 && !String(source || '').endsWith(CONFIRMED_ZERO_SUFFIX))) continue;
     if (scope === 'monthly') summary.monthlyCtKwhByMonth[key] = ct;
     else if (scope === 'annual') summary.annualCtKwhByYear[key] = ct;
     else if (scope === 'running') summary.runningAnnualCtKwh = ct;
