@@ -4,6 +4,8 @@
 // wallbox-limit-modes, hier mit dem echten §14a-Dienst.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { createRig, evccServer, stepsOver } from './helpers/wallbox-limit-rig.js';
 import { EEBUS_SKI, LIMIT_DRIVERS, WALLBOX_DEVICES } from './helpers/wallbox-devices.js';
 import { createParagraph14aService } from '../services/paragraph14a/index.js';
@@ -350,4 +352,56 @@ describe('Schreibvorgänge in 24 h', () => {
       assert.ok(wild <= SHAKY_PER_DAY[name] * 1.1, `schwankend: ${wild}`);
     });
   }
+});
+
+describe('sofort, Höchstleistung der Einstellung', () => {
+  for (const name of NAMES) {
+    test(`${name}: Die Sofort-Begrenzung erlaubt nie mehr als die eingestellte Höchstleistung`, async () => {
+      await withRig({ device: name, enabled: true, opt: { evMaxChargeW: 5000 } }, async (r) => {
+        if (!r.dev.handSet) return; // diese Attrappe kennt keinen Handstart
+        r.dev.handSet(16);
+        const from = r.dev.steps.length;
+        r.s.cap = 9000; // erlaubt 13 A, eingestellt sind 5000 W (gut 7 A)
+        await r.bridge.limitsChanged();
+        assert.ok(r.dev.steps.length > from, 'die Grenze ging hinaus');
+        assert.ok(r.dev.amps() > 0 && r.dev.amps() * 690 <= 5000, `erlaubt ${r.dev.amps()} A`);
+      });
+    });
+  }
+
+  test('evcc: Die Sofort-Begrenzung erlaubt nie mehr als die eingestellte Höchstleistung', async () => {
+    const evcc = await evccServer([{ mode: 'now' }]);
+    await withRig({ evcc, enabled: true, opt: { evMaxChargeW: 5000 } }, async (r) => {
+      r.s.cap = 9000;
+      await r.bridge.limitsChanged();
+      assert.ok(evcc.steps.length > 0, 'die Grenze ging hinaus');
+      assert.ok(evcc.amps() > 0 && evcc.amps() * 690 <= 5000, `erlaubt ${evcc.amps()} A`);
+    });
+  });
+
+  test('goe: ohne eigene Höchstleistung gilt weiter nur die Grenze', async () => {
+    await withRig({ device: 'goe', enabled: true }, async (r) => {
+      r.dev.handSet(16);
+      r.s.cap = 9000;
+      await r.bridge.limitsChanged();
+      assert.equal(r.dev.amps(), 13);
+    });
+  });
+});
+
+describe('sofort, Speicher', () => {
+  test('Ergebnisse früherer Sofort-Aufträge werden wieder frei', async () => {
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    await withRig({ device: NAMES[0], enabled: true }, async (r) => {
+      const result = async () => new WeakRef(await r.bridge.manualMode({ mode: 'off', command: async () => ({ ok: true }) }));
+      const first = await result();
+      for (let i = 0; i < 5; i += 1) await result();
+      for (let i = 0; i < 20 && first.deref(); i += 1) {
+        await new Promise((resolve) => { setImmediate(resolve); });
+        gc();
+      }
+      assert.equal(first.deref(), undefined, 'das erste Ergebnis wird noch festgehalten');
+    });
+  });
 });

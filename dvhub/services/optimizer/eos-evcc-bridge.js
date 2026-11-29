@@ -1789,7 +1789,8 @@ export function createEosEvccBridge(deps) {
     urgentCount += 1;
     wakeFetch?.(PREEMPTED);
     const run = locked(fn).finally(() => { urgentCount -= 1; });
-    urgentDone = Promise.allSettled([urgentDone, run]);
+    // Ohne Ergebnis: Sonst hielte jeder Auftrag alle früheren im Speicher.
+    urgentDone = Promise.allSettled([urgentDone, run]).then(() => {});
     return run;
   }
   async function fetchPlan() {
@@ -1841,8 +1842,10 @@ export function createEosEvccBridge(deps) {
     if (done || !mayRetry(key, lim.amps)) return null;
     const p = boxMax.get(key);
     const e = owned.get(key);
-    // Nie mehr als DVhubs eigener Ladebefehl.
-    const amps = e?.cmd === 'charge' && Number(e.currentA) >= NORM_MIN_A ? Math.min(lim.amps, Number(e.currentA)) : lim.amps;
+    // Nie mehr als DVhubs eigener Ladebefehl, sonst nie mehr als die
+    // eingestellte Höchstleistung (wie im normalen Takt).
+    const ownA = e?.cmd === 'charge' && Number(e.currentA) >= NORM_MIN_A ? Number(e.currentA) : bc.maxCurrentA;
+    const amps = Math.min(lim.amps, ownA);
     let res;
     let stopped = lim.amps === 0;
     if (lim.amps === 0) {
@@ -1850,7 +1853,7 @@ export function createEosEvccBridge(deps) {
     } else if (evcc) {
       res = await charger.limit(amps);
     } else if (hasLimitApi(charger)) {
-      if (!e || e.limitOnly === true) return limitOnlyTick(cfg, bc, charger, { action: 'charge', currentA: lim.amps }, lim.capW, true);
+      if (!e || e.limitOnly === true) return limitOnlyTick(cfg, bc, charger, { action: 'charge', currentA: amps }, lim.capW, true);
       res = await charger.limit(amps);
       if (res?.ok) setOwned(key, { ...(owned.get(key) || e), limitA: amps });
     } else {
