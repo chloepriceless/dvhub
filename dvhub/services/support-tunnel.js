@@ -28,6 +28,8 @@ import { spawn as nodeSpawn, execFile as nodeExecFile } from 'node:child_process
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { RELAY_DEFAULTS, assignRelayFilePorts, readRelayState, storageErrorCode } from './relay-sidecar.js';
 
 // appliance-id: a UUID persisted at ${DATA_DIR}/appliance-id by install.sh /
 // post-update.sh. The relay registry is keyed by it, so it must satisfy the
@@ -41,6 +43,13 @@ export const TTL_MIN_CEIL = 240;
 export const TTL_MIN_DEFAULT = 60;
 
 const AUTOSSH_CANDIDATES = ['/usr/bin/autossh', '/usr/local/bin/autossh', '/bin/autossh'];
+
+// relay.json schreibt unter Linux nur dieses Hilfsprogramm, unter der Sperre auf
+// dem Ordner support/ (M31a): beim Paket-Update läuft die Einrichtung, während
+// DVhub noch Ports vom Portal übernimmt.
+const RELAY_HELPER = fileURLToPath(new URL('../scripts/relay-sidecar.mjs', import.meta.url));
+const RELAY_LOCK_TRIES = 20;
+const RELAY_LOCK_WAIT_MS = 250;
 
 // Portbereich des Relays (build-authorized-keys.sh prüft denselben).
 export const RELAY_PORT_MIN = 49000;
@@ -231,6 +240,9 @@ export function createSupportTunnel(ctx, deps = {}) {
   const execFileFn = deps.execFile || nodeExecFile;
   const inContainer = typeof deps.inContainer === 'boolean' ? deps.inContainer : process.env.DVHUB_RUNTIME === 'container';
   let sshdChild = null;
+  // Container: den sshd gibt nur der Start frei (docker-entrypoint.sh), wenn dort
+  // jede Prüfung geklappt hat — alte Dateien in support/ allein reichen nicht (M31a).
+  const sshdReady = typeof deps.sshdReady === 'boolean' ? deps.sshdReady : process.env.DVHUB_SUPPORT_SSHD_READY === '1';
   // Eigener Dienst vorhanden? (nicht im Container — dort gibt es kein systemd)
   const unitMode = typeof deps.unitMode === 'function'
     ? deps.unitMode
@@ -356,14 +368,11 @@ export function createSupportTunnel(ctx, deps = {}) {
   // overwrites verbatim (a UI config-save would otherwise wipe the relay ports).
   // Precedence: built-in defaults < sidecar relay.json < config.support.relay
   // (config wins, so an operator/test can override the sidecar deliberately).
+  // Nur eine gültige Datei liefert Werte (relay-sidecar.js): fehlt sie, ist sie
+  // leer, kaputt oder nicht lesbar, gelten die mitgelieferten Angaben und es
+  // gibt keine Ports — der Tunnel bleibt dann zu.
   function readRelaySidecar(supDir) {
-    try {
-      const raw = fsImpl.readFileSync(path.join(supDir, 'relay.json'), 'utf8');
-      const o = JSON.parse(raw);
-      return (o && typeof o === 'object') ? o : {};
-    } catch {
-      return {};
-    }
+    return readRelayState(path.join(supDir, 'relay.json'), fsImpl).data;
   }
 
   function relayConfig() {
@@ -378,9 +387,9 @@ export function createSupportTunnel(ctx, deps = {}) {
       return dflt;
     };
     return {
-      host: String(pick('host', 'support.dvhub.de')),
-      port: Number(pick('port', 47821)) || 47821,
-      user: String(pick('user', 'dvhub-support')),
+      host: String(pick('host', RELAY_DEFAULTS.host)),
+      port: Number(pick('port', RELAY_DEFAULTS.port)) || RELAY_DEFAULTS.port,
+      user: String(pick('user', RELAY_DEFAULTS.user)),
       shellPort: Number(pick('shellPort', 0)) || 0,
       webPort: Number(pick('webPort', 0)) || 0,
       autoCloseMin: clampTtlMin(support.tunnel?.autoCloseMin, TTL_MIN_DEFAULT),
@@ -461,24 +470,58 @@ export function createSupportTunnel(ctx, deps = {}) {
     } catch { return null; }
   }
 
+  // Schreiben über das Hilfsprogramm unter der Ordner-Sperre (flock). Es erbt die
+  // Sperre: auch wenn flock selbst endet, gilt sie, bis das Schreiben fertig ist.
+  // Ohne flock wird unter Linux nicht geschrieben. Liefert das Ergebnis des
+  // Hilfsprogramms oder einen festen Fehlercode.
+  async function writePortsLocked(p, v) {
+    const run = () => new Promise((resolve) => {
+      execFileFn('flock', ['-n', p.supDir, process.execPath, RELAY_HELPER, 'ports', p.relayJsonPath, String(v.shellPort), String(v.webPort)],
+        { timeout: 15_000 }, (err, stdout) => {
+          let out = null;
+          try { out = JSON.parse(String(stdout || '').trim()); } catch { /* keine Antwort */ }
+          if (out && typeof out.ok === 'boolean') return resolve({ out });
+          if (err?.code === 'ENOENT') return resolve({ out: { ok: false, error: 'lock_unavailable', detail: 'lock_unavailable' } });
+          // Exit 1 ohne Ausgabe = Sperre belegt (util-linux und BusyBox).
+          return resolve(err?.code === 1 ? { busy: true } : { out: null });
+        });
+    });
+    for (let i = 0; i < RELAY_LOCK_TRIES; i += 1) {
+      const r = await run();
+      if (!r.busy) return r.out;
+      await sleep(RELAY_LOCK_WAIT_MS);
+    }
+    return { ok: false, error: 'lock_busy', detail: 'lock_busy' };
+  }
+
+  // Unter Linux über die Sperre; sonst (Entwicklung, Tests mit eigenem fs) direkt —
+  // dort läuft keine Einrichtung, die gleichzeitig schreiben könnte.
+  const writePorts = deps.writePorts
+    || (process.platform === 'linux' && !deps.fs ? writePortsLocked : async (p, v) => assignRelayFilePorts(p.relayJsonPath, v, { fsImpl }));
+
   /**
-   * Vom Portal zugeteilte Relay-Ports in relay.json übernehmen. Host, Port und
-   * Benutzer bleiben, wie support-provision.sh sie gesetzt hat. Nur schreiben,
-   * wenn sich etwas ändert.
+   * Vom Portal zugeteilte Relay-Ports in relay.json übernehmen. Alle übrigen
+   * Angaben einer gültigen Datei bleiben. Fehlt sie, ist sie leer oder kaputt,
+   * wird sie mit den mitgelieferten Relay-Angaben vollständig neu geschrieben;
+   * eine nicht lesbare Datei wird nie überschrieben. `detail` ist immer ein
+   * fester Code (geht ans Portal), nie ein Pfad oder freier Text.
    */
-  function assignRelayPorts(ports, actor = null) {
+  async function assignRelayPorts(ports, actor = null) {
     const v = validateRelayPorts(ports);
     if (!v) return { ok: false, error: 'invalid_ports' };
     const p = supportPaths();
-    const side = readRelaySidecar(p.supDir);
-    if (Number(side.shellPort) === v.shellPort && Number(side.webPort) === v.webPort) return { ok: true, changed: false };
-    try {
-      writeFileAtomic(p.relayJsonPath, JSON.stringify({ ...side, ...v }, null, 2) + '\n', 0o644);
-    } catch (e) {
-      return { ok: false, error: 'write_failed', detail: String(e?.message || e).slice(0, 200) };
-    }
-    pushLog('support_tunnel_ports_assigned', { shellPort: v.shellPort, webPort: v.webPort }, actor);
-    return { ok: true, changed: true };
+    const has = () => {
+      const cur = readRelayState(p.relayJsonPath, fsImpl);
+      return cur.state === 'ok' && Number(cur.data.shellPort) === v.shellPort && Number(cur.data.webPort) === v.webPort;
+    };
+    if (has()) return { ok: true, changed: false };
+    let r;
+    try { r = await writePorts(p, v); } catch (e) { r = { ok: false, error: 'write_failed', detail: storageErrorCode(e) }; }
+    // Keine Antwort (z. B. Zeitlimit): es zählt nur, was wirklich in der Datei steht.
+    if (!r) r = has() ? { ok: true, changed: true } : { ok: false, error: 'write_failed', detail: 'unknown' };
+    if (!r.ok) return { ok: false, error: r.error || 'write_failed', detail: r.detail || 'unknown' };
+    if (r.changed) pushLog('support_tunnel_ports_assigned', { shellPort: v.shellPort, webPort: v.webPort }, actor);
+    return { ok: true, changed: r.changed === true, ...(r.durable === false ? { durable: false } : {}) };
   }
 
   // Ehrliche Verfügbarkeit der Fern-Shell + Grund. Nativ reicht die Einstellung (localUserEnabled) nicht —
@@ -488,7 +531,7 @@ export function createSupportTunnel(ctx, deps = {}) {
     const rc = relayConfig();
     const p = supportPaths();
     if (inContainer) {
-      const ok = exists(p.sshdConfigPath) && exists(p.supportKeysPath);
+      const ok = sshdReady && exists(p.sshdConfigPath) && exists(p.supportKeysPath);
       return { shellAvailable: ok, shellReason: ok ? null : 'container_sshd_not_ready' };
     }
     if (!rc.localUserEnabled) return { shellAvailable: false, shellReason: 'local_user_disabled' };
@@ -841,7 +884,7 @@ export function createSupportTunnel(ctx, deps = {}) {
   // Container: sshd nur für die Dauer des Tunnels. Ohne Support-Schlüssel
   // (Kunde hat den Support-Login abgeschaltet) bleibt es beim Web-Zugang.
   function startContainerSshd(p, actor) {
-    if (!inContainer || sshdChild) return;
+    if (!inContainer || !sshdReady || sshdChild) return;
     if (!exists(CONTAINER_SSHD_BIN) || !exists(p.sshdConfigPath) || !exists(p.supportKeysPath)) return;
     try {
       const proc = spawnFn(CONTAINER_SSHD_BIN, ['-D', '-e', '-f', p.sshdConfigPath], { stdio: ['ignore', 'ignore', 'pipe'], detached: false });

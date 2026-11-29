@@ -56,6 +56,21 @@ APPLIANCE_ID_FILE="$DATA_DIR/appliance-id"
 KEY="$SUP_DIR/relay_id_ed25519"
 KNOWN_HOSTS="$SUP_DIR/known_hosts"
 SIDECAR="$SUP_DIR/relay.json"
+# Schreibt relay.json nur bei einer Änderung, atomar und unter der Sperre auf
+# support/ (M31a, 29.11.2026). Vorher leerte das direkte Schreiben die Datei bei
+# jedem Start — bei voller Platte waren danach die Ports weg.
+RELAY_HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dvhub/scripts/relay-sidecar.mjs"
+# Läuft DVhub gerade, relay.json hier nicht anfassen: beim Update ist das noch die
+# ALTE Version, und die kennt die Sperre nicht — sie könnte genau jetzt Ports vom
+# Portal speichern. Das Update startet DVhub danach neu; diese Einrichtung läuft
+# dann noch einmal (ExecStartPre), bevor DVhub startet („activating“).
+RELAY_SERVICE="${SERVICE_NAME:-${DV_SERVICE_NAME:-dvhub}}"
+RELAY_DEFER=0
+if command -v systemctl >/dev/null 2>&1; then
+  case "$(systemctl show -p ActiveState --value "${RELAY_SERVICE%.service}.service" 2>/dev/null || true)" in
+    active|reloading|deactivating|refreshing) RELAY_DEFER=1 ;;
+  esac
+fi
 
 # Gegenprüfung 1abef694 (P1): $DATA_DIR und support/ gehören dem
 # Dienstbenutzer. Früher legte root hier Dateien an und rief chown/chmod ohne
@@ -74,9 +89,10 @@ as_service_user() {
   if command -v runuser >/dev/null 2>&1; then runuser -u "$SERVICE_USER" -- "$@"
   else setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_USER" --init-groups -- "$@"; fi
 }
+PROV_RC=0
 as_service_user env HOME=/nonexistent bash -euo pipefail -c '
   APPLIANCE_ID_FILE=$1 KEY=$2 KNOWN_HOSTS=$3 SIDECAR=$4 SUP_DIR=$5
-  RELAY_HOST=$6 RELAY_PORT=$7 RELAY_USER=$8 RELAY_HOSTKEY=$9
+  RELAY_HOST=$6 RELAY_PORT=$7 RELAY_USER=$8 RELAY_HOSTKEY=$9 RELAY_HELPER=${10} RELAY_DEFER=${11}
   umask 077
   # Verweise an Stelle dieser Dateien sind nie gewollt: weg damit (als
   # Dienstbenutzer — trifft nur dessen eigene Einträge).
@@ -102,21 +118,32 @@ as_service_user env HOME=/nonexistent bash -euo pipefail -c '
     printf "%s\n" "$PIN_LINE" > "$KNOWN_HOSTS"
   fi
   # 4. relay sidecar — host/port/user; PRESERVE peer-assigned ports
-  node -e "
-    const fs = require(\"fs\");
-    const [p, host, port, user] = process.argv.slice(1);
-    let o = {};
-    try { o = JSON.parse(fs.readFileSync(p, \"utf8\")) || {}; } catch { o = {}; }
-    o.host = host; o.port = Number(port); o.user = user;
-    if (o.shellPort == null) o.shellPort = 0;
-    if (o.webPort == null) o.webPort = 0;
-    fs.writeFileSync(p, JSON.stringify(o, null, 2) + \"\\n\");
-  " "$SIDECAR" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER"
+  #    Nur wenn DVhub nicht läuft (siehe RELAY_DEFER), über das Hilfsprogramm und
+  #    unter der Sperre auf support/. Klappt es nicht oder fehlt flock, bleibt die
+  #    Datei, wie sie ist (nie ohne Sperre schreiben); der Rest wird trotzdem
+  #    eingerichtet, am Ende steht Exit 4.
+  RELAY_OK=0
+  if [[ "$RELAY_DEFER" == 1 ]]; then
+    echo "  Support: DVhub läuft — relay.json wird beim nächsten Start geprüft."
+    RELAY_OK=1
+  elif [[ -f "$RELAY_HELPER" ]] && command -v flock >/dev/null 2>&1; then
+    for _ in 1 2 3 4 5 6 7 8; do
+      rc=0
+      flock -n "$SUP_DIR" node "$RELAY_HELPER" ensure "$SIDECAR" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER" >/dev/null || rc=$?
+      if [[ "$rc" -ne 1 ]]; then break; fi   # 1 = Sperre belegt
+      sleep 1
+    done
+    if [[ "$rc" -eq 0 ]]; then RELAY_OK=1; fi
+  fi
+  if [[ "$RELAY_OK" -ne 1 ]]; then echo "  WARN: relay.json nicht aktualisiert — die vorhandene Datei bleibt unverändert." >&2; fi
   # 5. permissions (private key 0600)
   chmod 700 "$SUP_DIR"
   chmod 600 "$KEY" 2>/dev/null || true
   chmod 644 "$KEY.pub" "$KNOWN_HOSTS" "$SIDECAR" "$APPLIANCE_ID_FILE" 2>/dev/null || true
-' _ "$APPLIANCE_ID_FILE" "$KEY" "$KNOWN_HOSTS" "$SIDECAR" "$SUP_DIR" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER" "$RELAY_HOSTKEY"
+  if [[ "$RELAY_OK" -ne 1 ]]; then exit 4; fi
+' _ "$APPLIANCE_ID_FILE" "$KEY" "$KNOWN_HOSTS" "$SIDECAR" "$SUP_DIR" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER" "$RELAY_HOSTKEY" "$RELAY_HELPER" "$RELAY_DEFER" || PROV_RC=$?
+# 4 = nur relay.json nicht aktualisiert; alles andere bricht ab wie bisher.
+if [[ "$PROV_RC" -ne 0 && "$PROV_RC" -ne 4 ]]; then exit "$PROV_RC"; fi
 APPLIANCE_ID="$(as_service_user cat "$APPLIANCE_ID_FILE" 2>/dev/null | tr -d '[:space:]' || echo "")"
 
 # 5b. Tunnel als eigener Dienst (2026-10-14) ------------------------------------
@@ -165,11 +192,14 @@ elif [[ "$SUPPORT_LOCAL_USER" == "1" ]]; then
   WANT_USER=1
 else
   # No explicit flag -> follow the config flag (default ON / opt-out).
+  # Nur wenn die Config wirklich fehlt (Erstinstallation), gilt die Vorgabe „an“.
+  # Ist sie da, aber nicht lesbar oder kaputt, ist der Wunsch des Kunden unbekannt:
+  # keinen Login anlegen und einen vorhandenen nicht anfassen (M31a).
   FLAG="$(node -e '
-    try { const c = require(process.argv[1]); process.stdout.write(c?.support?.localUser?.enabled === false ? "false" : "true"); }
-    catch { process.stdout.write("true"); }
-  ' "$CONFIG_PATH" 2>/dev/null || echo true)"
-  [[ "$FLAG" == "false" ]] && WANT_USER=0 || WANT_USER=1
+    try { const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(!c || typeof c !== "object" || Array.isArray(c) ? "unknown" : c.support?.localUser?.enabled === false ? "false" : "true"); }
+    catch (e) { process.stdout.write(e && e.code === "ENOENT" ? "true" : "unknown"); }
+  ' "$CONFIG_PATH" 2>/dev/null || echo unknown)"
+  case "$FLAG" in true) WANT_USER=1;; false) WANT_USER=0;; *) WANT_USER=keep;; esac
 fi
 
 if [[ "$WANT_USER" == "1" ]]; then
@@ -190,6 +220,8 @@ if [[ "$WANT_USER" == "1" ]]; then
   chmod 700 "$SSH_DIR"
   chmod 600 "$AUTH"
   echo "  Support: Login-User '$SUPPORT_USER' bereit (Gruppe $SERVICE_USER, kein sudo). Zugang nur über einen offenen Tunnel (vom Kunden oder mit seiner Freigabe vom Portal geöffnet)."
+elif [[ "$WANT_USER" == "keep" ]]; then
+  echo "  WARN: Config nicht lesbar — Support-Login bleibt, wie er ist (kein neuer angelegt)." >&2
 else
   if id "$SUPPORT_USER" >/dev/null 2>&1; then
     userdel -r "$SUPPORT_USER" 2>/dev/null || userdel "$SUPPORT_USER" 2>/dev/null || true
@@ -202,3 +234,4 @@ fi
 echo "  Support: appliance-id=${APPLIANCE_ID} · Relay=${RELAY_USER}@${RELAY_HOST}:${RELAY_PORT}"
 echo "  Support: Relay-PUBkey (für Registrierung beim Support):"
 echo "    $(cat "$KEY.pub" 2>/dev/null || echo '<fehlt>')"
+exit "$PROV_RC"

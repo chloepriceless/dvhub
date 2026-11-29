@@ -1057,7 +1057,7 @@ fi
 # never abort the core install.
 if [[ -f "$INSTALL_DIR/support-provision.sh" ]]; then
   echo "[6b/7] Support-Provisioning (T-0113)"
-  ( SERVICE_USER="$SERVICE_USER" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" SUPPORT_LOCAL_USER="$SUPPORT_LOCAL_USER" \
+  ( SERVICE_USER="$SERVICE_USER" SERVICE_NAME="$SERVICE_NAME" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" SUPPORT_LOCAL_USER="$SUPPORT_LOCAL_USER" \
       bash "$INSTALL_DIR/support-provision.sh" ) \
     || echo "  Support: Provisioning fehlgeschlagen (non-fatal) — Fern-Support ggf. erst nach dem nächsten Neustart bereit." >&2
 fi

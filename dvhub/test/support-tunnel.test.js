@@ -427,16 +427,16 @@ test('publicKey liefert Schlüssel und Fingerprint aus der .pub-Datei', () => {
   assert.equal(k.fingerprint, sshKeyFingerprint(PUB));
 });
 
-test('assignRelayPorts schreibt nur die Ports, Host/Port/Benutzer bleiben; danach provisioned', () => {
+test('assignRelayPorts schreibt nur die Ports, Host/Port/Benutzer bleiben; danach provisioned', async () => {
   const { sup, ctx, logs } = realBox();
   const tun = createSupportTunnel(ctx, { unitMode: () => false });
   assert.equal(tun.status().provisioned, false);
-  assert.deepEqual(tun.assignRelayPorts({ shellPort: 49120, webPort: 49121 }), { ok: true, changed: true });
+  assert.deepEqual(await tun.assignRelayPorts({ shellPort: 49120, webPort: 49121 }), { ok: true, changed: true });
   const rj = JSON.parse(fs.readFileSync(path.join(sup, 'relay.json'), 'utf8'));
   assert.deepEqual(rj, { host: 'support.dvhub.de', port: 47821, user: 'dvhub-support', shellPort: 49120, webPort: 49121 });
   assert.equal(tun.status().provisioned, true);
-  assert.deepEqual(tun.assignRelayPorts({ shellPort: 49120, webPort: 49121 }), { ok: true, changed: false });
-  assert.equal(tun.assignRelayPorts({ shellPort: 1, webPort: 2 }).error, 'invalid_ports');
+  assert.deepEqual(await tun.assignRelayPorts({ shellPort: 49120, webPort: 49121 }), { ok: true, changed: false });
+  assert.equal((await tun.assignRelayPorts({ shellPort: 1, webPort: 2 })).error, 'invalid_ports');
   assert.equal(logs.filter((l) => l.ev === 'support_tunnel_ports_assigned').length, 1);
   assert.deepEqual(fs.readdirSync(sup).filter((f) => f.includes('.tmp')), []);
 });
@@ -659,7 +659,7 @@ test('Container: Öffnen startet sshd und Tunnel (Shell → 2222, Web → Suppor
   const { ctx } = containerBox();
   const spawned = [];
   const tun = createSupportTunnel(ctx, {
-    inContainer: true, unitMode: () => false, fs: withBinaries,
+    inContainer: true, sshdReady: true, unitMode: () => false, fs: withBinaries,
     spawn: (bin, args) => { const pr = fakeProc(); spawned.push({ bin, args, pr }); return pr; },
     setTimeout: () => ({ unref() {} }), clearTimeout: () => {},
   });
@@ -684,7 +684,7 @@ test('Container: ohne Support-Schlüssel (Kunde hat Login abgeschaltet) kein ssh
   fs.rmSync(path.join(sup, 'support_authorized_keys'));
   const spawned = [];
   const tun = createSupportTunnel(ctx, {
-    inContainer: true, unitMode: () => false, fs: withBinaries,
+    inContainer: true, sshdReady: true, unitMode: () => false, fs: withBinaries,
     spawn: (bin) => { spawned.push(bin); return fakeProc(); },
     setTimeout: () => ({ unref() {} }), clearTimeout: () => {},
   });
@@ -697,7 +697,7 @@ test('Container: bricht der Tunnel unerwartet ab, endet auch der sshd', () => {
   const { ctx } = containerBox();
   const spawned = [];
   const tun = createSupportTunnel(ctx, {
-    inContainer: true, unitMode: () => false, fs: withBinaries,
+    inContainer: true, sshdReady: true, unitMode: () => false, fs: withBinaries,
     spawn: () => { const pr = fakeProc(); spawned.push(pr); return pr; },
     setTimeout: () => ({ unref() {} }), clearTimeout: () => {},
   });

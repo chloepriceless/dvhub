@@ -585,7 +585,7 @@ function renderCard(list, tpl, pr, openErrors) {
         const user = sp.loginUser || 'dvhub-support';
         spEl.textContent = `🔓 Fern-Support offen${sp.expiresAt ? ` bis ${new Date(sp.expiresAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`
           + (pr.relay
-            ? (sp.shellAvailable === false ? ' · Shell vom Kunden abgeschaltet' : ` · Shell: ssh -J root@support.dvhub.de -p ${pr.relay.shellPort} ${user}@127.0.0.1`)
+            ? (sp.shellAvailable === false ? ' · keine Shell (vom Kunden abgeschaltet oder auf der Box nicht bereit)' : ` · Shell: ssh -J root@support.dvhub.de -p ${pr.relay.shellPort} ${user}@127.0.0.1`)
               + ` · Web: ssh -N -L 8080:127.0.0.1:${pr.relay.webPort} root@support.dvhub.de → http://localhost:8080`
             : '');
       } else if (sp.capable === false) {
@@ -597,7 +597,7 @@ function renderCard(list, tpl, pr, openErrors) {
       } else {
         spEl.textContent = 'Fern-Support: erlaubt, geschlossen'
           + (pr.relay ? ` · beim Relay eingetragen (Ports ${pr.relay.shellPort}/${pr.relay.webPort})` : ' · wird beim ersten Öffnen beim Relay eingetragen')
-          + (sp.lastError ? ` · letzter Fehler: ${sp.lastError}` : '');
+          + (sp.lastErrorCode ? ` · älterer Fehler (Zeitpunkt unbekannt): ${tunnelCodeText(sp.lastErrorCode)}` : '');
       }
       $('.tunnelOpen', card).disabled = !!sp && (sp.capable === false || !sp.allowTunnel || !sp.keyKnown);
       $('.tunnelOpen', card).addEventListener('click', async () => {
@@ -649,7 +649,7 @@ function renderCard(list, tpl, pr, openErrors) {
         const head = $('.ap-detail-head', card);
         if (head) head.hidden = false;
         pre.hidden = false;
-        pre.textContent = done.map((r) => `${r.at} · ${r.ok ? 'OK' : 'FEHLER'}:\n${JSON.stringify(r.result, null, 2)}`).join('\n\n');
+        pre.textContent = done.map(commandResultText).join('\n\n');
       }
     }
     const keep = openErrors.get(pr.applianceId);
@@ -657,6 +657,57 @@ function renderCard(list, tpl, pr, openErrors) {
     if (keep && fresh) fresh.replaceWith(keep);
     list.appendChild(node);
   }
+}
+
+// Feste Codes des Fern-Supports (server.js) als verständlicher Text.
+const TUNNEL_CODE_TEXT = {
+  disk_full: 'Kein Platz auf der Box oder keine weiteren Dateien möglich',
+  quota_full: 'Speicherlimit der Box erreicht',
+  read_only: 'Speicher der Box ist schreibgeschützt',
+  permission_denied: 'DVhub darf die Datei auf der Box nicht schreiben',
+  io_error: 'Speicherfehler auf der Box',
+  relay_unreadable: 'Fern-Support-Einstellungen auf der Box sind nicht lesbar (Rechte oder Dateityp prüfen)',
+  relay_changed: 'Fern-Support-Einstellungen wurden gerade geändert — bitte noch einmal versuchen',
+  lock_busy: 'Die Box richtet den Fern-Support gerade ein — bitte noch einmal versuchen',
+  lock_unavailable: 'Auf der Box fehlt das Programm „flock“',
+  local_web_unreachable: 'Web-Zugang von DVhub war auf der Box nicht erreichbar (der Tunnel selbst stand)',
+  local_shell_unreachable: 'SSH war auf der Box nicht erreichbar (der Tunnel selbst stand)',
+  host_key_failed: 'Schlüssel des Relays passt nicht',
+  key_rejected: 'Relay hat den Schlüssel der Box abgelehnt',
+  relay_unreachable: 'Relay nicht erreichbar',
+  port_rejected: 'Relay hat die Ports abgelehnt',
+  unknown: 'Grund nicht gemeldet',
+};
+const TUNNEL_ERROR_TEXT = {
+  license_required: 'Lizenz fehlt',
+  tunnel_not_permitted: 'Der Kunde erlaubt den Fern-Support nicht',
+  invalid_ports: 'Ungültige Relay-Ports',
+  ports_not_saved: 'Relay-Ports nicht gespeichert',
+  write_failed: 'Box konnte nicht schreiben',
+  helper_failed: 'Box konnte nicht schreiben',
+  not_provisioned: 'Fern-Support ist auf der Box noch nicht eingerichtet',
+  misconfigured: 'Fern-Support ist auf der Box falsch eingerichtet',
+  spawn_failed: 'Tunnel ließ sich nicht starten',
+  tunnel_failed: 'Tunnel wurde gleich wieder beendet',
+  close_failed: 'Tunnel ließ sich nicht schließen',
+  support_web_port_conflict: 'Port für den Fern-Support ist schon belegt',
+};
+const COMMAND_TEXT = {
+  open_tunnel: 'Fern-Support öffnen', close_tunnel: 'Fern-Support schließen',
+  updates_check: 'Nach Updates suchen', license_activate: 'Lizenz einspielen',
+};
+const codeText = (map, code) => (Object.hasOwn(map, code) ? map[code] : null);
+const tunnelCodeText = (code) => codeText(TUNNEL_CODE_TEXT, code) || TUNNEL_CODE_TEXT.unknown;
+// Eine Zeile je Antwort: Zeit, Befehl, Ergebnis. Nur bei Updates und Lizenz steht
+// darunter die Antwort der Box.
+function commandResultText(r) {
+  const cmd = codeText(COMMAND_TEXT, r.type) || 'Befehl unbekannt';
+  const head = `${r.at} · ${cmd} · ${r.ok ? 'OK' : 'FEHLER'}`;
+  if (r.type && r.type !== 'open_tunnel' && r.type !== 'close_tunnel') return `${head}:\n${JSON.stringify(r.result, null, 2)}`;
+  const x = r.result || {};
+  if (r.ok) return head + (x.open && x.expiresAt ? ` · offen bis ${new Date(x.expiresAt).toLocaleString('de-DE')}` : '');
+  const why = codeText(TUNNEL_ERROR_TEXT, x.error) || codeText(TUNNEL_CODE_TEXT, x.error) || 'Fehler unbekannt';
+  return `${head} · ${why}${x.detail && x.detail !== x.error ? `: ${tunnelCodeText(x.detail)}` : (x.error === 'write_failed' && !x.detail ? ', Grund nicht gemeldet' : '')}`;
 }
 
 function renderEmptyAndAdd(list) {

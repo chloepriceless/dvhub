@@ -18,6 +18,7 @@
 # unter dvhub/ (mitverpackt).
 + dvhub/scripts/sungrow-forced-release.mjs
 + dvhub/scripts/sungrow-forced-watchdog.mjs
++ dvhub/scripts/relay-sidecar.mjs
 # Python-Testsuite der Prognose (die Bridge selbst wird gebraucht)
 - dvhub/services/python-bridge/scripts/tests/
 # EEBUS: Quellen bleiben (C-Fassung und Architekturen ohne vorgebautes Binary

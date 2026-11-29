@@ -984,7 +984,7 @@ echo "  systemd Service: OK"
 # ExecStartPre with '+'). NON-FATAL — a provisioning hiccup must never block boot.
 if [[ -f "$INSTALL_DIR/support-provision.sh" ]]; then
   echo "  Support-Provisioning (T-0113)..."
-  if pu_bounded 30 env SERVICE_USER="$SERVICE_USER" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" \
+  if pu_bounded 30 env SERVICE_USER="$SERVICE_USER" SERVICE_NAME="$SERVICE_NAME" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" \
          bash "$INSTALL_DIR/support-provision.sh"; then
     echo "  Support-Provisioning: OK"
   else
