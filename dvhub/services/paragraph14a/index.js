@@ -20,6 +20,7 @@ import path from 'node:path';
 import { parseMqttPayload } from '../../transport-mqtt.js';
 import { resolveEvccBridgeConfig } from '../optimizer/eos-evcc-bridge.js';
 import { directWallboxConfigured } from '../wallbox/types.js';
+import { victronWallboxBlocked } from '../wallbox/victron-host.js';
 import { mergeDeviceCaps, meterImport } from '../import-limit/core.js';
 import { monoStampAge } from '../mono-clock.js';
 import {
@@ -505,7 +506,7 @@ export function createParagraph14aService(ctx, deps = {}) {
     firstUpdateAt ??= now();
     syncRelaySubscription(c);
     const list = devices();
-    const pmin = computePmin14a(list);
+    const pmin = computePmin14a(forPmin(list));
     const eebusW = Number.isFinite(state.ctrl?.eebusConsumptionLimitW) ? state.ctrl.eebusConsumptionLimitW : null;
     // Relais meldet nur „gedimmt“: es gilt die Mindestleistung, mindestens 4,2 kW.
     const relayW = relayActive(c) ? Math.max(P14A_MIN_W, pmin.pminW) : null;
@@ -673,8 +674,15 @@ export function createParagraph14aService(ctx, deps = {}) {
   }
 
   /** Mindestleistung der aktuellen Geräteliste (für den Failsafe-Vorgabewert). */
+  // Eine Victron-Wallbox, die mit diesem Profil nicht steuerbar ist
+  // (wallbox/victron-host.js), zählt nicht für Pmin,14a.
+  function forPmin(list) {
+    const cfg = getCfg() || {};
+    return resolveEvccBridgeConfig(cfg).charger === 'victron' && victronWallboxBlocked(cfg) ? list.filter((d) => d.id !== 'wallbox') : list;
+  }
+
   function pminW() {
-    return computePmin14a(devices()).pminW;
+    return computePmin14a(forPmin(devices())).pminW;
   }
 
   /** Kurzfassung für Leitstand und Installateurportal. */

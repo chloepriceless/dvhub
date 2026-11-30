@@ -2822,6 +2822,12 @@
     var vc = w.victron || {};
     if (el('wallbox-victron-unit')) el('wallbox-victron-unit').value = vc.unitId ? String(vc.unitId) : '';
     if (el('wallbox-victron-unit')) el('wallbox-victron-unit').placeholder = vc.foundUnitId ? ('0 = selbst suchen (gefunden: ' + vc.foundUnitId + ')') : '0 = selbst suchen';
+    // Mit diesem Wechselrichter nicht steuerbar: der Grund steht am Feld, auch vor dem Speichern.
+    var vcHint = el('wallbox-victron-hint');
+    if (vcHint) {
+      if (vcHint.dataset.text === undefined) vcHint.dataset.text = vcHint.textContent;
+      vcHint.textContent = vc.blocked || vcHint.dataset.text;
+    }
     syncWallboxTypeUi();
     var box = el('wallbox-live');
     if (!box) return;

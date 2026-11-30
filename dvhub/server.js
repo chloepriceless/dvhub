@@ -190,6 +190,7 @@ import { createDeviceActuator } from './services/devices/actuator.js';
 import { loadSchedulableDevices } from './services/devices/schedulable.js';
 import { createOpenEvseAdapter, createGoeAdapter, createWattpilotAdapter, createVictronEvcsAdapter, createEvccAdapter } from './services/wallbox/adapters.js';
 import { createMypvRegulator } from './services/devices/mypv-regulator.js';
+import { victronWallboxBlocked, victronProfileListReadable, VICTRON_WALLBOX_BLOCKED_TEXT } from './services/wallbox/victron-host.js';
 import { createMainWallbox } from './services/wallbox/main-wallbox.js';
 import { createOpenWbAdapter } from './services/wallbox/openwb.js';
 import { createEebusWallboxAdapter } from './services/wallbox/eebus-wallbox.js';
@@ -637,6 +638,7 @@ function applyLoadedConfig(nextLoadedConfig) {
   // declaration) and made the whole branch a silent no-op since its inception.
   if (typeof monitoringHeartbeatRestart === 'function') monitoringHeartbeatRestart();
   if (typeof pricingPeriodWarningRefresh === 'function') pricingPeriodWarningRefresh();
+  if (typeof victronWallboxWarningRefresh === 'function') victronWallboxWarningRefresh();
 }
 
 // Akku-Ausbaustufen (Christin 2026-08-07): zieht den abgeleiteten Jetzt-Wert
@@ -1119,6 +1121,8 @@ let monitoringHeartbeatRestart = null;
 // rechnen (Gegenprüfung 7c47107f). Erst gesetzt, wenn setSystemWarning
 // existiert — die einmalige Regel-Übernahme unten speichert schon vorher.
 let pricingPeriodWarningRefresh = null;
+// Ebenso der Hinweis zur Victron-Wallbox.
+let victronWallboxWarningRefresh = null;
 
 // Nach der Übernahme in schedule-rules.json die Regeln aus config.json nehmen
 // (einmalig; die letzte Config-Sicherung behält sie).
@@ -1734,6 +1738,17 @@ const refreshPricingPeriodWarning = () => {
   }
 };
 refreshPricingPeriodWarning();
+// Victron-Wallbox eingestellt, aber mit diesem Profil nicht steuerbar.
+const refreshVictronWallboxWarning = () => {
+  const current = ctx.getCfg();
+  setSystemWarning('wallbox_victron_blocked',
+    current?.wallbox?.type === 'victron' && victronWallboxBlocked(current) ? VICTRON_WALLBOX_BLOCKED_TEXT : null);
+};
+refreshVictronWallboxWarning();
+victronWallboxWarningRefresh = refreshVictronWallboxWarning;
+if (IS_RUNTIME_PROCESS && !victronProfileListReadable) {
+  pushLog('wallbox_victron_profile_list_unreadable', { text: 'Liste der mitgelieferten Profile nicht lesbar – die Victron-Wallbox ist nur mit dem Hersteller Victron steuerbar.' }, 'warn');
+}
 pricingPeriodWarningRefresh = refreshPricingPeriodWarning;
 const pricingPeriodWarningTimer = setInterval(refreshPricingPeriodWarning, 10 * 60_000);
 pricingPeriodWarningTimer.unref?.();
@@ -2005,6 +2020,7 @@ function buildWallboxAdapter(type) {
   if (type === 'wattpilot') return createWattpilotAdapter(() => ctx.getCfg()?.wallbox?.wattpilot);
   if (type === 'victron') return createVictronEvcsAdapter(() => ctx.getCfg()?.wallbox?.victron, {
     getVictron: () => ctx.getCfg()?.victron, getTransport: () => transport,
+    isBlocked: () => victronWallboxBlocked(ctx.getCfg()),
     findUnit: (kind) => ctx.victronGx?.findUnit?.(kind) ?? null
   });
   if (type === 'openwb') return createOpenWbAdapter(() => ctx.getCfg()?.wallbox?.openwb);

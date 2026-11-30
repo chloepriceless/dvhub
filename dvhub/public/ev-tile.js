@@ -509,7 +509,7 @@
     if (!boostTouched && document.activeElement !== kw) kw.value = String(lim.maxPowerW / 1000);
     if (!ov) return;
     const isStop = ov.kind === 'stop';
-    const parts = [isStop ? 'Laden gestoppt' : 'Sofort laden · ' + fmtKw(ov.powerW)];
+    const parts = [isStop ? (data.chargerBlocked ? 'Laden stoppen gespeichert' : 'Laden gestoppt') : 'Sofort laden · ' + fmtKw(ov.powerW)];
     parts.push(ov.until ? 'bis ' + fmtTime(ov.until) : 'bis Abstecken');
     if (!ov.seenConnected && data.vehicle && data.vehicle.connected === false) parts.push('wartet aufs Anstecken');
     if (data.lastCommandError) parts.push('Fehler: ' + data.lastCommandError);

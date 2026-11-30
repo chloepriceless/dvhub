@@ -29,6 +29,7 @@
  * go-eCharger-API-v2 apikeys-en.md; evcc charger/go-e.go nutzt bei v2 genauso
  * frc + amp.
  */
+import { VICTRON_WALLBOX_BLOCKED_TEXT } from './victron-host.js';
 import http from 'node:http';
 import https from 'node:https';
 import { isReadOnlyMode } from '../../read-only-guard.js';
@@ -383,15 +384,20 @@ export function createVictronEvcsAdapter(getSettings, deps = {}) {
     if (!unitId) return null;
     return { transport, base: { host: v.host, port: v.port || 502, unitId, timeoutMs: Number(v.timeoutMs) || 2000 } };
   }
-  const missing = () => ({ ok: false, error: 'keine Victron-Wallbox am GX gefunden (Modbus TCP am GX an?)' });
+  const missing = () => ({ ok: false, error: deps.isBlocked?.() ? VICTRON_WALLBOX_BLOCKED_TEXT : 'keine Victron-Wallbox am GX gefunden (Modbus TCP am GX an?)' });
+  // Mit diesem Profil nicht steuerbar (victron-host.js): vor jedem Zugriff ein
+  // Fehler wie bei einem nicht erreichbaren GX, auch mitten im Befehl.
+  const checkProfile = () => { if (deps.isBlocked?.()) throw new Error(VICTRON_WALLBOX_BLOCKED_TEXT); };
 
   async function readBlock(t) {
+    checkProfile();
     const r = await t.transport.mbRequest({ ...t.base, fc: 3, address: EVCS.block, quantity: 13 });
     const regs = Array.isArray(r) ? r : r?.values;
     if (!Array.isArray(regs) || regs.length < 13) throw new Error('Victron-Wallbox: kurze Antwort');
     return { maxCurrentA: regs[0], mode: regs[1], powerW: regs[7], currentA: regs[9], status: regs[10], setCurrentA: regs[11], startStop: regs[12] };
   }
   async function write(t, address, value) {
+    checkProfile();
     if (typeof t.transport.mbWriteSingle !== 'function') throw new Error('Modbus-Schreiben nicht verfügbar');
     await t.transport.mbWriteSingle({ ...t.base, address, value });
   }

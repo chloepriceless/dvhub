@@ -11,6 +11,7 @@
 // Ist eine Box direkt gewählt, wird evcc nicht mehr gefragt — auch nicht
 // ersatzweise, wenn die Box schweigt. Dann ist der Zustand „unbekannt“.
 
+import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT } from './victron-host.js';
 import { resolveEvccBridgeConfig } from '../optimizer/eos-evcc-bridge.js';
 
 import { WALLBOX_TYPES } from './types.js';
@@ -131,7 +132,7 @@ export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getA
         modes: DIRECT_MODES,
         loadpointId: 1,
         source: t,
-        error: d ? null : (last?.error || null)
+        error: d ? null : (t === 'victron' && victronWallboxBlocked(getCfg()) ? VICTRON_WALLBOX_BLOCKED_TEXT : last?.error || null)
       };
     }
     const lp = evccLoadpoint();
@@ -184,7 +185,7 @@ export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getA
       return EVCC_MODES.some((x) => x.mode === m) ? viaBridge({ loadpoint: lp, command }) : command();
     }
     const adapter = getAdapter?.(type());
-    if (!adapter || adapter.isConfigured?.() === false) return { ok: false, error: 'Wallbox nicht eingerichtet' };
+    if (!adapter || adapter.isConfigured?.() === false) return { ok: false, error: type() === 'victron' && victronWallboxBlocked(getCfg()) ? VICTRON_WALLBOX_BLOCKED_TEXT : 'Wallbox nicht eingerichtet' };
     if (m === 'off') return viaBridge({ command: () => adapter.stop() });
     if (m === 'pv' || m === 'minpv') return viaBridge({ command: () => adapter.release() });
     if (m === 'now') {

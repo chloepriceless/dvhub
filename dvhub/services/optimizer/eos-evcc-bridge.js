@@ -25,6 +25,7 @@
 import { safeInterval } from '../safe-async.js';
 import { WALLBOX_TYPES } from '../wallbox/types.js';
 import { STEP_ABORTED } from '../wallbox/steps.js';
+import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT, VICTRON_WALLBOX_UNTOUCHED_TEXT } from '../wallbox/victron-host.js';
 
 const DEFAULT_VOLTAGE_V = 230;
 /**
@@ -2043,6 +2044,7 @@ export function createEosEvccBridge(deps) {
 
   // „Automatisch“ hieße freigeben (oder einen Ladebefehl): erst nach der Grenze.
   function deferAutomatic(bc, key, ident, mode) {
+    if (bc.charger === 'victron' && victronWallboxBlocked(getCfg() || {})) return { ok: false, error: VICTRON_WALLBOX_BLOCKED_TEXT };
     if (!owned.get(key)) {
       setOwned(key, { charger: bc.charger, loadpoint: bc.loadpoint, identity: ident, maxCurrentA: bc.maxCurrentA, cmd: 'stop', confirmed: false, gridCap: true, dvhubStarted: false, at: new Date(now()).toISOString() });
     }
@@ -2333,8 +2335,15 @@ export function createEosEvccBridge(deps) {
     emergencyStop() {
       return locked(async () => {
         neutralizing = true;
-        try { return await neutralizeAll(); } finally { neutralizing = false; boxMax.clear(); }
+        try { return haltResult(await neutralizeAll()); } finally { neutralizing = false; boxMax.clear(); }
       });
+      // Eine Victron-Wallbox, die mit diesem Profil nicht steuerbar ist, wurde
+      // nicht angesprochen: kein Erfolg, sondern der Hinweis, sie zu prüfen.
+      function haltResult(res) {
+        const cfg = getCfg() || {};
+        if (!victronWallboxBlocked(cfg) || (resolveEvccBridgeConfig(cfg).charger !== 'victron' && !owned.has('victron'))) return res;
+        return { ...res, ok: false, error: [res?.error, VICTRON_WALLBOX_UNTOUCHED_TEXT].filter(Boolean).join('; ') };
+      }
       async function neutralizeAll() {
         const cfg = getCfg() || {};
         const bc0 = resolveEvccBridgeConfig(cfg);
@@ -2470,6 +2479,10 @@ export function createEosEvccBridge(deps) {
       const norm = normalizeOverride({ kind, powerW, untilMs }, bc, now());
       if (!norm.ok) return norm;
       const next = norm.override;
+      // Victron-Wallbox mit diesem Profil nicht steuerbar: kein „Sofort laden“.
+      // „Laden stoppen“ gilt als Wunsch weiter, gesendet wird nichts.
+      const blocked = () => bc.charger === 'victron' && victronWallboxBlocked(getCfg() || {});
+      if (next.kind !== 'stop' && blocked()) return { ok: false, error: VICTRON_WALLBOX_BLOCKED_TEXT };
       // evcc-Modus von vorher merken (fuer das Ende bei ausgeschalteter
       // Weitergabe), im Lock bestimmt. Laeuft schon ein Override, bleibt dessen
       // Herkunft.
@@ -2501,6 +2514,10 @@ export function createEosEvccBridge(deps) {
         pushLog('ev_override_start', { kind: next.kind, powerW: next.powerW, requestedW: next.requestedW, until: next.until });
         const result = await runTick(true);
         if (result === PREEMPTED) tick({ force: true }).catch(() => {});
+        if (blocked() && result?.ok !== true) {
+          const error = VICTRON_WALLBOX_UNTOUCHED_TEXT;
+          return { ok: true, error, override: override ? { ...override } : null, result: { ok: false, error, override: true } };
+        }
         return { ok: true, override: override ? { ...override } : null, result };
       });
     },
@@ -2542,6 +2559,8 @@ export function createEosEvccBridge(deps) {
       return {
         enabled: bc.enabled,
         charger: bc.charger,
+        // Victron-Wallbox mit diesem Profil nicht steuerbar (victron-host.js).
+        chargerBlocked: bc.charger === 'victron' && victronWallboxBlocked(cfg),
         chargerConfigured: (() => { try { return getCharger(cfg, bc).isConfigured(); } catch { return false; } })(),
         evccUrlSet: Boolean(cfg.evcc?.url),
         loadpoint: bc.loadpoint,
@@ -2566,7 +2585,7 @@ export function createEosEvccBridge(deps) {
         overrideLimits: overrideLimits(bc),
         current: current ? { ...current, ts: new Date(current.ts).toISOString(), endTs: new Date(current.endTs).toISOString() } : null,
         lastSent,
-        lastError: lastError || (pendingRestores()[0]
+        lastError: (bc.charger === 'victron' && victronWallboxBlocked(cfg) ? VICTRON_WALLBOX_UNTOUCHED_TEXT : lastError) || (pendingRestores()[0]
           ? `evcc stand vor „Sofort laden“ auf „${pendingRestores()[0].restore.mode}“ — DVhub stellt es zurück, sobald ${pendingRestores()[0].restore.reason === 'paused' ? 'der Not-Halt aufgehoben ist' : 'keine Leistungsgrenze mehr gilt'}.`
           : null),
         restoreHint: pendingRestores()[0] ? { ...pendingRestores()[0].restore, loadpoint: pendingRestores()[0].loadpoint } : null,
