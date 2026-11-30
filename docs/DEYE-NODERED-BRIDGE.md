@@ -2,11 +2,187 @@
 
 **Integrationsanleitung: Node-RED als „virtueller Victron-GX" (MQTT-Bridge)**
 
-Stand: 2026-07-04 | Zielgruppe: Betreiber mit Deye-Hybrid-Wechselrichter, der bereits über Node-RED ausgelesen/gesteuert wird | Schwierigkeitsgrad: fortgeschritten (Node-RED-Kenntnisse nötig)
+Stand: 2026-11-30 | Zielgruppe: Betreiber mit Deye-Hybrid-Wechselrichter
+
+> **Am einfachsten: den fertigen Flow importieren.** Für 3-phasige Niedervolt-Geräte (LP3) gibt es
+> [node-red/dvhub-deye.json](node-red/dvhub-deye.json). Importieren, ein Formular ausfüllen, fertig. Weiter mit
+> [Teil A](#teil-a--fertiger-flow-importieren-und-ausfüllen). [Teil B](#teil-b--eigene-bridge-bauen) braucht nur, wer
+> selbst eine Bridge baut (Node-RED-Kenntnisse nötig).
 
 > Nur Werte anzeigen, ohne Node-RED: Für Deye HP3 (Hochvolt, 3-phasig) und Deye LP1 (1-phasig) gibt es die
 > Lese-Profile `deye-hp3` und `deye-lp1` (Beta, keine Steuerung), siehe [DEYE-NUR-ANZEIGE.md](DEYE-NUR-ANZEIGE.md).
 > Für Deye LP3 (Niedervolt, 3-phasig) gibt es das Profil `deye-lv`.
+
+---
+
+## Teil A — Fertiger Flow: importieren und ausfüllen
+
+> **Beta.** Mit echtem Node-RED (4.1 und 5.0), echtem DVhub und einem **simulierten** Deye getestet, aber **noch an
+> keinem echten Gerät**. Deshalb ist nach dem Import nur die Anzeige an. Beim ersten Steuern bitte dabeibleiben (A.5).
+
+### A.1 Passt mein Gerät?
+
+| Gerät | Werte anzeigen | Akku steuern |
+|---|---|---|
+| **Deye LP3** (3-phasig, 48-V-Akku, z. B. SUN-5…12K-SG04LP3, SG05LP3) | ja | **ja**, mit Fernsteuer-Funktion (Register 1100, laut einem Nutzertest etwa ab Firmware 1151). Der Flow prüft das selbst. |
+| **Deye HP3** (3-phasig, Hochvolt-Akku) | ja; mit mehr als 4 PV-Eingängen ist die PV-Leistung zu niedrig | nein |
+| **Deye LP1** (1-phasig) | nein, siehe [DEYE-NUR-ANZEIGE.md](DEYE-NUR-ANZEIGE.md) | nein |
+
+Der Flow erkennt das Gerät selbst. Nicht geeignet ist er für **mehrere Deye im Verbund** (Master/Slave) und für den
+**Inselbetrieb**: Dort wirkt die Fernsteuerung nicht.
+
+### A.2 Was du brauchst
+
+- **Ein RS485-Ethernet-Gateway** (z. B. Waveshare RS485 TO ETH) am Anschluss **„Modbus/COM“** des Deye, nicht an
+  „BMS“. Einstellungen im Gateway: **9600 Baud, 8N1**, Betriebsart **Modbus TCP**. Der WLAN-Stick reicht nicht.
+- **Den CT oder Zähler am Hausanschluss**, der am Deye angeschlossen ist. Ohne ihn zeigt der Flow keine Netzwerte und
+  steuert nicht.
+- **Node-RED 4.1 oder neuer**, dauerhaft eingeschaltet. Zusatzpakete sind nicht nötig.
+- **Einen MQTT-Broker** (z. B. Mosquitto, auch als Add-on in Home Assistant) mit Benutzer und Passwort. Wer Zugriff auf
+  den Broker hat, kann den Akku steuern. Den Broker deshalb nie aus dem Internet erreichbar machen.
+- **Nur eine Steuerung am Deye.** Andere Programme dürfen ihn nicht gleichzeitig fernsteuern (z. B. evcc mit
+  Akku-Steuerung oder Home-Assistant-Automationen).
+
+### A.3 Einrichten
+
+1. **Datei herunterladen:** [dvhub-deye.json](node-red/dvhub-deye.json) öffnen und oben rechts auf „Download raw file“
+   klicken.
+2. **Importieren:** In Node-RED oben rechts im Menü **Import** wählen, die Datei auswählen und importieren. Es
+   erscheint der Reiter **„DVhub ⇄ Deye“**.
+3. **Ausfüllen:** Doppelklick auf den Baustein **„DVhub ⇄ Deye“**:
+
+   | Feld | Was hinein gehört |
+   |---|---|
+   | **Deye-IP-Adresse** | **Pflicht:** die Adresse des RS485-Gateways, z. B. `192.168.1.50` |
+   | Deye-Port / Modbus-ID | meist `502` und `1` |
+   | Netzmessung | Standard lassen. Stimmen die Netzwerte nicht (A.6), „immer externer CT oder Zähler“ ausprobieren. |
+   | DVhub darf den Akku steuern | **zuerst aus lassen** |
+   | Max. Laden / Max. Entladen (W) | Grenzen deines Akkus. Leer heißt: Nennleistung des Deye. |
+   | Untergrenze (%) | Darunter wird der Akku nicht entladen, ab Werk `10`, mindestens `5`. Ist die Grenze in DVhub höher, gilt die höhere. |
+   | Max. Einspeisen (W) | Grenze deines Netzbetreibers, falls es eine gibt. Leer heißt: keine Grenze durch den Flow. |
+   | MQTT-Adresse / -Port / -Benutzer / -Passwort | Zugang zu deinem MQTT-Broker. `127.0.0.1` passt nur, wenn er auf demselben Gerät läuft wie Node-RED (bei Docker meist nicht). |
+   | Portal-ID | `dvhub` lassen |
+
+   **Zahlen immer ohne Punkt, Komma und Einheit**, also `5000`, nicht `5.000` oder `5000 W`. Sonst steht eine Meldung unter
+   dem Baustein, und gesteuert wird nicht.
+
+4. Auf **Fertig** und dann oben rechts auf **Übernahme (Deploy)** klicken.
+5. **In DVhub:** *Einstellungen → Anlage verbinden → Anlagenprofil*: Hersteller **„Universal (MQTT-Bridge)“** wählen.
+   Unter *MQTT-Bridge (Universal)* die Broker-Adresse mit Benutzer und Passwort eintragen:
+   `mqtt://user:pass@192.168.1.10:1883` (`user` und `pass` durch deinen Benutzer und dein Passwort ersetzen). Die Portal-ID bleibt leer. „Bedeutung positiver Netzwerte“ auf
+   **„Positiv bedeutet Netzbezug“** stellen und DVhub neu starten.
+
+> **Passwort:** Wer die DVhub-Einstellungen öffnen kann, kann es in der Broker-Adresse lesen. Lege deshalb auf dem
+> Broker **einen eigenen Benutzer nur dafür** an und nutze dieses Passwort nirgendwo sonst. Nimm nur Buchstaben und
+> Ziffern, denn Zeichen wie `@`, `:` oder `/` stören in der Adresse.
+
+### A.4 Werte prüfen (Steuern ist noch aus)
+
+Unter dem Baustein steht „Nur Anzeige – Netz … W, Akku … %“. Vergleiche in DVhub mit dem Display des Deye und mit dem
+Stromzähler:
+
+- **Netz:** Bezug ist positiv, Einspeisung negativ. **Schalte einen großen Verbraucher ein (z. B. einen Wasserkocher)**,
+  wenn der Akku nicht ausgleicht: Der Netzwert muss um dessen Leistung steigen.
+- **Akku:** Laden ist positiv, Entladen negativ.
+- **PV, Verbrauch und Ladestand** passen zum Display.
+
+**Stimmt etwas nicht, das Steuern nicht einschalten.** Zum Netzwert hilft A.6 weiter.
+
+### A.5 Steuern einschalten
+
+1. **Grenzen im Deye setzen:** Lade- und Entladestrom sowie die Abschaltgrenze des Akkus auch im Deye passend
+   einstellen. Laut einem Nutzer wirken sie in der Fernsteuerung vielleicht nicht. Ein Schutz des Akkus (BMS) ist
+   deshalb Pflicht.
+2. Im Baustein **„DVhub darf den Akku steuern“** einschalten, dann **Fertig** und **Übernahme**. Sobald DVhub einen
+   Sollwert sendet, prüft der Flow den Watchdog im Deye. Das dauert höchstens 15 Sekunden, der Akku ruht dabei. Danach
+   steht unter dem Baustein **„Steuert: Sollwert …“**.
+3. **Dabeibleiben und testen:** Gibt DVhub gerade Eigenverbrauch vor (Sollwert nahe 0 W, ab Werk `-40`), einen großen
+   Verbraucher ein- und wieder ausschalten, z. B. einen Wasserkocher. Der Akku muss ihn ausgleichen, solange er dafür
+   genug Leistung und Ladung hat. Nach etwa einer halben Minute steht der Stromzähler wieder nahe 0 W. Größere
+   Sollwerte nimmt DVhub nur an, wenn Netzladen oder Einspeisen aus dem Akku dort freigegeben ist. Beim ersten Mal mit
+   kleinen Werten anfangen und am Zähler mitlesen.
+4. **Ausfall testen:** Node-RED anhalten. Nach spätestens etwa 30 Sekunden muss der Deye wieder selbst regeln. Je nach
+   Firmware steht „Remote Mode“ im Display und muss dann verschwinden. Wenn nicht: Node-RED wieder starten, das Steuern
+   ausschalten und uns Bescheid geben.
+5. Den ersten Tag öfter nachsehen.
+
+**Rückmeldungen** mit Gerät, Firmware und Ergebnis bitte an support@dvhub.de.
+
+### A.6 Was unter dem Baustein steht
+
+| Anzeige | Bedeutung |
+|---|---|
+| **Nur Anzeige** | DVhub bekommt die Werte, gesteuert wird nicht. |
+| **Steuert: Sollwert …** | DVhub steuert. |
+| **Steuert: Einspeisung gesperrt …** | Der Deye speist nichts ein und drosselt dafür bei Bedarf seine PV. |
+| **Deye regelt selbst (DVhub gibt nichts vor)** | DVhub sendet seit 90 Sekunden keinen Sollwert, z. B. im Not-Halt. Es gelten die Einstellungen im Deye. Im Dauerbetrieb muss die Sollwert-Wiederholung in DVhub (`schedule.controlKeepaliveMs`, ab Werk 5000) an sein. |
+| **DVhub meldet sich nicht (MQTT prüfen)** | Adresse, Benutzer und Passwort des Brokers in Node-RED **und** DVhub prüfen, ebenso die Portal-ID. |
+| **Keine Verbindung zum Deye** / **Deye antwortet nicht** | Adresse und Port prüfen, dann Modbus-ID, RS485-Kabel (A/B vertauscht?), „Modbus TCP“ und 9600 Baud im Gateway. |
+| **Antwort ist kein Modbus TCP** | Das Gateway steht auf „transparent“ oder einer anderen Betriebsart. |
+| **Netzmessung liefert keine Werte** | CT oder Zähler prüfen, danach die andere „Netzmessung“ ausprobieren. |
+| **Die Messwerte vom Deye stehen still** | Deye, Gateway und RS485-Kabel prüfen. Gesteuert wird erst wieder mit neuen Werten. |
+| **… nur als ganze Zahl eintragen** | Im Formular steht eine Zahl mit Punkt, Komma oder Einheit. |
+| **Firmware ohne Fernsteuerung** | Beim Deye-Support nach einem Update fragen. Die Anzeige funktioniert weiter. |
+| **Eine andere Steuerung hält den Deye …** | Ein anderes Programm nutzt die Fernsteuerung. Dort ausschalten. |
+| **Der Watchdog im Deye zählt nicht** / **… ist stehen geblieben** | Ohne Watchdog wird nicht gesteuert. Neuer Versuch nach 10 Minuten. Firmware prüfen. |
+| **Der Akku läuft entgegen der Vorgabe** | Die Steuerung bleibt aus, auch nach einem Neustart. Bitte melden. Erst wenn die Ursache behoben ist: Steuern ausschalten, **Übernahme**, eine Minute warten, wieder einschalten, **Übernahme**. |
+| **EINSPEISESPERRE NICHT AKTIV** | DVhub will die Einspeisung sperren, der Flow kann das aber gerade nicht. Der Grund steht dahinter. |
+
+### A.7 So schützt der Flow deine Anlage
+
+- **Er ändert keine gespeicherten Einstellungen im Deye**, nur den Fernsteuer-Block (Register 1100–1115). Der liegt laut
+  Nutzerberichten im flüchtigen Speicher (RAM).
+- **Er steuert nur, wenn der Watchdog im Deye nachweislich läuft.** Fällt Node-RED oder die Verbindung aus, regelt der
+  Deye nach etwa 30 Sekunden wieder selbst.
+- **Er frischt den Watchdog nur auf**, wenn alle Messwerte frisch sind und alle Befehle angekommen sind.
+- **Untergrenze und Deckel prüft er selbst.** Beim Entladen gibt er dem Deye die Untergrenze zusätzlich vor.
+- **Er schaltet die Steuerung aus**, wenn er einen Ausfall der Netzmessung erkennt, alle Messwerte stehen bleiben oder
+  der Akku der Vorgabe entgegenläuft.
+- **Er merkt sich Einspeisesperre, Deckel und Untergrenze** in einer Datei und auf dem Broker, auch über einen Neustart
+  hinweg. Den Sollwert merkt er sich bewusst nicht.
+- **Fällt DVhub aus,** bleibt eine aktive Einspeisesperre samt Deckeln und Untergrenze bestehen. Ohne Sperre regelt der
+  Deye nach 90 Sekunden wieder selbst. Dann gelten nur noch die Einstellungen im Deye.
+- **Er meldet DVhub nur, was beim Deye angekommen ist.** Bis dahin bleibt der alte Wert stehen. Läuft die
+  Fernsteuerung nicht, meldet er „kein Wert“.
+
+**Grenzen:**
+- **Fällt Node-RED während einer Einspeisesperre ganz aus, endet auch die Sperre.** Dann gelten die Einstellungen im
+  Deye. Wer nie einspeisen darf, muss das im Deye selbst einstellen.
+- **Auch beim Einschalten, bei einer Störung oder im Modus „Nur Anzeige“** kann der Flow die Sperre nicht zuverlässig
+  umsetzen. Die Anzeige unter dem Baustein zeigt, ob sie gerade aktiv ist.
+- **Gesperrt und gedrosselt wird nur die PV am Deye.** Andere PV-Anlagen im Haus regelt der Flow nicht.
+- **Im Netz-Modus regelt der Deye selbst** (Einspeisesperre oder Einspeisegrenze). Der Flow prüft dann Untergrenze und
+  Entladedeckel nur alle paar Sekunden. Reicht es nicht anders, darf der Akku dort auch mit mehr als dem eingestellten
+  Ladedeckel laden, damit nichts eingespeist wird. Deshalb muss der Ladestrom auch im Deye begrenzt sein.
+- **Der Flow regelt etwa alle 3 Sekunden.** Kurze Sprünge im Verbrauch gehen so lange ins Netz oder kommen von dort.
+
+### A.8 Aktualisieren oder entfernen
+
+- **Aktualisieren:** Die eigenen Einträge notieren, den alten Reiter und den Subflow „DVhub ⇄ Deye“ löschen, die neue
+  Datei importieren, wieder ausfüllen und **Übernahme** klicken.
+- **Entfernen:** Zuerst in DVhub eine aktive Einspeisesperre aufheben. Dann „DVhub darf den Akku steuern“ ausschalten,
+  **Übernahme** klicken und eine Minute warten. Danach den Reiter und den Subflow löschen und noch einmal
+  **Übernahme** klicken.
+
+### A.9 Woher die Registerangaben stammen
+
+- **Messwerte:** Deye-Protokoll V105. Das Akku-Vorzeichen (Register 590: + = Entladen) und die Netzregister 622–624 sind
+  mit anderen Projekten abgeglichen. Die Nennleistung (Register 20/21) stammt aus
+  [ha-solarman](https://github.com/davidrapan/ha-solarman).
+- **Watchdog:** [Test an einem SUN-12K-SG04LP3](https://github.com/davidrapan/ha-solarman/pull/978) vom 23.11.2026. Er
+  zählt nur nach `1100 = 0 → 1101 → 1100 = 1`.
+- **Vorzeichen der Vorgaben:** ein übersetztes EMS-Dokument und Messbilder eines SUN-12K-SG04LP3 im
+  [Akkudoktor-Forum](https://akkudoktor.net/t/remote-control-mode-von-deye-hybrid-wr-modbusregister-1100ff/38182):
+  1109 + = Entladen, 1111 + = Netzbezug. Dort steht auch, dass 1115 nicht über 999 liegen darf.
+
+Quelltext: [node-red/src/kern.js](node-red/src/kern.js), geprüft mit `dvhub/test/deye-nodered-flow.test.js`.
+
+---
+
+## Teil B — Eigene Bridge bauen
+
+Für alle, die ihren Deye schon über Node-RED steuern oder ein Gerät nutzen, das der fertige Flow nicht unterstützt.
+Teil B beschreibt die Schnittstelle zu DVhub und was eine eigene Bridge können muss.
 
 ---
 
@@ -32,7 +208,7 @@ einem GX — tatsächlich übersetzt Node-RED alles von und zur Deye:
 Auswertungen, PV-/Last-Prognosen, EOS-Optimierung und Direktvermarktungs-Steuerung (Pro) —
 ohne eine Zeile Änderung an DVhub.
 
-**Was du dafür baust:** einen Node-RED-Flow mit fünf Bausteinen (Kapitel 5). Der anspruchsvollste
+**Was du dafür baust** (ohne den fertigen Flow aus Teil A): einen Node-RED-Flow mit fünf Bausteinen (Kapitel 5). Der anspruchsvollste
 Teil ist die Übersetzung des Netz-Sollwerts in Deye-Befehle (Kapitel 6) — dort steckt die
 eigentliche Ingenieursarbeit.
 

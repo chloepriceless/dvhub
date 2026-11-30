@@ -10,7 +10,8 @@ Stand 18.11.2026. Zwei Herstellerprofile **nur zum Lesen**:
 **Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Die Profile tragen `"readOnly": true`: DVhub schreibt nichts
 an den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Beide
 Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
-Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv`.
+Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv` und,
+wenn DVhub auch den Akku steuern soll, den [fertigen Node-RED-Flow](DEYE-NODERED-BRIDGE.md) (Beta).
 
 ## Anschluss
 
