@@ -33,7 +33,13 @@ function fakeDb({ ts = true, oldestDays = 500, aggUntil = '2026-09-30T00:00:00Z'
         return { rows: [{}] };
       }
       if (sql.includes('drop_chunks') && dropThrows) throw new Error(dropThrows);
-      // pruneRawBefore: gibt es Preise/Altdaten vor der Grenze? (Standard: ja → Zwischenkopie)
+      // pruneRawBefore: Blocklänge, zwei Tagesblöcke vor der Grenze, darin feine Rohwerte.
+      if (sql.includes('timescaledb_information.dimensions')) return { rows: [{ s: '86400' }] };
+      if (sql.includes('range_end <= $1 ORDER BY range_start')) {
+        return { rows: [['2024-12-01', '2024-12-02'], ['2024-12-02', '2024-12-03']].map(([a, b]) => ({ range_start: new Date(a), range_end: new Date(b) })) };
+      }
+      if (sql.includes("resolution_seconds < 900 LIMIT 1")) return { rows: [{}] };
+      // pruneRawBefore: gibt es Preise/Altdaten in der Portion? (Standard: ja → Zwischenkopie)
       if (sql.includes("(scope <> 'live' OR series_key LIKE 'price%' OR resolution_seconds >= 900) LIMIT 1")) return { rows: keepRows ? [{}] : [] };
       if (sql.includes('/ 86400 AS d')) return { rows: [{ d: oldestDays }] };
       // Datenstufen (telemetry-tiers.js): bis aggUntil sind 1-min- und 15-min-Werte vollständig.
@@ -78,12 +84,43 @@ test('Kritisch: eine Stufe Rohwerte weg, nie jünger als die 15-min-Werte', asyn
   assert.equal(drop.before, '2025-01-01T00:00:00.000Z', 'begrenzt durch den letzten verdichteten Slot');
   assert.match(warn.storage, /älter als 365 Tage/);
   const seq = db.calls.map(([q]) => q.split(' ').slice(0, 3).join(' '));
-  const b = seq.indexOf('BEGIN');
+  const begin = seq.indexOf('BEGIN');
+  assert.match(db.calls[begin + 1][0], /^SET LOCAL lock_timeout/, 'wartet nicht endlos auf die Sperre');
+  assert.equal(db.calls[begin + 2][0], 'LOCK TABLE ONLY timeseries_samples IN SHARE ROW EXCLUSIVE MODE', 'kein Schreiben zwischen Sichern und Löschen');
+  const b = begin + 3;   // [b] fragt, ob es etwas zu behalten gibt
   assert.ok(seq[b + 1].startsWith('CREATE TEMP TABLE'), 'Preise/Altdaten zuerst sichern');
   assert.match(db.calls[b + 1][0], /scope <> 'live' OR series_key LIKE 'price%' OR resolution_seconds >= 900/);
   assert.ok(seq[b + 2].startsWith('SELECT drop_chunks'));
-  assert.ok(seq[b + 3].startsWith('INSERT INTO timeseries_samples'));
-  assert.equal(seq[b + 4], 'COMMIT');
+  assert.deepEqual(db.calls[b + 2][1], db.calls[b + 1][1], 'gelöscht wird genau der gesicherte Zeitraum');
+  assert.match(db.calls[b + 3][0], /set_chunk_time_interval\('timeseries_samples', INTERVAL '30 days'\)/);
+  assert.ok(seq[b + 4].startsWith('INSERT INTO timeseries_samples'));
+  assert.match(db.calls[b + 5][0], /set_chunk_time_interval\('timeseries_samples', make_interval\(secs => 86400\)\)/, 'normale Blocklänge in derselben Transaktion zurück');
+  assert.equal(seq[b + 6], 'COMMIT');
+});
+
+test('Portionen: höchstens 40 Blöcke, volle 30-Tage-Blöcke nur mit feinen Rohwerten', async () => {
+  const { pruneGroups, PRUNE_CHUNKS_PER_TX } = await import('../services/raw-retention.js');
+  const H6 = 6 * 3_600_000; const D30 = 30 * 86_400_000;
+  const small = Array.from({ length: 100 }, (_, i) => ({ fromMs: D30 + i * H6, toMs: D30 + (i + 1) * H6 }));
+  const chunks = [{ fromMs: 0, toMs: D30 }, ...small];
+  const groups = pruneGroups(chunks);
+  assert.deepEqual(groups.map((g) => g.n), [PRUNE_CHUNKS_PER_TX, PRUNE_CHUNKS_PER_TX, 20]);
+  assert.equal(groups[0].fromMs, D30, 'der fertige 30-Tage-Block bleibt unberührt');
+  groups.slice(1).forEach((g, i) => assert.equal(g.fromMs, groups[i].toMs, 'lückenlos, ohne Überlappung'));
+  assert.equal(pruneGroups(chunks, { longWithFine: new Set([0]) })[0].fromMs, 0);
+  // Ein fertiger Block in der Mitte trennt die Portionen: sein Zeitraum darf in keiner liegen.
+  const mid = pruneGroups([{ fromMs: 0, toMs: H6 }, { fromMs: H6, toMs: H6 + D30 }, { fromMs: H6 + D30, toMs: 2 * H6 + D30 }]);
+  assert.deepEqual(mid, [{ fromMs: 0, toMs: H6, n: 1 }, { fromMs: H6 + D30, toMs: 2 * H6 + D30, n: 1 }]);
+});
+
+test('Löschen: mehr Blöcke weg als gesichert → Abbruch, nichts wird übernommen', async () => {
+  const { pruneRawBefore } = await import('../services/raw-retention.js');
+  const db = fakeDb(); const orig = db.query.bind(db);
+  db.query = async (sql, p) => { const r = await orig(sql, p); return sql.includes('SELECT drop_chunks') ? { rows: [{}, {}, {}] } : r; };
+  await assert.rejects(pruneRawBefore(db, { before: '2025-01-01T00:00:00Z', timescale: true }), /3 statt höchstens 2/);
+  const sql = db.calls.map(([s]) => s);
+  assert.ok(sql.includes('ROLLBACK') && !sql.includes('COMMIT'));
+  assert.ok(!sql.some((s) => s.includes('set_chunk_time_interval')));
 });
 
 test('Ohne TimescaleDB: in Portionen löschen', async () => {
@@ -341,6 +378,62 @@ test('Profil „winzig“: Rohwerte älter als 30 Tage gehen, nie jünger als de
   assert.ok(!r2.actions.some((a) => a.action === 'retain_raw'), 'höchstens einmal am Tag');
 });
 
+// opts: n = kleine Blöcke vor der Grenze, fine = feine Rohwerte darin, ready = Nachrechnungen fertig.
+async function mergeRun({ n = 41, fine = false, ready = true, free = 60, profile = 'winzig' } = {}) {
+  const db = fakeDb({ oldestDays: 5, aggUntil: '2026-11-22T00:00:00Z' }); const orig = db.query.bind(db); const logs = [];
+  db.query = async (sql, p) => {
+    if (sql.includes('range_end - range_start')) { db.calls.push([sql, p]); return { rows: [{ n: String(n) }] }; }
+    if (sql.includes('resolution_seconds < 900 LIMIT 1')) return { rows: fine ? [{}] : [] };
+    if (/SELECT 1 FROM timeseries_samples WHERE ts_utc >= \$1 AND ts_utc < \$2 LIMIT 1/.test(sql)) { db.calls.push([sql, p]); return { rows: [{}] }; }
+    return orig(sql, p);
+  };
+  const g = createStorageGuard({ getDb: () => db, statfs: stat(free), now: () => Date.parse('2026-11-23T12:00:00Z'), initialProfile: profile,
+    rawConsumersReady: () => ready, pushLog: (e) => logs.push(e), profileIo: { writeFile() {}, rename() {} } });
+  g.chooseProfile(profile);
+  const r = await settled(g);
+  return { r, logs, g, sql: db.calls.map(([s]) => s.replace(/\s+/g, ' ')) };
+}
+
+test('Viele kleine Blöcke ohne Rohwerte: zusammenlegen mit ALLEN Zeilen, auch solange Nachrechnungen laufen', async () => {
+  const { r, logs, sql, g } = await mergeRun({ ready: false });
+  const m = r.actions.find((a) => a.action === 'merge_chunks');
+  assert.deepEqual([m.merged, m.before], [2, '2026-10-24T12:00:00.000Z'], 'nur vor der 30-Tage-Grenze');
+  assert.ok(logs.includes('storage_chunks_merged'));
+  assert.ok(r.actions.some((a) => a.deferred === 'raw_backfills'), 'das Löschen wartet weiter');
+  const copy = sql.find((s) => s.startsWith('CREATE TEMP TABLE'));
+  assert.match(copy, /WHERE ts_utc >= \$1 AND ts_utc < \$2$/, 'ohne Filter: jede Zeile bleibt');
+  assert.ok(sql.indexOf('LOCK TABLE ONLY timeseries_samples IN SHARE ROW EXCLUSIVE MODE') < sql.indexOf(copy));
+  assert.ok(!(await g.check()).actions.some((a) => a.action === 'merge_chunks'), 'höchstens einmal am Tag');
+});
+
+test('Zusammenlegen lässt alles in Ruhe: wenige Blöcke, feine Rohwerte, wenig Platz, große Profile', async () => {
+  for (const opts of [{ n: 40 }, { fine: true, ready: false }, { free: 8, ready: false }, { profile: 'gross' }, { profile: 'mittel' }]) {
+    const { r, sql } = await mergeRun(opts);
+    assert.ok(!r.actions.some((a) => a.action === 'merge_chunks'), JSON.stringify(opts));
+    // Nur diese Tabelle: alte 1-min-Werte (…_1m) dürfen wie gewohnt gehen.
+    assert.ok(!sql.some((s) => /drop_chunks\('timeseries_samples'|LOCK TABLE/.test(s)), JSON.stringify(opts));
+  }
+});
+
+test('Ältester Rohwert: bei „out of shared memory“ portionsweise, andere Fehler bleiben Fehler', async () => {
+  const { oldestLiveRawMs, oldestLiveRawDays } = await import('../services/raw-retention.js');
+  const D0 = Date.parse('2026-01-01T00:00:00Z'); const H6 = 6 * 3_600_000; const ranges = [];
+  const chunks = Array.from({ length: 100 }, (_, i) => ({ range_start: new Date(D0 + i * H6), range_end: new Date(D0 + (i + 1) * H6) }));
+  const found = new Date(D0 + 50 * H6);
+  const make = (code) => async (sql, p) => {
+    if (sql.includes('timescaledb_information.chunks')) return { rows: chunks };
+    if (sql.includes('ts_utc >= $1')) { ranges.push(p); return { rows: [{ t: Date.parse(p[0]) <= +found && +found < Date.parse(p[1]) ? found : null }] }; }
+    if (sql.includes('$1::timestamptz')) return { rows: [{ d: p[0] }] };
+    throw Object.assign(new Error('Abfrage gescheitert'), { code });
+  };
+  assert.equal(await oldestLiveRawMs(make('53200')), +found);
+  assert.equal(ranges.length, 2, 'hört beim ersten Treffer auf');
+  assert.equal(ranges[0][1], ranges[1][0], 'lückenlos');
+  assert.equal(await oldestLiveRawDays(async (s, p) => (s.includes('$1::timestamptz') ? { rows: [{ d: '312.5' }] } : make('53200')(s, p))), 312.5);
+  await assert.rejects(oldestLiveRawMs(make('57014')), /gescheitert/);
+  await assert.rejects(oldestLiveRawDays(make('57014')), /gescheitert/);
+});
+
 // Codex Integration 24.11. (P2): Abdeckungs-, AC-PV- und Speicherweg-Nachrechnung lesen Rohwerte. Die
 // Profil-Aufbewahrung wartet, bis sie fertig sind — sonst wären ihre Eingaben weg, bevor sie liefen.
 test('Profil-Aufbewahrung wartet auf die Nachrechnungen aus Rohwerten, danach wie gewohnt', async () => {
@@ -584,6 +677,8 @@ function s4Db({ aggregateFails = false, has15m = false, days = 45, tierUntil = n
       if (s.includes('FROM timescaledb_information.chunks') && s.includes('range_start')) {
         return { rows: [{ range_start: new Date(state.oldest), range_end: new Date(state.oldest + 86_400_000) }] };
       }
+      if (s.includes('timescaledb_information.dimensions')) return { rows: [{ s: '86400' }] };
+      if (s.includes('resolution_seconds < 900 LIMIT 1')) return { rows: [{}] };
       // has15mFor: fehlende Viertelstunden (0 = vollständig abgedeckt)
       if (s.includes('AS missing')) return { rows: [{ missing: has15m ? 0 : 5 }] };
       if (s.includes("(scope <> 'live' OR series_key LIKE 'price%' OR resolution_seconds >= 900) LIMIT 1")) return { rows: [] };
@@ -666,7 +761,7 @@ test('S4: fast volle Platte — Preise im Speicher retten, Block löschen, zurü
   const orig = s.db.query.bind(s.db);
   s.db.query = async (sql, p) => {
     const q = sql.replace(/\s+/g, ' ').trim();
-    if (q.startsWith('SELECT * FROM timeseries_samples WHERE ts_utc < $1')) {
+    if (q.startsWith('SELECT * FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2')) {
       s.db.calls.push([q, p]);
       return { rows: [{ id: 1, series_key: 'price_eur_mwh', scope: 'live', ts_utc: '2026-10-10T01:00:00Z', value_num: 90 }] };
     }
@@ -677,7 +772,7 @@ test('S4: fast volle Platte — Preise im Speicher retten, Block löschen, zurü
     now: () => s.NOW, aggregateRange: async () => { if (!(s.state.freed > 0)) throw new Error('No space left on device'); } }).check();
   const calls = s.db.calls.map(([q]) => q);
   assert.ok(!calls.some((q) => q.startsWith('CREATE TEMP TABLE')), 'keine Temp-Tabelle auf voller Platte');
-  const iSel = calls.findIndex((q) => q.startsWith('SELECT * FROM timeseries_samples WHERE ts_utc < $1'));
+  const iSel = calls.findIndex((q) => q.startsWith('SELECT * FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2'));
   const iDrop = calls.findIndex((q) => q.startsWith('SELECT drop_chunks'));
   const iIns = calls.findIndex((q) => q.startsWith('INSERT INTO timeseries_samples ("id"'));
   assert.ok(iSel >= 0 && iSel < iDrop && iDrop < iIns, 'retten → löschen → zurückschreiben');

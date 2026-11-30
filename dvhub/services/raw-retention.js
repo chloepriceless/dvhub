@@ -18,8 +18,9 @@
 //     Entfernt 5-s-LIVE-Rohwerte vor `before`. Preise (series_key price%) und
 //     Nicht-Live-Reihen (Importe, Altdaten) bleiben immer. Mit TimescaleDB
 //     blockweise per drop_chunks (geht auch unter Apache; Preise/Altdaten
-//     werden in derselben Transaktion gesichert und zurückgeschrieben), ohne
-//     TimescaleDB in Portionen per DELETE.
+//     werden je Portion gesichert und in 30-Tage-Blöcke zurückgeschrieben, außer
+//     bei fast voller Platte in derselben Transaktion), ohne TimescaleDB in
+//     Portionen per DELETE.
 //
 // Aufrufer: storage-guard.js (Profil-Aufbewahrung je Lauf und Notfall-Stufen
 // bei „kritisch“).
@@ -45,16 +46,56 @@ export function rawPruneCutoff({ keepDays, now = Date.now(), compactedUntil }) {
 
 /** Alter des ältesten 5-s-Live-Rohwerts in Tagen (oder null). */
 export async function oldestLiveRawDays(query) {
-  const r = await query(`SELECT extract(epoch FROM now() - (SELECT min(ts_utc) FROM timeseries_samples WHERE ${FINE_LIVE_SQL})) / 86400 AS d`);
-  const d = Number(r.rows?.[0]?.d);
-  return Number.isFinite(d) ? d : null;
+  try {
+    const r = await query(`SELECT extract(epoch FROM now() - (SELECT min(ts_utc) FROM timeseries_samples WHERE ${FINE_LIVE_SQL})) / 86400 AS d`);
+    const d = Number(r.rows?.[0]?.d);
+    return Number.isFinite(d) ? d : null;
+  } catch (e) {
+    if (e?.code !== OUT_OF_LOCKS) throw e;
+    const t = await oldestLiveRawByChunks(query);
+    if (t == null) return null;
+    const r = await query('SELECT extract(epoch FROM now() - $1::timestamptz) / 86400 AS d', [new Date(t).toISOString()]);
+    const d = Number(r.rows?.[0]?.d);
+    return Number.isFinite(d) ? d : null;
+  }
 }
 
 /** Ältester 5-s-Live-Rohwert (ohne Preise) als ms, oder null. */
 export async function oldestLiveRawMs(query) {
-  const r = await query(`SELECT min(ts_utc) AS t FROM timeseries_samples WHERE ${FINE_LIVE_SQL}`);
-  const v = r.rows?.[0]?.t;
-  return v ? new Date(v).getTime() : null;
+  try {
+    const r = await query(`SELECT min(ts_utc) AS t FROM timeseries_samples WHERE ${FINE_LIVE_SQL}`);
+    const v = r.rows?.[0]?.t;
+    return v ? new Date(v).getTime() : null;
+  } catch (e) {
+    if (e?.code !== OUT_OF_LOCKS) throw e;
+    return oldestLiveRawByChunks(query);
+  }
+}
+
+// „out of shared memory“: die Abfrage berührt mehr Blöcke, als PostgreSQL
+// gleichzeitig sperren kann (z. B. nach einem Import über Jahre). Ohne diesen
+// Ersatzweg käme das Löschen, das die Blöcke zusammenlegt, nie zum Zug.
+const OUT_OF_LOCKS = '53200';
+
+/** Wie oben, aber portionsweise vom ältesten Block an. */
+async function oldestLiveRawByChunks(query) {
+  const list = (await query(`SELECT range_start, range_end FROM timescaledb_information.chunks
+    WHERE hypertable_name = 'timeseries_samples' ORDER BY range_start`)).rows || [];
+  for (let i = 0; i < list.length; i += PRUNE_CHUNKS_PER_TX) {
+    const part = list.slice(i, i + PRUNE_CHUNKS_PER_TX);
+    const r = await query(`SELECT min(ts_utc) AS t FROM timeseries_samples WHERE ${FINE_LIVE_SQL}
+      AND ts_utc >= $1 AND ts_utc < $2`, [new Date(part[0].range_start).toISOString(), new Date(part.at(-1).range_end).toISOString()]);
+    if (r.rows?.[0]?.t) return new Date(r.rows[0].t).getTime();
+  }
+  return null;
+}
+
+/** Zahl der Blöcke vor `before`, die noch nicht in 30-Tage-Blöcken liegen. */
+export async function smallChunksBefore(query, before) {
+  const r = await query(`SELECT count(*) AS n FROM timescaledb_information.chunks
+    WHERE hypertable_name = 'timeseries_samples' AND range_end <= $1
+      AND range_end - range_start < INTERVAL '${KEEP_CHUNK_INTERVAL}'`, [new Date(before).toISOString()]);
+  return Number(r.rows?.[0]?.n) || 0;
 }
 
 /**
@@ -111,68 +152,183 @@ export async function has15mFor(query, fromMs, toMs) {
   return Number(r.rows?.[0]?.missing) === 0;
 }
 
-// Höchstens so viele zu rettende Zeilen im Speicher (Preise/Importe eines Blocks).
+// Höchstens so viele zu rettende Zeilen im Speicher (Preise/Importe einer Portion).
 const KEEP_IN_MEMORY_MAX = 200_000;
 
-export async function pruneRawBefore(db, { before, timescale, lowSpace = false }) {
-  const iso = new Date(before).toISOString();
-  if (timescale && lowSpace) {
-    // Platte (fast) voll (E2E kleine Platte S4): schon die Zwischenkopie in eine
-    // Temp-Tabelle scheitert („could not extend file“ — Katalog). Darum: zu
-    // rettende Zeilen in den Speicher lesen, Block löschen (gibt Platz frei),
-    // dann zurückschreiben. Nicht in EINER Transaktion — der Platz kommt erst
-    // mit dem COMMIT des drop_chunks frei. Scheitert das Zurückschreiben, steht
-    // es laut im Protokoll (Rückgabe restoreError).
-    const kept = (await db.query(`SELECT * FROM timeseries_samples WHERE ts_utc < $1
-      AND ${KEEP_ROWS_SQL} LIMIT ${KEEP_IN_MEMORY_MAX + 1}`, [iso])).rows || [];
-    if (kept.length <= KEEP_IN_MEMORY_MAX) {
-      await db.query("SELECT drop_chunks('timeseries_samples', older_than => $1::timestamptz)", [iso]);
-      let restoreError = null;
-      if (kept.length) {
-        try {
-          const cols = Object.keys(kept[0]);
-          for (let i = 0; i < kept.length; i += 1000) {
-            const part = kept.slice(i, i + 1000);
-            const values = part.map((_, r) => `(${cols.map((__, c) => `$${r * cols.length + c + 1}`).join(',')})`).join(',');
-            await db.query(`INSERT INTO timeseries_samples (${cols.map((c) => `"${c}"`).join(',')}) OVERRIDING SYSTEM VALUE VALUES ${values}
-              ON CONFLICT DO NOTHING`, part.flatMap((row) => cols.map((c) => row[c])));
-          }
-        } catch (e) { restoreError = String(e?.message || e).slice(0, 200); }
-      }
-      return { mode: 'drop_chunks_low_space', before: iso, kept: kept.length, ...(restoreError ? { restoreError } : {}) };
-    }
+// Was bleibt (Preise, Importe), kommt in gemeinsame 30-Tage-Blöcke (30.11.2026).
+// Vorher legte das Zurückschreiben die Blöcke in der Länge des Speicherprofils
+// wieder an („winzig“: 6 h, rund 1.460 im Jahr). Jeder Block kostet je Abfrage
+// Sperren und Speicher: irgendwann scheitern dann das Löschen („out of shared
+// memory“) und lange Historien-Abfragen, und die Platte läuft voll.
+export const KEEP_CHUNK_INTERVAL = '30 days';
+const KEEP_CHUNK_MS = 30 * 86_400_000;
+// Blöcke je Transaktion: klein genug für die Sperren-Tabelle von PostgreSQL.
+export const PRUNE_CHUNKS_PER_TX = 40;
+
+/**
+ * Portionen aufeinanderfolgender Blöcke (chunks: [{ fromMs, toMs }], sortiert).
+ * Volle 30-Tage-Blöcke sind fertig und bleiben außen vor — außer es liegen noch
+ * feine Live-Rohwerte darin (longWithFine: deren Startzeiten in ms).
+ */
+export function pruneGroups(chunks, { longWithFine = new Set(), max = PRUNE_CHUNKS_PER_TX } = {}) {
+  const groups = [];
+  let cur = null;
+  for (const c of chunks) {
+    if (c.toMs - c.fromMs >= KEEP_CHUNK_MS && !longWithFine.has(c.fromMs)) { cur = null; continue; }
+    if (!cur || cur.n >= max) { cur = { fromMs: c.fromMs, toMs: c.toMs, n: 0 }; groups.push(cur); }
+    cur.toMs = c.toMs;
+    cur.n += 1;
   }
-  if (timescale) {
+  return groups;
+}
+
+async function inTransaction(db, fn) {
+  const client = typeof db.connect === 'function' ? await db.connect() : db;
+  try {
+    await client.query('BEGIN');
+    await fn(client);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    if (client !== db) client.release?.();
+  }
+}
+
+/**
+ * Zurückschreiben in 30-Tage-Blöcke, nur in einer Transaktion aufrufen: die
+ * normale Blocklänge gilt nach dem COMMIT wieder und nach jedem Fehler weiter.
+ */
+async function insertKept(client, intervalS, insert) {
+  await client.query(`SELECT set_chunk_time_interval('timeseries_samples', INTERVAL '${KEEP_CHUNK_INTERVAL}')`);
+  await insert();
+  await client.query(`SELECT set_chunk_time_interval('timeseries_samples', make_interval(secs => ${intervalS}))`);
+}
+
+const DROP_RANGE_SQL = "SELECT drop_chunks('timeseries_samples', newer_than => $1::timestamptz, older_than => $2::timestamptz)";
+
+/**
+ * Eine Portion in EINER Transaktion: zu behaltende Zeilen sichern, Blöcke
+ * löschen, in 30-Tage-Blöcke zurückschreiben. where = null behält alle Zeilen
+ * (nur zusammenlegen). Die Sperre hält Schreibzugriffe so lange an — sonst
+ * ginge eine Zeile verloren, die ein Import zwischen Sichern und Löschen
+ * einträgt. ONLY: ohne das würde jeder einzelne Block gesperrt. Wer länger als
+ * 10 s warten müsste, bricht ab, der nächste Lauf versucht es wieder.
+ */
+async function rewriteGroup(db, g, range, intervalS, where) {
+  const cond = where ? ` AND ${where}` : '';
+  await inTransaction(db, async (client) => {
+    await client.query("SET LOCAL lock_timeout = '10s'");
+    await client.query('LOCK TABLE ONLY timeseries_samples IN SHARE ROW EXCLUSIVE MODE');
+    // Nichts zu behalten: ohne Zwischenkopie — auf einer vollen Platte kann
+    // schon die Kopie scheitern (E2E kleine Platte S4).
+    const keep = await client.query(`SELECT 1 FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2${cond} LIMIT 1`, range);
+    const any = (keep?.rows?.length || 0) > 0;
+    if (any) {
+      await client.query(`CREATE TEMP TABLE dvhub_keep_samples ON COMMIT DROP AS
+        SELECT * FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2${cond}`, range);
+    }
+    const dropped = await client.query(DROP_RANGE_SQL, range);
+    // Mehr Blöcke weg als gesichert: abbrechen, die Transaktion holt alles zurück.
+    if ((dropped?.rows?.length || 0) > g.n) throw new Error(`drop_chunks: ${dropped.rows.length} statt höchstens ${g.n} Blöcke`);
+    if (any) {
+      await insertKept(client, intervalS, () => client.query(`INSERT INTO timeseries_samples OVERRIDING SYSTEM VALUE SELECT * FROM dvhub_keep_samples
+        ON CONFLICT DO NOTHING`));
+    }
+  });
+}
+
+async function pruneChunks(db, { iso, lowSpace = false, mergeOnly = false }) {
+  const dim = await db.query(`SELECT extract(epoch FROM time_interval)::bigint AS s FROM timescaledb_information.dimensions
+    WHERE hypertable_name = 'timeseries_samples' AND dimension_type = 'Time'`);
+  const intervalS = Number(dim.rows?.[0]?.s);
+  if (!Number.isInteger(intervalS) || intervalS <= 0) throw new Error('timeseries_samples: Blocklänge unbekannt');
+  const list = await db.query(`SELECT range_start, range_end FROM timescaledb_information.chunks
+    WHERE hypertable_name = 'timeseries_samples' AND range_end <= $1 ORDER BY range_start`, [iso]);
+  const chunks = (list.rows || []).map((c) => ({ fromMs: new Date(c.range_start).getTime(), toMs: new Date(c.range_end).getTime() }));
+  const rangeOf = (g) => [new Date(g.fromMs).toISOString(), new Date(g.toMs).toISOString()];
+  const hasRows = async (cond, range) => {
+    const r = await db.query(`SELECT 1 FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2
+      AND ${cond} LIMIT 1`, range);
+    return (r.rows?.length || 0) > 0;
+  };
+
+  if (mergeOnly) {
+    let merged = 0;
+    for (const g of pruneGroups(chunks)) {
+      const range = rangeOf(g);
+      // Wo noch feine Rohwerte liegen, entscheidet allein die Aufbewahrung.
+      if (g.n < 2 || await hasRows(FINE_LIVE_SQL, range)) continue;
+      await rewriteGroup(db, g, range, intervalS, null);
+      merged += g.n;
+    }
+    return { before: iso, merged };
+  }
+
+  const longWithFine = new Set();
+  for (const c of chunks) {
+    if (c.toMs - c.fromMs >= KEEP_CHUNK_MS && await hasRows(FINE_LIVE_SQL, rangeOf(c))) longWithFine.add(c.fromMs);
+  }
+
+  const out = { mode: lowSpace ? 'drop_chunks_low_space' : 'drop_chunks', before: iso, ...(lowSpace ? { kept: 0 } : {}) };
+  for (const g of pruneGroups(chunks, { longWithFine })) {
+    const range = rangeOf(g);
+    // Ohne Rohwerte würde nur zusammengelegt. Ein einzelner Block ist schon
+    // fertig, und auf einer vollen Platte wird nichts unnötig geschrieben.
+    if ((lowSpace || g.n < 2) && !(await hasRows(FINE_LIVE_SQL, range))) continue;
+
+    if (lowSpace) {
+      // Platte (fast) voll (E2E kleine Platte S4): schon die Zwischenkopie in eine
+      // Temp-Tabelle scheitert („could not extend file“ — Katalog). Darum: zu
+      // rettende Zeilen in den Speicher lesen, Blöcke löschen (gibt Platz frei),
+      // dann zurückschreiben. Löschen und Zurückschreiben nicht in EINER
+      // Transaktion — der Platz kommt erst mit dem COMMIT des drop_chunks frei.
+      // Scheitert das Zurückschreiben, steht es laut im Protokoll (Rückgabe
+      // restoreError), und keine weitere Portion wird gelöscht.
+      const kept = (await db.query(`SELECT * FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2
+        AND ${KEEP_ROWS_SQL} LIMIT ${KEEP_IN_MEMORY_MAX + 1}`, range)).rows || [];
+      if (kept.length <= KEEP_IN_MEMORY_MAX) {
+        await db.query(DROP_RANGE_SQL, range);
+        out.kept += kept.length;
+        if (!kept.length) continue;
+        try {
+          await inTransaction(db, (client) => insertKept(client, intervalS, async () => {
+            const cols = Object.keys(kept[0]);
+            for (let i = 0; i < kept.length; i += 1000) {
+              const part = kept.slice(i, i + 1000);
+              const values = part.map((_, r) => `(${cols.map((__, c) => `$${r * cols.length + c + 1}`).join(',')})`).join(',');
+              await client.query(`INSERT INTO timeseries_samples (${cols.map((c) => `"${c}"`).join(',')}) OVERRIDING SYSTEM VALUE VALUES ${values}
+                ON CONFLICT DO NOTHING`, part.flatMap((row) => cols.map((c) => row[c])));
+            }
+          }));
+        } catch (e) { return { ...out, restoreError: String(e?.message || e).slice(0, 200) }; }
+        continue;
+      }
+    }
+
     // drop_chunks löscht ganze Blöcke mit ALLEN Reihen — darin liegen aber auch
     // Preise (die History rechnet Erlöse daraus) und importierte Altdaten. Die
     // werden vorher gesichert und danach zurückgeschrieben; nur die 5-s-Live-
-    // Rohwerte gehen. Eine Transaktion: ganz oder gar nicht.
-    // Nichts zu retten (keine Preise/Altdaten davor): ohne Zwischenkopie — auf
-    // einer vollen Platte kann schon die Kopie scheitern (E2E kleine Platte S4).
-    const keep = await db.query(`SELECT 1 FROM timeseries_samples WHERE ts_utc < $1
-      AND ${KEEP_ROWS_SQL} LIMIT 1`, [iso]);
-    if (!keep.rows?.length) {
-      await db.query("SELECT drop_chunks('timeseries_samples', older_than => $1::timestamptz)", [iso]);
-      return { mode: 'drop_chunks', before: iso };
-    }
-    const client = typeof db.connect === 'function' ? await db.connect() : db;
-    try {
-      await client.query('BEGIN');
-      await client.query(`CREATE TEMP TABLE dvhub_keep_samples ON COMMIT DROP AS
-        SELECT * FROM timeseries_samples
-         WHERE ts_utc < $1 AND ${KEEP_ROWS_SQL}`, [iso]);
-      await client.query("SELECT drop_chunks('timeseries_samples', older_than => $1::timestamptz)", [iso]);
-      await client.query(`INSERT INTO timeseries_samples OVERRIDING SYSTEM VALUE SELECT * FROM dvhub_keep_samples
-        ON CONFLICT DO NOTHING`);
-      await client.query('COMMIT');
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw e;
-    } finally {
-      if (client !== db) client.release?.();
-    }
-    return { mode: 'drop_chunks', before: iso };
+    // Rohwerte gehen. Je Portion eine Transaktion: ganz oder gar nicht.
+    await rewriteGroup(db, g, range, intervalS, KEEP_ROWS_SQL);
   }
+  return out;
+}
+
+/**
+ * Viele kleine Blöcke ohne feine Rohwerte (Preise, Importe) zu 30-Tage-Blöcken
+ * zusammenlegen. Verliert nichts und muss deshalb auf keine Nachrechnung warten
+ * — im Gegenteil: mit zu vielen Blöcken scheitern deren Abfragen, und die
+ * Aufbewahrung, die auf sie wartet, käme nie an die Reihe. { before, merged }.
+ */
+export async function mergeSmallChunks(db, { before }) {
+  return pruneChunks(db, { iso: new Date(before).toISOString(), mergeOnly: true });
+}
+
+export async function pruneRawBefore(db, { before, timescale, lowSpace = false }) {
+  const iso = new Date(before).toISOString();
+  if (timescale) return pruneChunks(db, { iso, lowSpace });
   // ohne TimescaleDB: in Portionen löschen, damit nichts lange sperrt
   let rows = 0;
   for (let i = 0; i < 200; i++) {

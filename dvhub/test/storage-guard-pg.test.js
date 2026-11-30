@@ -296,6 +296,128 @@ test('echte TimescaleDB (timescale): Löschen bei fast voller Platte ohne Temp-T
     });
   });
 
+// 30.11.2026 (EnergyLink-Container): 6-h-Blöcke („winzig“) + Preise für immer = 1.460 Blöcke im Jahr; nach Monaten
+// scheiterten Löschen und lange Abfragen mit „out of shared memory“.
+async function seedSmallChunks(pool, { days = 200 } = {}) {
+  await ensurePgSchema(pool);
+  await pool.query(SQL014);
+  await pool.query("SELECT set_chunk_time_interval('timeseries_samples', INTERVAL '6 hours')");
+  for (let d = days; d > 0; d -= 10) {
+    await pool.query(`INSERT INTO timeseries_samples (series_key, scope, source, quality, ts_utc, resolution_seconds, value_num)
+      SELECT k, s, 'test', 'raw', t, r, extract(epoch FROM t)::bigint % 100000
+        FROM (VALUES ('price_eur_mwh', 'live', 900), ('pv_total_w', 'import', 900), ('grid_total_w', 'live', 5)) v(k, s, r),
+             generate_series(date_trunc('hour', now()) - $1 * INTERVAL '1 day',
+                             date_trunc('hour', now()) - $2 * INTERVAL '1 day' - INTERVAL '1 hour', INTERVAL '1 hour') t`, [d, Math.max(0, d - 10)]);
+  }
+}
+const chunkCount = async (pool) => Number((await pool.query("SELECT count(*) AS n FROM show_chunks('timeseries_samples')")).rows[0].n);
+const intervalOf = async (pool) => Number((await pool.query("SELECT extract(epoch FROM time_interval) AS s FROM timescaledb_information.dimensions WHERE hypertable_name = 'timeseries_samples'")).rows[0].s);
+const keptRows = async (pool) => (await pool.query(`SELECT id, series_key, scope, ts_utc, resolution_seconds, value_num FROM timeseries_samples
+  WHERE series_key <> 'grid_total_w' ORDER BY series_key, scope, ts_utc`)).rows;
+
+for (const [edition, url] of [['apache', process.env.DVHUB_TEST_PG_URL_APACHE], ['timescale', process.env.DVHUB_TEST_PG_URL]]) {
+  for (const lowSpace of [false, true]) {
+    test(`echte TimescaleDB (${edition}): kleine Blöcke werden zu 30-Tage-Blöcken, jede aufbewahrte Zeile bleibt gleich (lowSpace=${lowSpace})`,
+      { skip: url ? false : `DVHUB_TEST_PG_URL${edition === 'apache' ? '_APACHE' : ''} nicht gesetzt` }, async () => {
+        const { pruneRawBefore, smallChunksBefore } = await import('../services/raw-retention.js');
+        await withFreshDb(url, async (pool) => {
+          await seedSmallChunks(pool);
+          if (edition === 'timescale') {
+            await pool.query("SELECT compress_chunk(c, if_not_compressed => true) FROM show_chunks('timeseries_samples', older_than => INTERVAL '100 days') c");
+          }
+          const rows = await keptRows(pool);
+          const young = Number((await pool.query("SELECT count(*) AS n FROM timeseries_samples WHERE series_key = 'grid_total_w' AND ts_utc >= now() - INTERVAL '30 days'")).rows[0].n);
+          assert.ok(await chunkCount(pool) >= 800, 'Ausgangslage: vier Blöcke je Tag');
+          // Vier Tage hintereinander, wie die tägliche Aufbewahrung.
+          for (const d of [33, 32, 31, 30]) {
+            const before = new Date(Date.now() - d * DAY);
+            const r = await pruneRawBefore(pool, { before, timescale: true, lowSpace });
+            assert.ok(!r.restoreError, r.restoreError);
+            assert.equal(r.mode, lowSpace ? 'drop_chunks_low_space' : 'drop_chunks');
+            assert.equal(await intervalOf(pool), 6 * 3600, 'normale Blocklänge gilt weiter');
+          }
+          assert.deepEqual(await keptRows(pool), rows, 'Preise und Importe unverändert, Zeile für Zeile');
+          const old = Number((await pool.query("SELECT count(*) AS n FROM timeseries_samples WHERE series_key = 'grid_total_w' AND ts_utc < now() - INTERVAL '30 days 6 hours'")).rows[0].n);
+          assert.equal(old, 0, 'alte feine Rohwerte weg');
+          assert.equal(Number((await pool.query("SELECT count(*) AS n FROM timeseries_samples WHERE series_key = 'grid_total_w' AND ts_utc >= now() - INTERVAL '30 days'")).rows[0].n), young, 'junge bleiben');
+          const cutoff = new Date(Date.now() - 30 * DAY);
+          if (!lowSpace) {
+            assert.ok(await smallChunksBefore((q, p) => pool.query(q, p), cutoff) <= 3, 'alt: nur noch Randblöcke kleiner als 30 Tage');
+            assert.ok(await chunkCount(pool) <= 30 * 4 + 12, `Blöcke: ${await chunkCount(pool)}`);
+          } else {
+            assert.ok(await chunkCount(pool) < 30 * 4 + 60, `Blöcke: ${await chunkCount(pool)}`);
+          }
+          // Neue Messwerte landen wieder in einem 6-h-Block.
+          await pool.query(`INSERT INTO timeseries_samples (series_key, scope, source, quality, ts_utc, resolution_seconds, value_num)
+            VALUES ('grid_total_w', 'live', 'test', 'raw', now() + INTERVAL '2 days', 5, 1)`);
+          const last = (await pool.query(`SELECT extract(epoch FROM range_end - range_start) AS s FROM timescaledb_information.chunks
+            WHERE hypertable_name = 'timeseries_samples' ORDER BY range_end DESC LIMIT 1`)).rows[0].s;
+          assert.equal(Number(last), 6 * 3600);
+        });
+      });
+  }
+}
+
+for (const [edition, url] of [['apache', process.env.DVHUB_TEST_PG_URL_APACHE], ['timescale', process.env.DVHUB_TEST_PG_URL]]) {
+  test(`echte TimescaleDB (${edition}): mergeSmallChunks verliert nichts, auch nicht bei gleichzeitigem Schreiben, und fasst feine Rohwerte nicht an`,
+    { skip: url ? false : `DVHUB_TEST_PG_URL${edition === 'apache' ? '_APACHE' : ''} nicht gesetzt` }, async () => {
+      const { mergeSmallChunks, smallChunksBefore } = await import('../services/raw-retention.js');
+      await withFreshDb(url, async (pool) => {
+        await seedSmallChunks(pool, { days: 200 });
+        // Feine Rohwerte nur in den letzten 60 Tagen, davor nur Preise und Importe.
+        await pool.query("DELETE FROM timeseries_samples WHERE series_key = 'grid_total_w' AND ts_utc < now() - INTERVAL '60 days'");
+        const all = async () => (await pool.query(`SELECT id, series_key, scope, ts_utc, value_num FROM timeseries_samples
+          WHERE source = 'test' ORDER BY series_key, scope, ts_utc`)).rows;
+        const rows = await all(); const q = (s, p) => pool.query(s, p);
+        const before = new Date(Date.now() - 30 * DAY);
+        const small = await smallChunksBefore(q, before);
+        // Gleichzeitig schreibt ein Import alte Werte, quer durch die Zeiträume, die gerade zusammengelegt werden.
+        let stop = false; let written = 0;
+        const writer = (async () => {
+          while (!stop) {
+            const r = await pool.query(`INSERT INTO timeseries_samples (series_key, scope, source, quality, ts_utc, resolution_seconds, value_num)
+              SELECT 'vrm_' || $1::int, 'import', 'parallel', 'raw', date_trunc('hour', now()) - d * INTERVAL '1 day', 900, d FROM generate_series(35, 195, 5) d`, [written]);
+            assert.equal(r.rowCount, 33);
+            written += 1;
+          }
+        })();
+        const r1 = await mergeSmallChunks(pool, { before });
+        const r2 = await mergeSmallChunks(pool, { before });
+        stop = true; await writer;
+        assert.ok(r1.merged > 400 && written > 3, JSON.stringify({ r1, r2, written }));
+        const parallel = (await pool.query("SELECT count(*) AS n, sum(value_num) AS s FROM timeseries_samples WHERE source = 'parallel'")).rows[0];
+        assert.deepEqual([Number(parallel.n), Number(parallel.s)], [33 * written, 115 * 33 * written], 'jede gleichzeitig geschriebene Zeile ist da');
+        assert.deepEqual(await all(), rows, 'alle vorhandenen Zeilen unverändert, auch die feinen Rohwerte');
+        assert.ok(await smallChunksBefore(q, before) < small - 400, 'deutlich weniger kleine Blöcke');
+        assert.equal(await intervalOf(pool), 6 * 3600);
+      });
+    });
+}
+
+test('echte TimescaleDB (timescale): Fehler beim Zurückschreiben → nichts gelöscht, Blocklänge bleibt, nächster Lauf klappt',
+  { skip: process.env.DVHUB_TEST_PG_URL ? false : 'DVHUB_TEST_PG_URL nicht gesetzt' }, async () => {
+    const { pruneRawBefore } = await import('../services/raw-retention.js');
+    await withFreshDb(process.env.DVHUB_TEST_PG_URL, async (pool) => {
+      await seedSmallChunks(pool, { days: 60 });
+      const all = async () => (await pool.query('SELECT count(*) AS n, sum(value_num) AS s FROM timeseries_samples')).rows[0];
+      const rows = await keptRows(pool); const total = await all(); const chunks = await chunkCount(pool);
+      const failing = {
+        query: (q, p) => pool.query(q, p),
+        connect: async () => {
+          const c = await pool.connect();
+          return { query: (q, p) => (/^INSERT INTO timeseries_samples/.test(q) ? Promise.reject(new Error('Strom weg')) : c.query(q, p)), release: () => c.release() };
+        },
+      };
+      const before = new Date(Date.now() - 30 * DAY);
+      await assert.rejects(pruneRawBefore(failing, { before, timescale: true }), /Strom weg/);
+      assert.deepEqual(await all(), total, 'alles noch da');
+      assert.equal(await chunkCount(pool), chunks);
+      assert.equal(await intervalOf(pool), 6 * 3600);
+      await pruneRawBefore(pool, { before, timescale: true });
+      assert.deepEqual(await keptRows(pool), rows);
+    });
+  });
+
 // Codex ee43127e (P1): EIN 15-min-Wert reicht nicht — jede Viertelstunde mit Rohwerten muss abgedeckt sein
 // (Energie-Slot derselben Reihe; je Reihe siehe den Test darunter).
 test('reines PostgreSQL: has15mFor verlangt die ganze Einheit',

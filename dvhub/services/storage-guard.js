@@ -35,11 +35,16 @@ import {
   NO_COMPRESSION_MIN_PROFILE, NO_COMPRESSION_TIER1M_KEEP_DAYS,
   readProfileState, writeProfileState, startupProfile,
 } from './storage-profile.js';
-import { rawCompactedUntil, rawPruneCutoff, oldestLiveRawDays, pruneRawBefore, oldestRawUnit, has15mFor } from './raw-retention.js';
+import {
+  rawCompactedUntil, rawPruneCutoff, oldestLiveRawDays, pruneRawBefore, oldestRawUnit, has15mFor,
+  smallChunksBefore, mergeSmallChunks, PRUNE_CHUNKS_PER_TX,
+} from './raw-retention.js';
 import { pruneOneMinuteTier } from './telemetry-tiers.js';
 
 export const STORAGE_CHECK_INTERVAL_MS = 30 * 60_000;
 export const RAW_KEEP_STEPS_DAYS = Object.freeze([365, 180, 90, 30]);
+// Ab diesem Alter werden kleine Blöcke ohne feine Rohwerte zusammengelegt (so lang wie ein gemeinsamer Block).
+export const MERGE_AFTER_DAYS = 30;
 /** Systemhinweis „Datenbank ohne Kompression“ (rot). */
 export const COMPRESSION_WARNING_ID = 'db_compression';
 // Solange die Kompression fehlt: Portal-Eintrag bei jeder Änderung und sonst einmal am Tag.
@@ -281,6 +286,7 @@ export function createStorageGuard({
   let lastEffective = initialProfile || startupProfile(getDataDir?.(), readFile).name;
   let retentionDay = null;          // Profil-Aufbewahrung höchstens einmal am Tag
   let rawRetentionDay = null;       // dasselbe für die Rohwerte (wartet ggf. auf die Nachrechnungen)
+  let mergeDay = null;              // Zusammenlegen kleiner Blöcke, ebenfalls höchstens einmal am Tag
   let retuneAt = -Infinity;         // letzter Neuversuch der Kompressions-Einrichtung
   let knownPgDataDir = null;        // nativ: PG-Datenverzeichnis (für isCritical vor dem ersten Lauf)
 
@@ -520,6 +526,14 @@ export function createStorageGuard({
           const eff = PROFILES[lastEffective];
           // 1-min-Stufe (D1 a): klein 365, winzig 180 Tage, ohne Kompression 90; 15-min für immer.
           const tier1mKeep = noCompression() ? NO_COMPRESSION_TIER1M_KEEP_DAYS : (eff?.tier1mKeepDays ?? null);
+          // Zusammenlegen braucht kurz Platz für eine Kopie: nicht bei „wenig“/„kritisch“. Einmal am Tag, vor dem Löschen.
+          if (ts && eff?.rawKeepDays && mergeDay !== day && !dbUnmeasured && (level === 'ok' || level === 'knapp')) {
+            mergeDay = day;
+            try { await mergeChunks(db, eff, out); } catch (e) {
+              out.actions.push({ action: 'merge_chunks', error: String(e?.message || e).slice(0, 200) });
+              logGuardError(e);
+            }
+          }
           // Nicht bei nicht messbarer DB-Platte: dann räumt DVhub in der DB nichts auf (Codex 33062ac7).
           if (eff?.rawKeepDays && rawRetentionDay !== day && !dbUnmeasured) {
             let ready = true;
@@ -672,6 +686,17 @@ export function createStorageGuard({
       } catch { /* Tabelle fehlt (Migration 027 noch nicht gelaufen) */ }
     }
     return out;
+  }
+
+  // Kleine Profile, TimescaleDB: viele kleine Blöcke ohne feine Rohwerte (Preise, VRM-Import über Jahre) zusammenlegen,
+  // sonst scheitern Löschen und lange Abfragen. Verlustfrei, wartet deshalb nicht auf die Nachrechnungen.
+  async function mergeChunks(db, prof, out) {
+    const before = new Date(now() - MERGE_AFTER_DAYS * 86_400_000);
+    if ((await smallChunksBefore((sql, p) => db.query(sql, p), before)) <= PRUNE_CHUNKS_PER_TX) return;
+    const r = await mergeSmallChunks(db, { before });
+    if (!r.merged) return;
+    out.actions.push({ action: 'merge_chunks', before: r.before, merged: r.merged });
+    log('storage_chunks_merged', { profile: prof.name, before: r.before, merged: r.merged }, 'info');
   }
 
   // Profil-Aufbewahrung: 5-s-Live-Rohwerte älter als keepDays, nie jünger als der verdichtete Stand.
