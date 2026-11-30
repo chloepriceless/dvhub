@@ -1457,3 +1457,442 @@ test('status meldet ein offenes Journal (pending) für den Kanal-Rückfall', { t
     assert.equal(JSON.parse((await r.run('status')).out).pending, true);
   } finally { r.close(); }
 });
+
+// ── Zielstand ohne das eingestellte Herstellerprofil ────────────────────────
+const HERSTELLER = path.join(import.meta.dirname, '..', 'dvhub', 'hersteller');
+const LAST = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'dvhub', 'test', 'fixtures', 'letzte-version.json'), 'utf8'));
+const SHIPPED = fs.readdirSync(HERSTELLER).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5));
+const RO = { readOnly: true, victron: { transport: 'modbus' } };
+const profiles = (map) => Object.fromEntries(Object.entries({ victron: {}, ...map }).map(([id, p]) => [`dvhub/hersteller/${id}.json`, JSON.stringify(p)]));
+const setCfg = (r, cfg) => fs.writeFileSync(path.join(r.root, 'config.json'), typeof cfg === 'string' ? cfg : JSON.stringify(cfg));
+const setActive = (r, id, p) => {
+  fs.mkdirSync(path.join(r.root, 'hersteller'), { recursive: true });
+  fs.writeFileSync(path.join(r.root, 'hersteller', `${id}.json`), typeof p === 'string' ? p : JSON.stringify(p));
+};
+const readState = (r) => JSON.parse(fs.readFileSync(path.join(r.state, 'state.json'), 'utf8'));
+const putRelease = (r, v, files) => {
+  for (const [f, c] of Object.entries(files)) {
+    const p = path.join(r.box, 'releases', v, f);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, c);
+  }
+};
+
+test('jedes Profil, das die letzte Version nicht kennt, wird vor dem Rückweg abgelehnt; bekannte gehen durch', async () => {
+  const r = await makeRig();
+  try {
+    putRelease(r, '9.9.9', profiles(Object.fromEntries(SHIPPED.map((id) => [id, RO]))));
+    putRelease(r, LAST.version, profiles(Object.fromEntries(LAST.manufacturers.map((id) => [id, {}]))));
+    for (const id of SHIPPED) {
+      setCfg(r, { manufacturer: id });
+      const refused = H.switchRefusal(r.settings(), LAST.version, '9.9.9');
+      if (LAST.manufacturers.includes(id)) assert.equal(refused, null, id);
+      else assert.match(refused, new RegExp(`kennt das eingestellte Herstellerprofil „${id}“ nicht`), id);
+    }
+  } finally { r.close(); }
+});
+
+test('Wechsel: unklare Angaben erlauben nur ein sicher neueres Ziel', async () => {
+  const r = await makeRig();
+  try {
+    putRelease(r, '1.0.12', profiles({ 'huawei-sun2000': RO }));
+    putRelease(r, '1.0.11', profiles({}));
+    putRelease(r, '1.0.13', profiles({}));
+    const refused = (to) => H.switchRefusal(r.settings(), to, '1.0.12') !== null;
+    for (const cfg of ['{ kaputt', '[]', { manufacturer: 5 }, { manufacturer: '../x' }, { manufacturer: 'eigenes-profil' }]) {
+      setCfg(r, cfg);
+      assert.deepEqual([refused('1.0.11'), refused('1.0.13')], [true, false], JSON.stringify(cfg));
+    }
+    for (const cfg of ['', {}, { manufacturer: '' }, { manufacturer: ' Victron ' }]) {
+      setCfg(r, cfg);
+      assert.deepEqual([refused('1.0.11'), refused('1.0.13')], [false, false], JSON.stringify(cfg));
+    }
+    fs.rmSync(path.join(r.root, 'config.json'));
+    assert.equal(refused('1.0.11'), false, 'ohne Config gilt Victron');
+    // Profilordner des Ziels unvollständig: unklar, nicht „fehlt“.
+    setCfg(r, { manufacturer: 'huawei-sun2000' });
+    fs.rmSync(path.join(r.box, 'releases', '1.0.13', 'dvhub'), { recursive: true });
+    fs.rmSync(path.join(r.box, 'releases', '1.0.11', 'dvhub'), { recursive: true });
+    assert.deepEqual([refused('1.0.11'), refused('1.0.13')], [true, false]);
+    // Sicher fehlend und hier mitgeliefert: auch ein neueres Ziel nicht.
+    putRelease(r, '1.0.13', profiles({}));
+    assert.equal(refused('1.0.13'), true);
+    for (const [to, from, newer] of [['1.0.13', '1.0.12', true], ['1.0.12', '1.0.12', false], ['1.0.12', '1.0.12-dev.5', false],
+      ['1.0.12-dev.6', '1.0.12-dev.5', true], ['1.0.12-dev.5', '1.0.12-dev.6', false], ['1.0.13-dev.1', '1.0.12', true], ['1.0.12-dev.9', '1.0.12', false], ['x', '1.0.12', false]]) {
+      assert.equal(H.surelyNewer(to, from), newer, `${from} → ${to}`);
+    }
+  } finally { r.close(); }
+});
+
+test('Rückweg-Auftrag und Kanalwechsel auf eine Version ohne das Profil: abgelehnt, alles bleibt, Meldung', { timeout: 60000 }, async () => {
+  const r = await makeRig();
+  try {
+    r.seed('1.0.11', 'stable', { extraFiles: profiles({}) });
+    r.publish({ version: '1.0.12', extraFiles: profiles({ 'huawei-sun2000': RO }) });
+    assert.equal((await r.run('_job', 'install', 'latest', 'stable')).code, 0, JSON.stringify(r.status()));
+    setCfg(r, { manufacturer: 'huawei-sun2000' });
+    const before = readState(r);
+    fs.writeFileSync(r.sysLog, '');
+    await r.run('_job', 'rollback');
+    assert.equal(r.current(), 'releases/1.0.12');
+    assert.equal(r.status().state, 'failed');
+    assert.equal(r.status().result, 'profile_unknown');
+    assert.match(r.status().message, /1\.0\.11 kennt das eingestellte Herstellerprofil „huawei-sun2000“ nicht/);
+    assert.doesNotMatch(fs.readFileSync(r.sysLog, 'utf8'), /restart/);
+    assert.deepEqual(readState(r), before);
+    // Anderer Kanal mit älterer Version: entpackt, abgelehnt, wieder entfernt.
+    r.trust(r.k1.line, r.kd.line);
+    r.publish({ version: '1.0.10-dev.1', channel: 'dev', extraFiles: profiles({}) });
+    await r.run('_job', 'install', 'latest', 'dev');
+    assert.equal(r.status().result, 'profile_unknown', JSON.stringify(r.status()));
+    assert.equal(r.current(), 'releases/1.0.12');
+    assert.deepEqual(releasesOnDisk(r), ['1.0.11', '1.0.12']);
+    // Gegenkontrolle: mit Victron geht derselbe Rückweg.
+    setCfg(r, { manufacturer: 'victron' });
+    assert.equal((await r.run('_job', 'rollback')).code, 0, JSON.stringify(r.status()));
+    assert.equal(r.current(), 'releases/1.0.11');
+  } finally { r.close(); }
+});
+
+test('automatischer Rückweg beim Update bleibt, auch mit einem Profil, das die alte Version nicht kennt', { timeout: 60000 }, async () => {
+  const r = await makeRig();
+  try {
+    r.seed('1.0.11', 'stable', { extraFiles: profiles({}) });
+    r.publish({ version: '1.0.12', extraFiles: profiles({ 'huawei-sun2000': RO }) });
+    setCfg(r, { manufacturer: 'huawei-sun2000' });
+    setActive(r, 'huawei-sun2000', RO);
+    r.bad.add('1.0.12');
+    await r.run('_job', 'install', 'latest', 'stable');
+    assert.equal(r.status().state, 'rolled_back');
+    assert.equal(r.current(), 'releases/1.0.11');
+  } finally { r.close(); }
+});
+
+// Offener Auftrag wie nach einem gesunden Update, dessen Zustand sich nicht
+// speichern ließ; inzwischen ist ein neues Nur-Lese-Profil gewählt.
+async function lateResume({ cfg = { manufacturer: 'huawei-sun2000' }, active = RO, newRelease = { 'huawei-sun2000': RO }, oldRelease = profiles({}) } = {}) {
+  const r = await makeRig();
+  r.seed('1.0.11', 'stable', { extraFiles: oldRelease });
+  interruptedUpdate(r, '1.0.12', '1.0.11');
+  putRelease(r, '1.0.12', profiles(newRelease));
+  if (cfg != null) setCfg(r, cfg);
+  if (active) setActive(r, 'huawei-sun2000', active);
+  r.bad.add('1.0.12');
+  return r;
+}
+
+test('verspätete Fortsetzung, neue Version krank, alte kennt das Nur-Lese-Profil nicht: neue bleibt; Auftrag endet, Reparatur-Update geht', { timeout: 60000 }, async () => {
+  const r = await lateResume();
+  try {
+    assert.match((await r.run('boot-hook')).out, /Fortsetzung in 60 s/);
+    fs.writeFileSync(r.sysLog, '');
+    assert.equal((await r.run('_job', 'resume')).code, 1);
+    assert.equal(r.current(), 'releases/1.0.12');
+    assert.deepEqual([r.status().state, r.status().result], ['failed', 'kept']);
+    assert.match(r.status().message, /Kein Rückweg auf 1\.0\.11.*huawei-sun2000.*neueres Update/);
+    const sys = fs.readFileSync(r.sysLog, 'utf8');
+    assert.equal((sys.match(/^restart /gm) || []).length, 1, sys);
+    assert.doesNotMatch(sys, /^stop /m);
+    const st = readState(r);
+    assert.deepEqual([st.pending, st.current, st.previous, st.history.at(-1).result], [null, '1.0.12', '1.0.11', 'kept']);
+    // Wiederholt sich nicht: weder beim nächsten Dienststart noch als Auftrag.
+    assert.doesNotMatch((await r.run('boot-hook')).out, /Fortsetzung/);
+    fs.writeFileSync(r.sysLog, '');
+    assert.equal((await r.run('_job', 'resume')).code, 0);
+    assert.doesNotMatch(fs.readFileSync(r.sysLog, 'utf8'), /^restart /m);
+    // Ein späteres Update läuft normal, auch sein eigener automatischer Rückweg.
+    r.publish({ version: '1.0.13', extraFiles: profiles({ 'huawei-sun2000': RO }) });
+    assert.equal((await r.run('_job', 'install', 'latest', 'stable')).code, 0, JSON.stringify(r.status()));
+    assert.equal(r.current(), 'releases/1.0.13');
+    assert.equal(r.status().state, 'ok');
+  } finally { r.close(); }
+});
+
+test('Reparatur-Update direkt auf den offenen Auftrag: erst abgeschlossen, dann installiert', { timeout: 60000 }, async () => {
+  const r = await lateResume();
+  try {
+    r.publish({ version: '1.0.13', extraFiles: profiles({ 'huawei-sun2000': RO }) });
+    assert.equal((await r.run('_job', 'install', 'latest', 'stable')).code, 0, JSON.stringify(r.status()));
+    assert.equal(r.current(), 'releases/1.0.13');
+    assert.deepEqual([readState(r).pending, readState(r).previous], [null, '1.0.12']);
+  } finally { r.close(); }
+});
+
+test('verspätete Fortsetzung: nach dem Neustart gesund → normal bestätigt', { timeout: 60000 }, async () => {
+  const r = await lateResume();
+  try {
+    const sc = r.env.DVHUB_RELEASE_TEST_SYSTEMCTL;
+    const marker = path.join(r.root, 'neu-gestartet');
+    fs.writeFileSync(sc, fs.readFileSync(sc, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh\n[ "$1" = restart ] && : > '${marker}'\n`));
+    const t = setInterval(() => { if (fs.existsSync(marker)) r.bad.delete('1.0.12'); }, 20);
+    try { assert.equal((await r.run('_job', 'resume')).code, 0, JSON.stringify(r.status())); } finally { clearInterval(t); }
+    assert.deepEqual([r.current(), r.status().state, readState(r).pending], ['releases/1.0.12', 'ok', null]);
+  } finally { r.close(); }
+});
+
+test('verspätete Fortsetzung, Zustand nicht speicherbar: kein Neustart, kein Rückweg', { timeout: 60000 }, async () => {
+  const r = await lateResume();
+  const ren = fs.renameSync;
+  try {
+    fs.writeFileSync(r.sysLog, '');
+    fs.renameSync = (a, b) => { if (String(b).endsWith('/state.json')) throw new Error('ENOSPC'); return ren(a, b); };
+    assert.equal((await r.run('_job', 'resume')).code, 1);
+    fs.renameSync = ren;
+    assert.equal(r.current(), 'releases/1.0.12');
+    assert.equal(r.status().result, 'kept');
+    assert.doesNotMatch(fs.readFileSync(r.sysLog, 'utf8'), /^restart /m);
+  } finally { fs.renameSync = ren; r.close(); }
+});
+
+test('verspätete Fortsetzung: kaputte Config ist unklar, also keine Ausnahme', async () => {
+  const r = await lateResume();
+  try {
+    const old = path.join(r.box, 'releases', '1.0.11');
+    assert.equal(H.unsafeReturnProfile(r.settings(), '1.0.12', old), 'huawei-sun2000');
+    setCfg(r, '{ kaputt');
+    assert.equal(H.unsafeReturnProfile(r.settings(), '1.0.12', old), null);
+  } finally { r.close(); }
+});
+
+// Gegenkontrollen: In jedem anderen und jedem unklaren Fall geht es zurück wie immer.
+for (const [name, o] of [
+  ['Victron', { cfg: { manufacturer: 'victron' } }],
+  ['kein Hersteller', { cfg: {} }],
+  ['keine Config', { cfg: null }],
+  ['Config ungültig', { cfg: '[]' }],
+  ['Hersteller unlesbar', { cfg: { manufacturer: 5 } }],
+  ['Profil schreibt (z. B. Sungrow)', { cfg: { manufacturer: 'sungrow' }, newRelease: { sungrow: { controlWrite: {} } } }],
+  ['mitgeliefertes Profil nur lesend, wirksames geändert und schreibend', { active: { controlWrite: {} } }],
+  ['mitgeliefertes Profil schreibt, wirksames nur lesend', { newRelease: { 'huawei-sun2000': { controlWrite: {} } } }],
+  ['wirksames Profil kaputt', { active: '{ kaputt' }],
+  ['wirksames Profil fehlt', { active: null }],
+  ['eigenes Profil', { cfg: { manufacturer: 'eigenes-profil' } }],
+  ['alte Version kennt das Profil', { oldRelease: profiles({ 'huawei-sun2000': RO }) }],
+  ['Profilordner der alten Version fehlt', { oldRelease: {} }],
+]) {
+  test(`verspätete Fortsetzung geht zurück wie immer: ${name}`, { timeout: 60000 }, async () => {
+    const r = await lateResume(o);
+    try {
+      assert.equal((await r.run('_job', 'resume')).code, 1);
+      assert.equal(r.current(), 'releases/1.0.11');
+      assert.equal(r.status().state, 'rolled_back');
+      assert.equal(readState(r).pending, null);
+    } finally { r.close(); }
+  });
+}
+
+for (const known of [false, true]) {
+  test(`unterbrochene Umstellung git → Paket, Paket krank, git-Stand ${known ? 'kennt das Profil → zurück' : 'kennt das Nur-Lese-Profil nicht → Paket bleibt'}`, { timeout: 60000 }, async () => {
+    const r = await makeRig();
+    try {
+      const st = await migrationInterruptedAtProvision(r);
+      const v = st.migration.version;
+      putRelease(r, v, profiles({ 'huawei-sun2000': RO }));
+      for (const [f, c] of Object.entries(profiles(known ? { 'huawei-sun2000': RO } : {}))) {
+        const p = path.join(st.migration.legacy, f);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, c);
+      }
+      setCfg(r, { manufacturer: 'huawei-sun2000' });
+      setActive(r, 'huawei-sun2000', RO);
+      r.bad.add(v);
+      assert.equal((await r.run('_job', 'resume')).code, 1);
+      assert.equal(readState(r).migration, null);
+      if (known) {
+        assert.equal(r.status().state, 'rolled_back');
+        return;
+      }
+      assert.deepEqual([r.current(), r.status().result, readState(r).current], [`releases/${v}`, 'kept', v]);
+      r.publish({ version: '1.0.2', extraFiles: profiles({ 'huawei-sun2000': RO }) });
+      assert.equal((await r.run('_job', 'install', 'latest', 'stable')).code, 0, JSON.stringify(r.status()));
+      assert.equal(r.current(), 'releases/1.0.2');
+    } finally { r.close(); }
+  });
+}
+
+// ── Wirksamer Pfad der Config (nur Attrappen, kein echtes systemd) ───────────
+// systemctl-Attrappe: `show` für den Config-Pfad antwortet mit `out`/`code`,
+// `how` hängt oder fehlt; alles andere wie bisher.
+function fakeShow(r, { out = '', code = 0, how = 'antwortet' } = {}) {
+  const sc = r.env.DVHUB_RELEASE_TEST_SYSTEMCTL;
+  if (how === 'fehlt') { r.env.DVHUB_RELEASE_TEST_SYSTEMCTL = path.join(r.root, 'gibt-es-nicht'); return; }
+  const answer = path.join(r.root, 'show.txt');
+  fs.writeFileSync(answer, out);
+  const body = how === 'hängt' ? 'exec sleep 60' : `cat '${answer}'; exit ${code}`;
+  fs.writeFileSync(sc, fs.readFileSync(sc, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh\ncase "$*" in "show -p LoadState,"*) ${body};; esac\n`));
+}
+const loaded = (environment, more = '') => `LoadState=loaded\nEnvironment=${environment}\n${more}`;
+const UNIT_ROOTS = ['etc', 'run', 'usr-local-lib', 'usr-lib', 'lib'];
+// Config an einem anderen Ort als dem Standard, Profil daneben.
+function configAt(r, dir, manufacturer) {
+  const file = path.join(r.root, dir, 'config.json');
+  fs.mkdirSync(path.join(path.dirname(file), 'hersteller'), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ manufacturer }));
+  if (manufacturer !== 'victron') fs.writeFileSync(path.join(path.dirname(file), 'hersteller', `${manufacturer}.json`), JSON.stringify({ readOnly: true }));
+  return file;
+}
+async function pathRig() {
+  const r = await makeRig();
+  r.env.DVHUB_RELEASE_TEST_UNIT_ROOTS = UNIT_ROOTS.map((d) => path.join(r.root, 'roots', d)).join(':');
+  r.dropin = (text, { root = 'etc', dir = 'dvhub.service.d', name = '50-probe.conf' } = {}) => {
+    const d = path.join(r.root, 'roots', root, 'systemd/system', dir);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, name), text);
+  };
+  r.path = () => H.effectiveConfigPath(r.settings());
+  return r;
+}
+
+test('wirksamer Config-Pfad aus systemctl show: Wörter, Anführungszeichen, letzter Wert; alles andere ist unklar', async () => {
+  const r = await pathRig();
+  try {
+    fs.writeFileSync(r.unitFile, 'Environment=DV_APP_CONFIG=/unit/config.json\n');
+    // Die Reihenfolge der Drop-ins kennt systemd: Antwortet es, zählt nur das.
+    r.dropin('[Service]\nEnvironment=DV_APP_CONFIG=/dropin/config.json\n');
+    const orig = fs.readFileSync(r.env.DVHUB_RELEASE_TEST_SYSTEMCTL, 'utf8');
+    for (const [environment, want, more] of [
+      ['NODE_ENV=production DV_APP_CONFIG=/a/config.json DV_DATA_DIR=/d', '/a/config.json'],
+      ['A=1 "DV_APP_CONFIG=/a b/config.json" B=2', '/a b/config.json'],
+      ['"DV_APP_CONFIG=/a\\"b\\\\c\\$d\\`e/config.json"', '/a"b\\c$d`e/config.json'],
+      ['"NOTE=x DV_APP_CONFIG=/falsch" DV_APP_CONFIG=/a/config.json', '/a/config.json'],
+      ['DV_APP_CONFIG=/a/config.json "NOTE=x DV_APP_CONFIG=/falsch"', '/a/config.json'],
+      ['DV_APP_CONFIG=/alt/config.json DV_APP_CONFIG=/a/config.json', '/a/config.json'],
+      ['DV_APP_CONFIG=/a/config.json XDV_APP_CONFIG=/falsch', '/a/config.json'],
+      ['DV_APP_CONFIG=/a/config.json', '/a/config.json', 'UnsetEnvironment=\nPassEnvironment=\n'],
+      ["DV_APP_CONFIG=/a/config.json X=$'a\\tb'", null],
+      ["$'DV_APP_CONFIG=/a\\tb'", null],
+      ["'DV_APP_CONFIG=/a b'", null],
+      ['"DV_APP_CONFIG=/a/config.json', null],
+      ['DV_APP_CONFIG="/a b/config.json"', null],
+      ['DV_APP_CONFIG=/a\\x20b/config.json', null],
+      ['"DV_APP_CONFIG=/a\\x20b/config.json"', null],
+      ['"A=1"DV_APP_CONFIG=/a/config.json', null],
+      ['DV_APP_CONFIG=config.json', null],
+      ['DV_APP_CONFIG=', null],
+      ['DV_APP_CONFIG=/a/config.json DV_APP_CONFIG=', null],
+      ['NODE_ENV=production', null], // steht in der Unit, systemd kennt es nicht
+      ['DV_APP_CONFIG=/a/config.json', null, 'EnvironmentFiles=/etc/default/dvhub (ignore_errors=yes)\n'],
+      ['DV_APP_CONFIG=/a/config.json', null, 'UnsetEnvironment=DV_APP_CONFIG\n'],
+      ['DV_APP_CONFIG=/a/config.json', null, 'PassEnvironment=DV_APP_CONFIG\n'],
+    ]) {
+      fs.writeFileSync(r.env.DVHUB_RELEASE_TEST_SYSTEMCTL, orig);
+      fakeShow(r, { out: loaded(environment, more) });
+      assert.equal(r.path(), want, environment + (more || ''));
+    }
+    // Nirgends gesetzt: wie bisher der Standardordner.
+    fs.writeFileSync(r.unitFile, '[Service]\n');
+    fakeShow(r, { out: loaded('NODE_ENV=production') });
+    fs.writeFileSync(path.join(r.root, 'show.txt'), loaded('NODE_ENV=production'));
+    assert.equal(r.path(), path.join(r.root, 'config.json'));
+  } finally { r.close(); }
+});
+
+for (const [name, answer] of [
+  ['systemctl fehlt', { how: 'fehlt' }],
+  ['systemctl hängt', { how: 'hängt' }],
+  ['systemctl meldet einen Fehler', { out: loaded('DV_APP_CONFIG=/falsch/config.json'), code: 1 }],
+  ['leere Antwort', { out: '' }],
+  ['Dienst nicht geladen', { out: 'LoadState=not-found\nEnvironment=\n' }],
+]) {
+  test(`ohne Antwort von systemd (${name}): Pfad der Unit nur, wenn nachweislich nichts anderes ihn ändert`, { timeout: 60000 }, async () => {
+    const r = await pathRig();
+    try {
+      fakeShow(r, answer);
+      fs.writeFileSync(r.unitFile, '[Service]\nEnvironment=DV_APP_CONFIG=/unit/config.json\n');
+      const t0 = Date.now();
+      assert.equal(r.path(), '/unit/config.json');
+      assert.ok(Date.now() - t0 < 15000, 'kurzes Zeitlimit');
+      r.dropin('[Service]\nEnvironment=DV_APP_CONFIG=/dropin/config.json\n', { root: 'run' });
+      assert.equal(r.path(), null);
+    } finally { r.close(); }
+  });
+}
+
+test('ohne Antwort von systemd: alle Orte für Drop-ins, alle Arten, den Pfad zu ändern', async () => {
+  const set = 'Environment=DV_APP_CONFIG=/dropin/config.json';
+  const UNIT = '[Service]\nEnvironment=NODE_ENV=production\nEnvironment=DV_APP_CONFIG=/unit/config.json\n';
+  const check = async (want, name, prepare) => {
+    const r = await pathRig();
+    try {
+      fakeShow(r, { how: 'fehlt' });
+      fs.writeFileSync(r.unitFile, UNIT);
+      prepare(r);
+      assert.equal(r.path(), want, name);
+    } finally { r.close(); }
+  };
+  for (const root of UNIT_ROOTS) for (const dir of ['dvhub.service.d', 'service.d']) {
+    await check(null, `${root}/${dir}`, (r) => r.dropin(`[Service]\n${set}\n`, { root, dir }));
+  }
+  for (const line of ['EnvironmentFile=-/etc/default/dvhub', ' EnvironmentFile = /x', 'UnsetEnvironment=DV_APP_CONFIG', 'PassEnvironment=DV_APP_CONFIG', 'Environment=', 'Environment="DV_APP_CONFIG=/a b"', 'Environment=A=1 \\\n B=2']) {
+    await check(null, `Drop-in: ${line}`, (r) => r.dropin(`[Service]\n${line}\n`));
+    await check(null, `Unit: ${line}`, (r) => fs.writeFileSync(r.unitFile, `${UNIT}${line}\n`));
+  }
+  await check(null, 'Unit: doppelt', (r) => fs.writeFileSync(r.unitFile, `${UNIT}${set}\n`));
+  await check(null, 'Unit: Platzhalter', (r) => fs.writeFileSync(r.unitFile, '[Service]\nEnvironment=DV_APP_CONFIG=/etc/%p/config.json\n'));
+  await check(null, 'Unit: Anführungszeichen', (r) => fs.writeFileSync(r.unitFile, '[Service]\nEnvironment="DV_APP_CONFIG=/unit/config.json"\n'));
+  await check(null, 'Unit: fehlt', (r) => fs.rmSync(r.unitFile));
+  await check(null, 'Ordner nicht lesbar', (r) => { const d = path.join(r.root, 'roots/lib/systemd/system'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'dvhub.service.d'), ''); });
+  await check(null, 'Drop-in nicht lesbar', (r) => { r.dropin(''); const f = path.join(r.root, 'roots/etc/systemd/system/dvhub.service.d/60.conf'); fs.symlinkSync('/gibt/es/nicht', f); });
+  await check(null, 'Dienstname mit Bindestrich', (r) => { r.env.DVHUB_RELEASE_TEST_SERVICE_NAME = 'dvhub-2'; });
+  // Was DVhub selbst anlegt, und andere Dateien ändern nichts.
+  await check('/unit/config.json', 'eigene Drop-ins', (r) => {
+    r.dropin(H.dropinContent(r.settings(), UNIT + 'ExecStartPre=-+/usr/bin/bash /opt/dvhub/post-update.sh\n'), { name: '05-dvhub-release-recover.conf' });
+    r.dropin('[Service]\nEnvironment=LD_PRELOAD=/usr/lib/libjemalloc.so.2\nEnvironment=MALLOC_CONF=background_thread:true\n', { name: '10-node-runtime.conf' });
+    r.dropin('[Service]\nEnvironment=DATA_DIR=/var/lib/dvhub\nExecStopPost=/usr/bin/node /x.mjs\n', { name: '20-sungrow.conf' });
+    r.dropin(set, { name: 'notiz.txt' });
+  });
+  await check(null, 'Standard nur ohne eigenen Pfad', (r) => fs.writeFileSync(r.unitFile, '[Service]\nEnvironment=DV_APP_CONFIG=relativ.json\n'));
+});
+
+test('die ausgelieferte Unit ist eindeutig; abgefragt werden alle Ordner von systemd', async () => {
+  const install = fs.readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
+  const unit = /\n(\[Unit\]\n[\s\S]*?\nEnvironment=DV_APP_CONFIG=[\s\S]*?\n\[Install\]\n[^\n]*)/.exec(install)?.[1];
+  assert.ok(unit, 'Unit in install.sh gefunden');
+  const r = await pathRig();
+  try {
+    fakeShow(r, { how: 'fehlt' });
+    fs.writeFileSync(r.unitFile, unit.replaceAll('${CONFIG_PATH}', '/etc/dvhub/config.json').replace(/\$\{\w+\}/g, '/x'));
+    assert.equal(r.path(), '/etc/dvhub/config.json');
+  } finally { r.close(); }
+  const src = fs.readFileSync(new URL('../dvhub-release.cjs', import.meta.url), 'utf8');
+  assert.ok(src.includes(": ['/etc', '/run', '/usr/local/lib', '/usr/lib', '/lib'],"));
+});
+
+// In beide Richtungen: Standardort und wirksamer Ort nennen verschiedene Hersteller.
+for (const [real, stale] of [['huawei-sun2000', 'victron'], ['victron', 'huawei-sun2000']]) {
+  for (const how of ['systemd nennt den Pfad', 'Pfad unklar', 'falsche Datei fehlt']) {
+    const clear = how !== 'Pfad unklar';
+    const keep = clear && real !== 'victron';
+    test(`wirklich ${real}, am alten Ort ${stale} (${how}): Wechsel und verspätete Fortsetzung`, { timeout: 60000 }, async () => {
+      const r = await lateResume({ cfg: how === 'falsche Datei fehlt' ? null : { manufacturer: stale } });
+      try {
+        const file = configAt(r, 'anderswo', real);
+        r.env.DVHUB_RELEASE_TEST_UNIT_ROOTS = path.join(r.root, 'roots');
+        fakeShow(r, { out: loaded(`DV_APP_CONFIG=${file}`, clear ? '' : 'EnvironmentFiles=/etc/default/dvhub (ignore_errors=no)\n') });
+        const s = r.settings();
+        const old = path.join(r.box, 'releases', '1.0.11');
+        assert.match(String(H.switchRefusal(s, '1.0.11', '1.0.12')), clear ? (keep ? /1\.0\.11 kennt das eingestellte Herstellerprofil „huawei-sun2000“ nicht/ : /^null$/) : /nicht sicher, ob 1\.0\.11 .*Pfad der Config nicht sicher/);
+        if (!clear) assert.equal(H.switchRefusal(s, '1.0.13', '1.0.12'), null, 'sicher neuere Version geht');
+        assert.equal(H.unsafeReturnProfile(s, '1.0.12', old), keep ? 'huawei-sun2000' : null);
+        assert.equal((await r.run('_job', 'resume')).code, 1);
+        assert.deepEqual([r.current(), r.status().result], keep ? ['releases/1.0.12', 'kept'] : ['releases/1.0.11', 'rolled_back']);
+        assert.equal(readState(r).pending, null);
+      } finally { r.close(); }
+    });
+  }
+}
+
+for (const [name, answer] of [['hängt', { how: 'hängt' }], ['meldet einen Fehler', { code: 1 }], ['antwortet unklar', { out: loaded("X=$'a'") }]]) {
+  test(`systemctl show ${name}: ein normales Update läuft durch`, { timeout: 90000 }, async () => {
+    const r = await makeRig();
+    try {
+      r.seed('1.0.11', 'stable', { extraFiles: profiles({}) });
+      r.env.DVHUB_RELEASE_TEST_UNIT_ROOTS = path.join(r.root, 'roots');
+      setCfg(r, { manufacturer: 'victron' });
+      fakeShow(r, answer);
+      r.publish({ version: '1.0.12', extraFiles: profiles({}) });
+      assert.equal((await r.run('_job', 'install', 'latest', 'stable')).code, 0, JSON.stringify(r.status()));
+      assert.deepEqual([r.current(), r.status().state], ['releases/1.0.12', 'ok']);
+    } finally { r.close(); }
+  });
+}

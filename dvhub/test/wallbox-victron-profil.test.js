@@ -1,8 +1,8 @@
 // test/wallbox-victron-profil.test.js — Die Victron-Wallbox ist nur mit einem
 // passenden Herstellerprofil steuerbar (services/wallbox/victron-host.js). Sonst
-// wird sie nicht angesprochen, alles andere läuft wie bei einem nicht
-// erreichbaren GX. Echt sind Adapter, Brücke, §14a, Wächter, Route und
-// MQTT-Befehl; nur die Geräte sind nachgebaut.
+// wird sie nicht angesprochen, und die Brücke behandelt sie wie eine nicht
+// erreichbare Wallbox, mit wenigen Ausnahmen. Echt sind Adapter, Brücke, §14a,
+// Wächter, Route und MQTT-Befehl; nur die Geräte sind nachgebaut.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

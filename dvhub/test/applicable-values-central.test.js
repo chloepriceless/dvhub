@@ -561,7 +561,23 @@ test('Einstellung referenceData.applicableValueSource: Preise → Marktprämie, 
 
 test('Einstellung: wer die Börsenpreise ohne dvhub.online holt, bekommt ohne eigene Wahl auch die Werte direkt', () => {
   assert.equal(normalizeConfigInput({ epex: { priceSource: 'public' } }).effectiveConfig.referenceData.applicableValueSource, 'public');
-  assert.equal(normalizeConfigInput({ epex: { priceSource: 'public' } }).rawConfig.referenceData.applicableValueSource, 'public');
+  // Abgeleitet heißt: wirksam, aber nie gespeichert (v1.0.11 kennt den Schlüssel nicht).
+  assert.equal(normalizeConfigInput({ epex: { priceSource: 'public' } }).rawConfig.referenceData, undefined);
+  for (const empty of [{}, null, { applicableValueSource: '' }, { applicableValueSource: null }]) {
+    const n = normalizeConfigInput({ epex: { priceSource: 'public' }, referenceData: empty });
+    assert.equal(n.effectiveConfig.referenceData.applicableValueSource, 'public');
+    assert.equal(n.rawConfig.referenceData, undefined, JSON.stringify(empty));
+    assert.ok(!n.warnings.some((w) => w.startsWith('referenceData')));
+  }
+  // Schon gespeicherte Werte und andere Angaben darin bleiben, auch nach einem Wechsel der Preisquelle.
+  for (const priceSource of ['public', 'dvhub']) {
+    for (const applicableValueSource of ['public', 'dvhub']) {
+      const n = normalizeConfigInput({ epex: { priceSource }, referenceData: { applicableValueSource, x: 1 } });
+      assert.deepEqual(n.rawConfig.referenceData, { applicableValueSource, x: 1 });
+      assert.equal(n.effectiveConfig.referenceData.applicableValueSource, applicableValueSource);
+    }
+  }
+  assert.deepEqual(normalizeConfigInput({ epex: { priceSource: 'public' }, referenceData: { x: 1 } }).rawConfig.referenceData, { x: 1 });
   assert.equal(normalizeConfigInput({ epex: { priceSource: 'luox' } }).effectiveConfig.referenceData.applicableValueSource, 'dvhub');
   assert.equal(normalizeConfigInput({ epex: { priceSource: 'public' }, referenceData: { applicableValueSource: 'dvhub' } }).effectiveConfig.referenceData.applicableValueSource, 'dvhub');
   // Ohne öffentliche Preisquelle bleibt die Config, wie sie ist (kein neuer Schlüssel).
