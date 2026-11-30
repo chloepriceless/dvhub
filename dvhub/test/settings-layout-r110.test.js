@@ -47,6 +47,26 @@ test('Lizenz-Bereich: Knöpfe und Bestell-Link dürfen umbrechen (390 px)', () =
   assert.ok(rules.some((r) => /flex-wrap:\s*wrap/.test(r.body)), '`.license-actions` ohne flex-wrap: wrap');
 });
 
+test('Dachflächen: Überschriften und Werte stehen in denselben festen Spalten (#35)', () => {
+  const css = read('settings.css');
+  const grid = rulesFor(css, '.sa-grid-strings-row').find((r) => /grid-template-columns/.test(r.body));
+  assert.match(grid.selector, /\.sa-grid-strings\s*,/, 'Überschrift und Zeile teilen sich eine Regel');
+  const spalten = /grid-template-columns:\s*([^;]+);/.exec(grid.body)[1].trim();
+  // Zwei getrennte Raster: „auto“ wäre in der leeren Kopfspalte 0 px, neben dem X-Knopf aber rund 41 px breit.
+  assert.doesNotMatch(spalten, /auto/);
+  const px = [...spalten.matchAll(/(\d+)px/g)].map((m) => Number(m[1]));
+  assert.equal(px.length, 4);
+  const feld = rulesFor(css, '.config-input[type="number"]').find((r) => /min-width/.test(r.body));
+  const min = Number(/min-width:\s*(\d+)px/.exec(feld.body)[1]);
+  for (const breite of px.slice(0, 3)) assert.ok(breite >= min, `Spalte ${breite} px, Zahlenfeld mindestens ${min} px`);
+  const eingabe = rulesFor(css, '.sa-grid-strings-row > .config-input').find((r) => /width:\s*100%/.test(r.body));
+  assert.ok(eingabe, 'Eingaben füllen ihre Spalte aus');
+  assert.match(eingabe.body, /max-width:\s*none/);
+  // Bei 601 px blieben für den Namen neben dem Menü 0 px: bis 800 px zweizeilig.
+  const schmal = /@media \(max-width: 800px\) \{\s*\.settings-aurora \.sa-grid-strings-row \{[^}]*1fr 1fr 1fr auto/;
+  assert.match(css, schmal);
+});
+
 test('geänderte Stylesheets tragen einen neuen Cache-Schlüssel', () => {
   const html = read('settings.html');
   // Format YYYYMMDD-slug (CONTRIBUTING.md) statt festem Datum — sonst wird der Test bei jedem

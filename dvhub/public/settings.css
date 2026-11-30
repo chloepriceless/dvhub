@@ -1189,11 +1189,13 @@ body:has(.settings-aurora) .location-picker-footer {
   padding-top: 4px;
 }
 
-/* PV-strings + Pricing-periods 5-column grid */
+/* PV-strings + Pricing-periods 5-column grid. Überschrift und Zeilen sind
+   getrennte Raster, deshalb nur feste Breiten (#35): 88 px = Mindestbreite
+   der Zahlenfelder, 44 px für den X-Knopf. */
 .settings-aurora .sa-grid-strings,
 .settings-aurora .sa-grid-strings-row {
   display: grid;
-  grid-template-columns: 1fr 80px 80px 80px auto;
+  grid-template-columns: minmax(0, 1fr) 88px 88px 88px 44px;
   gap: 8px;
   align-items: center;
 }
@@ -1202,8 +1204,24 @@ body:has(.settings-aurora) .location-picker-footer {
   color: var(--sa-text-dim);
   padding: 4px 14px;
 }
+/* Überschrift der Zahlen endet über der Zahl (Innenabstand der Felder). */
+.settings-aurora .sa-grid-strings-header > .sa-text-right { padding-right: 12px; }
 .settings-aurora .sa-grid-strings-row {
   margin-bottom: 6px;
+}
+.settings-aurora .sa-grid-strings-row > .config-input {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.settings-aurora .sa-grid-strings-row > .config-input[type="text"] { text-align: left; }
+/* Neben dem Menü bleibt bis 800 px kein Platz für den Namen: zweizeilig wie
+   auf dem Handy (settings-redesign.css, bis 600 px). */
+@media (max-width: 800px) {
+  .settings-aurora .sa-grid-strings-row { grid-template-columns: 1fr 1fr 1fr auto; }
+  .settings-aurora .sa-grid-strings-row > :first-child { grid-column: 1 / -1; }
+  .settings-aurora .sa-grid-strings-row > .config-input { min-width: 0; }
+  .settings-aurora .sa-grid-strings-header { display: none; }
 }
 
 /* Banner inline-margin variants (banner inside config-group) */
