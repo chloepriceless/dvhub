@@ -239,7 +239,21 @@ async function rewriteGroup(db, g, range, intervalS, where) {
   });
 }
 
-async function pruneChunks(db, { iso, lowSpace = false, mergeOnly = false }) {
+// Platz je Zeile unkomprimiert mit Index (Prod ~400 B), dreifach: Zwischenkopie, neuer Block, Schreibprotokoll.
+const MERGE_BYTES_PER_ROW = 3 * 400;
+
+/** Blöcke im Zeitraum komprimieren, die es noch nicht sind (nach dem Zurückschreiben sind sie es nie). */
+async function compressRange(db, range) {
+  const list = (await db.query(`SELECT format('%I.%I', chunk_schema, chunk_name) AS c FROM timescaledb_information.chunks
+    WHERE hypertable_name = 'timeseries_samples' AND NOT is_compressed AND range_end > $1 AND range_start < $2`, range)).rows || [];
+  for (const { c } of list) {
+    try { await db.query('SELECT compress_chunk($1::regclass, if_not_compressed => true)', [c]); } catch (e) {
+      if (!/already compressed/i.test(String(e?.message || ''))) throw e;   // der Hintergrundjob war schneller
+    }
+  }
+}
+
+async function pruneChunks(db, { iso, lowSpace = false, mergeOnly = false, compress = false, hasRoom = () => true }) {
   const dim = await db.query(`SELECT extract(epoch FROM time_interval)::bigint AS s FROM timescaledb_information.dimensions
     WHERE hypertable_name = 'timeseries_samples' AND dimension_type = 'Time'`);
   const intervalS = Number(dim.rows?.[0]?.s);
@@ -260,8 +274,15 @@ async function pruneChunks(db, { iso, lowSpace = false, mergeOnly = false }) {
       const range = rangeOf(g);
       // Wo noch feine Rohwerte liegen, entscheidet allein die Aufbewahrung.
       if (g.n < 2 || await hasRows(FINE_LIVE_SQL, range)) continue;
+      // Komprimierte Blöcke wachsen beim Umschreiben auf ein Vielfaches. Darum
+      // vor jeder Portion den Platz prüfen und jede gleich wieder komprimieren:
+      // Mehr als eine Portion liegt nie unkomprimiert da (Codex 047ae1c7, P2).
+      const c = await db.query('SELECT count(*) AS n FROM timeseries_samples WHERE ts_utc >= $1 AND ts_utc < $2', range);
+      const needMb = Math.ceil(((Number(c.rows?.[0]?.n) || 0) * MERGE_BYTES_PER_ROW) / 1048576);
+      if (!hasRoom(needMb)) return { before: iso, merged, stopped: 'no_space', needMb };
       await rewriteGroup(db, g, range, intervalS, null);
       merged += g.n;
+      if (compress) await compressRange(db, range);
     }
     return { before: iso, merged };
   }
@@ -320,10 +341,13 @@ async function pruneChunks(db, { iso, lowSpace = false, mergeOnly = false }) {
  * Viele kleine Blöcke ohne feine Rohwerte (Preise, Importe) zu 30-Tage-Blöcken
  * zusammenlegen. Verliert nichts und muss deshalb auf keine Nachrechnung warten
  * — im Gegenteil: mit zu vielen Blöcken scheitern deren Abfragen, und die
- * Aufbewahrung, die auf sie wartet, käme nie an die Reihe. { before, merged }.
+ * Aufbewahrung, die auf sie wartet, käme nie an die Reihe.
+ * compress: neue Blöcke gleich komprimieren (nur wo Kompression geht).
+ * hasRoom(needMb): reicht der Platz für die nächste Portion? false → Schluss.
+ * Rückgabe { before, merged } und bei zu wenig Platz { stopped, needMb }.
  */
-export async function mergeSmallChunks(db, { before }) {
-  return pruneChunks(db, { iso: new Date(before).toISOString(), mergeOnly: true });
+export async function mergeSmallChunks(db, { before, compress = false, hasRoom }) {
+  return pruneChunks(db, { iso: new Date(before).toISOString(), mergeOnly: true, compress, hasRoom });
 }
 
 export async function pruneRawBefore(db, { before, timescale, lowSpace = false }) {

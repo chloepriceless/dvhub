@@ -527,9 +527,10 @@ export function createStorageGuard({
           // 1-min-Stufe (D1 a): klein 365, winzig 180 Tage, ohne Kompression 90; 15-min für immer.
           const tier1mKeep = noCompression() ? NO_COMPRESSION_TIER1M_KEEP_DAYS : (eff?.tier1mKeepDays ?? null);
           // Zusammenlegen braucht kurz Platz für eine Kopie: nicht bei „wenig“/„kritisch“. Einmal am Tag, vor dem Löschen.
-          if (ts && eff?.rawKeepDays && mergeDay !== day && !dbUnmeasured && (level === 'ok' || level === 'knapp')) {
+          // Ohne Probe ist unklar, ob danach komprimiert werden kann: dann nicht.
+          if (probe?.timescale && eff?.rawKeepDays && mergeDay !== day && !dbUnmeasured && (level === 'ok' || level === 'knapp')) {
             mergeDay = day;
-            try { await mergeChunks(db, eff, out); } catch (e) {
+            try { await mergeChunks(db, eff, out, { primary, totalMb, compress: probe.usable === true }); } catch (e) {
               out.actions.push({ action: 'merge_chunks', error: String(e?.message || e).slice(0, 200) });
               logGuardError(e);
             }
@@ -690,13 +691,19 @@ export function createStorageGuard({
 
   // Kleine Profile, TimescaleDB: viele kleine Blöcke ohne feine Rohwerte (Preise, VRM-Import über Jahre) zusammenlegen,
   // sonst scheitern Löschen und lange Abfragen. Verlustfrei, wartet deshalb nicht auf die Nachrechnungen.
-  async function mergeChunks(db, prof, out) {
+  async function mergeChunks(db, prof, out, { primary, totalMb, compress }) {
     const before = new Date(now() - MERGE_AFTER_DAYS * 86_400_000);
     if ((await smallChunksBefore((sql, p) => db.query(sql, p), before)) <= PRUNE_CHUNKS_PER_TX) return;
-    const r = await mergeSmallChunks(db, { before });
-    if (!r.merged) return;
-    out.actions.push({ action: 'merge_chunks', before: r.before, merged: r.merged });
-    log('storage_chunks_merged', { profile: prof.name, before: r.before, merged: r.merged }, 'info');
+    // Auch nach der Portion muss deutlich mehr frei sein als die Grenze „wenig“. Nicht messbar = kein Platz.
+    const hasRoom = (needMb) => {
+      const free = statPath(primary?.paths?.[0] || '/', { statfs, stat })?.freeMb;
+      return Number.isFinite(free) && free - needMb > 1.25 * fallbackThresholds(totalMb).wenig;
+    };
+    const r = await mergeSmallChunks(db, { before, compress, hasRoom });
+    if (!r.merged && !r.stopped) return;
+    const info = { before: r.before, merged: r.merged, ...(r.stopped ? { stopped: r.stopped, needMb: r.needMb } : {}) };
+    out.actions.push({ action: 'merge_chunks', ...info });
+    log('storage_chunks_merged', { profile: prof.name, ...info }, 'info');
   }
 
   // Profil-Aufbewahrung: 5-s-Live-Rohwerte älter als keepDays, nie jünger als der verdichtete Stand.

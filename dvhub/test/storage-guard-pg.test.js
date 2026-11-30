@@ -381,9 +381,17 @@ for (const [edition, url] of [['apache', process.env.DVHUB_TEST_PG_URL_APACHE], 
             written += 1;
           }
         })();
-        const r1 = await mergeSmallChunks(pool, { before });
-        const r2 = await mergeSmallChunks(pool, { before });
+        const compress = edition === 'timescale';
+        const r1 = await mergeSmallChunks(pool, { before, compress });
+        const r2 = await mergeSmallChunks(pool, { before, compress });
         stop = true; await writer;
+        if (compress) {
+          const open = Number((await pool.query(`SELECT count(*) AS n FROM timescaledb_information.chunks WHERE hypertable_name = 'timeseries_samples'
+            AND NOT is_compressed AND range_end - range_start > INTERVAL '2 days'`)).rows[0].n);
+          assert.equal(open, 0, 'jeder zusammengelegte Block ist wieder komprimiert');
+        }
+        const none = await mergeSmallChunks(pool, { before, compress, hasRoom: () => false });
+        assert.equal(none.merged, 0, 'ohne Platz wird nichts umgeschrieben');
         assert.ok(r1.merged > 400 && written > 3, JSON.stringify({ r1, r2, written }));
         const parallel = (await pool.query("SELECT count(*) AS n, sum(value_num) AS s FROM timeseries_samples WHERE source = 'parallel'")).rows[0];
         assert.deepEqual([Number(parallel.n), Number(parallel.s)], [33 * written, 115 * 33 * written], 'jede gleichzeitig geschriebene Zeile ist da');

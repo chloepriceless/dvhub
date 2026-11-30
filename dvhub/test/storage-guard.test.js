@@ -379,9 +379,10 @@ test('Profil „winzig“: Rohwerte älter als 30 Tage gehen, nie jünger als de
 });
 
 // opts: n = kleine Blöcke vor der Grenze, fine = feine Rohwerte darin, ready = Nachrechnungen fertig.
-async function mergeRun({ n = 41, fine = false, ready = true, free = 60, profile = 'winzig' } = {}) {
-  const db = fakeDb({ oldestDays: 5, aggUntil: '2026-11-22T00:00:00Z' }); const orig = db.query.bind(db); const logs = [];
+async function mergeRun({ n = 41, fine = false, ready = true, free = 60, profile = 'winzig', rows = 1000, license = 'timescale' } = {}) {
+  const db = fakeDb({ oldestDays: 5, aggUntil: '2026-11-22T00:00:00Z', license }); const orig = db.query.bind(db); const logs = [];
   db.query = async (sql, p) => {
+    if (sql.startsWith('SELECT count(*) AS n FROM timeseries_samples WHERE')) return { rows: [{ n: String(rows) }] };
     if (sql.includes('range_end - range_start')) { db.calls.push([sql, p]); return { rows: [{ n: String(n) }] }; }
     if (sql.includes('resolution_seconds < 900 LIMIT 1')) return { rows: fine ? [{}] : [] };
     if (/SELECT 1 FROM timeseries_samples WHERE ts_utc >= \$1 AND ts_utc < \$2 LIMIT 1/.test(sql)) { db.calls.push([sql, p]); return { rows: [{}] }; }
@@ -404,6 +405,25 @@ test('Viele kleine Blöcke ohne Rohwerte: zusammenlegen mit ALLEN Zeilen, auch s
   assert.match(copy, /WHERE ts_utc >= \$1 AND ts_utc < \$2$/, 'ohne Filter: jede Zeile bleibt');
   assert.ok(sql.indexOf('LOCK TABLE ONLY timeseries_samples IN SHARE ROW EXCLUSIVE MODE') < sql.indexOf(copy));
   assert.ok(!(await g.check()).actions.some((a) => a.action === 'merge_chunks'), 'höchstens einmal am Tag');
+});
+
+// Codex 047ae1c7 (P2): umgeschriebene Blöcke sind unkomprimiert — ohne Grenze liefe die Platte dabei voll.
+test('Zusammenlegen: jede Portion gleich komprimieren, vor jeder den Platz prüfen', async () => {
+  const { sql } = await mergeRun();
+  const commit = sql.indexOf('COMMIT');
+  assert.ok(commit > 0 && sql.slice(commit).some((s) => s.includes('compress_chunk')), 'komprimiert nach der Portion');
+  assert.ok(!sql.slice(sql.indexOf('BEGIN'), commit).some((s) => s.includes('compress_chunk')), 'nicht während der Sperre');
+  // 3000 MB, davon 1800 frei; nach der Portion müssen mehr als 1,25 × 450 MB („wenig“) frei bleiben.
+  // Je Zeile zählen 1200 Bytes: 1 Mio. Zeilen ≈ 1145 MB passen, 1,2 Mio. ≈ 1374 MB nicht.
+  assert.equal((await mergeRun({ rows: 1_000_000 })).r.actions.find((a) => a.action === 'merge_chunks').merged, 2);
+  const full = await mergeRun({ rows: 1_200_000 });
+  const a = full.r.actions.find((x) => x.action === 'merge_chunks');
+  assert.deepEqual([a.merged, a.stopped, a.needMb], [0, 'no_space', 1374]);
+  assert.ok(!full.sql.some((s) => /drop_chunks\('timeseries_samples'|LOCK TABLE/.test(s)), 'nichts angefasst');
+  // Apache kann nicht komprimieren, dort waren die Blöcke es auch vorher nicht.
+  const apache = await mergeRun({ license: 'apache' });
+  assert.ok(apache.r.actions.some((x) => x.action === 'merge_chunks' && x.merged === 2));
+  assert.ok(!apache.sql.some((s) => s.includes('compress_chunk')));
 });
 
 test('Zusammenlegen lässt alles in Ruhe: wenige Blöcke, feine Rohwerte, wenig Platz, große Profile', async () => {
