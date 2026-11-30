@@ -122,6 +122,8 @@ Stromzähler:
 | **Netzmessung liefert keine Werte** | CT oder Zähler prüfen, danach die andere „Netzmessung“ ausprobieren. |
 | **Die Messwerte vom Deye stehen still** | Deye, Gateway und RS485-Kabel prüfen. Gesteuert wird erst wieder mit neuen Werten. |
 | **… nur als ganze Zahl eintragen** | Im Formular steht eine Zahl mit Punkt, Komma oder Einheit. |
+| **Schreibbefehle kommen beim Deye nicht an** | Lesen klappt, Schreiben nicht. Prüfen, ob das Gateway Schreibbefehle erlaubt und kein anderes Programm denselben Anschluss nutzt. Der Flow versucht es weiter. |
+| **Vorgabe vom Deye noch nicht bestätigt** | Steht das nur ein paar Sekunden da, ist alles in Ordnung. |
 | **Firmware ohne Fernsteuerung** | Beim Deye-Support nach einem Update fragen. Die Anzeige funktioniert weiter. |
 | **Eine andere Steuerung hält den Deye …** | Ein anderes Programm nutzt die Fernsteuerung. Dort ausschalten. |
 | **Der Watchdog im Deye zählt nicht** / **… ist stehen geblieben** | Ohne Watchdog wird nicht gesteuert. Neuer Versuch nach 10 Minuten. Firmware prüfen. |

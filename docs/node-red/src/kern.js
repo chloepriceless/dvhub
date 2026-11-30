@@ -66,13 +66,13 @@ function neu() {
   const d = {}; const ts = {};
   for (const m of ALLE) { d[m.key] = m.sonst; ts[m.key] = 0; }
   return {
-    t: 0, uhr: Date.now(), ms: 0, tMerk: 0, lebend: {}, nachgezogen: false, d, ts, soll: null, tSoll: -1e9, tDvhub: -1e9,
+    t: 0, uhr: Date.now(), ms: 0, gezaehlt: false, tMerk: 0, lebend: {}, nachgezogen: false, d, ts, soll: null, tSoll: -1e9, tDvhub: -1e9,
     q: [], akt: null, rx: '', tid: 0, tStart: -1e9, tEnde: -1e9, lauf: false, regs: {},
-    w: null, tW: -1e9, netzAlt: null, netzGleich: 0, netzLebt: false, netzTot: null, akkuRef: 0, bildAlt: '', bildGleich: 0,
+    w: null, tW: -1e9, netzAlt: null, netzGleich: 0, netzLebt: false, netzTot: null, akkuRef: 0, pvRef: 0, bildAlt: '', bildGleich: 0,
     inArbeit: null, umgesetzt: null, speichern: null,
     phase: 'aus', pruef: 0, u: 0, letzterSoll: null, tHerz: -1e9, wacheSteht: 0, eigen: false, raus: [],
-    modus: 'akku', schutz: null, nurAkkuBis: -1e9, bedarf: 0, trimm: 0, sanft: 0, tSprung: -1e9, ueber: 0, zurueck: 0, folgtNicht: 0, falsch: 0,
-    fremd: 0, socSperre: false, stoerung: null, hinweis: '', verbFehler: 0, statusAlt: '', meldungAlt: '',
+    modus: 'akku', schutz: null, nurAkkuBis: -1e9, bedarf: 0, trimm: 0, sanft: 0, tSprung: -1e9, ueber: 0, zurueck: 0, socRef: null, folgtNicht: 0, falsch: 0,
+    fremd: 0, socSperre: false, stoerung: null, hinweis: '', verbFehler: 0, schreibFehler: 0, statusAlt: '', meldungAlt: '',
   };
 }
 
@@ -111,6 +111,12 @@ function naechster() {
 }
 
 function abbruch(grund, trennen) {
+  // Mitten im Schreiben: Was davon angekommen ist, ist unbekannt. Dann gilt auch die alte Rückmeldung nicht mehr.
+  if ((S.akt && S.akt.fc === 16) || S.q.some((j) => j.fc === 16)) {
+    S.umgesetzt = null;
+    S.schreibFehler += 1;
+    if (S.phase === 'pruefen') S.phase = 'aus'; // Einschalten unvollständig: gleich neu, der Watchdog ist nicht schuld
+  }
   S.akt = null; S.q = []; S.rx = ''; S.lauf = false; S.regs = {}; S.tEnde = S.t;
   S.verbFehler += 1;
   S.hinweis = grund;
@@ -160,6 +166,7 @@ function weiter(j) {
     S.umgesetzt = S.inArbeit;
     sendeWerte(PFAD);
   }
+  if (j.tag === 'herz' || j.tag === 'an' || j.tag === 'aus') S.schreibFehler = 0;
   if (j.tag === 'fern') auswerten();
   if (!S.q.length) { S.lauf = false; S.tEnde = S.t; }
 }
@@ -200,11 +207,14 @@ function auswerten() {
   const key = netz.join('/');
   const null3 = key === '0/0/0';
   const akkuJetzt = s16(A(590)) * f;
+  const pvJetzt = (B(672) + B(673) + B(674) + B(675)) * f;
   if (key !== S.netzAlt || !(S.phase === 'an' && S.modus === 'akku')) {
     if (key !== S.netzAlt) { S.netzLebt = !null3 || S.netzAlt !== null; S.netzTot = null; }
-    S.netzGleich = 0; S.netzAlt = key; S.akkuRef = akkuJetzt;
+    S.netzGleich = 0; S.netzAlt = key; S.akkuRef = akkuJetzt; S.pvRef = pvJetzt;
   } else S.netzGleich += 1;
-  const weg = Math.abs(akkuJetzt - S.akkuRef);
+  // Nur der Teil der Akkuänderung, den die PV nicht erklärt. Die Hauslast taugt dafür nicht: Der Deye berechnet sie
+  // selbst aus dem Netzwert.
+  const weg = Math.abs(akkuJetzt - S.akkuRef + pvJetzt - S.pvRef);
   if ((S.netzGleich >= 3 && weg > 300 && (!null3 || Math.abs(S.letzterSoll || 0) > 25))
     || (S.netzGleich >= 100 && null3 && weg < 30 && !gesperrt())
     || (S.netzGleich >= 5 && null3 && Math.abs(S.letzterSoll || 0) > 100 && S.folgtNicht >= 4 && !gesperrt())) {
@@ -224,7 +234,7 @@ function auswerten() {
     soc: A(588) <= 100 ? A(588) : null,
     akku: akkuJetzt, // + = Entladen (Deye)
     netz, netzSumme: netz[0] + netz[1] + netz[2],
-    pv: (B(672) + B(673) + B(674) + B(675)) * f,
+    pv: pvJetzt,
     last: [650, 651, 652].map((r) => Math.max(0, s16(B(r)))),
     fern,
   };
@@ -386,16 +396,20 @@ function regeln() {
     const entladenBis = sperreDarf ? maxEntladen : 0;
     const zuViel = w.akku > entladenBis + 100 || (!S.schutz && -w.akku > maxLaden + 100);
     S.zurueck = zuViel ? S.zurueck + 1 : 0;
+    // Kleine Entladung unter 100 W trotz Verbot: Nur der sinkende Ladestand beweist sie. Auf den Wattwert ist dafür kein
+    // Verlass: Ein kleiner Messfehler würde die Einspeisesperre immer wieder kurz aufheben.
+    if (entladenBis > 0 || S.socRef === null || w.soc > S.socRef) S.socRef = w.soc;
+    const gesunken = entladenBis === 0 && w.soc < S.socRef;
     const anlassWeg = S.schutz
       ? S.schutz.sperre !== sperre || Math.abs(S.schutz.soll - soll) > 100
         // Lädt der Akku wieder, höchstens alle 10 Minuten den Sollwert neu versuchen. Bei einer Sperre nie: Nimmt der
         // Akku doch zu wenig an, würde dabei kurz eingespeist.
         || (!sperre && w.akku < -100 && S.t - S.schutz.seit >= 600)
       : !sperreDarf;
-    if (anlassWeg || S.zurueck >= 2) {
-      if (S.zurueck >= 2) S.nurAkkuBis = S.t + 300;
+    if (anlassWeg || S.zurueck >= 2 || gesunken) {
+      if (S.zurueck >= 2 || gesunken) S.nurAkkuBis = S.t + 300;
       S.modus = 'akku'; S.schutz = null; S.u = w.akku; S.letzterSoll = null;
-      S.ueber = 0; S.zurueck = 0; S.folgtNicht = 0;
+      S.ueber = 0; S.zurueck = 0; S.socRef = null; S.folgtNicht = 0;
     }
   } else {
     S.ueber = w.netzSumme < -(einspeiseGrenze + 100) ? S.ueber + 1 : 0;
@@ -403,9 +417,9 @@ function regeln() {
   if (S.modus === 'akku') {
     const voll = S.u <= -(maxLaden - 100) || S.folgtNicht >= 4;
     if (sperreDarf && S.t >= S.nurAkkuBis) {
-      S.modus = 'netz'; S.schutz = null; S.zurueck = 0;
+      S.modus = 'netz'; S.schutz = null; S.zurueck = 0; S.socRef = w.soc;
     } else if ((S.ueber >= 2 && (sperre || voll)) || S.ueber >= 5) {
-      S.modus = 'netz'; S.schutz = { soll, sperre, seit: S.t }; S.zurueck = 0;
+      S.modus = 'netz'; S.schutz = { soll, sperre, seit: S.t }; S.zurueck = 0; S.socRef = w.soc;
     }
   }
 
@@ -524,20 +538,27 @@ function status() {
   let fill = 'green'; let shape = 'dot'; let t;
   const w = frisch() ? S.w : null;
   const netz = w ? `Netz ${w.netzSumme} W, Akku ${w.soc} %` : '';
-  const offen = gesperrt() && !(S.phase === 'an' && frisch()) ? 'EINSPEISESPERRE NICHT AKTIV – ' : '';
+  const u = S.phase === 'an' && frisch() ? S.umgesetzt : null;
   if (!E.host) { fill = 'red'; t = 'Deye-Adresse eintragen'; }
   else if (!E.portal) { fill = 'red'; t = 'Portal-ID ungültig'; }
-  else if (falscherEintrag) { fill = 'red'; t = `${offen}Steuerung aus: ${steuerbar()}`; }
-  else if (!w) { fill = 'red'; shape = 'ring'; t = offen + (S.hinweis || 'Warte auf den Deye'); }
-  else if (S.stoerung && E.steuern) { fill = 'red'; t = `${offen}Steuerung aus: ${S.stoerung.grund}`; }
-  else if (S.t - S.tDvhub > DVHUB && S.phase !== 'an') { fill = 'yellow'; shape = 'ring'; t = `${offen}DVhub meldet sich nicht (MQTT prüfen) – ${netz}`; }
-  else if (!E.steuern) { fill = 'blue'; t = `${gesperrt() ? offen : ''}Nur Anzeige – ${netz}`; }
-  else if (steuerbar()) { fill = 'red'; t = `${offen}Steuern nicht möglich: ${steuerbar()}`; }
+  else if (falscherEintrag) { fill = 'red'; t = `Steuerung aus: ${steuerbar()}`; }
+  else if (!w) { fill = 'red'; shape = 'ring'; t = S.hinweis || 'Warte auf den Deye'; }
+  else if (S.stoerung && E.steuern) { fill = 'red'; t = `Steuerung aus: ${S.stoerung.grund}`; }
+  else if (S.t - S.tDvhub > DVHUB && S.phase !== 'an') { fill = 'yellow'; shape = 'ring'; t = `DVhub meldet sich nicht (MQTT prüfen) – ${netz}`; }
+  else if (!E.steuern) { fill = 'blue'; t = `Nur Anzeige – ${netz}`; }
+  else if (steuerbar()) { fill = 'red'; t = `Steuern nicht möglich: ${steuerbar()}`; }
+  else if (S.schreibFehler >= 2) { fill = 'red'; t = `Schreibbefehle kommen beim Deye nicht an – ${netz}`; }
   else if (S.phase === 'pruefen') { fill = 'yellow'; t = `Prüfe den Watchdog im Deye – ${netz}`; }
+  else if (S.phase === 'an' && !u) { fill = 'yellow'; t = `Vorgabe vom Deye noch nicht bestätigt – ${netz}`; }
   else if (S.phase === 'an') {
     const s = dvhubSteuert() ? `Sollwert ${S.soll} W` : 'DVhub fehlt, Sperre bleibt';
     t = `Steuert: ${gesperrt() ? 'Einspeisung gesperrt, ' : ''}${s} – ${netz}`;
-  } else { fill = 'blue'; shape = 'ring'; t = `${offen}Deye regelt selbst (DVhub gibt nichts vor) – ${netz}`; }
+  } else { fill = 'blue'; shape = 'ring'; t = `Deye regelt selbst (DVhub gibt nichts vor) – ${netz}`; }
+  // Vor jeder Anzeige: Die Sperre gilt erst als aktiv, wenn der Deye sie bestätigt hat.
+  if (gesperrt() && !(u && (u.einspeisenDc === 0 || u.sperreAc === 1))) {
+    fill = 'red';
+    t = `EINSPEISESPERRE NICHT AKTIV – ${t.replace('Steuert: Einspeisung gesperrt, ', 'Sperre wird übertragen, ')}`;
+  }
   const jetzt = JSON.stringify([fill, shape, t]);
   if (jetzt === S.statusAlt) return;
   S.statusAlt = jetzt;
@@ -547,6 +568,20 @@ function status() {
 }
 
 // ── Eingänge ─────────────────────────────────────────────────────────
+// Zuerst bei JEDER Nachricht die vergangene Zeit zählen und einen abgelaufenen Auftrag verwerfen. Sonst könnte nach dem
+// Schlafen eine alte Antwort vor dem ersten Takt ankommen und den alten Auftrag fortsetzen.
+{
+  const jetzt = Date.now();
+  if (jetzt > S.uhr) { S.ms += jetzt - S.uhr; S.gezaehlt = true; }
+  S.uhr = jetzt;
+  if (msg.topic === 'tick') {
+    if (!S.gezaehlt) S.ms += 1000; // Uhr steht oder wurde zurückgestellt: Der Takt zählt als eine Sekunde
+    S.gezaehlt = false;
+  }
+  S.t += Math.floor(S.ms / 1000);
+  S.ms %= 1000;
+  if (S.akt && S.t - S.akt.t >= ANTWORT) abbruch('Deye antwortet nicht (Adresse, Port und Modbus-ID prüfen)', true);
+}
 if (msg.topic === 'start') {
   if (E.portal) {
     out[2].push({
@@ -561,11 +596,6 @@ if (msg.topic === 'start') {
     out[6].push({ topic: 'lesen', filename: `dvhub-deye-${E.portal}.json` });
   }
 } else if (msg.topic === 'tick') {
-  const jetzt = Date.now();
-  S.ms += jetzt > S.uhr ? jetzt - S.uhr : 1000;
-  S.uhr = jetzt;
-  S.t += Math.floor(S.ms / 1000);
-  S.ms %= 1000;
   // Nach 30 s einmal nachziehen, falls der Broker leer war (neu aufgesetzt, ohne Speicher neu gestartet).
   if (S.t >= 30 && !S.nachgezogen) {
     S.nachgezogen = true;
@@ -576,7 +606,6 @@ if (msg.topic === 'start') {
   if (S.speichern !== null && S.t >= S.speichern) speichere();
   // Der Broker kann seine Kopie verlieren (Neustart ohne Speicher): alle 10 Minuten erneuern, ohne die Datei zu schreiben.
   else if (S.nachgezogen && S.t - S.tMerk >= 600 && Object.values(S.ts).some((x) => x > 0)) anBroker();
-  if (S.akt && S.t - S.akt.t >= ANTWORT) abbruch('Deye antwortet nicht (Adresse, Port und Modbus-ID prüfen)', true);
   if (E.host && E.portal && !S.lauf && S.t - S.tStart >= TAKT && S.t - S.tEnde >= 2) durchlauf();
   if (S.w && !frisch()) { S.w = null; sendeWerte(); }
 } else if (msg.topic === 'tcp-fehler') {

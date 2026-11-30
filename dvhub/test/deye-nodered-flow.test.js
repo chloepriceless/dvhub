@@ -302,6 +302,30 @@ test('Rechner schläft oder Node-RED hängt: Danach gilt kein alter Befehl mehr'
   b.sek(60); nah(b.sim.netz, 0, 60, 'Sperre');
 });
 
+test('Nach dem Schlafen kommt zuerst eine alte Antwort: Der abgelaufene Auftrag wird nicht fortgesetzt', () => {
+  // Bei jedem Schreibbefehl des Einschaltens und des Regelns einmal einschlafen, bevor die Antwort ankommt
+  for (let stelle = 1; stelle <= 10; stelle++) {
+    const a = new Anlage({ last: 600, soc: 60 }).steuere(-3000);
+    const rahmen = a.sim.rahmen;
+    let n = 0; let alt = null;
+    a.sim.rahmen = function (b) {
+      const r = rahmen.call(this, b);
+      if (b[7] === 16) { n += 1; if (n === stelle) { alt = r; a.antworten = false; } }
+      return r;
+    };
+    for (let i = 0; !alt && i < 300; i++) a.sek(1);
+    assert.ok(alt, `Schreibbefehl ${stelle} kam nie`);
+    a.sim.rahmen = rahmen; a.dvhub = null;
+    for (let i = 0; i < 600; i++) { a.sim.schritt(); a.uhr += 1000; }
+    a.antworten = true;
+    const bisher = a.schrieb.length;
+    a.ein({ topic: 'tcp', payload: alt });
+    assert.equal(a.schrieb.length, bisher, `Schreibbefehl ${stelle}: danach wurde noch geschrieben`);
+    a.sek(60);
+    assert.equal(a.sim.fernAn, false, `Schreibbefehl ${stelle}`);
+  }
+});
+
 test('Überlastetes Node-RED: Auch mit langsamem Takt laufen alte Befehle rechtzeitig ab', () => {
   for (const jede of [2, 3, 4, 5]) {
     const a = new Anlage({ last: 600, soc: 60 }).steuere(-2000);
@@ -348,7 +372,8 @@ test('Eine alte Antwort zählt auch dann nicht, wenn gerade dieselbe Frage offen
   a.antworten = false;
   a.sek(4); const alt = Buffer.from(a.alt);
   const bisher = a.tcp;
-  while (a.tcp === bisher) a.sek(1);
+  for (let i = 0; a.tcp === bisher && i < 60; i++) a.sek(1);
+  assert.equal(a.tcp, bisher + 1);
   assert.notEqual(alt.readUInt16BE(0), a.alt.readUInt16BE(0));
   assert.deepEqual(alt.subarray(7), a.alt.subarray(7), 'gleiche Frage, gleicher Inhalt');
   a.ein({ topic: 'tcp', payload: alt });
@@ -517,6 +542,18 @@ test('Sperre, Entladesperre und langsam steigende PV bei genau 0 W: bleibt an, a
     for (let i = 0; i < 1200; i++) { a.sim.pv += rampe; a.sek(1, (x) => assert.ok(x.sim.fernAn, `${rampe} W/s, ${totband} W: aus bei ${x.s} s: ${x.status.text}`)); }
     a.sim.pv = 0; a.sek(30);
     a.sek(300, (x) => assert.ok(x.sim.fernAn && x.sim.akku <= 20, `${rampe} W/s: entlädt ${Math.round(x.sim.akku)} W`));
+  }
+});
+
+test('Dasselbe mit langsam sinkendem Verbrauch statt steigender PV', () => {
+  for (const [rampe, totband] of [[2, 80], [1, 40], [4, 80], [2, 150], [3, 150]]) {
+    const a = new Anlage({ rauschen: false, soc: 60, pv: 0, last: 4000, kwh: 1000, totband }).steuere(0).sek(5);
+    a.sim.last = 4800; a.sek(5); a.sim.last = 4000;
+    a.schreibe('CGwacs/MaxDischargePower', 0);
+    a.sperre(true); a.sek(60);
+    for (let i = 0; i < 380; i++) { a.sim.pv += 10; a.sek(1); } // langsam auf 3800 W, ohne dass der Schutz anspringt
+    assert.equal(a.reg(1104), 1, 'Modus Akku');
+    for (let i = 0; i < 900; i++) { a.sim.last -= rampe; a.sek(1, (x) => assert.ok(x.sim.fernAn, `${rampe} W/s, ${totband} W: aus bei ${x.s} s: ${x.status.text}`)); }
   }
 });
 
@@ -857,6 +894,85 @@ test('Einspeisegrenze: Kann der Akku wieder laden, gilt nach höchstens 10 Minut
   const vorher = c.sim.energieAus;
   c.sek(1800);
   assert.ok(c.sim.energieAus - vorher < 5, `${(c.sim.energieAus - vorher).toFixed(1)} Wh trotz Sperre`);
+});
+
+test('Einspeiseschutz: Auch eine kleine Entladung senkt den Ladestand höchstens um rund 1 %', () => {
+  for (const [name, sim, deckel] of [['Untergrenze', { soc: 9.9 }, -1], ['Entladesperre', { soc: 60.9 }, 0]]) {
+    for (const mehr of [40, 90]) {
+      const a = new Anlage({ kwh: 2, pv: 6000, last: 700, bmsLaden: 0, ...sim }).steuere(-40);
+      a.schreibe('CGwacs/MaxDischargePower', deckel);
+      a.sperre(true); a.sek(60);
+      assert.equal(a.reg(1104), 2, `${name}: Schutz greift`);
+      const start = a.sim.soc;
+      a.sim.pv = 700 - mehr; // der Deye holt den Rest aus dem Akku
+      a.sek(7200);
+      assert.ok(start - a.sim.soc < 1.2, `${name}, ${mehr} W: ${(start - a.sim.soc).toFixed(1)} % entladen`);
+      assert.ok(a.sim.akku <= 5, `${name}: am Ende ${Math.round(a.sim.akku)} W`);
+    }
+  }
+});
+
+test('Einspeisegrenze: Der Akku speist danach nicht dauerhaft mit kleiner Leistung ein', () => {
+  const a = new Anlage({ soc: 100, kwh: 2, pv: 9500, last: 700 }, { MAX_EINSPEISUNG_W: '6000' }).steuere(-40).sek(120);
+  nah(a.sim.netz, -6000, 150, 'Schutz greift');
+  a.sim.pv = 6650; // 50 W fehlen bis zur Grenze, der Deye holt sie aus dem Akku
+  const start = a.sim.soc;
+  a.sek(7200);
+  assert.ok(start - a.sim.soc < 1.2, `${(start - a.sim.soc).toFixed(1)} % ins Netz entladen`);
+  assert.ok(a.sim.akku <= 5);
+});
+
+test('Einspeisesperre: Ein kleiner Messfehler des Akkuwerts hebt sie nie auf', () => {
+  for (const versatzAkku of [-60, 20, 60, 90]) {
+    for (const deckel of [0, -1]) {
+      const a = new Anlage({ soc: 100, pv: 6000, last: 700, versatzAkku }).steuere(-40);
+      a.schreibe('CGwacs/MaxDischargePower', deckel);
+      a.sperre(true); a.sek(60);
+      const vorher = a.sim.energieAus;
+      a.sek(1800);
+      assert.ok(a.sim.energieAus - vorher < 5, `${versatzAkku} W, Deckel ${deckel}: ${(a.sim.energieAus - vorher).toFixed(1)} Wh`);
+    }
+  }
+});
+
+test('Gleichmäßige PV-Rampe ohne Messrauschen: Der Akku folgt der PV, also lebt die Netzmessung', () => {
+  for (const [soll, rampe, verzug] of [[-2000, 20, 0], [-40, 20, 0], [-40, 10, 2], [1500, 15, 1]]) {
+    const a = new Anlage({ rauschen: false, soc: 50, kwh: 1000, pv: 0, last: 700, verzug }).steuere(soll).sek(5);
+    a.sim.last = 1500; a.sek(5); a.sim.last = 700; a.sek(60);
+    for (let i = 0; i < 400; i++) { a.sim.pv += rampe; a.sek(1, (x) => assert.ok(x.sim.fernAn, `${soll} W, ${rampe} W/s: aus bei ${x.s} s`)); }
+  }
+});
+
+test('Schreibbefehle kommen nicht an: Die Sperre wird nicht als aktiv angezeigt', () => {
+  const a = new Anlage({ soc: 100, pv: 8000, last: 700 }).steuere(-40).sek(60);
+  assert.match(a.status.text, /^Steuert/);
+  const pdu = a.sim.pdu;
+  a.sim.pdu = function (p) { return p[0] === 16 && p.readUInt16BE(1) !== 1101 ? Buffer.from([0x90, 4]) : pdu.call(this, p); };
+  a.sperre(true); a.sek(5);
+  a.sek(30, (x) => { if (x.sim.netz < -1000) assert.match(x.status.text, /^EINSPEISESPERRE NICHT AKTIV/); });
+  assert.equal(a.status.fill, 'red');
+  a.sek(60);
+  assert.match(a.status.text, /Schreibbefehle kommen beim Deye nicht an/);
+  a.sim.pdu = pdu; a.sek(30);
+  assert.match(a.status.text, /^Steuert: Einspeisung gesperrt/, 'sofort wieder da, keine 10 Minuten Pause');
+  assert.equal(a.status.fill, 'green');
+});
+
+test('Nur ein Teil der Schreibbefehle kommt an: Die alte Rückmeldung gilt nicht weiter', () => {
+  const a = new Anlage({ last: 600, soc: 60 }).steuere(-40);
+  a.schreibe('CGwacs/MaxDischargePower', 0);
+  a.sek(60);
+  const pfad = `${SET}CGwacs/MaxDischargePower`;
+  assert.equal(a.n[pfad], 0);
+  const pdu = a.sim.pdu;
+  a.sim.pdu = function (p) { return p[0] === 16 && p.readUInt16BE(1) === 1104 ? Buffer.from([0x90, 4]) : pdu.call(this, p); };
+  a.schreibe('CGwacs/MaxDischargePower', -1);
+  a.steuere(-3000);
+  a.sek(6);
+  a.sek(18, (x) => { if (x.sim.fernAn && x.sim.akku > 100) assert.equal(x.n[pfad], null, `${Math.round(x.sim.akku)} W, gemeldet ${x.n[pfad]}`); });
+  a.sim.pdu = pdu; a.sek(90);
+  assert.equal(a.n[pfad], -1);
+  nah(a.sim.netz, -3000, 80, 'danach normal');
 });
 
 test('Nachgehende Uhr nach dem Neustart: Was DVhub seit dem Start gesendet hat, gilt immer', () => {
