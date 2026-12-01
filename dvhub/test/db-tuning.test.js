@@ -294,3 +294,44 @@ test('max_wal_size: ALTER scheitert → voriger Merker; Wert wieder Standard →
   await applyDbTuning(def, { includeMemory: false, storageProfile: PROFILES.gross, walOwner: own });
   assert.equal(v, null);
 });
+
+// 01.12.2026 (Christin: Platz und Schreibmenge auf Embedded-Geräten): keine automatischen Bloom-Filter.
+import { disableAutoSparseIndexes } from '../services/db-tuning.js';
+
+test('Bloom-Filter: je Datenbank abschalten, nur einmal, Name sicher eingesetzt', async () => {
+  let wert = 'on'; const calls = [];
+  const q = async (sql) => {
+    calls.push(sql);
+    if (sql.includes('auto_sparse_indexes\', true)')) return { rows: [{ v: wert, db: 'dv"hub' }] };
+    if (sql.startsWith('ALTER DATABASE')) wert = 'off';
+    return { rows: [] };
+  };
+  assert.equal(await disableAutoSparseIndexes(q), 'off');
+  assert.ok(calls.includes('ALTER DATABASE "dv""hub" SET timescaledb.auto_sparse_indexes = off'));
+  assert.equal(await disableAutoSparseIndexes(q), 'unchanged');
+  assert.equal(calls.filter((c) => c.startsWith('ALTER')).length, 1);
+});
+
+test('Bloom-Filter: alte TimescaleDB oder fehlende Rechte halten nichts auf', async () => {
+  assert.equal(await disableAutoSparseIndexes(async () => ({ rows: [{ v: null, db: 'dvhub' }] })), 'unsupported');
+  const ohneRecht = async (sql) => {
+    if (sql.startsWith('ALTER')) { const e = new Error('must be owner of database'); e.code = '42501'; throw e; }
+    return { rows: [{ v: 'on', db: 'dvhub' }] };
+  };
+  assert.equal(await disableAutoSparseIndexes(ohneRecht), 'denied');
+  // Auch ein anderer Fehler darf Kompression und Regel nicht verhindern.
+  const st = fakeTs();
+  const r = await tuneTimescale(async (sql) => {
+    if (sql.includes('auto_sparse_indexes')) throw new Error('kaputt');
+    return st.q(sql);
+  });
+  assert.match(r.autoSparseIndexes, /^error: kaputt/);
+  assert.equal(st.compression, true);
+  assert.equal(st.after, '2 days');
+});
+
+test('Bloom-Filter: unter Apache (keine Kompression) bleibt die Einstellung unberührt', async () => {
+  const st = fakeTs({ lic: 'apache' });
+  await tuneTimescale(st.q);
+  assert.ok(!st.calls.some((c) => c.includes('auto_sparse_indexes')));
+});

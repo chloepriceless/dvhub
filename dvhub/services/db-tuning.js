@@ -252,6 +252,27 @@ export function intervalSeconds(v) {
 }
 
 /**
+ * TimescaleDB legt in komprimierte Blöcke von selbst Bloom-Filter für weitere Indexspalten (quality, scope …). Bei
+ * 5-s-Werten waren das rund 29 % des komprimierten Platzes, DVhub sucht aber nach Reihe und Zeit (Segment und
+ * Sortierung). Für die Datenbank abschalten: gilt auch für die Hintergrund-Kompression, nur für neu komprimierte
+ * Blöcke, alte bleiben lesbar. Ältere TimescaleDB ohne die Einstellung oder fehlende Rechte sind kein Fehler.
+ * @returns {Promise<'off'|'unchanged'|'unsupported'|'denied'>}
+ */
+export async function disableAutoSparseIndexes(query) {
+  const cur = await query("SELECT current_setting('timescaledb.auto_sparse_indexes', true) AS v, current_database() AS db");
+  const { v, db } = cur.rows?.[0] || {};
+  if (v == null || !db) return 'unsupported';
+  if (v === 'off') return 'unchanged';
+  try {
+    await query(`ALTER DATABASE "${String(db).replace(/"/g, '""')}" SET timescaledb.auto_sparse_indexes = off`);
+  } catch (e) {
+    if (e?.code === '42501') return 'denied';
+    throw e;
+  }
+  return 'off';
+}
+
+/**
  * Blöcke und Kompression nach Speicherprofil (services/storage-profile.js,
  * Speicher-Konzept 23.11.2026 Schritt 3). Ohne profile gilt „groß“ = das
  * Verhalten bis 1.0.12: Tagesblöcke, Kompression nach 2 Tagen, Lauf alle 12 h.
@@ -280,6 +301,13 @@ export async function tuneTimescale(query, profile = null) {
   // Apache kann keine Kompression — dort kein Fehler, nur nichts zu tun.
   const lic = await query("SELECT current_setting('timescaledb.license', true) AS lic");
   if (lic.rows?.[0]?.lic !== 'timescale') return { ...out, skipped: 'apache' };
+  try {
+    const r = await disableAutoSparseIndexes(query);
+    out.autoSparseIndexes = r;
+    if (r === 'off') out.changed.push('auto_sparse_indexes');
+  } catch (e) {
+    out.autoSparseIndexes = `error: ${String(e?.message || e).slice(0, 120)}`; // nur Platz, nie den Rest aufhalten
+  }
   const comp = await query(
     `SELECT compression_enabled AS on FROM timescaledb_information.hypertables
       WHERE hypertable_name = 'timeseries_samples'`);
