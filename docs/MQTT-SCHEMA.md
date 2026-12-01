@@ -114,6 +114,8 @@ Die bisherigen Felder (`gridSetpointW`, `minSocPct`, `soc`, …) bleiben unverä
 
 Für Anlagen, deren Speicher, PV oder Zähler nur in Home Assistant oder Loxone erreichbar sind. Einstellungen → Verbindung → Hersteller: **Universal (DVhub-MQTT-Schema: HA/Loxone) — Beta**; Broker-URL und Topic-Prefix unter „MQTT-Bridge (Universal)". Das Profil ist die herstellerneutrale Alternative zur Venus-Bridge (`docs/DEYE-NODERED-BRIDGE.md`), gleicher Funktionsumfang.
 
+> **Deye LP3:** Dafür gibt es einen fertigen Node-RED-Flow (Beta, noch an keinem echten Gerät getestet). Er nutzt **nicht** dieses Profil und nicht die Topics von dieser Seite, sondern „Universal (MQTT-Bridge)“: [DEYE-NODERED-BRIDGE.md](DEYE-NODERED-BRIDGE.md). Dort steht auch, wie du einen MQTT-Broker einrichtest.
+
 ### 2.1 Lesewerte, die der Lieferant publiziert (`dvhub/input/…`)
 
 | Topic | Einheit | Pflicht | Bedeutung |

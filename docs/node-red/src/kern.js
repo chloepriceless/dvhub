@@ -199,7 +199,9 @@ function auswerten() {
   //  a) Netz steht auf einem Wert ungleich 0, der Akku ändert sich deutlich → tot.
   //  b) Netz steht auf genau 0/0/0, Ziel ist nicht 0, der Akku ändert sich deutlich → tot. Bei Ziel 0 ist das normal:
   //     Manche Geräte melden kleine Netzwerte als 0, und der Akku folgt langsam der PV.
-  //  c) Netz und Akku stehen 5 Minuten still: nicht zu unterscheiden. Ohne Einspeisesperre lieber den Deye regeln lassen.
+  //  c) Netz steht 5 Minuten auf genau 0/0/0: Das kann echt sein oder eine tote Messung. Ohne Einspeisesperre lieber den
+  //     Deye regeln lassen. Bei einem Ziel um 0 hält der Regler dabei die Vorgabe (unten), eine lebende Messung zeigt
+  //     die nächste Änderung also bald. Der Akkuwert zählt hier nicht mit, er schwankt an manchen Geräten.
   //  d) Netz auf 0/0/0, obwohl DVhub deutlich mehr will, und der Akku reagiert nicht (z. B. Stromausfall): Ohne
   //     Einspeisesperre Steuerung aus. Im Inselbetrieb wirkt sie sowieso nicht.
   // Wieder gut ist sie, sobald sich der Wert ändert, oder auf Probe nach 10 Minuten. Nur wer noch nie etwas anderes als
@@ -216,7 +218,7 @@ function auswerten() {
   // selbst aus dem Netzwert.
   const weg = Math.abs(akkuJetzt - S.akkuRef + pvJetzt - S.pvRef);
   if ((S.netzGleich >= 3 && weg > 300 && (!null3 || Math.abs(S.letzterSoll || 0) > 25))
-    || (S.netzGleich >= 100 && null3 && weg < 30 && !gesperrt())
+    || (S.netzGleich >= 100 && null3 && !gesperrt())
     || (S.netzGleich >= 5 && null3 && Math.abs(S.letzterSoll || 0) > 100 && S.folgtNicht >= 4 && !gesperrt())) {
     S.netzLebt = false; S.netzTot = S.t;
   }
@@ -449,6 +451,10 @@ function regeln() {
       const roh = S.bedarf - soll + S.trimm;
       if (!(roh >= maxEntladen && fehler > 0) && !(roh <= -maxLaden && fehler < 0)) S.trimm = klemm(S.trimm + 0.05 * fehler, -300, 300);
     }
+    // Netz steht auf genau 0/0/0 und das Ziel ist fast 0: passt schon, Vorgabe halten und Trimm abbauen. Sonst käme in
+    // jedem Durchlauf derselbe Rest dazu, und bei toter Netzmessung liefe der Akku immer weiter. Lebt sie, ändert sich
+    // der Wert bald wieder. Steht alles still, greift Regel c.
+    if (S.netzGleich >= 2 && S.netzAlt === '0/0/0' && Math.abs(soll) <= 25 && S.folgtNicht === 0) { S.trimm *= 0.8; S.bedarf = S.u + soll - S.trimm; }
     S.u = S.bedarf - soll + S.trimm;
     // Akku kann nicht (BMS, voll, leer): Vorgabe nahe am Istwert halten, sonst springt er später auf volle Leistung.
     // Nicht, wenn er entgegen läuft: Das würde die Vorgabe umdrehen und die Prüfung oben täuschen.

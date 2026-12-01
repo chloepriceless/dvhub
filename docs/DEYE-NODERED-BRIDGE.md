@@ -17,8 +17,13 @@ Stand: 2026-11-30 | Zielgruppe: Betreiber mit Deye-Hybrid-Wechselrichter
 
 ## Teil A — Fertiger Flow: importieren und ausfüllen
 
-> **Beta.** Mit echtem Node-RED (4.1 und 5.0), echtem DVhub und einem **simulierten** Deye getestet, aber **noch an
-> keinem echten Gerät**. Deshalb ist nach dem Import nur die Anzeige an. Beim ersten Steuern bitte dabeibleiben (A.5).
+> **Beta – noch an keinem echten Deye getestet.** Wir haben selbst kein LP3-Gerät. Getestet haben wir mit echtem
+> Node-RED (4.1 und 5.0), echtem DVhub, dem MQTT-Broker Mosquitto und einem **simulierten** Deye. Die Register stammen aus
+> den Quellen in [A.11](#a11-woher-die-registerangaben-stammen). Deshalb ist nach dem Import nur die Anzeige an. Beim
+> ersten Steuern bitte dabeibleiben (A.6).
+>
+> **Tester gesucht:** Du hast ein LP3? Schon eine Rückmeldung aus dem Anzeigemodus hilft uns, bitte mit Modell und
+> Firmware an support@dvhub.de.
 
 ### A.1 Passt mein Gerät?
 
@@ -38,12 +43,52 @@ Der Flow erkennt das Gerät selbst. Nicht geeignet ist er für **mehrere Deye im
 - **Den CT oder Zähler am Hausanschluss**, der am Deye angeschlossen ist. Ohne ihn zeigt der Flow keine Netzwerte und
   steuert nicht.
 - **Node-RED 4.1 oder neuer**, dauerhaft eingeschaltet. Zusatzpakete sind nicht nötig.
-- **Einen MQTT-Broker** (z. B. Mosquitto, auch als Add-on in Home Assistant) mit Benutzer und Passwort. Wer Zugriff auf
-  den Broker hat, kann den Akku steuern. Den Broker deshalb nie aus dem Internet erreichbar machen.
+- **Einen MQTT-Broker** im Heimnetz mit Benutzer und Passwort. Wenn du noch keinen hast, hilft [A.3](#a3-mqtt-broker-einrichten).
 - **Nur eine Steuerung am Deye.** Andere Programme dürfen ihn nicht gleichzeitig fernsteuern (z. B. evcc mit
   Akku-Steuerung oder Home-Assistant-Automationen).
 
-### A.3 Einrichten
+### A.3 MQTT-Broker einrichten
+
+Über den MQTT-Broker tauschen Node-RED und DVhub Werte und Befehle aus. Beide müssen ihn im Heimnetz erreichen. Wenn du
+schon einen hast, lege dort nur einen neuen Benutzer an.
+
+> **Wer Zugriff auf den Broker hat, kann den Akku steuern.** Deshalb immer mit Passwort, nur im Heimnetz und **nie aus dem
+> Internet erreichbar**. Der Broker, den DVhub selbst mitbringt, reicht nicht, wenn Node-RED auf einem anderen Gerät
+> läuft: Er ist nur auf dem DVhub-Gerät selbst erreichbar.
+
+**Mit Home Assistant (ohne Kommandozeile):**
+
+1. Im Add-on-Store (in neueren Versionen „Apps“) **„Mosquitto broker“** installieren und starten.
+2. In Home Assistant einen eigenen Benutzer anlegen, z. B. `dvhub`, mit einem Passwort, das du sonst nirgends nutzt.
+   Mit diesen Daten melden sich Node-RED und DVhub am Broker an.
+3. Broker-Adresse ist die IP-Adresse von Home Assistant, Port `1883`.
+
+**Mit Debian oder Raspberry Pi OS:**
+
+```bash
+sudo apt install mosquitto
+sudo mosquitto_passwd -c /etc/mosquitto/dvhub.passwd dvhub
+sudo chown mosquitto: /etc/mosquitto/dvhub.passwd
+sudo chmod 600 /etc/mosquitto/dvhub.passwd
+sudo tee /etc/mosquitto/conf.d/dvhub.conf >/dev/null <<'EOF'
+listener 1883
+allow_anonymous false
+password_file /etc/mosquitto/dvhub.passwd
+EOF
+sudo systemctl restart mosquitto
+```
+
+Der zweite Befehl fragt nach dem neuen Passwort. **Nur für einen neuen Broker:** Nutzt du Mosquitto schon, können sich
+diese Einstellungen mit deinen überschneiden. Dann nur einen Benutzer in deiner vorhandenen Passwortdatei anlegen, **ohne
+`-c`**. Mit `-c` würde die Datei überschrieben.
+
+**Läuft DVhub auf demselben Gerät?** Ist dort DVhubs eingebauter MQTT-Broker an, belegt er schon den Port `1883`, und
+Mosquitto startet nicht. Nimm in diesem Fall `1884`: oben bei `listener`, in Node-RED (A.4) und in der Broker-Adresse in DVhub.
+
+Broker-Adresse ist die IP-Adresse dieses Geräts, Port `1883` (oder `1884`, siehe oben). Damit sie gleich bleibt, vergib im Router eine feste
+IP-Adresse.
+
+### A.4 Flow einrichten
 
 1. **Datei herunterladen:** [dvhub-deye.json](node-red/dvhub-deye.json) öffnen und oben rechts auf „Download raw file“
    klicken.
@@ -55,12 +100,12 @@ Der Flow erkennt das Gerät selbst. Nicht geeignet ist er für **mehrere Deye im
    |---|---|
    | **Deye-IP-Adresse** | **Pflicht:** die Adresse des RS485-Gateways, z. B. `192.168.1.50` |
    | Deye-Port / Modbus-ID | meist `502` und `1` |
-   | Netzmessung | Standard lassen. Stimmen die Netzwerte nicht (A.6), „immer externer CT oder Zähler“ ausprobieren. |
+   | Netzmessung | Standard lassen. Stimmen die Netzwerte nicht (A.7), „immer externer CT oder Zähler“ ausprobieren. |
    | DVhub darf den Akku steuern | **zuerst aus lassen** |
    | Max. Laden / Max. Entladen (W) | Grenzen deines Akkus. Leer heißt: Nennleistung des Deye. |
    | Untergrenze (%) | Darunter wird der Akku nicht entladen, ab Werk `10`, mindestens `5`. Ist die Grenze in DVhub höher, gilt die höhere. |
    | Max. Einspeisen (W) | Grenze deines Netzbetreibers, falls es eine gibt. Leer heißt: keine Grenze durch den Flow. |
-   | MQTT-Adresse / -Port / -Benutzer / -Passwort | Zugang zu deinem MQTT-Broker. `127.0.0.1` passt nur, wenn er auf demselben Gerät läuft wie Node-RED (bei Docker meist nicht). |
+   | MQTT-Adresse / -Port / -Benutzer / -Passwort | Zugang zu deinem MQTT-Broker. Siehe A.3. `127.0.0.1` passt nur, wenn er auf demselben Gerät läuft wie Node-RED (bei Docker meist nicht). |
    | Portal-ID | `dvhub` lassen |
 
    **Zahlen immer ohne Punkt, Komma und Einheit**, also `5000`, nicht `5.000` oder `5000 W`. Sonst steht eine Meldung unter
@@ -76,7 +121,7 @@ Der Flow erkennt das Gerät selbst. Nicht geeignet ist er für **mehrere Deye im
 > Broker **einen eigenen Benutzer nur dafür** an und nutze dieses Passwort nirgendwo sonst. Nimm nur Buchstaben und
 > Ziffern, denn Zeichen wie `@`, `:` oder `/` stören in der Adresse.
 
-### A.4 Werte prüfen (Steuern ist noch aus)
+### A.5 Werte prüfen (Steuern ist noch aus)
 
 Unter dem Baustein steht „Nur Anzeige – Netz … W, Akku … %“. Vergleiche in DVhub mit dem Display des Deye und mit dem
 Stromzähler:
@@ -86,9 +131,9 @@ Stromzähler:
 - **Akku:** Laden ist positiv, Entladen negativ.
 - **PV, Verbrauch und Ladestand** passen zum Display.
 
-**Stimmt etwas nicht, das Steuern nicht einschalten.** Zum Netzwert hilft A.6 weiter.
+**Stimmt etwas nicht, das Steuern nicht einschalten.** Zum Netzwert hilft A.7 weiter.
 
-### A.5 Steuern einschalten
+### A.6 Steuern einschalten
 
 1. **Grenzen im Deye setzen:** Lade- und Entladestrom sowie die Abschaltgrenze des Akkus auch im Deye passend
    einstellen. Laut einem Nutzer wirken sie in der Fernsteuerung vielleicht nicht. Ein Schutz des Akkus (BMS) ist
@@ -108,7 +153,7 @@ Stromzähler:
 
 **Rückmeldungen** mit Gerät, Firmware und Ergebnis bitte an support@dvhub.de.
 
-### A.6 Was unter dem Baustein steht
+### A.7 Was unter dem Baustein steht
 
 | Anzeige | Bedeutung |
 |---|---|
@@ -130,7 +175,7 @@ Stromzähler:
 | **Der Akku läuft entgegen der Vorgabe** | Die Steuerung bleibt aus, auch nach einem Neustart. Bitte melden. Erst wenn die Ursache behoben ist: Steuern ausschalten, **Übernahme**, eine Minute warten, wieder einschalten, **Übernahme**. |
 | **EINSPEISESPERRE NICHT AKTIV** | DVhub will die Einspeisung sperren, der Flow kann das aber gerade nicht. Der Grund steht dahinter. |
 
-### A.7 So schützt der Flow deine Anlage
+### A.8 So schützt der Flow deine Anlage
 
 - **Er ändert keine gespeicherten Einstellungen im Deye**, nur den Fernsteuer-Block (Register 1100–1115). Der liegt laut
   Nutzerberichten im flüchtigen Speicher (RAM).
@@ -158,7 +203,7 @@ Stromzähler:
   Ladedeckel laden, damit nichts eingespeist wird. Deshalb muss der Ladestrom auch im Deye begrenzt sein.
 - **Der Flow regelt etwa alle 3 Sekunden.** Kurze Sprünge im Verbrauch gehen so lange ins Netz oder kommen von dort.
 
-### A.8 Aktualisieren oder entfernen
+### A.9 Aktualisieren oder entfernen
 
 - **Aktualisieren:** Die eigenen Einträge notieren, den alten Reiter und den Subflow „DVhub ⇄ Deye“ löschen, die neue
   Datei importieren, wieder ausfüllen und **Übernahme** klicken.
@@ -166,7 +211,30 @@ Stromzähler:
   **Übernahme** klicken und eine Minute warten. Danach den Reiter und den Subflow löschen und noch einmal
   **Übernahme** klicken.
 
-### A.9 Woher die Registerangaben stammen
+### A.10 Welche MQTT-Nachrichten der Flow nutzt
+
+Zur Fehlersuche kannst du sie mit einem Programm wie MQTT Explorer ansehen. `dvhub` ist dabei die Portal-ID. **Bitte nur
+lesen:** Nachrichten unter `W/` sind Steuerbefehle.
+
+| Nachricht (Topic) | Richtung | Inhalt |
+|---|---|---|
+| `N/dvhub/system/0/…` | Node-RED → DVhub | Messwerte, etwa alle 3 Sekunden als `{"value": 1234}`. `null` heißt „kein Wert“, nicht 0. |
+| `N/dvhub/settings/0/…` | Node-RED → DVhub | Vorgaben, die der Deye bestätigt hat, sonst `null` |
+| `W/dvhub/settings/0/…` | DVhub → Node-RED | Vorgaben, z. B. Sollwert, Entladegrenze und Einspeisesperre |
+| `R/dvhub/keepalive` | DVhub → Node-RED | Lebenszeichen, normalerweise alle 30 Sekunden |
+| `dvhub-deye/dvhub/merker` | Node-RED → Broker | gemerkte Sperre, Deckel und Untergrenze für den nächsten Neustart (auf dem Broker gespeichert, „retained“) |
+
+Befehle, die der Broker als „retained“ noch einmal sendet, führt der Flow nicht aus. Die genaue Beschreibung steht in
+[Teil B, Kapitel 3](#3-der-schnittstellen-vertrag).
+
+**DVhub zeigt keine Werte?**
+- **Keine `N/`-Nachrichten:** Adresse, Benutzer, Passwort und Portal-ID in Node-RED prüfen.
+- **Kein `R/dvhub/keepalive`:** In DVhub die Broker-Adresse, den Hersteller „Universal (MQTT-Bridge)“ und die Portal-ID
+  prüfen. Danach DVhub neu starten.
+- **Beides ist da:** Steht bei den Messwerten `null`, liest Node-RED den Deye nicht richtig. Der Grund steht unter dem
+  Baustein (A.7).
+
+### A.11 Woher die Registerangaben stammen
 
 - **Messwerte:** Deye-Protokoll V105. Das Akku-Vorzeichen (Register 590: + = Entladen) und die Netzregister 622–624 sind
   mit anderen Projekten abgeglichen. Die Nennleistung (Register 20/21) stammt aus

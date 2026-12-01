@@ -943,6 +943,43 @@ test('Gleichmäßige PV-Rampe ohne Messrauschen: Der Akku folgt der PV, also leb
   }
 });
 
+test('Akku lädt PV weg und das Netz steht genau auf 0: Das ist kein Stillstand', () => {
+  for (const rampe of [2, 5, 8]) {
+    const a = new Anlage({ rauschen: false, soc: 40, kwh: 1000, pv: 0, last: 700, totband: 80 }).steuere(0).sek(5);
+    a.sim.last = 1500; a.sek(5); a.sim.last = 700; a.sek(60);
+    for (let i = 0; i < 1000; i++) { a.sim.pv += rampe; a.sek(1, (x) => assert.ok(x.sim.fernAn, `${rampe} W/s: aus bei ${x.s} s: ${x.status.text}`)); }
+  }
+});
+
+test('CT fällt nach einer PV-Änderung aus, Netz steht auf genau 0: Der Akku läuft nicht davon, nach gut 5 Minuten ist die Steuerung aus', () => {
+  for (const soll of [0, -20, 25]) for (const totband of [0, 80]) {
+    for (const [rampe, ziel, laden] of [[5, 2550, 1800], [10, 3000, 10000], [2, 1400, 10000], [-3, 300, 10000]]) {
+      const fall = `Ziel ${soll} W, Totband ${totband} W, ${rampe} W/s bis ${ziel} W, Laden höchstens ${laden} W`;
+      const a = new Anlage({ rauschen: false, soc: 40, kwh: 1000, pv: rampe < 0 ? 3000 : 0, last: 700, totband, bmsLaden: laden }).steuere(soll).sek(5);
+      a.sim.last = 1500; a.sek(5); a.sim.last = 700; a.sek(60);
+      for (let i = 0; a.sim.pv !== ziel && i < 2000; i++) { a.sim.pv = rampe > 0 ? Math.min(ziel, a.sim.pv + rampe) : Math.max(ziel, a.sim.pv + rampe); a.sek(1); }
+      assert.equal(a.sim.pv, ziel);
+      assert.equal(a.sim.fernAn, true, `${fall}: schon vorher aus`);
+      a.sek(20);
+      a.sim.ct = false;
+      let weit = 0;
+      a.sek(420, (x) => { if (x.sim.fernAn) weit = Math.max(weit, Math.abs(x.sim.netz - soll)); });
+      assert.equal(a.sim.fernAn, false, `${fall}: ${a.status.text}`);
+      assert.ok(weit < 600, `${fall}: Netz ${Math.round(weit)} W daneben`);
+    }
+  }
+});
+
+test('Tote Netzmessung bei Ziel 0 und schwankendem Akkuwert: Die Steuerung geht trotzdem aus', () => {
+  for (const [minus, plus] of [[-27, 33], [-90, 90], [-200, 150]]) for (const soll of [0, -20, 25]) {
+    const a = new Anlage({ soc: 60, kwh: 1000, pv: 0, last: 700 }).steuere(soll).sek(60);
+    assert.equal(a.sim.fernAn, true, `Ziel ${soll} W: startet nicht, ${a.status.text}`);
+    a.sim.ct = false; a.sek(5); a.sim.last = 200;
+    for (let i = 0; i < 420; i++) { a.sim.versatzAkku = Math.floor(i / 3) % 2 ? plus : minus; a.sek(1); }
+    assert.equal(a.sim.fernAn, false, `Ziel ${soll} W, Akkuwert ${minus}/+${plus} W: ${a.status.text}`);
+  }
+});
+
 test('Schreibbefehle kommen nicht an: Die Sperre wird nicht als aktiv angezeigt', () => {
   const a = new Anlage({ soc: 100, pv: 8000, last: 700 }).steuere(-40).sek(60);
   assert.match(a.status.text, /^Steuert/);
