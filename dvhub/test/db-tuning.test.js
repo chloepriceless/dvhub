@@ -310,6 +310,9 @@ test('Bloom-Filter: je Datenbank abschalten, nur einmal, Name sicher eingesetzt'
   assert.ok(calls.includes('ALTER DATABASE "dv""hub" SET timescaledb.auto_sparse_indexes = off'));
   assert.equal(await disableAutoSparseIndexes(q), 'unchanged');
   assert.equal(calls.filter((c) => c.startsWith('ALTER')).length, 1);
+  // Verbindung von vor der Änderung: Sie sieht noch „on“, gespeichert ist schon „off“.
+  const altVerbindung = async (sql) => { assert.ok(!sql.startsWith('ALTER')); return { rows: [{ v: 'on', db: 'dvhub', stored: true }] }; };
+  assert.equal(await disableAutoSparseIndexes(altVerbindung), 'unchanged');
 });
 
 test('Bloom-Filter: alte TimescaleDB oder fehlende Rechte halten nichts auf', async () => {

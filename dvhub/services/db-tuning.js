@@ -259,10 +259,15 @@ export function intervalSeconds(v) {
  * @returns {Promise<'off'|'unchanged'|'unsupported'|'denied'>}
  */
 export async function disableAutoSparseIndexes(query) {
-  const cur = await query("SELECT current_setting('timescaledb.auto_sparse_indexes', true) AS v, current_database() AS db");
-  const { v, db } = cur.rows?.[0] || {};
+  // Auch den gespeicherten Wert prüfen: Schon offene Verbindungen kennen ihn noch nicht, ein zweiter Aufruf
+  // (Profilwechsel) würde sonst noch einmal schreiben.
+  const cur = await query(`SELECT current_setting('timescaledb.auto_sparse_indexes', true) AS v, current_database() AS db,
+    EXISTS (SELECT 1 FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+             WHERE d.datname = current_database() AND s.setrole = 0
+               AND 'timescaledb.auto_sparse_indexes=off' = ANY (s.setconfig)) AS stored`);
+  const { v, db, stored } = cur.rows?.[0] || {};
   if (v == null || !db) return 'unsupported';
-  if (v === 'off') return 'unchanged';
+  if (v === 'off' || stored === true) return 'unchanged';
   try {
     await query(`ALTER DATABASE "${String(db).replace(/"/g, '""')}" SET timescaledb.auto_sparse_indexes = off`);
   } catch (e) {

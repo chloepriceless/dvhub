@@ -165,7 +165,7 @@ test('echte TimescaleDB (timescale): tuneTimescale mit Profil „klein“ — 12
       await seed(pool);
       const q = (s, p) => pool.query(s, p);
       const r = await tuneTimescale(q, PROFILES.klein);
-      assert.deepEqual(r.changed.sort(), ['chunk_interval', 'compress_after', 'compress_schedule']);
+      assert.deepEqual(r.changed.sort(), ['auto_sparse_indexes', 'chunk_interval', 'compress_after', 'compress_schedule']);
       const again = await tuneTimescale(q, PROFILES.klein);
       assert.deepEqual(again.changed, [], 'idempotent');
       const j = (await pool.query(`SELECT extract(epoch FROM schedule_interval)::bigint AS s, (config->>'compress_after')::interval AS a
