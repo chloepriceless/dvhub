@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { isRetryableWriteError } from '../runtime-performance.js';
 
 const src = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const von = src.indexOf('async function telemetrySafeWrite(');
@@ -43,4 +44,16 @@ test('server.js reiht Steuerbefehle als TELEMETRY_QUEUED ein und wartet beim Bee
   const drain = src.indexOf("safeAsync('telemetryBuffers.drain'");
   assert.ok(drain > src.indexOf("safeAsync('mqttHub.close'"), 'erst nach MQTT, sonst kämen noch Werte dazu');
   assert.ok(drain > 0 && drain < src.indexOf("safeSync('telemetryStore.close'"), 'vor dem Schließen der Datenbank');
+});
+
+test('server.js meldet dem Puffer, ob ein Paket gespeichert ist (Störung: false, ungültige Daten: erledigt)', async () => {
+  const body = src.match(/async function writeTelemetryBatch\(rows\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(body);
+  assert.match(src, /writeSamples: \(rows\) => writeTelemetryBatch\(rows\)/);
+  const mach = (store, safe) => new Function('telemetrySafeWrite', 'telemetryStore', 'isRetryableWriteError', `${body}; return writeTelemetryBatch;`)(
+    safe || (async (action) => { try { return await action(); } catch { return null; } }), store, isRetryableWriteError);
+  assert.equal(await mach({ writeSamples: async () => undefined })([]), true);
+  assert.equal(await mach({ writeSamples: async () => { throw Object.assign(new Error('weg'), { code: '57P01' }); } })([]), false);
+  assert.equal(await mach({ writeSamples: async () => { throw Object.assign(new Error('ungültig'), { code: '22P02' }); } })([]), true);
+  assert.equal(await mach(null, async () => null)([]), false, 'kein Store (Start, Neuaufbau): später noch einmal');
 });

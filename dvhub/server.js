@@ -28,7 +28,8 @@ import {
 import { computeManagedLoad, DEFAULT_FRESHNESS_SECONDS, DEFAULT_HOME_GEOFENCE } from './managed-load.js';
 import {
   createControlEventBuffer,
-  createTelemetryWriteBuffer
+  createTelemetryWriteBuffer,
+  isRetryableWriteError
 } from './runtime-performance.js';
 import { createRuntimeCommandRequest, validateRuntimeCommand } from './runtime-commands.js';
 import {
@@ -1256,6 +1257,22 @@ async function telemetrySafeWrite(action, { updateRollup = false, updateCleanup 
     alarmTelemetryDownIfNeeded('write_failed');
     return null;
   }
+}
+
+/** Ein Paket speichern. false = nicht gespeichert, der Puffer versucht es später noch einmal. */
+async function writeTelemetryBatch(rows) {
+  let done = false;
+  await telemetrySafeWrite(async () => {
+    try {
+      const result = await telemetryStore.writeSamples(rows);
+      done = true;
+      return result;
+    } catch (error) {
+      done = !isRetryableWriteError(error); // ungültige Daten: melden (telemetrySafeWrite), aber nicht wiederholen
+      throw error;
+    }
+  });
+  return done;
 }
 
 const ENERGY_PATH = path.join(DATA_DIR || __dirname, 'energy_state.json');
@@ -2730,7 +2747,7 @@ const telemetryReady = (async () => {
     // telemetry.writeBatchSec = 0 schreibt wie früher sofort.
     batchMs: telemetryBatchMs(),
     buildSamples: (snapshot) => buildLiveTelemetrySamples(snapshot),
-    writeSamples: (rows) => telemetrySafeWrite(() => telemetryStore.writeSamples(rows))
+    writeSamples: (rows) => writeTelemetryBatch(rows)
   }) : null;
   // MQTT-Kacheln und TeslaMate in dasselbe Paket (family-tiles.js, teslamate.js).
   if (liveTelemetryBuffer) ctx.enqueueTelemetry = (rows) => liveTelemetryBuffer.enqueue(rows);

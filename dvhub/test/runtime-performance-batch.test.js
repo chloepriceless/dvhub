@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as perf from '../runtime-performance.js';
 import { createControlEventBuffer, createTelemetryWriteBuffer } from '../runtime-performance.js';
 
 function rig(batchMs, extra = {}) {
@@ -109,7 +110,7 @@ test('drain() schreibt alles und wartet, bis es gespeichert ist', async () => {
 
 test('drain() wartet auch auf einen schon laufenden Schreibvorgang und scheitert nicht an Fehlern', async () => {
   const laufend = [];
-  const r = rig(0, { writeSamples: () => new Promise((ok, fehler) => laufend.push({ ok, fehler })) });
+  const r = rig(0, { writeSamples: (rows) => new Promise((ok, fehler) => laufend.push({ rows, ok, fehler })) });
   r.tick(1);
   r.tick(2);
   let zu = false;
@@ -118,7 +119,63 @@ test('drain() wartet auch auf einen schon laufenden Schreibvorgang und scheitert
   await new Promise((ok) => setImmediate(ok));
   assert.equal(zu, false);
   laufend[1].ok();
+  for (let i = 0; i < 5; i++) await new Promise((ok) => setImmediate(ok));
+  assert.equal(laufend.length, 3, 'Gescheitertes kommt beim Beenden noch einmal');
+  assert.equal(laufend[2].rows, laufend[0].rows);
+  assert.equal(zu, false, 'auch darauf wird gewartet');
+  laufend[2].ok();
   await warten;
+});
+
+const gleich = () => new Promise((ok) => setImmediate(ok));
+
+for (const [art, fehler] of [['Fehler', () => Promise.reject(new Error('DB weg'))], ['false', () => false]]) {
+  test(`Speichern gescheitert (${art}): dasselbe Paket kommt nach der Störung noch einmal, in der richtigen Reihenfolge`, async () => {
+    let weg = true;
+    const versuche = []; const gespeichert = [];
+    const r = rig(0, { retryMs: 30_000, writeSamples: (rows) => { versuche.push(rows); if (weg) return fehler(); gespeichert.push(rows); return true; } });
+    r.tick(1); await gleich();
+    r.tick(2); await gleich();
+    assert.equal(r.buf.failedRows(), 2);
+    assert.equal(versuche.length, 2, 'vor Ablauf der Wartezeit kein neuer Versuch');
+    weg = false;
+    r.advance(30_000);
+    r.buf.flush(); await gleich(); await gleich();
+    assert.deepEqual(gespeichert.flat().map((x) => x.value), [1, 2]);
+    assert.equal(gespeichert[0], versuche[0], 'unverändert dasselbe Paket');
+    assert.equal(r.buf.failedRows(), 0);
+    r.advance(60_000); r.buf.flush(); await gleich();
+    assert.equal(gespeichert.length, 2, 'Gespeichertes kommt nicht noch einmal');
+  });
+}
+
+test('Datenbank lange weg: nur ein Versuch je Wartezeit, der RAM bleibt begrenzt, neue Werte bleiben', async () => {
+  let weg = true; let n = 0; const gespeichert = [];
+  const r = rig(0, { maxQueuedRows: 5, retryMs: 30_000, writeSamples: (rows) => { n += 1; if (weg) throw new Error('DB weg'); gespeichert.push(...rows); } });
+  for (let i = 0; i < 20; i++) { r.tick(i); await gleich(); }
+  assert.ok(r.buf.failedRows() <= 5, String(r.buf.failedRows()));
+  assert.ok(n >= 20 && n <= 24, `${n} Versuche für 20 Pakete in 100 s`);
+  weg = false;
+  await r.buf.drain();
+  assert.deepEqual(gespeichert.map((x) => x.value), [15, 16, 17, 18, 19]);
+});
+
+test('drain() versucht Gescheitertes noch einmal und endet auch, wenn die Datenbank weg bleibt', async () => {
+  let weg = true; const gespeichert = [];
+  const mach = () => rig(0, { writeSamples: (rows) => { if (weg) throw new Error('DB weg'); gespeichert.push(...rows); } });
+  const a = mach(); a.tick(1); await gleich();
+  weg = false; await a.buf.drain();
+  assert.deepEqual(gespeichert.map((x) => x.value), [1]);
+  weg = true;
+  const b = mach(); b.tick(2); await b.buf.drain();
+  assert.equal(b.buf.failedRows(), 1);
+  assert.equal(b.buf.hasPending(), true);
+});
+
+test('Ungültige Daten werden nicht endlos wiederholt, Störungen schon', () => {
+  for (const code of ['22P02', '22003', '23502']) assert.equal(perf.isRetryableWriteError({ code }), false, code);
+  for (const code of ['08006', '57P01', '53100', '53200', '42P01', 'ECONNREFUSED', undefined]) assert.equal(perf.isRetryableWriteError({ code }), true, String(code));
+  assert.equal(perf.isRetryableWriteError(null), true);
 });
 
 function regelRig(batchMs, extra = {}) {

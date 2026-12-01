@@ -51,6 +51,14 @@ export function createSerialTaskRunner({ task, queueWhileRunning = true }) {
   };
 }
 
+/**
+ * Lohnt ein neuer Versuch? Ja bei allem, was vorbeigeht (Datenbank weg, Neustart, Platte voll). Nein bei ungültigen
+ * Daten (SQLSTATE 22…/23…): Die scheitern jedes Mal gleich und blockierten sonst alle Pakete dahinter.
+ */
+export function isRetryableWriteError(error) {
+  return !/^2[23]/.test(String(error?.code ?? ''));
+}
+
 // batchMs (2026-10-01, SD-Karte): die 5-s-Zeilen werden im RAM gesammelt und
 // nur alle batchMs als EIN Block geschrieben — volle Auflösung, aber ein
 // Schreibvorgang pro Minute statt zwölf. force (Beenden) schreibt sofort.
@@ -60,6 +68,7 @@ export function createTelemetryWriteBuffer({
   flushIntervalMs = 5000,
   batchMs = 0,
   maxQueuedRows = 20000,
+  retryMs = 30_000,
   now: nowArg = null,
   monoNow: monoNowArg = null,
   buildSamples,
@@ -107,9 +116,52 @@ export function createTelemetryWriteBuffer({
 
   // Laufende Schreibvorgänge merken: drain() wartet beim Beenden darauf.
   const pendingWrites = new Set();
-  function run(rows) {
-    const p = Promise.resolve(writeSamples(rows)).catch(() => {}).finally(() => pendingWrites.delete(p));
+  function track(promise) {
+    const p = promise.finally(() => pendingWrites.delete(p));
     pendingWrites.add(p);
+  }
+
+  /** @returns {Promise<boolean>} false = nicht gespeichert (Fehler oder writeSamples liefert false) */
+  async function attempt(rows) {
+    try { return (await writeSamples(rows)) !== false; } catch { return false; }
+  }
+
+  // Nicht gespeicherte Pakete bleiben unverändert im RAM und kommen später noch einmal (mit 5-min-Paketen fehlten
+  // sonst nach einer kurzen Störung bis zu 5 Minuten, auch in der Energie). Doppelt gezählt wird dabei nichts, auch
+  // wenn nur die Antwort auf das COMMIT verloren ging: writeSamples zählt Energie nur für neu eingefügte Zeilen.
+  // Begrenzt auf maxQueuedRows, dann fallen die ältesten Pakete weg.
+  let failed = [];
+  let lastRetryAt = null;
+  let retrying = false;
+  const failedRows = () => failed.reduce((n, rows) => n + rows.length, 0);
+
+  function run(rows) {
+    track(attempt(rows).then((ok) => {
+      if (ok) return;
+      if (!failed.length) lastRetryAt = Number(mono());
+      failed.push(rows);
+      while (failed.length > 1 && failedRows() > maxQueuedRows) failed.shift();
+    }));
+  }
+
+  async function retryAll() {
+    retrying = true;
+    try {
+      while (failed.length) {
+        const rows = failed[0];
+        lastRetryAt = Number(mono());
+        if (!(await attempt(rows))) return;
+        failed = failed.filter((other) => other !== rows);
+      }
+    } finally {
+      retrying = false;
+    }
+  }
+
+  function retryFailed(force = false) {
+    if (!failed.length || retrying) return;
+    if (!force && Number(mono()) - lastRetryAt < retryMs) return;
+    track(retryAll());
   }
 
   /**
@@ -131,6 +183,7 @@ export function createTelemetryWriteBuffer({
   }
 
   function flush({ force = false } = {}) {
+    retryFailed();
     // Auch ohne neue Live-Werte (Gerät aus) schreiben, was andere Quellen eingereiht haben.
     if (!pendingSnapshot) { writeQueued(force); return false; }
     const currentNow = Number(mono());
@@ -181,11 +234,16 @@ export function createTelemetryWriteBuffer({
     async drain() {
       flush({ force: true });
       while (pendingWrites.size) await Promise.all([...pendingWrites]);
+      // Noch ein Versuch für alles, was nicht gespeichert ist. Danach endet drain(), auch wenn die Datenbank weg ist.
+      retryFailed(true);
+      while (pendingWrites.size) await Promise.all([...pendingWrites]);
     },
     hasPending() {
-      return Boolean(pendingSnapshot) || queue.length > 0;
+      return Boolean(pendingSnapshot) || queue.length > 0 || failed.length > 0;
     },
-    queuedRows: () => queue.length
+    queuedRows: () => queue.length,
+    /** Zeilen, die nach einem Fehler auf den nächsten Versuch warten. */
+    failedRows
   };
 }
 
