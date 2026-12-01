@@ -129,17 +129,21 @@ export function createTelemetryWriteBuffer({
   // Nicht gespeicherte Pakete bleiben unverändert im RAM und kommen später noch einmal (mit 5-min-Paketen fehlten
   // sonst nach einer kurzen Störung bis zu 5 Minuten, auch in der Energie). Doppelt gezählt wird dabei nichts, auch
   // wenn nur die Antwort auf das COMMIT verloren ging: writeSamples zählt Energie nur für neu eingefügte Zeilen.
-  // Begrenzt auf maxQueuedRows, dann fallen die ältesten Pakete weg.
+  // Begrenzt auf maxQueuedRows, dann fallen die ältesten Pakete weg. Die Reihenfolge richtet sich nach dem ersten
+  // Versuch (nr), nicht danach, welcher zuerst scheitert: Schreibvorgänge können sich überlappen.
   let failed = [];
+  let lastNr = 0;
   let lastRetryAt = null;
   let retrying = false;
-  const failedRows = () => failed.reduce((n, rows) => n + rows.length, 0);
+  const failedRows = () => failed.reduce((n, job) => n + job.rows.length, 0);
 
   function run(rows) {
+    const job = { nr: lastNr += 1, rows };
     track(attempt(rows).then((ok) => {
       if (ok) return;
       if (!failed.length) lastRetryAt = Number(mono());
-      failed.push(rows);
+      failed.push(job);
+      failed.sort((a, b) => a.nr - b.nr);
       while (failed.length > 1 && failedRows() > maxQueuedRows) failed.shift();
     }));
   }
@@ -148,10 +152,10 @@ export function createTelemetryWriteBuffer({
     retrying = true;
     try {
       while (failed.length) {
-        const rows = failed[0];
+        const job = failed[0];
         lastRetryAt = Number(mono());
-        if (!(await attempt(rows))) return;
-        failed = failed.filter((other) => other !== rows);
+        if (!(await attempt(job.rows))) return;
+        failed = failed.filter((other) => other !== job);
       }
     } finally {
       retrying = false;

@@ -160,6 +160,32 @@ test('Datenbank lange weg: nur ein Versuch je Wartezeit, der RAM bleibt begrenzt
   assert.deepEqual(gespeichert.map((x) => x.value), [15, 16, 17, 18, 19]);
 });
 
+test('Überlappende Pakete scheitern in anderer Reihenfolge: Voll fällt das ältere weg, nicht das neuere (Codex 0cdd7183)', async () => {
+  const laufend = []; const gespeichert = [];
+  let weg = true;
+  const r = rig(0, { maxQueuedRows: 5, writeSamples: (rows) => (weg ? new Promise((ok) => laufend.push(() => ok(false))) : gespeichert.push(...rows)) });
+  r.buf.enqueue([1, 2, 3].map((value) => ({ value })));
+  r.buf.enqueue([4, 5, 6].map((value) => ({ value })));
+  laufend[1](); await gleich(); // das neuere scheitert zuerst
+  laufend[0](); await gleich();
+  weg = false;
+  await r.buf.drain();
+  assert.deepEqual(gespeichert.map((x) => x.value), [4, 5, 6]);
+});
+
+test('Passen beide gescheiterten Pakete ins RAM, kommt das ältere zuerst dran', async () => {
+  const laufend = []; const gespeichert = [];
+  let weg = true;
+  const r = rig(0, { writeSamples: (rows) => (weg ? new Promise((ok) => laufend.push(() => ok(false))) : gespeichert.push(...rows)) });
+  r.buf.enqueue([{ value: 1 }]);
+  r.buf.enqueue([{ value: 2 }]);
+  laufend[1](); await gleich();
+  laufend[0](); await gleich();
+  weg = false;
+  await r.buf.drain();
+  assert.deepEqual(gespeichert.map((x) => x.value), [1, 2]);
+});
+
 test('drain() versucht Gescheitertes noch einmal und endet auch, wenn die Datenbank weg bleibt', async () => {
   let weg = true; const gespeichert = [];
   const mach = () => rig(0, { writeSamples: (rows) => { if (weg) throw new Error('DB weg'); gespeichert.push(...rows); } });
