@@ -73,7 +73,7 @@ services:
               # Schreibarm (SD-Karte/eMMC, wie pg-write-tuning.sh nativ).
               "-c", "synchronous_commit=off",
               "-c", "wal_writer_delay=1s",
-              "-c", "checkpoint_timeout=15min",
+              "-c", "checkpoint_timeout=30min",
               "-c", "wal_compression=on"]
     volumes:
       - dvhub-db:/var/lib/postgresql/data

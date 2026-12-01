@@ -70,7 +70,7 @@ export const TIER_15M_TABLE = 'timeseries_samples_15m';
 export const TIER_STATE_ID = 'tiers';
 // Quelle: alles feiner als eine Viertelstunde (5-s-Live, 1-min-, 5-min-Reihen).
 export const TIER_SOURCE_MAX_RES_S = 900;
-// Verdichtet wird bis „jetzt − 30 min“ (Live-Werte kommen gebündelt je Minute).
+// Verdichtet wird bis „jetzt − 30 min“ (Live-Werte kommen gebündelt, spätestens alle 10 min).
 export const TIER_LAG_MS = 30 * 60_000;
 // writeSamples prüft nur Feinwerte, die älter als 15 min sind, auf „dirty“
 // (15 min Abstand zur Lag-Grenze fangen Uhr-Unterschiede ab).
@@ -122,6 +122,7 @@ export function tierRowValue(row, seriesKey = row?.series_key) {
 }
 
 // ── Verdichten ──────────────────────────────────────────────────────────────
+const TIER_KEY_COLUMNS = new Set(['series_key', 'scope', 'source', 'bucket_ts']);
 const TIER_COLUMNS = 'series_key, scope, source, bucket_ts, n, n_num, value_sum, covered_s, res_min, value_avg, value_min, value_max, value_first, value_last, value_text, unit';
 
 /**
@@ -131,27 +132,37 @@ const TIER_COLUMNS = 'series_key, scope, source, bucket_ts, n, n_num, value_sum,
  */
 export function tierAggregateSql(table, seconds, { scopeFilter = false } = {}) {
   const res = 'GREATEST(resolution_seconds, 1)';
+  // Schon vorhandene Eimer, die gleich sind oder mehr Proben haben, gar nicht erst einfügen: Auch ein ON CONFLICT, dessen WHERE nicht zutrifft, sperrt
+  // die Zeile und schreibt damit. Beim Nachziehen einer Viertelstunde ändert sich meist nur EINE Reihe, nicht alle.
+  const values = TIER_COLUMNS.split(', ').filter((c) => !TIER_KEY_COLUMNS.has(c));
   return `
     INSERT INTO ${table} AS t (${TIER_COLUMNS})
+    SELECT ${TIER_COLUMNS.split(', ').map((c) => `a.${c}`).join(', ')}
+      FROM (
     SELECT series_key, scope, source,
            date_bin(interval '${seconds} seconds', ts_utc, ${ORIGIN}) AS bucket_ts,
-           count(*)::int,
-           count(value_num)::int,
-           sum(value_num),
-           sum(${res}) FILTER (WHERE value_num IS NOT NULL)::float8,
-           min(${res}),
-           sum(value_num * ${res}) / NULLIF(sum(${res}) FILTER (WHERE value_num IS NOT NULL), 0),
-           min(value_num), max(value_num),
-           (array_agg(value_num ORDER BY ts_utc ASC, resolution_seconds ASC) FILTER (WHERE value_num IS NOT NULL))[1],
-           (array_agg(value_num ORDER BY ts_utc DESC, resolution_seconds ASC) FILTER (WHERE value_num IS NOT NULL))[1],
-           (array_agg(value_text ORDER BY ts_utc DESC, resolution_seconds ASC) FILTER (WHERE value_text IS NOT NULL))[1],
-           (array_agg(unit ORDER BY ts_utc DESC) FILTER (WHERE unit IS NOT NULL))[1]
+           count(*)::int AS n,
+           count(value_num)::int AS n_num,
+           sum(value_num) AS value_sum,
+           sum(${res}) FILTER (WHERE value_num IS NOT NULL)::float8 AS covered_s,
+           min(${res}) AS res_min,
+           sum(value_num * ${res}) / NULLIF(sum(${res}) FILTER (WHERE value_num IS NOT NULL), 0) AS value_avg,
+           min(value_num) AS value_min, max(value_num) AS value_max,
+           (array_agg(value_num ORDER BY ts_utc ASC, resolution_seconds ASC) FILTER (WHERE value_num IS NOT NULL))[1] AS value_first,
+           (array_agg(value_num ORDER BY ts_utc DESC, resolution_seconds ASC) FILTER (WHERE value_num IS NOT NULL))[1] AS value_last,
+           (array_agg(value_text ORDER BY ts_utc DESC, resolution_seconds ASC) FILTER (WHERE value_text IS NOT NULL))[1] AS value_text,
+           (array_agg(unit ORDER BY ts_utc DESC) FILTER (WHERE unit IS NOT NULL))[1] AS unit
       FROM timeseries_samples
      WHERE ts_utc >= $1 AND ts_utc < $2
        AND resolution_seconds < ${TIER_SOURCE_MAX_RES_S}
        AND quality <> 'invalid'
        AND (value_num IS NOT NULL OR value_text IS NOT NULL)${scopeFilter ? '\n       AND scope = ANY($3::text[])' : ''}
-     GROUP BY 1, 2, 3, 4
+     GROUP BY 1, 2, 3, 4) a
+     WHERE NOT EXISTS (
+       SELECT 1 FROM ${table} x
+        WHERE x.series_key = a.series_key AND x.scope = a.scope AND x.source = a.source AND x.bucket_ts = a.bucket_ts
+          AND x.bucket_ts >= $1::timestamptz AND x.bucket_ts < $2::timestamptz
+          AND (x.n > a.n OR (${values.map((c) => `x.${c} IS NOT DISTINCT FROM a.${c}`).join(' AND ')})))
     ON CONFLICT (series_key, scope, source, bucket_ts) DO UPDATE SET
       n = EXCLUDED.n, n_num = EXCLUDED.n_num, value_sum = EXCLUDED.value_sum, covered_s = EXCLUDED.covered_s, res_min = EXCLUDED.res_min,
       value_avg = EXCLUDED.value_avg, value_min = EXCLUDED.value_min, value_max = EXCLUDED.value_max,

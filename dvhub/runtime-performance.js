@@ -73,17 +73,53 @@ export function createTelemetryWriteBuffer({
   let lastFlushedAt = null;
   let queue = [];
   let lastWriteAt = null;
+  let lastQuarter = null;
   let roundingCarryS = 0;
 
   function writeQueued(force) {
     if (!queue.length) return;
     const t = Number(mono());
-    if (!force && batchMs > 0 && lastWriteAt != null && (t - lastWriteAt) < batchMs) return;
+    // Neue Viertelstunde (Systemzeit): die vorige sofort vollständig speichern. Sonst läse jemand kurz danach eine
+    // halbe Viertelstunde (Prognose, Peak Shaving, Historie).
+    const quarter = Math.floor(Number(now()) / 900_000);
+    const quarterDone = lastQuarter !== null && quarter !== lastQuarter;
+    lastQuarter = quarter;
+    if (!force && !quarterDone && batchMs > 0 && lastWriteAt != null && (t - lastWriteAt) < batchMs) return;
     if (lastWriteAt == null && !force && batchMs > 0) { lastWriteAt = t; return; }
+    writeNow(t);
+  }
+
+  function writeNow(t = Number(mono())) {
     const rows = queue;
     queue = [];
     lastWriteAt = t;
-    writeSamples(rows);
+    if (rows.length) run(rows);
+  }
+
+  // Puffer voll: sofort schreiben statt verwerfen. Nur wenn schon zwei Pakete hängen (Datenbank antwortet nicht),
+  // fallen die ältesten Werte weg, sonst liefe der Speicher voll.
+  function push(rows) {
+    queue.push(...rows);
+    if (queue.length < maxQueuedRows) return;
+    if (pendingWrites.size < 2) writeNow();
+    else if (queue.length > maxQueuedRows) queue = queue.slice(queue.length - maxQueuedRows);
+  }
+
+  // Laufende Schreibvorgänge merken: drain() wartet beim Beenden darauf.
+  const pendingWrites = new Set();
+  function run(rows) {
+    const p = Promise.resolve(writeSamples(rows)).catch(() => {}).finally(() => pendingWrites.delete(p));
+    pendingWrites.add(p);
+  }
+
+  /**
+   * Einzelne Messwerte anderer Quellen (MQTT-Kacheln, TeslaMate) mit in das nächste Paket legen, statt jeden für sich
+   * zu speichern: Jeder eigene Commit schreibt Protokoll und Dateisystem auf die Platte. Ohne Sammeln sofort.
+   */
+  function enqueue(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    if (!(batchMs > 0)) { run(rows); return; }
+    push(rows);
   }
 
   function capture(snapshot) {
@@ -95,7 +131,8 @@ export function createTelemetryWriteBuffer({
   }
 
   function flush({ force = false } = {}) {
-    if (!pendingSnapshot) { if (force) writeQueued(true); return false; }
+    // Auch ohne neue Live-Werte (Gerät aus) schreiben, was andere Quellen eingereiht haben.
+    if (!pendingSnapshot) { writeQueued(force); return false; }
     const currentNow = Number(mono());
     if (!force && lastFlushedAt != null && (currentNow - lastFlushedAt) < flushIntervalMs) {
       return false;
@@ -125,10 +162,9 @@ export function createTelemetryWriteBuffer({
     });
     if (Array.isArray(rows) && rows.length) {
       if (batchMs > 0) {
-        queue.push(...rows);
-        if (queue.length > maxQueuedRows) queue = queue.slice(queue.length - maxQueuedRows);
+        push(rows);
       } else {
-        writeSamples(rows);
+        run(rows);
       }
     }
     pendingSnapshot = null;
@@ -140,9 +176,56 @@ export function createTelemetryWriteBuffer({
   return {
     capture,
     flush,
+    enqueue,
+    /** Alles schreiben und warten, bis es gespeichert ist (Beenden). */
+    async drain() {
+      flush({ force: true });
+      while (pendingWrites.size) await Promise.all([...pendingWrites]);
+    },
     hasPending() {
       return Boolean(pendingSnapshot) || queue.length > 0;
     },
     queuedRows: () => queue.length
+  };
+}
+
+/**
+ * Steuerbefehle fürs Protokoll (event_type control_write, alle paar Sekunden einer) sammeln und gebündelt speichern.
+ * Alle anderen Ereignisse gehen sofort durch: Sie sind selten, und sie zählen bei einer Störung am meisten.
+ * @param {{ batchMs: number, writeEvents: (events: object[]) => any, maxQueued?: number, now?: () => number, monoNow?: () => number }} o
+ */
+export function createControlEventBuffer({ batchMs, writeEvents, maxQueued = 5000, now: nowArg = null, monoNow: monoNowArg = null }) {
+  const now = nowArg || (() => Date.now());
+  const mono = pickMonoNow(monoNowArg, nowArg);
+  let queue = [];
+  let firstAt = null;
+  const pending = new Set();
+
+  function flush({ force = false } = {}) {
+    if (!queue.length) return;
+    if (!force && Number(mono()) - firstAt < batchMs) return;
+    const events = queue;
+    queue = [];
+    firstAt = null;
+    const p = Promise.resolve(writeEvents(events)).catch(() => {}).finally(() => pending.delete(p));
+    pending.add(p);
+  }
+
+  return {
+    /** @returns {boolean} true = eingereiht, false = der Aufrufer speichert selbst (sofort) */
+    add(event) {
+      if (!(batchMs > 0) || event?.eventType !== 'control_write') return false;
+      if (firstAt === null) firstAt = Number(mono());
+      // Zeitpunkt jetzt festhalten: Ohne ts gälte sonst die Zeit des späteren Schreibens.
+      queue.push({ ...event, ts: toIso(event.ts ?? now()) });
+      if (queue.length >= maxQueued) flush({ force: true });
+      return true;
+    },
+    flush,
+    async drain() {
+      flush({ force: true });
+      while (pending.size) await Promise.all([...pending]);
+    },
+    queued: () => queue.length
   };
 }

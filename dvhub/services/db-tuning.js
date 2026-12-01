@@ -9,7 +9,7 @@
 //
 // Zwei Gruppen:
 //   schreibarm (für jede Box, per Reload sofort wirksam)
-//     synchronous_commit=off, wal_writer_delay=1s, checkpoint_timeout=15min,
+//     synchronous_commit=off, wal_writer_delay=1s, checkpoint_timeout=30min,
 //     wal_compression=on, min_wal_size=64MB — siehe pg-write-tuning.sh
 //     (nativ dieselben Werte).
 //   Speicher nach RAM-Profil
@@ -29,7 +29,7 @@ const MB = 1024 * 1024;
 export const WRITE_SETTINGS = Object.freeze({
   synchronous_commit: 'off',
   wal_writer_delay: '1s',
-  checkpoint_timeout: '15min',
+  checkpoint_timeout: '30min',
   wal_compression: 'on',
   // timescaledb-tune setzt 512MB — so viel Schreibpuffer (pg_wal) hält
   // PostgreSQL dann dauerhaft vor, auch wenn kaum geschrieben wird (A7S

@@ -60,8 +60,10 @@ export function createFamilyMqttTiles(hub, ctx) {
         // boot-window no-op is expected and acceptable (D-12).
         const store = ctx && ctx.telemetryStore;
         if (!store || typeof store.writeSamples !== 'function') return;
+        // Mit in das nächste Paket der Live-Werte (RAM), sonst eigener Commit je Nachricht (.60: alle 5 s einer).
+        const save = (rows) => (typeof ctx.enqueueTelemetry === 'function' ? ctx.enqueueTelemetry(rows) : store.writeSamples(rows));
         Promise.resolve()
-          .then(() => store.writeSamples([{
+          .then(() => save([{
             seriesKey: 'mqtt_tile_' + tile.id,
             scope: 'live',
             source: 'mqtt',

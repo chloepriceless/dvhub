@@ -134,6 +134,79 @@ describe('PG-Store: Messwerte als Paket', () => {
   });
 });
 
+describe('PG-Store: Unverändertes wird nicht noch einmal geschrieben', () => {
+  const alt = (key, value = 1) => ({ ...row(key, '2026-09-23T14:00:00Z', value), scope: 'history', source: 'vrm_import', quality: 'backfilled', resolutionSeconds: 300 });
+  const checks = (pool) => pool.sql.filter((q) => /WITH ORDINALITY/.test(q.text));
+  const mitGleichen = (gleich, { fehler = false } = {}) => {
+    const pool = fakePool();
+    const { connect } = pool;
+    pool.connect = async () => {
+      const c = await connect();
+      return { ...c, query: async (text, params) => {
+        const res = await c.query(text, params);
+        if (!/WITH ORDINALITY/.test(text)) return res;
+        if (fehler) throw new Error('kaputt');
+        return { rows: gleich(params).map((i) => ({ i: String(i) })) };
+      } };
+    };
+    return pool;
+  };
+
+  test('gleiche alte Werte fallen weg, geänderte bleiben, Nachzügler nur für die geänderten', async () => {
+    const pool = mitGleichen(([keys]) => keys.map((k, i) => (k === 'a' ? i + 1 : 0)).filter(Boolean));
+    await createTelemetryStorePg(pool).writeSamples([alt('a'), alt('b', 5), alt('a', 1)]);
+    assert.equal(checks(pool).length, 1);
+    assert.deepEqual(sampleInserts(pool)[0].params[0], ['b']);
+    const dirty = pool.sql.filter((q) => /INSERT INTO telemetry_tier_dirty/.test(q.text));
+    assert.equal(dirty.length, 1);
+    assert.equal(dirty[0].params[0].length, 1, 'nur der geänderte Wert zählt als Nachzügler');
+  });
+
+  test('alles gleich: kein Schreiben, kein Nachzügler', async () => {
+    const pool = mitGleichen(([keys]) => keys.map((_, i) => i + 1));
+    await createTelemetryStorePg(pool).writeSamples([alt('a'), alt('b')]);
+    assert.equal(sampleInserts(pool).length, 0);
+    assert.ok(!pool.sql.some((q) => /telemetry_tier_dirty/.test(q.text)));
+    assert.equal(pool.sql.at(-1).text, 'COMMIT');
+  });
+
+  test('Live-Werte lösen keine Prüfabfrage aus', async () => {
+    const pool = mitGleichen(() => [1]);
+    const jetzt = Date.now();
+    await createTelemetryStorePg(pool).writeSamples([row('a', new Date(jetzt - 10 * 60_000).toISOString()), row('a', new Date(jetzt).toISOString())]);
+    assert.equal(checks(pool).length, 0);
+    assert.equal(sampleInserts(pool)[0].params[0].length, 2);
+  });
+
+  test('scheitert die Prüfung, wird alles geschrieben wie früher', async () => {
+    const pool = mitGleichen(() => [], { fehler: true });
+    await createTelemetryStorePg(pool).writeSamples([alt('a'), alt('b')]);
+    assert.deepEqual(sampleInserts(pool)[0].params[0], ['a', 'b']);
+    const texte = pool.sql.map((q) => q.text);
+    assert.ok(texte.indexOf('ROLLBACK TO SAVEPOINT dvhub_unchanged') < texte.findIndex((x) => /INSERT INTO timeseries_samples/.test(x)));
+    assert.equal(texte.at(-1), 'COMMIT');
+  });
+});
+
+describe('PG-Store: gesammelte Steuerbefehle', () => {
+  test('eine Abfrage für alle, Werte und Zeitpunkte wie einzeln', async () => {
+    const pool = fakePool();
+    const store = createTelemetryStorePg(pool);
+    await store.writeControlEvents([
+      { eventType: 'control_write', target: 'gridSetpointW', valueNum: -40, reason: 'r', ts: '2026-12-01T00:00:00Z', meta: { a: 1 } },
+      { eventType: 'control_write', source: 'eos', valueText: 'x', ts: '2026-12-01T00:00:05Z', actor_ip: 'ip' }
+    ]);
+    await store.writeControlEvents([]);
+    const q = pool.sql.filter((x) => /INSERT INTO control_events/.test(x.text));
+    assert.equal(q.length, 1);
+    assert.deepEqual(q[0].params, [
+      ['control_write', 'control_write'], ['gridSetpointW', null], [-40, null], [null, 'x'], ['r', null],
+      ['runtime', 'eos'], ['2026-12-01T00:00:00.000Z', '2026-12-01T00:00:05.000Z'], ['{"a":1}', null],
+      [null, 'ip'], [null, null], [null, null]
+    ]);
+  });
+});
+
 describe('PG-Store: Prüfwerte der vorberechneten Historie', () => {
   const fpQueries = (pool) => pool.sql.filter((q) => /width_bucket/.test(q.text));
   const boundaries = ['2026-06-30T22:00:00.000Z', '2026-07-31T22:00:00.000Z', '2026-08-31T22:00:00.000Z'];

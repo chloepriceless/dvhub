@@ -237,8 +237,10 @@ export function createTeslamateSubscriber(hub, ctx) {
     // Nothing meaningful to write (e.g. empty string) -- skip.
     if (num == null && text == null) return;
 
+    // Mit in das nächste Paket der Live-Werte (RAM), sonst eigener Commit je Nachricht.
+    const save = (rows) => (typeof ctx?.enqueueTelemetry === 'function' ? ctx.enqueueTelemetry(rows) : store.writeSamples(rows));
     Promise.resolve()
-      .then(() => store.writeSamples([{
+      .then(() => save([{
         seriesKey: seriesKeyFor(cacheKey),
         scope: 'live',
         source: 'teslamate',

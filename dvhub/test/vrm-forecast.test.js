@@ -140,3 +140,42 @@ test('spam-gate: configured VRM with empty table logs vrm_forecast_read_empty ON
   assert.equal(emptyLogs.length, 1, 'back-to-back empty reads log exactly once (throttled)');
   assert.ok(emptyLogs[0].payload.throttleMs > 0, 'payload documents the throttle');
 });
+
+// --- Schreiblast (01.12.2026): /api/forecast liest alle paar Sekunden ---
+
+test('Schreiblast: Unverändertes wird nicht noch einmal gespiegelt, nur der geänderte Wert', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T08:00:00Z') });
+  const dbRows = ['10:00', '10:15', '10:30'].map((h, i) => ({ ts_utc: `2026-12-01T${h}:00Z`, value_w: 1000 + i }));
+  const ctx = makeCtx({ dbRows });
+  const store = makeStoreSpy();
+  const vrm = createVrmForecast(ctx, { store });
+  for (let i = 0; i < 100; i++) assert.equal((await vrm.readPvForecast()).length, 3);
+  assert.deepEqual(store.calls.map((c) => c.length), [3], '100 Lesungen, ein Schreibvorgang');
+  dbRows[1].value_w = 1500;
+  await vrm.readPvForecast();
+  assert.deepEqual(store.calls[1].map((r) => [r.ts_utc, r.power_w]), [['2026-12-01T10:15:00.000Z', 1500]]);
+  dbRows.push({ ts_utc: '2026-12-01T10:45:00Z', value_w: 7 });
+  await vrm.readPvForecast();
+  assert.deepEqual(store.calls[2].map((r) => r.power_w), [7], 'neuer Zeitpunkt kommt dazu');
+  t.mock.timers.setTime(Date.parse('2026-12-01T09:01:00Z'));
+  await vrm.readPvForecast();
+  assert.equal(store.calls.length, 4);
+  assert.equal(store.calls[3].length, 4, 'nach einer Stunde einmal alles auffrischen (fetched_at)');
+  t.mock.timers.setTime(Date.parse('2026-12-01T05:00:00Z'));
+  await vrm.readPvForecast();
+  assert.equal(store.calls.length, 5, 'Uhr zurückgestellt: lieber einmal mehr schreiben');
+});
+
+test('Schreiblast: nach einem Schreibfehler versucht die nächste Lesung alles noch einmal', async () => {
+  const ctx = makeCtx({ dbRows: [{ ts_utc: '2099-05-21T10:00:00Z', value_w: 1200 }] });
+  let kaputt = true;
+  const calls = [];
+  const store = { writePvForecasts: async (rows) => { calls.push(rows.length); if (kaputt) throw new Error('weg'); } };
+  const vrm = createVrmForecast(ctx, { store });
+  await vrm.readPvForecast();
+  await vrm.readPvForecast();
+  kaputt = false;
+  await vrm.readPvForecast();
+  await vrm.readPvForecast();
+  assert.deepEqual(calls, [1, 1, 1]);
+});

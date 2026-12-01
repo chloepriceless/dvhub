@@ -27,6 +27,7 @@ import {
 } from './telemetry-runtime.js';
 import { computeManagedLoad, DEFAULT_FRESHNESS_SECONDS, DEFAULT_HOME_GEOFENCE } from './managed-load.js';
 import {
+  createControlEventBuffer,
   createTelemetryWriteBuffer
 } from './runtime-performance.js';
 import { createRuntimeCommandRequest, validateRuntimeCommand } from './runtime-commands.js';
@@ -335,6 +336,16 @@ const SUN_TIMES_CACHE_PATH = path.join(
   'sun-times-cache.json'
 );
 const LIVE_TELEMETRY_FLUSH_MS = 5000;
+// Werte im RAM sammeln und so selten als Paket schreiben (schont SD-Karte und eMMC). Beim Beenden wird alles
+// gespeichert, bei einem Stromausfall fehlen höchstens diese Minuten. Unter 15 min bleiben: ab da gilt ein Wert als
+// Nachzügler (TIER_DIRTY_MARK_AGE_MS) und würde doppelt verdichtet.
+const TELEMETRY_BATCH_DEFAULT_S = 300;
+const TELEMETRY_QUEUED = Symbol('telemetry_queued');
+const TELEMETRY_BATCH_MAX_S = 600;
+function telemetryBatchMs() {
+  const s = Number(cfg.telemetry?.writeBatchSec ?? TELEMETRY_BATCH_DEFAULT_S);
+  return (Number.isFinite(s) ? Math.min(TELEMETRY_BATCH_MAX_S, Math.max(0, s)) : TELEMETRY_BATCH_DEFAULT_S) * 1000;
+}
 const MARKET_VALUE_BACKFILL_INTERVAL_MS = 30 * 60 * 1000;
 const MARKET_VALUE_BACKFILL_MAX_YEARS_PER_RUN = 2;
 // ── Plan 08-05 Task 1: TLS hardening ──────────────────────────────────────
@@ -523,6 +534,7 @@ const pvgisExpectedProductionService = createPvgisExpectedProductionService({
   getCfg: () => cfg
 });
 let liveTelemetryBuffer = null;
+let controlEventBuffer = null;
 let runtimeWorker = null;
 let runtimeWorkerSnapshot = null;
 let runtimeWorkerStatusPayload = null;
@@ -1222,6 +1234,9 @@ async function telemetrySafeWrite(action, { updateRollup = false, updateCleanup 
   }
   try {
     const result = await action();
+    // Nur eingereiht (RAM), noch nichts geschrieben: sagt nichts über die Datenbank und darf eine laufende
+    // Störung nicht überdecken. Den Status setzt erst der gebündelte Schreibvorgang.
+    if (result === TELEMETRY_QUEUED) return null;
     // Nach einem erfolgreichen Schreiben ist der Status bekannt: Store lebt,
     // letzter Schreibzeitpunkt = jetzt. Frueher lief hier refreshTelemetryStatus()
     // → getStatus() mit COUNT(*) ueber die ganze Messwert-Tabelle (prod 2026-09:
@@ -2592,6 +2607,15 @@ const web = http.createServer(async (req, res) => {
 
 const telemetryReady = (async () => {
   telemetryStore = await createTelemetryStoreIfEnabled();
+  // Steuerbefehle fürs Protokoll gebündelt schreiben (alle paar Sekunden einer, sonst je ein Commit).
+  if (IS_RUNTIME_PROCESS && typeof telemetryStore?.writeControlEvents === 'function') {
+    const writeOne = telemetryStore.writeControlEvent;
+    controlEventBuffer = createControlEventBuffer({
+      batchMs: telemetryBatchMs(),
+      writeEvents: (events) => telemetrySafeWrite(() => telemetryStore.writeControlEvents(events))
+    });
+    telemetryStore.writeControlEvent = (event) => (controlEventBuffer.add(event) ? TELEMETRY_QUEUED : writeOne(event));
+  }
   ctx.telemetryStore = telemetryStore;
   telemetryInitDone = true;
   // Sperrwechsel des Netzstrom-Zählers aus der Zeit vor der Datenbank nachtragen.
@@ -2702,12 +2726,14 @@ const telemetryReady = (async () => {
   });
   liveTelemetryBuffer = IS_RUNTIME_PROCESS && telemetryStore ? createTelemetryWriteBuffer({
     flushIntervalMs: LIVE_TELEMETRY_FLUSH_MS,
-    // 5-s-Werte im RAM sammeln, einmal pro Minute schreiben (SD-Karte);
+    // 5-s-Werte im RAM sammeln, alle 5 Minuten schreiben (SD-Karte, eMMC);
     // telemetry.writeBatchSec = 0 schreibt wie früher sofort.
-    batchMs: Math.max(0, Number(cfg.telemetry?.writeBatchSec ?? 60)) * 1000,
+    batchMs: telemetryBatchMs(),
     buildSamples: (snapshot) => buildLiveTelemetrySamples(snapshot),
     writeSamples: (rows) => telemetrySafeWrite(() => telemetryStore.writeSamples(rows))
   }) : null;
+  // MQTT-Kacheln und TeslaMate in dasselbe Paket (family-tiles.js, teslamate.js).
+  if (liveTelemetryBuffer) ctx.enqueueTelemetry = (rows) => liveTelemetryBuffer.enqueue(rows);
   historyImportManager = telemetryStore ? createHistoryImportManager({
     store: telemetryStore,
     // Getter statt Schnappschuss: gespeicherte Zugangsdaten/Portal-ID wirken
@@ -3137,7 +3163,7 @@ if (IS_RUNTIME_PROCESS) {
     catch (err) { pushLog('curtailment_test_sample_error', { error: err?.message ?? String(err) }); }
   }, 1000);
   liveTelemetryFlushIntervalId = setInterval(() => {
-    try { liveTelemetryBuffer?.flush(); }
+    try { liveTelemetryBuffer?.flush(); controlEventBuffer?.flush(); }
     catch (err) { pushLog('live_telemetry_flush_error', { error: err?.message ?? String(err) }); }
   }, 1000);
   runtimeSnapshotIntervalId = setInterval(() => {
@@ -3535,6 +3561,10 @@ async function gracefulShutdown(signal) {
     safeAsync('healthTracker.persistSnapshot', () => ctx.healthTracker?.persistSnapshot())
   ]);
 
+  // Gesammelte Messwerte und Steuerbefehle speichern und darauf warten, bevor der Pool zugeht. Erst hier: Bis eben
+  // können noch Werte dazugekommen sein (MQTT, letzte Freigabe).
+  await safeAsync('telemetryBuffers.drain', () => Promise.all([liveTelemetryBuffer?.drain(), controlEventBuffer?.drain()]));
+
   // 3. Sync teardown of remaining handles
   if (runtimeWorker) safeSync('runtimeWorker.kill', () => runtimeWorker.kill());
   if (telemetryStore) safeSync('telemetryStore.close', () => telemetryStore.close());
@@ -3564,7 +3594,7 @@ process.on('uncaughtException', (err) => {
   console.error('[FATAL] Uncaught exception:', err);
   pushLog('uncaught_exception', { error: String(err?.message || err) }, 'error');
   try { poller.stop(); } catch { /* best-effort shutdown */ }
-  try { liveTelemetryBuffer?.flush({ force: true }); } catch { /* best-effort shutdown */ }
+  try { liveTelemetryBuffer?.flush({ force: true }); controlEventBuffer?.flush({ force: true }); } catch { /* best-effort shutdown */ }
   process.exit(1);
 });
 

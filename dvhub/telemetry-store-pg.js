@@ -671,6 +671,22 @@ export async function runPendingMigrations(pool, cfg = {}) {
 // Zeilen je INSERT beim Messwert-Schreiben (Parameter sind Arrays, die Zahl
 // der Platzhalter bleibt 10 — die Grenze haelt nur die Abfragegroesse klein).
 const SAMPLE_INSERT_CHUNK = 5000;
+// Ab diesem Alter wird vor dem Schreiben geprüft, ob der Wert schon genau so gespeichert ist (withoutUnchanged).
+// Über dem Schreibtakt der Live-Werte, damit für sie nie eine Abfrage anfällt.
+const UNCHANGED_CHECK_AGE_MS = 30 * 60_000;
+/** Spalten eines Messwert-Pakets für unnest($1 … $10), gleiche Reihenfolge für Prüfung und INSERT. */
+const sampleColumns = (chunk) => [
+  chunk.map((row) => row.seriesKey),
+  chunk.map((row) => row.scope || 'live'),
+  chunk.map((row) => row.source || 'local_poll'),
+  chunk.map((row) => row.quality || 'raw'),
+  chunk.map((row) => isoTimestamp(row.ts)),
+  chunk.map((row) => Number(row.resolutionSeconds || 1)),
+  chunk.map((row) => (row.value == null ? null : Number(row.value))),
+  chunk.map((row) => row.valueText ?? null),
+  chunk.map((row) => row.unit ?? null),
+  chunk.map((row) => (row.meta == null ? null : JSON.stringify(row.meta)))
+];
 function sampleKey(seriesKey, scope, source, quality, tsIso, resolutionSeconds) {
   return `${seriesKey}\u0000${scope}\u0000${source}\u0000${quality}\u0000${tsIso}\u0000${resolutionSeconds}`;
 }
@@ -721,6 +737,45 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   // praktisch immer schon bekannt ist.
   const knownSeriesKeys = new Set();
 
+  /**
+   * Nachgeladene Werte, die genau so schon gespeichert sind, weglassen. Ein ON CONFLICT … DO UPDATE schreibt auch
+   * Unverändertes neu (mit WHERE sperrt es die Zeile, auch das schreibt), markiert die Viertelstunde als Nachzügler,
+   * und die Datenstufen rechnen dann ALLE Reihen dieser Viertelstunde neu (PV-Strings: alle 15 min die letzten 3 h).
+   * Geprüft wird nur, was älter als UNCHANGED_CHECK_AGE_MS ist: Live-Werte sind immer neu, für sie wäre es eine
+   * unnötige Abfrage. Eigener SAVEPOINT: scheitert die Prüfung, wird wie früher alles geschrieben.
+   */
+  async function withoutUnchanged(client, unique) {
+    const limit = Date.now() - UNCHANGED_CHECK_AGE_MS;
+    const old = unique.filter((row) => new Date(row.ts).getTime() < limit);
+    if (!old.length) return unique;
+    const same = new Set();
+    await client.query('SAVEPOINT dvhub_unchanged');
+    try {
+      for (let off = 0; off < old.length; off += SAMPLE_INSERT_CHUNK) {
+        const chunk = old.slice(off, off + SAMPLE_INSERT_CHUNK);
+        const times = chunk.map((row) => new Date(row.ts).getTime());
+        // min/max zusätzlich als Grenze: TimescaleDB öffnet so nur die betroffenen Blöcke.
+        const res = await client.query(`
+          SELECT t.i
+            FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::int[], $7::float8[], $8::text[], $9::text[], $10::text[])
+                 WITH ORDINALITY AS t(k, sc, so, q, ts, r, v, vt, u, m, i)
+            JOIN timeseries_samples s
+              ON s.series_key = t.k AND s.scope = t.sc AND s.source = t.so AND s.quality = t.q
+             AND s.ts_utc = t.ts AND s.resolution_seconds = t.r
+           WHERE s.ts_utc >= $11::timestamptz AND s.ts_utc <= $12::timestamptz
+             AND s.value_num IS NOT DISTINCT FROM t.v AND s.value_text IS NOT DISTINCT FROM t.vt
+             AND s.unit IS NOT DISTINCT FROM t.u AND s.meta_json::jsonb IS NOT DISTINCT FROM t.m::jsonb
+        `, [...sampleColumns(chunk), new Date(Math.min(...times)).toISOString(), new Date(Math.max(...times)).toISOString()]);
+        for (const r of res.rows || []) if (r.i != null) same.add(chunk[Number(r.i) - 1]);
+      }
+      await client.query('RELEASE SAVEPOINT dvhub_unchanged');
+    } catch {
+      await client.query('ROLLBACK TO SAVEPOINT dvhub_unchanged');
+      return unique;
+    }
+    return same.size ? unique.filter((row) => !same.has(row)) : unique;
+  }
+
   async function writeSamples(rows) {
     const client = await pool.connect();
     try {
@@ -765,7 +820,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
         if (!firstIndexByKey.has(key)) firstIndexByKey.set(key, i);
         lastRowByKey.set(key, row);
       });
-      const unique = [...lastRowByKey.values()];
+      const unique = await withoutUnchanged(client, [...lastRowByKey.values()]);
       for (let off = 0; off < unique.length; off += SAMPLE_INSERT_CHUNK) {
         const chunk = unique.slice(off, off + SAMPLE_INSERT_CHUNK);
         const res = await client.query(`
@@ -777,18 +832,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           ON CONFLICT (series_key, scope, source, quality, ts_utc, resolution_seconds)
           DO UPDATE SET value_num = EXCLUDED.value_num, value_text = EXCLUDED.value_text, unit = EXCLUDED.unit, meta_json = EXCLUDED.meta_json
           RETURNING series_key, scope, source, quality, ts_utc, resolution_seconds, (xmax = 0) AS inserted
-        `, [
-          chunk.map((row) => row.seriesKey),
-          chunk.map((row) => row.scope || 'live'),
-          chunk.map((row) => row.source || 'local_poll'),
-          chunk.map((row) => row.quality || 'raw'),
-          chunk.map((row) => isoTimestamp(row.ts)),
-          chunk.map((row) => Number(row.resolutionSeconds || 1)),
-          chunk.map((row) => (row.value == null ? null : Number(row.value))),
-          chunk.map((row) => row.valueText ?? null),
-          chunk.map((row) => row.unit ?? null),
-          chunk.map((row) => (row.meta == null ? null : JSON.stringify(row.meta)))
-        ]);
+        `, sampleColumns(chunk));
         for (const r of res.rows || []) {
           if (r.inserted !== true) continue;
           const idx = firstIndexByKey.get(sampleKey(r.series_key, r.scope, r.source, r.quality, isoTimestamp(r.ts_utc), Number(r.resolution_seconds)));
@@ -826,6 +870,11 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           SELECT st, k, sk, q, v, u, m::jsonb
           FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::float8[], $6::text[], $7::text[])
             AS t(st, k, sk, q, v, u, m)
+          ${mode === 'replace' ? `WHERE NOT EXISTS (
+            SELECT 1 FROM energy_slots_15m e
+             WHERE e.slot_start_utc = t.st AND e.series_key = t.k AND e.source_kind = t.sk
+               AND e.quality IS NOT DISTINCT FROM t.q AND e.value_num IS NOT DISTINCT FROM t.v
+               AND e.unit IS NOT DISTINCT FROM t.u AND e.meta_json::jsonb IS NOT DISTINCT FROM t.m::jsonb)` : ''}
           ON CONFLICT (slot_start_utc, series_key, source_kind)
           DO UPDATE SET quality = EXCLUDED.quality, value_num = ${valueExpr}, unit = EXCLUDED.unit, meta_json = ${metaExpr}, updated_at = now()
         `, [
@@ -847,6 +896,24 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     } finally {
       client.release();
     }
+  }
+
+  /** Mehrere Ereignisse in einer Abfrage (gesammelte Steuerbefehle, siehe createControlEventBuffer). */
+  async function writeControlEvents(events) {
+    if (!events?.length) return;
+    const col = (fn) => events.map((e) => fn(e) ?? null);
+    await pool.query(`
+      INSERT INTO control_events (event_type, target, value_num, value_text, reason, source, ts_utc, meta_json, actor_ip, actor_ua, actor_session)
+      SELECT et, ta, v, vt, re, so, ts, m::jsonb, ip, ua, se
+        FROM unnest($1::text[], $2::text[], $3::float8[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::text[], $9::text[], $10::text[], $11::text[])
+          AS t(et, ta, v, vt, re, so, ts, m, ip, ua, se)
+    `, [
+      col((e) => e.eventType), col((e) => e.target), col((e) => e.valueNum),
+      col((e) => e.valueText), col((e) => e.reason),
+      col((e) => e.source || 'runtime'), col((e) => isoTimestamp(e.ts)),
+      col((e) => (e.meta == null ? null : JSON.stringify(e.meta))),
+      col((e) => e.actor_ip), col((e) => e.actor_ua), col((e) => e.actor_session)
+    ]);
   }
 
   async function writeControlEvent(event) {
@@ -2080,6 +2147,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     },
     writeSamples,
     writeControlEvent,
+    writeControlEvents,
     // Plan 08-09 Task 1+2: durable audit mirror + manual_override persistence.
     writeAuditEntry,
     writeManualOverride,

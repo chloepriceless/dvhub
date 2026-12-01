@@ -451,4 +451,29 @@ describe('Dienst: Fronius + Gruppe', () => {
     const froniusDates = f.calls.filter((u) => !u.includes('vrmapi')).map((u) => /StartDate=([0-9-]+)/.exec(u)[1]);
     assert.deepEqual(froniusDates, ['2026-09-22', '2026-09-23', '2026-09-23']);
   });
+
+  test('Schlafender Fronius: VRM wird für den Vortag nur einmal gefragt, der Fronius bis er antwortet', async () => {
+    let schlaeft = true;
+    const { svc, store, f } = setup({
+      nowS: mid + 86400 + 3600,
+      fronius: () => { if (schlaeft) throw new Error('fetch failed'); return froniusArchive(DAY, { 1: [[36000, 5, 600], [36300, 6, 600]], 2: [[36000, 1, 500], [36300, 1, 500]] }); }
+    });
+    // Abrufe für den Vortag: VRM beginnt genau um Mitternacht, beim Fronius zählt das Datum.
+    const vrmVortag = () => f.calls.filter((u) => u.includes('vrmapi') && u.includes(String(mid))).length;
+    const froniusVortag = () => f.calls.filter((u) => !u.includes('vrmapi') && u.includes(`StartDate=${DAY}`)).length;
+    for (let i = 0; i < 5; i++) await svc.syncRecent();
+    assert.equal(vrmVortag(), 1, 'VRM hat den Vortag schon geliefert');
+    const versuche = froniusVortag();
+    assert.ok(versuche >= 5, `Fronius wird weiter versucht (${versuche})`);
+    assert.equal(val(store, 'sued-rs-a', W0), 1000);
+    assert.equal(val(store, 'sued', W0), undefined);
+    schlaeft = false;
+    await svc.syncRecent();
+    assert.equal(val(store, 'sued-symo', W0), 3000);
+    assert.equal(val(store, 'sued', W0), 5500, 'Gruppe wird nachgeholt, sobald alle Werte da sind');
+    const danach = froniusVortag();
+    await svc.syncRecent();
+    assert.ok(froniusVortag() - danach <= 1, 'Vortag ist fertig (höchstens der normale 3-Stunden-Abruf)');
+    assert.equal(vrmVortag(), 1);
+  });
 });

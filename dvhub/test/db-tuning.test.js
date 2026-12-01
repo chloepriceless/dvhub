@@ -35,7 +35,7 @@ test('Anwenden: nur Abweichendes, Kommandozeile bleibt, Neustart-Bedarf gemeldet
   const pg = fakePg([
     { name: 'synchronous_commit', setting: 'on', unit: null, source: 'default' },
     { name: 'wal_compression', setting: 'pglz', unit: null, source: 'configuration file' },
-    { name: 'checkpoint_timeout', setting: '900', unit: 's', source: 'configuration file' },
+    { name: 'checkpoint_timeout', setting: '1800', unit: 's', source: 'configuration file' },
     { name: 'wal_writer_delay', setting: '1000', unit: 'ms', source: 'configuration file' },
     { name: 'shared_buffers', setting: '16384', unit: '8kB', source: 'configuration file' },
     { name: 'work_mem', setting: '2048', unit: 'kB', source: 'command line' },
@@ -93,7 +93,7 @@ test('DB-Verbindungen nach Profil begrenzt', () => {
 
 // 2026-10-18: timescaledb-tune setzt min_wal_size = 512MB — der Schreibpuffer
 // belegte damit auf jeder Box dauerhaft 512 MB (A7S: pg_wal 512 MB). 64 MB
-// reichen bei schreibarmem Betrieb (checkpoint_timeout 15 min).
+// reichen bei schreibarmem Betrieb (checkpoint_timeout 30 min).
 test('Schreibpuffer: min_wal_size 512MB aus timescaledb-tune wird auf 64MB gesetzt', async () => {
   const pg = fakePg([
     { name: 'min_wal_size', setting: '512', unit: 'MB', source: 'configuration file' },

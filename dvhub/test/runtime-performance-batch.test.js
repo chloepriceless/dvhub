@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTelemetryWriteBuffer } from '../runtime-performance.js';
+import { createControlEventBuffer, createTelemetryWriteBuffer } from '../runtime-performance.js';
 
 function rig(batchMs, extra = {}) {
   let t = 1_000_000;
@@ -32,10 +32,128 @@ test('writeBatchSec = 0: wie früher sofort', () => {
   assert.equal(r.writes.length, 3);
 });
 
-test('RAM begrenzt, wenn lange nicht geschrieben wird', () => {
+test('RAM begrenzt, wenn lange nicht geschrieben wird', async () => {
   const r = rig(10 * 60_000, { maxQueuedRows: 5 });
-  for (let i = 0; i < 20; i++) r.tick(i);
-  assert.equal(r.buf.queuedRows(), 5);
+  for (let i = 0; i < 20; i++) { r.tick(i); await new Promise((ok) => setImmediate(ok)); } // Schreiben wird fertig
+  assert.ok(r.buf.queuedRows() <= 5);
   r.buf.flush({ force: true });
-  assert.deepEqual(r.writes.flat().map((x) => x.value), [15, 16, 17, 18, 19], 'älteste fallen weg');
+  assert.deepEqual(r.writes.flat().map((x) => x.value), [...Array(20).keys()], 'voll: sofort schreiben, nichts verwerfen (Codex 01.12.2026)');
+});
+
+test('Datenbank hängt: RAM bleibt begrenzt, dann fallen die ältesten wartenden Werte weg', async () => {
+  const frei = [];
+  const pakete = [];
+  const r = rig(10 * 60_000, { maxQueuedRows: 5, writeSamples: (rows) => { pakete.push(rows); return new Promise((ok) => frei.push(ok)); } });
+  for (let i = 0; i < 40; i++) { r.tick(i); r.buf.enqueue([{ seriesKey: 'kachel', value: 1000 + i }]); }
+  assert.equal(pakete.length, 2, 'höchstens zwei hängende Pakete');
+  assert.ok(r.buf.queuedRows() <= 5, String(r.buf.queuedRows()));
+  // Datenbank wieder da: es geht normal weiter.
+  for (const ok of frei.splice(0)) ok();
+  await new Promise((ok) => setImmediate(ok));
+  for (let i = 40; i < 50; i++) r.tick(i);
+  assert.ok(pakete.length > 2);
+});
+
+test('Viertelstunde vorbei: sofort schreiben, damit ihre Werte vollständig in der Datenbank stehen', () => {
+  let t = Date.parse('2026-12-01T10:12:30Z');
+  const writes = [];
+  const buf = createTelemetryWriteBuffer({
+    flushIntervalMs: 5000, batchMs: 300_000, now: () => t,
+    buildSamples: (s) => [{ ts: s.ts }],
+    writeSamples: (rows) => writes.push({ t, rows }),
+  });
+  for (let i = 0; i < 12 * 31; i++) { buf.capture({ ts: new Date(t).toISOString() }); buf.flush(); t += 5000; }
+  const zeiten = writes.map((w) => new Date(w.t).toISOString().slice(11, 19));
+  assert.ok(zeiten.includes('10:15:00') && zeiten.includes('10:30:00'), zeiten.join(' '));
+  assert.ok(zeiten.length <= 8, `kein Dauerfeuer: ${zeiten.join(' ')}`);
+  const bis1015 = writes.filter((w) => w.t <= Date.parse('2026-12-01T10:15:00Z')).flatMap((w) => w.rows).filter((x) => x.ts < '2026-12-01T10:15');
+  assert.equal(bis1015.length, 30, 'alle 5-s-Werte von 10:12:30 bis 10:14:55');
+});
+
+test('Einzelwerte anderer Quellen kommen ins nächste Paket', () => {
+  const r = rig(60_000);
+  for (let i = 0; i < 14; i++) { r.tick(i); r.buf.enqueue([{ seriesKey: 'kachel', ts: 't', value: 100 + i }]); }
+  assert.equal(r.writes.length, 1, 'ein Paket statt 14 Einzel-Schreibvorgänge');
+  r.buf.flush({ force: true });
+  assert.deepEqual(r.writes.flat().filter((x) => x.seriesKey === 'kachel').map((x) => x.value), [...Array(14).keys()].map((i) => 100 + i));
+});
+
+test('Einzelwerte werden auch ohne Live-Werte geschrieben (Wechselrichter aus)', () => {
+  const r = rig(60_000);
+  r.buf.enqueue([{ seriesKey: 'kachel', value: 1 }]);
+  for (let i = 0; i < 70; i++) { r.buf.flush(); r.advance(1000); }
+  assert.equal(r.writes.length, 1);
+  assert.equal(r.buf.queuedRows(), 0);
+});
+
+test('Ohne Sammeln gehen Einzelwerte sofort durch, leere Listen nie', () => {
+  const r = rig(0);
+  r.buf.enqueue([{ seriesKey: 'kachel', value: 1 }]);
+  r.buf.enqueue([]);
+  assert.equal(r.writes.length, 1);
+});
+
+test('drain() schreibt alles und wartet, bis es gespeichert ist', async () => {
+  let fertig = null;
+  const geschrieben = [];
+  const r = rig(300_000, { writeSamples: (rows) => new Promise((ok) => { fertig = () => { geschrieben.push(...rows); ok(); }; }) });
+  for (let i = 0; i < 5; i++) r.tick(i);
+  let zu = false;
+  const warten = r.buf.drain().then(() => { zu = true; });
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(zu, false, 'noch nicht gespeichert');
+  fertig();
+  await warten;
+  assert.deepEqual(geschrieben.map((x) => x.value), [0, 1, 2, 3, 4]);
+});
+
+test('drain() wartet auch auf einen schon laufenden Schreibvorgang und scheitert nicht an Fehlern', async () => {
+  const laufend = [];
+  const r = rig(0, { writeSamples: () => new Promise((ok, fehler) => laufend.push({ ok, fehler })) });
+  r.tick(1);
+  r.tick(2);
+  let zu = false;
+  const warten = r.buf.drain().then(() => { zu = true; });
+  laufend[0].fehler(new Error('DB weg'));
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(zu, false);
+  laufend[1].ok();
+  await warten;
+});
+
+function regelRig(batchMs, extra = {}) {
+  let t = Date.parse('2026-12-01T00:00:00Z');
+  const writes = [];
+  const buf = createControlEventBuffer({ batchMs, now: () => t, writeEvents: (e) => { writes.push(e); }, ...extra });
+  return { buf, writes, advance: (ms) => { t += ms; } };
+}
+
+test('Steuerbefehle: gebündelt, mit dem Zeitpunkt des Befehls und in der richtigen Reihenfolge', () => {
+  const r = regelRig(300_000);
+  for (let i = 0; i < 61; i++) {
+    assert.equal(r.buf.add({ eventType: 'control_write', target: 'gridSetpointW', valueNum: i }), true);
+    r.buf.flush();
+    r.advance(5000);
+  }
+  assert.equal(r.writes.length, 1, 'ein Schreibvorgang nach 5 Minuten');
+  assert.deepEqual(r.writes[0].map((e) => e.valueNum), [...Array(61).keys()]);
+  assert.equal(r.writes[0][0].ts, '2026-12-01T00:00:00.000Z');
+  assert.equal(r.writes[0][60].ts, '2026-12-01T00:05:00.000Z');
+});
+
+test('Steuerbefehle: alle anderen Ereignisse und der Betrieb ohne Sammeln gehen sofort durch', () => {
+  const r = regelRig(300_000);
+  for (const eventType of ['control_write_error', 'ctrl_off', 'grid_share_lock_on', undefined]) assert.equal(r.buf.add({ eventType }), false);
+  assert.equal(r.buf.add(undefined), false);
+  assert.equal(regelRig(0).buf.add({ eventType: 'control_write' }), false);
+  assert.equal(r.buf.queued(), 0);
+});
+
+test('Steuerbefehle: RAM begrenzt, beim Beenden wird gewartet', async () => {
+  const r = regelRig(300_000, { maxQueued: 10 });
+  for (let i = 0; i < 25; i++) r.buf.add({ eventType: 'control_write', valueNum: i, ts: '2026-12-01T01:02:03Z' });
+  assert.deepEqual(r.writes.map((w) => w.length), [10, 10], 'voll: sofort schreiben, nichts verwerfen');
+  await r.buf.drain();
+  assert.deepEqual(r.writes.flat().map((e) => e.valueNum), [...Array(25).keys()]);
+  assert.equal(r.writes[0][0].ts, '2026-12-01T01:02:03.000Z');
 });

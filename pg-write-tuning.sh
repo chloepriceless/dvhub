@@ -11,7 +11,7 @@
 #   synchronous_commit = off      Commit wartet nicht auf fsync; WAL-Writer
 #                                 schreibt gesammelt alle wal_writer_delay
 #   wal_writer_delay = 1s
-#   checkpoint_timeout = 15min    seltener Checkpoints → weniger Full-Page-Writes
+#   checkpoint_timeout = 30min    seltener Checkpoints → weniger Full-Page-Writes
 #   wal_compression = on          Full-Page-Writes komprimiert
 #   min_wal_size = 64MB           statt 512MB aus timescaledb-tune: weniger
 #                                 dauerhaft belegter Schreibpuffer (pg_wal)
@@ -61,7 +61,7 @@ WANT="# DVhub: schreibarm + kleiner Speicher-Footprint (pg-write-tuning.sh, Prof
 # Nicht von Hand ändern — wird bei jedem Update überschrieben.
 synchronous_commit = off
 wal_writer_delay = 1s
-checkpoint_timeout = 15min
+checkpoint_timeout = 30min
 wal_compression = on
 min_wal_size = $MINWAL
 shared_buffers = $SB
