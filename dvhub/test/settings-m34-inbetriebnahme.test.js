@@ -280,3 +280,17 @@ test('Codex 43f21982: verknüpfte Anlage, Datum geändert und zurück → nichts
   input.value = '2024-05-01'; input.fire('change');
   assert.equal(changed, false);
 });
+
+test('Codex af618340: Datum ohne Anlagengröße (noch nicht speicherbar) zählt trotzdem als Änderung', () => {
+  const page = open({ manufacturer: 'victron', userEnergyPricing: { pvPlants: [] } });
+  stubRender(page);
+  const find = (el) => (el.id === 'plantCommissionedAt' ? el : (el.children || []).map(find).find(Boolean));
+  const input = find(page.context.renderPlantCommissioningRow());
+  assert.ok(input, 'Datumsfeld');
+  let changed = null;
+  page.context.document.body.classList.toggle = (name, on) => { if (name === 'has-changes') changed = on; };
+  input.value = '2024-05-01'; input.fire('change');
+  assert.equal(changed, true);
+  input.value = ''; input.fire('change');
+  assert.equal(changed, false);
+});

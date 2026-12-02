@@ -335,7 +335,7 @@ function renderKpis(summary) {
       marketRevenueAvailable = true;
       setText('historyKpiBilanzMarketRevenue', fmtEur(marketRevenueEur));
     } else {
-      setText('historyKpiBilanzMarketRevenue', premiumReasonText(summary?.meta?.marketPremium?.reason, summary));
+      setText('historyKpiBilanzMarketRevenue', NO_VALUE);
     }
     setText('historyKpiBilanzMarketLabel', 'Marktprämie');
   }
@@ -428,7 +428,7 @@ function renderKpis(summary) {
       setText('historyKpiCurtailedRevenueLabel',
         avgSpotCtKwh != null ? `Pot. Erlös (Börse Ø ${spotBasisLabel} ${fmtCt(avgSpotCtKwh)})` : 'Pot. Erlös (Börsen-Ø)');
       setText('historyKpiCurtailedRevenue',
-        curtailedRevenueEur != null ? fmtEur(curtailedRevenueEur) : 'noch nicht verfügbar');
+        curtailedRevenueEur != null ? fmtEur(curtailedRevenueEur) : NO_VALUE);
       // Akzent: orange wenn im Zeitraum §51-Viertelstunden auftraten.
       const isHigh = (vlv || 0) > 0;
       curtailCard.dataset.accent = isHigh ? 'orange' : 'green';
@@ -481,19 +481,20 @@ function renderKpis(summary) {
   setText('historyPremiumScopeLabel', premiumScopeLabel);
   setText('historyPremiumMarketValueLabel', marketValueLabelFor(premiumMeta));
   setText('historyPremiumRateLabel', 'Marktprämie ct/kWh');
-  const reasonText = premiumReasonText(premiumMeta.reason, summary);
+  // Ohne Wert: neutrales „—“; der Grund steht einmal im Hinweis darunter (M34, Bilder 02.12.).
   setText('historyKpiAnnualMarketValue',
-    hasFiniteNumber(summary?.kpis?.periodMarketValueCtKwh) ? fmtCt(summary.kpis.periodMarketValueCtKwh) : 'noch nicht veröffentlicht');
+    hasFiniteNumber(summary?.kpis?.periodMarketValueCtKwh) ? fmtCt(summary.kpis.periodMarketValueCtKwh) : NO_VALUE);
   setText('historyKpiPremiumApplicableValue',
     hasFiniteNumber(summary?.kpis?.weightedApplicableValueCtKwh)
-      ? fmtCt(summary.kpis.weightedApplicableValueCtKwh) : applicableValueReasonText(summary));
+      ? fmtCt(summary.kpis.weightedApplicableValueCtKwh) : NO_VALUE);
   setText('historyKpiPremiumEligibleExport',
     hasFiniteNumber(summary?.kpis?.premiumEligibleExportKwh)
       ? fmtKwh(summary.kpis.premiumEligibleExportKwh) : '-');
   setText('historyKpiMarketPremium',
-    hasFiniteNumber(summary?.kpis?.marketPremiumEur) ? fmtEur(summary.kpis.marketPremiumEur) : reasonText);
+    hasFiniteNumber(summary?.kpis?.marketPremiumEur) ? fmtEur(summary.kpis.marketPremiumEur) : NO_VALUE);
+  document.getElementById('historyKpiMarketPremium')?.classList.toggle('is-empty', !hasFiniteNumber(summary?.kpis?.marketPremiumEur));
   setText('historyKpiMarketPremiumRate',
-    hasFiniteNumber(summary?.kpis?.marketPremiumCtKwh) ? fmtCt(summary.kpis.marketPremiumCtKwh) : reasonText);
+    hasFiniteNumber(summary?.kpis?.marketPremiumCtKwh) ? fmtCt(summary.kpis.marketPremiumCtKwh) : NO_VALUE);
   const hint = premiumHintText(premiumMeta, summary);
   setText('historyPremiumHint', hint);
   setHidden('historyPremiumHint', !hint);
@@ -518,7 +519,6 @@ function renderKpis(summary) {
     const effMarketPremiumCtKwh = hasFiniteNumber(kpis?.marketPremiumCtKwh) ? Number(kpis.marketPremiumCtKwh) : null;
     const effMarketValueCt = hasFiniteNumber(kpis?.periodMarketValueCtKwh) ? Number(kpis.periodMarketValueCtKwh) : null;
     const effMarketValueLabel = `Tatsächlicher ${marketValueLabelFor(summary?.meta?.marketPremium || {})}`;
-    const dvReason = premiumReasonText(summary?.meta?.marketPremium?.reason, summary);
 
     setText('historyKpiDvRevenue', hasFiniteNumber(effDvRevenueEur) ? fmtEur(effDvRevenueEur) : '-');
     setText('historyKpiDvSpotRevenue', fmtEur(spotRevenueEur));
@@ -531,11 +531,11 @@ function renderKpis(summary) {
     setText('historyKpiDvSpotBattery', spotSplit(kpis?.exportBatteryRevenueEur, kpis?.exportBatteryCtKwh));
     setText('historyKpiDvSpotPv', spotSplit(kpis?.exportPvRevenueEur, kpis?.exportPvCtKwh));
     setText('historyKpiDvRevenueRate', hasFiniteNumber(effDvRevenueCtKwh) ? fmtCt(effDvRevenueCtKwh) : '-');
-    setText('historyKpiDvMarketPremiumEur', hasFiniteNumber(effMarketPremiumEur) ? fmtEur(effMarketPremiumEur) : dvReason);
-    setText('historyKpiDvMarketPremiumRate', hasFiniteNumber(effMarketPremiumCtKwh) ? fmtCt(effMarketPremiumCtKwh) : dvReason);
+    setText('historyKpiDvMarketPremiumEur', hasFiniteNumber(effMarketPremiumEur) ? fmtEur(effMarketPremiumEur) : NO_VALUE);
+    setText('historyKpiDvMarketPremiumRate', hasFiniteNumber(effMarketPremiumCtKwh) ? fmtCt(effMarketPremiumCtKwh) : NO_VALUE);
     setText('historyKpiDvMarketValueLabel', effMarketValueLabel);
-    setText('historyKpiDvMarketValue', hasFiniteNumber(effMarketValueCt) ? fmtCt(effMarketValueCt) : 'noch nicht veröffentlicht');
-    setText('historyKpiDvApplicableValue', hasFiniteNumber(kpis?.weightedApplicableValueCtKwh) ? fmtCt(kpis.weightedApplicableValueCtKwh) : applicableValueReasonText(summary));
+    setText('historyKpiDvMarketValue', hasFiniteNumber(effMarketValueCt) ? fmtCt(effMarketValueCt) : NO_VALUE);
+    setText('historyKpiDvApplicableValue', hasFiniteNumber(kpis?.weightedApplicableValueCtKwh) ? fmtCt(kpis.weightedApplicableValueCtKwh) : NO_VALUE);
 
     // Volleinspeisung: per Definition kein Eigenverbrauch -> jede PV-kWh waere
     // grundsaetzlich verguetet. ABER §51 EEG gilt auch hier: in zusammenhaengenden
@@ -547,9 +547,10 @@ function renderKpis(summary) {
     // gerechnet (negPriceEligiblePvKwh × evFullCtKwh), passt 1:1 zur Anzeige.
     const fullRate = kpis?.hypFullFeedInCtKwh;
     const fullKwh = kpis?.negPriceEligiblePvKwh;
-    // Ohne Satz: Grund statt „0,00 €“ (fmtEur(null) wäre 0,00 €, M34).
-    setText('historyKpiHypFullFeedIn', hasFiniteNumber(kpis?.hypFullFeedInEur)
-      ? fmtEur(kpis.hypFullFeedInEur) : fullFeedReasonText(summary));
+    // Ohne Satz: „—“ statt „0,00 €“ (fmtEur(null) wäre 0,00 €, M34). Hat die Volleinspeisung einen eigenen
+    // Grund (z. B. kein Wert für einen Monat, während die Überschuss-Einspeisung einen hat), steht er klein darunter.
+    setText('historyKpiHypFullFeedIn', hasFiniteNumber(kpis?.hypFullFeedInEur) ? fmtEur(kpis.hypFullFeedInEur) : NO_VALUE);
+    const fullFeedOwnReason = !hasFiniteNumber(kpis?.hypFullFeedInEur) && fullFeedReasonDiffers(summary) ? fullFeedReasonText(summary) : null;
     // Foerderfaehig-Badge an die kWh-Anzeige: macht klar dass die kWh-Basis
     // bereits §51-bereinigt ist (PV-kWh ohne Negativpreis-Bloecke), nicht die
     // volle pvKwh. setHtml statt setText weil wir hier eine span einbetten —
@@ -558,7 +559,7 @@ function renderKpis(summary) {
     setHtml('historyKpiHypFullDetail',
       hasFiniteNumber(fullRate) && hasFiniteNumber(fullKwh)
         ? `${fmtCt(fullRate)} × ${fmtKwh(fullKwh)} <span class="dv-detail-badge" title="PV-Erzeugung ohne §51-Negativpreis-Blöcke">Förderfähig</span>`
-        : ' ');
+        : (fullFeedOwnReason ? escapeHtml(fullFeedOwnReason) : ' '));
     const surplusRate = kpis?.hypSurplusFeedInCtKwh;
     const surplusKwh = kpis?.negPriceEligibleExportKwh;
     setText('historyKpiHypSurplusDetail',
@@ -573,21 +574,22 @@ function renderKpis(summary) {
     // Bugfix (Christin 2026-06-14): der Überschuss-Einspeisung-WERT wurde nie
     // gesetzt (nur die Detail-Formel oben) → Karte zeigte „—" trotz Formel.
     // Analog zur Voll-Einspeisung (historyKpiHypFullFeedIn) jetzt befüllt.
-    setText('historyKpiHypSurplusFeedIn', hypSurplusEur != null ? fmtEur(hypSurplusEur) : applicableValueReasonText(summary));
+    setText('historyKpiHypSurplusFeedIn', hypSurplusEur != null ? fmtEur(hypSurplusEur) : NO_VALUE);
     const dvCostEur = hasFiniteNumber(kpis?.dvCostEur) ? Number(kpis.dvCostEur) : null;
     const effDvExcessEur = hasFiniteNumber(kpis?.dvExcessEur) ? Number(kpis.dvExcessEur) : null;
     const effDvNetAdvantageEur = hasFiniteNumber(kpis?.dvNetAdvantageEur) ? Number(kpis.dvNetAdvantageEur) : null;
 
     const dvExcessEl = document.getElementById('historyKpiDvExcess');
     if (dvExcessEl) {
-      dvExcessEl.textContent = hasFiniteNumber(effDvExcessEur) ? fmtEur(effDvExcessEur) : '-';
-      dvExcessEl.style.color = (effDvExcessEur ?? 0) >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)';
+      // Ohne Wert „—“ in normaler Textfarbe (nicht grün wie ein Gewinn, M34).
+      dvExcessEl.textContent = hasFiniteNumber(effDvExcessEur) ? fmtEur(effDvExcessEur) : NO_VALUE;
+      dvExcessEl.style.color = effDvExcessEur == null ? '' : (effDvExcessEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
-    setText('historyKpiDvCost', hasFiniteNumber(dvCostEur) ? fmtEur(dvCostEur) : '-');
+    setText('historyKpiDvCost', hasFiniteNumber(dvCostEur) ? fmtEur(dvCostEur) : NO_VALUE);
     const dvNetEl = document.getElementById('historyKpiDvNetAdvantage');
     if (dvNetEl) {
-      dvNetEl.textContent = hasFiniteNumber(effDvNetAdvantageEur) ? fmtEur(effDvNetAdvantageEur) : '-';
-      dvNetEl.style.color = (effDvNetAdvantageEur ?? 0) >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)';
+      dvNetEl.textContent = hasFiniteNumber(effDvNetAdvantageEur) ? fmtEur(effDvNetAdvantageEur) : NO_VALUE;
+      dvNetEl.style.color = effDvNetAdvantageEur == null ? '' : (effDvNetAdvantageEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
   } else {
     // Reset DV-only columns to placeholders when DV data is unavailable
@@ -595,7 +597,7 @@ function renderKpis(summary) {
     for (const id of ['historyKpiDvRevenue', 'historyKpiDvSpotRevenue', 'historyKpiDvSpotRate', 'historyKpiDvSpotBattery', 'historyKpiDvSpotPv', 'historyKpiDvRevenueRate', 'historyKpiDvMarketValue', 'historyKpiDvApplicableValue',
                        'historyKpiDvMarketPremiumEur', 'historyKpiDvMarketPremiumRate',
                        'historyKpiHypFullFeedIn', 'historyKpiHypSurplusFeedIn', 'historyKpiDvExcess', 'historyKpiDvCost', 'historyKpiDvNetAdvantage']) {
-      setText(id, '-');
+      setText(id, NO_VALUE);
     }
     setText('historyKpiHypFullDetail', ' ');
     setText('historyKpiHypSurplusDetail', ' ');
@@ -618,16 +620,6 @@ function monthLabelDe(key) {
   return m ? `${m[2]}/${m[1]}` : String(key || '');
 }
 
-function applicableValueReasonText(summary) {
-  const av = summary?.meta?.applicableValue || {};
-  switch (av.status) {
-    case 'commissioning_missing': return 'Inbetriebnahme fehlt';
-    case 'size_missing': return 'Anlagengröße fehlt';
-    case 'aw_month_missing': return `kein Wert für ${(av.missingMonths || []).map(monthLabelDe).join(', ') || 'den Monat'}`;
-    case 'aw_data_missing': return 'Werte werden geladen';
-    default: return '-';
-  }
-}
 
 function fullFeedReasonText(summary) {
   const av = summary?.meta?.applicableValue || {};
@@ -638,22 +630,29 @@ function fullFeedReasonText(summary) {
   return '-';
 }
 
-function premiumReasonText(reason, summary) {
-  switch (reason) {
-    case 'commissioning_missing': return 'Inbetriebnahme fehlt';
-    case 'size_missing': return 'Anlagengröße fehlt';
-    case 'aw_month_missing':
-    case 'aw_data_missing': return applicableValueReasonText(summary);
-    case 'market_value_missing': return 'Marktwert noch nicht veröffentlicht';
-    case 'aw_missing': return 'Anzulegender Wert fehlt';
-    default: return 'noch nicht verfügbar';
-  }
+
+const NO_VALUE = '—';
+
+// Hat die Volleinspeisung einen anderen Grund als die Marktprämie? Nur dann steht er eigens unter ihr.
+function fullFeedReasonDiffers(summary) {
+  const av = summary?.meta?.applicableValue || {};
+  if (!av.fullFeedStatus || av.fullFeedStatus === 'ok') return false;
+  if (av.fullFeedStatus !== summary?.meta?.marketPremium?.reason) return true;
+  return av.fullFeedStatus === 'aw_month_missing'
+    && (av.fullFeedMissingMonths || []).join() !== (av.missingMonths || []).join();
 }
 
+// Der Grund ohne Wert steht genau einmal hier; die Wertzellen zeigen „—“ (M34, Bilder 02.12.).
 function premiumHintText(meta, summary) {
   const parts = [];
+  const av = summary?.meta?.applicableValue || {};
+  const months = (av.missingMonths || []).map(monthLabelDe).join(', ');
   if (meta?.reason === 'commissioning_missing') parts.push('Für den anzulegenden Wert fehlt nur noch die Inbetriebnahme.');
   else if (meta?.reason === 'size_missing') parts.push('Für den anzulegenden Wert fehlt die Anlagengröße.');
+  else if (meta?.reason === 'aw_month_missing') parts.push(`Für ${months || 'diesen Zeitraum'} gibt es noch keinen anzulegenden Wert der Bundesnetzagentur.`);
+  else if (meta?.reason === 'aw_data_missing') parts.push('Die anzulegenden Werte werden gerade geladen.');
+  else if (meta?.reason === 'aw_missing') parts.push('Der anzulegende Wert fehlt.');
+  else if (meta?.reason === 'market_value_missing') parts.push('Der Marktwert für diesen Zeitraum ist noch nicht veröffentlicht.');
   if (meta?.provisional) {
     if (meta.source === 'running_annual') parts.push(`Vorläufig: laufender Jahresmarktwert${Number(meta.runningMonths) > 0 ? ` (${meta.runningMonths} Monate)` : ''}. Der amtliche Wert erscheint Anfang des Folgejahres.`);
     else if (meta.source === 'derived_annual') parts.push('Vorläufig: aus den veröffentlichten Monatsmarktwerten geschätzt, bis der Jahresmarktwert vorliegt.');

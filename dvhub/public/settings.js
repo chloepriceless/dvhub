@@ -4017,7 +4017,9 @@ function pvPlantsDirty() {
   const next = clone(currentRawConfig || {});
   next.forecast = clone(currentDraftConfig?.forecast || next.forecast || {});
   next.forecast.pv = { ...(next.forecast.pv || {}), strings: clone(forecastStringsDraft || []) };
-  applyPvPlantState(next, pvPlantState);
+  // Lässt sich der Entwurf (noch) nicht speichern, z. B. Datum ohne Anlagengröße, gilt er als geändert;
+  // sonst verschwände die Speicherleiste und build-watch dürfte neu laden (Codex af618340).
+  if (applyPvPlantState(next, pvPlantState).messages.length) return true;
   const saved = currentRawConfig?.userEnergyPricing || {};
   return stable([next.userEnergyPricing.pvPlants ?? [], next.userEnergyPricing.pvPlantSet ?? null])
     !== stable([saved.pvPlants ?? [], saved.pvPlantSet ?? null]);
