@@ -291,10 +291,10 @@
         "now": 1794571200000
       },
       "output": {
-        "capacityWh": 10000,
-        "socPct": 55,
-        "floorPct": 10,
-        "capacityMissing": false
+        "capacityWh": 18000,
+        "socPct": null,
+        "capacityMissing": false,
+        "floorPct": 10
       }
     },
     {
@@ -347,10 +347,10 @@
         "now": 1794571200000
       },
       "output": {
-        "capacityWh": 10000,
-        "socPct": 55,
-        "floorPct": 10,
-        "capacityMissing": false
+        "capacityWh": 18000,
+        "socPct": null,
+        "capacityMissing": false,
+        "floorPct": 10
       }
     },
     {

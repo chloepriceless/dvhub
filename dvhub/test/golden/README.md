@@ -71,6 +71,10 @@ Seit dem Neuerzeugen auf main 8e72f61b (24.11.) zusätzlich: M28 in `splitStrate
 `m28_*`-Fälle plus Raster) und ein ausdrücklich eingetragener Puffer `sungrow.socFloorBufferPct = 1` in den
 ctx-Fällen (`*_puffer1`). Ohne Eintrag gilt seit M24 (2c6c70d0) der Standard-Puffer 0 → Boden 10 statt 11 %.
 
+Seit M37 (02.12.2026, gezielt nachgetragen statt neu erzeugt): `gridShareCapacityInput` bei Slave offline oder
+veraltet (`sungrow_slave_offline`, `sungrow_slave_veraltet`) liefert die Systemkapazität beider Akkus und `socPct`
+null statt Master-only. Master-only kappte im Feld den Netzstrom im Slave-Akku als Verlust.
+
 ## Nicht erfasst (gehört in die Schreibspur-Hälfte von S0)
 
 Der Aktuator `createSungrowEms` (`sungrow.js:725-1998`) mit Besitz-Merker, Herzschlag, Schreibreihenfolge und
