@@ -80,3 +80,10 @@ test('Woche über Neujahr und „Alle“: jedes Jahr mit seinem eigenen Marktwer
   assert.equal(ohneLader.kpis.marketPremiumEur, null, 'ohne Wert für 2025 keine erfundene Prämie');
   assert.equal(ohneLader.meta.marketPremium.reason, 'market_value_missing');
 });
+
+test('Codex 36811eee: „Alle“ lädt nur Jahre mit Daten, nicht ab 2015', async () => {
+  const rt = runtime({ slots: [slot(NOV, 10)], prices: [{ ts: NOV, priceCtKwh: 5, priceEurMwh: 50 }], market: market2026 });
+  const asked = [];
+  await rt.getSummary({ view: 'all', date: '2026-11-10', solarMarketValues: market2026, loadSolarMarketValues: async (y) => { asked.push(y); return {}; } });
+  assert.deepEqual(asked, []);
+});

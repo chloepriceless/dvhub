@@ -112,3 +112,12 @@ test('„Alle“: jedes Jahr mit seinem eigenen Marktwert', () => {
   assert.equal(r.provisional, true);
 });
 function round2(v) { return Math.round(v * 100) / 100; }
+
+test('Codex 36811eee: ein laufender Wert 0 oder negativ bleibt gültig (nicht „fehlt“)', () => {
+  const mv = mergeMarketValueSummaries([{ year: 2026, runningAnnualCtKwh: 0 }, { year: 2027, runningAnnualCtKwh: -0.5 }]);
+  assert.equal(mv.runningAnnualCtKwhByYear[2026], 0);
+  assert.equal(mv.runningAnnualCtKwhByYear[2027], -0.5);
+  const r = computeMarketPremium({ mode: 'annual', months: [{ month: '2026-05', eligibleKwh: 100 }], applicableValue: { status: 'ok', plantRates: [{ awCtKwh: 7, weight: 1 }] }, mv });
+  assert.equal(r.marketValueKind, 'running_annual');
+  assert.equal(r.premiumEur, 7);
+});

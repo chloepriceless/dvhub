@@ -64,6 +64,7 @@ export function createFamilyService(ctx) {
   // heavy aggregate queries, the kiosk does not need them minute-fresh.
   const periodKpis = { month: null, year: null };
   let periodKpisAt = 0;
+  let periodKpisKey = null;
   let lastDemandAt = 0; // letzter Abruf von buildFamilyStatus (Dashboard offen?)
   const PERIOD_KPIS_TTL_MS = 10 * 60 * 1000;
 
@@ -699,7 +700,12 @@ export function createFamilyService(ctx) {
 
   async function refreshPeriodKpis() {
     if (!ctx.historyApi || typeof ctx.historyApi.getSummary !== 'function') return;
+    // Anlagen, AW von Hand oder Marktwert-Modus geändert → sofort neu, nicht bis zu 10 min alt (M34).
+    const uep = (getCfg?.() || {}).userEnergyPricing || {};
+    const premiumKey = JSON.stringify([uep.pvPlants ?? null, uep.marketValueMode ?? null, uep.applicableValueOverrideCtKwh ?? null]);
+    if (premiumKey !== periodKpisKey) periodKpisAt = 0;
     if (Date.now() - periodKpisAt < PERIOD_KPIS_TTL_MS) return;
+    periodKpisKey = premiumKey;
     periodKpisAt = Date.now(); // set BEFORE the await so a slow query is not re-fired
     try {
       const now = new Date();

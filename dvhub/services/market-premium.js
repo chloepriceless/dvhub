@@ -59,8 +59,9 @@ export function mergeMarketValueSummaries(summaries) {
     }
     const running = finite(s.runningAnnualCtKwh);
     const year = Number(s.year);
-    // Ein laufender Wert gilt nur für sein eigenes Jahr, nie für ein anderes.
-    if (Number.isInteger(year) && running != null && running > 0) out.runningAnnualCtKwhByYear[year] = running;
+    // Ein laufender Wert gilt nur für sein eigenes Jahr, nie für ein anderes. Eine echte 0 oder ein negativer
+    // Wert bleibt (die Quelle unterscheidet sie bewusst von „fehlt“, Codex 36811eee).
+    if (Number.isInteger(year) && running != null) out.runningAnnualCtKwhByYear[year] = running;
   }
   return out;
 }

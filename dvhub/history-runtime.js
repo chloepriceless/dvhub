@@ -2939,7 +2939,9 @@ export function createHistoryRuntime({
     // Gemeinsame Marktprämie (M34, C5): ersetzt die Werte der beiden Funktionen oben für alle Anzeigen.
     if (view !== 'day') {
       const selectedYear = parseDateOnly(startOfYear(date))?.year;
-      const years = new Set([...eligibleExportKwhByMonth(slots).keys(), ...monthsOfRange(range)].map((m) => Number(m.slice(0, 4))));
+      // „Alle“ beginnt künstlich 2015: nur Jahre mit Daten laden, nicht elf leere (Codex 36811eee).
+      const rangeMonths = view === 'all' ? [] : monthsOfRange(range);
+      const years = new Set([...eligibleExportKwhByMonth(slots).keys(), ...rangeMonths].map((m) => Number(m.slice(0, 4))));
       const summaries = [{ ...(await Promise.resolve(solarMarketValueSummary).catch(() => null) || {}), year: selectedYear }];
       for (const y of [...years].sort()) {
         if (y === selectedYear || typeof loadSolarMarketValues !== 'function') continue;

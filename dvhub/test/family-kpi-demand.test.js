@@ -82,3 +82,22 @@ test('Timer rechnet nur, solange das Dashboard im Fenster abgefragt wurde', asyn
   assert.equal(calls.length, n, 'nach Ablauf des Fensters rechnet der Timer nicht mehr');
   assert.ok(n >= before);
 });
+
+test('M34: Anlage oder Marktwert-Modus geändert → Monat und Jahr beim nächsten Takt neu, nicht bis zu 10 min alt', async (t) => {
+  const { ctx, calls } = ctxWithHistory();
+  let uep = { marketValueMode: 'annual', pvPlants: [{ kwp: 24.2 }] };
+  ctx.getCfg = () => ({ family: {}, optimizer: {}, userEnergyPricing: uep });
+  const svc = createFamilyService(ctx);
+  t.after(() => svc.close?.());
+  await svc.start();
+  svc.buildFamilyStatus();
+  await settleUntil(() => calls.length >= 3);
+  assert.deepEqual(calls.filter((v) => v !== 'day'), ['month', 'year']);
+  await svc.refreshTodayKpis(); // wie der 60-s-Takt
+  await settle();
+  assert.deepEqual(calls.filter((v) => v !== 'day'), ['month', 'year'], 'unverändert: Zwischenspeicher gilt');
+  uep = { ...uep, pvPlants: [{ kwp: 24.2, commissionedAt: '2024-05-01' }] };
+  await svc.refreshTodayKpis(); // nächster Takt: nach höchstens 1 min statt bis zu 10 min
+  await settleUntil(() => calls.filter((v) => v !== 'day').length >= 4);
+  assert.deepEqual(calls.filter((v) => v !== 'day'), ['month', 'year', 'month', 'year']);
+});
