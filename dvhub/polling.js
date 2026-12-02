@@ -101,6 +101,10 @@ export function createPoller(ctx) {
   // M37 (Feld 02.12.): Plausibilität des Master-Ladestands im Zwei-WR-Betrieb (der Slave prüft im Begleitdienst).
   const sungrowSocGuard = ctx.sungrowSocGuard || createSungrowSocGuard();
   let sungrowMasterSocImplausibleLogged = false;
+  // Codex 54257b03 P2: nur eine NEUE Lesung prüfen (Stempel fieldUpdatedAt.soc). Ohne neue Lesung (pollEveryMs) steht in
+  // victron.soc noch das System-Mittel des letzten Takts — dann gilt der zuletzt geprüfte Master-Wert.
+  let sungrowMasterSocStamp = null;
+  let sungrowMasterSocLast = null; // { socPct, unc, raw }
   // Meldet, wenn der Speicher trotz Sollwert nicht entlädt (nur Meldung, kein Eingriff).
   const setpointFollowWatchdog = createSetpointFollowWatchdog(ctx);
   // Netzspannung/-frequenz (services/grid-voltage.js): Ortsnetz und Datenspende
@@ -1415,10 +1419,13 @@ export function createPoller(ctx) {
       // M37: Master-Ladestand prüfen, bevor er ins System-Mittel geht — nur einen frisch gelesenen Wert (bei einem
       // Lesefehler steht in victron.soc noch der Wert des letzten Takts, ggf. schon das System-Mittel).
       let masterSocUnc = null;
-      if (!state.victron.errors?.soc && state.victron.soc != null && Number.isFinite(Number(state.victron.soc))) {
+      const socStamp = state.victron.fieldUpdatedAt?.soc ?? null;
+      const freshMasterSoc = !state.victron.errors?.soc && socStamp != null && socStamp !== sungrowMasterSocStamp
+        && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
+      if (freshMasterSoc) {
+        sungrowMasterSocStamp = socStamp;
         const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
-        state.victron.soc = chk.socPct;
-        if (chk.uncertain) masterSocUnc = chk.reason;
+        sungrowMasterSocLast = { socPct: chk.socPct, unc: chk.uncertain ? chk.reason : null, raw: chk.raw };
         if (chk.uncertain && !sungrowMasterSocImplausibleLogged) {
           sungrowMasterSocImplausibleLogged = true;
           pushLog('sungrow_soc_implausible', { wr: 'master', rawPct: chk.raw, usedPct: chk.socPct, reason: chk.reason }, 'warn');
@@ -1427,6 +1434,12 @@ export function createPoller(ctx) {
           pushLog('sungrow_soc_plausible', { wr: 'master', socPct: chk.socPct });
         }
       }
+      if (!state.victron.errors?.soc && sungrowMasterSocLast) {
+        state.victron.soc = sungrowMasterSocLast.socPct;
+        masterSocUnc = sungrowMasterSocLast.unc;
+      }
+      if (masterSocUnc) state.victron.sungrowMasterSocRawPct = sungrowMasterSocLast.raw;
+      else delete state.victron.sungrowMasterSocRawPct;
       const slaveSocUnc = sungrowSecond?.socUncertain === true ? (state.sungrowSecond?.socUncertainReason || 'soc_implausible') : null;
       if (masterSocUnc || slaveSocUnc) state.victron.sungrowSocUncertain = { master: masterSocUnc, slave: slaveSocUnc };
       else delete state.victron.sungrowSocUncertain;

@@ -230,10 +230,15 @@ export function floorSocPct(ctx) {
   if (isSungrow(ctx, cfg)) {
     const dev = victron.device || {};
     // Master: im Zwei-WR-Betrieb steht der gemeldete Master-Wert in sungrowMasterSocPct, sonst in victron.soc.
-    const masterReported = finite(victron.sungrowMasterSocPct) ? Number(victron.sungrowMasterSocPct) : victron.soc;
+    // M37 (Codex 54257b03 P1): Für den Boden gilt bei unsicherem Ladestand der NIEDRIGERE aus gehaltenem und gelesenem
+    // Wert — ein gehaltener höherer Wert darf eine echte Korrektur nach unten nicht überdecken.
+    const lower = (held, raw) => (finite(held) && finite(raw) ? Math.min(Number(held), Number(raw)) : (finite(raw) ? Number(raw) : held));
+    const masterHeld = finite(victron.sungrowMasterSocPct) ? Number(victron.sungrowMasterSocPct) : victron.soc;
+    const masterReported = victron.sungrowSocUncertain?.master ? lower(masterHeld, victron.sungrowMasterSocRawPct) : masterHeld;
     const masterReal = sungrowRealSocPct(masterReported, dev.minSocPctDevice, dev.maxSocPctDevice);
     const slaveTel = resolveSecondInverter(cfg).aggregateTelemetry === true ? secondInverterTelemetry(ctx?.state, cfg, {}) : null;
-    const slaveReal = slaveTel ? sungrowRealSocPct(slaveTel.socPct, slaveTel.minSocPctDevice, slaveTel.maxSocPctDevice) : null;
+    const slaveReported = slaveTel?.socUncertain ? lower(slaveTel.socPct, slaveTel.socRawPct) : slaveTel?.socPct;
+    const slaveReal = slaveTel ? sungrowRealSocPct(slaveReported, slaveTel.minSocPctDevice, slaveTel.maxSocPctDevice) : null;
     return sungrowSocFloor(masterReal, slaveReal);
   }
   const socRaw = victron.socFloorPct ?? victron.soc;

@@ -244,7 +244,7 @@ export function gridShareBatteryUncertain(victron, { nowMs = Date.now(), maxAgeM
  * @param {number} gridWh Netzstrom im Akku vor dem Schritt
  * @param {{dtMs:number, gridToBatteryW?:number, batteryToHomeW?:number, batteryToGridW?:number,
  *          batteryChargeW?:number, socPct?:number|null, capacityWh?:number|null, floorPct?:number,
- *          extraInWh?:number, contentCarry?:{storedWh:number, contentWh:number}|null}} p
+ *          extraInWh?:number, contentCarry?:{storedWh:number, contentWh:number, movedSinceChangeWh?:number}|null}} p
  *   socPct: nur ein SICHERER Ladestand (der Tracker gibt bei unsicherem null) — ohne ihn keine Kappung am Inhalt
  *   und keine Abbuchung.
  *   batteryChargeW: jede Akkuladung (PV und Netz, beide Akkus) — nur für den mitgeführten Inhalt; G wächst allein
@@ -286,12 +286,17 @@ export function stepGridShare(gridWh, { dtMs, gridToBatteryW, batteryToHomeW, ba
   const measuredBeforeWh = known ? storedWh - chargeWh + homeWh + exportWh : null;
   const carried = known && contentCarry ? finiteOrNull(contentCarry.contentWh) : null;
   let contentBeforeRawWh = measuredBeforeWh;
-  if (carried != null && contentCarry.storedWh === storedWh) {
-    // Unveränderte Lesung: der mitgeführte Inhalt gilt wie bisher (Codex 885ac894 P2 / df71923b P1).
-    contentBeforeRawWh = carried;
-  } else if (carried != null) {
+  // Auch bei unveränderter Lesung abgleichen (Codex 54257b03 P2), sonst bliebe ein einmal falscher Inhalt stehen. Eine
+  // gerundete Lesung (Victron, Slave: ganze Prozent) bleibt aber über viele Abfragen gleich, obwohl Energie fließt
+  // (Codex 885ac894 P2 / df71923b P1). Darum zählt bei unveränderter Lesung die seit der letzten Änderung bewegte Energie
+  // (Laden + Entladen) zur Toleranz: Fließt Energie, bleibt der mitgeführte Inhalt; im Leerlauf gleicht er sich an.
+  const readingUnchanged = carried != null && contentCarry.storedWh === storedWh;
+  const stepMovedWh = chargeWh + homeWh + exportWh;
+  const movedSinceChangeWh = readingUnchanged ? Math.max(0, Number(contentCarry.movedSinceChangeWh) || 0) + stepMovedWh : 0;
+  if (carried != null) {
     const diff = measuredBeforeWh - carried;
-    const band = Math.max(GRID_SHARE_CONTENT_BAND_MIN_WH, GRID_SHARE_CONTENT_BAND_PCT / 100 * cap);
+    const band = Math.max(GRID_SHARE_CONTENT_BAND_MIN_WH, GRID_SHARE_CONTENT_BAND_PCT / 100 * cap)
+      + (readingUnchanged ? movedSinceChangeWh : 0);
     if (Math.abs(diff) <= band) contentBeforeRawWh = carried;
     else if (Math.abs(diff) <= GRID_SHARE_CONTENT_REANCHOR_PCT / 100 * cap) {
       const k = Math.min(1, (Math.max(0, Number(dtMs) || 0)) / GRID_SHARE_CONTENT_PULL_MS);
@@ -336,7 +341,7 @@ export function stepGridShare(gridWh, { dtMs, gridToBatteryW, batteryToHomeW, ba
     g = cap;
   }
   const share = !known ? null : (g <= 0 ? 0 : (storedWh > 0 ? Math.min(1, g / storedWh) : 1));
-  return { gridWh: g, inWh, toHomeWh, toGridWh, lossWh, capLossWh, share, storedWh, contentWh };
+  return { gridWh: g, inWh, toHomeWh, toGridWh, lossWh, capLossWh, share, storedWh, contentWh, movedSinceChangeWh: known ? movedSinceChangeWh : null };
 }
 
 /**
@@ -653,7 +658,7 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
     const gridBefore = st.gridWh;
     const r = stepGridShare(st.gridWh, { dtMs, ...flows, extraInWh: filtered.inWh, socPct: socUncertain ? null : socPct, capacityWh, floorPct, contentCarry });
     // Mit unsicheren Akkuwerten (Flüsse als 0 gezählt) lässt sich der Inhalt nicht fortschreiben: dann wieder messen.
-    contentCarry = !uncertain && r.storedWh != null && r.contentWh != null ? { storedWh: r.storedWh, contentWh: r.contentWh } : null;
+    contentCarry = !uncertain && r.storedWh != null && r.contentWh != null ? { storedWh: r.storedWh, contentWh: r.contentWh, movedSinceChangeWh: r.movedSinceChangeWh } : null;
     if (uncertain) st.day.uncertainInWh = (st.day.uncertainInWh || 0) + r.inWh;
     st.gridWh = r.gridWh;
     if (r.storedWh != null) { st.storedWh = r.storedWh; st.share = r.share; }

@@ -706,6 +706,7 @@ export function secondInverterTelemetry(state, cfg, { nowMs = Date.now(), maxAge
     emergencyCharge,
     // M37: Ladestand des Slave unsicher (Plausibilität im Begleitdienst) — der Netzstrom-Zähler kappt dann nicht.
     socUncertain: s.socUncertain === true,
+    socRawPct: s.socUncertain === true && fin(s.socRawPct) ? Number(s.socRawPct) : null,
   };
 }
 
@@ -2271,11 +2272,16 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     const slaveFloorPct = sungrowDischargeFloorPct(floor, slaveDev.minSocPctDevice, socFloorBuffer);
     const masterCeilPct = sungrowChargeCeilPct(maxSoc, masterDev.maxSocPctDevice);
     const slaveCeilPct = sungrowChargeCeilPct(maxSoc, slaveDev.maxSocPctDevice);
-    const masterMax = perWrMax(charge ? optMaster.maxChargeW : optMaster.maxDischargeW, charge ? masterDev.maxChargeWDevice : masterDev.maxDischargeWDevice, masterBdc);
+    // M37 (Codex 54257b03 P1): Ist der Ladestand eines WR gerade unsicher (unplausibler Sprung, gehaltener Wert), bekommt
+    // dieser WR keinen Anteil — der gehaltene Wert darf weder Entlade-Boden noch Lade-Decke umgehen. Sein Anteil geht
+    // an den anderen; sind beide unsicher, stoppen beide (Haus aus dem Netz), bis der Wert wieder sicher ist.
+    const masterSocUncertain = !!state.victron?.sungrowSocUncertain?.master;
+    const slaveSocUncertain = second.socUncertain === true;
+    const masterMax = masterSocUncertain ? 0 : perWrMax(charge ? optMaster.maxChargeW : optMaster.maxDischargeW, charge ? masterDev.maxChargeWDevice : masterDev.maxDischargeWDevice, masterBdc);
     // Notladung (Aufgabe 2): ein Slave in Notladung ist NICHT steuerbar → aus dem Split nehmen (Grenze 0, nicht
     // kommandieren), sein Anteil geht an den Master. second.emergencyCharge kommt aus secondInverterTelemetry.
     const slaveEmergency = second.emergencyCharge === true;
-    const slaveMax = slaveEmergency ? 0 : perWrMax(charge ? si.maxChargeW : si.maxDischargeW, charge ? slaveDev.maxChargeWDevice : slaveDev.maxDischargeWDevice, second.bdcRatedW);
+    const slaveMax = slaveEmergency || slaveSocUncertain ? 0 : perWrMax(charge ? si.maxChargeW : si.maxDischargeW, charge ? slaveDev.maxChargeWDevice : slaveDev.maxDischargeWDevice, second.bdcRatedW);
     const strategy = charge ? secondCfg.strategyCharge : secondCfg.strategyDischarge;
     // M28: gemessene Akku-Leistung je WR (+ = Laden) gegen den zuletzt kommandierten Anteil prüfen. Master-Rohwert
     // (sungrowMasterBatteryW, vom Poller bei aggregateTelemetry) nur frisch; Slave aus der frischen Slave-Telemetrie

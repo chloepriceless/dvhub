@@ -43,7 +43,7 @@ test('secondInverterTelemetry: null ohne aggregateTelemetry, auch wenn Werte da 
 
 test('secondInverterTelemetry: Werte nur online + frisch', () => {
   const s = { online: true, updatedAt: 1000, batteryPowerW: -500, pvPowerW: 2000, socPct: 55, bdcRatedW: 3000 };
-  const extra = { maxChargeWDevice: null, maxDischargeWDevice: null, minSocPctDevice: null, maxSocPctDevice: null, emergencyCharge: false, socUncertain: false };
+  const extra = { maxChargeWDevice: null, maxDischargeWDevice: null, minSocPctDevice: null, maxSocPctDevice: null, emergencyCharge: false, socUncertain: false, socRawPct: null };
   assert.deepEqual(secondInverterTelemetry({ sungrowSecond: s }, cfgAgg, { nowMs: 1000, maxAgeMs: 20000 }),
     { batteryPowerW: -500, pvPowerW: 2000, socPct: 55, bdcRatedW: 3000, ...extra });
   // offline → null

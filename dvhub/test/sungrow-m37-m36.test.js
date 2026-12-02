@@ -11,6 +11,7 @@ import { createSungrowSecond } from '../services/inverter/sungrow-second.js';
 import { wire } from '../services/inverter/sungrow.js';
 import { stepGridShare, createGridShareTracker, gridShareBatteryUncertain, GRID_SHARE_PROTOCOL_FILE } from '../services/optimizer/grid-share.js';
 import { sungrowSlaveMissing, gridShareCapacityInput } from '../services/optimizer/grid-share-poll.js';
+import { floorSocPct } from '../services/multi-gx/planning.js';
 import { sungrowImage, mockSungrow } from './helpers/sungrow-fixture.js';
 
 const MIN = 60_000;
@@ -240,3 +241,82 @@ test('M36 Protokoll: Tageszeile trägt die Zählweise, ein angefangener alter Ta
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── Codex 54257b03 ────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('M37 (Codex P1): Entlade-Boden nimmt bei unsicherem Slave den niedrigeren aus gehaltenem und gelesenem Wert', () => {
+  const cfg = { manufacturer: 'sungrow', sungrow: { secondInverter: { host: '192.0.2.2', aggregateTelemetry: true, batteryCapacityWh: 9600 } } };
+  const state = {
+    victron: { soc: 60, sungrowMasterSocPct: 60, device: {} },
+    sungrowSecond: { online: true, updatedAt: Date.now(), socPct: 28, socUncertain: true, socRawPct: 0, batteryPowerW: 0, pvPowerW: 0 },
+  };
+  assert.equal(floorSocPct({ state, getCfg: () => cfg }), 0, 'eine echte Korrektur auf 0 darf der gehaltene Wert nicht überdecken');
+  // Sicherer Slave: wie bisher der gemeldete Wert.
+  state.sungrowSecond = { ...state.sungrowSecond, socUncertain: false, socRawPct: null };
+  assert.equal(floorSocPct({ state, getCfg: () => cfg }), 28);
+});
+
+test('M36 (Codex P2): bei gleichbleibender Lesung im Leerlauf gleicht sich der Inhalt an die Lesung an', () => {
+  // 10 kWh, mitgeführt 5000 Wh, Lesung bleibt 47 % (4700 Wh), keine Flüsse, 1-s-Takt über 60 min (Angleichen mit
+  // 15 min Zeitkonstante: nach 60 min liegt der Rest über dem Band bei ~2 %).
+  let carry = { storedWh: 5_000, contentWh: 5_000 };
+  let r;
+  for (let i = 0; i < 3600; i += 1) {
+    r = stepGridShare(4_999, { dtMs: 1_000, socPct: 47, capacityWh: 10_000, contentCarry: carry });
+    carry = { storedWh: r.storedWh, contentWh: r.contentWh, movedSinceChangeWh: r.movedSinceChangeWh };
+  }
+  assert.ok(r.contentWh <= 4_805, `Inhalt im Band um 4700: ${r.contentWh}`);
+  assert.ok(r.gridWh <= 4_805, `Netzstrom nicht über dem Inhalt: ${r.gridWh}`);
+});
+
+test('M36 (Codex 885ac894 bleibt): gerundete Lesung, Energie fließt → der mitgeführte Inhalt bleibt', () => {
+  // Akku nur aus dem Netz geladen (5 kWh Netzstrom = Inhalt), Lesung bleibt bei 50 %, 6 kW Einspeisung in 5-s-Takten
+  // über 5 min (500 Wh): alles ist Netzstrom, kein PV-Teil aus der stehenden Lesung.
+  let carry = { storedWh: 5_000, contentWh: 5_000 };
+  let g = 5_000; let toGrid = 0;
+  for (let i = 0; i < 60; i += 1) {
+    const r = stepGridShare(g, { dtMs: 5_000, batteryToGridW: 6_000, socPct: 50, capacityWh: 10_000, contentCarry: carry });
+    g = r.gridWh; toGrid += r.toGridWh;
+    carry = { storedWh: r.storedWh, contentWh: r.contentWh, movedSinceChangeWh: r.movedSinceChangeWh };
+  }
+  assert.ok(Math.abs(toGrid - 500) < 1, `500 Wh Netzstrom ins Netz: ${toGrid}`);
+});
+
+test('M37 (Codex P2): ohne neue Master-Lesung (pollEveryMs) prüft der Wächter nicht das System-Mittel', async () => {
+  const { createPoller } = await import('../polling.js');
+  const { createMqttTransport } = await import('../transport-mqtt.js');
+  const tr = createMqttTransport({ host: '', mqtt: { schema: 'dvhub', topicPrefix: 'dvhub', staleMaxAgeMs: 0 } });
+  tr.ingest('grid_total', 0);
+  tr.ingest('battery_power', 0);
+  tr.ingest('battery_soc', 80);
+  const state = {
+    meter: { ok: false, updatedAt: 0, raw: [], grid_l1_w: 0, grid_l2_w: 0, grid_l3_w: 0, grid_total_w: 0, error: null },
+    victron: { errors: {}, updatedAt: 0, fieldUpdatedAt: {} },
+    dvRegs: new Array(8).fill(0),
+    energy: { day: '2026-12-02', importWh: 0, exportWh: 0, costEur: 0, revenueEur: 0, lastTs: 0 },
+    sungrowSecond: { online: true, updatedAt: Date.now(), socPct: 20, batteryPowerW: 0, pvPowerW: 0, bdcRatedW: 10000 },
+  };
+  const logs = [];
+  const cfg = {
+    pollMs: 500, gridPositiveMeans: 'grid_import', manufacturer: 'sungrow',
+    points: { soc: { enabled: true, pollEveryMs: 3_600_000 }, batteryPowerW: { enabled: true } },
+    optimizer: { batteryCapacityWh: 10_000 },
+    sungrow: { secondInverter: { host: '192.0.2.2', aggregateTelemetry: true, batteryCapacityWh: 10_000 } },
+    epex: { timezone: 'UTC' }, userEnergyPricing: {}, dvControl: {},
+  };
+  const poller = createPoller({
+    state, getCfg: () => cfg, transport: tr, pushLog: (e, d) => logs.push({ event: e, data: d }),
+    energyPath: path.join(os.tmpdir(), `m37-poll-${process.pid}.json`),
+    onPollComplete: () => {}, epexNowNext: () => ({ current: { ct_kwh: 0 } }),
+  });
+  await poller.requestPoll();
+  assert.equal(state.victron.sungrowMasterSocPct, 80, 'Master-Rohwert');
+  assert.equal(state.victron.soc, 50, 'System-Mittel 80/20');
+  state.sungrowSecond.updatedAt = Date.now();
+  await poller.requestPoll(); // SoC wegen pollEveryMs nicht gelesen
+  assert.equal(state.victron.sungrowSocUncertain, undefined, 'kein Fehlalarm aus dem alten System-Mittel');
+  assert.equal(state.victron.sungrowMasterSocPct, 80);
+  assert.equal(state.victron.soc, 50);
+  assert.equal(logs.filter((l) => l.event === 'sungrow_soc_implausible').length, 0);
+});
+

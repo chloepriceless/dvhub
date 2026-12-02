@@ -224,6 +224,16 @@ test('Forced-Split B2: Eintritt — Slave bekommt NUR Leistung+Befehl (kein 1305
   assert.ok(r.logs.some((l) => l.event === 'sungrow_ems_split_write'));
 });
 
+test('M37 (Codex 54257b03 P1): Slave mit unsicherem Ladestand bekommt keinen Entlade-Anteil, der Master übernimmt', async () => {
+  // Slave hält nach einer unplausiblen 0 den alten Wert 50 % (socUncertain). Der gehaltene Wert darf den Entlade-Boden
+  // nicht umgehen: kein Entladebefehl an den Slave, der Master nimmt bis zu seiner Grenze.
+  const r = splitRig({ second: { batteryPowerW: -500, pvPowerW: 0, socPct: 50, bdcRatedW: 10000, socUncertain: true, socRawPct: 0 } });
+  await r.ems.applySetpoint(-6000, 'rule:abend');
+  assert.ok(!r.slaveT.writes.some((w) => w.address === CMD && w.value === EMS_CMD.DISCHARGE), 'kein Entladebefehl an den Slave');
+  assert.ok(!(r.slaveImage.holding.get(POWER) > 0), `Slave-Leistung 0: ${r.slaveImage.holding.get(POWER)}`);
+  assert.ok(r.masterImage.holding.get(POWER) >= 4900, `Master übernimmt: ${r.masterImage.holding.get(POWER)}`);
+});
+
 test('Forced-Split B3: gelesene Slave-Gerätegrenze (33048) kappt die Slave-Entladeleistung, Überlauf an den Master', async () => {
   // Slave meldet eine Entlade-Gerätegrenze von 1500 W (33048) — kleiner als das 5-kW-Feld. Der Slave bekommt
   // höchstens 1500 W, der Rest geht an den Master (Laden erbt diese Entladegrenze NICHT).
