@@ -101,9 +101,8 @@ export function createPoller(ctx) {
   // M37 (Feld 02.12.): Plausibilität des Master-Ladestands im Zwei-WR-Betrieb (der Slave prüft im Begleitdienst).
   const sungrowSocGuard = ctx.sungrowSocGuard || createSungrowSocGuard();
   let sungrowMasterSocImplausibleLogged = false;
-  // Codex 54257b03 P2: nur eine NEUE Lesung prüfen (Stempel fieldUpdatedAt.soc). Ohne neue Lesung (pollEveryMs) steht in
-  // victron.soc noch das System-Mittel des letzten Takts — dann gilt der zuletzt geprüfte Master-Wert.
-  let sungrowMasterSocStamp = null;
+  // Codex 54257b03 P2: nur eine NEUE Lesung prüfen. Ohne neue Lesung (pollEveryMs) steht in victron.soc noch das
+  // System-Mittel des letzten Takts — dann gilt der zuletzt geprüfte Master-Wert.
   let sungrowMasterSocLast = null; // { socPct, unc, raw }
   // Meldet, wenn der Speicher trotz Sollwert nicht entlädt (nur Meldung, kein Eingriff).
   const setpointFollowWatchdog = createSetpointFollowWatchdog(ctx);
@@ -1264,8 +1263,9 @@ export function createPoller(ctx) {
     }
 
     let loadPolled;
+    let socPolled; // M37: true = Wert gelesen, false = kein Wert in diesem Takt, undefined = pollEveryMs ausgelassen
     await Promise.all([
-      pollPoint('soc', cfg.points.soc),
+      pollPoint('soc', cfg.points.soc).then((r) => { socPolled = r; }),
       pollPoint('batteryPowerW', cfg.points.batteryPowerW),
       pollPoint('pvPowerW', cfg.points.pvPowerW),
       pollPoint('acPvL1W', cfg.points.acPvL1W),
@@ -1419,16 +1419,17 @@ export function createPoller(ctx) {
       // M37: Master-Ladestand prüfen, bevor er ins System-Mittel geht — nur einen frisch gelesenen Wert (bei einem
       // Lesefehler steht in victron.soc noch der Wert des letzten Takts, ggf. schon das System-Mittel).
       let masterSocUnc = null;
-      const socStamp = state.victron.fieldUpdatedAt?.soc ?? null;
-      const newMasterRead = !state.victron.errors?.soc && socStamp != null && socStamp !== sungrowMasterSocStamp;
-      const freshMasterSoc = newMasterRead && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
-      if (newMasterRead && !freshMasterSoc) {
-        // Codex e182c44f P1: neue Lesung OHNE Wert (z. B. 0xffff → null) bleibt unbekannt — nichts wiederherstellen.
-        sungrowMasterSocStamp = socStamp;
+      // Codex e182c44f: Ob neu gelesen wurde, sagt das Ergebnis von pollPoint, nicht ein Zeitstempel (zwei Takte in
+      // derselben Millisekunde). Kein Wert in diesem Takt (Lesefehler, 0xffff) → Master unbekannt: Zwischenspeicher
+      // UND veröffentlichter Master-Wert fallen weg, nichts wird wiederhergestellt.
+      const freshMasterSoc = socPolled === true && !state.victron.errors?.soc
+        && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
+      if (socPolled === false || (socPolled === true && !freshMasterSoc)) {
         sungrowMasterSocLast = null;
+        state.victron.soc = null;
+        delete state.victron.sungrowMasterSocPct;
       }
       if (freshMasterSoc) {
-        sungrowMasterSocStamp = socStamp;
         const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
         sungrowMasterSocLast = { socPct: chk.socPct, unc: chk.uncertain ? chk.reason : null, raw: chk.raw };
         if (chk.uncertain && !sungrowMasterSocImplausibleLogged) {
@@ -1439,7 +1440,7 @@ export function createPoller(ctx) {
           pushLog('sungrow_soc_plausible', { wr: 'master', socPct: chk.socPct });
         }
       }
-      if (!state.victron.errors?.soc && sungrowMasterSocLast) {
+      if (sungrowMasterSocLast) {
         state.victron.soc = sungrowMasterSocLast.socPct;
         masterSocUnc = sungrowMasterSocLast.unc;
       }

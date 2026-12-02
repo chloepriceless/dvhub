@@ -320,7 +320,7 @@ test('M37 (Codex P2): ohne neue Master-Lesung (pollEveryMs) prüft der Wächter 
   assert.equal(logs.filter((l) => l.event === 'sungrow_soc_implausible').length, 0);
 });
 
-test('M37 (Codex e182c44f P1): eine neue Master-Lesung ohne Wert (0xffff) bleibt unbekannt, kein alter Wert', async () => {
+test('M37 (Codex e182c44f/b41af54b P1): eine neue Master-Lesung ohne Wert (0xffff) bleibt unbekannt, kein alter Wert', async () => {
   const { createPoller } = await import('../polling.js');
   const { loadConfigFile } = await import('../config-model.js');
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-m37-null-'));
@@ -358,12 +358,22 @@ test('M37 (Codex e182c44f P1): eine neue Master-Lesung ohne Wert (0xffff) bleibt
     });
     await poller.requestPoll();
     assert.equal(state.victron.sungrowMasterSocPct, 80);
-    // Master meldet „nicht verfügbar“, Slave ist weg.
+    // Codex b41af54b P1: 80 % → unplausible 0 → „nicht verfügbar“, der Slave liefert zuletzt ebenfalls keinen Ladestand.
+    // Die Takte laufen ohne Pause (gleiche Millisekunde möglich, Codex b41af54b P2) — die Erkennung hängt nicht an der Uhr.
+    regs[13022] = 0;
+    state.sungrowSecond.updatedAt = Date.now();
+    await poller.requestPoll();
+    assert.equal(state.victron.sungrowSocUncertain?.master, 'soc_implausible');
     regs[13022] = 0xffff;
-    state.sungrowSecond = { online: false };
+    state.sungrowSecond = { ...state.sungrowSecond, updatedAt: Date.now(), socPct: null };
     await poller.requestPoll();
     await poller.requestPoll();
+    assert.equal(state.victron.sungrowMasterSocPct, undefined, 'kein veröffentlichter alter Master-Wert');
     assert.notEqual(state.victron.soc, 80, 'kein wiederhergestellter Master-Wert');
     assert.equal(floorSocPct({ state, getCfg: () => cfg }), null, 'Boden unbekannt statt 80');
+    // Slave ganz weg: ebenso unbekannt.
+    state.sungrowSecond = { online: false };
+    await poller.requestPoll();
+    assert.equal(floorSocPct({ state, getCfg: () => cfg }), null);
   } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
 });
