@@ -283,7 +283,7 @@ export function createScheduleEvaluator(ctx) {
       return c.enabled ? { host: c.host, port: c.port, unitId: c.unitId, timeoutMs: c.timeoutMs } : null;
     },
   });
-  const sungrowEms = ctx.sungrowEms || createSungrowEms({ state, getCfg, transport, pushLog, gate: writeGate, statePath: ctx.sungrowEmsStatePath || null, slaveActuator: sungrowSlaveEms, forcedHeartbeatPath: ctx.sungrowForcedHeartbeatPath || null, resolveForcedRunHeartbeatPath: ctx.resolveSungrowForcedRunHeartbeatPath || null, writeDayMirror: ctx.sungrowWriteDayMirror || null, modbusHealth: ctx.sungrowMasterHealth || null });
+  const sungrowEms = ctx.sungrowEms || createSungrowEms({ state, getCfg, transport, pushLog, gate: writeGate, statePath: ctx.sungrowEmsStatePath || null, slaveActuator: sungrowSlaveEms, forcedHeartbeatPath: ctx.sungrowForcedHeartbeatPath || null, resolveForcedRunHeartbeatPath: ctx.resolveSungrowForcedRunHeartbeatPath || null, writeDayMirror: ctx.sungrowWriteDayMirror || null, forcedOwner: ctx.sungrowForcedOwner || null, modbusHealth: ctx.sungrowMasterHealth || null });
 
   // === Schreibtor für die Abregel-Pfade (VCL-Vertrag v6 D.1 #2–#5, H-1 Phase 3, Legacy-Modus) ====================
   // Die Abregel-Sequenzen (runDvControlSequence), die Einspeisegrenze 2706 (applyDvFeedInLimit), die Nulleinspeisung/

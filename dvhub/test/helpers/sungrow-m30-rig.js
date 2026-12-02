@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { setBoot } from './sungrow-m30-clock.mjs';
+import { setBoot, setProcs } from './sungrow-m30-clock.mjs';
 import { SHIPPED, sungrowImage, mockSungrow, sungrowDevice } from './sungrow-fixture.js';
 import { loadConfigFile } from '../../config-model.js';
 import { createSungrowEms, endpointKeyOf, wire, EMS_MODE, EMS_CMD } from '../../services/inverter/sungrow.js';
@@ -25,6 +25,8 @@ export const POWER = wire(13052);
 // VERHALTEN statt an einem fehlenden Export.
 const guardFile = path.join(DVHUB, 'services', 'inverter', 'sungrow-forced-guard.js');
 const guard = fs.existsSync(guardFile) ? await import(pathToFileURL(guardFile).href) : null;
+const ownerFile = path.join(DVHUB, 'services', 'inverter', 'sungrow-forced-owner.js');
+const ownerMod = fs.existsSync(ownerFile) ? await import(pathToFileURL(ownerFile).href) : null;
 
 /** Modbus-TCP-Attrappe (FC 3/6) auf 127.0.0.1; hält jeden Write fest. */
 export function modbusMock(holding) {
@@ -87,7 +89,7 @@ fs.writeFileSync = function writeFileSync(p, data, ...rest) {
 /** extraEnv { DATA_DIR: undefined } = Variable nicht gesetzt. */
 const dropUndefined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
-export async function box({ bootId = 'boot-a' } = {}) {
+export async function box({ bootId = 'boot-a', realProc = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-m30-')));
   const dir = { etc: path.join(root, 'etc'), data: path.join(root, 'data'), run: path.join(root, 'run'), wd: path.join(root, 'run-wd') };
   for (const d of [path.join(dir.etc, 'hersteller'), dir.data, dir.run]) fs.mkdirSync(d, { recursive: true });
@@ -124,9 +126,15 @@ export async function box({ bootId = 'boot-a' } = {}) {
     runHb: guard ? guard.runHeartbeatPath({ dataDir: dir.data, runDir: dir.run }) : null,
   };
   const logs = [];
+  // E3 a: gestellte Prozesse für /proc (Regler im Testprozess, Watchdog als Kindprozess über M30_PROC).
+  // realProc: true = echtes /proc (nur Linux); der Regler läuft dann mit der echten PID des Testprozesses.
+  const procs = {};
+  let nextPid = 4242;
+  const syncProcs = () => setProcs(realProc ? null : procs);
+  syncProcs();
   // Eine DVhub-Instanz an diesem Wechselrichter. dataDir darf jede Schreibweise haben (Verweis, relativ, Schrägstrich).
   // runPath: false = Regler ohne Pfad in /run, schreibt also wie vor M30 nur in den Datenordner.
-  function dvhub({ dataDir = dir.data, runPath = true, controlMode = null } = {}) {
+  function dvhub({ dataDir = dir.data, runPath = true, controlMode = null, pid = null, transportOpts = {} } = {}) {
     const state = { victron: { errors: {}, fieldUpdatedAt: {}, device: sungrowDevice({ endpointKey: endpointKeyOf(cfg.victron) }) }, ctrl: {} };
     const telemetry = () => {
       state.meter = { ok: true, updatedAt: c.wall, grid_total_w: -5000 };
@@ -134,13 +142,18 @@ export async function box({ bootId = 'boot-a' } = {}) {
       for (const f of ['batteryPowerW', 'pvPowerW', 'selfConsumptionW']) state.victron.fieldUpdatedAt[f] = c.wall;
     };
     telemetry();
-    const inst = { cfg: controlMode ? { ...cfg, sungrow: { ...cfg.sungrow, controlMode } } : cfg, transport: mockSungrow(image), state, telemetry };
+    const inst = { cfg: controlMode ? { ...cfg, sungrow: { ...cfg.sungrow, controlMode } } : cfg, transport: mockSungrow(image, transportOpts), state, telemetry };
+    inst.pid = pid ?? (realProc ? process.pid : nextPid++);
+    if (!realProc) { procs[inst.pid] = { start: String(1000 + inst.pid), uid: process.getuid() }; syncProcs(); }
+    /** Prozess beendet (Absturz): /proc kennt ihn nicht mehr. */
+    inst.kill = () => { delete procs[inst.pid]; syncProcs(); };
     inst.ems = createSungrowEms({
       state, getCfg: () => inst.cfg, transport: inst.transport, pushLog: (event, data, level) => logs.push({ event, data, level }),
       now: () => c.wall, monoNow: () => c.mono,
       statePath: path.join(dataDir, 'sungrow_ems_state.json'), forcedHeartbeatPath: path.join(dataDir, 'sungrow_forced_heartbeat.json'),
       writeDayMirror: runPath && guard?.createWriteDayMirror ? guard.createWriteDayMirror({ dataDir, runDir: dir.run, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
       resolveForcedRunHeartbeatPath: guard && runPath ? () => guard.runHeartbeatPath({ dataDir, runDir: dir.run }) : null,
+      forcedOwner: runPath && ownerMod ? ownerMod.createForcedOwner({ dataDir, runDir: dir.run, pid: inst.pid, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
     });
     inst.step = async () => { telemetry(); await inst.ems.applySetpoint(-5000, 'rule:abend'); await inst.ems.tick(); };
     /** Läuft: echter Regeltakt alle 5 s. */
@@ -152,7 +165,7 @@ export async function box({ bootId = 'boot-a' } = {}) {
   const elapse = (ms) => { c.wall += ms; c.mono += ms; c.bootMs += ms; sync(); };
   const main = dvhub();
   const b = {
-    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main,
+    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main, procs,
     drive: (...a) => main.drive(...a),
     /** DVhub hängt: nur die Zeit läuft. */
     hang: elapse,
@@ -165,14 +178,14 @@ export async function box({ bootId = 'boot-a' } = {}) {
           env: dropUndefined({
             PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? '', DV_APP_CONFIG: configPath, DATA_DIR: dir.data,
             M30_WALL_MS: String(c.wall), M30_BOOT_MS: c.bootMs === null ? 'none' : String(c.bootMs), M30_BOOT_ID: String(c.bootId),
-            SUNGROW_WATCHDOG_TIMEOUT_MS: '15000', SUNGROW_RELEASE_TIMEOUT_MS: '15000', ...env, ...extraEnv,
+            SUNGROW_WATCHDOG_TIMEOUT_MS: '15000', SUNGROW_RELEASE_TIMEOUT_MS: '15000', M30_PROC: realProc ? undefined : JSON.stringify(procs), ...env, ...extraEnv,
           }),
         }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, out: `${stdout}${stderr}` }));
       });
       return { ...r, writes: mb.writes.slice(before) };
     },
     watchdog: (opts) => b.script('sungrow-forced-watchdog.mjs', opts),
-    async close() { fail.clear(); setBoot(null); await mb.close(); fs.rmSync(root, { recursive: true, force: true }); },
+    async close() { fail.clear(); setBoot(null); setProcs(null); await mb.close(); fs.rmSync(root, { recursive: true, force: true }); },
   };
   return b;
 }

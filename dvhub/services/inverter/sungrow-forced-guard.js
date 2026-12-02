@@ -48,7 +48,7 @@ export function runHeartbeatPath({ dataDir, runDir = forcedRunDir() }) {
 }
 
 /** Kennung einer Instanz aus dem aufgelösten Datenordner; null, solange er nicht existiert. */
-function instanceId(dataDir) {
+export function instanceId(dataDir) {
   try { return crypto.createHash('sha256').update(fs.realpathSync(dataDir)).digest('hex').slice(0, 12); } catch { return null; }
 }
 

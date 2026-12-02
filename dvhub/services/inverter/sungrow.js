@@ -834,7 +834,7 @@ export function sungrowSecondView(state, cfg) {
  * übergibt das eine Tor des Prozesses (server.js `ctx.gate` → schedule-eval.js), Master und Slave schließen ihren
  * Transport daran an. Ohne `gate` (Tests, Einzelaufbau) legt der Aktuator ein eigenes mit denselben Richtlinien an.
  */
-export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, modbusHealth = null, gate: injectedGate = null }) {
+export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, forcedOwner = null, modbusHealth = null, gate: injectedGate = null }) {
   // Modbus-Gesundheit dieser Verbindung (N5/M7b): zählt jede Anfrage/jeden Fehler transparent. wrap() legt sich vor
   // den Transport; der Rest des Aktuators nutzt nur noch `transport` (gezählt). snapshot() geht in publish() an die
   // Kachel. Ein von außen übergebener Zähler (Master: ctx.sungrowMasterHealth) wird GETEILT — dann zählen Poll UND
@@ -977,13 +977,47 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     st.owns = owns;
     st.ownMode = owns ? mode : null;
     if (!owns) { st.lastHeartbeatAt = 0; st.lastHeartbeatMono = 0; st.sentTimeoutS = null; }
+    // M30 E3 a: Besitz neu oder abgegeben → eine frühere Bestätigung und der eigene Eintrag in /run gelten nicht mehr.
+    forcedConfirmed = false;
+    if (forcedOwner) ownerStale = !forcedOwner.clear();
+    persistOwnMarker();
+  }
+
+  // Besitz-Merker auf die Platte (wie vor M30). M30 E3 a: Scheitert das bei eigenem Besitz, merkt DVhub es sich.
+  // Nach einem bestätigten Modus 2 hält dann ein Eintrag in /run (sungrow-forced-owner.js) den Besitz für den
+  // Box-Watchdog, nur für genau diesen Prozess, und retryOwnMarker() versucht die Platte alle 60 s erneut.
+  let markerMissing = false;    // Besitz gilt, der Merker steht aber nicht auf der Platte
+  let markerRetryMono = null;
+  let forcedConfirmed = false;  // Modus 2 nach eigenem Write am Gerät zurückgelesen (seit dem letzten Besitzwechsel)
+  let ownerStale = false;       // eigener Eintrag in /run ließ sich nicht entfernen → im nächsten Takt erneut
+  function persistOwnMarker() {
     if (!statePath) return;
     try {
-      if (owns) atomicWriteControlState(statePath, { ownMode: mode, endpointKey: st.endpointKey, at: now() });
+      if (st.owns) atomicWriteControlState(statePath, { ownMode: st.ownMode, endpointKey: st.endpointKey, at: now() });
       else fs.rmSync(statePath, { force: true });
+      markerMissing = false;
     } catch (e) {
+      markerMissing = st.owns === true;
+      markerRetryMono = monoNow();
       logOnce(e?.message || 'x', 'sungrow_ems_state_persist_error', { error: e?.message || String(e) }, 'warn');
     }
+  }
+  // Nur nach der Rücklesung eines eigenen Writes (writeDecision). Ein bloßer Anspruch vor dem Write zählt nie.
+  function confirmForcedOwner() {
+    if (isSlave || !st.owns || st.ownMode !== EMS_MODE.FORCED) return;
+    forcedConfirmed = true;
+    if (markerMissing && forcedOwner) forcedOwner.record({ endpointKey: st.endpointKey });
+  }
+  // Aus dem Regeltakt; nur Dateien, nie ein Write ans Gerät. Neuer Versuch nur, solange der bestätigte Besitz gilt und
+  // DVhub regulär schreiben darf (wie /run beim Lebenszeichen: kein Lese-Modus, kein Not-Halt, Freigabe offen).
+  function retryOwnMarker(cfg) {
+    if (ownerStale) ownerStale = !forcedOwner.clear();
+    if (!markerMissing || !forcedConfirmed || !st.owns || st.ownMode !== EMS_MODE.FORCED || !regularWritesAllowed(cfg)) return;
+    if (markerRetryMono != null && monoNow() - markerRetryMono < 60000) return;
+    persistOwnMarker();
+    if (!forcedOwner) return;
+    if (!markerMissing) ownerStale = !forcedOwner.clear();
+    else forcedOwner.record({ endpointKey: st.endpointKey });
   }
 
   // Lebenszeichen-Zeitstempel für den unabhängigen Box-Watchdog (Absicherung C4): solange DVhub den Forced mode
@@ -1833,6 +1867,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     // Zuletzt am Master bestätigter Zustand (M2): erkennt den eigenen Modus wieder, falls der Besitz-Merker verloren
     // geht. Auch ein bestätigtes Self (Modus 0) wird gemerkt — danach gilt Modus 2 nicht mehr als „eigener".
     if (!isSlave) st.lastMasterWrite = { mode: back.mode, cmd: back.cmd, powerW: back.powerW, at: now() };
+    if (decision.mode === 'forced' && back.mode === EMS_MODE.FORCED) confirmForcedOwner(); // M30 E3 a: erst nach der Rücklesung
     // Master: ein bestätigter Befehl im Steuermodus beendet das Warten vor dem Eintritt; ein gezählter Wiedereintritt
     // (B3) ist jetzt wirklich geschrieben und wird erst jetzt gemeldet (Fable P3-3).
     if (!isSlave && decision.mode === 'forced') {
@@ -2952,6 +2987,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       const cfg = getCfg();
       const conf = sungrowEmsConf(cfg);
       retryWriteDay();
+      retryOwnMarker(cfg); // M30 E3 a: nur Dateien, kein Write ans Gerät
       // Option A: ausstehende Freigabe wiederholen — im selben Takt wie das Regeln, auch im Not-Halt (H-7). Sonst nichts.
       if (conf && releasePendingAny()) return await retryPendingRelease();
       // Codex 6f356cb8: ohne Schreibweg steht die Freigabe weiter aus — Status auffrischen (Master und Slave), damit

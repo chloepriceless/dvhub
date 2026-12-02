@@ -103,11 +103,13 @@ aus dem Regeltakt, zuerst in den Datenordner (`sungrow_forced_heartbeat.json`) u
 `/run/dvhub-sungrow/heartbeat-<Kennung>.json` (M30). Es zählt das jüngere. So veraltet es nicht, wenn nur der
 Datenordner nicht beschreibbar ist, z. B. bei voller Platte. `/run` zählt nur mit Laufzeit aus demselben Systemstart, für
 dieselbe Verbindung, in einem geprüften Ordner und als Datei des Dienstnutzers. Es kann eine Rücknahme nur verhindern,
-nie auslösen. Nach `/run` schreibt nur, wer regulär schreiben darf; gelöscht wird dort nichts. Den Ordner legt der
+nie auslösen. Nach `/run` schreibt nur, wer regulär schreiben darf; das Lebenszeichen dort löscht niemand. Den Ordner legt der
 Watchdog an (Besitzer laut DVhub-Unit, 0750); ist er nicht nutzbar, steht der Grund einmal im Journal
 (`journalctl -u dvhub-sungrow-watchdog`), und es gilt nur der Datenordner. **Das sichert eine volle Platte nicht
-vollständig ab.** Die Grenzen stehen im Changelog, vor allem: Passt der Besitz-Merker beim Eintritt nicht auf die
-Platte, nimmt der Watchdog nach einem Hänger nichts zurück.
+vollständig ab.** Passt der Besitz-Merker nicht auf die Platte, gilt für den Watchdog ein Eintrag in `/run`, aber nur,
+wenn DVhub Modus 2 nach dem eigenen Write zurückgelesen hat, und nur, solange genau dieser Prozess lebt (Hänger).
+Nach einem Absturz ohne Merker auf der Platte nimmt weder `ExecStopPost` noch der Watchdog zurück; dann schützt erst
+die Übernahme beim nächsten Start (H-9). Die übrigen Grenzen stehen im Changelog.
 
 **Fremdes EMS:** Modus 4 (VPP) ist immer fremd. Modus 3 ist nur dann DVhubs eigener, wenn DVhub ihn gesetzt hat;
 das merkt sich DVhub in `sungrow_ems_state.json` im Datenordner (übersteht Neustarts). Fremdes Modus 3/4 wird nie

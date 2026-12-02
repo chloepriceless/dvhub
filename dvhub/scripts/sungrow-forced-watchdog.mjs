@@ -10,6 +10,8 @@
 // M30: Dazu liest er das Lebenszeichen in /run (services/inverter/sungrow-forced-guard.js) und nimmt das kleinere Alter.
 // Den Ordner dafür legt er zu Beginn jedes Laufs an und prüft ihn. `--prepare` (sungrow-provision.sh) macht nur das:
 // keine Konfiguration, kein Modbus.
+// M30 E3 a: Fehlt der Besitz-Merker auf der Platte, zählt ein Eintrag in /run, solange genau der Prozess lebt, der
+// Modus 2 bestätigt hat. ExecStopPost (sungrow-forced-release.mjs) liest ihn nicht.
 //
 // systemd (Beispiel):
 //   # sungrow-forced-watchdog.service  (Type=oneshot)
@@ -25,6 +27,7 @@ import { createModbusTransport } from '../transport-modbus.js';
 import { wire, sungrowEmsConf } from '../services/inverter/sungrow.js';
 import { sungrowForcedSafeOff, readForcedMarker, readForcedHeartbeat, watchdogShouldRelease, forcedConnections, unsafeConfigWithMarker } from '../services/inverter/sungrow-forced-safeoff.js';
 import { ensureServiceRunDir, readRunHeartbeat, runHeartbeatAge, runHeartbeatPath, shouldReportOnce } from '../services/inverter/sungrow-forced-guard.js';
+import { liveForcedOwner } from '../services/inverter/sungrow-forced-owner.js';
 import { readBootClock } from '../services/mono-clock.js';
 
 const MODE_ADDR = wire(13050);
@@ -60,7 +63,12 @@ async function main() {
 
   const { master, slave, masterKey } = forcedConnections(cfg);
   if (!master.host) { log('keine Master-Adresse'); return; }
-  if (marker.endpointKey && marker.endpointKey !== masterKey) { log('Merker zeigt auf andere Verbindung'); return; }
+  // M30 E3 a: Fehlt der Merker auf der Platte (oder zeigt er auf eine andere Verbindung), zählt der Eintrag in /run —
+  // nur solange genau der Prozess noch lebt, der Modus 2 am Gerät bestätigt hat (sungrow-forced-owner.js).
+  const diskOther = !!marker.endpointKey && marker.endpointKey !== masterKey;
+  const ownedInRun = () => (!marker.owned || diskOther) && runDir.ok
+    && liveForcedOwner({ dataDir, uid: runDir.uid, masterKey, boot: readBootClock() });
+  if (diskOther && !ownedInRun()) { log('Merker zeigt auf andere Verbindung'); return; }
 
   const transport = createModbusTransport({ connectTimeoutMs: 1500 });
   try {
@@ -78,10 +86,11 @@ async function main() {
     const runHeartbeat = runFile ? readRunHeartbeat(runFile, { uid: runDir.uid }) : null;
     const boot = readBootClock();
     const runAgeMs = runHeartbeatAge(runHeartbeat, { boot, masterKey });
-    const d = watchdogShouldRelease({ liveMode, markerOwned: marker.owned, heartbeat, heartbeatAt: heartbeat?.at ?? null, runAgeMs, nowMs: Date.now(), boot, staleMs: STALE_MS });
+    const runOwner = ownedInRun();
+    const d = watchdogShouldRelease({ liveMode, markerOwned: (marker.owned && !diskOther) || runOwner, heartbeat, heartbeatAt: heartbeat?.at ?? null, runAgeMs, nowMs: Date.now(), boot, staleMs: STALE_MS });
     if (!d.release) { log('kein Eingriff', { ...d, liveMode }); return; }
 
-    log('verwaister Forced mode — Rücknahme', d);
+    log('verwaister Forced mode — Rücknahme', runOwner ? { ...d, owner: 'run' } : d);
     const out = await sungrowForcedSafeOff({ transport, master, slave });
     log('zurückgenommen', out);
   } finally {
