@@ -33,6 +33,7 @@ const relMod = fs.existsSync(relFile) ? await import(pathToFileURL(relFile).href
 /** Modbus-TCP-Attrappe (FC 3/6) auf 127.0.0.1; hält jeden Write fest. */
 export function modbusMock(holding) {
   const writes = [];
+  const hooks = { onWrite: null }; // onWrite({address, value}) === 'fail' → Modbus-Ausnahme, Register bleibt
   const sockets = new Set();
   const server = net.createServer((sock) => {
     sockets.add(sock);
@@ -52,6 +53,8 @@ export function modbusMock(holding) {
           pdu = Buffer.alloc(2 + arg * 2);
           pdu[0] = 3; pdu[1] = arg * 2;
           for (let i = 0; i < arg; i += 1) pdu.writeUInt16BE((holding.get(address + i) ?? 0) & 0xffff, 2 + i * 2);
+        } else if (fc === 6 && hooks.onWrite?.({ address, value: arg }) === 'fail') {
+          pdu = Buffer.from([0x86, 4]);
         } else if (fc === 6) {
           writes.push({ address, value: arg });
           holding.set(address, arg);
@@ -66,7 +69,7 @@ export function modbusMock(holding) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => resolve({
-      port: server.address().port, writes,
+      port: server.address().port, writes, hooks,
       close: () => new Promise((r) => { for (const s of sockets) s.destroy(); server.close(() => r()); }),
     }));
   });

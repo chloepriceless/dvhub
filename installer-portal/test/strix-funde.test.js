@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
+import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { totp } from '../totp.js';
 import { makeAuthenticator } from './fake-auth.js';
@@ -394,4 +395,63 @@ test('F4: Admin-Umverteilung behält das Protokoll', async (t) => {
   const r = await p.call('/api/admin/reassign', { method: 'POST', cookie: adm.cookie, body: { applianceId: AID, toAccount: 'inst-b' } });
   assert.equal(r.status, 200, r.text);
   assert.equal((await p.call(`/api/pairings/${AID}/errors`, { cookie: b.cookie })).j.errors.length, 5);
+});
+
+// M30 E8 (Sungrow Forced-Schutz): der Portal-Server übernimmt nur die bekannte Fassung mit geprüften Feldern.
+test('M30 E8: sungrowForcedGuard nur in Fassung 1 und nur mit geprüften Feldern', async (t) => {
+  const p = await startPortal(t);
+  const a = await account(p);
+  const box = await pair(p, a.cookie);
+  const view = async () => (await p.call(`/api/pairings/${AID}`, { cookie: a.cookie })).j.pairing.lastStatus;
+  const at = '2026-12-02T21:29:00.000Z';
+  await box.poll({ status: { soc: 50, sungrowForcedGuard: {
+    v: 1, host: '192.168.1.5', endpointKey: '192.168.1.5:502:1',
+    heartbeat: { dataOk: true, runOk: 'ja', failingSince: '<script>', alarm: 1 },
+    lastRelease: { at, ageS: 130.4, modeWritten: true, delivered: 'x', endpointKey: 'k' },
+    lastFallback: { cause: 'erfunden', at },
+  } } });
+  const g = (await view()).sungrowForcedGuard;
+  assert.deepEqual(g, {
+    v: 1,
+    heartbeat: { dataOk: true, runOk: null, failingSince: null, alarm: false },
+    lastRelease: { at, ageS: 130, modeWritten: true, delivered: false },
+    lastFallback: null,
+  });
+  assert.doesNotMatch(JSON.stringify(await view()), /192\.168|endpointKey/);
+  await box.poll({ status: { soc: 50, sungrowForcedGuard: { v: 2, heartbeat: {} } } });
+  assert.equal('sungrowForcedGuard' in (await view()), false, 'unbekannte Fassung → entfernt');
+  await box.poll({ status: { soc: 50 } });
+  assert.equal('sungrowForcedGuard' in (await view()), false, 'ältere DVhub: nichts');
+});
+
+test('M30 E8: Portalzeile nur bei bekannter Fassung, nie „OK“, alter Stand als veraltet', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'app.js'), 'utf8');
+  const part = (re) => { const m = re.exec(src); assert.ok(m, `app.js: ${re} nicht gefunden`); return m[0]; };
+  const { renderForcedGuard } = vm.runInNewContext([
+    part(/const FG_CAUSE_TEXT = \{[^\n]*\};/),
+    part(/const fmtWhen = [^\n]*;/),
+    part(/function renderForcedGuard\([\s\S]*?\n\}/),
+    '({ renderForcedGuard })',
+  ].join('\n'), { Date, Number });
+  const el = () => ({ hidden: true, textContent: '' });
+  const now = new Date().toISOString();
+  const at = '2026-12-02T21:29:00.000Z';
+  const base = { v: 1, heartbeat: { dataOk: true, runOk: true, failingSince: null, alarm: false }, lastRelease: null, lastFallback: null };
+  for (const s of [{ ts: now }, { ts: now, sungrowForcedGuard: { ...base, v: 2 } }, { ts: now, sungrowForcedGuard: null }]) {
+    const e = el(); renderForcedGuard(e, s); assert.equal(e.hidden, true);
+  }
+  const cases = [
+    [{ ...base }, /Lebenszeichen wird geschrieben · keine Rücknahme durch den Box-Watchdog bekannt/],
+    [{ ...base, heartbeat: { ...base.heartbeat, alarm: true, failingSince: at } }, /⚠ Lebenszeichen für den Box-Watchdog wird nicht geschrieben \(seit /],
+    [{ ...base, lastRelease: { at, ageS: 130, modeWritten: true, delivered: true } }, /⚠ Rücknahme durch den Box-Watchdog .*\(Lebenszeichen 130 s alt\)$/],
+    [{ ...base, lastRelease: { at, ageS: null, modeWritten: false, delivered: false } }, /Modus-Write nicht bestätigt/],
+    [{ ...base, lastFallback: { cause: 'watchdog', at } }, /letzter Rückfall .*: vom Box-Watchdog zurückgenommen/],
+    [{ ...base, heartbeat: {} }, /Lebenszeichen: unbekannt/],
+  ];
+  for (const [g, re] of cases) {
+    const e = el(); renderForcedGuard(e, { ts: now, sungrowForcedGuard: g });
+    assert.equal(e.hidden, false); assert.match(e.textContent, re); assert.doesNotMatch(e.textContent, /\bOK\b|veraltet/);
+  }
+  const e = el(); renderForcedGuard(e, { ts: new Date(Date.now() - 10 * 60_000).toISOString(), sungrowForcedGuard: base });
+  assert.match(e.textContent, /, veraltet$/);
 });

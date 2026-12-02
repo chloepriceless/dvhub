@@ -308,6 +308,29 @@ const APPLIANCE_RATE_PER_MIN = Number(process.env.APPLIANCE_RATE_PER_MIN) || 30;
 // Gespeicherter Anlagen-Status und einzelne Befehlsergebnisse: Größengrenze.
 // Der echte Kompakt-Status liegt bei wenigen KB.
 const STATUS_MAX_BYTES = 64 * 1024;
+// M30 E8: Schutz des Sungrow Forced mode im Status. Nur bekannte Fassung (v 1) und geprüfte Felder; sonst entfernt —
+// das Portal blendet die Zeile dann aus und zeigt nie „OK“.
+const FG_CAUSES = new Set(['watchdog', 'probable', 'unknown']);
+const fgIso = (v) => (typeof v === 'string' && v.length <= 30 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const fgBool = (v) => (v === true ? true : v === false ? false : null);
+function cleanForcedGuard(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g) || g.v !== 1) return null;
+  const hb = g.heartbeat && typeof g.heartbeat === 'object' ? g.heartbeat : {};
+  const rel = g.lastRelease && typeof g.lastRelease === 'object' ? g.lastRelease : null;
+  const fb = g.lastFallback && typeof g.lastFallback === 'object' ? g.lastFallback : null;
+  const ageS = Number(rel?.ageS);
+  return {
+    v: 1,
+    heartbeat: { dataOk: fgBool(hb.dataOk), runOk: fgBool(hb.runOk), failingSince: fgIso(hb.failingSince), alarm: hb.alarm === true },
+    lastRelease: rel && fgIso(rel.at) ? { at: fgIso(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
+    lastFallback: fb && FG_CAUSES.has(fb.cause) && fgIso(fb.at) ? { cause: fb.cause, at: fgIso(fb.at) } : null,
+  };
+}
+function cleanForcedGuardIn(st) {
+  if (!st || typeof st !== 'object' || st.truncated || !('sungrowForcedGuard' in st)) return;
+  const g = cleanForcedGuard(st.sungrowForcedGuard);
+  if (g) st.sungrowForcedGuard = g; else delete st.sungrowForcedGuard;
+}
 const RESULT_MAX_BYTES = 16 * 1024;
 const RESULTS_KEEP = 50;
 function capJson(v, max) {
@@ -821,6 +844,7 @@ async function handleApi(req, res, url) {
       pr.lastSeenAt = nowIso();
       // Ohne Pro-Lizenz schickt die Anlage keinen Status; zu groß → nur ein Vermerk.
       pr.lastStatus = capJson(b.status || null, STATUS_MAX_BYTES);
+      cleanForcedGuardIn(pr.lastStatus);
       if (b.license) pr.license = cleanLicense(b.license);
       if (b.runtime) pr.runtime = cleanRuntime(b.runtime);
       if (b.support) pr.support = cleanSupport(b.support);

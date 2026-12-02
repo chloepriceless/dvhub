@@ -613,6 +613,32 @@ export function buildCompactStatus(ctx, now = Date.now()) {
     todayCostEur: roundEur(payload.costs?.costEur),
     version: (ctx.getAppVersion && ctx.getAppVersion().versionLabel) || null,
     controls: buildControlsSummary(ctx, payload),
+    // M30 E8: Schutz des Sungrow Forced mode (Lebenszeichen, letzte Rücknahme des Box-Watchdogs, Ursache des letzten
+    // Rückfalls). Optional, nur Sungrow; ohne Adressen und endpointKey, < 1 KB. Fehlt es, blendet das Portal die
+    // Zeile aus (zeigt nie „OK“).
+    ...(cfgManufacturerIsSungrow(ctx) ? compactForcedGuard(payload.ctrl?.sungrowEms ?? ctx.state?.ctrl?.sungrowEms) : {}),
+  };
+}
+
+const cfgManufacturerIsSungrow = (ctx) => { try { return ctx.getCfg?.()?.manufacturer === 'sungrow'; } catch { return false; } };
+const isoOrNull = (v) => (typeof v === 'string' && v.length <= 30 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const boolOrNull = (v) => (v === true ? true : v === false ? false : null);
+const FALLBACK_CAUSES = new Set(['watchdog', 'probable', 'unknown']);
+/** Nur bekannte, geprüfte Felder übernehmen; unbekannte v-Nummer oder fehlendes Feld → nichts senden. */
+export function compactForcedGuard(ems) {
+  const g = isObj(ems) && isObj(ems.forcedGuard) ? ems.forcedGuard : null;
+  if (!g || g.v !== 1) return {};
+  const hb = isObj(g.heartbeat) ? g.heartbeat : {};
+  const rel = isObj(g.lastRelease) ? g.lastRelease : null;
+  const fb = isObj(g.lastFallback) ? g.lastFallback : null;
+  const ageS = Number(rel?.ageS);
+  return {
+    sungrowForcedGuard: {
+      v: 1,
+      heartbeat: { dataOk: boolOrNull(hb.dataOk), runOk: boolOrNull(hb.runOk), failingSince: isoOrNull(hb.failingSince), alarm: hb.alarm === true },
+      lastRelease: rel && isoOrNull(rel.at) ? { at: isoOrNull(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
+      lastFallback: fb && FALLBACK_CAUSES.has(fb.cause) && isoOrNull(fb.at) ? { cause: fb.cause, at: isoOrNull(fb.at) } : null,
+    },
   };
 }
 

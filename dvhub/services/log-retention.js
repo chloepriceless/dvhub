@@ -45,9 +45,15 @@ const TIME_BUDGET_MS = 5 * 60_000;
 // Fehler → nach 60 Tagen Episoden.
 // [MQTT]-Meldungen (services/mqtt/index.js logEvent) nur ab Warnung: „[MQTT] Connected to …“ ist Stufe info und
 // lief sonst als Fehler ins Installateurs-Portal (Portal 19.11.).
+// M30 (E8, T17): Rücknahmen des Sungrow-Box-Watchdogs immer; Wiedereintritte nur als NEUE Zeilen mit payload.portal = 1
+// (gedrosselt, sungrow.js). Alte Zeilen dieser Namen wurden nie ans Portal geschickt — ohne die Bedingung würden sie
+// trotzdem gebündelt und gelöscht (bucketAckedErrors/deleteAckedErrors bis zum Portal-Cursor). COALESCE: bei payload
+// NULL muss die Bedingung false sein, nicht NULL, weil AUDIT_NOISE_SQL sie verneint.
 export const AUDIT_ERROR_SQL = `(
   event_type LIKE '%\\_error' OR event_type LIKE '%\\_failed'
   OR (event_type LIKE '[MQTT]%' AND severity IN ('warn', 'error', 'critical'))
+  OR event_type = 'sungrow_watchdog_release'
+  OR (event_type IN ('sungrow_ems_reentry', 'sungrow_ems_reentry_rate') AND COALESCE(payload->>'portal' = '1', false))
 )`;
 // Rauschen ohne Fehler → nach 60 Tagen nur noch Tageszähler. Dazu Info-[MQTT]-Meldungen („Connected to …“), seit
 // sie nicht mehr als Fehler zählen (Codex 0752f9c0) — sonst blieben sie ohne Aufbewahrungsregel roh liegen.
@@ -129,6 +135,8 @@ const sql = {
   dropOptimizerSeries: `DELETE FROM optimizer_run_series WHERE optimizer_run_id IN (
       SELECT id FROM optimizer_runs WHERE run_started_at < $1)`,
 };
+// Für den PostgreSQL-Test (M30 T17): dieselben Abfragen, die runOnce ausführt.
+export const LOG_RETENTION_SQL = Object.freeze({ ...sql });
 
 // Laufreihen tageweise: ein Tag ist fertig, wenn nur noch EIN Lauf Werte
 // für ihn hat. Exportiert für den PostgreSQL-Test.

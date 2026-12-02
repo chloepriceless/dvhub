@@ -44,6 +44,28 @@ inBox('T12: Watchdog legt die Rücknahme vor dem ersten Write ab und danach mit 
   assert.equal((fs.statSync(path.join(b.dir.wd, 'releases.json')).mode & 0o777), 0o644, 'für DVhub lesbar, nicht beschreibbar');
 });
 
+inBox('T12: „started“ liegt schon vor dem ersten Write in der Liste (erster Write scheitert)', async (b) => {
+  await b.drive(30_000);
+  b.hang(125_000);
+  let atFirstWrite;
+  b.mb.hooks.onWrite = () => {
+    if (atFirstWrite === undefined) {
+      const f = path.join(b.dir.wd, 'releases.json');
+      atFirstWrite = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
+    }
+    return 'fail';
+  };
+  await b.watchdog();
+  assert.ok(Array.isArray(atFirstWrite), 'Liste existierte beim ersten Write');
+  assert.equal(atFirstWrite.length, 1);
+  assert.equal(atFirstWrite[0].state, 'started');
+  assert.equal(atFirstWrite[0].endpointKey, endpointKeyOf(b.cfg.victron));
+  const after = list(b);
+  assert.equal(after.length, 1, 'derselbe Eintrag, kein zweiter');
+  assert.equal(after[0].id, atFirstWrite[0].id);
+  assert.notEqual(after[0].result?.master?.mode, true, 'Modus-Write gescheitert, Ergebnis ehrlich');
+});
+
 inBox('T12: Ablage nicht möglich → Rücknahme findet trotzdem statt, Status ehrlich', async (b) => {
   fs.mkdirSync(b.dir.wd, { recursive: true });
   fs.chmodSync(b.dir.wd, 0o777); // fremd beschreibbar → wird nicht benutzt
@@ -202,4 +224,26 @@ test('T14: dieselbe Rücknahme wird nur einem Rückfall zugeordnet, auch ohne ne
   const feed = createWatchdogReleaseFeed({ dataDir: data, runDir: dir, dir: wd, report: () => Promise.resolve(true), monoNow: () => 0, boot: () => ({ bootMs: 9, bootId: 'b' }) });
   assert.equal(feed.classify({ endpointKey: 'k', sinceBootMs: 1 }).cause, 'watchdog');
   assert.equal(feed.classify({ endpointKey: 'k', sinceBootMs: 1 }).cause, 'unknown');
+});
+
+inBox('E8: Wiedereintritte gehen gedrosselt ans Portal (sofort, dann höchstens alle 15 min, mit Zahl der unterdrückten)', async (b) => {
+  await b.drive(30_000);
+  const fallBack = async () => {
+    const n = events(b, 'sungrow_ems_reentry').length;
+    for (let i = 0; i < 5 && events(b, 'sungrow_ems_reentry').length === n; i += 1) {
+      if (b.mode() === EMS_MODE.FORCED) b.image.holding.set(MODE, EMS_MODE.SELF);
+      await b.drive(40_000);
+    }
+    return events(b, 'sungrow_ems_reentry').at(-1).data;
+  };
+  const r1 = await fallBack();
+  assert.equal(r1.portal, 1); assert.equal(r1.suppressedBefore, 0);
+  const r2 = await fallBack();
+  const r3 = await fallBack();
+  assert.equal(r2.portal, undefined); assert.equal(r3.portal, undefined);
+  assert.equal(r3.count1h, 3, 'Zählung unverändert');
+  b.elapse(15 * 60_000);
+  const r4 = await fallBack();
+  assert.equal(r4.portal, 1);
+  assert.equal(r4.suppressedBefore, 2);
 });

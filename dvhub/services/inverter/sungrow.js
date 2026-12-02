@@ -941,6 +941,20 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     st.logKeys[event] = key;
     pushLog(event, data, level);
   }
+  // M30 E8: Wiedereintritte gehen ins Installateursportal — die erste Meldung sofort, danach höchstens alle 15 min je
+  // Ereignis, mit der Zahl der dazwischen nur lokal protokollierten. Nur diese Zeilen tragen payload.portal = 1
+  // (log-retention.js AUDIT_ERROR_SQL); alte Zeilen ohne das Feld bleiben unberührt. Monoton; ändert weder Zählung
+  // noch Sperre.
+  const portalMarks = {};
+  function logReentry(key, event, data) {
+    if (st.logKeys[event] === key) return;
+    const m = monoNow();
+    const pm = portalMarks[event] || (portalMarks[event] = { lastMono: null, suppressed: 0 });
+    let portal = {};
+    if (pm.lastMono == null || m - pm.lastMono >= 15 * 60000) { portal = { portal: 1, suppressedBefore: pm.suppressed }; pm.lastMono = m; pm.suppressed = 0; }
+    else pm.suppressed += 1;
+    logOnce(key, event, { ...data, ...portal }, 'warn');
+  }
 
   // Besitz-Merker auf der Platte (wie dv_seq_saved.json): nach einem Neustart erkennt DVhub sein eigenes
   // External EMS wieder — sonst hielte es den eigenen Modus 3 für ein fremdes EMS.
@@ -1958,7 +1972,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       st.entryDeferred = { since: 0, sinceMono: null, lastAt: 0, logKey: null, logAt: 0 };
       if (st.reentryLogPending != null) {
         const p = st.reentryLogPending;
-        logOnce(`reentry-${p.count}`, 'sungrow_ems_reentry', { count1h: p.count, cause: p.cause, watchdogAgeMs: p.ageMs ?? null, text: reentryText(p) }, 'warn');
+        logReentry(`reentry-${p.count}`, 'sungrow_ems_reentry', { count1h: p.count, cause: p.cause, watchdogAgeMs: p.ageMs ?? null, text: reentryText(p) });
         st.reentryLogPending = null;
       }
     }
@@ -2668,7 +2682,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
         if (st.forcedReentryTimes.length > FORCED_REENTRY_MAX_PER_HOUR) {
           st.decision = { mode: 'self', reason: 'reentry_rate', at: t };
           const causes = countCauses(st.forcedReentryCauses);
-          logOnce('reentry-rate', 'sungrow_ems_reentry_rate', { count1h: st.forcedReentryTimes.length, causes, text: reentryRateText(st.forcedReentryTimes.length, causes) }, 'warn');
+          logReentry('reentry-rate', 'sungrow_ems_reentry_rate', { count1h: st.forcedReentryTimes.length, causes, text: reentryRateText(st.forcedReentryTimes.length, causes) });
           publish();
           return { ok: false, error: 'reentry_rate' };
         }

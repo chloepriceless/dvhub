@@ -341,6 +341,31 @@ const fmtAge = (iso) => {
   return `vor ${Math.round(s / 3600)} h`;
 };
 
+// M30 E8: Schutz des Sungrow Forced mode (nur wenn die Anlage ihn in bekannter Fassung meldet). Nie „OK“: es wird nur
+// beschrieben, was die Anlage weiß. Alter Status (> 5 min) wird als veraltet markiert.
+const FG_CAUSE_TEXT = { watchdog: 'vom Box-Watchdog zurückgenommen', probable: 'vermutlich vom Box-Watchdog', unknown: 'Ursache unbekannt' };
+const fmtWhen = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '?'; };
+function renderForcedGuard(el, s) {
+  const g = s && s.sungrowForcedGuard;
+  if (!el) return;
+  if (!g || g.v !== 1) { el.hidden = true; el.textContent = ''; return; }
+  const hb = g.heartbeat || {};
+  const parts = [];
+  if (hb.alarm) parts.push(`⚠ Lebenszeichen für den Box-Watchdog wird nicht geschrieben${hb.failingSince ? ` (seit ${fmtWhen(hb.failingSince)})` : ''}`);
+  else if (hb.dataOk === true) parts.push('Lebenszeichen wird geschrieben');
+  else parts.push('Lebenszeichen: unbekannt');
+  const r = g.lastRelease;
+  if (r && r.at) {
+    parts.push(`⚠ Rücknahme durch den Box-Watchdog ${fmtWhen(r.at)}${r.ageS != null ? ` (Lebenszeichen ${r.ageS} s alt)` : ''}${r.modeWritten ? '' : ', Modus-Write nicht bestätigt'}`);
+  } else parts.push('keine Rücknahme durch den Box-Watchdog bekannt (seit Systemstart der Box)');
+  const f = g.lastFallback;
+  if (f && FG_CAUSE_TEXT[f.cause]) parts.push(`letzter Rückfall ${fmtWhen(f.at)}: ${FG_CAUSE_TEXT[f.cause]}`);
+  const ts = Date.parse(s.ts);
+  if (!Number.isFinite(ts) || Date.now() - ts > 5 * 60_000) parts.push(`Stand ${Number.isFinite(ts) ? fmtWhen(s.ts) : 'unbekannt'}, veraltet`);
+  el.hidden = false;
+  el.textContent = `Sungrow Forced-Schutz: ${parts.join(' · ')}`;
+}
+
 // Fernzugriff fehlt der Lizenz wegen (Fehlercodes aus server.js, remoteLicenseError).
 const REMOTE_LICENSE_HINT = {
   lizenz_erforderlich: 'Ohne gültige Pro-Lizenz sind Fern-Support und Update-Suche nicht möglich.',
@@ -557,6 +582,7 @@ function renderCard(list, tpl, pr, openErrors) {
       if (s.alarmsStale) parts.push('⚠ Alarm-Überwachung liefert keine aktuellen Daten');
       alarmP.hidden = parts.length === 0;
       alarmP.textContent = parts.join(' · ');
+      renderForcedGuard($('.ap-forced-guard', card), s);
       const flags = [];
       if (s.emergencyStop) flags.push('🛑 Not-Halt aktiv');
       if (s.telemetryFrozen) flags.push('❄ Telemetrie eingefroren');

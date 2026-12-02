@@ -111,6 +111,14 @@ wenn DVhub Modus 2 nach dem eigenen Write zurückgelesen hat, und nur, solange g
 Nach einem Absturz ohne Merker auf der Platte nimmt weder `ExecStopPost` noch der Watchdog zurück; dann schützt erst
 die Übernahme beim nächsten Start (H-9). Die übrigen Grenzen stehen im Changelog.
 
+**Rücknahmen sichtbar:** Jede Rücknahme legt der Watchdog in `/run/dvhub-sungrow-watchdog/releases.json` ab (vor dem
+ersten Befehl und danach mit Ergebnis). DVhub zeigt sie als roten Systemhinweis mit Uhrzeit und Alter des Lebenszeichens,
+nach dem Wiedereintritt 24 h gelb, und meldet sie als `sungrow_watchdog_release` ins Protokoll und ans
+Installateursportal. Der Wiedereintritt nennt die Ursache („vom Box-Watchdog zurückgenommen“, „vermutlich vom
+Box-Watchdog“ oder „Ursache unbekannt“). Das Portal zeigt eine Zeile „Sungrow Forced-Schutz“ mit Lebenszeichen, letzter
+Rücknahme und letztem Rückfall; sie sagt nie „OK“. Nach einem Neustart der Box ist die Liste leer, dann bleibt nur das
+Journal des Watchdogs.
+
 **Fremdes EMS:** Modus 4 (VPP) ist immer fremd. Modus 3 ist nur dann DVhubs eigener, wenn DVhub ihn gesetzt hat;
 das merkt sich DVhub in `sungrow_ems_state.json` im Datenordner (übersteht Neustarts). Fremdes Modus 3/4 wird nie
 überschrieben, auch nicht im Not-Halt.
