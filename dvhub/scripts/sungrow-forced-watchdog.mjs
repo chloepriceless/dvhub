@@ -66,7 +66,9 @@ async function main() {
   // M30 E3 a: Fehlt der Merker auf der Platte (oder zeigt er auf eine andere Verbindung), zählt der Eintrag in /run —
   // nur solange genau der Prozess noch lebt, der Modus 2 am Gerät bestätigt hat (sungrow-forced-owner.js).
   const diskOther = !!marker.endpointKey && marker.endpointKey !== masterKey;
-  const ownedInRun = () => (!marker.owned || diskOther) && runDir.ok
+  // Musste der Ordner gerade repariert werden, konnte DVhub dort womöglich seinen Eintrag nicht löschen: in diesem Lauf
+  // zählen Einträge dann nicht (nächster Lauf in 60 s; DVhub löscht im nächsten Regeltakt).
+  const ownedInRun = () => (!marker.owned || diskOther) && runDir.ok && !runDir.repaired
     && liveForcedOwner({ dataDir, uid: runDir.uid, masterKey, boot: readBootClock() });
   if (diskOther && !ownedInRun()) { log('Merker zeigt auf andere Verbindung'); return; }
 

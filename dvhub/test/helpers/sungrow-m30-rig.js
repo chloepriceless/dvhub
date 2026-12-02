@@ -93,6 +93,7 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-m30-')));
   const dir = { etc: path.join(root, 'etc'), data: path.join(root, 'data'), run: path.join(root, 'run'), wd: path.join(root, 'run-wd') };
   for (const d of [path.join(dir.etc, 'hersteller'), dir.data, dir.run]) fs.mkdirSync(d, { recursive: true });
+  fs.chmodSync(dir.run, 0o750); // wie vom Watchdog angelegt (sonst repariert ihn der erste Lauf)
   const image = sungrowImage();
   const mb = await modbusMock(image.holding);
   // Den Port legt das Herstellerprofil fest (nicht config.json) — in der Testkopie auf die Attrappe stellen.

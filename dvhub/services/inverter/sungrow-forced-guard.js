@@ -132,7 +132,7 @@ export function expectedServiceUser(env = process.env) {
  * root bzw. dem Watchdog oder dem erwarteten Nutzer gehört, und nur dieser eine: kein Verweis (O_NOFOLLOW), nichts
  * rekursiv, alles über den geöffneten Ordner. Ergebnis immer 0750. Passt etwas nicht, ändert sich nichts, und es gilt
  * der alte Pfad. Wirft nie.
- * @returns {{ ok: true, uid: number } | { ok: false, reason: string, error?: string }}
+ * @returns {{ ok: true, uid: number, repaired: boolean } | { ok: false, reason: string, error?: string }}
  */
 export function ensureServiceRunDir({ runDir = forcedRunDir(), dataDir, user = expectedServiceUser(), fsImpl = fs, selfUid = process.getuid() }) {
   let fd = null;
@@ -144,9 +144,12 @@ export function ensureServiceRunDir({ runDir = forcedRunDir(), dataDir, user = e
     fd = fsImpl.openSync(runDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
     const st = fsImpl.fstatSync(fd);
     if (st.uid !== selfUid && st.uid !== 0 && st.uid !== user.uid) return { ok: false, reason: 'run_dir_owner_unexpected' };
-    if ((st.mode & 0o7777) !== 0o750) fsImpl.fchmodSync(fd, 0o750); // zuerst schließen, dann übergeben
-    if (st.uid !== user.uid || st.gid !== user.gid) fsImpl.fchownSync(fd, user.uid, user.gid);
-    return { ok: true, uid: user.uid };
+    // repaired: Rechte oder Besitz waren falsch. Dann konnte DVhub dort womöglich nichts löschen; seine Besitz-Einträge
+    // (E3 a) zählen in diesem Lauf nicht (sungrow-forced-watchdog.mjs), das Lebenszeichen schon.
+    let repaired = false;
+    if ((st.mode & 0o7777) !== 0o750) { fsImpl.fchmodSync(fd, 0o750); repaired = true; } // zuerst schließen, dann übergeben
+    if (st.uid !== user.uid || st.gid !== user.gid) { fsImpl.fchownSync(fd, user.uid, user.gid); repaired = true; }
+    return { ok: true, uid: user.uid, repaired };
   } catch (e) {
     return { ok: false, reason: 'run_dir_unusable', error: e?.code || e?.message || String(e) };
   } finally {

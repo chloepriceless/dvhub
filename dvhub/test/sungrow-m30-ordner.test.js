@@ -41,7 +41,7 @@ function ownedFs({ dataUid, runUid, runMode = 0o750, runGid = 5 }) {
 test('A2: Ordner wird mit 0750 angelegt, auch bei offener umask; zweiter Lauf ändert nichts', (t) => {
   const b = tmp(t);
   const old = process.umask(0);
-  try { assert.deepEqual(ensureServiceRunDir({ runDir: b.run, dataDir: b.data, user: b.user }), { ok: true, uid: me }); } finally { process.umask(old); }
+  try { assert.deepEqual(ensureServiceRunDir({ runDir: b.run, dataDir: b.data, user: b.user }), { ok: true, uid: me, repaired: false }); } finally { process.umask(old); }
   assert.equal(mode(b.run), 0o750);
   const before = fs.statSync(b.run).ctimeMs;
   assert.equal(ensureServiceRunDir({ runDir: b.run, dataDir: b.data, user: b.user }).ok, true);
@@ -77,10 +77,10 @@ test('A2 als root: Besitz nur übergeben, wenn der Ordner root oder dem erwartet
   const user = { uid: 998, gid: 997 };
   const call = (fsImpl, u = user) => ensureServiceRunDir({ runDir: '/run/x', dataDir: '/data', user: u, fsImpl, selfUid: 0 });
   let f = ownedFs({ dataUid: 998, runUid: 0, runGid: 0, runMode: 0o777 });
-  assert.deepEqual(call(f), { ok: true, uid: 998 });
+  assert.deepEqual(call(f), { ok: true, uid: 998, repaired: true });
   assert.deepEqual(f.changes, [['chmod', 42, 0o750], ['chown', 42, 998, 997]], 'erst schließen, dann übergeben');
   f = ownedFs({ dataUid: 998, runUid: 998, runGid: 997 });
-  assert.equal(call(f).ok, true);
+  assert.deepEqual(call(f), { ok: true, uid: 998, repaired: false });
   assert.deepEqual(f.changes, [], 'passt schon');
   for (const [name, opts, reason, u] of [
     ['fremder Besitzer, für alle beschreibbar', { dataUid: 998, runUid: 1234, runMode: 0o777 }, 'run_dir_owner_unexpected', user],

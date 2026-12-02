@@ -7,6 +7,8 @@ import path from 'node:path';
 
 import { createWriteDayMirror } from '../services/inverter/sungrow-forced-guard.js';
 import { box, MODE, EMS_MODE } from './helpers/sungrow-m30-rig.js';
+import { createSungrowEms } from '../services/inverter/sungrow.js';
+import { mockSungrow } from './helpers/sungrow-fixture.js';
 
 const inBox = (name, fn) => test(name, async () => { const b = await box(); try { fs.chmodSync(b.dir.run, 0o750); await fn(b); } finally { delete process.env.DVHUB_READ_ONLY; await b.close(); } });
 const disk = (b) => path.join(b.dir.data, 'sungrow_ems_writeday.json');
@@ -121,4 +123,25 @@ inBox('Codex d1cda43f P2: eigene Datei in /run bleibt auch bei umask 0002 lesbar
     assert.equal(fs.statSync(runFile(b)).mode & 0o777, 0o600);
     assert.deepEqual(mirror(b).load(rec), { [MODE]: 7 });
   } finally { process.umask(old); }
+});
+
+// M37 Punkt 3 (Feld 02.12.: Slave mode13050 29, Budget −9): Der Slave hat einen eigenen statePath im selben Ordner und
+// las bis hierher die Zählerdatei des Masters (und dessen Spiegel in /run).
+inBox('Slave liest und schreibt weder die Zählerdatei des Masters noch ihren Spiegel in /run', async (b) => {
+  fs.writeFileSync(disk(b), JSON.stringify({ key: today(b), regs: { [MODE]: 25 } }));
+  mirror(b).save({ endpointKey: KEY(b), key: today(b), regs: { [MODE]: 25 } });
+  const before = { disk: fs.readFileSync(disk(b), 'utf8'), run: fs.readFileSync(runFile(b), 'utf8') };
+  const state = { victron: { errors: {}, fieldUpdatedAt: {} }, ctrl: {} };
+  const slave = createSungrowEms({
+    state, getCfg: () => b.cfg, transport: mockSungrow(b.image), isSlave: true, statusKey: 'sungrowEmsSlave',
+    statePath: path.join(b.dir.data, 'sungrow_ems_slave_state.json'), writeDayMirror: mirror(b),
+    now: () => b.c.wall, monoNow: () => b.c.mono,
+  });
+  const st = slave.status();
+  assert.equal(st.writesToday.mode13050, 0, 'Slave beginnt bei 0');
+  assert.equal(st.modeBudgetLeft, 20);
+  for (let i = 0; i < 15; i += 1) { b.elapse(5_000); await slave.tick(); }
+  assert.equal(fs.readFileSync(disk(b), 'utf8'), before.disk, 'Datei des Masters unverändert');
+  assert.equal(fs.readFileSync(runFile(b), 'utf8'), before.run, 'Spiegel des Masters unverändert');
+  assert.equal(left(b.dvhub()), -5, 'der Master behält seinen Stand (25 Wechsel)');
 });

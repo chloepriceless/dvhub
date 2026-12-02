@@ -942,9 +942,12 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // A2 (Christin 16.11.2026): Tages-Schreibzähler (13050-Budget) auf die Platte, sonst setzt ein Neustart das
   // Budget zurück und der WR könnte an einem Tag deutlich mehr als 20 Moduswechsel sehen (Flash-Verschleiß). EIGENE
   // Datei neben dem Besitz-Merker (sungrow_ems_writeday.json) — der Watchdog-Schlüssel (ownMode/endpointKey im
-  // sungrow_ems_state.json) bleibt exakt unberührt. Nur der Master persistiert (statePath gesetzt); der Slave hat
-  // kein Mode-Budget. Geschrieben wird NUR beim Moduswechsel (≤20/Tag) — kein Datei-I/O im 1-s-Regeltakt.
-  const writeDayPath = statePath ? String(statePath).replace(/[^/\\]*$/, 'sungrow_ems_writeday.json') : null;
+  // sungrow_ems_state.json) bleibt exakt unberührt. Geschrieben wird NUR beim Moduswechsel (≤20/Tag) — kein Datei-I/O
+  // im 1-s-Regeltakt. Nur der Master persistiert: Auch der Slave hat einen statePath (sungrow_ems_slave_state.json),
+  // im selben Ordner. Ohne !isSlave las er die Datei des Masters (Feld 02.12.: Slave mode13050 29, Budget −9, M37
+  // Punkt 3) und hätte sie bei einem eigenen 13050-Write überschrieben. Dasselbe gilt für den Spiegel in /run (E4 b).
+  const writeDayPath = statePath && !isSlave ? String(statePath).replace(/[^/\\]*$/, 'sungrow_ems_writeday.json') : null;
+  if (isSlave) writeDayMirror = null;
   if (writeDayPath) {
     try {
       const w = JSON.parse(fs.readFileSync(writeDayPath, 'utf8'));

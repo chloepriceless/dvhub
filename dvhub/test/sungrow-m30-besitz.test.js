@@ -225,3 +225,38 @@ inBox('E3 mit echtem /proc: Prozess lebt (hängt) → Rücknahme; beendeter Proz
   b.hang(600_000);
   untouched(await b.watchdog(), b, 'not_owned', 'Prozess beendet');
 }, { realProc: true, skip: hasProc ? false : 'kein /proc (nur Linux)' });
+
+inBox('E3: Löschen scheitert (Ordner nicht beschreibbar) → kein Absturz; der Eintrag zählt nicht mehr, sobald DVhub nicht mehr besitzt oder der Prozess tot ist', async (b) => {
+  await entryOnFullDisk(b);
+  fs.chmodSync(b.dir.run, 0o550); // DVhub kann dort nichts löschen
+  await b.main.ems.releaseControl('shutdown');
+  assert.equal(b.mode(), EMS_MODE.SELF);
+  assert.equal(owners(b).length, 1, 'Vorbedingung: Löschen gescheitert, Eintrag steht noch');
+  b.image.holding.set(MODE, EMS_MODE.FORCED); // ein anderes System setzt Modus 2, DVhub lebt und besitzt nichts
+  b.hang(600_000);
+  // Der Watchdog repariert den Ordner und lässt Einträge in diesem Lauf aus.
+  untouched(await b.watchdog(), b, 'not_owned', 'Ordner repariert, Eintrag zählt nicht');
+  assert.equal((fs.statSync(b.dir.run).mode & 0o777), 0o750, 'Ordner repariert');
+  await b.main.ems.tick(); // nächster Regeltakt: DVhub löscht jetzt seinen Eintrag
+  assert.deepEqual(owners(b), [], 'eigener Eintrag nach der Reparatur gelöscht');
+  untouched(await b.watchdog(), b, 'not_owned', 'nächster Lauf');
+  // Toter Prozess mit stehengebliebenem Eintrag: zählt nie, auch ohne Reparatur.
+  const second = b.dvhub();
+  b.image.holding.set(MODE, EMS_MODE.SELF);
+  await second.drive(30_000);
+  assert.equal(owners(b).length, 1);
+  fs.chmodSync(b.dir.run, 0o550);
+  second.kill();
+  await b.watchdog(); // repariert
+  b.hang(600_000);
+  untouched(await b.watchdog(), b, 'not_owned', 'Prozess tot, Ordner in Ordnung');
+  assert.equal(owners(b).length, 1, 'Rest bleibt liegen, niemand löscht fremde Einträge');
+});
+
+inBox('E3: Ordner in /run fehlt beim Ende des Besitzes → kein Absturz, nichts bleibt stehen', async (b) => {
+  await entryOnFullDisk(b);
+  fs.rmSync(b.dir.run, { recursive: true });
+  await b.main.ems.releaseControl('shutdown');
+  assert.equal(b.mode(), EMS_MODE.SELF);
+  assert.equal(fs.existsSync(b.dir.run), false);
+});
