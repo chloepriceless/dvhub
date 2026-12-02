@@ -93,6 +93,7 @@ inBox('T13: DVhub meldet die Rücknahme; Datenbank scheitert → alle 60 s erneu
   const tries = () => b.reports.filter((x) => x.event === 'sungrow_watchdog_release').length;
   assert.equal(tries(), 1);
   assert.equal(b.reports[0].data.modeWritten, true);
+  assert.equal(b.reports[0].data.portal, 1, 'neue Zeile fürs Portal');
   assert.match(b.reports[0].data.text, /Box-Watchdog hat um \d\d:\d\d Uhr/);
   await b.drive(50_000); await flush();
   assert.equal(tries(), 1, 'nicht vor 60 s erneut');
@@ -246,4 +247,88 @@ inBox('E8: Wiedereintritte gehen gedrosselt ans Portal (sofort, dann höchstens 
   const r4 = await fallBack();
   assert.equal(r4.portal, 1);
   assert.equal(r4.suppressedBefore, 2);
+});
+
+/** Feed direkt, mit gestellter Laufzeit und Wanduhr; mehrere „Prozesse“ (Neustart) teilen /run. */
+function feedRig(t) {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'm30-rel-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = path.join(dir, 'data'); fs.mkdirSync(data);
+  const run = path.join(dir, 'run'); fs.mkdirSync(run);
+  const wd = path.join(dir, 'wd');
+  const c = { bootMs: 1_000_000, mono: 0 };
+  const warnings = new Map();
+  const start = () => createWatchdogReleaseFeed({
+    dataDir: data, runDir: run, dir: wd, report: () => Promise.resolve(true), monoNow: () => c.mono,
+    boot: () => ({ bootMs: c.bootMs, bootId: 'b' }), clock: (at) => new Date(at).toISOString().slice(11, 16),
+    setWarning: (id, msg, sev) => { if (msg == null) warnings.delete(id); else warnings.set(id, { message: msg, severity: sev }); },
+  });
+  const add = (id, over = {}) => recordWatchdogRelease({ id, instance: instanceId(data), at: Date.parse('2026-12-02T21:00:00Z'), bootId: 'b', bootMs: c.bootMs, ageMs: 130_000,
+    endpointKey: 'k', state: 'done', result: { master: { mode: true } }, ...over }, { dir: wd });
+  const step = async (f, ms = 20_000) => { c.mono += ms; c.bootMs += ms; await f.poll(); };
+  return { c, warnings, start, add, step };
+}
+
+test('Codex 6b615a57 P2: nach Neustart von DVhub bleibt der Hinweis (rot bzw. gelb mit altem Termin), vorbei bleibt vorbei', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000a1');
+  let f = r.start(); await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error');
+  f = r.start(); await r.step(f); // Neustart, Meldung ist schon quittiert
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error', 'rot bleibt');
+  assert.equal(f.status()?.delivered, true);
+  assert.ok(f.status()?.at, 'lastRelease nach Neustart');
+  f.forcedConfirmed();
+  r.c.bootMs += 20 * 3600_000;
+  f = r.start(); await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, undefined, 'gelb nach Neustart');
+  r.c.bootMs += 4 * 3600_000;
+  await r.step(f);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false, 'nach 24 h ab Bestätigung weg, nicht ab Neustart');
+  f = r.start(); await r.step(f);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false, 'kommt nach Neustart nicht wieder');
+  assert.ok(f.status()?.at, 'Status nennt die Rücknahme weiter');
+});
+
+test('Codex 6b615a57 P2: jüngste Rücknahme nach Laufzeit, auch wenn die Wanduhr zurückgesprungen ist', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000b1', { at: Date.parse('2026-12-02T21:00:00Z') });
+  const f = r.start(); await r.step(f);
+  f.forcedConfirmed();
+  await r.step(f, 3600_000);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, undefined, 'erste ist gelb');
+  r.add('00000000000000b2', { at: Date.parse('2026-12-02T20:00:00Z'), ageMs: 140_000 }); // Uhr eine Stunde zurück
+  await r.step(f);
+  const w = r.warnings.get('sungrow_watchdog_release');
+  assert.equal(w?.severity, 'error', 'neue Rücknahme rot');
+  assert.match(w.message, /140 s alt/);
+  assert.equal(f.status().ageS, 140);
+  await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error', 'bleibt rot nach der Quittung');
+});
+
+test('Codex 6b615a57 P2: zwei Rücknahmen ohne Bestätigung dazwischen — nach Bestätigung und 24 h kommt keine rot zurück', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000c1');
+  const f = r.start(); await r.step(f);
+  await r.step(f, 5 * 60_000);
+  r.add('00000000000000c2', { ageMs: 150_000 });
+  await r.step(f);
+  assert.match(r.warnings.get('sungrow_watchdog_release').message, /150 s alt/);
+  f.forcedConfirmed();
+  await r.step(f, 25 * 3600_000);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false);
+  const again = r.start(); await r.step(again);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false, 'auch nach Neustart nicht');
+});
+
+inBox('Codex 3266bad8 P2: Schutzstatus wird in jedem Takt aufgefrischt, auch im Not-Halt (Zeitstempel fürs Portal)', async (b) => {
+  await b.drive(30_000);
+  const g1 = b.main.state.ctrl.sungrowEms.forcedGuard;
+  assert.equal(g1.v, 1);
+  b.main.state.ctrl.discretionaryWritesPaused = true;
+  b.elapse(60_000);
+  await b.main.ems.tick();
+  const g2 = b.main.state.ctrl.sungrowEms.forcedGuard;
+  assert.ok(Date.parse(g2.at) >= Date.parse(g1.at) + 60_000, `${g1.at} → ${g2.at}`);
 });

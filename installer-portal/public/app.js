@@ -353,6 +353,7 @@ function renderForcedGuard(el, s) {
   const parts = [];
   if (hb.alarm) parts.push(`⚠ Lebenszeichen für den Box-Watchdog wird nicht geschrieben${hb.failingSince ? ` (seit ${fmtWhen(hb.failingSince)})` : ''}`);
   else if (hb.dataOk === true) parts.push('Lebenszeichen wird geschrieben');
+  else if (hb.runOk === true) parts.push('Lebenszeichen wird nur nach /run geschrieben (Datenordner nicht beschreibbar)');
   else parts.push('Lebenszeichen: unbekannt');
   const r = g.lastRelease;
   if (r && r.at) {
@@ -360,8 +361,10 @@ function renderForcedGuard(el, s) {
   } else parts.push('keine Rücknahme durch den Box-Watchdog bekannt (seit Systemstart der Box)');
   const f = g.lastFallback;
   if (f && FG_CAUSE_TEXT[f.cause]) parts.push(`letzter Rückfall ${fmtWhen(f.at)}: ${FG_CAUSE_TEXT[f.cause]}`);
-  const ts = Date.parse(s.ts);
-  if (!Number.isFinite(ts) || Date.now() - ts > 5 * 60_000) parts.push(`Stand ${Number.isFinite(ts) ? fmtWhen(s.ts) : 'unbekannt'}, veraltet`);
+  // Alter: wann DVhub den Stand gebildet hat (g.at); ältere DVhub ohne g.at → Zeit der Statusmeldung.
+  const stand = g.at || s.ts;
+  const ts = Date.parse(stand);
+  if (!Number.isFinite(ts) || Date.now() - ts > 5 * 60_000) parts.push(`Stand ${Number.isFinite(ts) ? fmtWhen(stand) : 'unbekannt'}, veraltet`);
   el.hidden = false;
   el.textContent = `Sungrow Forced-Schutz: ${parts.join(' · ')}`;
 }

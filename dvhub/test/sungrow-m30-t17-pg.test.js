@@ -1,6 +1,6 @@
 // M30 T17 (Entwurf 3.7, E8) gegen echtes PostgreSQL (DATABASE_URL-gated wie die Migrations-Tests): Rücknahmen des
-// Box-Watchdogs gehen immer ans Portal, Wiedereintritte nur als neue Zeilen mit payload.portal = 1. Alte Zeilen dieser
-// Namen (ohne das Feld, auch payload NULL) zählen nie als Fehler — sonst würden sie gebündelt und gelöscht.
+// Box-Watchdogs und Wiedereintritte nur als neue Zeilen mit payload.portal = 1. Alte Zeilen dieser Namen (ohne das
+// Feld, auch payload NULL) zählen nie als Fehler — sonst würden sie gebündelt und gelöscht (Codex 3266bad8 P2).
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { AUDIT_ERROR_SQL, AUDIT_NOISE_SQL, LOG_RETENTION_SQL } from '../services/log-retention.js';
@@ -12,7 +12,9 @@ describe('M30 T17: Fehlerweg ans Portal (PostgreSQL)', { skip: !DATABASE_URL }, 
   const old = new Date(Date.now() - 2 * 86400_000).toISOString();
   // [Name, Event, Stufe, payload] — payload null = SQL NULL
   const ROWS = [
-    ['release', 'sungrow_watchdog_release', 'error', { id: 'a1b2c3d4e5f60718', modeWritten: true }],
+    ['release', 'sungrow_watchdog_release', 'error', { id: 'a1b2c3d4e5f60718', modeWritten: true, portal: 1 }],
+    ['release-alt', 'sungrow_watchdog_release', 'error', { id: 'a1b2c3d4e5f60719', modeWritten: true }],
+    ['release-null', 'sungrow_watchdog_release', 'error', null],
     ['reentry-portal', 'sungrow_ems_reentry', 'warn', { count1h: 1, portal: 1, suppressedBefore: 0 }],
     ['reentry-portal-text', 'sungrow_ems_reentry', 'warn', { count1h: 1, portal: '1' }],
     ['reentry-gedrosselt', 'sungrow_ems_reentry', 'warn', { count1h: 2, cause: 'unknown' }],

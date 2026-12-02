@@ -318,9 +318,10 @@ function cleanForcedGuard(g) {
   const hb = g.heartbeat && typeof g.heartbeat === 'object' ? g.heartbeat : {};
   const rel = g.lastRelease && typeof g.lastRelease === 'object' ? g.lastRelease : null;
   const fb = g.lastFallback && typeof g.lastFallback === 'object' ? g.lastFallback : null;
-  const ageS = Number(rel?.ageS);
+  const ageS = rel?.ageS == null ? Number.NaN : Number(rel.ageS); // unbekannt bleibt unbekannt
   return {
     v: 1,
+    at: fgIso(g.at),
     heartbeat: { dataOk: fgBool(hb.dataOk), runOk: fgBool(hb.runOk), failingSince: fgIso(hb.failingSince), alarm: hb.alarm === true },
     lastRelease: rel && fgIso(rel.at) ? { at: fgIso(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
     lastFallback: fb && FG_CAUSES.has(fb.cause) && fgIso(fb.at) ? { cause: fb.cause, at: fgIso(fb.at) } : null,

@@ -104,7 +104,12 @@ export function releaseText(e, clock) {
 export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), dir = watchdogRunDir(), report, setWarning = null, monoNow, boot, clock = (at) => new Date(at).toISOString().slice(11, 16), trustUids }) {
   const instance = () => instanceId(dataDir);
   const ackFile = () => { const id = instance(); return id ? path.join(runDir, `release-acks-${id}.json`) : null; };
+  // Zustand in /run, übersteht einen Neustart von DVhub (nicht der Box): abgelieferte Meldungen, Ende der Gelbphase je
+  // Rücknahme und Rücknahmen, deren Hinweis vorbei ist (Codex 6b615a57 P2: Hinweis unabhängig von der Quittung).
   const acked = new Set();
+  const yellow = new Map(); // id → Ende der Gelbphase (Laufzeit seit Systemstart, ms)
+  const gone = new Set();
+  let lastEntries = [];
   const assigned = new Set();
   const pending = new Map(); // id → nächster Versuch (monoton); in Arbeit = Infinity
   let lastPollMono = null;
@@ -115,18 +120,29 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     const f = ackFile();
     if (f) {
       const st = fs.lstatSync(f);
-      if (st.isFile() && st.uid === process.getuid() && st.size <= MAX_BYTES) for (const id of JSON.parse(fs.readFileSync(f, 'utf8'))) if (ID_RE.test(String(id))) acked.add(id);
+      if (st.isFile() && st.uid === process.getuid() && st.size <= MAX_BYTES) {
+        const o = JSON.parse(fs.readFileSync(f, 'utf8'));
+        for (const id of Array.isArray(o?.acks) ? o.acks : []) if (ID_RE.test(String(id))) acked.add(id);
+        for (const id of Array.isArray(o?.gone) ? o.gone : []) if (ID_RE.test(String(id))) gone.add(id);
+        for (const [id, until] of Object.entries(o?.yellow && typeof o.yellow === 'object' ? o.yellow : {})) if (ID_RE.test(id) && Number.isFinite(until)) yellow.set(id, until);
+      }
     }
   } catch { /* keine Quittungen */ }
   // Am Start gelten schon quittierte Rücknahmen als zugeordnet: ein neuer Prozess erklärt damit keinen neuen Rückfall.
   for (const id of acked) assigned.add(id);
 
-  function saveAcks(ids) {
+  function saveState() {
     const f = ackFile();
     if (!f) return;
+    const here = new Set(lastEntries.map((e) => e.id)); // nur, was noch in der Liste steht
+    const o = {
+      acks: [...acked].filter((id) => here.has(id)),
+      gone: [...gone].filter((id) => here.has(id)),
+      yellow: Object.fromEntries([...yellow].filter(([id]) => here.has(id))),
+    };
     try {
       const tmp = `${f}.tmp`;
-      fs.writeFileSync(tmp, `${JSON.stringify(ids)}\n`, { mode: 0o600 });
+      fs.writeFileSync(tmp, `${JSON.stringify(o)}\n`, { mode: 0o600 });
       fs.chmodSync(tmp, 0o600);
       fs.renameSync(tmp, f);
     } catch { /* dann im Speicher; nach einem Neustart ggf. doppelt (id) */ }
@@ -144,6 +160,7 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
       id: e.id, at: new Date(e.at).toISOString(), ageMs: num(e.ageMs), noAgeReason: e.noAgeReason ?? null, clock: e.clock ?? null,
       source: e.source ?? null, owner: e.owner ?? null, state: e.state, modeWritten: modeWritten(e), result: e.result ?? null,
       text: releaseText(e, clock),
+      portal: 1, // ans Installateursportal (log-retention.js AUDIT_ERROR_SQL); ältere Zeilen ohne das Feld bleiben lokal
     };
     let p;
     try { p = Promise.resolve(report('sungrow_watchdog_release', payload, 'error')); } catch { p = Promise.resolve(false); }
@@ -162,22 +179,38 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     lastPollMono = m;
     const b = boot();
     const entries = readWatchdogReleases({ dir, instance: instance(), ...(trustUids ? { trustUids } : {}) });
+    lastEntries = entries;
+    let dirty = false;
+    // Jüngste zuerst: im selben Systemstart nach Laufzeit (Uhrsprünge der Wanduhr egal, Codex 6b615a57 P2), sonst Wanduhr.
+    const same = (e) => !!b && e.bootId === b.bootId;
+    const newer = (x, y) => (same(x) && same(y) ? x.bootMs > y.bootMs : same(x) !== same(y) ? same(x) : x.at > y.at);
+    const newest = (list) => list.reduce((n, e) => (!n || newer(e, n) ? e : n), null);
+    lastRelease = newest(entries);
+    // E7: die jüngste Rücknahme, deren Hinweis nicht vorbei ist; rot bis DVhub Modus 2 wieder bestätigt, dann 24 h gelb.
+    // Ältere sind mit ihr erledigt.
+    const cand = newest(entries.filter((e) => !gone.has(e.id)));
+    if (!cand) hint = null;
+    else {
+      if (hint?.id !== cand.id) {
+        for (const e of entries) if (e.id !== cand.id && !gone.has(e.id) && newer(cand, e)) { gone.add(e.id); dirty = true; }
+        hint = { id: cand.id, bootMs: cand.bootMs, red: !yellow.has(cand.id), yellowUntilBootMs: yellow.get(cand.id) ?? null };
+      }
+      hint.text = releaseText(cand, clock);
+    }
     const jobs = [];
     for (const e of entries) {
       if (acked.has(e.id)) continue;
       const final = e.state === 'done' || !b || e.bootId !== b.bootId || b.bootMs - e.bootMs >= STARTED_FINAL_MS;
-      // E7: die jüngste noch nicht quittierte Rücknahme wird rot angezeigt; ihr Text folgt dem Stand (begonnen → fertig).
-      if (hint?.id === e.id) { lastRelease = e; if (hint.red) hint.text = releaseText(e, clock); }
-      else if (!hint || e.at > hint.at) { hint = { id: e.id, at: e.at, bootMs: e.bootMs, red: true, text: releaseText(e, clock) }; lastRelease = e; }
       if (!final) continue;
       const next = pending.get(e.id);
       if (next === Infinity || (next != null && m < next)) continue;
       jobs.push(deliver(e, m));
     }
-    if (hint && !hint.red && b && hint.yellowUntilBootMs != null && b.bootMs >= hint.yellowUntilBootMs) hint = null;
+    if (hint && !hint.red && b && hint.yellowUntilBootMs != null && b.bootMs >= hint.yellowUntilBootMs) { gone.add(hint.id); hint = null; dirty = true; }
     showHint();
+    if (dirty) saveState();
     return Promise.all(jobs).then((r) => {
-      if (r.some(Boolean)) saveAcks([...acked].filter((id) => entries.some((e) => e.id === id)));
+      if (r.some(Boolean)) saveState();
     });
   }
 
@@ -203,6 +236,8 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     if (!hint || !hint.red) return;
     const b = boot();
     hint = { ...hint, red: false, yellowUntilBootMs: (b ? b.bootMs : hint.bootMs) + YELLOW_MS };
+    yellow.set(hint.id, hint.yellowUntilBootMs);
+    saveState();
     showHint();
   }
 

@@ -511,6 +511,7 @@ const scanTransport = createModbusTransport({ connectTimeoutMs: cfg.victron?.mod
 // MQTT angebunden ist — dann teilen sie sich die immer-Modbus-Instanz des Scan-Tools.
 const wallboxModbus = () => (transport.type === 'modbus' ? transport : scanTransport);
 let telemetryStore = null;
+let telemetryStoreSettled = false; // M30 T13: Start der Datenbank abgeschlossen (mit oder ohne Store)
 let historyImportManager = null;
 let historyRuntime = null;
 let historyApi = null;
@@ -1423,7 +1424,9 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
   // Fehler und alles andere gehen unverändert in voller Auflösung hinein.
   // M30 T13: Rückgabe = Promise auf das Ergebnis des Inserts (true/false, null = keine Datenbank). Bisherige Aufrufer
   // ignorieren sie; die Meldung einer Watchdog-Rücknahme gilt erst mit true als abgeliefert.
-  let delivered = Promise.resolve(null);
+  // null nur, wenn die Datenbank ausgeschaltet ist. Eingeschaltet, aber noch im Start oder gescheitert → false, damit eine
+  // Watchdog-Rücknahme später erneut gemeldet wird (Codex 6b615a57 P2).
+  let delivered = Promise.resolve(!telemetryStore && (!telemetryStoreSettled || cfg?.telemetry?.enabled === true) ? false : null);
   if (telemetryStore?.writeAuditEntry && !AUDIT_SKIP_EVENTS.has(event)) {
     delivered = telemetryStore.writeAuditEntry({
       eventType: event,
@@ -2646,6 +2649,7 @@ const web = http.createServer(async (req, res) => {
 
 const telemetryReady = (async () => {
   telemetryStore = await createTelemetryStoreIfEnabled();
+  telemetryStoreSettled = true;
   // Steuerbefehle fürs Protokoll gebündelt schreiben (alle paar Sekunden einer, sonst je ein Commit).
   if (IS_RUNTIME_PROCESS && typeof telemetryStore?.writeControlEvents === 'function') {
     const writeOne = telemetryStore.writeControlEvent;

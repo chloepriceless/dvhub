@@ -405,7 +405,7 @@ test('M30 E8: sungrowForcedGuard nur in Fassung 1 und nur mit geprüften Feldern
   const view = async () => (await p.call(`/api/pairings/${AID}`, { cookie: a.cookie })).j.pairing.lastStatus;
   const at = '2026-12-02T21:29:00.000Z';
   await box.poll({ status: { soc: 50, sungrowForcedGuard: {
-    v: 1, host: '192.168.1.5', endpointKey: '192.168.1.5:502:1',
+    v: 1, at, host: '192.168.1.5', endpointKey: '192.168.1.5:502:1',
     heartbeat: { dataOk: true, runOk: 'ja', failingSince: '<script>', alarm: 1 },
     lastRelease: { at, ageS: 130.4, modeWritten: true, delivered: 'x', endpointKey: 'k' },
     lastFallback: { cause: 'erfunden', at },
@@ -413,6 +413,7 @@ test('M30 E8: sungrowForcedGuard nur in Fassung 1 und nur mit geprüften Feldern
   const g = (await view()).sungrowForcedGuard;
   assert.deepEqual(g, {
     v: 1,
+    at,
     heartbeat: { dataOk: true, runOk: null, failingSince: null, alarm: false },
     lastRelease: { at, ageS: 130, modeWritten: true, delivered: false },
     lastFallback: null,
@@ -420,6 +421,8 @@ test('M30 E8: sungrowForcedGuard nur in Fassung 1 und nur mit geprüften Feldern
   assert.doesNotMatch(JSON.stringify(await view()), /192\.168|endpointKey/);
   await box.poll({ status: { soc: 50, sungrowForcedGuard: { v: 2, heartbeat: {} } } });
   assert.equal('sungrowForcedGuard' in (await view()), false, 'unbekannte Fassung → entfernt');
+  await box.poll({ status: { soc: 50, sungrowForcedGuard: { v: 1, at, heartbeat: {}, lastRelease: { at, ageS: null, modeWritten: false } } } });
+  assert.equal((await view()).sungrowForcedGuard.lastRelease.ageS, null, 'unbekanntes Alter bleibt null (Codex 3266bad8 P2)');
   await box.poll({ status: { soc: 50 } });
   assert.equal('sungrowForcedGuard' in (await view()), false, 'ältere DVhub: nichts');
 });
@@ -447,6 +450,8 @@ test('M30 E8: Portalzeile nur bei bekannter Fassung, nie „OK“, alter Stand a
     [{ ...base, lastRelease: { at, ageS: null, modeWritten: false, delivered: false } }, /Modus-Write nicht bestätigt/],
     [{ ...base, lastFallback: { cause: 'watchdog', at } }, /letzter Rückfall .*: vom Box-Watchdog zurückgenommen/],
     [{ ...base, heartbeat: {} }, /Lebenszeichen: unbekannt/],
+    [{ ...base, heartbeat: { dataOk: false, runOk: true, failingSince: null, alarm: false } }, /Lebenszeichen wird nur nach \/run geschrieben/],
+    [{ ...base, at: now }, /Lebenszeichen wird geschrieben/],
   ];
   for (const [g, re] of cases) {
     const e = el(); renderForcedGuard(e, { ts: now, sungrowForcedGuard: g });
@@ -454,4 +459,7 @@ test('M30 E8: Portalzeile nur bei bekannter Fassung, nie „OK“, alter Stand a
   }
   const e = el(); renderForcedGuard(e, { ts: new Date(Date.now() - 10 * 60_000).toISOString(), sungrowForcedGuard: base });
   assert.match(e.textContent, /, veraltet$/);
+  // Codex 3266bad8 P2: frische Statusmeldung, aber alter Stand des Schutzes (Runtime-Worker steht) → veraltet
+  const e2 = el(); renderForcedGuard(e2, { ts: now, sungrowForcedGuard: { ...base, at: new Date(Date.now() - 10 * 60_000).toISOString() } });
+  assert.match(e2.textContent, /, veraltet$/);
 });

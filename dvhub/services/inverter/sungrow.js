@@ -1119,6 +1119,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     try { lastRelease = watchdogReleases?.status() ?? null; } catch { /* nur Anzeige */ }
     return {
       v: 1,
+      at: new Date(now()).toISOString(),
       heartbeat: { dataOk: hbAlarm.dataOk, runOk: hbAlarm.runOk, failingSince: hbAlarm.sinceAt != null ? new Date(hbAlarm.sinceAt).toISOString() : null, alarm: hbAlarm.alarmMono != null },
       lastRelease,
       lastFallback: st.lastFallbackCause ? { cause: st.lastFallbackCause.cause, at: new Date(st.lastFallbackCause.at).toISOString() } : null,
@@ -3104,6 +3105,9 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       retryOwnMarker(cfg); // M30 E3 a: nur Dateien, kein Write ans Gerät
       // M30 T13: Rücknahmen des Box-Watchdogs lesen und melden (höchstens alle 15 s; nur Dateien und Protokoll).
       if (watchdogReleases) { try { watchdogReleases.poll().catch(() => {}); } catch { /* nur Meldung */ } }
+      // M30 E8: Schutzstatus in jedem Takt auffrischen (publish() läuft nicht in jedem Takt); sein Zeitstempel zeigt dem
+      // Portal, ob Regler oder Runtime-Worker stehen (Codex 3266bad8 P2).
+      if (!isSlave && state.ctrl?.[statusKey]) { try { state.ctrl[statusKey] = { ...state.ctrl[statusKey], forcedGuard: forcedGuardStatus() }; } catch { /* nur Anzeige */ } }
       // Option A: ausstehende Freigabe wiederholen — im selben Takt wie das Regeln, auch im Not-Halt (H-7). Sonst nichts.
       if (conf && releasePendingAny()) return await retryPendingRelease();
       // Codex 6f356cb8: ohne Schreibweg steht die Freigabe weiter aus — Status auffrischen (Master und Slave), damit

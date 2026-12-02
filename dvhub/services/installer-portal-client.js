@@ -631,10 +631,11 @@ export function compactForcedGuard(ems) {
   const hb = isObj(g.heartbeat) ? g.heartbeat : {};
   const rel = isObj(g.lastRelease) ? g.lastRelease : null;
   const fb = isObj(g.lastFallback) ? g.lastFallback : null;
-  const ageS = Number(rel?.ageS);
+  const ageS = rel?.ageS == null ? Number.NaN : Number(rel.ageS); // unbekannt bleibt unbekannt (Number(null) wäre 0)
   return {
     sungrowForcedGuard: {
       v: 1,
+      at: isoOrNull(g.at), // wann DVhub den Stand gebildet hat; das Portal markiert alten Stand
       heartbeat: { dataOk: boolOrNull(hb.dataOk), runOk: boolOrNull(hb.runOk), failingSince: isoOrNull(hb.failingSince), alarm: hb.alarm === true },
       lastRelease: rel && isoOrNull(rel.at) ? { at: isoOrNull(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
       lastFallback: fb && FALLBACK_CAUSES.has(fb.cause) && isoOrNull(fb.at) ? { cause: fb.cause, at: isoOrNull(fb.at) } : null,
