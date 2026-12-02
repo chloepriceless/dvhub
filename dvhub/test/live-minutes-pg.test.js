@@ -358,6 +358,20 @@ describe('Live-Werte als Minutenwerte und Pakete (PostgreSQL)', { skip: !URL && 
     }
     const pe = await sc.getRecentPvPeakW({ days: 14, minDays: 5 });
     assert.equal(pe.peakW, 30000, 'Minuten wie ihre Proben gewichtet');
+    // Absturz: Minutenwerte der ersten Minuten stehen, ihr Paket fehlt; nach dem Neustart ein Teilpaket für den Rest.
+    const e = await freshDb();
+    const se = createTelemetryStorePg(e);
+    for (let d = 1; d <= 6; d++) {
+      const s0 = floorQuarterMs(Date.now() - d * 86_400_000 - 9 * H);
+      const mk = (ms, v) => ({ seriesKey: 'pv_total_w', scope: 'live', source: 'local_poll', quality: 'raw', ts: at(ms), resolutionSeconds: 5, value: v, unit: 'W' });
+      // Absturz mitten im 5-min-Fenster: Minuten 0–2 nur als Minutenwerte, Minuten 3–4 im Teilpaket mit 55 s Spitze.
+      const vorher = Array.from({ length: 36 }, (_, k) => mk(s0 + k * 5000, 30000));
+      const nachher = Array.from({ length: 24 }, (_, k) => mk(s0 + 3 * MIN + k * 5000, k < 11 ? 60000 : 30000));
+      await se.writeSamples(vorher, { batchId: `absturz-a-${d}`, pack: null });
+      await se.writeSamples(nachher, { batchId: `absturz-b-${d}`, pack: nachher });
+    }
+    const pf = await se.getRecentPvPeakW({ days: 14, minDays: 5 });
+    assert.equal(pf.peakW, 30000, 'Minuten ohne Paket zählen weiter mit ihrem Minimum');
   });
 
   it('Unregelmäßige Abfrage: eine Minute mit 61 s Abdeckung verschluckt nicht die nächste, die Energie bleibt genau', async () => {

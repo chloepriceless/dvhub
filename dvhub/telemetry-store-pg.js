@@ -10,7 +10,7 @@ import { expandHourlyPriceRows, hourlyPriceExpansionCteSql, PRICE_COVERAGE_PAD_M
 import { chooseRawEntries, dropExactBatteryPower, localCoverageCompleteSql, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
 // Datenstufen 1 min / 15 min für alle Reihen (Christin 23.11.2026, S3 a+c).
 import { markTierDirty, readTierFallback, tierRowValue, TIER_1M_TABLE, TIER_15M_TABLE } from './services/telemetry-tiers.js';
-import { aggregateMinutes, BATCH_KEEP_DAYS, fineFrom, isLiveTablesReady, loadPackedColumns, quarterStart, LIVE_TABLES_SQL, liveMinuteBoundSql, setLiveTablesReady, isMinuteRow, LIVE_SOURCE, packRows, PACK_FORMAT, PACK_KEEP_DAYS } from './services/live-minutes.js';
+import { aggregateMinutes, BATCH_KEEP_DAYS, fineFrom, isLiveTablesReady, loadPackedColumns, minuteStart, LIVE_TABLES_SQL, liveMinuteBoundSql, setLiveTablesReady, isMinuteRow, LIVE_SOURCE, packRows, PACK_FORMAT, PACK_KEEP_DAYS } from './services/live-minutes.js';
 
 
 // Plan 08-01 Task 3: resolve dvhub/db/migrations/ relative to this module file
@@ -246,7 +246,7 @@ export const PEAK_BILLING_MONTHS_SQL = `
 // weniger als 3 Werten fallen weg (ein Einzelwert wäre wieder der Rohwert).
 /**
  * $1 Tage, $2 Perzentil. Mit Minutenwerten (services/live-minutes.js) zusätzlich $3/$4 die 5-s-Werte aus den Paketen
- * (Epoch-Sekunden, Watt) und $5 die Viertelstunden, die die Pakete abdecken. Ohne Paket (älter als 7 Tage, laufende
+ * (Epoch-Sekunden, Watt) und $5 die Minuten, die die Pakete abdecken. Ohne Paket (älter als 7 Tage, laufende
  * Viertelstunde) zählt das Minimum jeder Minute: Eine kurze Spitze hebt so nie den Wert (lieber zu niedrig, die
  * Lizenzprüfung soll keine richtig lizenzierte Anlage treffen).
  */
@@ -262,7 +262,8 @@ export function recentPvPeakSql({ withPacks = false } = {}) {
              -- nur gut abgedeckte Minuten: In einer angebrochenen (Neustart) wäre das Minimum womöglich die Spitze selbst
              AND m.covered_s >= 30
              AND m.bucket_ts >= now() - ($1 * interval '1 day')
-             AND NOT (date_bin(interval '15 minutes', m.bucket_ts, TIMESTAMPTZ '2000-01-01 00:00:00+00') = ANY($5::timestamptz[]))
+             -- je Minute: nach einem Absturz kann ein Paket nur einen Teil der Viertelstunde haben
+             AND NOT (m.bucket_ts = ANY($5::timestamptz[]))
              AND NOT EXISTS (SELECT 1 FROM timeseries_samples r WHERE r.series_key = 'pv_total_w' AND r.scope = 'live'
                                AND r.source = 'local_poll' AND r.ts_utc >= m.bucket_ts AND r.ts_utc < m.bucket_ts + interval '60 seconds'
                                AND r.resolution_seconds < 900 AND r.quality <> 'invalid')
@@ -2340,8 +2341,8 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     let rows;
     if (isLiveTablesReady()) {
       const packed = await loadPackedColumns(pool, new Date(Date.now() - d * 86_400_000).toISOString(), new Date(Date.now() + 60_000).toISOString(), ['pv_total_w']);
-      const quarters = [...new Set(packed.ts.map((t) => quarterStart(t * 1000)))].map((ms) => new Date(ms).toISOString());
-      ({ rows } = await pool.query(recentPvPeakSql({ withPacks: true }), [d, p, packed.ts, packed.values, quarters]));
+      const minutes = [...new Set(packed.ts.map((t) => minuteStart(t * 1000)))].map((ms) => new Date(ms).toISOString());
+      ({ rows } = await pool.query(recentPvPeakSql({ withPacks: true }), [d, p, packed.ts, packed.values, minutes]));
     } else {
       ({ rows } = await pool.query(recentPvPeakSql(), [d, p]));
     }
