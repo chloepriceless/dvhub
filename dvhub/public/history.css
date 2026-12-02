@@ -907,3 +907,6 @@ main.page > * { min-width: 0; max-width: 100%; }
 }
 .history-grid-share-summary:hover { color: var(--text); }
 .history-grid-share-details[open] > .history-grid-share-summary { margin-bottom: 6px; }
+
+/* M34: Link „In Meine Anlage eintragen“ unter der Marktprämie als Link erkennbar. */
+#historyPremiumPlantLink a { color: var(--flow-green, inherit); text-decoration: underline; }

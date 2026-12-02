@@ -22,7 +22,7 @@ let pendingCommissioningJump = false;
 // pvPlantState.list ist die Liste, die gerade bearbeitet wird: die alte pvPlants-Liste ('legacy') oder die
 // festen Anlagen in pvPlantSet ('set'). Der Marktwert-Modus hat keinen eigenen Entwurf mehr: es gibt ihn
 // nur noch als Feld in „Strompreise → Marktprämie“ (vorher doppelt, der Editor überschrieb das Feld).
-let pvPlantState = { rawPvPlants: [], set: undefined, locked: false, lockReason: null, listTarget: 'legacy', list: [], linkedDate: '', linkIsNew: false, sizeAnswer: null, sizeChange: null, sizeMissing: false };
+let pvPlantState = { rawPvPlants: [], set: undefined, locked: false, lockReason: null, listTarget: 'legacy', list: [], linkedDate: '', linkIsNew: false, sizeAnswer: null, sizeMissing: false, dirty: false };
 let batteryStagesDraft = [];
 let batteryStagesValidation = [];
 let forecastStringsValidation = [];
@@ -677,8 +677,8 @@ function createPvPlantState(rawConfig, serverState) {
     linkedDate: linked?.commissionedAt || '',
     linkIsNew: false,
     sizeAnswer: null,
-    sizeChange: locked ? null : (serverState?.sizeChange || null),
-    sizeMissing: Boolean(serverState?.sizeMissing)
+    sizeMissing: Boolean(serverState?.sizeMissing),
+    dirty: false
   };
 }
 
@@ -704,7 +704,11 @@ function applyPvPlantState(next, st) {
     if (st.listTarget === 'set' && !st.locked) {
       pricing.pvPlants = clone(st.rawPvPlants);
       if (checked.plants.length) pricing.pvPlantSet = { ...clone(st.set), plants: checked.plants };
-      else delete pricing.pvPlantSet;
+      else {
+        // Alle Anlagen entfernt: auch die frühere Liste leeren, sonst würde sie wieder gelten (Codex b1352130).
+        delete pricing.pvPlantSet;
+        pricing.pvPlants = [];
+      }
     } else {
       pricing.pvPlants = checked.plants;
       if (st.set !== undefined) pricing.pvPlantSet = clone(st.set);
@@ -738,6 +742,16 @@ function applyPvPlantState(next, st) {
   }
   pricing.pvPlantSet = { v: 1, legacy: [], plants: [{ commissionedAt: date, kwpSource: 'plant', confirmedKwp: size }] };
   return { messages };
+}
+
+/**
+ * Offene Größenänderung einer verknüpften Anlage, aus dem Entwurf (nicht aus dem beim Laden gemeldeten Stand):
+ * so stimmen Frage und Zubau-Größe auch, wenn „Gesamt kWp“ gerade geändert wurde (Codex b1352130).
+ */
+function pvSizeChangeOf(st, size) {
+  const linked = st.locked ? null : linkedPlantOfSet(st.set);
+  if (!linked || st.linkIsNew || size === null || size === undefined || size === linked.confirmedKwp) return null;
+  return { confirmedKwp: linked.confirmedKwp, currentKwp: size };
 }
 
 /** „Aus Meine Anlage übernehmen“: nur bei genau einer festen Anlage in der alten Liste. */
@@ -1065,6 +1079,7 @@ if (typeof globalThis !== 'undefined') {
     linkPvPlantFromList,
     splitPvPlants,
     pvPlantSummaryText,
+    pvSizeChangeOf,
     removePvPlant,
     serializeMarketValueMode,
     serializePvPlants,
@@ -3026,7 +3041,7 @@ function onDraftFieldCommit(input, commit) {
 }
 
 function updatePvPlantField(plantId, path, value) {
-  pvPlantState = { ...pvPlantState, list: pvPlantState.list.map((plant) => {
+  pvPlantState = { ...pvPlantState, dirty: true, list: pvPlantState.list.map((plant) => {
     if (plant.id !== plantId) return plant;
     const next = clone(plant);
     setPath(next, path, value);
@@ -3230,13 +3245,13 @@ function renderPvPlantsEditor() {
   section.innerHTML = buildMarketPremiumEditorMarkup({ plants: st.list, validationHtml: banners.join(''), linkHtml });
 
   section.querySelector('#addPvPlantBtn')?.addEventListener('click', () => {
-    pvPlantState = { ...pvPlantState, list: addPvPlant(pvPlantState.list) };
+    pvPlantState = { ...pvPlantState, dirty: true, list: addPvPlant(pvPlantState.list) };
     pvPlantsValidation = [];
     renderSettingsShell();
   });
   section.querySelectorAll('[data-remove-pv-plant]').forEach((button) => {
     button.addEventListener('click', () => {
-      pvPlantState = { ...pvPlantState, list: removePvPlant(pvPlantState.list, button.dataset.removePvPlant) };
+      pvPlantState = { ...pvPlantState, dirty: true, list: removePvPlant(pvPlantState.list, button.dataset.removePvPlant) };
       pvPlantsValidation = [];
       renderSettingsShell();
     });
@@ -3268,9 +3283,10 @@ function handlePvPlantAction(action) {
   if (action === 'link' && canLinkPvPlant(st, size)) pvPlantState = linkPvPlantFromList(st, size);
   else if (action === 'more') pvPlantState = splitPvPlants(st, linkedPlantOfSet(st.set)?.confirmedKwp ?? size ?? '');
   else if (action === 'correction') pvPlantState = { ...st, sizeAnswer: 'correction' };
-  else if (action === 'extension' && st.sizeChange) {
-    const added = Math.round((st.sizeChange.currentKwp - st.sizeChange.confirmedKwp) * 100) / 100;
-    pvPlantState = splitPvPlants(st, st.sizeChange.confirmedKwp, added > 0 ? added : '');
+  else if (action === 'extension' && pvSizeChangeOf(st, size)) {
+    const change = pvSizeChangeOf(st, size);
+    const added = Math.round((change.currentKwp - change.confirmedKwp) * 100) / 100;
+    pvPlantState = splitPvPlants(st, change.confirmedKwp, added > 0 ? added : '');
   } else if (action === 'use-list') pvPlantState = { ...st, set: undefined, locked: false, lockReason: null, listTarget: 'legacy' };
   else if (action === 'use-set' && st.set !== undefined) {
     const set = { ...clone(st.set), legacy: clone(st.rawPvPlants) };
@@ -3282,6 +3298,7 @@ function handlePvPlantAction(action) {
       linkedDate: linked?.commissionedAt || ''
     };
   } else return;
+  pvPlantState = { ...pvPlantState, dirty: true };
   pvPlantsValidation = [];
   renderSettingsShell();
   if (action === 'more' || action === 'extension') setTimeout(() => jumpToCommissioning(), 0);
@@ -3307,8 +3324,9 @@ function renderPlantCommissioningRow() {
   input.className = 'config-input sa-w-date';
   input.value = st.linkedDate || '';
   input.addEventListener('change', () => {
-    pvPlantState = { ...pvPlantState, linkedDate: input.value };
+    pvPlantState = { ...pvPlantState, linkedDate: input.value, dirty: true };
     pvPlantsValidation = [];
+    updateSaveBar();
   });
   const row = createConfigRow('Inbetriebnahme (freiwillig)', input);
   row.dataset.path = 'plant.inbetriebnahme';
@@ -3331,15 +3349,16 @@ function renderPlantCommissioningRow() {
     el.textContent = 'Wird das Datum gelöscht, entfallen auch Neigung, Ausrichtung und Verschattung, die zu dieser Anlage gespeichert sind.';
     row.appendChild(el);
   }
-  if (st.sizeChange && st.sizeAnswer !== 'correction') {
+  const sizeChange = pvSizeChangeOf(st, draftPlantSizeKwp(currentDraftConfigWithStrings()));
+  if (sizeChange && st.sizeAnswer !== 'correction') {
     const fmt = (v) => Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
     const q = document.createElement('div');
     q.className = 'sa-field-note warn';
     q.id = 'pvPlantSizeQuestion';
-    const grew = st.sizeChange.currentKwp > st.sizeChange.confirmedKwp;
+    const grew = sizeChange.currentKwp > sizeChange.confirmedKwp;
     q.textContent = grew
-      ? `${fmt(st.sizeChange.confirmedKwp)} → ${fmt(st.sizeChange.currentKwp)} kWp: Ist das ein Zubau mit eigener Inbetriebnahme? Bis dahin rechnet die Marktprämie mit ${fmt(st.sizeChange.confirmedKwp)} kWp.`
-      : `${fmt(st.sizeChange.confirmedKwp)} → ${fmt(st.sizeChange.currentKwp)} kWp: Bitte bestätigen, dass die neue Größe stimmt. Bis dahin rechnet die Marktprämie mit ${fmt(st.sizeChange.confirmedKwp)} kWp.`;
+      ? `${fmt(sizeChange.confirmedKwp)} → ${fmt(sizeChange.currentKwp)} kWp: Ist das ein Zubau mit eigener Inbetriebnahme? Bis dahin rechnet die Marktprämie mit ${fmt(sizeChange.confirmedKwp)} kWp.`
+      : `${fmt(sizeChange.confirmedKwp)} → ${fmt(sizeChange.currentKwp)} kWp: Bitte bestätigen, dass die neue Größe stimmt. Bis dahin rechnet die Marktprämie mit ${fmt(sizeChange.confirmedKwp)} kWp.`;
     const buttons = document.createElement('div');
     buttons.className = 'sa-pad-tight';
     const add = (action, label) => {
@@ -3355,7 +3374,7 @@ function renderPlantCommissioningRow() {
     add('correction', grew ? 'Nein, nur korrigiert' : 'Ja, Größe stimmt');
     q.appendChild(buttons);
     row.appendChild(q);
-  } else if (st.sizeAnswer === 'correction') {
+  } else if (sizeChange && st.sizeAnswer === 'correction') {
     const el = document.createElement('p');
     el.className = 'sa-field-note';
     el.textContent = 'Wird mit dem Speichern übernommen: Die Marktprämie rechnet dann mit der neuen Größe, auch für frühere Zeiträume.';
@@ -3979,7 +3998,8 @@ function activateSettingsDestination(sectionId) {
 
 function updateSaveBar() {
   if (!definition) return;
-  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig);
+  // PV-Anlagen (M34) haben keinen Pfad in currentDraftConfig, sie zählen als eine Änderung (Codex b1352130).
+  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || Boolean(pvPlantState.dirty);
   document.body.classList.toggle('has-changes', changed);
   const text = document.getElementById('saveBarText');
   if (text) {
@@ -4001,6 +4021,7 @@ function countChangedFields() {
   }
   // MiSpeL-Rumpfjahre: eigene Liste ohne Eingabefeld je Pfad — zählt als eine Änderung.
   if (JSON.stringify(serializeMispelChanges(mispelChangesDraft)) !== JSON.stringify(currentRawConfig?.optimizer?.mispel?.changes || [])) count++;
+  if (pvPlantState.dirty) count++;
   // Der Betriebsart-Schalter hat keine eigenen Eingabefelder — er zählt als eine Änderung.
   const modePaths = ['optimizer.enabled', 'schedule.smallMarketAutomation.enabled', 'optimizer.primarySource', 'optimizer.eosProxy.enabled'];
   if (modePaths.some((path) => !document.getElementById(fieldId(path))

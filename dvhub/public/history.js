@@ -637,10 +637,10 @@ function applicableValueReasonText(summary) {
 
 function fullFeedReasonText(summary) {
   const av = summary?.meta?.applicableValue || {};
-  if (av.fullFeedStatus === 'commissioning_missing') return 'Nicht berechenbar, Inbetriebnahme fehlt';
-  if (av.fullFeedStatus === 'aw_month_missing') return `Nicht berechenbar, kein Wert für ${(av.fullFeedMissingMonths || []).map(monthLabelDe).join(', ')}`;
-  if (av.fullFeedStatus === 'size_missing') return 'Nicht berechenbar, Anlagengröße fehlt';
-  if (av.fullFeedStatus === 'aw_data_missing') return 'Nicht berechenbar, Werte werden geladen';
+  if (av.fullFeedStatus === 'commissioning_missing') return 'Inbetriebnahme fehlt';
+  if (av.fullFeedStatus === 'aw_month_missing') return `kein Wert für ${(av.fullFeedMissingMonths || []).map(monthLabelDe).join(', ')}`;
+  if (av.fullFeedStatus === 'size_missing') return 'Anlagengröße fehlt';
+  if (av.fullFeedStatus === 'aw_data_missing') return 'Werte werden geladen';
   return '-';
 }
 

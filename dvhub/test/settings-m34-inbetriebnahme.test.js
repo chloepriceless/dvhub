@@ -143,7 +143,7 @@ test('Zubau 24,2 → 30: Frage, „Ja, Zubau“ → zwei feste Anlagen, Datum de
   const raw = { manufacturer: 'victron', forecast: { pv: { totalKwp: 30 } }, userEnergyPricing: { pvPlants: [], pvPlantSet: linked } };
   const page = open(raw);
   stubRender(page);
-  assert.deepEqual(JSON.parse(JSON.stringify(state(page).sizeChange)), { confirmedKwp: 24.2, currentKwp: 30 });
+  assert.deepEqual(JSON.parse(JSON.stringify(page.context.pvSizeChangeOf(state(page), 30))), { confirmedKwp: 24.2, currentKwp: 30 });
   action(page, 'extension');
   assert.equal(page.context.pvPlantModeOf(state(page)), 'list');
   const blocked = save(page);
@@ -226,4 +226,39 @@ test('Ohne Datum kein BNetzA-Abruf, mit Datum (verknüpft) schon', async () => {
   assert.equal(applicableValuesNeeded(effective(save(page).config)), false);
   setState(page, { linkedDate: '2024-05-01' });
   assert.equal(applicableValuesNeeded(effective(save(page).config)), true);
+});
+
+test('Codex b1352130: Zubau-Größe aus dem Entwurf (Gesamt kWp gerade auf 35 geändert → 24,2 + 10,8)', () => {
+  const linked = { v: 1, legacy: [], plants: [{ commissionedAt: '2024-05-01', kwpSource: 'plant', confirmedKwp: 24.2 }] };
+  const page = open({ manufacturer: 'victron', forecast: { pv: { totalKwp: 30 } }, userEnergyPricing: { pvPlants: [], pvPlantSet: linked } });
+  stubRender(page);
+  vm.runInContext("currentDraftConfig.forecast.pv.totalKwp = 35", page.context);
+  action(page, 'extension');
+  assert.deepEqual(JSON.parse(JSON.stringify(state(page).list.map((p) => p.kwp))), [24.2, 10.8]);
+});
+
+test('Codex b1352130: alle festen Anlagen entfernt → die frühere Liste lebt nicht wieder auf', () => {
+  const set = { v: 1, legacy: [{ kwp: 9.8, commissionedAt: '2021-04-15' }], plants: [{ kwp: 24.2, commissionedAt: '2024-05-01' }, { kwp: 5.8, commissionedAt: '2026-11-20' }] };
+  const page = open(sungrowConfig({ pvPlants: [{ kwp: 9.8, commissionedAt: '2021-04-15' }], pvPlantSet: set }));
+  assert.equal(state(page).listTarget, 'set');
+  setState(page, { list: [] });
+  const { config, messages } = save(page);
+  assert.deepEqual(messages, []);
+  assert.equal(config.userEnergyPricing.pvPlantSet, undefined);
+  assert.deepEqual(config.userEnergyPricing.pvPlants, []);
+});
+
+test('Codex b1352130: nur das Datum geändert → die Seite meldet eine ungespeicherte Änderung', () => {
+  const page = open(sungrowConfig());
+  stubRender(page);
+  const wrap = page.context.renderPlantCommissioningRow();
+  const find = (el) => (el.id === 'plantCommissionedAt' ? el : (el.children || []).map(find).find(Boolean));
+  const input = find(wrap);
+  assert.ok(input, 'Datumsfeld');
+  let changed = false;
+  page.context.document.body.classList.toggle = (name, on) => { if (name === 'has-changes') changed = on; };
+  input.value = '2024-05-01';
+  input.fire('change');
+  assert.equal(state(page).dirty, true);
+  assert.equal(changed, true);
 });

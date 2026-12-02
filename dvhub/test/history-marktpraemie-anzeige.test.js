@@ -65,7 +65,7 @@ test('Ohne Inbetriebnahme: Grund statt 0,00 €, Marktwert sichtbar, Link zu Mei
   assert.equal(page.text('historyKpiDvMarketPremiumEur'), 'Inbetriebnahme fehlt');
   assert.equal(page.text('historyKpiBilanzMarketRevenue'), 'Inbetriebnahme fehlt');
   assert.equal(page.text('historyKpiAnnualMarketValue').includes('5,78'), true);
-  assert.equal(page.text('historyKpiHypFullFeedIn'), 'Nicht berechenbar, Inbetriebnahme fehlt');
+  assert.equal(page.text('historyKpiHypFullFeedIn'), 'Inbetriebnahme fehlt');
   assert.match(page.text('historyPremiumHint'), /fehlt nur noch die Inbetriebnahme/);
   assert.equal(page.el('historyPremiumPlantLink').hidden, false);
 });
@@ -78,7 +78,7 @@ test('Volleinspeisung ohne Wert für einen Monat: Monat steht dabei', () => {
       applicableValue: { status: 'ok', fullFeedStatus: 'aw_month_missing', fullFeedMissingMonths: ['2024-05'] } }
   ));
   assert.equal(page.text('historyKpiMarketPremium'), '0,00 €');
-  assert.equal(page.text('historyKpiHypFullFeedIn'), 'Nicht berechenbar, kein Wert für 05/2024');
+  assert.equal(page.text('historyKpiHypFullFeedIn'), 'kein Wert für 05/2024');
   assert.equal(page.el('historyPremiumPlantLink').hidden, true);
 });
 
