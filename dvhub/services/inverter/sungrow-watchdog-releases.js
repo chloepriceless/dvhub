@@ -155,6 +155,13 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     } catch { /* dann im Speicher; nach einem Neustart ggf. doppelt (id) */ }
   }
 
+  /** Gelbphase vorbei → Hinweis weg, Rücknahme erledigt. @returns {boolean} geändert */
+  function expireYellow(b) {
+    if (!hint || hint.red || !b || hint.yellowUntilBootMs == null || b.bootMs < hint.yellowUntilBootMs) return false;
+    gone.add(hint.id); hint = null;
+    return true;
+  }
+
   function showHint() {
     if (!setWarning) return;
     if (!hint) { setWarning('sungrow_watchdog_release', null); return; }
@@ -186,7 +193,8 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     lastPollMono = m;
     const b = boot();
     const entries = readReleaseList({ dir, instance: instance(), ...(trustUids ? { trustUids } : {}) });
-    if (entries == null) { showHint(); return Promise.resolve(); } // nicht lesbar: bekannten Stand behalten
+    // nicht lesbar: bekannten Stand behalten, die Gelbphase läuft trotzdem ab (Codex b62991d6 P2)
+    if (entries == null) { if (expireYellow(b)) saveState(); showHint(); return Promise.resolve(); }
     lastEntries = entries;
     let dirty = false;
     // Jüngste zuerst: im selben Systemstart nach Laufzeit (Uhrsprünge der Wanduhr egal, Codex 6b615a57 P2), sonst Wanduhr.
@@ -214,7 +222,7 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
       if (next === Infinity || (next != null && m < next)) continue;
       jobs.push(deliver(e, m));
     }
-    if (hint && !hint.red && b && hint.yellowUntilBootMs != null && b.bootMs >= hint.yellowUntilBootMs) { gone.add(hint.id); hint = null; dirty = true; }
+    if (expireYellow(b)) dirty = true;
     showHint();
     if (dirty) saveState();
     return Promise.all(jobs).then((r) => {

@@ -362,3 +362,17 @@ test('Codex 7450ef61 P2: Quittungen im alten Format (Array) gelten weiter, keine
   await r.step(f); await r.step(f, 70_000);
   assert.deepEqual(reports, []);
 });
+
+test('Codex b62991d6 P2: gelber Hinweis läuft nach 24 h ab, auch wenn die Liste gerade nicht lesbar ist', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000f1');
+  let f = r.start(); await r.step(f);
+  f.forcedConfirmed(); await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, undefined, 'gelb');
+  fs.writeFileSync(path.join(r.wd, 'releases.json'), '{kaputt');
+  r.c.bootMs += 25 * 3600_000; await r.step(f);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false, 'nach 24 h weg');
+  assert.ok(f.status()?.at, 'letzte Rücknahme bleibt bekannt');
+  f = r.start(); await r.step(f);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false, 'auch nach Neustart (vorbei gespeichert)');
+});
