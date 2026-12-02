@@ -663,6 +663,8 @@ function premiumHintText(meta, summary) {
   if (meta?.provisional) {
     if (meta.source === 'running_annual') parts.push(`Vorläufig: laufender Jahresmarktwert${Number(meta.runningMonths) > 0 ? ` (${meta.runningMonths} Monate)` : ''}. Der amtliche Wert erscheint Anfang des Folgejahres.`);
     else if (meta.source === 'derived_annual') parts.push('Vorläufig: aus den veröffentlichten Monatsmarktwerten geschätzt, bis der Jahresmarktwert vorliegt.');
+    else if (meta.source === 'mixed' && meta.marketValueMode !== 'monthly') parts.push('Vorläufig: Für einen Teil des Zeitraums gilt noch ein laufender oder geschätzter Jahresmarktwert.');
+    else if (meta.source === 'mixed') parts.push('Vorläufig: Für einen Teil des Zeitraums fehlt der Monatsmarktwert noch, dort gilt der Jahresmarktwert.');
     else parts.push('Vorläufig: Der Monatsmarktwert fehlt noch, bis dahin gilt der Jahresmarktwert.');
   }
   if (meta?.unchecked) parts.push('Für diesen Zeitraum ist die Rechtslage nicht geprüft. DVhub rechnet wie bisher, auch ohne Untergrenze 0.');

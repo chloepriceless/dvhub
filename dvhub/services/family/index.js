@@ -65,6 +65,7 @@ export function createFamilyService(ctx) {
   const periodKpis = { month: null, year: null };
   let periodKpisAt = 0;
   let periodKpisKey = null;
+  let periodKpisRun = null;
   let lastDemandAt = 0; // letzter Abruf von buildFamilyStatus (Dashboard offen?)
   const PERIOD_KPIS_TTL_MS = 10 * 60 * 1000;
 
@@ -698,28 +699,48 @@ export function createFamilyService(ctx) {
     };
   }
 
+  // Anlagen, AW von Hand oder Marktwert-Modus: ändert sich etwas davon, sind Monat und Jahr alt (M34).
+  function premiumConfigKey() {
+    const uep = (getCfg?.() || {}).userEnergyPricing || {};
+    return JSON.stringify([uep.pvPlants ?? null, uep.marketValueMode ?? null, uep.applicableValueOverrideCtKwh ?? null]);
+  }
+
   async function refreshPeriodKpis() {
     if (!ctx.historyApi || typeof ctx.historyApi.getSummary !== 'function') return;
-    // Anlagen, AW von Hand oder Marktwert-Modus geändert → sofort neu, nicht bis zu 10 min alt (M34).
-    const uep = (getCfg?.() || {}).userEnergyPricing || {};
-    const premiumKey = JSON.stringify([uep.pvPlants ?? null, uep.marketValueMode ?? null, uep.applicableValueOverrideCtKwh ?? null]);
-    if (premiumKey !== periodKpisKey) periodKpisAt = 0;
+    const key = premiumConfigKey();
+    if (key !== periodKpisKey) periodKpisAt = 0;
     if (Date.now() - periodKpisAt < PERIOD_KPIS_TTL_MS) return;
-    periodKpisKey = premiumKey;
+    // Höchstens eine Monats- und eine Jahresabfrage gleichzeitig. Die laufende prüft am Ende selbst, ob
+    // sich die Einstellungen inzwischen geändert haben (Codex d6a0ad59: sonst überschrieb eine ältere,
+    // später fertige Abfrage das neue Ergebnis).
+    if (periodKpisRun) return periodKpisRun;
+    periodKpisKey = key;
     periodKpisAt = Date.now(); // set BEFORE the await so a slow query is not re-fired
+    periodKpisRun = (async () => {
+      try {
+        const now = new Date();
+        const monthDate = now.toISOString().slice(0, 8) + '01';
+        const yearDate = now.getFullYear() + '-01-01';
+        // Nacheinander statt parallel: sonst liegen Monat UND Jahr gleichzeitig
+        // als 15-min-Slots im Speicher (Spitze addiert sich).
+        const m = await ctx.historyApi.getSummary({ view: 'month', date: monthDate });
+        const y = await ctx.historyApi.getSummary({ view: 'year', date: yearDate });
+        if (premiumConfigKey() !== key) return; // veraltet: nicht übernehmen
+        if (m?.body?.kpis) periodKpis.month = m.body.kpis;
+        if (y?.body?.kpis) periodKpis.year = y.body.kpis;
+        cached = null;
+      } catch (err) {
+        pushLog?.('family_period_kpis_error', { error: err.message });
+      }
+    })();
     try {
-      const now = new Date();
-      const monthDate = now.toISOString().slice(0, 8) + '01';
-      const yearDate = now.getFullYear() + '-01-01';
-      // Nacheinander statt parallel: sonst liegen Monat UND Jahr gleichzeitig
-      // als 15-min-Slots im Speicher (Spitze addiert sich).
-      const m = await ctx.historyApi.getSummary({ view: 'month', date: monthDate });
-      const y = await ctx.historyApi.getSummary({ view: 'year', date: yearDate });
-      if (m?.body?.kpis) periodKpis.month = m.body.kpis;
-      if (y?.body?.kpis) periodKpis.year = y.body.kpis;
-      cached = null;
-    } catch (err) {
-      pushLog?.('family_period_kpis_error', { error: err.message });
+      await periodKpisRun;
+    } finally {
+      periodKpisRun = null;
+    }
+    if (premiumConfigKey() !== key) {
+      periodKpisAt = 0;
+      await refreshPeriodKpis();
     }
   }
 

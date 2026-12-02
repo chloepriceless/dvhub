@@ -101,3 +101,39 @@ test('M34: Anlage oder Marktwert-Modus geändert → Monat und Jahr beim nächst
   await settleUntil(() => calls.filter((v) => v !== 'day').length >= 4);
   assert.deepEqual(calls.filter((v) => v !== 'day'), ['month', 'year', 'month', 'year']);
 });
+
+test('Codex d6a0ad59: eine ältere, später fertige Abfrage überschreibt das Ergebnis der neuen Einstellung nicht', async (t) => {
+  let uep = { marketValueMode: 'annual' };
+  const pending = [];
+  let inFlight = 0, maxInFlight = 0;
+  const ctx = {
+    state: { victron: {}, meter: {}, epex: { data: [] }, energy: {} },
+    getCfg: () => ({ family: {}, optimizer: {}, userEnergyPricing: uep }),
+    pushLog: () => {},
+    buildFallbackStatusPayload: () => ({}),
+    historyApi: {
+      getSummary({ view }) {
+        if (view === 'day') return Promise.resolve({ body: { kpis: {} } });
+        const mode = uep.marketValueMode;
+        inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+        return new Promise((resolve) => pending.push(() => { inFlight--; resolve({ body: { kpis: { pvKwh: mode === 'monthly' ? 2 : 1 } } }); }));
+      },
+    },
+  };
+  const svc = createFamilyService(ctx);
+  t.after(() => svc.close?.());
+  await svc.start();
+  const first = svc.refreshTodayKpis();
+  await first;
+  await settleUntil(() => pending.length >= 1);
+  uep = { marketValueMode: 'monthly' };        // Einstellung ändert sich, alte Abfrage läuft noch
+  await svc.refreshTodayKpis();
+  await settle();
+  assert.equal(pending.length, 1, 'keine zweite Abfrage parallel');
+  while (pending.length) { pending.shift()(); await settle(); }
+  await settleUntil(() => pending.length === 0 && inFlight === 0);
+  const status = await svc.buildFamilyStatus();
+  assert.equal(maxInFlight, 1);
+  assert.equal(status.periods.month.pvKwh, 2, 'Monat aus der neuen Einstellung');
+  assert.equal(status.periods.year.pvKwh, 2, 'Jahr aus der neuen Einstellung');
+});

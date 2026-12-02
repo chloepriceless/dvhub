@@ -81,3 +81,13 @@ test('Volleinspeisung ohne Wert für einen Monat: Monat steht dabei', () => {
   assert.equal(page.text('historyKpiHypFullFeedIn'), 'Nicht berechenbar, kein Wert für 05/2024');
   assert.equal(page.el('historyPremiumPlantLink').hidden, true);
 });
+
+test('Codex d6a0ad59: Jahresmodus „mixed“ vorläufig nennt den laufenden Jahreswert, nicht einen fehlenden Monatswert', () => {
+  const page = loadPage();
+  page.sandbox.renderKpis({ ...summary(
+    { marketPremiumEur: 3, marketPremiumCtKwh: 1.5, periodMarketValueCtKwh: 5, weightedApplicableValueCtKwh: 7, premiumEligibleExportKwh: 200, dvRevenueEur: 9 },
+    { marketPremium: { source: 'mixed', provisional: true, marketValueMode: 'annual', reason: null } }
+  ), view: 'all' });
+  assert.match(page.text('historyPremiumHint'), /laufender oder geschätzter Jahresmarktwert/);
+  assert.doesNotMatch(page.text('historyPremiumHint'), /Monatsmarktwert fehlt/);
+});
