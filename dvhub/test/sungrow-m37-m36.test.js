@@ -320,3 +320,50 @@ test('M37 (Codex P2): ohne neue Master-Lesung (pollEveryMs) prüft der Wächter 
   assert.equal(logs.filter((l) => l.event === 'sungrow_soc_implausible').length, 0);
 });
 
+test('M37 (Codex e182c44f P1): eine neue Master-Lesung ohne Wert (0xffff) bleibt unbekannt, kein alter Wert', async () => {
+  const { createPoller } = await import('../polling.js');
+  const { loadConfigFile } = await import('../config-model.js');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-m37-null-'));
+  try {
+    fs.mkdirSync(path.join(rootDir, 'hersteller'), { recursive: true });
+    fs.copyFileSync(new URL('../hersteller/sungrow.json', import.meta.url), path.join(rootDir, 'hersteller', 'sungrow.json'));
+    const configPath = path.join(rootDir, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify({
+      manufacturer: 'sungrow', victron: { host: '192.0.2.10' }, optimizer: { batteryCapacityWh: 10_000 },
+      sungrow: { secondInverter: { host: '192.0.2.2', aggregateTelemetry: true, batteryCapacityWh: 10_000 } },
+    }));
+    const { effectiveConfig: cfg } = loadConfigFile(configPath);
+    assert.equal(cfg.points.soc.address, 13022);
+    const regs = { 13022: 800 };
+    const transport = {
+      type: 'modbus',
+      async mbRequest(conf) {
+        const out = [];
+        for (let i = 0; i < (conf.quantity ?? 1); i += 1) out.push(regs[Number(conf.address) + i] ?? 0);
+        return out;
+      },
+      async mbWriteSingle() {}, async mbWriteMultiple() {},
+    };
+    const state = {
+      meter: { ok: false, updatedAt: 0, raw: [], grid_l1_w: 0, grid_l2_w: 0, grid_l3_w: 0, grid_total_w: 0, error: null },
+      victron: { errors: {}, updatedAt: 0, fieldUpdatedAt: {} },
+      dvRegs: new Array(8).fill(0),
+      energy: { day: '2026-12-02', importWh: 0, exportWh: 0, costEur: 0, revenueEur: 0, lastTs: 0 },
+      sungrowSecond: { online: true, updatedAt: Date.now(), socPct: 20, batteryPowerW: 0, pvPowerW: 0, bdcRatedW: 10000 },
+    };
+    const poller = createPoller({
+      state, getCfg: () => cfg, transport, pushLog: () => {},
+      energyPath: path.join(rootDir, 'energy.json'),
+      onPollComplete: () => {}, epexNowNext: () => ({ current: { ct_kwh: 0 } }),
+    });
+    await poller.requestPoll();
+    assert.equal(state.victron.sungrowMasterSocPct, 80);
+    // Master meldet „nicht verfügbar“, Slave ist weg.
+    regs[13022] = 0xffff;
+    state.sungrowSecond = { online: false };
+    await poller.requestPoll();
+    await poller.requestPoll();
+    assert.notEqual(state.victron.soc, 80, 'kein wiederhergestellter Master-Wert');
+    assert.equal(floorSocPct({ state, getCfg: () => cfg }), null, 'Boden unbekannt statt 80');
+  } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
+});

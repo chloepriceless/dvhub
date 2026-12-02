@@ -1420,8 +1420,13 @@ export function createPoller(ctx) {
       // Lesefehler steht in victron.soc noch der Wert des letzten Takts, ggf. schon das System-Mittel).
       let masterSocUnc = null;
       const socStamp = state.victron.fieldUpdatedAt?.soc ?? null;
-      const freshMasterSoc = !state.victron.errors?.soc && socStamp != null && socStamp !== sungrowMasterSocStamp
-        && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
+      const newMasterRead = !state.victron.errors?.soc && socStamp != null && socStamp !== sungrowMasterSocStamp;
+      const freshMasterSoc = newMasterRead && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
+      if (newMasterRead && !freshMasterSoc) {
+        // Codex e182c44f P1: neue Lesung OHNE Wert (z. B. 0xffff → null) bleibt unbekannt — nichts wiederherstellen.
+        sungrowMasterSocStamp = socStamp;
+        sungrowMasterSocLast = null;
+      }
       if (freshMasterSoc) {
         sungrowMasterSocStamp = socStamp;
         const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
