@@ -1,0 +1,205 @@
+// M30 T12–T14, E7 (Entwurf 3.6): Rücknahmen des Box-Watchdogs werden abgelegt, von DVhub gemeldet und dem Rückfall
+// zugeordnet. Nur Meldungen: Grenze, Zählung, Wiedereintritt und Schreibfolgen bleiben gleich (T15).
+// Echter Regler + echter Watchdog als eigener Prozess, gestellte Uhren, Modbus-Attrappe an 127.0.0.1.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { box, MODE, EMS_MODE } from './helpers/sungrow-m30-rig.js';
+import { endpointKeyOf } from '../services/inverter/sungrow.js';
+import { instanceId } from '../services/inverter/sungrow-forced-guard.js';
+import { createWatchdogReleaseFeed, readWatchdogReleases, recordWatchdogRelease } from '../services/inverter/sungrow-watchdog-releases.js';
+
+const inBox = (name, fn) => test(name, async () => {
+  const b = await box();
+  try { await fn(b); } finally { await b.close(); }
+});
+const list = (b) => JSON.parse(fs.readFileSync(path.join(b.dir.wd, 'releases.json'), 'utf8'));
+const events = (b, name) => b.logs.filter((l) => l.event === name);
+const flush = () => new Promise((r) => setImmediate(r));
+/** DVhub fährt Forced, hängt 120 s, der echte Watchdog nimmt zurück. */
+async function hangAndRelease(b) {
+  await b.drive(30_000);
+  b.hang(125_000);
+  const r = await b.watchdog();
+  assert.match(r.out, /orphaned_forced/, r.out);
+  assert.equal(b.mode(), EMS_MODE.SELF);
+  return r;
+}
+/** Eintrag wie vom Watchdog, z. B. nur begonnen (Gesamtlimit dazwischen). */
+const fakeEntry = (b, over = {}) => ({
+  id: 'a1b2c3d4e5f60718', instance: instanceId(b.dir.data), at: b.c.wall, bootId: b.c.bootId, bootMs: b.c.bootMs, ageMs: 130_000,
+  clock: 'boot', source: 'data', owner: 'disk', endpointKey: endpointKeyOf(b.cfg.victron), state: 'started', ...over,
+});
+
+inBox('T12: Watchdog legt die Rücknahme vor dem ersten Write ab und danach mit Ergebnis', async (b) => {
+  const r = await hangAndRelease(b);
+  const [e] = list(b);
+  assert.equal(e.state, 'done');
+  assert.equal(e.result.master.mode, true);
+  assert.equal(e.instance, instanceId(b.dir.data));
+  assert.ok(e.ageMs >= 120_000);
+  assert.match(r.out, /"logged":true/);
+  assert.equal((fs.statSync(path.join(b.dir.wd, 'releases.json')).mode & 0o777), 0o644, 'für DVhub lesbar, nicht beschreibbar');
+});
+
+inBox('T12: Ablage nicht möglich → Rücknahme findet trotzdem statt, Status ehrlich', async (b) => {
+  fs.mkdirSync(b.dir.wd, { recursive: true });
+  fs.chmodSync(b.dir.wd, 0o777); // fremd beschreibbar → wird nicht benutzt
+  const r = await hangAndRelease(b);
+  assert.match(r.out, /"logged":false/);
+  assert.equal(fs.existsSync(path.join(b.dir.wd, 'releases.json')), false);
+});
+
+inBox('T12: nur 20 Einträge bleiben, gleiche id wird ersetzt', async (b) => {
+  for (let i = 0; i < 25; i += 1) recordWatchdogRelease(fakeEntry(b, { id: i.toString(16).padStart(16, '0'), at: i }), { dir: b.dir.wd });
+  recordWatchdogRelease(fakeEntry(b, { id: (24).toString(16).padStart(16, '0'), at: 24, state: 'done' }), { dir: b.dir.wd });
+  const l = list(b);
+  assert.equal(l.length, 20);
+  assert.equal(l.at(-1).state, 'done');
+  assert.equal(new Set(l.map((e) => e.id)).size, 20);
+});
+
+inBox('T13: DVhub meldet die Rücknahme; Datenbank scheitert → alle 60 s erneut, danach genau einmal abgeliefert', async (b) => {
+  await hangAndRelease(b);
+  b.dbResult = false;
+  b.fail.set(b.dir.data, 'ENOSPC');
+  await b.drive(5_000);
+  await flush();
+  assert.ok(b.warnings.has('sungrow_watchdog_release'), 'sofort in DVhub sichtbar, auch ohne Datenbank');
+  const tries = () => b.reports.filter((x) => x.event === 'sungrow_watchdog_release').length;
+  assert.equal(tries(), 1);
+  assert.equal(b.reports[0].data.modeWritten, true);
+  assert.match(b.reports[0].data.text, /Box-Watchdog hat um \d\d:\d\d Uhr/);
+  await b.drive(50_000); await flush();
+  assert.equal(tries(), 1, 'nicht vor 60 s erneut');
+  await b.drive(15_000); await flush();
+  assert.equal(tries(), 2, 'nach 60 s erneut');
+  b.dbResult = true;
+  await b.drive(65_000); await flush();
+  assert.equal(tries(), 3, 'jetzt abgeliefert');
+  await b.drive(120_000); await flush();
+  assert.equal(tries(), 3, 'danach nicht mehr');
+  const again = b.dvhub(); // Dienst-Neustart: Quittung liegt in /run
+  await again.drive(30_000); await flush();
+  assert.equal(tries(), 3, 'kein Duplikat nach Neustart');
+  assert.equal(new Set(b.reports.map((x) => x.data.id)).size, 1, 'immer dieselbe id');
+});
+
+inBox('T13: keine Datenbank (null) gilt als abgeliefert', async (b) => {
+  await hangAndRelease(b);
+  b.dbResult = null;
+  await b.drive(200_000); await flush();
+  assert.equal(b.reports.filter((x) => x.event === 'sungrow_watchdog_release').length, 1);
+});
+
+inBox('T13: nur begonnene Rücknahme wird erst nach 60 s gemeldet, als „begonnen“', async (b) => {
+  await b.drive(30_000);
+  recordWatchdogRelease(fakeEntry(b), { dir: b.dir.wd });
+  await b.drive(30_000); await flush();
+  assert.equal(b.reports.length, 0, 'noch nicht endgültig');
+  await b.drive(40_000); await flush();
+  assert.equal(b.reports.length, 1);
+  assert.equal(b.reports[0].data.state, 'started');
+  assert.equal(b.reports[0].data.modeWritten, false);
+  assert.match(b.reports[0].data.text, /begonnen.*nicht bekannt/);
+});
+
+const reentry = (b) => events(b, 'sungrow_ems_reentry').at(-1);
+inBox('T14: passende Rücknahme → „vom Box-Watchdog zurückgenommen“ mit Alter', async (b) => {
+  await hangAndRelease(b);
+  await b.drive(10_000);
+  assert.equal(b.mode(), EMS_MODE.FORCED, 'Wiedereintritt unverändert');
+  assert.equal(reentry(b).data.cause, 'watchdog');
+  assert.match(reentry(b).data.text, /vom Box-Watchdog zurückgenommen \(DVhub-Lebenszeichen 1\d\d s alt\)/);
+  assert.doesNotMatch(reentry(b).data.text, /von selbst/);
+});
+
+inBox('T14: nur begonnen → „vermutlich vom Box-Watchdog“', async (b) => {
+  await b.drive(30_000);
+  b.elapse(1_000);
+  recordWatchdogRelease(fakeEntry(b), { dir: b.dir.wd });
+  b.image.holding.set(MODE, EMS_MODE.SELF);
+  await b.drive(40_000); // der Regler liest den Modus etwa alle 30 s
+  assert.equal(reentry(b).data.cause, 'probable');
+  assert.match(reentry(b).data.text, /vermutlich vom Box-Watchdog/);
+});
+
+for (const [name, over] of [
+  ['altes Ereignis (vor DVhubs letzter Bestätigung)', (b) => ({ bootMs: b.c.bootMs - 600_000 })],
+  ['andere Verbindung', () => ({ endpointKey: '192.0.2.9:502:1', state: 'done', result: { master: { mode: true } } })],
+  ['anderer Systemstart', () => ({ bootId: 'boot-alt', state: 'done', result: { master: { mode: true } } })],
+  ['kein Ereignis', null],
+]) {
+  inBox(`T14: ${name} → „Ursache unbekannt“`, async (b) => {
+    await b.drive(30_000);
+    b.elapse(1_000);
+    if (over) recordWatchdogRelease(fakeEntry(b, over(b)), { dir: b.dir.wd });
+    b.image.holding.set(MODE, EMS_MODE.SELF);
+    await b.drive(40_000);
+    assert.equal(reentry(b).data.cause, 'unknown');
+    assert.match(reentry(b).data.text, /Ursache unbekannt/);
+  });
+}
+
+inBox('T14: eine Rücknahme erklärt nur einen Rückfall; Sperre nennt die Aufteilung, nie „von selbst“', async (b) => {
+  await hangAndRelease(b);
+  await b.drive(10_000);
+  for (let i = 0; i < 15 && events(b, 'sungrow_ems_reentry_rate').length === 0; i += 1) {
+    if (b.mode() === EMS_MODE.FORCED) b.image.holding.set(MODE, EMS_MODE.SELF);
+    await b.drive(40_000);
+  }
+  const causes = events(b, 'sungrow_ems_reentry').map((e) => e.data.cause);
+  assert.deepEqual(causes.slice(0, 2), ['watchdog', 'unknown']);
+  const rate = events(b, 'sungrow_ems_reentry_rate').at(-1);
+  assert.ok(rate, 'Sperre gemeldet');
+  assert.equal(rate.data.causes.watchdog, 1);
+  assert.match(rate.data.text, /1 vom Box-Watchdog, \d+ Ursache unbekannt/);
+  assert.doesNotMatch(rate.data.text, /von selbst/);
+});
+
+inBox('E7: roter Hinweis mit Uhrzeit und Alter, gelb sobald DVhub Forced wieder bestätigt fährt, nach 24 h weg', async (b) => {
+  await hangAndRelease(b);
+  // DVhub hängt weiter: nur die Liste wird gelesen (Takt ohne Regeln: Not-Halt-frei, aber Gerät wird nicht geregelt).
+  await b.main.ems.tick(); await flush();
+  const red = b.warnings.get('sungrow_watchdog_release');
+  assert.equal(red?.severity, 'error');
+  assert.match(red.message, /um \d\d:\d\d Uhr.*Lebenszeichen 1\d\d s alt/);
+  await b.drive(10_000);
+  assert.equal(b.mode(), EMS_MODE.FORCED);
+  const yellow = b.warnings.get('sungrow_watchdog_release');
+  assert.ok(yellow, 'Hinweis bleibt');
+  assert.equal(yellow.severity, undefined, 'jetzt gelb');
+  b.elapse(23 * 3600_000); await b.main.ems.tick(); await flush();
+  assert.ok(b.warnings.has('sungrow_watchdog_release'), 'nach 23 h noch da');
+  b.elapse(3600_000); await b.main.ems.tick(); await flush();
+  assert.equal(b.warnings.has('sungrow_watchdog_release'), false, 'nach 24 h weg');
+});
+
+test('T13: fremd beschreibbare oder fremde Liste zählt nicht', (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'm30-rel-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = path.join(dir, 'data'); fs.mkdirSync(data);
+  const wd = path.join(dir, 'wd');
+  const e = { id: 'a1b2c3d4e5f60718', instance: instanceId(data), at: 1, bootId: 'b', bootMs: 1, endpointKey: 'k', state: 'done' };
+  assert.equal(recordWatchdogRelease(e, { dir: wd }), true);
+  assert.equal(readWatchdogReleases({ dir: wd, instance: instanceId(data) }).length, 1);
+  assert.equal(readWatchdogReleases({ dir: wd, instance: instanceId(data), trustUids: [0] }).length, process.getuid() === 0 ? 1 : 0, 'fremder Besitzer');
+  assert.equal(readWatchdogReleases({ dir: wd, instance: 'anders' }).length, 0, 'andere Instanz');
+  fs.chmodSync(path.join(wd, 'releases.json'), 0o666);
+  assert.equal(readWatchdogReleases({ dir: wd, instance: instanceId(data) }).length, 0, 'fremd beschreibbar');
+  const feed = createWatchdogReleaseFeed({ dataDir: data, runDir: dir, dir: wd, report: () => Promise.resolve(true), monoNow: () => 0, boot: () => ({ bootMs: 1, bootId: 'b' }) });
+  assert.deepEqual(feed.classify({ endpointKey: 'k' }), { cause: 'unknown' });
+});
+
+test('T14: dieselbe Rücknahme wird nur einem Rückfall zugeordnet, auch ohne neue Bestätigung dazwischen', (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'm30-rel-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = path.join(dir, 'data'); fs.mkdirSync(data);
+  const wd = path.join(dir, 'wd');
+  recordWatchdogRelease({ id: 'a1b2c3d4e5f60718', instance: instanceId(data), at: 1, bootId: 'b', bootMs: 5, ageMs: 130_000, endpointKey: 'k', state: 'done', result: { master: { mode: true } } }, { dir: wd });
+  const feed = createWatchdogReleaseFeed({ dataDir: data, runDir: dir, dir: wd, report: () => Promise.resolve(true), monoNow: () => 0, boot: () => ({ bootMs: 9, bootId: 'b' }) });
+  assert.equal(feed.classify({ endpointKey: 'k', sinceBootMs: 1 }).cause, 'watchdog');
+  assert.equal(feed.classify({ endpointKey: 'k', sinceBootMs: 1 }).cause, 'unknown');
+});

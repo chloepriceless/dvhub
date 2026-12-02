@@ -26,7 +26,8 @@ import { loadConfigFile } from '../config-model.js';
 import { createModbusTransport } from '../transport-modbus.js';
 import { wire, sungrowEmsConf } from '../services/inverter/sungrow.js';
 import { sungrowForcedSafeOff, readForcedMarker, readForcedHeartbeat, watchdogShouldRelease, forcedConnections, unsafeConfigWithMarker } from '../services/inverter/sungrow-forced-safeoff.js';
-import { ensureServiceRunDir, readRunHeartbeat, runHeartbeatAge, runHeartbeatPath, shouldReportOnce } from '../services/inverter/sungrow-forced-guard.js';
+import { ensureServiceRunDir, instanceId, readRunHeartbeat, runHeartbeatAge, runHeartbeatPath, shouldReportOnce } from '../services/inverter/sungrow-forced-guard.js';
+import { newReleaseId, recordWatchdogRelease } from '../services/inverter/sungrow-watchdog-releases.js';
 import { liveForcedOwner } from '../services/inverter/sungrow-forced-owner.js';
 import { readBootClock } from '../services/mono-clock.js';
 
@@ -92,9 +93,18 @@ async function main() {
     const d = watchdogShouldRelease({ liveMode, markerOwned: (marker.owned && !diskOther) || runOwner, heartbeat, heartbeatAt: heartbeat?.at ?? null, runAgeMs, nowMs: Date.now(), boot, staleMs: STALE_MS });
     if (!d.release) { log('kein Eingriff', { ...d, liveMode }); return; }
 
-    log('verwaister Forced mode — Rücknahme', runOwner ? { ...d, owner: 'run' } : d);
+    // M30 T12: VOR dem ersten Write ablegen (das Gesamtlimit kann den Lauf dazwischen beenden), danach mit Ergebnis.
+    // Scheitert das Ablegen, wird trotzdem zurückgenommen. DVhub liest die Liste und meldet die Rücknahme.
+    const entry = {
+      id: newReleaseId(), instance: instanceId(dataDir), at: Date.now(), bootId: boot?.bootId ?? null, bootMs: boot?.bootMs ?? null,
+      ageMs: Number.isFinite(d.ageMs) ? d.ageMs : null, noAgeReason: Number.isFinite(d.ageMs) ? null : 'kein_gueltiges_lebenszeichen',
+      clock: d.clock ?? null, source: d.source ?? null, owner: runOwner ? 'run' : 'disk', endpointKey: masterKey, state: 'started',
+    };
+    const logged = recordWatchdogRelease(entry);
+    log('verwaister Forced mode — Rücknahme', { ...d, ...(runOwner ? { owner: 'run' } : {}), id: entry.id, logged });
     const out = await sungrowForcedSafeOff({ transport, master, slave });
-    log('zurückgenommen', out);
+    const loggedDone = recordWatchdogRelease({ ...entry, state: 'done', result: out });
+    log('zurückgenommen', { ...out, id: entry.id, logged: loggedDone });
   } finally {
     try { await transport.destroy(); } catch { /* best effort */ }
   }

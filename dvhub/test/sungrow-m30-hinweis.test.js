@@ -2,6 +2,7 @@
 // Nur Meldungen, nie ein Write ans Gerät. Echter Regler, gestellte Uhren (sungrow-m30-rig.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import { box, EMS_MODE } from './helpers/sungrow-m30-rig.js';
 
@@ -54,6 +55,14 @@ inBox('T5b: nur /run scheitert → kein roter Hinweis, aber höchstens alle 15 m
   assert.equal(b.warnings.has('sungrow_heartbeat'), false);
   assert.equal(events(b, 'sungrow_ems_heartbeat_write_failed').length, 0);
   assert.equal(events(b, 'sungrow_ems_heartbeat_run_error').length, 2, 'sofort und nach 15 min');
+});
+
+inBox('T5b: ohne eingerichteten Watchdog und ohne Ordner in /run → kein …_run_error (Codex f8660806 P2)', async (b) => {
+  b.watchdogInstalled = false;
+  fs.rmSync(b.dir.run, { recursive: true });
+  await b.drive(20 * 60_000);
+  assert.equal(events(b, 'sungrow_ems_heartbeat_run_error').length, 0);
+  assert.equal(b.warnings.has('sungrow_heartbeat'), false);
 });
 
 inBox('T5b: ohne eingerichteten Watchdog (Docker, LXC, Opt-out) kein Hinweis', async (b) => {

@@ -937,8 +937,10 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   // Plan 08-09 Task 1: durable mirror for pushLog() entries. Fire-and-forget
   // from server.js — failures are logged locally and never propagated, since
   // an audit-write failure must NEVER kill the request that triggered it.
+  // M30 T13: Ergebnis zurückgeben (true = gespeichert, false = gescheitert, null = keine Datenbank). Aufrufer, die es
+  // nicht brauchen, ignorieren es wie bisher.
   async function writeAuditEntry(entry) {
-    if (!pool) return;
+    if (!pool) return null;
     try {
       await pool.query(
         `INSERT INTO audit_log (ts_utc, event_type, payload, actor_ip, actor_ua, actor_session, severity)
@@ -952,9 +954,11 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           entry.severity || null,
         ]
       );
+      return true;
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('[audit] writeAuditEntry failed', err.message);
+      return false;
     }
   }
 

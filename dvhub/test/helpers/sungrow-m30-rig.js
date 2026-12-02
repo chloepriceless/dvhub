@@ -27,6 +27,8 @@ const guardFile = path.join(DVHUB, 'services', 'inverter', 'sungrow-forced-guard
 const guard = fs.existsSync(guardFile) ? await import(pathToFileURL(guardFile).href) : null;
 const ownerFile = path.join(DVHUB, 'services', 'inverter', 'sungrow-forced-owner.js');
 const ownerMod = fs.existsSync(ownerFile) ? await import(pathToFileURL(ownerFile).href) : null;
+const relFile = path.join(DVHUB, 'services', 'inverter', 'sungrow-watchdog-releases.js');
+const relMod = fs.existsSync(relFile) ? await import(pathToFileURL(relFile).href) : null;
 
 /** Modbus-TCP-Attrappe (FC 3/6) auf 127.0.0.1; hält jeden Write fest. */
 export function modbusMock(holding) {
@@ -158,6 +160,11 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
       writeDayMirror: runPath && guard?.createWriteDayMirror ? guard.createWriteDayMirror({ dataDir, runDir: dir.run, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
       resolveForcedRunHeartbeatPath: guard && runPath ? () => guard.runHeartbeatPath({ dataDir, runDir: dir.run }) : null,
       setWarning, watchdogInstalled: () => b.watchdogInstalled,
+      // T12–T14: Rücknahmen lesen; report wie pushLog → Ergebnis des Datenbank-Inserts (b.dbResult).
+      watchdogReleases: runPath && relMod ? relMod.createWatchdogReleaseFeed({
+        dataDir, runDir: dir.run, dir: dir.wd, setWarning, monoNow: () => c.mono, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }),
+        report: (event, data, level) => { logs.push({ event, data, level, report: true }); b.reports.push({ event, data, ok: b.dbResult }); return Promise.resolve(b.dbResult); },
+      }) : null,
       forcedOwner: runPath && ownerMod ? ownerMod.createForcedOwner({ dataDir, runDir: dir.run, pid: inst.pid, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
     });
     inst.step = async () => { telemetry(); await inst.ems.applySetpoint(-5000, 'rule:abend'); await inst.ems.tick(); };
@@ -170,7 +177,7 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
   const elapse = (ms) => { c.wall += ms; c.mono += ms; c.bootMs += ms; sync(); };
   const main = dvhub();
   const b = {
-    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main, procs, warnings, watchdogInstalled: true,
+    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main, procs, warnings, watchdogInstalled: true, dbResult: true, reports: [],
     drive: (...a) => main.drive(...a),
     /** DVhub hängt: nur die Zeit läuft. */
     hang: elapse,

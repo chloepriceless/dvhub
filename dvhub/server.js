@@ -100,7 +100,7 @@ import {
 import { atomicWriteControlState, readControlState } from './control-state-io.js';
 import { createModbusServer } from './modbus-server.js';
 import { createDvLimitController, ctrlDeadlinePassed } from './dv-interface-luox.js';
-import { stampMono, monoNow } from './services/mono-clock.js';
+import { stampMono, monoNow, readBootClock } from './services/mono-clock.js';
 import { createFeedInLimitArbiter } from './services/feed-in-limit-arbiter.js';
 import { setNotHaltProbe } from './services/emergency-stop/policy.js';
 import { createFeedInCap } from './services/feed-in-cap/index.js';
@@ -222,6 +222,7 @@ import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
 import { createWriteDayMirror, runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
 import { createForcedOwner } from './services/inverter/sungrow-forced-owner.js';
+import { createWatchdogReleaseFeed } from './services/inverter/sungrow-watchdog-releases.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -1420,8 +1421,11 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
   // control_write steht vollständig in control_events (mit Ziel und Wert) —
   // der Spiegel ins Audit-Log war ein reines Duplikat (prod: 37.600/Woche).
   // Fehler und alles andere gehen unverändert in voller Auflösung hinein.
+  // M30 T13: Rückgabe = Promise auf das Ergebnis des Inserts (true/false, null = keine Datenbank). Bisherige Aufrufer
+  // ignorieren sie; die Meldung einer Watchdog-Rücknahme gilt erst mit true als abgeliefert.
+  let delivered = Promise.resolve(null);
   if (telemetryStore?.writeAuditEntry && !AUDIT_SKIP_EVENTS.has(event)) {
-    telemetryStore.writeAuditEntry({
+    delivered = telemetryStore.writeAuditEntry({
       eventType: event,
       payload: details,
       actor_ip: options.actor_ip,
@@ -1431,7 +1435,7 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
       // from migration 015). Falls back to the resolved `level` so 3rd-arg
       // shorthand callers also get a non-null severity.
       severity: options.severity || level,
-    }).catch(() => { /* writeAuditEntry already logs internally */ });
+    }).then((ok) => (ok === undefined ? null : ok), () => false); // writeAuditEntry already logs internally
     // Plan 09-06 (D-06): bump the audit metric for the allowlisted event
     // types. Anything outside the allowlist still hits audit_log — it just
     // doesn't expand the metrics cardinality.
@@ -1441,6 +1445,7 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
       }
     } catch { /* metric must never break pushLog */ }
   }
+  return delivered;
 }
 
 // Plan 09-07: Wire the shared safe-async helper with the logger (09-06) and
@@ -1545,6 +1550,12 @@ const ctx = {
   resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
   sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
   sungrowForcedOwner: IS_RUNTIME_PROCESS ? createForcedOwner({ dataDir: DATA_DIR || __dirname }) : null,
+  // M30 T12–T14, E7: Rücknahmen des Box-Watchdogs melden, zuordnen und anzeigen (setSystemWarning spät gebunden).
+  sungrowWatchdogReleases: IS_RUNTIME_PROCESS ? createWatchdogReleaseFeed({
+    dataDir: DATA_DIR || __dirname, report: (event, data, level) => pushLog(event, data, level),
+    setWarning: (id, message, severity) => setSystemWarning(id, message, severity), monoNow, boot: readBootClock,
+    clock: (at) => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: cfg.schedule?.timezone || 'Europe/Berlin' }),
+  }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,
