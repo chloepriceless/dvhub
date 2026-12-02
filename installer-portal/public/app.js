@@ -626,7 +626,8 @@ function renderCard(list, tpl, pr, openErrors) {
       } else {
         spEl.textContent = 'Fern-Support: erlaubt, geschlossen'
           + (pr.relay ? ` · beim Relay eingetragen (Ports ${pr.relay.shellPort}/${pr.relay.webPort})` : ' · wird beim ersten Öffnen beim Relay eingetragen')
-          + (sp.lastErrorCode ? ` · älterer Fehler (Zeitpunkt unbekannt): ${tunnelCodeText(sp.lastErrorCode)}` : '');
+          + (sp.portsSaved === false ? ' · Ports nur bis zum Neustart der Box gespeichert' : '')
+          + (sp.lastErrorCode ? ` · älterer Fehler (${sp.lastErrorAt ? `Versuch vom ${fmtStand(new Date(sp.lastErrorAt).toISOString())}` : 'Zeitpunkt unbekannt'}): ${tunnelCodeText(sp.lastErrorCode)}` : '');
       }
       $('.tunnelOpen', card).disabled = !!sp && (sp.capable === false || !sp.allowTunnel || !sp.keyKnown);
       $('.tunnelOpen', card).addEventListener('click', async () => {
@@ -690,7 +691,8 @@ function renderCard(list, tpl, pr, openErrors) {
 
 // Feste Codes des Fern-Supports (server.js) als verständlicher Text.
 const TUNNEL_CODE_TEXT = {
-  disk_full: 'Kein Platz auf der Box oder keine weiteren Dateien möglich',
+  disk_full: 'Speicher der Box voll',
+  runtime_full: 'Arbeitsspeicher-Bereich der Box voll',
   quota_full: 'Speicherlimit der Box erreicht',
   read_only: 'Speicher der Box ist schreibgeschützt',
   permission_denied: 'DVhub darf die Datei auf der Box nicht schreiben',
@@ -734,7 +736,10 @@ function commandResultText(r) {
   const head = `${r.at} · ${cmd} · ${r.ok ? 'OK' : 'FEHLER'}`;
   if (r.type && r.type !== 'open_tunnel' && r.type !== 'close_tunnel') return `${head}:\n${JSON.stringify(r.result, null, 2)}`;
   const x = r.result || {};
-  if (r.ok) return head + (x.open && x.expiresAt ? ` · offen bis ${new Date(x.expiresAt).toLocaleString('de-DE')}` : '');
+  if (r.ok) {
+    return head + (x.open && x.expiresAt ? ` · offen bis ${new Date(x.expiresAt).toLocaleString('de-DE')}` : '')
+      + (x.portsSaved === false ? ` · ${x.detail ? `${tunnelCodeText(x.detail)}, ` : ''}Ports nur bis zum Neustart der Box gespeichert` : '');
+  }
   const why = codeText(TUNNEL_ERROR_TEXT, x.error) || codeText(TUNNEL_CODE_TEXT, x.error) || 'Fehler unbekannt';
   return `${head} · ${why}${x.detail && x.detail !== x.error ? `: ${tunnelCodeText(x.detail)}` : (x.error === 'write_failed' && !x.detail ? ', Grund nicht gemeldet' : '')}`;
 }

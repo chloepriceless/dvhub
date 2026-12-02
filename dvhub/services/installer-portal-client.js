@@ -138,8 +138,12 @@ export function buildSupportInfo(ctx) {
     open: st.open === true,
     expiresAt: st.expiresAt || null,
     mode: st.mode || null,
-    lastError: tunnelLastErrorText(errorCode),
+    lastError: tunnelLastErrorText(errorCode, st.lastErrorAt),
     lastErrorCode: errorCode,
+    // Beginn des Versuchs, zu dem der Fehler gehört (ms); null = unbekannt (M31b).
+    lastErrorAt: errorCode && Number.isFinite(Number(st.lastErrorAt)) && Number(st.lastErrorAt) > 0 ? Number(st.lastErrorAt) : null,
+    // Ports nur bis zum Neustart (relay.json ließ sich nicht schreiben).
+    portsSaved: st.portsVolatile !== true,
   };
 }
 
@@ -1016,6 +1020,7 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
         // Portal hat die Box beim Relay eingetragen und schickt die Ports mit:
         // erst übernehmen (nur gültige Relay-Ports), dann öffnen. Ohne Ports
         // bleibt es beim bisherigen Weg.
+        let portsNote = null;
         if (cmd.type === 'open_tunnel' && (cmd.args?.shellPort !== undefined || cmd.args?.webPort !== undefined)) {
           const ports = validateRelayPorts(cmd.args);
           const saved = ports ? await ctx.supportTunnel?.assignRelayPorts?.(ports, { via: 'installer_portal' }) : null;
@@ -1035,6 +1040,8 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
             pushLog('installer_portal_command_denied', { type: cmd.type, reason: denied });
             continue;
           }
+          // M31b: nur flüchtig übernommen (z. B. Platte voll) — das Portal soll den Grund sehen.
+          if (saved.persisted === false) portsNote = { portsSaved: false, detail: tunnelDetailCode(saved.detail) };
         }
         let out;
         try { out = await execCommandImpl(cmd); }
@@ -1045,6 +1052,7 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
           status: out.status,
           result: TUNNEL_COMMANDS.has(cmd.type) ? portalTunnelResult(out.json) : redactPortalResult(out.json ?? null),
         };
+        if (portsNote && result.ok && result.result) Object.assign(result.result, portsNote);
         results.push(result);
         pushLog('installer_portal_command_executed', { type: cmd.type, ok: result.ok });
       }

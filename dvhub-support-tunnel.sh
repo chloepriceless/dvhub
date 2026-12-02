@@ -63,22 +63,47 @@ if [[ ! "$TTL_MIN" =~ ^[0-9]{1,4}$ ]] || { (( 10#$TTL_MIN != 0 )) && (( 10#$TTL_
 fi
 TTL_MIN=$(( 10#$TTL_MIN ))
 
+# --- Flüchtiger Ordner (M31b, 02.12.2026) ---
+# Anfrage, Zustand und Protokoll des Dienst-Tunnels liegen in /run/dvhub-support,
+# wenn der Ordner sicher ist: echter Ordner (kein Verweis), gehört dem
+# Dienstbenutzer, Rechte 700, auf tmpfs. Dieselben Regeln wie in DVhub
+# (services/support-tunnel.js, checkSupportRunDir). Sonst wie bisher support/.
+# So geht der Tunnel auch bei voller Platte auf (Feld 21.11.).
+RUN_DIR="${DVHUB_SUPPORT_RUN_DIR:-/run/dvhub-support}"
+run_dir_ok() {
+  local want
+  if [ "$(id -u)" -eq 0 ]; then
+    want="$(ls -ln "$KEY" 2>/dev/null | awk '{print $3}')" || want=""
+  else
+    want="$(id -u)"
+  fi
+  [ -n "$want" ] && [[ "$RUN_DIR" == /* ]] && [ -d "$RUN_DIR" ] && [ ! -L "$RUN_DIR" ] \
+    && [ "$(stat -c %u "$RUN_DIR" 2>/dev/null)" = "$want" ] \
+    && [ "$(stat -c %a "$RUN_DIR" 2>/dev/null)" = "700" ] \
+    && [ "$(stat -f -c %T "$RUN_DIR" 2>/dev/null)" = "tmpfs" ]
+}
+if run_dir_ok; then VOL_DIR="$RUN_DIR"; USE_RUN=1; else VOL_DIR="$SUP_DIR"; USE_RUN=0; fi
+
 # --- Flache-JSON-Extraktion ohne jq/python (Fallback muss robust sein) ---
 # Im Dienst-Modus gehen die Werte aus dem Auftrag (tunnel.json, von DVhub mit den
-# wirksamen Einstellungen geschrieben) vor relay.json.
-REQ_JSON="$SUP_DIR/tunnel.json"
+# wirksamen Einstellungen geschrieben) vor relay.json. Liegt der Auftrag im
+# flüchtigen Ordner, gilt NUR er (M31b): relay.json darf dann leer, kaputt oder
+# unlesbar sein.
+REQ_JSON="$VOL_DIR/tunnel.json"
 json_num_in() { grep -oE "\"$1\"[[:space:]]*:[[:space:]]*[0-9]+" "$2" 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true; }
 json_str_in() { grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$2" 2>/dev/null | head -1 | grep -oE '"[^"]*"$' | tr -d '"' || true; }
 json_num() {
   local v=""
   [ "$MODE" = "service" ] && v="$(json_num_in "$1" "$REQ_JSON")"
   [ -n "$v" ] && [ "$v" != "0" ] && { echo "$v"; return; }
+  [ "$MODE" = "service" ] && [ "$USE_RUN" = 1 ] && return 0
   json_num_in "$1" "$RELAY_JSON"
 }
 json_str() {
   local v=""
   [ "$MODE" = "service" ] && v="$(json_str_in "$1" "$REQ_JSON")"
   [ -n "$v" ] && { echo "$v"; return; }
+  [ "$MODE" = "service" ] && [ "$USE_RUN" = 1 ] && return 0
   json_str_in "$1" "$RELAY_JSON"
 }
 
@@ -101,7 +126,8 @@ fi
 MANUAL_PID_ROOT="${DVHUB_TUNNEL_PID_FILE:-/run/dvhub-support-tunnel.pid}"
 MANUAL_PID_USER="$SUP_DIR/tunnel-manual.pid"
 if [ "$(id -u)" -eq 0 ]; then MANUAL_PID_FILE="$MANUAL_PID_ROOT"; else MANUAL_PID_FILE="$MANUAL_PID_USER"; fi
-SERVICE_STATE="$SUP_DIR/tunnel-state.json"     # vom Dienst-Modus (--service)
+SERVICE_STATE="$VOL_DIR/tunnel-state.json"     # vom Dienst-Modus (--service)
+LEGACY_STATE="$SUP_DIR/tunnel-state.json"      # Dienst-Tunnel einer Version vor M31b
 PROCESS_STATE="$SUP_DIR/tunnel-process.json"   # App ohne Tunnel-Unit (startet autossh selbst)
 pid_args() { ps -o args= -p "$1" 2>/dev/null || true; }
 pid_uid() { ps -o uid= -p "$1" 2>/dev/null | tr -d ' ' || true; }
@@ -141,10 +167,13 @@ manual_pids() {  # gibt "<skript> <autossh>" aus, wenn ein Vordergrund-Tunnel l�
   done
   return 1
 }
-service_pid() {  # PID des Dienst-Tunnels aus tunnel-state.json
-  local pid
-  pid="$(read_small "$SERVICE_STATE" | json_pid)"
-  pid_is "$pid" dvhub-support-tunnel && owned_by_service "$pid" && echo "$pid"
+service_pid() {  # PID des Dienst-Tunnels aus tunnel-state.json (neuer und alter Ort)
+  local pid f
+  for f in "$SERVICE_STATE" "$LEGACY_STATE"; do
+    pid="$(read_small "$f" | json_pid)"
+    if pid_is "$pid" dvhub-support-tunnel && owned_by_service "$pid"; then echo "$pid"; return 0; fi
+  done
+  return 1
 }
 process_pid() {  # autossh/ssh, das die App ohne Tunnel-Unit selbst gestartet hat
   local pid
@@ -183,7 +212,10 @@ if [ "$MODE" = "close" ]; then
 fi
 
 # --- Voraussetzungen ---
-if [ ! -f "$RELAY_JSON" ] || [ ! -f "$KEY" ]; then
+# Im Dienst-Modus mit flüchtigem Auftrag braucht es relay.json nicht (M31b).
+NEED_RELAY_JSON=1
+[ "$MODE" = "service" ] && [ "$USE_RUN" = 1 ] && NEED_RELAY_JSON=0
+if { [ "$NEED_RELAY_JSON" = 1 ] && [ ! -f "$RELAY_JSON" ]; } || [ ! -f "$KEY" ]; then
   echo "FEHLER: Support nicht eingerichtet — $RELAY_JSON oder Relay-Key fehlt." >&2
   echo "        (Der Support-User/Schlüssel wird bei der Installation angelegt; ggf. ist --no-support-user gesetzt.)" >&2
   exit 1
@@ -226,6 +258,16 @@ if [ -z "$SHELLP" ] || [ -z "$WEBP" ]; then
   echo "FEHLER: shellPort/webPort fehlen in $RELAY_JSON — die Box ist beim Relay noch nicht registriert (nicht provisioniert)." >&2
   exit 1
 fi
+# Dienst-Modus: Werte streng prüfen, Ports nur im Bereich des Relays (M31b).
+if [ "$MODE" = "service" ]; then
+  port_in() { [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= $2 && 10#$1 <= $3 )); }
+  if ! [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$ ]] || ! [[ "$RUSER" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,63}$ ]] \
+     || ! port_in "$PORT" 1 65535 || ! port_in "$SHELLP" 49000 49999 || ! port_in "$WEBP" 49000 49999 \
+     || (( 10#$SHELLP == 10#$WEBP )) || ! port_in "$LOCAL_SHELL" 1 65535 || ! port_in "$LOCAL_WEB" 1 65535; then
+    echo "FEHLER: ungültige Angaben im Auftrag — Tunnel bleibt zu." >&2
+    exit 1
+  fi
+fi
 
 # --- autossh-Argumente (identisch zur DVhub-App) ---
 ARGS=(
@@ -254,9 +296,15 @@ fi
 # --- Dienst-Modus (Unit dvhub-support-tunnel.service) ---
 if [ "$MODE" = "service" ]; then
   # Fehlermeldungen (Relay lehnt ab, Schlüssel falsch) zeigt DVhub aus dieser Datei an.
-  exec 2>>"$SUP_DIR/tunnel.log"
+  # Über eine Pipe und höchstens 64 KB (M31b): ein Schreibfehler (Platte voll)
+  # beendet so weder das Skript (set -e) noch ssh, und ssh füllt /run nicht.
+  umask 077   # Zustand und Protokoll nur für den Dienstbenutzer
+  LOG_FILE="$VOL_DIR/tunnel.log"
+  exec 2> >(set +e; n=0; while IFS= read -r line || [ -n "$line" ]; do
+    n=$(( n + ${#line} + 1 )); [ "$n" -le 65536 ] && { printf '%s\n' "$line" >> "$LOG_FILE"; } 2>/dev/null
+  done; exit 0)
   REQ="$REQ_JSON"
-  STATE="$SUP_DIR/tunnel-state.json"
+  STATE="$VOL_DIR/tunnel-state.json"
   EXP_MS="$(grep -oE '"expiresAt"[[:space:]]*:[[:space:]]*[0-9]+' "$REQ" 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true)"
   if [ -z "$EXP_MS" ]; then echo "FEHLER: kein gültiger Auftrag in $REQ" >&2; exit 1; fi
   NOW_S="$(date +%s)"

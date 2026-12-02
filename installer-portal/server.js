@@ -172,7 +172,7 @@ function cleanRuntime(r) {
 // Listen wie dvhub/services/support-tunnel-codes.js (Test: tunnel-codes.test.js).
 // Bewusst hier und nicht in einer eigenen Datei: das Portal wird einzeln ausgerollt.
 const TUNNEL_DETAIL_CODES = [
-  'disk_full', 'quota_full', 'read_only', 'permission_denied', 'io_error',
+  'disk_full', 'quota_full', 'read_only', 'permission_denied', 'io_error', 'runtime_full',
   'relay_unreadable', 'relay_changed', 'lock_busy', 'lock_unavailable',
   'local_web_unreachable', 'local_shell_unreachable',
   'host_key_failed', 'key_rejected', 'relay_unreachable', 'port_rejected',
@@ -213,6 +213,11 @@ function cleanTunnelResult(value) {
     if (r.detail !== undefined && r.detail !== null) out.detail = TUNNEL_DETAIL_CODES.includes(r.detail) ? r.detail : 'unknown';
   }
   for (const k of ['alreadyOpen', 'alreadyClosed', 'refreshed']) if (r[k] === true) out[k] = true;
+  // M31b: offen, aber Ports nur bis zum Neustart (z. B. Speicher der Box voll).
+  if (ok && r.portsSaved === false) {
+    out.portsSaved = false;
+    if (r.detail !== undefined && r.detail !== null) out.detail = TUNNEL_DETAIL_CODES.includes(r.detail) ? r.detail : 'unknown';
+  }
   // Neue DVhub schicken open/expiresAt direkt, ältere den ganzen Tunnel-Status.
   const st = r.status && typeof r.status === 'object' ? r.status : r;
   if (typeof st.open === 'boolean') out.open = st.open;
@@ -260,7 +265,15 @@ function cleanSupport(sp) {
     expiresAt: Number.isFinite(Number(sp.expiresAt)) && Number(sp.expiresAt) > 0 ? Number(sp.expiresAt) : null,
     mode: sp.mode === 'service' || sp.mode === 'process' ? sp.mode : null,
     lastErrorCode: supportErrorCode(sp),
+    // Beginn des Versuchs, zu dem der Fehler gehört (M31b); ältere DVhub schicken ihn nicht.
+    lastErrorAt: supportErrorCode(sp) && plausibleMs(sp.lastErrorAt) ? Number(sp.lastErrorAt) : null,
+    portsSaved: sp.portsSaved !== false,
   };
+}
+// Zeitstempel in ms: nach 2020 und höchstens einen Tag in der Zukunft.
+function plausibleMs(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 1577836800000 && n < Date.now() + 86_400_000;
 }
 // Kopplungs-Codes: 30 min gültig, nach 5 Fehlversuchen gesperrt (6 Ziffern
 // sind sonst in Minuten durchprobiert — /api/pair/claim ist unauthentisiert).
@@ -1424,6 +1437,8 @@ async function handleApi(req, res, url) {
       provisioned: pr.support.provisioned, capable: pr.support.capable !== false, open: pr.support.open, expiresAt: pr.support.expiresAt,
       loginUser: pr.support.loginUser || null, shellAvailable: pr.support.shellAvailable !== false,
       mode: pr.support.mode, lastErrorCode: supportErrorCode(pr.support),
+      lastErrorAt: supportErrorCode(pr.support) && plausibleMs(pr.support.lastErrorAt) ? Number(pr.support.lastErrorAt) : null,
+      portsSaved: pr.support.portsSaved !== false,
     } : null,
     relay: pr.relay ? { shellPort: pr.relay.shellPort, webPort: pr.relay.webPort, enrolledAt: pr.relay.enrolledAt || null } : null,
     relayEnrollAvailable: !!(RELAY_REQUEST_DIR && RELAY_RESULT_DIR),

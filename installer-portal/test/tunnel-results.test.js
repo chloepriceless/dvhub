@@ -99,3 +99,47 @@ test('der Merker für Befehle bleibt begrenzt und enthält nur Typ und Zeit', as
   assert.deepEqual(Object.keys(meta.id54), ['type', 'at']);
   assert.ok(!JSON.stringify(p.pr()).includes(SECRET));
 });
+
+// ── M31b: Fern-Support bei voller Platte ─────────────────────────────────
+test('M31b: offen mit nur flüchtigen Ports — Code wird gespeichert, freier Text nie', async (t) => {
+  const p = await portal(t, { commands: [
+    { id: 'bb01', type: 'open_tunnel', args: { ttlMin: 30, shellPort: 49120, webPort: 49121 } },
+    { id: 'bb02', type: 'open_tunnel', args: { ttlMin: 30, shellPort: 49120, webPort: 49121 } },
+  ] });
+  await p.post('/api/poll', {});
+  await p.post('/api/command-result', { results: [
+    { id: 'bb01', ok: true, status: 200, result: { ok: true, open: true, expiresAt: 1_900_000_000_000, portsSaved: false, detail: 'disk_full' } },
+    { id: 'bb02', ok: true, status: 200, result: { ok: true, open: true, portsSaved: false, detail: "ENOSPC: open '/var/lib/geheimer/pfad'" } },
+  ] });
+  const r = p.pr().results;
+  assert.deepEqual([r.bb01.type, r.bb01.result], ['open_tunnel', { ok: true, portsSaved: false, detail: 'disk_full', open: true, expiresAt: 1_900_000_000_000 }]);
+  assert.deepEqual(r.bb02.result, { ok: true, portsSaved: false, detail: 'unknown', open: true });
+  assert.ok(!JSON.stringify(p.pr()).includes('/var/lib'));
+});
+test('M31b: alter Tunnel-Fehler trägt den Zeitpunkt des Versuchs, unplausible Zeiten nicht', async (t) => {
+  const p = await portal(t, {});
+  const at = Date.parse('2026-11-16T12:03:00Z');
+  await p.post('/api/poll', { support: { allowTunnel: true, lastErrorCode: 'local_web_unreachable', lastErrorAt: at, portsSaved: false } });
+  assert.deepEqual([p.pr().support.lastErrorCode, p.pr().support.lastErrorAt, p.pr().support.portsSaved], ['local_web_unreachable', at, false]);
+  for (const bad of ['2026-11-16', Date.now() + 10 * 86_400_000, 5, null]) {
+    await p.post('/api/poll', { support: { allowTunnel: true, lastErrorCode: 'disk_full', lastErrorAt: bad } });
+    assert.equal(p.pr().support.lastErrorAt, null, String(bad));
+  }
+  // Ohne Fehler kein Zeitpunkt; ältere Box ohne Angabe: Ports gelten als gespeichert.
+  await p.post('/api/poll', { support: { allowTunnel: true, lastErrorAt: at } });
+  assert.deepEqual([p.pr().support.lastErrorAt, p.pr().support.portsSaved], [null, true]);
+});
+test('M31b: Anzeige — „Speicher der Box voll“, flüchtige Ports und Zeitpunkt alter Fehler', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'app.js'), 'utf8');
+  const from = src.indexOf('const TUNNEL_CODE_TEXT');
+  const to = src.indexOf('function renderEmptyAndAdd');
+  assert.ok(from > 0 && to > from);
+  // eslint-disable-next-line no-new-func
+  const commandResultText = new Function(`${src.slice(from, to)}; return commandResultText;`)();
+  assert.equal(commandResultText({ type: 'open_tunnel', at: 'T', ok: false, result: { ok: false, error: 'write_failed', detail: 'disk_full' } }),
+    'T · Fern-Support öffnen · FEHLER · Box konnte nicht schreiben: Speicher der Box voll');
+  assert.match(commandResultText({ type: 'open_tunnel', at: 'T', ok: true, result: { ok: true, open: true, portsSaved: false, detail: 'disk_full' } }),
+    /^T · Fern-Support öffnen · OK · Speicher der Box voll, Ports nur bis zum Neustart der Box gespeichert$/);
+  assert.match(commandResultText({ type: 'open_tunnel', at: 'T', ok: false, result: { ok: false, error: 'spawn_failed', detail: 'runtime_full' } }), /Arbeitsspeicher-Bereich der Box voll$/);
+  assert.match(src, /älterer Fehler \(\$\{sp\.lastErrorAt \? `Versuch vom \$\{fmtStand\(new Date\(sp\.lastErrorAt\)\.toISOString\(\)\)\}` : 'Zeitpunkt unbekannt'\}\)/);
+});

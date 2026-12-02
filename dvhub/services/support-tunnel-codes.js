@@ -6,7 +6,7 @@
 // (Test: support-tunnel-codes.test.js hält beide Listen gleich).
 
 export const TUNNEL_DETAIL_CODES = Object.freeze([
-  'disk_full', 'quota_full', 'read_only', 'permission_denied', 'io_error',
+  'disk_full', 'quota_full', 'read_only', 'permission_denied', 'io_error', 'runtime_full',
   'relay_unreadable', 'relay_changed', 'lock_busy', 'lock_unavailable',
   'local_web_unreachable', 'local_shell_unreachable',
   'host_key_failed', 'key_rejected', 'relay_unreachable', 'port_rejected',
@@ -63,6 +63,11 @@ export function portalTunnelResult(value) {
     if (r.detail !== undefined && r.detail !== null) out.detail = DETAILS.has(r.detail) ? r.detail : (classifyTunnelError(r.detail) || 'unknown');
   }
   for (const k of ['alreadyOpen', 'alreadyClosed', 'refreshed']) if (r[k] === true) out[k] = true;
+  // M31b: offen, aber die Ports ließen sich nicht speichern (mit Grund als Code).
+  if (ok && r.portsSaved === false) {
+    out.portsSaved = false;
+    if (r.detail !== undefined && r.detail !== null) out.detail = DETAILS.has(r.detail) ? r.detail : (classifyTunnelError(r.detail) || 'unknown');
+  }
   const st = r.status && typeof r.status === 'object' ? r.status : null;
   if (st) {
     out.open = st.open === true;
@@ -80,10 +85,11 @@ export function tunnelLogCode(payload) {
   return classifyTunnelError(text) || 'unknown';
 }
 
-// Für ältere Portale, die nur `lastError` anzeigen: fester Text je Code. Der
-// Zeitpunkt des Fehlers ist nicht bekannt — nie so tun, als wäre er von jetzt.
+// Für ältere Portale, die nur `lastError` anzeigen: fester Text je Code, mit dem
+// Beginn des Versuchs (UTC), wenn er bekannt ist — nie so tun, als wäre er von jetzt.
 const TEXTS = Object.freeze({
-  disk_full: 'Kein Platz auf der Box oder keine weiteren Dateien möglich',
+  disk_full: 'Speicher der Box voll',
+  runtime_full: 'Arbeitsspeicher-Bereich der Box voll',
   local_web_unreachable: 'Web-Zugang von DVhub war auf der Box nicht erreichbar',
   local_shell_unreachable: 'SSH war auf der Box nicht erreichbar',
   host_key_failed: 'Schlüssel des Relays passt nicht',
@@ -91,4 +97,9 @@ const TEXTS = Object.freeze({
   relay_unreachable: 'Relay nicht erreichbar',
   port_rejected: 'Relay hat die Ports abgelehnt',
 });
-export const tunnelLastErrorText = (code) => (code ? `${TEXTS[code] || 'Grund unbekannt'} (Zeitpunkt unbekannt)` : null);
+export function tunnelLastErrorText(code, at = null) {
+  if (!code) return null;
+  const t = Number(at);
+  const when = Number.isFinite(t) && t > 0 ? `Versuch vom ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'Zeitpunkt unbekannt';
+  return `${TEXTS[code] || 'Grund unbekannt'} (${when})`;
+}

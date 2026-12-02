@@ -146,6 +146,31 @@ as_service_user env HOME=/nonexistent bash -euo pipefail -c '
 if [[ "$PROV_RC" -ne 0 && "$PROV_RC" -ne 4 ]]; then exit "$PROV_RC"; fi
 APPLIANCE_ID="$(as_service_user cat "$APPLIANCE_ID_FILE" 2>/dev/null | tr -d '[:space:]' || echo "")"
 
+# 5a. Flüchtiger Ordner /run/dvhub-support (M31b, 02.12.2026) -----------------
+# Anfrage, Zustand und Protokoll des Tunnels und nicht speicherbare Ports liegen
+# im Arbeitsspeicher, damit der Fern-Support auch bei voller Platte aufgeht.
+# tmpfiles.d legt ihn nach jedem Boot an, hier zusätzlich bei jedem Start von
+# DVhub. Kein RuntimeDirectory= (ginge mit einem Neustart von DVhub verloren).
+# Scheitert etwas, nur warnen: DVhub und der Tunnel nehmen dann support/.
+RUN_SUP_DIR=/run/dvhub-support
+if [[ -d /run ]]; then
+  if { [[ ! -L "$RUN_SUP_DIR" ]] || rm -f -- "$RUN_SUP_DIR"; } \
+     && mkdir -p -m 0700 "$RUN_SUP_DIR" 2>/dev/null && [[ -d "$RUN_SUP_DIR" && ! -L "$RUN_SUP_DIR" ]] \
+     && chown -h "$SERVICE_USER:$SERVICE_USER" "$RUN_SUP_DIR" 2>/dev/null && chmod 0700 "$RUN_SUP_DIR" 2>/dev/null; then
+    :
+  else
+    echo "  WARN: $RUN_SUP_DIR nicht angelegt — der Fern-Support nutzt support/ (bei voller Platte geht er dann evtl. nicht auf)." >&2
+  fi
+  if [[ -d /etc/tmpfiles.d ]]; then
+    TMPF_WANT="d $RUN_SUP_DIR 0700 $SERVICE_USER $SERVICE_USER -"
+    TMPF_FILE=/etc/tmpfiles.d/dvhub-support.conf
+    if [[ "$(cat "$TMPF_FILE" 2>/dev/null || true)" != "$TMPF_WANT" ]]; then
+      { printf '%s\n' "$TMPF_WANT" > "$TMPF_FILE.tmp" && chmod 644 "$TMPF_FILE.tmp" && mv -f "$TMPF_FILE.tmp" "$TMPF_FILE"; } 2>/dev/null \
+        || { rm -f "$TMPF_FILE.tmp" 2>/dev/null || true; echo "  WARN: $TMPF_FILE nicht geschrieben (Platte voll?) — wird beim nächsten Start erneut versucht." >&2; }
+    fi
+  fi
+fi
+
 # 5b. Tunnel als eigener Dienst (2026-10-14) ------------------------------------
 # Als Kindprozess von DVhub starb ein offener Tunnel bei jedem Neustart von
 # DVhub. Die Unit läuft als SERVICE_USER, hält den Tunnel bis zum Ablauf des
@@ -173,7 +198,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=${SUP_DIR}
+ReadWritePaths=${SUP_DIR} -${RUN_SUP_DIR}
 UNIT
 )"
   if [[ ! -f "$TUNNEL_UNIT_FILE" ]] || [[ "$(cat "$TUNNEL_UNIT_FILE")" != "$TUNNEL_UNIT_WANT" ]]; then

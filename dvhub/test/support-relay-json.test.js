@@ -16,7 +16,7 @@ const PORTS = { shellPort: 49120, webPort: 49121 };
 function tunnel(b, deps = {}) {
   const logs = [];
   const ctx = { getDataDir: () => b.data, getCfg: () => ({ httpPort: 8080 }), pushLog: (ev, d) => logs.push({ ev, d }) };
-  return { tun: createSupportTunnel(ctx, { unitMode: () => false, ...deps }), logs };
+  return { tun: createSupportTunnel(ctx, { unitMode: () => false, runDir: null, ...deps }), logs };
 }
 for (const [what, relay] of [['leer', ''], ['kaputt', '{"host":'], ['Liste', '[1,2]'], ['nur Ports', JSON.stringify({ shellPort: 49001, webPort: 49002 })]]) {
   test(`assignRelayPorts: relay.json ${what} → vollständig mit mitgelieferten Werten, nie nur Ports`, async () => {
@@ -27,23 +27,24 @@ for (const [what, relay] of [['leer', ''], ['kaputt', '{"host":'], ['Liste', '[1
     } finally { b.done(); }
   });
 }
-test('assignRelayPorts: nicht lesbar → nie schreiben, eigener Fehlercode', async () => {
+// M31b: Was sich nicht schreiben lässt, gilt flüchtig bis zum Neustart — die Datei bleibt unverändert.
+test('assignRelayPorts: nicht lesbar → nie schreiben, Ports nur flüchtig, eigener Code', async () => {
   const b = box();
   try {
     const deny = (fn) => (p, ...a) => { if (p === b.rj) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return fn(p, ...a); };
     const fsx = { ...fs, readFileSync: deny(fs.readFileSync), openSync: deny(fs.openSync) };
     const r = await tunnel(b, { fs: fsx }).tun.assignRelayPorts(PORTS);
     assert.equal(fs.readFileSync(b.rj, 'utf8'), RELAY_OK);
-    assert.deepEqual([r.ok, r.detail], [false, 'relay_unreadable']);
+    assert.deepEqual([r.ok, r.persisted, r.detail], [true, false, 'relay_unreadable']);
   } finally { b.done(); }
 });
-test('assignRelayPorts: Platte voll → alter Inhalt bleibt, keine Zwischendatei, detail nur als Code', async () => {
+test('assignRelayPorts: Platte voll → alter Inhalt bleibt, keine Zwischendatei, Ports flüchtig, detail nur als Code', async () => {
   const b = box();
   try {
     const full = (...a) => { const e = new Error(`ENOSPC: no space left on device, open '${b.rj}'`); e.code = 'ENOSPC'; if (typeof a[0] === 'string') fs.writeFileSync(a[0], ''); throw e; };
     const r = await tunnel(b, { fs: { ...fs, writeFileSync: full, writeSync: full } }).tun.assignRelayPorts(PORTS);
     assert.equal(fs.readFileSync(b.rj, 'utf8'), RELAY_OK);
-    assert.deepEqual(r, { ok: false, error: 'write_failed', detail: 'disk_full' });
+    assert.deepEqual(r, { ok: true, changed: true, persisted: false, detail: 'disk_full' });
     assert.deepEqual(fs.readdirSync(b.sup).filter((f) => f.startsWith('relay.json') && f !== 'relay.json'), []);
   } finally { b.done(); }
 });
@@ -179,7 +180,8 @@ test('Sperre: solange sie belegt ist, schreibt niemand; danach klappt es, und ni
     const holder = spawn('flock', ['-n', b.sup, 'sleep', '60'], { stdio: 'ignore', detached: true });
     await new Promise((r) => setTimeout(r, 500));
     const busy = await tunnel(b, { sleep: async () => {} }).tun.assignRelayPorts(PORTS);
-    assert.deepEqual(busy, { ok: false, error: 'lock_busy', detail: 'lock_busy' });
+    // M31b: die Datei bleibt, die Ports gelten bis dahin flüchtig.
+    assert.deepEqual(busy, { ok: true, changed: true, persisted: false, detail: 'lock_busy' });
     assert.equal(fs.readFileSync(b.rj, 'utf8'), before);
     process.kill(-holder.pid, 'SIGKILL');
     await new Promise((r) => setTimeout(r, 300));
@@ -198,7 +200,7 @@ test('ohne flock wird unter Linux nicht geschrieben', { skip: process.platform =
   const b = box();
   try {
     const r = await tunnel(b, { execFile: (_f, _a, _o, cb) => cb(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }), '', '') }).tun.assignRelayPorts(PORTS);
-    assert.deepEqual(r, { ok: false, error: 'lock_unavailable', detail: 'lock_unavailable' });
+    assert.deepEqual(r, { ok: true, changed: true, persisted: false, detail: 'lock_unavailable' });
     assert.equal(fs.readFileSync(b.rj, 'utf8'), RELAY_OK);
   } finally { b.done(); }
 });
@@ -210,7 +212,7 @@ test('Ports schon richtig gespeichert: geht auch ohne flock (nichts zu schreiben
     const never = async () => { throw new Error('darf nicht schreiben'); };
     fs.writeFileSync(b.rj, JSON.stringify({ shellPort: PORTS.shellPort, webPort: PORTS.webPort }));
     assert.deepEqual(await tunnel(b, { writePorts: never }).tun.assignRelayPorts(PORTS), { ok: true, changed: false });
-    // Andere Ports: der Schreibweg wird wirklich benutzt, sein Fehler kommt als Code zurück.
-    assert.deepEqual(await tunnel(b, { writePorts: never }).tun.assignRelayPorts({ shellPort: 49200, webPort: 49201 }), { ok: false, error: 'write_failed', detail: 'unknown' });
+    // Andere Ports: der Schreibweg wird wirklich benutzt, sein Fehler kommt als Code zurück (Ports flüchtig, M31b).
+    assert.deepEqual(await tunnel(b, { writePorts: never }).tun.assignRelayPorts({ shellPort: 49200, webPort: 49201 }), { ok: true, changed: true, persisted: false, detail: 'unknown' });
   } finally { b.done(); }
 });
