@@ -159,12 +159,24 @@ export const GRID_SHARE_MIN_CHARGE_W = 150;
  * aus dem Netz, bis die Regelung nachzieht) bleiben darunter.
  */
 export const GRID_SHARE_MIN_CHARGE_MS = 30_000;
+/**
+ * M36 (Feld 30.11.2026): Zählweise 2. Der Akku-Inhalt wird zwischen den Lesungen durchgehend fortgeschrieben; eine
+ * neue Lesung setzt ihn nicht mehr neu. Liegt die Lesung innerhalb dieses Bands um den fortgeschriebenen Inhalt
+ * (Stufen des Ladestands, beim Slave ganze Prozent), bleibt der Inhalt. Darüber hinaus gleicht er sich langsam an
+ * (GRID_SHARE_CONTENT_PULL_MS), ab GRID_SHARE_CONTENT_REANCHOR_PCT sofort. So erzeugt eine gestufte Lesung weder
+ * PV-Strom, der nie geladen wurde, noch wird verkaufter Netzstrom zu „Verlust“.
+ */
+export const GRID_SHARE_COUNT_VERSION = 2;
+export const GRID_SHARE_CONTENT_BAND_PCT = 1;
+export const GRID_SHARE_CONTENT_BAND_MIN_WH = 100;
+export const GRID_SHARE_CONTENT_PULL_MS = 15 * 60_000;
+export const GRID_SHARE_CONTENT_REANCHOR_PCT = 5;
 /** Erst so lange sichere Werte beenden eine Unsicherheits-Episode im Log (kein Flattern). */
 export const GRID_SHARE_UNCERTAIN_CLEAR_MS = 60_000;
 /** Felder, aus denen polling.js Akkuflüsse und Akku-Inhalt rechnet. */
 const BATTERY_FIELDS = [['batteryPowerW', 'battery_power'], ['soc', 'soc']];
 /** Gründe, bei denen auch der Ladestand nicht benutzt wird (sonst nur die Akkuleistung unsicher). */
-const SOC_UNCERTAIN_REASONS = new Set(['telemetry_frozen', 'source_mismatch', 'soc_error', 'soc_stale', 'second_battery_stale']);
+const SOC_UNCERTAIN_REASONS = new Set(['telemetry_frozen', 'source_mismatch', 'soc_error', 'soc_stale', 'second_battery_stale', 'soc_implausible', 'second_inverter_missing']);
 export const GRID_SHARE_STATE_FILE = 'battery_grid_share.json';
 export const GRID_SHARE_PROTOCOL_FILE = 'battery_grid_share_log.jsonl';
 
@@ -206,6 +218,9 @@ export function gridShareBatteryUncertain(victron, { nowMs = Date.now(), maxAgeM
   const reasons = [];
   if (v.freeze?.active === true || v.freezeSuspect?.active === true) reasons.push('telemetry_frozen');
   if (v.sourceMismatch?.active === true) reasons.push('source_mismatch');
+  // M37 (Feld 02.12.): Ladestand eines Sungrow-WR unplausibel gesprungen (z. B. 0 beim Wiederverbinden) — polling.js
+  // hält dann den letzten geprüften Wert; der Zähler bucht nichts ab und kappt nicht.
+  if (v.sungrowSocUncertain && (v.sungrowSocUncertain.master || v.sungrowSocUncertain.slave)) reasons.push('soc_implausible');
   const cfgMax = Number(maxAgeMs);
   const max = Number.isFinite(cfgMax) && cfgMax > 0 ? Math.min(cfgMax, GRID_SHARE_FIELD_MAX_AGE_MS) : GRID_SHARE_FIELD_MAX_AGE_MS;
   for (const [field, tag] of BATTERY_FIELDS) {
@@ -234,7 +249,8 @@ export function gridShareBatteryUncertain(victron, { nowMs = Date.now(), maxAgeM
  *   und keine Abbuchung.
  *   batteryChargeW: jede Akkuladung (PV und Netz, beide Akkus) — nur für den mitgeführten Inhalt; G wächst allein
  *   über gridToBatteryW/extraInWh.
- *   contentCarry: mitgeführter Inhalt nach dem letzten Schritt und die Lesung (storedWh), zu der er gehört. Gilt nur
+ *   contentCarry: mitgeführter Inhalt nach dem letzten Schritt (M36: gilt auch bei geänderter Lesung, abgeglichen
+ *   über das Band GRID_SHARE_CONTENT_BAND_PCT; storedWh nur zur Information). Bis Zählweise 1 galt er nur
  *   bei unveränderter Lesung; sonst (oder ohne) zählt die Messung.
  * @returns {{gridWh:number, inWh:number, toHomeWh:number, toGridWh:number, lossWh:number, capLossWh:number, share:number,
  *            storedWh:number|null, contentWh:number|null}}
@@ -260,14 +276,32 @@ export function stepGridShare(gridWh, { dtMs, gridToBatteryW, batteryToHomeW, ba
   // dann eher zu hoch als zu niedrig (Sperre im Zweifel an).
   const homeWh = known ? pos(batteryToHomeW) * h : 0;
   const exportWh = known ? pos(batteryToGridW) * h : 0;
-  // Inhalt über dem Boden vor dem Schritt: bei unveränderter Lesung der mitgeführte (Codex 885ac894 P2 / df71923b
-  // P1, siehe Kopf), sonst aus der Messung zurückgerechnet — die Lesung zeigt den Stand NACH dem Schritt, also minus
-  // Laden, plus Entladung dieses Schritts (sonst zählte beides doppelt, Codex 6cad67cb P2). PV-Teil = Inhalt − G.
+  // Inhalt über dem Boden vor dem Schritt (PV-Teil = Inhalt − G): mitgeführt und mit der Lesung abgeglichen (M36,
+  // unten), ohne mitgeführten Inhalt aus der Messung zurückgerechnet.
   const chargeWh = known ? pos(batteryChargeW) * h : 0;
   const maxContentWh = known ? Math.max(0, 100 - floor) / 100 * cap : null;
-  const carried = contentCarry && contentCarry.storedWh === storedWh ? finiteOrNull(contentCarry.contentWh) : null;
+  // M36 (Zählweise 2): Der mitgeführte Inhalt gilt auch bei geänderter Lesung. Die Lesung zeigt den Stand NACH dem
+  // Schritt, also minus Laden, plus Entladung dieses Schritts (Codex 6cad67cb P2). Innerhalb des Bands bleibt der
+  // mitgeführte Inhalt, darüber gleicht er sich langsam an, bei großem Abstand sofort (Messung gilt).
+  const measuredBeforeWh = known ? storedWh - chargeWh + homeWh + exportWh : null;
+  const carried = known && contentCarry ? finiteOrNull(contentCarry.contentWh) : null;
+  let contentBeforeRawWh = measuredBeforeWh;
+  if (carried != null && contentCarry.storedWh === storedWh) {
+    // Unveränderte Lesung: der mitgeführte Inhalt gilt wie bisher (Codex 885ac894 P2 / df71923b P1).
+    contentBeforeRawWh = carried;
+  } else if (carried != null) {
+    const diff = measuredBeforeWh - carried;
+    const band = Math.max(GRID_SHARE_CONTENT_BAND_MIN_WH, GRID_SHARE_CONTENT_BAND_PCT / 100 * cap);
+    if (Math.abs(diff) <= band) contentBeforeRawWh = carried;
+    else if (Math.abs(diff) <= GRID_SHARE_CONTENT_REANCHOR_PCT / 100 * cap) {
+      const k = Math.min(1, (Math.max(0, Number(dtMs) || 0)) / GRID_SHARE_CONTENT_PULL_MS);
+      contentBeforeRawWh = carried + Math.sign(diff) * (Math.abs(diff) - band) * k;
+    }
+  }
+  // Am Boden ist der nutzbare Inhalt 0 — unabhängig vom mitgeführten Wert (M10/M21: dort fällt die Sperre).
+  const atFloor = known && aboveFloorPct <= 0;
   const contentBeforeWh = known
-    ? Math.max(0, Math.min(maxContentWh, carried ?? storedWh - chargeWh + homeWh + exportWh))
+    ? (atFloor ? 0 : Math.max(0, Math.min(maxContentWh, contentBeforeRawWh)))
     : null;
   const pvBeforeWh = known ? Math.max(0, contentBeforeWh - g) : 0;
   // 1. Akku→Haus: Netzstrom zuerst ins Haus, 1:1 (Christin 20.11.2026); nur was darüber hinausgeht, kommt aus PV.
@@ -284,10 +318,12 @@ export function stepGridShare(gridWh, { dtMs, gridToBatteryW, batteryToHomeW, ba
   // Inhalt über dem Boden — sofort, ohne Reserve und ohne Wartezeit. Der Überschuss (Ladeverluste im Akku,
   // nicht abgebuchte Entladung aus einer unsicheren Phase) ist Verlust. Vorher (Ladestand + 1 %) × Kapazität nach
   // 60 s — der Rest blieb stehen und hielt die Sperre.
+  // M36: gekappt wird am abgeglichenen Inhalt (mitgeführt, höchstens um das Band neben der Lesung), am Boden auf 0.
   let capLossWh = 0;
-  if (storedWh != null && g > storedWh) {
-    capLossWh = g - storedWh;
-    g = storedWh;
+  const capRefWh = known ? (atFloor ? 0 : contentWh) : null;
+  if (capRefWh != null && g > capRefWh) {
+    capLossWh = g - capRefWh;
+    g = capRefWh;
     // Was die Kappung aus G nimmt, ist auch nicht mehr im mitgeführten Inhalt — sonst würde es zu PV (Codex 6cad67cb
     // P2: Netzladung bei unveränderter Lesung, gekappt, danach Ausfuhr als PV gezählt). Der PV-Teil bleibt gleich.
     if (contentWh != null) contentWh = Math.max(g, contentWh - capLossWh);
@@ -384,7 +420,7 @@ function localDate(ms, timeZone) {
 }
 
 const r3 = (v) => Math.round(Number(v) * 1000) / 1000;
-const emptyDay = (date) => ({ date, inWh: 0, toHomeWh: 0, toGridWh: 0, lossWh: 0, lockedMs: 0, maxGridWh: 0, uncertainMs: 0, uncertainInWh: 0, filteredInWh: 0 });
+const emptyDay = (date) => ({ date, countVersion: GRID_SHARE_COUNT_VERSION, inWh: 0, toHomeWh: 0, toGridWh: 0, lossWh: 0, lockedMs: 0, maxGridWh: 0, uncertainMs: 0, uncertainInWh: 0, filteredInWh: 0 });
 
 /**
  * @param {object} opts
@@ -435,6 +471,7 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
       share: null,
       day: emptyDay(null),
       totals: { inWh: 0, toHomeWh: 0, toGridWh: 0, lossWh: 0 },
+      countVersionSince: new Date().toISOString(),
       lockChangedAt: null,
       floorResetAt: null, // M10: wann zuletzt der Boden-Reset lief (Kachel-Hinweis)
     };
@@ -452,8 +489,11 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
         ...base,
         ...raw,
         gridWh: Math.max(0, Number(raw.gridWh)),
-        day: { ...base.day, ...(raw.day || {}) },
+        // M36: ein angefangener Tag aus Zählweise 1 bleibt als solcher gekennzeichnet (gemischt = alte Zählweise).
+        day: { ...base.day, ...(raw.day || {}), countVersion: raw.day ? (raw.day.countVersion ?? 1) : base.day.countVersion },
         totals: { ...base.totals, ...(raw.totals || {}) },
+        // Seit wann Zählweise 2 läuft (Summen davor enthalten Zählweise 1).
+        countVersionSince: raw.countVersionSince ?? new Date().toISOString(),
       };
     } catch (e) {
       // Datei da, aber unlesbar: laut melden — der Zähler fängt bei 0 an.
@@ -536,6 +576,9 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
         uncertainGridToBatteryKwh: r3((d.uncertainInWh || 0) / 1000),
         filteredGridToBatteryKwh: r3((d.filteredInWh || 0) / 1000),
         lockApplies: gridShareLockApplies(cfg),
+        // M36: Zählweise der Tageswerte. Zeilen ohne dieses Feld stammen aus Zählweise 1 (verkaufter Netzstrom bei
+        // gestuftem Ladestand zu niedrig, „Verlust“ zu hoch) und werden nicht umgeschrieben.
+        countVersion: d.countVersion ?? 1,
       });
     }
   }
@@ -552,7 +595,7 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
    * Abstände wie bisher; ohne beides die monotone Uhr des Zählers.
    * @param {{nowMs?:number, monoMs?:number, victron?:object, socPct?:number|null, capacityWh?:number|null, capacityMissing?:boolean, secondBatteryStale?:boolean}} p
    */
-  function tick({ nowMs, monoMs, victron = {}, socPct = null, capacityWh = null, floorPct = 0, capacityMissing = false, secondBatteryStale = false } = {}) {
+  function tick({ nowMs, monoMs, victron = {}, socPct = null, capacityWh = null, floorPct = 0, capacityMissing = false, secondBatteryStale = false, secondInverterMissing = false } = {}) {
     if (!Number.isFinite(Number(monoMs))) monoMs = nowMs != null ? Number(nowMs) : monoClock();
     if (nowMs == null) nowMs = Date.now();
     ensureLoaded();
@@ -590,6 +633,7 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
     // unsicherer Akkuleistung kappt der frische Ladestand das Zubuchen.
     const reasons = gridShareBatteryUncertain(v, { nowMs, maxAgeMs: cfg?.victron?.telemetryMaxAgeMs, clock: monoClock });
     if (secondBatteryStale) reasons.push('second_battery_stale');
+    if (secondInverterMissing) reasons.push('second_inverter_missing');
     const uncertain = reasons.length > 0;
     const flows = {
       gridToBatteryW: 0,
@@ -783,8 +827,11 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
       // nicht fallen (Feld Nebeling 19.11.). { since, reasons } oder null.
       uncertain: st.uncertain ?? null,
 
+      countVersion: GRID_SHARE_COUNT_VERSION,
+      countVersionSince: st.countVersionSince ?? null,
       today: {
         date: st.day?.date ?? null,
+        countVersion: st.day?.countVersion ?? 1,
         gridToBatteryKwh: kwh(st.day?.inWh),
         batteryToHomeFromGridKwh: kwh(st.day?.toHomeWh), batteryToGridFromGridKwh: kwh(st.day?.toGridWh),
         lossFromGridKwh: kwh(st.day?.lossWh), lockedMinutes: Math.round((st.day?.lockedMs || 0) / 60_000),

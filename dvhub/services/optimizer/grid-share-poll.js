@@ -38,18 +38,33 @@ const finiteOrNullGs = (v) => (v != null && v !== '' && Number.isFinite(Number(v
  * wird (Slave offline/aggregateTelemetry aus) → dann gilt der normale (Master-only) Pfad darunter.
  * @returns {{capacityWh:number|null, socPct:number|null, capacityMissing:boolean}|null}
  */
+/** M37: Ist ein zweiter Sungrow-WR zum Zusammenzählen eingebunden, liefert aber gerade keine frischen Werte? */
+export function sungrowSlaveMissing(ctx, cfg = ctx?.getCfg?.()) {
+  if (!resolveSecondInverter(cfg).aggregateTelemetry) return false;
+  return secondInverterTelemetry(ctx?.state, cfg, {}) == null;
+}
+
 function sungrowSystemCapacityInput(ctx, cfg, mainCapWh) {
   if (!resolveSecondInverter(cfg).aggregateTelemetry) return null;
-  if (secondInverterTelemetry(ctx?.state, cfg, {}) == null) return null; // Slave nicht einbezogen → Master-only
+  const secondCap = Number(cfg?.sungrow?.secondInverter?.batteryCapacityWh);
+  // M37 (Feld 02.12.): Slave eingebunden, aber gerade ohne frische Werte. Früher galt dann nur der Master-Akku —
+  // Kapazität und Ladestand des Masters allein kappten den Netzstrom im Slave-Akku als Verlust. Jetzt bleibt die
+  // Systemkapazität, der Ladestand ist unbekannt (keine Kappung; der Zähler markiert es als second_inverter_missing).
+  if (secondInverterTelemetry(ctx?.state, cfg, {}) == null) {
+    return {
+      capacityWh: Number.isFinite(secondCap) && secondCap > 0 ? mainCapWh + secondCap : null,
+      socPct: null,
+      capacityMissing: false,
+    };
+  }
   // M10 (Feld 16.11.): der ECHTE System-SoC (planningSocPct rechnet beide gemeldeten Fenster-SoCs real um),
   // NICHT der gemeldete Fenster-Mittel (state.victron.soc) — sonst deckelt der Zähler am falschen Inhalt und die
   // Sperre hängt bei leerem Akku.
   const socPct = finiteOrNullGs(planningSocPct(ctx));
-  const secondCapWh = Number(cfg?.sungrow?.secondInverter?.batteryCapacityWh);
-  if (!(Number.isFinite(secondCapWh) && secondCapWh > 0)) {
+  if (!(Number.isFinite(secondCap) && secondCap > 0)) {
     return { capacityWh: null, socPct, capacityMissing: true };
   }
-  return { capacityWh: mainCapWh + secondCapWh, socPct, capacityMissing: false };
+  return { capacityWh: mainCapWh + secondCap, socPct, capacityMissing: false };
 }
 
 /**
@@ -108,6 +123,10 @@ export function createGridSharePollTick(ctx) {
         floorPct: cap.floorPct,
         capacityMissing: cap.capacityMissing,
         secondBatteryStale: followerBatteryStale(ctx, nowMs),
+        // M37 (Feld 02.12.): zweiter Sungrow-WR eingebunden, aber gerade ohne frische Werte (nicht erreichbar).
+        // Früher rechnete der Zähler dann nur mit dem Akku des Masters und buchte den Netzstrom im Slave-Akku als
+        // Verlust. Jetzt: unsicher, nichts abbuchen, nicht kappen — so lange der Slave fehlt.
+        secondInverterMissing: sungrowSlaveMissing(ctx, cfg),
       });
       if (gs && victron) {
         victron.batteryGridShareWh = Math.round(gs.gridWh);

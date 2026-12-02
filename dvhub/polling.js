@@ -22,6 +22,7 @@ import { VEBUS_BLOCK, BATTERY_BLOCK, buildActiveAlarms, buildActiveAlarmsFromDbu
 // ERFOLGREICHER Reads (halb-tote GX-Modbus-Session) — die eine Lücke, die weder die
 // T-0075-Frische noch die T-VERIFY-Rücklesung schließt.
 import { createFreezeWatchdog } from './services/telemetry-freeze-watchdog.js';
+import { createSungrowSocGuard } from './services/inverter/sungrow-soc-guard.js';
 import { createSetpointFollowWatchdog } from './services/setpoint-follow-watchdog.js';
 // Plan 09-06 (D-08): wrapper around console.* for the polling heavy-hitter module.
 import { info as logInfo, error as logError } from './services/log.js';
@@ -97,6 +98,9 @@ export function createPoller(ctx) {
   // onPollComplete) und datiert bei erkanntem Einfrierer die Frische-Stempel zurück
   // → der bestehende T-0075-Entlade-Boden-Schutz greift. Auf MQTT ein No-op.
   const freezeWatchdog = createFreezeWatchdog(ctx);
+  // M37 (Feld 02.12.): Plausibilität des Master-Ladestands im Zwei-WR-Betrieb (der Slave prüft im Begleitdienst).
+  const sungrowSocGuard = ctx.sungrowSocGuard || createSungrowSocGuard();
+  let sungrowMasterSocImplausibleLogged = false;
   // Meldet, wenn der Speicher trotz Sollwert nicht entlädt (nur Meldung, kein Eingriff).
   const setpointFollowWatchdog = createSetpointFollowWatchdog(ctx);
   // Netzspannung/-frequenz (services/grid-voltage.js): Ortsnetz und Datenspende
@@ -1405,8 +1409,27 @@ export function createPoller(ctx) {
     // werden unten für Hauslast-Korrektur und Anzeige wiederverwendet.
     const sungrowSecondCfg = resolveSecondInverter(cfg);
     let sungrowSecond = null;
+    if (!sungrowSecondCfg.enabled) delete state.victron.sungrowSocUncertain;
     if (sungrowSecondCfg.enabled) {
       sungrowSecond = secondInverterTelemetry(state, cfg, {});
+      // M37: Master-Ladestand prüfen, bevor er ins System-Mittel geht — nur einen frisch gelesenen Wert (bei einem
+      // Lesefehler steht in victron.soc noch der Wert des letzten Takts, ggf. schon das System-Mittel).
+      let masterSocUnc = null;
+      if (!state.victron.errors?.soc && state.victron.soc != null && Number.isFinite(Number(state.victron.soc))) {
+        const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
+        state.victron.soc = chk.socPct;
+        if (chk.uncertain) masterSocUnc = chk.reason;
+        if (chk.uncertain && !sungrowMasterSocImplausibleLogged) {
+          sungrowMasterSocImplausibleLogged = true;
+          pushLog('sungrow_soc_implausible', { wr: 'master', rawPct: chk.raw, usedPct: chk.socPct, reason: chk.reason }, 'warn');
+        } else if (!chk.uncertain && sungrowMasterSocImplausibleLogged) {
+          sungrowMasterSocImplausibleLogged = false;
+          pushLog('sungrow_soc_plausible', { wr: 'master', socPct: chk.socPct });
+        }
+      }
+      const slaveSocUnc = sungrowSecond?.socUncertain === true ? (state.sungrowSecond?.socUncertainReason || 'soc_implausible') : null;
+      if (masterSocUnc || slaveSocUnc) state.victron.sungrowSocUncertain = { master: masterSocUnc, slave: slaveSocUnc };
+      else delete state.victron.sungrowSocUncertain;
       const sysT = sungrowSystemTelemetry(state.victron, sungrowSecond, {
         masterCapacityWh: Number(cfg.optimizer?.batteryCapacityWh) || 0,
         secondCapacityWh: Number(cfg.sungrow?.secondInverter?.batteryCapacityWh) || 0,

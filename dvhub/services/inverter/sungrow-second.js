@@ -25,6 +25,7 @@ import { safeInterval } from '../safe-async.js';
 import { wire, runningStateText, resolveSecondInverter, isSungrowEmergencyCharge } from './sungrow.js';
 import { createModbusHealth } from './modbus-health.js';
 import { pickMonoNow, stampMono } from '../mono-clock.js';
+import { createSungrowSocGuard } from './sungrow-soc-guard.js';
 
 export const SUNGROW_SECOND_TICK_MS = 5000;
 const OFFLINE_AFTER_ERRORS = 3;
@@ -117,10 +118,15 @@ export function createSungrowSecond(ctx, deps = {}) {
   let socBlockOk = true;    // FC3 13057+4 blockweise lesbar?
   let configCache = null;   // zuletzt gelesene Geräte-/Grenzwerte (langsamer Takt)
   let configAt = null;      // wann zuletzt gelesen (monoton); null = beim nächsten erfolgreichen Takt lesen
+  // M37 (Feld 02.12.): Plausibilität des Slave-Ladestands. Eine 0 rund um einen Verbindungsabbruch darf weder das
+  // System-Mittel noch den Netzstrom-Zähler verfälschen — es gilt der letzte geprüfte Wert, als unsicher markiert.
+  const socGuard = deps.socGuard || createSungrowSocGuard();
+  let socImplausibleLogged = false;
 
   function resetForEndpoint(key) {
     if (key === capKey) return;
     capKey = key;
+    socGuard.reset(); // anderes Gerät: keine Vorgeschichte übernehmen
     limitsBlockOk = true;
     socBlockOk = true;
     configCache = null;
@@ -254,11 +260,23 @@ export function createSungrowSecond(ctx, deps = {}) {
 
     const ok = online === true;
     const cc = ok ? (configCache || {}) : {};
+    const soc = ok && readOk ? socGuard.check('slave', out.socPct, { monoMs: monoNow() }) : { socPct: null, uncertain: false, reason: null, raw: null };
+    if (soc.uncertain && !socImplausibleLogged) {
+      socImplausibleLogged = true;
+      ctx.pushLog?.('sungrow_soc_implausible', { wr: 'slave', rawPct: soc.raw, usedPct: soc.socPct, reason: soc.reason }, 'warn');
+    } else if (!soc.uncertain && socImplausibleLogged && soc.socPct != null) {
+      socImplausibleLogged = false;
+      ctx.pushLog?.('sungrow_soc_plausible', { wr: 'slave', socPct: soc.socPct });
+    }
     publish({
       enabled: true, online: ok, host: c.host, aggregate: c.aggregateTelemetry,
       batteryPowerW: ok ? out.batteryPowerW : null,
       pvPowerW: ok ? out.pvPowerW : null,
-      socPct: ok ? out.socPct : null,
+      socPct: ok ? soc.socPct : null,
+      // M37: Ladestand unsicher (Sprung, z. B. 0 beim Wiederverbinden) → Zähler kappt nicht. socRawPct = gelesener Wert.
+      socUncertain: ok && soc.uncertain === true,
+      socUncertainReason: ok && soc.uncertain ? soc.reason : null,
+      socRawPct: ok ? soc.raw : null,
       bdcRatedW: cc.bdcRatedW ?? null,
       batteryCapacitySuggestionWh: cc.batteryCapacitySuggestionWh ?? null,
       maxChargeWDevice: cc.maxChargeWDevice ?? null,

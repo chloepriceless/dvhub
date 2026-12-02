@@ -704,6 +704,8 @@ export function secondInverterTelemetry(state, cfg, { nowMs = Date.now(), maxAge
     minSocPctDevice: fin(s.minSocPctDevice) ? Number(s.minSocPctDevice) : null,
     maxSocPctDevice: fin(s.maxSocPctDevice) ? Number(s.maxSocPctDevice) : null,
     emergencyCharge,
+    // M37: Ladestand des Slave unsicher (Plausibilität im Begleitdienst) — der Netzstrom-Zähler kappt dann nicht.
+    socUncertain: s.socUncertain === true,
   };
 }
 

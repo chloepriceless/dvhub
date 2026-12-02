@@ -186,7 +186,8 @@ test('Zwei Sungrow-WR: aggregateTelemetry AUS → Master-only wie bisher', () =>
   assert.deepEqual(gridShareCapacityInput(ctx, cfg), { capacityWh: 10000, socPct: 55, floorPct: 5, capacityMissing: false });
 });
 
-test('Zwei Sungrow-WR: Slave offline → Master-only (kein Sungrow-Sonderfall)', () => {
+test('Zwei Sungrow-WR: Slave offline → Systemkapazität, Ladestand unbekannt (M37, früher Master-only)', () => {
+  // M37 (Feld 02.12.): Master-only kappte den Netzstrom im Slave-Akku als Verlust. Jetzt: keine Kappung.
   const { ctx, cfg } = sungrowCtx({ online: false, mainCapWh: 10000, soc: 55 });
-  assert.deepEqual(gridShareCapacityInput(ctx, cfg), { capacityWh: 10000, socPct: 55, floorPct: 5, capacityMissing: false });
+  assert.deepEqual(gridShareCapacityInput(ctx, cfg), { capacityWh: 19600, socPct: null, floorPct: 5, capacityMissing: false });
 });
