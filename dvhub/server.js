@@ -693,6 +693,11 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
   setTimeout(() => {
     try { void applicableValueService.tick(); } catch { /* Dienst noch nicht da (Speichern beim Boot) */ }
   }, 0).unref?.();
+  // PV-Kalibrierung nach geänderter Anlagengröße (M34): nur im gemeinsamen Betrieb. Im getrennten Betrieb
+  // bekommt der Laufzeitprozess die neue Größe erst nach einem Neustart.
+  if (IS_RUNTIME_PROCESS && !RUNTIME_WORKER_ENABLED) {
+    try { ctx.curtailmentService?.noteConfigChanged?.(); } catch { /* Dienst noch nicht da */ }
+  }
   const changedPaths = collectChangedPaths(previousRaw, rawCfg);
   const restart = detectRestartRequired(changedPaths);
   return {
@@ -1688,6 +1693,8 @@ if (PROCESS_ROLE === 'runtime-worker' && typeof process.send === 'function') {
       notify_direct: notifyDirectHandler(() => ctx.notificationService),
       // Speicherprofil per Klick (Einstellungen → Speicher).
       storage_profile_choose: (p) => ctx.chooseStorageProfile(p.choice),
+      // PV-Kalibrierung von Hand (POST /api/curtailment/recalibrate im Web-Prozess).
+      curtailment_recalibrate: (p) => ctx.requestCurtailmentRecalibration({ calFrom: p.calFrom, calTo: p.calTo }, { strict: p.strict === true }),
     },
   });
 }
@@ -1840,6 +1847,23 @@ ctx.forecastService = forecast;
 // forecast store (weather_observed GHI + pv_calibration) + telemetry. Computation
 // only — does not yet drive the displayed KPI (that is Increment 3).
 ctx.curtailmentService = createCurtailmentService(ctx, { store: forecast.store });
+ctx.curtailmentService.noteConfigChanged(); // Ausgangsgröße merken
+// Kalibrierung anfordern (Route): rechnet nur der Laufzeitprozess. Nach 9 s antwortet er „läuft noch“,
+// damit sein Befehlskanal frei bleibt (der arbeitet Befehle der Reihe nach ab).
+const CURTAIL_COMMAND_WAIT_MS = 9_000;
+async function recalibrateInRuntime(win, opts) {
+  const run = ctx.curtailmentService.runRecalibration(win, opts);
+  let timer = null;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: true, running: true }), CURTAIL_COMMAND_WAIT_MS); timer.unref?.(); });
+  try { return await Promise.race([run, late]); } finally { clearTimeout(timer); }
+}
+ctx.requestCurtailmentRecalibration = async (win, opts = {}) => {
+  if (IS_RUNTIME_PROCESS) return recalibrateInRuntime(win, opts);
+  const r = await runtimeCommandClient.send('curtailment_recalibrate', { calFrom: win.calFrom, calTo: win.calTo, strict: opts.strict === true });
+  if (r.ok) return r.result && typeof r.result === 'object' ? r.result : { ok: false, error: 'runtime_command_failed' };
+  if (r.error === 'runtime_worker_timeout') return { ok: true, running: true };
+  return { ok: false, error: r.error || 'runtime_command_failed', runtimeUnavailable: true };
+};
 
 // Phase 07 Plan 07-04: Wave-2 forecast services wired for routes-api.js consumption.
 // - pvnodeQuota: single quota authority (REVIEWS L2). Backs /api/forecast/pvnode/quota.
@@ -3544,6 +3568,7 @@ async function gracefulShutdown(signal) {
   safeSync('ortsnetz.stop', () => ctx.ortsnetz?.stop?.());
   safeSync('victronGx.stop', () => ctx.victronGx?.stop?.());
   safeSync('feedInCap.stop', () => ctx.feedInCap?.stop?.());
+  safeSync('curtailmentService.stop', () => ctx.curtailmentService?.stop?.());
   safeSync('peakShaving.stop', () => ctx.peakShaving?.stop?.());
   safeSync('gridConnection.stop', () => ctx.gridConnection?.stop?.());
   safeSync('multiGx.stop', () => ctx.multiGx?.stop?.());

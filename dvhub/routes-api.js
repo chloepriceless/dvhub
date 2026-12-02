@@ -8463,7 +8463,15 @@ export function createApiRoutes(ctx) {
       const calTo = url.searchParams.get('to') || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
       if (isNaN(Date.parse(calFrom)) || isNaN(Date.parse(calTo))) return json(res, 400, { ok: false, error: 'invalid_window' });
       try {
-        const result = await ctx.curtailmentService.recalibrate({ calFrom, calTo });
+        // M34: rechnet nur im Laufzeitprozess und nie zweimal gleichzeitig. Anders als bisher: 202 „läuft
+        // noch“ nach 9 s, 409 bei einem anderen vorgemerkten Fenster, 503 ohne Laufzeitprozess.
+        const strict = url.searchParams.has('from') || url.searchParams.has('to');
+        const result = ctx.requestCurtailmentRecalibration
+          ? await ctx.requestCurtailmentRecalibration({ calFrom, calTo }, { strict })
+          : await ctx.curtailmentService.recalibrate({ calFrom, calTo });
+        if (result?.running) return json(res, 202, result);
+        if (result?.error === 'recalibration_busy') return json(res, 409, result);
+        if (result?.runtimeUnavailable) return json(res, 503, { ok: false, error: result.error });
         return json(res, result.ok ? 200 : 422, result);
       } catch (e) {
         pushLog('curtail_recalibrate_error', { error: e.message });

@@ -13,7 +13,7 @@
 
 import crypto from 'node:crypto';
 import { solarElevationDeg, elevationBand } from './solar-position.js';
-import { calibrate, estimateWouldHaveW, binKeyFor } from './calibration.js';
+import { calibrateSteps, estimateWouldHaveW, binKeyFor, runSteps, runStepsYielding } from './calibration.js';
 import { localDate } from '../../tz-fast.js';
 import { controlPlantsKwp, forecastPlants } from '../forecast/effective-pv.js';
 
@@ -53,10 +53,16 @@ export function rankFor(primary) {
   return (s) => (s === 'loxone_measured' ? 0 : s === 'open_meteo_archive' ? 1 : 2);
 }
 
-export function buildGhiByHour(rows, { primary = 'measured' } = {}) {
+export function buildGhiByHour(rows, opts) {
+  return runSteps(buildGhiByHourSteps(rows, opts));
+}
+
+function* buildGhiByHourSteps(rows, { primary = 'measured' } = {}) {
   const rank = rankFor(primary);
   const map = new Map();
+  let i = 0;
   for (const r of rows) {
+    if ((++i & 255) === 0) yield;
     const k = hourKey(new Date(r.ts_utc).getTime());
     const prev = map.get(k);
     if (!prev || rank(r.source) < rank(prev.source)) {
@@ -77,14 +83,20 @@ export function buildGhiByHour(rows, { primary = 'measured' } = {}) {
  * @param {Array<{ts_utc,ghi_wm2,temperature_c,source,resolution_seconds?}>} rows
  * @returns {{byHour: Map, bySlot: Map}}
  */
-export function buildGhiIndex(rows, { primary = 'measured' } = {}) {
+export function buildGhiIndex(rows, opts) {
+  return runSteps(buildGhiIndexSteps(rows, opts));
+}
+
+function* buildGhiIndexSteps(rows, { primary = 'measured' } = {}) {
   const bySlot = new Map();
+  let i = 0;
   const hourlyRows = [];
   // When the operator prefers the ERA5 archive, the local 15-min station is
   // demoted to a fallback — so its fine measurements do NOT pre-empt the hourly
   // archive at slot level (bySlot stays empty for loxone_measured).
   const useFineMeasured = primary !== 'archive';
   for (const r of rows) {
+    if ((++i & 255) === 0) yield;
     const res = r.resolution_seconds == null ? null : Number(r.resolution_seconds);
     const isFineMeasured = useFineMeasured && r.source === 'loxone_measured' && (res == null || res < 3600);
     if (isFineMeasured) {
@@ -102,7 +114,7 @@ export function buildGhiIndex(rows, { primary = 'measured' } = {}) {
       hourlyRows.push(r);
     }
   }
-  return { byHour: buildGhiByHour(hourlyRows, { primary }), bySlot };
+  return { byHour: yield* buildGhiByHourSteps(hourlyRows, { primary }), bySlot };
 }
 
 /**
@@ -124,8 +136,14 @@ export function resolveGhi(g, ts) {
 
 /** Set of Berlin dates that contain at least one negative-price slot. */
 export function buildDirtyDays(priceRows) {
+  return runSteps(buildDirtyDaysSteps(priceRows));
+}
+
+function* buildDirtyDaysSteps(priceRows) {
   const dirty = new Set();
+  let i = 0;
   for (const r of priceRows) {
+    if ((++i & 255) === 0) yield;
     if (Number(r.value_num) < 0) dirty.add(berlinDate(new Date(r.ts_utc).getTime()));
   }
   return dirty;
@@ -133,8 +151,14 @@ export function buildDirtyDays(priceRows) {
 
 /** ts(ms) -> actual PV kWh for the slot, dedup preferring local_live. */
 export function buildActualByTs(pvRows) {
+  return runSteps(buildActualByTsSteps(pvRows));
+}
+
+function* buildActualByTsSteps(pvRows) {
   const map = new Map();
+  let i = 0;
   for (const r of pvRows) {
+    if ((++i & 255) === 0) yield;
     const ts = new Date(r.slot_start_utc).getTime();
     if (!map.has(ts)) map.set(ts, Number(r.value_num)); // rows arrive local_live-first
   }
@@ -145,9 +169,16 @@ export function buildActualByTs(pvRows) {
  * Build clean-day calibration samples (one per PV slot on a clean day that has
  * GHI). Pure given the resolved inputs.
  */
-export function buildSamples({ actualByTs, ghiByHour, dirtyDays, kWp, lat, lon }) {
+export function buildSamples(args) {
+  return runSteps(buildSamplesSteps(args));
+}
+
+// Sonnenstand je Slot ist teuer: Haltepunkt alle 16 Slots.
+function* buildSamplesSteps({ actualByTs, ghiByHour, dirtyDays, kWp, lat, lon }) {
   const samples = [];
+  let i = 0;
   for (const [ts, actualKwh] of actualByTs) {
+    if ((++i & 15) === 0) yield;
     if (dirtyDays.has(berlinDate(ts))) continue;           // skip throttled days
     const g = resolveGhi(ghiByHour, ts);
     if (!g || g.ghi == null) continue;
@@ -166,6 +197,37 @@ export function buildSamples({ actualByTs, ghiByHour, dirtyDays, kWp, lat, lon }
     });
   }
   return samples;
+}
+
+/**
+ * Anlagengröße der Kalibrierung, fest geschrieben (M34): immer zwei Nachkommastellen, beim Schreiben
+ * und Lesen dieselbe Rundung. Verglichen wird als Zahl, nie als Text (24.2 und 24.20 sind gleich).
+ */
+export function calibrationKwpTag(kWp) {
+  const n = Number(kWp);
+  return Number.isFinite(n) && n > 0 ? (Math.round(n * 100) / 100).toFixed(2) : null;
+}
+
+/** Gespeicherter Hash: `<Hash>;kwp=<Größe>`. Alte Zeilen ohne Größe bleiben gültig. */
+export function storedInputsHash(inputsHash, kWp) {
+  const tag = calibrationKwpTag(kWp);
+  return tag ? `${inputsHash};kwp=${tag}` : inputsHash;
+}
+
+/** Größe aus einem gespeicherten Hash, sonst null (alte Zeile ohne Größe). */
+export function kwpFromInputsHash(stored) {
+  const m = /;kwp=(\d+(?:\.\d+)?)$/.exec(String(stored ?? ''));
+  return m ? Number(m[1]) : null;
+}
+
+/** Passt die Kalibrierung zur aktuellen Größe? Alte Zeilen ohne Größe gelten wie bisher. */
+export function calibrationMatchesKwp(binRows, kWp) {
+  const current = Number(calibrationKwpTag(kWp));
+  for (const row of binRows) {
+    const cal = kwpFromInputsHash(row.inputs_hash);
+    if (cal != null && Number(calibrationKwpTag(cal)) !== current) return { ok: false, calibratedKwp: cal };
+  }
+  return { ok: true, calibratedKwp: null };
 }
 
 /** Deterministic hash of the calibration inputs (for refit-skip + audit). */
@@ -260,8 +322,17 @@ export function computeCurtailment({ priceRows, actualByTs, ghiByHour, bins, pAc
 
 function isoTs(d) { return new Date(d).toISOString(); }
 
-export function createCurtailmentService(ctx, { store }) {
+// Kalibrierung: Fenster in Stücken lesen (M34), damit keine Abfrage den Prozess lange blockiert.
+const READ_CHUNK_DAYS = 14;
+export const RECALIBRATE_AFTER_SIZE_CHANGE_MS = 60_000;
+export const RECALIBRATE_SIZE_MIN_GAP_MS = 10 * 60_000;
+
+export function createCurtailmentService(ctx, { store, deps = {} } = {}) {
   const { getCfg, pushLog } = ctx;
+  const now = deps.now || (() => Date.now());
+  const setTimer = deps.setTimeout || setTimeout;
+  const clearTimer = deps.clearTimeout || clearTimeout;
+  const yieldOpts = deps.yieldOpts || {};
 
   function resolveInputs() {
     const cfg = getCfg();
@@ -315,16 +386,37 @@ export function createCurtailmentService(ctx, { store }) {
   /**
    * Recalibrate over [calFrom, calTo] and persist bins. Returns a summary.
    */
-  async function recalibrate({ calFrom, calTo }) {
+  // Das Fenster in Stücken nacheinander lesen; die Zeilen kommen in derselben Reihenfolge wie in
+  // einer einzigen Abfrage (halboffene Stücke, nach Zeit sortiert).
+  async function readWindowChunked(fromIso, toIso) {
+    const out = { pvRows: [], priceRows: [], ghiRows: [] };
+    const end = Date.parse(toIso);
+    for (let t = Date.parse(fromIso); t < end; t += READ_CHUNK_DAYS * 86400000) {
+      const part = await readWindow(isoTs(t), isoTs(Math.min(end, t + READ_CHUNK_DAYS * 86400000)));
+      for (const k of ['pvRows', 'priceRows', 'ghiRows']) for (const row of part[k]) out[k].push(row);
+    }
+    return out;
+  }
+
+  /**
+   * Recalibrate over [calFrom, calTo] and persist bins. Returns a summary. Rechnet mit Pausen
+   * (höchstens ~4 ms am Stück, M34). Nur über runRecalibration() aufrufen, sonst gilt die Sperre nicht.
+   */
+  async function recalibrateNow({ calFrom, calTo }) {
     const { kWp, lat, lon } = resolveInputs();
     if (!kWp || lat == null || lon == null) return { ok: false, error: 'missing_kwp_or_location' };
-    const { pvRows, priceRows, ghiRows } = await readWindow(isoTs(calFrom), isoTs(calTo));
+    if (isNaN(Date.parse(calFrom)) || isNaN(Date.parse(calTo))) return { ok: false, error: 'invalid_window' };
+    const { pvRows, priceRows, ghiRows } = await readWindowChunked(isoTs(calFrom), isoTs(calTo));
     const primary = getCfg()?.forecast?.ghiPrimarySource || 'measured';
-    const ghiByHour = buildGhiIndex(ghiRows, { primary });
-    const dirtyDays = buildDirtyDays(priceRows);
-    const actualByTs = buildActualByTs(pvRows);
-    const samples = buildSamples({ actualByTs, ghiByHour, dirtyDays, kWp, lat, lon });
-    const { bins, pAcRatedByArray } = calibrate(samples);
+    const steps = function* () {
+      const ghiByHour = yield* buildGhiIndexSteps(ghiRows, { primary });
+      const dirtyDays = yield* buildDirtyDaysSteps(priceRows);
+      const actualByTs = yield* buildActualByTsSteps(pvRows);
+      const samples = yield* buildSamplesSteps({ actualByTs, ghiByHour, dirtyDays, kWp, lat, lon });
+      const fit = yield* calibrateSteps(samples);
+      return { dirtyDays, samples, ...fit };
+    };
+    const { dirtyDays, samples, bins, pAcRatedByArray } = await runStepsYielding(steps(), yieldOpts);
     const inputsHash = calibrationInputsHash({ kWp, samples });
     const fromStr = isoTs(calFrom).slice(0, 10);
     const toStr = isoTs(calTo).slice(0, 10);
@@ -333,7 +425,7 @@ export function createCurtailmentService(ctx, { store }) {
       rows.push({
         array_id: b.arrayId, month: b.month, elev_band: b.elevBand,
         slope: b.slope, sample_count: b.n, trusted: b.trusted, p_ac_rated: b.pAcRated,
-        inputs_hash: inputsHash, computed_from: fromStr, computed_to: toStr,
+        inputs_hash: storedInputsHash(inputsHash, kWp), computed_from: fromStr, computed_to: toStr,
       });
     }
     if (rows.length) await store.upsertCalibrationBins(rows);
@@ -361,6 +453,10 @@ export function createCurtailmentService(ctx, { store }) {
     // bins from the old full-history fit. latestGenerationBins drops them; those
     // months then fall back to the current global slope.
     const binRows = latestGenerationBins(await store.getCalibrationBins(ARRAY_ID));
+    // Kalibriert für eine andere Anlagengröße: nicht anwenden, die Historie nimmt dann PVGIS, bis neu
+    // kalibriert ist (M34).
+    const match = calibrationMatchesKwp(binRows, kWp);
+    if (!match.ok) return { ok: false, error: 'calibration_kwp_mismatch', kWp, calibratedKwp: match.calibratedKwp };
     const bins = new Map();
     let pAcRated = null;
     for (const r of binRows) {
@@ -371,5 +467,80 @@ export function createCurtailmentService(ctx, { store }) {
     return { ok: true, from: isoTs(from), to: isoTs(to), kWp, ...result };
   }
 
-  return { recalibrate, computeForRange, readWindow, resolveInputs };
+  // ── Einzelsperre (M34): Tageslauf, Route und Größenänderung teilen sich einen Lauf. Höchstens ein Lauf
+  // ist vorgemerkt. Ein Fehler gibt die Sperre frei. Kein Schutz zwischen zwei Prozessen: Kalibriert wird
+  // nur im Laufzeitprozess (server.js).
+  let running = null;
+  let queued = null;
+  function startRun(win) {
+    const p = (async () => recalibrateNow(win))();
+    running = { win, promise: p };
+    const done = () => {
+      running = null;
+      if (queued) {
+        const next = queued;
+        queued = null;
+        startRun(next.win).promise.then(next.resolve, next.reject);
+      }
+    };
+    p.then(done, done);
+    return running;
+  }
+  const sameWindow = (a, b) => String(a.calFrom) === String(b.calFrom) && String(a.calTo) === String(b.calTo);
+
+  /**
+   * Kalibrierung anfordern. strict (Route mit eigenem Fenster): Ist schon ein anderes Fenster vorgemerkt,
+   * kommt { ok:false, error:'recalibration_busy' }. Sonst schließt sich die Anfrage dem vorgemerkten Lauf an.
+   */
+  function runRecalibration(win, { strict = false } = {}) {
+    if (!running) return startRun(win).promise;
+    if (queued) {
+      if (strict && !sameWindow(queued.win, win)) return Promise.resolve({ ok: false, error: 'recalibration_busy' });
+      return queued.promise;
+    }
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    queued = { win, promise, resolve, reject };
+    return promise;
+  }
+
+  function defaultWindow() {
+    const lookbackDays = Number(getCfg()?.forecast?.ghiCalibrationLookbackDays) || 270;
+    const t = now();
+    return { calFrom: new Date(t - lookbackDays * 86400000).toISOString().slice(0, 10), calTo: new Date(t).toISOString().slice(0, 10) };
+  }
+
+  // ── Neu kalibrieren, wenn sich die Anlagengröße ändert (nur im gemeinsamen Betrieb, server.js).
+  // 60 s nach der letzten Änderung, höchstens alle 10 min.
+  let sizeTimer = null;
+  let lastSizeTag;
+  let lastSizeRunAt = -Infinity;
+  function scheduleSizeRun(delayMs) {
+    if (sizeTimer) clearTimer(sizeTimer);
+    sizeTimer = setTimer(() => {
+      sizeTimer = null;
+      const wait = lastSizeRunAt + RECALIBRATE_SIZE_MIN_GAP_MS - now();
+      if (wait > 0) { scheduleSizeRun(wait); return; }
+      lastSizeRunAt = now();
+      runRecalibration(defaultWindow())
+        .then((r) => pushLog('curtail_recalibrate_size_change', { ok: Boolean(r?.ok), kWp: r?.kWp ?? null, error: r?.error ?? null }))
+        .catch((e) => pushLog('curtail_recalibrate_error', { error: e?.message ?? String(e) }));
+    }, delayMs);
+    sizeTimer?.unref?.();
+  }
+  function noteConfigChanged() {
+    const tag = calibrationKwpTag(resolveInputs().kWp);
+    if (lastSizeTag === undefined) { lastSizeTag = tag; return false; }
+    if (tag === lastSizeTag) return false;
+    lastSizeTag = tag;
+    if (!tag) return false;
+    scheduleSizeRun(RECALIBRATE_AFTER_SIZE_CHANGE_MS);
+    return true;
+  }
+  function stop() {
+    if (sizeTimer) { clearTimer(sizeTimer); sizeTimer = null; }
+  }
+
+  const recalibrate = (win) => runRecalibration(win);
+  return { recalibrate, runRecalibration, defaultWindow, noteConfigChanged, stop, computeForRange, readWindow, resolveInputs, isRunning: () => Boolean(running) };
 }
