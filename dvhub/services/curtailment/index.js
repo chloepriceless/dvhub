@@ -322,6 +322,41 @@ export function computeCurtailment({ priceRows, actualByTs, ghiByHour, bins, pAc
 
 function isoTs(d) { return new Date(d).toISOString(); }
 
+/**
+ * Kalibrierung anfordern (Route und Befehl, M34).
+ * - inProcess: gemeinsamer Betrieb. Wartet bis waitMs auf das Ergebnis, danach { ok:true, running:true }.
+ * - commandHandler: Laufzeitprozess im getrennten Betrieb. Bestätigt sofort, damit die serielle
+ *   Befehlswarteschlange frei bleibt (Codex 641c3213). Nur eine sofort feststehende Antwort (z. B.
+ *   recalibration_busy) kommt direkt zurück.
+ * - viaRuntime: Web-Prozess. Nur eine Bestätigung des Laufzeitprozesses ergibt „läuft“. Eine
+ *   Zeitüberschreitung oder ein anderer Fehler der Verbindung heißt: nicht verfügbar.
+ */
+export function createRecalibrationRequester({ service, send = null, pushLog = () => {}, waitMs = 9_000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const watch = (run) => { run.catch((e) => pushLog('curtail_recalibrate_error', { error: e?.message ?? String(e) })); return run; };
+  function raceWith(run, delayFn) {
+    let timer = null;
+    const late = new Promise((resolve) => { timer = delayFn(() => resolve({ ok: true, running: true })); });
+    return Promise.race([run, late]).finally(() => { if (timer != null) clearTimer(timer); });
+  }
+  return {
+    inProcess(win, opts = {}) {
+      const run = watch(service.runRecalibration(win, opts));
+      return raceWith(run, (fn) => { const t = setTimer(fn, waitMs); t?.unref?.(); return t; });
+    },
+    commandHandler(payload = {}) {
+      const run = watch(service.runRecalibration({ calFrom: payload.calFrom, calTo: payload.calTo }, { strict: payload.strict === true }));
+      // Sofort feststehende Antworten sind schon aufgelöst und gewinnen gegen setImmediate.
+      return raceWith(run, (fn) => { setImmediate(fn); return null; });
+    },
+    async viaRuntime(win, opts = {}) {
+      if (typeof send !== 'function') return { ok: false, error: 'runtime_unavailable', runtimeUnavailable: true };
+      const r = await send('curtailment_recalibrate', { calFrom: win.calFrom, calTo: win.calTo, strict: opts.strict === true });
+      if (r?.ok && r.result && typeof r.result === 'object') return r.result;
+      return { ok: false, error: r?.error || 'runtime_command_failed', runtimeUnavailable: true };
+    },
+  };
+}
+
 // Kalibrierung: Fenster in Stücken lesen (M34), damit keine Abfrage den Prozess lange blockiert.
 const READ_CHUNK_DAYS = 14;
 export const RECALIBRATE_AFTER_SIZE_CHANGE_MS = 60_000;

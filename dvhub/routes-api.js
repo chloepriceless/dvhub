@@ -8464,7 +8464,8 @@ export function createApiRoutes(ctx) {
       if (isNaN(Date.parse(calFrom)) || isNaN(Date.parse(calTo))) return json(res, 400, { ok: false, error: 'invalid_window' });
       try {
         // M34: rechnet nur im Laufzeitprozess und nie zweimal gleichzeitig. Anders als bisher: 202 „läuft
-        // noch“ nach 9 s, 409 bei einem anderen vorgemerkten Fenster, 503 ohne Laufzeitprozess.
+        // noch“ (nach 9 s, im getrennten Betrieb sofort), 409 bei einem anderen vorgemerkten Fenster, 503 wenn
+        // der Laufzeitprozess nicht antwortet.
         const strict = url.searchParams.has('from') || url.searchParams.has('to');
         const result = ctx.requestCurtailmentRecalibration
           ? await ctx.requestCurtailmentRecalibration({ calFrom, calTo }, { strict })

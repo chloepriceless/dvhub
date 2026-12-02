@@ -154,3 +154,72 @@ test('Größenänderung: 60 s nach der letzten Änderung, höchstens alle 10 min
   kwp = 0; assert.equal(svc.noteConfigChanged(), false, 'ohne Größe kein Lauf');
   svc.stop();
 });
+
+// ── Anfordern über Route und Befehl (Codex 641c3213: Warteschlange frei halten, Zeitüberschreitung ≠ läuft) ──
+import { EventEmitter } from 'node:events';
+import { createRecalibrationRequester } from '../services/curtailment/index.js';
+import { attachRuntimeCommandServer, RUNTIME_MESSAGE_TYPES } from '../runtime-worker-protocol.js';
+import { createRuntimeCommandRequest } from '../runtime-commands.js';
+
+function langsamerDienst() {
+  let fertig;
+  const lauf = new Promise((r) => { fertig = r; });
+  let laeuft = false;
+  return {
+    fertig: (x) => fertig(x),
+    runRecalibration(win, { strict = false } = {}) {
+      if (laeuft && strict) return Promise.resolve({ ok: false, error: 'recalibration_busy' });
+      laeuft = true;
+      return lauf;
+    },
+  };
+}
+
+test('Befehl im Laufzeitprozess: sofort bestätigt, die Warteschlange bleibt frei, busy kommt direkt', async () => {
+  const dienst = langsamerDienst();
+  const req = createRecalibrationRequester({ service: dienst });
+  const proc = new EventEmitter();
+  const antworten = [];
+  proc.send = (m) => antworten.push({ ...m, t: performance.now() });
+  attachRuntimeCommandServer({ proc, handlers: { curtailment_recalibrate: (p) => req.commandHandler(p), grid_share_reset: () => ({ ok: true }) } });
+  const anfrage = (type, payload) => { const command = createRuntimeCommandRequest(type, payload); proc.emit('message', { type: RUNTIME_MESSAGE_TYPES.COMMAND_REQUEST, requestId: command.requestId, command }); return command.requestId; };
+  const a = anfrage('curtailment_recalibrate', { calFrom: '2026-01-01', calTo: '2026-02-01' });
+  const b = anfrage('curtailment_recalibrate', { calFrom: '2026-01-02', calTo: '2026-02-01', strict: true });
+  const c = anfrage('grid_share_reset', { reason: 'test' });
+  await new Promise((r) => setTimeout(r, 50));
+  const von = (id) => antworten.find((m) => m.requestId === id);
+  assert.deepEqual(von(a).result, { ok: true, running: true });
+  assert.deepEqual(von(b).result, { ok: false, error: 'recalibration_busy' });
+  assert.deepEqual(von(c).result, { ok: true }, 'ein anderer Befehl wartet nicht auf die Kalibrierung');
+  dienst.fertig({ ok: true });
+});
+
+test('Ein Fehler nach der Bestätigung landet im Protokoll, nicht als unbehandelte Ablehnung', async () => {
+  const logs = [];
+  let ablehnen;
+  const req = createRecalibrationRequester({ service: { runRecalibration: () => new Promise((_, rej) => { ablehnen = rej; }) }, pushLog: (e, d) => logs.push([e, d]) });
+  assert.deepEqual(await req.commandHandler({ calFrom: '2026-01-01', calTo: '2026-02-01' }), { ok: true, running: true });
+  ablehnen(new Error('db weg'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(logs, [['curtail_recalibrate_error', { error: 'db weg' }]]);
+});
+
+test('Web-Prozess: nur eine Bestätigung heißt „läuft“, eine Zeitüberschreitung heißt nicht verfügbar', async () => {
+  const mit = (antwort) => createRecalibrationRequester({ service: null, send: async () => antwort });
+  const win = { calFrom: '2026-01-01', calTo: '2026-02-01' };
+  assert.deepEqual(await mit({ ok: true, result: { ok: true, running: true } }).viaRuntime(win), { ok: true, running: true });
+  assert.deepEqual(await mit({ ok: true, result: { ok: true, binCount: 3 } }).viaRuntime(win), { ok: true, binCount: 3 });
+  assert.deepEqual(await mit({ ok: false, error: 'runtime_worker_timeout' }).viaRuntime(win), { ok: false, error: 'runtime_worker_timeout', runtimeUnavailable: true });
+  assert.deepEqual(await mit({ ok: false, error: 'runtime_worker_exited' }).viaRuntime(win), { ok: false, error: 'runtime_worker_exited', runtimeUnavailable: true });
+  assert.deepEqual(await mit({ ok: true }).viaRuntime(win), { ok: false, error: 'runtime_command_failed', runtimeUnavailable: true });
+});
+
+test('Gemeinsamer Betrieb: Ergebnis direkt, nach der Wartezeit „läuft“', async () => {
+  const schnell = createRecalibrationRequester({ service: { runRecalibration: async () => ({ ok: true, binCount: 2 }) } });
+  assert.deepEqual(await schnell.inProcess({}), { ok: true, binCount: 2 });
+  const dienst = langsamerDienst();
+  // Timer ohne unref: im Server halten andere Dinge die Ereignisschleife am Leben, hier nicht.
+  const langsam = createRecalibrationRequester({ service: dienst, waitMs: 20, setTimer: (fn, ms) => ({ id: setTimeout(fn, ms) }), clearTimer: (x) => clearTimeout(x.id) });
+  assert.deepEqual(await langsam.inProcess({}), { ok: true, running: true });
+  dienst.fertig({ ok: true });
+});

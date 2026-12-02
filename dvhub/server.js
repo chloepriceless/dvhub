@@ -177,7 +177,7 @@ import { createPvnodeBackfill } from './services/forecast/pvnode-backfill.js';
 import { createPvnodeQuota } from './services/forecast/pvnode-quota.js';
 // Phase 19 Plan 19-01: Forecast Inspector — read-only diagnostic factory.
 import { createInspector } from './services/forecast/inspector.js';
-import { createCurtailmentService } from './services/curtailment/index.js';
+import { createCurtailmentService, createRecalibrationRequester } from './services/curtailment/index.js';
 // Phase 19 Plan 19-05: dedicated 5s-timeout EOS adapter for the Inspector read
 // path (T-19-05 mitigation — Pitfall 7 in 19-RESEARCH). The optimizer pipeline
 // keeps its own 30s adapter (instantiated inside services/optimizer/index.js).
@@ -1694,7 +1694,7 @@ if (PROCESS_ROLE === 'runtime-worker' && typeof process.send === 'function') {
       // Speicherprofil per Klick (Einstellungen → Speicher).
       storage_profile_choose: (p) => ctx.chooseStorageProfile(p.choice),
       // PV-Kalibrierung von Hand (POST /api/curtailment/recalibrate im Web-Prozess).
-      curtailment_recalibrate: (p) => ctx.requestCurtailmentRecalibration({ calFrom: p.calFrom, calTo: p.calTo }, { strict: p.strict === true }),
+      curtailment_recalibrate: (p) => curtailmentRequester.commandHandler(p),
     },
   });
 }
@@ -1848,22 +1848,15 @@ ctx.forecastService = forecast;
 // only — does not yet drive the displayed KPI (that is Increment 3).
 ctx.curtailmentService = createCurtailmentService(ctx, { store: forecast.store });
 ctx.curtailmentService.noteConfigChanged(); // Ausgangsgröße merken
-// Kalibrierung anfordern (Route): rechnet nur der Laufzeitprozess. Nach 9 s antwortet er „läuft noch“,
-// damit sein Befehlskanal frei bleibt (der arbeitet Befehle der Reihe nach ab).
-const CURTAIL_COMMAND_WAIT_MS = 9_000;
-async function recalibrateInRuntime(win, opts) {
-  const run = ctx.curtailmentService.runRecalibration(win, opts);
-  let timer = null;
-  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: true, running: true }), CURTAIL_COMMAND_WAIT_MS); timer.unref?.(); });
-  try { return await Promise.race([run, late]); } finally { clearTimeout(timer); }
-}
-ctx.requestCurtailmentRecalibration = async (win, opts = {}) => {
-  if (IS_RUNTIME_PROCESS) return recalibrateInRuntime(win, opts);
-  const r = await runtimeCommandClient.send('curtailment_recalibrate', { calFrom: win.calFrom, calTo: win.calTo, strict: opts.strict === true });
-  if (r.ok) return r.result && typeof r.result === 'object' ? r.result : { ok: false, error: 'runtime_command_failed' };
-  if (r.error === 'runtime_worker_timeout') return { ok: true, running: true };
-  return { ok: false, error: r.error || 'runtime_command_failed', runtimeUnavailable: true };
-};
+// Kalibrierung anfordern (Route): rechnet nur der Laufzeitprozess, siehe createRecalibrationRequester.
+const curtailmentRequester = createRecalibrationRequester({
+  service: ctx.curtailmentService,
+  send: (type, payload) => runtimeCommandClient.send(type, payload),
+  pushLog,
+});
+ctx.requestCurtailmentRecalibration = (win, opts = {}) => (IS_RUNTIME_PROCESS
+  ? curtailmentRequester.inProcess(win, opts)
+  : curtailmentRequester.viaRuntime(win, opts));
 
 // Phase 07 Plan 07-04: Wave-2 forecast services wired for routes-api.js consumption.
 // - pvnodeQuota: single quota authority (REVIEWS L2). Backs /api/forecast/pvnode/quota.
