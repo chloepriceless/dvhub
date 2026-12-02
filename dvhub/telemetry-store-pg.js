@@ -250,9 +250,13 @@ export const PEAK_BILLING_MONTHS_SQL = `
  * Viertelstunde) zählt das Minimum jeder Minute: Eine kurze Spitze hebt so nie den Wert (lieber zu niedrig, die
  * Lizenzprüfung soll keine richtig lizenzierte Anlage treffen).
  */
+/** Zeitlimit für Auswertungen im Hintergrund (Lizenzspitze): lieber kein Ergebnis als blockierte Verbindungen. */
+export const BACKGROUND_QUERY_TIMEOUT_MS = 60_000;
+
 export function recentPvPeakSql({ withPacks = false } = {}) {
   const source = withPacks ? `(
           SELECT ts_utc, value_num FROM timeseries_samples WHERE series_key = 'pv_total_w'
+             AND ts_utc >= now() - ($1 * interval '1 day')
           UNION ALL
           SELECT to_timestamp(x.t), x.v FROM unnest($3::float8[], $4::float8[]) AS x(t, v)
           UNION ALL
@@ -262,10 +266,18 @@ export function recentPvPeakSql({ withPacks = false } = {}) {
              -- nur gut abgedeckte Minuten: In einer angebrochenen (Neustart) wäre das Minimum womöglich die Spitze selbst
              AND m.covered_s >= 30
              AND m.bucket_ts >= now() - ($1 * interval '1 day')
+             -- Erst ab dem Start der Minutenwerte (davor stehen alle Werte einzeln da, wie in fineFrom). Ohne diese Grenze
+             -- prüfte die Abfrage alle Minuten der 14 Tage einzeln gegen komprimierte Blöcke und endete auf der .60 nie
+             -- (02.12.2026, alle Verbindungen belegt, 5 h nichts gespeichert).
+             AND m.bucket_ts >= COALESCE((SELECT started_at FROM telemetry_live_since WHERE id = 'local_poll'), 'infinity'::timestamptz)
              -- je Minute: nach einem Absturz kann ein Paket nur einen Teil der Viertelstunde haben
-             AND NOT (m.bucket_ts = ANY($5::timestamptz[]))
+             AND NOT EXISTS (SELECT 1 FROM unnest($5::timestamptz[]) AS p(b) WHERE p.b = m.bucket_ts)
+             -- Abgleich als Gleichheit (Hash-Anti-Join), nie je Minute einzeln suchen
              AND NOT EXISTS (SELECT 1 FROM timeseries_samples r WHERE r.series_key = 'pv_total_w' AND r.scope = 'live'
-                               AND r.source = 'local_poll' AND r.ts_utc >= m.bucket_ts AND r.ts_utc < m.bucket_ts + interval '60 seconds'
+                               AND r.source = 'local_poll'
+                               AND r.ts_utc >= COALESCE((SELECT started_at FROM telemetry_live_since WHERE id = 'local_poll'), 'infinity'::timestamptz)
+                               AND r.ts_utc >= now() - ($1 * interval '1 day') - interval '60 seconds'
+                               AND date_bin(interval '60 seconds', r.ts_utc, TIMESTAMPTZ 'epoch') = m.bucket_ts
                                AND r.resolution_seconds < 900 AND r.quality <> 'invalid')
         ) AS pv` : `timeseries_samples`;
   return `
@@ -2335,6 +2347,26 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
    * @param {number} [o.minDays=5]     Mindestanzahl Tage mit Daten
    * @returns {Promise<{ peakW: number|null, dayCount: number }>}
    */
+  /**
+   * Hintergrund-Abfrage mit eigenem Zeitlimit: Eine hängende Abfrage darf nie die Kompression und dahinter alle
+   * Verbindungen blockieren (.60, 02.12.2026). Läuft in einer eigenen Transaktion, damit SET LOCAL nur hier gilt.
+   */
+  async function queryWithTimeout(sql, params, timeoutMs = BACKGROUND_QUERY_TIMEOUT_MS) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL statement_timeout = ${Math.max(1000, Math.floor(timeoutMs))}`);
+      const result = await client.query(sql, params);
+      await client.query('COMMIT');
+      return result;
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch { /* Verbindung ohnehin kaputt */ }
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
   async function getRecentPvPeakW({ days = 14, percentile = 0.95, minDays = 5 } = {}) {
     const d = Number.isFinite(days) && days > 0 ? Math.floor(days) : 14;
     const p = Number.isFinite(percentile) && percentile > 0 && percentile <= 1 ? percentile : 0.95;
@@ -2342,9 +2374,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     if (isLiveTablesReady()) {
       const packed = await loadPackedColumns(pool, new Date(Date.now() - d * 86_400_000).toISOString(), new Date(Date.now() + 60_000).toISOString(), ['pv_total_w']);
       const minutes = [...new Set(packed.ts.map((t) => minuteStart(t * 1000)))].map((ms) => new Date(ms).toISOString());
-      ({ rows } = await pool.query(recentPvPeakSql({ withPacks: true }), [d, p, packed.ts, packed.values, minutes]));
+      ({ rows } = await queryWithTimeout(recentPvPeakSql({ withPacks: true }), [d, p, packed.ts, packed.values, minutes]));
     } else {
-      ({ rows } = await pool.query(recentPvPeakSql(), [d, p]));
+      ({ rows } = await queryWithTimeout(recentPvPeakSql(), [d, p]));
     }
     const r = rows[0] || {};
     const dayCount = Number(r.day_count || 0);

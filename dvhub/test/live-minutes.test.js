@@ -252,3 +252,27 @@ test('Puffer: eine Wiederholung bekommt dasselbe opts-Objekt (der Store merkt si
   assert.ok(retries.length >= 2, `wiederholt: ${retries.length}`);
   assert.ok(retries.every((o) => o === first && o.path === 'raw'), 'gleiches Objekt, Weg bleibt');
 });
+
+// .60, 02.12.2026: Je Minute einzeln in timeseries_samples zu suchen, entpackt in komprimierten Blöcken. Die Lizenzspitze
+// lief so stundenlang, blockierte die Kompression und dahinter alle Verbindungen (5 h nichts gespeichert). An der Kopie
+// der .60-Datenbank: ein Tag einer Reihe über fineFrom > 3 min alt, 0,05 s neu; Lizenzspitze > 3 min alt, 0,15 s neu.
+test('Abfragen: Minuten werden als Gleichheit abgeglichen, nie je Minute einzeln gesucht (fineFrom, Lizenzspitze)', async () => {
+  const { fineFrom, setLiveTablesReady } = await import('../services/live-minutes.js');
+  const { recentPvPeakSql, BACKGROUND_QUERY_TIMEOUT_MS } = await import('../telemetry-store-pg.js');
+  setLiveTablesReady(true);
+  try {
+    for (const [name, sql] of [['fineFrom', fineFrom('s')], ['Lizenzspitze', recentPvPeakSql({ withPacks: true })]]) {
+      assert.doesNotMatch(sql, /r\.ts_utc\s*>=\s*m\.bucket_ts/, `${name}: Bereichssuche je Minute`);
+      assert.match(sql, /date_bin\(interval '60 seconds', r\.ts_utc, TIMESTAMPTZ 'epoch'\) = m\.bucket_ts/, `${name}: Gleichheit`);
+      // Einzelzeilen erst ab dem Start der Minutenwerte (sonst über alle 14 Tage)
+      assert.match(sql, /r\.ts_utc >= COALESCE\(\(SELECT started_at FROM telemetry_live_since/, `${name}: Grenze Einzelzeilen`);
+    }
+    const peak = recentPvPeakSql({ withPacks: true });
+    assert.match(peak, /m\.bucket_ts >= COALESCE\(\(SELECT started_at FROM telemetry_live_since/, 'Minuten erst ab dem Start');
+    assert.doesNotMatch(peak, /= ANY\(\$5/, 'Paket-Minuten als Anti-Join, nicht als Liste je Zeile');
+    assert.match(peak, /FROM timeseries_samples WHERE series_key = 'pv_total_w'\s+AND ts_utc >= now\(\)/, 'Einzelwerte mit Zeitgrenze');
+    assert.ok(BACKGROUND_QUERY_TIMEOUT_MS > 0 && BACKGROUND_QUERY_TIMEOUT_MS <= 120_000, 'Zeitlimit für Hintergrund-Abfragen');
+  } finally {
+    setLiveTablesReady(false);
+  }
+});

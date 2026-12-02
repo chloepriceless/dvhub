@@ -83,9 +83,13 @@ export const ALL_FINE_SAMPLES_SQL = `(
    WHERE m.scope = 'live' AND m.source = 'local_poll'
      AND m.bucket_ts >= COALESCE((SELECT started_at FROM telemetry_live_since WHERE id = 'local_poll'), 'infinity'::timestamptz)
      -- Nur Einzelzeilen, die selbst in eine Minute gehören würden (gültig, unter 15 min Auflösung), ersetzen sie.
+     -- Abgleich über die Minute als Gleichheit (Hash-Anti-Join), nie je Minute einzeln suchen: Jede Einzelsuche entpackt
+     -- in komprimierten Blöcken, ein Tag einer Reihe brauchte so an der .60-Kopie über 3 min statt 0,05 s (02.12.2026).
+     -- Einzelzeilen vor dem Start der Minutenwerte können keine Minute ersetzen (die gibt es dort nicht).
      AND NOT EXISTS (SELECT 1 FROM timeseries_samples r
                       WHERE r.series_key = m.series_key AND r.scope = 'live' AND r.source = 'local_poll'
-                        AND r.ts_utc >= m.bucket_ts AND r.ts_utc < m.bucket_ts + interval '60 seconds'
+                        AND r.ts_utc >= COALESCE((SELECT started_at FROM telemetry_live_since WHERE id = 'local_poll'), 'infinity'::timestamptz)
+                        AND date_bin(interval '60 seconds', r.ts_utc, TIMESTAMPTZ 'epoch') = m.bucket_ts
                         AND r.resolution_seconds < 900 AND r.quality <> 'invalid')
 )`;
 
