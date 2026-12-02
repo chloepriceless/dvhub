@@ -7722,7 +7722,7 @@ export function createApiRoutes(ctx) {
         if (!earliest || rule.rule === 'none') {
           const payload = {
             ok: true, applicable: false, rule: rule.rule,
-            reason: earliest ? (rule.description || 'Anlage nicht §51-betroffen') : 'Kein Inbetriebnahmedatum konfiguriert (Einstellungen → Strompreise → PV-Anlagen)',
+            reason: earliest ? (rule.description || 'Anlage nicht §51-betroffen') : 'Kein Inbetriebnahmedatum konfiguriert (Einstellungen → Meine Anlage → PV-Anlage → Inbetriebnahme)',
             commissionedAt: earliest
           };
           eegExtensionCache.payload = payload;

@@ -991,7 +991,7 @@ Schlüssel strikt ab — jedes neue Feld muss in `ALLOWED_CONFIG_ROOTS`.
 | `dvControl` | DV-Steuerung, PV-Export-Flags und Negativpreis-Schutz |
 | `dcExportMode` | DC-PV-Überschuss-Einspeisung (100 %) mit Hauslast-Abzug und SOC-/Deadline-Schutz |
 | `schedule` | Zeitplan-Regeln, Defaults und Kleine Börsenautomatik (`smallMarketAutomation`) |
-| `userEnergyPricing` | Preislogik (fix/dynamisch), Tarif-Perioden, §14a Modul 3, Marktwert, PV-Anlagen |
+| `userEnergyPricing` | Preislogik (fix/dynamisch), Tarif-Perioden, §14a Modul 3, Marktwert, PV-Anlagen (`pvPlants`; ab M34 zusätzlich `pvPlantSet` mit der Inbetriebnahme aus „Meine Anlage“, ältere Versionen nutzen weiter `pvPlants`) |
 | `epex` | EPEX aktiviert, Preiszone (`bzn`), Zeitzone, `priceSource` (`dvhub`/`public`), `priceApiUrl` |
 | `optimizer` | Optimizer (intern/EOS), `optimizer.tariff` (Einspeise-Modus, Marktprämie) |
 | `ml` | Schalter der StatsForecast-Lastprognose (`sfEnabled`, `sfUseMstl`, `mlSlidingWindowMonths`) |

@@ -4416,8 +4416,8 @@ function buildFieldDefinitions() {
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.marketValueMode',
       label: 'Marktwert-Modus',
       type: 'select',
@@ -4425,7 +4425,7 @@ function buildFieldDefinitions() {
         { value: 'annual', label: 'Jahresmarktwert' },
         { value: 'monthly', label: 'Monatsmarktwert' }
       ],
-      help: 'Legt global fest, ob DVhub die Marktprämie mit Jahres- oder Monatsmarktwerten berechnet.'
+      help: 'Ob DVhub die Marktprämie mit dem Jahres- oder dem Monatsmarktwert rechnet. Fehlt der amtliche Wert noch, rechnet DVhub vorläufig mit dem laufenden Wert und kennzeichnet das.'
     },
     {
       // 19.11.2026 (Christin): anzulegende Werte zentral von dvhub.online, wie die
@@ -4433,8 +4433,8 @@ function buildFieldDefinitions() {
       // Preisquelle (migrateApplicableValueSource) — wer dvhub.online meidet, bleibt dabei.
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'referenceData.applicableValueSource',
       label: 'Quelle der anzulegenden Werte',
       type: 'select',
@@ -4443,13 +4443,13 @@ function buildFieldDefinitions() {
         { value: 'dvhub', label: 'DVhub (dvhub.online)' },
         { value: 'public', label: 'Direkt von der Bundesnetzagentur' }
       ],
-      help: 'Woher DVhub die anzulegenden Werte der Bundesnetzagentur (je Inbetriebnahmemonat und Leistungsstufe) für Marktprämie und Einspeisevergütung holt. DVhub: fertig geprüft von dvhub.online (eine kleine Anfrage pro Woche); ist dvhub.online nicht erreichbar, holt DVhub sie automatisch direkt bei der Bundesnetzagentur. Direkt: ohne dvhub.online, DVhub lädt dann die Archivseite und die Veröffentlichungen mit den Werten (heute 7 Dateien) selbst. Geholt wird nur, wenn unten eine PV-Anlage mit Leistung und Inbetriebnahme eingetragen ist, danach wöchentlich.'
+      help: 'Woher DVhub die anzulegenden Werte der Bundesnetzagentur (je Inbetriebnahmemonat und Leistungsstufe) für Marktprämie und Einspeisevergütung holt. DVhub: fertig geprüft von dvhub.online (eine kleine Anfrage pro Woche); ist dvhub.online nicht erreichbar, holt DVhub sie automatisch direkt bei der Bundesnetzagentur. Direkt: ohne dvhub.online, DVhub lädt dann die Archivseite und die Veröffentlichungen mit den Werten (heute 7 Dateien) selbst. Geholt wird nur, wenn in „Meine Anlage“ eine Inbetriebnahme und die Anlagengröße eingetragen sind, danach wöchentlich.'
     },
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen f\u00fcr Marktpr\u00e4mie',
-      groupDescription: 'Gewichteter anzulegender Wert f\u00fcr die Marktpr\u00e4mienberechnung.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.applicableValueOverrideCtKwh',
       label: 'Anzulegender Wert (ct/kWh) \u2014 manuell',
       type: 'number',
@@ -4461,18 +4461,18 @@ function buildFieldDefinitions() {
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen f\u00fcr Marktpr\u00e4mie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung f\u00fcr den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.pvPlants',
       label: 'PV-Anlagen',
       type: 'array',
-      help: 'Wird von der PV-Anlagenliste genutzt, um kWp und Inbetriebnahme mehrerer Anlagen zu pflegen.'
+      help: 'PV-Anlagen mit Leistung und Inbetriebnahme. Eingetragen werden sie in „Meine Anlage → PV-Anlage“.'
     },
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       key: 'dvCostMonthlyEur',
       label: 'DV-Kosten monatlich (EUR)',
       path: 'userEnergyPricing.dvCostMonthlyEur',
@@ -7792,7 +7792,7 @@ const SETTINGS_AREAS = [
     description: 'Wechselrichter, Akku, PV und Standort — was DVhub über deine Anlage wissen muss.',
     groups: ['connection', 'sungrowEms', 'batteryLimits', 'setpointWatchdog', 'pv', 'location'],
     advanced: ['mqttBridge', 'deviceAlarms', 'freezeWatchdog', 'setpointWatchdogTuning', 'mqttCrossCheck', 'secondGx'],
-    editors: ['batteryStages', 'forecastStrings']
+    editors: ['pvPlants', 'batteryStages', 'forecastStrings']
   },
   {
     id: 'prices',
@@ -7801,7 +7801,7 @@ const SETTINGS_AREAS = [
     description: 'Was du für Strom bezahlst und was du für Einspeisung bekommst. Damit rechnen Planung und Auswertung.',
     groups: ['mode', 'dynamic', 'provider', 'feedinTariff', 'marketPremium', 'market', 'luox'],
     advanced: ['costs', 'luoxPartner'],
-    editors: ['pricingPeriods', 'pvPlants']
+    editors: ['pricingPeriods']
   },
   {
     id: 'mode',

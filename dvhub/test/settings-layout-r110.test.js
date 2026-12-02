@@ -72,5 +72,5 @@ test('geänderte Stylesheets tragen einen neuen Cache-Schlüssel', () => {
   // Format YYYYMMDD-slug (CONTRIBUTING.md) statt festem Datum — sonst wird der Test bei jedem
   // Anheben rot (19.11.2026: settings.css für den PV-Provider-Inspektor angehoben).
   assert.match(html, /\/settings\.css\?v=20\d{6}-[a-z0-9-]+"/);
-  assert.match(html, /\/settings-redesign\.css\?v=20261105-[a-z0-9-]+"/);
+  assert.match(html, /\/settings-redesign\.css\?v=20\d{6}-[a-z0-9-]+"/); // M34: angehoben (Inbetriebnahme neben Gesamt kWp)
 });
