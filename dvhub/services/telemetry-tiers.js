@@ -104,9 +104,14 @@ const toMs = (v) => (v == null ? null : (v instanceof Date ? v.getTime() : Date.
 
 // ── Welcher Wert gilt beim Lesen? ───────────────────────────────────────────
 const LAST_UNITS = new Set(['wh', 'kwh', 'mwh']);
+/** tierValueKind() als SQL-Bedingung (true = letzter Wert), für Spalten series_key und unit. */
+export function tierLastValueSql(seriesCol = 'series_key', unitCol = 'unit') {
+  return `(lower(btrim(coalesce(${unitCol}, ''))) IN (${[...LAST_UNITS].map((u) => `'${u}'`).join(', ')}) OR ${seriesCol} ~* '${LAST_KEY_SOURCE}')`;
+}
 // Codex 2fe0149f: TeslaMate schreibt ohne Einheit — Ladezähler (…_added) und
 // Ja/Nein-Zustände (plugged_in) zählen sonst als Mittelwert (0 → 1 würde 0,5).
-const LAST_KEY_RE = /(_wh|_kwh|_mwh|_count|_counter|_mode|_state|_status|_since|_id|_added|plugged_in)$/i;
+const LAST_KEY_SOURCE = '(_wh|_kwh|_mwh|_count|_counter|_mode|_state|_status|_since|_id|_added|plugged_in)$';
+const LAST_KEY_RE = new RegExp(LAST_KEY_SOURCE, 'i');
 /** 'last' für Zählerstände/Energie-Summen und Zustände, sonst 'avg'. */
 export function tierValueKind(seriesKey, unit) {
   if (LAST_UNITS.has(String(unit ?? '').trim().toLowerCase())) return 'last';
@@ -130,11 +135,58 @@ const TIER_COLUMNS = 'series_key, scope, source, bucket_ts, n, n_num, value_sum,
  * `scope = ANY($3)` — ohne TimescaleDB nutzt Postgres so den Index (scope, ts_utc)
  * statt die ganze Tabelle zu lesen.
  */
-export function tierAggregateSql(table, seconds, { scopeFilter = false } = {}) {
-  const res = 'GREATEST(resolution_seconds, 1)';
-  // Schon vorhandene Eimer, die gleich sind oder mehr Proben haben, gar nicht erst einfügen: Auch ein ON CONFLICT, dessen WHERE nicht zutrifft, sperrt
-  // die Zeile und schreibt damit. Beim Nachziehen einer Viertelstunde ändert sich meist nur EINE Reihe, nicht alle.
+/** Eigene Live-Werte, die seit dem Wechsel (services/live-minutes.js) direkt als Minutenwerte kommen. */
+const LIVE_SCOPE_SQL = "'live'";
+const LIVE_SOURCE_SQL = "'local_poll'";
+const isoLiteral = (ms) => `TIMESTAMPTZ '${new Date(ms).toISOString()}'`;
+
+/**
+ * Ab wann die eigenen Live-Werte als Minutenwerte kommen (telemetry_live_since), sonst null. Fehlt die Tabelle
+ * (Migration 028 nicht gelaufen), ebenfalls null: Dann gilt alles wie vorher.
+ */
+export async function liveMinutesSince(client) {
+  try {
+    await client.query('SAVEPOINT live_since');
+    const r = await client.query("SELECT started_at FROM telemetry_live_since WHERE id = 'local_poll'");
+    await client.query('RELEASE SAVEPOINT live_since');
+    const ms = toMs(r.rows?.[0]?.started_at);
+    return Number.isFinite(ms) ? ms : null;
+  } catch (e) {
+    if (e?.code !== '42P01') throw e;
+    await client.query('ROLLBACK TO SAVEPOINT live_since');
+    return null;
+  }
+}
+
+// Schon vorhandene Eimer, die gleich sind oder mehr Proben haben, gar nicht erst einfügen: Auch ein ON CONFLICT, dessen WHERE nicht zutrifft, sperrt
+// die Zeile und schreibt damit. Beim Nachziehen einer Viertelstunde ändert sich meist nur EINE Reihe, nicht alle.
+function tierUpsertTail(table) {
   const values = TIER_COLUMNS.split(', ').filter((c) => !TIER_KEY_COLUMNS.has(c));
+  return `
+     WHERE NOT EXISTS (
+       SELECT 1 FROM ${table} x
+        WHERE x.series_key = a.series_key AND x.scope = a.scope AND x.source = a.source AND x.bucket_ts = a.bucket_ts
+          AND x.bucket_ts >= $1::timestamptz AND x.bucket_ts < $2::timestamptz
+          AND (x.n > a.n OR (${values.map((c) => `x.${c} IS NOT DISTINCT FROM a.${c}`).join(' AND ')})))
+    ON CONFLICT (series_key, scope, source, bucket_ts) DO UPDATE SET
+      n = EXCLUDED.n, n_num = EXCLUDED.n_num, value_sum = EXCLUDED.value_sum, covered_s = EXCLUDED.covered_s, res_min = EXCLUDED.res_min,
+      value_avg = EXCLUDED.value_avg, value_min = EXCLUDED.value_min, value_max = EXCLUDED.value_max,
+      value_first = EXCLUDED.value_first, value_last = EXCLUDED.value_last,
+      value_text = EXCLUDED.value_text, unit = EXCLUDED.unit
+    WHERE EXCLUDED.n >= t.n`;
+}
+
+/**
+ * liveSinceMs: Ab dann kommen die eigenen Live-Werte direkt als Minutenwerte (services/live-minutes.js). Die
+ * Minutenstufe verdichtet weiter jede Einzelzeile (die gibt es dann nur noch in der Minute des Wechsels, mit
+ * `telemetry.liveMinutes = false` oder nach einem Rückweg). Die Viertelstunden dieser Reihen entstehen ab der
+ * Viertelstunde des Wechsels immer aus den Minutenwerten (tierFromMinutesSql), gleich woher diese kommen.
+ */
+export function tierAggregateSql(table, seconds, { scopeFilter = false, liveSinceMs = null } = {}) {
+  const res = 'GREATEST(resolution_seconds, 1)';
+  const cut = liveSinceMs == null || seconds < 900 ? null : floorQuarterMs(liveSinceMs);
+  const liveCut = cut == null ? ''
+    : `\n       AND (scope <> ${LIVE_SCOPE_SQL} OR source <> ${LIVE_SOURCE_SQL} OR ts_utc < ${isoLiteral(cut)})`;
   return `
     INSERT INTO ${table} AS t (${TIER_COLUMNS})
     SELECT ${TIER_COLUMNS.split(', ').map((c) => `a.${c}`).join(', ')}
@@ -156,19 +208,37 @@ export function tierAggregateSql(table, seconds, { scopeFilter = false } = {}) {
      WHERE ts_utc >= $1 AND ts_utc < $2
        AND resolution_seconds < ${TIER_SOURCE_MAX_RES_S}
        AND quality <> 'invalid'
-       AND (value_num IS NOT NULL OR value_text IS NOT NULL)${scopeFilter ? '\n       AND scope = ANY($3::text[])' : ''}
-     GROUP BY 1, 2, 3, 4) a
-     WHERE NOT EXISTS (
-       SELECT 1 FROM ${table} x
-        WHERE x.series_key = a.series_key AND x.scope = a.scope AND x.source = a.source AND x.bucket_ts = a.bucket_ts
-          AND x.bucket_ts >= $1::timestamptz AND x.bucket_ts < $2::timestamptz
-          AND (x.n > a.n OR (${values.map((c) => `x.${c} IS NOT DISTINCT FROM a.${c}`).join(' AND ')})))
-    ON CONFLICT (series_key, scope, source, bucket_ts) DO UPDATE SET
-      n = EXCLUDED.n, n_num = EXCLUDED.n_num, value_sum = EXCLUDED.value_sum, covered_s = EXCLUDED.covered_s, res_min = EXCLUDED.res_min,
-      value_avg = EXCLUDED.value_avg, value_min = EXCLUDED.value_min, value_max = EXCLUDED.value_max,
-      value_first = EXCLUDED.value_first, value_last = EXCLUDED.value_last,
-      value_text = EXCLUDED.value_text, unit = EXCLUDED.unit
-    WHERE EXCLUDED.n >= t.n`;
+       AND (value_num IS NOT NULL OR value_text IS NOT NULL)${scopeFilter ? '\n       AND scope = ANY($3::text[])' : ''}${liveCut}
+     GROUP BY 1, 2, 3, 4) a${tierUpsertTail(table)}`;
+}
+
+/**
+ * Viertelstundenwerte der eigenen Live-Werte aus ihren Minutenwerten über [$1, $2), ab der Viertelstunde des Wechsels.
+ * Dieselben Kennzahlen wie aus den Rohwerten: Summen addieren sich, das Mittel ist mit covered_s gewichtet, erster/letzter
+ * Wert und Text kommen aus der ersten/letzten Minute, die einen haben.
+ */
+export function tierFromMinutesSql(liveSinceMs) {
+  return `
+    INSERT INTO ${TIER_15M_TABLE} AS t (${TIER_COLUMNS})
+    SELECT ${TIER_COLUMNS.split(', ').map((c) => `a.${c}`).join(', ')}
+      FROM (
+    SELECT series_key, scope, source,
+           date_bin(interval '900 seconds', bucket_ts, ${ORIGIN}) AS bucket_ts,
+           sum(n)::int AS n,
+           sum(n_num)::int AS n_num,
+           sum(value_sum) AS value_sum,
+           sum(covered_s)::float8 AS covered_s,
+           min(res_min) AS res_min,
+           sum(value_avg * covered_s) / NULLIF(sum(covered_s) FILTER (WHERE value_avg IS NOT NULL), 0) AS value_avg,
+           min(value_min) AS value_min, max(value_max) AS value_max,
+           (array_agg(value_first ORDER BY bucket_ts ASC) FILTER (WHERE value_first IS NOT NULL))[1] AS value_first,
+           (array_agg(value_last ORDER BY bucket_ts DESC) FILTER (WHERE value_last IS NOT NULL))[1] AS value_last,
+           (array_agg(value_text ORDER BY bucket_ts DESC) FILTER (WHERE value_text IS NOT NULL))[1] AS value_text,
+           (array_agg(unit ORDER BY bucket_ts DESC) FILTER (WHERE unit IS NOT NULL))[1] AS unit
+      FROM ${TIER_1M_TABLE}
+     WHERE bucket_ts >= GREATEST($1::timestamptz, ${isoLiteral(floorQuarterMs(liveSinceMs))}) AND bucket_ts < $2
+       AND scope = ${LIVE_SCOPE_SQL} AND source = ${LIVE_SOURCE_SQL}
+     GROUP BY 1, 2, 3, 4) a${tierUpsertTail(TIER_15M_TABLE)}`;
 }
 
 /** Nachzügler markieren (aus writeSamples, in dessen Transaktion). */
@@ -452,15 +522,28 @@ export function createTelemetryTiers({
       : await client.query(`SELECT ts_utc AS ts FROM timeseries_samples
           WHERE ts_utc >= $1 AND resolution_seconds < ${TIER_SOURCE_MAX_RES_S} AND quality <> 'invalid'
           ORDER BY ts_utc LIMIT 1`, [iso(fromMs)]);
-    return toMs(r.rows?.[0]?.ts);
+    const raw = toMs(r.rows?.[0]?.ts);
+    if (layout.liveSinceMs == null) return raw;
+    // Die eigenen Live-Werte stehen seit dem Wechsel nur als Minutenwerte.
+    const m = await client.query(`SELECT bucket_ts AS ts FROM ${TIER_1M_TABLE}
+      WHERE bucket_ts >= $1 AND scope = ${LIVE_SCOPE_SQL} AND source = ${LIVE_SOURCE_SQL} ORDER BY bucket_ts LIMIT 1`, [iso(fromMs)]);
+    const minute = toMs(m.rows?.[0]?.ts);
+    if (raw == null) return minute;
+    return minute == null ? raw : Math.min(raw, minute);
   }
 
   async function aggregateWindow(client, aMs, bMs, layout) {
     const params = layout.scopes ? [iso(aMs), iso(bMs), layout.scopes] : [iso(aMs), iso(bMs)];
+    const liveSinceMs = layout.liveSinceMs ?? null;
     let rows = 0;
     for (const t of TIER_TABLES) {
-      const r = await client.query(tierAggregateSql(t.table, t.seconds, { scopeFilter: !!layout.scopes }), params);
+      const r = await client.query(tierAggregateSql(t.table, t.seconds, { scopeFilter: !!layout.scopes, liveSinceMs }), params);
       if (t.seconds === 60) rows = r.rowCount || 0;
+    }
+    // Eigene Live-Werte seit dem Wechsel: Minutenwerte stehen schon (Schreibpuffer), hier nur die Viertelstunden.
+    if (liveSinceMs != null && bMs > floorQuarterMs(liveSinceMs)) {
+      const r = await client.query(tierFromMinutesSql(liveSinceMs), [iso(aMs), iso(bMs)]);
+      rows += r.rowCount || 0;
     }
     return rows;
   }
@@ -474,7 +557,7 @@ export function createTelemetryTiers({
       const st = await client.query(
         'SELECT done_until FROM telemetry_tier_state WHERE id = $1 FOR UPDATE SKIP LOCKED', [TIER_STATE_ID]);
       if (!st.rows?.length) { await client.query('ROLLBACK'); return { busy: true }; }
-      const layout = { scopes: hypertable ? null : await scopesNow(client) };
+      const layout = { scopes: hypertable ? null : await scopesNow(client), liveSinceMs: await liveMinutesSince(client) };
       let cursor = toMs(st.rows[0].done_until);
       // 1. Nachzügler (Viertelstunden hinter dem Zeiger).
       const dirty = await client.query(
@@ -599,7 +682,7 @@ export function createTelemetryTiers({
     const hypertable = await isHypertable(db, 'timeseries_samples');
     return inTransaction(db, async (client) => {
       await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`);
-      const layout = { scopes: hypertable ? null : await scopesNow(client) };
+      const layout = { scopes: hypertable ? null : await scopesNow(client), liveSinceMs: await liveMinutesSince(client) };
       return aggregateWindow(client, a, b, layout);
     });
   }

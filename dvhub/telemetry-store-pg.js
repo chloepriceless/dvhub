@@ -10,6 +10,8 @@ import { expandHourlyPriceRows, hourlyPriceExpansionCteSql, PRICE_COVERAGE_PAD_M
 import { chooseRawEntries, dropExactBatteryPower, localCoverageCompleteSql, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
 // Datenstufen 1 min / 15 min für alle Reihen (Christin 23.11.2026, S3 a+c).
 import { markTierDirty, readTierFallback, tierRowValue, TIER_1M_TABLE, TIER_15M_TABLE } from './services/telemetry-tiers.js';
+import { aggregateMinutes, BATCH_KEEP_DAYS, fineFrom, isLiveTablesReady, loadPackedColumns, quarterStart, LIVE_TABLES_SQL, liveMinuteBoundSql, setLiveTablesReady, isMinuteRow, LIVE_SOURCE, packRows, PACK_FORMAT, PACK_KEEP_DAYS } from './services/live-minutes.js';
+
 
 // Plan 08-01 Task 3: resolve dvhub/db/migrations/ relative to this module file
 // so the runner works regardless of where node is invoked from (systemd CWD,
@@ -242,14 +244,36 @@ export const PEAK_BILLING_MONTHS_SQL = `
 // voll. Gegen das rohe Maximum liegt der Wert auf einer sauberen Anlage ~7 %
 // tiefer (eHive 15.10.: 20,7 statt 22,3 kW; Median wären 20,0). Fenster mit
 // weniger als 3 Werten fallen weg (ein Einzelwert wäre wieder der Rohwert).
-export const RECENT_PV_PEAK_SQL = `
+/**
+ * $1 Tage, $2 Perzentil. Mit Minutenwerten (services/live-minutes.js) zusätzlich $3/$4 die 5-s-Werte aus den Paketen
+ * (Epoch-Sekunden, Watt) und $5 die Viertelstunden, die die Pakete abdecken. Ohne Paket (älter als 7 Tage, laufende
+ * Viertelstunde) zählt das Minimum jeder Minute: Eine kurze Spitze hebt so nie den Wert (lieber zu niedrig, die
+ * Lizenzprüfung soll keine richtig lizenzierte Anlage treffen).
+ */
+export function recentPvPeakSql({ withPacks = false } = {}) {
+  const source = withPacks ? `(
+          SELECT ts_utc, value_num FROM timeseries_samples WHERE series_key = 'pv_total_w'
+          UNION ALL
+          SELECT to_timestamp(x.t), x.v FROM unnest($3::float8[], $4::float8[]) AS x(t, v)
+          UNION ALL
+          -- je Probe der Minute einmal (wie die Einzelwerte gewichtet, sonst zählte eine Minute wie eine Probe)
+          SELECT m.bucket_ts, m.value_min FROM ${TIER_1M_TABLE} m CROSS JOIN generate_series(1, GREATEST(m.n_num, 1))
+           WHERE m.series_key = 'pv_total_w' AND m.scope = 'live' AND m.source = 'local_poll'
+             -- nur gut abgedeckte Minuten: In einer angebrochenen (Neustart) wäre das Minimum womöglich die Spitze selbst
+             AND m.covered_s >= 30
+             AND m.bucket_ts >= now() - ($1 * interval '1 day')
+             AND NOT (date_bin(interval '15 minutes', m.bucket_ts, TIMESTAMPTZ '2000-01-01 00:00:00+00') = ANY($5::timestamptz[]))
+             AND NOT EXISTS (SELECT 1 FROM timeseries_samples r WHERE r.series_key = 'pv_total_w' AND r.scope = 'live'
+                               AND r.source = 'local_poll' AND r.ts_utc >= m.bucket_ts AND r.ts_utc < m.bucket_ts + interval '60 seconds'
+                               AND r.resolution_seconds < 900 AND r.quality <> 'invalid')
+        ) AS pv` : `timeseries_samples`;
+  return `
       WITH windows AS (
         SELECT date_trunc('day', ts_utc) AS day,
                percentile_cont(0.75) WITHIN GROUP (ORDER BY value_num) AS window_w,
                COUNT(*) AS n
-        FROM timeseries_samples
-        WHERE series_key = 'pv_total_w'
-          AND value_num IS NOT NULL
+        FROM ${source}
+        WHERE ${withPacks ? '' : "series_key = 'pv_total_w'\n          AND "}value_num IS NOT NULL
           AND ts_utc >= now() - ($1 * interval '1 day')
         GROUP BY 1, floor(extract(epoch FROM ts_utc) / 300)
       ),
@@ -263,6 +287,9 @@ export const RECENT_PV_PEAK_SQL = `
              COUNT(*)::int AS day_count
       FROM daily
     `;
+}
+/** Nur Einzelzeilen (ohne Minutenwerte), z. B. für Tests. */
+export const RECENT_PV_PEAK_SQL = recentPvPeakSql();
 
 export function energyKwhForSample(value, resolutionSeconds, maxSeconds = MATERIALIZED_SLOT_BUCKET_SECONDS) {
   const numeric = Number(value);
@@ -783,7 +810,51 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     return same.size ? unique.filter((row) => !same.has(row)) : unique;
   }
 
-  async function writeSamples(rows) {
+  /** Energie-Slots schreiben (in der laufenden Transaktion), je Modus eine Abfrage. */
+  async function insertEnergySlots(client, slotWrites) {
+    // buildMaterializedEnergySlotWrites fasst bereits je (Slot, Reihe, Quelle) zusammen — kein Schluessel doppelt.
+    for (const mode of ['replace', 'accumulate']) {
+      const list = slotWrites.filter((w) => (mode === 'replace' ? w.writeMode === 'replace' : w.writeMode !== 'replace'));
+      if (!list.length) continue;
+      const valueExpr = mode === 'replace'
+        ? 'EXCLUDED.value_num'
+        : 'COALESCE(energy_slots_15m.value_num, 0) + COALESCE(EXCLUDED.value_num, 0)';
+      // Abdeckung der eigenen Werte aufaddieren (energy-source-rule.js); ein
+      // Slot von vor 1.0.10 ohne Abdeckung zaehlt ab jetzt nur den neuen Teil.
+      // Beide Zweige liefern jsonb: passt in meta_json TEXT (ensurePgSchema,
+      // Zuweisung jsonb → text) und JSONB (Migration 0007) — Codex 607fa4b2.
+      const metaExpr = mode === 'replace' ? 'EXCLUDED.meta_json' : `CASE
+          WHEN (EXCLUDED.meta_json::jsonb ->> 'coverageS') IS NOT NULL THEN (EXCLUDED.meta_json::jsonb || jsonb_build_object(
+            'coverageS', COALESCE((energy_slots_15m.meta_json::jsonb ->> 'coverageS')::float8, 0) + (EXCLUDED.meta_json::jsonb ->> 'coverageS')::float8,
+            'samples', COALESCE((energy_slots_15m.meta_json::jsonb ->> 'samples')::float8, 0) + COALESCE((EXCLUDED.meta_json::jsonb ->> 'samples')::float8, 0),
+            'maxResS', GREATEST(COALESCE((energy_slots_15m.meta_json::jsonb ->> 'maxResS')::float8, 0), COALESCE((EXCLUDED.meta_json::jsonb ->> 'maxResS')::float8, 0))))
+          ELSE EXCLUDED.meta_json::jsonb
+        END`;
+      await client.query(`
+        INSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit, meta_json)
+        SELECT st, k, sk, q, v, u, m::jsonb
+        FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::float8[], $6::text[], $7::text[])
+          AS t(st, k, sk, q, v, u, m)
+        ${mode === 'replace' ? `WHERE NOT EXISTS (
+          SELECT 1 FROM energy_slots_15m e
+           WHERE e.slot_start_utc = t.st AND e.series_key = t.k AND e.source_kind = t.sk
+             AND e.quality IS NOT DISTINCT FROM t.q AND e.value_num IS NOT DISTINCT FROM t.v
+             AND e.unit IS NOT DISTINCT FROM t.u AND e.meta_json::jsonb IS NOT DISTINCT FROM t.m::jsonb)` : ''}
+        ON CONFLICT (slot_start_utc, series_key, source_kind)
+        DO UPDATE SET quality = EXCLUDED.quality, value_num = ${valueExpr}, unit = EXCLUDED.unit, meta_json = ${metaExpr}, updated_at = now()
+      `, [
+        list.map((w) => w.slotStartUtc),
+        list.map((w) => w.seriesKey),
+        list.map((w) => w.sourceKind),
+        list.map((w) => w.quality),
+        list.map((w) => w.valueNum),
+        list.map((w) => w.unit),
+        list.map((w) => (w.meta == null ? null : JSON.stringify(w.meta)))
+      ]);
+    }
+  }
+
+  async function writeRawSamples(rows) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -852,54 +923,145 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       // SAVEPOINT — fehlt die Tabelle, geht kein Messwert verloren).
       await markTierDirty(client, unique);
 
-      // Energie-Slots: je Modus eine Abfrage. buildMaterializedEnergySlotWrites
-      // fasst bereits je (Slot, Reihe, Quelle) zusammen — kein Schluessel doppelt.
-      const slotWrites = buildMaterializedEnergySlotWrites(rows, (row, i) => insertedFlags[i] === true);
-      for (const mode of ['replace', 'accumulate']) {
-        const list = slotWrites.filter((w) => (mode === 'replace' ? w.writeMode === 'replace' : w.writeMode !== 'replace'));
-        if (!list.length) continue;
-        const valueExpr = mode === 'replace'
-          ? 'EXCLUDED.value_num'
-          : 'COALESCE(energy_slots_15m.value_num, 0) + COALESCE(EXCLUDED.value_num, 0)';
-        // Abdeckung der eigenen Werte aufaddieren (energy-source-rule.js); ein
-        // Slot von vor 1.0.10 ohne Abdeckung zaehlt ab jetzt nur den neuen Teil.
-        // Beide Zweige liefern jsonb: passt in meta_json TEXT (ensurePgSchema,
-        // Zuweisung jsonb → text) und JSONB (Migration 0007) — Codex 607fa4b2.
-        const metaExpr = mode === 'replace' ? 'EXCLUDED.meta_json' : `CASE
-            WHEN (EXCLUDED.meta_json::jsonb ->> 'coverageS') IS NOT NULL THEN (EXCLUDED.meta_json::jsonb || jsonb_build_object(
-              'coverageS', COALESCE((energy_slots_15m.meta_json::jsonb ->> 'coverageS')::float8, 0) + (EXCLUDED.meta_json::jsonb ->> 'coverageS')::float8,
-              'samples', COALESCE((energy_slots_15m.meta_json::jsonb ->> 'samples')::float8, 0) + COALESCE((EXCLUDED.meta_json::jsonb ->> 'samples')::float8, 0),
-              'maxResS', GREATEST(COALESCE((energy_slots_15m.meta_json::jsonb ->> 'maxResS')::float8, 0), COALESCE((EXCLUDED.meta_json::jsonb ->> 'maxResS')::float8, 0))))
-            ELSE EXCLUDED.meta_json::jsonb
-          END`;
-        await client.query(`
-          INSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit, meta_json)
-          SELECT st, k, sk, q, v, u, m::jsonb
-          FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::float8[], $6::text[], $7::text[])
-            AS t(st, k, sk, q, v, u, m)
-          ${mode === 'replace' ? `WHERE NOT EXISTS (
-            SELECT 1 FROM energy_slots_15m e
-             WHERE e.slot_start_utc = t.st AND e.series_key = t.k AND e.source_kind = t.sk
-               AND e.quality IS NOT DISTINCT FROM t.q AND e.value_num IS NOT DISTINCT FROM t.v
-               AND e.unit IS NOT DISTINCT FROM t.u AND e.meta_json::jsonb IS NOT DISTINCT FROM t.m::jsonb)` : ''}
-          ON CONFLICT (slot_start_utc, series_key, source_kind)
-          DO UPDATE SET quality = EXCLUDED.quality, value_num = ${valueExpr}, unit = EXCLUDED.unit, meta_json = ${metaExpr}, updated_at = now()
-        `, [
-          list.map((w) => w.slotStartUtc),
-          list.map((w) => w.seriesKey),
-          list.map((w) => w.sourceKind),
-          list.map((w) => w.quality),
-          list.map((w) => w.valueNum),
-          list.map((w) => w.unit),
-          list.map((w) => (w.meta == null ? null : JSON.stringify(w.meta)))
-        ]);
-      }
+      await insertEnergySlots(client, buildMaterializedEnergySlotWrites(rows, (row, i) => insertedFlags[i] === true));
 
       await client.query('COMMIT');
       noteHistoryWrite(rows); // nach dem COMMIT noch einmal: Suchen, die währenddessen liefen (Codex 48a360c0 P2)
       for (const k of newKeys) knownSeriesKeys.add(k);
     } catch (error) {
       await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Proben speichern. Mit batchId (Schreibpuffer, services/live-minutes.js) gehen die eigenen 5-s-Live-Werte als
+   * Minutenwerte und Energie in einer Transaktion samt Paket-Kennung in die Datenbank, alles andere wie bisher als
+   * Einzelzeilen. Ohne batchId (Importe, PV-Strings, Preise) unverändert.
+   * @param {Array<object>} rows
+   * @param {{batchId?: string, pack?: Array<object>|null}} [opts]
+   */
+  async function writeSamples(rows, opts = {}) {
+    if (!opts?.batchId) return writeRawSamples(rows);
+    // Ein Paket bleibt auf dem Weg seines ersten Versuchs (opts.path, vom Puffer bei Wiederholungen mitgegeben): Kämen
+    // die Tabellen zwischen zwei Versuchen dazu, zählte die Energie eines schon gespeicherten Pakets sonst doppelt.
+    if (!opts.path) opts.path = (await refreshLiveTables()) ? 'minutes' : 'raw';
+    if (opts.path === 'raw') return writeRawSamples(rows);
+    const live = rows.filter(isMinuteRow);
+    const other = rows.filter((row) => !isMinuteRow(row));
+    if (other.length) await writeRawSamples(other);
+    if (live.length || opts.pack?.length) return writeLiveBatch({ batchId: opts.batchId, rows: live, pack: opts.pack || null });
+    return null;
+  }
+
+  // Tabellen der Minutenwerte da? Beim Start (server.js nach den Migrationen) und danach alle 10 Minuten, solange nicht.
+  let liveTablesCheckedAt = 0;
+  let liveTablesOk = false;
+  async function refreshLiveTables({ force = false } = {}) {
+    if (liveTablesOk && !force) return true;
+    if (!force && Date.now() - liveTablesCheckedAt < 600_000) return false;
+    liveTablesCheckedAt = Date.now();
+    try { liveTablesOk = (await pool.query(LIVE_TABLES_SQL)).rows?.[0]?.ok === true; } catch { liveTablesOk = false; }
+    setLiveTablesReady(liveTablesOk);
+    return liveTablesOk;
+  }
+
+  // Nach einem Pakete-Schreiben räumt DVhub höchstens so oft alte Pakete und Kennungen auf.
+  let liveCleanupAt = 0;
+
+  /**
+   * Eigene 5-s-Live-Werte als Minutenwerte, Energie und (optional) 15-min-Paket, in EINER Transaktion mit der
+   * Paket-Kennung. Ist die Kennung schon gespeichert (Wiederholung nach einem Fehler, dessen COMMIT doch ankam),
+   * ändert sich nichts.
+   * @returns {Promise<{written: boolean, minutes: number, packRows: number}>}
+   */
+  async function writeLiveBatch({ batchId, rows, pack = null }) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const fresh = await client.query(
+        'INSERT INTO telemetry_live_batches (batch_id) VALUES ($1) ON CONFLICT (batch_id) DO NOTHING RETURNING 1', [String(batchId)]);
+      if (!fresh.rows?.length) {
+        await client.query('ROLLBACK');
+        return { written: false, minutes: 0, packRows: 0 };
+      }
+      const minutes = aggregateMinutes(rows);
+      if (minutes.length) {
+        // Frühester direkt geschriebener Minutenwert, auch wenn ein älteres Paket erst später ankommt (Wiederholung).
+        await client.query(
+          `INSERT INTO telemetry_live_since AS s (id, started_at) VALUES ($1, $2)
+           ON CONFLICT (id) DO UPDATE SET started_at = EXCLUDED.started_at WHERE EXCLUDED.started_at < s.started_at`,
+          [LIVE_SOURCE, minutes.reduce((low, m) => (m.bucket_ts < low ? m.bucket_ts : low), minutes[0].bucket_ts)]);
+        const newKeys = [...new Set(minutes.map((m) => m.series_key))].filter((k) => !knownSeriesKeys.has(k));
+        if (newKeys.length) {
+          await client.query(`INSERT INTO series_metadata (series_key, source)
+            SELECT k, 'unknown' FROM unnest($1::text[]) AS k ON CONFLICT (series_key) DO NOTHING`, [newKeys]);
+        }
+        const col = (name) => minutes.map((m) => m[name]);
+        // Eine Minute kann in zwei Paketen stehen (Beenden mitten in der Minute): dann zusammenführen.
+        await client.query(`
+          INSERT INTO ${TIER_1M_TABLE} AS t (series_key, scope, source, bucket_ts, n, n_num, value_sum, covered_s, res_min,
+                                             value_avg, value_min, value_max, value_first, value_last, value_text, unit)
+          SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::int[], $6::int[], $7::float8[],
+                               $8::float8[], $9::int[], $10::float8[], $11::float8[], $12::float8[], $13::float8[], $14::float8[],
+                               $15::text[], $16::text[])
+          ON CONFLICT (series_key, scope, source, bucket_ts) DO UPDATE SET
+            n = t.n + EXCLUDED.n,
+            n_num = t.n_num + EXCLUDED.n_num,
+            value_sum = CASE WHEN t.value_sum IS NULL THEN EXCLUDED.value_sum WHEN EXCLUDED.value_sum IS NULL THEN t.value_sum
+                             ELSE t.value_sum + EXCLUDED.value_sum END,
+            covered_s = CASE WHEN t.covered_s IS NULL THEN EXCLUDED.covered_s WHEN EXCLUDED.covered_s IS NULL THEN t.covered_s
+                             ELSE t.covered_s + EXCLUDED.covered_s END,
+            res_min = LEAST(t.res_min, EXCLUDED.res_min),
+            value_avg = CASE WHEN COALESCE(t.covered_s, 0) + COALESCE(EXCLUDED.covered_s, 0) > 0 THEN
+                          (COALESCE(t.value_avg * t.covered_s, 0) + COALESCE(EXCLUDED.value_avg * EXCLUDED.covered_s, 0))
+                          / (COALESCE(t.covered_s, 0) + COALESCE(EXCLUDED.covered_s, 0)) END,
+            value_min = LEAST(t.value_min, EXCLUDED.value_min),
+            value_max = GREATEST(t.value_max, EXCLUDED.value_max),
+            value_first = COALESCE(t.value_first, EXCLUDED.value_first),
+            value_last = COALESCE(EXCLUDED.value_last, t.value_last),
+            value_text = COALESCE(EXCLUDED.value_text, t.value_text),
+            unit = COALESCE(EXCLUDED.unit, t.unit)
+        `, ['series_key', 'scope', 'source', 'bucket_ts', 'n', 'n_num', 'value_sum', 'covered_s', 'res_min', 'value_avg',
+          'value_min', 'value_max', 'value_first', 'value_last', 'value_text', 'unit'].map(col));
+        // Minuten hinter dem Zeiger der Datenstufen (Pakete nach einem Datenbank-Ausfall): Viertelstunde neu verdichten.
+        await markTierDirty(client, minutes.map((m) => ({ ts: m.bucket_ts })));
+      }
+      await insertEnergySlots(client, buildMaterializedEnergySlotWrites(rows, () => true));
+      let packed = 0;
+      if (pack?.length) {
+        // Schon als Einzelzeile gespeichert (Teil der Viertelstunde lief noch den alten Weg): nicht noch einmal ins Paket.
+        const t0 = Math.min(...pack.map((row) => new Date(row.ts).getTime()));
+        const t1 = Math.max(...pack.map((row) => new Date(row.ts).getTime()));
+        const dup = await client.query(`SELECT series_key, ts_utc FROM timeseries_samples
+          WHERE scope = 'live' AND source = 'local_poll' AND ts_utc >= $1 AND ts_utc <= $2
+            AND resolution_seconds < 900`, [new Date(t0).toISOString(), new Date(t1).toISOString()]);
+        if (dup.rows?.length) {
+          const seen = new Set(dup.rows.map((r) => `${r.series_key}|${new Date(r.ts_utc).getTime()}`));
+          pack = pack.filter((row) => !seen.has(`${row.seriesKey}|${new Date(row.ts).getTime()}`));
+        }
+      }
+      if (pack?.length) {
+        const times = pack.map((row) => new Date(row.ts).getTime());
+        const first = Math.min(...times);
+        await client.query(`INSERT INTO telemetry_raw_packs (bucket_start, first_ts, last_ts, rows, format, data)
+          VALUES (date_bin(interval '15 minutes', $1::timestamptz, TIMESTAMPTZ '2000-01-01 00:00:00+00'), $1, $2, $3, $4, $5)`,
+        [new Date(first).toISOString(), new Date(Math.max(...times)).toISOString(), pack.length, PACK_FORMAT, packRows(pack)]);
+        packed = pack.length;
+        if (Date.now() - liveCleanupAt > 3_600_000) {
+          liveCleanupAt = Date.now();
+          await client.query(`DELETE FROM telemetry_raw_packs WHERE bucket_start < now() - interval '${PACK_KEEP_DAYS} days'`);
+          await client.query(`DELETE FROM telemetry_live_batches WHERE written_at < now() - interval '${BATCH_KEEP_DAYS} days'`);
+        }
+      }
+      await client.query('COMMIT');
+      for (const m of minutes) knownSeriesKeys.add(m.series_key);
+      noteHistoryWrite(rows);
+      return { written: true, minutes: minutes.length, packRows: packed };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
       client.release();
@@ -1087,7 +1249,8 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
 
   async function getTelemetryBounds() {
     const result = await pool.query(`
-      SELECT MIN(ts_utc) AS earliest, MAX(ts_utc) AS latest
+      SELECT LEAST(MIN(ts_utc), ${liveMinuteBoundSql('MIN')}) AS earliest,
+             GREATEST(MAX(ts_utc), ${liveMinuteBoundSql('MAX')}) AS latest
       FROM timeseries_samples
       WHERE series_key NOT LIKE 'price_%'
     `);
@@ -1182,8 +1345,8 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     params.push(...energySeries);
 
     const result = await pool.query(`
-      SELECT series_key, scope, ts_utc, resolution_seconds, value_num, meta_json
-      FROM timeseries_samples
+      SELECT series_key, scope, ts_utc, weight_s AS resolution_seconds, value_num, meta_json
+      FROM ${fineFrom()}
       WHERE series_key IN (${seriesPlaceholders})
         AND value_num IS NOT NULL
         AND ts_utc >= $1 AND ts_utc < $2
@@ -1369,7 +1532,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   async function listSeriesSamples({ seriesKey, scope = null, start = null, end = null, limit = 500000 } = {}) {
     const result = await pool.query(`
       SELECT ts_utc, source, resolution_seconds, value_num
-      FROM timeseries_samples
+      FROM ${fineFrom()}
       WHERE series_key = $1
         AND ($2::text IS NULL OR scope = $2)
         AND ($3::timestamptz IS NULL OR ts_utc >= $3)
@@ -1793,11 +1956,11 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       WITH raw AS (
         SELECT series_key,
                ${bucketExpr('ts_utc')} AS bucket_ts,
-               SUM(value_num * COALESCE(resolution_seconds, 0)) AS energy,
-               AVG(value_num) AS mean_value,
+               SUM(value_num * COALESCE(weight_s, 0)) AS energy,
+               SUM(sample_sum) / NULLIF(SUM(sample_n), 0) AS mean_value,
                MAX(unit) AS unit${tier ? `,
-               SUM(GREATEST(resolution_seconds, 1)) FILTER (WHERE value_num IS NOT NULL AND quality <> 'invalid') AS covered` : ''}
-        FROM timeseries_samples
+               SUM(GREATEST(weight_s, 1)) FILTER (WHERE value_num IS NOT NULL AND quality <> 'invalid') AS covered` : ''}
+        FROM ${fineFrom()}
         WHERE series_key IN (${placeholders})
           AND ts_utc >= $${keys.length + 1} AND ts_utc < $${keys.length + 2}
           AND COALESCE(resolution_seconds, 0) < 900
@@ -1891,9 +2054,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       const { rows } = await pool.query(`
         SELECT series_key,
                date_bin(make_interval(secs => $2), ts_utc, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket_ts,
-               AVG(value_num) AS value,
+               SUM(sample_sum) / NULLIF(SUM(sample_n), 0) AS value,
                MAX(unit) AS unit
-        FROM timeseries_samples
+        FROM ${fineFrom()}
         WHERE series_key = ANY($1)
           AND ts_utc >= $3 AND ts_utc < $4
           AND resolution_seconds <= $5
@@ -1957,7 +2120,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           FROM (
             SELECT series_key, ts_utc, resolution_seconds, value_num, unit,
                    date_bin(make_interval(secs => $${n + 4}), ts_utc, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket_ts
-            FROM timeseries_samples
+            FROM ${fineFrom()}
             WHERE series_key IN (${placeholders})
               AND ts_utc >= $${n + 1} AND ts_utc < $${n + 2}
               AND resolution_seconds <= $${n + 3}
@@ -1982,7 +2145,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     }
     const result = await pool.query(`
       SELECT series_key, ts_utc, resolution_seconds, value_num, unit
-      FROM timeseries_samples
+      FROM ${fineFrom()}
       WHERE series_key IN (${placeholders})
         AND ts_utc >= $${keys.length + 1} AND ts_utc < $${keys.length + 2}
         AND resolution_seconds <= $${keys.length + 3}
@@ -2174,7 +2337,14 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   async function getRecentPvPeakW({ days = 14, percentile = 0.95, minDays = 5 } = {}) {
     const d = Number.isFinite(days) && days > 0 ? Math.floor(days) : 14;
     const p = Number.isFinite(percentile) && percentile > 0 && percentile <= 1 ? percentile : 0.95;
-    const { rows } = await pool.query(RECENT_PV_PEAK_SQL, [d, p]);
+    let rows;
+    if (isLiveTablesReady()) {
+      const packed = await loadPackedColumns(pool, new Date(Date.now() - d * 86_400_000).toISOString(), new Date(Date.now() + 60_000).toISOString(), ['pv_total_w']);
+      const quarters = [...new Set(packed.ts.map((t) => quarterStart(t * 1000)))].map((ms) => new Date(ms).toISOString());
+      ({ rows } = await pool.query(recentPvPeakSql({ withPacks: true }), [d, p, packed.ts, packed.values, quarters]));
+    } else {
+      ({ rows } = await pool.query(recentPvPeakSql(), [d, p]));
+    }
     const r = rows[0] || {};
     const dayCount = Number(r.day_count || 0);
     if (dayCount < minDays || r.peak == null) return { peakW: null, dayCount };
@@ -2222,6 +2392,8 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       return Number(r.rows[0].count);
     },
     writeSamples,
+    writeLiveBatch,
+    refreshLiveTables,
     writeControlEvent,
     writeControlEvents,
     // Plan 08-09 Task 1+2: durable audit mirror + manual_override persistence.
@@ -2315,7 +2487,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       return (await this.listSolarMarketValuesForYear({ year })).hasComplete === true;
     },
     async getStatus() {
-      const lastSample = (await pool.query(`SELECT MAX(ts_utc) AS value FROM timeseries_samples`)).rows[0]?.value;
+      // Seit den Minutenwerten (services/live-minutes.js) stehen die eigenen Live-Werte in der Minutenstufe.
+      const lastSample = (await pool.query(`SELECT GREATEST((SELECT MAX(ts_utc) FROM timeseries_samples),
+        ${liveMinuteBoundSql('MAX')}) AS value`)).rows[0]?.value;
       const lastEvent = (await pool.query(`SELECT MAX(ts_utc) AS value FROM control_events`)).rows[0]?.value;
       // Zeilenzahlen nur geschaetzt: COUNT(*) kostete auf prod 2,8 s (81 Mio.
       // Zeilen) und wird von niemandem gelesen.

@@ -39,7 +39,8 @@
 // Leerlauf bei ruhendem Akku und das Wandeln von PV-Strom ins Haus nicht —
 // die stecken nur im Wandlerverlust gesamt (converter_loss_wh, alle Proben).
 
-import { EFFICIENCY_SAMPLES_CTE, EFFICIENCY_SERIES_KEYS, localDateString } from './daily.js';
+import { EFFICIENCY_SAMPLES_CTE, EFFICIENCY_SERIES_KEYS, localDateString, packedColumnsForDay } from './daily.js';
+import { liveMinuteBoundSql } from '../live-minutes.js';
 
 // Unter dieser Akku-Leistung gilt der Akku als ruhend (Regelrauschen, Halten
 // am Mindest-SoC): sonst zählte der Leerlauf des Wechselrichters stundenlang
@@ -136,11 +137,14 @@ FROM storage_efficiency_daily
 WHERE day >= $1::date AND day < $2::date
 ORDER BY day`;
 
-const FIRST_RAW_DAY_SQL = `
-SELECT to_char(min(ts_utc) AT TIME ZONE $1::text, 'YYYY-MM-DD') AS first_day
-FROM timeseries_samples
-WHERE series_key = 'battery_power_w' AND scope = 'live'
-  AND ts_utc > now() - interval '400 days'`;
+function firstRawDaySql() {
+  // Seit den Minutenwerten (services/live-minutes.js) stehen die eigenen Live-Werte auch in der Minutenstufe.
+  return `
+SELECT to_char(LEAST(
+  (SELECT min(ts_utc) FROM timeseries_samples
+    WHERE series_key = 'battery_power_w' AND scope = 'live' AND ts_utc > now() - interval '400 days'),
+  ${liveMinuteBoundSql('MIN', 'battery_power_w')}) AT TIME ZONE $1::text, 'YYYY-MM-DD') AS first_day`;
+}
 
 export const MISSING_STORAGE_DAYS_SQL = `
 SELECT to_char(d, 'YYYY-MM-DD') AS day
@@ -351,8 +355,10 @@ export function createStorageEfficiencyDaily({ getDb, getCfg, pushLog, maxBackfi
   const log = (event, data) => { if (typeof pushLog === 'function') pushLog(event, data); };
 
   async function computeDay(db, day) {
+    const packed = await packedColumnsForDay(db, day, STORAGE_SERIES_KEYS, timeZone());
     const res = await db.query(STORAGE_EFFICIENCY_SQL, [
       day, timeZone(), STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS,
+      packed.keys, packed.ts, packed.values, packed.stale,
     ]);
     const r = res.rows?.[0] || {};
     // Auch ein Tag ohne Proben bekommt eine Zeile (0) — daran erkennt der Job
@@ -386,7 +392,7 @@ export function createStorageEfficiencyDaily({ getDb, getCfg, pushLog, maxBackfi
         finalizedDay = yesterday;
       }
       if (!firstRawDay) {
-        const first = await db.query(FIRST_RAW_DAY_SQL, [tz]);
+        const first = await db.query(firstRawDaySql(), [tz]);
         firstRawDay = first.rows?.[0]?.first_day || null;
       }
       if (firstRawDay && firstRawDay < yesterday) {

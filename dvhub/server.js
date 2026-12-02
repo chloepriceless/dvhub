@@ -915,6 +915,11 @@ async function createTelemetryStoreIfEnabled() {
     const store = createTelemetryStorePg(pool, {
       rawRetentionDays: Number(cfg.telemetry.rawRetentionDays || 45)
     });
+    // Minutenwerte (services/live-minutes.js): erst wenn ihre Tabellen da sind, lesen alle sie mit.
+    await store.refreshLiveTables({ force: true });
+    // Auch Prozesse, die nur lesen (Web-Prozess): fehlen die Tabellen beim Start, alle 10 Minuten neu prüfen.
+    const liveTablesTimer = setInterval(() => { store.refreshLiveTables().catch(() => {}); }, 600_000);
+    liveTablesTimer.unref?.();
     state.telemetry.enabled = true;
     state.telemetry.dbPath = `postgresql://${dbConfig.host || 'localhost'}:${dbConfig.port || 5432}/${dbConfig.name || 'dvhub'}`;
     state.telemetry.ok = true;
@@ -1277,11 +1282,11 @@ async function telemetrySafeWrite(action, { updateRollup = false, updateCleanup 
 }
 
 /** Ein Paket speichern. false = nicht gespeichert, der Puffer versucht es später noch einmal. */
-async function writeTelemetryBatch(rows) {
+async function writeTelemetryBatch(rows, opts) {
   let done = false;
   await telemetrySafeWrite(async () => {
     try {
-      const result = await telemetryStore.writeSamples(rows);
+      const result = await (opts ? telemetryStore.writeSamples(rows, opts) : telemetryStore.writeSamples(rows));
       done = true;
       return result;
     } catch (error) {
@@ -2793,7 +2798,10 @@ const telemetryReady = (async () => {
     // telemetry.writeBatchSec = 0 schreibt wie früher sofort.
     batchMs: telemetryBatchMs(),
     buildSamples: (snapshot) => buildLiveTelemetrySamples(snapshot),
-    writeSamples: (rows) => writeTelemetryBatch(rows)
+    // Eigene 5-s-Werte als Minutenwerte und 15-min-Pakete (services/live-minutes.js); telemetry.liveMinutes = false
+    // schreibt sie wie früher einzeln. Nur mit dem PostgreSQL-Store (der SQLite-Store kennt den Weg nicht).
+    liveMinutes: cfg.telemetry?.liveMinutes !== false && typeof telemetryStore.writeLiveBatch === 'function',
+    writeSamples: (rows, opts) => writeTelemetryBatch(rows, opts)
   }) : null;
   // MQTT-Kacheln und TeslaMate in dasselbe Paket (family-tiles.js, teslamate.js).
   if (liveTelemetryBuffer) ctx.enqueueTelemetry = (rows) => liveTelemetryBuffer.enqueue(rows);

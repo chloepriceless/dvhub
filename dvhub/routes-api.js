@@ -138,6 +138,7 @@ import parquet from '@dsnp/parquetjs';
 import { notHaltSuspendedLabels } from './services/emergency-stop/policy.js';
 import { peakBillingReport } from './services/peak-shaving/index.js';
 import { buildPriceOutlookPayload, publicPriceTail, outlookContiguousEndMs, realPriceCoverage, MIN_REAL_AHEAD_MS } from './services/optimizer/price-outlook.js';
+import { fineFrom } from './services/live-minutes.js';
 
 // Plan 09.2-08 (D-13/D-24 revised): single module-scope schema instance for the
 // streaming Parquet export. Schema is locked to four columns: ts_utc UTF8,
@@ -7851,7 +7852,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);
@@ -7958,7 +7959,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);
@@ -8129,7 +8130,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);

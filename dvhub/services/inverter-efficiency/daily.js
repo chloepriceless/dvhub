@@ -27,6 +27,7 @@
 // berechnete Tage bleiben, wie sie sind; neu gerechnet werden heute und gestern.
 
 import { getPowerLimits } from '../power-limits.js';
+import { finePlusPackedSql, liveMinuteBoundSql, loadPackedColumns } from '../live-minutes.js';
 
 export const EFFICIENCY_SERIES_KEYS = Object.freeze([
   'battery_power_w',
@@ -100,7 +101,8 @@ export const EFFICIENCY_SAMPLES_CTE = `p AS (
     max(value_num) FILTER (WHERE series_key = 'pv_total_w') AS ptot,
     -- meta_json ist je nach Installation TEXT oder JSONB (jsonb-Text: "stale": true).
     bool_or(coalesce(meta_json::text, '') ~ '"stale"\\s*:\\s*true') AS stale
-  FROM timeseries_samples
+  -- Einzelwerte: Zeilen und, seit den Minutenwerten (services/live-minutes.js), die Pakete ($6–$9, loadPackedColumns).
+  FROM ${finePlusPackedSql(6)} AS timeseries_samples
   WHERE scope = 'live'
     AND ts_utc >= ($1::date::timestamp AT TIME ZONE $2::text)
     AND ts_utc < (($1::date + 1)::timestamp AT TIME ZONE $2::text)
@@ -172,11 +174,15 @@ ON CONFLICT (day, bucket) DO UPDATE SET
   computed_at = now()`;
 
 // Erster Tag mit Rohdaten, begrenzt auf gut ein Jahr Rückblick.
-export const FIRST_RAW_DAY_SQL = `
-SELECT to_char(min(ts_utc) AT TIME ZONE $1::text, 'YYYY-MM-DD') AS first_day
-FROM timeseries_samples
-WHERE series_key = 'battery_power_w' AND scope = 'live'
-  AND ts_utc > now() - interval '400 days'`;
+export function firstRawDaySql() {
+  // Seit den Minutenwerten (services/live-minutes.js) stehen die eigenen Live-Werte auch in der Minutenstufe.
+  return `
+SELECT to_char(LEAST(
+  (SELECT min(ts_utc) FROM timeseries_samples
+    WHERE series_key = 'battery_power_w' AND scope = 'live' AND ts_utc > now() - interval '400 days'),
+  ${liveMinuteBoundSql('MIN', 'battery_power_w')}) AT TIME ZONE $1::text, 'YYYY-MM-DD') AS first_day`;
+}
+export const FIRST_RAW_DAY_SQL = firstRawDaySql();
 
 // Noch nicht berechnete Tage zwischen erstem Rohdatentag und gestern, neueste zuerst.
 export const MISSING_DAYS_SQL = `
@@ -239,6 +245,20 @@ export function summarizeEfficiencyRows(rows) {
   return out;
 }
 
+/**
+ * Einzelwerte genau eines Kalendertags (in der Zeitzone) aus den 15-min-Paketen. Die Grenzen rechnet die Datenbank wie
+ * die Auswertung selbst; ohne Pakete-Tabelle oder Antwort: leer.
+ */
+export async function packedColumnsForDay(db, day, seriesKeys, timeZone = 'Europe/Berlin') {
+  const r = (await db.query(`SELECT ($1::date::timestamp AT TIME ZONE $2::text) AS a,
+    (($1::date + 1)::timestamp AT TIME ZONE $2::text) AS b`, [day, timeZone])).rows?.[0];
+  const iso = (v) => (v instanceof Date ? v.toISOString() : (v ? new Date(v).toISOString() : null));
+  const a = iso(r?.a);
+  const b = iso(r?.b);
+  if (!a || !b || a === 'Invalid Date' || b === 'Invalid Date') return { keys: [], ts: [], values: [], stale: [] };
+  return loadPackedColumns(db, a, b, seriesKeys);
+}
+
 export function createInverterEfficiencyDaily({ getDb, getCfg, pushLog, maxBackfillDays = 31 } = {}) {
   let running = false;
   let firstRawDay = null;
@@ -250,8 +270,10 @@ export function createInverterEfficiencyDaily({ getDb, getCfg, pushLog, maxBackf
   async function computeDay(db, day) {
     const cfg = getCfg?.() || {};
     const pnom = nominalInverterPowerW(cfg);
+    const packed = await packedColumnsForDay(db, day, EFFICIENCY_SERIES_KEYS, timeZone());
     const res = await db.query(DAILY_EFFICIENCY_SQL, [
       day, timeZone(), EFFICIENCY_SERIES_KEYS, pnom, EFFICIENCY_BIN_EDGES,
+      packed.keys, packed.ts, packed.values, packed.stale,
     ]);
     const byBin = new Map((res.rows || []).map((r) => [Number(r.bin), r]));
     const buckets = Object.fromEntries(Object.keys(EFFICIENCY_BUCKETS).map((k) => [k, { ac: 0, dc: 0, seconds: 0, samples: 0 }]));
@@ -290,7 +312,7 @@ export function createInverterEfficiencyDaily({ getDb, getCfg, pushLog, maxBackf
         finalizedDay = yesterday;
       }
       if (!firstRawDay) {
-        const first = await db.query(FIRST_RAW_DAY_SQL, [tz]);
+        const first = await db.query(firstRawDaySql(), [tz]);
         firstRawDay = first.rows?.[0]?.first_day || null;
       }
       if (firstRawDay && firstRawDay < yesterday) {

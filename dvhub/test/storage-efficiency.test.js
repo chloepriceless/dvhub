@@ -183,7 +183,7 @@ test('Tagesjob: rechnet heute, Vortag einmal, dann fehlende Tage; schreibt jede 
   const res = await job.runOnce({ now: new Date('2026-11-23T10:00:00Z') });
   assert.deepEqual(res.computed, ['2026-11-23', '2026-11-22', '2026-11-20']);
   const dayQuery = db.calls.find((c) => c.sql === STORAGE_EFFICIENCY_SQL);
-  assert.deepEqual(dayQuery.params, ['2026-11-23', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS]);
+  assert.deepEqual(dayQuery.params, ['2026-11-23', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS, [], [], [], []]);
   assert.ok(STORAGE_SERIES_KEYS.includes('pv_total_w'), 'PV gesamt für die zweite AC-PV-Position');
   const upserts = db.calls.filter((c) => c.sql === UPSERT_STORAGE_SQL).map((c) => c.params);
   assert.equal(upserts.length, 3);
@@ -265,7 +265,7 @@ test('SQL: Laden aus dem Netz, DC-PV, Entladen (auch neben PV), Ruhe und Lücken
     await seedWindow(client, '2026-10-20T05:00:00Z', { ...base, battery_power_w: 5000, load_power_w: 0, grid_import_w: 5500 }, { stepS: 120 });
     // Am Vortag (Berlin) — gehört nicht zum Tag.
     await seedWindow(client, '2026-10-19T21:00:00Z', { ...base, battery_power_w: -3000, load_power_w: 2700, battery_soc_pct: 90 });
-    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS]);
+    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS, [], [], [], []]);
     const r = rows[0];
     close(r.seconds, 3000, 'Sekunden (5 × 600)');
     assert.equal(Number(r.samples), 600);
@@ -316,7 +316,7 @@ for (const metaType of ['text', 'jsonb']) test(`SQL (Codex 34516a12, meta_json $
     // Ladestand fehlt zeitweise (Codex 700aef31): −1000 W, Last 920 W. Zählt für die Wandlung,
     // nicht für den Akku-Wirkungsgrad (DC), weil ΔSoC dafür fehlt.
     await seedWindow(client, '2026-10-20T03:00:00Z', { ...base, battery_power_w: -1000, load_power_w: 920, pv_total_w: 0 }, { metaType });
-    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS]);
+    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS, [], [], [], []]);
     const r = rows[0];
     close(r.discharge_dc_wh, (2000 + 1000) / 6, 'entladen: frisches Fenster + Fenster ohne Ladestand');
     close(r.ac_out_wh, (1840 + 920) / 6, 'AC raus ohne AC-PV der zweiten Position');
@@ -337,7 +337,7 @@ test('SQL: zweite GX — die gemessene Last der Haupt-GX zählt (wie daily.js)',
     await client.query('CREATE TEMP TABLE timeseries_samples (series_key text, scope text, ts_utc timestamptz, value_num double precision, meta_json text)');
     // Haupt-Akku −2000 W, Haupt-GX misst 1840 W; load_power_w ist um Akku 2 korrigiert (0).
     await seedWindow(client, '2026-10-20T00:00:00Z', { ...base, battery_power_w: -2000, load_power_w: 0, load_measured_w: 1840, second_battery_charge_w: 2500, second_battery_discharge_w: 0 });
-    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS]);
+    const { rows } = await client.query(STORAGE_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', STORAGE_SERIES_KEYS, STORAGE_MIN_BATTERY_W, STORAGE_MAX_GAP_SECONDS, [], [], [], []]);
     close(rows[0].ac_out_wh, 1840 / 6, 'AC raus');
     close(rows[0].discharge_dc_wh, 2000 / 6, 'entladen');
   } finally {

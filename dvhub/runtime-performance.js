@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { isMinuteRow, minuteStart, quarterStart } from './services/live-minutes.js';
 import { pickMonoNow } from './services/mono-clock.js';
 
 function toIso(value) {
@@ -69,6 +72,9 @@ export function createTelemetryWriteBuffer({
   batchMs = 0,
   maxQueuedRows = 20000,
   retryMs = 30_000,
+  // Eigene 5-s-Live-Werte als Minutenwerte und 15-min-Pakete (services/live-minutes.js): Die laufende Minute bleibt im
+  // RAM, die 5-s-Werte einer Viertelstunde gehen erst nach ihrem Ende als Paket mit. Nur mit Sammeln (batchMs > 0).
+  liveMinutes = false,
   now: nowArg = null,
   monoNow: monoNowArg = null,
   buildSamples,
@@ -86,7 +92,8 @@ export function createTelemetryWriteBuffer({
   let roundingCarryS = 0;
 
   function writeQueued(force) {
-    if (!queue.length) return;
+    // Ohne neue Werte nur noch ein fälliges Paket schreiben (Abfrage steht still), beim Beenden auch das angefangene.
+    if (!queue.length && !(packQueue.length && (force || packDue()))) return;
     const t = Number(mono());
     // Neue Viertelstunde (Systemzeit): die vorige sofort vollständig speichern. Sonst läse jemand kurz danach eine
     // halbe Viertelstunde (Prognose, Peak Shaving, Historie).
@@ -95,14 +102,41 @@ export function createTelemetryWriteBuffer({
     lastQuarter = quarter;
     if (!force && !quarterDone && batchMs > 0 && lastWriteAt != null && (t - lastWriteAt) < batchMs) return;
     if (lastWriteAt == null && !force && batchMs > 0) { lastWriteAt = t; return; }
-    writeNow(t);
+    writeNow(t, force);
   }
 
-  function writeNow(t = Number(mono())) {
-    const rows = queue;
-    queue = [];
+  // 5-s-Live-Werte, deren Viertelstunde noch nicht als Paket gespeichert ist (nur mit liveMinutes).
+  let packQueue = [];
+  const live = liveMinutes && batchMs > 0;
+  const packDue = () => packQueue.some((row) => new Date(row.ts).getTime() < quarterStart(Number(now())));
+
+  function writeNow(t = Number(mono()), force = false) {
+    let rows = queue;
+    let pack = null;
+    if (live) {
+      // Ohne force: die laufende Minute und die laufende Viertelstunde bleiben im RAM.
+      const wallNow = Number(now());
+      const minuteCut = force ? Infinity : minuteStart(wallNow);
+      const quarterCut = force ? Infinity : quarterStart(wallNow);
+      // Zeitstempel weit nach „jetzt“ (Uhr gesprungen): sofort schreiben, sonst blieben sie unbegrenzt im RAM.
+      const future = wallNow + 120_000;
+      const msOf = (row) => new Date(row.ts).getTime();
+      const waits = (row, cut) => { const ms = msOf(row); return ms >= cut && ms < future; };
+      const keep = [];
+      rows = [];
+      for (const row of queue) (isMinuteRow(row) && waits(row, minuteCut) ? keep : rows).push(row);
+      for (const row of rows) if (isMinuteRow(row)) packQueue.push(row);
+      const due = packQueue.filter((row) => !waits(row, quarterCut));
+      if (due.length) {
+        pack = due;
+        packQueue = packQueue.filter((row) => waits(row, quarterCut));
+      }
+      queue = keep;
+    } else {
+      queue = [];
+    }
     lastWriteAt = t;
-    if (rows.length) run(rows);
+    if (rows.length || pack) run(rows, pack);
   }
 
   // Puffer voll: sofort schreiben statt verwerfen. Nur wenn schon zwei Pakete hängen (Datenbank antwortet nicht),
@@ -122,8 +156,13 @@ export function createTelemetryWriteBuffer({
   }
 
   /** @returns {Promise<boolean>} false = nicht gespeichert (Fehler oder writeSamples liefert false) */
-  async function attempt(rows) {
-    try { return (await writeSamples(rows)) !== false; } catch { return false; }
+  async function attempt(job) {
+    try {
+      // Dasselbe opts-Objekt bei jeder Wiederholung: Der Store merkt sich darin den Weg (opts.path).
+      if (live && !job.opts) job.opts = { batchId: job.id, pack: job.pack };
+      const result = live ? writeSamples(job.rows, job.opts) : writeSamples(job.rows);
+      return (await result) !== false;
+    } catch { return false; }
   }
 
   // Nicht gespeicherte Pakete bleiben unverändert im RAM und kommen später noch einmal (mit 5-min-Paketen fehlten
@@ -133,18 +172,39 @@ export function createTelemetryWriteBuffer({
   // Versuch (nr), nicht danach, welcher zuerst scheitert: Schreibvorgänge können sich überlappen.
   let failed = [];
   let lastNr = 0;
+  // Kennung je Paket, über Neustarts eindeutig: Wiederholungen nutzen dieselbe (kein doppeltes Zählen).
+  const bootId = randomUUID();
   let lastRetryAt = null;
   let retrying = false;
+  // Pakete zählen nicht: Sie sind dieselben 5-s-Werte wie die Minutenwerte daneben, die Grenze gilt für die Zeit.
   const failedRows = () => failed.reduce((n, job) => n + job.rows.length, 0);
 
-  function run(rows) {
-    const job = { nr: lastNr += 1, rows };
-    track(attempt(rows).then((ok) => {
-      if (ok) return;
-      if (!failed.length) lastRetryAt = Number(mono());
-      failed.push(job);
-      failed.sort((a, b) => a.nr - b.nr);
-      while (failed.length > 1 && failedRows() > maxQueuedRows) failed.shift();
+  function keepFailed(job) {
+    if (!failed.length) lastRetryAt = Number(mono());
+    failed.push(job);
+    failed.sort((a, b) => a.nr - b.nr);
+    while (failed.length > 1 && failedRows() > maxQueuedRows) failed.shift();
+  }
+
+  // Minutenwerte (liveMinutes): streng der Reihe nach speichern. Eine Minute kann in zwei Paketen stehen (Beenden,
+  // voller Puffer); erster und letzter Wert stimmen nur, wenn das ältere zuerst ankommt. Solange ein älteres Paket
+  // nicht gespeichert ist, wartet jedes neuere dahinter (retryAll schreibt sie in Reihenfolge).
+  let chain = Promise.resolve();
+
+  function run(rows, pack = null) {
+    lastNr += 1;
+    const job = { nr: lastNr, id: `${bootId}-${lastNr}`, rows, pack };
+    if (live) {
+      const step = chain.then(async () => {
+        if (failed.length) { keepFailed(job); return; }
+        if (!(await attempt(job))) keepFailed(job);
+      });
+      chain = step;
+      track(step);
+      return;
+    }
+    track(attempt(job).then((ok) => {
+      if (!ok) keepFailed(job);
     }));
   }
 
@@ -154,7 +214,7 @@ export function createTelemetryWriteBuffer({
       while (failed.length) {
         const job = failed[0];
         lastRetryAt = Number(mono());
-        if (!(await attempt(job.rows))) return;
+        if (!(await attempt(job))) return;
         failed = failed.filter((other) => other !== job);
       }
     } finally {
@@ -243,7 +303,7 @@ export function createTelemetryWriteBuffer({
       while (pendingWrites.size) await Promise.all([...pendingWrites]);
     },
     hasPending() {
-      return Boolean(pendingSnapshot) || queue.length > 0 || failed.length > 0;
+      return Boolean(pendingSnapshot) || queue.length > 0 || packQueue.length > 0 || failed.length > 0;
     },
     queuedRows: () => queue.length,
     /** Zeilen, die nach einem Fehler auf den nächsten Versuch warten. */

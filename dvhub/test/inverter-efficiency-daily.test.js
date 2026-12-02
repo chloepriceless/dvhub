@@ -106,7 +106,10 @@ test('computeDay schreibt alle Bins und Grund-/Volllast als deren Summe', async 
     getCfg: () => ({ timeZone: 'Europe/Berlin', optimizer: { inverterMaxPowerW: 24000 } }),
   });
   await job.computeDay(db, '2026-09-26');
-  assert.deepEqual(db.calls[0].params, ['2026-09-26', 'Europe/Berlin', EFFICIENCY_SERIES_KEYS, 24000, EFFICIENCY_BIN_EDGES]);
+  // Zuerst die Tagesgrenzen für die Pakete (services/live-minutes.js), dann die Auswertung mit ihren Spalten (hier leer).
+  assert.match(db.calls[0].sql, /AT TIME ZONE/);
+  assert.deepEqual(db.calls.find((c) => c.sql.includes('WITH p AS')).params,
+    ['2026-09-26', 'Europe/Berlin', EFFICIENCY_SERIES_KEYS, 24000, EFFICIENCY_BIN_EDGES, [], [], [], []]);
   const bins = db.calls.filter((c) => c.sql === UPSERT_BIN_SQL).map((c) => c.params);
   assert.equal(bins.length, EFFICIENCY_BIN_COUNT, 'jeder Bin bekommt eine Zeile, auch 0');
   assert.deepEqual(bins[3], ['2026-09-26', 3, 1000, 1100, 3000, 600, 24000]);

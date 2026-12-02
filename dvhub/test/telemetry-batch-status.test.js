@@ -47,13 +47,17 @@ test('server.js reiht Steuerbefehle als TELEMETRY_QUEUED ein und wartet beim Bee
 });
 
 test('server.js meldet dem Puffer, ob ein Paket gespeichert ist (Störung: false, ungültige Daten: erledigt)', async () => {
-  const body = src.match(/async function writeTelemetryBatch\(rows\) \{[\s\S]*?\n\}/)?.[0];
+  const body = src.match(/async function writeTelemetryBatch\(rows, opts\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(body);
-  assert.match(src, /writeSamples: \(rows\) => writeTelemetryBatch\(rows\)/);
+  assert.match(src, /writeSamples: \(rows, opts\) => writeTelemetryBatch\(rows, opts\)/);
   const mach = (store, safe) => new Function('telemetrySafeWrite', 'telemetryStore', 'isRetryableWriteError', `${body}; return writeTelemetryBatch;`)(
     safe || (async (action) => { try { return await action(); } catch { return null; } }), store, isRetryableWriteError);
   assert.equal(await mach({ writeSamples: async () => undefined })([]), true);
   assert.equal(await mach({ writeSamples: async () => { throw Object.assign(new Error('weg'), { code: '57P01' }); } })([]), false);
   assert.equal(await mach({ writeSamples: async () => { throw Object.assign(new Error('ungültig'), { code: '22P02' }); } })([]), true);
   assert.equal(await mach(null, async () => null)([]), false, 'kein Store (Start, Neuaufbau): später noch einmal');
+  // Minutenwerte-Weg: Kennung und Paket kommen beim Store an.
+  let got = null;
+  assert.equal(await mach({ writeSamples: async (rows, opts) => { got = opts; return { written: false }; } })([], { batchId: 'x-1', pack: null }), true);
+  assert.deepEqual(got, { batchId: 'x-1', pack: null });
 });
