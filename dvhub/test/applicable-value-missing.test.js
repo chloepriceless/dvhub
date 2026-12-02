@@ -58,7 +58,8 @@ test('eine echte 0 bleibt 0, ein bekannter Wert bleibt gleich', () => {
   assert.equal(null0.weightedApplicableValueCtKwh, 0);
   assert.equal(null0.status, 'ok');
   const r = summarizeWeightedApplicableValue({ pvPlants: [{ ...bekannt, kwp: 20 }], applicableValueSummary: bnetza() });
-  assert.deepEqual(r, { weightedApplicableValueCtKwh: 7.5, configuredPlantCount: 1, resolvedPlantCount: 1, status: 'ok', missingMonths: [] });
+  // M34 C5: plantRates je Anlage für die Null-Grenze je Anlage (E6).
+  assert.deepEqual(r, { weightedApplicableValueCtKwh: 7.5, configuredPlantCount: 1, resolvedPlantCount: 1, status: 'ok', missingMonths: [], plantRates: [{ awCtKwh: 7.5, weight: 20 }] });
 });
 
 test('Gründe: keine Anlage, keine Größe, noch keine BNetzA-Werte, AW von Hand', () => {
@@ -66,6 +67,9 @@ test('Gründe: keine Anlage, keine Größe, noch keine BNetzA-Werte, AW von Hand
     summarizeWeightedApplicableValue({ pvPlants, applicableValueSummary: summary, applicableValueOverrideCtKwh: override });
   assert.equal(status([]).status, 'commissioning_missing');
   assert.equal(status([{ commissionedAt: '2024-05-01', kwp: null }]).status, 'size_missing');
+  // M34 C5: Anlage mit Größe, aber ohne Inbetriebnahme → der Grund ist die fehlende Inbetriebnahme.
+  assert.equal(status([{ kwp: 24.2 }]).status, 'commissioning_missing');
+  assert.equal(status([{ kwp: 24.2, commissionedAt: '' }, bekannt]).status, 'commissioning_missing');
   assert.equal(status([bekannt], { updatedAt: null, applicableValueCtKwhByMonth: {}, getApplicableValueCtKwh: () => null }).status, 'aw_data_missing');
   assert.equal(status([bekannt], null).status, 'aw_data_missing');
   const hand = status([fehlt], bnetza(), 7.5);

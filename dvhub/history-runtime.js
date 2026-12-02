@@ -35,6 +35,7 @@ import { controlPlantsKwp, premiumKwpOf, premiumPlantsKwp, visiblePlants } from 
 // geometry) replaces the crude static monthly-distribution estimate.
 import { readCachedPvgisMonthly } from './pvgis-expected-production.js';
 import { localParts as fastLocalParts } from './tz-fast.js';
+import { computeMarketPremium, mergeMarketValueSummaries } from './services/market-premium.js';
 
 const PVGIS_EXPECTED_CACHE_PATH = path.join(
   process.env.DV_DATA_DIR || '.',
@@ -999,7 +1000,8 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
     configuredPlantCount: plants.length,
     resolvedPlantCount,
     status,
-    missingMonths
+    missingMonths,
+    plantRates: []
   });
   const overrideValue = Number(applicableValueOverrideCtKwh);
   if (Number.isFinite(overrideValue) && overrideValue > 0) {
@@ -1008,7 +1010,8 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
       configuredPlantCount: plants.length,
       resolvedPlantCount: plants.length,
       status: 'override',
-      missingMonths: []
+      missingMonths: [],
+      plantRates: [{ awCtKwh: overrideValue, weight: 1 }]
     };
   }
   const applicableValueCtKwhByMonth = applicableValueSummary?.applicableValueCtKwhByMonth || {};
@@ -1021,11 +1024,19 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
   let weightedApplicableValueCt = 0;
   let resolvedPlantCount = 0;
   const missingMonths = new Set();
+  const plantRates = [];
+  let commissioningMissing = false;
 
   for (const plant of plants) {
     const kwp = Number(premiumKwpOf(plant));
     const commissionedAt = typeof plant?.commissionedAt === 'string' ? plant.commissionedAt : '';
     if (!Number.isFinite(kwp) || kwp <= 0) continue;
+    // Ohne Inbetriebnahme gibt es keinen AW: den Grund nennen, nicht „Monat fehlt“ (M34).
+    if (!/^\d{4}-\d{2}/.test(commissionedAt)) {
+      totalKwp += kwp;
+      commissioningMissing = true;
+      continue;
+    }
     // Fehlt der Monat, kommt null: Number(null) wäre ein AW von 0 ct.
     const applicableValueCtKwh = finiteOrNull(applicableValueLookup({
       commissionedAt,
@@ -1037,10 +1048,12 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
       continue;
     }
     weightedApplicableValueCt += kwp * applicableValueCtKwh;
+    plantRates.push({ awCtKwh: applicableValueCtKwh, weight: kwp });
     resolvedPlantCount += 1;
   }
 
   if (totalKwp <= 0) return unresolved('size_missing');
+  if (commissioningMissing) return unresolved('commissioning_missing', resolvedPlantCount);
   if (missingMonths.size > 0) {
     const hasData = applicableValueSummary?.updatedAt || Object.keys(applicableValueCtKwhByMonth).length > 0;
     return hasData
@@ -1053,7 +1066,8 @@ export function summarizeWeightedApplicableValue({ pvPlants, applicableValueSumm
     configuredPlantCount: plants.length,
     resolvedPlantCount,
     status: 'ok',
-    missingMonths: []
+    missingMonths: [],
+    plantRates
   };
 }
 
@@ -1199,6 +1213,94 @@ async function applyCurtailmentEstimate({ view, range, kpis, pricingConfig, curt
     }
   }
   return { ...kpis, expectedPvKwh, curtailedPvKwh: pvgisCurtailedPvKwh, curtailmentSource: 'pvgis' };
+}
+
+// ── Eine Marktprämie für alle Anzeigen (M34, C5) ────────────────────────────
+// Förderfähige kWh je Monat: Einspeisung in Viertelstunden ohne negativen Preis (wie bisher).
+function eligibleExportKwhByMonth(slots) {
+  const byMonth = new Map();
+  for (const slot of slots) {
+    const price = Number(slot?.marketPriceCtKwh);
+    if (slot?.marketPriceCtKwh == null || !Number.isFinite(price) || price < 0) continue;
+    const kwh = Number(slot?.exportKwh || 0);
+    if (!(kwh > 0)) continue;
+    const month = localMonthString(slot.ts);
+    byMonth.set(month, (byMonth.get(month) || 0) + kwh);
+  }
+  return byMonth;
+}
+
+function monthsOfRange(range) {
+  const out = [];
+  const startParts = parseDateOnly(range?.startDate || '');
+  const endParts = parseDateOnly(range?.endDateExclusive || '');
+  if (!startParts || !endParts) return out;
+  let y = startParts.year; let m = startParts.month;
+  // Ende exklusiv: ein Bereich bis 01.MM. enthält den Monat MM nicht.
+  const endKey = `${endParts.year}-${String(endParts.month).padStart(2, '0')}`;
+  const endInclusive = endParts.day > 1;
+  for (let guard = 0; guard < 1200; guard += 1) {
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    if (key > endKey || (key === endKey && !endInclusive)) break;
+    out.push(key);
+    m += 1; if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
+}
+
+/**
+ * Ergebnis der gemeinsamen Rechnung in kpis, meta und Zeilen schreiben. Ältere Felder behalten ihre
+ * Namen und 2 Stellen, damit App, Familienansicht und Portal ohne Änderung dieselben Zahlen zeigen.
+ */
+export function applyMarketPremiumResult({ view, kpis, meta, rows, slots, range, mode, applicableValue, marketValues }) {
+  if (view === 'day') return;
+  const byMonth = eligibleExportKwhByMonth(slots);
+  const displayMonths = view === 'all' ? [...byMonth.keys()].sort() : monthsOfRange(range);
+  const months = [...byMonth.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, eligibleKwh]) => ({ month, eligibleKwh }));
+  const result = computeMarketPremium({ mode, months, applicableValue, mv: marketValues, displayMonths });
+  Object.assign(kpis, {
+    marketPremium: result,
+    premiumEligibleExportKwh: result.eligibleKwh,
+    weightedApplicableValueCtKwh: result.applicableValueCtKwh == null ? null : round2(result.applicableValueCtKwh),
+    periodMarketValueCtKwh: result.marketValueCtKwh == null ? null : round2(result.marketValueCtKwh),
+    marketPremiumEur: result.premiumEur,
+    marketPremiumCtKwh: result.premiumCtKwh,
+    marketPremiumCtTotal: result.premiumEur == null ? 0 : round2(result.premiumEur * 100),
+    premiumValuedExportKwh: result.premiumEur == null ? 0 : result.eligibleKwh
+  });
+  if (view === 'year' || view === 'all') {
+    kpis.annualMarketValueCtKwh = kpis.periodMarketValueCtKwh;
+  }
+  meta.marketPremium = {
+    ...(meta.marketPremium || {}),
+    marketValueMode: result.mode,
+    source: result.marketValueKind,
+    displaySource: result.marketValueKind,
+    provisional: result.provisional,
+    runningMonths: result.runningMonths,
+    reason: result.reason,
+    unchecked: result.unchecked,
+    premiumEligibleExportKwh: result.eligibleKwh,
+    marketPremiumEur: result.premiumEur,
+    marketPremiumCtKwh: result.premiumCtKwh,
+    premiumCtKwhExact: result.premiumCtKwhExact,
+    weightedApplicableValueCtKwh: kpis.weightedApplicableValueCtKwh,
+    annualMarketValueCtKwh: kpis.periodMarketValueCtKwh
+  };
+  // Zeilen (und damit Diagramme): derselbe Satz je Zeile.
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const key = String(row?.key ?? row?.label ?? '');
+    let rowMonths;
+    if (/^\d{4}$/.test(key)) rowMonths = months.filter((m) => m.month.startsWith(`${key}-`));
+    else if (/^\d{4}-\d{2}$/.test(key)) rowMonths = [{ month: key, eligibleKwh: byMonth.get(key) || 0 }];
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(key)) rowMonths = [{ month: key.slice(0, 7), eligibleKwh: Number(row.premiumEligibleExportKwh || 0) }];
+    else continue;
+    const rowResult = computeMarketPremium({ mode, months: rowMonths, applicableValue, mv: marketValues, displayMonths: rowMonths.map((m) => m.month) });
+    row.marketPremiumEur = rowResult.premiumEur;
+    row.marketPremiumCtKwh = rowResult.premiumCtKwh;
+    row.marketPremiumCtTotal = rowResult.premiumEur == null ? 0 : round2(rowResult.premiumEur * 100);
+    row.premiumValuedExportKwh = rowResult.premiumEur == null ? 0 : rowResult.eligibleKwh;
+  }
 }
 
 function applyAnnualMarketPremium({ view, slots, kpis, meta, pricingConfig, applicableValueSummary }) {
@@ -1719,7 +1821,9 @@ export function createHistoryRuntime({
     // Anteil wird gezeigt; 'exclude' rechnet Ø, Vergleich und Formel ohne sie.
     // Wirkt nur auf das Abschließen der Summen, nicht auf die Ablage.
     estimated = 'include',
-    includeTariffScatter = false
+    includeTariffScatter = false,
+    // Marktwerte weiterer Jahre (Woche über Neujahr, „Alle“, E9). Ohne Lader nur das gewählte Jahr.
+    loadSolarMarketValues = null
   }) {
     const range = normalizeViewRange(view, date);
     const start = localDateTimeToUtcIso(range.startDate, 0, 0);
@@ -2832,6 +2936,29 @@ export function createHistoryRuntime({
       weightedApplicableValueCtKwh
     });
 
+    // Gemeinsame Marktprämie (M34, C5): ersetzt die Werte der beiden Funktionen oben für alle Anzeigen.
+    if (view !== 'day') {
+      const selectedYear = parseDateOnly(startOfYear(date))?.year;
+      const years = new Set([...eligibleExportKwhByMonth(slots).keys(), ...monthsOfRange(range)].map((m) => Number(m.slice(0, 4))));
+      const summaries = [{ ...(await Promise.resolve(solarMarketValueSummary).catch(() => null) || {}), year: selectedYear }];
+      for (const y of [...years].sort()) {
+        if (y === selectedYear || typeof loadSolarMarketValues !== 'function') continue;
+        try { summaries.push({ ...((await loadSolarMarketValues(y)) || {}), year: y }); } catch { /* Jahr ohne Werte */ }
+      }
+      const marketValues = mergeMarketValueSummaries(summaries);
+      applyMarketPremiumResult({
+        view,
+        kpis: periodPremiumApplied.kpis,
+        meta: periodPremiumApplied.meta,
+        rows: solarApplied.rows,
+        slots,
+        range,
+        mode: resolveMarketValueMode(pricingConfig),
+        applicableValue: weightedApplicableValue,
+        marketValues
+      });
+    }
+
     // DV-Recompute: dvRevenueEur wurde weiter oben mit der Slot-Summe
     // marketPremiumCtTotal berechnet, BEVOR applyAnnualMarketPremium die
     // Jahres-Fallback-Prämie hochzieht (für Monate ohne konfigurierten
@@ -2839,7 +2966,7 @@ export function createHistoryRuntime({
     // marketPremiumEur. Damit beide Spalten sich gegenseitig erklären,
     // recompute dvRevenueEur/-CtKwh/-Excess/-NetAdvantage hier mit dem
     // finalen marketPremiumEur.
-    if (view === 'week' || view === 'month' || view === 'year') {
+    if (view === 'week' || view === 'month' || view === 'year' || view === 'all') {
       const finalK = periodPremiumApplied.kpis;
       const finalMarketPremiumEur = Number(finalK.marketPremiumEur || 0);
       const dvExportKwh = Number(finalK.exportKwh || 0);
@@ -3248,7 +3375,8 @@ export function createHistoryApiHandlers({
       if (!estimated) {
         return { status: 400, body: { ok: false, error: 'estimated must be include or exclude' } };
       }
-      let summary = await historyRuntime.getSummary({ view, date, solarMarketValues, includeSlots, estimated });
+      const loadSolarMarketValues = typeof getSolarMarketValueSummary === 'function' ? (year) => getSolarMarketValueSummary({ year }) : null;
+      let summary = await historyRuntime.getSummary({ view, date, solarMarketValues, includeSlots, estimated, loadSolarMarketValues });
       // Schlanke Antwort (?lean=1, Handy-App): Kennzahlen, Diagramm-Reihen und
       // Perioden-Zeilen, aber nicht dieselben Viertelstunden noch einmal als
       // slots/series/rows. Ein Tag wog sonst über 550 KB und stieß an die
@@ -3329,7 +3457,10 @@ export function createHistoryApiHandlers({
           solarMarketValues = null;
         }
       }
-      const summary = await historyRuntime.getSummary({ view, date, solarMarketValues });
+      const summary = await historyRuntime.getSummary({
+        view, date, solarMarketValues,
+        loadSolarMarketValues: typeof getSolarMarketValueSummary === 'function' ? (year) => getSolarMarketValueSummary({ year }) : null
+      });
       const rows = Array.isArray(summary?.rows) ? summary.rows : [];
       const includeSolar = view === 'year';
       // German Excel: semicolon separator + UTF-8 BOM. Use comma decimals.

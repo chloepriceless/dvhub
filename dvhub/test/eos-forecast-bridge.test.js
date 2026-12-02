@@ -2725,3 +2725,49 @@ test('Lastprognose reicht so weit wie ein Prognosehorizont über 72 h (+1 h ab v
   assert.equal(formatLoadSlots(rows, 800, new Date()).length, 72);
   assert.equal(formatLoadSlots(rows, 800, new Date(), 121).length, 121);
 });
+
+// ── M34 C5: EOS-Aufschlag ohne Umbau — nur Tests (Entwurf 12.4) ─────────────
+function lastFeedMap(mock) {
+  const reqs = mock.requests.filter((r) => r.method === 'PUT' && r.url.startsWith('/v1/prediction/import/FeedInTariffImport'));
+  const req = reqs.at(-1);
+  assert.ok(req && req.body && req.body.data, 'FeedInTariffImport body present');
+  return Object.fromEntries(Object.entries(req.body.data).map(([iso, cell]) => [iso, cell?.[FEED_KEY]]));
+}
+
+test('M34: AW nach dem Speichern — ohne Inbetriebnahme kein Aufschlag, mit Datum die nächste Übertragung', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    let plants = [{ kwpSource: 'plant', kwp: 24.2, premiumKwp: 24.2 }];
+    const base = premiumCtx(mock, {
+      gate: true,
+      mwByYear: { [LAST_YEAR]: 4.508 },
+      applicableSummary: { updatedAt: 'x', applicableValueCtKwhByMonth: { '2024-05': 7 } },
+    });
+    const ctx = { ...base, getCfg: () => ({ ...base.getCfg(), userEnergyPricing: { pvPlants: plants } }) };
+    const bridge = createEosForecastBridge(ctx);
+    await bridge.push();
+    closeTo(lastFeedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+    plants = [{ kwpSource: 'plant', kwp: 24.2, premiumKwp: 24.2, commissionedAt: '2024-05-01' }];
+    await bridge.push();
+    closeTo(lastFeedMap(mock)['2026-05-24T12:00:00Z'], (30 + (7 - 4.508)) / 100 / 1000);
+    closeTo(lastFeedMap(mock)['2026-05-24T12:15:00Z'], -5 / 100 / 1000);
+  } finally { await mock.close(); }
+});
+
+test('M34: EOS nimmt weiter den amtlichen Vorjahreswert, nie den laufenden Wert dieses Jahres', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    const ctx = premiumCtx(mock, { gate: true, overrideAw: 7, mwByYear: { [LAST_YEAR + 1]: 5.784 } });
+    await createEosForecastBridge(ctx).push();
+    closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+  } finally { await mock.close(); }
+});
+
+test('M34: AW unter dem Vorjahreswert → kein negativer Aufschlag', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    const ctx = premiumCtx(mock, { gate: true, overrideAw: 4, mwByYear: { [LAST_YEAR]: 4.508 } });
+    await createEosForecastBridge(ctx).push();
+    closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+  } finally { await mock.close(); }
+});
