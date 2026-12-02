@@ -75,6 +75,10 @@ test('Ohne Inbetriebnahme: „—“ statt 0,00 €, nicht grün, Grund genau ei
     assert.equal(page.text(id), '—', id);
     assert.equal(page.el(id).style.color, '', `${id} nicht grün`);
   }
+  // Jede Zelle mit „—“ trägt is-empty (normale Textfarbe, auch bei Farbklasse .ok/.warn/.acc).
+  const dashes = [...page.elements.values()].filter((e) => e.textContent === '—');
+  assert.ok(dashes.length >= 11);
+  assert.deepEqual(dashes.filter((e) => !e.classList.contains('is-empty')), []);
   assert.match(page.text('historyPremiumHint'), /fehlt nur noch die Inbetriebnahme/);
   const mentions = [...page.elements.values()].filter((e) => /Inbetriebnahme/.test(`${e.textContent}${e.innerHTML}`)).length;
   assert.equal(mentions, 1, 'Grund genau einmal');

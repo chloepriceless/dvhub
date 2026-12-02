@@ -76,7 +76,10 @@ function byId(id) {
 
 function setText(id, value) {
   const element = byId(id);
-  if (element) element.textContent = value;
+  if (!element) return;
+  element.textContent = value;
+  // „—“ (kein Wert) immer in normaler Textfarbe, nie grün/rot wie ein Betrag (M34).
+  element.classList?.toggle('is-empty', value === NO_VALUE);
 }
 
 function setHtml(id, value) {
@@ -492,7 +495,6 @@ function renderKpis(summary) {
       ? fmtKwh(summary.kpis.premiumEligibleExportKwh) : '-');
   setText('historyKpiMarketPremium',
     hasFiniteNumber(summary?.kpis?.marketPremiumEur) ? fmtEur(summary.kpis.marketPremiumEur) : NO_VALUE);
-  document.getElementById('historyKpiMarketPremium')?.classList.toggle('is-empty', !hasFiniteNumber(summary?.kpis?.marketPremiumEur));
   setText('historyKpiMarketPremiumRate',
     hasFiniteNumber(summary?.kpis?.marketPremiumCtKwh) ? fmtCt(summary.kpis.marketPremiumCtKwh) : NO_VALUE);
   const hint = premiumHintText(premiumMeta, summary);
@@ -583,12 +585,14 @@ function renderKpis(summary) {
     if (dvExcessEl) {
       // Ohne Wert „—“ in normaler Textfarbe (nicht grün wie ein Gewinn, M34).
       dvExcessEl.textContent = hasFiniteNumber(effDvExcessEur) ? fmtEur(effDvExcessEur) : NO_VALUE;
+      dvExcessEl.classList.toggle('is-empty', effDvExcessEur == null);
       dvExcessEl.style.color = effDvExcessEur == null ? '' : (effDvExcessEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
     setText('historyKpiDvCost', hasFiniteNumber(dvCostEur) ? fmtEur(dvCostEur) : NO_VALUE);
     const dvNetEl = document.getElementById('historyKpiDvNetAdvantage');
     if (dvNetEl) {
       dvNetEl.textContent = hasFiniteNumber(effDvNetAdvantageEur) ? fmtEur(effDvNetAdvantageEur) : NO_VALUE;
+      dvNetEl.classList.toggle('is-empty', effDvNetAdvantageEur == null);
       dvNetEl.style.color = effDvNetAdvantageEur == null ? '' : (effDvNetAdvantageEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
   } else {

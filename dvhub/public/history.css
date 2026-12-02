@@ -914,4 +914,6 @@ main.page > * { min-width: 0; max-width: 100%; }
 /* Beträge mit Einheit brechen nie um („57,02 €“, „5,78 ct/kWh“); die Bezeichnung links weicht aus (M34). */
 .calc-row-line strong { white-space: nowrap; flex-shrink: 0; text-align: right; }
 /* Ohne Wert: „—“ in normaler Textfarbe statt grüner Hauptzahl; der Grund steht im Hinweis (M34). */
-.dv-value.is-empty { color: var(--text); }
+/* Gilt auch für Wertzellen mit Farbklasse (.ok grün, .warn rot, .acc), daher !important (M34). */
+.dv-value.is-empty,
+.calc-row-line strong.is-empty { color: var(--text) !important; }
