@@ -42,6 +42,9 @@ export function classifyTunnelError(text, { webPort = 47822, shellPorts = [22, 2
   if (!s) return null;
   if (DETAILS.has(s)) return s;
   const found = new Set(PATTERNS.filter(([, re]) => re.test(s)).map(([code]) => code));
+  // Eigene Meldungen der Box enden mit dem festen Code („request write failed: disk_full“, M31b).
+  const own = /:\s*([a-z_]+)$/.exec(s)?.[1];
+  if (own && own !== 'unknown' && DETAILS.has(own)) found.add(own);
   // „connect_to 127.0.0.1 port N: failed“: ssh auf der Box hat das lokale Ziel
   // nicht erreicht — der Tunnel selbst stand.
   for (const m of s.matchAll(/connect_to \S+ port (\d{1,5}): failed/g)) {

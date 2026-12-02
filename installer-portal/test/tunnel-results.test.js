@@ -143,3 +143,10 @@ test('M31b: Anzeige — „Speicher der Box voll“, flüchtige Ports und Zeitpu
   assert.match(commandResultText({ type: 'open_tunnel', at: 'T', ok: false, result: { ok: false, error: 'spawn_failed', detail: 'runtime_full' } }), /Arbeitsspeicher-Bereich der Box voll$/);
   assert.match(src, /älterer Fehler \(\$\{sp\.lastErrorAt \? `Versuch vom \$\{fmtStand\(new Date\(sp\.lastErrorAt\)\.toISOString\(\)\)\}` : 'Zeitpunkt unbekannt'\}\)/);
 });
+test('M31b (Codex bfbbfda2): Text mit festem Code am Ende wird zu diesem Code', async (t) => {
+  const p = await portal(t, {});
+  await p.post('/api/poll', { support: { allowTunnel: true, lastError: 'request write failed: runtime_full' } });
+  assert.equal(p.pr().support.lastErrorCode, 'runtime_full');
+  await p.post('/api/poll', { support: { allowTunnel: true, lastError: "ENOSPC: open '/var/lib/x'" } });
+  assert.equal(p.pr().support.lastErrorCode, 'disk_full', 'bisherige Erkennung bleibt');
+});

@@ -399,3 +399,21 @@ test('support-provision.sh: scheitert das Anlegen, läuft die Einrichtung trotzd
     assert.match(r.stderr, /\/run\/dvhub-support nicht angelegt/);
   } finally { b.done(); }
 });
+
+// Codex bfbbfda2 (P2): der Code im Fehlertext der Box geht im Status und im Fehlerprotokoll nicht verloren.
+test('Fehlertext mit Speicher-Code: Status und Fehlerprotokoll behalten den Code', async () => {
+  const { classifyTunnelError, tunnelLogCode } = await import('../services/support-tunnel-codes.js');
+  assert.equal(classifyTunnelError('request write failed: disk_full'), 'disk_full');
+  assert.equal(classifyTunnelError('request write failed: runtime_full'), 'runtime_full');
+  assert.equal(tunnelLogCode({ error: 'request write failed: runtime_full' }), 'runtime_full');
+  assert.equal(classifyTunnelError('connect_to 127.0.0.1 port 47822: failed.'), 'local_web_unreachable', 'bisherige Erkennung bleibt');
+  assert.equal(classifyTunnelError('irgendwas: unknown_code'), 'unknown');
+  const b = box();
+  try {
+    const run = runDirFor(b);
+    const fsx = { ...fs, writeFileSync: (p, d, o) => { if (String(p).startsWith(run)) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return fs.writeFileSync(p, d, o); } };
+    const { tun } = unitTunnel(b, run, { fsImpl: fsx });
+    await tun.open({ ttlMin: 30 });
+    assert.equal(classifyTunnelError(tun.status().lastError), 'runtime_full');
+  } finally { b.done(); }
+});

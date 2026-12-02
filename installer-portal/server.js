@@ -192,13 +192,16 @@ function tunnelErrorFromText(text) {
   const s = String(text ?? '').trim();
   if (!s) return null;
   if (TUNNEL_DETAIL_CODES.includes(s)) return s;
-  const found = new Set([
+  // Eigene Meldungen der Box enden mit dem festen Code (M31b).
+  const own = /:\s*([a-z_]+)$/.exec(s)?.[1];
+  const found = new Set(own && own !== 'unknown' && TUNNEL_DETAIL_CODES.includes(own) ? [own] : []);
+  for (const code of [
     ['disk_full', /\bENOSPC\b|No space left on device/i],
     ['host_key_failed', /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|host key is known for/i],
     ['key_rejected', /Permission denied \(publickey/i],
     ['port_rejected', /remote port forwarding failed/i],
     ['relay_unreachable', /Could not resolve hostname|ssh: connect to host \S+ port \d+:|kex_exchange_identification/i],
-  ].filter(([, re]) => re.test(s)).map(([code]) => code));
+  ].filter(([, re]) => re.test(s)).map(([c]) => c)) found.add(code);
   for (const m of s.matchAll(/connect_to \S+ port (\d{1,5}): failed/g)) {
     found.add(m[1] === '47822' ? 'local_web_unreachable' : (m[1] === '22' || m[1] === '2222' ? 'local_shell_unreachable' : 'unknown'));
   }
