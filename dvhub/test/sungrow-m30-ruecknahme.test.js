@@ -258,15 +258,15 @@ function feedRig(t) {
   const wd = path.join(dir, 'wd');
   const c = { bootMs: 1_000_000, mono: 0 };
   const warnings = new Map();
-  const start = () => createWatchdogReleaseFeed({
-    dataDir: data, runDir: run, dir: wd, report: () => Promise.resolve(true), monoNow: () => c.mono,
+  const start = (report = () => Promise.resolve(true)) => createWatchdogReleaseFeed({
+    dataDir: data, runDir: run, dir: wd, report, monoNow: () => c.mono,
     boot: () => ({ bootMs: c.bootMs, bootId: 'b' }), clock: (at) => new Date(at).toISOString().slice(11, 16),
     setWarning: (id, msg, sev) => { if (msg == null) warnings.delete(id); else warnings.set(id, { message: msg, severity: sev }); },
   });
   const add = (id, over = {}) => recordWatchdogRelease({ id, instance: instanceId(data), at: Date.parse('2026-12-02T21:00:00Z'), bootId: 'b', bootMs: c.bootMs, ageMs: 130_000,
     endpointKey: 'k', state: 'done', result: { master: { mode: true } }, ...over }, { dir: wd });
   const step = async (f, ms = 20_000) => { c.mono += ms; c.bootMs += ms; await f.poll(); };
-  return { c, warnings, start, add, step };
+  return { c, warnings, start, add, step, wd, run, instance: instanceId(data) };
 }
 
 test('Codex 6b615a57 P2: nach Neustart von DVhub bleibt der Hinweis (rot bzw. gelb mit altem Termin), vorbei bleibt vorbei', async (t) => {
@@ -331,4 +331,34 @@ inBox('Codex 3266bad8 P2: Schutzstatus wird in jedem Takt aufgefrischt, auch im 
   await b.main.ems.tick();
   const g2 = b.main.state.ctrl.sungrowEms.forcedGuard;
   assert.ok(Date.parse(g2.at) >= Date.parse(g1.at) + 60_000, `${g1.at} → ${g2.at}`);
+});
+
+test('Codex 7450ef61 P2: Liste kurz nicht lesbar → Hinweis und letzte Rücknahme bleiben; fehlt sie (Box-Neustart), ist nichts bekannt', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000d1');
+  const f = r.start(); await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error');
+  const file = path.join(r.wd, 'releases.json');
+  const good = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, '{kaputt'); // z. B. halb geschrieben von Hand
+  await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error', 'rot bleibt');
+  assert.ok(f.status()?.at, 'letzte Rücknahme bleibt bekannt');
+  fs.chmodSync(file, 0o666); fs.writeFileSync(file, good); // fremd beschreibbar → nicht vertrauenswürdig
+  await r.step(f);
+  assert.equal(r.warnings.get('sungrow_watchdog_release')?.severity, 'error', 'auch bei nicht vertrauenswürdiger Liste');
+  fs.rmSync(r.wd, { recursive: true }); // Box-Neustart: /run leer
+  await r.step(f);
+  assert.equal(r.warnings.has('sungrow_watchdog_release'), false);
+  assert.equal(f.status(), null);
+});
+
+test('Codex 7450ef61 P2: Quittungen im alten Format (Array) gelten weiter, keine doppelte Meldung', async (t) => {
+  const r = feedRig(t);
+  r.add('00000000000000e1');
+  fs.writeFileSync(path.join(r.run, `release-acks-${r.instance}.json`), JSON.stringify(['00000000000000e1']), { mode: 0o600 });
+  const reports = [];
+  const f = r.start((e, d) => { reports.push(d.id); return Promise.resolve(true); });
+  await r.step(f); await r.step(f, 70_000);
+  assert.deepEqual(reports, []);
 });

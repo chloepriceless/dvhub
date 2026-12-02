@@ -73,17 +73,23 @@ function validEntry(e, instance) {
  * DVhub-Seite: gültige Einträge dieser Instanz. Ordner und Datei müssen root (dem Watchdog) oder dem eigenen Nutzer
  * gehören und dürfen nicht fremd beschreibbar sein.
  */
-export function readWatchdogReleases({ dir = watchdogRunDir(), instance, trustUids = [0, process.getuid()] }) {
+export function readWatchdogReleases(opts) {
+  return readReleaseList(opts) ?? [];
+}
+
+/** Wie readWatchdogReleases, aber null, wenn die Liste da, doch nicht lesbar oder nicht vertrauenswürdig ist; [] nur,
+ * wenn es sie nicht gibt (z. B. nach einem Neustart der Box). Dann bleibt der bekannte Stand (Codex 7450ef61 P2). */
+function readReleaseList({ dir = watchdogRunDir(), instance, trustUids = [0, process.getuid()] }) {
   if (!instance) return [];
   try {
     const d = fs.lstatSync(dir);
-    if (!d.isDirectory() || !trustUids.includes(d.uid) || (d.mode & 0o022) !== 0) return [];
+    if (!d.isDirectory() || !trustUids.includes(d.uid) || (d.mode & 0o022) !== 0) return null;
     const file = path.join(dir, LIST);
     const f = fs.lstatSync(file);
-    if (!f.isFile() || !trustUids.includes(f.uid) || (f.mode & 0o022) !== 0 || f.size > MAX_BYTES) return [];
+    if (!f.isFile() || !trustUids.includes(f.uid) || (f.mode & 0o022) !== 0 || f.size > MAX_BYTES) return null;
     const list = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Array.isArray(list) ? list.filter((e) => validEntry(e, instance)) : [];
-  } catch { return []; }
+    return Array.isArray(list) ? list.filter((e) => validEntry(e, instance)) : null;
+  } catch (e) { return e?.code === 'ENOENT' ? [] : null; }
 }
 
 /** Ergebnis einer Rücknahme: done mit geklapptem Modus-Write = sicher, sonst nur begonnen oder gescheitert. */
@@ -122,7 +128,8 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
       const st = fs.lstatSync(f);
       if (st.isFile() && st.uid === process.getuid() && st.size <= MAX_BYTES) {
         const o = JSON.parse(fs.readFileSync(f, 'utf8'));
-        for (const id of Array.isArray(o?.acks) ? o.acks : []) if (ID_RE.test(String(id))) acked.add(id);
+        // Array: Format vor 7450ef61 (nur Quittungen), weiter lesen (Codex 7450ef61 P2)
+        for (const id of Array.isArray(o) ? o : Array.isArray(o?.acks) ? o.acks : []) if (ID_RE.test(String(id))) acked.add(id);
         for (const id of Array.isArray(o?.gone) ? o.gone : []) if (ID_RE.test(String(id))) gone.add(id);
         for (const [id, until] of Object.entries(o?.yellow && typeof o.yellow === 'object' ? o.yellow : {})) if (ID_RE.test(id) && Number.isFinite(until)) yellow.set(id, until);
       }
@@ -178,7 +185,8 @@ export function createWatchdogReleaseFeed({ dataDir, runDir = forcedRunDir(), di
     if (!force && lastPollMono != null && m - lastPollMono < POLL_MS) return Promise.resolve();
     lastPollMono = m;
     const b = boot();
-    const entries = readWatchdogReleases({ dir, instance: instance(), ...(trustUids ? { trustUids } : {}) });
+    const entries = readReleaseList({ dir, instance: instance(), ...(trustUids ? { trustUids } : {}) });
+    if (entries == null) { showHint(); return Promise.resolve(); } // nicht lesbar: bekannten Stand behalten
     lastEntries = entries;
     let dirty = false;
     // Jüngste zuerst: im selben Systemstart nach Laufzeit (Uhrsprünge der Wanduhr egal, Codex 6b615a57 P2), sonst Wanduhr.
