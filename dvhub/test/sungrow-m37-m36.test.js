@@ -375,5 +375,20 @@ test('M37 (Codex e182c44f/b41af54b P1): eine neue Master-Lesung ohne Wert (0xfff
     state.sungrowSecond = { online: false };
     await poller.requestPoll();
     assert.equal(floorSocPct({ state, getCfg: () => cfg }), null);
+    // Codex 56679598: Master ohne Wert, Slave gesund (60 %) → Master bleibt „unsicher“ (Split nimmt ihn heraus, der
+    // Zähler kappt nicht), auch über einen ausgelassenen Takt hinweg, bis wieder ein Master-Wert kommt.
+    state.sungrowSecond = { online: true, updatedAt: Date.now(), socPct: 60, batteryPowerW: 0, pvPowerW: 0, bdcRatedW: 10000 };
+    await poller.requestPoll();
+    assert.equal(state.victron.sungrowSocUncertain?.master, 'soc_unknown');
+    assert.deepEqual(gridShareBatteryUncertain(state.victron).includes('soc_implausible'), true);
+    cfg.points.soc.pollEveryMs = 3_600_000; // nächster Takt lässt den SoC aus
+    state.sungrowSecond.updatedAt = Date.now();
+    await poller.requestPoll();
+    assert.equal(state.victron.sungrowSocUncertain?.master, 'soc_unknown', 'bleibt über ausgelassene Takte');
+    cfg.points.soc.pollEveryMs = 0;
+    regs[13022] = 10; // Master wieder mit Wert (1 %)
+    state.sungrowSecond.updatedAt = Date.now();
+    await poller.requestPoll();
+    assert.notEqual(state.victron.sungrowSocUncertain?.master, 'soc_unknown', 'mit neuem Wert nicht mehr unbekannt');
   } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
 });

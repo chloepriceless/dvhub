@@ -104,6 +104,9 @@ export function createPoller(ctx) {
   // Codex 54257b03 P2: nur eine NEUE Lesung prüfen. Ohne neue Lesung (pollEveryMs) steht in victron.soc noch das
   // System-Mittel des letzten Takts — dann gilt der zuletzt geprüfte Master-Wert.
   let sungrowMasterSocLast = null; // { socPct, unc, raw }
+  // Codex 56679598: Master ohne Wert bleibt „unsicher“, bis wieder ein Wert gelesen ist — auch über ausgelassene Takte.
+  // So nimmt der Split ihn heraus und der Netzstrom-Zähler kappt nicht mit dem halben System.
+  let sungrowMasterSocUnknown = false;
   // Meldet, wenn der Speicher trotz Sollwert nicht entlädt (nur Meldung, kein Eingriff).
   const setpointFollowWatchdog = createSetpointFollowWatchdog(ctx);
   // Netzspannung/-frequenz (services/grid-voltage.js): Ortsnetz und Datenspende
@@ -1426,10 +1429,12 @@ export function createPoller(ctx) {
         && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
       if (socPolled === false || (socPolled === true && !freshMasterSoc)) {
         sungrowMasterSocLast = null;
+        sungrowMasterSocUnknown = true;
         state.victron.soc = null;
         delete state.victron.sungrowMasterSocPct;
       }
       if (freshMasterSoc) {
+        sungrowMasterSocUnknown = false;
         const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
         sungrowMasterSocLast = { socPct: chk.socPct, unc: chk.uncertain ? chk.reason : null, raw: chk.raw };
         if (chk.uncertain && !sungrowMasterSocImplausibleLogged) {
@@ -1444,8 +1449,9 @@ export function createPoller(ctx) {
         state.victron.soc = sungrowMasterSocLast.socPct;
         masterSocUnc = sungrowMasterSocLast.unc;
       }
-      if (masterSocUnc) state.victron.sungrowMasterSocRawPct = sungrowMasterSocLast.raw;
+      if (masterSocUnc && sungrowMasterSocLast) state.victron.sungrowMasterSocRawPct = sungrowMasterSocLast.raw;
       else delete state.victron.sungrowMasterSocRawPct;
+      if (sungrowMasterSocUnknown) masterSocUnc = 'soc_unknown';
       const slaveSocUnc = sungrowSecond?.socUncertain === true ? (state.sungrowSecond?.socUncertainReason || 'soc_implausible') : null;
       if (masterSocUnc || slaveSocUnc) state.victron.sungrowSocUncertain = { master: masterSocUnc, slave: slaveSocUnc };
       else delete state.victron.sungrowSocUncertain;

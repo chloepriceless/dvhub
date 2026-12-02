@@ -234,6 +234,18 @@ test('M37 (Codex 54257b03 P1): Slave mit unsicherem Ladestand bekommt keinen Ent
   assert.ok(r.masterImage.holding.get(POWER) >= 4900, `Master übernimmt: ${r.masterImage.holding.get(POWER)}`);
 });
 
+test('M37 (Codex 56679598 P1): Master mit unbekanntem Ladestand (0xffff) bekommt keinen Entlade-Anteil', async () => {
+  // Master war unter dem Boden und meldet jetzt keinen Wert, der Slave ist gesund (60 %). Der Master darf nicht über
+  // die Slave-Lesung entladen werden.
+  const r = splitRig({ second: { batteryPowerW: -500, pvPowerW: 0, socPct: 60, bdcRatedW: 10000 } });
+  r.state.victron.soc = null;
+  delete r.state.victron.sungrowMasterSocPct;
+  r.state.victron.sungrowSocUncertain = { master: 'soc_unknown', slave: null };
+  await r.ems.applySetpoint(-6000, 'rule:abend');
+  assert.ok(!r.masterT.writes.some((w) => w.address === CMD && w.value === EMS_CMD.DISCHARGE), 'kein Entladebefehl an den Master');
+  assert.ok(!(r.masterImage.holding.get(POWER) > 0), `Master-Leistung 0: ${r.masterImage.holding.get(POWER)}`);
+});
+
 test('Forced-Split B3: gelesene Slave-Gerätegrenze (33048) kappt die Slave-Entladeleistung, Überlauf an den Master', async () => {
   // Slave meldet eine Entlade-Gerätegrenze von 1500 W (33048) — kleiner als das 5-kW-Feld. Der Slave bekommt
   // höchstens 1500 W, der Rest geht an den Master (Laden erbt diese Entladegrenze NICHT).
