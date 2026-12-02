@@ -32,6 +32,11 @@ const WATCHDOG_RUN_DIR = '/run/dvhub-sungrow-watchdog'; // gehört dem Watchdog 
 const HEARTBEAT_EVERY_MS = 5000;
 const MAX_FILE_BYTES = 64 * 1024;
 
+/** Ist der Box-Watchdog eingerichtet (sungrow-provision.sh)? Ohne ihn liest niemand das Lebenszeichen (Docker, LXC, Opt-out). */
+export function sungrowWatchdogInstalled(file = '/etc/systemd/system/dvhub-sungrow-watchdog.timer') {
+  try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
 /** Ordner in /run. Die Umgebungsvariable ist nur für Tests da, keine Unit setzt sie. */
 export function forcedRunDir(env = process.env) {
   return env.DVHUB_SUNGROW_RUN_DIR || RUN_DIR;

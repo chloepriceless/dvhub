@@ -35,7 +35,8 @@ import { createRuntimeCommandRequest, validateRuntimeCommand } from './runtime-c
 import {
   buildRuntimeSnapshot,
   applyRuntimeEosRun,
-  applyRuntimeStorage
+  applyRuntimeStorage,
+  applyRuntimeSungrowWarnings
 } from './runtime-state.js';
 import { RUNTIME_MESSAGE_TYPES, startRuntimeWorker, createRuntimeCommandClient, attachRuntimeCommandServer } from './runtime-worker-protocol.js';
 import { createDirectNotifier, notifyDirectHandler } from './services/notifications/direct-relay.js';
@@ -975,6 +976,8 @@ function buildCurrentRuntimeSnapshot() {
     vpn: state.vpn,
     eosRun: state.optimizer?.eosRun || null,
     eosPriceTail: state.optimizer?.eosPriceTail || null,
+    // M30: nur der Runtime-Prozess (dort läuft der Sungrow-Regler) meldet seine Hinweise an den Web-Prozess.
+    ...(PROCESS_ROLE === 'runtime-worker' ? { sungrowWarnings: state.systemWarnings } : {}),
     // Nur der Prozess mit der Platz-Wache meldet ihren Stand (Codex 949b20f2).
     ...(ctx.storageGuard ? {
       storage: {
@@ -1177,6 +1180,8 @@ function startDedicatedRuntimeWorker() {
       applyRuntimeEosRun(state, message.snapshot);
       // Platz-Wache: Status und Hinweise für /api/storage/status und /api/status.
       applyRuntimeStorage(state, message.snapshot);
+      // M30: Sungrow-Hinweise (Lebenszeichen, Rücknahme durch den Box-Watchdog) entstehen im Runtime-Prozess.
+      applyRuntimeSungrowWarnings(state, message.snapshot);
       runtimeWorkerStatusPayload = message.status || null;
       runtimeWorkerHeartbeatAt = Date.now();
       return;
@@ -1562,7 +1567,7 @@ const ctx = {
   setDvLimitPct,
   luoxWatchdogRefresh,
   persistControlState,
-  setSystemWarning: (id, message) => setSystemWarning(id, message),
+  setSystemWarning: (id, message, severity) => setSystemWarning(id, message, severity),
   get db() { return dbPool; }, // lazy getter — dbPool set during createTelemetryStoreIfEnabled()
 };
 

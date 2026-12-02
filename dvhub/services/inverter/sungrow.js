@@ -24,7 +24,7 @@ import { isReadOnlyMode, ReadOnlyViolation } from '../../read-only-guard.js';
 import { GateBlockedError } from '../gate/index.js';
 import { c2AllowsRelease, createLegacyGate, inverterReleaseState, modbusLegacySink, SUNGROW_GATE_DEVICES } from '../gate/legacy.js';
 import { createModbusHealth, classifyModbusError, modbusRequestInfo } from './modbus-health.js';
-import { createForcedHeartbeat } from './sungrow-forced-guard.js';
+import { createForcedHeartbeat, sungrowWatchdogInstalled } from './sungrow-forced-guard.js';
 import { releaseBackoffNextAt } from '../release-backoff.js';
 import { bootStamp, monoNow as sharedMonoNow, monoStampAge, monoStampOf } from '../mono-clock.js';
 import { curtailmentTestRunning } from '../curtailment-test.js';
@@ -834,7 +834,7 @@ export function sungrowSecondView(state, cfg) {
  * übergibt das eine Tor des Prozesses (server.js `ctx.gate` → schedule-eval.js), Master und Slave schließen ihren
  * Transport daran an. Ohne `gate` (Tests, Einzelaufbau) legt der Aktuator ein eigenes mit denselben Richtlinien an.
  */
-export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, forcedOwner = null, modbusHealth = null, gate: injectedGate = null }) {
+export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, forcedOwner = null, setWarning = null, watchdogInstalled = sungrowWatchdogInstalled, modbusHealth = null, gate: injectedGate = null }) {
   // Modbus-Gesundheit dieser Verbindung (N5/M7b): zählt jede Anfrage/jeden Fehler transparent. wrap() legt sich vor
   // den Transport; der Rest des Aktuators nutzt nur noch `transport` (gezählt). snapshot() geht in publish() an die
   // Kachel. Ein von außen übergebener Zähler (Master: ctx.sungrowMasterHealth) wird GETEILT — dann zählen Poll UND
@@ -979,7 +979,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     if (st.owns === owns && st.ownMode === (owns ? mode : null)) return;
     st.owns = owns;
     st.ownMode = owns ? mode : null;
-    if (!owns) { st.lastHeartbeatAt = 0; st.lastHeartbeatMono = 0; st.sentTimeoutS = null; }
+    if (!owns) { st.lastHeartbeatAt = 0; st.lastHeartbeatMono = 0; st.sentTimeoutS = null; resetHeartbeatAlarm(); }
     // M30 E3 a: Besitz neu oder abgegeben → eine frühere Bestätigung und der eigene Eintrag in /run gelten nicht mehr.
     forcedConfirmed = false;
     if (forcedOwner) ownerStale = !forcedOwner.clear();
@@ -1038,6 +1038,46 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   function touchForcedHeartbeat() {
     const r = forcedHeartbeat?.touch({ at: now(), mono: monoNow(), endpointKey: st.endpointKey, stamp: bootStamp, runAllowed: regularWritesAllowed(getCfg()) }); // A23 b: bootMs/bootId für den Watchdog
     if (r && !r.data.ok) logOnce(r.data.error || 'x', 'sungrow_ems_heartbeat_file_error', { error: r.data.error }, 'warn');
+    if (r) heartbeatAlarm(r);
+  }
+
+  // M30 T5b (Entwurf 3.6): Ist KEIN vom Watchdog gelesener Pfad beschreibbar, nimmt der Watchdog nach 120 s auch ein
+  // laufendes DVhub zurück. Ab 60 s roter Systemhinweis und Fehlerereignis, alle 15 min wiederholt; sobald es wieder
+  // klappt, Hinweis weg und einmal …_recovered. Scheitert nur /run, ein gedrosseltes …_run_error (Schutz vor voller
+  // Platte weg, Lebenszeichen lebt). Ohne eingerichteten Watchdog liest niemand die Datei: dann kein Hinweis.
+  // Alles monoton gemessen; nur Meldungen, kein Write ans Gerät.
+  const HB_ALARM_AFTER_MS = 60000;
+  const HB_REPEAT_MS = 15 * 60000;
+  const hbAlarm = { sinceMono: null, sinceAt: null, alarmMono: null, runErrMono: null, dataOk: null, runOk: null };
+  function resetHeartbeatAlarm() {
+    if (hbAlarm.alarmMono != null) setWarning?.('sungrow_heartbeat', null);
+    Object.assign(hbAlarm, { sinceMono: null, sinceAt: null, alarmMono: null, dataOk: null, runOk: null });
+  }
+  function heartbeatAlarm(r) {
+    const m = monoNow();
+    hbAlarm.dataOk = r.data.ok;
+    hbAlarm.runOk = r.run ? r.run.ok : null;
+    if (r.data.ok && r.run && !r.run.ok && (hbAlarm.runErrMono == null || m - hbAlarm.runErrMono >= HB_REPEAT_MS)) {
+      hbAlarm.runErrMono = m;
+      pushLog('sungrow_ems_heartbeat_run_error', { error: r.run.error || null, text: 'Lebenszeichen in /run nicht beschreibbar — bei voller Platte nimmt der Box-Watchdog dann auch ein laufendes DVhub zurück. Der Watchdog legt den Ordner jede Minute neu an.' }, 'warn');
+    }
+    if (r.data.ok || r.run?.ok === true) {
+      if (hbAlarm.alarmMono != null) pushLog('sungrow_ems_heartbeat_write_recovered', { failedS: Math.round((m - hbAlarm.sinceMono) / 1000) }, 'info');
+      resetHeartbeatAlarm();
+      hbAlarm.dataOk = r.data.ok; hbAlarm.runOk = r.run ? r.run.ok : null;
+      return;
+    }
+    if (hbAlarm.sinceMono == null) { hbAlarm.sinceMono = m; hbAlarm.sinceAt = now(); }
+    if (m - hbAlarm.sinceMono < HB_ALARM_AFTER_MS) return;
+    if (hbAlarm.alarmMono != null && m - hbAlarm.alarmMono < HB_REPEAT_MS) return;
+    if (!watchdogInstalled?.()) return;
+    hbAlarm.alarmMono = m;
+    const since = clockText(hbAlarm.sinceAt);
+    setWarning?.('sungrow_heartbeat', `Sungrow: Das Lebenszeichen für den Box-Watchdog lässt sich seit ${since} Uhr nicht schreiben (Datenordner und /run, z. B. Platte voll). Der Watchdog nimmt den Forced-Betrieb deshalb nach 120 s zurück, der Akku geht dann in den Eigenverbrauch. Bitte Speicherplatz der Box prüfen.`, 'error');
+    pushLog('sungrow_ems_heartbeat_write_failed', { sinceS: Math.round((m - hbAlarm.sinceMono) / 1000), dataError: r.data.error || null, runError: r.run?.error || (r.run ? null : 'run_not_used') }, 'error');
+  }
+  function clockText(at) {
+    try { return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: getCfg()?.schedule?.timezone || 'Europe/Berlin' }); } catch { return '?'; }
   }
 
   // Modus 4 (VPP) ist immer fremd; Modus 3 (External EMS) nur dann nicht, wenn DVhub ihn selbst gesetzt hat

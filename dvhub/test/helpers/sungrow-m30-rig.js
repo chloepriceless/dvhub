@@ -127,6 +127,9 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
     runHb: guard ? guard.runHeartbeatPath({ dataDir: dir.data, runDir: dir.run }) : null,
   };
   const logs = [];
+  // T5b/E7: Systemhinweise wie server.js setSystemWarning (id → { message, severity }).
+  const warnings = new Map();
+  const setWarning = (id, message, severity) => { if (message == null) warnings.delete(id); else warnings.set(id, { message, severity }); };
   // E3 a: gestellte Prozesse für /proc (Regler im Testprozess, Watchdog als Kindprozess über M30_PROC).
   // realProc: true = echtes /proc (nur Linux); der Regler läuft dann mit der echten PID des Testprozesses.
   const procs = {};
@@ -154,6 +157,7 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
       statePath: path.join(dataDir, 'sungrow_ems_state.json'), forcedHeartbeatPath: path.join(dataDir, 'sungrow_forced_heartbeat.json'),
       writeDayMirror: runPath && guard?.createWriteDayMirror ? guard.createWriteDayMirror({ dataDir, runDir: dir.run, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
       resolveForcedRunHeartbeatPath: guard && runPath ? () => guard.runHeartbeatPath({ dataDir, runDir: dir.run }) : null,
+      setWarning, watchdogInstalled: () => b.watchdogInstalled,
       forcedOwner: runPath && ownerMod ? ownerMod.createForcedOwner({ dataDir, runDir: dir.run, pid: inst.pid, boot: () => ({ bootMs: c.bootMs, bootId: c.bootId }) }) : null,
     });
     inst.step = async () => { telemetry(); await inst.ems.applySetpoint(-5000, 'rule:abend'); await inst.ems.tick(); };
@@ -166,7 +170,7 @@ export async function box({ bootId = 'boot-a', realProc = false } = {}) {
   const elapse = (ms) => { c.wall += ms; c.mono += ms; c.bootMs += ms; sync(); };
   const main = dvhub();
   const b = {
-    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main, procs,
+    root, dir, cfg, configPath, image, mb, c, sync, env, paths, logs, fail, elapse, dvhub, main, procs, warnings, watchdogInstalled: true,
     drive: (...a) => main.drive(...a),
     /** DVhub hängt: nur die Zeit läuft. */
     hang: elapse,

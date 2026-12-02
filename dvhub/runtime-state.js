@@ -325,6 +325,22 @@ export function applyRuntimeStorage(state, snapshot) {
   state.systemWarnings.splice(0, state.systemWarnings.length, ...keep, ...((st && st.warnings) || []));
 }
 
+// M30 (T5b, E7): Hinweise des Sungrow-Reglers entstehen im Runtime-Prozess; der Web-Prozess zeigt sie (/api/status).
+export const SUNGROW_WARNING_IDS = Object.freeze(['sungrow_heartbeat', 'sungrow_watchdog_release']);
+
+function buildSungrowWarningsSnapshot(warnings) {
+  return (Array.isArray(warnings) ? warnings : []).filter((w) => w && SUNGROW_WARNING_IDS.includes(w.id))
+    .map((w) => ({ id: w.id, message: String(w.message || ''), ...(w.severity === 'error' ? { severity: 'error' } : {}) }));
+}
+
+/** Web-Prozess: Sungrow-Hinweise aus dem Runtime-Prozess übernehmen (ersetzt nur diese). */
+export function applyRuntimeSungrowWarnings(state, snapshot) {
+  if (!state || !snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.sungrowWarnings)) return;
+  if (!Array.isArray(state.systemWarnings)) state.systemWarnings = [];
+  const keep = state.systemWarnings.filter((w) => !SUNGROW_WARNING_IDS.includes(w?.id));
+  state.systemWarnings.splice(0, state.systemWarnings.length, ...keep, ...snapshot.sungrowWarnings);
+}
+
 function buildEosRunSnapshot(eosRun = null) {
   if (!eosRun || typeof eosRun !== 'object') return null;
   return pickFields(eosRun, EOS_RUN_FIELDS);
@@ -355,7 +371,8 @@ export function buildRuntimeSnapshot({
   vpn = null,
   eosRun = null,
   eosPriceTail = undefined,
-  storage = undefined
+  storage = undefined,
+  sungrowWarnings = undefined
 } = {}) {
   return {
     capturedAt: normalizeIso(now),
@@ -367,7 +384,8 @@ export function buildRuntimeSnapshot({
     vpn: buildVpnSnapshot(vpn),
     eosRun: buildEosRunSnapshot(eosRun),
     ...(eosPriceTail === undefined ? {} : { eosPriceTail: buildEosPriceTailSnapshot(eosPriceTail) }),
-    ...(storage === undefined ? {} : { storage: buildStorageSnapshot(storage) })
+    ...(storage === undefined ? {} : { storage: buildStorageSnapshot(storage) }),
+    ...(sungrowWarnings === undefined ? {} : { sungrowWarnings: buildSungrowWarningsSnapshot(sungrowWarnings) })
   };
 }
 
