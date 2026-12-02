@@ -3999,13 +3999,28 @@ function activateSettingsDestination(sectionId) {
 function updateSaveBar() {
   if (!definition) return;
   // PV-Anlagen (M34) haben keinen Pfad in currentDraftConfig, sie zählen als eine Änderung (Codex b1352130).
-  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || Boolean(pvPlantState.dirty);
+  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty();
   document.body.classList.toggle('has-changes', changed);
   const text = document.getElementById('saveBarText');
   if (text) {
     const count = countChangedFields();
     text.textContent = changed ? `${count} Feld${count === 1 ? '' : 'er'} geändert` : '';
   }
+}
+
+// PV-Anlagen geändert? Verglichen wird, was gespeichert würde, mit dem gespeicherten Stand; eine
+// zurückgenommene Änderung zählt also nicht mehr (Codex 43f21982: sonst blieb has-changes stehen).
+function pvPlantsDirty() {
+  if (!pvPlantState.dirty) return false;
+  const stable = (v) => JSON.stringify(v, (key, value) => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value));
+  const next = clone(currentRawConfig || {});
+  next.forecast = clone(currentDraftConfig?.forecast || next.forecast || {});
+  next.forecast.pv = { ...(next.forecast.pv || {}), strings: clone(forecastStringsDraft || []) };
+  applyPvPlantState(next, pvPlantState);
+  const saved = currentRawConfig?.userEnergyPricing || {};
+  return stable([next.userEnergyPricing.pvPlants ?? [], next.userEnergyPricing.pvPlantSet ?? null])
+    !== stable([saved.pvPlants ?? [], saved.pvPlantSet ?? null]);
 }
 
 function countChangedFields() {
@@ -4021,7 +4036,7 @@ function countChangedFields() {
   }
   // MiSpeL-Rumpfjahre: eigene Liste ohne Eingabefeld je Pfad — zählt als eine Änderung.
   if (JSON.stringify(serializeMispelChanges(mispelChangesDraft)) !== JSON.stringify(currentRawConfig?.optimizer?.mispel?.changes || [])) count++;
-  if (pvPlantState.dirty) count++;
+  if (pvPlantsDirty()) count++;
   // Der Betriebsart-Schalter hat keine eigenen Eingabefelder — er zählt als eine Änderung.
   const modePaths = ['optimizer.enabled', 'schedule.smallMarketAutomation.enabled', 'optimizer.primarySource', 'optimizer.eosProxy.enabled'];
   if (modePaths.some((path) => !document.getElementById(fieldId(path))

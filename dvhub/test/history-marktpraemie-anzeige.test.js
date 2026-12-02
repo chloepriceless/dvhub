@@ -48,7 +48,7 @@ test('Eine Zahl in allen drei Anzeigen, vorläufig gekennzeichnet, kein zweiter 
   assert.equal(page.text('historyKpiMarketPremium'), '1,02 €');
   assert.equal(page.text('historyKpiDvMarketPremiumEur'), '1,02 €');
   assert.equal(page.text('historyKpiBilanzMarketRevenue'), '1,02 €');
-  assert.equal(page.text('historyPremiumMarketValueLabel'), 'Jahresmarktwert, vorläufig, laufend (10 Monate)');
+  assert.equal(page.text('historyPremiumMarketValueLabel'), 'Jahresmarktwert'); // kurz, „vorläufig“ steht im Hinweis
   assert.match(page.text('historyPremiumHint'), /laufender Jahresmarktwert \(10 Monate\)/);
   assert.equal(page.el('historyPremiumHint').hidden, false);
   assert.equal(page.fetches.length, 0, 'keine Jahresansicht nachladen');

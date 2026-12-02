@@ -910,3 +910,6 @@ main.page > * { min-width: 0; max-width: 100%; }
 
 /* M34: Link „In Meine Anlage eintragen“ unter der Marktprämie als Link erkennbar. */
 #historyPremiumPlantLink a { color: var(--flow-green, inherit); text-decoration: underline; }
+
+/* Beträge mit Einheit brechen nie um („57,02 €“, „5,78 ct/kWh“); die Bezeichnung links weicht aus (M34). */
+.calc-row-line strong { white-space: nowrap; flex-shrink: 0; text-align: right; }

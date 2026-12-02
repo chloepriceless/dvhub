@@ -261,4 +261,22 @@ test('Codex b1352130: nur das Datum geändert → die Seite meldet eine ungespei
   input.fire('change');
   assert.equal(state(page).dirty, true);
   assert.equal(changed, true);
+  // Codex 43f21982: zurückgenommen → keine Änderung mehr.
+  input.value = '';
+  input.fire('change');
+  assert.equal(changed, false);
+});
+
+test('Codex 43f21982: verknüpfte Anlage, Datum geändert und zurück → nichts geändert', () => {
+  const linked = { v: 1, legacy: [], plants: [{ commissionedAt: '2024-05-01', kwpSource: 'plant', confirmedKwp: 24.2 }] };
+  const page = open(sungrowConfig({ pvPlantSet: linked }));
+  stubRender(page);
+  const find = (el) => (el.id === 'plantCommissionedAt' ? el : (el.children || []).map(find).find(Boolean));
+  const input = find(page.context.renderPlantCommissioningRow());
+  let changed = null;
+  page.context.document.body.classList.toggle = (name, on) => { if (name === 'has-changes') changed = on; };
+  input.value = '2024-06-01'; input.fire('change');
+  assert.equal(changed, true);
+  input.value = '2024-05-01'; input.fire('change');
+  assert.equal(changed, false);
 });

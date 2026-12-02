@@ -604,19 +604,13 @@ function renderKpis(summary) {
 
 // ── Marktprämie: Bezeichnungen und Gründe (M34) ─────────────────────────────
 function marketValueLabelFor(meta) {
-  const months = Number(meta?.runningMonths);
-  const monthsText = Number.isFinite(months) && months > 0 ? ` (${months} Monat${months === 1 ? '' : 'e'})` : '';
-  switch (String(meta?.source || '')) {
-    case 'official_annual': return 'Jahresmarktwert';
-    case 'running_annual': return `Jahresmarktwert, vorläufig, laufend${monthsText}`;
-    case 'derived_annual': return `Jahresmarktwert, vorläufig, aus Monatswerten${monthsText}`;
-    case 'official_monthly': return 'Monatsmarktwert';
-    case 'official_annual_fallback':
-    case 'running_annual_fallback':
-    case 'derived_annual_fallback': return 'Jahresmarktwert, vorläufig statt Monatswert';
-    case 'mixed': return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwerte (gewichtet)' : 'Jahresmarktwerte (gewichtet)';
-    default: return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwert' : 'Jahresmarktwert';
-  }
+  // Kurz halten: „vorläufig, laufend (N Monate)“ steht einmal im Hinweis darunter (premiumHintText),
+  // sonst bricht die Bezeichnung in der schmalen Spalte über mehrere Zeilen.
+  const source = String(meta?.source || '');
+  if (source === 'official_monthly') return 'Monatsmarktwert';
+  if (source === 'mixed') return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwerte' : 'Jahresmarktwerte';
+  if (source) return 'Jahresmarktwert';
+  return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwert' : 'Jahresmarktwert';
 }
 
 function monthLabelDe(key) {
