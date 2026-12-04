@@ -133,7 +133,17 @@ test('Größenänderung: 60 s nach der letzten Änderung, höchstens alle 10 min
   const svc = createCurtailmentService({ getCfg: () => cfg(kwp), pushLog: (e, d) => logs.push([e, d]) }, {
     store, deps: { now: () => t, setTimeout: (fn, ms) => { const x = { fn, ms, aktiv: true }; timer.push(x); return x; }, clearTimeout: (x) => { if (x) x.aktiv = false; } },
   });
-  const ablaufen = async () => { const x = timer.filter((y) => y.aktiv).at(-1); x.aktiv = false; t += x.ms; x.fn(); await new Promise((r) => setTimeout(r, 30)); };
+  // Timer auslösen. Startet er einen Lauf, auf dessen Abschluss warten (der Protokolleintrag kommt erst am Ende) —
+  // alle 5 ms nachsehen, höchstens 2 s; vorher wartete der Test fest 30 ms und war auf langsamen CI-Rechnern rot.
+  const laufEnden = () => logs.filter(([e]) => e === 'curtail_recalibrate_size_change' || e === 'curtail_recalibrate_error').length;
+  const ablaufen = async ({ lauf = true } = {}) => {
+    const vorher = laufEnden();
+    const x = timer.filter((y) => y.aktiv).at(-1); x.aktiv = false; t += x.ms; x.fn();
+    if (!lauf) return;
+    const bis = Date.now() + 2000;
+    while (laufEnden() === vorher && Date.now() < bis) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(laufEnden() > vorher, 'Lauf nach 2 s nicht fertig');
+  };
   assert.equal(svc.noteConfigChanged(), false, 'Ausgangsgröße');
   assert.equal(svc.noteConfigChanged(), false, 'unverändert');
   kwp = 24.20;
@@ -146,7 +156,7 @@ test('Größenänderung: 60 s nach der letzten Änderung, höchstens alle 10 min
   assert.equal(store.stats().laeufe, 1);
   assert.equal(logs.find(([e]) => e === 'curtail_recalibrate_size_change')[1].kWp, 31);
   kwp = 32; svc.noteConfigChanged();
-  await ablaufen();
+  await ablaufen({ lauf: false });
   assert.equal(store.stats().laeufe, 1, 'innerhalb von 10 min kein zweiter Lauf');
   assert.equal(timer.filter((x) => x.aktiv).at(-1).ms, RECALIBRATE_SIZE_MIN_GAP_MS - RECALIBRATE_AFTER_SIZE_CHANGE_MS);
   await ablaufen();
