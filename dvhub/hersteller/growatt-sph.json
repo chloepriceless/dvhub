@@ -34,6 +34,24 @@
     "- Gerätegrenzen: in den Quellen keine Lade-/Entladeleistungs-Register für den Speicher-Block."
   ],
 
+  "identify": {
+    "_comment": "Kein Kennungsregister: Plausibilitätsprüfung wie Plexlog — Netzfrequenz Input 37 (0,01 Hz) [SPEC V1.24] muss 47–53 oder 57–63 Hz zeigen. Ein fremdes Gerät liefert dort fast nie eine Netzfrequenz. Im Stillstand (0 Hz) prüft DVhub jede Minute neu und schreibt bis dahin nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 4,
+    "address": 37,
+    "scale": 0.01,
+    "range": [
+      [
+        47,
+        53
+      ],
+      [
+        57,
+        63
+      ]
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

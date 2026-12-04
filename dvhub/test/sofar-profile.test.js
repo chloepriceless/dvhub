@@ -43,6 +43,9 @@ function hyd({
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Plausibilitätsprüfung (identify, 05.12.2026).
+const ID_ADDR = 1156;
+
 test('Laden: gültig, Modbus TCP 502/Unit 1, FC 03, Zähler 0x0488 mit Skala 10 und gedrehtem Vorzeichen', () => {
   const loaded = loadConfigFile(setup());
   assert.equal(loaded.valid, true);
@@ -65,7 +68,10 @@ test('Laden: gültig, Modbus TCP 502/Unit 1, FC 03, Zähler 0x0488 mit Skala 10 
     assert.equal(p.unitId, 1);
   }
   assert.deepEqual(cfg.points.pvPowerW.combine.map((t) => t.address), [0x0586, 0x0589]);
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 1156, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -91,7 +97,7 @@ test('Poller: Einspeisung (0x0488 positiv) → negativ, 0,01 kW → W, PV1+PV2, 
   assert.equal(state.victron.deviceMaxDischargeA, 60);
 
   // Genau die Profilregister: kein 0x0485 (Vorzeichen widersprüchlich), kein 0x0504, kein 0x05C4, kein PV3.
-  assert.deepEqual(readAddresses(dev), [0x0488, 0x0493, 0x049E, 0x04A9, 0x04AF, 0x0586, 0x0589, 0x0606, 0x0608, 0x104B, 0x104C]);
+  assert.deepEqual(readAddresses(dev), [ID_ADDR, 0x0488, 0x0493, 0x049E, 0x04A9, 0x04AF, 0x0586, 0x0589, 0x0606, 0x0608, 0x104B, 0x104C].sort((x, y) => x - y));
   assert.ok(dev.requests.every((r) => r.fc === 3 && r.unitId === 1 && r.host === HOST && r.quantity === 1));
 });
 

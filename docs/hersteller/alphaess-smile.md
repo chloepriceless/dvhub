@@ -42,6 +42,11 @@ Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 > ein (`victron.requestPacing.minRequestGapMs`, gemessen ab dem Ende der Antwort). Ein Takt mit sechs Lesungen (Netz,
 > SoC, Akku, PV1–PV3) dauert damit gut 2 s, einmal je Minute kommen zwei dazu (Grenzen).
 
+**Gerätekennung (Plausibilitätsprüfung):** AlphaESS hat kein Kennungsregister. Vor dem ersten Write prüft DVhub wie
+Plexlog, ob 0x041C (Netzfrequenz, 0,01 Hz) 47–53 oder 57–63 Hz zeigt. Ein fremdes Gerät liefert dort so gut wie nie eine
+Netzfrequenz. Steht das Gerät still (0 Hz), schreibt DVhub nichts und liest jede Minute neu, gemeldet wird das einmal
+(`inverter_not_supported`). Die Prüfung erkennt den Hersteller, nicht Familie oder Firmware.
+
 ## Geräte
 
 | Geräte | Passt? |
@@ -137,7 +142,7 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-alphaess-modbus-control-s
 | PV4–PV6 | Geräte mit mehr als drei MPPT zeigen zu wenig PV | Fassungsprüfung (E10), dann per `combine` nachtragen |
 | AC-gekoppelte PV am PV-Zähler (neu 0xA1, alt 0x12) | fehlt in PV und Hauslast | Fassungsprüfung (E10) |
 | Netz je Phase (0x1B/0x1D/0x1F) | Phasenwerte bleiben leer | ginge heute als `meter.phases`; drei Anfragen mehr (je gut 0,4 s) |
-| Fassung/Plattform (V1.17 oder neu, Dispatch 0x0722 oder 0x0880) | DVhub prüft nicht, welche Belegung antwortet | Kennungsprobe (E10) |
+| Fassung/Plattform (V1.17 oder neu, Dispatch 0x0722 oder 0x0880) | Die Plausibilitätsprüfung (0x041C) erkennt die Hi-/SMILE-Belegung, nicht die Plattform | Kennungsprobe (E10) |
 | RS485-EMS (AL200…) über ein Gateway im Durchreiche-Modus | geht mit `victron.framing` (oben), am Gerät ungeprüft | Feldtest |
 
 ## Am Gerät prüfen (Feldtest)

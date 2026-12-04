@@ -36,6 +36,10 @@ Passwort geändert, scheitert die Freischaltung — dann schreibt DVhub nichts u
 4. Nach Testende steht am Gerät wieder der Wert aus Schritt 1.
 5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück.
 
+**Gerätekennung:** Vor dem ersten Write liest DVhub den Herstellernamen ab 0x0007 (7 Register). Enthält er nicht „SolaX“
+(Groß-/Kleinschreibung und Leerzeichen egal; so prüft auch Plexlog), schreibt DVhub nichts (`inverter_not_supported`).
+Die Prüfung erkennt den Hersteller, nicht die Generation.
+
 ## Geräte
 
 | Geräte | Passt? |
@@ -95,7 +99,7 @@ evcc [solax.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definiti
 | PV3 0x124 (3 MPPT) | PV zu niedrig auf 3-MPPT-Geräten. Ins Profil genommen, legte ein fehlendes Register auf 2-MPPT-Geräten die ganze PV lahm | ginge heute per `combine`, je Gerät nach Test |
 | Zweiter Akku-Stapel (0x129/0x12D) | zweiter Akku fehlt | eigener Punkt bzw. `combine` |
 | Netz je Phase | Phasenwerte bleiben leer; 0x70–0x75 sind WR-Werte, nicht der Zähler | — |
-| Gerätekennung/Generation | DVhub prüft nicht, ob ein G4 antwortet | Kennungsprobe (E10) |
+| Generation | Die Gerätekennung prüft „SolaX“, aber nicht, ob ein G4 antwortet | Kennungsprobe (E10) |
 | RS485 direkt (serielle Schnittstelle am DVhub-Gerät) | geht nicht, nur über ein Gateway | — |
 
 ## Am Gerät prüfen (Feldtest)

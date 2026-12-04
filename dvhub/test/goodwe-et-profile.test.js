@@ -32,6 +32,9 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:247:35011x5';
+
 test('Laden: gültig, Modbus TCP 502, Slave-ID 247, Zähler als int32-Punkt 36025 ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
   assert.equal(loaded.valid, true);
@@ -54,7 +57,10 @@ test('Laden: gültig, Modbus TCP 502, Slave-ID 247, Zähler als int32-Punkt 3602
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 35011, quantity: 5, asciiContains: 'GW' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -78,10 +84,10 @@ test('Poller (Tag): Einspeisung (36025 positiv) → Netz negativ, 35182 negativ 
   assert.equal(state.victron.selfConsumptionW, 2000);
   assert.equal(state.victron.selfConsumptionDerived, true);
 
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     `3:${UNIT}:35105x2`, `3:${UNIT}:35109x2`, `3:${UNIT}:35113x2`, `3:${UNIT}:35117x2`,
     `3:${UNIT}:35182x2`, `3:${UNIT}:36025x2`, `3:${UNIT}:37007x1`,
-  ]);
+  ].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });

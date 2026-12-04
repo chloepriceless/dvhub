@@ -29,9 +29,18 @@
     "  combine nachtragen.",
     "- Zweiter Akku-Stapel (0x129/0x12D), Netz je Phase: nicht gelesen.",
     "- Hauslast: kein Lastregister in der Spec → Energiebilanz.",
-    "- Gerätekennung/Generation: DVhub prüft nicht, ob ein G4 antwortet (E10)."
+    "- Generation: Die Gerätekennung (0x0007 enthält „SolaX“) prüft den Hersteller, nicht ob ein G4 antwortet (E10)."
   ],
 
+  "identify": {
+    "_comment": "Herstellername 0x0007 (7 Register, ASCII) enthält „Solax“ [SPEC V3.21, DECOMP Solax_ETHProtocollA.cs:91 prüft genauso]. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 7,
+    "quantity": 7,
+    "asciiContains": "SOLAX"
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

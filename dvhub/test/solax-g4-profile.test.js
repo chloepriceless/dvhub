@@ -34,6 +34,9 @@ function effective() {
 
 // E8 gibt es, das Profil schaltet es bewusst NICHT ein: keine Integration nutzt BDCStatus 0x19, und ob 0x19 im
 // Ruhezustand weitere Werte meldet, ist unbelegt — ein unbekannter Wert ließe Akku und Hauslast leer.
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:1:7x7';
+
 test('E8: Akku ohne Richtungsregister (0x16 vorzeichenbehaftet wie evcc); _doc nennt den Weg über 0x19', () => {
   const raw = readShippedProfile(ID);
   assert.equal(raw.points.batteryPowerW.direction, undefined);
@@ -63,7 +66,10 @@ test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler als int32-Punkt 0x46 (FC 4
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 7, quantity: 7, asciiContains: 'SOLAX' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -89,7 +95,7 @@ test('Poller (Tag): Einspeisung (0x46 positiv, LSW zuerst) → Netz negativ, Lad
   assert.equal(state.victron.deviceMaxChargeA, 25);
   assert.equal(state.victron.deviceMaxDischargeA, 30);
 
-  assert.deepEqual(readSet(dev.requests), ['4:1:10x2', '4:1:22x1', '4:1:28x1', '4:1:36x1', '4:1:37x1', '4:1:70x2']);
+  assert.deepEqual(readSet(dev.requests), [ID_READ, '4:1:10x2', '4:1:22x1', '4:1:28x1', '4:1:36x1', '4:1:37x1', '4:1:70x2'].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });

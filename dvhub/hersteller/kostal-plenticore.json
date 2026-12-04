@@ -29,6 +29,15 @@
     "  ausdrücklich die Summe der PV-Eingänge."
   ],
 
+  "identify": {
+    "_comment": "Wechselrichter-Hersteller 0x217 = 535 (16 Register, ASCII) enthält „KOSTAL“ [SPEC Interface v2.9]. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 535,
+    "quantity": 16,
+    "asciiContains": "KOSTAL"
+  },
   "victron": {
     "transport": "modbus",
     "port": 1502,

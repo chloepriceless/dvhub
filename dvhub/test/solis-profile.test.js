@@ -54,6 +54,9 @@ function hybrid({
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Plausibilitätsprüfung (identify, 05.12.2026).
+const ID_ADDR = 33094;
+
 test('Laden: gültig, Modbus TCP 502/Unit 1, alles FC 04, Zähler 33130 mit gedrehtem Vorzeichen', () => {
   const loaded = loadConfigFile(setup());
   assert.equal(loaded.valid, true);
@@ -75,7 +78,10 @@ test('Laden: gültig, Modbus TCP 502/Unit 1, alles FC 04, Zähler 33130 mit gedr
     assert.equal(p.host, HOST);
     assert.equal(p.unitId, 1);
   }
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 4, address: 33094, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -102,7 +108,7 @@ test('Poller: Export positiv am Gerät → Einspeisung in DVhub, Phasen aus dem 
 
   // Genau die Profilregister, alle FC 4 auf Unit 1 — nie 33132 (Mode-Spiegel) als Phase, nie 33263. Akku und
   // Richtung (E8) aus EINER Anfrage 33135–33150.
-  assert.deepEqual(readAddresses(dev), [33057, 33130, 33135, 33139, 33143, 33144, 33147, 33257, 33259, 33261]);
+  assert.deepEqual(readAddresses(dev), [ID_ADDR, 33057, 33130, 33135, 33139, 33143, 33144, 33147, 33257, 33259, 33261].sort((x, y) => x - y));
   assert.deepEqual(dev.requests.filter((r) => r.address === 33135).map((r) => r.quantity), [16]);
   assert.ok(dev.requests.every((r) => r.fc === 4 && r.unitId === 1 && r.host === HOST));
 });

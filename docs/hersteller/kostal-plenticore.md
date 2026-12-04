@@ -38,6 +38,9 @@ im Gerät fest eingestellt hat, liegt woanders und bleibt davon unberührt.
 5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück
    (`restored_after_restart`).
 
+**Gerätekennung:** Vor dem ersten Write liest DVhub den Wechselrichter-Hersteller ab 0x217 = 535 (16 Register). Enthält
+er nicht „KOSTAL“, schreibt DVhub nichts (`inverter_not_supported`).
+
 ## Geräte
 
 | Geräte | Passt? |

@@ -31,6 +31,15 @@
     "- Firmware vor ARM09: Netz liegt dort nur in 36008 (S16); DVhub prüft die Firmware nicht (E10)."
   ],
 
+  "identify": {
+    "_comment": "Modellname 35011 (5 Register, ASCII, z. B. „GW10K-ET“) enthält „GW“ [SPEC EMS-Protokoll, DECOMP Goodwe_ETHProtocollA.cs prüft „GW“ für die älteren Karten]. OEM-Geräte mit fremdem Modellnamen erkennt DVhub nicht. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 35011,
+    "quantity": 5,
+    "asciiContains": "GW"
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

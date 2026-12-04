@@ -38,6 +38,11 @@ Stand der Schalter beim Kunden auf aus, ist die gesicherte Grenze keine Obergren
 5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück
    (`restored_after_restart`).
 
+**Gerätekennung (Plausibilitätsprüfung):** Solis hat kein belegtes Kennungsregister. Vor dem ersten Write prüft DVhub,
+ob Input 33094 (Netzfrequenz, 0,01 Hz) 47–53 oder 57–63 Hz zeigt. Ein fremdes Gerät liefert dort so gut wie nie eine
+Netzfrequenz. Steht das Gerät still (0 Hz), schreibt DVhub nichts und liest jede Minute neu, gemeldet wird das einmal
+(`inverter_not_supported`). Die Prüfung erkennt den Hersteller, nicht Familie oder Firmware.
+
 ## Geräte
 
 Solis-Hybrid-Wechselrichter (Ginlong) mit der Registerkarte ab 33000: S5-EH1P, S6-EH1P, S6-EH3P und die RHI-Serie.
@@ -90,7 +95,7 @@ ein Betrag ist, bleibt damit strittig. DVhub nimmt deshalb den Betrag von 33149 
 
 | Lücke | Folge | Braucht |
 |---|---|---|
-| Modelltyp 33000 | DVhub prüft nicht, ob ein Solis-Hybrid antwortet | Werte für 33000 aus einer Quelle; die Kennungsprobe (E10) gibt es, aber keine Quelle nennt sie |
+| Modelltyp 33000 | Die Plausibilitätsprüfung (Netzfrequenz 33094) sieht einen Hybrid-Wert, prüft den Modelltyp aber nicht | Werte für 33000 aus einer Quelle; die Kennungsprobe (E10) gibt es, aber keine Quelle nennt sie |
 | Backup-Last 33148 | nicht gelesen | — |
 | Solarman-V5 | geht nicht | eigener Transport (Solarman V5) |
 

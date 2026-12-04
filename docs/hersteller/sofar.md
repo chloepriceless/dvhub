@@ -35,6 +35,11 @@ laut Doku Installateur-Einstellungen.
 
 Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 
+**Gerätekennung (Plausibilitätsprüfung):** SOFAR hat kein Kennungsregister. Vor dem ersten Write prüft DVhub, ob 0x0484
+(Frequency_Grid, 0,01 Hz) 47–53 oder 57–63 Hz zeigt. Ein fremdes Gerät liefert dort so gut wie nie eine Netzfrequenz.
+Steht das Gerät still (0 Hz), schreibt DVhub nichts und liest jede Minute neu, gemeldet wird das einmal
+(`inverter_not_supported`). Die Prüfung erkennt den Hersteller, nicht Familie oder Firmware.
+
 ## Geräte
 
 SOFAR-Hybrid-Wechselrichter mit der Registerkarte **„SOFAR Modbus Protocol – General“** (Register ab 0x0400):
@@ -89,7 +94,7 @@ Hinweise:
 |---|---|---|
 | PV3 und folgende (0x058C ff.) | bei Geräten mit mehr als 2 MPPT fehlt PV; ein fehlendes Register ließe die ganze PV-Summe ausfallen | Adressmaske lesen (E10) |
 | Akku 2 ff. (0x060D ff.) bzw. Akku gesamt 0x0667/0x0668 | bei mehreren Akku-Eingängen fehlen die weiteren in Leistung und SoC | Gerätetest, dann ggf. 0x0667/0x0668 |
-| Kartenerkennung / Adressmasken | DVhub prüft nicht, ob die Karte „General“ antwortet | Kennungsprobe (E10) |
+| Kartenerkennung / Adressmasken | Die Plausibilitätsprüfung (Netzfrequenz 0x0484) sieht nur, dass an der Stelle ein Wert der Karte „General“ steht; Adressmasken prüft DVhub nicht | Kennungsprobe (E10) |
 | Legacy-Karte (ME3000SP, HYD-ES) | nicht unterstützt | eigenes Profil, ggf. FC 0x42 |
 | Solarman-V5 | geht nicht | eigener Transport (Solarman V5) |
 

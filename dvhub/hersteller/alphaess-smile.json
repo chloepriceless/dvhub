@@ -46,6 +46,24 @@
     "- Plattform (Dispatch 0x0722 vs. 0x0880) und Seriennummer: DVhub prüft sie nicht (E10); fürs Lesen egal."
   ],
 
+  "identify": {
+    "_comment": "Kein Kennungsregister: Plausibilitätsprüfung wie Plexlog — Netzfrequenz 0x041C = 1052 (0,01 Hz) [SPEC V1.17, DECOMP AlphaEss…Driver.cs:135 prüft 47–53 Hz] muss 47–53 oder 57–63 Hz zeigen. Im Stillstand (0 Hz) prüft DVhub jede Minute neu und schreibt bis dahin nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 1052,
+    "scale": 0.01,
+    "range": [
+      [
+        47,
+        53
+      ],
+      [
+        57,
+        63
+      ]
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

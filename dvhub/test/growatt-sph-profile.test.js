@@ -34,6 +34,9 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '4:1:37x1';
+
 test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler = Differenz zweier U32 (FC 4), alle Punkte Input-Register', () => {
   const loaded = loadProfile(ID);
   assert.equal(loaded.valid, true);
@@ -57,7 +60,10 @@ test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler = Differenz zweier U32 (FC
   assert.deepEqual(cfg.points.batteryPowerW.combine, [{ address: 1011 }, { address: 1009, sign: -1 }]);
   assert.equal(cfg.points.selfConsumptionW.address, 1037);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance', 'Rückfall, wenn 1037 keinen Wert liefert');
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 4, address: 37, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -82,9 +88,9 @@ test('Poller (Tag): Einspeisung 1029 → Netz negativ, Laden 1011 → Akku posit
   assert.notEqual(state.victron.selfConsumptionDerived, true);
 
   // Gelesen werden genau die Profilregister per FC 04 — kein Holding-Register (FC 03 1037 = CT-Modus), kein Victron.
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     '4:1:1009x2', '4:1:1011x2', '4:1:1014x1', '4:1:1021x2', '4:1:1029x2', '4:1:1037x2', '4:1:1x2',
-  ]);
+  ].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });

@@ -39,6 +39,10 @@ nicht gedacht.
 
 Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 
+**Gerätekennung:** Vor dem ersten Write liest DVhub den Modellnamen ab 35011 (5 Register, z. B. „GW10K-ET“). Enthält er
+nicht „GW“, schreibt DVhub nichts (`inverter_not_supported`). OEM-Geräte mit eigenem Modellnamen erkennt DVhub deshalb
+nicht. Die Prüfung erkennt den Hersteller, nicht die Firmware.
+
 ## Geräte
 
 | Geräte | Passt? |
@@ -91,7 +95,7 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-goodwe-modbus-control-spe
 | Netz je Phase (10481/10483/10485 → 36127/36129/36131) | Phasenwerte bleiben leer | ginge heute als `meter.phases`, erst nach dem Gerätetest |
 | Zweiter Speicher (35264/39005) | zweiter Akku fehlt | eigener Punkt bzw. `combine`, erst nach Gerätetest |
 | Gerätegrenzen | die Spec nennt nur Energie (10476/10478 Wh), keine Lade-/Entladeleistung | — |
-| Firmware-/Familienprüfung | DVhub prüft nicht, ob eine ET-Firmware ab ARM09 antwortet | Kennungsprobe (E10) |
+| Firmware-/Familienprüfung | Die Gerätekennung prüft „GW“ im Modellnamen, aber nicht, ob eine ET-Firmware ab ARM09 antwortet | Kennungsprobe (E10) |
 
 ## Am Gerät prüfen (Feldtest)
 

@@ -25,9 +25,27 @@
     "- PV gesamt 0x05C4 (0,1 kW [COMM], in der Herstellerkarte nicht bestätigt): gröber als PV1 + PV2.",
     "- Akku 2 ff. (0x060D ff.) und Akku gesamt 0x0667/0x0668 (0,1 kW, [DECOMP]/[COMM], nicht in der Herstellerkarte):",
     "  das Profil liest Akku 1. Bei mehreren Akku-Eingängen fehlen die weiteren — am Gerät prüfen.",
-    "- Gerätekennung/Adressmasken: DVhub prüft nicht, ob die Karte „General“ antwortet (Kennungsprobe E10 vorhanden, aber kein Register mit belegten Werten)."
+    "- Gerätekennung: Vor dem ersten Write prüft DVhub die Netzfrequenz 0x0484 (Plausibilität, siehe identify). Adressmasken prüft DVhub nicht."
   ],
 
+  "identify": {
+    "_comment": "Kein Kennungsregister: Plausibilitätsprüfung — Frequency_Grid 0x0484 = 1156 (0,01 Hz) [SPEC Modbus Protocol General] muss 47–53 oder 57–63 Hz zeigen. Im Stillstand (0 Hz) prüft DVhub jede Minute neu und schreibt bis dahin nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 1156,
+    "scale": 0.01,
+    "range": [
+      [
+        47,
+        53
+      ],
+      [
+        57,
+        63
+      ]
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

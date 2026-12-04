@@ -41,6 +41,12 @@ im nächsten Takt nach.
 **Schwächste Beleglage aller Beta-Profile:** Für den Speicher-Block gibt es keine Herstellerdoku. Alle Register
 stammen aus einer Referenzimplementierung (Plexlog) und aus Community-Integrationen (evcc, Node-RED).
 
+**Gerätekennung (Plausibilitätsprüfung):** Growatt hat kein Kennungsregister. Vor dem ersten Write prüft DVhub wie
+Plexlog, ob an der erwarteten Stelle etwas Sinnvolles steht: Input 37 (Netzfrequenz, 0,01 Hz) muss 47–53 oder 57–63 Hz
+zeigen. Ein fremdes Gerät liefert dort so gut wie nie eine Netzfrequenz. Steht das Gerät still (0 Hz), schreibt DVhub
+nichts und liest jede Minute neu, gemeldet wird das einmal (`inverter_not_supported`). Die Prüfung erkennt den
+Hersteller, nicht Familie oder Firmware.
+
 ## Geräte
 
 Growatt hat drei Registerfamilien, die nicht vermischt werden dürfen. Darum trägt die Profil-ID die Familie.
@@ -101,7 +107,7 @@ Plexlog-Treiber `GrowattProtocollA` als Strukturhinweis (nur gelesen, kein Code 
 
 | Lücke | Folge | Braucht |
 |---|---|---|
-| Familienwahl (Holding 88 Protokollversion, 30099 VPP-Version) | DVhub prüft nicht, ob ein SPH antwortet; ein MIN/MOD liefert im Block 1000+ Fehler oder Unsinn | Kennungsprobe mit Familienwahl (E10) |
+| Familienwahl (Holding 88 Protokollversion, 30099 VPP-Version) | Die Plausibilitätsprüfung (Netzfrequenz Input 37) erkennt ein Growatt-Gerät, nicht die Familie; ein MIN/MOD liefert im Block 1000+ Fehler oder Unsinn | Kennungsprobe mit Familienwahl (E10) |
 | RS485 direkt, Solarman-Stick | nicht erreichbar | Gateway (Modus Modbus TCP oder Durchreiche-Modus mit `framing`); Solarman V5 fehlt |
 | Netz je Phase | Phasenwerte bleiben leer | Phasenregister in einer belastbaren Quelle |
 | PV je MPPT (Input 5–6, 9–10, …) | nur die Summe | ginge heute per `combine` |

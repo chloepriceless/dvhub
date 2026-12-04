@@ -16,7 +16,7 @@ import {
   resolveSecondInverter, secondInverterTelemetry, sungrowSecondView, sungrowSystemTelemetry,
   runningStateText, isSungrowEmergencyCharge
 } from './services/inverter/sungrow.js';
-import { registerIdentifyKey } from './services/inverter/register-identify.js';
+import { registerIdentifyKey, evaluateIdentify, identifyQuantity } from './services/inverter/register-identify.js';
 import { resolveUserImportPriceCtKwhForSlot } from './config-model.js';
 import { VEBUS_BLOCK, BATTERY_BLOCK, buildActiveAlarms, buildActiveAlarmsFromDbus } from './victron-alarms.js';
 // T-FREEZE (2026-07-24): Einfrier-Wächter. Erkennt eingefrorene Live-Werte trotz
@@ -739,33 +739,36 @@ export function createPoller(ctx) {
     const endpointKey = endpointKeyOf(v);
     const identifyKey = registerIdentifyKey(cfg);
     const dev = state.victron.device;
-    if (dev && dev.endpointKey === endpointKey && dev.kind === 'register' && dev.identifyKey === identifyKey) return;
-    if (dev) { delete state.victron.device; regIdentifyRetryAt = 0; }
+    const same = dev && dev.endpointKey === endpointKey && dev.kind === 'register' && dev.identifyKey === identifyKey;
+    // Gleiche Kennung: fertig — außer die Plausibilitätsprüfung war noch nicht erfüllt (retry), dann neu lesen.
+    if (same && !(dev.supported === false && dev.retry === true)) return;
+    if (dev && !same) { delete state.victron.device; regIdentifyRetryAt = 0; }
     const nowMono = monoNow();
     if (nowMono < regIdentifyRetryAt) return;
     regIdentifyRetryAt = nowMono + 60000;
-    const asciiLen = typeof idc.asciiPrefix === 'string' ? Math.ceil(idc.asciiPrefix.length / 2) : 0;
-    const quantity = Math.max(1, Number(idc.quantity) || 0, asciiLen);
+    const quantity = identifyQuantity(idc);
     try {
       const regs = await transport.mbRequest({
         fc: Number(idc.fc) === 4 ? 4 : 3, host: v.host, port: v.port, unitId: v.unitId, timeoutMs: v.timeoutMs,
         address: Number(idc.address), quantity,
       });
-      const raw = Number(regs?.[0]);
-      const ascii = (regs || []).map((w) => String.fromCharCode((Number(w) >> 8) & 0xff, Number(w) & 0xff)).join('');
-      const supported = Array.isArray(idc.accept)
-        ? idc.accept.map(Number).includes(raw)
-        : typeof idc.asciiPrefix === 'string' && ascii.startsWith(idc.asciiPrefix);
+      const r = evaluateIdentify(idc, regs);
+      const shown = r.idText != null ? JSON.stringify(r.idText) : `0x${r.idRaw != null ? r.idRaw.toString(16) : '?'}`;
+      // „Noch nicht plausibel“ nur einmal melden, nicht bei jedem Neulesen.
+      const warnedBefore = same && dev.retry === true;
       state.victron.device = {
-        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported, endpointKey, identifyKey, identifiedAt: Date.now(),
-        idRaw: Number.isFinite(raw) ? raw : null, idText: asciiLen ? ascii.replace(/\0+$/, '').trim() : null,
+        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported: r.supported, retry: r.supported ? false : r.retry,
+        endpointKey, identifyKey, identifiedAt: Date.now(), idRaw: r.idRaw, idText: r.idText,
       };
-      pushLog(supported ? 'inverter_identified' : 'inverter_not_supported', {
-        vendor: cfg.manufacturer || null, address: idc.address, raw: Number.isFinite(raw) ? raw : null,
-        text: supported
-          ? `${cfg.manufacturer}: Gerät erkannt (Kennung ${asciiLen ? ascii.trim() : `0x${raw.toString(16)}`}) — Abregelung freigegeben`
-          : `${cfg.manufacturer}: Kennung passt nicht zum Profil (${asciiLen ? JSON.stringify(ascii.trim()) : `0x${Number.isFinite(raw) ? raw.toString(16) : '?'}`}) — DVhub liest, schreibt aber nichts`,
-      }, supported ? undefined : 'warn');
+      if (!r.supported && warnedBefore) return;
+      pushLog(r.supported ? 'inverter_identified' : 'inverter_not_supported', {
+        vendor: cfg.manufacturer || null, address: idc.address, raw: r.idRaw, retry: r.supported ? undefined : r.retry,
+        text: r.supported
+          ? `${cfg.manufacturer}: Gerät erkannt (Kennung ${shown}) — Abregelung freigegeben`
+          : r.retry
+            ? `${cfg.manufacturer}: Prüfwert noch nicht plausibel (${shown}) — DVhub liest, schreibt aber nichts und prüft jede Minute neu`
+            : `${cfg.manufacturer}: Kennung passt nicht zum Profil (${shown}) — DVhub liest, schreibt aber nichts`,
+      }, r.supported ? undefined : 'warn');
     } catch (e) {
       pushLog('inverter_identify_error', { vendor: cfg.manufacturer || null, error: e.message }, 'warn');
     }

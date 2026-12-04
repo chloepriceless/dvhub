@@ -28,7 +28,7 @@
     "- Phasen 37132/37134/37136: nur bei dreiphasigem Zähler belegt und je eine Anfrage mehr am Ein-Client-Gerät;",
     "  bleiben leer, bis der Gerätetest die Grundwerte bestätigt (ließen sich als meter.phases nachtragen).",
     "- Hauslast: kein Lastregister in der Spec → Energiebilanz (Last = PV + Bezug − Einspeisung − Akku).",
-    "- Gerätekennung 30000 (Modellname): DVhub prüft nicht, ob ein SUN2000 antwortet (E10)."
+    "- Gerätekennung 30000 (Modellname): vor dem ersten Write, siehe identify."
   ],
 
   "identify": {

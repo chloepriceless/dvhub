@@ -31,11 +31,29 @@
     "- Abstand zwischen Anfragen: Solis verlangt laut Community > 300 ms zwischen Frames. Seit E7 hält DVhub 400 ms",
     "  (victron.requestPacing); ein Takt mit 8 Lesungen dauert damit gut 3 s. Am Gerät prüfen, ob Lesefehler bleiben.",
     "- Backup-Last 33148: nicht gelesen; ob 33147 sie enthält, ist offen.",
-    "- Gerätekennung 33000 (Modelltyp): DVhub prüft nicht, ob ein Solis-Hybrid antwortet. Die Kennungsprobe (E10) gibt",
+    "- Modelltyp 33000: DVhub prüft ihn nicht (vor dem ersten Write nur die Netzfrequenz 33094, siehe identify). Die Kennungsprobe (E10) gibt",
     "  es, aber keine Quelle nennt die Werte von 33000 (Plexlog prüft nur die Antwortlänge) — eine geratene Liste",
     "  könnte ein echtes Gerät ausblenden."
   ],
 
+  "identify": {
+    "_comment": "Kein Kennungsregister: Plausibilitätsprüfung — Netzfrequenz Input 33094 (0,01 Hz) [SPEC Hybrid RS485] muss 47–53 oder 57–63 Hz zeigen. Im Stillstand (0 Hz) prüft DVhub jede Minute neu und schreibt bis dahin nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 4,
+    "address": 33094,
+    "scale": 0.01,
+    "range": [
+      [
+        47,
+        53
+      ],
+      [
+        57,
+        63
+      ]
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

@@ -36,6 +36,9 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:85:1052x1';
+
 test('Laden: gültig, Modbus TCP 502, Unit 85, Zähler als int32-Punkt 0x21 ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
   assert.equal(loaded.valid, true);
@@ -60,7 +63,10 @@ test('Laden: gültig, Modbus TCP 502, Unit 85, Zähler als int32-Punkt 0x21 ohne
   assert.deepEqual(cfg.points.pvPowerW.combine.map((t) => t.address), PV, 'nur PV1–PV3 (in V1.17 und neu gleich)');
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 1052, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -87,12 +93,12 @@ test('Poller (Tag): Einspeisung (0x21 negativ) → Netz negativ, 0x126 negativ �
   assert.equal(state.victron.deviceMaxDischargeW, 4600);
 
   // Gelesen werden genau die Profilregister — kein V1.17-Netzregister 0x06, kein PV4–6, kein Victron-Register.
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     `3:${UNIT}:1055x2`, `3:${UNIT}:1059x2`, `3:${UNIT}:1063x2`,
     `3:${UNIT}:258x1`, `3:${UNIT}:294x1`, `3:${UNIT}:300x1`, `3:${UNIT}:301x1`, `3:${UNIT}:33x2`,
-  ]);
+  ].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
-  assert.equal(dev.requests.length, 8, 'ein Takt: 6 Messwerte + 2 Grenzen — ohne Abstand (E7 fehlt)');
+  assert.equal(dev.requests.length, 9, 'ein Takt: 6 Messwerte + 2 Grenzen + Prüfregister 0x041C — ohne Abstand (E7 fehlt)');
   assert.deepEqual(dev.writes, []);
 });
 
@@ -226,7 +232,7 @@ test('E12: AL200… über transparentes Gateway — mit victron.framing liest de
     assert.equal(state.victron.pvPowerW, 4500);
     assert.equal(state.victron.selfConsumptionW, 1800);
     assert.equal(state.victron.deviceMaxChargeW, 5000);
-    assert.equal(sockets.wire.length, 8, 'ein ganzer Takt');
+    assert.equal(sockets.wire.length, 9, 'ein ganzer Takt (8 + Prüfregister 0x041C)');
     assert.ok(sockets.wire.every((f) => f.unitId === UNIT && f.fc === 3 && !f.badCrc), JSON.stringify(sockets.wire));
     assert.ok(sockets.bytes.every((b) => b.port === GATEWAY_PORT && b.host === TEST_HOST && b.hex.length === 16 && b.hex.startsWith('5503')),
       'jede Anfrage ein 8-Byte-RTU-Rahmen an Unit 85 (0x55), kein MBAP-Kopf');

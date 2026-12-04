@@ -35,6 +35,9 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:71:535x16';
+
 test('Laden: gültig, Port 1502, Unit 71, Zähler als Float-Punkt 252 (CDAB) ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
   assert.equal(loaded.valid, true);
@@ -57,7 +60,10 @@ test('Laden: gültig, Port 1502, Unit 71, Zähler als Float-Punkt 252 (CDAB) ohn
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 535, quantity: 16, asciiContains: 'KOSTAL' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -83,9 +89,9 @@ test('Poller (Tag): Float CDAB; Einspeisung (252 negativ) bleibt negativ, 582 ne
   assert.equal(state.victron.deviceMaxChargeW, 6000);
   assert.equal(state.victron.deviceMaxDischargeW, 5000);
 
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     `3:${UNIT}:1066x2`, `3:${UNIT}:1076x2`, `3:${UNIT}:1078x2`, `3:${UNIT}:252x2`, `3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`,
-  ]);
+  ].sort());
   assert.equal(state.victron.identityProbe.status, 'ok', 'Register 0x05 = 0 → Kennungsprobe bestanden');
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 1502));
   assert.deepEqual(dev.writes, []);
@@ -138,7 +144,7 @@ test('E10: Register 0x05 = 1 (ABCD) → Float-Werte leer statt falsch, 16-bit-We
   for (const k of ['pvPowerW', 'deviceMaxChargeW', 'deviceMaxDischargeW', 'selfConsumptionW']) assert.equal(state.victron[k], null, k);
   assert.equal(state.victron.batteryPowerW, 2500);
   assert.equal(state.victron.soc, 77);
-  assert.deepEqual(readSet(dev.requests), [`3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`], 'keine Float-Register gelesen');
+  assert.deepEqual(readSet(dev.requests), [ID_READ, `3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`].sort(), 'keine Float-Register gelesen');
   assert.deepEqual(dev.writes, []);
 });
 
