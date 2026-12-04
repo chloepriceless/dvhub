@@ -1040,8 +1040,10 @@ test('Historie: Zeilen mit einem Satz als Wert stehen untereinander und brechen 
 
 test('Historie: lange Werte rutschen in schmalen Kacheln in die nächste Zeile (Review 91a8c368 P2)', () => {
   const css = readPublic('history.css');
-  assert.match(css, /\.hist-group \.calc-row-line \{ flex-wrap: wrap; \}/);
-  const strong = css.match(/\.hist-group \.calc-row-line strong \{[^}]*\}/)?.[0] || '';
+  assert.match(css, /\.hist-group \.calc-row-line,\s*\.calc-row \.calc-row-line \{ flex-wrap: wrap; row-gap: 1px; \}/,
+    'auch die oberen Kacheln (Review ee5337eb), umgebrochener Wert direkt unter der Bezeichnung');
+  assert.match(css, /\.calc-row \.calc-row-line strong \{[^}]*white-space: normal;/);
+  const strong = css.match(/\.calc-row \.calc-row-line strong \{[^}]*\}/)?.[0] || '';
   assert.match(strong, /margin-left: auto;/);
   assert.match(strong, /flex-shrink: 1;/);
   assert.match(strong, /white-space: normal;/);
