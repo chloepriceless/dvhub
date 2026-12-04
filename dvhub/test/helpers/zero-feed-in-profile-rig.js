@@ -131,6 +131,27 @@ export function registerZeroFeedInTests(o) {
     assert.equal(rig.state.ctrl._dvSeqSaved['zfi:wMaxLimPct'], undefined);
   });
 
+  test(`${id}: Neustart mitten im Deckel bei weiter aktiver Sperre — der Regler übernimmt sofort wieder (Review 38981710 P2)`, async () => {
+    const cfg = cfgOf();
+    const first = await capOn(cfg);
+    // Deckel steht tief (Export → 1 %), die Sicherung hält die Kundenwerte.
+    for (let i = 0; i < 5; i += 1) { feed(first.state, { exportW: 3000 }); await first.evaluator.zeroFeedInTick(); }
+    const savedCopy = JSON.parse(JSON.stringify(first.state.ctrl._dvSeqSaved));
+    const t = imageTransport(Object.fromEntries(first.t.regs));
+    const rig = makeEvaluator(cfg, t);
+    rig.state.ctrl._dvSeqSaved = savedCopy;
+    await rig.evaluator.applyDvVictronControl(false, { reason: 'negative_price_protection' });
+    // Kein Export mehr (PV ist ja gedrosselt), Haus bezieht 2 kW: ohne Übernahme bliebe das Gerät tief stehen.
+    for (let i = 0; i < 2; i += 1) { feed(rig.state, { importW: 2000 }); await rig.evaluator.zeroFeedInTick(); }
+    assert.equal(rig.state.ctrl._zfi.capActive, true, 'Regler übernimmt nach dem Neustart sofort');
+    assert.deepEqual(rig.state.ctrl._dvSeqSaved, savedCopy, 'Sicherung unverändert, nicht mit DVhubs Wert überschrieben');
+    // Bezug → der Regler fährt hoch bis zur Obergrenze, begrenzt dann nichts mehr und stellt den Kundenwert zurück.
+    for (let i = 0; i < 60; i += 1) { feed(rig.state, { importW: 2000 }); await rig.evaluator.zeroFeedInTick(); }
+    assert.equal(rig.state.ctrl._zfi.capActive, false);
+    assert.equal(t.regs.get(o.pctAddress), backPctRaw(), 'nicht mehr auf DVhubs tiefem Wert');
+    assert.equal(rig.state.ctrl._dvSeqSaved['zfi:wMaxLimPct'], undefined);
+  });
+
   test(`${id}: Not-Halt stellt einmal zurück, danach keine Writes`, async () => {
     const cfg = cfgOf();
     const { t, state, evaluator } = await capOn(cfg);
@@ -190,6 +211,8 @@ export function registerZeroFeedInTests(o) {
       const { t, state, evaluator } = await capOn(cfg, image(L.pctRaw, L.enaRaw));
       for (let i = 0; i < 40; i += 1) { feed(state, { importW: 5000 }); await evaluator.zeroFeedInTick(); }
       assert.ok(state.ctrl._zfi.limitPct <= L.upperPct + 1e-9, `nie über ${L.upperPct} % (${state.ctrl._zfi.limitPct})`);
+      // Review 38981710 P3: an der Kundengrenze ohne Export endet ein Export-Deckel (sonst Writes alle 5 min).
+      assert.equal(state.ctrl._zfi.capActive, false, 'Export-Deckel an der Kundengrenze beendet');
       await evaluator.applyDvVictronControl(true);
       feed(state, {});
       await evaluator.zeroFeedInTick();

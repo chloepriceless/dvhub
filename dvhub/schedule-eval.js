@@ -3600,9 +3600,14 @@ export function createScheduleEvaluator(ctx) {
         // trotz Sperre = der Akku nimmt nichts mehr: dann Pflicht-Abregelung
         // auch ohne Hauslast, Start bei 1 % — der Regler fährt hoch.
         const trigger = socEnter && loadKnown ? 'soc' : 'export';
-        if (((socEnter && loadKnown) || exportEnter) && zfi.blockedStreak >= 2 && meterFresh) {
+        // Review 38981710 P2: Neustart mitten in einer Sperre mit eigenem Deckel. Die Sicherung liegt noch, das Gerät
+        // steht womöglich auf DVhubs altem, niedrigem Wert — ohne Export käme der Regler nie wieder rein und die PV
+        // bliebe bis zum Sperrende gedrosselt. Darum sofort wieder übernehmen (ohne neu zu sichern: die Sicherung
+        // hält die Kundenwerte, das Gerät gerade DVhubs Wert); der Regler fährt von dort hoch oder runter.
+        const resume = sr && zfiSaved();
+        if (((socEnter && loadKnown) || exportEnter || resume) && zfi.blockedStreak >= 2 && meterFresh) {
           // saveRestore: ohne gespeicherte Kundenwerte kein Deckel (nächster Takt versucht es erneut).
-          if (sr && !(await zfiSaveCustomer(pctConf, srEna, zc))) return;
+          if (sr && !resume && !(await zfiSaveCustomer(pctConf, srEna, zc))) return;
           const enterUpper = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
           zfi.limitPct = loadKnown
             ? Math.min(enterUpper, clampPct((100 * Math.max(0, loadW - targetImportW)) / refW))
@@ -3619,7 +3624,7 @@ export function createScheduleEvaluator(ctx) {
           zfi.clearStreak = 0;
           zfi.entrySoc = socFresh && Number.isFinite(soc) ? soc : null;
           pushLog('zero_feedin_cap_on', {
-            trigger, soc: Number.isFinite(soc) ? soc : null,
+            trigger, soc: Number.isFinite(soc) ? soc : null, ...(resume ? { resumed: true } : {}),
             limitPct: Number(zfi.limitPct.toFixed(2)), loadW: loadKnown ? loadW : null, exportW
           });
           telemetrySafeWrite(() => ctx.telemetryStore?.writeControlEvent({
@@ -3690,7 +3695,8 @@ export function createScheduleEvaluator(ctx) {
         }
       }
       if (zfi.trigger === 'export') {
-        zfi.clearStreak = (meterFresh && zfi.limitPct >= 100 && exportW <= deadbandW) ? (zfi.clearStreak || 0) + 1 : 0;
+        // Review 38981710 P3: unter einer Kundengrenze (< 100 %) heißt „begrenzt nichts mehr“: an der Obergrenze.
+        zfi.clearStreak = (meterFresh && zfi.limitPct >= upperPct && exportW <= deadbandW) ? (zfi.clearStreak || 0) + 1 : 0;
         if (zfi.clearStreak >= ZFI_EXPORT_CLEAR_TICKS) {
           await capOff('export_cleared', { soc: Number.isFinite(soc) ? soc : null });
           return;
@@ -3721,9 +3727,12 @@ export function createScheduleEvaluator(ctx) {
             address: pctConf.address, quantity: 1, timeoutMs: pctConf.timeoutMs
           });
           const readPct = Number(regs?.[0]) * Number(pctConf.scale ?? 1);
-          if (Number.isFinite(readPct) && Math.abs(readPct - zfi.limitPct) > 1) {
+          // Review 38981710 P3: saveRestore schreibt nur ab 1 % Änderung — verglichen wird mit dem zuletzt
+          // GESCHRIEBENEN Wert, nicht mit dem laufenden Reglerwert.
+          const wrotePct = sr && Number.isFinite(zfi.lastPctWritten) ? zfi.lastPctWritten : zfi.limitPct;
+          if (Number.isFinite(readPct) && Math.abs(readPct - wrotePct) > 1) {
             pushLog('zero_feedin_readback_mismatch', {
-              wrotePct: Number(zfi.limitPct.toFixed(2)), readPct: Number(readPct.toFixed(2))
+              wrotePct: Number(wrotePct.toFixed(2)), readPct: Number(readPct.toFixed(2))
             }, 'warn');
           }
         } catch { /* Readback ist Diagnose — nie den Regel-Tick brechen */ }
