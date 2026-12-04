@@ -340,6 +340,34 @@ describe('GET /api/history/raw/export.parquet', () => {
     assert.equal(count, 25, `round-trip row-count parity: expected 25 rows, got ${count}`);
   });
 
+  it('Speicher bleibt fest (Autarq 04.12.): 32 768 Zeilen je Block, keine Min/Max-Statistik, kein Seitenindex, alle Zeilen da', async () => {
+    // Auf der 512-MB-Box wurde Node beim Jahres-Export abgeschossen: Je 4096 Zeilen behielt der Schreiber Metadaten
+    // (Min/Max-Werte, Seitenindex) bis zum Dateiende. Gemessen 0,5 → 8 Mio. Zeilen: alt +15 MB Heap je 3,5 Mio.,
+    // neu +3 MB für 7,5 Mio.
+    const n = 32768 + 1000;
+    const seed = buildSeed(n, { stepSec: 1 });
+    const ctx = mockCtx({ pool: makeMockPoolWithCursor(seed) });
+    const res = await dispatch(ctx, makeReq('/api/history/raw/export.parquet'));
+    await waitForClose(res);
+    assert.equal(res._captured.status, 200);
+    const reader = await parquet.ParquetReader.openBuffer(bodyBuffer(res));
+    const meta = reader.metadata;
+    assert.equal(Number(meta.num_rows), n, 'alle Zeilen in der Datei');
+    assert.deepEqual(meta.row_groups.map((g) => Number(g.num_rows)), [32768, 1000], 'große Blöcke');
+    for (const g of meta.row_groups) {
+      for (const c of g.columns) {
+        const st = c.meta_data.statistics;
+        assert.ok(st == null || (st.min_value == null && st.max_value == null), 'keine Min/Max-Statistik');
+        assert.equal(c.column_index_offset ?? null, null, 'kein Seitenindex');
+      }
+    }
+    const cursor = reader.getCursor();
+    let count = 0;
+    while (await cursor.next()) count += 1;
+    await reader.close();
+    assert.equal(count, n);
+  });
+
   it('filename derived from server timestamp — client-supplied filename ignored (T-09.2-FILENAME-INJ)', async () => {
     const seed = buildSeed(1);
     const ctx = mockCtx({ pool: makeMockPoolWithCursor(seed) });

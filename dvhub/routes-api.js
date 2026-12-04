@@ -144,12 +144,18 @@ import { buildPriceOutlookPayload, publicPriceTail, outlookContiguousEndMs, real
 // series_key UTF8, value DOUBLE optional, unit UTF8 optional. Future column
 // additions need a schema bump + version-aware reader; readers must tolerate
 // missing optional columns (e.g. `unit`).
+//
+// Speicher (Autarq 512 MB, 04.12.2026): Der Schreiber behält je Block (row group) Metadaten bis zum Dateiende — mit
+// Min/Max-Statistik und Seitenindex wuchs der Speicher um ~25 Byte je Zeile, ein Jahres-Export ließ Node auf der Box
+// abschießen. Darum ohne Statistik, ohne Seitenindex und mit großen Blöcken (PARQUET_WRITER_OPTS): gemessen
+// 0,5 → 8 Mio. Zeilen nur +3 MB JS-Speicher. Leser (pandas, DuckDB, Polars) brauchen beides nicht.
 const PARQUET_SCHEMA = new parquet.ParquetSchema({
-  ts_utc:     { type: 'UTF8' },
-  series_key: { type: 'UTF8' },
-  value:      { type: 'DOUBLE', optional: true },
-  unit:       { type: 'UTF8', optional: true },
+  ts_utc:     { type: 'UTF8', statistics: false },
+  series_key: { type: 'UTF8', statistics: false },
+  value:      { type: 'DOUBLE', optional: true, statistics: false },
+  unit:       { type: 'UTF8', optional: true, statistics: false },
 });
+const PARQUET_WRITER_OPTS = { rowGroupSize: 32768, pageIndex: false };
 
 // Phase 09.2 D-12 — minimal CSV-cell escape. Quotes the cell when it contains
 // the separator (`;`), a double-quote, or a newline; embedded quotes are
@@ -8203,7 +8209,7 @@ export function createApiRoutes(ctx) {
 
       try {
         pgCursor = dbClient.query(new Cursor(sql, params));
-        writer = await parquet.ParquetWriter.openStream(PARQUET_SCHEMA, res);
+        writer = await parquet.ParquetWriter.openStream(PARQUET_SCHEMA, res, PARQUET_WRITER_OPTS);
 
         // Drain the cursor in 500-row pages. We use an awaited promise per page
         // (vs the CSV handler's setImmediate-callback style) because each
