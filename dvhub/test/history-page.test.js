@@ -1043,6 +1043,10 @@ test('Historie: lange Werte rutschen in schmalen Kacheln in die nächste Zeile (
   assert.match(css, /\.hist-group \.calc-row-line,\s*\.calc-row \.calc-row-line \{ flex-wrap: wrap; row-gap: 1px; \}/,
     'auch die oberen Kacheln (Review ee5337eb), umgebrochener Wert direkt unter der Bezeichnung');
   assert.match(css, /\.calc-row \.calc-row-line strong \{[^}]*white-space: normal;/);
+  // Review 5707782c P3: gestapelte Zeilen behalten 2 px zwischen Bezeichnung und Wert (nach der 1-px-Regel).
+  const wrapAt = css.indexOf('.calc-row .calc-row-line { flex-wrap: wrap; row-gap: 1px; }');
+  const stackAt = css.search(/\.calc-row \.calc-row-line\.is-stack \{ row-gap: 2px; \}/);
+  assert.ok(wrapAt > 0 && stackAt > wrapAt, 'is-stack-Regel steht nach der row-gap-Regel');
   const strong = css.match(/\.calc-row \.calc-row-line strong \{[^}]*\}/)?.[0] || '';
   assert.match(strong, /margin-left: auto;/);
   assert.match(strong, /flex-shrink: 1;/);

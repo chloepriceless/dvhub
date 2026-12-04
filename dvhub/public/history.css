@@ -1085,6 +1085,10 @@ main.page .calc-row-line span { -webkit-hyphens: auto; hyphens: auto; }
 }
 .hist-group .calc-row-line.is-stack strong,
 .calc-row .calc-row-line.is-stack strong { margin-left: 0; }
+/* Review 5707782c P3: gestapelte Zeilen (Bezeichnung über Wert) behalten ihre 2 px — die row-gap-Regel oben
+   hat dieselbe Gewichtung und stünde sonst später. */
+.hist-group .calc-row-line.is-stack,
+.calc-row .calc-row-line.is-stack { row-gap: 2px; }
 
 /* Review 91a8c368 P3 (älter): display:flex schlug das hidden-Attribut. Die Zeile
    „geschätzte Anbieterpreise mitzählen“ stand deshalb auch ohne geschätzte
