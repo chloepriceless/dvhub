@@ -266,7 +266,7 @@
       <!-- Arbeitspreis (13.11.2026, 1.0.11): Ø Arbeitspreis des Zeitraums und
            Vergleich mit einem Festpreis. Woche/Monat/Jahr/Alle; Werte je Slot
            vom Backend (history-runtime.js), nur Arbeitspreis ohne Grundgebühr. -->
-      <section id="historyTariffCard" class="card chart-panel" hidden>
+      <section data-accent="cyan" id="historyTariffCard" class="card chart-panel hist-group" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-cyan"></span>Arbeitspreis</span>
@@ -306,7 +306,7 @@
             <div class="dv-label">Börse und Aufschlag</div>
             <div class="calc-row-line" title="Börsenpreis, gewichtet mit dem Netzbezug je Viertelstunde."><span>&Oslash; B&ouml;rse (mengengewichtet)</span><strong id="historyTariffSpotAvg">-</strong></div>
             <div class="calc-row-line" title="Ø Bezugspreis minus Ø Börse, beide mengengewichtet (brutto)."><span>&Oslash; Aufschlag</span><strong id="historyTariffMarkup">-</strong></div>
-            <div class="calc-row-line"><span>Netz f&uuml;rs Haus / in den Akku</span><strong id="historyTariffHouseBatt">-</strong></div>
+            <div class="calc-row-line is-stack"><span>Netz f&uuml;rs Haus / in den Akku</span><strong id="historyTariffHouseBatt">-</strong></div>
           </div>
           <div class="dv-section">
             <div class="dv-label">Grundgeb&uuml;hr und Monatskosten</div>
@@ -317,9 +317,9 @@
           </div>
           <div class="dv-section">
             <div class="dv-label">Vergleich: Grundgeb&uuml;hr und &sect;14a</div>
-            <div class="calc-row-line"><span>Festpreis-Tarif inkl. Grundgeb&uuml;hr</span><strong id="historyTariffCompareFee">-</strong></div>
-            <div id="historyTariffP14aRow" class="calc-row-line" hidden title="Was die §14a-Zeitfenster gegenüber dem normalen Netzentgelt gespart haben (gleiche Mengen)."><span>&sect;14a hat gespart</span><strong id="historyTariffP14aSaved">-</strong></div>
-            <div id="historyTariffP14aWithoutRow" class="calc-row-line" hidden title="Ohne §14a-Zeitfenster: dynamisch und Festpreis mit dem normalen Netzentgelt."><span>ohne &sect;14a</span><strong id="historyTariffP14aWithout">-</strong></div>
+            <div class="calc-row-line is-stack"><span>Festpreis-Tarif inkl. Grundgeb&uuml;hr</span><strong id="historyTariffCompareFee">-</strong></div>
+            <div id="historyTariffP14aRow" class="calc-row-line is-stack" hidden title="Was die §14a-Zeitfenster gegenüber dem normalen Netzentgelt gespart haben (gleiche Mengen)."><span>&sect;14a hat gespart</span><strong id="historyTariffP14aSaved">-</strong></div>
+            <div id="historyTariffP14aWithoutRow" class="calc-row-line is-stack" hidden title="Ohne §14a-Zeitfenster: dynamisch und Festpreis mit dem normalen Netzentgelt."><span>ohne &sect;14a</span><strong id="historyTariffP14aWithout">-</strong></div>
             <p id="historyTariffP14aHint" class="dv-hint" hidden></p>
             <p class="dv-hint">Gleiche Mengen wie bezogen. Mit Festpreis h&auml;ttest du zu anderen Zeiten verbraucht und nicht aus dem Netz in den Akku geladen. Wo &sect;14a galt, hat der Festpreis-Tarif dieselben Zeitfenster (Festpreis &plusmn; Netzentgelt-Abweichung).</p>
           </div>
@@ -358,7 +358,7 @@
       <!-- Eigenverbrauch bewertet (23.11.2026, T4/T7): zusätzlich zum Schalter
            „Marktwert“. Je Viertelstunde: Bezug zum Endpreis des Slots,
            Einspeisung zur Börse, Marktprämie getrennt. Zahlen aus kpis.tariff.selfUse. -->
-      <section id="historySelfUseCard" class="card chart-panel" hidden>
+      <section data-accent="green" id="historySelfUseCard" class="card chart-panel hist-group" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-green"></span>Eigenverbrauch bewertet</span>
@@ -425,7 +425,7 @@
       </section>
 
       <!-- MiSpeL (2026-10-18): nur sichtbar, wenn unter Einstellungen → Netz eine Option gewählt ist -->
-      <section id="historyMispelCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyMispelCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>MiSpeL</span>
@@ -436,7 +436,7 @@
       </section>
 
       <!-- Peak Shaving P4 (Christin 24.11.2026): Leistungsentgelt in € für Monat/Jahr — nur sichtbar mit Peak Shaving -->
-      <section id="historyPeakBillingCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyPeakBillingCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>Leistungsentgelt (RLM)</span>
@@ -447,7 +447,7 @@
       </section>
 
       <!-- Netzstrom im Akku (grid-share.js, 02.11.2026): nur sichtbar, wenn Netzladen erlaubt ist oder Netzstrom im Akku steckt -->
-      <section id="historyGridShareCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyGridShareCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>Netzstrom im Akku</span>
@@ -465,7 +465,7 @@
       </section>
 
       <!-- DV-Einspeisevergütung (nur Monat/Jahr) -->
-      <section id="historyDvCard" class="card chart-panel history-dv-card-hidden">
+      <section data-accent="green" id="historyDvCard" class="card chart-panel hist-group history-dv-card-hidden">
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
@@ -546,7 +546,7 @@
 
       <!-- Full-width chart area -->
       <section id="historyChartGrid" class="history-chart-grid">
-        <article id="historyFinancialPanel" class="card chart-panel history-chart-panel">
+        <article data-accent="cyan" id="historyFinancialPanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-cyan"></span>Netto-Analyse</span>
@@ -561,7 +561,7 @@
           <div id="historySolarSummary"></div>
         </article>
 
-        <article id="historyMonthDailyPanel" class="card chart-panel history-chart-panel" hidden>
+        <article data-accent="violet" id="historyMonthDailyPanel" class="card chart-panel history-chart-panel" hidden>
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-violet"></span>Monats&uuml;bersicht</span>
@@ -571,7 +571,7 @@
           <div id="historyMonthDailyChart" class="history-chart-shell"></div>
         </article>
 
-        <article id="historyEnergyPanel" class="card chart-panel history-chart-panel">
+        <article data-accent="yellow" id="historyEnergyPanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-yellow"></span>Energie</span>
@@ -586,7 +586,7 @@
           <div id="historyEnergyChart" class="history-chart-shell"></div>
         </article>
 
-        <article id="historyPricePanel" class="card chart-panel history-chart-panel">
+        <article data-accent="cyan" id="historyPricePanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-cyan"></span>Preise</span>
@@ -615,7 +615,7 @@
            anywhere — all geometry/color is class-driven (D-22). -->
 
       <!-- Sankey · Energiefluss (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="sankey">
+      <section data-accent="violet" class="card chart-panel" data-show-view="day week month year all" data-viz-card="sankey">
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-violet"></span>Energiefluss · Sankey</span>
@@ -640,7 +640,7 @@
 
       <!-- Tag-Stunden-Profil (day only). The Spot-Ledger card was removed by
            design — Stunden-Profil is now a single full-width card. -->
-      <section class="card chart-panel" data-show-view="day" data-viz-card="day-profile">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="day" data-viz-card="day-profile">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Stunden-Profil</span>
           <p class="card-sub">PV · Verbrauch · 24 h</p>
@@ -653,7 +653,7 @@
       </section>
 
       <!-- Stundenprofil-Stack (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="stack">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="day week month year all" data-viz-card="stack">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Stundenprofil · Stack</span>
           <p class="card-sub">PV-Direkt + Akku + Netz · Last als Linie</p>
@@ -668,7 +668,7 @@
       </section>
 
       <!-- PV-Heatmap (week/month/year only) -->
-      <section class="card chart-panel" data-show-view="week month year" data-viz-card="heatmap">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="week month year" data-viz-card="heatmap">
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>PV-Heatmap · Stunde × Tag</span>
@@ -698,7 +698,7 @@
 
       <!-- Autarkie-Kalender + 24h-Ring (grid-2; ring is day-only) -->
       <section class="grid grid-2" data-show-view="day week month year">
-        <article class="card chart-panel" data-show-view="day week month year" data-viz-card="autarky-calendar">
+        <article data-accent="green" class="card chart-panel" data-show-view="day week month year" data-viz-card="autarky-calendar">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>Autarkie-Map</span>
             <p class="card-sub" id="autarkSub">Eigenversorgungsquote pro Tag</p>
@@ -708,7 +708,7 @@
             <span>0 %</span><div class="autark-grad"></div><span>100 %</span>
           </div>
         </article>
-        <article class="card chart-panel" data-show-view="day" data-viz-card="ring">
+        <article data-accent="cyan" class="card chart-panel" data-show-view="day" data-viz-card="ring">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-cyan"></span>Tages-Klock · 24 h</span>
             <p class="card-sub">PV · Verbrauch · Spotpreis im Rundlauf</p>
@@ -730,7 +730,7 @@
       </section>
 
       <!-- Preis-Duration-Curve (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="duration">
+      <section data-accent="cyan" class="card chart-panel" data-show-view="day week month year all" data-viz-card="duration">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-cyan"></span>Preis-Duration · sortierte Slots</span>
           <p class="card-sub">Spot-Preise sortiert teuer → billig · mit Schwellen</p>
@@ -751,7 +751,7 @@
            slug (D-14). NO inline style attrs (D-22) — all .dot/.sw classes. -->
 
       <section class="viz-grid-2" data-show-view="week month year all">
-        <article class="card chart-panel" data-show-view="week month year all" data-viz-card="pheat">
+        <article data-accent="violet" class="card chart-panel" data-show-view="week month year all" data-viz-card="pheat">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-violet"></span>Preis-Muster · Stunde × Wochentag</span>
             <p class="card-sub">Ø Spot-Preis je Wochentag · ct/kWh</p>
@@ -763,7 +763,7 @@
             <span>teuer</span>
           </div>
         </article>
-        <article class="card chart-panel" data-show-view="week month year" data-viz-card="spaghetti">
+        <article data-accent="green" class="card chart-panel" data-show-view="week month year" data-viz-card="spaghetti">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>SOC-Spaghetti · 30 Tage</span>
             <p class="card-sub">SOC-Verlauf 24 h · eine Linie pro Tag</p>
@@ -781,7 +781,7 @@
            (grid pays you to consume). month|year only (data-show-view, D-15).
            data-viz-card pairs it with the buildDispatch slug 'neg-price'
            (D-14). NO inline style attrs (D-22) — geometry in history-viz.css. -->
-      <section class="card chart-panel" data-show-view="month year" data-viz-card="neg-price">
+      <section data-accent="red" class="card chart-panel" data-show-view="month year" data-viz-card="neg-price">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-red"></span>Negativpreis-Heatmap</span>
           <p class="card-sub">Stunden mit negativem Spotpreis · ct/kWh</p>
@@ -794,7 +794,7 @@
         </div>
       </section>
 
-      <section class="card chart-panel" data-show-view="week month year all" data-viz-card="cycles">
+      <section data-accent="green" class="card chart-panel" data-show-view="week month year all" data-viz-card="cycles">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-green"></span>Akku-Zyklen · Wochentage</span>
           <p class="card-sub">Lade-/Entladeenergie + Cycle-Count</p>
@@ -810,7 +810,7 @@
       <!-- Wechselrichter-Wirkungsgrad (Christin 2026-09-27): Akku-DC → AC bei
            Grundlast und Volllast, aus dem Tagesaggregat inverter_efficiency_daily.
            Kennzahlen immer; Verlauf nur ab Woche (Tag hat keinen Verlauf). -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="inverter-efficiency">
+      <section data-accent="violet" class="card chart-panel" data-show-view="day week month year all" data-viz-card="inverter-efficiency">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-violet"></span>Wechselrichter-Wirkungsgrad</span>
           <p class="card-sub">Akku → Haus/Netz (DC→AC), energiegewichtet aus den 5-s-Messwerten</p>
@@ -836,14 +836,14 @@
            layout lives in history-viz.css. -->
 
       <section class="viz-grid-2" data-show-view="week month year all">
-        <article class="card chart-panel" data-show-view="week month year all" data-viz-card="top10">
+        <article data-accent="green" class="card chart-panel" data-show-view="week month year all" data-viz-card="top10">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>Top-10-Slots</span>
             <p class="card-sub">Beste Verkaufs-Slots der Periode</p>
           </div></div>
           <div id="vTop10" class="top10 viz-chart-shell"></div>
         </article>
-        <article class="card chart-panel" data-show-view="year" data-viz-card="cal-year">
+        <article data-accent="cyan" class="card chart-panel" data-show-view="year" data-viz-card="cal-year">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-cyan"></span>Netto-Kalender · 12 Monate</span>
             <p class="card-sub">Eine Kachel pro Tag · Farbe = Netto-€</p>
@@ -857,7 +857,7 @@
         </article>
       </section>
 
-      <section class="card chart-panel" data-show-view="week month year all" data-viz-card="scatter">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="week month year all" data-viz-card="scatter">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Wetter × Erlös</span>
           <p class="card-sub">Globalstrahlung vs Tages-Netto · Farbe = Autarkie</p>

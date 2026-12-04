@@ -917,3 +917,153 @@ main.page > * { min-width: 0; max-width: 100%; }
 /* Gilt auch für Wertzellen mit Farbklasse (.ok grün, .warn rot, .acc), daher !important (M34). */
 .dv-value.is-empty,
 .calc-row-line strong.is-empty { color: var(--text) !important; }
+
+/* ══════════════════════════════════════════════════════════════════════
+   EIN KARTENSTIL FÜR DIE GANZE SEITE (04.12.2026, Christin)
+
+   Maßstab sind die acht Kacheln oben (.calc-card). Alles darunter war davon
+   abgewichen: breite Felder mit kleinem Schreibmaschinen-Titel und Abschnitten
+   nebeneinander. Jetzt:
+   - Felder mit Abschnitten (Arbeitspreis, Eigenverbrauch, Direktvermarktung)
+     sind eine Gruppe (.hist-group): Überschrift, darunter je Abschnitt eine
+     Kachel im selben Raster wie oben. Die Auswahl „Karten/Reihe“
+     (--history-cols) gilt damit für die ganze Seite.
+   - Diagramm- und Tabellenfelder bleiben breit, tragen aber Kopf, Farbkante
+     und Fläche der Kacheln.
+   Die Farbe kommt aus data-accent am Feld. Eigene Variable --card-accent,
+   damit Schalter und Links im Feld ihre Farbe behalten.
+   ══════════════════════════════════════════════════════════════════════ */
+main.page [data-accent="cyan"]   { --card-accent: var(--cyan); }
+main.page [data-accent="green"]  { --card-accent: var(--green); }
+main.page [data-accent="yellow"] { --card-accent: var(--yellow); }
+main.page [data-accent="violet"] { --card-accent: var(--violet); }
+main.page [data-accent="red"]    { --card-accent: var(--red); }
+
+/* Kopf wie bei den Kacheln: Punkt, fetter Titel in Normalschrift. */
+main.page .card-title {
+  font-family: var(--f-brand); font-size: 0.98rem; font-weight: 700;
+  letter-spacing: -0.01em; text-transform: none; color: var(--text); gap: 9px;
+}
+main.page .card-title .dot { width: 8px; height: 8px; flex: none; box-shadow: none; }
+main.page .card-sub {
+  font-family: var(--f-body); font-size: 0.8rem; letter-spacing: 0;
+  line-height: 1.4; margin-top: 5px;
+}
+/* Erklärtexte: lesbare Fließschrift statt 10-px-Schreibmaschine. */
+main.page .dv-hint,
+main.page .dv-detail-text {
+  font-family: var(--f-body); font-size: 0.78rem; letter-spacing: 0; line-height: 1.45;
+}
+
+/* Breite Felder (Diagramme, Tabellen): Fläche und Farbkante der Kacheln. */
+main.page .chart-panel:not(.hist-group),
+main.page .history-chart-panel {
+  padding: 18px 20px 16px;
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  box-shadow: var(--shadow-md);
+}
+main.page .chart-panel[data-accent]:not(.hist-group)::after,
+main.page .history-chart-panel[data-accent]::after {
+  content: ''; position: absolute; left: 20px; right: 20px; top: 0;
+  height: 2px; background: var(--card-accent); opacity: .7; border-radius: 2px;
+  pointer-events: none;
+}
+
+/* Gruppe: kein eigener Rahmen, die Abschnitte sind die Kacheln. Die Gruppe ist
+   selbst das Raster (die .dv-grid lösen sich per display:contents auf), damit
+   alle Kacheln einer Gruppe durchlaufen, egal wie viele je Reihe gewählt sind. */
+main.page .chart-panel.hist-group {
+  display: grid;
+  grid-template-columns: repeat(var(--history-cols, 4), minmax(0, 1fr));
+  gap: var(--gap-3); align-items: start;
+  padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* display:grid schlägt sonst hidden-Attribut und Versteck-Klasse. */
+main.page .chart-panel.hist-group[hidden],
+main.page .chart-panel.hist-group.history-dv-card-hidden { display: none; }
+/* Reihenfolge: Überschrift, dann alle Kacheln der Gruppe am Stück, danach
+   Hinweise, Diagramme und Tabellen. Ein Hinweis zwischen zwei Kachel-Blöcken
+   würde die Reihe sonst mitten im Raster umbrechen. */
+.hist-group > * { grid-column: 1 / -1; min-width: 0; margin-top: 0; order: 2; }
+.hist-group > .card-head { margin: 6px 2px 0; order: 0; }
+.hist-group .dv-section { order: 1; }
+.hist-group > .card-head .card-title { font-size: 1.08rem; }
+.hist-group > .dv-grid { display: contents; }
+.hist-group > .dv-grid[hidden] { display: none; }
+.hist-group > .tariff-note-row,
+.hist-group > .dv-hint { margin: 0 4px; }
+
+/* Abschnitt = Kachel (Maße wie .calc-card). */
+.hist-group .dv-section {
+  grid-column: auto;
+  position: relative; display: flex; flex-direction: column; gap: 7px;
+  padding: 18px 20px 16px; border-radius: var(--r-lg);
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1px solid var(--glass-brd); box-shadow: var(--shadow-md);
+}
+/* Die Trennlinie zwischen Abschnitten entfällt, jede Kachel hat ihren Rahmen. */
+.hist-group .dv-section + .dv-section { border: 1px solid var(--glass-brd); }
+.hist-group .dv-section::after {
+  content: ''; position: absolute; left: 20px; right: 20px; top: 0;
+  height: 2px; background: var(--card-accent); opacity: .7; border-radius: 2px;
+}
+.hist-group .dv-section > .dv-label {
+  font-family: var(--f-brand); font-size: 0.98rem; font-weight: 700;
+  letter-spacing: -0.01em; text-transform: none; color: var(--text);
+  margin: 0 0 3px; padding-bottom: 12px; border-bottom: 1px solid var(--glass-brd);
+  overflow-wrap: anywhere;
+}
+.hist-group .dv-section > .dv-label::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 9px;
+  border-radius: 50%; background: var(--card-accent); vertical-align: 1px;
+}
+.hist-group .dv-section > .dv-value {
+  font-size: 28px; line-height: 1.1; letter-spacing: -.02em; color: var(--card-accent);
+  margin: 4px 0 3px; padding-bottom: 12px; border-bottom: 1px solid var(--glass-brd);
+  overflow-wrap: anywhere;
+}
+/* Gewinn/Verlust-Farbe der Hauptzahl bleibt (die Regel oben wäre sonst stärker). */
+.hist-group .dv-section > .dv-value.tariff-gain { color: var(--green); }
+.hist-group .dv-section > .dv-value.tariff-loss { color: var(--orange); }
+.hist-group .dv-section > .dv-hint { margin: 3px 0 0; }
+
+/* Diagramm oder Tabelle innerhalb einer Gruppe: eigene breite Kachel. */
+.hist-group > .dv-price-chart {
+  position: relative; padding: 18px 20px 16px; border-radius: var(--r-lg);
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1px solid var(--glass-brd); box-shadow: var(--shadow-md);
+}
+.hist-group > .dv-price-chart .dv-label {
+  font-family: var(--f-brand); font-size: 0.98rem; font-weight: 700;
+  letter-spacing: -0.01em; text-transform: none; color: var(--text);
+}
+
+/* Schmale Schirme kappen die Kartenzahl wie bei den Kacheln oben. */
+@media (max-width: 1500px) { main.page .chart-panel.hist-group { --history-cols: 3; } }
+@media (max-width: 980px)  { main.page .chart-panel.hist-group { --history-cols: 2; } }
+@media (max-width: 780px)  { main.page .chart-panel.hist-group { --history-cols: 1; } }
+@media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+  main.page .chart-panel.hist-group { --history-cols: 3; }
+}
+@media (max-width: 760px) {
+  main.page .chart-panel.hist-group { grid-template-columns: minmax(0, 1fr); }
+  .hist-group .dv-section,
+  .hist-group > .dv-price-chart,
+  main.page .chart-panel:not(.hist-group),
+  main.page .history-chart-panel { padding: 16px 14px 14px; }
+}
+
+/* Zeilen, deren Wert ein Satz ist: Bezeichnung oben, Wert darunter und
+   umbrechend. Nebeneinander drückte der nicht umbrechende Wert die Bezeichnung
+   auf einen Buchstaben je Zeile und lief rechts aus der Kachel. */
+.calc-row-line.is-stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+.calc-row-line.is-stack strong { white-space: normal; flex-shrink: 1; text-align: left; overflow-wrap: anywhere; }
+
+/* Lange Bezeichnungen trennen an der Silbe statt mitten im Wort
+   („Lastverschie-bung“ statt „Lastverschiebun-g“ bei 5 Karten je Reihe). */
+main.page .calc-row-line span { -webkit-hyphens: auto; hyphens: auto; }
+/* Ergebniszeile einer Kachel („Netto DV-Vorteil“) in der Größe der übrigen Zeilen. */
+.hist-group .calc-row-line.sep { padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--glass-brd); }
+.hist-group .calc-row-line.sep span { font-size: 0.84rem; font-weight: 600; color: var(--text); }
+.hist-group .calc-row-line.sep strong { font-size: 0.88rem; font-weight: 700; }

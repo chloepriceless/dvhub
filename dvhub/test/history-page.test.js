@@ -1000,3 +1000,40 @@ test('T11: ohne §14a im Zeitraum keine §14a-Zeilen', () => {
   assert.equal(elements.get('historyTariffP14aWithoutRow').hidden, true);
   assert.equal(elements.get('historyTariffP14aHint').hidden, true);
 });
+
+// Ein Kartenstil für die ganze Seite (04.12.2026): Maßstab sind die acht
+// Kacheln oben, die Felder darunter folgen ihnen und der Auswahl „Karten/Reihe“.
+test('Historie: Felder mit Abschnitten sind Kachel-Gruppen im Raster der Auswahl „Karten/Reihe“', () => {
+  const html = readPublic('history.html');
+  const css = readPublic('history.css');
+  for (const id of ['historyTariffCard', 'historySelfUseCard', 'historyDvCard']) {
+    const tag = html.match(new RegExp(`<section[^>]*id="${id}"[^>]*>`))?.[0] || '';
+    assert.match(tag, /class="[^"]*\bhist-group\b/, `${id} ist eine Gruppe`);
+    assert.match(tag, /data-accent="(cyan|green|yellow|violet|red)"/, `${id} trägt eine Farbe`);
+  }
+  const group = css.match(/main\.page \.chart-panel\.hist-group \{[^}]*\}/)?.[0] || '';
+  assert.match(group, /grid-template-columns:\s*repeat\(var\(--history-cols, 4\)/, 'Gruppe nutzt --history-cols');
+  assert.match(css, /\.hist-group > \.dv-grid \{ display: contents; \}/, 'Abschnitte laufen im Gruppenraster durch');
+  // display:grid darf weder das hidden-Attribut noch die Versteck-Klasse der DV-Karte aushebeln.
+  assert.match(css, /\.chart-panel\.hist-group\[hidden\],\s*main\.page \.chart-panel\.hist-group\.history-dv-card-hidden \{ display: none; \}/);
+  assert.match(css, /\.hist-group > \.dv-grid\[hidden\] \{ display: none; \}/);
+  // Schmale Schirme kappen die Kartenzahl wie bei den Kacheln oben.
+  assert.match(css, /@media \(max-width: 780px\)\s*\{ main\.page \.chart-panel\.hist-group \{ --history-cols: 1; \} \}/);
+});
+
+test('Historie: jedes breite Feld trägt eine Farbe für die Kante der Kacheln', () => {
+  const html = readPublic('history.html');
+  const panels = html.match(/<(?:section|article)\b[^>]*class="card chart-panel[^>]*>/g) || [];
+  assert.ok(panels.length >= 20, `Felder gefunden: ${panels.length}`);
+  for (const tag of panels) assert.match(tag, /data-accent="(cyan|green|yellow|violet|red)"/, tag);
+});
+
+test('Historie: Zeilen mit einem Satz als Wert stehen untereinander und brechen um', () => {
+  const html = readPublic('history.html');
+  const css = readPublic('history.css');
+  for (const id of ['historyTariffCompareFee', 'historyTariffHouseBatt', 'historyTariffP14aSaved', 'historyTariffP14aWithout']) {
+    const row = html.match(new RegExp(`<div[^>]*class="calc-row-line[^"]*"[^>]*>(?:(?!</div>).)*id="${id}"`))?.[0] || '';
+    assert.match(row, /class="calc-row-line is-stack"/, `${id} gestapelt`);
+  }
+  assert.match(css, /\.calc-row-line\.is-stack strong \{[^}]*white-space: normal;/);
+});
