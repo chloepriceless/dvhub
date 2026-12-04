@@ -12,6 +12,7 @@ import { loadConfigFile } from '../../config-model.js';
 import { createScheduleEvaluator } from '../../schedule-eval.js';
 import { listManufacturerProfiles } from '../../routes-api.js';
 import { endpointKeyOf } from '../../services/inverter/sungrow.js';
+import { registerIdentifyKey } from '../../services/inverter/register-identify.js';
 
 const HERSTELLER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'hersteller');
 
@@ -62,7 +63,7 @@ export function writeTargets(cfg) {
 // Profile mit identify.requiredForWrites schreiben nur am erkannten Gerät: der Draht-Test simuliert die Erkennung.
 export async function evaluatorWrites(cfg) {
   const device = cfg?.identify?.requiredForWrites === true
-    ? { vendor: cfg.manufacturer, kind: 'register', supported: true, endpointKey: endpointKeyOf(cfg.victron) }
+    ? { vendor: cfg.manufacturer, kind: 'register', supported: true, endpointKey: endpointKeyOf(cfg.victron), identifyKey: registerIdentifyKey(cfg) }
     : null;
   const state = {
     victron: { soc: 63, ...(device ? { device } : {}) },

@@ -16,6 +16,7 @@ import {
   resolveSecondInverter, secondInverterTelemetry, sungrowSecondView, sungrowSystemTelemetry,
   runningStateText, isSungrowEmergencyCharge
 } from './services/inverter/sungrow.js';
+import { registerIdentifyKey } from './services/inverter/register-identify.js';
 import { resolveUserImportPriceCtKwhForSlot } from './config-model.js';
 import { VEBUS_BLOCK, BATTERY_BLOCK, buildActiveAlarms, buildActiveAlarmsFromDbus } from './victron-alarms.js';
 // T-FREEZE (2026-07-24): Einfrier-Wächter. Erkennt eingefrorene Live-Werte trotz
@@ -736,9 +737,10 @@ export function createPoller(ctx) {
     const v = cfg.victron || {};
     const idc = cfg.identify || {};
     const endpointKey = endpointKeyOf(v);
+    const identifyKey = registerIdentifyKey(cfg);
     const dev = state.victron.device;
-    if (dev && dev.endpointKey === endpointKey && dev.kind === 'register') return;
-    if (dev) delete state.victron.device;
+    if (dev && dev.endpointKey === endpointKey && dev.kind === 'register' && dev.identifyKey === identifyKey) return;
+    if (dev) { delete state.victron.device; regIdentifyRetryAt = 0; }
     const nowMono = monoNow();
     if (nowMono < regIdentifyRetryAt) return;
     regIdentifyRetryAt = nowMono + 60000;
@@ -755,7 +757,7 @@ export function createPoller(ctx) {
         ? idc.accept.map(Number).includes(raw)
         : typeof idc.asciiPrefix === 'string' && ascii.startsWith(idc.asciiPrefix);
       state.victron.device = {
-        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported, endpointKey, identifiedAt: Date.now(),
+        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported, endpointKey, identifyKey, identifiedAt: Date.now(),
         idRaw: Number.isFinite(raw) ? raw : null, idText: asciiLen ? ascii.replace(/\0+$/, '').trim() : null,
       };
       pushLog(supported ? 'inverter_identified' : 'inverter_not_supported', {
@@ -790,6 +792,8 @@ export function createPoller(ctx) {
     const now = Date.now();
     const nowMono = monoNow(); // A26: Wiederholtakte (Kennung, BDC, Info) monoton; identifiedAt/infoAt bleiben Systemzeit
     let dev = state.victron.device;
+    // Erkennung eines Kennungsregister-Profils gilt nicht für Sungrow (Profilwechsel bei gleicher Adresse).
+    if (dev && dev.kind === 'register') { delete state.victron.device; dev = null; }
     if (dev && dev.endpointKey !== endpointKey) {
       delete state.victron.device;
       dev = null;

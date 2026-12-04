@@ -152,6 +152,38 @@ export function registerZeroFeedInTests(o) {
     assert.equal(rig.state.ctrl._dvSeqSaved['zfi:wMaxLimPct'], undefined);
   });
 
+  test(`${id}: Sicherung eines anderen Geräts wird nie hierhin zurückgeschrieben (Codex 53531634 P1)`, async () => {
+    const cfg = cfgOf();
+    const first = await capOn(cfg);
+    const savedCopy = JSON.parse(JSON.stringify(first.state.ctrl._dvSeqSaved));
+    assert.ok(savedCopy['zfi:owner'], 'Sicherung trägt ihr Gerät');
+    savedCopy['zfi:owner'] = JSON.stringify(['anderer-hersteller', '10.0.0.9:502:1', 3, null]);
+    const t = imageTransport(Object.fromEntries(first.t.regs));
+    const rig = makeEvaluator(cfg, t);
+    rig.state.ctrl._dvSeqSaved = savedCopy;
+    await rig.evaluator.applyDvVictronControl(true);
+    feed(rig.state, {});
+    await rig.evaluator.zeroFeedInTick();
+    assert.deepEqual(t.writes, [], 'kein Write mit fremden Werten');
+    assert.equal(rig.state.ctrl._dvSeqSaved['zfi:wMaxLimPct'], undefined, 'fremde Sicherung verworfen');
+    assert.ok(rig.logs.some((l) => l.event === 'zero_feedin_saved_discarded'));
+  });
+
+  if (o.releasePctRaw == null) {
+    test(`${id}: Kundengrenze 0 % (unter dem Regler-Minimum) bleibt unangetastet (Codex 53531634 P2)`, async () => {
+      const cfg = cfgOf();
+      const t = imageTransport(image(0, o.enaOn ?? o.customerEnaRaw));
+      const { state, evaluator, logs } = makeEvaluator(cfg, t);
+      await evaluator.applyDvVictronControl(false, { reason: 'negative_price_protection' });
+      for (let i = 0; i < 6; i += 1) { feed(state, { soc: 98, exportW: 3000 }); await evaluator.zeroFeedInTick(); }
+      assert.deepEqual(t.writes, []);
+      assert.notEqual(state.ctrl._zfi?.capActive, true);
+      assert.equal(t.regs.get(o.pctAddress), 0);
+      assert.equal(state.ctrl._dvSeqSaved?.['zfi:wMaxLimPct'], undefined);
+      assert.equal(logs.filter((l) => l.event === 'zero_feedin_customer_limit_below_min').length, 1, 'einmal melden');
+    });
+  }
+
   test(`${id}: Not-Halt stellt einmal zurück, danach keine Writes`, async () => {
     const cfg = cfgOf();
     const { t, state, evaluator } = await capOn(cfg);
@@ -180,7 +212,7 @@ export function registerZeroFeedInTests(o) {
       }
       // Mitten im Deckel wechselt das Gerät (anderes Gerät an der Adresse, Kennung passt nicht mehr): der Regler
       // schreibt nichts mehr, weder Nachregeln noch Freigabe.
-      for (const device of [undefined, { supported: false }, { endpointKey: 'anderes-geraet' }]) {
+      for (const device of [undefined, { supported: false }, { endpointKey: 'anderes-geraet' }, { identifyKey: 'anderes-profil' }]) {
         const { t, state, evaluator } = await capOn(cfg);
         t.writes.length = 0;
         if (device) state.victron.device = { ...state.victron.device, ...device }; else delete state.victron.device;

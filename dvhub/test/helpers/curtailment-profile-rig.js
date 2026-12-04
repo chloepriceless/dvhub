@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import { createScheduleEvaluator } from '../../schedule-eval.js';
 import { endpointKeyOf } from '../../services/inverter/sungrow.js';
+import { registerIdentifyKey } from '../../services/inverter/register-identify.js';
 import { loadProfile, readShippedProfile, writeTargets, evaluatorWrites } from './read-only-profile-rig.js';
 
 // Register-Gerät: liest nur, was im Bild steht (sonst Exception 2 wie ein echtes Gerät), Writes landen im Bild.
@@ -38,7 +39,10 @@ export function imageTransport(image, { mirror = {} } = {}) {
 // Profile mit identify.requiredForWrites: der Poller hat das Gerät erkannt (Normalfall). `device: false` = nicht
 // erkannt, `device: { supported: false }` = fremdes Gerät.
 export function identifiedDevice(cfg, over = {}) {
-  return { vendor: cfg.manufacturer, kind: 'register', supported: true, endpointKey: endpointKeyOf(cfg.victron), ...over };
+  return {
+    vendor: cfg.manufacturer, kind: 'register', supported: true, endpointKey: endpointKeyOf(cfg.victron),
+    identifyKey: registerIdentifyKey(cfg), ...over,
+  };
 }
 
 export function makeEvaluator(cfg, transport, { device } = {}) {
@@ -181,7 +185,8 @@ export function registerCurtailmentTests({ id, flag, customer, block, fc, labelV
   if (readShippedProfile(id).identify?.requiredForWrites === true) {
     test(`${id}: Gerätekennung — nicht erkannt oder fremdes Gerät → kein einziger Write`, async () => {
       const cfg = cfgOf();
-      for (const device of [false, { supported: false }, { endpointKey: 'anderes-geraet' }]) {
+      // identifyKey eines anderen Profils: erkannt unter dem alten Profil, dann Profil gewechselt (Codex 53531634 P1).
+      for (const device of [false, { supported: false }, { endpointKey: 'anderes-geraet' }, { identifyKey: 'anderes-profil' }]) {
         const t = imageTransport(imageOf(cfg, customer), { mirror: mirrorOf(cfg) });
         const { state, evaluator } = makeEvaluator(cfg, t, { device });
         await evaluator.applyDvVictronControl(false).catch(() => {});

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import { loadProfile } from './helpers/read-only-profile-rig.js';
 import { endpointKeyOf } from '../services/inverter/sungrow.js';
+import { registerIdentifyKey, deviceMatchesIdentify } from '../services/inverter/register-identify.js';
 
 const ascii = (text, words) => Array.from({ length: words }, (_, i) =>
   ((text.charCodeAt(2 * i) || 0) << 8) | (text.charCodeAt(2 * i + 1) || 0));
@@ -58,4 +59,29 @@ test('Kennung nicht lesbar → kein Gerät (kein Schreiben), Fehler im Protokoll
   const { state, logs } = await poll('deye-hp3', createRegisterDevice());
   assert.equal(state.victron.device, undefined);
   assert.ok(logs.some((l) => l.event === 'inverter_identify_error'));
+});
+
+test('Profilwechsel bei gleicher Adresse (HP3 → LP1): neu erkennen, die alte Erkennung gilt nicht (Codex 53531634 P1)', async () => {
+  const cfg = loadProfile('deye-hp3').effectiveConfig;
+  const dev = createRegisterDevice().set(0, 0x0600);
+  const { state, poller } = createPollerRig(cfg, dev);
+  await poller.requestPoll();
+  assert.equal(state.victron.device.supported, true);
+  const lp1 = loadProfile('deye-lp1').effectiveConfig;
+  assert.equal(endpointKeyOf(lp1.victron), endpointKeyOf(cfg.victron), 'gleiche Verbindung');
+  for (const k of Object.keys(cfg)) delete cfg[k];
+  Object.assign(cfg, lp1);
+  await poller.requestPoll();
+  assert.equal(state.victron.device.supported, false, 'HV-Deye (0x0600) passt nicht zum LP1-Profil');
+  assert.equal(state.victron.device.identifyKey, registerIdentifyKey(lp1));
+});
+
+test('deviceMatchesIdentify: Kennung nur für dasselbe Profil, Sungrow nie mit einer Register-Erkennung', () => {
+  const hp3 = loadProfile('deye-hp3').effectiveConfig;
+  const lp1 = loadProfile('deye-lp1').effectiveConfig;
+  const dev = { kind: 'register', identifyKey: registerIdentifyKey(hp3) };
+  assert.equal(deviceMatchesIdentify(hp3, dev), true);
+  assert.equal(deviceMatchesIdentify(lp1, dev), false);
+  assert.equal(deviceMatchesIdentify({ identify: { kind: 'sungrow' } }, dev), false);
+  assert.equal(deviceMatchesIdentify({ identify: { kind: 'sungrow' } }, { vendor: 'sungrow' }), true);
 });

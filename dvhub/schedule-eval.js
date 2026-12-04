@@ -39,6 +39,7 @@ import { capPositiveSetpoint } from './services/import-limit/core.js';
 import { createEosThresholdAssist } from './services/optimizer/eos-threshold-assist.js';
 import { createBuiltinPeakShaving } from './services/peak-shaving/builtin.js';
 import { createSungrowEms, endpointKeyOf, sungrowEmsConf, resolveSecondInverter } from './services/inverter/sungrow.js';
+import { deviceMatchesIdentify } from './services/inverter/register-identify.js';
 import { RELEASE_BACKOFF_AFTER, RELEASE_BACKOFF_MS } from './services/release-backoff.js';
 import { c2AllowsRelease, createLegacyGate, INVERTER_GATE_DEVICE, inverterLegacyPolicy, inverterLegacySink, inverterReleaseState, unwrapLegacyWrite } from './services/gate/legacy.js';
 
@@ -365,7 +366,7 @@ export function createScheduleEvaluator(ctx) {
     const d = state.victron?.device;
     // Erkannt gilt nur für die Verbindung, an der erkannt wurde — nach einem
     // Adresswechsel erst wieder schreiben, wenn polling.js neu erkannt hat.
-    if (!d || d.endpointKey !== endpointKeyOf(cfg.victron)) return 'device_not_identified';
+    if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || !deviceMatchesIdentify(cfg, d)) return 'device_not_identified';
     if (d.supported !== true) return 'device_not_supported';
     return null;
   }
@@ -3351,6 +3352,10 @@ export function createScheduleEvaluator(ctx) {
   // zfiSaveCustomer. Schlüssel in dv_seq_saved.json, getrennt von den Sequenzpunkten.
   const ZFI_SAVED_PCT = 'zfi:wMaxLimPct';
   const ZFI_SAVED_ENA = 'zfi:wMaxLimEna';
+  // Zu welchem Gerät die Sicherung gehört (Hersteller, Verbindung, Register) — Codex 53531634 P1.
+  const ZFI_SAVED_OWNER = 'zfi:owner';
+  // Kundengrenze unter dem Regler-Minimum (z. B. 0 %): so oft neu lesen, nicht jeden Takt.
+  const ZFI_BELOW_MIN_RECHECK_MS = 15 * 60_000;
   const ZFI_REASSERT_MS = 300000;     // saveRestore: gleicher Wert höchstens alle 5 min erneut (Flash schonen)
   let zfiInterval = null;
   let sungrowTickInterval = null;
@@ -3400,6 +3405,32 @@ export function createScheduleEvaluator(ctx) {
     return saved[ZFI_SAVED_PCT] !== undefined || saved[ZFI_SAVED_ENA] !== undefined;
   }
 
+  function zfiOwnerKey(cfg, pctConf, enaConf) {
+    return JSON.stringify([cfg?.manufacturer ?? null, endpointKeyOf(cfg?.victron || {}), pctConf?.address ?? null,
+      enaConf?.address ?? null]);
+  }
+
+  // Sicherung eines anderen Geräts/Profils (Adresse, Hersteller oder Register gewechselt): NIE an das jetzige Gerät
+  // schreiben — sonst landete z. B. Growatts 70 (= 70 %) als 7,0 % in Huaweis 40125. Verwerfen und laut melden; das
+  // alte Gerät ist nicht mehr erreichbar, sein Wert muss dort von Hand zurück.
+  function zfiDiscardForeignSave(owner) {
+    const saved = state.ctrl._dvSeqSaved;
+    if (!saved || !zfiSaved() || saved[ZFI_SAVED_OWNER] === owner) return false;
+    pushLog('zero_feedin_saved_discarded', {
+      savedFor: saved[ZFI_SAVED_OWNER] ?? null, now: owner, pctRaw: saved[ZFI_SAVED_PCT] ?? null,
+      text: 'DVhub: Die gesicherte Leistungsgrenze gehört zu einem anderen Gerät oder Profil und wird nicht zurückgeschrieben. Bitte die Grenze am früheren Gerät prüfen.',
+    }, 'warn');
+    delete saved[ZFI_SAVED_PCT];
+    delete saved[ZFI_SAVED_ENA];
+    delete saved[ZFI_SAVED_OWNER];
+    persistDvSeqSaved();
+    const zfi = zfiState();
+    zfi.capActive = false;
+    zfi.limitPct = null;
+    zfi.trigger = null;
+    return true;
+  }
+
   async function zfiReadRaw(pconf) {
     const regs = await transport.mbRequest({
       fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
@@ -3411,16 +3442,18 @@ export function createScheduleEvaluator(ctx) {
   }
 
   // true = Sicherung steht (neu gelesen oder schon vorhanden) und liegt auf der Platte.
-  async function zfiSaveCustomer(pctConf, enaConf, zc) {
+  async function zfiSaveCustomer(pctConf, enaConf, zc, owner) {
     if (zfiSaved()) return true;
     const pctRaw = zc.releaseValue != null ? null : await zfiReadRaw(pctConf);
     const enaRaw = enaConf ? await zfiReadRaw(enaConf) : undefined;
     const saved = (state.ctrl._dvSeqSaved ??= {});
     saved[ZFI_SAVED_PCT] = pctRaw;
     if (enaConf) saved[ZFI_SAVED_ENA] = enaRaw;
+    saved[ZFI_SAVED_OWNER] = owner;
     if (!persistDvSeqSaved()) {
       delete saved[ZFI_SAVED_PCT];
       delete saved[ZFI_SAVED_ENA];
+      delete saved[ZFI_SAVED_OWNER];
       pushLog('zero_feedin_save_failed', { reason: 'persist' }, 'warn');
       return false;
     }
@@ -3439,6 +3472,18 @@ export function createScheduleEvaluator(ctx) {
     return Number.isFinite(pct) && pct >= ZFI_MIN_PCT && pct <= 100 ? pct : 100;
   }
 
+  // Codex 53531634 P2: eine wirkende Kundengrenze unter dem Regler-Minimum (0 % = PV aus, oder Bruchteile unter 1 %).
+  // Der Regler käme nicht darunter und würde sie anheben — dann lieber gar nicht regeln, die Grenze des Kunden hält
+  // die Einspeisung ohnehin. (Werte über 100, z. B. Growatt 255 = unbegrenzt, sind keine Grenze.)
+  function zfiCustomerBelowMin(pctConf, enaConf, zc) {
+    const saved = state.ctrl._dvSeqSaved || {};
+    const raw = saved[ZFI_SAVED_PCT];
+    if (raw == null) return false;
+    if (enaConf && saved[ZFI_SAVED_ENA] != null && Number(saved[ZFI_SAVED_ENA]) !== Number(zc.enaOnValue ?? 1)) return false;
+    const pct = Number(fromRawForSave([raw], pctConf));
+    return Number.isFinite(pct) && pct >= 0 && pct < ZFI_MIN_PCT;
+  }
+
   // Kundenwerte zurückschreiben und die Sicherung verbrauchen. false = es gab nichts zurückzustellen.
   async function zfiRestoreCustomer(w, pctConf, enaConf, zc, action) {
     if (!zfiSaved()) return false;
@@ -3448,6 +3493,7 @@ export function createScheduleEvaluator(ctx) {
     if (enaConf && saved[ZFI_SAVED_ENA] != null) await zfiWriteRaw(w, 'wMaxLimEna', enaConf, saved[ZFI_SAVED_ENA], action);
     delete saved[ZFI_SAVED_PCT];
     delete saved[ZFI_SAVED_ENA];
+    delete saved[ZFI_SAVED_OWNER];
     persistDvSeqSaved();
     pushLog('zero_feedin_restored', { pctRaw, action });
     return true;
@@ -3479,10 +3525,12 @@ export function createScheduleEvaluator(ctx) {
       // Geräte-Tor wie die Sequenzen (deviceWriteGate): mit identify.requiredForWrites nur am erkannten Gerät.
       if (cfg?.identify?.requiredForWrites === true) {
         const d = state.victron?.device;
-        if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || d.supported !== true) return;
+        if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || !deviceMatchesIdentify(cfg, d) || d.supported !== true) return;
       }
       const srEna = sr && hasEna ? enaConf : null;
       const enaOn = sr ? Number(zc.enaOnValue ?? 1) : 1;
+      const owner = sr ? zfiOwnerKey(cfg, pctConf, srEna) : null;
+      if (sr) zfiDiscardForeignSave(owner);
 
       const blocked = state.ctrl._lastDvFeedIn === false;
       // Not-Halt „als ob aus“: der Deckel läuft nur für eine weiterlaufende
@@ -3606,8 +3654,22 @@ export function createScheduleEvaluator(ctx) {
         // hält die Kundenwerte, das Gerät gerade DVhubs Wert); der Regler fährt von dort hoch oder runter.
         const resume = sr && zfiSaved();
         if (((socEnter && loadKnown) || exportEnter || resume) && zfi.blockedStreak >= 2 && meterFresh) {
+          if (sr && !resume && Date.now() < (zfi.belowMinUntil || 0)) return;
           // saveRestore: ohne gespeicherte Kundenwerte kein Deckel (nächster Takt versucht es erneut).
-          if (sr && !resume && !(await zfiSaveCustomer(pctConf, srEna, zc))) return;
+          if (sr && !resume && !(await zfiSaveCustomer(pctConf, srEna, zc, owner))) return;
+          if (sr && !resume && zfiCustomerBelowMin(pctConf, srEna, zc)) {
+            // Noch nichts geschrieben: Sicherung wieder weg, Kundengrenze unangetastet.
+            const saved = state.ctrl._dvSeqSaved;
+            delete saved[ZFI_SAVED_PCT];
+            delete saved[ZFI_SAVED_ENA];
+            delete saved[ZFI_SAVED_OWNER];
+            persistDvSeqSaved();
+            zfi.belowMinUntil = Date.now() + ZFI_BELOW_MIN_RECHECK_MS;
+            pushLog('zero_feedin_customer_limit_below_min', {
+              text: 'DVhub: Am Wechselrichter steht eine Leistungsgrenze unter 1 % — DVhub regelt nicht und lässt sie stehen.',
+            });
+            return;
+          }
           const enterUpper = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
           zfi.limitPct = loadKnown
             ? Math.min(enterUpper, clampPct((100 * Math.max(0, loadW - targetImportW)) / refW))
