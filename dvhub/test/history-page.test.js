@@ -1037,3 +1037,17 @@ test('Historie: Zeilen mit einem Satz als Wert stehen untereinander und brechen 
   }
   assert.match(css, /\.calc-row-line\.is-stack strong \{[^}]*white-space: normal;/);
 });
+
+test('Historie: lange Werte rutschen in schmalen Kacheln in die nächste Zeile (Review 91a8c368 P2)', () => {
+  const css = readPublic('history.css');
+  assert.match(css, /\.hist-group \.calc-row-line \{ flex-wrap: wrap; \}/);
+  const strong = css.match(/\.hist-group \.calc-row-line strong \{[^}]*\}/)?.[0] || '';
+  assert.match(strong, /margin-left: auto;/);
+  assert.match(strong, /flex-shrink: 1;/);
+  assert.match(strong, /white-space: normal;/);
+});
+
+test('history.css: versteckte Hinweiszeilen (.tariff-note-row[hidden]) bleiben unsichtbar (Review 91a8c368 P3)', () => {
+  const css = readPublic('history.css');
+  assert.match(css, /\.tariff-note-row\[hidden\] \{ display: none; \}/);
+});

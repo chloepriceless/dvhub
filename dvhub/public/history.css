@@ -1067,3 +1067,20 @@ main.page .calc-row-line span { -webkit-hyphens: auto; hyphens: auto; }
 .hist-group .calc-row-line.sep { padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--glass-brd); }
 .hist-group .calc-row-line.sep span { font-size: 0.84rem; font-weight: 600; color: var(--text); }
 .hist-group .calc-row-line.sep strong { font-size: 0.88rem; font-weight: 700; }
+
+/* Review 91a8c368 P2: In schmalen Kacheln (5 oder 6 je Reihe, Handy) passt ein
+   langer Wert nicht neben die Bezeichnung. Dann rutscht er rechtsbündig in die
+   nächste Zeile, statt die Bezeichnung zu zerquetschen und aus der Kachel zu
+   laufen. Passt beides nebeneinander, ändert sich nichts. Ein Wert bricht erst
+   um, wenn er allein breiter ist als die Kachel. */
+.hist-group .calc-row-line { flex-wrap: wrap; }
+.hist-group .calc-row-line strong {
+  margin-left: auto; max-width: 100%; flex-shrink: 1;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.hist-group .calc-row-line.is-stack strong { margin-left: 0; }
+
+/* Review 91a8c368 P3 (älter): display:flex schlug das hidden-Attribut. Die Zeile
+   „geschätzte Anbieterpreise mitzählen“ stand deshalb auch ohne geschätzte
+   Preise da, und leere Hinweise belegten im Gruppenraster eine Zeile. */
+.tariff-note-row[hidden] { display: none; }
