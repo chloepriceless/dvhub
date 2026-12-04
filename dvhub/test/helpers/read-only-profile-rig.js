@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfigFile } from '../../config-model.js';
 import { createScheduleEvaluator } from '../../schedule-eval.js';
 import { listManufacturerProfiles } from '../../routes-api.js';
+import { endpointKeyOf } from '../../services/inverter/sungrow.js';
 
 const HERSTELLER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'hersteller');
 
@@ -58,9 +59,13 @@ export function writeTargets(cfg) {
 // Treibt jeden Schreibweg des echten Evaluators: Sollwerte (Netz-Sollwert als Einspeisung, damit die Netzladesperre
 // ihn nicht vorher abweist), Abregelung, Negativpreis, zwei Zeitplan-Takte. Der Transport liest überall 0 und zählt
 // jeden Write — ein Lesefehler darf einen Write nicht verdecken.
+// Profile mit identify.requiredForWrites schreiben nur am erkannten Gerät: der Draht-Test simuliert die Erkennung.
 export async function evaluatorWrites(cfg) {
+  const device = cfg?.identify?.requiredForWrites === true
+    ? { vendor: cfg.manufacturer, kind: 'register', supported: true, endpointKey: endpointKeyOf(cfg.victron) }
+    : null;
   const state = {
-    victron: { soc: 63 },
+    victron: { soc: 63, ...(device ? { device } : {}) },
     meter: { ok: true, grid_total_w: -3000, updatedAt: Date.now() },
     ctrl: {},
     schedule: { rules: [], active: {}, lastWrite: {}, manualOverride: {}, config: {}, lastEvalAt: 0 },

@@ -1,12 +1,44 @@
-# Growatt SPH (Speicher-Block 1000+) — nur Anzeige (Beta)
+# Growatt SPH (Speicher-Block 1000+) — Anzeige und Abregelung (Beta)
 
 Stand 18.11.2026. Profil `growatt-sph` (`dvhub/hersteller/growatt-sph.json`).
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
+Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
+und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
-**Schwächste Beleglage aller Nur-Lese-Profile:** Für den Speicher-Block gibt es keine Herstellerdoku. Alle Register
+## Abregelung (Beta)
+
+Bei einer Sperre (Direktvermarkter, Negativpreis-Schutz) schaltet DVhub die PV nicht hart ab, sondern regelt die
+Wechselrichterleistung so, dass am Netzpunkt etwa 50 W bezogen werden: Haus und Akku bleiben versorgt, eingespeist wird
+nichts. Der Regler greift, sobald trotz Sperre eingespeist wird (drei Messungen in Folge) oder der Akku fast voll ist
+(SoC ≥ 95 %). Vor dem ersten Write liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts).
+Eine Grenze des Kunden (z. B. 70 %) bleibt die Obergrenze des Reglers. Bei der Freigabe, nach einem Neustart ohne
+Sperre und beim Not-Halt stellt DVhub genau den gesicherten Wert zurück. Geschrieben wird nur bei einer Änderung ab 1 %
+oder spätestens alle 5 Minuten, damit der Gerätespeicher geschont wird. Die feste Einspeisegrenze aus „Meine Anlage“
+läuft bei diesem Profil nicht über diesen Regler.
+
+| Register | Inhalt | Regler | Freigeben |
+|---|---|---|---|
+| Holding 3 Active Power Rate | 0–100 %, 255 = unbegrenzt, FC 06 ([SPEC]/[DECOMP]) | 1–100 % | gesicherter Kundenwert |
+
+Belegt nur aus Referenzimplementierung und Community. Die ShineWiFi-Cloud kann Werte zurücksetzen; dann regelt DVhub
+im nächsten Takt nach.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Die Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll stehen
+   `zero_feedin_saved` (Kundenwert gesichert) und die Regler-Writes. `zero_feedin_save_failed` heißt: der Kundenwert war
+   nicht lesbar, DVhub regelt dann gar nicht.
+4. Nach Testende: `zero_feedin_restored`, und am Gerät steht wieder der Wert aus Schritt 1.
+5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück
+   (`restored_after_restart`).
+
+**Schwächste Beleglage aller Beta-Profile:** Für den Speicher-Block gibt es keine Herstellerdoku. Alle Register
 stammen aus einer Referenzimplementierung (Plexlog) und aus Community-Integrationen (evcc, Node-RED).
 
 ## Geräte

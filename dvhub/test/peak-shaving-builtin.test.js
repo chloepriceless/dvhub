@@ -64,8 +64,12 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
     assert.equal(on.active, true, m);
     assert.match(on.leverText, /ungetestet/);
   }
+  // Nur-Lese-Profil (E3/DC: nur RSCP, kein Modbus-Schreiben): readOnly leert weiter controlWrite.
+  const { cfg: e } = loadProfileConfig('e3dc', PS());
+  assert.deepEqual(e.controlWrite, {}, 'readOnly leert weiter controlWrite');
+  // Regler-Profile (04.12.2026): nur der Prozent-Deckel ist schreibbar, Peak Shaving bleibt eigener Hebel.
   const { cfg: g } = loadProfileConfig('growatt-sph', PS());
-  assert.deepEqual(g.controlWrite, {}, 'readOnly leert weiter controlWrite');
+  assert.deepEqual(Object.keys(g.controlWrite).filter((k) => g.controlWrite[k]?.enabled), ['wMaxLimPct']);
   // Abregel-Profile (04.12.2026): die Peak-Shaving-Register laufen nicht über controlWrite, nur die Abregel-Punkte.
   const { cfg: gw } = loadProfileConfig('goodwe-et', PS());
   assert.deepEqual(Object.keys(gw.controlWrite).filter((k) => gw.controlWrite[k]?.enabled).sort(),
@@ -281,6 +285,8 @@ test('Codex e5a25ac1: Status zeigt die gesetzte Grenze, ein gedrosselter neuer W
   await m.act.tick();
   assert.equal(m.state.ctrl._peakShaving.builtin.targetW, null, 'reine Betriebsart: keine Watt-Grenze behaupten');
   assert.equal(m.state.ctrl._peakShaving.builtin.modeSet, true);
+  // SOFAR nimmt nur FC 16 an (Gegenprüfung cb4ae2fc P3): die Betriebsart geht als Mehrfach-Write raus.
+  assert.deepEqual(m.transport.writes.filter((w) => w.address === 4368).map((w) => w.fc), [16]);
 });
 
 test('Codex 65c52509: Neustart in der Sperrzeit zeigt die gelesene Grenze und pending; kleine Änderung ist belowStep', async () => {

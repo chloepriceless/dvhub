@@ -1,14 +1,13 @@
 {
-  "label": "Kostal PLENTICORE / PIKO IQ — nur Anzeige",
+  "label": "Kostal PLENTICORE / PIKO IQ — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (KOSTAL-Zähler, Position Netzanschluss), PV, Akku-Leistung und SoC über Modbus TCP (Port 1502, Unit-ID 71, Byte-Reihenfolge CDAB = Werkseinstellung) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an den Wechselrichter. Modbus muss am Gerät freigeschaltet sein. Das Akku-Vorzeichen ist eine Annahme und am Gerät noch nicht bestätigt. Anleitung: docs/hersteller/kostal-plenticore.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (KOSTAL-Zähler, Position Netzanschluss), PV, Akku-Leistung und SoC über Modbus TCP (Port 1502, Unit-ID 71, Byte-Reihenfolge CDAB = Werkseinstellung) und rechnet die Hauslast aus der Energiebilanz. Modbus muss am Gerät freigeschaltet sein. Das Akku-Vorzeichen ist eine Annahme und am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über den flüchtigen Sollwert 533 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach 100 % (Werkszustand) wieder her. Anleitung: docs/hersteller/kostal-plenticore.md.",
   "_doc": [
     "KOSTAL PLENTICORE plus / G2 / G3 (Hybrid), PLENTICORE MP/BI G3 und PIKO IQ (ohne Akku) — die Geräte der",
     "„Hybrid-Doc“-Registerkarte, mit KOSTAL-Zähler (KSEM, KEM) am Netzanschluss. NICHT für PIKO CI (eigene Karte",
     "0x3000ff., kein Akku) und PIKO MP plus (in keinem Register-Dokument).",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
+    "(Kostal Modbus TCP [SPEC] (533 Active power setpoint, flüchtig)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] KOSTAL „Interface description MODBUS (TCP) & SunSpec — PIKO IQ / PLENTICORE",
     "(hybrid), with control information“ Rev. 2.9 (17.07.2026) · [COMM] evcc kostal-plenticore-gen2.yaml (Port 1502,",
@@ -120,10 +119,55 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "wMaxLimPct": {
+      "_comment": "0x215 = 533 Active power setpoint %, U16 1…100, FC 06, flüchtig (\"discarded on reset\") [SPEC Kostal §3.3/§6.2]. Kein Enable, keine Rückfallzeit.",
+      "enabled": true,
+      "fc": 6,
+      "address": 533,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über den Nulleinspeise-Regler (wie Fronius-Stufe 2, schedule-eval zeroFeedInTick): Die Sperre selbst schreibt nichts (leere Sequenz). Speist die Anlage trotz Sperre ein (Akku voll oder kein Akku) oder steht der SoC an der Schwelle, begrenzt DVhub die Wechselrichterleistung über Register 533 (Active power setpoint, flüchtig) so, dass am Netzpunkt leicht bezogen wird (Ziel +50 W) — das Haus bleibt versorgt. saveRestore: vorher Kundenwerte lesen und sichern (dv_seq_saved.json), danach genau sie zurückschreiben, auch nach Neustart und im Not-Halt; eine Kundengrenze bleibt die Obergrenze. Ohne Rückfallzeit im Gerät schreibt DVhub nur bei Änderung ab 1 % oder alle 5 min.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "Sperr-Signal für den Regler; die Sequenzen schreiben selbst nichts.",
+      "enabled": true,
+      "sequence": {
+        "0": [],
+        "1": []
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Gesicherter Prozent-Deckel (saveRestore), siehe dvControl._comment.",
+      "enabled": true,
+      "saveRestore": true,
+      "releaseValue": 100,
+      "_doc": "533 ist flüchtig und ohne sinnvollen Ist-Wert: nichts lesen, beim Ende 100 % schreiben (Werkszustand nach Neustart). Eine EVU-/70-%-Grenze steht im Gerät an anderer Stelle und bleibt wirksam."
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   }
 }

@@ -1,10 +1,40 @@
-# SolaX X1/X3-Hybrid G4 — nur Anzeige (Beta)
+# SolaX X1/X3-Hybrid G4 — Anzeige und Abregelung (Beta)
 
 Stand 18.11.2026. Profil `solax-g4` (`dvhub/hersteller/solax-g4.json`).
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
+Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
+und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Abregelung (Beta)
+
+Bei einer Sperre (Direktvermarkter, Negativpreis-Schutz) schaltet DVhub die Modbus-Schreibfreigabe frei
+(Werks-Passwort 2014) und setzt das Export-Limit auf 0 W: Haus und Akku bleiben versorgt, eingespeist wird nichts. Vor
+dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts); die Freigabe schreibt genau
+diesen Wert zurück.
+
+| Register | Inhalt | Sperren | Freigeben |
+|---|---|---|---|
+| 0x00 Freischaltung | Werks-Passwort 2014 ([COMM]), nach WR-Neustart wieder gesperrt | 2014 (vor jedem Schritt) | 2014 |
+| 0x42 = 66 Export control User_Limit | U16, 0–60000 W, EEPROM, FC 16 ([SPEC]); Rücklesen über Input 0xB6 = 182 | 0 W | gesicherter Kundenwert |
+
+0x42 liegt im EEPROM: DVhub schreibt es nur beim Wechsel Sperren/Freigeben. Die Freigabe zählt gegen das
+Tages-Schreibbudget; eine Sperre hält das Budget nie auf. Lehnt das Gerät den Sperrwert ab (Rücklesung weicht ab),
+versucht DVhub es nach drei Absagen nur noch alle 10 Minuten (`dv_lock_refused_hold`). Hat der Installateur das
+Passwort geändert, scheitert die Freischaltung — dann schreibt DVhub nichts und meldet den Fehler.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was unter „Export Control“ (User Limit) steht.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll steht
+   `dv_victron_write`. `dv_victron_write_error` oder `dv_seq_readback_mismatch` heißt: das Gerät hat den Wert nicht
+   angenommen.
+4. Nach Testende steht am Gerät wieder der Wert aus Schritt 1.
+5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück.
 
 ## Geräte
 

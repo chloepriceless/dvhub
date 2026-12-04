@@ -1,14 +1,13 @@
 {
-  "label": "SolaX X1/X3-Hybrid G4 — nur Anzeige",
+  "label": "SolaX X1/X3-Hybrid G4 — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (Zähler am Wechselrichter), PV (MPPT 1–2), Akku-Leistung und SoC über Modbus TCP (RS485-Ethernet-Gateway oder PocketWiFi 3.0, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an den Wechselrichter. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Anleitung: docs/hersteller/solax-g4.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (Zähler am Wechselrichter), PV (MPPT 1–2), Akku-Leistung und SoC über Modbus TCP (RS485-Ethernet-Gateway oder PocketWiFi 3.0, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Modbus-Schreibfreigabe frei (Werks-Passwort 2014), setzt das Export-Limit (0x42) auf 0 W und stellt danach genau den vorher gesicherten Wert wieder her; dafür braucht der Wechselrichter einen Zähler/CT. Anleitung: docs/hersteller/solax-g4.md.",
   "_doc": [
     "SolaX X1-Hybrid G4 (1-phasig) und X3-Hybrid G4 (3-phasig) mit Triple-Power-Speicher (T-BAT H 5.8, T-BAT-SYS-HV, T58)",
     "und Zähler am WR-COM (Chint DTSU666 / Eastron SDM). G3 hat laut evcc dieselben Leseregister (ungeprüft); G5,",
     "X3-Ultra und IES haben abweichende Registerdetails und sind NICHT abgedeckt.",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
+    "(SolaX Modbus [SPEC] (0x42/0xB6) + [COMM] (Freischaltung 0x00)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SolaX „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21 (06/2022, public version) ·",
     "[COMM] evcc templates/definition/meter/solax.yaml (alles input/FC 04: 0x46 int32s mit scale −1, 0x16 int16 mit",
@@ -118,11 +117,85 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "modbusUnlock": {
+      "_comment": "0x00 Installateur-Freischaltung, Werks-Passwort 2014 [COMM]; nach einem WR-Neustart wieder gesperrt. Nur geschrieben, nie gelesen oder gesichert.",
+      "enabled": true,
+      "fc": 16,
+      "address": 0,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": false
+    },
+    "exportLimitW": {
+      "_comment": "0x42 Export control User_Limit, U16 W 0–60000, EEPROM [SPEC]; Rücklesen über Input-Register 0xB6 (182). Nur über die Abregel-Sequenz, also nur bei echtem Wechsel (Tagesbudget).",
+      "enabled": true,
+      "fc": 16,
+      "address": 66,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true,
+      "read": {
+        "fc": 4,
+        "address": 182
+      }
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über das SolaX-Export-Limit am Netzpunkt (0x42): Freischaltung (0x00 = 2014), dann 0 W; vorher wird der eingestellte Wert über 0xB6 gelesen und gesichert, die Freigabe stellt genau ihn wieder her. Kein restoreDefault. Braucht Zähler/CT am WR-COM. Hat der Installateur das Passwort geändert, scheitert der Write sichtbar.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "modbusUnlock",
+            "value": 2014,
+            "optional": true
+          },
+          {
+            "point": "exportLimitW",
+            "value": 0,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "modbusUnlock",
+            "value": 2014,
+            "optional": true
+          },
+          {
+            "point": "exportLimitW",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {
@@ -130,7 +203,7 @@
       "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
       "0x1F (31) SolarChargerUseMode = 4 (PeakShaving, neuere G4/G5/G6-Firmware, [COMM]); Rücklesen 0x8B (139, Input).",
       "EEPROM — DVhub schreibt nur bei Abweichung, höchstens alle 15 min. G3 hat andere Codes (nicht dieses Profil). Die",
-      "Bezugsgrenze stellt man am Gerät ein. Rücknahme = gesicherter Modus. Nur dieser Schreibpunkt im Nur-Lese-Profil."
+      "Bezugsgrenze stellt man am Gerät ein. Rücknahme = gesicherter Modus. Peak-Shaving-Schreibpunkt neben der Abregelung."
     ],
     "status": "ungetestet",
     "source": ".planning/docs/research/2026-11-15-solax-modbus-control-spec.md §2 (0x1F Wert 4, Write 0x10, Readback 0x8B)",

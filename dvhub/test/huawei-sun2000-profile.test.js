@@ -10,8 +10,9 @@ import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-dev
 import { createModbusTransport, modbusPacingFromConfig, normalizeModbusPacing } from '../transport-modbus.js';
 import { installFakeModbusSockets, advance, flush, enableFakeClock, disableFakeClock } from './helpers/fake-modbus-socket.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
 
 const ID = 'huawei-sun2000';
 
@@ -31,18 +32,6 @@ function effective() {
 }
 
 // --- Profil -----------------------------------------------------------------------------------------------------
-
-test('huawei-sun2000.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /Huawei SUN2000/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /docs\/hersteller\/huawei-sun2000\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
 
 test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler als int32-Punkt 37113 ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
@@ -69,26 +58,8 @@ test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler als int32-Punkt 37113 ohne
     _comment: cfg.points.selfConsumptionW._comment, enabled: false, derive: 'energy_balance',
     host: TEST_HOST, port: 502, unitId: 1, timeoutMs: 5000,
   });
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.asciiPrefix], ['register', true, 30000, 'SUN2000']);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -115,9 +86,9 @@ test('Poller (Tag): Einspeisung (37113 positiv) → Netz negativ, Laden positiv,
   assert.equal(state.victron.deviceMaxChargeW, 5000);
   assert.equal(state.victron.deviceMaxDischargeW, 4500);
 
-  // Gelesen werden genau die Profilregister — kein Victron-Register, keine Phase, keine Gerätekennung.
+  // Gelesen werden genau die Profilregister — kein Victron-Register, keine Phase; dazu die Gerätekennung (Modell-String 30000).
   assert.deepEqual(readSet(dev.requests), [
-    '3:1:32064x2', '3:1:37113x2', '3:1:37760x1', '3:1:37765x2', '3:1:47075x2', '3:1:47077x2',
+    '3:1:30000x4', '3:1:32064x2', '3:1:37113x2', '3:1:37760x1', '3:1:37765x2', '3:1:47075x2', '3:1:47077x2',
   ]);
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
@@ -185,7 +156,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Huawei SUN2000.*nur Anzeige/);
+  assert.match(dev.label, /Huawei SUN2000.*Anzeige \+ Abregelung/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -213,4 +184,10 @@ test('E7: erste Lesung 1 s nach dem Verbindungsaufbau, danach ohne Abstand', asy
     sockets.restore();
     disableFakeClock();
   }
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerZeroFeedInTests({
+  id: ID, labelVendor: /Huawei/, pctAddress: 40125, customerPctRaw: 1000,
+  customerLimit: { pctRaw: 700, upperPct: 70 },
 });

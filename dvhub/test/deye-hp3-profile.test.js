@@ -119,7 +119,8 @@ test('Laden: gültig, Modbus über Gateway, Registerkarte HP3, Verbindung aus de
     assert.equal(p.host, '192.0.2.71');
     assert.equal(p.unitId, 1);
   }
-  assert.equal(cfg.identify, undefined);
+  // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0600, 0x0601]]);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -146,7 +147,7 @@ test('Poller: HV-Skala 10 W (PV, Akku), Akku-Vorzeichen gedreht (+ = Laden), Net
 
   // Gelesen werden genau die Profilregister (FC 3, Unit 1) — kein Victron-Register, kein PV5–8, kein 616.
   const addrs = [...new Set(transport.reads.map((r) => r.address))].sort((a, b) => a - b);
-  assert.deepEqual(addrs, [588, 590, 622, 653, 672]);
+  assert.deepEqual(addrs, [0, 588, 590, 622, 653, 672], 'Profilregister + Gerätekennung (Register 0)');
   assert.ok(transport.reads.every((r) => r.fc === 3 && r.unitId === 1 && r.host === '192.0.2.71'));
 });
 

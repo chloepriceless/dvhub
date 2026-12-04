@@ -726,6 +726,49 @@ export function createPoller(ctx) {
   // Tageswerte/Zustand (ein FC-4-Block) alle identify.infoEveryMs (Standard 5 min).
   // Schreiben (Sequenzen, EMS) geht erst, wenn das Gerät als Sungrow-Hybrid
   // erkannt ist — ein String-WR (SG) oder ein fremdes Gerät bekommt keinen Write.
+  // --- Geräteerkennung über ein Kennungsregister (04.12.2026, Beta-Hersteller mit Abregelung) ---------------------
+  // identify: { kind: 'register', requiredForWrites, fc, address, quantity?, accept?: [Zahlen], asciiPrefix?: Text }.
+  // Ein Wert aus `accept` (erstes Register) bzw. ein ASCII-Text, der mit `asciiPrefix` beginnt (High-Byte zuerst),
+  // heißt „richtiges Gerät“. Sonst schreibt DVhub nichts (deviceWriteGate, schedule-eval.js) — z. B. ein Deye LP1
+  // hinter dem HP3-Profil, wo dieselbe Adresse etwas anderes bedeutet. Fehlschlag: alle 60 s neu.
+  let regIdentifyRetryAt = 0;
+  async function ensureRegisterIdentified(cfg) {
+    const v = cfg.victron || {};
+    const idc = cfg.identify || {};
+    const endpointKey = endpointKeyOf(v);
+    const dev = state.victron.device;
+    if (dev && dev.endpointKey === endpointKey && dev.kind === 'register') return;
+    if (dev) delete state.victron.device;
+    const nowMono = monoNow();
+    if (nowMono < regIdentifyRetryAt) return;
+    regIdentifyRetryAt = nowMono + 60000;
+    const asciiLen = typeof idc.asciiPrefix === 'string' ? Math.ceil(idc.asciiPrefix.length / 2) : 0;
+    const quantity = Math.max(1, Number(idc.quantity) || 0, asciiLen);
+    try {
+      const regs = await transport.mbRequest({
+        fc: Number(idc.fc) === 4 ? 4 : 3, host: v.host, port: v.port, unitId: v.unitId, timeoutMs: v.timeoutMs,
+        address: Number(idc.address), quantity,
+      });
+      const raw = Number(regs?.[0]);
+      const ascii = (regs || []).map((w) => String.fromCharCode((Number(w) >> 8) & 0xff, Number(w) & 0xff)).join('');
+      const supported = Array.isArray(idc.accept)
+        ? idc.accept.map(Number).includes(raw)
+        : typeof idc.asciiPrefix === 'string' && ascii.startsWith(idc.asciiPrefix);
+      state.victron.device = {
+        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported, endpointKey, identifiedAt: Date.now(),
+        idRaw: Number.isFinite(raw) ? raw : null, idText: asciiLen ? ascii.replace(/\0+$/, '').trim() : null,
+      };
+      pushLog(supported ? 'inverter_identified' : 'inverter_not_supported', {
+        vendor: cfg.manufacturer || null, address: idc.address, raw: Number.isFinite(raw) ? raw : null,
+        text: supported
+          ? `${cfg.manufacturer}: Gerät erkannt (Kennung ${asciiLen ? ascii.trim() : `0x${raw.toString(16)}`}) — Abregelung freigegeben`
+          : `${cfg.manufacturer}: Kennung passt nicht zum Profil (${asciiLen ? JSON.stringify(ascii.trim()) : `0x${Number.isFinite(raw) ? raw.toString(16) : '?'}`}) — DVhub liest, schreibt aber nichts`,
+      }, supported ? undefined : 'warn');
+    } catch (e) {
+      pushLog('inverter_identify_error', { vendor: cfg.manufacturer || null, error: e.message }, 'warn');
+    }
+  }
+
   let identifyRetryAt = 0;
   let identifyInfoAt = null;
   let bdcRetryAt = 0;
@@ -734,6 +777,7 @@ export function createPoller(ctx) {
   const blockCaps = { limits: true, soc: true };
   async function ensureDeviceIdentified(cfg) {
     const kind = cfg?.identify?.kind;
+    if (kind === 'register' && transport.type === 'modbus') return ensureRegisterIdentified(cfg);
     if (kind !== 'sungrow' || transport.type !== 'modbus') {
       if (state.victron.device) delete state.victron.device;
       return;

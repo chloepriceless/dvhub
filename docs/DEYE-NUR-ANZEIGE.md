@@ -22,9 +22,14 @@ den Akku steuern soll, den [fertigen Node-RED-Flow](DEYE-NODERED-BRIDGE.md) (Bet
 | Profil | Register | Sperren | Freigeben |
 |---|---|---|---|
 | `deye-hp3` | 142 „limit control function“, FC 16 (V105 [SPEC]) | 2 = Zero-Export-to-CT | gesicherter Kundenwert (Selling first 0 nur bei ausdrücklicher Freigabe ohne Sicherung) |
-| `deye-lp1` | 244 „Load Limit“, FC 16 ([COMM] kellerza) | 2 = Zero Export | gesicherter Kundenwert |
+| `deye-lp1` | 244 „Load Limit“, FC 16 ([COMM] kellerza) | 2 = Zero Export | gesicherter Kundenwert (0 = Export erlaubt nur bei ausdrücklicher Freigabe ohne Sicherung) |
 
-Wie bei `deye-lv` liegt das Register im EEPROM. DVhub schreibt es nur beim Wechsel Sperren/Freigeben.
+Wie bei `deye-lv` liegt das Register im EEPROM. DVhub schreibt es nur beim Wechsel Sperren/Freigeben. Lehnt das
+Gerät den Sperrwert ab, versucht DVhub es nach drei Absagen nur noch alle 10 Minuten (`dv_lock_refused_hold`).
+
+**Gerätekennung:** Vor dem ersten Write liest DVhub Register 0 (Gerätetyp). Das HP3-Profil schreibt nur bei 0x0600/0x0601
+(HV 3-phasig), das LP1-Profil nur bei 0x0300 (1-phasig) — an einem anderen Deye bedeutet dieselbe Adresse etwas
+anderes. Passt die Kennung nicht, steht `inverter_not_supported` im Protokoll und DVhub liest nur.
 
 **Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
 

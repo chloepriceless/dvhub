@@ -30,6 +30,17 @@
     "  liefert falsche Werte (bei LP3 fehlte z. B. die 10-W-Skala)."
   ],
 
+  "identify": {
+    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0600/0x0601 = HV 3-phasig. LP1 (0x0300) und LP3 (0x0500) haben unter denselben Adressen andere Bedeutungen — ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 0,
+    "accept": [
+      1536,
+      1537
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,
@@ -149,7 +160,7 @@
   "peakShavingBuiltin": {
     "_doc": [
       "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
-      "Reg. 191 „Grid peak shaving Power“ (HV: 10 W je Schritt). Nur Peak-Shaving-Schreibpunkt in diesem Nur-Lese-Profil:",
+      "Reg. 191 „Grid peak shaving Power“ (HV: 10 W je Schritt). Peak-Shaving-Schreibpunkt neben der Abregelung:",
       "DVhub schreibt nur mit Peak Shaving + Schalter peakShaving.builtin.enabled, über das Schreibtor, mit Sicherung und",
       "Rücknahme des Ist-Werts. FC 16. Firmware-Skalenwechsel (1098) und Freigabe am Gerät ungeprüft."
     ],

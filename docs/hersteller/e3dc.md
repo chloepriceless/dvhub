@@ -6,6 +6,10 @@ Stand 18.11.2026. Herstellerprofil `e3dc` **nur zum Lesen**.
 das Hauskraftwerk. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Das Profil ist
 `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
+**Warum keine Abregelung (Stand 04.12.2026):** Das Hauskraftwerk nimmt Steuerbefehle nur über das eigene RSCP-Protokoll an. Die
+Modbus-Karte „Simple-Mode“ ist zum Lesen gedacht; ein Schreibweg für die Einspeisung ist dort nicht belegt. Eine
+Abregelung bräuchte einen RSCP-Client — das ist ein eigenes Vorhaben.
+
 ## Geräte
 
 E3/DC Hauskraftwerk S10 E, S10 E Compact, S10 E AIO, S10 X, S10 X Compact, S10 Mini, S10 Pro, S10 Pro Compact. Alle

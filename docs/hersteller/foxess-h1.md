@@ -6,6 +6,9 @@ Stand 18.11.2026. Herstellerprofil `foxess-h1` **nur zum Lesen**.
 den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Das Profil ist
 `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
+**Warum keine Abregelung (Stand 04.12.2026):** Für H1/AC1 ist kein offenes Modbus-Register für Einspeisegrenze oder Wirkleistung belegt. Ohne belegtes Register
+schreibt DVhub nichts.
+
 ## Geräte
 
 FoxESS legt die Register je **Modell und Firmware** an verschiedene Stellen. Darum trägt das Profil die Familie im

@@ -25,6 +25,16 @@
     "  liest dieses Profil fremde Register."
   ],
 
+  "identify": {
+    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0300 = 1-phasig. An einem 3-phasigen Deye (0x0500/0x0600) bedeutet 244 etwas anderes — ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 0,
+    "accept": [
+      768
+    ]
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,

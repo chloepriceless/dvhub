@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, readShippedProfile, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
 
 const ID = 'solaredge-storedge';
 const PORT = 1502;
@@ -48,18 +49,6 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('solaredge-storedge.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /SolarEdge StorEdge/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /docs\/hersteller\/solaredge-storedge\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
-
 test('Laden: gültig, Modbus TCP 1502, Unit 1, Zähler als SunSpec-203-Punkt mit Laufzeit-Skalenfaktor', () => {
   const loaded = loadProfile(ID);
   assert.equal(loaded.valid, true);
@@ -87,26 +76,8 @@ test('Laden: gültig, Modbus TCP 1502, Unit 1, Zähler als SunSpec-203-Punkt mit
     [[40100, 'int16', 40101], [57716, 'float32', null]]);
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.asciiPrefix], ['register', true, 40004, 'SolarEdge']);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -266,6 +237,12 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /SolarEdge StorEdge.*nur Anzeige/);
+  assert.match(dev.label, /SolarEdge StorEdge.*Anzeige \+ Abregelung/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerZeroFeedInTests({
+  id: ID, labelVendor: /SolarEdge/, pctAddress: 61441, customerPctRaw: 100,
+  customerLimit: { pctRaw: 60, upperPct: 60 },
 });

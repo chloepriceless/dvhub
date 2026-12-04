@@ -9,8 +9,8 @@ Stand: 2026-11-30 | Zielgruppe: Betreiber mit Deye-Hybrid-Wechselrichter
 > [Teil A](#teil-a--fertiger-flow-importieren-und-ausfüllen). [Teil B](#teil-b--eigene-bridge-bauen) braucht nur, wer
 > selbst eine Bridge baut (Node-RED-Kenntnisse nötig).
 
-> Nur Werte anzeigen, ohne Node-RED: Für Deye HP3 (Hochvolt, 3-phasig) und Deye LP1 (1-phasig) gibt es die
-> Lese-Profile `deye-hp3` und `deye-lp1` (Beta, keine Steuerung), siehe [DEYE-NUR-ANZEIGE.md](DEYE-NUR-ANZEIGE.md).
+> Ohne Node-RED: Für Deye HP3 (Hochvolt, 3-phasig) und Deye LP1 (1-phasig) gibt es die Profile `deye-hp3` und
+> `deye-lp1` (Beta, Anzeige + Abregelung, keine Akku-Steuerung), siehe [DEYE-NUR-ANZEIGE.md](DEYE-NUR-ANZEIGE.md).
 > Für Deye LP3 (Niedervolt, 3-phasig) gibt es das Profil `deye-lv`.
 
 ---

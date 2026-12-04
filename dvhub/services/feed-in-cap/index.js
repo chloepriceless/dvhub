@@ -79,6 +79,9 @@ export function enforcementPath(cfg, transportType) {
   // Der Begrenzer wird per Modbus geschrieben (runDvControlSequence) — über
   // MQTT gibt es diesen Weg nicht.
   if (transportType === 'modbus' && cw.dvFeedInLimitW?.enabled) return 'native';
+  // Profile mit gesichertem Prozent-Deckel (dvControl.zeroFeedIn.saveRestore, 04.12.2026): die Register gehören dem
+  // Nulleinspeise-Regler mit Sichern/Zurückstellen; die feste Grenze hat dafür (noch) keinen eigenen Rückweg.
+  if (cfg?.dvControl?.zeroFeedIn?.saveRestore === true) return 'unsupported';
   if (transportType === 'modbus' && cw.wMaxLimPct?.enabled && cw.wMaxLimPct.address != null
     && cw.wMaxLimEna?.enabled && cw.wMaxLimEna.address != null) return 'loop';
   return 'unsupported';

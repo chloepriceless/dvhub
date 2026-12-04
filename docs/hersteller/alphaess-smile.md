@@ -15,8 +15,11 @@ EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true` und ersch
 |---|---|---|---|
 | 0x0700 = 1792 Feed into grid percent | U16, 1 % der Nennleistung, Konfig-Parameter ([SPEC] V1.17 §4) | 0 % | gesicherter Kundenwert |
 
-Ein Konfig-Parameter: DVhub schreibt ihn nur beim Wechsel Sperren/Freigeben und zählt die Wechsel gegen das
-Tages-Schreibbudget der Abregelung. Auf G3-Geräten liegt der Wert laut Community evtl. auf 0x0800 — dann meldet DVhub
+Ein Konfig-Parameter: DVhub schreibt ihn nur beim Wechsel Sperren/Freigeben.
+Die Freigabe zählt gegen das Tages-Schreibbudget der Abregelung; eine Sperre hält das Budget nie auf. Lehnt das Gerät
+den Sperrwert ab (Rücklesung weicht ab), versucht DVhub es nach drei Absagen nur noch alle 10 Minuten und meldet
+`dv_lock_refused_hold` — so wird der Gerätespeicher nicht alle paar Sekunden beschrieben. Bei einem
+Verbindungsfehler versucht DVhub es weiter in jedem Takt. Auf G3-Geräten liegt der Wert laut Community evtl. auf 0x0800 — dann meldet DVhub
 einen `verify`-Fehler statt „gesperrt“.
 
 **Feldtest (Bleeding Edge, bitte mit Rückmeldung):**

@@ -1,15 +1,14 @@
 {
-  "label": "Growatt SPH (Speicher-Block 1000+) — nur Anzeige",
+  "label": "Growatt SPH (Speicher-Block 1000+) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (Bezug und Einspeisung am Growatt-Zähler), PV, Akku-Leistung, SoC und Hauslast aus den Input-Registern eines Growatt SPH (Modbus TCP über ein RS485-Gateway, Port 502, Unit-ID 1). DVhub schreibt nichts an den Wechselrichter. Alle Register stammen aus Community-Quellen und einer Referenzimplementierung, nicht aus einer Herstellerdoku. Anleitung: docs/hersteller/growatt-sph.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (Bezug und Einspeisung am Growatt-Zähler), PV, Akku-Leistung, SoC und Hauslast aus den Input-Registern eines Growatt SPH (Modbus TCP über ein RS485-Gateway, Port 502, Unit-ID 1). Alle Register stammen aus Community-Quellen und einer Referenzimplementierung, nicht aus einer Herstellerdoku. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Wirkleistungsgrenze (Holding 3) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert (meist 255 = unbegrenzt) wieder her. Anleitung: docs/hersteller/growatt-sph.md.",
   "_doc": [
     "Growatt SPH (SPH 3000–6000TL BL-UP 1-phasig, SPH 4000–10000TL3 BH-UP 3-phasig) mit Speicher-Registerblock 1000+",
     "und Growatt-Zähler/CT am Netzanschluss. SPA (AC-gekoppelt) nutzt laut Community denselben Block, ungeprüft (PV-",
     "Register dort 0). NICHT für MIN TL-XH, MOD/MID TL3-XH (Block 3000+) und MIN TL-XH2/WIT (Block 30000+): Growatt hat",
     "drei Adressfamilien, die nicht vermischt werden dürfen — daher das Familien-Suffix in der ID.",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
+    "(Growatt Modbus [SPEC]/[DECOMP] (Holding 3)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): Keine Herstellerdoku für den Speicher-Block (das öffentliche „Modbus RTU Protocol",
     "II“ V1.24 lag nur für Register 0–93 vor). [DECOMP] Plexlog GrowattProtocollA (1009/1011 Akku, 1014 SoC, 1021/",
@@ -105,11 +104,54 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "wMaxLimPct": {
+      "_comment": "Holding 3 Active Power Rate, 0–100 %, 255 = unbegrenzt (Initialwert) [SPEC]/[DECOMP]; laut Holding 2 per Default flüchtig. 90/110 schreibt DVhub nicht.",
+      "enabled": true,
+      "fc": 6,
+      "address": 3,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über den Nulleinspeise-Regler (wie Fronius-Stufe 2, schedule-eval zeroFeedInTick): Die Sperre selbst schreibt nichts (leere Sequenz). Speist die Anlage trotz Sperre ein (Akku voll oder kein Akku) oder steht der SoC an der Schwelle, begrenzt DVhub die Wechselrichterleistung über Holding 3 (Active Power Rate) so, dass am Netzpunkt leicht bezogen wird (Ziel +50 W) — das Haus bleibt versorgt. saveRestore: vorher Kundenwerte lesen und sichern (dv_seq_saved.json), danach genau sie zurückschreiben, auch nach Neustart und im Not-Halt; eine Kundengrenze bleibt die Obergrenze. Ohne Rückfallzeit im Gerät schreibt DVhub nur bei Änderung ab 1 % oder alle 5 min.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "Sperr-Signal für den Regler; die Sequenzen schreiben selbst nichts.",
+      "enabled": true,
+      "sequence": {
+        "0": [],
+        "1": []
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Gesicherter Prozent-Deckel (saveRestore), siehe dvControl._comment.",
+      "enabled": true,
+      "saveRestore": true
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {
@@ -118,7 +160,7 @@
       "3307 Import-Limit (kW) und 3310 Reserve-SoC (%) laut [COMM] (MOD/MIN TL-XH, Register 3000+). Ob ein SPH sie kennt",
       "und in welcher Auflösung (hier 1 kW angenommen — eher zu tief als zu hoch), ist ungeprüft: DVhub liest vorher den",
       "Ist-Wert; antwortet das Gerät nicht oder mit Exception, schreibt es nichts. Nur Peak-Shaving-Schreibpunkte in diesem",
-      "Nur-Lese-Profil; Reserve nur mit eingetragenem Wert und nie zurück (H-8)."
+      "Abregelung läuft getrennt über den Regler; Reserve nur mit eingetragenem Wert und nie zurück (H-8)."
     ],
     "status": "ungetestet",
     "source": ".planning/docs/research/2026-11-15-growatt-modbus-control-spec.md (CT-/Zähler-abhängige Peak-Shaving-Grenzen, [COMM])",

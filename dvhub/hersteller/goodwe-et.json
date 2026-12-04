@@ -139,13 +139,13 @@
       "sequence": {
         "0": [
           {
-            "point": "feedPowerLimitW",
-            "value": 0,
+            "point": "feedPowerEnable",
+            "value": 1,
             "saveBefore": true
           },
           {
-            "point": "feedPowerEnable",
-            "value": 1,
+            "point": "feedPowerLimitW",
+            "value": 0,
             "saveBefore": true
           }
         ],
@@ -173,7 +173,7 @@
     "_doc": [
       "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
       "47542–47543 „Peak Shaving Power Limit“ (U32, 1 W, Flash) und 47544 „Peak Shaving SOC“ (Reserve, 1 %, Flash).",
-      "Nur Peak-Shaving-Schreibpunkte in diesem Nur-Lese-Profil: DVhub schreibt nur mit Peak Shaving + Schalter",
+      "Peak-Shaving-Schreibpunkte neben der Abregelung: DVhub schreibt nur mit Peak Shaving + Schalter",
       "peakShaving.builtin.enabled, über das Schreibtor, Grenze mit Sicherung/Rücknahme, Reserve nur mit eingetragenem",
       "Wert und nie zurück (H-8). Ob zusätzlich die Betriebsart (47511) auf Peak Shaving stehen muss, ist ungeprüft."
     ],

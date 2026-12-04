@@ -119,7 +119,8 @@ test('Laden: gültig, Modbus über Gateway, LP1-Karte (150–200), Verbindung au
     assert.equal(p.host, '192.0.2.72');
     assert.equal(p.unitId, 1);
   }
-  assert.equal(cfg.identify, undefined);
+  // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0300]]);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -145,7 +146,7 @@ test('Poller: Akku-Vorzeichen gedreht (190 positiv = Entladen → negativ), Eins
 
   // Gelesen werden genau die Profilregister (FC 3, Unit 1) — kein Victron-Register, kein 172, keine LP3-Karte.
   const addrs = [...new Set(transport.reads.map((r) => r.address))].sort((a, b) => a - b);
-  assert.deepEqual(addrs, [169, 178, 184, 186, 190]);
+  assert.deepEqual(addrs, [0, 169, 178, 184, 186, 190], 'Profilregister + Gerätekennung (Register 0)');
   assert.ok(transport.reads.every((r) => r.fc === 3 && r.unitId === 1 && r.host === '192.0.2.72'));
 });
 

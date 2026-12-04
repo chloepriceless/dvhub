@@ -1,12 +1,11 @@
 {
-  "label": "Solis Hybrid (S5/S6-EH, RHI) — nur Anzeige",
+  "label": "Solis Hybrid (S5/S6-EH, RHI) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV, Akku-Leistung, SoC, Hauslast und die BMS-Stromgrenzen über ein RS485-Ethernet-Gateway oder einen Solis-Datenlogger mit Modbus TCP (Port 502, Slave-ID 1, Input-Register FC 04) und schreibt nichts an den Wechselrichter. Das Vorzeichen der Akku-Leistung nimmt DVhub aus dem Richtungsregister des Wechselrichters; am Gerät zu prüfen. Anleitung: docs/hersteller/solis.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV, Akku-Leistung, SoC, Hauslast und die BMS-Stromgrenzen über ein RS485-Ethernet-Gateway oder einen Solis-Datenlogger mit Modbus TCP (Port 502, Slave-ID 1, Input-Register FC 04). Das Vorzeichen der Akku-Leistung nimmt DVhub aus dem Richtungsregister des Wechselrichters; am Gerät zu prüfen. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 43052 (Schalter 43070) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/solis.md.",
   "_doc": [
     "Solis-Hybrid (Ginlong): S5-EH1P, S6-EH1P, S6-EH3P, RHI-Serie (ESINV-Karte 33000 ff.). Reine String-WR (S5-GR, Mini, 3000er",
-    "Karte) sind NICHT abgedeckt. NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit",
-    "dvControl.enabled in der config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "Karte) sind NICHT abgedeckt. SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
+    "(Solis Hybrid Modbus [SPEC] (43052/43070)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] Solis „RS485_MODBUS RTU energy storage grid-connected inverter communication",
     "protocol“ (Hybrid, 2018-11). [COMM] evcc templates/definition/meter/solis-hybrid.yaml (Netz 33263/Phasen 33257–33262",
@@ -131,11 +130,65 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "wMaxLimPct": {
+      "_comment": "43052 Leistungsbegrenzung, U16, 10000 = 100 % [SPEC Z.723ff].",
+      "enabled": true,
+      "fc": 6,
+      "address": 43052,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0
+    },
+    "wMaxLimEna": {
+      "_comment": "43070 Begrenzer-Schalter: 0xAA (170) = an, 0x55 (85) = aus [SPEC Z.769].",
+      "enabled": true,
+      "fc": 6,
+      "address": 43070,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über den Nulleinspeise-Regler (wie Fronius-Stufe 2, schedule-eval zeroFeedInTick): Die Sperre selbst schreibt nichts (leere Sequenz). Speist die Anlage trotz Sperre ein (Akku voll oder kein Akku) oder steht der SoC an der Schwelle, begrenzt DVhub die Wechselrichterleistung über 43052 mit Schalter 43070 so, dass am Netzpunkt leicht bezogen wird (Ziel +50 W) — das Haus bleibt versorgt. saveRestore: vorher Kundenwerte lesen und sichern (dv_seq_saved.json), danach genau sie zurückschreiben, auch nach Neustart und im Not-Halt; eine Kundengrenze bleibt die Obergrenze. Ohne Rückfallzeit im Gerät schreibt DVhub nur bei Änderung ab 1 % oder alle 5 min.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "Sperr-Signal für den Regler; die Sequenzen schreiben selbst nichts.",
+      "enabled": true,
+      "sequence": {
+        "0": [],
+        "1": []
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Gesicherter Prozent-Deckel (saveRestore), siehe dvControl._comment.",
+      "enabled": true,
+      "saveRestore": true,
+      "enaOnValue": 170
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {
@@ -143,7 +196,7 @@
       "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
       "Betriebsart 43110 „Energy Storage Control Switch“: Bit 11 (2048) = Peak Shaving, Lesen-Ändern-Schreiben (übrige Bits",
       "bleiben). Die Bezugsgrenze selbst stellt man am Gerät ein (Register dafür in der Recherche nicht belegt). Rücknahme =",
-      "gesicherter Wert vor DVhub. Nur dieser Schreibpunkt in diesem Nur-Lese-Profil."
+      "gesicherter Wert vor DVhub. Peak-Shaving-Schreibpunkt neben der Abregelung."
     ],
     "status": "ungetestet",
     "source": ".planning/docs/research/2026-11-15-solis-modbus-control-spec.md §4.1 (Bit 11 = 2048 Peak Shaving, [COMM])",

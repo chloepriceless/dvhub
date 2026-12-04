@@ -1,15 +1,14 @@
 {
-  "label": "SolarEdge StorEdge (SunSpec + Akku) — nur Anzeige",
+  "label": "SolarEdge StorEdge (SunSpec + Akku) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (SolarEdge-Zähler am Netzanschluss, SunSpec), PV, Akku-Leistung und Ladestand (State of Energy) über Modbus TCP (Port 1502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an den Wechselrichter. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Anleitung: docs/hersteller/solaredge-storedge.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (SolarEdge-Zähler am Netzanschluss, SunSpec), PV, Akku-Leistung und Ladestand (State of Energy) über Modbus TCP (Port 1502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über das Active Power Limit (0xF001) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Voraussetzung: Der Installateur hat einmalig die erweiterte Leistungssteuerung eingeschaltet (F142 = 1, F104 = 4, Commit). Anleitung: docs/hersteller/solaredge-storedge.md.",
   "_doc": [
     "SolarEdge-Wechselrichter mit StorEdge-Akku (DC-gekoppelt; SE…-RWS 3-phasig, HD-Wave StorEdge 1-phasig, BYD/LG RESU",
     "oder SolarEdge Home Battery) und SolarEdge-Zähler (Export+Import) am Netzanschluss. NICHT für Wechselrichter ohne",
     "Akku: die Akku-Bank 0xE100 fehlt dort, und neuere Firmware antwortet auf unbekannte Register nicht, sondern hängt.",
     "Home Hub / 48-V-Home-Battery: ob die Akkudaten per Modbus kommen, ist unbelegt.",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
+    "(SolarEdge Power Control [SPEC] (0xF001)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SolarEdge „SunSpec Implementation Technical Note“ v2.4 (Wechselrichterblock ab",
     "40069, Zähler 1 ab 40121) und „Power Control Protocol for SolarEdge Inverters“ v1.3 (Akku-Bank 0xE100, Float32",
@@ -45,6 +44,15 @@
     "  Wechselrichterblock liegt laut SolarEdge immer ab 40069)."
   ],
 
+  "identify": {
+    "_comment": "SunSpec-Common-Block: Hersteller 40004 (16 Register, ASCII) = „SolarEdge“ [SPEC]. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 40004,
+    "quantity": 16,
+    "asciiPrefix": "SolarEdge"
+  },
   "victron": {
     "transport": "modbus",
     "port": 1502,
@@ -135,10 +143,53 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "wMaxLimPct": {
+      "_comment": "0xF001 = 61441 Active Power Limit, U16 0–100 %, dynamisch, nicht gespeichert [SPEC]. Wirkt nur, wenn der Installateur einmalig die erweiterte Leistungssteuerung eingeschaltet hat (F142 = 1, F104 = 4, Commit F100) — DVhub schreibt diese Einstellungen nicht. 0 % kann das AC-Relais öffnen; der Regler geht nie unter 1 %.",
+      "enabled": true,
+      "fc": 6,
+      "address": 61441,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über den Nulleinspeise-Regler (wie Fronius-Stufe 2, schedule-eval zeroFeedInTick): Die Sperre selbst schreibt nichts (leere Sequenz). Speist die Anlage trotz Sperre ein (Akku voll oder kein Akku) oder steht der SoC an der Schwelle, begrenzt DVhub die Wechselrichterleistung über 0xF001 (Active Power Limit, dynamisch) so, dass am Netzpunkt leicht bezogen wird (Ziel +50 W) — das Haus bleibt versorgt. saveRestore: vorher Kundenwerte lesen und sichern (dv_seq_saved.json), danach genau sie zurückschreiben, auch nach Neustart und im Not-Halt; eine Kundengrenze bleibt die Obergrenze. Ohne Rückfallzeit im Gerät schreibt DVhub nur bei Änderung ab 1 % oder alle 5 min.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "Sperr-Signal für den Regler; die Sequenzen schreiben selbst nichts.",
+      "enabled": true,
+      "sequence": {
+        "0": [],
+        "1": []
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Gesicherter Prozent-Deckel (saveRestore), siehe dvControl._comment.",
+      "enabled": true,
+      "saveRestore": true
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   }
 }

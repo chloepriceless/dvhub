@@ -13,11 +13,15 @@ nicht — EOS-Pläne für den Akku wirken hier noch nicht. Die Begrenzung wirkt 
 
 | Register | Inhalt | Sperren | Freigeben |
 |---|---|---|---|
+| 47509 Feed Power Enable | 0/1, Flash | 1 (zuerst) | gesicherter Kundenwert |
 | 47510 Feed Power Parameter | S16, 1 W, Flash ([SPEC] §3.1) | 0 W | gesicherter Kundenwert |
-| 47509 Feed Power Enable | 0/1, Flash | 1 | gesicherter Kundenwert |
 
-Beide liegen im Flash. DVhub schreibt sie nur beim Wechsel Sperren/Freigeben und zählt die Wechsel gegen das
-Tages-Schreibbudget der Abregelung. Über 30 kW oder im Parallelbetrieb gilt 42004 statt 47510 — dafür ist das Profil
+Reihenfolge beim Sperren: erst 47509 = 1, dann 47510 = 0 W — sonst greift die Grenze laut GoodWe-Protokoll nicht.
+Beide liegen im Flash. DVhub schreibt sie nur beim Wechsel Sperren/Freigeben.
+Die Freigabe zählt gegen das Tages-Schreibbudget der Abregelung; eine Sperre hält das Budget nie auf. Lehnt das Gerät
+den Sperrwert ab (Rücklesung weicht ab), versucht DVhub es nach drei Absagen nur noch alle 10 Minuten und meldet
+`dv_lock_refused_hold` — so wird der Gerätespeicher nicht alle paar Sekunden beschrieben. Bei einem
+Verbindungsfehler versucht DVhub es weiter in jedem Takt. Über 30 kW oder im Parallelbetrieb gilt 42004 statt 47510 — dafür ist das Profil
 nicht gedacht.
 
 **Feldtest (Bleeding Edge, bitte mit Rückmeldung):**

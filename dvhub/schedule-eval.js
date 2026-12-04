@@ -451,6 +451,16 @@ export function createScheduleEvaluator(ctx) {
     return { ...conf, roundMode: 'floor' };
   }
 
+  // Wo ein Sequenzpunkt gelesen wird (Sichern, Rücklesen): Standard FC 3 auf der Schreibadresse. Manche Geräte lesen
+  // einen Schreibwert an anderer Stelle zurück (SolaX: Export-Limit schreibt Holding 0x42, liest Input 0xB6) — dann
+  // trägt der Punkt `read: { fc, address }` (04.12.2026).
+  function seqReadReq(pconf, quantity) {
+    const r = pconf.read && typeof pconf.read === 'object' ? pconf.read : {};
+    const fc = Number(r.fc) === 4 ? 4 : 3;
+    const address = Number.isInteger(Number(r.address)) && r.address != null ? Number(r.address) : pconf.address;
+    return { fc, host: pconf.host, port: pconf.port, unitId: pconf.unitId, address, quantity, timeoutMs: pconf.timeoutMs };
+  }
+
   function toRawForWrite(value, conf) {
     const scale = Number(conf.scale ?? 1);
     const offset = Number(conf.offset ?? 0);
@@ -879,10 +889,7 @@ export function createScheduleEvaluator(ctx) {
   // (FC 3) und Wort für Wort vergleichen. Abweichung = Fehler der Sequenz
   // (T-0076: Cache bleibt, nächster Takt schreibt erneut).
   async function verifySequenceWrite(point, pconf, words) {
-    const read = () => transport.mbRequest({
-      fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-      address: pconf.address, quantity: words.length, timeoutMs: pconf.timeoutMs
-    });
+    const read = () => transport.mbRequest(seqReadReq(pconf, words.length));
     let regs;
     try {
       regs = await read();
@@ -908,7 +915,9 @@ export function createScheduleEvaluator(ctx) {
     const ok = Array.isArray(regs) && words.every((w, i) => (Number(regs[i]) & 0xffff) === (Number(w) & 0xffff));
     if (!ok) {
       pushLog('dv_seq_readback_mismatch', { point, address: pconf.address, expected: words, actual: regs }, 'warn');
-      throw new Error(`Rücklesung ${point} weicht ab (Soll ${words.join(',')}, Ist ${Array.isArray(regs) ? regs.join(',') : regs})`);
+      const err = new Error(`Rücklesung ${point} weicht ab (Soll ${words.join(',')}, Ist ${Array.isArray(regs) ? regs.join(',') : regs})`);
+      err.dvReadbackMismatch = true; // Gerät hat geantwortet und den Wert abgelehnt (dvLockRefusedHold)
+      throw err;
     }
   }
 
@@ -961,10 +970,7 @@ export function createScheduleEvaluator(ctx) {
       const words = ['int32', 'uint32', 'float32'].includes(normWriteType(pconf)) ? 2 : 1;
       let regs;
       try {
-        regs = await transport.mbRequest({
-          fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-          address: pconf.address, quantity: words, timeoutMs: pconf.timeoutMs
-        });
+        regs = await transport.mbRequest(seqReadReq(pconf, words));
       } catch (e) {
         // Register wirklich nicht vorhanden (Exception 1/2 = illegal function/
         // address, alte Firmware): sichern UND schreiben überspringen.
@@ -1060,10 +1066,7 @@ export function createScheduleEvaluator(ctx) {
         if (step.restore === true && isModbusException(e)) {
           let regs = null;
           try {
-            regs = await transport.mbRequest({
-              fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-              address: pconf.address, quantity: words.length, timeoutMs: pconf.timeoutMs
-            });
+            regs = await transport.mbRequest(seqReadReq(pconf, words.length));
           } catch { regs = null; }
           const alreadySet = Array.isArray(regs)
             && words.every((w, i) => (Number(regs[i]) & 0xffff) === (Number(w) & 0xffff));
@@ -1185,7 +1188,7 @@ export function createScheduleEvaluator(ctx) {
   function dvOwnBlockStanding() {
     if (state.ctrl._lastDvFeedIn === false || state.ctrl._dvPartialBlock === true) return true;
     if (state.ctrl._lastDvFeedIn !== undefined) return false;
-    return Object.keys(state.ctrl._dvSeqSaved || {}).some((k) => k !== 'dvFeedInLimitW');
+    return Object.keys(state.ctrl._dvSeqSaved || {}).some((k) => k !== 'dvFeedInLimitW' && !k.startsWith('zfi:'));
   }
 
   /**
@@ -1222,6 +1225,46 @@ export function createScheduleEvaluator(ctx) {
   // Werte gemeinsam mit der manuellen Sungrow-Freigabe (services/release-backoff.js, Option A 19.11.2026).
   const DV_RELEASE_BACKOFF_AFTER = RELEASE_BACKOFF_AFTER;
   const DV_RELEASE_BACKOFF_MS = RELEASE_BACKOFF_MS;
+  // Gegenprüfung cb4ae2fc P2 (04.12.2026): lehnt das Gerät einen SPERRWERT ab (Rücklesung weicht ab — das Gerät hat
+  // geantwortet, der Wert steht trotzdem nicht), hilft das Wiederholen alle 15 s nicht, kostet aber jedes Mal einen
+  // Flash-/EEPROM-Write. Nach DV_LOCK_REFUSED_AFTER solchen Absagen in Folge nur noch alle DV_LOCK_REFUSED_MS neu
+  // versuchen. Ein Verbindungsfehler/Timeout bleibt scharf (Regel oben: eine Sperre wird bei echtem Fehler nie
+  // gedrosselt) — nur die Absage des Geräts wird gedrosselt. Gilt nur für Sequenz-Sperren (Herstellerprofile).
+  const DV_LOCK_REFUSED_AFTER = 3;
+  const DV_LOCK_REFUSED_MS = 10 * 60_000;
+  function dvLockRefusedState(flag) {
+    const m = (state.ctrl._dvLockRefused ??= {});
+    return (m[flag] ??= { fails: 0, nextAt: 0, lastError: null });
+  }
+  function dvLockRefusedHold(flag) {
+    const r = dvLockRefusedState(flag);
+    if (r.fails < DV_LOCK_REFUSED_AFTER) return null;
+    const since = monoStampAge(r, 'nextAt');
+    const inHold = since != null ? since < DV_LOCK_REFUSED_MS : Date.now() < r.nextAt;
+    return inHold ? { ok: false, error: r.lastError, refusedHold: true, retryAt: r.nextAt, fails: r.fails } : null;
+  }
+  function dvLockRefusedNote(flag, feedIn, e) {
+    const r = dvLockRefusedState(flag);
+    if (feedIn !== false) return;
+    if (e?.dvReadbackMismatch !== true) { r.fails = 0; r.nextAt = 0; r.lastError = null; return; }
+    r.fails += 1;
+    r.lastError = e.message;
+    if (r.fails >= DV_LOCK_REFUSED_AFTER) {
+      r.nextAt = Date.now() + DV_LOCK_REFUSED_MS;
+      stampMono(r, 'nextAt');
+      if (r.fails === DV_LOCK_REFUSED_AFTER) {
+        pushLog('dv_lock_refused_hold', {
+          register: flag, fails: r.fails, error: e.message,
+          text: `DVhub: Das Gerät lehnt die Abregelung ${r.fails}× ab (${e.message}) — neuer Versuch alle ${DV_LOCK_REFUSED_MS / 60000} min statt alle paar Sekunden, um den Gerätespeicher zu schonen. Bitte Profil und Gerät prüfen.`,
+        }, 'error');
+      }
+    }
+  }
+  function dvLockRefusedClear(flag) {
+    const m = state.ctrl._dvLockRefused;
+    if (m?.[flag]) { m[flag].fails = 0; m[flag].nextAt = 0; m[flag].lastError = null; }
+  }
+
   function dvReleaseBackoffState(flag) {
     const m = (state.ctrl._dvReleaseBackoff ??= {});
     return (m[flag] ??= { fails: 0, nextAt: 0, lastError: null });
@@ -1335,8 +1378,13 @@ export function createScheduleEvaluator(ctx) {
       // (retryAt in der Anzeige); ohne Marke (nach Neustart) Wanduhr wie bisher.
       const sinceFailMs = monoStampAge(bk, 'nextAt');
       const inBackoff = sinceFailMs != null ? sinceFailMs < DV_RELEASE_BACKOFF_MS : nowMs < bk.nextAt;
+      const refusedHold = feedIn === false && Array.isArray(dc.feedExcessDcPv.sequence?.[String(val)])
+        ? dvLockRefusedHold('feedExcessDcPv') : null;
       if (feedIn === true && !explicit && bk.fails >= DV_RELEASE_BACKOFF_AFTER && inBackoff) {
         results.feedExcessDcPv = { ok: false, error: bk.lastError, backoff: true, retryAt: bk.nextAt, fails: bk.fails };
+        allOk = false;
+      } else if (refusedHold) {
+        results.feedExcessDcPv = refusedHold;
         allOk = false;
       } else {
       try {
@@ -1363,6 +1411,7 @@ export function createScheduleEvaluator(ctx) {
         }
         // Erfolg (auch no_own_block): Backoff zurücksetzen.
         bk.fails = 0; bk.nextAt = 0; bk.lastError = null;
+        dvLockRefusedClear('feedExcessDcPv');
       } catch (e) {
         allOk = false;
         if (e?.dvBudgetHold === true) {
@@ -1380,6 +1429,7 @@ export function createScheduleEvaluator(ctx) {
           }
         } else {
           results.feedExcessDcPv = { ok: false, error: e.message, ...(e?.dvStepsWritten > 0 ? { stepsWritten: e.dvStepsWritten } : {}) };
+          if (Array.isArray(dc.feedExcessDcPv.sequence?.[String(val)])) dvLockRefusedNote('feedExcessDcPv', feedIn, e);
           if (feedIn === true) {
             bk.fails += 1;
             bk.lastError = e.message;
@@ -1405,7 +1455,12 @@ export function createScheduleEvaluator(ctx) {
     // Don't feed excess AC-coupled PV into grid: 1 = block, 0 = allow
     if (dc.dontFeedExcessAcPv?.enabled) {
       const val = feedIn ? 0 : 1;
-      try {
+      const acSeq = Array.isArray(dc.dontFeedExcessAcPv.sequence?.[String(val)]);
+      const refusedHold = feedIn === false && acSeq ? dvLockRefusedHold('dontFeedExcessAcPv') : null;
+      if (refusedHold) {
+        results.dontFeedExcessAcPv = refusedHold;
+        allOk = false;
+      } else try {
         let skipped = false;
         if (Array.isArray(dc.dontFeedExcessAcPv.sequence?.[String(val)])) {
           skipped = await runFlagSequence('dontFeedExcessAcPv', dc.dontFeedExcessAcPv.sequence[String(val)], bootRelease, false, dvGate);
@@ -1425,8 +1480,10 @@ export function createScheduleEvaluator(ctx) {
           results.dontFeedExcessAcPv = { ok: true, value: val };
           pushLog('dv_victron_write', { register: 'dontFeedExcessAcPv', address: dc.dontFeedExcessAcPv.address, value: val, feedIn });
         }
+        dvLockRefusedClear('dontFeedExcessAcPv');
       } catch (e) {
         results.dontFeedExcessAcPv = { ok: false, error: e.message, ...(e?.dvStepsWritten > 0 ? { stepsWritten: e.dvStepsWritten } : {}) };
+        if (acSeq) dvLockRefusedNote('dontFeedExcessAcPv', feedIn, e);
         allOk = false;
         pushLog('dv_victron_write_error', { register: 'dontFeedExcessAcPv', error: e.message });
       }
@@ -3290,6 +3347,11 @@ export function createScheduleEvaluator(ctx) {
   const ZFI_ERRLOG_MS = 60000;
   const ZFI_EXPORT_CLEAR_TICKS = 6;    // Export-Deckel: Takte bei 100 % ohne Export bis Exit
   const ZFI_MIN_PCT = 1;              // 0 % legt den WR still — nie schreiben
+  // Sichern/Zurückstellen für Profile ohne Rückfallzeit (dvControl.zeroFeedIn.saveRestore, 04.12.2026): siehe
+  // zfiSaveCustomer. Schlüssel in dv_seq_saved.json, getrennt von den Sequenzpunkten.
+  const ZFI_SAVED_PCT = 'zfi:wMaxLimPct';
+  const ZFI_SAVED_ENA = 'zfi:wMaxLimEna';
+  const ZFI_REASSERT_MS = 300000;     // saveRestore: gleicher Wert höchstens alle 5 min erneut (Flash schonen)
   let zfiInterval = null;
   let sungrowTickInterval = null;
   let zfiBusy = false;
@@ -3310,14 +3372,85 @@ export function createScheduleEvaluator(ctx) {
   // Abräumen, wenn die Sperre/Grenze entfällt, ist autoRestore; das eine Abräumen im Not-Halt haltNeutralize (Ena = 0).
   async function zfiWrite(w, point, pconf, value, action = 'protectiveLimit') {
     const encoded = toRawForWrite(value, pconf);
+    await zfiWriteRaw(w, point, pconf, encoded.raw, action, value);
+  }
+
+  // Rohwert schreiben (auch die gesicherten Kundenwerte, exakt wie gelesen). FC 16 nur, wenn der Punkt ihn verlangt
+  // (SOFAR-artige Geräte); sonst FC 6 wie bisher.
+  async function zfiWriteRaw(w, point, pconf, raw, action = 'protectiveLimit', value = raw) {
+    const multiple = Number(pconf.fc) === 16;
+    const base = { host: pconf.host, port: pconf.port, unitId: pconf.unitId, address: pconf.address, timeoutMs: pconf.timeoutMs };
     await submitInverter(w.run, w.cfg, {
       point, value, source: w.source, kind: action === 'haltNeutralize' ? 'neutralize' : 'write', action,
-      fn: 'mbWriteSingle',
-      args: [{
-        host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-        address: pconf.address, value: encoded.raw, timeoutMs: pconf.timeoutMs
-      }],
+      fn: multiple ? 'mbWriteMultiple' : 'mbWriteSingle',
+      args: [multiple ? { ...base, values: [raw] } : { ...base, value: raw }],
     });
+  }
+
+  // --- saveRestore (04.12.2026) --------------------------------------------------------------------------------------
+  // Fronius setzt den Deckel mit WMaxLimPct_RvrtTms: fällt DVhub aus, hebt das Gerät ihn selbst auf, Abräumen ist
+  // Ena = 0. Die neuen Hersteller (Kostal 533, Growatt 3, SolarEdge F001, Huawei 40125, Solis 43052/43070) haben keine
+  // Rückfallzeit und teils kein Enable. Für sie gilt dieselbe Regel wie für die Abregel-Sequenzen: vor dem ersten
+  // Deckel-Write die Kundenwerte lesen und in dv_seq_saved.json sichern (ohne gespeicherte Sicherung kein Deckel), beim
+  // Ende genau sie zurückschreiben — auch nach einem Neustart und im Not-Halt (einmal). Eine Kundengrenze (z. B. 70 %)
+  // bleibt die Obergrenze des Reglers. Ein flüchtiges Register ohne sinnvollen Ist-Wert (Kostal 533) trägt
+  // zeroFeedIn.releaseValue: dann wird nichts gelesen und beim Ende dieser Wert geschrieben.
+  function zfiSaved() {
+    const saved = state.ctrl._dvSeqSaved || {};
+    return saved[ZFI_SAVED_PCT] !== undefined || saved[ZFI_SAVED_ENA] !== undefined;
+  }
+
+  async function zfiReadRaw(pconf) {
+    const regs = await transport.mbRequest({
+      fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
+      address: pconf.address, quantity: 1, timeoutMs: pconf.timeoutMs
+    });
+    const raw = Number(regs?.[0]);
+    if (!Number.isInteger(raw) || raw < 0 || raw > 0xffff) throw new Error(`Kundenwert an ${pconf.address} nicht lesbar`);
+    return raw;
+  }
+
+  // true = Sicherung steht (neu gelesen oder schon vorhanden) und liegt auf der Platte.
+  async function zfiSaveCustomer(pctConf, enaConf, zc) {
+    if (zfiSaved()) return true;
+    const pctRaw = zc.releaseValue != null ? null : await zfiReadRaw(pctConf);
+    const enaRaw = enaConf ? await zfiReadRaw(enaConf) : undefined;
+    const saved = (state.ctrl._dvSeqSaved ??= {});
+    saved[ZFI_SAVED_PCT] = pctRaw;
+    if (enaConf) saved[ZFI_SAVED_ENA] = enaRaw;
+    if (!persistDvSeqSaved()) {
+      delete saved[ZFI_SAVED_PCT];
+      delete saved[ZFI_SAVED_ENA];
+      pushLog('zero_feedin_save_failed', { reason: 'persist' }, 'warn');
+      return false;
+    }
+    pushLog('zero_feedin_saved', { pctRaw, enaRaw: enaRaw ?? null });
+    return true;
+  }
+
+  // Obergrenze des Reglers: die gesicherte Kundengrenze, wenn sie wirkt (Enable an bzw. kein Enable), sonst 100 %.
+  // Werte außerhalb 1…100 % (Growatt 255 = unbegrenzt) heißen 100 %.
+  function zfiUpperPct(pctConf, enaConf, zc) {
+    const saved = state.ctrl._dvSeqSaved || {};
+    const raw = saved[ZFI_SAVED_PCT];
+    if (raw == null) return 100;
+    if (enaConf && saved[ZFI_SAVED_ENA] != null && Number(saved[ZFI_SAVED_ENA]) !== Number(zc.enaOnValue ?? 1)) return 100;
+    const pct = Number(fromRawForSave([raw], pctConf));
+    return Number.isFinite(pct) && pct >= ZFI_MIN_PCT && pct <= 100 ? pct : 100;
+  }
+
+  // Kundenwerte zurückschreiben und die Sicherung verbrauchen. false = es gab nichts zurückzustellen.
+  async function zfiRestoreCustomer(w, pctConf, enaConf, zc, action) {
+    if (!zfiSaved()) return false;
+    const saved = state.ctrl._dvSeqSaved;
+    const pctRaw = saved[ZFI_SAVED_PCT] ?? toRawForWrite(Number(zc.releaseValue ?? 100), pctConf).raw;
+    await zfiWriteRaw(w, 'wMaxLimPct', pctConf, pctRaw, action);
+    if (enaConf && saved[ZFI_SAVED_ENA] != null) await zfiWriteRaw(w, 'wMaxLimEna', enaConf, saved[ZFI_SAVED_ENA], action);
+    delete saved[ZFI_SAVED_PCT];
+    delete saved[ZFI_SAVED_ENA];
+    persistDvSeqSaved();
+    pushLog('zero_feedin_restored', { pctRaw, action });
+    return true;
   }
 
   async function zeroFeedInTick() {
@@ -3340,7 +3473,16 @@ export function createScheduleEvaluator(ctx) {
       // still bleiben. Ein am Gerät stehender Deckel verfällt über RvrtTms.
       if (!zc?.enabled || transport.type !== 'modbus') return;
       if (!pctConf?.enabled || pctConf.address == null) return;
-      if (!enaConf?.enabled || enaConf.address == null) return;
+      const sr = zc.saveRestore === true;
+      const hasEna = !!enaConf?.enabled && enaConf.address != null;
+      if (!sr && !hasEna) return;
+      // Geräte-Tor wie die Sequenzen (deviceWriteGate): mit identify.requiredForWrites nur am erkannten Gerät.
+      if (cfg?.identify?.requiredForWrites === true) {
+        const d = state.victron?.device;
+        if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || d.supported !== true) return;
+      }
+      const srEna = sr && hasEna ? enaConf : null;
+      const enaOn = sr ? Number(zc.enaOnValue ?? 1) : 1;
 
       const blocked = state.ctrl._lastDvFeedIn === false;
       // Not-Halt „als ob aus“: der Deckel läuft nur für eine weiterlaufende
@@ -3349,13 +3491,20 @@ export function createScheduleEvaluator(ctx) {
       // Gerät fällt dann über WMaxLimPct_RvrtTms selbst zurück.
       if (state.ctrl.discretionaryWritesPaused
           && !(blocked && notHaltAllowsDvReason(state.ctrl._dvBlockReason))) {
-        if (zfi.capActive) {
+        // saveRestore: auch eine Sicherung ohne laufenden Deckel (Neustart mitten im Deckel) einmal je Not-Halt
+        // zurückstellen; scheitert es, kein zweiter Versuch in diesem Not-Halt.
+        const srOrphan = sr && !zfi.capActive && zfiSaved() && zfi.haltRestoreAt !== state.ctrl.pausedAt;
+        if (zfi.capActive || srOrphan) {
           zfi.capActive = false;
           zfi.limitPct = null;
           zfi.exportStreak = 0;
           zfi.blockedStreak = 0;
+          zfi.haltRestoreAt = state.ctrl.pausedAt;
           const halt = { run: admitInverterRun('zfi', 'emergency_stop_release'), cfg, source: 'zero_feed_in' };
-          try { await zfiWrite(halt, 'wMaxLimEna', enaConf, 0, 'haltNeutralize'); } catch (e) {
+          try {
+            if (sr) await zfiRestoreCustomer(halt, pctConf, srEna, zc, 'haltNeutralize');
+            else await zfiWrite(halt, 'wMaxLimEna', enaConf, 0, 'haltNeutralize');
+          } catch (e) {
             pushLog('zero_feedin_error', { error: e?.message || String(e), phase: 'nothalt_release' }, 'warn');
           }
           pushLog('zero_feedin_cap_exit', { reason: 'emergency_stop' });
@@ -3371,10 +3520,18 @@ export function createScheduleEvaluator(ctx) {
       if (!blocked) {
         zfi.exportStreak = 0;
         zfi.blockedStreak = 0;
+        if (sr && !zfi.capActive && zfiSaved()) {
+          // Eigener Deckel von vor einem Neustart (Sicherung liegt noch): Kundenwerte zurück.
+          await zfiRestoreCustomer(w, pctConf, srEna, zc, 'autoRestore');
+          pushLog('zero_feedin_cap_off', { reason: 'restored_after_restart' });
+          return;
+        }
         if (zfi.capActive) {
           // Freigabe (Preis positiv / Not-Halt-Release / DV-Ende): nur den
           // Deckel abräumen — OutWRte hat die restore-Sequenz schon gesetzt.
-          await zfiWrite(w, 'wMaxLimEna', enaConf, 0, 'autoRestore');
+          // saveRestore: die gesicherten Kundenwerte zurückschreiben.
+          if (sr) await zfiRestoreCustomer(w, pctConf, srEna, zc, 'autoRestore');
+          else await zfiWrite(w, 'wMaxLimEna', enaConf, 0, 'autoRestore');
           zfi.capActive = false;
           zfi.limitPct = null;
           zfi.trigger = null;
@@ -3427,7 +3584,8 @@ export function createScheduleEvaluator(ctx) {
           ? !victronFieldStale(state, 'selfConsumptionW', maxAgeMs)
           : !vErr.pvPowerW && !victronFieldStale(state, 'pvPowerW', maxAgeMs));
       // Nie unter 1 % (wie capLoopStep, feed-in-cap/index.js).
-      const clampPct = (p) => Math.min(100, Math.max(ZFI_MIN_PCT, p));
+      const upperPct = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
+      const clampPct = (p) => Math.min(upperPct, Math.max(ZFI_MIN_PCT, p));
 
       if (!zfi.capActive) {
         const socEnter = socFresh && Number.isFinite(soc) && soc >= thresholdPct;
@@ -3443,13 +3601,18 @@ export function createScheduleEvaluator(ctx) {
         // auch ohne Hauslast, Start bei 1 % — der Regler fährt hoch.
         const trigger = socEnter && loadKnown ? 'soc' : 'export';
         if (((socEnter && loadKnown) || exportEnter) && zfi.blockedStreak >= 2 && meterFresh) {
+          // saveRestore: ohne gespeicherte Kundenwerte kein Deckel (nächster Takt versucht es erneut).
+          if (sr && !(await zfiSaveCustomer(pctConf, srEna, zc))) return;
+          const enterUpper = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
           zfi.limitPct = loadKnown
-            ? clampPct((100 * Math.max(0, loadW - targetImportW)) / refW)
+            ? Math.min(enterUpper, clampPct((100 * Math.max(0, loadW - targetImportW)) / refW))
             : ZFI_MIN_PCT;
           if (outConf?.enabled && outConf.address != null) await zfiWrite(w, 'outWRte', outConf, 100);
           if (rvrtConf?.enabled && rvrtConf.address != null) await zfiWrite(w, 'wMaxLimPctRvrtTms', rvrtConf, revertTimeoutS);
           await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
-          await zfiWrite(w, 'wMaxLimEna', enaConf, 1);
+          if (hasEna) await zfiWrite(w, 'wMaxLimEna', enaConf, enaOn);
+          zfi.lastPctWritten = zfi.limitPct;
+          zfi.lastWriteAt = Date.now();
           zfi.capActive = true;
           zfi.exportStreak = 0;
           zfi.trigger = trigger;
@@ -3474,7 +3637,8 @@ export function createScheduleEvaluator(ctx) {
       // aus — so gibt es kein Fenster, in dem weder Akku-Zwang noch Deckel steht.
       const capOff = async (reason, meta) => {
         if (outConf?.enabled && outConf.address != null) await zfiWrite(w, 'outWRte', outConf, -100);
-        await zfiWrite(w, 'wMaxLimEna', enaConf, 0);
+        if (sr) await zfiRestoreCustomer(w, pctConf, srEna, zc, 'protectiveLimit');
+        else await zfiWrite(w, 'wMaxLimEna', enaConf, 0);
         zfi.capActive = false;
         zfi.limitPct = null;
         zfi.trigger = null;
@@ -3536,8 +3700,15 @@ export function createScheduleEvaluator(ctx) {
       // refresht das RvrtTms-Fenster (sonst verfiele der Deckel mitten in der
       // Abregelung); Ena wird re-asserted (Gerät könnte nach eigenem Revert
       // oder Neustart auf Normalbetrieb zurückgefallen sein).
-      await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
-      await zfiWrite(w, 'wMaxLimEna', enaConf, 1);
+      // saveRestore (keine Rückfallzeit zu erneuern): nur bei Änderung ab 1 % oder alle 5 min schreiben.
+      const nowW = Date.now();
+      if (!sr || !Number.isFinite(zfi.lastPctWritten) || Math.abs(zfi.limitPct - zfi.lastPctWritten) >= 1
+          || nowW - (zfi.lastWriteAt || 0) >= ZFI_REASSERT_MS) {
+        await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
+        if (hasEna) await zfiWrite(w, 'wMaxLimEna', enaConf, enaOn);
+        zfi.lastPctWritten = zfi.limitPct;
+        zfi.lastWriteAt = nowW;
+      }
 
       // Readback-Drift-Check (throttled): Steuerprioritäten am WR (IO-Steuerung >
       // dyn. Leistungsreduzierung > Modbus) können Writes still ignorieren.
