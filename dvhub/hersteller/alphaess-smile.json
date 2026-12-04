@@ -1,15 +1,14 @@
 {
-  "label": "AlphaESS SMILE (SMILE5/B3/G3) — nur Anzeige",
+  "label": "AlphaESS SMILE (SMILE5/B3/G3) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (AlphaESS-Netzzähler), PV (MPPT 1–3), Akku-Leistung und SoC am EMS (Modbus TCP, Port 502, Unit-ID 85) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an das Gerät. AlphaESS verlangt über 300 ms Abstand zwischen zwei Anfragen; DVhub hält 400 ms ein. Anleitung: docs/hersteller/alphaess-smile.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (AlphaESS-Netzzähler), PV (MPPT 1–3), Akku-Leistung und SoC am EMS (Modbus TCP, Port 502, Unit-ID 85) und rechnet die Hauslast aus der Energiebilanz. AlphaESS verlangt über 300 ms Abstand zwischen zwei Anfragen; DVhub hält 400 ms ein. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub „Feed into grid percent“ (0x0700) auf 0 % und stellt danach genau den vorher gesicherten Wert wieder her. Anleitung: docs/hersteller/alphaess-smile.md.",
   "_doc": [
     "AlphaESS SMILE-Reihe am EMS mit Modbus TCP: SMILE5, SMILE-B3/-B3-Plus, SMILE-Hi, SMILE-G3 (einphasig und T-Serie),",
     "Storion-SMILE. Die Leseregister sind auf beiden Plattformen gleich (evcc nutzt ein Profil für alle; die G3-",
     "Integration liest dieselben Adressen). EMS mit Seriennummer AL200… (nur RS485) nur über ein RS485-Gateway (siehe",
     "„AL200…“ unten). Nicht für die C&I-Reihe Storion-T30/T50 (ungeprüft).",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
+    "(AlphaESS Modbus V1.17 [SPEC] §4 (0x0700)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 (11.08.2020) · [SPEC-neu]",
     "AlphaESS-Registerliste der SMILE-G3-Generation (im Repo ramonvanraaij/ha-alphaess-modbus) · [COMM] evcc",
@@ -137,10 +136,59 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "feedGridPct": {
+      "_comment": "0x0700 Feed into grid percent, U16, 1 % [SPEC V1.17 §4]: höchste Einspeisung in % der Nennleistung. Konfig-Parameter (Flash): nur über die Abregel-Sequenz, also nur bei echtem Wechsel. Auf der G3-Plattform laut Community evtl. 0x0800 — dann scheitert der Write sichtbar (verify).",
+      "enabled": true,
+      "fc": 6,
+      "address": 1792,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über „Feed into grid percent“ (0x0700): Sperren = 0 %, vorher wird der eingestellte Wert gesichert; die Freigabe stellt genau ihn wieder her. Kein restoreDefault: ohne Sicherung schreibt die Freigabe nichts.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "feedGridPct",
+            "value": 0,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "feedGridPct",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   }
 }

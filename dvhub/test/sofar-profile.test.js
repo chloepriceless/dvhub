@@ -10,8 +10,9 @@ import { loadConfigFile } from '../config-model.js';
 import { listManufacturerProfiles } from '../routes-api.js';
 import { createRegisterDevice } from './helpers/fake-modbus-device.js';
 import {
-  setupProfile, shippedProfile, writeTargets, wireWrites, withWriteTargets, pollProfile, readAddresses,
+  setupProfile, pollProfile, readAddresses,
 } from './helpers/readonly-profile-rig.js';
+import { registerCurtailmentTests } from './helpers/curtailment-profile-rig.js';
 
 const ID = 'sofar';
 const HOST = '192.0.2.75';
@@ -42,17 +43,6 @@ function hyd({
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('sofar.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = shippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /SOFAR/);
-  assert.match(raw.label, /nur Anzeige/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /nur Anzeige, keine Steuerung, am Gerät ungeprüft/i);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
-
 test('Laden: gültig, Modbus TCP 502/Unit 1, FC 03, Zähler 0x0488 mit Skala 10 und gedrehtem Vorzeichen', () => {
   const loaded = loadConfigFile(setup());
   assert.equal(loaded.valid, true);
@@ -76,24 +66,6 @@ test('Laden: gültig, Modbus TCP 502/Unit 1, FC 03, Zähler 0x0488 mit Skala 10 
   }
   assert.deepEqual(cfg.points.pvPowerW.combine.map((t) => t.address), [0x0586, 0x0589]);
   assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = load();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await wireWrites(load()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const addrs = new Set((await wireWrites(load({ editProfile: withWriteTargets }))).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -156,6 +128,13 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /SOFAR.*nur Anzeige/);
+  assert.match(dev.label, /SOFAR.*Anzeige \+ Abregelung/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; keine Akku-Steuerung ---------------------
+registerCurtailmentTests({
+  id: ID, flag: 'feedExcessDcPv', fc: 16, labelVendor: /SOFAR/,
+  customer: { antiRefluxPowerPct: 100, antiRefluxControl: 0 },
+  block: { antiRefluxPowerPct: 0, antiRefluxControl: 1 },
 });

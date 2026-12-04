@@ -10,8 +10,9 @@ import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-dev
 import { createModbusTransport, modbusPacingFromConfig, modbusFramingFromConfig, normalizeModbusPacing } from '../transport-modbus.js';
 import { installFakeModbusSockets, advance, flush, enableFakeClock, disableFakeClock } from './helpers/fake-modbus-socket.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, readShippedProfile, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerCurtailmentTests } from './helpers/curtailment-profile-rig.js';
 
 const ID = 'alphaess-smile';
 const UNIT = 85;
@@ -34,19 +35,6 @@ function effective() {
 }
 
 // --- Profil -----------------------------------------------------------------------------------------------------
-
-test('alphaess-smile.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen (auch den Anfrage-Abstand)', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /AlphaESS SMILE/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /300 ms.*400 ms/, 'Hilfetext nennt Herstellerregel und gehaltenen Abstand (E7)');
-  assert.match(raw.help, /docs\/hersteller\/alphaess-smile\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
 
 test('Laden: gültig, Modbus TCP 502, Unit 85, Zähler als int32-Punkt 0x21 ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
@@ -73,25 +61,6 @@ test('Laden: gültig, Modbus TCP 502, Unit 85, Zähler als int32-Punkt 0x21 ohne
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
   assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -192,7 +161,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /AlphaESS SMILE.*nur Anzeige/);
+  assert.match(dev.label, /AlphaESS SMILE.*Anzeige \+ Abregelung/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -269,4 +238,11 @@ test('E12: AL200… über transparentes Gateway — mit victron.framing liest de
     sockets.restore();
     disableFakeClock();
   }
+});
+
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; keine Akku-Steuerung ---------------------
+registerCurtailmentTests({
+  id: ID, flag: 'feedExcessDcPv', fc: 6, labelVendor: /AlphaESS/,
+  customer: { feedGridPct: 70 },
+  block: { feedGridPct: 0 },
 });

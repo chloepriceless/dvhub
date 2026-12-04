@@ -1,10 +1,39 @@
-# GoodWe ET/EH/BT/BH (Hybrid) — nur Anzeige (Beta)
+# GoodWe ET/EH/BT/BH (Hybrid) — Anzeige und Abregelung (Beta)
 
 Stand 18.11.2026. Profil `goodwe-et` (`dvhub/hersteller/goodwe-et.json`).
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Einspeisebegrenzung
+47509/47510 auf 0 W). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts);
+die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und Entladegrenze schreibt DVhub
+nicht — EOS-Pläne für den Akku wirken hier noch nicht. Die Begrenzung wirkt am GoodWe-Zähler (Netzpunkt). Es ist
 `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Abregelung (Beta)
+
+| Register | Inhalt | Sperren | Freigeben |
+|---|---|---|---|
+| 47510 Feed Power Parameter | S16, 1 W, Flash ([SPEC] §3.1) | 0 W | gesicherter Kundenwert |
+| 47509 Feed Power Enable | 0/1, Flash | 1 | gesicherter Kundenwert |
+
+Beide liegen im Flash. DVhub schreibt sie nur beim Wechsel Sperren/Freigeben und zählt die Wechsel gegen das
+Tages-Schreibbudget der Abregelung. Über 30 kW oder im Parallelbetrieb gilt 42004 statt 47510 — dafür ist das Profil
+nicht gedacht.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was unter „Export Power Limit“ (Ein/Aus und Watt) steht.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll steht
+   `dv_victron_write`. `dv_victron_write_error` oder `dv_seq_readback_mismatch` heißt: das Gerät hat den Wert nicht
+   übernommen.
+4. Nach dem Testende muss am Gerät wieder genau der notierte Wert stehen.
+5. DVhub während eines Tests neu starten: nach dem Start hebt DVhub die eigene Sperre auf (Sicherung in
+   `dv_seq_saved.json`). Eine Sperre, die DVhub nicht selbst gesetzt hat, fasst es nicht an.
+
+Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 
 ## Geräte
 

@@ -1,14 +1,13 @@
 {
-  "label": "GoodWe ET/EH/BT/BH (Hybrid) — nur Anzeige",
+  "label": "GoodWe ET/EH/BT/BH (Hybrid) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (GoodWe-Zähler am Wechselrichter), PV (MPPT 1–4), Akku-Leistung und SoC über das LAN-Kit (Modbus TCP, Port 502, Slave-ID 247) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an den Wechselrichter. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Anleitung: docs/hersteller/goodwe-et.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (GoodWe-Zähler am Wechselrichter), PV (MPPT 1–4), Akku-Leistung und SoC über das LAN-Kit (Modbus TCP, Port 502, Slave-ID 247) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub die Einspeisebegrenzung (47509/47510) auf 0 W und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/goodwe-et.md.",
   "_doc": [
     "GoodWe-Hybrid der ET-Plattform (ARM205-Firmware-Familie): ET/EH/BT/BH, ET Plus, ESA, mit Lynx-Home-Speicher und",
     "GoodWe-Zähler am Wechselrichter. NICHT für netzgeführte GoodWe-WR (DT-Serie, eigene Karte), ältere Familien mit",
     "eigener Karte (Plexlog-Legacy-Treiber) und Geräte im SunSpec-Modus (Register 45153 = 1).",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
+    "(GoodWe Third-Party EMS Protocol [SPEC] §3.1 (47509/47510)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] GoodWe „Third-Party EMS Protocol — MODBUS“ V1.1.x (Rohregister 35xxx/36xxx/",
     "37xxx) · [COMM] evcc templates/definition/meter/goodwe-hybrid.yaml (liest 36025 int32 mit scale −1, 35182 int32",
@@ -94,11 +93,80 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "feedPowerLimitW": {
+      "_comment": "47510 Feed Power Parameter, S16, 1 W, Flash [SPEC §3.1]: erlaubte Einspeisung am Netzpunkt (GoodWe-Zähler). Nur über die Abregel-Sequenz, also nur bei echtem Wechsel.",
+      "enabled": true,
+      "fc": 6,
+      "address": 47510,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    },
+    "feedPowerEnable": {
+      "_comment": "47509 Feed Power Enable, 0/1, Flash [SPEC §3.1]: schaltet die Einspeisebegrenzung ein.",
+      "enabled": true,
+      "fc": 6,
+      "address": 47509,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über die GoodWe-Einspeisebegrenzung am Netzpunkt (wie Sungrow): Haus und Akku bleiben versorgt, nur die Einspeisung geht auf 0 W. Gesichert wird vorher, was am Gerät steht; die Freigabe stellt genau das wieder her. Kein restoreDefault: ohne Sicherung schreibt die Freigabe nichts (eine Grenze des Netzbetreibers darf DVhub nie abschalten). Über 30 kW oder im Parallelbetrieb gilt 42004 statt 47510 — dafür ist das Profil nicht gedacht.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "feedPowerLimitW",
+            "value": 0,
+            "saveBefore": true
+          },
+          {
+            "point": "feedPowerEnable",
+            "value": 1,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "feedPowerLimitW",
+            "restore": true
+          },
+          {
+            "point": "feedPowerEnable",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {

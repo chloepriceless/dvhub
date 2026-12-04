@@ -1,13 +1,12 @@
 {
-  "label": "SOFAR HYD (3PH/EP, Karte „General“) — nur Anzeige",
+  "label": "SOFAR HYD (3PH/EP, Karte „General“) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (mit Phasen), PV (MPPT 1+2), Akku-Leistung, SoC, Hauslast und die eingestellten Akku-Stromgrenzen über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1, FC 03) und schreibt nichts an den Wechselrichter. Nur für die Registerkarte „General“ (HYD 5–20K-3PH, HYD 3–6K-EP), nicht für ME3000SP/HYD-ES. Anleitung: docs/hersteller/sofar.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (mit Phasen), PV (MPPT 1+2), Akku-Leistung, SoC, Hauslast und die eingestellten Akku-Stromgrenzen über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1, FC 03). Nur für die Registerkarte „General“ (HYD 5–20K-3PH, HYD 3–6K-EP), nicht für ME3000SP/HYD-ES. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Rückspeisebegrenzung (0x1023/0x1024) auf 0 % und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/sofar.md.",
   "_doc": [
     "SOFAR-Hybrid mit der Registerkarte „SOFAR Modbus Protocol – General“ (0x0400 ff.): HYD 5…20K-3PH, HYD 3…6K-EP,",
     "HYD-KTL-3PH/-PRO. Ältere ME3000SP und HYD 3…6K-ES haben eine andere Karte (0x0200 ff.) und sind NICHT abgedeckt.",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
+    "(SOFAR Modbus Protocol General [SPEC S1] §4b (0x1023/0x1024)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SOFAR „Modbus Protocol – General, valid for HYD 5…20K-3PH and HYD3…6K-EP“",
     "(Stand 23.11.2020). [DECOMP] Plexlog SOFAR-Treiber (nur gelesen): Netz 0x0488 × −10, PV1 0x0586 × 10, PV2 0x0589 × 10,",
@@ -120,11 +119,80 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "antiRefluxPowerPct": {
+      "_comment": "0x1024 AntiReflux_Power, U16, % der Nennleistung [SPEC S1 §4b]: erlaubte Rückspeisung. Nur FC 16 (SOFAR öffnet kein FC 06).",
+      "enabled": true,
+      "fc": 16,
+      "address": 4132,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    },
+    "antiRefluxControl": {
+      "_comment": "0x1023 AntiReflux_Control, 0/1 [SPEC S1 §4b]: schaltet die Rückspeisebegrenzung ein.",
+      "enabled": true,
+      "fc": 16,
+      "address": 4131,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über die SOFAR-Rückspeisebegrenzung (AntiReflux 0x1023/0x1024, Karte „General“): Sperren = Begrenzung an, 0 % der Nennleistung; vorher wird gesichert, was am Gerät steht, die Freigabe stellt genau das wieder her. Kein restoreDefault. Ob das Gerät die beiden Register einzeln annimmt oder nur als Block, ist ungeprüft — verify meldet einen Fehlschlag.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "antiRefluxPowerPct",
+            "value": 0,
+            "saveBefore": true
+          },
+          {
+            "point": "antiRefluxControl",
+            "value": 1,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "antiRefluxPowerPct",
+            "restore": true
+          },
+          {
+            "point": "antiRefluxControl",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {

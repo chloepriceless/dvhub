@@ -1,10 +1,39 @@
-# SOFAR HYD — nur Anzeige (Beta)
+# SOFAR HYD — Anzeige und Abregelung (Beta)
 
-Stand 18.11.2026. Herstellerprofil `sofar` **nur zum Lesen**.
+Stand 18.11.2026. Herstellerprofil `sofar` zum Lesen und Abregeln.
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Das Profil ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Rückspeisebegrenzung
+AntiReflux 0x1023/0x1024 auf 0 %). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn
+(übersteht Neustarts); die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und
+Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Das Profil ist `"beta": true` und
+erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Abregelung (Beta)
+
+| Register | Inhalt | Sperren | Freigeben |
+|---|---|---|---|
+| 0x1024 = 4132 AntiReflux_Power | U16, % der Nennleistung ([SPEC] General) | 0 % | gesicherter Kundenwert |
+| 0x1023 = 4131 AntiReflux_Control | 0/1 | 1 | gesicherter Kundenwert |
+
+SOFAR nimmt nur FC 16 an; DVhub schreibt jedes Register einzeln mit FC 16. Ob das Gerät die beiden Register einzeln
+annimmt oder nur als Block, ist ungeprüft — lehnt es ab, meldet DVhub einen Fehler statt „gesperrt“. Die Register sind
+laut Doku Installateur-Einstellungen.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was unter Anti-Reflux / Einspeisebegrenzung (Ein/Aus und %) steht.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll steht
+   `dv_victron_write`. `dv_victron_write_error` oder `dv_seq_readback_mismatch` heißt: das Gerät hat den Wert nicht
+   übernommen.
+4. Nach dem Testende muss am Gerät wieder genau der notierte Wert stehen.
+5. DVhub während eines Tests neu starten: nach dem Start hebt DVhub die eigene Sperre auf (Sicherung in
+   `dv_seq_saved.json`). Eine Sperre, die DVhub nicht selbst gesetzt hat, fasst es nicht an.
+
+Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 
 ## Geräte
 

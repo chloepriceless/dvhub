@@ -1,12 +1,11 @@
 {
-  "label": "Deye SUN-…SG01HP3 (HV, 3-phasig) — nur Anzeige",
+  "label": "Deye SUN-…SG01HP3 (HV, 3-phasig) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1) und schreibt nichts an den Wechselrichter. Vorzeichen und 10-W-Skala sind am Gerät noch nicht bestätigt. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1). Vorzeichen und 10-W-Skala sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) stellt DVhub den Work Mode (Register 142) auf Zero-Export-to-CT und danach genau den vorher gesicherten Modus wieder her; dafür braucht der Wechselrichter einen funktionierenden CT/Zähler am Netzpunkt. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
   "_doc": [
     "Deye-Hochvolt-Hybrid, 3-phasig: SUN-5K…50K-SG01HP3 (Gerätetyp Register 0 = 0x0600 für 6–15 kW, 0x0601 für 20–50 kW).",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
+    "(V105 [SPEC] §3/§5 (142, FC 16)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] Deye „MODBUS RTU 三相储能通信规约“ V105 (2025-01-13, LP3+HP3),",
     "https://download.axilogi.com/DEYE/Other/MODBUS_RTU.pdf · [COMM] evcc templates/definition/meter/deye-hybrid-3p.yaml ·",
@@ -90,11 +89,61 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "workMode": {
+      "_comment": "Register 142 „limit control function“ (V105 [SPEC]): 0 = Selling first, 1 = Zero-Export-to-Load, 2 = Zero-Export-to-CT. EEPROM: nur über die Abregel-Sequenz, also nur bei echtem Wechsel. FC 16, weil V105 nur 03H und 10H öffnet.",
+      "enabled": true,
+      "fc": 16,
+      "address": 142,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung wie deye-lv: Sperren = Work Mode Zero-Export-to-CT (2), vorher wird der Modus des Kunden gelesen und gesichert (übersteht Neustarts). Freigeben = gesicherten Modus zurückschreiben. Ohne Sicherung schreibt die Freigabe nach dem Start nichts; Selling first (0) nur bei ausdrücklicher Freigabe per API/MQTT. Voraussetzung: funktionierender CT/Zähler am Netzpunkt (sonst regelt der WR die Einspeisung nicht aus).",
+    "enabled": true,
+    "dontFeedExcessAcPv": {
+      "enabled": true,
+      "sequence": {
+        "1": [
+          {
+            "point": "workMode",
+            "value": 2,
+            "saveBefore": true
+          }
+        ],
+        "0": [
+          {
+            "point": "workMode",
+            "restore": true,
+            "restoreDefault": 0
+          }
+        ]
+      }
+    },
+    "feedExcessDcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   },
 
   "peakShavingBuiltin": {

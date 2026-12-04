@@ -51,7 +51,7 @@ test('jedes passende Profil trägt den Block: Quelle, „ungetestet“, nur die 
   }
 });
 
-test('Nur-Lese-Profile bleiben Nur-Lese-Profile (controlWrite leer); Hebel ab Werk „eingebaut, aus“', () => {
+test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; Nur-Lese-Profile bleiben ohne Schreibziele', () => {
   for (const m of Object.keys(BUILTIN_PROFILES)) {
     const { cfg } = loadProfileConfig(m, PS());
     assert.ok(cfg.peakShavingBuiltin, `${m}: Block in der wirksamen Config`);
@@ -64,8 +64,12 @@ test('Nur-Lese-Profile bleiben Nur-Lese-Profile (controlWrite leer); Hebel ab We
     assert.equal(on.active, true, m);
     assert.match(on.leverText, /ungetestet/);
   }
-  const { cfg: g } = loadProfileConfig('goodwe-et', PS());
+  const { cfg: g } = loadProfileConfig('growatt-sph', PS());
   assert.deepEqual(g.controlWrite, {}, 'readOnly leert weiter controlWrite');
+  // Abregel-Profile (04.12.2026): die Peak-Shaving-Register laufen nicht über controlWrite, nur die Abregel-Punkte.
+  const { cfg: gw } = loadProfileConfig('goodwe-et', PS());
+  assert.deepEqual(Object.keys(gw.controlWrite).filter((k) => gw.controlWrite[k]?.enabled).sort(),
+    ['feedPowerEnable', 'feedPowerLimitW']);
 });
 
 function registerTransport(registers = {}, { failReads = false } = {}) {

@@ -1,10 +1,39 @@
-# AlphaESS SMILE (SMILE5/B3/G3) — nur Anzeige (Beta)
+# AlphaESS SMILE (SMILE5/B3/G3) — Anzeige und Abregelung (Beta)
 
 Stand 18.11.2026. Profil `alphaess-smile` (`dvhub/hersteller/alphaess-smile.json`).
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz („Feed into grid percent“
+0x0700 auf 0 %). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts); die
+Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht —
+EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal
+(`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Abregelung (Beta)
+
+| Register | Inhalt | Sperren | Freigeben |
+|---|---|---|---|
+| 0x0700 = 1792 Feed into grid percent | U16, 1 % der Nennleistung, Konfig-Parameter ([SPEC] V1.17 §4) | 0 % | gesicherter Kundenwert |
+
+Ein Konfig-Parameter: DVhub schreibt ihn nur beim Wechsel Sperren/Freigeben und zählt die Wechsel gegen das
+Tages-Schreibbudget der Abregelung. Auf G3-Geräten liegt der Wert laut Community evtl. auf 0x0800 — dann meldet DVhub
+einen `verify`-Fehler statt „gesperrt“.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was als Einspeisegrenze (Feed-in limit, %) steht.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll steht
+   `dv_victron_write`. `dv_victron_write_error` oder `dv_seq_readback_mismatch` heißt: das Gerät hat den Wert nicht
+   übernommen.
+4. Nach dem Testende muss am Gerät wieder genau der notierte Wert stehen.
+5. DVhub während eines Tests neu starten: nach dem Start hebt DVhub die eigene Sperre auf (Sicherung in
+   `dv_seq_saved.json`). Eine Sperre, die DVhub nicht selbst gesetzt hat, fasst es nicht an.
+
+Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
+
 
 > **Abstand zwischen Anfragen.** AlphaESS verlangt mehr als 300 ms Abstand zwischen zwei Anfragen. DVhub hält 400 ms
 > ein (`victron.requestPacing.minRequestGapMs`, gemessen ab dem Ende der Antwort). Ein Takt mit sechs Lesungen (Netz,

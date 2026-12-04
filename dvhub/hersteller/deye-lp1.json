@@ -1,12 +1,11 @@
 {
-  "label": "Deye SUN-…LP1 (LV, 1-phasig) — nur Anzeige",
+  "label": "Deye SUN-…LP1 (LV, 1-phasig) — Anzeige + Abregelung",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1) und schreibt nichts an den Wechselrichter. Die 1-phasige Registerkarte ist nur aus Community-Quellen belegt; Vorzeichen und Netzmesspunkt am Gerät prüfen. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
+  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1). Die 1-phasige Registerkarte ist nur aus Community-Quellen belegt; Vorzeichen und Netzmesspunkt am Gerät prüfen. Zum Abregeln (Direktvermarktung, Negativpreise) stellt DVhub „Load Limit“ (Register 244) auf Zero Export und danach genau den vorher gesicherten Wert wieder her; das Register ist nur aus Community-Quellen belegt. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
   "_doc": [
     "Deye-Niedervolt-Hybrid, 1-phasig: SUN-…K-SG01LP1/SG03LP1/SG04LP1/SG05LP1 (Gerätetyp Register 0 = 0x0300).",
-    "Baugleich Sunsynk (1-phasig). NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab,",
-    "auch mit dvControl.enabled in der config.json. Beta: nur im Bleeding-Edge-Kanal, an keinem Gerät getestet.",
+    "Baugleich Sunsynk (1-phasig). SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
+    "([COMM] kellerza/sunsynk (LP1 244)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: nur im Bleeding-Edge-Kanal, an keinem Gerät getestet.",
     "",
     "LP1 hat eine ANDERE Registerkarte als LP3/HP3 (150–200 statt 500–730). Quellen (abgerufen 18.11.2026), alle",
     "Community [COMM]: kellerza/sunsynk src/sunsynk/definitions/single_phase.py und evcc",
@@ -85,10 +84,60 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": false,
+      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "workMode": {
+      "_comment": "LP1-Register 244 „Load Limit“ [COMM kellerza]: 0 = Export erlaubt (Selling first), 1 = Essentials, 2 = Zero Export. Gegenstück zu 142 der 3-phasigen Geräte; nur Community-belegt. EEPROM: nur über die Abregel-Sequenz.",
+      "enabled": true,
+      "fc": 16,
+      "address": 244,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung wie deye-lv, aber mit dem LP1-Register 244: Sperren = Zero Export (2) nach Sicherung des Kundenwerts, Freigeben = gesicherten Wert zurück. Ohne Sicherung schreibt die Freigabe nach dem Start nichts. Register nur aus Community-Quellen (kellerza/sunsynk) — am Gerät prüfen.",
+    "enabled": true,
+    "dontFeedExcessAcPv": {
+      "enabled": true,
+      "sequence": {
+        "1": [
+          {
+            "point": "workMode",
+            "value": 2,
+            "saveBefore": true
+          }
+        ],
+        "0": [
+          {
+            "point": "workMode",
+            "restore": true,
+            "restoreDefault": 0
+          }
+        ]
+      }
+    },
+    "feedExcessDcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   }
 }

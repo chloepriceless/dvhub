@@ -1,17 +1,45 @@
-# Deye HP3 und LP1 — nur Anzeige (Beta)
+# Deye HP3 und LP1 — Anzeige und Abregelung (Beta)
 
-Stand 18.11.2026. Zwei Herstellerprofile **nur zum Lesen**:
+Stand 18.11.2026. Zwei Herstellerprofile zum Lesen und Abregeln:
 
 | Profil | Geräte | Registerkarte |
 |---|---|---|
 | `deye-hp3` | SUN-5K…50K-SG01HP3 (Hochvolt-Akku, 3-phasig) | 3-phasig, Deye-Protokoll V105 (Hersteller) |
 | `deye-lp1` | SUN-…K-SG01/03/04/05LP1 (48-V-Akku, 1-phasig), baugleich Sunsynk | 1-phasig, nur Community-Quellen |
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Die Profile tragen `"readOnly": true`: DVhub schreibt nichts
-an den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Beide
-Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
-Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv` und,
-wenn DVhub auch den Akku steuern soll, den [fertigen Node-RED-Flow](DEYE-NODERED-BRIDGE.md) (Beta).
+**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
+schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Work Mode: HP3 Register 142,
+LP1 Register 244, jeweils auf „Zero Export“). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert
+ihn (übersteht Neustarts); die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und
+Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Ohne funktionierenden CT/Zähler am
+Netzpunkt regelt der Wechselrichter die Einspeisung nicht aus. LP1-Register 244 ist nur aus Community-Quellen belegt.
+Beide Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
+Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv` und, wenn DVhub auch
+den Akku steuern soll, den [fertigen Node-RED-Flow](DEYE-NODERED-BRIDGE.md) (Beta).
+
+## Abregelung (Beta)
+
+| Profil | Register | Sperren | Freigeben |
+|---|---|---|---|
+| `deye-hp3` | 142 „limit control function“, FC 16 (V105 [SPEC]) | 2 = Zero-Export-to-CT | gesicherter Kundenwert (Selling first 0 nur bei ausdrücklicher Freigabe ohne Sicherung) |
+| `deye-lp1` | 244 „Load Limit“, FC 16 ([COMM] kellerza) | 2 = Zero Export | gesicherter Kundenwert |
+
+Wie bei `deye-lv` liegt das Register im EEPROM. DVhub schreibt es nur beim Wechsel Sperren/Freigeben.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was als Work Mode (HP3: „Limit control“, LP1: „Load Limit“) steht.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll steht
+   `dv_victron_write`. `dv_victron_write_error` oder `dv_seq_readback_mismatch` heißt: das Gerät hat den Wert nicht
+   übernommen.
+4. Nach dem Testende muss am Gerät wieder genau der notierte Wert stehen.
+5. DVhub während eines Tests neu starten: nach dem Start hebt DVhub die eigene Sperre auf (Sicherung in
+   `dv_seq_saved.json`). Eine Sperre, die DVhub nicht selbst gesetzt hat, fasst es nicht an.
+
+Ergebnis (auch „geht nicht“) bitte mit Firmware-Stand als Issue melden.
 
 ## Anschluss
 

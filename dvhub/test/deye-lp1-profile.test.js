@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 import { loadConfigFile } from '../config-model.js';
 import { createPoller } from '../polling.js';
-import { createScheduleEvaluator } from '../schedule-eval.js';
 import { listManufacturerProfiles } from '../routes-api.js';
+import { registerCurtailmentTests } from './helpers/curtailment-profile-rig.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ID = 'deye-lp1';
@@ -98,29 +98,7 @@ async function pollOnce(cfg, image) {
   return { state, transport };
 }
 
-function writeTargets(cfg) {
-  const out = [];
-  for (const [k, v] of Object.entries(cfg.controlWrite || {})) if (v?.enabled) out.push(`controlWrite.${k}`);
-  for (const k of ['feedExcessDcPv', 'dontFeedExcessAcPv', 'zeroFeedIn']) {
-    if (cfg.dvControl?.[k] !== undefined) out.push(`dvControl.${k}`);
-  }
-  return out;
-}
-
 // --- Profil -----------------------------------------------------------------------------------------------------
-
-test('deye-lp1.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = JSON.parse(fs.readFileSync(SHIPPED, 'utf8'));
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /Deye/);
-  assert.match(raw.label, /LP1/);
-  assert.match(raw.label, /1-phasig/);
-  assert.match(raw.label, /nur Anzeige/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /nur Anzeige, keine Steuerung, am Gerät ungeprüft/i);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
 
 test('Laden: gültig, Modbus über Gateway, LP1-Karte (150–200), Verbindung aus dem Profil', () => {
   const loaded = loadConfigFile(setup());
@@ -142,64 +120,6 @@ test('Laden: gültig, Modbus über Gateway, LP1-Karte (150–200), Verbindung au
     assert.equal(p.unitId, 1);
   }
   assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = loadConfigFile(setup()).effectiveConfig;
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-// Treibt jeden Schreibweg des echten Evaluators: Sollwerte (Netz-Sollwert als Einspeisung, damit die
-// Netzladesperre ihn nicht vorher abweist), Abregelung, Negativpreis, zwei Zeitplan-Takte. Der Transport liest
-// überall 0 und zählt jeden Write — ein Lesefehler darf einen Write nicht verdecken.
-async function wireWrites(cfg) {
-  const state = {
-    victron: { soc: 81 },
-    meter: { ok: true, grid_total_w: -2300, updatedAt: Date.now() },
-    ctrl: {},
-    schedule: { rules: [], active: {}, lastWrite: {}, manualOverride: {}, config: {}, lastEvalAt: 0 },
-  };
-  const writes = [];
-  const transport = {
-    type: 'modbus',
-    async mbRequest({ quantity = 1 }) { return Array.from({ length: quantity }, () => 0); },
-    async mbWriteSingle({ address, value }) { writes.push([address, value]); },
-    async mbWriteMultiple({ address, values }) { writes.push([address, values]); },
-  };
-  const ev = createScheduleEvaluator({
-    state, getCfg: () => cfg, transport,
-    pushLog: () => {}, telemetrySafeWrite: () => {}, persistConfig: async () => {},
-    epexNowNext: () => ({ current: { ct_kwh: -5 } }),
-    regenerateSmallMarketAutomationRules: async () => {},
-  });
-  await ev.applyControlTarget('gridSetpointW', -500, 'eos_optimization');
-  await ev.applyControlTarget('gridSetpointW', -800, 'api');
-  await ev.applyControlTarget('maxDischargeW', 0, 'eos_optimization');
-  await ev.applyControlTarget('minSocPct', 20, 'eos_optimization');
-  await ev.applyControlTarget('chargeCurrentA', 10, 'api');
-  await ev.applyControlTarget('feedExcessDcPv', 0, 'negative_price_protection');
-  await ev.applyDvVictronControl(false, { reason: 'negative_price_protection' });
-  await ev.evaluateSchedule();
-  await ev.evaluateSchedule();
-  return writes;
-}
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await wireWrites(loadConfigFile(setup()).effectiveConfig), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadConfigFile(setup({}, (p) => {
-    delete p.readOnly;
-    p.controlWrite = { gridSetpointW: { enabled: true, fc: 16, address: 1111, writeType: 'int16', scale: 1, offset: 0 } };
-    p.dvControl = { enabled: true, feedExcessDcPv: { enabled: true, fc: 16, address: 40010, writeType: 'uint16' } };
-  })).effectiveConfig;
-  const addrs = new Set((await wireWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -251,6 +171,13 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /LP1.*nur Anzeige/);
+  assert.match(dev.label, /LP1.*Anzeige \+ Abregelung/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; keine Akku-Steuerung ---------------------
+registerCurtailmentTests({
+  id: ID, flag: 'dontFeedExcessAcPv', fc: 16, labelVendor: /Deye.*LP1/,
+  customer: { workMode: 1 },
+  block: { workMode: 2 },
 });
