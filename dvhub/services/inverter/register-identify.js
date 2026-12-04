@@ -4,7 +4,7 @@
 export function registerIdentifyKey(cfg) {
   const idc = cfg?.identify || {};
   return JSON.stringify([cfg?.manufacturer ?? null, idc.fc ?? null, idc.address ?? null, idc.quantity ?? null,
-    idc.accept ?? null, idc.asciiPrefix ?? null, idc.asciiContains ?? null, idc.range ?? null]);
+    idc.accept ?? null, idc.asciiPrefix ?? null, idc.asciiContains ?? null, idc.range ?? null, idc.scale ?? null]);
 }
 
 // Passt ein erkanntes Gerät (state.victron.device) zum Profil? Sungrow (kind 'sungrow') wie bisher, Kennungsregister

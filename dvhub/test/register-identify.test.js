@@ -158,3 +158,17 @@ test('Growatt im Stillstand (0 Hz): nicht frei, EINE Warnung, nach 60 s neu lese
   now += 61_000; await poller.requestPoll();
   assert.equal(reads37(), 3, 'einmal erkannt: kein weiteres Lesen');
 });
+
+test('Nur der Faktor (scale) ändert sich beim Neuladen → neu prüfen, alte Freigabe gilt nicht (Codex 3d2a21a0 P2)', async (t) => {
+  let now = 1_000_000;
+  t.mock.method(performance, 'now', () => now);
+  const cfg = loadProfile('growatt-sph').effectiveConfig;
+  const dev = createRegisterDevice().set(37, 5000, { fc: 4 });
+  const { state, poller } = createPollerRig(cfg, dev);
+  await poller.requestPoll();
+  assert.equal(state.victron.device.supported, true, '5000 × 0,01 = 50 Hz');
+  cfg.identify = { ...cfg.identify, scale: 0.1 };
+  now += 61_000; await poller.requestPoll();
+  assert.equal(state.victron.device.supported, false, '5000 × 0,1 = 500 Hz passt nicht');
+  assert.equal(deviceMatchesIdentify(cfg, state.victron.device), true);
+});
