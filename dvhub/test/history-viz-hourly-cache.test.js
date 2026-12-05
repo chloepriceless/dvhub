@@ -172,3 +172,18 @@ test('Ladestand-Kurven Jahr: alle 24 Berliner Stunden, Monate aus der Ablage', a
   await env.agg().getSpaghetti({ view: 'year', date: '2025-06-01' });
   assert.deepEqual(socCalls, ['2025-06-30']);
 });
+
+// Codex bcddca6a P3: der Ladestand-Prüfwert ist zeitgewichtet und exakt (numeric), beide Quellen.
+test('Ladestand-Prüfwert: Σ Wert·Zeit als numeric in Stufe und Import', async () => {
+  const sqls = [];
+  const agg = createHistoryVizAggregator({
+    db: { async query(sql) { sqls.push(String(sql)); return { rows: [] }; } },
+    telemetryStore: { async queryBucketedSeries() { return []; }, async getHistoryCacheEntries() { return new Map(); }, async putHistoryCacheEntry() {} },
+    getCfg: () => ({ optimizer: {} }), pushLog: () => {}
+  });
+  await agg.getSpaghetti({ view: 'year', date: '2025-06-01' });
+  const tier = sqls.find((q) => /FROM timeseries_samples_15m/.test(q));
+  const raw = sqls.find((q) => /FROM timeseries_samples\b(?!_)/.test(q));
+  assert.match(tier, /SUM\(\(value_sum \* EXTRACT\(EPOCH FROM bucket_ts\)\)::numeric\)/);
+  assert.match(raw, /SUM\(\(value_num \* EXTRACT\(EPOCH FROM ts_utc\)\)::numeric\)/);
+});

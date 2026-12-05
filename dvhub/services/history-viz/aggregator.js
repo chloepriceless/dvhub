@@ -558,17 +558,18 @@ export function createHistoryVizAggregator(ctx) {
     const [tier, roll] = await Promise.all([
       db.query(`
         SELECT width_bucket(bucket_ts, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-               SUM(n_num)::bigint AS samples, SUM(value_sum)::text AS total,
-               -- zeitgewichtet: getauschte Stunden ändern den Wert (Codex abc514b7 P2)
-               SUM(value_sum * EXTRACT(EPOCH FROM bucket_ts))::text AS weighted
+               SUM(n_num)::bigint AS samples, SUM(value_sum::numeric)::text AS total,
+               -- zeitgewichtet: getauschte Stunden ändern den Wert (Codex abc514b7 P2); numeric = exakt,
+               -- unabhängig von der Summierreihenfolge (Codex bcddca6a P3)
+               SUM((value_sum * EXTRACT(EPOCH FROM bucket_ts))::numeric)::text AS weighted
         FROM timeseries_samples_15m
         WHERE series_key = 'battery_soc_pct' AND bucket_ts >= $2 AND bucket_ts < $3
         GROUP BY 1
       `, [boundaries, first, last]),
       db.query(`
         SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-               SUM(value_num)::text AS total,
-               SUM(value_num * EXTRACT(EPOCH FROM ts_utc))::text AS weighted
+               SUM(value_num::numeric)::text AS total,
+               SUM((value_num * EXTRACT(EPOCH FROM ts_utc))::numeric)::text AS weighted
         FROM timeseries_samples
         WHERE series_key = 'battery_soc_pct' AND scope = 'history' AND ts_utc >= $2 AND ts_utc < $3
           AND COALESCE(resolution_seconds, 0) >= 900
@@ -661,7 +662,9 @@ export function createHistoryVizAggregator(ctx) {
       return promise;
     }
     hourlyRangeMemo.set(key, entry);
-    while (hourlyRangeMemo.size > 3) drop(hourlyRangeMemo.keys().next().value);
+    // Laufende lange Ladungen zählen nicht und werden nie verdrängt (Codex bcddca6a P3).
+    const finished = () => [...hourlyRangeMemo].filter(([, v]) => !v.pending);
+    while (finished().length > 3) drop(finished()[0][0]);
     entry.timer = setTimeout(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); }, HOURLY_LIVE_TTL_MS);
     entry.timer.unref?.();
     promise.catch(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); });
