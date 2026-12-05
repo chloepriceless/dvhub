@@ -935,7 +935,9 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
       if (firstDate == null || e.date < firstDate) firstDate = e.date;
       const v = Number(e.batteryToHomeFromGridKwh);
       if (e.date >= from && e.date < to && Number.isFinite(v)) { wh += v * 1000; days += 1; }
-      if (e.date >= from && e.date < to && dayRows.length < 800) dayRows.push(e);
+      // Ohne Obergrenze (Codex 1fd65d41 P2: ab 800 fehlten in „Alle“ die jüngsten Tage). Eine Tageszeile je Tag,
+      // ~200 Byte: zehn Jahre sind ~0,7 MB Antwort, nur für die Ansicht „Alle“.
+      if (e.date >= from && e.date < to) dayRows.push(e);
     }
     const d = st?.day;
     if (ok(d?.date) && !closed.has(d.date)) {

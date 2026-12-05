@@ -872,3 +872,18 @@ test('homeFromGridInRange: Summe Akku→Haus aus Netzstrom im Datumsbereich übe
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Codex 1fd65d41 P2: „Alle“ darf ab 800 Tagen nicht die jüngsten Tage verlieren.
+test('homeFromGridInRange: dayRows enthält alle Tage, auch über 800', () => {
+  const dir = mkDir();
+  try {
+    const start = Date.UTC(2024, 0, 1);
+    const lines = Array.from({ length: 850 }, (_, i) => ({ event: 'day', date: new Date(start + i * 86_400_000).toISOString().slice(0, 10), batteryToHomeFromGridKwh: 1 }));
+    fs.writeFileSync(path.join(dir, GRID_SHARE_PROTOCOL_FILE), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const t = createGridShareTracker({ getCfg: () => ({}), pushLog: () => {}, dataDir: dir, readOnly: true });
+    const r = t.homeFromGridInRange('2024-01-01', '2027-01-01');
+    assert.equal(r.days, 850);
+    assert.equal(r.dayRows.length, 850);
+    assert.equal(r.dayRows.at(-1).date, lines.at(-1).date);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

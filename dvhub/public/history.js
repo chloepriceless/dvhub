@@ -3693,7 +3693,8 @@ function renderGridSharePeriodChart(dayRows, view) {
   mount.firstElementChild.style.height = '260px';
   const canvas = document.getElementById('historyGridShareChartCanvas');
   if (!canvas) return;
-  const endLabel = view === 'month' ? 'Netzstrom Tagesende (kWh)' : 'Netzstrom Monatsende (kWh)';
+  // Gleiche Gruppierung wie gridSharePeriodBuckets: nur Jahr/Alle fassen Monate zusammen (Codex 1fd65d41 P3).
+  const endLabel = (view === 'year' || view === 'all') ? 'Netzstrom Monatsende (kWh)' : 'Netzstrom Tagesende (kWh)';
   historyChartInstances.historyGridShareChart = new Chart(canvas, {
     data: {
       labels: buckets.map((b) => b.label),
