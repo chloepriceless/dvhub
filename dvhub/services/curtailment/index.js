@@ -277,7 +277,14 @@ export function latestGenerationBins(binRows) {
  * slope -> skipped (counted). Pure given resolved inputs.
  * @returns {{curtailedKwh, expectedKwh, negSlots, computedSlots, fallbackSlots, skippedSlots}}
  */
-export function computeCurtailment({ priceRows, actualByTs, ghiByHour, bins, pAcRated, kWp, lat, lon }) {
+export function computeCurtailment(args) {
+  const r = computeCurtailmentRaw(args);
+  return { ...r, curtailedKwh: Math.round(r.curtailedKwh * 100) / 100, expectedKwh: Math.round(r.expectedKwh * 100) / 100 };
+}
+
+// Ungerundete Summen: Jede Viertelstunde zählt für sich (GHI je Stunde/Slot, PV und Preis je Slot), daher
+// lassen sich Monate einzeln rechnen und addieren — gerundet wird erst die Summe (Monatsablage).
+function computeCurtailmentRaw({ priceRows, actualByTs, ghiByHour, bins, pAcRated, kWp, lat, lon }) {
   // array-global fallback slope = sample-weighted mean of trusted bin slopes.
   let wsum = 0, nsum = 0;
   for (const b of bins.values()) {
@@ -311,12 +318,14 @@ export function computeCurtailment({ priceRows, actualByTs, ghiByHour, bins, pAc
     expectedKwh += wouldHaveKwh;
     curtailedKwh += Math.max(0, wouldHaveKwh - actualKwh);
   }
-  return {
-    curtailedKwh: Math.round(curtailedKwh * 100) / 100,
-    expectedKwh: Math.round(expectedKwh * 100) / 100,
-    negSlots, computedSlots, fallbackSlots, skippedSlots,
-  };
+  return { curtailedKwh, expectedKwh, negSlots, computedSlots, fallbackSlots, skippedSlots };
 }
+
+// Monatsablage der Abregelung (05.12.2026): wie die übrigen Kennzahlen der Jahresansicht. Version
+// erhöhen, wenn sich die Rechnung ändert.
+export const CURTAIL_CACHE_VERSION = 1;
+const CURTAIL_CACHE_PREFIX = `curtail|v${CURTAIL_CACHE_VERSION}|`;
+const CURTAIL_SUM_KEYS = ['curtailedKwh', 'expectedKwh', 'negSlots', 'computedSlots', 'fallbackSlots', 'skippedSlots'];
 
 // --- orchestrator (DB-bound) ---
 
@@ -474,14 +483,18 @@ export function createCurtailmentService(ctx, { store, deps = {} } = {}) {
     };
   }
 
-  /** Compute calibrated curtailment for [from, to] using persisted bins. */
-  async function computeForRange({ from, to }) {
+  /**
+   * Compute calibrated curtailment for [from, to] using persisted bins.
+   * Optional Monatsablage (05.12.2026, wie die übrigen Kennzahlen der Jahresansicht): `sections` sind
+   * abgeschlossene Monate [{ startUtc, endUtc, dataFp }] am Anfang des Fensters, `dataFp` deckt PV und
+   * Preise des Monats ab (Prüfwert der Historie). Dazu kommen hier GHI (gemessen + Prognose),
+   * Kalibrierung, Anlagengröße, Ort und GHI-Vorrang. Passt der Prüfwert, kommt der Monat aus der
+   * Ablage; sonst wird er gerechnet und abgelegt. Der Rest des Fensters wird immer frisch gerechnet.
+   */
+  async function computeForRange({ from, to, sections = null, cache = null }) {
     const { kWp, lat, lon } = resolveInputs();
     if (!kWp || lat == null || lon == null) return { ok: false, error: 'missing_kwp_or_location' };
-    const { pvRows, priceRows, ghiRows } = await readWindow(isoTs(from), isoTs(to), { includeForecast: true });
     const primary = getCfg()?.forecast?.ghiPrimarySource || 'measured';
-    const ghiByHour = buildGhiIndex(ghiRows, { primary });
-    const actualByTs = buildActualByTs(pvRows);
     // Only the latest calibration generation — recalibrate upserts (never
     // deletes), so months the current recency window doesn't cover (e.g.
     // Jul/Aug under a <1y window) would otherwise keep stale collapsed-slope
@@ -498,8 +511,92 @@ export function createCurtailmentService(ctx, { store, deps = {} } = {}) {
       bins.set(binKeyFor(ARRAY_ID, r.month, r.elev_band), { arrayId: ARRAY_ID, month: r.month, elevBand: r.elev_band, slope: r.slope == null ? null : Number(r.slope), n: r.sample_count, trusted: r.trusted });
       if (r.p_ac_rated != null) pAcRated = Number(r.p_ac_rated);
     }
-    const result = computeCurtailment({ priceRows, actualByTs, ghiByHour, bins, pAcRated, kWp, lat, lon });
-    return { ok: true, from: isoTs(from), to: isoTs(to), kWp, ...result };
+    const computeWindow = async (f, t) => {
+      const { pvRows, priceRows, ghiRows } = await readWindow(f, t, { includeForecast: true });
+      return computeCurtailmentRaw({ priceRows, actualByTs: buildActualByTs(pvRows), ghiByHour: buildGhiIndex(ghiRows, { primary }), bins, pAcRated, kWp, lat, lon });
+    };
+    const fromIso = isoTs(from);
+    const toIso = isoTs(to);
+    const parts = [];
+    let liveFrom = fromIso;
+    const cached = usableSections(sections, cache, fromIso, toIso);
+    if (cached.length) {
+      try {
+        const weatherFps = await weatherFingerprints(cached);
+        const base = crypto.createHash('sha256').update(JSON.stringify({
+          v: CURTAIL_CACHE_VERSION, kWp, lat, lon, primary, pAcRated,
+          bins: binRows.map((r) => [r.month, r.elev_band, r.slope == null ? null : Number(r.slope), r.sample_count, r.trusted, r.p_ac_rated == null ? null : Number(r.p_ac_rated)])
+            .sort((x, y) => (x[0] - y[0]) || (x[1] - y[1])),
+        })).digest('hex');
+        const entries = await cache.get(CURTAIL_CACHE_PREFIX);
+        for (let i = 0; i < cached.length; i++) {
+          const sec = cached[i];
+          const key = `${CURTAIL_CACHE_PREFIX}${sec.startUtc}|${sec.endUtc}`;
+          const fp = crypto.createHash('sha256').update(`${base}|${sec.dataFp}|${weatherFps[i]}`).digest('hex');
+          const entry = entries?.get(key);
+          let part = null;
+          if (entry && entry.fingerprint === fp) {
+            try { part = JSON.parse(Buffer.from(entry.payload).toString('utf8')); } catch { part = null; }
+            if (!part || !CURTAIL_SUM_KEYS.every((k) => Number.isFinite(part[k]))) part = null;
+          }
+          if (!part) {
+            part = await computeWindow(sec.startUtc, sec.endUtc);
+            try { await cache.put(key, fp, Buffer.from(JSON.stringify(part), 'utf8')); } catch { /* Ablage ist nur eine Beschleunigung */ }
+          }
+          parts.push(part);
+          liveFrom = sec.endUtc;
+        }
+      } catch {
+        // Ablage oder Prüfwert nicht lesbar: alles frisch rechnen wie bisher.
+        parts.length = 0;
+        liveFrom = fromIso;
+      }
+    }
+    if (Date.parse(liveFrom) < Date.parse(toIso)) parts.push(await computeWindow(liveFrom, toIso));
+    const sum = Object.fromEntries(CURTAIL_SUM_KEYS.map((k) => [k, 0]));
+    for (const p of parts) for (const k of CURTAIL_SUM_KEYS) sum[k] += p[k];
+    sum.curtailedKwh = Math.round(sum.curtailedKwh * 100) / 100;
+    sum.expectedKwh = Math.round(sum.expectedKwh * 100) / 100;
+    return { ok: true, from: fromIso, to: toIso, kWp, ...sum };
+  }
+
+  // Abgeschlossene Monate am Anfang des Fensters, lückenlos aneinander; alles andere rechnet frisch.
+  function usableSections(sections, cache, fromIso, toIso) {
+    if (!Array.isArray(sections) || !sections.length) return [];
+    if (typeof cache?.get !== 'function' || typeof cache?.put !== 'function') return [];
+    const out = [];
+    let cursor = Date.parse(fromIso);
+    for (const sec of sections) {
+      const s0 = Date.parse(sec?.startUtc);
+      const s1 = Date.parse(sec?.endUtc);
+      if (!Number.isFinite(s0) || !Number.isFinite(s1) || s0 !== cursor || s1 <= s0 || s1 > Date.parse(toIso) || !sec.dataFp) break;
+      out.push({ startUtc: isoTs(s0), endUtc: isoTs(s1), dataFp: String(sec.dataFp) });
+      cursor = s1;
+    }
+    return out;
+  }
+
+  // GHI-Prüfwert je Monat (gemessen + Prognose, beide gehen in die Rechnung ein). Billig: wenige tausend
+  // Zeilen je Jahr. Ein nachgereichtes Archiv oder gekürzte Prognosen ändern ihn → der Monat rechnet neu.
+  async function weatherFingerprints(secs) {
+    const bounds = [secs[0].startUtc, ...secs.map((s) => s.endUtc)];
+    const first = bounds[0];
+    const last = bounds[bounds.length - 1];
+    const [obs, fc] = await Promise.all([
+      store.query(
+        `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+                SUM(ghi_wm2)::text AS g, SUM(temperature_c)::text AS t,
+                string_agg(DISTINCT source, ',' ORDER BY source) AS src
+           FROM weather_observed WHERE ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
+      store.query(
+        `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+                SUM(ghi_wm2)::text AS g, SUM(temperature_c)::text AS t
+           FROM weather_forecasts WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
+    ]);
+    const bySection = (rows) => new Map((rows || []).map((r) => [Number(r.section), `${r.n}|${r.g}|${r.t}|${r.src ?? ''}`]));
+    const o = bySection(obs.rows);
+    const f = bySection(fc.rows);
+    return secs.map((_, i) => `${o.get(i + 1) ?? '0'}#${f.get(i + 1) ?? '0'}`);
   }
 
   // ── Einzelsperre (M34): Tageslauf, Route und Größenänderung teilen sich einen Lauf. Höchstens ein Lauf

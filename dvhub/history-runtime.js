@@ -1181,7 +1181,7 @@ function computeExpectedPvKwh({ view, range, pricingConfig }) {
   return round2(expectedKwh);
 }
 
-async function applyCurtailmentEstimate({ view, range, kpis, pricingConfig, curtailmentService = null }) {
+async function applyCurtailmentEstimate({ view, range, kpis, pricingConfig, curtailmentService = null, sections = null, cache = null }) {
   // expectedPvKwh stays the PVGIS whole-range expectation: it drives the card's
   // visibility + the curtailed/expected ratio accent. null (e.g. view='all')
   // hides the card and skips the (potentially expensive) calibrated query.
@@ -1202,7 +1202,8 @@ async function applyCurtailmentEstimate({ view, range, kpis, pricingConfig, curt
     try {
       const from = localDateTimeToUtcIso(range.startDate, 0, 0);
       const to = localDateTimeToUtcIso(range.endDateExclusive, 0, 0);
-      const r = await curtailmentService.computeForRange({ from, to });
+      // Jahr: abgeschlossene Monate aus der Ablage (sections/cache), wie die übrigen Kennzahlen.
+      const r = await curtailmentService.computeForRange(sections && cache ? { from, to, sections, cache } : { from, to });
       // negSlots===0 -> legitimately zero curtailment (not a fallback case);
       // computed/fallback>0 -> we produced a real estimate.
       if (r && r.ok && (r.negSlots === 0 || r.computedSlots > 0 || r.fallbackSlots > 0)) {
@@ -2536,6 +2537,8 @@ export function createHistoryRuntime({
       }
     }
 
+    // Abgeschlossene Monate mit ihrem Prüfwert (PV + Preise) für die Monatsablage der Abregelung.
+    let curtailSections = null;
     // Jahr/Alle: Monat für Monat (materialisierte 15-min-Werte). Abgeschlossene
     // Monate kommen aus der vorberechneten Ablage, soweit ihr Prüfwert passt.
     async function processByMonth() {
@@ -2638,6 +2641,7 @@ export function createHistoryRuntime({
               link = sha256(`${link}|${months[i].key}|${fp.fp}|${JSON.stringify(solarMarketValueMonthlyCtKwhByMonth?.[months[i].key] ?? null)}`);
               chain[i] = link;
             }
+            curtailSections = months.slice(0, completeCount).map((m, i) => ({ startUtc: m.startUtc, endUtc: m.endUtc, dataFp: chain[i] }));
             entries = await store.getHistoryCacheEntries(cachePrefix);
             for (let i = 0; i < completeCount; i++) {
               if (empty[i]) continue; // Monat ohne Slots: nichts zu laden, Stand bleibt gültig
@@ -2650,6 +2654,7 @@ export function createHistoryRuntime({
           entries = null;
           restoreIndex = -1;
           completeCount = 0;
+          curtailSections = null;
         }
       }
 
@@ -2990,7 +2995,11 @@ export function createHistoryRuntime({
       range,
       kpis: periodPremiumApplied.kpis,
       pricingConfig,
-      curtailmentService: getCurtailmentService()
+      curtailmentService: getCurtailmentService(),
+      sections: curtailSections,
+      cache: typeof store.getHistoryCacheEntries === 'function' && typeof store.putHistoryCacheEntry === 'function'
+        ? { get: (prefix) => store.getHistoryCacheEntries(prefix), put: (key, fp, payload) => store.putHistoryCacheEntry(key, fp, payload) }
+        : null
     });
     if (curtailKpis.expectedPvKwh != null || curtailKpis.curtailedPvKwh != null) {
       Object.assign(periodPremiumApplied.kpis, {
