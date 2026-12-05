@@ -37,7 +37,7 @@ function storeMit(d) {
       const i = bounds.findIndex((b, k) => k + 1 < bounds.length && r.ts_utc >= b && r.ts_utc < bounds[k + 1]);
       if (i < 0) continue;
       const e = m.get(i + 1) || { section: i + 1, n: 0, parts: [] };
-      e.n += 1; e.parts.push([Date.parse(r.ts_utc), r.ghi_wm2, r.temperature_c, r.source, r.resolution_seconds].join(':'));
+      e.n += 1; e.parts.push([Date.parse(r.ts_utc), r.ghi_wm2, r.temperature_c, r.source, r.resolution_seconds].map((v) => (v == null ? '~' : String(v))).join(':'));
       m.set(i + 1, e);
     }
     return [...m.values()].map((e) => ({ section: e.section, n: e.n, h: createHash('md5').update(e.parts.join(',')).digest('hex') }));
@@ -126,6 +126,14 @@ test('Abregelung: geänderte PV/Preise, GHI oder Kalibrierung → Monat neu gere
   store.reads.length = 0;
   await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
   assert.equal(store.reads[0], APRIL[0].startUtc, 'nur Auflösung geändert');
+
+  // Codex 2b8d0dd2 P2: leere Werte behalten ihre Stelle (NULL/20 ≠ 20/NULL).
+  d.ghi[pos] = { ...d.ghi[pos], ghi_wm2: null, temperature_c: 20 };
+  await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
+  d.ghi[pos] = { ...d.ghi[pos], ghi_wm2: 20, temperature_c: null };
+  store.reads.length = 0;
+  await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
+  assert.equal(store.reads[0], APRIL[0].startUtc, 'Strahlung und Temperatur getauscht, je einmal leer');
 
   store.setSlope(1.2); // neue Kalibrierung
   store.reads.length = 0;

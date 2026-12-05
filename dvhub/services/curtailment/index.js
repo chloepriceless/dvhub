@@ -584,15 +584,16 @@ export function createCurtailmentService(ctx, { store, deps = {} } = {}) {
     const last = bounds[bounds.length - 1];
     // Je Zeile mit Zeitpunkt (Codex 97b3da64 P2): vertauschte Stunden oder eine geänderte Auflösung
     // (Viertelstunde ↔ Stunde in buildGhiIndex) ändern die Abregelung, aber nicht Anzahl und Summen.
+    // Leere Werte als „~“, sonst ließe concat_ws sie weg (Codex 2b8d0dd2 P2: NULL/20 = 20/NULL).
     const [obs, fc] = await Promise.all([
       store.query(
         `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, ghi_wm2, temperature_c, source, resolution_seconds),
+                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(source, '~'), COALESCE(resolution_seconds::text, '~')),
                                ',' ORDER BY ts_utc, source)) AS h
            FROM weather_observed WHERE ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
       store.query(
         `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, ghi_wm2, temperature_c, provider),
+                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(provider, '~')),
                                ',' ORDER BY ts_utc, provider)) AS h
            FROM weather_forecasts WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
     ]);
