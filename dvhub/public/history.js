@@ -139,6 +139,17 @@ function fmtEur(value) {
   return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
+// Netzbezug = Hauslast-Anteil + Netz→Akku + Rest. Ohne Werte (z. B. alte Zeiträume) keine Aufschlüsselung.
+// Rundungsreste unter 0 (anteilige Rechnung je Viertelstunde) zählen als 0.
+function importBreakdown(kpis) {
+  if (!hasFiniteNumber(kpis?.importKwh) || !hasFiniteNumber(kpis?.gridShareKwh)) return null;
+  const importKwh = Number(kpis.importKwh);
+  const homeKwh = Math.min(Number(kpis.gridShareKwh), importKwh);
+  const batteryKwh = hasFiniteNumber(kpis?.gridToBatteryKwh) ? Math.max(0, Math.min(Number(kpis.gridToBatteryKwh), importKwh - homeKwh)) : 0;
+  const lossKwh = Math.max(0, round2(importKwh - homeKwh - batteryKwh));
+  return { homeKwh: round2(homeKwh), batteryKwh: round2(batteryKwh), lossKwh };
+}
+
 function fmtKwh(value) {
   if (!Number.isFinite(Number(value))) return '-';
   return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`;
@@ -189,6 +200,13 @@ function renderKpis(summary) {
   setText('historyKpiTotalCost', fmtEur(-Math.abs(cost)));
   setText('historyKpiCost', fmtEur(-Math.abs(cost)));
   setText('historyKpiImportKwh', fmtKwh(kpis?.importKwh || 0));
+  // Netzbezug aufgeschlüsselt (Christin 05.12.2026): Hauslast + in den Akku + Rest (Eigenverbrauch der
+  // Geräte, Verluste) ergeben genau den Netzbezug am Zähler. Die Hauslast ist derselbe Wert wie
+  // „Verbrauch → davon aus Netz“, damit beide Karten zusammenpassen.
+  const importSplit = importBreakdown(kpis);
+  setText('historyKpiImportHome', importSplit ? fmtKwh(importSplit.homeKwh) : '-');
+  setText('historyKpiImportBattery', importSplit ? fmtKwh(importSplit.batteryKwh) : '-');
+  setText('historyKpiImportLoss', importSplit ? fmtKwh(importSplit.lossKwh) : '-');
   setText('historyKpiGestehungTotal', fmtEur(-Math.abs(pvCost + batCost)));
   setText('historyKpiAvoidedPvCost', fmtEur(-Math.abs(pvCost)));
   setText('historyKpiAvoidedBatteryCost', fmtEur(-Math.abs(batCost)));

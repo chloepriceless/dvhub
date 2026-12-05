@@ -100,6 +100,11 @@ function loadHistoryPageHelpers() {
     'historyKpiPv',
     'historyKpiSelfCons',
     'historyKpiImport',
+    'historyKpiImportKwh',
+    'historyKpiImportHome',
+    'historyKpiImportBattery',
+    'historyKpiImportLoss',
+    'historyKpiConsGrid',
     'historyKpiExport',
     'historyKpiVbh',
     'historyKpiGrossReturn',
@@ -1076,4 +1081,27 @@ test('Historie: Direktvermarktung direkt unter den 8 Berechnungskarten', () => {
     assert.ok(dvAt < html.indexOf(`id="${id}"`), `Direktvermarktung vor ${id}`);
   }
   assert.doesNotMatch(html.slice(calcEnd, html.lastIndexOf('<section', dvAt)), /<section/, 'nichts dazwischen');
+});
+
+// Christin 05.12.2026: „das verwirrt nur die Leute, wenn der Eigenverbrauch nicht mit dem Netzbezug stimmt“.
+// Netzbezug = Hauslast + in den Akku + Eigenverbrauch/Verluste; Hauslast = Verbrauch → davon aus Netz.
+// Werte wie auf der .60 für 2026 (Stand 05.12.).
+test('Netzbezug aufgeschlüsselt: Hauslast + Akku + Eigenverbrauch/Verluste = Netzbezug', () => {
+  const html = readPublic('history.html');
+  const card = html.slice(html.indexOf('<span class="calc-kicker">Netzbezug</span>'), html.indexOf('<span class="calc-kicker">Gestehungskosten</span>'));
+  for (const id of ['historyKpiImportKwh', 'historyKpiImportHome', 'historyKpiImportBattery', 'historyKpiImportLoss']) {
+    assert.ok(card.includes(`id="${id}"`), `${id} in der Karte Netzbezug`);
+  }
+  const { helpers, elements } = loadHistoryPageHelpers();
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {},
+    kpis: { importKwh: 3189.31, gridShareKwh: 2633.37, gridToBatteryKwh: 373.96, loadKwh: 13882.39 } });
+  const kwh = (id) => Number(elements.get(id).textContent.replace(/[^0-9,]/g, '').replace(',', '.'));
+  assert.equal(kwh('historyKpiImportHome'), 2633.37);
+  assert.equal(kwh('historyKpiImportBattery'), 373.96);
+  assert.equal(kwh('historyKpiImportLoss'), 181.98);
+  assert.equal(Math.round((kwh('historyKpiImportHome') + kwh('historyKpiImportBattery') + kwh('historyKpiImportLoss')) * 100) / 100, kwh('historyKpiImportKwh'));
+  assert.equal(elements.get('historyKpiConsGrid').textContent, elements.get('historyKpiImportHome').textContent, 'gleiche Zahl in beiden Karten');
+
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {}, kpis: { importKwh: 10 } });
+  assert.equal(elements.get('historyKpiImportHome').textContent, '-', 'ohne Anteile keine Aufschlüsselung');
 });
