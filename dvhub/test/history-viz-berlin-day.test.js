@@ -41,6 +41,19 @@ const BUCKET_MS = { '15 minutes': 900_000, '1 hour': 3_600_000, '1 day': 86_400_
 function simulatedDb(fixture = FIXTURE) {
   return {
     async query(sql, params) {
+      // Jahr/Alle (05.12.2026): Stundensummen aller Reihen je Monat, gebündelt wird in JS.
+      if (/history-viz hourly energy/.test(sql)) {
+        const [hs, he] = params.map((p) => Date.parse(p));
+        const sums = new Map();
+        for (const r of fixture) {
+          const ms = Date.parse(r.slot_start_utc);
+          if (ms < hs || ms >= he) continue;
+          const hour = Math.floor(ms / 3_600_000) * 3_600_000;
+          const k = `${r.series_key}|${hour}`;
+          sums.set(k, { key: r.series_key, hour_ms: String(hour), kwh: (sums.get(k)?.kwh || 0) + r.kwh });
+        }
+        return { rows: [...sums.values()].sort((a, b) => Number(a.hour_ms) - Number(b.hour_ms)) };
+      }
       if (!/energy_slots_15m/.test(sql) || !/WITH dedup AS/.test(sql)) return { rows: [] };
       const [seriesKeys, start, end] = params;
       const startMs = Date.parse(start);
