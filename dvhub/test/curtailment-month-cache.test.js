@@ -4,6 +4,7 @@
 // Kalibrierung, Anlagengröße und Ort. Ergebnis wie ohne Ablage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createCurtailmentService, CURTAIL_CACHE_VERSION } from '../services/curtailment/index.js';
 import { createHistoryRuntime } from '../history-runtime.js';
 
@@ -29,16 +30,17 @@ function storeMit(d) {
   const reads = [];
   let bins = [];
   const inWin = (rows, key, a, b) => rows.filter((r) => r[key] >= a && r[key] < b);
-  const buckets = (rows, bounds, val) => {
+  // Nachbildung von md5(string_agg(… ORDER BY ts_utc, source)) je Abschnitt.
+  const buckets = (rows, bounds) => {
     const m = new Map();
-    for (const r of rows) {
+    for (const r of [...rows].sort((x, y) => (x.ts_utc < y.ts_utc ? -1 : x.ts_utc > y.ts_utc ? 1 : String(x.source).localeCompare(String(y.source))))) {
       const i = bounds.findIndex((b, k) => k + 1 < bounds.length && r.ts_utc >= b && r.ts_utc < bounds[k + 1]);
       if (i < 0) continue;
-      const e = m.get(i + 1) || { section: i + 1, n: 0, g: 0, t: 0, src: new Set() };
-      e.n += 1; e.g += Number(r.ghi_wm2); e.t += Number(r.temperature_c); e.src.add(r.source);
+      const e = m.get(i + 1) || { section: i + 1, n: 0, parts: [] };
+      e.n += 1; e.parts.push([Date.parse(r.ts_utc), r.ghi_wm2, r.temperature_c, r.source, r.resolution_seconds].join(':'));
       m.set(i + 1, e);
     }
-    return [...m.values()].map((e) => ({ section: e.section, n: e.n, g: String(e.g), t: String(e.t), src: [...e.src].sort().join(',') }));
+    return [...m.values()].map((e) => ({ section: e.section, n: e.n, h: createHash('md5').update(e.parts.join(',')).digest('hex') }));
   };
   return {
     reads,
@@ -109,6 +111,21 @@ test('Abregelung: geänderte PV/Preise, GHI oder Kalibrierung → Monat neu gere
   const neuGhi = await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
   assert.equal(store.reads[0], APRIL[0].startUtc, 'GHI geändert');
   gleich(neuGhi, await svc.computeForRange({ from: START, to: JUNE }));
+
+  // Codex 97b3da64 P2: gleiche Summen, andere Lage — Stunden vertauscht bzw. Auflösung geändert.
+  const pos = d.ghi.findIndex((r) => r.ghi_wm2 > 300);
+  const g1 = d.ghi[pos].ghi_wm2; d.ghi[pos] = { ...d.ghi[pos], ghi_wm2: d.ghi[pos + 1].ghi_wm2 }; d.ghi[pos + 1] = { ...d.ghi[pos + 1], ghi_wm2: g1 };
+  store.reads.length = 0;
+  await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
+  assert.equal(store.reads[0], APRIL[0].startUtc, 'Stunden vertauscht');
+  d.ghi[pos] = { ...d.ghi[pos], resolution_seconds: 900, source: 'loxone_measured' };
+  store.reads.length = 0;
+  await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
+  assert.equal(store.reads[0], APRIL[0].startUtc, 'Quelle/Auflösung geändert');
+  d.ghi[pos] = { ...d.ghi[pos], resolution_seconds: 3600 };
+  store.reads.length = 0;
+  await svc.computeForRange({ from: START, to: JUNE, sections: [{ ...APRIL[0], dataFp: 'april-2' }], cache });
+  assert.equal(store.reads[0], APRIL[0].startUtc, 'nur Auflösung geändert');
 
   store.setSlope(1.2); // neue Kalibrierung
   store.reads.length = 0;

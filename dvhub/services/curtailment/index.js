@@ -577,23 +577,26 @@ export function createCurtailmentService(ctx, { store, deps = {} } = {}) {
   }
 
   // GHI-Prüfwert je Monat (gemessen + Prognose, beide gehen in die Rechnung ein). Billig: wenige tausend
-  // Zeilen je Jahr. Ein nachgereichtes Archiv oder gekürzte Prognosen ändern ihn → der Monat rechnet neu.
+  // Zeilen je Jahr (.60: ~8 000 gemessen + ~8 000 Prognose). Ein nachgereichtes Archiv oder gekürzte Prognosen ändern ihn → der Monat rechnet neu.
   async function weatherFingerprints(secs) {
     const bounds = [secs[0].startUtc, ...secs.map((s) => s.endUtc)];
     const first = bounds[0];
     const last = bounds[bounds.length - 1];
+    // Je Zeile mit Zeitpunkt (Codex 97b3da64 P2): vertauschte Stunden oder eine geänderte Auflösung
+    // (Viertelstunde ↔ Stunde in buildGhiIndex) ändern die Abregelung, aber nicht Anzahl und Summen.
     const [obs, fc] = await Promise.all([
       store.query(
         `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-                SUM(ghi_wm2)::text AS g, SUM(temperature_c)::text AS t,
-                string_agg(DISTINCT source, ',' ORDER BY source) AS src
+                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, ghi_wm2, temperature_c, source, resolution_seconds),
+                               ',' ORDER BY ts_utc, source)) AS h
            FROM weather_observed WHERE ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
       store.query(
         `SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-                SUM(ghi_wm2)::text AS g, SUM(temperature_c)::text AS t
+                md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, ghi_wm2, temperature_c, provider),
+                               ',' ORDER BY ts_utc, provider)) AS h
            FROM weather_forecasts WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $2 AND ts_utc < $3 GROUP BY 1`, [bounds, first, last]),
     ]);
-    const bySection = (rows) => new Map((rows || []).map((r) => [Number(r.section), `${r.n}|${r.g}|${r.t}|${r.src ?? ''}`]));
+    const bySection = (rows) => new Map((rows || []).map((r) => [Number(r.section), `${r.n}|${r.h}`]));
     const o = bySection(obs.rows);
     const f = bySection(fc.rows);
     return secs.map((_, i) => `${o.get(i + 1) ?? '0'}#${f.get(i + 1) ?? '0'}`);
