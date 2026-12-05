@@ -263,6 +263,87 @@
         </article>
       </section>
 
+      <!-- DV-Einspeisevergütung (nur Monat/Jahr). Christin 05.12.2026: direkt unter den 8 Berechnungskarten,
+           damit alles beisammen ist. -->
+      <section data-accent="green" id="historyDvCard" class="card chart-panel hist-group history-dv-card-hidden">
+        <div class="card-head">
+          <div>
+            <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
+            <p class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
+          </div>
+        </div>
+        <div class="dv-grid">
+          <!-- 1: Marktprämie (Berechnungs-Komponenten — gehört konzeptionell vor "Tatsächlich") -->
+          <div class="dv-section" id="historyDvPremiumSection">
+            <div class="dv-label" id="historyPremiumScopeLabel">Marktpr&auml;mie</div>
+            <div id="historyKpiMarketPremium" class="dv-value">-</div>
+            <div class="calc-row-line"><span id="historyPremiumMarketValueLabel">Monatsmarktwert</span><strong id="historyKpiAnnualMarketValue">-</strong></div>
+            <!-- Anzulegender Wert ist Rechnungsgrundlage der Marktprämie (AW − Marktwert × eligible kWh). -->
+            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiPremiumApplicableValue">-</strong></div>
+            <div class="calc-row-line"><span>f&ouml;rderf&auml;hige Einspeisung</span><strong id="historyKpiPremiumEligibleExport">-</strong></div>
+            <div class="calc-row-line"><span id="historyPremiumRateLabel">Marktpr&auml;mie ct/kWh</span><strong id="historyKpiMarketPremiumRate">-</strong></div>
+            <p id="historyPremiumHint" class="dv-hint" hidden></p>
+            <p id="historyPremiumPlantLink" class="dv-hint" hidden><a href="/settings.html#plant/inbetriebnahme">In Meine Anlage eintragen</a></p>
+          </div>
+          <!-- 2: Tatsächlich (DV).
+               Reihenfolge so dass die Rechnung selbsterklärend wird:
+                 Börsenerlös € + Marktprämie € = Tatsächlich €
+                 ∅ Börse ct/kWh + Marktprämie ct/kWh ≈ ∅ kombiniert ct/kWh
+                 (Rundungs-Differenzen weil unterschiedliche kWh-Basen). -->
+          <div class="dv-section">
+            <div class="dv-label">Tats&auml;chlich (DV)</div>
+            <div id="historyKpiDvRevenue" class="dv-value">-</div>
+            <div class="calc-row-line"><span>B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
+            <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
+            <div class="calc-row-line"><span>&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
+            <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
+                 teure Stunden, die PV speist in die billigen — der gemeinsame
+                 Schnitt verdeckt genau diesen Unterschied. Betrag · ct/kWh je
+                 Quelle, Nenner sind nur die bepreisten kWh. -->
+            <div class="calc-row-line is-sub" title="Einspeisung aus dem Speicher (Akku→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon Speicher</span><strong id="historyKpiDvSpotBattery">-</strong></div>
+            <div class="calc-row-line is-sub" title="Einspeisung direkt aus der PV (PV→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon PV direkt</span><strong id="historyKpiDvSpotPv">-</strong></div>
+            <div class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
+            <div class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
+            <div class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
+            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
+          </div>
+          <!-- 3: Hypothetisch (EEG-Festvergütung) — zeigt was du bekommen würdest
+               wenn du in EEG-Festvergütung wärst statt in der Direktvermarktung.
+               Pro Szenario: Euro-Summe + Rate × kWh-Basis als Sub-Info. -->
+          <div class="dv-section">
+            <div class="dv-label">Hypothetisch (EEG-Festverg&uuml;tung)</div>
+            <div class="calc-row-line"><span>Volleinspeisung</span><strong id="historyKpiHypFullFeedIn">-</strong></div>
+            <div class="calc-row-line dv-detail">
+              <span id="historyKpiHypFullDetail" class="dv-detail-text">&nbsp;</span>
+            </div>
+            <div class="calc-row-line"><span>&Uuml;berschuss-Einspeisung</span><strong id="historyKpiHypSurplusFeedIn">-</strong></div>
+            <div class="calc-row-line dv-detail">
+              <span id="historyKpiHypSurplusDetail" class="dv-detail-text">&nbsp;</span>
+            </div>
+          </div>
+          <!-- 4: Vergleich -->
+          <div class="dv-section">
+            <div class="dv-label">Vergleich</div>
+            <div class="calc-row-line"><span>DV-Mehrerl&ouml;s</span><strong id="historyKpiDvExcess">-</strong></div>
+            <div class="calc-row-line"><span>DV-Kosten</span><strong id="historyKpiDvCost" class="warn">-</strong></div>
+            <div class="calc-row-line sep"><span>Netto DV-Vorteil</span><strong id="historyKpiDvNetAdvantage" class="ok">-</strong></div>
+          </div>
+        </div>
+        <!-- Nur Jahresansicht: Monatsverlauf der erzielten Börsensätze gegen den
+             Monatsmarktwert Solar und das Zeitmittel der Börse. -->
+        <div class="dv-price-chart" data-show-view="year">
+          <div class="dv-price-chart-head">
+            <div class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
+            <div class="chart-mode" role="group" aria-label="Darstellung">
+              <button id="historyDvPriceChartBtn" type="button" class="is-active">Chart</button>
+              <button id="historyDvPriceTableBtn" type="button">Tabelle</button>
+            </div>
+          </div>
+          <div id="historyDvPriceChart" class="history-chart-mount"></div>
+          <div id="historyDvPriceTable" class="dv-price-table" hidden></div>
+        </div>
+      </section>
+
       <!-- Arbeitspreis (13.11.2026, 1.0.11): Ø Arbeitspreis des Zeitraums und
            Vergleich mit einem Festpreis. Woche/Monat/Jahr/Alle; Werte je Slot
            vom Backend (history-runtime.js), nur Arbeitspreis ohne Grundgebühr. -->
@@ -462,86 +543,6 @@
           <summary class="history-grid-share-summary">Tagesprotokoll und Erkl&auml;rung</summary>
           <div id="historyGridShareBody" class="dv-price-table"></div>
         </details>
-      </section>
-
-      <!-- DV-Einspeisevergütung (nur Monat/Jahr) -->
-      <section data-accent="green" id="historyDvCard" class="card chart-panel hist-group history-dv-card-hidden">
-        <div class="card-head">
-          <div>
-            <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
-            <p class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
-          </div>
-        </div>
-        <div class="dv-grid">
-          <!-- 1: Marktprämie (Berechnungs-Komponenten — gehört konzeptionell vor "Tatsächlich") -->
-          <div class="dv-section" id="historyDvPremiumSection">
-            <div class="dv-label" id="historyPremiumScopeLabel">Marktpr&auml;mie</div>
-            <div id="historyKpiMarketPremium" class="dv-value">-</div>
-            <div class="calc-row-line"><span id="historyPremiumMarketValueLabel">Monatsmarktwert</span><strong id="historyKpiAnnualMarketValue">-</strong></div>
-            <!-- Anzulegender Wert ist Rechnungsgrundlage der Marktprämie (AW − Marktwert × eligible kWh). -->
-            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiPremiumApplicableValue">-</strong></div>
-            <div class="calc-row-line"><span>f&ouml;rderf&auml;hige Einspeisung</span><strong id="historyKpiPremiumEligibleExport">-</strong></div>
-            <div class="calc-row-line"><span id="historyPremiumRateLabel">Marktpr&auml;mie ct/kWh</span><strong id="historyKpiMarketPremiumRate">-</strong></div>
-            <p id="historyPremiumHint" class="dv-hint" hidden></p>
-            <p id="historyPremiumPlantLink" class="dv-hint" hidden><a href="/settings.html#plant/inbetriebnahme">In Meine Anlage eintragen</a></p>
-          </div>
-          <!-- 2: Tatsächlich (DV).
-               Reihenfolge so dass die Rechnung selbsterklärend wird:
-                 Börsenerlös € + Marktprämie € = Tatsächlich €
-                 ∅ Börse ct/kWh + Marktprämie ct/kWh ≈ ∅ kombiniert ct/kWh
-                 (Rundungs-Differenzen weil unterschiedliche kWh-Basen). -->
-          <div class="dv-section">
-            <div class="dv-label">Tats&auml;chlich (DV)</div>
-            <div id="historyKpiDvRevenue" class="dv-value">-</div>
-            <div class="calc-row-line"><span>B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
-            <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
-                 teure Stunden, die PV speist in die billigen — der gemeinsame
-                 Schnitt verdeckt genau diesen Unterschied. Betrag · ct/kWh je
-                 Quelle, Nenner sind nur die bepreisten kWh. -->
-            <div class="calc-row-line is-sub" title="Einspeisung aus dem Speicher (Akku→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon Speicher</span><strong id="historyKpiDvSpotBattery">-</strong></div>
-            <div class="calc-row-line is-sub" title="Einspeisung direkt aus der PV (PV→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon PV direkt</span><strong id="historyKpiDvSpotPv">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
-            <div class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
-            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
-          </div>
-          <!-- 3: Hypothetisch (EEG-Festvergütung) — zeigt was du bekommen würdest
-               wenn du in EEG-Festvergütung wärst statt in der Direktvermarktung.
-               Pro Szenario: Euro-Summe + Rate × kWh-Basis als Sub-Info. -->
-          <div class="dv-section">
-            <div class="dv-label">Hypothetisch (EEG-Festverg&uuml;tung)</div>
-            <div class="calc-row-line"><span>Volleinspeisung</span><strong id="historyKpiHypFullFeedIn">-</strong></div>
-            <div class="calc-row-line dv-detail">
-              <span id="historyKpiHypFullDetail" class="dv-detail-text">&nbsp;</span>
-            </div>
-            <div class="calc-row-line"><span>&Uuml;berschuss-Einspeisung</span><strong id="historyKpiHypSurplusFeedIn">-</strong></div>
-            <div class="calc-row-line dv-detail">
-              <span id="historyKpiHypSurplusDetail" class="dv-detail-text">&nbsp;</span>
-            </div>
-          </div>
-          <!-- 4: Vergleich -->
-          <div class="dv-section">
-            <div class="dv-label">Vergleich</div>
-            <div class="calc-row-line"><span>DV-Mehrerl&ouml;s</span><strong id="historyKpiDvExcess">-</strong></div>
-            <div class="calc-row-line"><span>DV-Kosten</span><strong id="historyKpiDvCost" class="warn">-</strong></div>
-            <div class="calc-row-line sep"><span>Netto DV-Vorteil</span><strong id="historyKpiDvNetAdvantage" class="ok">-</strong></div>
-          </div>
-        </div>
-        <!-- Nur Jahresansicht: Monatsverlauf der erzielten Börsensätze gegen den
-             Monatsmarktwert Solar und das Zeitmittel der Börse. -->
-        <div class="dv-price-chart" data-show-view="year">
-          <div class="dv-price-chart-head">
-            <div class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
-            <div class="chart-mode" role="group" aria-label="Darstellung">
-              <button id="historyDvPriceChartBtn" type="button" class="is-active">Chart</button>
-              <button id="historyDvPriceTableBtn" type="button">Tabelle</button>
-            </div>
-          </div>
-          <div id="historyDvPriceChart" class="history-chart-mount"></div>
-          <div id="historyDvPriceTable" class="dv-price-table" hidden></div>
-        </div>
       </section>
 
       <!-- Full-width chart area -->

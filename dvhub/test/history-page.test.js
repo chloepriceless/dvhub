@@ -525,7 +525,8 @@ test('Protokoll-CSV „Netzstrom im Akku“ wird mit Token geladen, nicht per sc
 // ausklappbar: in Woche/Monat/Jahr zu (nur der Verlauf sichtbar). Christin 05.12.2026: auch am Tag zu.
 test('Netzstrom im Akku: Protokoll ausklappbar, in jeder Ansicht zu, eigene Wahl bleibt beim Blättern', () => {
   const html = readPublic('history.html');
-  const card = html.slice(html.indexOf('id="historyGridShareCard"'), html.indexOf('id="historyDvCard"'));
+  const gsAt = html.indexOf('id="historyGridShareCard"');
+  const card = html.slice(gsAt, html.indexOf('</section>', html.indexOf('id="historyGridShareDetails"')));
   const detailsAt = card.indexOf('id="historyGridShareDetails"');
   assert.ok(detailsAt > 0, 'details vorhanden');
   assert.ok(card.indexOf('id="historyGridShareChart"') < detailsAt, 'Verlauf steht außerhalb, bleibt sichtbar');
@@ -1059,4 +1060,20 @@ test('Historie: lange Werte rutschen in schmalen Kacheln in die nächste Zeile (
 test('history.css: versteckte Hinweiszeilen (.tariff-note-row[hidden]) bleiben unsichtbar (Review 91a8c368 P3)', () => {
   const css = readPublic('history.css');
   assert.match(css, /\.tariff-note-row\[hidden\] \{ display: none; \}/);
+});
+
+// Christin 05.12.2026: Die Karte „Direktvermarktung“ steht direkt unter den 8 Berechnungskarten — alles beisammen,
+// vor Arbeitspreis, Eigenverbrauch und den übrigen Karten.
+test('Historie: Direktvermarktung direkt unter den 8 Berechnungskarten', () => {
+  const html = readPublic('history.html');
+  const calcAt = html.indexOf('data-screen-label="Berechnungskarten"');
+  const calcEnd = html.indexOf('</section>', calcAt);
+  const calc = html.slice(calcAt, calcEnd);
+  assert.equal((calc.match(/<article class="card calc-card"/g) || []).length, 8, '8 Berechnungskarten');
+  const dvAt = html.indexOf('id="historyDvCard"');
+  assert.ok(dvAt > calcEnd, 'Direktvermarktung nach den Berechnungskarten');
+  for (const id of ['historyTariffCard', 'historySelfUseCard', 'historyMispelCard', 'historyPeakBillingCard', 'historyGridShareCard']) {
+    assert.ok(dvAt < html.indexOf(`id="${id}"`), `Direktvermarktung vor ${id}`);
+  }
+  assert.doesNotMatch(html.slice(calcEnd, html.lastIndexOf('<section', dvAt)), /<section/, 'nichts dazwischen');
 });
