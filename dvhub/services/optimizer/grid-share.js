@@ -915,6 +915,32 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
     lastReadMono = monoClock();
   }
 
+  // Netz → Akku → Haus im Datumsbereich [from, to) (Historie, Christin 05.12.2026): über das GANZE
+  // Protokoll (nicht nur die jüngsten Zeilen, Codex 7b7de795 P2) plus der laufende Tag. firstDate = erster
+  // aufgezeichneter Tag überhaupt (Hinweis „seit …“). Keine Tage im Bereich: days 0.
+  function homeFromGridInRange(from, to) {
+    const ok = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!ok(from) || !ok(to) || from >= to) return null;
+    ensureLoaded();
+    let wh = 0;
+    let days = 0;
+    let firstDate = null;
+    const closed = new Set();
+    for (const e of readProtocol(Infinity)) {
+      if (e?.event !== 'day' || !ok(e.date)) continue;
+      closed.add(e.date);
+      if (firstDate == null || e.date < firstDate) firstDate = e.date;
+      const v = Number(e.batteryToHomeFromGridKwh);
+      if (e.date >= from && e.date < to && Number.isFinite(v)) { wh += v * 1000; days += 1; }
+    }
+    const d = st?.day;
+    if (ok(d?.date) && !closed.has(d.date)) {
+      if (firstDate == null || d.date < firstDate) firstDate = d.date;
+      if (d.date >= from && d.date < to) { wh += Number(d.toHomeWh) || 0; days += 1; }
+    }
+    return { batteryToHomeFromGridKwh: r3(wh / 1000), days, firstDate };
+  }
+
   ensureLoaded();
   return {
     tick,
@@ -922,6 +948,7 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
     reload,
     isLocked,
     summary,
+    homeFromGridInRange,
     persist: () => persist(Date.now()),
     protocol: (limit) => readProtocol(limit === Infinity ? PROTOCOL_MAX_LINES : limit),
     protocolCsv,

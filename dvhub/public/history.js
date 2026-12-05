@@ -139,13 +139,17 @@ function fmtEur(value) {
   return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
-// Netzbezug = Hauslast-Anteil + Netz→Akku + Rest. Ohne Werte (z. B. alte Zeiträume) keine Aufschlüsselung.
-// Rundungsreste unter 0 (anteilige Rechnung je Viertelstunde) zählen als 0.
+// Netzbezug = Hauslast-Anteil + Netz→Akku + übriger Bezug. Ohne Werte (z. B. alte Zeiträume) keine
+// Aufschlüsselung. Der übrige Bezug ist nicht nur Eigenverbrauch/Verluste: Die Hauslast ist anteilig je
+// Viertelstunde verteilt — lädt PV gleichzeitig den Akku, landet ein Teil des Netzstroms rechnerisch dort
+// (Codex 8f89b1a2 P2). Daher „übriger Netzbezug“ mit Erklärung, nicht „Verluste“. Reste unter 0 zählen als 0.
 function importBreakdown(kpis) {
   if (!hasFiniteNumber(kpis?.importKwh) || !hasFiniteNumber(kpis?.gridShareKwh)) return null;
   const importKwh = Number(kpis.importKwh);
   const homeKwh = Math.min(Number(kpis.gridShareKwh), importKwh);
-  const batteryKwh = hasFiniteNumber(kpis?.gridToBatteryKwh) ? Math.max(0, Math.min(Number(kpis.gridToBatteryKwh), importKwh - homeKwh)) : 0;
+  // Beide Akkus (zweite GX-Anlage: secondGridToBatteryKwh, Codex 8f89b1a2 P2).
+  const toBatteries = (hasFiniteNumber(kpis?.gridToBatteryKwh) ? Number(kpis.gridToBatteryKwh) : 0) + Number(kpis?.secondGridToBatteryKwh || 0);
+  const batteryKwh = Math.max(0, Math.min(toBatteries, importKwh - homeKwh));
   const lossKwh = Math.max(0, round2(importKwh - homeKwh - batteryKwh));
   return { homeKwh: round2(homeKwh), batteryKwh: round2(batteryKwh), lossKwh };
 }
@@ -3553,25 +3557,18 @@ async function loadPeakBillingCard() {
   }
 }
 
-// Netz → Akku → Haus im gewählten Zeitraum (Christin 05.12.2026): Summe der Tageszeilen „Akku→Haus aus
-// Netzstrom“ plus des laufenden Tags. Beginnt der Zeitraum vor der ersten Tageszeile, ist die Summe
-// unvollständig → sinceDate für den Hinweis „seit …“. Ohne Daten im Zeitraum: null (Zeile ausblenden).
-function gridShareHomeInRange(range, protocol, today) {
+// Netz → Akku → Haus im gewählten Zeitraum (Christin 05.12.2026). Die Summe rechnet der Server über das ganze
+// Protokoll (?from=&to=, Codex 7b7de795 P2). Beginnt der Zeitraum vor dem ersten aufgezeichneten Tag →
+// sinceDate für „seit …“. Ohne Tage im Zeitraum: null (Zeile ausblenden).
+// Das Protokoll misst am Akku (vor Wandlungsverlusten), „davon aus Akku“ ist anteilige Hauslast: als
+// Unterzeile höchstens so viel wie die Oberzeile (Codex 7b7de795 P2).
+function gridShareHomeInRange(range, rangeSum, parentKwh = null) {
   const start = range?.startDate;
-  const end = range?.endDateExclusive;
-  if (!start || !end) return null;
-  const days = (Array.isArray(protocol) ? protocol : []).filter((e) => e?.event === 'day' && typeof e.date === 'string');
-  const firstDate = days.reduce((min, e) => (min == null || e.date < min ? e.date : min), today?.date || null);
-  if (!firstDate) return null;
-  let kwh = 0;
-  let any = false;
-  for (const e of days) {
-    if (e.date >= start && e.date < end && Number.isFinite(Number(e.batteryToHomeFromGridKwh))) { kwh += Number(e.batteryToHomeFromGridKwh); any = true; }
-  }
-  if (today?.date && today.date >= start && today.date < end && !days.some((e) => e.date === today.date)
-    && Number.isFinite(Number(today.batteryToHomeFromGridKwh))) { kwh += Number(today.batteryToHomeFromGridKwh); any = true; }
-  if (!any) return null;
-  return { kwh: round2(kwh), sinceDate: start < firstDate ? firstDate : null };
+  if (!start || !rangeSum || !(Number(rangeSum.days) > 0) || !hasFiniteNumber(rangeSum.batteryToHomeFromGridKwh)) return null;
+  let kwh = Number(rangeSum.batteryToHomeFromGridKwh);
+  if (hasFiniteNumber(parentKwh)) kwh = Math.min(kwh, Math.max(0, Number(parentKwh)));
+  const firstDate = typeof rangeSum.firstDate === 'string' ? rangeSum.firstDate : null;
+  return { kwh: round2(kwh), sinceDate: firstDate && start < firstDate ? firstDate : null };
 }
 
 function renderConsBatteryGrid(result) {
@@ -3588,13 +3585,16 @@ async function loadGridShareCard() {
   const generation = ++gridShareGeneration;
   const date = byId('historyDate')?.value || currentDateValue();
   try {
-    // Mehr Zeilen als die Tabelle zeigt: die Summe „davon Netzstrom“ braucht die Tageszeilen des ganzen
-    // Zeitraums (Jahr ≈ 365 Tageszeilen + Sperr-Ereignisse; Obergrenze des Dienstes 5 000).
-    const r = await apiFetch('/api/battery/grid-share?limit=1500');
+    const range = historyState.lastSummary?.range;
+    const rangeQs = range?.startDate && range?.endDateExclusive
+      ? `&from=${encodeURIComponent(range.startDate)}&to=${encodeURIComponent(range.endDateExclusive)}` : '';
+    const r = await apiFetch(`/api/battery/grid-share?limit=400${rangeQs}`);
     const data = r.ok ? await r.json() : null;
     if (generation !== gridShareGeneration) return;
     const protocol = Array.isArray(data?.protocol) ? data.protocol : [];
-    renderConsBatteryGrid(data?.ok ? gridShareHomeInRange(historyState.lastSummary?.range, protocol, data.today) : null);
+    const kpis = historyState.lastSummary?.kpis;
+    const parentKwh = hasFiniteNumber(kpis?.batteryShareKwh) ? Number(kpis.batteryShareKwh) + Number(kpis?.secondBatteryShareKwh || 0) : null;
+    renderConsBatteryGrid(data?.ok ? gridShareHomeInRange(range, data.range, parentKwh) : null);
     if (!data?.ok || !(data.gridChargeEnabled || Number(data.gridKwh) > 0 || protocol.length)) {
       card.hidden = true;
       return;

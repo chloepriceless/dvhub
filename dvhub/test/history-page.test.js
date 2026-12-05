@@ -1089,7 +1089,7 @@ test('Historie: Direktvermarktung direkt unter den 8 Berechnungskarten', () => {
 // Christin 05.12.2026: „das verwirrt nur die Leute, wenn der Eigenverbrauch nicht mit dem Netzbezug stimmt“.
 // Netzbezug = Hauslast + in den Akku + Eigenverbrauch/Verluste; Hauslast = Verbrauch → davon aus Netz.
 // Werte wie auf der .60 für 2026 (Stand 05.12.).
-test('Netzbezug aufgeschlüsselt: Hauslast + Akku + Eigenverbrauch/Verluste = Netzbezug', () => {
+test('Netzbezug aufgeschlüsselt: Hauslast + Akku + übriger Netzbezug = Netzbezug', () => {
   const html = readPublic('history.html');
   const card = html.slice(html.indexOf('<span class="calc-kicker">Netzbezug</span>'), html.indexOf('<span class="calc-kicker">Gestehungskosten</span>'));
   for (const id of ['historyKpiImportKwh', 'historyKpiImportHome', 'historyKpiImportBattery', 'historyKpiImportLoss']) {
@@ -1104,6 +1104,11 @@ test('Netzbezug aufgeschlüsselt: Hauslast + Akku + Eigenverbrauch/Verluste = Ne
   assert.equal(kwh('historyKpiImportLoss'), 181.98);
   assert.equal(Math.round((kwh('historyKpiImportHome') + kwh('historyKpiImportBattery') + kwh('historyKpiImportLoss')) * 100) / 100, kwh('historyKpiImportKwh'));
   assert.equal(elements.get('historyKpiConsGrid').textContent, elements.get('historyKpiImportHome').textContent, 'gleiche Zahl in beiden Karten');
+  // Codex 8f89b1a2 P2: Netzladen des zweiten Akkus gehört zu „in den Akku“, nicht zum Rest.
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {},
+    kpis: { importKwh: 3189.31, gridShareKwh: 2633.37, gridToBatteryKwh: 373.96, secondGridToBatteryKwh: 100, loadKwh: 13882.39 } });
+  assert.equal(kwh('historyKpiImportBattery'), 473.96);
+  assert.equal(kwh('historyKpiImportLoss'), 81.98);
 
   helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {}, kpis: { importKwh: 10 } });
   assert.equal(elements.get('historyKpiImportHome').textContent, '-', 'ohne Anteile keine Aufschlüsselung');
@@ -1117,20 +1122,14 @@ test('Verbrauch → davon aus Akku → davon Netzstrom: Summe im Zeitraum, Hinwe
   const row = html.indexOf('id="historyKpiConsBatteryGridRow"');
   assert.ok(bat > 0 && row > bat && row < html.indexOf('id="historyKpiConsGrid"'), 'Zeile unter „davon aus Akku“');
   const { helpers, elements } = loadHistoryPageHelpers();
-  const protocol = [
-    { event: 'lock_on', ts: '2026-11-02T00:25:29Z' },
-    { event: 'day', date: '2026-11-02', batteryToHomeFromGridKwh: 4.5 },
-    { event: 'day', date: '2026-11-30', batteryToHomeFromGridKwh: 2.25 },
-    { event: 'day', date: '2026-12-01', batteryToHomeFromGridKwh: 1 },
-    { event: 'day', date: '2026-12-04', batteryToHomeFromGridKwh: 3 },
-  ];
-  const today = { date: '2026-12-05', batteryToHomeFromGridKwh: 0.5 };
   const plain = (v) => JSON.parse(JSON.stringify(v)); // Objekte aus dem Seiten-Kontext
-  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-01-01', endDateExclusive: '2027-01-01' }, protocol, today)), { kwh: 11.25, sinceDate: '2026-11-02' });
-  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-12-01', endDateExclusive: '2027-01-01' }, protocol, today)), { kwh: 4.5, sinceDate: null });
-  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-11-01', endDateExclusive: '2026-12-01' }, protocol, today)), { kwh: 6.75, sinceDate: '2026-11-02' });
-  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-06-01', endDateExclusive: '2026-07-01' }, protocol, today), null, 'vor der Aufzeichnung: keine Zeile');
-  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-01-01', endDateExclusive: '2027-01-01' }, [], null), null);
+  const jahr = { startDate: '2026-01-01', endDateExclusive: '2027-01-01' };
+  assert.deepEqual(plain(helpers.gridShareHomeInRange(jahr, { batteryToHomeFromGridKwh: 11.25, days: 5, firstDate: '2026-11-02' })), { kwh: 11.25, sinceDate: '2026-11-02' });
+  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-12-01', endDateExclusive: '2027-01-01' }, { batteryToHomeFromGridKwh: 4.5, days: 3, firstDate: '2026-11-02' })), { kwh: 4.5, sinceDate: null });
+  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-06-01', endDateExclusive: '2026-07-01' }, { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02' }), null, 'vor der Aufzeichnung: keine Zeile');
+  assert.equal(helpers.gridShareHomeInRange(jahr, undefined), null, 'älterer Server ohne range');
+  // Codex 7b7de795 P2: am Akku gemessen (vor Verlusten) — höchstens so viel wie „davon aus Akku“.
+  assert.equal(helpers.gridShareHomeInRange(jahr, { batteryToHomeFromGridKwh: 1, days: 1, firstDate: '2026-01-01' }, 0.9).kwh, 0.9);
 
   helpers.renderConsBatteryGrid({ kwh: 11.25, sinceDate: '2026-11-02' });
   assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, false);

@@ -8626,7 +8626,11 @@ export function createApiRoutes(ctx) {
     if (url.pathname === '/api/battery/grid-share' && req.method === 'GET') {
       if (!ctx.gridShare) return json(res, 503, { ok: false, error: 'grid share tracker not available' });
       const limit = Math.min(2000, Math.max(1, Number(url.searchParams.get('limit')) || 400));
-      return json(res, 200, { ok: true, ...ctx.gridShare.summary(), protocol: ctx.gridShare.protocol(limit) });
+      // ?from=&to= (YYYY-MM-DD, Ende exklusiv): Summe Netz → Akku → Haus über das ganze Protokoll (Historie).
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const range = from && to && typeof ctx.gridShare.homeFromGridInRange === 'function' ? ctx.gridShare.homeFromGridInRange(from, to) : undefined;
+      return json(res, 200, { ok: true, ...ctx.gridShare.summary(), protocol: ctx.gridShare.protocol(limit), ...(range !== undefined ? { range } : {}) });
     }
     // Zähler auf 0 — nur ausdrücklich (Header wie bei den rechtlichen Schaltern),
     // protokolliert mit Absender. Gibt die Akku-Einspeisung frei.

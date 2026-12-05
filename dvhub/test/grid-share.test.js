@@ -845,3 +845,27 @@ test('Protokoll-CSV enthält alle Zeilen, nicht nur die letzten 5000', () => {
     assert.equal(t.protocol(10).length, 10, 'die Anzeige bleibt begrenzt');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Historie „davon Netzstrom“ (Christin 05.12.2026): Summe über das GANZE Protokoll, nicht nur die jüngsten
+// Zeilen (Codex 7b7de795 P2) — 3 000 Sperr-Ereignisse nach den Tageszeilen ändern nichts.
+test('homeFromGridInRange: Summe Akku→Haus aus Netzstrom im Datumsbereich über das ganze Protokoll', () => {
+  const dir = mkDir();
+  try {
+    const lines = [
+      { event: 'day', date: '2026-11-02', batteryToHomeFromGridKwh: 4.5 },
+      { event: 'day', date: '2026-11-30', batteryToHomeFromGridKwh: 2.25 },
+      { event: 'day', date: '2026-12-01', batteryToHomeFromGridKwh: 1 },
+    ];
+    for (let i = 0; i < 3000; i++) lines.push({ event: i % 2 ? 'lock_on' : 'lock_off', ts: new Date(Date.UTC(2026, 11, 2) + i * 1000).toISOString() });
+    fs.writeFileSync(path.join(dir, GRID_SHARE_PROTOCOL_FILE), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const cfg = { optimizer: { allowGridCharge: true, gridChargeWithoutMispel: true }, schedule: { timezone: 'Europe/Berlin' } };
+    const t = createGridShareTracker({ getCfg: () => cfg, pushLog: () => {}, dataDir: dir, readOnly: true });
+    assert.deepEqual(t.homeFromGridInRange('2026-01-01', '2027-01-01'), { batteryToHomeFromGridKwh: 7.75, days: 3, firstDate: '2026-11-02' });
+    assert.deepEqual(t.homeFromGridInRange('2026-11-01', '2026-12-01'), { batteryToHomeFromGridKwh: 6.75, days: 2, firstDate: '2026-11-02' });
+    assert.deepEqual(t.homeFromGridInRange('2026-06-01', '2026-07-01'), { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02' });
+    assert.equal(t.homeFromGridInRange('2026-12', '2027-01-01'), null, 'kein Datum');
+    assert.equal(t.homeFromGridInRange('2027-01-01', '2026-01-01'), null, 'Ende vor Anfang');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
