@@ -703,12 +703,13 @@ function sourceStatusLabel(item) {
   const sourceKinds = Array.isArray(item?.sourceKinds)
     ? item.sourceKinds.map((entry) => String(entry || '').trim()).filter(Boolean)
     : [];
-  if (explicit === 'local_live') return 'lokal vorlaeufig';
-  if (explicit === 'vrm_import') return 'durch VRM bestaetigt';
-  if (explicit === 'mixed') return 'teils lokal, teils VRM bestaetigt';
-  if (sourceKinds.includes('local_live') && sourceKinds.includes('vrm_import')) return 'teils lokal, teils VRM bestaetigt';
-  if (sourceKinds.includes('vrm_import')) return 'durch VRM bestaetigt';
-  if (sourceKinds.includes('local_live')) return 'lokal vorlaeufig';
+  // Eigene Messwerte gehen vor, VRM füllt nur Lücken (05.11.2026) — „vorläufig/bestätigt“ passte nicht mehr.
+  if (explicit === 'local_live') return 'eigene Messwerte';
+  if (explicit === 'vrm_import') return 'aus VRM';
+  if (explicit === 'mixed') return 'teils eigene Messwerte, teils VRM';
+  if (sourceKinds.includes('local_live') && sourceKinds.includes('vrm_import')) return 'teils eigene Messwerte, teils VRM';
+  if (sourceKinds.includes('vrm_import')) return 'aus VRM';
+  if (sourceKinds.includes('local_live')) return 'eigene Messwerte';
   return '';
 }
 
@@ -2284,8 +2285,8 @@ function renderDetailsSection() {
   if (content) content.hidden = !historyState.detailsExpanded;
 }
 
-function slotLabel(count, singular) {
-  return `${count} ${singular}${count === 1 ? '' : 's'}`;
+function slotLabel(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 // ─── Arbeitspreis-Karte (Christin 13.11.2026, Ziel 1.0.11) ─────────────────
@@ -3043,18 +3044,22 @@ function renderSummaryStatus(summary) {
   const estimatedCount = Number(unresolved.estimatedSlots || 0);
   const sources = sourceSummary(summary);
   const summaryParts = [];
-  if (warningCount > 0) summaryParts.push(`${slotLabel(warningCount, 'Slot')} unvollständig`);
-  if (estimatedCount > 0) summaryParts.push(`${slotLabel(estimatedCount, 'Slot')} geschätzt`);
+  // „geschätzt“ = ein Grundwert fehlte und wurde aus der Energiebilanz aufgefüllt; exakt berechnete Werte
+  // (Akku-Leistung = Entladen − Laden) zählen nicht (Christin 05.12.2026).
+  if (warningCount > 0) summaryParts.push(`${slotLabel(warningCount, 'Viertelstunde', 'Viertelstunden')} unvollständig`);
+  if (estimatedCount > 0) summaryParts.push(`${slotLabel(estimatedCount, 'Viertelstunde', 'Viertelstunden')} geschätzt (Lücke aus der Energiebilanz aufgefüllt)`);
   setBanner(summaryParts.length ? `${summaryParts.join(', ')}.` : 'Historie geladen.', warningCount ? 'warn' : 'success');
 
+  // Zahlen sind Viertelstunden. Erklärungen als Hinweis beim Darüberfahren (Christin 05.12.2026).
   const infoParts = [];
-  if (sources.localLiveSlots > 0) infoParts.push(`<span>${sources.localLiveSlots} lokal vorlaeufig</span>`);
-  if (sources.vrmImportSlots > 0) infoParts.push(`<span>${sources.vrmImportSlots} durch VRM bestaetigt</span>`);
+  const info = (text, title) => infoParts.push(`<span title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
+  if (sources.localLiveSlots > 0) info(`${sources.localLiveSlots} aus eigenen Messwerten`, 'Viertelstunden, die DVhub selbst gemessen hat (eigene Werte gehen vor).');
+  if (sources.vrmImportSlots > 0) info(`${sources.vrmImportSlots} aus VRM`, 'Viertelstunden aus dem VRM-Import (Victron-Portal) — dort, wo eigene Messwerte fehlen.');
   if (Number(unresolved.missingImportPriceSlots || 0) > 0) {
-    infoParts.push(`<span>${unresolved.missingImportPriceSlots} ohne Bezugspreis</span>`);
+    info(`${unresolved.missingImportPriceSlots} ohne Bezugspreis`, 'Für diese Viertelstunden ist kein Strompreis für den Bezug hinterlegt; ihre Kosten fehlen in der Summe.');
   }
   if (Number(unresolved.missingMarketPriceSlots || 0) > 0) {
-    infoParts.push(`<span>${unresolved.missingMarketPriceSlots} ohne Marktpreis</span>`);
+    info(`${unresolved.missingMarketPriceSlots} ohne Marktpreis`, 'Für diese Viertelstunden fehlt der Börsenpreis; ihr Einspeiseerlös fehlt in der Summe.');
   }
   historyState.statusInfoExpanded = false;
   setStatusInfo(infoParts.join(''));

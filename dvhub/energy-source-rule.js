@@ -187,3 +187,13 @@ export function chooseRawEntries(entries = [], bucketSeconds = SLOT_SECONDS) {
   const maxResS = local.reduce((max, entry) => Math.max(max, Number(entry.resolution_seconds) || 0), 0);
   return isLocalCoverageComplete(coverageS, local.length, bucketSeconds, maxResS) ? local : vrm;
 }
+
+// Akku-Leistung = Entladen − Laden ist exakt, keine Schätzung (Christin 05.12.2026): Der VRM-Import liefert
+// sie nicht als eigene Zahl, DVhub rechnet sie aus den beiden gemessenen Flüssen — markiert war sie trotzdem
+// als „geschätzt“ (.60 2026: alle 7 600 „geschätzten“ Viertelstunden). Sind Laden und Entladen vorhanden und
+// selbst nicht geschätzt, zählt battery_power_w nicht als geschätzt. Gilt auch für schon gespeicherte Zeilen.
+export function dropExactBatteryPower(estimatedKeys, { chargePresent, dischargePresent }) {
+  if (!estimatedKeys.includes('battery_power_w') || !chargePresent || !dischargePresent) return estimatedKeys;
+  if (estimatedKeys.includes('battery_charge_w') || estimatedKeys.includes('battery_discharge_w')) return estimatedKeys;
+  return estimatedKeys.filter((key) => key !== 'battery_power_w');
+}

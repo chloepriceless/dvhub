@@ -7,7 +7,7 @@ import { summarizeSolarMarketValueRows } from './util.js';
 import { resolutionFilterLimit } from './runtime-performance.js';
 import { expandHourlyPriceRows, PRICE_COVERAGE_PAD_MS, sampleEnergyBySlot, vrmNextSampleStartLookup } from './telemetry-runtime.js';
 // Historie: eigene Messwerte zuerst, VRM füllt auf (Christin 05.11.2026, „B“).
-import { chooseRawEntries, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
+import { chooseRawEntries, dropExactBatteryPower, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
 
 function isoTimestamp(input = new Date()) {
   if (input instanceof Date) return input.toISOString();
@@ -770,7 +770,10 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
           'battery_discharge_w',
           'load_power_w'
         ];
-        const estimatedSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated), {
+          chargePresent: chosenEntries('battery_charge_w').length > 0,
+          dischargePresent: chosenEntries('battery_discharge_w').length > 0
+        });
         const incompleteSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).incomplete);
         return {
           ts,
@@ -941,7 +944,10 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
           'battery_discharge_w',
           'load_power_w'
         ];
-        const estimatedSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated), {
+          chargePresent: pickSeriesRow('battery_charge_w') != null,
+          dischargePresent: pickSeriesRow('battery_discharge_w') != null
+        });
         const incompleteSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).incomplete);
         const selectedKinds = [...selectedSourceKinds];
         const overallSourceKind = selectedKinds.length === 1 ? selectedKinds[0] : (selectedKinds.length > 1 ? 'mixed' : null);

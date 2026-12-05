@@ -1139,7 +1139,10 @@ function reconstructSlotBucket(bucket) {
         unit: 'W',
         resolutionSeconds: bucket.resolutionSeconds,
         meta: {
-          provenance: 'estimated',
+          // Aus beiden gemessenen Flüssen exakt, keine Schätzung (Christin 05.12.2026); fehlt einer, bleibt es geschätzt.
+          provenance: Number.isFinite(bucket.values.batteryChargeW) && Number.isFinite(bucket.values.batteryDischargeW)
+            ? 'derived_from_vrm_flows'
+            : 'estimated',
           derivedFrom: ['battery_discharge_w', 'battery_charge_w']
         }
       }), 'batteryPowerW');

@@ -7,7 +7,7 @@ import { summarizeSolarMarketValueRows } from './util.js';
 import { resolutionFilterLimit } from './runtime-performance.js';
 import { expandHourlyPriceRows, hourlyPriceExpansionCteSql, PRICE_COVERAGE_PAD_MS, sampleEnergyBySlot, vrmNextSampleStartLookup } from './telemetry-runtime.js';
 // Historie: eigene Messwerte zuerst, VRM füllt auf (Christin 05.11.2026, „B“).
-import { chooseRawEntries, localCoverageCompleteSql, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
+import { chooseRawEntries, dropExactBatteryPower, localCoverageCompleteSql, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
 // Datenstufen 1 min / 15 min für alle Reihen (Christin 23.11.2026, S3 a+c).
 import { markTierDirty, readTierFallback, tierRowValue, TIER_1M_TABLE, TIER_15M_TABLE } from './services/telemetry-tiers.js';
 
@@ -1213,7 +1213,10 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           };
         };
         const trackedSeries = ['grid_import_w', 'grid_export_w', 'pv_total_w', 'battery_power_w', 'battery_charge_w', 'battery_discharge_w', 'load_power_w'];
-        const estimatedSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((sk) => flagsForSeries(sk).estimated), {
+          chargePresent: chosenEntries('battery_charge_w').length > 0,
+          dischargePresent: chosenEntries('battery_discharge_w').length > 0
+        });
         const incompleteSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).incomplete);
         return {
           ts,
@@ -1496,7 +1499,10 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       // not guaranteed, and the emitted arrays are order-sensitive.
       const estimatedSet = new Set(row.estimated_keys || []);
       const incompleteSet = new Set(row.incomplete_keys || []);
-      const estimatedSeriesKeys = MATERIALIZED_TRACKED_SERIES.filter((sk) => estimatedSet.has(sk));
+      const estimatedSeriesKeys = dropExactBatteryPower(MATERIALIZED_TRACKED_SERIES.filter((sk) => estimatedSet.has(sk)), {
+        chargePresent: row.battery_charge_w != null,
+        dischargePresent: row.battery_discharge_w != null
+      });
       const incompleteSeriesKeys = MATERIALIZED_TRACKED_SERIES.filter((sk) => incompleteSet.has(sk));
       const slot = {
         ts: new Date(row.slot_start_utc).toISOString(),
@@ -1568,7 +1574,10 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
           return { estimated: meta?.estimated === true, incomplete: meta?.incomplete === true };
         };
         const trackedSeries = ['grid_import_w', 'grid_export_w', 'pv_total_w', 'battery_power_w', 'battery_charge_w', 'battery_discharge_w', 'load_power_w'];
-        const estimatedSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((sk) => flagsForSeries(sk).estimated), {
+          chargePresent: pickSeriesRow('battery_charge_w') != null,
+          dischargePresent: pickSeriesRow('battery_discharge_w') != null
+        });
         const incompleteSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).incomplete);
         const selectedKinds = [...selectedSourceKinds];
         const overallSourceKind = selectedKinds.length === 1 ? selectedKinds[0] : (selectedKinds.length > 1 ? 'mixed' : null);

@@ -1140,3 +1140,23 @@ test('Verbrauch → davon aus Akku → davon Netzstrom: Summe im Zeitraum, Hinwe
   helpers.renderConsBatteryGrid(null);
   assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, true);
 });
+
+// Christin 05.12.2026: „X Slots geschätzt“ war missverständlich. Jetzt Viertelstunden, mit Erklärung; Quellen-
+// zeile ohne „vorlaeufig/bestaetigt“ (eigene Messwerte gehen seit 05.11. vor), mit Erklärung beim Darüberfahren.
+test('Hinweis oben: Viertelstunden statt Slots, Erklärungen, keine ae/oe-Schreibweise', () => {
+  const { helpers, elements } = loadHistoryPageHelpers();
+  helpers.renderSummary({
+    view: 'year', date: '2026-12-05', rows: [], kpis: {},
+    meta: { unresolved: { estimatedSlots: 3, incompleteSlots: 1, missingMarketPriceSlots: 2 }, sourceSummary: { localLiveSlots: 25768, vrmImportSlots: 31108 } }
+  });
+  const banner = elements.get('historyBannerText').textContent;
+  assert.equal(banner, '1 Viertelstunde unvollständig, 3 Viertelstunden geschätzt (Lücke aus der Energiebilanz aufgefüllt).');
+  const info = helpers.historyState.statusInfoHtml;
+  assert.match(info, /25768 aus eigenen Messwerten/);
+  assert.match(info, /31108 aus VRM/);
+  assert.match(info, /2 ohne Marktpreis/);
+  assert.match(info, /title="[^"]*Börsenpreis/);
+  assert.doesNotMatch(info, /vorlaeufig|bestaetigt/);
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], kpis: {}, meta: { unresolved: {} } });
+  assert.equal(elements.get('historyBannerText').textContent, 'Historie geladen.');
+});
