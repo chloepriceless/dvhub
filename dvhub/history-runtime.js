@@ -3349,6 +3349,24 @@ export function createHistoryApiHandlers({
   appVersion = null,
   getSolarMarketValueSummary = null
 }) {
+  // Marktwerte für getSummary — für Zusammenfassung, Tarif-Streuung und Export GLEICH. Sie gehen in den
+  // Prüfwert der Monatsablage ein: Fehlten sie bei der Streuung (bis 05.12.2026), passten die Prüfwerte nie
+  // zur Zusammenfassung — beide rechneten jedes Mal alle Monate neu und überschrieben sich die Ablage
+  // (.60: Streuung Jahr 7 s warm, Jahresansicht danach 67 s).
+  async function marketValueArgs(view, date) {
+    let solarMarketValues = null;
+    if (view !== 'day' && typeof getSolarMarketValueSummary === 'function') {
+      try {
+        solarMarketValues = await getSolarMarketValueSummary({
+          year: parseDateOnly(startOfYear(date))?.year
+        });
+      } catch (_error) {
+        solarMarketValues = null;
+      }
+    }
+    const loadSolarMarketValues = typeof getSolarMarketValueSummary === 'function' ? (year) => getSolarMarketValueSummary({ year }) : null;
+    return { solarMarketValues, loadSolarMarketValues };
+  }
   return {
     async getMispel(query = {}) {
       if (!telemetryEnabled || !historyRuntime) {
@@ -3372,23 +3390,12 @@ export function createHistoryApiHandlers({
       if (!isDateOnly(date)) {
         return { status: 400, body: { ok: false, error: 'date must use YYYY-MM-DD' } };
       }
-      let solarMarketValues = null;
-      if (view !== 'day' && typeof getSolarMarketValueSummary === 'function') {
-        try {
-          solarMarketValues = await getSolarMarketValueSummary({
-            year: parseDateOnly(startOfYear(date))?.year
-          });
-        } catch (_error) {
-          solarMarketValues = null;
-        }
-      }
       const includeSlots = query.slots === true || query.slots === '1' || query.slots === 'true';
       const estimated = parseEstimatedParam(query.estimated);
       if (!estimated) {
         return { status: 400, body: { ok: false, error: 'estimated must be include or exclude' } };
       }
-      const loadSolarMarketValues = typeof getSolarMarketValueSummary === 'function' ? (year) => getSolarMarketValueSummary({ year }) : null;
-      let summary = await historyRuntime.getSummary({ view, date, solarMarketValues, includeSlots, estimated, loadSolarMarketValues });
+      let summary = await historyRuntime.getSummary({ view, date, includeSlots, estimated, ...(await marketValueArgs(view, date)) });
       // Schlanke Antwort (?lean=1, Handy-App): Kennzahlen, Diagramm-Reihen und
       // Perioden-Zeilen, aber nicht dieselben Viertelstunden noch einmal als
       // slots/series/rows. Ein Tag wog sonst über 550 KB und stieß an die
@@ -3431,7 +3438,7 @@ export function createHistoryApiHandlers({
       if (!estimated) {
         return { status: 400, body: { ok: false, error: 'estimated must be include or exclude' } };
       }
-      const summary = await historyRuntime.getSummary({ view, date, estimated, includeTariffScatter: true });
+      const summary = await historyRuntime.getSummary({ view, date, estimated, includeTariffScatter: true, ...(await marketValueArgs(view, date)) });
       return {
         status: 200,
         body: {
@@ -3459,20 +3466,7 @@ export function createHistoryApiHandlers({
       if (!isDateOnly(date)) {
         return { status: 400, body: { ok: false, error: 'date must use YYYY-MM-DD' } };
       }
-      let solarMarketValues = null;
-      if (view !== 'day' && typeof getSolarMarketValueSummary === 'function') {
-        try {
-          solarMarketValues = await getSolarMarketValueSummary({
-            year: parseDateOnly(startOfYear(date))?.year
-          });
-        } catch (_error) {
-          solarMarketValues = null;
-        }
-      }
-      const summary = await historyRuntime.getSummary({
-        view, date, solarMarketValues,
-        loadSolarMarketValues: typeof getSolarMarketValueSummary === 'function' ? (year) => getSolarMarketValueSummary({ year }) : null
-      });
+      const summary = await historyRuntime.getSummary({ view, date, ...(await marketValueArgs(view, date)) });
       const rows = Array.isArray(summary?.rows) ? summary.rows : [];
       const includeSolar = view === 'year';
       // German Excel: semicolon separator + UTF-8 BOM. Use comma decimals.
