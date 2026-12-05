@@ -3053,8 +3053,9 @@ function renderSummaryStatus(summary) {
   // Zahlen sind Viertelstunden. Erklärungen als Hinweis beim Darüberfahren (Christin 05.12.2026).
   const infoParts = [];
   const info = (text, title) => infoParts.push(`<span title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
-  if (sources.localLiveSlots > 0) info(`${sources.localLiveSlots} aus eigenen Messwerten`, 'Viertelstunden, die DVhub selbst gemessen hat (eigene Werte gehen vor).');
-  if (sources.vrmImportSlots > 0) info(`${sources.vrmImportSlots} aus VRM`, 'Viertelstunden aus dem VRM-Import (Victron-Portal) — dort, wo eigene Messwerte fehlen.');
+  // Gezählt wird, wofür eine Quelle VORLIEGT (beide möglich) — nicht, welche genutzt wurde (Codex 1a99e33d P2).
+  if (sources.localLiveSlots > 0) info(`${sources.localLiveSlots} mit eigenen Messwerten`, 'Viertelstunden, für die DVhub eigene Messwerte hat. Eigene Messwerte gehen vor.');
+  if (sources.vrmImportSlots > 0) info(`${sources.vrmImportSlots} mit VRM-Daten`, 'Viertelstunden, für die Daten aus dem VRM-Import (Victron-Portal) vorliegen. Genutzt werden sie dort, wo eigene Messwerte fehlen oder unvollständig sind.');
   if (Number(unresolved.missingImportPriceSlots || 0) > 0) {
     info(`${unresolved.missingImportPriceSlots} ohne Bezugspreis`, 'Für diese Viertelstunden ist kein Strompreis für den Bezug hinterlegt; ihre Kosten fehlen in der Summe.');
   }

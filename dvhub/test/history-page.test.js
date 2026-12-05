@@ -1152,8 +1152,8 @@ test('Hinweis oben: Viertelstunden statt Slots, Erklärungen, keine ae/oe-Schrei
   const banner = elements.get('historyBannerText').textContent;
   assert.equal(banner, '1 Viertelstunde unvollständig, 3 Viertelstunden geschätzt (Lücke aus der Energiebilanz aufgefüllt).');
   const info = helpers.historyState.statusInfoHtml;
-  assert.match(info, /25768 aus eigenen Messwerten/);
-  assert.match(info, /31108 aus VRM/);
+  assert.match(info, /25768 mit eigenen Messwerten/);
+  assert.match(info, /31108 mit VRM-Daten/);
   assert.match(info, /2 ohne Marktpreis/);
   assert.match(info, /title="[^"]*Börsenpreis/);
   assert.doesNotMatch(info, /vorlaeufig|bestaetigt/);

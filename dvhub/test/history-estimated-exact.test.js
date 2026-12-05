@@ -24,11 +24,13 @@ function sqliteStore() {
   return createTelemetryStore({ dbPath: path.join(dir, 't.sqlite'), rawRetentionDays: 30, rollupIntervals: [900] });
 }
 
-test('Regel: Akku-Leistung fällt nur weg, wenn Laden und Entladen da und selbst nicht geschätzt sind', () => {
-  const both = { chargePresent: true, dischargePresent: true };
+test('Regel: Akku-Leistung fällt nur weg, wenn Laden und Entladen aus derselben Quelle da und nicht geschätzt sind', () => {
+  const both = { powerKind: 'vrm_import', chargeKind: 'vrm_import', dischargeKind: 'vrm_import' };
   assert.deepEqual(dropExactBatteryPower(['battery_power_w'], both), []);
   assert.deepEqual(dropExactBatteryPower(['battery_power_w', 'load_power_w'], both), ['load_power_w']);
-  assert.deepEqual(dropExactBatteryPower(['battery_power_w'], { chargePresent: true, dischargePresent: false }), ['battery_power_w']);
+  assert.deepEqual(dropExactBatteryPower(['battery_power_w'], { ...both, dischargeKind: null }), ['battery_power_w']);
+  // Codex 1a99e33d P2: VRM-Leistung, aber Entladen lokal → nicht aus den gewählten Flüssen berechnet.
+  assert.deepEqual(dropExactBatteryPower(['battery_power_w'], { ...both, dischargeKind: 'local_live' }), ['battery_power_w']);
   assert.deepEqual(dropExactBatteryPower(['battery_power_w', 'battery_charge_w'], both), ['battery_power_w', 'battery_charge_w']);
   assert.deepEqual(dropExactBatteryPower(['load_power_w'], both), ['load_power_w']);
 });
@@ -72,14 +74,30 @@ test('PG (Viertelstunden aus energy_slots_15m): alte Zeilen mit estimated=true a
     slot_start_utc: new Date(TS), available_kinds: ['vrm_import'], selected_kinds: ['vrm_import'],
     vrm_selected: true, battery_vrm: false, incomplete_keys: null, ...extra
   });
+  const VRM3 = ['battery_power_w=vrm_import', 'battery_charge_w=vrm_import', 'battery_discharge_w=vrm_import'];
   const rows = [
-    row({ estimated_keys: ['battery_power_w'], battery_charge_w: 0.1, battery_discharge_w: 0, battery_power_w: -0.1 }),
-    row({ slot_start_utc: new Date('2026-03-09T12:15:00.000Z'), estimated_keys: ['battery_power_w'], battery_charge_w: 0.1, battery_discharge_w: null }),
-    row({ slot_start_utc: new Date('2026-03-09T12:30:00.000Z'), estimated_keys: ['battery_power_w', 'load_power_w'], battery_charge_w: 0.1, battery_discharge_w: 0 })
+    row({ estimated_keys: ['battery_power_w'], battery_kinds: VRM3, battery_charge_w: 0.1, battery_discharge_w: 0, battery_power_w: -0.1 }),
+    row({ slot_start_utc: new Date('2026-03-09T12:15:00.000Z'), estimated_keys: ['battery_power_w'], battery_kinds: VRM3.slice(0, 2), battery_charge_w: 0.1, battery_discharge_w: null }),
+    row({ slot_start_utc: new Date('2026-03-09T12:30:00.000Z'), estimated_keys: ['battery_power_w', 'load_power_w'], battery_kinds: VRM3, battery_charge_w: 0.1, battery_discharge_w: 0 }),
+    row({ slot_start_utc: new Date('2026-03-09T12:45:00.000Z'), estimated_keys: ['battery_power_w'], battery_kinds: [...VRM3.slice(0, 2), 'battery_discharge_w=local_live'], battery_charge_w: 0.1, battery_discharge_w: 0.05 })
   ];
   const pool = { query: async () => ({ rows }), connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) };
   const store = createTelemetryStorePg(pool);
-  const slots = await store.listMaterializedEnergySlots({ start: TS, end: '2026-03-09T12:45:00.000Z' });
-  assert.deepEqual(slots.map((s) => s.estimatedSeriesKeys), [[], ['battery_power_w'], ['load_power_w']]);
-  assert.deepEqual(slots.map((s) => s.estimated), [false, true, true]);
+  const slots = await store.listMaterializedEnergySlots({ start: TS, end: '2026-03-09T13:00:00.000Z' });
+  assert.deepEqual(slots.map((s) => s.estimatedSeriesKeys), [[], ['battery_power_w'], ['load_power_w'], ['battery_power_w']]);
+  assert.deepEqual(slots.map((s) => s.estimated), [false, true, true, true]);
+});
+
+test('SQLite: VRM-Akku-Leistung mit lokalem Entladen bleibt geschätzt (Codex 1a99e33d P2)', () => {
+  const store = sqliteStore();
+  try {
+    store.writeSamples([
+      sample('battery_charge_w', 400), sample('battery_power_w', -400, OLD_POWER_META),
+      { ...sample('battery_discharge_w', 200), scope: 'live', source: 'local_poll', quality: 'raw' }
+    ]);
+    const [slot] = store.listMaterializedEnergySlots(RANGE);
+    assert.deepEqual(slot.estimatedSeriesKeys, ['battery_power_w']);
+  } finally {
+    store.close();
+  }
 });

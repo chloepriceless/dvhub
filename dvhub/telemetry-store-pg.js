@@ -23,6 +23,12 @@ export const SERIES_QUERY_TIMEOUT_MS = 30_000;
 
 export const STREAM_BUCKET_SECONDS = new Set([5, 10, 15, 30, 60, 300]);
 
+// Quelle der für einen Bucket gewählten Rohwerte (chooseRawEntries liefert nur eine Quelle).
+function rawEntriesKind(entries) {
+  if (!entries || !entries.length) return null;
+  return entries[0].scope === VRM_RAW_SCOPE ? 'vrm_import' : 'local_live';
+}
+
 function isoTimestamp(input = new Date()) {
   if (input instanceof Date) return input.toISOString();
   return new Date(input).toISOString();
@@ -1214,8 +1220,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
         };
         const trackedSeries = ['grid_import_w', 'grid_export_w', 'pv_total_w', 'battery_power_w', 'battery_charge_w', 'battery_discharge_w', 'load_power_w'];
         const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((sk) => flagsForSeries(sk).estimated), {
-          chargePresent: chosenEntries('battery_charge_w').length > 0,
-          dischargePresent: chosenEntries('battery_discharge_w').length > 0
+          powerKind: rawEntriesKind(chosenEntries('battery_power_w')),
+          chargeKind: rawEntriesKind(chosenEntries('battery_charge_w')),
+          dischargeKind: rawEntriesKind(chosenEntries('battery_discharge_w'))
         });
         const incompleteSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).incomplete);
         return {
@@ -1479,6 +1486,10 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
         array_agg(series_key) FILTER (
           WHERE rn = 1 AND (meta_json::jsonb ->> 'estimated') = 'true'
         ) AS estimated_keys,
+        -- Quelle der gewählten Akku-Zeilen (Akku-Leistung exakt nur bei gleicher Quelle, Codex 1a99e33d P2).
+        array_agg(series_key || '=' || source_kind) FILTER (
+          WHERE rn = 1 AND series_key IN ('battery_power_w', 'battery_charge_w', 'battery_discharge_w')
+        ) AS battery_kinds,
         array_agg(series_key) FILTER (
           WHERE rn = 1 AND (meta_json::jsonb ->> 'incomplete') = 'true'
         ) AS incomplete_keys
@@ -1498,10 +1509,15 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       // Re-derive in MATERIALIZED_TRACKED_SERIES order — array_agg order is
       // not guaranteed, and the emitted arrays are order-sensitive.
       const estimatedSet = new Set(row.estimated_keys || []);
+      const batteryKinds = new Map((row.battery_kinds || []).map((entry) => {
+        const at = String(entry).indexOf('=');
+        return [String(entry).slice(0, at), String(entry).slice(at + 1)];
+      }));
       const incompleteSet = new Set(row.incomplete_keys || []);
       const estimatedSeriesKeys = dropExactBatteryPower(MATERIALIZED_TRACKED_SERIES.filter((sk) => estimatedSet.has(sk)), {
-        chargePresent: row.battery_charge_w != null,
-        dischargePresent: row.battery_discharge_w != null
+        powerKind: batteryKinds.get('battery_power_w') ?? null,
+        chargeKind: batteryKinds.get('battery_charge_w') ?? null,
+        dischargeKind: batteryKinds.get('battery_discharge_w') ?? null
       });
       const incompleteSeriesKeys = MATERIALIZED_TRACKED_SERIES.filter((sk) => incompleteSet.has(sk));
       const slot = {
@@ -1575,8 +1591,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
         };
         const trackedSeries = ['grid_import_w', 'grid_export_w', 'pv_total_w', 'battery_power_w', 'battery_charge_w', 'battery_discharge_w', 'load_power_w'];
         const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((sk) => flagsForSeries(sk).estimated), {
-          chargePresent: pickSeriesRow('battery_charge_w') != null,
-          dischargePresent: pickSeriesRow('battery_discharge_w') != null
+          powerKind: pickSeriesRow('battery_power_w')?.source_kind ?? null,
+          chargeKind: pickSeriesRow('battery_charge_w')?.source_kind ?? null,
+          dischargeKind: pickSeriesRow('battery_discharge_w')?.source_kind ?? null
         });
         const incompleteSeriesKeys = trackedSeries.filter((sk) => flagsForSeries(sk).incomplete);
         const selectedKinds = [...selectedSourceKinds];
