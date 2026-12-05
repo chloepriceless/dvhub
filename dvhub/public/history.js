@@ -3456,11 +3456,12 @@ async function loadMispelOverview(force = false) {
 // im Akku steckt bzw. das Protokoll Einträge hat.
 let gridShareGeneration = 0;
 // Protokoll ausklappbar (23.11.2026): Bei einem Wechsel der Ansicht gilt der
-// Standard (Tag offen, Woche/Monat/Jahr zu); innerhalb derselben Ansicht
-// bleibt, was man selbst auf- oder zugeklappt hat (Blättern lädt neu).
+// Standard — seit 05.12.2026 in jeder Ansicht zu, auch am Tag (Christin);
+// innerhalb derselben Ansicht bleibt, was man selbst auf- oder zugeklappt hat
+// (Blättern lädt neu).
 let gridShareDetailsView = null;
-function gridShareDetailsDefaultOpen(view) {
-  return view === 'day';
+function gridShareDetailsDefaultOpen() {
+  return false;
 }
 function applyGridShareDetailsDefault(view) {
   const details = byId('historyGridShareDetails');
