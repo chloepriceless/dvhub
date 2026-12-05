@@ -558,14 +558,17 @@ export function createHistoryVizAggregator(ctx) {
     const [tier, roll] = await Promise.all([
       db.query(`
         SELECT width_bucket(bucket_ts, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-               SUM(n_num)::bigint AS samples, SUM(value_sum)::text AS total
+               SUM(n_num)::bigint AS samples, SUM(value_sum)::text AS total,
+               -- zeitgewichtet: getauschte Stunden ändern den Wert (Codex abc514b7 P2)
+               SUM(value_sum * EXTRACT(EPOCH FROM bucket_ts))::text AS weighted
         FROM timeseries_samples_15m
         WHERE series_key = 'battery_soc_pct' AND bucket_ts >= $2 AND bucket_ts < $3
         GROUP BY 1
       `, [boundaries, first, last]),
       db.query(`
         SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
-               SUM(value_num)::text AS total
+               SUM(value_num)::text AS total,
+               SUM(value_num * EXTRACT(EPOCH FROM ts_utc))::text AS weighted
         FROM timeseries_samples
         WHERE series_key = 'battery_soc_pct' AND scope = 'history' AND ts_utc >= $2 AND ts_utc < $3
           AND COALESCE(resolution_seconds, 0) >= 900
@@ -576,13 +579,13 @@ export function createHistoryVizAggregator(ctx) {
     for (const row of tier?.rows || []) {
       const i = Number(row.section) - 1;
       if (i < 0 || i >= sections) continue;
-      parts[i].t = `${row.n}|${row.samples}|${row.total}`;
+      parts[i].t = `${row.n}|${row.samples}|${row.total}|${row.weighted}`;
       parts[i].n += Number(row.n);
     }
     for (const row of roll?.rows || []) {
       const i = Number(row.section) - 1;
       if (i < 0 || i >= sections) continue;
-      parts[i].r = `${row.n}|${row.total}`;
+      parts[i].r = `${row.n}|${row.total}|${row.weighted}`;
       parts[i].n += Number(row.n);
     }
     return out.map((_, i) => ({ slotRows: parts[i].n, fp: `${parts[i].t}|${parts[i].r}` }));
@@ -638,16 +641,30 @@ export function createHistoryVizAggregator(ctx) {
   function loadHourlyEnergy(startIso, endIso, kind = HOURLY_KINDS.energy) {
     const key = `${kind.prefix}|${startIso}|${endIso}`;
     const now = Date.now();
-    for (const [k, v] of hourlyRangeMemo) if (now - v.at >= HOURLY_LIVE_TTL_MS) hourlyRangeMemo.delete(k);
+    const drop = (k) => {
+      const entry = hourlyRangeMemo.get(k);
+      if (!entry) return;
+      if (entry.timer) clearTimeout(entry.timer); // sonst hielte der Zeitgeber die Daten fest (Codex abc514b7 P2)
+      hourlyRangeMemo.delete(k);
+    };
+    for (const [k, v] of hourlyRangeMemo) if (!v.pending && now - v.at >= HOURLY_LIVE_TTL_MS) drop(k);
     const hit = hourlyRangeMemo.get(key);
     if (hit) return hit.promise;
     const promise = assembleHourlyEnergy(startIso, endIso, kind);
-    if (hourlyChunks(startIso, endIso).length > HOURLY_RANGE_SHARE_MAX_CHUNKS) return promise;
-    hourlyRangeMemo.set(key, { at: now, promise });
-    while (hourlyRangeMemo.size > 2) hourlyRangeMemo.delete(hourlyRangeMemo.keys().next().value);
-    const timer = setTimeout(() => { if (hourlyRangeMemo.get(key)?.promise === promise) hourlyRangeMemo.delete(key); }, HOURLY_LIVE_TTL_MS);
-    timer.unref?.();
-    promise.catch(() => { if (hourlyRangeMemo.get(key)?.promise === promise) hourlyRangeMemo.delete(key); });
+    const entry = { at: now, promise, timer: null, pending: false };
+    if (hourlyChunks(startIso, endIso).length > HOURLY_RANGE_SHARE_MAX_CHUNKS) {
+      // Lange Zeiträume: nur WÄHREND des Ladens teilen (parallele Karten), danach sofort freigeben
+      // (Codex abc514b7 P1 — sonst doppelte Prüfwert-/Monatsabfragen auf dem kleinen Pool).
+      entry.pending = true;
+      hourlyRangeMemo.set(key, entry);
+      promise.then(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); }, () => { if (hourlyRangeMemo.get(key) === entry) drop(key); });
+      return promise;
+    }
+    hourlyRangeMemo.set(key, entry);
+    while (hourlyRangeMemo.size > 3) drop(hourlyRangeMemo.keys().next().value);
+    entry.timer = setTimeout(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); }, HOURLY_LIVE_TTL_MS);
+    entry.timer.unref?.();
+    promise.catch(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); });
     return promise;
   }
 

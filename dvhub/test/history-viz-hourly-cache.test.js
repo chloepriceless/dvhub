@@ -28,7 +28,7 @@ function makeEnv(fixture) {
         const rows = [];
         for (let i = 0; i + 1 < b.length; i += 1) {
           const n = env.soc.filter((t) => t >= Date.parse(b[i]) && t < Date.parse(b[i + 1])).length;
-          if (n) rows.push({ section: i + 1, n, samples: n, total: String(env.socVersion.get(b[i]) || 0) });
+          if (n) rows.push({ section: i + 1, n, samples: n, total: '0', weighted: String(env.socVersion.get(b[i]) || 0) });
         }
         return { rows };
       }
@@ -126,8 +126,14 @@ test('laufendes Jahr: der laufende Monat wird frisch gelesen, aber nur einmal f�
 
 test('Alle: Monate ohne Daten (ab 2015) werden nicht abgefragt', async () => {
   const env = makeEnv(makeFixture('2025-03-31T22:00:00Z', '2025-05-31T22:00:00Z'));
-  const res = await env.agg().getStack({ view: 'all', date: '2025-06-01' });
+  let fpCalls = 0;
+  const fp = env.telemetryStore.historySectionFingerprints;
+  env.telemetryStore.historySectionFingerprints = async (args) => { fpCalls += 1; return fp(args); };
+  const agg = env.agg();
+  // Parallele Karten teilen die laufende Ladung auch bei langen Zeiträumen (Codex abc514b7 P1).
+  const [res] = await Promise.all([agg.getStack({ view: 'all', date: '2025-06-01' }), agg.getSankey({ view: 'all', date: '2025-06-01' })]);
   assert.equal(res.status, 200);
+  assert.equal(fpCalls, 1, 'eine Prüfwert-Abfrage für beide Karten');
   assert.deepEqual(env.hourlyQueries.filter((d) => d < '2025-01-01'), [], 'leere Jahre ohne Abruf');
   assert.ok(env.hourlyQueries.includes('2025-03-31') && env.hourlyQueries.includes('2025-04-30'));
 });
