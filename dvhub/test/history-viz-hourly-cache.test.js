@@ -187,3 +187,26 @@ test('Ladestand-Prüfwert: Σ Wert·Zeit als numeric in Stufe und Import', async
   assert.match(tier, /SUM\(\(value_sum \* EXTRACT\(EPOCH FROM bucket_ts\)\)::numeric\)/);
   assert.match(raw, /SUM\(\(value_num \* EXTRACT\(EPOCH FROM ts_utc\)\)::numeric\)/);
 });
+
+// Codex f6f9fe7f P3: kurze Zeiträume verdrängen eine noch laufende lange Ladung nicht.
+test('Alle: laufende lange Ladung bleibt geteilt, auch wenn kurze Zeiträume dazukommen', async () => {
+  const env = makeEnv(makeFixture('2021-01-01T00:00:00Z', '2025-07-01T00:00:00Z'));
+  let longCalls = 0; let release; const gate = new Promise((r) => { release = r; });
+  const fp = env.telemetryStore.historySectionFingerprints;
+  env.telemetryStore.historySectionFingerprints = async (args) => {
+    if (args.boundaries.length > 15) { longCalls += 1; await gate; }
+    return fp(args);
+  };
+  const agg = env.agg();
+  const first = agg.getStack({ view: 'all', date: '2025-06-01' });
+  await new Promise((r) => setImmediate(r));
+  for (const y of ['2021', '2022', '2023', '2024']) {
+    const res = await agg.getStack({ view: 'year', date: `${y}-06-01` });
+    assert.equal(res.status, 200);
+  }
+  const second = agg.getSankey({ view: 'all', date: '2025-06-01' });
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.status, 200); assert.equal(b.status, 200);
+  assert.equal(longCalls, 1, 'eine lange Ladung für beide Karten');
+});

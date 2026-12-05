@@ -896,6 +896,7 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
       }
 
       await client.query('COMMIT');
+      noteHistoryWrite(rows); // nach dem COMMIT noch einmal: Suchen, die währenddessen liefen (Codex 48a360c0 P2)
       for (const k of newKeys) knownSeriesKeys.add(k);
     } catch (error) {
       await client.query('ROLLBACK');
@@ -1267,11 +1268,14 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   const fingerprintMemo = new Map(); // key -> { at, value }
   let fingerprintMemoEndMs = 0;      // spätestes Ende aller gemerkten Zeiträume
   function noteHistoryWrite(rows) {
-    if (boundaryStartMemo.size > 0) {
-      let earliest = Infinity;
-      for (const row of rows) { const t = new Date(row.ts).getTime(); if (t < earliest) earliest = t; }
-      for (const [k, v] of boundaryStartMemo) if (earliest < v.foundMs) boundaryStartMemo.delete(k);
-    }
+    let earliest = Infinity;
+    for (const row of rows) { const t = new Date(row.ts).getTime(); if (t < earliest) earliest = t; }
+    // Schreiben in die Vergangenheit: laufende Anfangswert-Suchen dürfen ihr Ergebnis nicht mehr merken
+    // (sie sehen evtl. noch den Stand vor dem COMMIT, Codex 48a360c0 P2). Live-Schreiben (jüngste Stunde)
+    // betrifft keinen gemerkten Wert (die liegen alle ≥ 1 h zurück).
+    if (earliest < Date.now() - 3600_000) historyWriteGen += 1;
+    // <=: auch ein Schreiben genau auf den gefundenen Zeitpunkt (bzw. in seine Stufe) kann ihn ändern (P3).
+    for (const [k, v] of boundaryStartMemo) if (earliest <= v.foundMs) boundaryStartMemo.delete(k);
     if (fingerprintMemo.size === 0) return;
     for (const row of rows) {
       const t = new Date(row.ts).getTime();
@@ -2065,7 +2069,9 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   // läuft über alle (leeren) Monate davor und kostete auf der A7S je Jahresansicht 2–5 s. Verworfen,
   // sobald etwas VOR dem gefundenen Wert geschrieben wird (noteHistoryWrite), sonst nach 10 min.
   const BOUNDARY_START_MEMO_TTL_MS = 10 * 60_000;
-  const boundaryStartMemo = new Map(); // key -> { at, value, foundMs }
+  const boundaryStartMemo = new Map(); // key -> { at, value, foundMs }, älteste zuerst
+  const BOUNDARY_START_MEMO_MAX = 64;  // Akku 2 fragt bis zu 49 Teilstücke je Aufruf ab (Codex 48a360c0 P3)
+  let historyWriteGen = 0;
   const tierEdgeSql = (dir) => {
     const col = dir === 'ASC' ? 'value_first' : 'value_last';
     // bucket_ts < $3 zusätzlich: nur so schließt TimescaleDB die Abschnitte nach dem Fensterende aus
@@ -2097,7 +2103,12 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   async function boundaryStart(seriesKey, startIso, endIso) {
     const key = `${seriesKey}|${startIso}|${endIso}`;
     const hit = boundaryStartMemo.get(key);
-    if (hit && Date.now() - hit.at < BOUNDARY_START_MEMO_TTL_MS) return hit.value;
+    if (hit && Date.now() - hit.at < BOUNDARY_START_MEMO_TTL_MS) {
+      boundaryStartMemo.delete(key); // zuletzt benutzt ans Ende
+      boundaryStartMemo.set(key, hit);
+      return hit.value;
+    }
+    const gen = historyWriteGen;
     const { rows } = await pool.query(`SELECT value_num, ts_utc FROM timeseries_samples
        WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc ASC LIMIT 1`, [seriesKey, startIso, endIso]);
     const r = rows[0];
@@ -2109,12 +2120,14 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
     if (firstRaw == null || firstRaw - startMs >= 60_000) {
       const until = firstRaw == null ? endMs : firstRaw;
       const t = await tierEdgeValue('ASC', seriesKey, startIso, new Date(until).toISOString());
-      if (t) { value = t.value; foundMs = t.ms; }
+      // Stufen-Treffer: Ende seines Abschnitts (15 min deckt beide Stufen), ein Rohwert darin ändert das Ergebnis.
+      if (t) { value = t.value; foundMs = t.ms + 900_000; }
     }
     // Nur einen Wert merken, der mindestens eine Stunde zurückliegt (live kann noch ein früherer kommen).
-    if (value != null && foundMs != null && foundMs < Date.now() - 3600_000) {
-      if (boundaryStartMemo.size >= 32) boundaryStartMemo.clear();
+    if (value != null && foundMs != null && foundMs < Date.now() - 3600_000 && gen === historyWriteGen) {
+      boundaryStartMemo.delete(key);
       boundaryStartMemo.set(key, { at: Date.now(), value, foundMs });
+      while (boundaryStartMemo.size > BOUNDARY_START_MEMO_MAX) boundaryStartMemo.delete(boundaryStartMemo.keys().next().value);
     }
     return value;
   }

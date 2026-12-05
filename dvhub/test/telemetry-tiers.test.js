@@ -393,3 +393,38 @@ test('getSeriesBoundaryValues: Anfangswert gemerkt, Stufen-Suche mit bucket_ts <
   await store.getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start, end });
   assert.ok(sqls.filter((q) => /ORDER BY ts_utc ASC|ORDER BY bucket_ts ASC/.test(q)).length > n, 'nach Schreiben davor neu gesucht');
 });
+
+// Codex 48a360c0: Schreiben genau auf den Fundzeitpunkt verwirft; eine Suche während eines Schreibvorgangs
+// in die Vergangenheit merkt nichts; viele Teilstücke verdrängen den Jahreswert nicht.
+test('getSeriesBoundaryValues: Merkspeicher — gleicher Zeitpunkt, laufendes Schreiben, Teilstücke', async () => {
+  const start = '2026-01-01T00:00:00.000Z'; const end = '2027-01-01T00:00:00.000Z';
+  let asc = 0; let gate = null;
+  const pool = {
+    async query(sql) {
+      if (/timeseries_samples_1m|timeseries_samples_15m/.test(sql)) return { rows: [] };
+      if (/ORDER BY ts_utc ASC/.test(sql)) { asc += 1; if (gate) await gate; return { rows: [{ value_num: 22, ts_utc: '2026-03-26T00:00:00Z' }] }; }
+      if (/ORDER BY ts_utc DESC/.test(sql)) return { rows: [{ value_num: 60, ts_utc: new Date(Date.now() - 30_000).toISOString() }] };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const store = createTelemetryStorePg(pool);
+  const call = (s = start, e = end) => store.getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start: s, end: e });
+  await call(); assert.equal(asc, 1);
+  store.noteHistoryRangeChanged('2026-03-26T00:00:00Z'); // genau der Fundzeitpunkt
+  await call(); assert.equal(asc, 2, 'gleicher Zeitpunkt verwirft');
+  // Suche läuft, währenddessen ein Schreiben in die Vergangenheit: Ergebnis nicht merken.
+  store.noteHistoryRangeChanged('2026-03-01T00:00:00Z');
+  let release; gate = new Promise((r) => { release = r; });
+  const p = call();
+  await new Promise((r) => setImmediate(r));
+  store.noteHistoryRangeChanged('2026-02-01T00:00:00Z');
+  release(); await p; gate = null;
+  await call(); assert.equal(asc, 4, 'während des Schreibens gefunden ⇒ nicht gemerkt');
+  await call(); assert.equal(asc, 4, 'danach gemerkt');
+  // 49 Teilstücke (Akku 2) verdrängen den Jahreswert nicht.
+  for (let i = 0; i < 49; i += 1) {
+    await call(new Date(Date.parse('2026-04-01T00:00:00Z') + i * 86_400_000).toISOString(), '2026-06-01T00:00:00.000Z');
+  }
+  const before = asc;
+  await call(); assert.equal(asc, before, 'Jahreswert noch gemerkt');
+});
