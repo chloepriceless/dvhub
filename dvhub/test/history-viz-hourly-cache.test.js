@@ -18,11 +18,26 @@ function makeFixture(fromIso, toIso) {
 }
 
 function makeEnv(fixture) {
-  const env = { fixture, hourlyQueries: [], puts: 0, cache: new Map(), version: new Map() };
+  const env = { fixture, hourlyQueries: [], puts: 0, cache: new Map(), version: new Map(), inFlight: 0, maxInFlight: 0, soc: null, socVersion: new Map() };
   env.db = {
     async query(sql, params) {
-      if (!/history-viz hourly energy/.test(String(sql))) return { rows: [] };
+      sql = String(sql);
+      // Ladestand-Prüfwert: je Abschnitt Anzahl Stunden mit Ladestand (+ Version für Korrekturen).
+      if (/timeseries_samples_15m/.test(sql) && /width_bucket/.test(sql) && env.soc) {
+        const b = params[0];
+        const rows = [];
+        for (let i = 0; i + 1 < b.length; i += 1) {
+          const n = env.soc.filter((t) => t >= Date.parse(b[i]) && t < Date.parse(b[i + 1])).length;
+          if (n) rows.push({ section: i + 1, n, samples: n, total: String(env.socVersion.get(b[i]) || 0) });
+        }
+        return { rows };
+      }
+      if (!/history-viz hourly energy/.test(sql)) return { rows: [] };
       env.hourlyQueries.push(params[0].slice(0, 10));
+      env.inFlight += 1;
+      env.maxInFlight = Math.max(env.maxInFlight, env.inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      env.inFlight -= 1;
       const [s, e] = params.map((p) => Date.parse(p));
       const sums = new Map();
       for (const r of env.fixture) {
@@ -70,6 +85,8 @@ test('abgeschlossenes Jahr: kalt je Monat EIN Abruf für alle Karten, warm (neue
   const env = makeEnv(makeFixture('2024-12-31T23:00:00Z', '2025-12-31T23:00:00Z'));
   const cold = await allCards(env.agg(), 'year', '2025-06-01');
   assert.equal(env.hourlyQueries.length, 12, `je Monat ein Abruf, nicht je Karte: ${env.hourlyQueries}`);
+  // Codex 8ea9424a P1: nie mehrere Monatsabfragen gleichzeitig (Pool hat 3–5 Verbindungen).
+  assert.equal(env.maxInFlight, 1);
   assert.equal(env.puts, 12);
   env.hourlyQueries.length = 0;
   const warm = await allCards(env.agg(), 'year', '2025-06-01');
@@ -99,6 +116,9 @@ test('laufendes Jahr: der laufende Monat wird frisch gelesen, aber nur einmal f�
   await allCards(env.agg(), 'year', date);
   const months = now.getUTCMonth() + 1;
   assert.ok(env.hourlyQueries.length <= months + 1, `höchstens ein Abruf je Monat: ${env.hourlyQueries}`);
+  // Codex 8ea9424a P2: keine Monate nach dem laufenden.
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+  assert.ok(env.hourlyQueries.every((d) => d < nextMonth), `zukünftige Monate abgefragt: ${env.hourlyQueries}`);
   env.hourlyQueries.length = 0;
   await allCards(env.agg(), 'year', date);
   assert.ok(env.hourlyQueries.length <= 2, `warm nur der laufende Monat (am Monatswechsel evtl. 2): ${env.hourlyQueries}`);
@@ -115,7 +135,10 @@ test('Alle: Monate ohne Daten (ab 2015) werden nicht abgefragt', async () => {
 // Ladestand-Kurven (Jahr): vorher Tageswerte nach Stunde einsortiert → nur 0 Uhr belegt, 23 Stunden 0 %
 // (.60 05.12.2026: alle 37 Wochen so), Stunden in UTC statt Berliner Zeit, 22 s je Öffnen.
 test('Ladestand-Kurven Jahr: alle 24 Berliner Stunden, Monate aus der Ablage', async () => {
-  const env = makeEnv(makeFixture('2024-12-31T23:00:00Z', '2025-12-31T23:00:00Z'));
+  // Nur Ladestand, KEINE Energiedaten: Monate dürfen trotzdem nicht als leer gelten (Codex 7ece5526 P2).
+  const env = makeEnv([]);
+  env.soc = [];
+  for (let t = Date.parse('2024-12-31T23:00:00Z'); t < Date.parse('2025-12-31T23:00:00Z'); t += 3_600_000) env.soc.push(t);
   const socCalls = [];
   env.telemetryStore.queryBucketedSeries = async ({ seriesKeys, start, end, bucketInterval }) => {
     socCalls.push(start.slice(0, 10));
@@ -138,4 +161,8 @@ test('Ladestand-Kurven Jahr: alle 24 Berliner Stunden, Monate aus der Ablage', a
   const warm = await env.agg().getSpaghetti({ view: 'year', date: '2025-06-01' });
   assert.deepEqual(socCalls, [], 'warm aus der Ablage');
   assert.deepEqual(JSON.parse(JSON.stringify(warm.body.series)), JSON.parse(JSON.stringify(res.body.series)));
+  // Ladestand im Juli korrigiert (ohne Energieänderung) → nur Juli neu (Codex 7ece5526 P2).
+  env.socVersion.set('2025-06-30T22:00:00.000Z', 1);
+  await env.agg().getSpaghetti({ view: 'year', date: '2025-06-01' });
+  assert.deepEqual(socCalls, ['2025-06-30']);
 });

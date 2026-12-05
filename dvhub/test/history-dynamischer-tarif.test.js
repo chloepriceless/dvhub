@@ -89,8 +89,8 @@ const close = (actual, expected, msg, eps = 0.011) => {
   assert.ok(Math.abs(actual - expected) <= eps, `${msg}: ${actual} statt ${expected}`);
 };
 
-test('Ablage-Version 16 (dynamischer Tarif, §14a, T12, T13; ab 16 Akku-Leistung aus Entladen − Laden nicht „geschätzt“)', () => {
-  assert.equal(SUMMARY_CACHE_VERSION, 16);
+test('Ablage-Version 17 (dynamischer Tarif, §14a, T12, T13; ab 16/17 Akku-Leistung aus Entladen − Laden nicht „geschätzt“)', () => {
+  assert.equal(SUMMARY_CACHE_VERSION, 17);
 });
 
 test('März mit Tarifwechsel am 15. und Sommerzeit: Ø, Börse, Aufschlag, Formel, Grundgebühr, Vergleich', async () => {

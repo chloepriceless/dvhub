@@ -535,9 +535,75 @@ export function createHistoryVizAggregator(ctx) {
     }
     return idx.length ? { battery_soc_pct: [idx, val] } : {};
   }
+  // Prüfwert je Monat für den Ladestand aus SEINEN Quellen (Codex 7ece5526 P2): 15-min-Stufe (wird bei
+  // nachgereichten Rohwerten neu verdichtet → Anzahl/Proben/Summe ändern sich) und 15-min-Rohwerte (Import).
+  // .60: Tier-Teil 0,6 s, Import-Teil über scope='history' 0,9 s (über resolution allein 4,4 s: alle 5-s-Werte
+  // des Jahres). 10 min gemerkt — die Zusammenfassung merkt ihre Prüfwerte sogar 6 h.
+  const SOC_FP_MEMO_MS = 10 * 60_000;
+  const socFpMemo = new Map();
+  async function socSectionFingerprints({ boundaries }) {
+    const memoKey = boundaries.join(',');
+    const memo = socFpMemo.get(memoKey);
+    if (memo && Date.now() - memo.at < SOC_FP_MEMO_MS) return memo.value;
+    const value = await querySocSectionFingerprints(boundaries);
+    if (socFpMemo.size >= 8) socFpMemo.clear();
+    socFpMemo.set(memoKey, { at: Date.now(), value });
+    return value;
+  }
+  async function querySocSectionFingerprints(boundaries) {
+    const sections = boundaries.length - 1;
+    const out = Array.from({ length: sections }, () => ({ slotRows: 0, fp: '0|0|0|0|0' }));
+    const first = boundaries[0];
+    const last = boundaries[sections];
+    const [tier, roll] = await Promise.all([
+      db.query(`
+        SELECT width_bucket(bucket_ts, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+               SUM(n_num)::bigint AS samples, SUM(value_sum)::text AS total
+        FROM timeseries_samples_15m
+        WHERE series_key = 'battery_soc_pct' AND bucket_ts >= $2 AND bucket_ts < $3
+        GROUP BY 1
+      `, [boundaries, first, last]),
+      db.query(`
+        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+               SUM(value_num)::text AS total
+        FROM timeseries_samples
+        WHERE series_key = 'battery_soc_pct' AND scope = 'history' AND ts_utc >= $2 AND ts_utc < $3
+          AND COALESCE(resolution_seconds, 0) >= 900
+        GROUP BY 1
+      `, [boundaries, first, last]),
+    ]);
+    const parts = out.map(() => ({ t: '0|0|0', r: '0|0', n: 0 }));
+    for (const row of tier?.rows || []) {
+      const i = Number(row.section) - 1;
+      if (i < 0 || i >= sections) continue;
+      parts[i].t = `${row.n}|${row.samples}|${row.total}`;
+      parts[i].n += Number(row.n);
+    }
+    for (const row of roll?.rows || []) {
+      const i = Number(row.section) - 1;
+      if (i < 0 || i >= sections) continue;
+      parts[i].r = `${row.n}|${row.total}`;
+      parts[i].n += Number(row.n);
+    }
+    return out.map((_, i) => ({ slotRows: parts[i].n, fp: `${parts[i].t}|${parts[i].r}` }));
+  }
   const HOURLY_KINDS = {
-    energy: { prefix: 'viz-hourly', query: (a, b) => queryHourlyChunk(a, b) },
-    soc: { prefix: 'viz-soc-hourly', query: (a, b) => querySocHourlyChunk(a, b) },
+    energy: {
+      prefix: 'viz-hourly',
+      skipEmpty: true, // Prüfwert zählt genau die gelesenen Zeilen
+      query: (a, b) => queryHourlyChunk(a, b),
+      fingerprints: typeof telemetryStore?.historySectionFingerprints === 'function'
+        ? ({ boundaries }) => telemetryStore.historySectionFingerprints({ boundaries, sourceKinds: ['vrm_import', 'local_live'] })
+        : null,
+    },
+    soc: {
+      prefix: 'viz-soc-hourly',
+      // Ohne 15-min-Stufe (frisch, Verdichtung aus) gibt es evtl. nur Rohwerte: „leer“ heißt hier nur
+      // „nicht ablegen“, nie „überspringen“.
+      skipEmpty: false,
+      query: (a, b) => querySocHourlyChunk(a, b),
+      fingerprints: db && typeof db.query === 'function' ? socSectionFingerprints : null,
+    },
   };
 
   async function loadHourlyChunk(chunk, fp, cacheEntries, kind = HOURLY_KINDS.energy) {
@@ -566,31 +632,39 @@ export function createHistoryVizAggregator(ctx) {
     return promise;
   }
 
+  // Geteilt wird nur bis ~1 Jahr (Codex 8ea9424a P2): „Alle“ über viele Jahre bliebe sonst als Ganzes im
+  // Speicher (11 Jahre ~58 MB). Abgelaufene Einträge werden aktiv freigegeben.
+  const HOURLY_RANGE_SHARE_MAX_CHUNKS = 14;
   function loadHourlyEnergy(startIso, endIso, kind = HOURLY_KINDS.energy) {
     const key = `${kind.prefix}|${startIso}|${endIso}`;
     const now = Date.now();
+    for (const [k, v] of hourlyRangeMemo) if (now - v.at >= HOURLY_LIVE_TTL_MS) hourlyRangeMemo.delete(k);
     const hit = hourlyRangeMemo.get(key);
-    if (hit && now - hit.at < HOURLY_LIVE_TTL_MS) return hit.promise;
+    if (hit) return hit.promise;
     const promise = assembleHourlyEnergy(startIso, endIso, kind);
-    hourlyRangeMemo.delete(key);
+    if (hourlyChunks(startIso, endIso).length > HOURLY_RANGE_SHARE_MAX_CHUNKS) return promise;
     hourlyRangeMemo.set(key, { at: now, promise });
-    while (hourlyRangeMemo.size > 3) hourlyRangeMemo.delete(hourlyRangeMemo.keys().next().value);
+    while (hourlyRangeMemo.size > 2) hourlyRangeMemo.delete(hourlyRangeMemo.keys().next().value);
+    const timer = setTimeout(() => { if (hourlyRangeMemo.get(key)?.promise === promise) hourlyRangeMemo.delete(key); }, HOURLY_LIVE_TTL_MS);
+    timer.unref?.();
     promise.catch(() => { if (hourlyRangeMemo.get(key)?.promise === promise) hourlyRangeMemo.delete(key); });
     return promise;
   }
 
   async function assembleHourlyEnergy(startIso, endIso, kind) {
-    const chunks = hourlyChunks(startIso, endIso);
     const nowParts = berlinParts(new Date());
     const currentMonthStart = berlinMidnightUtcMs(nowParts.year, nowParts.month, 1);
+    // Monate nach dem laufenden haben keine Daten — nicht abfragen (Codex 8ea9424a P2).
+    const nextMonthStart = berlinMidnightUtcMs(nowParts.year, nowParts.month + 1, 1);
+    const chunks = hourlyChunks(startIso, endIso).filter((c) => c.startMs < nextMonthStart);
     let done = 0;
     while (done < chunks.length && chunks[done].fullMonth && chunks[done].endMs <= currentMonthStart) done += 1;
     let fps = null;
     let cacheEntries = null;
-    if (done > 0 && typeof telemetryStore?.historySectionFingerprints === 'function') {
+    if (done > 0 && kind.fingerprints) {
       try {
         const boundaries = [...chunks.slice(0, done).map((c) => new Date(c.startMs).toISOString()), new Date(chunks[done - 1].endMs).toISOString()];
-        fps = await telemetryStore.historySectionFingerprints({ boundaries, sourceKinds: ['vrm_import', 'local_live'] });
+        fps = await kind.fingerprints({ boundaries });
         if (typeof telemetryStore.getHistoryCacheEntries === 'function') {
           cacheEntries = await telemetryStore.getHistoryCacheEntries(`${kind.prefix}|v${HOURLY_CACHE_VERSION}|`);
         }
@@ -599,12 +673,15 @@ export function createHistoryVizAggregator(ctx) {
         cacheEntries = null;
       }
     }
-    const parts = await Promise.all(chunks.map((chunk, i) => {
+    // Monat für Monat NACHEINANDER (Codex 8ea9424a P1): parallel belegten die Monatsabfragen alle
+    // Verbindungen des Pools (3–5), weitere Abfragen liefen nach 5 s in den Zeitablauf.
+    const parts = [];
+    for (let i = 0; i < chunks.length; i += 1) {
       const fpEntry = fps && i < done ? fps[i] : null;
-      if (fpEntry && fpEntry.slotRows === 0) return null; // leerer Monat (z. B. „Alle“ ab 2015)
-      const fp = fpEntry ? `v${HOURLY_CACHE_VERSION}|${fpEntry.fp}` : null;
-      return loadHourlyChunk(chunk, fp, cacheEntries, kind);
-    }));
+      if (fpEntry && fpEntry.slotRows === 0 && kind.skipEmpty) { parts.push(null); continue; } // leerer Monat (z. B. „Alle“ ab 2015)
+      const fp = fpEntry && fpEntry.slotRows > 0 ? `v${HOURLY_CACHE_VERSION}|${fpEntry.fp}` : null;
+      parts.push(await loadHourlyChunk(chunks[i], fp, cacheEntries, kind));
+    }
     const bySeries = new Map();
     chunks.forEach((chunk, i) => {
       const series = parts[i];
