@@ -515,18 +515,43 @@ export function createHistoryVizAggregator(ctx) {
     return series;
   }
 
-  async function loadHourlyChunk(chunk, fp, cacheEntries) {
-    const memoKey = `${chunk.startMs}|${chunk.endMs}`;
+  // Ladestand (Mittel je Stunde) für die Ladestand-Kurven im Jahr — aus den
+  // Messwert-Stufen wie Woche/Monat (queryBucketedSeries), je Monat abgelegt.
+  async function querySocHourlyChunk(startMs, endMs) {
+    const rows = await telemetryStore.queryBucketedSeries({
+      seriesKeys: ['battery_soc_pct'],
+      start: new Date(startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      bucketInterval: '1 hour',
+    });
+    const idx = [];
+    const val = [];
+    for (const r of rows || []) {
+      if (r.key !== 'battery_soc_pct') continue;
+      const v = Number(r.value_avg == null ? r.value : r.value_avg);
+      if (!Number.isFinite(v)) continue;
+      idx.push(Math.round((Date.parse(r.ts) - startMs) / 3_600_000));
+      val.push(v);
+    }
+    return idx.length ? { battery_soc_pct: [idx, val] } : {};
+  }
+  const HOURLY_KINDS = {
+    energy: { prefix: 'viz-hourly', query: (a, b) => queryHourlyChunk(a, b) },
+    soc: { prefix: 'viz-soc-hourly', query: (a, b) => querySocHourlyChunk(a, b) },
+  };
+
+  async function loadHourlyChunk(chunk, fp, cacheEntries, kind = HOURLY_KINDS.energy) {
+    const memoKey = `${kind.prefix}|${chunk.startMs}|${chunk.endMs}`;
     const now = Date.now();
     const hit = hourlyMemo.get(memoKey);
     if (hit && (fp ? hit.fp === fp : now - hit.at < HOURLY_LIVE_TTL_MS)) return hit.promise;
-    const cacheKey = `viz-hourly|v${HOURLY_CACHE_VERSION}|${new Date(chunk.startMs).toISOString()}`;
+    const cacheKey = `${kind.prefix}|v${HOURLY_CACHE_VERSION}|${new Date(chunk.startMs).toISOString()}`;
     const promise = (async () => {
       const stored = fp && cacheEntries ? cacheEntries.get(cacheKey) : null;
       if (stored && stored.fingerprint === fp) {
         try { return JSON.parse(gunzipSync(stored.payload).toString('utf8')); } catch { /* neu rechnen */ }
       }
-      const series = await queryHourlyChunk(chunk.startMs, chunk.endMs);
+      const series = await kind.query(chunk.startMs, chunk.endMs);
       if (fp && typeof telemetryStore?.putHistoryCacheEntry === 'function') {
         try {
           await telemetryStore.putHistoryCacheEntry(cacheKey, fp, gzipSync(Buffer.from(JSON.stringify(series), 'utf8')));
@@ -541,20 +566,20 @@ export function createHistoryVizAggregator(ctx) {
     return promise;
   }
 
-  function loadHourlyEnergy(startIso, endIso) {
-    const key = `${startIso}|${endIso}`;
+  function loadHourlyEnergy(startIso, endIso, kind = HOURLY_KINDS.energy) {
+    const key = `${kind.prefix}|${startIso}|${endIso}`;
     const now = Date.now();
     const hit = hourlyRangeMemo.get(key);
     if (hit && now - hit.at < HOURLY_LIVE_TTL_MS) return hit.promise;
-    const promise = assembleHourlyEnergy(startIso, endIso);
+    const promise = assembleHourlyEnergy(startIso, endIso, kind);
     hourlyRangeMemo.delete(key);
     hourlyRangeMemo.set(key, { at: now, promise });
-    while (hourlyRangeMemo.size > 2) hourlyRangeMemo.delete(hourlyRangeMemo.keys().next().value);
+    while (hourlyRangeMemo.size > 3) hourlyRangeMemo.delete(hourlyRangeMemo.keys().next().value);
     promise.catch(() => { if (hourlyRangeMemo.get(key)?.promise === promise) hourlyRangeMemo.delete(key); });
     return promise;
   }
 
-  async function assembleHourlyEnergy(startIso, endIso) {
+  async function assembleHourlyEnergy(startIso, endIso, kind) {
     const chunks = hourlyChunks(startIso, endIso);
     const nowParts = berlinParts(new Date());
     const currentMonthStart = berlinMidnightUtcMs(nowParts.year, nowParts.month, 1);
@@ -567,7 +592,7 @@ export function createHistoryVizAggregator(ctx) {
         const boundaries = [...chunks.slice(0, done).map((c) => new Date(c.startMs).toISOString()), new Date(chunks[done - 1].endMs).toISOString()];
         fps = await telemetryStore.historySectionFingerprints({ boundaries, sourceKinds: ['vrm_import', 'local_live'] });
         if (typeof telemetryStore.getHistoryCacheEntries === 'function') {
-          cacheEntries = await telemetryStore.getHistoryCacheEntries(`viz-hourly|v${HOURLY_CACHE_VERSION}|`);
+          cacheEntries = await telemetryStore.getHistoryCacheEntries(`${kind.prefix}|v${HOURLY_CACHE_VERSION}|`);
         }
       } catch {
         fps = null;
@@ -578,7 +603,7 @@ export function createHistoryVizAggregator(ctx) {
       const fpEntry = fps && i < done ? fps[i] : null;
       if (fpEntry && fpEntry.slotRows === 0) return null; // leerer Monat (z. B. „Alle“ ab 2015)
       const fp = fpEntry ? `v${HOURLY_CACHE_VERSION}|${fpEntry.fp}` : null;
-      return loadHourlyChunk(chunk, fp, cacheEntries);
+      return loadHourlyChunk(chunk, fp, cacheEntries, kind);
     }));
     const bySeries = new Map();
     chunks.forEach((chunk, i) => {
@@ -2141,11 +2166,28 @@ export function createHistoryVizAggregator(ctx) {
       // JS by date. battery_soc_pct is a percentage series, so it is fetched as
       // the per-bucket MEAN (meanSeries) — an energy integral is meaningless
       // for a ratio. SQL-side time_bucket caps the row count (RC-1).
-      const rows = await fetchBucketed({
-        seriesKeys: ['battery_soc_pct'],
-        start, end, view,
-        meanSeries: ['battery_soc_pct'],
-      });
+      // Jahr (05.12.2026): vorher Tageswerte (bucketIntervalForView) nach Stunde
+      // einsortiert → nur 0 Uhr belegt, 23 Stunden 0 %; dazu 22 s je Öffnen.
+      // Jetzt Stundenmittel je Berliner Monat aus der Ablage.
+      let rows;
+      if (view === 'year' && typeof telemetryStore?.queryBucketedSeries === 'function') {
+        const bySeries = await loadHourlyEnergy(berlinDayStartIso(start), berlinDayStartIso(end), HOURLY_KINDS.soc);
+        const e = bySeries.get('battery_soc_pct') || { ts: [], kwh: [] };
+        rows = e.ts.map((t, i) => ({ key: 'battery_soc_pct', ts: new Date(t).toISOString(), value: e.kwh[i] }));
+      } else {
+        // Berliner Tagesgrenzen, damit Woche/Monat genau ihre Tage zeigen.
+        rows = await fetchBucketed({
+          seriesKeys: ['battery_soc_pct'],
+          start: berlinDayStartIso(start), end: berlinDayStartIso(end), view,
+          meanSeries: ['battery_soc_pct'],
+          intervalOverride: '1 hour',
+        });
+      }
+      // Stunde und Tag nach BERLINER Zeit (vorher UTC: Kurven 1–2 h verschoben).
+      const berlinHourDay = (ts) => {
+        const b = berlinParts(new Date(ts));
+        return { h: b.hour, day: new Date(Date.UTC(b.year, b.month - 1, b.day)) };
+      };
       // todayDate: the anchor `date` (the day the user is "viewing now").
       const todayDate = date;
       let series;
@@ -2159,10 +2201,9 @@ export function createHistoryVizAggregator(ctx) {
           if (r.key !== 'battery_soc_pct') continue;
           const v = Number(r.value);
           if (!Number.isFinite(v)) continue;
-          const d = new Date(r.ts);
-          const { year, week } = isoWeek(d);
+          const { h, day } = berlinHourDay(r.ts);
+          const { year, week } = isoWeek(day);
           const isoKey = `${year}-W${String(week).padStart(2, '0')}`;
-          const h = d.getUTCHours();
           if (!byWeek.has(isoKey)) {
             byWeek.set(isoKey, { week, sums: new Array(24).fill(0), counts: new Array(24).fill(0) });
           }
@@ -2187,9 +2228,8 @@ export function createHistoryVizAggregator(ctx) {
           if (r.key !== 'battery_soc_pct') continue;
           const v = Number(r.value);
           if (!Number.isFinite(v)) continue;
-          const d = new Date(r.ts);
-          const dateKey = d.toISOString().slice(0, 10);
-          const h = d.getUTCHours();
+          const { h, day } = berlinHourDay(r.ts);
+          const dateKey = day.toISOString().slice(0, 10);
           if (!byDate.has(dateKey)) {
             byDate.set(dateKey, { sums: new Array(24).fill(0), counts: new Array(24).fill(0) });
           }

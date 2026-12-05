@@ -111,3 +111,31 @@ test('Alle: Monate ohne Daten (ab 2015) werden nicht abgefragt', async () => {
   assert.deepEqual(env.hourlyQueries.filter((d) => d < '2025-01-01'), [], 'leere Jahre ohne Abruf');
   assert.ok(env.hourlyQueries.includes('2025-03-31') && env.hourlyQueries.includes('2025-04-30'));
 });
+
+// Ladestand-Kurven (Jahr): vorher Tageswerte nach Stunde einsortiert → nur 0 Uhr belegt, 23 Stunden 0 %
+// (.60 05.12.2026: alle 37 Wochen so), Stunden in UTC statt Berliner Zeit, 22 s je Öffnen.
+test('Ladestand-Kurven Jahr: alle 24 Berliner Stunden, Monate aus der Ablage', async () => {
+  const env = makeEnv(makeFixture('2024-12-31T23:00:00Z', '2025-12-31T23:00:00Z'));
+  const socCalls = [];
+  env.telemetryStore.queryBucketedSeries = async ({ seriesKeys, start, end, bucketInterval }) => {
+    socCalls.push(start.slice(0, 10));
+    assert.equal(bucketInterval, '1 hour');
+    const out = [];
+    for (let t = Date.parse(start); t < Date.parse(end); t += 3_600_000) {
+      const berlinHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)));
+      out.push({ key: seriesKeys[0], ts: new Date(t).toISOString(), value: 0, value_avg: 10 + berlinHour });
+    }
+    return out;
+  };
+  const res = await env.agg().getSpaghetti({ view: 'year', date: '2025-06-01' });
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200));
+  const kw = res.body.series.find((s) => s.label === 'KW 3'); // Januar, MEZ
+  assert.deepEqual(kw.points.map((p) => p.soc), Array.from({ length: 24 }, (_, h) => 10 + h), 'Stunde h zeigt den Wert der Berliner Stunde h');
+  const summer = res.body.series.find((s) => s.label === 'KW 27'); // Juli, MESZ
+  assert.deepEqual(summer.points.map((p) => p.soc), Array.from({ length: 24 }, (_, h) => 10 + h));
+  assert.equal(socCalls.length, 12);
+  socCalls.length = 0;
+  const warm = await env.agg().getSpaghetti({ view: 'year', date: '2025-06-01' });
+  assert.deepEqual(socCalls, [], 'warm aus der Ablage');
+  assert.deepEqual(JSON.parse(JSON.stringify(warm.body.series)), JSON.parse(JSON.stringify(res.body.series)));
+});
