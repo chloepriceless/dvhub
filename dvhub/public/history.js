@@ -3553,16 +3553,48 @@ async function loadPeakBillingCard() {
   }
 }
 
+// Netz → Akku → Haus im gewählten Zeitraum (Christin 05.12.2026): Summe der Tageszeilen „Akku→Haus aus
+// Netzstrom“ plus des laufenden Tags. Beginnt der Zeitraum vor der ersten Tageszeile, ist die Summe
+// unvollständig → sinceDate für den Hinweis „seit …“. Ohne Daten im Zeitraum: null (Zeile ausblenden).
+function gridShareHomeInRange(range, protocol, today) {
+  const start = range?.startDate;
+  const end = range?.endDateExclusive;
+  if (!start || !end) return null;
+  const days = (Array.isArray(protocol) ? protocol : []).filter((e) => e?.event === 'day' && typeof e.date === 'string');
+  const firstDate = days.reduce((min, e) => (min == null || e.date < min ? e.date : min), today?.date || null);
+  if (!firstDate) return null;
+  let kwh = 0;
+  let any = false;
+  for (const e of days) {
+    if (e.date >= start && e.date < end && Number.isFinite(Number(e.batteryToHomeFromGridKwh))) { kwh += Number(e.batteryToHomeFromGridKwh); any = true; }
+  }
+  if (today?.date && today.date >= start && today.date < end && !days.some((e) => e.date === today.date)
+    && Number.isFinite(Number(today.batteryToHomeFromGridKwh))) { kwh += Number(today.batteryToHomeFromGridKwh); any = true; }
+  if (!any) return null;
+  return { kwh: round2(kwh), sinceDate: start < firstDate ? firstDate : null };
+}
+
+function renderConsBatteryGrid(result) {
+  setHidden('historyKpiConsBatteryGridRow', !result);
+  if (!result) return;
+  setText('historyKpiConsBatteryGrid', fmtKwh(result.kwh));
+  const since = result.sinceDate ? ` (seit ${result.sinceDate.slice(8, 10)}.${result.sinceDate.slice(5, 7)}.${result.sinceDate.slice(0, 4)})` : '';
+  setText('historyKpiConsBatteryGridLabel', `davon Netzstrom${since}`);
+}
+
 async function loadGridShareCard() {
   const card = byId('historyGridShareCard');
   if (!card) return;
   const generation = ++gridShareGeneration;
   const date = byId('historyDate')?.value || currentDateValue();
   try {
-    const r = await apiFetch('/api/battery/grid-share?limit=400');
+    // Mehr Zeilen als die Tabelle zeigt: die Summe „davon Netzstrom“ braucht die Tageszeilen des ganzen
+    // Zeitraums (Jahr ≈ 365 Tageszeilen + Sperr-Ereignisse; Obergrenze des Dienstes 5 000).
+    const r = await apiFetch('/api/battery/grid-share?limit=1500');
     const data = r.ok ? await r.json() : null;
     if (generation !== gridShareGeneration) return;
     const protocol = Array.isArray(data?.protocol) ? data.protocol : [];
+    renderConsBatteryGrid(data?.ok ? gridShareHomeInRange(historyState.lastSummary?.range, protocol, data.today) : null);
     if (!data?.ok || !(data.gridChargeEnabled || Number(data.gridKwh) > 0 || protocol.length)) {
       card.hidden = true;
       return;
@@ -3596,7 +3628,7 @@ async function loadGridShareCard() {
     }
     await renderGridShareChart(date, generation);
   } catch (_) {
-    if (generation === gridShareGeneration) card.hidden = true;
+    if (generation === gridShareGeneration) { card.hidden = true; renderConsBatteryGrid(null); }
   }
 }
 async function renderGridShareChart(date, generation) {
@@ -3811,6 +3843,8 @@ const historyHelpers = {
   tariffValidFromText,
   renderTariffScatter,
   applyGridShareDetailsDefault, // Netzstrom im Akku: Protokoll auf/zu je Ansicht (testbar)
+  gridShareHomeInRange,         // Netz → Akku → Haus im Zeitraum (testbar)
+  renderConsBatteryGrid,
   historyState
 };
 

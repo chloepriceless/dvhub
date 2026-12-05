@@ -105,6 +105,9 @@ function loadHistoryPageHelpers() {
     'historyKpiImportBattery',
     'historyKpiImportLoss',
     'historyKpiConsGrid',
+    'historyKpiConsBatteryGridRow',
+    'historyKpiConsBatteryGrid',
+    'historyKpiConsBatteryGridLabel',
     'historyKpiExport',
     'historyKpiVbh',
     'historyKpiGrossReturn',
@@ -1104,4 +1107,37 @@ test('Netzbezug aufgeschlüsselt: Hauslast + Akku + Eigenverbrauch/Verluste = Ne
 
   helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {}, kpis: { importKwh: 10 } });
   assert.equal(elements.get('historyKpiImportHome').textContent, '-', 'ohne Anteile keine Aufschlüsselung');
+});
+
+// Christin 05.12.2026: Netz → Akku → Haus steckt in „davon aus Akku“; die Zeile „davon Netzstrom“ zeigt den Teil
+// aus dem Netzstrom-Protokoll. Aufzeichnung erst seit 02.11.2026 → Hinweis „seit …“, wenn der Zeitraum früher beginnt.
+test('Verbrauch → davon aus Akku → davon Netzstrom: Summe im Zeitraum, Hinweis „seit“', () => {
+  const html = readPublic('history.html');
+  const bat = html.indexOf('id="historyKpiConsBattery"');
+  const row = html.indexOf('id="historyKpiConsBatteryGridRow"');
+  assert.ok(bat > 0 && row > bat && row < html.indexOf('id="historyKpiConsGrid"'), 'Zeile unter „davon aus Akku“');
+  const { helpers, elements } = loadHistoryPageHelpers();
+  const protocol = [
+    { event: 'lock_on', ts: '2026-11-02T00:25:29Z' },
+    { event: 'day', date: '2026-11-02', batteryToHomeFromGridKwh: 4.5 },
+    { event: 'day', date: '2026-11-30', batteryToHomeFromGridKwh: 2.25 },
+    { event: 'day', date: '2026-12-01', batteryToHomeFromGridKwh: 1 },
+    { event: 'day', date: '2026-12-04', batteryToHomeFromGridKwh: 3 },
+  ];
+  const today = { date: '2026-12-05', batteryToHomeFromGridKwh: 0.5 };
+  const plain = (v) => JSON.parse(JSON.stringify(v)); // Objekte aus dem Seiten-Kontext
+  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-01-01', endDateExclusive: '2027-01-01' }, protocol, today)), { kwh: 11.25, sinceDate: '2026-11-02' });
+  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-12-01', endDateExclusive: '2027-01-01' }, protocol, today)), { kwh: 4.5, sinceDate: null });
+  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-11-01', endDateExclusive: '2026-12-01' }, protocol, today)), { kwh: 6.75, sinceDate: '2026-11-02' });
+  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-06-01', endDateExclusive: '2026-07-01' }, protocol, today), null, 'vor der Aufzeichnung: keine Zeile');
+  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-01-01', endDateExclusive: '2027-01-01' }, [], null), null);
+
+  helpers.renderConsBatteryGrid({ kwh: 11.25, sinceDate: '2026-11-02' });
+  assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, false);
+  assert.match(elements.get('historyKpiConsBatteryGrid').textContent, /11,25/);
+  assert.equal(elements.get('historyKpiConsBatteryGridLabel').textContent, 'davon Netzstrom (seit 02.11.2026)');
+  helpers.renderConsBatteryGrid({ kwh: 4.5, sinceDate: null });
+  assert.equal(elements.get('historyKpiConsBatteryGridLabel').textContent, 'davon Netzstrom');
+  helpers.renderConsBatteryGrid(null);
+  assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, true);
 });
