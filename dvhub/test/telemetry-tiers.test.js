@@ -232,7 +232,10 @@ test('getSeriesBoundaryValues: spätere Stufen-Werte nach dem letzten Rohwert ge
         seen.push(p);
         return { rows: [{ v: Date.parse(p[1]) > Date.parse('2026-11-01T12:00:00Z') ? 80 : 50, b: '2026-11-01T23:45:00Z' }] };
       }
-      return { rows: [{ start_value: 20, start_ts: '2026-11-01T00:00:05Z', end_value: 50, end_ts: '2026-11-01T12:00:00Z' }] };
+      // Rohwerte: Anfang und Ende getrennt (05.12.)
+      return /ORDER BY ts_utc ASC/.test(sql)
+        ? { rows: [{ value_num: 20, ts_utc: '2026-11-01T00:00:05Z' }] }
+        : { rows: [{ value_num: 50, ts_utc: '2026-11-01T12:00:00Z' }] };
     },
   };
   const out = await createTelemetryStorePg(pool).getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start, end });
@@ -362,4 +365,31 @@ test('Stufen-Kompression: je Block statement_timeout und lock_timeout, eigenes Z
   assert.ok(sqls.slice(0, first).some((s) => /SET LOCAL lock_timeout/.test(s)), 'lock_timeout');
   // Budget 60 s: nach zwei Blöcken à 40 s ist Schluss.
   assert.equal(r.compressed, 2);
+});
+
+// 05.12. (.60: Jahres-Zusammenfassung 6–10 s): Anfangswert vergangener Fenster gemerkt, Stufen-Suche mit
+// abschnittsfähiger Obergrenze; ein Schreibvorgang VOR dem gefundenen Wert verwirft ihn.
+test('getSeriesBoundaryValues: Anfangswert gemerkt, Stufen-Suche mit bucket_ts < Ende, Schreiben davor verwirft', async () => {
+  const start = '2026-01-01T00:00:00.000Z'; const end = '2027-01-01T00:00:00.000Z';
+  const sqls = [];
+  const pool = {
+    async query(sql) {
+      sqls.push(sql);
+      if (/timeseries_samples_1m|timeseries_samples_15m/.test(sql)) return { rows: [] };
+      if (/ORDER BY ts_utc ASC/.test(sql)) return { rows: [{ value_num: 22, ts_utc: '2026-03-26T00:00:00Z' }] };
+      if (/ORDER BY ts_utc DESC/.test(sql)) return { rows: [{ value_num: 60, ts_utc: new Date(Date.now() - 30_000).toISOString() }] };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const store = createTelemetryStorePg(pool);
+  const a = await store.getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start, end });
+  assert.equal(a.startValue, 22);
+  const tierAsc = sqls.find((q) => /timeseries_samples_1m/.test(q) && /ASC/.test(q));
+  assert.match(tierAsc, /bucket_ts >= \$2 AND bucket_ts < \$3/);
+  const n = sqls.filter((q) => /ORDER BY ts_utc ASC|ORDER BY bucket_ts ASC/.test(q)).length;
+  await store.getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start, end });
+  assert.equal(sqls.filter((q) => /ORDER BY ts_utc ASC|ORDER BY bucket_ts ASC/.test(q)).length, n, 'Anfang aus dem Merkspeicher');
+  store.noteHistoryRangeChanged('2026-02-01T00:00:00Z');
+  await store.getSeriesBoundaryValues({ seriesKey: 'battery_soc_pct', start, end });
+  assert.ok(sqls.filter((q) => /ORDER BY ts_utc ASC|ORDER BY bucket_ts ASC/.test(q)).length > n, 'nach Schreiben davor neu gesucht');
 });

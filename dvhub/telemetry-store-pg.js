@@ -1267,6 +1267,11 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   const fingerprintMemo = new Map(); // key -> { at, value }
   let fingerprintMemoEndMs = 0;      // spätestes Ende aller gemerkten Zeiträume
   function noteHistoryWrite(rows) {
+    if (boundaryStartMemo.size > 0) {
+      let earliest = Infinity;
+      for (const row of rows) { const t = new Date(row.ts).getTime(); if (t < earliest) earliest = t; }
+      for (const [k, v] of boundaryStartMemo) if (earliest < v.foundMs) boundaryStartMemo.delete(k);
+    }
     if (fingerprintMemo.size === 0) return;
     for (const row of rows) {
       const t = new Date(row.ts).getTime();
@@ -2056,60 +2061,87 @@ export function createTelemetryStorePg(pool, { rawRetentionDays = 45 } = {}) {
   // Datenstufen (23.11.2026): Liegt die erste Rohzeile mehr als eine Minute
   // nach start (Rohwerte gelöscht) bzw. fehlt die letzte, kommen Start- und
   // Endwert aus den 1-min-/15-min-Werten (erster bzw. letzter Wert des Eimers).
+  // Anfangswert vergangener Fenster merken (05.12.): die Suche nach dem ersten Ladestand eines Jahres
+  // läuft über alle (leeren) Monate davor und kostete auf der A7S je Jahresansicht 2–5 s. Verworfen,
+  // sobald etwas VOR dem gefundenen Wert geschrieben wird (noteHistoryWrite), sonst nach 10 min.
+  const BOUNDARY_START_MEMO_TTL_MS = 10 * 60_000;
+  const boundaryStartMemo = new Map(); // key -> { at, value, foundMs }
+  const tierEdgeSql = (dir) => {
+    const col = dir === 'ASC' ? 'value_first' : 'value_last';
+    // bucket_ts < $3 zusätzlich: nur so schließt TimescaleDB die Abschnitte nach dem Fensterende aus
+    // (die Bedingung mit „+ interval“ allein kann es nicht).
+    return `
+      SELECT v, b FROM (
+        (SELECT ${col} AS v, bucket_ts AS b FROM ${TIER_1M_TABLE}
+          WHERE series_key = $1 AND bucket_ts >= $2 AND bucket_ts < $3 AND bucket_ts + interval '60 seconds' <= $3
+            AND ${col} IS NOT NULL
+          ORDER BY bucket_ts ${dir} LIMIT 1)
+        UNION ALL
+        (SELECT ${col}, bucket_ts FROM ${TIER_15M_TABLE}
+          WHERE series_key = $1 AND bucket_ts >= $2 AND bucket_ts < $3 AND bucket_ts + interval '900 seconds' <= $3
+            AND ${col} IS NOT NULL
+          ORDER BY bucket_ts ${dir} LIMIT 1)
+      ) x ORDER BY b ${dir} LIMIT 1`;
+  };
+  async function tierEdgeValue(dir, seriesKey, fromIso, untilIso) {
+    if (Date.now() < tiersMissingUntil) return null;
+    try {
+      const t = (await pool.query(tierEdgeSql(dir), [seriesKey, fromIso, untilIso])).rows?.[0];
+      return t && t.v != null ? { value: Number(t.v), ms: tsMsOf(t.b) } : null;
+    } catch (e) {
+      if (e?.code === '42P01') tiersMissingUntil = Date.now() + TIERS_MISSING_RETRY_MS;
+      return null;
+    }
+  }
+
+  async function boundaryStart(seriesKey, startIso, endIso) {
+    const key = `${seriesKey}|${startIso}|${endIso}`;
+    const hit = boundaryStartMemo.get(key);
+    if (hit && Date.now() - hit.at < BOUNDARY_START_MEMO_TTL_MS) return hit.value;
+    const { rows } = await pool.query(`SELECT value_num, ts_utc FROM timeseries_samples
+       WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc ASC LIMIT 1`, [seriesKey, startIso, endIso]);
+    const r = rows[0];
+    const startMs = tsMsOf(startIso);
+    const endMs = tsMsOf(endIso);
+    const firstRaw = r?.ts_utc == null ? null : tsMsOf(r.ts_utc);
+    let value = r?.value_num == null ? null : Number(r.value_num);
+    let foundMs = firstRaw;
+    if (firstRaw == null || firstRaw - startMs >= 60_000) {
+      const until = firstRaw == null ? endMs : firstRaw;
+      const t = await tierEdgeValue('ASC', seriesKey, startIso, new Date(until).toISOString());
+      if (t) { value = t.value; foundMs = t.ms; }
+    }
+    // Nur einen Wert merken, der mindestens eine Stunde zurückliegt (live kann noch ein früherer kommen).
+    if (value != null && foundMs != null && foundMs < Date.now() - 3600_000) {
+      if (boundaryStartMemo.size >= 32) boundaryStartMemo.clear();
+      boundaryStartMemo.set(key, { at: Date.now(), value, foundMs });
+    }
+    return value;
+  }
+
   async function getSeriesBoundaryValues({ seriesKey, start, end }) {
-    const { rows } = await pool.query(`
-      SELECT s.value_num AS start_value, s.ts_utc AS start_ts, e.value_num AS end_value, e.ts_utc AS end_ts
-      FROM (SELECT 1) one
-      LEFT JOIN LATERAL (SELECT value_num, ts_utc FROM timeseries_samples
-           WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3
-           ORDER BY ts_utc ASC LIMIT 1) s ON true
-      LEFT JOIN LATERAL (SELECT value_num, ts_utc FROM timeseries_samples
-           WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3
-           ORDER BY ts_utc DESC LIMIT 1) e ON true
-    `, [seriesKey, isoTimestamp(start), isoTimestamp(end)]);
-    const r = rows[0] || {};
-    const out = {
-      startValue: r.start_value == null ? null : Number(r.start_value),
-      endValue: r.end_value == null ? null : Number(r.end_value),
-    };
-    const startMs = tsMsOf(isoTimestamp(start));
-    const endMs = tsMsOf(isoTimestamp(end));
-    const firstRaw = r.start_ts == null ? null : tsMsOf(r.start_ts);
-    const lastRaw = r.end_ts == null ? null : tsMsOf(r.end_ts);
-    const needStart = firstRaw == null || firstRaw - startMs >= 60_000;
+    const startIso = isoTimestamp(start);
+    const endIso = isoTimestamp(end);
+    const [startValue, endRow] = await Promise.all([
+      boundaryStart(seriesKey, startIso, endIso),
+      pool.query(`SELECT value_num, ts_utc FROM timeseries_samples
+         WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc DESC LIMIT 1`, [seriesKey, startIso, endIso])
+        .then((res) => res.rows?.[0] || null),
+    ]);
+    const out = { startValue, endValue: endRow?.value_num == null ? null : Number(endRow.value_num) };
+    const endMs = tsMsOf(endIso);
+    const lastRaw = endRow?.ts_utc == null ? null : tsMsOf(endRow.ts_utc);
     // Endwert: auch mit Rohwert nachsehen, ob die Stufen SPÄTERE Werte haben
     // (verdichtet + gelöscht, dann ein spät nachgeschriebener Rohwert mittendrin,
     // Codex 2fe0149f) — sonst wäre der Endwert der des Nachzüglers.
-    const needEnd = lastRaw == null || endMs - lastRaw >= 60_000;
-    if ((!needStart && !needEnd) || Date.now() < tiersMissingUntil) return out;
-    const tierEdge = (dir, untilIso) => `
-      SELECT v, b FROM (
-        (SELECT ${dir === 'ASC' ? 'value_first' : 'value_last'} AS v, bucket_ts AS b FROM ${TIER_1M_TABLE}
-          WHERE series_key = $1 AND bucket_ts >= $2 AND bucket_ts + interval '60 seconds' <= ${untilIso}
-            AND ${dir === 'ASC' ? 'value_first' : 'value_last'} IS NOT NULL
-          ORDER BY bucket_ts ${dir} LIMIT 1)
-        UNION ALL
-        (SELECT ${dir === 'ASC' ? 'value_first' : 'value_last'}, bucket_ts FROM ${TIER_15M_TABLE}
-          WHERE series_key = $1 AND bucket_ts >= $2 AND bucket_ts + interval '900 seconds' <= ${untilIso}
-            AND ${dir === 'ASC' ? 'value_first' : 'value_last'} IS NOT NULL
-          ORDER BY bucket_ts ${dir} LIMIT 1)
-      ) x ORDER BY b ${dir} LIMIT 1`;
-    try {
-      if (needStart) {
-        const until = firstRaw == null ? endMs : firstRaw;
-        const t = (await pool.query(tierEdge('ASC', '$3'), [seriesKey, isoTimestamp(start), new Date(until).toISOString()])).rows?.[0];
-        if (t && t.v != null) out.startValue = Number(t.v);
-      }
-      if (needEnd) {
-        const from = lastRaw == null ? isoTimestamp(start) : new Date(lastRaw + 1).toISOString();
-        const t = (await pool.query(tierEdge('DESC', '$3'), [seriesKey, from, isoTimestamp(end)])).rows?.[0];
-        if (t && t.v != null) out.endValue = Number(t.v);
-      }
-    } catch (e) {
-      if (e?.code === '42P01') tiersMissingUntil = Date.now() + TIERS_MISSING_RETRY_MS;
+    if (lastRaw == null || endMs - lastRaw >= 60_000) {
+      const from = lastRaw == null ? startIso : new Date(lastRaw + 1).toISOString();
+      const t = await tierEdgeValue('DESC', seriesKey, from, endIso);
+      if (t) out.endValue = t.value;
     }
     return out;
   }
+
 
   /**
    * getRecentPvPeakW: robuster GEMESSENER PV-Peak (Watt) für die Lizenz-Under-
