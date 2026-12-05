@@ -283,6 +283,7 @@ function buildGridMeterInfo(cfg, payload) {
 // WIE DVhub die Anlage fährt — herstellerneutral aus Config (controlWrite/
 // dvControl) und Runtime abgeleitet:
 //   'sungrow-ems'        — External EMS (Modus 3) / Forced (Modus 2)
+//   'battery-actuator'   — Akku-Aktuator eines weiteren Herstellers (controlWrite.gridSetpointW.emulate, Registry)
 //   'battery-regulation' — Akku-/Work-Mode-Abregelung (Fronius Zero-Feed-in, Deye)
 //   'ess-setpoint'       — Victron/generischer ESS-Netzsollwert
 //   'read-only'          — keine schreibende Steuerung konfiguriert
@@ -293,6 +294,10 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
   const dvc = isObj(cfg.dvControl) ? cfg.dvControl : {};
   const setpointWritable = cw.gridSetpointW?.enabled === true;
   const sungrowEmu = cw.gridSetpointW?.emulate === 'sungrow-ems';
+  const actEmu = cw.gridSetpointW?.enabled === true && typeof cw.gridSetpointW?.emulate === 'string' && !sungrowEmu
+    ? cw.gridSetpointW.emulate : null;
+  const actSt = actEmu && isObj(ctrl.batteryActuators) && isObj(ctrl.batteryActuators[actEmu]) ? ctrl.batteryActuators[actEmu] : null;
+  const actErr = typeof actSt?.error === 'string' ? actSt.error : '';
   const zeroFeedIn = dvc.zeroFeedIn?.enabled === true;
   // Steuermodus an der Config festmachen (Quelle der Wahrheit), nicht am
   // Runtime-ems — sonst bliebe nach einem Profilwechsel ein stehengebliebener
@@ -318,6 +323,13 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
       foreign: ems ? emsErr.includes('foreign_ems_mode') : null,  // fremdes EMS aktiv (Fehlermeldung, nicht .code)
       heartbeatSupported: ems ? (ems.heartbeatSupported ?? null) : null,
       heartbeatTimeoutS: num0(ems?.heartbeatTimeoutS ?? cfg.sungrow?.heartbeatTimeoutS),
+    };
+  } else if (actEmu) {
+    kind = 'battery-actuator';
+    detail = {
+      actuator: actEmu,
+      owns: actSt ? actSt.owns === true : null,             // hält DVhub die Akku-Steuerung am Gerät?
+      foreign: actSt ? actErr.includes('foreign_control') : null,
     };
   } else if (zeroFeedIn || cfg.manufacturer === 'fronius' || cfg.manufacturer === 'deye-lv') {
     kind = 'battery-regulation';
@@ -350,6 +362,7 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
   if (kind === 'read-only' || readOnly) writes = false;
   else if (paused) writes = false;
   else if (kind === 'sungrow-ems') writes = !emsErr;
+  else if (kind === 'battery-actuator') writes = !actErr;
   else if (kind === 'battery-regulation') writes = dvControlEnabled;
   else writes = true;   // ess-setpoint
   return { kind, writes, paused, readOnly, dvControl: dvControlEnabled, detail };

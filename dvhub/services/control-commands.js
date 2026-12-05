@@ -75,6 +75,11 @@ export async function applyManualControlWrite(ctx, opts) {
     if (target === 'gridSetpointW' && ctx.sungrowEms?.revoke) {
       try { await ctx.sungrowEms.revoke('override_cleared'); } catch { /* Rücknahme best effort — Löschen gilt trotzdem */ }
     }
+    // Dasselbe für einen Registry-Aktuator (Rahmen 06.12.2026): er gibt frei, der nächste Eval setzt den Default.
+    const emu = ctx.getCfg?.()?.controlWrite?.[target]?.emulate;
+    if (emu && emu !== 'sungrow-ems' && ctx.batteryActuators?.revoke) {
+      try { await ctx.batteryActuators.revoke(String(emu), 'override_cleared'); } catch { /* best effort */ }
+    }
     ctx.pushLog('control_override_cleared', { target }, actor || undefined);
     return { ok: true, status: 200, cleared: true, target };
   }
@@ -229,6 +234,8 @@ async function setEmergencyStopNow(ctx, opts) {
         ['feedInLimit', () => ctx.feedInLimit?.emergencyStop?.()],
         // Sungrow-EMS: von DVhub gesetzter Zwangsbetrieb einmal zurück in Self-consumption.
         ['batteryEms', () => ctx.sungrowEms?.emergencyStop?.()],
+        // Akku-Aktuatoren weiterer Hersteller (Registry): von DVhub gesetzte Steuerung einmal zurück, Kundenwerte zurück.
+        ['batteryActuators', () => ctx.batteryActuators?.emergencyStop?.()],
       ]) {
         let r;
         try { r = await run(); } catch (e) { r = { ok: false, error: e?.message || String(e) }; }

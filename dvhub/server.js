@@ -1316,6 +1316,9 @@ const DV_SEQ_WRITEDAY_PATH = path.join(DATA_DIR || __dirname, 'dv_seq_writeday.j
 // Sungrow-EMS (T-0422): Merker, dass DVhub den Zwangs-/External-EMS-Betrieb gesetzt hat (übersteht Neustarts).
 const SUNGROW_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_state.json');
 const SUNGROW_SLAVE_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_slave_state.json');
+// Akku-Aktuatoren weiterer Hersteller (services/inverter/battery-actuator-host.js): Besitz und gesicherte Kundenwerte je
+// Aktuator, damit DVhub nach einem Neustart genau sie zurückstellt.
+const batteryActuatorStatePath = (name) => path.join(DATA_DIR || __dirname, `battery_actuator_${String(name).replace(/[^a-z0-9-]/g, '_')}.json`);
 // Lebenszeichen für den unabhängigen Box-Watchdog (Absicherung C4, Dauer-Forced): der Master-Aktuator frischt es
 // auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es. M30: dazu eine Datei in /run
 // (sungrow-forced-guard.js), damit ein voller Datenträger es nicht altern lässt.
@@ -1562,6 +1565,7 @@ const ctx = {
   dvSeqWritedayPath: DV_SEQ_WRITEDAY_PATH,
   sungrowEmsStatePath: SUNGROW_EMS_STATE_PATH,
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
+  batteryActuatorStatePath,
   sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
   resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
   sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
@@ -1771,6 +1775,8 @@ ctx.curtailmentTest = curtailmentTest;
 // Sungrow-EMS (T-0422): Not-Halt nimmt einen von DVhub gesetzten Zwangsbetrieb
 // einmal zurück (services/control-commands.js setEmergencyStop).
 ctx.sungrowEms = scheduler.sungrowEms;
+// Akku-Aktuatoren der Registry: Not-Halt gibt jeden einmal frei (services/control-commands.js), Beenden ebenso.
+ctx.batteryActuators = scheduler.batteryActuators;
 ctx.applyDvFeedInLimit = scheduler.applyDvFeedInLimit;
 // Eine Einspeisegrenze für alle Quellen (DV-Teilvorgabe, EEBUS-LPP): die
 // kleinste gilt, beim Aufheben wird der Wert davor zurückgeschrieben.
@@ -3604,6 +3610,9 @@ async function gracefulShutdown(signal) {
   // 5-s-Timeout (safeAsync) bricht den Shutdown nie ab. Das externe ExecStopPost-Skript ist der Gürtel-und-
   // Hosenträger für einen Prozess, der diesen Pfad nicht mehr durchläuft (Crash/SIGKILL).
   await safeAsync('sungrowEms.release', () => ctx.sungrowEms?.releaseControl?.('shutdown'));
+  // Akku-Aktuatoren weiterer Hersteller: ebenso zurück in den Eigenverbrauch (gesicherte Kundenwerte), solange der
+  // Transport lebt. Nicht alle Hersteller haben einen geräteeigenen Rückfall (GoodWe, AlphaESS).
+  await safeAsync('batteryActuators.release', () => ctx.batteryActuators?.releaseAll?.('shutdown'));
 
   // 2. Parallel async closes — one rejection must NOT block the others.
   //    Order-of-init is preserved only where needed (forecastSnapshots before forecast above).

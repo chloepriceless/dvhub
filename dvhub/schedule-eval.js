@@ -39,6 +39,7 @@ import { capPositiveSetpoint } from './services/import-limit/core.js';
 import { createEosThresholdAssist } from './services/optimizer/eos-threshold-assist.js';
 import { createBuiltinPeakShaving } from './services/peak-shaving/builtin.js';
 import { createSungrowEms, endpointKeyOf, sungrowEmsConf, resolveSecondInverter } from './services/inverter/sungrow.js';
+import { createBatteryActuatorHost } from './services/inverter/battery-actuator-host.js';
 import { deviceMatchesIdentify } from './services/inverter/register-identify.js';
 import { RELEASE_BACKOFF_AFTER, RELEASE_BACKOFF_MS } from './services/release-backoff.js';
 import { c2AllowsRelease, createLegacyGate, INVERTER_GATE_DEVICE, inverterLegacyPolicy, inverterLegacySink, inverterReleaseState, unwrapLegacyWrite } from './services/gate/legacy.js';
@@ -285,6 +286,18 @@ export function createScheduleEvaluator(ctx) {
     },
   });
   const sungrowEms = ctx.sungrowEms || createSungrowEms({ state, getCfg, transport, pushLog, gate: writeGate, statePath: ctx.sungrowEmsStatePath || null, slaveActuator: sungrowSlaveEms, forcedHeartbeatPath: ctx.sungrowForcedHeartbeatPath || null, resolveForcedRunHeartbeatPath: ctx.resolveSungrowForcedRunHeartbeatPath || null, writeDayMirror: ctx.sungrowWriteDayMirror || null, forcedOwner: ctx.sungrowForcedOwner || null, watchdogReleases: ctx.sungrowWatchdogReleases || null, setWarning: ctx.setSystemWarning || null, modbusHealth: ctx.sungrowMasterHealth || null });
+
+  // Akku-Aktuatoren weiterer Hersteller (Rahmen 06.12.2026, services/inverter/battery-actuators.js): ein Profil mit
+  // controlWrite.<ziel>.emulate '<name>' (nicht 'sungrow-ems') fährt den Aktuator aus der Registry — eine Instanz je
+  // Name, Schreibtor am Gerät `battery-<name>`, Takt wie der Sungrow-EMS, Freigabe bei Not-Halt/Abweisung/Beenden.
+  // Ohne solches Profil ruht der Host (kein Aktuator, kein Write).
+  const batteryActuators = ctx.batteryActuatorHost || createBatteryActuatorHost({
+    state, getCfg, transport, gate: writeGate, pushLog,
+    deviceGate: () => deviceWriteGate(getCfg()),
+    statePathFor: typeof ctx.batteryActuatorStatePath === 'function' ? ctx.batteryActuatorStatePath : null,
+  });
+  // Läuft der Sollwert über einen Registry-Aktuator? (emulate gesetzt, aber nicht der eingebaute Sungrow-EMS)
+  const registryEmulate = (conf) => (conf?.emulate != null && conf.emulate !== 'sungrow-ems' ? String(conf.emulate) : null);
 
   // === Schreibtor für die Abregel-Pfade (VCL-Vertrag v6 D.1 #2–#5, H-1 Phase 3, Legacy-Modus) ====================
   // Die Abregel-Sequenzen (runDvControlSequence), die Einspeisegrenze 2706 (applyDvFeedInLimit), die Nulleinspeisung/
@@ -1719,10 +1732,19 @@ export function createScheduleEvaluator(ctx) {
   // hielte das „unchanged“-Kürzel denselben Wert später fest, ohne den Aktuator zu fragen.
   async function applyControlTarget(target, value, source) {
     const seqAtStart = target === 'gridSetpointW' ? sungrowEms.acceptSeq() : null;
+    // Registry-Aktuator (Rahmen 06.12.2026): dieselbe Regel wie beim Sungrow-EMS — lehnt ein Tor den Sollwert ab,
+    // gilt auch der im Aktuator gemerkte nicht mehr; er gibt frei (zurück in den Eigenverbrauch des Herstellers),
+    // außer ein neuerer Sollwert kam inzwischen an.
+    const actName = registryEmulate(getCfg()?.controlWrite?.[target]);
+    const actSeqAtStart = actName ? batteryActuators.acceptSeq(actName) : null;
     const res = await applyControlTargetCore(target, value, source);
     if (target === 'gridSetpointW' && res?.ok === false && res.emsFailure !== true && sungrowEmsConf(getCfg())) {
       const r = await sungrowEms.revoke(res.error || 'rejected', { unlessAcceptedAfter: seqAtStart });
       if (r?.revoked) delete state.schedule.lastWrite.gridSetpointW;
+    }
+    if (actName && res?.ok === false && res.emsFailure !== true && registryEmulate(getCfg()?.controlWrite?.[target]) === actName) {
+      const r = await batteryActuators.revoke(actName, res.error || 'rejected', { unlessAcceptedAfter: actSeqAtStart });
+      if (r?.revoked) delete state.schedule.lastWrite[target];
     }
     return res;
   }
@@ -2333,8 +2355,16 @@ export function createScheduleEvaluator(ctx) {
         // Nachgebildeter Sollwert (Sungrow-EMS, T-0422): alle Tore oben sind
         // durchlaufen; der Aktuator setzt Modus/Befehl/Leistung mit Rücklesen
         // und führt im 5-s-Takt nach (tick).
-        if (conf.emulate !== 'sungrow-ems' || target !== 'gridSetpointW') throw new Error(`unsupported emulate: ${conf.emulate}`);
-        const r = await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator });
+        const actName = registryEmulate(conf);
+        if (actName && !batteryActuators.supports(actName)) throw new Error(`unsupported emulate: ${conf.emulate}`);
+        if (!actName && target !== 'gridSetpointW') throw new Error(`unsupported emulate: ${conf.emulate}`);
+        // Registry-Aktuator: „Akku halten“ (eos_grid_hold) holt nur die Last aus dem Netz, nie Akku-Ladung — wie beim
+        // Sungrow-EMS (NO_GRID_CHARGE_SOURCES) geht das als noGridCharge an den Regler.
+        const r = actName
+          ? await batteryActuators.applySetpoint(actName, target, value, source, {
+            noGridCharge: noGridChargeForActuator || source === 'eos_grid_hold', releaseForFloor: releaseForFloorForActuator,
+          })
+          : await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator });
         if (!r?.ok) {
           emsFailure = r?.blocked !== true;
           // Reiner Kontroll-Lesefehler (nichts geschrieben): der Aktuator hat schon sungrow_ems_read_error
@@ -2348,9 +2378,9 @@ export function createScheduleEvaluator(ctx) {
           // Das Warten kann lange dauern (Notladung, Slave nicht erreichbar); ebenso kein control_write_error je
           // Auswertung. Der Sollwert bleibt (emsFailure).
           emsDeferred = r?.deferred === true;
-          throw new Error(r?.error || 'sungrow_ems_failed');
+          throw new Error(r?.error || (actName ? `${actName}_failed` : 'sungrow_ems_failed'));
         }
-        encoded = { raw: value, scaled: value, writeType: 'sungrow-ems', wordOrder: 'n/a' };
+        encoded = { raw: value, scaled: value, writeType: actName || 'sungrow-ems', wordOrder: 'n/a' };
         words = [value];
         fc = 0;
       } else if (transport.type === 'mqtt') {
@@ -3359,6 +3389,7 @@ export function createScheduleEvaluator(ctx) {
   const ZFI_REASSERT_MS = 300000;     // saveRestore: gleicher Wert höchstens alle 5 min erneut (Flash schonen)
   let zfiInterval = null;
   let sungrowTickInterval = null;
+  let batteryActuatorTickInterval = null;
   let zfiBusy = false;
 
   function zfiState() {
@@ -3935,6 +3966,11 @@ export function createScheduleEvaluator(ctx) {
     sungrowTickInterval = safeInterval('schedule-eval.sungrow-tick',
       () => { sungrowEms.tick().catch(() => {}); },
       SUNGROW_TICK_MS);
+    // Registry-Aktuatoren im selben Takt (Rahmen 06.12.2026): ohne Profil ein No-op, intern regelt jeder höchstens
+    // alle regulateEveryMs; im Not-Halt kein Takt.
+    batteryActuatorTickInterval = safeInterval('schedule-eval.battery-actuator-tick',
+      () => { batteryActuators.tick().catch(() => {}); },
+      SUNGROW_TICK_MS);
   }
 
   function stop() {
@@ -3942,9 +3978,10 @@ export function createScheduleEvaluator(ctx) {
     if (evalTimeout) { clearTimeout(evalTimeout); evalTimeout = null; }
     if (zfiInterval) { clearInterval(zfiInterval); zfiInterval = null; }
     if (sungrowTickInterval) { clearInterval(sungrowTickInterval); sungrowTickInterval = null; }
+    if (batteryActuatorTickInterval) { clearInterval(batteryActuatorTickInterval); batteryActuatorTickInterval = null; }
     // Bewusst KEIN Modbus-Write im Stop-Pfad (Shutdown-Hänger-Historie) — ein
     // aktiver Deckel am Gerät verfällt über WMaxLimPct_RvrtTms von selbst.
   }
 
-  return { evaluateSchedule, applyControlTarget, applyDvVictronControl, applyDvFeedInLimit, zeroFeedInTick, feedInCapTick, start, stop, floorHandoff, sungrowEms };
+  return { evaluateSchedule, applyControlTarget, applyDvVictronControl, applyDvFeedInLimit, zeroFeedInTick, feedInCapTick, start, stop, floorHandoff, sungrowEms, batteryActuators };
 }
