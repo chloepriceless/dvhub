@@ -85,11 +85,14 @@
   grid-template-areas:
     "left pf   right"
     "left wr   right"
+    "left ctrl right"
     "epex epex epex";
   /* M5c (Feld 16.11.): Zeile 2 = 1fr fängt die ÜBERSCHÜSSIGE Höhe der (über beide Zeilen spannenden) Seitenspalten
      auf — sonst verteilt der Browser sie auf Zeile 1 und drückt die WR-Kachel mit ~300 px Lücke unter den
      Energiefluss. Die WR-Kachel bleibt oben (align-self:start), also direkt unter dem Energiefluss. */
-  grid-template-rows:auto 1fr auto;
+  /* 06.12.: Steuerung (ctrl) unter Energiefluss/WR in der Mitte; die Zeile der Steuerung fängt jetzt die
+     überschüssige Höhe auf, Steuerung bleibt oben (align-self:start). */
+  grid-template-rows:auto auto 1fr auto;
   align-items:start;
 }
 .leit-grid > .rail:first-child { grid-area:left; align-self:start; }
@@ -97,13 +100,20 @@
 .leit-grid > .rail:last-of-type { grid-area:right; align-self:start; }
 .leit-grid > .leit-wr { grid-area:wr; align-self:start; margin:0; }
 .leit-grid > .leit-epex { grid-area:epex; margin-top:0; align-self:start; }
+.leit-grid > .leit-ctrl { grid-area:ctrl; align-self:start; margin:0; }
+.leit-ctrl .ctrl-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--gap-3); align-items:start; }
+.leit-ctrl .ctrl-col { display:flex; flex-direction:column; gap:6px; min-width:0; }
+/* Einfach-Modus: rechts steht nur noch der Not-Halt — eine Spalte genügt. */
+html.leit-simple .leit-ctrl .ctrl-cols { grid-template-columns:1fr; }
+html.leit-simple .leit-ctrl .ctrl-col:last-child { display:none; }
 /* Energiefluss: feste Höhe (≈ Bildschirmhöhe − Kopf). Darf NICHT mit den Spalten
    wachsen; so bleibt der Chart darunter im sichtbaren Bereich (Ziel ≤ ~1000 px). */
 .leit-grid > .pf-shell { height:clamp(560px, 72vh, 780px); }
 .leit-grid > .pf-shell .dvhub-powerflow { height:100%; }
 @media (max-width:1280px) {
   .leit-grid { grid-template-columns:1fr; grid-template-areas:none; grid-template-rows:none; align-items:stretch; }
-  .leit-grid > .rail:first-child, .leit-grid > .pf-shell, .leit-grid > .rail:last-of-type, .leit-grid > .leit-wr, .leit-grid > .leit-epex { grid-area:auto; }
+  .leit-grid > .rail:first-child, .leit-grid > .pf-shell, .leit-grid > .rail:last-of-type, .leit-grid > .leit-wr, .leit-grid > .leit-ctrl, .leit-grid > .leit-epex { grid-area:auto; }
+  .leit-ctrl .ctrl-cols { grid-template-columns:1fr; }
   /* Mobile / narrow: Powerflow is the most actionable info — surface it
      first so the user doesn't have to scroll past the rails on a phone. */
   .leit-grid > .pf-shell { order:-1; height:auto; }

@@ -860,9 +860,12 @@ test('homeFromGridInRange: Summe Akku→Haus aus Netzstrom im Datumsbereich übe
     fs.writeFileSync(path.join(dir, GRID_SHARE_PROTOCOL_FILE), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const cfg = { optimizer: { allowGridCharge: true, gridChargeWithoutMispel: true }, schedule: { timezone: 'Europe/Berlin' } };
     const t = createGridShareTracker({ getCfg: () => cfg, pushLog: () => {}, dataDir: dir, readOnly: true });
-    assert.deepEqual(t.homeFromGridInRange('2026-01-01', '2027-01-01'), { batteryToHomeFromGridKwh: 7.75, days: 3, firstDate: '2026-11-02' });
-    assert.deepEqual(t.homeFromGridInRange('2026-11-01', '2026-12-01'), { batteryToHomeFromGridKwh: 6.75, days: 2, firstDate: '2026-11-02' });
-    assert.deepEqual(t.homeFromGridInRange('2026-06-01', '2026-07-01'), { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02' });
+    // dayRows (06.12.): die Protokolltage des Zeitraums für Tabelle und Verlauf der Historie.
+    const sum = (r) => { const { dayRows, ...rest } = r; return { ...rest, dates: dayRows.map((d) => d.date) }; };
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-01-01', '2027-01-01')), { batteryToHomeFromGridKwh: 7.75, days: 3, firstDate: '2026-11-02', dates: ['2026-11-02', '2026-11-30', '2026-12-01'] });
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-11-01', '2026-12-01')), { batteryToHomeFromGridKwh: 6.75, days: 2, firstDate: '2026-11-02', dates: ['2026-11-02', '2026-11-30'] });
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-12-01', '2027-01-01')), { batteryToHomeFromGridKwh: 1, days: 1, firstDate: '2026-11-02', dates: ['2026-12-01'] }, 'Dezember ohne November');
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-06-01', '2026-07-01')), { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02', dates: [] });
     assert.equal(t.homeFromGridInRange('2026-12', '2027-01-01'), null, 'kein Datum');
     assert.equal(t.homeFromGridInRange('2027-01-01', '2026-01-01'), null, 'Ende vor Anfang');
   } finally {

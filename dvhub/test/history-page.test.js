@@ -1160,3 +1160,23 @@ test('Hinweis oben: Viertelstunden statt Slots, Erklärungen, keine ae/oe-Schrei
   helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], kpis: {}, meta: { unresolved: {} } });
   assert.equal(elements.get('historyBannerText').textContent, 'Historie geladen.');
 });
+
+// Christin 06.12.2026: „Netzstrom im Akku“ folgt der gewählten Ansicht — Monat zeigt Tageswerte, Jahr
+// Monatssummen mit dem Stand am Monatsende (vorher immer der Tagesverlauf eines einzelnen Tags).
+test('Netzstrom im Akku: Monat als Tageswerte, Jahr als Monatssummen', () => {
+  const { helpers } = loadHistoryPageHelpers();
+  const days = [
+    { date: '2026-11-30', gridToBatteryKwh: 5, batteryToHomeFromGridKwh: 2, batteryToGridFromGridKwh: 0, endGridKwh: 3 },
+    { date: '2026-12-01', gridToBatteryKwh: 1, batteryToHomeFromGridKwh: 3, batteryToGridFromGridKwh: 0.5, endGridKwh: 0.5 },
+    { date: '2026-12-02', gridToBatteryKwh: 2, batteryToHomeFromGridKwh: 1, batteryToGridFromGridKwh: 0, endGridKwh: 1.5 },
+  ];
+  const month = helpers.gridSharePeriodBuckets(days.slice(1), 'month');
+  const plain = (v) => JSON.parse(JSON.stringify(v)); // Werte aus der vm-Sandbox (anderes Realm)
+  assert.deepEqual(plain(month.map((b) => b.label)), ['01.12.', '02.12.']);
+  assert.equal(month[1].endGridKwh, 1.5);
+  const year = helpers.gridSharePeriodBuckets(days, 'year');
+  assert.deepEqual(plain(year.map((b) => b.label)), ['11.2026', '12.2026']);
+  assert.equal(year[1].gridToBatteryKwh, 3);
+  assert.equal(year[1].batteryToHomeFromGridKwh, 4);
+  assert.equal(year[1].endGridKwh, 1.5, 'Stand am letzten Tag des Monats');
+});

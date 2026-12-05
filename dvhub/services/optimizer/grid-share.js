@@ -926,19 +926,24 @@ export function createGridShareTracker({ getCfg, pushLog, dataDir, onLockChange,
     let days = 0;
     let firstDate = null;
     const closed = new Set();
+    // Abgeschlossene Protokolltage im Zeitraum (Christin 06.12.: Tabelle und Verlauf folgen der gewählten
+    // Ansicht statt immer der letzten 31 Tage).
+    const dayRows = [];
     for (const e of readProtocol(Infinity)) {
       if (e?.event !== 'day' || !ok(e.date)) continue;
       closed.add(e.date);
       if (firstDate == null || e.date < firstDate) firstDate = e.date;
       const v = Number(e.batteryToHomeFromGridKwh);
       if (e.date >= from && e.date < to && Number.isFinite(v)) { wh += v * 1000; days += 1; }
+      if (e.date >= from && e.date < to && dayRows.length < 800) dayRows.push(e);
     }
     const d = st?.day;
     if (ok(d?.date) && !closed.has(d.date)) {
       if (firstDate == null || d.date < firstDate) firstDate = d.date;
       if (d.date >= from && d.date < to) { wh += Number(d.toHomeWh) || 0; days += 1; }
     }
-    return { batteryToHomeFromGridKwh: r3(wh / 1000), days, firstDate };
+    dayRows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return { batteryToHomeFromGridKwh: r3(wh / 1000), days, firstDate, dayRows };
   }
 
   ensureLoaded();

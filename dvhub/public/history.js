@@ -3615,8 +3615,17 @@ async function loadGridShareCard() {
         + ` · Schwelle ${fmtGs(data.thresholdKwh, 1)} kWh`
         + (data.capacityMissing ? ' · Akkukapazität fehlt: Entladen wird nicht abgebucht, die Sperre bleibt, bis sie unter Einstellungen → Meine Anlage eingetragen ist' : '');
     }
-    const days = protocol.filter((e) => e.event === 'day').slice(-31).reverse();
+    // Nur Tage im gewählten Zeitraum (Christin 06.12.: im Dezember standen November und Dezember in der Tabelle).
+    const view = byId('historyView')?.value || 'day';
+    const inRange = range?.startDate && range?.endDateExclusive
+      ? (d) => typeof d === 'string' && d >= range.startDate && d < range.endDateExclusive
+      : () => true;
+    const closedDays = Array.isArray(data.range?.dayRows)
+      ? data.range.dayRows
+      : protocol.filter((e) => e.event === 'day' && inRange(e.date));
+    const days = closedDays.slice().reverse();
     const t = data.today || {};
+    const todayInRange = inRange(t.date) && !closedDays.some((d) => d.date === t.date);
     const row = (d) => `<tr><td>${escapeHtml(d.date || '')}</td><td>${fmtGs(d.gridToBatteryKwh)}</td><td>${fmtGs(d.batteryToHomeFromGridKwh)}</td>`
       + `<td>${fmtGs(d.batteryToGridFromGridKwh)}</td><td>${fmtGs(d.lossFromGridKwh)}</td><td>${fmtGs(d.endGridKwh ?? d.gridKwh)}</td><td>${Number(d.lockedMinutes) || 0}</td><td>${Number(d.uncertainMinutes) || 0}</td></tr>`;
     const todayRow = row({ ...t, endGridKwh: data.gridKwh, date: `${t.date || ''} (läuft)` });
@@ -3624,7 +3633,8 @@ async function loadGridShareCard() {
     if (body) {
       body.innerHTML = '<table class="history-summary-table"><thead><tr><th>Tag</th><th>Netz→Akku kWh</th><th>Akku→Haus aus Netzstrom kWh</th>'
         + '<th>Akku→Netz aus Netzstrom kWh</th><th>Verlust kWh</th><th>Netzstrom Tagesende kWh</th><th>Sperre min</th><th title="Akkuwerte unsicher (Lesefehler, veraltet, eingefroren): in dieser Zeit wurde nichts abgebucht">Unsicher min</th></tr></thead>'
-        + `<tbody>${todayRow}${days.map(row).join('')}</tbody></table>`
+        + `<tbody>${todayInRange ? todayRow : ''}${days.map(row).join('')}</tbody></table>`
+        + (days.length || todayInRange ? '' : '<p class="card-sub">Im gewählten Zeitraum gibt es keine Protokolltage.</p>')
         + '<p class="card-sub">Netz→Akku erhöht den Netzstrom-Anteil. Entladen ins Haus senkt ihn 1:1 (Netzstrom zuerst ins Haus); '
         + 'Einspeisung aus dem Akku nimmt zuerst den PV-Anteil und zählt erst als Netzstrom, wenn kein PV mehr im Akku ist. '
         + 'Mehr Netzstrom als der Akku-Inhalt über der Entlade-Grenze ist Verlust. '
@@ -3632,10 +3642,80 @@ async function loadGridShareCard() {
         + 'Solange mehr als die Schwelle im Akku ist, speist der Akku nicht ins Netz ein; PV-Einspeisung bleibt. „Akku→Netz aus Netzstrom“ soll 0 sein '
         + '(Rest: Regelpuffer des Standard-Sollwerts, wenn kein PV mehr im Akku ist).</p>';
     }
-    await renderGridShareChart(date, generation);
+    if (view === 'day') {
+      await renderGridShareChart(date, generation);
+    } else {
+      const series = closedDays.slice();
+      if (todayInRange) series.push({ ...t, endGridKwh: data.gridKwh });
+      renderGridSharePeriodChart(series, view);
+    }
   } catch (_) {
     if (generation === gridShareGeneration) { card.hidden = true; renderConsBatteryGrid(null); }
   }
+}
+// Monat/Jahr/Alle (06.12.): Tages- bzw. Monatswerte aus dem Protokoll statt des Tagesverlaufs eines einzelnen Tags.
+function gridSharePeriodBuckets(dayRows, view) {
+  const byMonth = view === 'year' || view === 'all';
+  const buckets = new Map();
+  for (const d of dayRows) {
+    if (typeof d?.date !== 'string') continue;
+    const key = byMonth ? d.date.slice(0, 7) : d.date;
+    const b = buckets.get(key) || { key, gridToBatteryKwh: 0, batteryToHomeFromGridKwh: 0, batteryToGridFromGridKwh: 0, endGridKwh: null };
+    b.gridToBatteryKwh += Number(d.gridToBatteryKwh) || 0;
+    b.batteryToHomeFromGridKwh += Number(d.batteryToHomeFromGridKwh) || 0;
+    b.batteryToGridFromGridKwh += Number(d.batteryToGridFromGridKwh) || 0;
+    const end = Number(d.endGridKwh ?? d.gridKwh);
+    if (Number.isFinite(end)) b.endGridKwh = end; // Tage aufsteigend: der letzte Tag des Monats gewinnt
+    buckets.set(key, b);
+  }
+  const rnd = (v) => (v == null ? null : Math.round(v * 1000) / 1000);
+  return [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).map((b) => ({
+    label: byMonth ? `${b.key.slice(5, 7)}.${b.key.slice(0, 4)}` : `${b.key.slice(8, 10)}.${b.key.slice(5, 7)}.`,
+    gridToBatteryKwh: rnd(b.gridToBatteryKwh),
+    batteryToHomeFromGridKwh: rnd(b.batteryToHomeFromGridKwh),
+    batteryToGridFromGridKwh: rnd(b.batteryToGridFromGridKwh),
+    endGridKwh: rnd(b.endGridKwh)
+  }));
+}
+function renderGridSharePeriodChart(dayRows, view) {
+  const mount = byId('historyGridShareChart');
+  if (!mount || typeof Chart !== 'function') return;
+  if (historyChartInstances.historyGridShareChart) {
+    historyChartInstances.historyGridShareChart.destroy();
+    delete historyChartInstances.historyGridShareChart;
+  }
+  const buckets = gridSharePeriodBuckets(dayRows, view);
+  if (!buckets.length) {
+    mount.innerHTML = '<p class="card-sub">Für diesen Zeitraum gibt es noch keine Protokolltage.</p>';
+    return;
+  }
+  mount.innerHTML = '<div class="history-chart-mount-container"><canvas id="historyGridShareChartCanvas"></canvas></div>';
+  mount.firstElementChild.style.height = '260px';
+  const canvas = document.getElementById('historyGridShareChartCanvas');
+  if (!canvas) return;
+  const endLabel = view === 'month' ? 'Netzstrom Tagesende (kWh)' : 'Netzstrom Monatsende (kWh)';
+  historyChartInstances.historyGridShareChart = new Chart(canvas, {
+    data: {
+      labels: buckets.map((b) => b.label),
+      datasets: [
+        { type: 'bar', label: 'Netz→Akku (kWh)', data: buckets.map((b) => b.gridToBatteryKwh), backgroundColor: '#ff6b6b', borderRadius: 3 },
+        { type: 'bar', label: 'Akku→Haus aus Netzstrom (kWh)', data: buckets.map((b) => b.batteryToHomeFromGridKwh), backgroundColor: '#67a5ff', borderRadius: 3 },
+        { type: 'bar', label: 'Akku→Netz aus Netzstrom (kWh)', data: buckets.map((b) => b.batteryToGridFromGridKwh), backgroundColor: '#d946ef', borderRadius: 3 },
+        { type: 'line', label: endLabel, data: buckets.map((b) => b.endGridKwh), borderColor: '#f5c451', backgroundColor: '#f5c451', pointRadius: 2, borderWidth: 2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: true, position: 'bottom', labels: { color: '#9ca3af', font: { size: 10 }, usePointStyle: true, boxWidth: 10, boxHeight: 10 } } },
+      scales: {
+        x: { ticks: { color: '#9ca3af', font: { size: 9 }, maxRotation: 0, autoSkip: true }, grid: { color: '#e5e7eb20' } },
+        y: { beginAtZero: true, title: { display: true, text: 'kWh', color: '#9ca3af', font: { size: 10 } }, ticks: { color: '#9ca3af', font: { size: 9 } }, grid: { color: '#e5e7eb20' } }
+      }
+    }
+  });
 }
 async function renderGridShareChart(date, generation) {
   const mount = byId('historyGridShareChart');
@@ -3849,6 +3929,7 @@ const historyHelpers = {
   tariffValidFromText,
   renderTariffScatter,
   applyGridShareDetailsDefault, // Netzstrom im Akku: Protokoll auf/zu je Ansicht (testbar)
+  gridSharePeriodBuckets, // Netzstrom im Akku: Monat/Jahr als Tages-/Monatswerte (testbar)
   gridShareHomeInRange,         // Netz → Akku → Haus im Zeitraum (testbar)
   renderConsBatteryGrid,
   historyState

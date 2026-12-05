@@ -237,6 +237,10 @@
 }
 .pheat { aspect-ratio: 24 / 7; min-height: 180px; }
 
+/* Christin 06.12.: die Negativpreis-Heatmap füllte über die volle Breite mit dem 30/24-Seitenverhältnis einen ganzen
+   Bildschirm. Feste, flache Höhe statt Seitenverhältnis (Zellen breiter als hoch, Monat 24 / Jahr 31 Zeilen lesbar). */
+.heatmap.neg-heat { aspect-ratio: auto; height: clamp(240px, 34vh, 360px); min-height: 0; }
+
 /* Plan 09.4 — Negativpreis-Heatmap. The card reuses the `.heatmap` shell
    (month is 31×24, year is 12×31 — both ≈ the .heatmap 30/24 ratio). The
    footer swatch mirrors the matrix's DIVERGING scale: deep --red for the
