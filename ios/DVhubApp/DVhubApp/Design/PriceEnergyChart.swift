@@ -24,6 +24,10 @@ enum PriceEnergyColors {
     static let imported = Brand.adaptive(0xff7ac6, 0xce4791)
     /// Kartenfarbe hinter dem Diagramm, aus Bildern gemessen. Sie trennt Linien und Balken.
     static let surface = Brand.adaptive(0x27303f, 0xdee2e9)
+    /// Rand der Farbfelder in der Legende. Hinter der Legende wird die Karte heller als hinter dem Diagramm
+    /// (dunkel bis #303C4E); dort erreichen Akku und Haus allein nur 2,97:1. Der Rand in Textfarbe hebt jedes
+    /// Feld sicher ab, die Farben selbst bleiben (Entscheidung 06.12.).
+    static let legendEdge = Brand.text
 
     static func color(_ p: EnergyParty) -> Color {
         switch p {
@@ -293,7 +297,7 @@ struct PriceEnergyReadout: View {
 
     private func energyValue(_ v: EnergyValue) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(PriceEnergyColors.color(v.party)).frame(width: swatch, height: swatch)
+            LegendSwatch(color: PriceEnergyColors.color(v.party), size: swatch)
             VStack(alignment: .leading, spacing: 0) {
                 Text(v.name).foregroundStyle(Brand.text2)
                 Text(v.text).foregroundStyle(Brand.text).monospacedDigit()
@@ -342,6 +346,20 @@ struct PriceEnergyReadout: View {
             if s.contains(Date()) { parts.append(String(localized: "Viertelstunde läuft noch")) }
         }
         return parts.isEmpty ? String(localized: "Für diese Zeit gibt es keine Werte.") : parts.joined(separator: ", ")
+    }
+}
+
+/// Farbfeld der Legende: Farbe der Reihe mit einem dünnen Rand in Textfarbe (PriceEnergyColors.legendEdge).
+struct LegendSwatch: View {
+    let color: Color
+    let size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(color)
+            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(PriceEnergyColors.legendEdge, lineWidth: 1))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

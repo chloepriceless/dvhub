@@ -13,16 +13,16 @@ final class ChartColorTests: XCTestCase {
         ("Solar", PriceEnergyColors.solar), ("Akku", PriceEnergyColors.battery), ("Netz", PriceEnergyColors.grid),
         ("Haus", PriceEnergyColors.home), ("Börse", PriceEnergyColors.exchange), ("Bezug", PriceEnergyColors.imported),
     ]
-    /// Karten beider Apps, dazu die ungünstigsten gemessenen Stellen der iOS-Karten
-    /// (Leitstand; dunkel auch der Markt hinter der Legende, #2F3B4D, und #303C4E: so hell wird die Karte hinter der
-    /// Legende im Leitstand, wenn die Karte oben steht — gemessen 06.12., 99. Perzentil L = 0,0445).
+    /// Karten beider Apps hinter dem Diagramm, dazu die ungünstigsten gemessenen Stellen der iOS-Karten
+    /// (Leitstand; dunkel auch der Markt hinter der Legende, #2F3B4D).
     private let cards: [(UIUserInterfaceStyle, [UInt32])] = [
-        (.light, [0xffffff, 0xdee2e9, 0xd5dbe6]), (.dark, [0x0e1830, 0x27303f, 0x27394b, 0x2f3b4d, 0x303c4e]),
+        (.light, [0xffffff, 0xdee2e9, 0xd5dbe6]), (.dark, [0x0e1830, 0x27303f, 0x27394b, 0x2f3b4d]),
     ]
-    /// Bekannte Lücke (offen, Frage an Christin): Akku #0E957A und Haus #DA5E1C (dunkel, entschieden 06.12.)
-    /// erreichen auf #303C4E nur 2,97:1. Steht hier, damit sie nicht unbemerkt bleibt; wird sie behoben, schlägt
-    /// XCTExpectFailure fehl und der Eintrag muss weg.
-    private let knownGaps: Set<String> = ["Akku 303c4e", "Haus 303c4e"]
+    /// Hinter der Legende wird die Karte heller: #303C4E im Leitstand, wenn die Karte oben steht
+    /// (gemessen 06.12., kleines und großes iPhone, 99. Perzentil L = 0,0445). Dort zählt der Rand der Farbfelder.
+    private var legendCards: [(UIUserInterfaceStyle, [UInt32])] {
+        cards.map { ($0.0, $0.0 == .dark ? $0.1 + [0x303c4e] : $0.1) }
+    }
 
     /// Die entschiedenen Werte (ANSICHTEN.md „Farben“): hell Solar #967800, Haus #784100; dunkel Solar #B99B10,
     /// Akku #0E957A, Haus #DA5E1C; alles Übrige Fassung 2. Android nutzt dieselben.
@@ -61,15 +61,23 @@ final class ChartColorTests: XCTestCase {
                 XCTAssertEqual(c[3], 1, name)
                 for hex in surfaces {
                     let ratio = contrast(c, rgba(UIColor(hex: hex)))
-                    let check = { XCTAssertGreaterThanOrEqual(ratio, 3, "\(name) auf \(String(hex, radix: 16)): \(ratio)") }
-                    if style == .dark, knownGaps.contains("\(name) \(String(hex, radix: 16))") {
-                        XCTExpectFailure("bekannte Lücke: \(name) dunkel auf #\(String(hex, radix: 16)) unter 3:1", strict: true) { check() }
-                    } else {
-                        check()
-                    }
+                    XCTAssertGreaterThanOrEqual(ratio, 3, "\(name) auf \(String(hex, radix: 16)): \(ratio)")
                 }
             }
             XCTAssertEqual(resolved(PriceEnergyColors.surface, style)[3], 1, "der Saum ist deckend")
+        }
+    }
+
+    /// Jedes Farbfeld der Legende hebt sich mit seinem Rand von der Karte ab, auch dort, wo die Karte heller ist.
+    /// Die Farbe allein reicht dort nicht (Akku, Haus dunkel 2,97:1).
+    func testLegendSwatchesStandOutOnEveryCard() {
+        for (style, surfaces) in legendCards {
+            let edge = resolved(PriceEnergyColors.legendEdge, style)
+            XCTAssertEqual(edge[3], 1, "der Rand ist deckend")
+            for hex in surfaces {
+                let ratio = contrast(edge, rgba(UIColor(hex: hex)))
+                XCTAssertGreaterThanOrEqual(ratio, 3, "Rand auf \(String(hex, radix: 16)): \(ratio)")
+            }
         }
     }
 

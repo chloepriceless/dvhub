@@ -132,9 +132,16 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
   Akku, Netz), Ziele darunter (Haus, Akku, Netz). Das steht auch als Text an der Karte. Die Legende zeigt Form und Namen,
   die Werte des gewählten Abschnitts stehen als Text da, auch für VoiceOver und TalkBack. Text hat die normale Textfarbe,
   die Serienfarbe steht nur im Zeichen daneben. Die Zeichen wachsen mit der Schrift.
+- **Rand der Legendenfelder:** Jedes Farbfeld der Legende (Solar, Akku, Netz, Haus) hat einen 1 pt (Android 1 dp) breiten
+  Rand in der normalen Textfarbe (iOS hell `#0D1933`, dunkel `#EAF2FF`), innen gezeichnet, gleiche Ecken wie das Feld.
+  Grund: Hinter der Legende wird die Karte heller als hinter dem Diagramm (dunkel bis `#303C4E`); dort erreichen Akku und
+  Haus allein nur 2,97:1. Mit dem Rand hebt sich jedes Feld ab; die Farben bleiben (entschieden 06.12.2026).
+  Die Linienproben Börse und Bezug haben keinen Rand; sie erreichen auch hinter der Legende mindestens 3:1 (knappste:
+  Bezug hell 3,06:1). Der Rand erreicht hell mindestens 12,5:1, dunkel mindestens 9,9:1.
 - **Geprüft:** mit einem Palettenprüfer (alle Paare in Solar/Akku/Netz, Haus/Akku/Netz, Solar/Haus und den Linien) auf hellen
-  Karten `#FFFFFF`, `#DEE2E9`, `#D5DBE6` und dunklen Karten `#0E1830`, `#27303F`, `#27394B`, `#2F3B4D`, `#303C4E`. Der Kontrast
-  ist überall mindestens 3:1, mit einer bekannten Lücke (siehe unten). Der Verlauf und durchscheinende Inhalte verändern die Karte, deshalb gehören dazu auch Messungen
+  Karten `#FFFFFF`, `#DEE2E9`, `#D5DBE6` und dunklen Karten `#0E1830`, `#27303F`, `#27394B`, `#2F3B4D`; hinter der Legende
+  zusätzlich `#303C4E`. Der Kontrast ist überall mindestens 3:1: im Diagramm die Farben selbst, in der Legende der Rand der
+  Farbfelder. Der Verlauf und durchscheinende Inhalte verändern die Karte, deshalb gehören dazu auch Messungen
   an Bildern. Eine Stelle unter 3:1 ist ein Stopp.
   Entscheidend sind die Bilder: hell, dunkel, große Schrift, „Transparenz reduzieren“ und die Karte an verschiedenen Stellen
   des Hintergrunds. Beide Karten mit dem Diagramm sind blau getönt.
@@ -149,10 +156,10 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
     Dazu kommen die Legende und die Werte als Text. Fällt das weg, sind diese Farben nicht mehr erlaubt.
   - Haus ist im dunklen Thema 9,3 vom Warnrot der App entfernt, hell 16,2 (bei Farbfehlsichtigkeit hell 7,5).
   - Der Kontrast ist knapp: gerechnet dunkel 3,02:1 (Akku und Haus auf `#2F3B4D`), hell 3,03:1 (Solar auf `#D5DBE6`).
-  - **Offen (06.12.2026):** Im dunklen Leitstand ist die Karte hinter der Legende hell wie `#303C4E`, wenn die Karte oben
-    steht (gemessen an Bildern des kleinen und des großen iPhone, 99. Perzentil der flachen Kartenstellen). Akku `#0E957A` und Haus
-    `#DA5E1C` erreichen dort 2,96:1 bis 2,97:1, im Diagramm selbst überall mindestens 3,2:1. Hell: überall mindestens 3,24:1.
-    `ChartColorTests` führt die Lücke ausdrücklich (`knownGaps`); sie schlägt an, sobald sie behoben ist.
+  - **Legende (behoben 06.12.2026):** Im dunklen Leitstand ist die Karte hinter der Legende hell wie `#303C4E`, wenn die
+    Karte oben steht (gemessen an Bildern des kleinen und des großen iPhone, 99. Perzentil der flachen Kartenstellen). Akku
+    `#0E957A` und Haus `#DA5E1C` allein erreichen dort 2,96:1 bis 2,97:1, im Diagramm selbst überall mindestens 3,2:1, hell
+    überall mindestens 3,24:1. Deshalb der Rand der Legendenfelder (oben); `ChartColorTests` prüft ihn auf allen Karten.
 
 ## EOS-Plan, Leistung (Leitstand und Fahrplan)
 
