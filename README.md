@@ -23,8 +23,8 @@ Linux-Hardware, ohne Cloud-Zwang. Getestet mit Victron und LUOX Energy (ehem. Lu
 > | **Pro M** | Einmalkauf | bis 70 kWp | 199 € |
 > | **Pro L** | Einmalkauf | bis 100 kWp | 249 € |
 > | **Pro XS** | Jahresabo | 10–24 kWp | ab 30 € / Jahr |
-> | **Pro XL** | Jahresabo | 25–99 kWp | ab 62,50 € / Jahr |
-> | **Pro XXL** | Jahresabo | ab 100 kWp | ab 299 € / Jahr |
+> | **Pro XL** | Jahresabo | 25–100 kWp | ab 62,50 € / Jahr |
+> | **Pro XXL** | Jahresabo | ab 101 kWp | ab 299 € / Jahr |
 >
 > **Pro enthält:** DV-Schnittstelle mit VPN-Manager · Akkudoktor-EOS-Optimierung (Akku, E-Auto, Geräte) ·
 > Wallbox-Steuerung · Historie über den Tag hinaus (Woche bis Gesamtzeitraum) · Familien-Dashboard.
