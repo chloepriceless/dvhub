@@ -324,3 +324,24 @@ test('growatt-sph: Kunde schaltet Grid-First-Fenster 1 mit eigener Rate ein, wä
     } finally { await done(); }
   }
 });
+
+test('growatt-sph: Wechsel auf Grid First mit verlorener Bestätigung, danach Freigabe → beide Fenster aus, Kundenwerte zurück (Gegenprüfung 9beef5e7 P2)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    let dropped = false;
+    dev.dropReply = (w) => { if (w.address === 1080 && !dropped) { dropped = true; return true; } return false; };
+    // Wechsel nach 10 min, Antwort auf 1080 fehlt; die Freigabe folgt direkt danach (ohne weiteren Takt).
+    for (let i = 0; i < 30 && !dropped; i += 1) await runTicks(rig, 1, { stepMs: 30000, setpointW: -2000 });
+    assert.ok(dropped, 'Grid-First-Fenster geschrieben, Antwort verloren');
+    assert.equal(dev.image.holding.get(1082), 1, 'das Fenster wirkt am Gerät');
+    dev.dropReply = null;
+    await rig.actuator.release('manual');
+    const h = dev.image.holding;
+    assert.equal(h.get(1082), 0, 'Grid-First-Fenster aus (Entladen ins Netz endet)');
+    assert.equal(h.get(1102), 0, 'Battery-First-Fenster aus');
+    assert.deepEqual([h.get(1070), h.get(1071)], CUSTOMER.gridParams);
+    assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams);
+    assert.equal(rig.actuator.status().owns, false);
+  } finally { await done(); }
+});

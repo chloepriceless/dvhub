@@ -24,7 +24,7 @@ import { loadProfile } from './read-only-profile-rig.js';
 /** Modbus-TCP-Gerät. image = { holding: Map, input: Map }; model(dev, write) reagiert auf jeden Write. */
 export function startModbusDevice(image, { model = null } = {}) {
   const frames = [];
-  const dev = { image, frames, writes: [], model, refuseWrites: null };
+  const dev = { image, frames, writes: [], model, refuseWrites: null, dropReply: null };
   const server = net.createServer((socket) => {
     let buf = Buffer.alloc(0);
     socket.on('error', () => {});
@@ -66,6 +66,8 @@ export function startModbusDevice(image, { model = null } = {}) {
           if (!words.every((_, i) => image.holding.has(address + i))) { exception(2); continue; }
           words.forEach((v, i) => image.holding.set(address + i, v & 0xffff));
           try { dev.model?.(dev, w); } catch { /* Modell-Fehler zeigt der Test */ }
+          // Write wirkt, aber die Antwort geht verloren (Zeitüberschreitung beim Transport).
+          if (typeof dev.dropReply === 'function' && dev.dropReply(w)) continue;
           const b = head(5);
           b.writeUInt8(fc, 7); b.writeUInt16BE(address, 8); b.writeUInt16BE(fc === 6 ? arg : words.length, 10);
           socket.write(b);

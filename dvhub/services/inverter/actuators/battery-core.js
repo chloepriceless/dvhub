@@ -501,8 +501,14 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       // Im Besitz: Leistung/Betriebsart nur bei echter Änderung, mit Mindestabstand (Schreiblast schonen).
       let wrote = false;
       if (changeDue(decision, st.cmd, opts)) {
-        const r = await driver.update(io, decision, st.cmd, { info: st.info, opts });
-        if (r?.written !== false) {
+        const prevCmd = st.cmd;
+        // Treiber ohne Watchdog (persistCommand): während des Wechsels gilt der Befehl als unbekannt — geht eine
+        // Bestätigung verloren oder stürzt DVhub mittendrin ab, nimmt die Freigabe alles zurück (beide Listen), statt
+        // nach dem alten Befehl einzuordnen (Gegenprüfung 9beef5e7).
+        if (driver.persistCommand === true) { st.cmd = null; persist(); }
+        const r = await driver.update(io, decision, prevCmd, { info: st.info, opts });
+        if (r?.written === false) st.cmd = prevCmd;
+        else {
           st.cmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
           if (driver.persistCommand === true) persist(); // nur Treiber mit seltenen Befehlen (Growatt), schont die Karte
           if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();

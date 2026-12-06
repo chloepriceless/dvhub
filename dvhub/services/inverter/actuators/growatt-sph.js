@@ -74,8 +74,8 @@ export function createGrowattSphDriver() {
   // Je Liste die zuletzt von DVhub geschriebenen Raten im Befehl mitführen (übersteht Neustarts über den Store):
   // cleanup stellt nur zurück, was noch genau so steht — in BEIDEN Listen, auch nach einem Wechsel der Betriebsart.
   const paramsOf = (cmd) => (cmd.mode === 'batFirst' ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct]);
-  async function writeMode(io, cmd) {
-    cmd.wrote = { ...(io.lastCommand?.()?.wrote || {}), [cmd.mode]: paramsOf(cmd) };
+  async function writeMode(io, cmd, prev = null) {
+    cmd.wrote = { ...(prev?.wrote || {}), [cmd.mode]: paramsOf(cmd) };
     if (cmd.mode === 'batFirst') {
       await io.write('growattBatFirstParams', { fc: 16, address: GROWATT_REG.BAT_PARAMS, words: [cmd.ratePct, cmd.stopSocPct, 1] });
       await io.write('growattBatFirstSlot', { fc: 16, address: GROWATT_REG.BAT_SLOT1, words: [...WHOLE_DAY, 1] });
@@ -203,8 +203,10 @@ export function createGrowattSphDriver() {
       await writeMode(io, cmd);
     },
     async update(io, cmd, prev) {
-      if (prev && prev.mode !== cmd.mode) await disable(io, prev.mode);
-      await writeMode(io, cmd);
+      // Vorher DVhubs Fenster der anderen Liste aus — auch wenn der vorige Befehl unbekannt ist (abgebrochener Wechsel).
+      const other = cmd.mode === 'batFirst' ? 'gridFirst' : 'batFirst';
+      if (!prev || prev.mode !== cmd.mode) await disable(io, other);
+      await writeMode(io, cmd, prev);
       return { written: true };
     },
     async exit(io, { halt, saved }) {
