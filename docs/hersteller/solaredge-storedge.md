@@ -1,11 +1,12 @@
-# SolarEdge StorEdge (SunSpec + Akku) — Anzeige und Abregelung (Beta)
+# SolarEdge StorEdge (SunSpec + Akku) — Anzeige, Abregelung, Akku (Beta)
 
-Stand 18.11.2026. Profil `solaredge-storedge` (`dvhub/hersteller/solaredge-storedge.json`).
+Stand 06.12.2026. Profil `solaredge-storedge` (`dvhub/hersteller/solaredge-storedge.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
-Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
+die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über einen
+nachgebildeten Netz-Sollwert (wie beim Sungrow-EMS): EOS-Pläne, Netzladen, Halten, Entladesperre und Peak Shaving
+wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
+erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
 ## Abregelung (Beta)
 
@@ -41,6 +42,53 @@ AC-Relais öffnen kann.
 4. Nach Testende: `zero_feedin_restored`, und am Gerät steht wieder der Wert aus Schritt 1.
 5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück
    (`restored_after_restart`).
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: SolarEdge „Technical Note – Power Control Protocol for SolarEdge Inverters“, **Version 1.3, Nov. 2017**,
+„StorEdge Control and Status Block“ S. 16–18, „Battery Status and Information Block“ S. 19–20, Appendix B S. 26. Das
+Original (https://knowledge-center.solaredge.com/sites/kc/files/application_note_power_control_configuration.pdf) liegt
+hinter einer Cloudflare-Prüfung, die DVhub-Entwicklung nicht umgeht; gelesen wurde die unveränderte SolarEdge-PDF
+(Autor „SolarEdge Ltd.“) aus https://github.com/nmakel/solaredge_modbus/tree/master/documents.
+
+DVhub nutzt **Remote Control** des StorEdge-Blocks:
+
+| Register | Inhalt (v1.3) | DVhub | Freigabe |
+|---|---|---|---|
+| 0xF142 / 0xF104 | Advanced Power Control = 1 / Reactive Power Config = 4 (S. 16) | liest, Installateur | — |
+| 0xE000 Export Control Mode | muss für Remote Control aus sein (App. B) | liest; eine Einspeisebegrenzung schaltet DVhub nie ab | — |
+| 0xE004 Storage Control Mode | 1 Eigenverbrauch, 2 TOU, 3 Backup, 4 Remote | 4 (vorher gesichert; stand schon 4 → fremder Regler, keine Übernahme) | gesicherter Kundenwert |
+| 0xE00A Remote Control Default Mode | Rückfall nach Ablauf des Zeitlimits | 7 (Kunde fuhr Eigenverbrauch) bzw. 1 (nur PV-Überschuss, Empfehlung App. B) | gesicherter Kundenwert |
+| 0xE005 AC Charge Policy | 1 = Netzladen immer erlaubt | liest; ohne 1 lädt DVhub nur aus PV | — |
+| 0xE00B Command Timeout | Uint32, s (0–86400) | 60 s, alle 20 s erneuert | — |
+| 0xE00E / 0xE010 Charge / Discharge Limit | Float32, W | Leistung des Befehls | — |
+| 0xE00D Command Mode | 0 Off, 2 PV zuerst, 3 PV + Netz, 4 max. Export, 5 nur Last, 7 Eigenverbrauch | je Befehl | 7 |
+
+Reihenfolge je Befehl: Zeitlimit → Grenze → Modus. Sollwert bis ±300 W: Modus 7 (Eigenverbrauch des Geräts). Akku
+halten: Modus 0. **Rückfall:** Bleibt DVhub weg, fällt das Gerät nach 60 s auf 0xE00A zurück. **Freigabe:** Modus 7,
+dann 0xE004 und 0xE00A genau auf die gesicherten Kundenwerte. Konfig-Writes (0xE004/0xE00A) höchstens 20 je Tag.
+
+Wortreihenfolge der 32-bit-Register: v1.3 nennt sie nicht. DVhub ermittelt sie aus 0xE144 (Battery 1 Max Charge
+Continuous Power, Float32): genau eine Lesart muss 100 W … 100 kW ergeben, sonst schreibt DVhub nichts
+(`solaredge_word_order_unknown`); dieselbe Reihenfolge gilt für 0xE00B/0xE00E/0xE010 und die Lesungen 0xF142/0xF104.
+
+Der Regler liest Netz (Zähler am Gerät), Akku, PV und SoC aus den Messwerten des Pollers und rechnet wie der
+Sungrow-EMS: Akku-Leistung = jetzige Akku-Leistung + 0,7 × (Sollwert − Netz), begrenzt durch die Lade-/Entladegrenze
+des Geräts und der Anlage (`optimizer.maxChargeW`/`maxDischargeW`). Netzladen nur, wenn der Sollwert Bezug verlangt und
+Netzladen erlaubt ist; Einspeisen aus dem Akku nur, wenn der Sollwert Einspeisung verlangt und die Einspeisung nicht
+gesperrt ist. Jeder Write geht über das Schreibtor (Gerät `battery-<profil>`) und wird zurückgelesen; weicht der
+gelesene Wert ab, meldet DVhub `readback_mismatch` und schreibt im nächsten Takt neu. Ohne frischen Sollwert (2 min),
+ohne Messwerte oder beim Beenden gibt DVhub das Gerät zurück. **Not-Halt:** DVhub nimmt seine eigenen Vorgaben genau
+einmal zurück (unten „Freigabe“) und schreibt danach nichts mehr. Besitz und gesicherte Kundenwerte übersteht einen
+Neustart; ohne Sollwert stellt der neue Prozess sie zurück. Regler-Einstellungen stehen im Profil unter
+`controlWrite.gridSetpointW.batteryLoop`.
+
+**Bewusst nicht geschrieben:** 0xE005/0xE006/0xE008 (AC-Lade-Politik, -Grenze, Backup-Reserve: Kundenwerte),
+0xE000–0xE002 Export Control, 0xF142/0xF104/0xF100 (Installateur). Min-SoC hat kein Register (0xE008 gilt nur Backup-
+Geräten), Ladestrom keins; die Entladegrenze 0xE010 wirkt nur im Remote-Befehl.
+
+**Offen am Gerät:** Wortreihenfolge (Profil-Lesepunkte nehmen Low-Wort zuerst an); ob 0xE004/0xE00A im Flash landen
+(darum Tagesgrenze); Vorrang einer Leistungsbegrenzung (laut v1.3 haben „advanced power limits“ höheren Vorrang).
 
 ## Geräte
 
@@ -145,3 +193,13 @@ und neuere Firmware hängt bei unbekannten Registern. Nur bekannte Adressen lese
 (Ergebnis per `GET /api/meter/scan`), und DVhub dafür kurz anhalten.
 
 Ergebnisse bitte an info@bikinibottom.capital.
+
+### Akku-Steuerung prüfen (Bleeding Edge, bitte mit Rückmeldung)
+
+1. Vorher notieren, was am Gerät eingestellt ist (Storage Control Mode, Default Mode, AC Charge Policy).
+2. Im Leitstand einen Netz-Sollwert von z. B. +2000 W (Netzladen) setzen, falls Netzladen erlaubt ist, sonst −1500 W
+   (Einspeisen aus dem Akku). Im Protokoll stehen `battery_solaredge_storedge_takeover` und `battery_solaredge_storedge_command`; der Akku folgt
+   innerhalb von 10–20 s, der Netzpunkt nähert sich dem Sollwert.
+3. `battery_solaredge_storedge_blocked` nennt den Grund, wenn DVhub nicht übernimmt (z. B. `solaredge_export_control_active`, `solaredge_foreign_control`).
+4. Sollwert löschen: nach spätestens 2 min `battery_solaredge_storedge_released`, am Gerät steht wieder der Wert aus Schritt 1.
+5. Not-Halt auslösen: genau eine Rücknahme, danach kein Write mehr (Protokoll prüfen).

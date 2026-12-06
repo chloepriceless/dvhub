@@ -10,6 +10,7 @@ import {
   TEST_HOST, readShippedProfile, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
 import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
+import { resolvePeakShaving } from '../services/peak-shaving/index.js';
 
 const ID = 'kostal-plenticore';
 const UNIT = 71;
@@ -179,11 +180,20 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Kostal.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /Kostal.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
 // --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
 registerZeroFeedInTests({
   id: ID, labelVendor: /Kostal/, pctAddress: 533, customerPctRaw: 100, releasePctRaw: 100,
+  batteryActuator: 'kostal-plenticore',
+});
+
+// --- Akku-Steuerung (Beta, 06.12.2026) -----------------------------------------------------------------------------
+test('Peak Shaving läuft über den Akku (Netz-Sollwert des Akku-Aktuators), nicht über eine eingebaute Gerätefunktion', () => {
+  const cfg = loadProfile(ID, { config: { updateChannel: 'dev', peakShaving: { enabled: true, gridImportLimitW: 10000, marginW: 300, billing15min: false } } }).effectiveConfig;
+  const r = resolvePeakShaving(cfg);
+  assert.equal(r.lever, 'native');
+  assert.equal(r.active, true);
 });

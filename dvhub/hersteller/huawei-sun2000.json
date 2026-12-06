@@ -1,12 +1,15 @@
 {
-  "label": "Huawei SUN2000 + LUNA2000 (direkt) — Anzeige + Abregelung",
+  "label": "Huawei SUN2000 + LUNA2000 (direkt) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (Huawei-Smart-Meter am Wechselrichter), PV, Akku-Leistung und SoC direkt am SUN2000 (Modbus TCP, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 40125 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Verlangt die Firmware eine Installateur-Anmeldung, lehnt das Gerät ab und DVhub meldet es. Anleitung: docs/hersteller/huawei-sun2000.md.",
+  "help": "Anzeige, Akku-Steuerung und Abregelung; Akku-Steuerung am Gerät ungeprüft (Beta). Für die Akku-Steuerung (EOS-Pläne, Netzladen, Halten, Entladesperre, Peak Shaving über den Netz-Sollwert) regelt DVhub alle 10 s auf den Netzpunkt und schreibt Zwangsladen/-entladen (47100/47247/47249) für jeweils 5 min — bleibt DVhub weg, fährt der Wechselrichter danach wieder seinen eigenen Arbeitsmodus. DVhub liest Netz (Huawei-Smart-Meter am Wechselrichter), PV, Akku-Leistung und SoC direkt am SUN2000 (Modbus TCP, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 40125 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Verlangt die Firmware eine Installateur-Anmeldung, lehnt das Gerät ab und DVhub meldet es. Anleitung: docs/hersteller/huawei-sun2000.md.",
   "_doc": [
     "Huawei SUN2000 direkt am Wechselrichter (Residential L1/M1, C&I MB0/MAP0) mit LUNA2000-S0/-S1 und Huawei-Smart-Meter",
     "(DTSU666-H/DDSU666-H). NICHT für SmartLogger3000 (eigene Registerwelt) und nicht über EMMA (eigene Karte).",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
-    "(Huawei SUN2000 Modbus [SPEC] (40125)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN (06.12.2026): Abregelung in dvControl (40125, Sicherung und Rückstellung) und Akku-Steuerung über den",
+    "nachgebildeten Netz-Sollwert (controlWrite.gridSetpointW, emulate huawei-sun2000: Zwangsladen/-entladen 47100,",
+    "47246, 47247, 47249, 47083 nach Huawei „Solar Inverter Modbus Interface Definitions“ Issue 05, 2023-02-16, S. 61–67).",
+    "Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht (Konfiguration/Kundenwerte, H-8). Beta: erscheint nur im",
+    "Bleeding-Edge-Kanal, Akku-Steuerung am Gerät ungeprüft. Anleitung: docs/hersteller/huawei-sun2000.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] Huawei „Solar Inverter Modbus Interface Definitions“ über die daraus",
     "abgeleitete Registerkarte wlcrs/huawei-solar-lib · [COMM] evcc templates/definition/meter/huawei-sun2000-hybrid.yaml",
@@ -51,7 +54,7 @@
   },
 
   "meter": {
-    "_comment": "Netz gesamt, Register 37113 „Active power“ des Huawei-Smart-Meters (I32, 1 W) [SPEC]. UNSICHER (am Gerät prüfen): Vorzeichen. Annahme Rohwert + = Einspeisung — evcc liest 37113 mit scale −1 bei evcc-Konvention + = Bezug [COMM], Plexlog invertiert ebenso [DECOMP]; die Spec nennt die Richtung nur „je Konvention“ [GERÄT]. DVhub erwartet + = Bezug, daher sign −1. Zeigt DVhub bei Netzbezug Einspeisung, gehört sign weg. Ohne Smart-Meter (37100 = 0) ist der Wert 0 W.",
+    "_comment": "Netz gesamt, Register 37113 „Active power“ des Huawei-Smart-Meters (I32, 1 W) [SPEC]. Vorzeichen laut Huawei „Solar Inverter Modbus Interface Definitions“ Issue 05 S. 23/72: „> 0: feeding power to the power grid“. Rohwert + = Einspeisung — evcc liest 37113 mit scale −1 bei evcc-Konvention + = Bezug [COMM], Plexlog invertiert ebenso [DECOMP]; die Spec nennt die Richtung nur „je Konvention“ [GERÄT]. DVhub erwartet + = Bezug, daher sign −1. Zeigt DVhub bei Netzbezug Einspeisung, gehört sign weg. Ohne Smart-Meter (37100 = 0) ist der Wert 0 W.",
     "layout": "point",
     "fc": 3,
     "address": 37113,
@@ -128,8 +131,21 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert nachgebildet wie der Sungrow-EMS (services/inverter/actuators/huawei-sun2000.js). DVhub regelt im 10-s-Takt auf den Netzpunkt (Zähler 37113) und schreibt Zwangsladen/-entladen: 47247 bzw. 47249 Leistung (U32, W), 47083 Dauer 5 min (\"The value is not stored\"), 47100 Befehl 1 Laden / 2 Entladen / 0 Stop [SPEC Huawei Solar Inverter Modbus Interface Definitions Issue 05, 2023-02-16, S. 61/64/67]. Jeder Write wird zurückgelesen. Band ±300 W und Freigabe: 47100 = 0, der Wechselrichter fährt seinen eigenen Arbeitsmodus. Bleibt DVhub weg, endet das Zwangsladen nach höchstens 5 min. Akku halten = Zwangsladen mit 0 W. 47246 (Einstellmodus) muss 0 = Dauer sein; sonst setzt DVhub 0 und stellt den gesicherten Wert bei der Freigabe zurück. Arbeitsmodus 47086, Netzladen 47087 und die Grenzen 47075/47077 schreibt DVhub nie.",
+      "enabled": true,
+      "emulate": "huawei-sun2000",
+      "keepaliveMs": 30000,
+      "batteryLoop": {
+        "_comment": "Regler: bandW = Eigenverbrauch des Geräts bis ±300 W Sollwert; gain wie Sungrow; stepW = Leistung erst ab dieser Änderung neu schreiben; renewEveryMs = Dauer 47083 und Befehl 47100 so oft erneuern; forcibleMinutes = Dauer 47083; targetMaxAgeMs = ohne frischen Sollwert zurück an das Gerät; configWritesPerDay = höchstens so viele Writes auf 47246 je Tag.",
+        "bandW": 300,
+        "gain": 0.7,
+        "stepW": 100,
+        "regulateEveryMs": 10000,
+        "renewEveryMs": 60000,
+        "forcibleMinutes": 5,
+        "targetMaxAgeMs": 120000,
+        "configWritesPerDay": 20
+      }
     },
     "chargeCurrentA": {
       "enabled": false

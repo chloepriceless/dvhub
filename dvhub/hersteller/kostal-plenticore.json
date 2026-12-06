@@ -1,13 +1,16 @@
 {
-  "label": "Kostal PLENTICORE / PIKO IQ — Anzeige + Abregelung",
+  "label": "Kostal PLENTICORE / PIKO IQ — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (KOSTAL-Zähler, Position Netzanschluss), PV, Akku-Leistung und SoC über Modbus TCP (Port 1502, Unit-ID 71, Byte-Reihenfolge CDAB = Werkseinstellung) und rechnet die Hauslast aus der Energiebilanz. Modbus muss am Gerät freigeschaltet sein. Das Akku-Vorzeichen ist eine Annahme und am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über den flüchtigen Sollwert 533 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach 100 % (Werkszustand) wieder her. Anleitung: docs/hersteller/kostal-plenticore.md.",
+  "help": "Anzeige, Akku-Steuerung und Abregelung; Akku-Steuerung am Gerät ungeprüft (Beta). Für die Akku-Steuerung (EOS-Pläne, Netzladen, Halten, Entladesperre, Peak Shaving über den Netz-Sollwert) muss der Installateur im Webserver unter Batterie → Batterieeinstellungen „Extern über Protokoll (Modbus TCP)“ wählen; DVhub regelt dann alle 5 s auf den Netzpunkt und schreibt die Akku-Leistung (Register 1034). Bleibt DVhub weg, kehrt der Wechselrichter nach der dort eingestellten Zeit zur eigenen Steuerung zurück. DVhub liest Netz (KOSTAL-Zähler, Position Netzanschluss), PV, Akku-Leistung und SoC über Modbus TCP (Port 1502, Unit-ID 71, Byte-Reihenfolge CDAB = Werkseinstellung) und rechnet die Hauslast aus der Energiebilanz. Modbus muss am Gerät freigeschaltet sein. Das Akku-Vorzeichen ist eine Annahme und am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über den flüchtigen Sollwert 533 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach 100 % (Werkszustand) wieder her. Anleitung: docs/hersteller/kostal-plenticore.md.",
   "_doc": [
     "KOSTAL PLENTICORE plus / G2 / G3 (Hybrid), PLENTICORE MP/BI G3 und PIKO IQ (ohne Akku) — die Geräte der",
     "„Hybrid-Doc“-Registerkarte, mit KOSTAL-Zähler (KSEM, KEM) am Netzanschluss. NICHT für PIKO CI (eigene Karte",
     "0x3000ff., kein Akku) und PIKO MP plus (in keinem Register-Dokument).",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
-    "(Kostal Modbus TCP [SPEC] (533 Active power setpoint, flüchtig)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN (06.12.2026): Abregelung in dvControl (533, flüchtig) und Akku-Steuerung über den nachgebildeten",
+    "Netz-Sollwert (controlWrite.gridSetpointW, emulate kostal-plenticore: 0x40A = 1034 DC-Leistungssollwert nach KOSTAL",
+    "„Interface description MODBUS (TCP) & SunSpec“ Rev. 2.10, 12.11.2026, §3.4). Ladestrom, Min-SoC und Entladegrenze",
+    "schreibt DVhub nicht (ob sie den Rückfall überdauern, ist unbelegt; H-8). Beta: erscheint nur im Bleeding-Edge-Kanal,",
+    "Akku-Steuerung am Gerät ungeprüft. Anleitung: docs/hersteller/kostal-plenticore.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] KOSTAL „Interface description MODBUS (TCP) & SunSpec — PIKO IQ / PLENTICORE",
     "(hybrid), with control information“ Rev. 2.9 (17.07.2026) · [COMM] evcc kostal-plenticore-gen2.yaml (Port 1502,",
@@ -130,8 +133,19 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert nachgebildet wie der Sungrow-EMS (services/inverter/actuators/kostal-plenticore.js). DVhub regelt im 5-s-Takt auf den Netzpunkt (Zähler 252) und schreibt 0x40A = 1034 „Battery charge power (DC) setpoint, absolute“ (Float, CDAB; negativ = laden, positiv = entladen) [SPEC KOSTAL Interface MODBUS (TCP) & SunSpec Rev. 2.10, 12.11.2026, §3.4 S. 25–26]. Jeder Write wird zurückgelesen. Voraussetzungen, die DVhub nur liest: 0x05 = 0 (CDAB) und 0x438 = 2 („Externes Batteriemanagement über Modbus“ — stellt der Installateur im Webserver ein). Der Wert wird alle 5 s erneuert; bleiben die Signale länger als die im Webserver eingestellte Zeit aus, kehrt der Wechselrichter zur internen Steuerung zurück (KOSTAL-Betriebsanleitung „External battery control via Modbus (TCP)“). Freigabe: einmal 0 W, danach nichts — nach dieser Zeit regelt das Gerät wieder selbst.",
+      "enabled": true,
+      "emulate": "kostal-plenticore",
+      "keepaliveMs": 30000,
+      "batteryLoop": {
+        "_comment": "Regler: Kostal hat ohne Rückfallzeit keinen Eigenverbrauch auf Abruf — bandW 0, der Regler fährt immer (Sollwert 0 = Eigenverbrauch). gain wie Sungrow; stepW = Mindeständerung; regulateEveryMs/renewEveryMs = Sollwert so oft schreiben (KOSTAL empfiehlt über 1 s); targetMaxAgeMs = ohne frischen Sollwert zurück an das Gerät.",
+        "bandW": 0,
+        "gain": 0.7,
+        "stepW": 50,
+        "regulateEveryMs": 5000,
+        "renewEveryMs": 5000,
+        "targetMaxAgeMs": 120000
+      }
     },
     "chargeCurrentA": {
       "enabled": false

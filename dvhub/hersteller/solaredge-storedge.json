@@ -1,14 +1,17 @@
 {
-  "label": "SolarEdge StorEdge (SunSpec + Akku) — Anzeige + Abregelung",
+  "label": "SolarEdge StorEdge (SunSpec + Akku) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (SolarEdge-Zähler am Netzanschluss, SunSpec), PV, Akku-Leistung und Ladestand (State of Energy) über Modbus TCP (Port 1502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über das Active Power Limit (0xF001) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Voraussetzung: Der Installateur hat einmalig die erweiterte Leistungssteuerung eingeschaltet (F142 = 1, F104 = 4, Commit). Anleitung: docs/hersteller/solaredge-storedge.md.",
+  "help": "Anzeige, Akku-Steuerung und Abregelung; Akku-Steuerung am Gerät ungeprüft (Beta). Für die Akku-Steuerung (EOS-Pläne, Netzladen, Halten, Entladesperre, Peak Shaving über den Netz-Sollwert) stellt DVhub den Speicher auf „Remote Control“ (vorher gesicherte Einstellung kommt bei der Freigabe zurück), regelt alle 10 s auf den Netzpunkt und schickt Befehle mit 60 s Zeitlimit — bleibt DVhub weg, fällt der Speicher danach auf Eigenverbrauch zurück. Eine im Gerät eingestellte Einspeisebegrenzung schaltet DVhub nie ab; dann bleibt die Akku-Steuerung aus. Netzladen nur, wenn im Gerät „AC-Laden immer erlaubt“ steht. DVhub liest Netz (SolarEdge-Zähler am Netzanschluss, SunSpec), PV, Akku-Leistung und Ladestand (State of Energy) über Modbus TCP (Port 1502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über das Active Power Limit (0xF001) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Voraussetzung: Der Installateur hat einmalig die erweiterte Leistungssteuerung eingeschaltet (F142 = 1, F104 = 4, Commit). Anleitung: docs/hersteller/solaredge-storedge.md.",
   "_doc": [
     "SolarEdge-Wechselrichter mit StorEdge-Akku (DC-gekoppelt; SE…-RWS 3-phasig, HD-Wave StorEdge 1-phasig, BYD/LG RESU",
     "oder SolarEdge Home Battery) und SolarEdge-Zähler (Export+Import) am Netzanschluss. NICHT für Wechselrichter ohne",
     "Akku: die Akku-Bank 0xE100 fehlt dort, und neuere Firmware antwortet auf unbekannte Register nicht, sondern hängt.",
     "Home Hub / 48-V-Home-Battery: ob die Akkudaten per Modbus kommen, ist unbelegt.",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
-    "(SolarEdge Power Control [SPEC] (0xF001)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN (06.12.2026): Abregelung in dvControl (0xF001, Sicherung und Rückstellung) und Akku-Steuerung über den",
+    "nachgebildeten Netz-Sollwert (controlWrite.gridSetpointW, emulate solaredge-storedge: Remote Control E004/E00A/E00B/",
+    "E00D/E00E/E010 nach SolarEdge „Technical Note – Power Control Protocol“ v1.3, S. 16–18, Appendix B S. 26). Ladestrom,",
+    "Min-SoC und Entladegrenze schreibt DVhub nicht (kein Register bzw. nur im Befehl wirksam). Beta: erscheint nur im",
+    "Bleeding-Edge-Kanal, Akku-Steuerung am Gerät ungeprüft. Anleitung: docs/hersteller/solaredge-storedge.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SolarEdge „SunSpec Implementation Technical Note“ v2.4 (Wechselrichterblock ab",
     "40069, Zähler 1 ab 40121) und „Power Control Protocol for SolarEdge Inverters“ v1.3 (Akku-Bank 0xE100, Float32",
@@ -145,8 +148,21 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert nachgebildet wie der Sungrow-EMS (services/inverter/actuators/solaredge-storedge.js) über „Remote Control“ des StorEdge-Blocks [SPEC SolarEdge Technical Note Power Control Protocol v1.3, Nov. 2017, S. 16–18 und Appendix B S. 26]. Eintritt: E00A (Rückfallmodus) := 7 Eigenverbrauch bzw. 1 nur PV-Überschuss und E004 := 4 Remote — beide vorher gesichert, bei der Freigabe genau zurück. Je Befehl: E00B Zeitlimit 60 s (erneuert alle 20 s), E00E/E010 Lade-/Entladegrenze (W), E00D Modus (0 Akku steht, 2 nur aus PV laden, 3 aus PV+Netz laden, 4 auch ins Netz entladen, 5 nur für die Last entladen, 7 Eigenverbrauch bis ±300 W Sollwert). Bleibt DVhub weg, fällt das Gerät nach 60 s auf E00A zurück. Jeder Write wird zurückgelesen. Voraussetzungen, die DVhub nur liest: F142 = 1, F104 = 4 (Installateur), E000 = 0 (eine Einspeisebegrenzung im Gerät schaltet DVhub nie ab), E004 ≠ 4 (kein anderer Regler). Netzladen nur mit E005 = 1 (Kundeneinstellung).",
+      "enabled": true,
+      "emulate": "solaredge-storedge",
+      "keepaliveMs": 30000,
+      "batteryLoop": {
+        "_comment": "Regler: bandW = Eigenverbrauch des Geräts (Modus 7) bis ±300 W Sollwert; gain wie Sungrow; stepW = Grenze erst ab dieser Änderung neu schreiben; renewEveryMs = Zeitlimit E00B und Modus E00D so oft erneuern; commandTimeoutS = Zeitlimit E00B; targetMaxAgeMs = ohne frischen Sollwert zurück an das Gerät; configWritesPerDay = höchstens so viele Writes auf E004/E00A je Tag.",
+        "bandW": 300,
+        "gain": 0.7,
+        "stepW": 100,
+        "regulateEveryMs": 10000,
+        "renewEveryMs": 20000,
+        "commandTimeoutS": 60,
+        "targetMaxAgeMs": 120000,
+        "configWritesPerDay": 20
+      }
     },
     "chargeCurrentA": {
       "enabled": false
