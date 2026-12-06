@@ -1,17 +1,27 @@
 {
-  "label": "Growatt SPH (Speicher-Block 1000+) — Anzeige + Abregelung",
+  "label": "Growatt SPH (Speicher-Block 1000+) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (Bezug und Einspeisung am Growatt-Zähler), PV, Akku-Leistung, SoC und Hauslast aus den Input-Registern eines Growatt SPH (Modbus TCP über ein RS485-Gateway, Port 502, Unit-ID 1). Alle Register stammen aus Community-Quellen und einer Referenzimplementierung, nicht aus einer Herstellerdoku. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Wirkleistungsgrenze (Holding 3) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert (meist 255 = unbegrenzt) wieder her. Anleitung: docs/hersteller/growatt-sph.md.",
+  "help": "Anzeige, Abregelung und eingeschränkte Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (Bezug und Einspeisung am Growatt-Zähler), PV, Akku-Leistung, SoC und Hauslast aus den Input-Registern eines Growatt SPH (Modbus TCP über ein RS485-Gateway, Port 502, Unit-ID 1). Die Leseregister stammen aus Community-Quellen und einer Referenzimplementierung, die Steuerregister der Akku-Steuerung aus der Herstellerdoku (Growatt-Protokoll V1.24). Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Wirkleistungsgrenze (Holding 3) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert (meist 255 = unbegrenzt) wieder her. Akku-Steuerung (eingeschränkt): Growatt kennt laut Protokoll V1.24 keinen Leistungs-Sollwert, nur Betriebsarten über Zeitfenster. DVhub schaltet für Netzladen „Battery First“ mit Netzladen und für Entladen ins Netz „Grid First“ (je ein ganztägiges Fenster, Rate in 10-%-Schritten), sonst bleibt der Wechselrichter im Eigenverbrauch („Load First“); „Akku halten“ ist nicht möglich. Eine Betriebsart bleibt mindestens 10 Minuten. Übernahme nur, wenn am Gerät kein Prioritäts-Zeitfenster aktiv ist; vorher gesicherte Fenster und Raten stellt DVhub bei der Freigabe zurück. Kein geräteeigener Rückfall: fällt DVhub aus, bleibt das Fenster aktiv, bis DVhub wieder läuft. Anleitung: docs/hersteller/growatt-sph.md.",
   "_doc": [
     "Growatt SPH (SPH 3000–6000TL BL-UP 1-phasig, SPH 4000–10000TL3 BH-UP 3-phasig) mit Speicher-Registerblock 1000+",
     "und Growatt-Zähler/CT am Netzanschluss. SPA (AC-gekoppelt) nutzt laut Community denselben Block, ungeprüft (PV-",
     "Register dort 0). NICHT für MIN TL-XH, MOD/MID TL3-XH (Block 3000+) und MIN TL-XH2/WIT (Block 30000+): Growatt hat",
     "drei Adressfamilien, die nicht vermischt werden dürfen — daher das Familien-Suffix in der ID.",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
-    "(Growatt Modbus [SPEC]/[DECOMP] (Holding 3)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + EINGESCHRÄNKTE AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Holding 3). Akku-Steuerung",
+    "(Beta, am Gerät ungeprüft) über die Prioritäts-Zeitfenster (controlWrite.gridSetpointW emulate 'growatt-sph',",
+    "services/inverter/actuators/growatt-sph.js). Quelle: Growatt „Inverter Modbus RTU Protocol II“ V1.24, Spiegel",
+    "https://github.com/johanmeijer/grott/raw/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf",
+    "— S. 6/7 (FC 03/06/16), S. 29–33 Speicher-Block: 1044 Priority (nur lesbar), 1070/1071 Grid First Rate/Stop-SoC,",
+    "1080–1088 Grid-First-Fenster 1–3, 1090/1091/1092 Bat First Rate/Stop-SoC/AC charge, 1100–1108 Bat-First-Fenster 1–3,",
+    "1017–1034 Fenster 4–6. Keine Leistung in W, kein Watchdog → Betriebsarten statt Netz-Regelung, Mindestdauer 10 min.",
+    "Übernahme nur ohne aktives Kunden-Fenster; Fenster 1 und Raten werden vorher gesichert und bei der Freigabe",
+    "zurückgestellt (Sicherung übersteht Neustarts). Annahmen (am Gerät prüfen): Raten in % der eingestellten Lade-/",
+    "Entladeleistung, Registerwerte vermutlich EEPROM (darum selten geschrieben). „Akku halten“ nicht belegt. Ladestrom,",
+    "Min-SoC, Entladegrenze bleiben aus. Beta: erscheint nur im Bleeding-Edge-Kanal. Anleitung: docs/hersteller/growatt-sph.md.",
     "",
-    "Quellen (abgerufen 18.11.2026): Keine Herstellerdoku für den Speicher-Block (das öffentliche „Modbus RTU Protocol",
-    "II“ V1.24 lag nur für Register 0–93 vor). [DECOMP] Plexlog GrowattProtocollA (1009/1011 Akku, 1014 SoC, 1021/",
+    "Quellen (abgerufen 18.11.2026): Leseregister ohne Herstellerdoku (die am 18.11. gelesene Fassung von „Modbus RTU",
+    "Protocol II“ V1.24 reichte nur bis Register 93; die vollständige V1.24 (85 S., Spiegel oben) belegt die Steuerregister",
+    "1017–1108 auf S. 29–33). [DECOMP] Plexlog GrowattProtocollA (1009/1011 Akku, 1014 SoC, 1021/",
     "1029 Netz, alles FC 04, Leistungen 0,1 W, 32 bit High-Wort zuerst) · [COMM] evcc templates/definition/meter/",
     "growatt-hybrid.yaml (Netz = 1021 × 0,1 − 1029 × 0,1; Akku = 1009 × 0,1 − 1011 × 0,1 bei evcc-Konvention",
     "+ = Entladen; PV = Input 1 × 0,1; SoC 1014; alles input, uint32) · [COMM] 8none1/growatt_sph_nodered (1037–1038",
@@ -124,8 +134,10 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) EINGESCHRÄNKT über die Prioritäts-Zeitfenster (emulate 'growatt-sph', services/inverter/actuators/growatt-sph.js): Growatt-Protokoll V1.24 S. 29–33. Sollwert über +300 W: Battery First (1090 Rate %, 1091 Stop-SoC, 1092 AC charge = 1, Fenster 1100–1102 = 00:00–23:59, an). Unter −300 W: Grid First (1070 Rate %, 1071 Stop-SoC = Entlade-Boden, Fenster 1080–1082). Sonst Load First (Fenster aus). Raten in 10-%-Schritten, Wechsel frühestens nach 10 min. Kein Watchdog: Sicherung von Fenster 1 und Raten in <DATA_DIR>/battery_actuator_growatt-sph.json, Freigabe stellt genau sie zurück.",
+      "enabled": true,
+      "emulate": "growatt-sph",
+      "batteryActuator": {"bandW":  300, "minPowerW":  50, "regulateEveryMs":  30000, "targetMaxAgeMs":  120000, "minModeDwellMs":  600000, "chargeStopSocPct":  100}
     },
     "chargeCurrentA": {
       "enabled": false

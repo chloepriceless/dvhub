@@ -1,0 +1,213 @@
+// Akku-Aktuator Growatt SPH (Prioritäts-Zeitfenster, Growatt-Protokoll V1.24 S. 29–33) am echten Modbus-TCP-Transport,
+// echten Schreibtor und mitgelieferten Profil. Eingeschränkte Steuerung: Battery First (+ AC charge) = Netzladen,
+// Grid First = Entladen ins Netz, sonst Load First (Eigenverbrauch). Gerätemodell: Raten in % von 5 kW.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createGrowattSphActuator, WHOLE_DAY } from '../services/inverter/actuators/growatt-sph.js';
+import { getBatteryActuatorFactory } from '../services/inverter/battery-actuators.js';
+import { startModbusDevice, imageOf, buildActuatorRig, runTicks } from './helpers/battery-actuator-rig.js';
+
+const P_MAX = 5000;
+const CUSTOMER = { gridParams: [80, 20], batParams: [60, 95, 0] }; // vom Kunden eingestellte Raten/SoC-Grenzen
+
+function growattImage({ customerSlot = null, slots46 = true } = {}) {
+  const holding = { 3: 255, 1044: 0 };
+  [1070, 1071].forEach((a, i) => { holding[a] = CUSTOMER.gridParams[i]; });
+  [1090, 1091, 1092].forEach((a, i) => { holding[a] = CUSTOMER.batParams[i]; });
+  for (let a = 1080; a <= 1088; a += 1) holding[a] = 0;
+  for (let a = 1100; a <= 1108; a += 1) holding[a] = 0;
+  holding[1080] = (6 << 8) | 0; holding[1081] = (7 << 8) | 30; // Kunde hat Fenster 1 vorbelegt, aber aus
+  if (slots46) for (let a = 1017; a <= 1034; a += 1) holding[a] = 0;
+  if (customerSlot) holding[customerSlot] = 1;
+  const input = { 37: 5000, 1: 0, 2: 0, 1009: 0, 1010: 0, 1011: 0, 1012: 0, 1014: 50, 1021: 0, 1022: 0, 1029: 0, 1030: 0, 1037: 0, 1038: 0 };
+  return imageOf({ holding, input });
+}
+
+const u32 = (i, a, v) => { const r = Math.max(0, Math.round(v * 10)); i.set(a, Math.floor(r / 65536) & 0xffff); i.set(a + 1, r & 0xffff); };
+
+function growattModel(world) {
+  return (dev) => {
+    const h = dev.image.holding;
+    const i = dev.image.input;
+    const batFirst = h.get(1102) === 1 && h.get(1092) === 1;
+    const gridFirst = h.get(1082) === 1;
+    let B; // + = Laden
+    if (batFirst) B = (h.get(1090) / 100) * P_MAX;
+    else if (gridFirst) B = -(h.get(1070) / 100) * P_MAX;
+    else B = Math.max(-P_MAX, Math.min(P_MAX, world.pv - world.load));
+    const grid = world.load - world.pv + B;
+    u32(i, 1021, Math.max(0, grid)); u32(i, 1029, Math.max(0, -grid));
+    u32(i, 1011, Math.max(0, B)); u32(i, 1009, Math.max(0, -B));
+    u32(i, 1, world.pv); u32(i, 1037, world.load);
+    i.set(1014, world.soc);
+    world.gridW = grid; world.batteryW = B;
+  };
+}
+
+async function setup({ image = growattImage(), world = { load: 1000, pv: 0, soc: 50 } } = {}) {
+  const model = growattModel(world);
+  const dev = await startModbusDevice(image, { model });
+  model(dev);
+  dev.recompute = () => model(dev);
+  const rig = buildActuatorRig({ profile: 'growatt-sph', name: 'growatt-sph', dev, cfgOver: { optimizer: { maxChargeW: P_MAX, maxDischargeW: P_MAX, hardFloorSocPct: 10 } } });
+  await rig.poll();
+  return { dev, rig, world, done: async () => { await rig.transport.destroy(); await dev.close(); } };
+}
+
+test('growatt-sph ist im Verzeichnis angemeldet', () => {
+  assert.equal(getBatteryActuatorFactory('growatt-sph'), createGrowattSphActuator);
+});
+
+test('growatt-sph: Netzladen — Battery First mit AC charge, Rate in 10-%-Schritten, ganztägiges Fenster 1; Rücklesen', async () => {
+  const { dev, rig, world, done } = await setup();
+  try {
+    const r = await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    // Last 1 kW, Soll 3 kW Bezug → 2 kW laden = 40 % von 5 kW; Stop-SoC 100; AC charge an.
+    assert.deepEqual(dev.writes, [
+      { fc: 16, address: 1090, words: [40, 100, 1] },
+      { fc: 16, address: 1100, words: [...WHOLE_DAY, 1] },
+    ]);
+    dev.recompute();
+    assert.equal(world.gridW, 3000);
+    assert.ok(dev.frames.some((f) => f.fc === 3 && f.address === 1100), 'Rücklesen der Fenster');
+    assert.equal(rig.actuator.status().owns, true);
+    // Nie 1044 (nur lesbar), nie Holding 3 (Abregelung), nie Grid-First-Fenster.
+    for (const w of dev.writes) assert.ok([1090, 1100].includes(w.address));
+  } finally { await done(); }
+});
+
+test('growatt-sph: Entladen ins Netz — Grid First, Stop-SoC = Entlade-Boden', async () => {
+  const { dev, rig, world, done } = await setup({ world: { load: 500, pv: 0, soc: 80 } });
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    // Last 0,5 kW, Soll 2 kW Einspeisung → 2,5 kW entladen = 50 %; Boden 10 %.
+    assert.deepEqual(dev.writes, [
+      { fc: 16, address: 1070, words: [50, 10] },
+      { fc: 16, address: 1080, words: [...WHOLE_DAY, 1] },
+    ]);
+    dev.recompute();
+    assert.equal(world.gridW, -2000);
+  } finally { await done(); }
+});
+
+test('growatt-sph: aktives Kunden-Zeitfenster (auch Fenster 4–6) → blockiert, kein einziger Write', async () => {
+  for (const slot of [1082, 1105, 1019, 1034]) {
+    const { dev, rig, done } = await setup({ image: growattImage({ customerSlot: slot }) });
+    try {
+      const r = await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+      assert.equal(r.refused && r.deferred, true, `${slot}: ${JSON.stringify(r)}`);
+      assert.equal(r.error, 'customer_time_slots_active');
+      await runTicks(rig, 3, { stepMs: 30000, setpointW: 3000 });
+      assert.deepEqual(dev.writes, []);
+    } finally { await done(); }
+  }
+});
+
+test('growatt-sph: Gerät ohne Fenster 4–6 (Ausnahme 2) wird nur über 1–3 geprüft', async () => {
+  const { rig, done } = await setup({ image: growattImage({ slots46: false }) });
+  try {
+    const r = await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    assert.equal(r.ok, true, JSON.stringify(r));
+  } finally { await done(); }
+});
+
+test('growatt-sph: Freigabe — Fenster aus, dann genau die gesicherten Kundenwerte zurück', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    dev.writes.length = 0;
+    assert.equal((await rig.actuator.release('manual')).ok, true);
+    assert.deepEqual(dev.writes, [
+      { fc: 6, address: 1102, words: [0] },
+      { fc: 16, address: 1090, words: CUSTOMER.batParams },
+      { fc: 16, address: 1100, words: [0, 0, 0] },
+    ]);
+    const h = dev.image.holding;
+    assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams);
+    assert.deepEqual([h.get(1080), h.get(1081)], [(6 << 8), (7 << 8) | 30], 'Grid-First-Fenster des Kunden unberührt');
+    assert.equal(rig.actuator.status().owns, false);
+  } finally { await done(); }
+});
+
+test('growatt-sph: Not-Halt — nur das Fenster aus (ein Write), Kundenwerte erst nach dem Not-Halt zurück', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    dev.writes.length = 0;
+    await rig.halt();
+    await runTicks(rig, 6, { stepMs: 30000, setpointW: 3000 });
+    assert.deepEqual(dev.writes, [{ fc: 6, address: 1102, words: [0] }]);
+    assert.equal(rig.actuator.status().pendingRestore, true);
+    await rig.resume();
+    await runTicks(rig, 1, { stepMs: 30000 });
+    assert.deepEqual(dev.writes.slice(1), [
+      { fc: 16, address: 1090, words: CUSTOMER.batParams },
+      { fc: 16, address: 1100, words: [0, 0, 0] },
+    ]);
+    assert.equal(rig.actuator.status().pendingRestore, false);
+  } finally { await done(); }
+});
+
+test('growatt-sph: Schreiblast — kleine Ratenänderungen (< 20 %-Punkte) und Moduswechsel innerhalb 10 min werden nicht geschrieben', async () => {
+  const { dev, rig, world, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    const n0 = dev.writes.length;
+    for (let i = 0; i < 12; i += 1) {
+      world.load = 1000 + (i % 3) * 300; // Last schwankt um 600 W → 30–40 %
+      dev.recompute();
+      await runTicks(rig, 1, { stepMs: 30000, setpointW: 3000 });
+    }
+    assert.equal(dev.writes.length, n0, `${dev.writes.length - n0} Writes in 6 min`);
+    // Wechsel auf Entladen nach 6,5 min bleibt bis zum Ablauf der Mindestdauer (10 min) bei Battery First …
+    await runTicks(rig, 6, { stepMs: 30000, setpointW: -2000 });
+    assert.equal(dev.writes.length, n0);
+    // … und wechselt danach: erst das eigene Battery-First-Fenster aus, dann Grid First.
+    await runTicks(rig, 2, { stepMs: 30000, setpointW: -2000 });
+    assert.deepEqual(dev.writes.slice(n0).map((w) => w.address), [1102, 1070, 1080]);
+  } finally { await done(); }
+});
+
+test('growatt-sph: „Akku halten“ (eos_grid_hold) ist nicht belegt → Eigenverbrauch, kein Write, einmal protokolliert', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await runTicks(rig, 3, { stepMs: 30000, setpointW: 1000, source: 'eos_grid_hold' });
+    assert.deepEqual(dev.writes, []);
+    assert.equal(rig.logs.filter((l) => l.event === 'growatt_hold_not_supported').length, 1);
+  } finally { await done(); }
+});
+
+test('growatt-sph: ohne Sicherung, die einen Neustart übersteht, kein Eintritt (kein Watchdog im Gerät)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    // Der Host hält die Sicherung in <DATA_DIR>/battery_actuator_growatt-sph.json. Ein Store ohne Datei (nur Speicher)
+    // oder gar keiner reicht nicht: nach einem Neustart wüsste DVhub nicht mehr, dass sein Zeitfenster aktiv ist.
+    for (const store of [undefined, { load: () => null, save: () => {}, persistent: false }]) {
+      const writes = [];
+      const act = createGrowattSphActuator({
+        getCfg: () => rig.cfg, read: (fc, a, n) => rig.transport.mbRequest({ host: '127.0.0.1', port: dev.port, unitId: 1, fc, address: a, quantity: n }),
+        submit: async (w) => { writes.push(w); return { ok: true }; }, pushLog: () => {}, now: Date.now,
+        telemetry: () => ({ gridImportW: 1000, batteryW: 0, pvW: 0, loadW: 1000, socPct: 50 }), store,
+      });
+      const r = await act.applySetpoint('gridSetpointW', 3000, 'eos');
+      assert.equal(r.refused && r.deferred, true, JSON.stringify(r));
+      assert.equal(r.error, 'no_persistence');
+      assert.deepEqual(writes, []);
+    }
+    assert.deepEqual(dev.writes, []);
+  } finally { await done(); }
+});
+
+test('growatt-sph: Gerät ohne Speicher-Block (MIN/MOD) → blockiert, kein Write', async () => {
+  const image = growattImage();
+  for (let a = 1070; a <= 1108; a += 1) image.holding.delete(a);
+  const { dev, rig, done } = await setup({ image });
+  try {
+    const r = await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    assert.equal(r.refused, true);
+    assert.equal(r.error, 'storage_block_unsupported');
+    assert.deepEqual(dev.writes, []);
+  } finally { await done(); }
+});

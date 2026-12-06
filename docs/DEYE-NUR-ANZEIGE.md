@@ -1,4 +1,4 @@
-# Deye HP3 und LP1 — Anzeige und Abregelung (Beta)
+# Deye HP3 und LP1 — Anzeige, Abregelung und Akku-Steuerung HP3 (Beta)
 
 Stand 18.11.2026. Zwei Herstellerprofile zum Lesen und Abregeln:
 
@@ -7,11 +7,14 @@ Stand 18.11.2026. Zwei Herstellerprofile zum Lesen und Abregeln:
 | `deye-hp3` | SUN-5K…50K-SG01HP3 (Hochvolt-Akku, 3-phasig) | 3-phasig, Deye-Protokoll V105 (Hersteller) |
 | `deye-lp1` | SUN-…K-SG01/03/04/05LP1 (48-V-Akku, 1-phasig), baugleich Sunsynk | 1-phasig, nur Community-Quellen |
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Work Mode: HP3 Register 142,
-LP1 Register 244, jeweils auf „Zero Export“). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert
-ihn (übersteht Neustarts); die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und
-Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Ohne funktionierenden CT/Zähler am
+**HP3: Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026).
+**LP1: Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft.** DVhub liest die Anlage und schreibt die
+Abregelung für Direktvermarktung und Negativpreis-Schutz (Work Mode: HP3 Register 142, LP1 Register 244, jeweils auf
+„Zero Export“). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts); die
+Freigabe schreibt genau diesen Wert zurück. Beim HP3 steuert DVhub zusätzlich den Akku über den Remote mode der
+Deye-Doku (siehe [Akku-Steuerung HP3](#akku-steuerung-hp3-beta)); EOS-Pläne, Netzladen, Akku halten und Peak Shaving
+wirken dort. Beim LP1 gibt es keine offizielle Registerkarte mit Steuerregistern, deshalb keine Akku-Steuerung
+(siehe unten). Ohne funktionierenden CT/Zähler am
 Netzpunkt regelt der Wechselrichter die Einspeisung nicht aus. LP1-Register 244 ist nur aus Community-Quellen belegt.
 Beide Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
 Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv` und, wenn DVhub auch
@@ -75,6 +78,42 @@ externen CT 0 W.
 Wechselrichters. Hängen Verbraucher zwischen externem CT und Wechselrichter, fehlen sie darin. Dann wäre
 172 (externer CT) richtig; der zeigt ohne CT aber 0 W.
 
+## Akku-Steuerung HP3 (Beta)
+
+**Am Gerät ungeprüft.** Quelle ist allein die Herstellerdoku Deye „MODBUS RTU 三相储能通信规约“ V105 (2025-01-13,
+LP3 + HP3), S. 40–41 (Remote-Block 1100–1121) und S. 3 (Nennleistung 20/21). DVhub bildet den Netz-Sollwert (+ =
+Bezug) nach wie beim Sungrow-EMS: Es misst Netz, Akku, PV und Last am Wechselrichter und gibt dem Akku je Takt eine
+Leistung vor; Ziel ist der Sollwert am Deye-Zähler.
+
+| Schritt | Register (FC 16) | Wert |
+|---|---|---|
+| Übernehmen | 1101 Watchdog | 60 (s) |
+| | 1104–1105 Ausgabe-Seite / Akku-Modus | 1 (Akku-Seite) / 2 (Leistung) |
+| | 1109 Akku-Leistung | 0,1 % der Nennleistung (20/21), + = Entladen (Annahme) |
+| | 1100 Remote-Lock | 1 |
+| Nachführen | 1109 | höchstens alle 10 s, erst ab 100 W Änderung |
+| Lebenszeichen | 1101 | alle 20 s |
+| Freigeben, Not-Halt | 1100 | 0 — der Wechselrichter regelt wieder selbst |
+
+- **Übernahme nur aus dem Grundzustand:** steht 1100 schon auf 1–3 (eine andere Fernsteuerung), schreibt DVhub nichts.
+  Fehlt der Remote-Block (Ausnahme 1/2, ältere Firmware), ebenso. Geschrieben wird nur bei Gerätetyp 0x0600/0x0601.
+- **Jeder Write wird zurückgelesen** (1100–1109). Fällt das Gerät von selbst zurück (Watchdog, Neustart), übernimmt
+  DVhub neu, höchstens 6-mal je Stunde.
+- **Fällt DVhub aus**, beendet der Watchdog nach 60 s den Remote mode; der Wechselrichter arbeitet dann in seinem
+  eingestellten Work Mode weiter.
+- **Bewusst nicht geschrieben:** Work Mode 142 (nur Abregelung), Zeitplan 146–177 (TOU, dauerhafter Speicher),
+  Ladeströme 108/109, Netzladen 128/130, SoC-Grenzen 115–120, 1115. Ladestrom, Min-SoC und Entladegrenze sind keine
+  Geräte-Writes; DVhubs Entlade-Boden (`optimizer.hardFloorSocPct`) wirkt im Regler.
+- **Annahmen, am Gerät zu prüfen:** V105 nennt kein Vorzeichen für 1109 (DVhub nimmt + = Entladen an; umkehrbar mit
+  `controlWrite.gridSetpointW.batteryActuator.batteryPowerSign: -1`), die Bezugsgröße der Prozente (Nennleistung 20/21)
+  und dass erneutes Schreiben von 1101 den Watchdog auffrischt.
+
+## Keine Akku-Steuerung beim LP1
+
+Die Remote-Register 1100 ff. stehen nur in der 3-phasigen Doku V105 (LP3/HP3). Für die 1-phasigen Geräte gibt es keine
+Herstellerdoku mit Steuerregistern; das häufig verlinkte „Without Control“-PDF ist ein Solis-Dokument. Unbelegte
+Register schreibt DVhub nicht. Der Aktuator `deye-lp1` ist angemeldet und lehnt jeden Akku-Sollwert ab.
+
 ## Was fehlt
 
 | Lücke | Folge | Braucht |
@@ -102,6 +141,11 @@ Profil.
    Register-Scan lesen (Start 169, Ende 172, Schritt 1, Menge 1) und notieren, welcher zum Zähler passt. Der Scan
    zeigt Rohwörter; die Spalte `s16` ist der vorzeichenbehaftete Wert.
 5. **Hauslast** mit der Last im Display vergleichen.
+6. **Akku-Steuerung (HP3, erst ohne `DVHUB_READ_ONLY`):** im Leitstand einen Netz-Sollwert von −2000 W (Einspeisen)
+   vorgeben. Erwartet: Register 1100 = 1, der Akku entlädt und am Zähler stehen etwa 2 kW Einspeisung. Lädt der Akku
+   stattdessen, ist das Vorzeichen von 1109 umgekehrt: `batteryPowerSign: -1` setzen und melden. Danach +2000 W
+   (Netzladen) prüfen, dann Not-Halt: 1100 muss sofort auf 0 stehen. DVhub beenden: nach spätestens 60 s steht 1100
+   von selbst auf 0 (Watchdog).
 
 Ergebnisse bitte an info@bikinibottom.capital.
 

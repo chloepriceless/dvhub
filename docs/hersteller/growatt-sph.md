@@ -1,10 +1,12 @@
-# Growatt SPH (Speicher-Block 1000+) — Anzeige und Abregelung (Beta)
+# Growatt SPH (Speicher-Block 1000+) — Anzeige, Abregelung und eingeschränkte Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Profil `growatt-sph` (`dvhub/hersteller/growatt-sph.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
-Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
+**Anzeige, Abregelung und eingeschränkte Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand
+06.12.2026). DVhub liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und schaltet für den Akku
+die Betriebsart um (siehe [Akku-Steuerung](#akku-steuerung-eingeschränkt-beta)): Netzladen und Entladen ins Netz nach
+EOS-Plan gehen, eine Regelung auf den Netz-Sollwert und „Akku halten“ nicht. Ladestrom, Min-SoC und Entladegrenze
+schreibt DVhub nicht. Es ist `"beta": true`
 und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
 ## Abregelung (Beta)
@@ -103,6 +105,34 @@ Growatt „Modbus RTU Protocol II“ V1.24 (Spiegel im Repo [johanmeijer/grott](
 Plexlog-Treiber `GrowattProtocollA` als Strukturhinweis (nur gelesen, kein Code übernommen), Zusammenfassung in
 `.planning/docs/research/2026-11-15-growatt-modbus-control-spec.md` §1–2.
 
+## Akku-Steuerung (eingeschränkt, Beta)
+
+**Am Gerät ungeprüft.** Quelle ist allein die Herstellerdoku Growatt „Inverter Modbus RTU Protocol II“ V1.24 (Spiegel
+<https://github.com/johanmeijer/grott/raw/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf>),
+S. 6/7 (FC 03/06/16) und S. 29–33 (Speicher-Block). Die Betriebsart (Holding 1044) ist dort nur lesbar; umgeschaltet
+wird über Zeitfenster. Einen Leistungs-Sollwert in W und einen Watchdog gibt es nicht. Deshalb steuert DVhub mit
+Betriebsarten statt einer Regelung auf den Netzpunkt:
+
+| Sollwert | Betriebsart | Register (FC 16) |
+|---|---|---|
+| über +300 W (Netzladen) | Battery First mit Netzladen | 1090 Laderate %, 1091 Stop-SoC (100), 1092 AC charge = 1; Fenster 1100–1102 = 00:00–23:59, an |
+| unter −300 W (Entladen ins Netz) | Grid First | 1070 Entladerate %, 1071 Stop-SoC = Entlade-Boden; Fenster 1080–1082 = 00:00–23:59, an |
+| dazwischen, „Akku halten“ | Load First (Eigenverbrauch) | eigenes Fenster aus (FC 06 1102 bzw. 1082 = 0) |
+
+- **Raten in 10-%-Schritten**, gerechnet gegen `optimizer.maxChargeW`/`maxDischargeW` (die Doku nennt die Bezugsgröße
+  nicht). Eine Betriebsart bleibt mindestens 10 Minuten, eine Rate ändert sich erst ab 20 Prozentpunkten — die
+  Register liegen vermutlich im dauerhaften Speicher.
+- **Übernahme nur ohne Kunden-Zeitfenster:** ist am Gerät irgendein Battery-First- oder Grid-First-Fenster (1–6) aktiv,
+  schreibt DVhub nichts und meldet es. Vor dem ersten Write sichert DVhub Fenster 1 beider Listen und die Raten; die
+  Freigabe schaltet das eigene Fenster aus und stellt genau die gesicherten Werte zurück. Die Sicherung liegt in
+  `battery_actuator_growatt-sph.json` und übersteht Neustarts.
+- **Kein geräteeigener Rückfall:** fällt DVhub aus, bleibt das Fenster aktiv, bis DVhub wieder läuft (dann gibt es frei,
+  sobald kein Sollwert mehr kommt). Not-Halt schaltet das eigene Fenster sofort aus; die gesicherten Raten folgen nach
+  dem Not-Halt.
+- **Nicht möglich:** „Akku halten“ (EOS: Netz deckt die Last, Akku ruht) — der Wechselrichter bleibt im Eigenverbrauch.
+  Peak Shaving über den Akku wirkt nur so grob wie die Betriebsarten; die eingebaute Peak-Shaving-Grenze (3307/3310)
+  schreibt DVhub mit Akku-Steuerung nicht.
+
 ## Was fehlt
 
 | Lücke | Folge | Braucht |
@@ -127,6 +157,11 @@ Profil.
    in `/etc/dvhub/hersteller/growatt-sph.json` bei `selfConsumptionW` `"scale"` auf `1` bzw. `0.01` setzen und
    melden. Weicht sie stark von PV + Bezug − Einspeisung − Akku ab, bitte beide Werte melden.
 5. **PV:** Input 1 mit der Summe der MPPT in der App vergleichen.
+6. **Akku-Steuerung (erst ohne `DVHUB_READ_ONLY`):** in der ShinePhone-App prüfen, dass kein Battery-First- oder
+   Grid-First-Zeitfenster aktiv ist. Im Leitstand +3000 W (Netzladen) vorgeben: erwartet Battery First mit Netzladen,
+   der Akku lädt aus dem Netz. Mit welcher Leistung bei 40 % Rate geladen wird, notieren (Bezugsgröße der Rate). Dann
+   −2000 W: nach 10 Minuten Grid First. Dann Sollwert weg (oder Not-Halt): das Fenster ist aus, die App zeigt die
+   vorigen Werte.
 
 Einzelne Register lassen sich mit dem Register-Scan prüfen (`POST /api/meter/scan` mit
 `{"host":"<IP>","port":502,"unitId":1,"fc":4,"start":1037,"end":1037,"step":1,"quantity":2,"onlyNonZero":false}`,

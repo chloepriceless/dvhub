@@ -184,7 +184,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /HP3.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /HP3.*Akku \+ Abregelung/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -193,4 +193,5 @@ registerCurtailmentTests({
   id: ID, flag: 'dontFeedExcessAcPv', fc: 16, labelVendor: /Deye.*HP3/,
   customer: { workMode: 1 },
   block: { workMode: 2 },
+  actuator: { name: 'deye-hp3', registers: [1100, 1101, 1104, 1109] },
 });

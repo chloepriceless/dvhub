@@ -161,12 +161,12 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Growatt SPH.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /Growatt SPH.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
 // --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
 registerZeroFeedInTests({
-  id: ID, labelVendor: /Growatt/, pctAddress: 3, customerPctRaw: 255,
+  id: ID, labelVendor: /Growatt/, pctAddress: 3, customerPctRaw: 255, batteryActuator: 'growatt-sph',
   customerLimit: { pctRaw: 70, upperPct: 70 },
 });

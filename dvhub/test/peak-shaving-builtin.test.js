@@ -38,6 +38,10 @@ function loadProfileConfig(manufacturer, persisted = {}) {
   return { cfg: loaded.effectiveConfig, rootDir };
 }
 
+// Profile mit Akku-Aktuator (controlWrite.gridSetpointW.emulate, 06.12.2026): Hebel 'native' — der Akku hilft über den
+// Netz-Sollwert, die eingebaute Funktion schreibt dann nichts (P5: Akku vor eingebauter Funktion).
+const NATIVE_BATTERY = new Set(['deye-hp3', 'growatt-sph', 'solax-g4']);
+
 const PS = (builtin = {}) => ({ peakShaving: { enabled: true, gridImportLimitW: 10000, marginW: 300, billing15min: false, builtin: { enabled: false, ...builtin } } });
 
 test('jedes passende Profil trägt den Block: Quelle, „ungetestet“, nur die recherchierten Adressen', () => {
@@ -67,6 +71,12 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
       continue;
     }
     const r = resolvePeakShaving(cfg);
+    if (NATIVE_BATTERY.has(m)) {
+      assert.equal(r.lever, 'native', m);
+      const on = resolvePeakShaving({ ...cfg, peakShaving: { ...cfg.peakShaving, builtin: { enabled: true } } });
+      assert.equal(on.lever, 'native', `${m}: Schalter der eingebauten Funktion ändert den Hebel nicht`);
+      continue;
+    }
     assert.equal(r.lever, 'builtin_off', m);
     assert.equal(r.active, false, m);
     assert.equal(r.reason, 'builtin_disabled', m);
@@ -78,9 +88,9 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
   // Nur-Lese-Profil (E3/DC: nur RSCP, kein Modbus-Schreiben): readOnly leert weiter controlWrite.
   const { cfg: e } = loadProfileConfig('e3dc', PS());
   assert.deepEqual(e.controlWrite, {}, 'readOnly leert weiter controlWrite');
-  // Regler-Profile (04.12.2026): nur der Prozent-Deckel ist schreibbar, Peak Shaving bleibt eigener Hebel.
+  // Regler-Profile (04.12.2026): der Prozent-Deckel und — mit Akku-Aktuator — der Netz-Sollwert sind schreibbar.
   const { cfg: g } = loadProfileConfig('growatt-sph', PS());
-  assert.deepEqual(Object.keys(g.controlWrite).filter((k) => g.controlWrite[k]?.enabled), ['wMaxLimPct']);
+  assert.deepEqual(Object.keys(g.controlWrite).filter((k) => g.controlWrite[k]?.enabled).sort(), ['gridSetpointW', 'wMaxLimPct']);
   // Abregel-Profile (04.12.2026): die Peak-Shaving-Register laufen nicht über controlWrite, nur die Abregel-Punkte.
   const { cfg: gw } = loadProfileConfig('goodwe-et', PS());
   assert.deepEqual(Object.keys(gw.controlWrite).filter((k) => gw.controlWrite[k]?.enabled).sort(),
@@ -168,11 +178,12 @@ test('GoodWe: Reserve-SoC mit eingetragenem Wert einmal geschrieben und beim Aus
   assert.equal(transport.writes.length, n);
 });
 
-test('Deye HV: 10-W-Schritte (9 700 W → 970), FC 16', async () => {
+test('Deye HV: 10-W-Schritte (9 700 W → 970); mit Akku-Aktuator schreibt die eingebaute Funktion nichts', async () => {
+  assert.equal(encodeLimit({ scale: 10 }, 9700).raw, 970);
   const { act, transport } = rig('deye-hp3', PS({ enabled: true }), { 191: 1200 });
   await act.tick();
-  assert.deepEqual(transport.writes, [{ fc: 16, address: 191, values: [970] }]);
-  assert.equal(encodeLimit({ scale: 10 }, 9700).raw, 970);
+  assert.deepEqual(transport.reads, []);
+  assert.deepEqual(transport.writes, [], 'Hebel native: Akku-Hilfe über den Netz-Sollwert, nicht Register 191');
 });
 
 test('Solis mit Akku-Steuerung (Hebel native): die eingebaute Funktion schreibt 43110 nicht — kein zweiter Regler', async () => {
@@ -190,15 +201,18 @@ test('Solis ohne Akku-Steuerung: Bit 2048 per Lesen-Ändern-Schreiben (Self-Use 
   assert.deepEqual(transport.writes.at(-1), { fc: 6, address: 43110, value: 1 });
 });
 
-test('SolaX G4: Betriebsart 0x1F = 4 per FC 16, Rücklesen aus 0x8B (Input)', async () => {
-  const { act, transport } = rig('solax-g4', PS({ enabled: true }), { 139: 0 });
-  await act.tick();
-  assert.deepEqual(transport.reads[0], { fc: 4, address: 139, quantity: 1 });
-  assert.deepEqual(transport.writes, [{ fc: 16, address: 31, values: [4] }]);
+test('Profile mit Akku-Aktuator (SolaX G4, Growatt SPH): eingebaute Funktion an, trotzdem kein Lesen und kein Write', async () => {
+  for (const [m, regs] of [['solax-g4', { 139: 0 }], ['growatt-sph', { 3307: 20, 3310: 10 }]]) {
+    assert.ok(NATIVE_BATTERY.has(m));
+    const { act, transport } = rig(m, PS({ enabled: true, reserveSocPct: 20 }), regs);
+    await act.tick();
+    assert.deepEqual(transport.reads, [], m);
+    assert.deepEqual(transport.writes, [], `${m}: Betriebsart/Grenze nie geschrieben, der Akku-Aktuator führt`);
+  }
 });
 
-test('Ist-Wert nicht lesbar (Register fehlt, z. B. Growatt SPH ohne 3307): kein einziger Write', async () => {
-  const { act, transport, logs } = rig('growatt-sph', PS({ enabled: true, reserveSocPct: 20 }), {}, { failReads: true });
+test('Ist-Wert nicht lesbar (Register fehlt, z. B. Deye LV ohne 191): kein einziger Write', async () => {
+  const { act, transport, logs } = rig('deye-lv', PS({ enabled: true }), {}, { failReads: true });
   await act.tick();
   assert.deepEqual(transport.writes, []);
   assert.ok(logs.some((l) => l.e === 'peak_shaving_builtin_error'));
