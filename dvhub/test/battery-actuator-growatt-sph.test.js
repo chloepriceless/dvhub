@@ -120,7 +120,7 @@ test('growatt-sph: Freigabe — Fenster aus, dann genau die gesicherten Kundenwe
     dev.writes.length = 0;
     assert.equal((await rig.actuator.release('manual')).ok, true);
     assert.deepEqual(dev.writes, [
-      { fc: 6, address: 1102, words: [0] },
+      { fc: 16, address: 1100, words: [0, (23 << 8) | 59, 0] },
       { fc: 16, address: 1090, words: CUSTOMER.batParams },
       { fc: 16, address: 1100, words: [0, 0, 0] },
     ]);
@@ -138,7 +138,7 @@ test('growatt-sph: Not-Halt — nur das Fenster aus (ein Write), Kundenwerte ers
     dev.writes.length = 0;
     await rig.halt();
     await runTicks(rig, 6, { stepMs: 30000, setpointW: 3000 });
-    assert.deepEqual(dev.writes, [{ fc: 6, address: 1102, words: [0] }]);
+    assert.deepEqual(dev.writes, [{ fc: 16, address: 1100, words: [0, (23 << 8) | 59, 0] }]);
     assert.equal(rig.actuator.status().pendingRestore, true);
     await rig.resume();
     await runTicks(rig, 1, { stepMs: 30000 });
@@ -166,7 +166,7 @@ test('growatt-sph: Schreiblast — kleine Ratenänderungen (< 20 %-Punkte) und M
     assert.equal(dev.writes.length, n0);
     // … und wechselt danach: erst das eigene Battery-First-Fenster aus, dann Grid First.
     await runTicks(rig, 2, { stepMs: 30000, setpointW: -2000 });
-    assert.deepEqual(dev.writes.slice(n0).map((w) => w.address), [1102, 1070, 1080]);
+    assert.deepEqual(dev.writes.slice(n0).map((w) => w.address), [1100, 1070, 1080]);
   } finally { await done(); }
 });
 
@@ -315,7 +315,7 @@ test('growatt-sph: Kunde schaltet Grid-First-Fenster 1 mit eigener Rate ein, wä
       assert.equal(h.get(1070), 50, `${halt}: Kunden-Rate bleibt`);
       assert.ok(dev.writes.every((w) => w.address !== 1080 && w.address !== 1070), `${halt}: Grid-First-Liste nie geschrieben`);
       if (halt) {
-        assert.deepEqual(dev.writes, [{ fc: 6, address: 1102, words: [0] }], 'im Not-Halt nur das Literal');
+        assert.deepEqual(dev.writes, [{ fc: 16, address: 1100, words: [0, (23 << 8) | 59, 0] }], 'im Not-Halt nur das Fenster aus (Block 1100–1102, Zeiten wie am Gerät)');
         await rig.resume();
         await runTicks(rig, 1, { stepMs: 30000 });
       }
@@ -473,4 +473,27 @@ test('growatt-sph: viele Fehlversuche verdrängen den Wert nicht, der noch im Ge
   };
   await d.cleanup(io, { gridParams: CUSTOMER.gridParams, gridSlot: [0, 0, 0], batParams: CUSTOMER.batParams, batSlot: [0, 0, 0] }, { mode: 'gridFirst', ...known });
   assert.deepEqual([holding.get(1070), holding.get(1071)], CUSTOMER.gridParams);
+});
+
+// Prüfung akku-sammel P2-5: weniger Netzladen darf nicht 10 min warten.
+test('growatt-sph: Sollwert sinkt deutlich (≥ 20 %-Punkte) → neue Rate sofort, nicht erst nach der Haltezeit', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await runTicks(rig, 1, { stepMs: 30000, setpointW: 6000 });
+    const before = dev.writes.filter((w) => w.address === 1090).at(-1)?.words[0];
+    const n0 = dev.writes.length;
+    await runTicks(rig, 1, { stepMs: 30000, setpointW: 1500 });
+    const after = dev.writes.slice(n0).filter((w) => w.address === 1090).at(-1)?.words[0];
+    assert.ok(after != null && after <= before - 20, `Rate ${before} → ${after}`);
+  } finally { await done(); }
+});
+
+test('growatt-sph: Sollwert fällt ins Band → Battery First sofort aus (kein Netzladen bis zum Ende der Haltezeit)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await runTicks(rig, 1, { stepMs: 30000, setpointW: 4000 });
+    assert.equal(dev.image.holding.get(1102), 1);
+    await runTicks(rig, 1, { stepMs: 30000, setpointW: 0 });
+    assert.equal(dev.image.holding.get(1102), 0, 'Fenster aus');
+  } finally { await done(); }
 });

@@ -37,7 +37,11 @@ export const DEYE_REG = Object.freeze({
   TYPE: 0, RATED_LO: 20, RATED_HI: 21,
   REMOTE: 1100, WATCHDOG: 1101, OUTPUT_MODE: 1104, BATT_MODE: 1105, BATT_POWER: 1109,
 });
-export const DEYE_HP3_TYPES = Object.freeze([0x0600, 0x0601]);
+// Manche Deye-Firmware liefert Register 0 mit vertauschten Bytes (0x0006/0x0106 statt 0x0600/0x0601), die übrigen
+// Register aber normal — so führt es auch der Plexlog-Treiber (DeviceType …_LE, Plexlog-Dump 14.11.2026). Beide gelten.
+export const DEYE_HP3_TYPES = Object.freeze([0x0600, 0x0601, 0x0006, 0x0106]);
+// Plausible Nennleistung (Register 20/21): Deye-3-phasig 5–50 kW; außerhalb schreibt DVhub nichts (falsche Lesart).
+export const DEYE_RATED_W_RANGE = Object.freeze([1000, 60000]);
 const REMOTE_ON = 1;
 const OUTPUT_BATTERY_SIDE = 1;
 const BATT_MODE_POWER = 2;
@@ -64,7 +68,8 @@ export function createDeyeRemoteDriver({ acceptTypes = DEYE_HP3_TYPES, label = '
     }
     const [lo, hi] = await io.read(3, DEYE_REG.RATED_LO, 2);
     const ratedW = Math.round((lo + hi * 65536) / 10);
-    return { type, ratedW: ratedW > 0 ? ratedW : null };
+    const plausible = ratedW >= DEYE_RATED_W_RANGE[0] && ratedW <= DEYE_RATED_W_RANGE[1];
+    return { type, ratedW: plausible ? ratedW : null, ratedRawW: ratedW };
   }
 
   return {
@@ -85,7 +90,7 @@ export function createDeyeRemoteDriver({ acceptTypes = DEYE_HP3_TYPES, label = '
         return { ok: false, error: 'foreign_control', text: `${label}: Remote mode ist schon aktiv (1100 = ${mode}) — eine andere Steuerung führt den Wechselrichter.` };
       }
       const info = await readInfo(io);
-      if (!info.ratedW) return { ok: false, error: 'rated_power_unknown', text: `${label}: Nennleistung (Register 20/21) fehlt.` };
+      if (!info.ratedW) return { ok: false, error: 'rated_power_unknown', text: `${label}: Nennleistung (Register 20/21) fehlt oder ist unplausibel (${info.ratedRawW} W).` };
       return { ok: true, info, saved: null };
     },
     async enter(io, cmd, { info, opts }) {

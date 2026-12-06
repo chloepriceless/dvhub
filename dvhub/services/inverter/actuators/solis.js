@@ -46,6 +46,15 @@ export function solisCommand(cmd) {
   return { mode: SOLIS_MODE.CHARGE, powerReg: SOLIS_CHARGE_POWER, powerWord: 0 }; // Halten: Laden mit 0 W
 }
 
+// Gerätetyp: Input-Register 35000 „Definition of Solis inverter types“ (FC 04, Anhang 1 M35000, S. 133). Die
+// Fernsteuerung V0000 ist laut Abschn. 6.1.3 (S. 113–114) nur für diese Reihen freigegeben:
+//   RHI-3P(3-10)K-HVES-5G → 0x2060 · S6-EH3P(3-12)K-H → 0x2070 · S6-EH3P(12-20)K-H → 0x2071/0x2171 ·
+//   S6-EH3P(29.9-60)K-H → 0x2073/0x2173/0x2273 (der Code umfasst laut Anhang 29,9–150 kW; 75–125 kW kennt V0000
+//   nicht — das Gerät lehnt den Befehl dann selbst ab, DVhub meldet den Fehler).
+// Einphasige Reihen (0x2030/0x2031/0x2080/0x2090 …) und alles Unbekannte bekommen keinen Write.
+export const SOLIS_TYPE_REG = 35000;
+export const SOLIS_V0000_TYPES = Object.freeze([0x2060, 0x2070, 0x2071, 0x2171, 0x2073, 0x2173, 0x2273]);
+
 function vendor() {
   async function readDevice(io) {
     const a = await io.read(3, SOLIS_DISCHARGE_POWER, 4);   // 43129…43132
@@ -73,6 +82,15 @@ function vendor() {
     // Lebenszeichen 60 s < Geräte-Frist 5 min (43282-Vorgabe); Gerät spätestens alle 30 s nachlesen.
     defaults: { keepaliveMs: 60000, deviceRecheckMs: 30000, maxPowerW: MAX_W },
     readDevice,
+    async checkDevice(io) {
+      const [t] = await io.read(4, SOLIS_TYPE_REG, 1);
+      const type = Number(t) & 0xffff;
+      if (SOLIS_V0000_TYPES.includes(type)) return { ok: true };
+      return {
+        ok: false, error: 'device_not_supported',
+        text: `Solis: Gerätetyp 0x${type.toString(16).padStart(4, '0')} (Register 35000) ist für die Fernsteuerung V0000 nicht freigegeben (nur RHI-3P-HVES-5G und S6-EH3P) — DVhub steuert den Akku nicht, Anzeige und Abregelung bleiben.`,
+      };
+    },
     classify(dev, { owned }) {
       if (dev.gridRegulation !== 0) return 'foreign';
       if (owned && (dev.mode === SOLIS_MODE.CHARGE || dev.mode === SOLIS_MODE.DISCHARGE)) return 'ours';

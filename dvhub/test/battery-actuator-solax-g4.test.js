@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createSolaxG4Actuator, solaxPushPowerBlock } from '../services/inverter/actuators/solax-g4.js';
+import { createSolaxG4Actuator, solaxPushPowerBlock, solaxDisableBlock } from '../services/inverter/actuators/solax-g4.js';
 import { getBatteryActuatorFactory } from '../services/inverter/battery-actuators.js';
 import { startModbusDevice, imageOf, buildActuatorRig, runTicks, w16 } from './helpers/battery-actuator-rig.js';
 
@@ -24,7 +24,7 @@ function solaxModel(world, { newReadback = true } = {}) {
   return (dev, w) => {
     const h = dev.image.holding;
     const i = dev.image.input;
-    if (w && w.address === 0x0000) world.unlocked = w.words[0] === PW;
+    if (w && w.address === 0x0000) world.unlocked = w.words[0] === (world.pw ?? PW);
     const mode = h.get(0x7c);
     const bat = ((h.get(0x8a) << 16) | h.get(0x89)) | 0; // + = Entladen
     if (newReadback) { h.set(0x1a0, mode); h.set(0x1a1, h.get(0x89)); h.set(0x1a2, h.get(0x8a)); h.set(0x1a3, h.get(0x88)); }
@@ -97,13 +97,13 @@ test('solax-g4: Lebenszeichen — ohne Änderung wird der Block spätestens alle
   } finally { await done(); }
 });
 
-test('solax-g4: Freigabe schreibt nur 0x7C = 0 (VPP aus)', async () => {
+test('solax-g4: Freigabe schreibt den ganzen VPP-Block mit 0x7C = 0 (VPP aus, Leistung 0)', async () => {
   const { dev, rig, done } = await setup();
   try {
     await rig.actuator.applySetpoint('gridSetpointW', 1000, 'eos');
     dev.writes.length = 0;
     assert.equal((await rig.actuator.release('manual')).ok, true);
-    assert.deepEqual(dev.writes, [{ fc: 16, address: 0x7c, words: [0] }]);
+    assert.deepEqual(dev.writes, [{ fc: 16, address: 0x7c, words: solaxDisableBlock(30) }]);
     assert.equal(dev.image.holding.get(0x1a0), 0);
   } finally { await done(); }
 });
@@ -143,13 +143,39 @@ test('solax-g4: Freischaltung nach WR-Neustart verloren → abgelehnter Block, n
   } finally { await done(); }
 });
 
-test('solax-g4: Not-Halt — genau einmal 0x7C = 0, danach weder Befehl noch Lebenszeichen', async () => {
+test('solax-g4: Not-Halt — genau einmal der VPP-Block mit 0x7C = 0, danach weder Befehl noch Lebenszeichen', async () => {
   const { dev, rig, done } = await setup();
   try {
     await rig.actuator.applySetpoint('gridSetpointW', 1000, 'eos');
     dev.writes.length = 0;
     await rig.halt();
     await runTicks(rig, 10, { stepMs: 5000, setpointW: 1000 });
-    assert.deepEqual(dev.writes, [{ fc: 16, address: 0x7c, words: [0] }]);
+    assert.deepEqual(dev.writes, [{ fc: 16, address: 0x7c, words: solaxDisableBlock(30) }]);
+  } finally { await done(); }
+});
+
+test('solax-g4: Advance Password 0x00E1 nicht lesbar → Werks-Passwort 2014 (SolaX-Wissensdatenbank), Befehl geht durch', async () => {
+  const image = solaxImage();
+  image.holding.delete(0x00e1);
+  const { dev, rig, world, done } = await setup({ image, world: { load: 1500, pv: 4500, soc: 55, pw: 2014 } });
+  try {
+    const r = await rig.actuator.applySetpoint('gridSetpointW', 1000, 'eos');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(dev.writes.filter((w) => w.address === 0x0000).map((w) => w.words), [[2014]]);
+    assert.equal(world.unlocked, true);
+  } finally { await done(); }
+});
+
+test('solax-g4: Freigabe nach WR-Neustart (Sperre wieder aktiv) → freischalten, dann VPP-Block aus', async () => {
+  const { dev, rig, world, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 1000, 'eos');
+    world.unlocked = false;
+    dev.writes.length = 0;
+    assert.equal((await rig.actuator.release('manual')).ok, true);
+    const ok = dev.writes.filter((w) => w.address === 0x7c);
+    assert.deepEqual(ok.at(-1), { fc: 16, address: 0x7c, words: solaxDisableBlock(30) });
+    assert.ok(dev.writes.some((w) => w.address === 0x0000), 'freigeschaltet');
+    assert.equal(dev.image.holding.get(0x7c), 0, 'VPP aus');
   } finally { await done(); }
 });

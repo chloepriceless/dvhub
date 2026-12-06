@@ -30,6 +30,7 @@ export const SOLAX_REG = Object.freeze({
   VPP_OLD: 0x007c, VPP_READBACK: 0x01a0, VPP_READBACK_V321: 0x0100,
 });
 export const SOLAX_G4_TYPES = Object.freeze([0x0e, 0x0f]);
+const SOLAX_DEFAULT_PASSWORD = 2014;
 const MODE_DISABLE = 0;
 const MODE_PUSH_POWER = 4;
 const EXEC_INTERRUPT = 1;
@@ -47,6 +48,15 @@ export function solaxPushPowerBlock(batteryW, waitTimeoutS) {
   const bat = solaxBatWTarget(batteryW);
   const t = Math.max(4, Math.min(65535, Math.round(waitTimeoutS)));
   return [MODE_PUSH_POWER, EXEC_INTERRUPT, 0, 0, 0, 0, t, 0, 0, 0, 0, 0, t, lo(bat), hi(bat)];
+}
+
+/** Derselbe 15-Register-Block mit Modus 0 (Disable) und Leistung 0 — das Ende der Fernsteuerung. Die Doku beschreibt
+ *  den VPP-Block nur als Ganzes (FC 0x10, 0x7C–0x8A, [P1 3.5.8]); auch Plexlog schaltet mit dem ganzen Block ab
+ *  (SolaxBatteryStorageReflectionModbusDriver, EnablePowerControl = false). Ein Einzel-Write auf 0x7C allein ist nicht
+ *  belegt — manche Firmware lehnt Teil-Writes eines Blocks ab (bei Growatt 1100–1102 so dokumentiert). */
+export function solaxDisableBlock(waitTimeoutS = 30) {
+  const t = Math.max(4, Math.min(65535, Math.round(waitTimeoutS)));
+  return [MODE_DISABLE, EXEC_INTERRUPT, 0, 0, 0, 0, t, 0, 0, 0, 0, 0, t, 0, 0];
 }
 
 export function createSolaxG4Driver() {
@@ -70,8 +80,16 @@ export function createSolaxG4Driver() {
 
   // Freischaltung wie im Beispiel [P1 3.5.8 Schritt 1]: Advance Password lesen und an 0x0000 schreiben. Der Wert geht
   // nie ins Protokoll: das Tor bekommt als Wert 0, nur der Draht trägt das Passwort.
+  // Lässt die Firmware 0x00E1 nicht lesen (Modbus-Ausnahme), gilt das Werks-Passwort 2014 aus der SolaX-
+  // Wissensdatenbank („the default is 2014“, kb.solaxpower.com, Unlock 0x0000 per FC 06) — so nutzen es auch die
+  // Home-Assistant-Integrationen. Ein falsches Passwort sperrt nur wieder; der Befehl danach scheitert dann sichtbar.
   async function unlock(io) {
-    const [pw] = await io.read(3, SOLAX_REG.ADVANCE_PW, 1);
+    let pw;
+    try { [pw] = await io.read(3, SOLAX_REG.ADVANCE_PW, 1); } catch (e) {
+      if (!/modbus exception/i.test(String(e?.message))) throw e;
+      pw = SOLAX_DEFAULT_PASSWORD;
+      io.log?.('battery_actuator_solax_default_password', { reason: 'advance_password_unreadable' }, 'info');
+    }
     await io.write('solaxUnlock', { fc: 6, address: SOLAX_REG.UNLOCK, words: [pw], value: 0 });
   }
 
@@ -127,8 +145,21 @@ export function createSolaxG4Driver() {
       if (!cmd) return;
       await sendBlockUnlocked(io, cmd, opts, { kind: 'keepalive', action: 'keepalive' });
     },
-    async exit(io) {
-      await io.write('solaxVppMode', { fc: 16, address: SOLAX_REG.VPP_OLD, words: [MODE_DISABLE], kind: 'neutralize', action: 'haltNeutralize' });
+    async exit(io, ctx = {}) {
+      // 0x7C ist ein Schreib-Block; zurückgelesen wird über 0x01A0 bzw. FC 04 0x0100 (readVpp), nicht über 0x7C.
+      const off = () => io.write('solaxVppMode', { fc: 16, address: SOLAX_REG.VPP_OLD, words: solaxDisableBlock(wait(ctx.opts)), kind: 'neutralize', action: 'haltNeutralize', readback: false });
+      // Nach einem WR-Neustart ist die Freischaltung weg — auch das Abschalten braucht sie dann (wie sendBlockUnlocked).
+      try { await off(); } catch (e) {
+        if (!/modbus exception/i.test(String(e?.message))) throw e;
+        await unlock(io);
+        await off();
+      }
+      const v = await readVpp(io);
+      if (v.mode !== MODE_DISABLE) {
+        const e = new Error(`SolaX: VPP-Modus nach dem Abschalten ${v.mode} statt 0.`);
+        e.code = 'readback_mismatch';
+        throw e;
+      }
       return {};
     },
     async verify(io, cmd) {

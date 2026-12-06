@@ -397,6 +397,21 @@ export function createRegulatedBatteryActuator(deps, vendor) {
           // deferred: der Aktuator meldet selbst (gedrosselt) — kein control_write_error je Auswertung.
           return { ok: false, deferred: true, error: st.error };
         }
+        // Gerätetyp vor dem ersten Write (Regel 6): ein Hersteller-Treiber kann Geräte ausschließen, für die seine
+        // Register nicht freigegeben sind. Nicht unterstützt → kein Write, einmal gemeldet.
+        if (typeof vendor.checkDevice === 'function') {
+          let chk;
+          try { chk = await vendor.checkDevice(io); } catch (e) {
+            st.error = failText(e);
+            logErr(`check:${st.error}`, 'battery_actuator_read_error', { error: st.error });
+            return { ok: false, readError: true, error: `${name}_read_error: ${st.error}` };
+          }
+          if (!chk?.ok) {
+            st.error = `${name}_${chk?.error || 'device_not_supported'}`;
+            logErr(`check:${st.error}`, 'battery_actuator_device_not_supported', { text: chk?.text || null });
+            return { ok: false, deferred: true, error: st.error };
+          }
+        }
         let saved;
         try { saved = await vendor.capture(io, dev); } catch (e) {
           st.error = failText(e);

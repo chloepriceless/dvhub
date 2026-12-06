@@ -148,11 +148,13 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     try { return driver.noteAttempt(known, decision) ?? known; } catch { return known; }
   }
   function persist() {
-    if (!store) return;
+    if (!store) return true;
     try {
       store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, lastKnownCmd: st.owns && driver.persistCommand === true ? st.lastKnownCmd : null, endpointKey: endpointKey(), at: now() });
+      return true;
     } catch (e) {
       pushLog('battery_actuator_persist_error', { actuator: name, error: e?.message || String(e) }, 'warn');
+      return false;
     }
   }
   const endpointKey = () => { const e = endpointOf(getCfg()); return `${e.host ?? ''}:${e.port ?? ''}:${e.unitId ?? ''}`; };
@@ -180,7 +182,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
      * @param {string} point  Torpunkt (Name im Schreibtor, je Register-Gruppe)
      * @param {{ fc?: 6|16, address: number, words: number[], value?: number, kind?: string, action?: string, source?: string }} w
      */
-    async write(point, { fc = 16, address, words, value, kind = 'write', action = 'command', source }) {
+    async write(point, { fc = 16, address, words, value, kind = 'write', action = 'command', source, readback }) {
       if (typeof deps.submit !== 'function') {
         const e = new Error('battery_actuator_no_gate');
         e.code = 'gate_blocked';
@@ -202,6 +204,18 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         throw e;
       }
       countWrite(point);
+      // Rücknahme-Writes (neutralize/restore) zurücklesen (Regel 5): enter/update prüft driver.verify, die Rücknahme
+      // sonst niemand — ein Gerät, das den Write annimmt, aber nicht übernimmt, würde als „frei“ gemeldet. Ein Treiber
+      // schaltet es je Write ab (readback: false), wenn das Register nicht lesbar ist, und prüft dann selbst.
+      const check = readback ?? (kind === 'neutralize' || kind === 'restore');
+      if (check) {
+        const back = await io.read(3, address, ws.length);
+        if (!ws.every((w, i) => (Number(back[i]) & 0xffff) === w)) {
+          const e = new Error(`${name}: ${point} @${address} geschrieben ${JSON.stringify(ws)}, gelesen ${JSON.stringify(back.slice(0, ws.length))}`);
+          e.code = 'readback_mismatch';
+          throw e;
+        }
+      }
       return res;
     },
     log: (event, data, level) => pushLog(event, { actuator: name, ...data }, level),
@@ -308,6 +322,8 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
 
   async function doRelease(reason) {
     const haltNow = halted() || reason === 'emergency_stop';
+    if (!haltNow) st.haltReleaseTried = false;
+    else if (st.haltReleaseTried) return { ok: false, error: st.error || 'halt_release_failed' }; // je Not-Halt einmal
     if (!st.owns) {
       st.target = null;
       if (!haltNow && st.pendingRestore) return finishRestore();
@@ -373,9 +389,11 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     } catch (e) {
       st.error = e?.message || String(e);
       io.log('battery_actuator_release_error', { reason, error: st.error }, 'error');
-      // Freigabe gescheitert: Besitz bleibt (der nächste Takt versucht es neu), außer im Not-Halt (einmal, dann nie
-      // wieder — „als ob die Kiste aus ist“).
-      if (haltNow) { st.owns = false; st.cmd = null; st.target = null; st.releasedMonoAt = monoNow(); persist(); }
+      // Freigabe gescheitert: Besitz bleibt, der nächste Takt versucht es neu. Im Not-Halt kein zweiter Versuch („als
+      // ob die Kiste aus ist“: der Host taktet nicht, step() ist gesperrt) — aber der Besitz bleibt gespeichert, damit
+      // DVhub nach dem Aufheben (oder einem Neustart) seinen Betrieb zurücknimmt. Ohne Watchdog (Growatt) bliebe das
+      // Gerät sonst dauerhaft in DVhubs Betrieb (Prüfung akku-sammel P1).
+      if (haltNow) { st.target = null; st.releasedMonoAt = monoNow(); st.haltReleaseTried = true; persist(); }
       return { ok: false, error: st.error, ...(isBlockedError(e) ? { blocked: true } : {}) };
     }
   }
@@ -494,7 +512,13 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
         st.saved = p.saved ?? null;
         st.owns = true; st.lastKnownCmd = noteAttempt(null, decision);
-        persist();
+        // Besitz und Sicherung vor dem ersten Write speichern; geht das nicht, keine Übernahme (wie Regler und Loop) —
+        // nach einem Neustart wüsste DVhub sonst nichts von seinem Betrieb.
+        if (!persist()) {
+          st.owns = false; st.saved = null; st.lastKnownCmd = null;
+          st.error = 'store_failed';
+          return refusedResult('store_failed');
+        }
         await driver.enter(io, decision, { info: st.info, opts, saved: st.saved, lastKnown: st.lastKnownCmd });
         st.cmd = decision; st.lastKnownCmd = decision;
         if (driver.persistCommand === true) persist();

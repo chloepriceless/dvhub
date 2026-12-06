@@ -120,7 +120,7 @@ test('Laden: gültig, Modbus über Gateway, Registerkarte HP3, Verbindung aus de
     assert.equal(p.unitId, 1);
   }
   // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
-  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0600, 0x0601]]);
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0600, 0x0601, 0x0006, 0x0106]]);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------

@@ -22,8 +22,8 @@
 // nichts. Vorher prüft DVhub, dass kein fremdes Zwangsladen läuft (47100 = 0), sonst übernimmt es nicht.
 //
 // Bewusst NICHT geschrieben:
-//   - 47086 Working mode, 47087 Charge from grid, 47088 Grid charge cutoff SOC, 47242/47244 Netzladeleistung: Kunden-
-//     und Installateureinstellungen. Ob Zwangsladen ohne 47087 = 1 aus dem Netz lädt, sagt das Dokument nicht.
+//   - 47086 Working mode, 47088 Grid charge cutoff SOC, 47242/47244 Netzladeleistung: Kunden-
+//     und Installateureinstellungen. 47087 Charge from grid nur beim Netzladen, gesichert und zurück (siehe unten).
 //   - 47075/47077 (maximale Lade-/Entladeleistung): Konfiguration, nur gelesen. 47081/47082 (Lade-/Entlade-
 //     Abschaltkapazität = Min-/Max-SoC): Kundeneinstellung, H-8. Ladestrom: kein Register in A.
 //     Entladesperre, Halten und Peak Shaving laufen über den Netz-Sollwert (wie Sungrow).
@@ -36,6 +36,7 @@ import { createBatteryLoopActuator, detectWordOrder, decode32, encode32 } from '
 export const HUAWEI_REG = Object.freeze({
   MAX_CHARGING_POWER: 47075,
   FORCED_PERIOD_MIN: 47083,
+  CHARGE_FROM_GRID: 47087,
   FORCIBLE_CMD: 47100,
   FORCIBLE_SETTING_MODE: 47246,
   FORCIBLE_CHARGE_W: 47247,
@@ -65,6 +66,39 @@ async function wordOrder(ctx) {
 
 async function writeU16(ctx, point, address, value, opts = {}) {
   await ctx.write({ point, address, words: [value & 0xffff], value, ...opts });
+}
+
+// „Charge from grid“ 47087 (U16, RW, 0 Disable · 1 Enable; Energiespeicher-Tabelle der Huawei-Doku, Seite ungeprüft). Ob Zwangsladen ohne 47087 = 1 aus dem Netz lädt,
+// sagt die Huawei-Doku nicht; Plexlog (SmartLogger- und Hybrid-Treiber) und die Community (openHAB „Sveasolar
+// powershifter“, Homey FusionSolar) setzen 47087 = 1 vor dem Zwangsladen. DVhub tut das nur, wenn Netzladen in DVhub
+// erlaubt ist und wirklich geladen wird, sichert den Kundenwert vorher und stellt ihn bei der Freigabe zurück — nur
+// solange noch DVhubs 1 drinsteht (H-8). Eigenes Tagesbudget mit 47246 (configWritesPerDay).
+async function ensureChargeFromGrid(ctx) {
+  if (ctx.cfg?.optimizer?.allowGridCharge !== true || ctx.saved.chargeFromGridWritten === true) return;
+  const [cur] = await ctx.read(HUAWEI_REG.CHARGE_FROM_GRID, 1);
+  if (cur !== 0) return; // schon an (oder unbekannter Wert): nichts schreiben
+  const budget = Number(ctx.opts.configWritesPerDay);
+  if (ctx.configWritesLeft(budget) < 2) {
+    ctx.log('charge_from_grid_budget', { budget }, 'warn');
+    return;
+  }
+  ctx.saved.chargeFromGrid = cur;
+  ctx.intend('chargeFromGridWritten');
+  ctx.countConfigWrite();
+  await writeU16(ctx, 'huaweiChargeFromGrid', HUAWEI_REG.CHARGE_FROM_GRID, 1);
+}
+
+async function restoreChargeFromGrid(ctx) {
+  if (ctx.saved.chargeFromGridWritten !== true) return;
+  const [cur] = await ctx.read(HUAWEI_REG.CHARGE_FROM_GRID, 1);
+  if (cur === 1) {
+    ctx.countConfigWrite();
+    await writeU16(ctx, 'huaweiChargeFromGrid', HUAWEI_REG.CHARGE_FROM_GRID, Number(ctx.saved.chargeFromGrid) || 0);
+  } else {
+    ctx.log('charge_from_grid_changed_by_customer', { value: cur }, 'warn');
+  }
+  ctx.saved.chargeFromGridWritten = false;
+  ctx.persist();
 }
 
 async function restoreSettingMode(ctx) {
@@ -124,6 +158,7 @@ export const huaweiSun2000Driver = Object.freeze({
       return;
     }
     const cmdChanged = !had || had.forcible !== want.forcible;
+    if (want.forcible === HUAWEI_FORCIBLE.CHARGE && want.powerW > 0) await ensureChargeFromGrid(ctx);
     if (cmdChanged || had.powerW !== want.powerW) {
       await ctx.write({ point: want.powerPoint, address: want.powerReg, words: encode32(want.powerW, order), value: want.powerW });
     }
@@ -151,6 +186,7 @@ export const huaweiSun2000Driver = Object.freeze({
   // Selbst zurückgefallen (oder Eintritt abgebrochen): nur den von DVhub geänderten Einstellmodus 47246 zurück.
   async cleanup(ctx) {
     await restoreSettingMode(ctx);
+    await restoreChargeFromGrid(ctx);
   },
 
   // Freigabe (auch die eine Rücknahme im Not-Halt): Zwangsbefehl Stop, danach ein von DVhub geänderter Einstellmodus
@@ -158,6 +194,7 @@ export const huaweiSun2000Driver = Object.freeze({
   async release(ctx) {
     await writeU16(ctx, 'huaweiForcibleCmd', HUAWEI_REG.FORCIBLE_CMD, HUAWEI_FORCIBLE.STOP);
     await restoreSettingMode(ctx);
+    await restoreChargeFromGrid(ctx);
   },
 });
 

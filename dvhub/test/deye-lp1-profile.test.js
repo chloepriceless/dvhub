@@ -120,7 +120,7 @@ test('Laden: gültig, Modbus über Gateway, LP1-Karte (150–200), Verbindung au
     assert.equal(p.unitId, 1);
   }
   // Schreiben nur am erkannten Gerät (Gegenprüfung cb4ae2fc P2).
-  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0300]]);
+  assert.deepEqual([cfg.identify.kind, cfg.identify.requiredForWrites, cfg.identify.address, cfg.identify.accept], ['register', true, 0, [0x0300, 0x0003]]);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------

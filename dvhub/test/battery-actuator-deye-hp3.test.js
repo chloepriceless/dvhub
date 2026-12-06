@@ -119,6 +119,17 @@ test('deye-hp3: fremde Fernsteuerung (1100 = 1 vor DVhub) oder falscher Gerätet
   }
 });
 
+test('deye-hp3: Gerätetyp mit vertauschten Bytes (0x0006/0x0106, so führt es auch Plexlog) wird angenommen', async () => {
+  for (const type of [0x0006, 0x0106]) {
+    const { dev, rig, done } = await setup({ image: deyeImage({ type }) });
+    try {
+      const r = await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(dev.writes.map((w) => w.address), [1101, 1104, 1109, 1100]);
+    } finally { await done(); }
+  }
+});
+
 test('deye-hp3: Firmware ohne Remote mode (1100 fehlt) → blockiert, kein Write', async () => {
   const image = deyeImage();
   for (const a of [1100, 1101, 1104, 1105, 1106, 1107, 1108, 1109]) image.holding.delete(a);

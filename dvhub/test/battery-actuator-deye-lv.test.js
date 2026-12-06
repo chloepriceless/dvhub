@@ -150,3 +150,27 @@ test('deye-lv: ganzer Weg — echter Evaluator mit dem mitgelieferten Profil, da
     assert.deepEqual(dev.writes, [{ fc: 16, address: 1100, words: [0] }], 'im Not-Halt nichts mehr');
   } finally { await done(); }
 });
+
+test('deye-lv: Gerätetyp mit vertauschten Bytes (0x0005, so führt es auch Plexlog) wird angenommen', async () => {
+  const { dev, rig, done } = await setup({ image: lvImage({ type: 0x0005 }) });
+  try {
+    const r = await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(dev.writes.map((w) => w.address), [1101, 1104, 1109, 1100]);
+  } finally { await done(); }
+});
+
+test('deye-lv: unplausible Nennleistung (Register 20/21 außerhalb 1–60 kW) → kein einziger Write', async () => {
+  for (const ratedW of [0, 500, 200000]) {
+    const image = lvImage();
+    const raw = ratedW * 10;
+    image.holding.set(20, raw & 0xffff); image.holding.set(21, Math.floor(raw / 65536) & 0xffff);
+    const { dev, rig, done } = await setup({ image });
+    try {
+      const r = await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+      assert.equal(r.ok, false, `${ratedW} W`);
+      assert.equal(r.error, 'rated_power_unknown');
+      assert.deepEqual(dev.writes, []);
+    } finally { await done(); }
+  }
+});

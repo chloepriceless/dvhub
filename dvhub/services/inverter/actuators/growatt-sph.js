@@ -92,9 +92,15 @@ export function createGrowattSphDriver() {
       await io.write('growattGridFirstSlot', { fc: 16, address: GROWATT_REG.GRID_SLOT1, words: [...WHOLE_DAY, 1] });
     }
   }
-  const disable = (io, mode, extra = {}) => (mode === 'batFirst'
-    ? io.write('growattBatFirstEnable', { fc: 6, address: GROWATT_REG.BAT_SLOT1_EN, words: [0], ...extra })
-    : io.write('growattGridFirstEnable', { fc: 6, address: GROWATT_REG.GRID_SLOT1_EN, words: [0], ...extra }));
+  // Fenster 1 aus: Start, Stopp und Enable zusammen per FC 16, die Zeiten unverändert so, wie sie am Gerät stehen.
+  // Einzel-Writes auf das Enable-Register (1102/1082) nehmen manche SPH-Firmwares nicht an; evcc schreibt 1100–1102
+  // deshalb immer als Block (docs.evcc.io „Growatt Hybrid Inverter“: 0, 5947, 0 per write multiple).
+  const disable = async (io, mode, extra = {}) => {
+    const bat = mode === 'batFirst';
+    const address = bat ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1;
+    const [start, stop] = await io.read(3, address, 2);
+    return io.write(bat ? 'growattBatFirstEnable' : 'growattGridFirstEnable', { fc: 16, address, words: [start, stop, 0], ...extra });
+  };
 
   async function restore(io, saved) {
     if (!saved) return;
@@ -115,7 +121,7 @@ export function createGrowattSphDriver() {
   // Gerät ist selbst aus DVhubs Fenster gefallen (App, Cloud, Neustart): nur zurückstellen, was noch genau so steht,
   // wie DVhub es geschrieben hat (H-8) — eine Änderung des Kunden bleibt.
   async function cleanup(io, saved, cmd) {
-    if (!saved || !cmd?.mode) return;
+    if (!saved || !(cmd?.mode || cmd?.wrote)) return;
     const now = await readAll(io);
     const wrote = cmd.wrote || { [cmd.mode]: paramsOf(cmd) };
     const blocks = [];
@@ -200,12 +206,15 @@ export function createGrowattSphDriver() {
         if (need < opts.minPowerW) return keep({ kind: 'self', reason: 'pv_exports' });
         return keep({ kind: 'mode', mode: 'gridFirst', ratePct: rate10(Math.min(need, lim.maxDischargeW), lim.maxDischargeW), stopSocPct: floor });
       }
-      return keep({ kind: 'self', reason: 'band' });
+      // Sollwert im Band: kein Netzladen mehr gewollt — Battery First sofort beenden, nicht erst nach der Haltezeit.
+      return keep({ kind: 'self', reason: 'band', urgent: prev?.mode === 'batFirst' });
     },
     changeDue(next, prev, { opts, sinceMs }) {
       if (!prev || prev.mode !== next.mode) return true;
       if (prev.stopSocPct !== next.stopSocPct) return true;
-      if (Math.abs(prev.ratePct - next.ratePct) < 20) return false;
+      if (Math.abs(prev.ratePct - next.ratePct) < 20) return false; // Schwankungen um eine Stufe: Schreiblast schonen
+      // Deutlich weniger Leistung sofort (Netzanschluss- und Peak-Shaving-Decke senken den Sollwert); mehr gedrosselt.
+      if (next.ratePct < prev.ratePct) return true;
       return sinceMs >= (Number(opts.minModeDwellMs) || 0);
     },
     // Vor jedem Schreibversuch: was gleich geschrieben wird, gilt schon als „vielleicht geschrieben“ (Kern speichert es).
@@ -232,10 +241,14 @@ export function createGrowattSphDriver() {
     },
     async exit(io, { halt, saved }) {
       const cmd = io.lastCommand?.();
+      const known = io.lastKnownCommand?.() ?? cmd; // trägt die Schreib-Historie (wrote) beider Listen
       const modes = cmd?.mode ? [cmd.mode] : ['batFirst', 'gridFirst']; // nach Neustart: beide (waren vorher aus)
       for (const m of modes) await disable(io, m, { kind: 'neutralize', action: 'haltNeutralize' });
-      if (halt) return { pendingRestore: saved };
-      await restore(io, saved);
+      // Zurück nur, was noch genau DVhubs Werte trägt (H-8) — auch nach einem langen Not-Halt, in dem der Kunde ein
+      // eigenes Fenster eingerichtet haben kann, und nicht die Liste, die DVhub nie benutzt hat (Prüfung P2-4).
+      const pending = known ? { cleanup: true, saved, cmd: known } : null;
+      if (halt) return { pendingRestore: pending };
+      if (pending) await cleanup(io, saved, known);
       return {};
     },
     restore,

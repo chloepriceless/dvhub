@@ -65,6 +65,13 @@ export const kostalPlenticoreDriver = Object.freeze({
     if (mode !== KOSTAL_MODBUS_MANAGEMENT) {
       return { ok: false, blocked: true, error: `kostal_battery_management_not_modbus (Register 0x438 = 0x${raw.toString(16)})` };
     }
+    // Fremde Steuerung (Regel 4): 0x438 = 2 heißt nur „extern erlaubt“. Steht im DC-Sollwert 0x40A schon ein Wert
+    // ≠ 0, obwohl DVhub nicht führt, schreibt ein anderes EMS dort — DVhub übernimmt nicht. (DVhub selbst hinterlässt
+    // 0 W: jede Freigabe schreibt 0, und sein Besitz übersteht einen Neustart.)
+    const cur = decodeSunspecFloat32(await ctx.read(KOSTAL_REG.DC_POWER_SETPOINT, 2), 'le');
+    if (Number.isFinite(cur) && Math.abs(cur) >= 1) {
+      return { ok: false, blocked: true, error: `kostal_foreign_control (Register 0x40A = ${Math.round(cur)} W)` };
+    }
     return { ok: true };
   },
 

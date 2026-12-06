@@ -14,13 +14,14 @@ const SETPOINT = 1034; // 0x40A
 
 // Registerbild: Byte-Reihenfolge CDAB (0x05 = 0), externes Batteriemanagement über Modbus (0x438 = 2), Netz-Bezug
 // 1000 W, Akku 0 W, PV 0 W, SoC 50 %, Grenzen 5000 W.
-async function rig({ byteOrder = 0, mgmt = 2, gridW = 1000 } = {}) {
+async function rig({ byteOrder = 0, mgmt = 2, gridW = 1000, setpoint = 0 } = {}) {
   const regs = {};
   const b = Buffer.alloc(32); b.write('KOSTAL', 'latin1');
   for (let i = 0; i < 16; i += 1) regs[535 + i] = b.readUInt16BE(i * 2);
   const r = await createActuatorRig({ profileId: ID, factory: getBatteryActuatorFactory(ID), regs });
   r.dev.set(0x05, byteOrder).set(0x438, mgmt).set(514, 50).set(582, 0)
-    .setFloat(252, gridW, 'le').setFloat(1066, 0, 'le').setFloat(1076, 5000, 'le').setFloat(1078, 5000, 'le');
+    .setFloat(252, gridW, 'le').setFloat(1066, 0, 'le').setFloat(1076, 5000, 'le').setFloat(1078, 5000, 'le')
+    .setFloat(SETPOINT, setpoint, 'le');
   return r;
 }
 const setpointWrites = (r) => r.dev.writtenAt(SETPOINT).map((w) => {
@@ -154,5 +155,17 @@ test('Kostal: externe Batteriesteuerung im Webserver abgeschaltet → Freigabe s
     assert.equal(res.ok, true);
     assert.deepEqual(r.dev.writes, []);
     assert.equal(r.act.status().owns, false);
+  } finally { await r.close(); }
+});
+
+// Regel 4 (Prüfung akku-sammel P3): 0x438 = 2 heißt nur „extern erlaubt“ — schreibt schon ein anderes EMS in 0x40A,
+// übernimmt DVhub nicht.
+test('Kostal: 0x40A trägt schon −1500 W (anderes EMS) → kein Eintritt, kein Write', async () => {
+  const r = await rig({ setpoint: -1500 });
+  try {
+    const res = await r.act.applySetpoint('gridSetpointW', 0, 'eos_optimization');
+    assert.equal(res.ok, false, JSON.stringify(res));
+    assert.match(String(res.error), /kostal_foreign_control/);
+    assert.deepEqual(r.dev.writes, []);
   } finally { await r.close(); }
 });

@@ -19,13 +19,14 @@ function ascii(text, regs) {
 }
 
 // Registerbild: Netz 0 W, Akku 0 W, PV 0 W, SoC 50 %, Grenzen 5000 W, kein Zwangsladen, Einstellmodus 0 (Dauer).
-async function rig({ order = 'be', setting = 0, forcible = 0, editProfile = null, store = null, storeFails = false, soc = 500 } = {}) {
+async function rig({ order = 'be', setting = 0, forcible = 0, editProfile = null, store = null, storeFails = false, soc = 500, config = {}, gridCharge = null } = {}) {
   const regs = {};
   for (const [i, w] of Object.entries(ascii('SUN2000-10KTL-M1', 15))) regs[30000 + Number(i)] = w;
-  const r = await createActuatorRig({ profileId: ID, factory: getBatteryActuatorFactory(ID), regs, editProfile, store, storeFails });
+  const r = await createActuatorRig({ profileId: ID, factory: getBatteryActuatorFactory(ID), regs, editProfile, store, storeFails, config });
   r.dev.set(37760, soc).set32(37113, 0).set32(37765, 0).set32(32064, 0)
     .set32(R.MAXC, 5000, order).set32(R.MAXD, 5000, order)
     .set(R.CMD, forcible).set(R.SETTING, setting);
+  if (gridCharge != null) r.dev.set(47087, gridCharge);
   return r;
 }
 const writesOf = (r) => r.dev.writes.map((w) => [w.address, ...w.words]);
@@ -309,5 +310,41 @@ test('Huawei: Kunde hat 47246 nach dem Eintritt selbst geändert → Freigabe l�
     assert.equal((await r.act.release('test')).ok, true);
     assert.deepEqual(r.dev.writes.map((w) => [w.address, ...w.words]), [[R.CMD, 0]]);
     assert.equal(r.dev.get(R.SETTING), 2);
+  } finally { await r.close(); }
+});
+
+// „Charge from grid“ 47087: Plexlog und Community setzen es vor dem Zwangsladen auf 1. DVhub nur bei erlaubtem
+// Netzladen, mit Sicherung und Rückstellung (H-8).
+test('Huawei: Netzladen erlaubt, 47087 = 0 → vor dem Zwangsladen 47087 = 1, Freigabe stellt 0 zurück', async () => {
+  const r = await rig({ config: { optimizer: { allowGridCharge: true } }, gridCharge: 0 });
+  try {
+    const res = await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.deepEqual(writesOf(r), [[47087, 1], [R.CHARGE, 0, 2100], [R.PERIOD, 5], [R.CMD, 1]]);
+    r.dev.writes.length = 0;
+    assert.equal((await r.act.release('manual')).ok, true);
+    assert.deepEqual(writesOf(r), [[R.CMD, 0], [47087, 0]]);
+  } finally { await r.close(); }
+});
+
+test('Huawei: 47087 nicht angefasst ohne erlaubtes Netzladen, bei schon aktivem 47087 und beim Entladen', async () => {
+  for (const [config, gridCharge, setpoint] of [[{}, 0, 3000], [{ optimizer: { allowGridCharge: true } }, 1, 3000], [{ optimizer: { allowGridCharge: true } }, 0, -2000]]) {
+    const r = await rig({ config, gridCharge });
+    try {
+      assert.equal((await r.act.applySetpoint('gridSetpointW', setpoint, 'eos_optimization')).ok, true);
+      await r.act.release('manual');
+      assert.ok(r.dev.writes.every((w) => w.address !== 47087), JSON.stringify([config, gridCharge, setpoint]));
+    } finally { await r.close(); }
+  }
+});
+
+test('Huawei: Kunde ändert 47087 während DVhub führt → Freigabe lässt seinen Wert stehen (H-8)', async () => {
+  const r = await rig({ config: { optimizer: { allowGridCharge: true } }, gridCharge: 0 });
+  try {
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    r.dev.set(47087, 0); // Kunde schaltet Laden aus dem Netz in der App aus
+    r.dev.writes.length = 0;
+    await r.act.release('manual');
+    assert.ok(r.dev.writes.every((w) => w.address !== 47087));
   } finally { await r.close(); }
 });

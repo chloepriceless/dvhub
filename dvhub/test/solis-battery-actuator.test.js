@@ -31,20 +31,22 @@ function profileCfg() {
 }
 
 // Holding 43128–43136 lückenlos (Solis liest 43129–43132 in einem Block); 43135 = 0 → lokaler Betrieb.
-function image(over = {}) {
+function image(over = {}, { type = 0x2070 } = {}) {
+  const input = new Map([[35000, type]]); // S6-EH3P(3-12)K-H
   const regs = new Map();
   for (let a = 43128; a <= 43136; a += 1) regs.set(a, 0);
   regs.set(DISCHARGE, 150);  // Kundenwert 1,5 kW (in 10 W)
   regs.set(CHARGE, 220);     // Kundenwert 2,2 kW
   for (const [a, v] of Object.entries(over)) regs.set(Number(a), v);
   return {
-    type: 'modbus', regs, writes: [], ignoreWrites: false,
+    type: 'modbus', regs, input, writes: [], ignoreWrites: false,
     async mbRequest({ fc, address, quantity = 1 }) {
-      if (Number(fc) !== 3) throw new Error(`modbus exception 1 (fc ${fc})`);
+      const map = Number(fc) === 3 ? regs : (Number(fc) === 4 ? input : null);
+      if (!map) throw new Error(`modbus exception 1 (fc ${fc})`);
       const out = [];
       for (let i = 0; i < quantity; i += 1) {
-        if (!regs.has(Number(address) + i)) throw new Error('modbus exception 2');
-        out.push(regs.get(Number(address) + i));
+        if (!map.has(Number(address) + i)) throw new Error('modbus exception 2');
+        out.push(map.get(Number(address) + i));
       }
       return out;
     },
@@ -53,9 +55,9 @@ function image(over = {}) {
   };
 }
 
-function rig({ over = {}, grid = 1500, load = 3000, pv = 0, battery = 0, mono = null } = {}) {
+function rig({ over = {}, grid = 1500, load = 3000, pv = 0, battery = 0, mono = null, type } = {}) {
   const cfg = profileCfg();
-  const t = image(over);
+  const t = image(over, type == null ? {} : { type });
   const now = Date.now();
   const state = {
     victron: {
@@ -189,4 +191,24 @@ test('Gerät selbst zurückgefallen (43135 = 0 nach der Frist): Freigabe stellt 
   assert.equal(res.ok, true, res.error);
   assert.deepEqual(r.t.writes, [[DISCHARGE, 150]]);
   assert.equal(r.state.ctrl.batteryActuators.solis.owns, false);
+});
+
+// Regel 6: Die Fernsteuerung V0000 ist laut Solis-Doku (Abschn. 6.1.3) nur für RHI-3P-HVES-5G und S6-EH3P freigegeben.
+test('Gerätetyp 35000 nicht freigegeben (einphasig S6-EH1P 0x2090, unbekannt 0x0000) → kein einziger Write, Meldung', async () => {
+  for (const type of [0x2090, 0x2080, 0x0000]) {
+    const r = rig({ type });
+    const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+    assert.equal(res.ok, false, type.toString(16));
+    assert.match(String(res.error), /device_not_supported/);
+    assert.deepEqual(r.t.writes, []);
+    assert.ok(r.logs.some((l) => l.event === 'battery_actuator_device_not_supported'), 'gemeldet');
+  }
+});
+
+test('Gerätetyp 35000 freigegeben (0x2060, 0x2171, 0x2273) → DVhub übernimmt', async () => {
+  for (const type of [0x2060, 0x2171, 0x2273]) {
+    const r = rig({ type });
+    const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+    assert.equal(res.ok, true, `${type.toString(16)}: ${res.error}`);
+  }
 });

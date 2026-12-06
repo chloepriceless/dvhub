@@ -39,14 +39,16 @@
   ],
 
   "identify": {
-    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0600/0x0601 = HV 3-phasig. LP1 (0x0300) und LP3 (0x0500) haben unter denselben Adressen andere Bedeutungen — ohne passende Kennung schreibt DVhub nichts.",
+    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0600/0x0601 = HV 3-phasig (6/262 = dieselben Kennungen mit vertauschten Bytes, manche Firmware; so führt es auch der Plexlog-Treiber). LP1 (0x0300) und LP3 (0x0500) haben unter denselben Adressen andere Bedeutungen — ohne passende Kennung schreibt DVhub nichts.",
     "kind": "register",
     "requiredForWrites": true,
     "fc": 3,
     "address": 0,
     "accept": [
       1536,
-      1537
+      1537,
+      6,
+      262
     ]
   },
   "victron": {

@@ -11,7 +11,8 @@ import { registerBatteryActuator } from '../battery-actuators.js';
 import { createBatteryActuator } from './battery-core.js';
 import { createDeyeRemoteDriver } from './deye-hp3.js';
 
-export const DEYE_LV_TYPES = Object.freeze([0x0500]);
+// 0x0005 = dieselbe Kennung mit vertauschten Bytes (manche Firmware; Plexlog-Treiber führt sie als …_LE).
+export const DEYE_LV_TYPES = Object.freeze([0x0500, 0x0005]);
 export const DEYE_LV_DRIVER = createDeyeRemoteDriver({ acceptTypes: DEYE_LV_TYPES, label: 'Deye LP3' });
 
 export function createDeyeLvActuator(deps) {
