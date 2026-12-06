@@ -11,6 +11,22 @@
         }
       }
     },
+    " (Spanne %@–%@ ct)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : " (Spanne %1$@–%2$@ ct)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (range %@–%@ ct)"
+          }
+        }
+      }
+    },
     " Der Not-Halt ist aktiv." : {
       "localizations" : {
         "en" : {
@@ -175,6 +191,22 @@
         }
       }
     },
+    "%@ ab %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ab %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ from %@"
+          }
+        }
+      }
+    },
     "%@ an %@" : {
       "comment" : "Grund für Touch ID: z. B. Zeitplan ändern an Meine Anlage",
       "localizations" : {
@@ -192,6 +224,16 @@
         }
       }
     },
+    "%@ bis zur Abfahrt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ until departure"
+          }
+        }
+      }
+    },
     "%@ ct" : {
       "comment" : "Preis in Cent, z. B. 12,3 ct",
       "localizations" : {
@@ -203,6 +245,67 @@
         }
       }
     },
+    "%@ ct/kWh" : {
+      "comment" : "Arbeitspreis, z. B. 24,15 ct/kWh",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ct/kWh"
+          }
+        }
+      }
+    },
+    "%@ des Bezugs haben nur einen geschätzten Anbieterpreis und sind nicht mitgezählt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of the imported energy only has an estimated supplier price and is not included."
+          }
+        }
+      }
+    },
+    "%@ des Bezugs sind mit geschätztem Anbieterpreis gerechnet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of the imported energy is calculated with an estimated supplier price."
+          }
+        }
+      }
+    },
+    "%@ gespart" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ saved"
+          }
+        }
+      }
+    },
+    "%@ günstiger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cheaper"
+          }
+        }
+      }
+    },
+    "%@ in dieser Zeit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ in this period"
+          }
+        }
+      }
+    },
     "%@ jetzt" : {
       "comment" : "z. B. Bezug jetzt / Einspeisung jetzt",
       "localizations" : {
@@ -210,6 +313,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ now"
+          }
+        }
+      }
+    },
+    "%@ mehr bezahlt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more paid"
+          }
+        }
+      }
+    },
+    "%@ teurer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more expensive"
           }
         }
       }
@@ -304,22 +427,6 @@
         }
       }
     },
-    "%@ · PV %@ · Haus %@ kW" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · PV %2$@ · Haus %3$@ kW"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · PV %@ · Home %@ kW"
-          }
-        }
-      }
-    },
     "%@ · Rust-Kern %@" : {
       "localizations" : {
         "de" : {
@@ -342,6 +449,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · kWh"
+          }
+        }
+      }
+    },
+    "%@ · läuft noch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · in progress"
           }
         }
       }
@@ -454,6 +571,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, average forecast %@"
+          }
+        }
+      }
+    },
+    "%@, davon %@ mit Preis" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, davon %2$@ mit Preis"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, of which %@ with a price"
           }
         }
       }
@@ -874,6 +1007,16 @@
         }
       }
     },
+    "Ab %@ mit geschätzten Preisen geplant (grau)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planned with estimated prices from %@ (grey)"
+          }
+        }
+      }
+    },
     "Ab dann steht das Auto vor dieser Abfahrt wieder an der Wallbox – vorher kann nicht geladen werden." : {
       "localizations" : {
         "en" : {
@@ -900,6 +1043,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Departure"
+          }
+        }
+      }
+    },
+    "Abfahrt %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Departure %@"
           }
         }
       }
@@ -1058,16 +1211,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Battery %@, production %@, consumption %@, %@.%@"
-          }
-        }
-      }
-    },
-    "Akku (plus lädt, minus entlädt)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Battery (plus charging, minus discharging)"
           }
         }
       }
@@ -1282,6 +1425,16 @@
         }
       }
     },
+    "Ankunft %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrival %@"
+          }
+        }
+      }
+    },
     "Anlage" : {
       "localizations" : {
         "en" : {
@@ -1422,6 +1575,16 @@
         }
       }
     },
+    "Antippen zeigt die Stunde." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to show the hour."
+          }
+        }
+      }
+    },
     "Antwortzeit" : {
       "localizations" : {
         "en" : {
@@ -1448,6 +1611,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App"
+          }
+        }
+      }
+    },
+    "Arbeitspreis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Energy price"
           }
         }
       }
@@ -1598,6 +1771,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatic: in landscape and on the closed iPhone Duo, tabs and actions are on the right, otherwise at the bottom. “Right” forces the side bar everywhere."
+          }
+        }
+      }
+    },
+    "Balken über der Nulllinie: woher der Strom kam. Darunter: wohin er ging." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bars above the zero line: where the electricity came from. Below: where it went."
           }
         }
       }
@@ -1802,16 +1985,6 @@
         }
       }
     },
-    "Bezug (dein Tarif, brutto)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import (your tariff, gross)"
-          }
-        }
-      }
-    },
     "Bezug im Mittel" : {
       "localizations" : {
         "en" : {
@@ -1822,12 +1995,52 @@
         }
       }
     },
+    "Bezugskosten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import costs"
+          }
+        }
+      }
+    },
     "Bezugspreis jetzt" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Import price now"
+          }
+        }
+      }
+    },
+    "Bezugspreis-Prognose (dein Tarif, brutto), blass: Spanne 10–90 %" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import price forecast (your tariff, incl. VAT), faint: range 10–90%"
+          }
+        }
+      }
+    },
+    "Bezugspreis-Prognose nicht verfügbar seit %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import price forecast unavailable since %@."
+          }
+        }
+      }
+    },
+    "Bezugspreis-Prognose nicht verfügbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import price forecast unavailable."
           }
         }
       }
@@ -1900,6 +2113,16 @@
         }
       }
     },
+    "Bis zur Abfahrt plant EOS kein weiteres Laden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS plans no further charging until departure."
+          }
+        }
+      }
+    },
     "Broker auf der Anlage" : {
       "localizations" : {
         "en" : {
@@ -1916,6 +2139,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exchange"
+          }
+        }
+      }
+    },
+    "Börse %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange %@"
+          }
+        }
+      }
+    },
+    "Börse: Mitte und Band 10–90 %" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange: median and 10–90% band"
+          }
+        }
+      }
+    },
+    "Börse: so viel bringt die Einspeisung. Bezug: dein Tarif, brutto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange: what feeding in earns. Import: your tariff, incl. VAT."
           }
         }
       }
@@ -2006,16 +2259,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exchange prices in detail"
-          }
-        }
-      }
-    },
-    "Börsenpreise im Tagesverlauf" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exchange prices over the day"
           }
         }
       }
@@ -2581,12 +2824,12 @@
         }
       }
     },
-    "Der Fahrplan braucht eine Verbindung zur Anlage." : {
+    "Der EOS-Plan kommt von der Anlage – sie ist gerade nicht verbunden." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The plan needs a connection to the system."
+            "value" : "The EOS plan comes from your system, which is not connected right now."
           }
         }
       }
@@ -2631,12 +2874,12 @@
         }
       }
     },
-    "Der Plan ist leer." : {
+    "Der Plan passt nicht zur Ankunft des Autos und ist deshalb nicht verlässlich. Ladezeiten erscheinen wieder, sobald EOS einen passenden Plan hat." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The plan is empty."
+            "value" : "The plan does not match the arrival of the car and is therefore not reliable. Charging times will appear again as soon as EOS has a matching plan."
           }
         }
       }
@@ -3123,6 +3366,52 @@
         }
       }
     },
+    "Durchschnitt je Viertelstunde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Average per quarter-hour"
+          }
+        }
+      }
+    },
+    "Durchschnitt je bezogener kWh, über alle Tarife" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Average per imported kWh, across all tariffs"
+          }
+        }
+      }
+    },
+    "Dynamisch bezahlt: %@. Mit Festpreis %@ bei gleicher Menge (%@): %@. Nur Arbeitspreis, ohne Grundgebühr." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Dynamisch bezahlt: %1$@. Mit Festpreis %2$@ bei gleicher Menge (%3$@): %4$@. Nur Arbeitspreis, ohne Grundgebühr."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paid with the dynamic tariff: %@. With a fixed price of %@ for the same amount (%@): %@. Energy price only, without the base fee."
+          }
+        }
+      }
+    },
+    "Dynamischer Tarif, bezahlt je kWh" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dynamic tariff, paid per kWh"
+          }
+        }
+      }
+    },
     "E-Auto" : {
       "localizations" : {
         "en" : {
@@ -3163,6 +3452,16 @@
         }
       }
     },
+    "EOS hat noch keinen Plan für das Auto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS has no plan for the car yet."
+          }
+        }
+      }
+    },
     "EOS ist ausgeschaltet." : {
       "localizations" : {
         "en" : {
@@ -3173,12 +3472,22 @@
         }
       }
     },
-    "EOS lädt bis dahin" : {
+    "EOS kann noch nicht vorplanen: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "EOS charges until then"
+            "value" : "EOS cannot plan ahead yet: %@"
+          }
+        }
+      }
+    },
+    "EOS plant das Auto gerade nicht: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS is not planning the car right now: %@"
           }
         }
       }
@@ -3213,6 +3522,16 @@
         }
       }
     },
+    "EOS plant das Auto nicht mit. Einschalten lässt sich das unten unter „Planung“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS does not include the car in its plan. You can turn this on below under “Planning”."
+          }
+        }
+      }
+    },
     "EOS plant das Auto nur noch, wenn es angesteckt ist." : {
       "localizations" : {
         "en" : {
@@ -3233,22 +3552,22 @@
         }
       }
     },
+    "EOS rechnet neu – dies ist noch der vorige Plan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS is recalculating – this is still the previous plan."
+          }
+        }
+      }
+    },
     "EOS-Optimierer" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "EOS optimizer"
-          }
-        }
-      }
-    },
-    "EOS-Plan" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EOS plan"
           }
         }
       }
@@ -3473,32 +3792,6 @@
         }
       }
     },
-    "Einspeisung %@, Bezug %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Einspeisung %1$@, Bezug %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feed-in %@, import %@"
-          }
-        }
-      }
-    },
-    "Einspeisung (Börsenpreis)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feed-in (exchange price)"
-          }
-        }
-      }
-    },
     "Einspeisung gesperrt" : {
       "localizations" : {
         "en" : {
@@ -3525,26 +3818,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Feed-in and import"
-          }
-        }
-      }
-    },
-    "Einspeisung und Bezug %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feed-in and import %@"
-          }
-        }
-      }
-    },
-    "Einspeisung und Bezug im Tagesverlauf" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feed-in and import over the day"
           }
         }
       }
@@ -3585,26 +3858,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "End"
-          }
-        }
-      }
-    },
-    "Energie im Tagesverlauf" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Energy over the day"
-          }
-        }
-      }
-    },
-    "Energie im Tagesverlauf %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Energy over the day %@"
           }
         }
       }
@@ -3731,6 +3984,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Revenue per kWh solar"
+          }
+        }
+      }
+    },
+    "Erlös und Kosten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenue and costs"
           }
         }
       }
@@ -4015,12 +4278,32 @@
         }
       }
     },
-    "Für diese Zeit gibt es noch keine Messwerte." : {
+    "Für den dynamischen Tarif fehlen Preise – kein Vergleich möglich." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No measurements for this time yet."
+            "value" : "Prices for the dynamic tariff are missing – no comparison possible."
+          }
+        }
+      }
+    },
+    "Für diese Zeit gibt es keine Werte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no values for this time."
+          }
+        }
+      }
+    },
+    "Für diese Zeit gibt es keinen Plan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no plan for this time."
           }
         }
       }
@@ -4125,6 +4408,16 @@
         }
       }
     },
+    "Geplante Ladeleistung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planned charging power"
+          }
+        }
+      }
+    },
     "Geplante Leistung" : {
       "localizations" : {
         "en" : {
@@ -4151,6 +4444,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Planned state of charge"
+          }
+        }
+      }
+    },
+    "Geplantes Laden: Leistung und Ladestand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planned charging: power and charge level"
           }
         }
       }
@@ -4205,32 +4508,6 @@
         }
       }
     },
-    "Gerade: Börse %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Right now: exchange %@"
-          }
-        }
-      }
-    },
-    "Gerade: Einspeisung %@ · Bezug %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Gerade: Einspeisung %1$@ · Bezug %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Right now: feed-in %@ · import %@"
-          }
-        }
-      }
-    },
     "Gerät" : {
       "localizations" : {
         "en" : {
@@ -4277,6 +4554,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved systems could not be read (device locked?). Trying again the next time you open the app."
+          }
+        }
+      }
+    },
+    "Gespeicherte Prognose, eine neue ist gerade nicht abrufbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved forecast; a new one is not available right now."
           }
         }
       }
@@ -4351,6 +4638,16 @@
         }
       }
     },
+    "Grundgebühr (nicht im Arbeitspreis)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base fee (not part of the energy price)"
+          }
+        }
+      }
+    },
     "Grundwerte" : {
       "localizations" : {
         "en" : {
@@ -4403,26 +4700,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cheapest 3 hours"
-          }
-        }
-      }
-    },
-    "Halten und ziehen zeigt die Stunde." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touch and drag to show the hour."
-          }
-        }
-      }
-    },
-    "Halten und ziehen zeigt die Viertelstunde." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touch and drag to show the quarter hour."
           }
         }
       }
@@ -4693,6 +4970,16 @@
         }
       }
     },
+    "Im Zeitraum galt nur ein Festtarif – kein Vergleich." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only a fixed tariff applied in this period – no comparison."
+          }
+        }
+      }
+    },
     "In DVhub abgelehnt." : {
       "localizations" : {
         "en" : {
@@ -4813,6 +5100,16 @@
         }
       }
     },
+    "Jetzt bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now until %@"
+          }
+        }
+      }
+    },
     "Jetzt laden, egal was EOS plant – oder das Laden anhalten." : {
       "localizations" : {
         "en" : {
@@ -4850,12 +5147,32 @@
         }
       }
     },
-    "Kein EOS-Fahrplan verfügbar." : {
+    "Kein EOS-Plan verfügbar." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No EOS plan available."
+          }
+        }
+      }
+    },
+    "Kein Netzbezug im dynamischen Tarif – nichts zu vergleichen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No grid import with the dynamic tariff – nothing to compare."
+          }
+        }
+      }
+    },
+    "Kein Vergleichspreis eingetragen (in DVhub: Einstellungen → Strompreise)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No comparison price entered (in DVhub: Einstellungen → Strompreise)."
           }
         }
       }
@@ -4980,16 +5297,6 @@
         }
       }
     },
-    "Kilowatt im Mittel der Viertelstunde" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kilowatts averaged over the quarter hour"
-          }
-        }
-      }
-    },
     "Kilowattstunden" : {
       "localizations" : {
         "en" : {
@@ -5046,6 +5353,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cost of battery power"
+          }
+        }
+      }
+    },
+    "Kosten mit Grundgebühr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs including base fee"
           }
         }
       }
@@ -5120,6 +5437,16 @@
         }
       }
     },
+    "Ladeplan von EOS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS charging plan"
+          }
+        }
+      }
+    },
     "Laderegler am Akku" : {
       "localizations" : {
         "en" : {
@@ -5146,16 +5473,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "State of charge %@"
-          }
-        }
-      }
-    },
-    "Ladestand bei Abfahrt %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Charge level at departure %@"
           }
         }
       }
@@ -5196,6 +5513,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Charge"
+          }
+        }
+      }
+    },
+    "Lastverschiebung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load shifting"
           }
         }
       }
@@ -5330,6 +5657,16 @@
         }
       }
     },
+    "Lädt %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charging %@"
+          }
+        }
+      }
+    },
     "Löschen" : {
       "localizations" : {
         "en" : {
@@ -5376,6 +5713,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Market premium"
+          }
+        }
+      }
+    },
+    "Marktprämie der Einspeisung: %@. Sie steht für sich und steckt in keinem Wert dieser Karte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market premium for feed-in: %@. It is shown separately and is not part of any value on this card."
           }
         }
       }
@@ -5550,16 +5897,6 @@
         }
       }
     },
-    "Mitte und Band 10–90 %" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median and 10–90% band"
-          }
-        }
-      }
-    },
     "Mittel" : {
       "localizations" : {
         "en" : {
@@ -5616,6 +5953,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Must be identical in DVhub. If a different code is shown there: reject."
+          }
+        }
+      }
+    },
+    "Nach oben oder unten streichen wechselt den Zeitabschnitt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe up or down to change the time slot"
           }
         }
       }
@@ -5720,16 +6067,6 @@
         }
       }
     },
-    "Netz (plus Bezug, minus Einspeisung)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grid (plus import, minus feed-in)"
-          }
-        }
-      }
-    },
     "Netz abfragen" : {
       "localizations" : {
         "en" : {
@@ -5756,6 +6093,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grid today"
+          }
+        }
+      }
+    },
+    "Netz unbekannt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid unknown"
           }
         }
       }
@@ -5802,6 +6149,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "grid operator connected"
+          }
+        }
+      }
+    },
+    "Netzbezug" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid import"
           }
         }
       }
@@ -5926,6 +6283,26 @@
         }
       }
     },
+    "Nicht verbunden – zuletzt geladener Plan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected – last loaded plan."
+          }
+        }
+      }
+    },
+    "Noch kein Plan: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No plan yet: %@"
+          }
+        }
+      }
+    },
     "Noch kein Verlauf für heute." : {
       "localizations" : {
         "en" : {
@@ -5982,6 +6359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No values yet"
+          }
+        }
+      }
+    },
+    "Noch keine Werte für diesen Tag." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No values for this day yet."
           }
         }
       }
@@ -6136,6 +6523,22 @@
         }
       }
     },
+    "Nur %@ zur Abfahrt statt %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nur %1$@ zur Abfahrt statt %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only %@ at departure instead of %@"
+          }
+        }
+      }
+    },
     "Nur anzeigen" : {
       "localizations" : {
         "en" : {
@@ -6266,22 +6669,32 @@
         }
       }
     },
-    "Plan nicht verfügbar (HTTP %lld)." : {
+    "Plan abgerufen: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plan unavailable (HTTP %lld)."
+            "value" : "Plan fetched: %@"
           }
         }
       }
     },
-    "Plan von %@" : {
+    "Plan gerechnet: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plan from %@"
+            "value" : "Plan calculated: %@"
+          }
+        }
+      }
+    },
+    "Plan nicht verfügbar (HTTP %@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan not available (HTTP %@)."
           }
         }
       }
@@ -6312,6 +6725,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Price"
+          }
+        }
+      }
+    },
+    "Preis %@ · Energie %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Preis %1$@ · Energie %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Price %@ · energy %@"
           }
         }
       }
@@ -6352,6 +6781,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prices"
+          }
+        }
+      }
+    },
+    "Preise im Tagesverlauf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prices over the day"
+          }
+        }
+      }
+    },
+    "Preise und Energie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prices and energy"
+          }
+        }
+      }
+    },
+    "Preise und Energie im Tagesverlauf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prices and energy over the day"
           }
         }
       }
@@ -6406,12 +6865,38 @@
         }
       }
     },
+    "Prognose Bezug %@: %@%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Prognose Bezug %1$@: %2$@%3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import forecast %@: %@%@"
+          }
+        }
+      }
+    },
     "Prognose nicht verfügbar: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forecast unavailable: %@"
+          }
+        }
+      }
+    },
+    "Prognose, Stand %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forecast, as of %@"
           }
         }
       }
@@ -6472,16 +6957,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sources"
-          }
-        }
-      }
-    },
-    "R" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "R"
           }
         }
       }
@@ -6994,16 +7469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Setpoint at the grid point"
-          }
-        }
-      }
-    },
-    "Spanne %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spread %@"
           }
         }
       }
@@ -7582,6 +8047,16 @@
         }
       }
     },
+    "Vergleich mit einem Festpreis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparison with a fixed price"
+          }
+        }
+      }
+    },
     "Vergleichscode" : {
       "localizations" : {
         "en" : {
@@ -7672,6 +8147,16 @@
         }
       }
     },
+    "Viertelstunde läuft noch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "quarter-hour in progress"
+          }
+        }
+      }
+    },
     "Volllaststunden PV" : {
       "localizations" : {
         "en" : {
@@ -7758,6 +8243,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waiting for approval in DVhub …"
+          }
+        }
+      }
+    },
+    "Wartet aufs Anstecken. Danach plant EOS das Laden neu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the car to be plugged in. EOS then plans charging again."
           }
         }
       }
@@ -8212,6 +8707,26 @@
         }
       }
     },
+    "Ziel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target"
+          }
+        }
+      }
+    },
+    "Ziel %@ ist schon erreicht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target of %@ already reached"
+          }
+        }
+      }
+    },
     "Zugang hinterlegt" : {
       "localizations" : {
         "en" : {
@@ -8372,12 +8887,32 @@
         }
       }
     },
+    "Zählerwert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meter reading"
+          }
+        }
+      }
+    },
     "a" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "a"
+          }
+        }
+      }
+    },
+    "ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "from"
           }
         }
       }
@@ -8592,12 +9127,22 @@
         }
       }
     },
-    "bezogen %@" : {
+    "bezahlter Preis im Vergleich zum Durchschnitt je Viertelstunde" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "imported %@"
+            "value" : "price paid compared with the average per quarter-hour"
+          }
+        }
+      }
+    },
+    "bis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until"
           }
         }
       }
@@ -8872,6 +9417,16 @@
         }
       }
     },
+    "heute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today"
+          }
+        }
+      }
+    },
     "heute %@" : {
       "comment" : "Zeitpunkt heute, z. B. heute 14:05",
       "localizations" : {
@@ -8879,6 +9434,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "today %@"
+          }
+        }
+      }
+    },
+    "heute noch nichts" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing yet today"
           }
         }
       }
@@ -8903,6 +9468,16 @@
         }
       }
     },
+    "jede Viertelstunde zählt gleich, egal wie viel bezogen wurde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every quarter-hour counts the same, no matter how much was imported"
+          }
+        }
+      }
+    },
     "jetzt" : {
       "localizations" : {
         "en" : {
@@ -8923,12 +9498,12 @@
         }
       }
     },
-    "kW je Viertelstunde" : {
+    "kein Ladestand bekannt" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "kW per quarter hour"
+            "value" : "charge level unknown"
           }
         }
       }
@@ -8939,6 +9514,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "no meter"
+          }
+        }
+      }
+    },
+    "kein Zählerwert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no meter reading"
           }
         }
       }
@@ -9099,6 +9684,16 @@
         }
       }
     },
+    "morgen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tomorrow"
+          }
+        }
+      }
+    },
     "nahe günstig" : {
       "localizations" : {
         "en" : {
@@ -9225,26 +9820,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "no values yet"
-          }
-        }
-      }
-    },
-    "noch keiner" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "none yet"
-          }
-        }
-      }
-    },
-    "oben Einspeisung, unten Bezug" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "feed-in above, import below"
           }
         }
       }
@@ -9459,6 +10034,16 @@
         }
       }
     },
+    "§14a im dynamischen Tarif" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "§14a with the dynamic tariff"
+          }
+        }
+      }
+    },
     "§14a-Begrenzung" : {
       "localizations" : {
         "en" : {
@@ -9559,6 +10144,16 @@
         }
       }
     },
+    "Öffnet den Fahrplan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the schedule"
+          }
+        }
+      }
+    },
     "Öffnet den Markt" : {
       "localizations" : {
         "en" : {
@@ -9605,16 +10200,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Above the minimum charge level EOS only charges when it pays off. At this level DVhub ends charging."
-          }
-        }
-      }
-    },
-    "Über der Nulllinie: woher der Strom kam. Darunter: wohin er ging." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Above the zero line: where the power came from. Below: where it went."
           }
         }
       }

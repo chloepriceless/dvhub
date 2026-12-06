@@ -35,6 +35,91 @@ extension StatusDetail {
     }
 }
 
+/// Netto am Netzpunkt: + Bezug, − Einspeisung. Fehlt eine Richtung, zählt die
+/// andere nur, wenn dort etwas fließt. Eine 0 allein sagt nichts über die
+/// fehlende Richtung — dann ist das Netz unbekannt (nil), nicht „ausgeglichen“.
+public enum GridNet {
+    public static func watts(importW: Double?, exportW: Double?) -> Double? {
+        switch (importW, exportW) {
+        case let (i?, e?): return i - e
+        case let (i?, nil) where i > 0: return i
+        case let (nil, e?) where e > 0: return -e
+        default: return nil
+        }
+    }
+}
+
+// MARK: - Erlös und Kosten heute
+
+/// Beträge von heute aus dem Kurzstatus. Ohne Zählerwerte meldet die Box
+/// dreimal 0. Ob das gemessen ist, sagt nur der Zählertag (`costs.day` in
+/// /api/status und /api/costs). Lässt es sich nicht klären, gilt „unbekannt“.
+public struct TodayMoney: Equatable, Sendable {
+    public let net: Double?
+    public let revenue: Double?
+    public let cost: Double?
+
+    public static let unknown = TodayMoney(net: nil, revenue: nil, cost: nil)
+
+    init(net: Double?, revenue: Double?, cost: Double?) {
+        self.net = net
+        self.revenue = revenue
+        self.cost = cost
+    }
+
+    /// `meterCounted`: Die Box nennt einen Zählertag.
+    public init(status s: LiveStatus, meterCounted: Bool) {
+        if Self.isAmbiguous(s), !meterCounted { self = .unknown } else {
+            self.init(net: s.todayNetEur, revenue: s.todayRevenueEur, cost: s.todayCostEur)
+        }
+    }
+
+    /// Alle vorhandenen Beträge sind 0 — gemessen oder gar nicht gezählt?
+    public static func isAmbiguous(_ s: LiveStatus) -> Bool {
+        let known = [s.todayNetEur, s.todayRevenueEur, s.todayCostEur].compactMap { $0 }
+        return !known.isEmpty && known.allSatisfy { $0 == 0 }
+    }
+
+    /// Nennt das Kostenobjekt der Box einen Zählertag? nil: Es sagt nichts dazu.
+    public static func meterCounted(_ costs: JSONValue) -> Bool? {
+        guard let day = costs["day"] else { return nil }
+        return day.string != nil
+    }
+}
+
+/// Gemerkte Antwort auf „Hat der Zähler heute gezählt?“ je Anlage, damit
+/// Widgets nicht bei jedem Abruf nachfragen. Enthält keine Zugangsdaten.
+public struct MeterCheck: Codable, Equatable, Sendable {
+    public let boxId: String
+    public let counted: Bool
+    public let at: Date
+    /// „Nicht gezählt“ (oder keine Antwort) gilt so lange, dann wird neu gefragt.
+    static let retryAfter: TimeInterval = 3600
+
+    public init(boxId: String, counted: Bool, at: Date) {
+        self.boxId = boxId
+        self.counted = counted
+        self.at = at
+    }
+
+    /// „Gezählt“ gilt bis zum Tagesende, „nicht gezählt“ eine Stunde.
+    func answer(for box: String, now: Date) -> Bool? {
+        guard box == boxId, at <= now, MarketTime.key(at) == MarketTime.key(now) else { return nil }
+        if counted { return true }
+        return now.timeIntervalSince(at) < Self.retryAfter ? false : nil
+    }
+
+    /// Beträge eines Stands. `ask` (GET /api/costs) läuft nur, wenn alle Beträge
+    /// 0 sind und es keine gemerkte Antwort gibt. Auch „keine Antwort“ wird gemerkt.
+    public static func resolve(status: LiveStatus, boxId: String, cached: MeterCheck?, now: Date,
+                               ask: () async -> JSONValue?) async -> (TodayMoney, MeterCheck?) {
+        guard TodayMoney.isAmbiguous(status) else { return (TodayMoney(status: status, meterCounted: true), cached) }
+        if let known = cached?.answer(for: boxId, now: now) { return (TodayMoney(status: status, meterCounted: known), cached) }
+        let counted = (await ask()).flatMap(TodayMoney.meterCounted) ?? false
+        return (TodayMoney(status: status, meterCounted: counted), MeterCheck(boxId: boxId, counted: counted, at: now))
+    }
+}
+
 // MARK: - EOS-Plan (/api/eos/plan)
 
 /// Fahrplan von EOS. Rechnung wie leitstand-charts.js eosPlanSeries.
@@ -145,13 +230,11 @@ public struct ChargePlan: Equatable, Sendable {
     public var slots: [Slot]
     public var slotMinutes: Double
     public var windows: [Window]
-    /// Energie bis zur Abfahrt; nil, wenn der Plan Ladung vor der Ankunft enthielt.
+    /// Energie bis zur Abfahrt.
     public var energyKwh: Double?
     public var socAtDeparture: Double?
     public var targetReachedAt: Date?
     public var generatedAt: Date?
-    /// EOS hat Ladung vor der Ankunft geplant. Die kann nicht stattfinden und fehlt hier.
-    public var droppedBeforeArrival = false
 
     var slotSeconds: TimeInterval { slotMinutes * 60 }
 
@@ -183,19 +266,10 @@ public struct ChargePlan: Equatable, Sendable {
                           targetReachedAt: parseISODate(v["targetReachedAt"]?.string), generatedAt: parseISODate(v["generatedAt"]?.string))
     }
 
-    /// Der Plan ohne Ladung vor der Ankunft. Die Summen des Servers enthalten
-    /// diese Ladung — sie entfallen dann, statt zu viel zu versprechen.
-    func starting(at arrival: Date) -> ChargePlan {
-        let early = slots.contains { $0.start < arrival && ($0.powerW ?? 0) > 0 } || windows.contains { $0.start < arrival }
-        guard early else { return self }
-        var p = self
-        p.slots = slots.filter { $0.start >= arrival }
-        p.windows = windows.filter { $0.start >= arrival }
-        p.energyKwh = nil
-        p.socAtDeparture = nil
-        p.targetReachedAt = nil
-        p.droppedBeforeArrival = true
-        return p
+    /// Plant EOS Ladung, die vor der Ankunft beginnt? (EOS rundet den frühesten
+    /// Ladestart auf — bei richtiger Vorplanung kommt das nicht vor.)
+    func charges(before arrival: Date) -> Bool {
+        slots.contains { $0.start < arrival && ($0.powerW ?? 0) > 0 } || windows.contains { $0.start < arrival }
     }
 }
 
@@ -208,6 +282,9 @@ extension EVState {
         case waitingForPlug
         case notRegistered(String?)
         case noPlan(String?)
+        /// Der Plan passt nicht zur Wirklichkeit (z. B. Ladung vor der Ankunft). Dann zeigt die App
+        /// nichts davon und rechnet nichts um. Eine spätere Kennzeichnung der Box führt auch hierher.
+        case unreliable
         case plan(ChargePlan)
     }
 
@@ -220,7 +297,7 @@ extension EVState {
         }
         guard let chargePlan else { return .noPlan(planError) }
         let here = vehicle.plugged == true || vehicle.connected == true
-        if !here, let arrivalAt, arrivalAt > now { return .plan(chargePlan.starting(at: arrivalAt)) }
+        if !here, let arrivalAt, arrivalAt > now, chargePlan.charges(before: arrivalAt) { return .unreliable }
         return .plan(chargePlan)
     }
 }

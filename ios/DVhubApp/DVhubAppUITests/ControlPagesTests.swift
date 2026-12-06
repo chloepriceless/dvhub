@@ -91,7 +91,7 @@ final class ControlPagesTests: XCTestCase {
         // Der Bezugstarif kommt von der Anlage: Legende und Auswertung nennen ihn.
         let stats = any(app, "tariffStats")
         guard stats.waitForExistence(timeout: 40) else { throw XCTSkip("Kein Bezugstarif (keine gekoppelte Anlage)") }
-        XCTAssertTrue(app.staticTexts["Bezug (dein Tarif, brutto)"].exists)
+        XCTAssertTrue(any(app, "priceEnergyReadout").label.contains("Bezug"))
         XCTAssertTrue(app.staticTexts["Spanne im Mittel"].exists)
         // Was gerade gilt, steht klein — nicht mehr als große Kachel über dem Diagramm.
         let now = app.staticTexts["marketNowPrice"].firstMatch

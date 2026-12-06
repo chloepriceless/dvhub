@@ -130,7 +130,7 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["marketNowPrice"].firstMatch.waitForExistence(timeout: 15), "Markt ohne Preise")
         expectDemoStrip("Markt")
         XCTAssertGreaterThanOrEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'marketDay.'")).count, 3)
-        let readout = any("tariffReadout")
+        let readout = any("priceEnergyReadout")
         XCTAssertTrue(readout.waitForExistence(timeout: 10))
         expectation(for: NSPredicate(format: "label CONTAINS 'Bezug'"), evaluatedWith: readout)
         waitForExpectations(timeout: 15)

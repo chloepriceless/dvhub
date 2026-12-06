@@ -36,6 +36,122 @@ final class ViewModelTests: XCTestCase {
         XCTAssertNil(GridToday.course(points, matching: nil))
     }
 
+    // MARK: Unbekannt ist nie 0
+
+    func testZeroMoneyCountsOnlyWithAMeterDay() throws {
+        func status(_ net: Double?, _ revenue: Double?, _ cost: Double?) throws -> LiveStatus {
+            func v(_ d: Double?) -> JSONValue { d.map { .double($0) } ?? .null }
+            return try XCTUnwrap(LiveStatus.from(["soc": 50, "todayNetEur": v(net), "todayRevenueEur": v(revenue), "todayCostEur": v(cost)]))
+        }
+        // Ohne Zählerwerte meldet die Box dreimal 0.
+        XCTAssertEqual(TodayMoney(status: try status(0, 0, 0), meterCounted: false), TodayMoney.unknown)
+        XCTAssertTrue(TodayMoney.isAmbiguous(try status(0, 0, 0)))
+        // Mit Zählertag ist 0 ein Messwert.
+        XCTAssertEqual(TodayMoney(status: try status(0, 0, 0), meterCounted: true).net, 0)
+        // Erlös und Kosten heben sich auf: Das ist gemessen.
+        let even = TodayMoney(status: try status(0, 1.5, 1.5), meterCounted: false)
+        XCTAssertEqual(even.net, 0)
+        XCTAssertEqual(even.revenue, 1.5)
+        XCTAssertFalse(TodayMoney.isAmbiguous(try status(0, 1.5, 1.5)))
+        // Nur ein Teil der Werte: Der Rest bleibt unbekannt und wird nicht ergänzt.
+        let partial = TodayMoney(status: try status(nil, 2, nil), meterCounted: false)
+        XCTAssertNil(partial.net)
+        XCTAssertEqual(partial.revenue, 2)
+        XCTAssertNil(partial.cost)
+        XCTAssertFalse(TodayMoney.isAmbiguous(try status(nil, nil, nil)), "nichts da, nichts zu klären")
+        XCTAssertEqual(TodayMoney.meterCounted(["day": "2026-11-29"]), true)
+        XCTAssertEqual(TodayMoney.meterCounted(["day": .null]), false)
+        XCTAssertNil(TodayMoney.meterCounted(["netEur": 0]), "ohne Angabe bleibt es offen")
+    }
+
+    func testARealZeroDayStaysVisible() throws {
+        func status(revenue: JSONValue, cost: JSONValue, net: JSONValue = .null) throws -> LiveStatus {
+            try XCTUnwrap(LiveStatus.from(["soc": 50, "todayNetEur": net, "todayRevenueEur": revenue, "todayCostEur": cost]))
+        }
+        // Ein echter 0-€-Tag: Der Zähler hat gezählt.
+        let zero = TodayMoney(status: try status(revenue: 0, cost: 0, net: 0), meterCounted: true)
+        XCTAssertEqual([zero.net, zero.revenue, zero.cost], [0, 0, 0])
+        // Nur Erlös bzw. nur Kosten: Die gemessene 0 bleibt, der fehlende Wert bleibt leer.
+        let revenueOnly = TodayMoney(status: try status(revenue: 0, cost: .null), meterCounted: true)
+        XCTAssertEqual(revenueOnly.revenue, 0)
+        XCTAssertNil(revenueOnly.cost)
+        let costOnly = TodayMoney(status: try status(revenue: .null, cost: 0), meterCounted: true)
+        XCTAssertEqual(costOnly.cost, 0)
+        XCTAssertNil(costOnly.revenue)
+        // Ohne Zählertag sagt auch eine einzelne 0 nichts.
+        XCTAssertEqual(TodayMoney(status: try status(revenue: 0, cost: .null), meterCounted: false), .unknown)
+    }
+
+    func testCostsAreAskedOnlyWhenUnclearAndNotOnEveryFetch() async throws {
+        let zero = try XCTUnwrap(LiveStatus.from(["soc": 50, "todayNetEur": 0, "todayRevenueEur": 0, "todayCostEur": 0]))
+        let earned = try XCTUnwrap(LiveStatus.from(["soc": 50, "todayNetEur": 2, "todayRevenueEur": 2, "todayCostEur": 0]))
+        let now = date("2026-11-29T10:00:00Z")
+        var asked = 0
+        func resolve(_ s: LiveStatus, _ box: String, _ cached: MeterCheck?, _ at: Date, _ answer: JSONValue?) async -> (TodayMoney, MeterCheck?) {
+            await MeterCheck.resolve(status: s, boxId: box, cached: cached, now: at) { asked += 1; return answer }
+        }
+        // Eindeutig: keine Nachfrage.
+        _ = await resolve(earned, "a", nil, now, nil)
+        XCTAssertEqual(asked, 0)
+        // Gezählt: gilt für den Rest des Tages.
+        let (money, counted) = await resolve(zero, "a", nil, now, ["day": "2026-11-29"])
+        XCTAssertEqual(money.net, 0)
+        XCTAssertEqual(asked, 1)
+        let later = await resolve(zero, "a", counted, date("2026-11-29T22:30:00Z"), nil)
+        XCTAssertEqual(later.0.net, 0, "gemerkt: der echte 0-€-Tag bleibt sichtbar")
+        XCTAssertEqual(asked, 1)
+        // Neuer Tag oder andere Anlage: neu fragen.
+        _ = await resolve(zero, "a", counted, date("2026-11-29T23:30:00Z"), nil)
+        _ = await resolve(zero, "b", counted, now, nil)
+        XCTAssertEqual(asked, 3)
+        // Nicht gezählt: frühestens nach einer Stunde wieder fragen.
+        let (none, missing) = await resolve(zero, "a", nil, now, ["day": .null])
+        XCTAssertEqual(none, .unknown)
+        XCTAssertEqual(asked, 4)
+        _ = await resolve(zero, "a", missing, now.addingTimeInterval(1800), ["day": "2026-11-29"])
+        XCTAssertEqual(asked, 4)
+        let again = await resolve(zero, "a", missing, now.addingTimeInterval(3700), ["day": "2026-11-29"])
+        XCTAssertEqual(asked, 5)
+        XCTAssertEqual(again.0.net, 0)
+        // Auch eine gescheiterte Nachfrage wird gemerkt, sonst fragte jeder Abruf erneut.
+        let (unknown, failed) = await resolve(zero, "a", nil, now, nil)
+        XCTAssertEqual(unknown, .unknown)
+        XCTAssertEqual(asked, 6)
+        _ = await resolve(zero, "a", failed, now.addingTimeInterval(900), nil)
+        XCTAssertEqual(asked, 6)
+    }
+
+    func testGridNetNeedsBothDirectionsOrAClearOne() {
+        XCTAssertEqual(GridNet.watts(importW: 300, exportW: 0), 300)
+        XCTAssertEqual(GridNet.watts(importW: 0, exportW: 1200), -1200)
+        XCTAssertEqual(GridNet.watts(importW: 0, exportW: 0), 0)
+        XCTAssertEqual(GridNet.watts(importW: 300, exportW: nil), 300)
+        XCTAssertEqual(GridNet.watts(importW: nil, exportW: 900), -900)
+        XCTAssertNil(GridNet.watts(importW: 0, exportW: nil), "kein Bezug heißt nicht ausgeglichen")
+        XCTAssertNil(GridNet.watts(importW: nil, exportW: 0))
+        XCTAssertNil(GridNet.watts(importW: nil, exportW: nil))
+    }
+
+    func testHistoryMoneyWithoutValuesIsUnknown() throws {
+        let none = try XCTUnwrap(HistorySummary.from(["kpis": ["pvKwh": 3]], view: .day, date: "2026-11-29"))
+        XCTAssertNil(none.importCostEur)
+        XCTAssertNil(none.exportRevenueEur)
+        XCTAssertNil(none.netEur)
+        let partial = try XCTUnwrap(HistorySummary.from(["kpis": ["exportRevenueEur": 2]], view: .day, date: "2026-11-29"))
+        XCTAssertEqual(partial.exportRevenueEur, 2)
+        XCTAssertNil(partial.netEur, "ohne Kosten kein Netto")
+    }
+
+    func testEnergySlotWithoutAnyFlowStaysAGap() throws {
+        let body: JSONValue = ["kpis": [:], "charts": ["dayEnergyLines": [
+            ["ts": "2026-11-29T10:00:00.000Z", "pvKwh": 1],
+            ["ts": "2026-11-29T10:15:00.000Z", "solarDirectUseKwh": 0, "gridDirectUseKwh": 0],
+        ]]]
+        let s = try XCTUnwrap(HistorySummary.from(body, view: .day, date: "2026-11-29"))
+        let slots = EnergyDay.slots(s, from: date("2026-11-28T23:00:00Z"), to: date("2026-11-29T23:00:00Z"), now: date("2026-11-29T12:00:00Z"))
+        XCTAssertEqual(slots.map(\.start), [date("2026-11-29T10:15:00Z")], "ohne Flüsse eine Lücke, gemessene 0 bleibt")
+    }
+
     // MARK: EOS-Plan
 
     func testEosPlanMatchesWeb() throws {
@@ -104,20 +220,21 @@ final class ViewModelTests: XCTestCase {
         }
     }
 
-    func testNoChargingBeforeArrival() throws {
-        let c = try cases("eauto-ladeplan.json")[0]
-        var o = try XCTUnwrap(c["input"]?.object)
-        // Das Auto ist unterwegs und kommt um 20:15 UTC; zwei Ladefenster sind geplant, eines davor.
-        o["vehicle"] = ["connected": false, "plugged": false, "registered": true, "registrationMode": "always"]
-        o["departure"] = ["enabled": true, "resolved": ["enabled": true, "arrivalAt": "2026-11-29T20:15:00.000Z", "departureAt": "2026-11-30T06:00:00.000Z", "targetSocPct": 60]]
-        let ev = try XCTUnwrap(EVState.from(.object(o)))
-        guard case .plan(let p) = ev.chargePlanState(at: date("2026-11-29T19:01:00Z")) else { return XCTFail("kein Plan") }
-        XCTAssertEqual(p.windows.map(\.start), [date("2026-11-29T20:45:00Z")])
-        XCTAssertTrue(p.steps.allSatisfy { $0.start >= date("2026-11-29T20:15:00Z") })
-        XCTAssertTrue(p.droppedBeforeArrival)
-        XCTAssertNil(p.energyKwh, "die Summe des Servers enthält Ladung, die nicht stattfinden kann")
-        XCTAssertNil(p.socAtDeparture)
-        XCTAssertNil(p.targetReachedAt)
+    func testPlanThatStartsBeforeArrivalIsUnreliable() throws {
+        let all = try cases("eauto-ankunft.json")
+        XCTAssertEqual(all.count, 6)
+        for c in all {
+            let name = c["name"]?.string ?? "?"
+            let ev = try XCTUnwrap(EVState.from(c["input"] ?? .null), name)
+            switch (ev.chargePlanState(at: try XCTUnwrap(parseISODate(c["now"]?.string))), c["expected"]?.string) {
+            case (.unreliable, "unreliable"): break
+            case (.plan(let p), "plan"):
+                // Nichts umgerechnet: genau das, was der Server geliefert hat.
+                XCTAssertEqual(p, ev.chargePlan, name)
+                XCTAssertFalse(p.windows.isEmpty, name)
+            case (let got, let want): XCTFail("\(name): \(got) statt \(want ?? "?")")
+            }
+        }
     }
 
     func testChargePlanStatesFollowTheWeb() throws {

@@ -249,10 +249,10 @@ final class DemoPlantTests: XCTestCase {
         XCTAssertEqual(today.dayPrices.count, 66)
         XCTAssert(today.dayPrices.allSatisfy { $0.values["marketPriceCtKwh"] != nil && $0.values["userImportPriceCtKwh"] != nil })
         let live = p.live(at: now)
-        XCTAssertEqual(today.netEur, live.today.netEur, accuracy: 0.001)
+        XCTAssertEqual(today.netEur ?? -99, live.today.netEur, accuracy: 0.001)
         XCTAssertEqual(today.kpi("pvKwh") ?? -1, live.today.pvKwh, accuracy: 0.001)
         let status = try XCTUnwrap(StatusDetail.from(status: get(&p, "/api/status", now: now)))
-        XCTAssertEqual(status.netEur ?? -99, today.netEur, accuracy: 0.006)
+        XCTAssertEqual(status.netEur ?? -99, today.netEur ?? -1, accuracy: 0.006)
         XCTAssert((0...100).contains(today.autarkyPct ?? -1))
         XCTAssert((0...100).contains(today.selfUsePct ?? -1))
         // Energieflüsse je Viertelstunde für den Markt.

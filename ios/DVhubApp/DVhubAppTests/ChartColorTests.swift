@@ -1,0 +1,97 @@
+// ChartColorTests.swift — Farben von „Preis und Energie“: Kontrast zur Karte,
+// deckend, und gleiche Farben nur für gleiche Reihen. Abstände für normales
+// Sehen und Farbfehlsichtigkeit prüft der Palettenprüfer außerhalb der App.
+
+import XCTest
+import SwiftUI
+import DVhubLink
+@testable import DVhub
+
+@MainActor
+final class ChartColorTests: XCTestCase {
+    private let series: [(String, Color)] = [
+        ("Solar", PriceEnergyColors.solar), ("Akku", PriceEnergyColors.battery), ("Netz", PriceEnergyColors.grid),
+        ("Haus", PriceEnergyColors.home), ("Börse", PriceEnergyColors.exchange), ("Bezug", PriceEnergyColors.imported),
+    ]
+    /// Karten beider Apps, dazu die ungünstigsten gemessenen Stellen der iOS-Karten
+    /// (Leitstand; dunkel auch der Markt hinter der Legende, #2F3B4D, und #303C4E: so hell wird die Karte hinter der
+    /// Legende im Leitstand, wenn die Karte oben steht — gemessen 06.12., 99. Perzentil L = 0,0445).
+    private let cards: [(UIUserInterfaceStyle, [UInt32])] = [
+        (.light, [0xffffff, 0xdee2e9, 0xd5dbe6]), (.dark, [0x0e1830, 0x27303f, 0x27394b, 0x2f3b4d, 0x303c4e]),
+    ]
+    /// Bekannte Lücke (offen, Frage an Christin): Akku #0E957A und Haus #DA5E1C (dunkel, entschieden 06.12.)
+    /// erreichen auf #303C4E nur 2,97:1. Steht hier, damit sie nicht unbemerkt bleibt; wird sie behoben, schlägt
+    /// XCTExpectFailure fehl und der Eintrag muss weg.
+    private let knownGaps: Set<String> = ["Akku 303c4e", "Haus 303c4e"]
+
+    /// Die entschiedenen Werte (ANSICHTEN.md „Farben“): hell Solar #967800, Haus #784100; dunkel Solar #B99B10,
+    /// Akku #0E957A, Haus #DA5E1C; alles Übrige Fassung 2. Android nutzt dieselben.
+    private let decided: [(String, UInt32, UInt32)] = [
+        ("Solar", 0x967800, 0xb99b10), ("Akku", 0x017a5d, 0x0e957a), ("Netz", 0x3675ec, 0x4d8deb),
+        ("Haus", 0x784100, 0xda5e1c), ("Börse", 0x2a5089, 0x34dbff), ("Bezug", 0xce4791, 0xff7ac6),
+    ]
+
+    private func rgba(_ color: UIColor) -> [CGFloat] {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        XCTAssertTrue(color.getRed(&r, green: &g, blue: &b, alpha: &a))
+        return [r, g, b, a]
+    }
+
+    private func resolved(_ color: Color, _ style: UIUserInterfaceStyle) -> [CGFloat] {
+        rgba(UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)))
+    }
+
+    private func luminance(_ c: [CGFloat]) -> Double {
+        let l = c.prefix(3).map { v -> Double in
+            let x = Double(v)
+            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+    }
+
+    private func contrast(_ a: [CGFloat], _ b: [CGFloat]) -> Double {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    func testEveryColorIsOpaqueAndStandsOutOnEveryCard() {
+        for (style, surfaces) in cards {
+            for (name, color) in series {
+                let c = resolved(color, style)
+                XCTAssertEqual(c[3], 1, name)
+                for hex in surfaces {
+                    let ratio = contrast(c, rgba(UIColor(hex: hex)))
+                    let check = { XCTAssertGreaterThanOrEqual(ratio, 3, "\(name) auf \(String(hex, radix: 16)): \(ratio)") }
+                    if style == .dark, knownGaps.contains("\(name) \(String(hex, radix: 16))") {
+                        XCTExpectFailure("bekannte Lücke: \(name) dunkel auf #\(String(hex, radix: 16)) unter 3:1", strict: true) { check() }
+                    } else {
+                        check()
+                    }
+                }
+            }
+            XCTAssertEqual(resolved(PriceEnergyColors.surface, style)[3], 1, "der Saum ist deckend")
+        }
+    }
+
+    func testColorsAreTheDecidedOnes() {
+        func hex(_ c: [CGFloat]) -> UInt32 { c.prefix(3).reduce(0) { ($0 << 8) | UInt32(($1 * 255).rounded()) } }
+        for ((name, color), (decidedName, light, dark)) in zip(series, decided) {
+            XCTAssertEqual(name, decidedName)
+            XCTAssertEqual(String(hex(resolved(color, .light)), radix: 16), String(light, radix: 16), "\(name) hell")
+            XCTAssertEqual(String(hex(resolved(color, .dark)), radix: 16), String(dark, radix: 16), "\(name) dunkel")
+        }
+    }
+
+    func testEverySeriesHasItsOwnColor() {
+        for (style, _) in cards {
+            let colors = series.map { resolved($0.1, style).map { Int(($0 * 255).rounded()) } }
+            XCTAssertEqual(Set(colors).count, series.count, "zwei Reihen mit derselben Farbe")
+        }
+    }
+
+    /// Beide Stapel beginnen bei 0: Nur zwischen zwei Teilen liegt eine Grenze, nicht an der Nulllinie.
+    func testSeamsLieBetweenTheParts() {
+        XCTAssertEqual(PriceEnergyChart.seams([0, 2, 0, -1]), [2, -1])
+        XCTAssertEqual(PriceEnergyChart.seams([0, 0]), [])
+    }
+}

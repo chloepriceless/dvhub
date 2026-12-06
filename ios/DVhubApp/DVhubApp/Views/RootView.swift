@@ -484,7 +484,8 @@ struct RootView: View {
     @ViewBuilder
     private var dashboardRoot: some View {
         if let c = model.selected {
-            DashboardView(controller: c, open: { dashboardPath = [$0] }, openMarket: { tab = .market })
+            DashboardView(controller: c, open: { dashboardPath = [$0] }, openMarket: { tab = .market },
+                          openPlan: { tab = .more; moreRoute = .plan })
                 .id(c.credentials.boxId)
                 .toolbar {
                     if model.entries.count > 1 {
@@ -573,6 +574,7 @@ struct RootView: View {
     /// Nur für Simulator-Tests und Bildschirmfotos:
     ///   -DVHUB_DEMO on|off        Demo starten bzw. beenden
     ///   -DVHUB_DEMO_SHIFT <h>     Uhr der Demo um so viele Stunden verstellen (Shared/DemoStore.swift)
+    ///   -DVHUB_DEMO_EMPTY YES     die Demo antwortet wie eine Anlage ohne Werte (EmptyDemo.swift)
     ///   -DVHUB_PAIR '<QR-Text>'   beim Start koppeln
     ///   -DVHUB_TAB  dashboard|market|history|news|more|plan|ev|integrations|system|control|systems
     ///   -DVHUB_OPEN pv|battery|grid|home|money|state

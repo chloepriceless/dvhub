@@ -155,7 +155,7 @@ struct ValueRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 label.font(.subheadline).foregroundStyle(Brand.text2)
-                if let hint { Text(hint).font(.caption2).foregroundStyle(Brand.dim) }
+                if let hint { Text(hint).font(.caption2).foregroundStyle(Brand.text2) }
             }
             Spacer(minLength: 8)
             Text(value)
@@ -380,9 +380,21 @@ extension DynamicTypeSize {
 }
 
 extension View {
-    /// Karten-Liste im Formular-Stil auf Aurora-Hintergrund.
-    func auroraList() -> some View {
-        scrollContentBackground(.hidden)
+    /// Karten-Liste im Formular-Stil auf Aurora-Hintergrund. `demoStrip`: Band „DEMO“ wie auf
+    /// jeder Seite der Demo — nur nicht beim Koppeln, dort geht es um eine echte Anlage.
+    func auroraList(demoStrip: Bool = true) -> some View {
+        modifier(AuroraListStyle(demoStrip: demoStrip))
+    }
+}
+
+private struct AuroraListStyle: ViewModifier {
+    let demoStrip: Bool
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) { if demoStrip, model.selectedIsDemo { DemoStrip() } }
+            .scrollContentBackground(.hidden)
             .background(AuroraBackground())
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
     }

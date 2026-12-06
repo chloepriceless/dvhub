@@ -31,6 +31,7 @@ const { WebSocketServer } = require('ws');
 const { startRelayServer } = await import(path.join(dvhubDir, 'services/mobile-link/relay-server.js'));
 const { createMobileLink } = await import(path.join(dvhubDir, 'services/mobile-link/agent.js'));
 const { parseEvDeparturePatch } = await import(path.join(dvhubDir, 'services/optimizer/ev-departure.js'));
+const { buildPriceOutlookPayload } = await import(path.join(dvhubDir, 'services/optimizer/price-outlook.js'));
 const { mobileIntegrationsView } = await import(path.join(dvhubDir, 'services/mobile-link/integrations-view.js'));
 const { mobileAutomationConfigView, parseMobileAutomationPatch } = await import(path.join(dvhubDir, 'services/mobile-link/automation-view.js'));
 
@@ -174,6 +175,27 @@ function fullStatus() {
     runtime: { ready: true, busy: false, mode: 'worker' },
     telemetry: { enabled: true, ok: true, lastWriteAt: now - 4000 },
   };
+}
+
+// Bezugspreis-Prognose: gerechnet wie auf der Box (buildPriceOutlookPayload), nur die Börsenprognose ist nachgebildet.
+// Ob die App sie lesen darf, entscheidet die echte Freigabeliste (permissions.js).
+function priceOutlookAnswer() {
+  const H = 3_600_000, Q = 900_000, nowMs = Date.now(), from = nowMs - (nowMs % H), realEnd = from + 30 * H;
+  const data = [];
+  for (let ts = from; ts < realEnd; ts += Q) data.push({ ts, ct_kwh: 9 });
+  // EUR/MWh; eine Stunde ist negativ.
+  const hours = Array.from({ length: 48 }, (_, i) => {
+    const p50 = i === 14 ? -15 : 80 + 30 * Math.sin(i / 4);
+    return { ms: realEnd + i * H, p50, p10: p50 - 25, p90: p50 + 35, leadDays: 1 + Math.floor(i / 24) };
+  });
+  const iso = (ms) => new Date(ms).toISOString();
+  return buildPriceOutlookPayload({
+    state: { epex: { data } },
+    cfg: { epex: { bzn: 'DE-LU' }, optimizer: { timezone: 'Europe/Berlin' },
+      userEnergyPricing: { mode: 'dynamic', dynamicComponents: { energyMarkupCtKwh: 2, gridChargesCtKwh: 10, leviesAndFeesCtKwh: 3, vatPct: 19 } } },
+    priceOutlook: { current: () => ({ status: 'live', reason: null, outlook: { hours }, issuedAt: iso(nowMs - 2 * H), fetchedAt: iso(nowMs - H) }) },
+    nowMs,
+  });
 }
 
 // Zeitplan, Börsenautomatik und E-Auto halten ihren Stand: Die App schreibt
@@ -387,6 +409,7 @@ const READ = {
   '/api/telemetry/series': (q) => series(q),
   '/api/eos/plan': () => eosPlan(),
   '/api/costs': () => ({ ok: true, netEur: 3.21 }),
+  '/api/price/outlook': () => priceOutlookAnswer(),
   '/api/schedule': () => scheduleState(),
   '/api/history/summary': (q) => historySummary(q),
   '/api/integrations/health': () => ({

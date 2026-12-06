@@ -131,16 +131,6 @@
         }
       }
     },
-    "Balken zeigen, was die Einspeisung bringt, die Linie, was der Bezug kostet. Der Abstand ist die Spanne, mit der ein Akku arbeiten kann." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bars show what feed-in earns, the line what import costs. The gap is the spread a battery can work with."
-          }
-        }
-      }
-    },
     "Beendet – der Not-Halt ist aktiv, DVhub steuert die Wallbox erst nach dem Aufheben wieder." : {
       "localizations" : {
         "en" : {
@@ -1123,6 +1113,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last"
+          }
+        }
+      }
+    },
+    "Zwei Linien zeigen Börse und Bezugspreis, die Balken dahinter die Energie des Tages. Der Abstand der Linien ist die Spanne, mit der ein Akku arbeiten kann." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two lines show the exchange and import price, the bars behind them the energy of the day. The gap between the lines is the spread a battery can work with."
           }
         }
       }

@@ -74,11 +74,12 @@ struct EVView: View {
             if let ev {
                 if Layout.isWide(width) {
                     HStack(alignment: .top, spacing: 14) {
-                        VStack(spacing: 14) { vehicleCard(ev); chargeNowCard(ev); onceCard(ev) }
+                        VStack(spacing: 14) { vehicleCard(ev); ChargePlanCard(ev: ev); chargeNowCard(ev); onceCard(ev) }
                         VStack(spacing: 14) { planningCard(ev); weekCard(ev) }
                     }
                 } else {
                     vehicleCard(ev)
+                    ChargePlanCard(ev: ev)
                     chargeNowCard(ev)
                     planningCard(ev)
                     onceCard(ev)
@@ -122,10 +123,12 @@ struct EVView: View {
     }
 
     /// „Morgen 07:00“, „Fr 07:00“ — kurz genug für eine Zeile; ab einer Woche mit Datum.
-    static func when(_ d: Date) -> String {
+    /// `inSentence`: „morgen 07:00“ für die Mitte eines Satzes.
+    static func when(_ d: Date, inSentence: Bool = false) -> String {
         let cal = Calendar.current
         if cal.isDateInToday(d) || cal.isDateInTomorrow(d) || abs(d.timeIntervalSinceNow) < 6 * 86400 {
-            let day = cal.isDateInToday(d) ? String(localized: "Heute") : cal.isDateInTomorrow(d) ? String(localized: "Morgen")
+            let day = cal.isDateInToday(d) ? (inSentence ? String(localized: "heute") : String(localized: "Heute"))
+                : cal.isDateInTomorrow(d) ? (inSentence ? String(localized: "morgen") : String(localized: "Morgen"))
                 : d.formatted(.dateTime.weekday(.abbreviated).locale(Format.locale))
             return "\(day) \(Format.time(d))"
         }
@@ -160,12 +163,6 @@ struct EVView: View {
                                  hint: ev.nextTargetSocPct.map { String(localized: "mindestens \(Format.percent($0))") })
                     } else {
                         ValueRow(label: "Nächste Abfahrt", value: String(localized: "keine geplant"))
-                    }
-                    if let kwh = ev.planEnergyKwh {
-                        ValueRow(label: "EOS lädt bis dahin", value: Format.energy(kwh),
-                                 hint: ev.planSocAtDeparture.map { String(localized: "Ladestand bei Abfahrt \(Format.percent($0))") })
-                    } else if ev.optimizeEv, ev.planError != nil {
-                        ValueRow(label: "EOS-Plan", value: String(localized: "noch keiner"))
                     }
                 }
                 if ev.lastCommandError != nil {
@@ -304,7 +301,7 @@ struct EVView: View {
                     if ev.once != nil { Pill(text: "aktiv", tint: Brand.yellow) }
                 }
                 if let at = ev.once {
-                    Text("Bis \(Self.when(at)) mindestens \(Format.percent(ev.onceMinSocPct ?? ev.nextTargetSocPct)).")
+                    Text("Bis \(Self.when(at, inSentence: true)) mindestens \(Format.percent(ev.onceMinSocPct ?? ev.nextTargetSocPct)).")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
                         .accessibilityIdentifier("ev.onceActive")
                     FormNote(text: "Das Einmal-Ziel gilt einmal und ersetzt die nächste Abfahrt aus dem Wochenplan. Danach gilt wieder der Wochenplan.")
@@ -372,7 +369,7 @@ struct EVView: View {
                     if let o = ev.override { Pill(text: o.stop ? String(localized: "gestoppt") : String(localized: "läuft"), tint: Brand.orange) }
                 }
                 if let o = ev.override {
-                    let until = o.until.map { String(localized: " bis \(Self.when($0))") } ?? String(localized: " bis zum Abstecken oder Beenden")
+                    let until = o.until.map { String(localized: " bis \(Self.when($0, inSentence: true))") } ?? String(localized: " bis zum Abstecken oder Beenden")
                     Text(o.stop ? String(localized: "Laden ist gestoppt\(until).") : String(localized: "Sofort laden läuft mit \(Format.power(o.powerW))\(until)."))
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
                         .accessibilityIdentifier("ev.overrideActive")

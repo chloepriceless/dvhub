@@ -124,6 +124,40 @@ const files = {};
   };
 }
 
+// ── E-Auto: Plan passt nicht zur Ankunft (Regel der Apps) ───────────────────
+{
+  // Die Eingaben rechnet der Server. Er kennt die Ankunft beim Zusammenfassen
+  // nicht und kann deshalb Ladung davor liefern. Welcher Zustand gilt, ist von
+  // Hand nach ANSICHTEN.md eingetragen — dafür gibt es kein Vorbild im Web.
+  const { summarizeEvPlan } = await load('services/optimizer/ev-departure.js');
+  const Q = 900_000;
+  const now = '2026-11-30T07:00:00.000Z';
+  const first = Date.parse('2026-11-30T08:00:00.000Z');
+  const departureAt = '2026-11-30T18:00:00.000Z';
+  // 08:00–08:45 mit 11 kW; die zweite Reihe beginnt erst um 08:15.
+  const rowsFrom = (from) => Array.from({ length: 12 }, (_, i) => {
+    const ts = Date.parse(now) + Q * 4 + i * Q;
+    return { ts_utc: new Date(ts).toISOString(), evChargeFactor: ts >= from && ts < first + 3 * Q ? 1 : 0, evSocPct: 50 + i };
+  });
+  const build = (rows, arrivalAt, vehicle) => ({ ok: true, optimizeEv: true, maxChargeW: 11000, planError: null,
+    plan: plain(summarizeEvPlan(rows, { maxChargeW: 11000, slotMinutes: 15, nowMs: Date.parse(now), departureAt, targetSocPct: 60 })),
+    departure: { enabled: true, resolved: { enabled: true, arrivalAt, departureAt, targetSocPct: 60 } },
+    vehicle: { registered: true, ...vehicle } });
+  const away = { connected: false, plugged: false, registrationMode: 'always' };
+  const early = rowsFrom(first), later = rowsFrom(first + Q);
+  files['eauto-ankunft.json'] = {
+    source: 'Regel der Apps (ios/docs/ANSICHTEN.md); Eingaben: summarizeEvPlan, erwarteter Zustand von Hand',
+    cases: [
+      { name: 'Ladung 08:00–08:45, Ankunft 08:15: der ganze Plan ist nicht verlässlich', input: build(early, '2026-11-30T08:15:00.000Z', away), expected: 'unreliable' },
+      { name: 'Ladung beginnt genau mit der Ankunft', input: build(later, '2026-11-30T08:15:00.000Z', away), expected: 'plan' },
+      { name: 'Ankunft mitten im ersten Ladeabschnitt (EOS rundet den Ladestart auf)', input: build(later, '2026-11-30T08:20:00.000Z', away), expected: 'unreliable' },
+      { name: 'Auto ist schon da: die Ankunft spielt keine Rolle', input: build(early, '2026-11-30T08:15:00.000Z', { connected: true, plugged: true, registrationMode: 'plugged' }), expected: 'plan' },
+      { name: 'keine Ankunft bekannt: nie „nicht verlässlich“', input: build(early, null, away), expected: 'plan' },
+      { name: 'Ankunft ist vorbei (verspätet)', input: build(early, '2026-11-30T06:45:00.000Z', away), expected: 'plan' },
+    ].map((c) => ({ now, ...c })),
+  };
+}
+
 // ── Historie: Arbeitspreis (kpis und kpis.tariff) ───────────────────────────
 {
   const { createTariffSums, addSlotToTariffSums, finalizeTariffRow } = await load('history-tariff.js');

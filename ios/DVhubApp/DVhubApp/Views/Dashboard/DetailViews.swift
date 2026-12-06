@@ -316,15 +316,16 @@ struct DetailView: View {
 
     @ViewBuilder
     private func money(_ width: CGFloat) -> some View {
-        let net = status.todayNetEur ?? detail.netEur
+        let today = controller.todayMoney
+        let net = today.net, revenue = today.revenue, cost = today.cost
         let tint = (net ?? 0) >= 0 ? Brand.money : Brand.red
         Hero(eyebrow: String(localized: "Heute netto"), icon: "eurosign.circle.fill", tint: tint, value: Format.signedEuro(net),
-             caption: (net ?? 0) >= 0 ? String(localized: "verdient") : String(localized: "gekostet"), color: tint)
+             caption: net.map { $0 >= 0 ? String(localized: "verdient") : String(localized: "gekostet") } ?? String(localized: "kein Zählerwert"), color: tint)
         columns(width) {
             GlassCard(tint: Brand.money) {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow(text: "Erlöse", icon: "arrow.up.right", tint: Brand.money)
-                    MetricValue(value: Format.euro(status.todayRevenueEur ?? detail.revenueEur), color: Brand.money).padding(.vertical, 4)
+                    MetricValue(value: Format.euro(revenue), color: Brand.money).padding(.vertical, 4)
                     RowStack {
                         ValueRow(label: "Eingespeist", value: Format.energy(detail.exportKwh ?? kpi("exportKwh")))
                         if let v = kpi("exportPvRevenueEur") { ValueRow(label: "aus Solar", value: Format.euro(v)) }
@@ -337,7 +338,7 @@ struct DetailView: View {
             GlassCard(tint: Brand.red) {
                 VStack(alignment: .leading, spacing: 0) {
                     Eyebrow(text: "Kosten", icon: "arrow.down.right", tint: Brand.red)
-                    MetricValue(value: Format.euro(status.todayCostEur ?? detail.costEur), color: Brand.red).padding(.vertical, 4)
+                    MetricValue(value: Format.euro(cost), color: Brand.red).padding(.vertical, 4)
                     RowStack {
                         ValueRow(label: "Bezogen", value: Format.energy(detail.importKwh ?? kpi("importKwh")))
                         if let p = detail.importPriceNowCtKwh { ValueRow(label: "Mein Bezugspreis jetzt", value: Format.ct(p)) }
@@ -530,7 +531,8 @@ struct ShareBar: View {
 
     var body: some View {
         let vals = parts.map { max(0, $0.value ?? 0) }
-        let total = vals.reduce(0, +)
+        // Fehlt ein Anteil, sind auch die Prozente der anderen unbekannt.
+        let total = parts.contains { $0.value == nil } ? 0 : vals.reduce(0, +)
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { g in
                 HStack(spacing: 2) {
