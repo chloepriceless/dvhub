@@ -215,8 +215,13 @@ export function createGrowattSphDriver() {
       const own = cmd?.mode === 'batFirst' ? a.bat : a.grid;
       if (own[2] === 0) return { state: 'idle', text: 'Growatt: DVhubs Zeitfenster ist aus (Cloud/App oder Neustart?).' };
       const ownIndex = cmd?.mode === 'batFirst' ? 3 : 0; // Stelle von Fenster 1 der eigenen Liste in enables()
-      if (enables(a).some((x, i) => i !== ownIndex && x !== 0)) return { state: 'foreign', text: 'Growatt: ein weiteres Prioritäts-Fenster ist aktiv.' };
-      if (own[0] !== WHOLE_DAY[0] || own[1] !== WHOLE_DAY[1]) return { state: 'foreign', text: 'Growatt: DVhubs Zeitfenster wurde geändert.' };
+      const ownIntact = own[0] === WHOLE_DAY[0] && own[1] === WHOLE_DAY[1];
+      // Ein weiteres Fenster ist aktiv, DVhubs eigenes steht noch unverändert: ohne Watchdog bliebe es sonst für immer
+      // an (Netzladen ohne Ende) — releaseOwn: DVhub schaltet SEIN Fenster aus und stellt die gesicherten Werte zurück.
+      if (enables(a).some((x, i) => i !== ownIndex && x !== 0)) {
+        return { state: 'foreign', releaseOwn: ownIntact, text: 'Growatt: ein weiteres Prioritäts-Fenster ist aktiv.' };
+      }
+      if (!ownIntact) return { state: 'foreign', text: 'Growatt: DVhubs Zeitfenster wurde geändert — es gehört jetzt dem Kunden.' };
       const params = cmd.mode === 'batFirst' ? [a.batParams[0], a.batParams[1], a.batParams[2]] : [a.gridParams[0], a.gridParams[1]];
       const want = cmd.mode === 'batFirst' ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct];
       if (!want.every((w, i) => w === params[i])) return { state: 'mismatch', got: params, text: `Growatt: Raten/SoC ${params.join('/')} statt ${want.join('/')}.` };

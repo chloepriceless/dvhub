@@ -309,3 +309,37 @@ test('deye-hp3: Verbindung gewechselt, während DVhub führt → kein Write an a
     assert.deepEqual(other.writes, [], 'neue Adresse: kein Write mit Werten des alten Geräts');
   } finally { await other.close(); await done(); }
 });
+
+test('deye-hp3: batteryPowerSign −1 aus der Profil-Config kehrt das Vorzeichen von 1109 wirklich um (Gegenprüfung cb44fd9b P1)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    rig.cfg.controlWrite.gridSetpointW.batteryActuator.batteryPowerSign = -1;
+    await rig.actuator.applySetpoint('gridSetpointW', -3000, 'eos'); // entladen
+    assert.ok(s16(dev.image.holding.get(1109)) < 0, `1109 = ${s16(dev.image.holding.get(1109))}, erwartet negativ`);
+  } finally { await done(); }
+});
+
+test('deye-hp3: Einspeisesperre gilt schon für den ersten Befehl beim Eintritt — Entladen nur bis zur Last (P2)', async () => {
+  const { dev, rig, done } = await setup({ world: { load: 2000, pv: 0, soc: 60 } });
+  try {
+    rig.state.ctrl.negativePriceActive = true;
+    await rig.actuator.applySetpoint('gridSetpointW', -5000, 'eos');
+    assert.equal(rig.actuator.status().owns, true);
+    const pct10 = s16(dev.writesAt(1109)[0].words[0]);
+    assert.ok(pct10 > 0 && pct10 <= 200, `erster Befehl ${pct10 / 10} % von 10 kW, höchstens die Last 2 kW`);
+  } finally { await done(); }
+});
+
+test('deye-hp3: nach einem DVhub-Neustart im Besitz läuft das Lebenszeichen sofort weiter (P3)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    const again = buildActuatorRig({ profile: 'deye-hp3', name: 'deye-hp3', dev, statePath: rig.statePath, cfgOver: { optimizer: { maxChargeW: 8000, maxDischargeW: 8000, hardFloorSocPct: 10 } } });
+    await again.poll();
+    dev.writes.length = 0;
+    await runTicks(again, 1, { stepMs: 10000, setpointW: -2000 });
+    assert.ok(dev.writesAt(1101).length >= 1, 'Watchdog 1101 gleich im ersten Takt aufgefrischt');
+    assert.equal(again.actuator.status().owns, true);
+    await again.transport.destroy();
+  } finally { await done(); }
+});

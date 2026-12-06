@@ -238,3 +238,24 @@ test('growatt-sph: Fenster von außen abgeschaltet → nur zurückstellen, was n
     } finally { await done(); }
   }
 });
+
+test('growatt-sph: Kunde schaltet ein weiteres Fenster ein, während DVhubs Fenster läuft → DVhub schaltet SEINS aus und stellt zurück (P2)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    dev.image.holding.set(1085, 1); // Grid-First-Fenster 2 des Kunden
+    dev.writes.length = 0;
+    rig.advance(70000);
+    await rig.poll();
+    await rig.actuator.tick();
+    const h = dev.image.holding;
+    assert.equal(h.get(1102), 0, 'DVhubs Battery-First-Fenster aus — kein Netzladen ohne Ende');
+    assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams);
+    assert.equal(h.get(1085), 1, 'Kunden-Fenster unberührt');
+    assert.equal(rig.actuator.status().owns, false);
+    // Danach kein neuer Eintritt, solange das Kunden-Fenster aktiv ist.
+    dev.writes.length = 0;
+    await runTicks(rig, 3, { stepMs: 30000, setpointW: 3000 });
+    assert.deepEqual(dev.writes, []);
+  } finally { await done(); }
+});

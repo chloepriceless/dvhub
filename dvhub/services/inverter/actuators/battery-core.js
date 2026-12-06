@@ -54,6 +54,9 @@ export const CORE_DEFAULTS = Object.freeze({
 });
 
 /** Regler-Einstellungen: Treiber-Standard < Profil controlWrite.gridSetpointW.batteryActuator. */
+// Optionen, die negativ sein dürfen (Vorzeichen); alle übrigen Zahlen sind Zeiten, Leistungen oder Faktoren ≥ 0.
+const SIGNED_OPTIONS = new Set(['batteryPowerSign']);
+
 export function resolveActuatorOptions(cfg, driverDefaults = {}) {
   const o = cfg?.controlWrite?.gridSetpointW?.batteryActuator;
   const src = o && typeof o === 'object' ? o : {};
@@ -61,7 +64,8 @@ export function resolveActuatorOptions(cfg, driverDefaults = {}) {
   const out = {};
   for (const [k, d] of Object.entries(base)) {
     const v = src[k];
-    if (typeof d === 'number') out[k] = Number.isFinite(Number(v)) && Number(v) >= 0 && v !== null && v !== '' ? Number(v) : d;
+    const okNum = v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) && (SIGNED_OPTIONS.has(k) || Number(v) >= 0);
+    if (typeof d === 'number') out[k] = okNum ? Number(v) : d;
     else if (d === null) out[k] = Number(v) > 0 ? Number(v) : null;
     else out[k] = v !== undefined ? v : d;
   }
@@ -306,7 +310,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     if (typeof driver.verify === 'function') {
       let v;
       try { v = await driver.verify(io, st.cmd, { info: st.info, opts: resolveActuatorOptions(getCfg(), driver.defaults) }); } catch { v = null; }
-      if (v?.state === 'foreign' || v?.state === 'idle') {
+      if ((v?.state === 'foreign' && v.releaseOwn !== true) || v?.state === 'idle') {
         io.log(v.state === 'foreign' ? 'battery_actuator_release_foreign' : 'battery_actuator_release_idle', {
           reason, text: `${v.text || ''} ${v.state === 'foreign' ? 'DVhub schreibt nichts zurück.' : 'Keine Rücknahme des Betriebs nötig.'}`.trim(),
         }, 'warn');
@@ -454,7 +458,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         // Nennleistung jetzt bekannt → Grenzen und Entscheidung neu (Leistung nie über die Gerätegrenze).
         const lim2 = limits(cfg, opts);
         if (typeof driver.decide !== 'function') {
-          decision = regulate({ setpointW: t.setpointW, tel, lim: lim2, opts, target: t });
+          decision = regulate({ setpointW: t.setpointW, tel, lim: lim2, opts, target: tgt });
           if (decision.kind === 'self') return { ok: true, idle: true, reason: decision.reason };
         }
         if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
@@ -480,7 +484,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
           if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();
         }
       }
-      if (typeof driver.keepalive === 'function' && st.lastKeepaliveMono != null && monoNow() - st.lastKeepaliveMono >= (driver.keepaliveEveryMs?.(opts) ?? Infinity)) {
+      if (typeof driver.keepalive === 'function' && (st.lastKeepaliveMono == null || monoNow() - st.lastKeepaliveMono >= (driver.keepaliveEveryMs?.(opts) ?? Infinity))) {
         await driver.keepalive(io, { info: st.info, opts });
         st.lastKeepaliveMono = monoNow();
         wrote = true;
@@ -530,9 +534,14 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       return { ok: false, deferred: true, error: 'device_fell_back' };
     }
     if (v?.state === 'foreign') {
+      io.log('battery_actuator_foreign_control', { text: v.text || 'fremde Fernsteuerung erkannt' }, 'warn');
+      if (v.releaseOwn === true) {
+        // DVhubs eigener Betrieb steht noch (Treiber ohne Watchdog): zurücknehmen, statt ihn stehen zu lassen.
+        await doRelease('foreign_conflict');
+        return refusedResult('foreign_control');
+      }
       st.owns = false; st.cmd = null; st.saved = null;
       persist();
-      io.log('battery_actuator_foreign_control', { text: v.text || 'fremde Fernsteuerung erkannt' }, 'warn');
       return refusedResult('foreign_control');
     }
     st.error = v?.text || 'verify_mismatch';

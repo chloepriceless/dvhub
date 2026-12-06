@@ -16,7 +16,7 @@
 //
 // Was V105 NICHT sagt und hier als Lesart gilt (Feldtest!):
 //   • Vorzeichen 1109: „battery output power“ und „INV output = batt + pv“ ⇒ + = Akku gibt ab (Entladen), − = Laden.
-//     Umkehrbar ohne Code: controlWrite.gridSetpointW.actuator.batteryPowerSign = −1.
+//     Umkehrbar ohne Code: controlWrite.gridSetpointW.batteryActuator.batteryPowerSign = −1.
 //   • Bezug der 0,1 %: Nennleistung aus 20/21.
 //   • Auffrischen des Watchdogs: DVhub schreibt 1101 regelmäßig neu (keepaliveEveryMs).
 //   • Flüchtig oder EEPROM: nicht genannt. Die Mindestfrist 10 s des Watchdogs setzt häufiges Schreiben voraus; DVhub
