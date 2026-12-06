@@ -142,6 +142,11 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       pushLog('battery_actuator_store_unreadable', { actuator: name, error: e?.message || String(e) }, 'warn');
     }
   }
+  // Treiber ohne Watchdog: ein Schreibversuch zählt schon vor dem Write als „vielleicht geschrieben“ (übersteht Abbruch/Neustart).
+  function noteAttempt(known, decision) {
+    if (driver.persistCommand !== true || typeof driver.noteAttempt !== 'function') return known;
+    try { return driver.noteAttempt(known, decision) ?? known; } catch { return known; }
+  }
   function persist() {
     if (!store) return;
     try {
@@ -488,9 +493,9 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         }
         if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
         st.saved = p.saved ?? null;
-        st.owns = true; st.lastKnownCmd = null;
+        st.owns = true; st.lastKnownCmd = noteAttempt(null, decision);
         persist();
-        await driver.enter(io, decision, { info: st.info, opts, saved: st.saved });
+        await driver.enter(io, decision, { info: st.info, opts, saved: st.saved, lastKnown: st.lastKnownCmd });
         st.cmd = decision; st.lastKnownCmd = decision;
         if (driver.persistCommand === true) persist();
         st.cmdMonoAt = monoNow();
@@ -508,7 +513,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         // Treiber ohne Watchdog (persistCommand): während des Wechsels gilt der Befehl als unbekannt — geht eine
         // Bestätigung verloren oder stürzt DVhub mittendrin ab, nimmt die Freigabe alles zurück (beide Listen), statt
         // nach dem alten Befehl einzuordnen (Gegenprüfung 9beef5e7).
-        if (driver.persistCommand === true) { st.cmd = null; persist(); }
+        if (driver.persistCommand === true) { st.cmd = null; st.lastKnownCmd = noteAttempt(st.lastKnownCmd, decision); persist(); }
         const r = await driver.update(io, decision, prevCmd, { info: st.info, opts, lastKnown: st.lastKnownCmd });
         if (r?.written === false) st.cmd = prevCmd;
         else {

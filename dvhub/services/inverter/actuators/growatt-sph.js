@@ -74,8 +74,15 @@ export function createGrowattSphDriver() {
   // Je Liste die zuletzt von DVhub geschriebenen Raten im Befehl mitführen (übersteht Neustarts über den Store):
   // cleanup stellt nur zurück, was noch genau so steht — in BEIDEN Listen, auch nach einem Wechsel der Betriebsart.
   const paramsOf = (cmd) => (cmd.mode === 'batFirst' ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct]);
+  // wrote[mode] = Liste aller Werte, die DVhub (vielleicht) in diese Liste geschrieben hat — auch aus Versuchen, deren
+  // Bestätigung verloren ging (Gegenprüfung f7163cde P1). Alte Stores führen einen einzelnen Wert.
+  const wroteList = (v) => (Array.isArray(v) ? (Array.isArray(v[0]) ? v : [v]) : []);
+  const addWrote = (wrote, mode, params) => {
+    const list = wroteList(wrote?.[mode]).filter((p) => !(p.length === params.length && p.every((x, i) => x === params[i])));
+    return { ...(wrote || {}), [mode]: [...list, params].slice(-6) };
+  };
   async function writeMode(io, cmd, prev = null) {
-    cmd.wrote = { ...(prev?.wrote || {}), [cmd.mode]: paramsOf(cmd) };
+    cmd.wrote = addWrote(prev?.wrote, cmd.mode, paramsOf(cmd));
     if (cmd.mode === 'batFirst') {
       await io.write('growattBatFirstParams', { fc: 16, address: GROWATT_REG.BAT_PARAMS, words: [cmd.ratePct, cmd.stopSocPct, 1] });
       await io.write('growattBatFirstSlot', { fc: 16, address: GROWATT_REG.BAT_SLOT1, words: [...WHOLE_DAY, 1] });
@@ -112,11 +119,12 @@ export function createGrowattSphDriver() {
     const wrote = cmd.wrote || { [cmd.mode]: paramsOf(cmd) };
     const blocks = [];
     for (const mode of ['batFirst', 'gridFirst']) {
-      if (!wrote[mode]) continue;
+      const mine = wroteList(wrote[mode]);
+      if (!mine.length) continue;
       const bat = mode === 'batFirst';
       const haveParams = bat ? now.batParams : now.gridParams;
       const haveSlot = (bat ? now.bat : now.grid).slice(0, 3);
-      if (wrote[mode].every((w, i) => w === haveParams[i])) {
+      if (mine.some((p) => p.every((w, i) => w === haveParams[i]))) {
         blocks.push([bat ? 'growattBatFirstParams' : 'growattGridFirstParams', bat ? GROWATT_REG.BAT_PARAMS : GROWATT_REG.GRID_PARAMS, bat ? saved.batParams : saved.gridParams, haveParams]);
       }
       if (haveSlot[0] === WHOLE_DAY[0] && haveSlot[1] === WHOLE_DAY[1] && haveSlot[2] === 0) {
@@ -199,8 +207,12 @@ export function createGrowattSphDriver() {
       if (Math.abs(prev.ratePct - next.ratePct) < 20) return false;
       return sinceMs >= (Number(opts.minModeDwellMs) || 0);
     },
-    async enter(io, cmd) {
-      await writeMode(io, cmd);
+    // Vor jedem Schreibversuch: was gleich geschrieben wird, gilt schon als „vielleicht geschrieben“ (Kern speichert es).
+    noteAttempt(known, cmd) {
+      return { ...(known || {}), wrote: addWrote(known?.wrote, cmd.mode, paramsOf(cmd)) };
+    },
+    async enter(io, cmd, ctx = {}) {
+      await writeMode(io, cmd, ctx.lastKnown ?? null);
     },
     async update(io, cmd, prev, ctx = {}) {
       const other = cmd.mode === 'batFirst' ? 'gridFirst' : 'batFirst';
@@ -208,7 +220,7 @@ export function createGrowattSphDriver() {
       // DVhub dort geschrieben hat und Fenster 1 noch genau DVhubs Muster zeigt — ein Fenster des Kunden bleibt, die
       // Prüfung danach meldet es als fremd (Gegenprüfung 394b3f40 P3). Die Schreib-Historie (wrote) des letzten
       // bestätigten Befehls geht dabei nicht verloren (P2).
-      const known = prev ?? ctx.lastKnown ?? null;
+      const known = ctx.lastKnown ?? prev ?? null; // enthält auch den gerade laufenden Versuch
       if (prev && prev.mode !== cmd.mode) await disable(io, other);
       else if (!prev && (!known || known.wrote?.[other])) {
         const slot = await io.read(3, other === 'batFirst' ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1, 3);
