@@ -27,6 +27,12 @@ läuft bei diesem Profil nicht über diesen Regler.
 schreibt diese Einstellungen nicht; ohne sie wirkt 0xF001 nicht. Der Regler geht nie unter 1 %, weil 0 % das
 AC-Relais öffnen kann.
 
+**Abgleich mit Plexlog und Community (06.12.2026):** Plexlog schreibt in seinem SolarEdge-Treiber die Zahl 61442, legt
+aber vorher einen Registerversatz von −1 an (`new ModBusRTU(-1, …)`, ebenso in der TCP-Fassung) — auf dem Draht ist das
+0xF001, dasselbe Register wie bei DVhub. Ein zweiter Plexlog-Weg (Versatz 0) schreibt nach 0xF100 einen 32-Bit-Block ab
+0xF002; das ist eine andere Steuerart, die DVhub nicht nutzt. Die Community (Home-Assistant-Integration
+solaredge-modbus-multi, evcc) schreibt die Wirkleistungsgrenze ebenfalls auf 0xF001.
+
 **Gerätekennung:** Vor dem ersten Write liest DVhub den SunSpec-Common-Block (Hersteller ab 40004). Steht dort nicht
 „SolarEdge“, schreibt DVhub nichts (`inverter_not_supported`).
 
