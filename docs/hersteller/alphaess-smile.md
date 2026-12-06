@@ -4,46 +4,47 @@ Stand 18.11.2026. Profil `alphaess-smile` (`dvhub/hersteller/alphaess-smile.json
 
 **Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub
 liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab („Feed into grid percent“ 0x0700 auf 0 %)
-und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Akku-Modus des EMS um (0x072D/0x072E). Vor jedem
+und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Dispatch-Block des EMS um (0x0880 ff.). Vor jedem
 ersten Write liest DVhub die Werte am Gerät und sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese
 Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und erscheint nur im
 Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
 ## Akku-Steuerung (Beta, am Gerät ungeprüft)
 
-Quelle: AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 vom 11.08.2020
-(<https://www.loxone.com/cscz/wp-content/uploads/sites/7/2021/01/Alpha-Modbus-Protocol_V1.17.pdf>), S. 15–16.
-Code: `dvhub/services/inverter/actuators/alphaess-smile.js`.
+Stand 06.12.2026. Quelle: Alpha2MQTT (<https://github.com/dxoverdy/Alpha2MQTT>, `Alpha2MQTT/Definitions.h` Abschnitt
+„Dispatch“, `Alpha2MQTT.ino` setCharge/setDischarge/setNormal). Laut README bestätigt an SMILE5, SMILE-B3/-B3-Plus,
+SMILE-T10 und Storion T30. Die offizielle V1.17 (2020) beschreibt denselben Dispatch (Offset 32000, Modi in Note 7,
+SoC in 0,4 %) noch bei 0x0722–0x0728 und ohne Dauer. Code: `dvhub/services/inverter/actuators/alphaess-smile.js`.
 
 | Register | Inhalt | DVhub schreibt |
 |---|---|---|
-| 0x0722 (1826) Dispatch Start | 1 start, 0 stop | nie (nur gelesen) |
-| 0x072D (1837) Battery Mode | 0 Auto, 1 Charge, 2 Discharge, 3 Standby | 1 Laden, 2 Entladen, 3 Halten; gesicherter Wert bei der Freigabe |
-| 0x072E (1838) Set Battery Power | short, 1 W | Akku-Leistung als Betrag (0 bei Halten) |
+| 0x0880 Dispatch Start | 1 Start, 0 Stop | 1 beim Eintritt, 0 bei der Freigabe |
+| 0x0881/0x0882 Active Power | 32 Bit, High-Wort zuerst, 1 W, Offset 32000 (< 32000 Laden, > 32000 Entladen) | 32000 ± Akku-Leistung (Halten: 32000) |
+| 0x0885 Dispatch Mode | Note 7 (2 = State of Charge control) | 2 |
+| 0x0886 Dispatch SOC | 0,4 %/Bit | Laden/Halten 100 % (250), Entladen 10 % (25, `dispatchDischargeSocPct`) |
+| 0x0887/0x0888 Dispatch Time | 32 Bit, s | 300 s (`dispatchTimeS`), alle 60 s erneuert |
 
 Ablauf:
-- Übernahme nur, wenn 0x072D auf „Auto“ steht und kein Dispatch läuft (0x0722 = 0).
-- DVhub schreibt Modus und Leistung in einem Block (FC 16) und liest zurück.
-- Nachgeregelt wird am AlphaESS-Netzzähler wie bei Sungrow: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz).
-- Ein neuer Write kommt bei einer Änderung ab 100 W, nachgeführt wird höchstens alle 10 s.
-- Spätestens alle 30 s liest DVhub Dispatch und Modus neu. Hat jemand umgestellt, endet DVhubs Steuerung ohne
-  Rückschreiben.
-- Zurück auf die gesicherten Werte geht es im Band ±300 W, nach 2 min ohne frischen Sollwert, beim Not-Halt
-  (einmal), bei einer Tor-Absage, beim Beenden und beim Neustart nach eigener Steuerung.
+- Übernahme nur, wenn kein Dispatch läuft (0x0880 = 0). Läuft einer (anderes EMS), übernimmt DVhub nicht.
+- Eintritt in der Reihenfolge von Alpha2MQTT: Start, Leistung, Dauer, SoC, Modus — jeweils FC 16 und zurückgelesen
+  (FC 6 beantwortet das Gerät laut Alpha2MQTT nicht).
+- Nachgeregelt wird am AlphaESS-Netzzähler wie bei Sungrow: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz). Ein neuer
+  Write kommt bei einer Änderung ab 100 W, nachgeführt wird höchstens alle 10 s.
+- Lebenszeichen alle 60 s: Leistung, SoC und Dauer neu.
+- Freigabe (Band ±300 W, 2 min ohne frischen Sollwert, Not-Halt einmal, Tor-Absage, Beenden, Neustart nach eigener
+  Steuerung): Start = 0, dann Leistung, Dauer, SoC und Modus auf die gesicherten Werte, wo sie abweichen.
 
-Bewusst nicht geschrieben:
-- **Dispatch 0x0722–0x0728:** Die Dispatch-Modi stehen nur als Namen in Note 7 (S. 70–71), ohne Ablauf und Rückfall.
-- **0x072C User Mode, Systemeinstellungen, SoC-Grenzen.**
+**Geräteeigener Rückfall:** Nach Ablauf der Dauer (300 s) gibt der Wechselrichter die Steuerung selbst frei (laut
+Alpha2MQTT). Stürzt DVhub ab, regelt das Gerät spätestens nach 5 min wieder selbst.
+
+Bewusst nicht geschrieben: 0x0883/0x0884 Blindleistung, 0x072C User Mode, 0x072D Battery Mode (V1.17), SoC-Grenzen.
 
 Offen (am Gerät prüfen):
-- ob 0x072D im Flash landet,
-- ob die G3-Generation den 0x07xx-Block gleich belegt,
-- ob 0x072E ein Vorzeichen erwartet. DVhub schreibt nur den Betrag, die Richtung gibt der Modus.
+- ob ein erneutes Schreiben der Dauer den Zeitablauf neu startet (sonst kurze Pause alle 5 min, DVhub tritt neu ein),
+- Geräte mit V1.17-Firmware antworten auf 0x0880 nicht: DVhub schreibt dann nichts (Lesefehler im Protokoll).
 
-Vor jeder Freigabe liest DVhub das Gerät neu und stellt nur zurück, was noch in DVhubs Betrieb steht. Unter dem
-Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält DVhub den Akku, statt zu entladen.
-
-**Kein geräteeigener Rückfall:** Stürzt DVhub ab, bleibt der letzte Akku-Modus stehen, bis DVhub wieder läuft.
+Vor jeder Freigabe liest DVhub das Gerät neu. Unter dem Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält
+DVhub den Akku, statt zu entladen.
 
 **Feldtest Akku-Steuerung:**
 1. Im Leitstand −2000 W als Netz-Sollwert setzen (Handeingabe, Entladen ins Netz erlaubt). Am Netzpunkt müssen etwa
@@ -182,7 +183,6 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-alphaess-modbus-control-s
 
 | Lücke | Folge | Braucht |
 |---|---|---|
-| Geräteeigener Rückfall der Akku-Steuerung | stürzt DVhub ab, bleibt der letzte Akku-Modus stehen | Beleg vom Hersteller |
 | PV4–PV6 | Geräte mit mehr als drei MPPT zeigen zu wenig PV | Fassungsprüfung (E10), dann per `combine` nachtragen |
 | AC-gekoppelte PV am PV-Zähler (neu 0xA1, alt 0x12) | fehlt in PV und Hauslast | Fassungsprüfung (E10) |
 | Netz je Phase (0x1B/0x1D/0x1F) | Phasenwerte bleiben leer | ginge heute als `meter.phases`; drei Anfragen mehr (je gut 0,4 s) |

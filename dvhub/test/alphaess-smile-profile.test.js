@@ -249,7 +249,7 @@ test('E12: AL200… über transparentes Gateway — mit victron.framing liest de
 // --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; Akku-Steuerung eigener Test -----------------
 registerCurtailmentTests({
   id: ID, flag: 'feedExcessDcPv', fc: 6, labelVendor: /AlphaESS/,
-  actuator: { name: 'alphaess-smile', registers: [0x072d, 0x072e] },
+  actuator: { name: 'alphaess-smile', registers: [0x0880, 0x0881, 0x0882, 0x0885, 0x0886, 0x0887, 0x0888] },
   customer: { feedGridPct: 70 },
   block: { feedGridPct: 0 },
 });

@@ -15,6 +15,7 @@ import {
   BUILTIN_EMULATE,
   batteryTelemetry,
   configuredBatteryActuators,
+  listBatteryActuators,
   curtailmentChargeBlocked,
   feedInBlockedNow,
   getBatteryActuatorFactory,
@@ -269,12 +270,42 @@ export function createBatteryActuatorHost({
     return { ...r, revoked: true };
   }
 
+  /**
+   * Besitz aus einem früheren Lauf, dessen Aktuator jetzt nicht mehr konfiguriert ist (Config bei ausgeschaltetem
+   * DVhub geändert; Prüfung akku-sammel P3). Gleicher Hersteller (nur die Akku-Steuerung ist aus) → Instanz anlegen,
+   * sie ist `retired` und gibt im Takt frei. Anderer Hersteller → womöglich ein anderes Gerät an derselben Adresse:
+   * keine fremden Register schreiben, einmal melden (Regel 6). Die meisten Geräte fallen selbst zurück.
+   */
+  const orphanLogged = new Set();
+  function adoptOrphans(cfg) {
+    if (typeof statePathFor !== 'function') return;
+    const wanted = new Set(configuredBatteryActuators(cfg));
+    const key = endpointKeyOf(cfg?.victron);
+    for (const n of listBatteryActuators()) {
+      if (wanted.has(n) || instances.has(n)) continue;
+      const file = statePathFor(n);
+      let v;
+      try { v = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; } catch { v = null; }
+      // owns: battery-core/battery-loop, owned: Regler (battery-actuators.js)
+      if (!v || typeof v !== 'object' || (v.owns !== true && v.owned !== true && !v.pendingRestore)) continue;
+      if (cfg?.manufacturer === n && (!v.endpointKey || v.endpointKey === key)) { instance(n); continue; }
+      if (orphanLogged.has(n)) continue;
+      orphanLogged.add(n);
+      pushLog('battery_actuator_orphan', {
+        actuator: n, endpointKey: v.endpointKey || null,
+        text: `DVhub hatte den Akku über „${n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register `
+          + 'eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App).',
+      }, 'warn');
+    }
+  }
+
   /** Takt (schedule-eval, wie der Sungrow-EMS): Regeln, Lebenszeichen, Freigabe abgelaufener Sollwerte. */
   async function tick() {
     if (halted()) { publish(); return; }
     reconcile();
     // Auch Aktuatoren ohne bisherigen Sollwert anlegen: nach einem Neustart mit Besitz stellt erst ihr Takt zurück.
     for (const n of configuredBatteryActuators(getCfg())) instance(n);
+    adoptOrphans(getCfg());
     reconcile();
     const gateErr = deviceGate();
     for (const inst of [...instances.values()]) {

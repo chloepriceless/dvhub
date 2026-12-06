@@ -215,6 +215,18 @@ test('SOFAR: Gerät fällt selbst zurück (Frist) → Modus bleibt, nur Frist/Pa
   assert.deepEqual(r.host.status().sofar.saved, { mode: 0, timeoutS: 0, timeoutAction: 0, passive: [0, 0, 0, 0, 0, 0] }, 'neue Sicherung = Kundenstand');
 });
 
+test('SOFAR: Gerät zurückgefallen, Kunde hat die Passiv-Frist per App neu gesetzt → bleibt, nur DVhubs Passiv-Block zurück (H-8 streng)', async () => {
+  const r = hostRig('sofar', { ...SF_IMAGE });
+  await r.host.applySetpoint('sofar', 'gridSetpointW', -2000, 'eos_optimization', {});
+  r.t.regs.set(SF.MODE, 0);
+  r.t.regs.set(SF.TO, 300); // Kunde: 300 s
+  r.t.writes.length = 0;
+  r.clock.mono += 31000;
+  await r.host.applySetpoint('sofar', 'gridSetpointW', -100, 'eos_optimization', {});
+  assert.deepEqual(r.t.writes, [fc16(SF.PB, [0, 0, 0, 0, 0, 0])]);
+  assert.equal(r.t.regs.get(SF.TO), 300);
+});
+
 test('SOFAR: Not-Halt → einmal Modus/Frist/Passiv-Block zurück, danach nichts', async () => {
   const r = rig('sofar', { ...SF_IMAGE });
   await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
@@ -228,53 +240,96 @@ test('SOFAR: Not-Halt → einmal Modus/Frist/Passiv-Block zurück, danach nichts
   assert.deepEqual(r.t.writes, []);
 });
 
-// --- AlphaESS SMILE -----------------------------------------------------------------------------------------------
+// --- AlphaESS SMILE: Dispatch-Block 0x0880 (Alpha2MQTT) -----------------------------------------------------------
 
-const AL = { DISPATCH: 0x0722, MODE: 0x072d };
-const AL_IMAGE = { [AL.DISPATCH]: 0, [AL.MODE]: 0, [AL.MODE + 1]: 0 };
+const AL = { START: 0x0880, POWER: 0x0881, MODE: 0x0885, SOC: 0x0886, TIME: 0x0887 };
+// Kunde: kein Dispatch (Start 0), Parameter aus einer früheren Steuerung stehen noch drin.
+const AL_IMAGE = { 0x0880: 0, 0x0881: 0, 0x0882: 32000, 0x0883: 0, 0x0884: 32000, 0x0885: 5, 0x0886: 0, 0x0887: 0, 0x0888: 0 };
+const alWords = (w) => [Math.floor(w / 65536), w % 65536];
 
-test('AlphaESS: Entladen → 0x072D/0x072E = Discharge (2) mit 2450 W; Laden → Charge (1) 1400 W; Band → Auto/0 zurück', async () => {
+test('AlphaESS: Entladen 2450 W → Start, Leistung 34450, Dauer 300 s, SoC 10 % (25), Modus 2 — einzeln per FC 16 wie Alpha2MQTT', async () => {
   const r = rig('alphaess-smile', { ...AL_IMAGE });
-  assert.equal((await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization')).ok, true);
-  assert.deepEqual(r.t.writes, [fc16(AL.MODE, [2, 2450])]);
+  const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(r.t.writes, [
+    fc16(AL.START, [1]), fc16(AL.POWER, alWords(32000 + 2450)), fc16(AL.TIME, [0, 300]), fc16(AL.SOC, [25]), fc16(AL.MODE, [2]),
+  ]);
+  assert.equal(r.state.ctrl.batteryActuators['alphaess-smile'].owns, true);
+});
+
+test('AlphaESS: Laden 1400 W → Leistung 30600 (unter dem Offset), Ziel-SoC 100 % (250); Band → Start = 0, dann Kundenparameter zurück', async () => {
+  const r = rig('alphaess-smile', { ...AL_IMAGE });
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
   r.t.writes.length = 0;
   Object.assign(r.state.meter, { grid_total_w: -3000, updatedAt: Date.now() });
   Object.assign(r.state.victron, { batteryPowerW: 0, pvPowerW: 3500, selfConsumptionW: 500 });
   assert.equal((await r.ev.applyControlTarget('gridSetpointW', -1000, 'eos_optimization')).ok, true);
-  assert.deepEqual(r.t.writes, [fc16(AL.MODE, [1, 1400])]);
+  assert.deepEqual(r.t.writes, [fc16(AL.POWER, alWords(32000 - 1400)), fc16(AL.SOC, [250])]);
   r.t.writes.length = 0;
   assert.equal((await r.ev.applyControlTarget('gridSetpointW', -100, 'eos_optimization')).ok, true);
-  assert.deepEqual(r.t.writes, [fc16(AL.MODE, [0, 0])]);
+  assert.deepEqual(r.t.writes, [fc16(AL.START, [0]), fc16(AL.POWER, [0, 32000]), fc16(AL.TIME, [0, 0]), fc16(AL.SOC, [0]), fc16(AL.MODE, [5])]);
 });
 
-test('AlphaESS: laufender Dispatch (0x0722 = 1) oder Akku-Modus ≠ Auto → keine Übernahme, kein Write', async () => {
-  for (const img of [{ [AL.DISPATCH]: 1 }, { [AL.MODE]: 3 }]) {
-    const r = rig('alphaess-smile', { ...AL_IMAGE, ...img });
-    const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
-    assert.equal(res.ok, false, JSON.stringify(img));
-    assert.match(res.error, /alphaess-smile_foreign_control/, JSON.stringify(img));
-    assert.deepEqual(r.t.writes, [], JSON.stringify(img));
-  }
-});
-
-test('AlphaESS: Dispatch startet während DVhub steuert → Besitz endet ohne Rückstell-Write', async () => {
+test('AlphaESS: Lebenszeichen — gleicher Befehl nach 60 s erneuert Leistung und Dauer (Gerät gibt sonst nach 300 s frei)', async () => {
   const r = hostRig('alphaess-smile', { ...AL_IMAGE });
   await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -2000, 'eos_optimization', {});
-  r.t.regs.set(AL.DISPATCH, 1);
+  r.state.meter.grid_total_w = -2000; r.state.victron.batteryPowerW = -2450;
   r.t.writes.length = 0;
-  r.clock.mono += 31000;
-  const res = await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -2000, 'eos_optimization', {});
-  assert.equal(res.ok, false);
-  assert.deepEqual(r.t.writes, []);
-  assert.equal(r.host.status()['alphaess-smile'].owns, false);
+  r.clock.mono += 30000; await r.host.tick();
+  assert.deepEqual(r.t.writes, [], 'vor 60 s nichts');
+  r.clock.mono += 31000; await r.host.tick();
+  assert.deepEqual(r.t.writes.map((w) => w.address), [AL.POWER, AL.SOC, AL.TIME]);
 });
 
-test('AlphaESS: Not-Halt → genau eine Rücknahme auf Auto/0, danach kein Write', async () => {
+test('AlphaESS: anderes EMS führt den Dispatch (Start 1) → keine Übernahme, kein Write', async () => {
+  const r = rig('alphaess-smile', { ...AL_IMAGE, 0x0880: 1, 0x0885: 3 });
+  const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.equal(res.ok, false);
+  assert.match(res.error, /alphaess-smile_foreign_control/);
+  assert.deepEqual(r.t.writes, []);
+});
+
+test('AlphaESS: Firmware ohne 0x0880-Block (V1.17) → Lesefehler, kein einziger Write', async () => {
+  const r = rig('alphaess-smile', { 0x0722: 0, 0x072d: 0, 0x072e: 0 });
+  const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.equal(res.ok, false);
+  assert.deepEqual(r.t.writes, []);
+});
+
+test('AlphaESS: Dispatch abgelaufen (Gerät gibt selbst frei, Start 0) → Parameter zurück, nächster Befehl tritt neu ein', async () => {
+  const r = hostRig('alphaess-smile', { ...AL_IMAGE });
+  await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -2000, 'eos_optimization', {});
+  r.t.regs.set(AL.START, 0);
+  r.t.writes.length = 0;
+  r.clock.mono += 31000;
+  await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -2000, 'eos_optimization', {});
+  const starts = r.t.writes.filter((w) => w.address === AL.START).map((w) => w.values[0]);
+  assert.deepEqual(starts, [1], 'kein Start = 0 (Gerät war schon frei), dann neuer Eintritt');
+  assert.equal(r.t.regs.get(AL.START), 1);
+  assert.equal(r.t.regs.get(AL.MODE), 2);
+});
+
+test('AlphaESS: Dauer abgelaufen, Kunde hat den Dispatch-SoC inzwischen anders gesetzt → bleibt stehen (H-8 streng)', async () => {
+  const r = hostRig('alphaess-smile', { ...AL_IMAGE });
+  await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -2000, 'eos_optimization', {});
+  r.t.regs.set(AL.START, 0);
+  r.t.regs.set(AL.SOC, 200); // Kunde: 80 %
+  r.t.writes.length = 0;
+  r.clock.mono += 31000;
+  await r.host.release?.('alphaess-smile', 'manual');
+  await r.host.applySetpoint('alphaess-smile', 'gridSetpointW', -100, 'eos_optimization', {});
+  assert.ok(!r.t.writes.some((w) => w.address === AL.SOC && w.values[0] !== 200 && r.t.regs.get(AL.START) === 0), JSON.stringify(r.t.writes));
+  assert.equal(r.t.regs.get(AL.SOC), 200, 'Kundenwert bleibt');
+  assert.equal(r.t.regs.get(AL.MODE), 5, 'DVhubs Modus 2 zurück auf 5');
+});
+
+test('AlphaESS: Not-Halt → genau eine Rücknahme (Start = 0, Parameter zurück), danach kein Write', async () => {
   const r = rig('alphaess-smile', { ...AL_IMAGE });
   await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
   r.t.writes.length = 0;
   assert.equal((await setEmergencyStop(r.ctx, { on: true })).ok, true);
-  assert.deepEqual(r.t.writes, [fc16(AL.MODE, [0, 0])]);
+  assert.deepEqual(r.t.writes[0], fc16(AL.START, [0]));
+  assert.equal(r.t.regs.get(AL.START), 0);
   r.t.writes.length = 0;
   await r.ev.batteryActuators.tick();
   await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');

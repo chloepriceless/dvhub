@@ -354,3 +354,37 @@ test('deye-hp3: nach einem DVhub-Neustart im Besitz läuft das Lebenszeichen sof
     await again.transport.destroy();
   } finally { await done(); }
 });
+
+test('deye-hp3: Freigabe stellt echte Kundenwerte von 1101/1104/1105/1109 zurück (V105 sagt nicht, ob sie dauerhaft sind)', async () => {
+  const image = deyeImage();
+  // Kunde hatte die Fernsteuer-Register früher selbst belegt (anderes EMS, jetzt aus: 1100 = 0).
+  for (const [a, v] of [[1101, 30], [1104, 0], [1105, 0], [1109, 0]]) image.holding.set(a, v);
+  const { dev, rig, done } = await setup({ image });
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    assert.equal(rig.actuator.status().owns, true);
+    assert.equal(dev.image.holding.get(1104), 1);
+    dev.writes.length = 0;
+    const r = await rig.actuator.release('manual');
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(dev.writes[0], { fc: 16, address: 1100, words: [0] }, 'zuerst Remote mode aus');
+    for (const [a, v] of [[1100, 0], [1101, 30], [1104, 0], [1105, 0], [1109, 0]]) assert.equal(dev.image.holding.get(a), v, `Register ${a}`);
+  } finally { await done(); }
+});
+
+test('deye-hp3: Not-Halt nimmt nur Remote mode zurück, die Kundenwerte folgen bei der nächsten Freigabe danach', async () => {
+  const image = deyeImage();
+  for (const [a, v] of [[1101, 30], [1104, 0], [1105, 0], [1109, 0]]) image.holding.set(a, v);
+  const { dev, rig, done } = await setup({ image });
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    dev.writes.length = 0;
+    await rig.halt();
+    await runTicks(rig, 4, { stepMs: 10000, setpointW: -2000 });
+    assert.deepEqual(dev.writes, [{ fc: 16, address: 1100, words: [0] }], 'im Not-Halt genau ein Write');
+    assert.equal(dev.image.holding.get(1104), 1, 'Kundenwerte im Not-Halt noch nicht zurück');
+    await rig.resume();
+    await runTicks(rig, 2, { stepMs: 10000 });
+    for (const [a, v] of [[1100, 0], [1101, 30], [1104, 0], [1105, 0], [1109, 0]]) assert.equal(dev.image.holding.get(a), v, `Register ${a} nach dem Not-Halt`);
+  } finally { await done(); }
+});

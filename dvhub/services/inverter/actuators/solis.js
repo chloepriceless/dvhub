@@ -71,11 +71,17 @@ function vendor() {
     const [back] = await io.read(3, address, 1);
     if ((Number(back) & 0xffff) !== word) throw readbackMismatch('solis', String(address), word, back);
   }
-  async function restorePower(io, saved, cur) {
+  // strict (cleanup nach geräteeigenem Rückfall): nur zurück, was noch genau ein von DVhub gesendetes Wort trägt —
+  // hat jemand per App inzwischen einen anderen Wert gesetzt, bleibt er (H-8).
+  async function restorePower(io, saved, cur, strict = null) {
     const charge = Number(saved.chargeWord) & 0xffff;
     const discharge = Number(saved.dischargeWord) & 0xffff;
-    if (cur.chargeWord !== charge) await writeOne(io, SOLIS_CHARGE_POWER, charge, 'solisChargePower');
-    if (cur.dischargeWord !== discharge) await writeOne(io, SOLIS_DISCHARGE_POWER, discharge, 'solisDischargePower');
+    const ours = (reg, word) => !strict || (strict.recent || []).some((c) => {
+      const x = solisCommand(c);
+      return x.powerReg === reg && x.powerWord === word;
+    });
+    if (cur.chargeWord !== charge && ours(SOLIS_CHARGE_POWER, cur.chargeWord)) await writeOne(io, SOLIS_CHARGE_POWER, charge, 'solisChargePower');
+    if (cur.dischargeWord !== discharge && ours(SOLIS_DISCHARGE_POWER, cur.dischargeWord)) await writeOne(io, SOLIS_DISCHARGE_POWER, discharge, 'solisDischargePower');
   }
   return {
     name: 'solis',
@@ -111,7 +117,7 @@ function vendor() {
     },
     // Gerät ist selbst zurückgefallen (Frist 43282 ohne Lebenszeichen, 43135 = 0): der Modus steht schon richtig,
     // aber 43136/43129 tragen womöglich noch DVhubs Leistung — nur diese zurück (H-8: nur, was DVhub gesetzt hat).
-    async cleanup(io, saved, dev) { await restorePower(io, saved, dev); },
+    async cleanup(io, saved, dev, ctx = {}) { await restorePower(io, saved, dev, { recent: ctx.recent }); },
   };
 }
 

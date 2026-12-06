@@ -130,6 +130,11 @@ export function resolveRegulatorOptions(conf = {}, vendorDefaults = {}) {
     deviceRecheckMs: num(o.deviceRecheckMs, base.deviceRecheckMs, 5000),
     keepaliveMs: num(o.keepaliveMs, base.keepaliveMs, 0),
     maxPowerW: Number(o.maxPowerW) > 0 ? Number(o.maxPowerW) : (Number(base.maxPowerW) > 0 ? Number(base.maxPowerW) : null),
+    // Eigene Zahlen-Einstellungen eines Herstellers (z. B. AlphaESS dispatchTimeS): Vorgabe des Treibers, im Profil
+    // überschreibbar.
+    ...Object.fromEntries(Object.entries(vendorDefaults || {})
+      .filter(([k, d]) => !(k in REG_DEFAULTS) && Number.isFinite(Number(d)))
+      .map(([k, d]) => [k, num(o[k], Number(d), 0)])),
   };
 }
 
@@ -213,6 +218,9 @@ export function createRegulatedBatteryActuator(deps, vendor) {
   const st = {
     owned: persisted?.owned === true,
     saved: persisted?.owned === true ? (persisted.saved ?? null) : null,
+    // Zuletzt gesendete Befehle (höchstens 3, übersteht Neustarts): cleanup stellt ein Register nur zurück, wenn es
+    // noch genau einen davon trägt (H-8 streng, Prüfung akku-sammel P3).
+    recent: persisted?.owned === true && Array.isArray(persisted.recent) ? persisted.recent.slice(-3) : [],
     target: null,
     lastCmd: null,
     lastWriteMono: null,
@@ -232,7 +240,7 @@ export function createRegulatedBatteryActuator(deps, vendor) {
   // Besitz + Sicherung ablegen. false = nicht gespeichert: vor dem ersten Write bricht die Übernahme dann ab
   // (sonst ließe ein Neustart das Gerät im DVhub-Betrieb ohne Rückweg, Codex f375e314).
   const save = () => {
-    try { deps.store?.save?.(st.owned ? { owned: true, saved: st.saved, at: now() } : { owned: false, at: now() }); return true; }
+    try { deps.store?.save?.(st.owned ? { owned: true, saved: st.saved, recent: st.recent, at: now() } : { owned: false, at: now() }); return true; }
     catch (e) { pushLog('battery_actuator_store_error', { actuator: name, error: e?.message || String(e) }, 'error'); return false; }
   };
   const optsOf = () => resolveRegulatorOptions(getCfg()?.controlWrite?.gridSetpointW, vendor.defaults || {});
@@ -306,9 +314,9 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     pushLog('battery_actuator_device_left', { actuator: name, reason, device: dev, text: `${name}: Das Gerät steht nicht mehr in DVhubs Akku-Steuerung — DVhub schreibt den Akku-Betrieb nicht zurück.` }, 'warn');
     if (cls === 'neutral' && typeof vendor.cleanup === 'function' && st.saved != null) {
       restoring = true;
-      try { await vendor.cleanup(io, st.saved, dev); countWrite(); } finally { restoring = false; }
+      try { await vendor.cleanup(io, st.saved, dev, { recent: st.recent, opts: optsOf() }); countWrite(); } finally { restoring = false; }
     }
-    st.owned = false; st.saved = null; st.lastCmd = null; st.restoredAfterRestart = false;
+    st.owned = false; st.saved = null; st.lastCmd = null; st.recent = []; st.restoredAfterRestart = false;
     save();
   }
 
@@ -332,6 +340,7 @@ export function createRegulatedBatteryActuator(deps, vendor) {
       st.owned = false;
       st.saved = null;
       st.lastCmd = null;
+      st.recent = [];
       st.dev = null;
       st.error = null;
       st.releasedAt = now();
@@ -422,6 +431,7 @@ export function createRegulatedBatteryActuator(deps, vendor) {
         // trotzdem wirken (wie Sungrow, Codex 28317bd5).
         st.saved = saved;
         st.owned = true;
+        st.recent = [];
         if (!save()) {
           st.owned = false; st.saved = null;
           st.error = `${name}_store_failed`;
@@ -438,6 +448,11 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     try {
       keepaliveSend = keepalive;
       let back;
+      if (!keepalive) {
+        const sent = { command: sendCmd.command, powerW: sendCmd.powerW, setpointW: sendCmd.setpointW };
+        st.recent = [...st.recent.filter((c) => JSON.stringify(c) !== JSON.stringify(sent)), sent].slice(-3);
+        save(); // vor dem Write: auch ein unbestätigter Befehl kann am Gerät stehen
+      }
       try { back = await vendor.apply(io, sendCmd, { entering, keepalive, saved: st.saved, opts }); } finally { keepaliveSend = false; }
       countWrite();
       st.lastCmd = sendCmd;

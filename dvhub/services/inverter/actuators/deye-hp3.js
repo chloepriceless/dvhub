@@ -72,12 +72,37 @@ export function createDeyeRemoteDriver({ acceptTypes = DEYE_HP3_TYPES, label = '
     return { type, ratedW: plausible ? ratedW : null, ratedRawW: ratedW };
   }
 
+  // Nur zurück, was noch genau DVhubs Stand trägt (Watchdog-Wert, Akku-Seite/Leistungsmodus, Leistung); ein Wert, den
+  // jemand inzwischen anders gesetzt hat, bleibt. 0xFFFF liefert Deye für „nie gesetzt“ — das schreibt DVhub nicht
+  // zurück (kein Kundenwert).
+  async function restoreSaved(io, saved) {
+    if (!saved) return;
+    const [w] = await io.read(3, DEYE_REG.WATCHDOG, 1);
+    const r = await io.read(3, DEYE_REG.OUTPUT_MODE, 6);
+    const n = (v) => Number(v) & 0xffff;
+    const real = (v) => v != null && n(v) !== 0xffff;
+    const opts = { restore: { kind: 'restore', action: 'autoRestore' } };
+    if (real(saved.watchdog) && w === n(saved.dvhubWatchdog) && w !== n(saved.watchdog)) {
+      await fc16(io, 'deyeWatchdog', DEYE_REG.WATCHDOG, [n(saved.watchdog)], opts.restore);
+    }
+    if (real(saved.outputMode) && real(saved.battMode) && r[0] === OUTPUT_BATTERY_SIDE && r[1] === BATT_MODE_POWER
+      && (r[0] !== n(saved.outputMode) || r[1] !== n(saved.battMode))) {
+      await fc16(io, 'deyeControlMode', DEYE_REG.OUTPUT_MODE, [n(saved.outputMode), n(saved.battMode)], opts.restore);
+    }
+    // 1109 wirkt nur im Remote mode; den hat DVhub geführt. Läuft inzwischen eine andere Fernsteuerung (1100 ≠ 0),
+    // bleibt 1109 deren Wert.
+    const [remote] = await io.read(3, DEYE_REG.REMOTE, 1);
+    if (real(saved.power) && remote === 0 && r[5] !== n(saved.power)) {
+      await fc16(io, 'deyeBatteryPower', DEYE_REG.BATT_POWER, [n(saved.power)], opts.restore);
+    }
+  }
+
   return {
     label,
     defaults: { watchdogS: 60, keepaliveMs: 20000, batteryPowerSign: 1 },
     keepaliveEveryMs: (opts) => Math.max(5000, Math.min(Number(opts.keepaliveMs) || 20000, wd(opts) * 1000 / 3)),
     readInfo,
-    async probe(io) {
+    async probe(io, { opts } = {}) {
       let regs;
       try { regs = await io.read(3, DEYE_REG.REMOTE, 2); } catch (e) {
         if (/exception [12]\b/.test(String(e?.message))) {
@@ -91,7 +116,11 @@ export function createDeyeRemoteDriver({ acceptTypes = DEYE_HP3_TYPES, label = '
       }
       const info = await readInfo(io);
       if (!info.ratedW) return { ok: false, error: 'rated_power_unknown', text: `${label}: Nennleistung (Register 20/21) fehlt oder ist unplausibel (${info.ratedRawW} W).` };
-      return { ok: true, info, saved: null };
+      // Kundenwerte der Fernsteuer-Register sichern (H-8): V105 sagt nicht, ob 1101/1104/1105/1109 dauerhaft sind —
+      // DVhub stellt sie bei der Freigabe zurück (Prüfung akku-sammel P3).
+      const [w] = await io.read(3, DEYE_REG.WATCHDOG, 1);
+      const r = await io.read(3, DEYE_REG.OUTPUT_MODE, 6); // 1104…1109
+      return { ok: true, info, saved: { watchdog: w, outputMode: r[0], battMode: r[1], power: r[5], dvhubWatchdog: wd(opts) } };
     },
     async enter(io, cmd, { info, opts }) {
       // Reihenfolge: Watchdog, Betriebsart (Akku-Seite, Leistung), Leistung, dann Remote mode an.
@@ -107,11 +136,16 @@ export function createDeyeRemoteDriver({ acceptTypes = DEYE_HP3_TYPES, label = '
     async keepalive(io, { opts }) {
       await fc16(io, 'deyeWatchdog', DEYE_REG.WATCHDOG, [wd(opts)], { kind: 'heartbeat', action: 'keepalive' });
     },
-    async exit(io) {
-      // Zurück in den Eigenverbrauch: nur Remote mode aus. Kundenwerte hat DVhub nicht verändert.
+    async exit(io, { halt, saved } = {}) {
+      // Zurück in den Eigenverbrauch: zuerst Remote mode aus (im Not-Halt nur das), dann die gesicherten Werte.
       await fc16(io, 'deyeRemoteMode', DEYE_REG.REMOTE, [0], { kind: 'neutralize', action: 'haltNeutralize' });
+      if (!saved) return {};
+      if (halt) return { pendingRestore: { cleanup: true, saved, cmd: null } };
+      await restoreSaved(io, saved);
       return {};
     },
+    // Watchdog abgelaufen oder Freigabe nach dem Not-Halt: nur zurück, was noch DVhubs Werte trägt.
+    async cleanup(io, saved) { await restoreSaved(io, saved); },
     async verify(io, cmd, { info, opts }) {
       const [mode] = await io.read(3, DEYE_REG.REMOTE, 1);
       if (mode === 0 || mode === 0xffff) return { state: 'idle', text: `${label}: Remote mode aus (1100 = ${mode}) — Watchdog abgelaufen oder Neustart.` };

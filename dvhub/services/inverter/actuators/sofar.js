@@ -82,11 +82,16 @@ function vendor() {
     },
     // Gerät ist selbst zurückgefallen (Passiv-Frist, App): den Modus hat es schon; nur Rückfall-Einstellung und
     // Passiv-Block, die DVhub gesetzt hat, auf die gesicherten Werte — und nur, wo sie abweichen.
-    async cleanup(io, saved, dev) {
+    // Streng (H-8): nur zurück, was noch genau DVhubs Werte trägt — die Rückfall-Einstellung, die DVhub schreibt, und
+    // ein Passiv-Block aus einem der zuletzt gesendeten Befehle. Hat jemand per App etwas anderes gesetzt, bleibt es.
+    async cleanup(io, saved, dev, ctx = {}) {
       const to = [Number(saved.timeoutS) & 0xffff, Number(saved.timeoutAction) & 0xffff];
-      if (dev.timeoutS !== to[0] || dev.timeoutAction !== to[1]) await writeBlock(io, SOFAR_TIMEOUT, to, 'sofarPassiveTimeout');
+      const oursTo = dev.timeoutS === SOFAR_TIMEOUT_S && dev.timeoutAction === TIMEOUT_ACTION_PREVIOUS;
+      if (oursTo && (dev.timeoutS !== to[0] || dev.timeoutAction !== to[1])) await writeBlock(io, SOFAR_TIMEOUT, to, 'sofarPassiveTimeout');
       const pb = saved.passive.map((w) => Number(w) & 0xffff);
-      if (dev.passive.some((w, i) => w !== pb[i])) await writeBlock(io, SOFAR_PASSIVE, pb, 'sofarPassiveBlock');
+      const same = (a, b) => a.length === b.length && a.every((w, i) => (Number(w) & 0xffff) === (Number(b[i]) & 0xffff));
+      const oursPb = (ctx.recent || []).some((c) => same(dev.passive, sofarPassiveWords(c)));
+      if (oursPb && !same(dev.passive, pb)) await writeBlock(io, SOFAR_PASSIVE, pb, 'sofarPassiveBlock');
     },
     async restore(io, saved) {
       // Zuerst den Modus (Passiv endet sofort), dann Rückfall-Einstellung und Passiv-Block wie vorgefunden.

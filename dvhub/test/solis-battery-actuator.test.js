@@ -212,3 +212,15 @@ test('Gerätetyp 35000 freigegeben (0x2060, 0x2171, 0x2273) → DVhub übernimmt
     assert.equal(res.ok, true, `${type.toString(16)}: ${res.error}`);
   }
 });
+
+test('Gerät selbst zurückgefallen, Kunde hat 43129 per App neu gesetzt → DVhub lässt den neuen Wert stehen (H-8 streng)', async () => {
+  const r = rig();
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  r.t.regs.set(MODE, 0);
+  r.t.regs.set(DISCHARGE, 400); // Kunde: 4 kW per App
+  r.t.writes.length = 0;
+  const res = await r.ev.applyControlTarget('gridSetpointW', -100, 'eos_optimization');
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(r.t.writes, []);
+  assert.equal(r.t.regs.get(DISCHARGE), 400);
+});
