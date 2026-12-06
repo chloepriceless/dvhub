@@ -293,6 +293,17 @@ public struct EVState: Equatable, Sendable {
     public var planEnergyKwh: Double?
     public var planSocAtDeparture: Double?
     public var planError: String?
+    /// Ladeplan von EOS; nil: keiner, oder EOS plant gerade kein Auto.
+    public var chargePlan: ChargePlan?
+    public var arrivalAt: Date?
+    public var maxChargeW: Double?
+    /// Ist das Auto bei EOS angemeldet? nil: unbekannt.
+    public var registered: Bool?
+    public var registrationReason: String?
+    /// „preplan“, „plugged“ oder „always“.
+    public var registrationMode: String?
+    public var chargeStartAt: Date?
+    public var preplanBlocked: String?
     public var override: Override?
     public var overrideLimits: OverrideLimits?
     public var lastCommandError: String?
@@ -309,6 +320,12 @@ public struct EVState: Equatable, Sendable {
         s.vehicle = Vehicle(title: veh["title"]?.string, socPct: veh["socPct"]?.number, rangeKm: veh["rangeKm"]?.number,
                             connected: veh["connected"]?.bool, charging: veh["charging"]?.bool,
                             chargePowerW: veh["chargePowerW"]?.number, plugged: veh["plugged"]?.bool)
+        s.registered = veh["registered"]?.bool
+        s.registrationReason = veh["registrationReason"]?.string
+        s.registrationMode = veh["registrationMode"]?.string
+        s.chargeStartAt = parseISODate(veh["chargeStartAt"]?.string)
+        s.preplanBlocked = veh["preplanBlocked"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        s.maxChargeW = v["maxChargeW"]?.number
         let dep = v["departure"] ?? .null
         s.departureEnabled = dep["enabled"]?.bool == true
         s.defaultMinSocPct = dep["defaultMinSocPct"]?.number
@@ -319,12 +336,14 @@ public struct EVState: Equatable, Sendable {
         s.nextDeparture = resolved["departureAt"]?.string.flatMap(parseISODate)
         s.nextTargetSocPct = resolved["targetSocPct"]?.number
         s.nextSource = resolved["source"]?.string
+        s.arrivalAt = parseISODate(resolved["arrivalAt"]?.string)
         s.week = (dep["weeklyDepartures"]?.array ?? []).enumerated().compactMap { i, r in
             guard let day = r["day"]?.number, (1...7).contains(Int(day)) else { return nil }
             return WeekRow(raw: r, index: i, day: Int(day), departure: r["departure"]?.string ?? "", minSocPct: r["minSocPct"]?.number,
                            tripSocPct: r["tripSocPct"]?.number, homeFrom: r["homeFrom"]?.string ?? "", homeFromPrevDay: r["homeFromPrevDay"]?.bool == true)
         }
         let plan = v["plan"] ?? .null
+        s.chargePlan = ChargePlan.from(plan)
         if plan["hasEv"]?.bool == true {
             s.planEnergyKwh = plan["energyKwh"]?.number
             s.planSocAtDeparture = plan["socAtDeparture"]?.number
@@ -532,6 +551,87 @@ public enum EVEdit {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f.string(from: d)
+    }
+}
+
+/// Schalter der E-Auto-Planung, die sofort gespeichert werden — wie in der Weboberfläche
+/// (dvhub/public/ev-tile.js: `toggleOptimize`, `toggleOnlyPlugged` schicken beim Umlegen
+/// `POST /api/ev` mit genau diesem Feld). Mindest-/Höchststand und „Abfahrten planen“
+/// übernimmt das Web erst mit „Übernehmen“; die bleiben in der App beim Entwurf mit „Speichern“.
+public enum EVSwitch: String, Sendable, CaseIterable {
+    /// „Auto bei EOS mitplanen“ (`optimizeEv`).
+    case optimize
+    /// „Nur planen, wenn angesteckt“ (`onlyWhenPlugged`).
+    case onlyWhenPlugged
+
+    public func value(in s: EVState) -> Bool {
+        switch self {
+        case .optimize: return s.optimizeEv
+        case .onlyWhenPlugged: return s.onlyWhenPlugged
+        }
+    }
+
+    public func body(_ on: Bool) -> JSONValue {
+        switch self {
+        case .optimize: return EVEdit.optimize(on)
+        case .onlyWhenPlugged: return EVEdit.onlyWhenPlugged(on)
+        }
+    }
+}
+
+/// Ergebnis von `EVEdit.setSwitch`. `state` ist immer der zuletzt von der Box gelesene Stand
+/// (nil: nicht lesbar) — danach richtet sich der Schalter, nie nach dem Wunsch.
+public enum EVSwitchResult: Equatable, Sendable {
+    /// Gespeichert und zurückgelesen; der Schalter steht auf der Box wie gewünscht.
+    case saved(EVState)
+    /// Auf der Box steht der Schalter inzwischen anders als beim Antippen gesehen. Nichts gesendet.
+    case conflict(EVState)
+    /// Die Box lehnt ab, ist nicht lesbar oder hat den Wert nicht übernommen.
+    case failed(String, EVState?)
+
+    public var ok: Bool { if case .saved = self { return true }; return false }
+
+    public var state: EVState? {
+        switch self {
+        case .saved(let s), .conflict(let s): return s
+        case .failed(_, let s): return s
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .saved: return WriteOutcome.done.message
+        case .conflict: return L("Der Schalter steht auf der Anlage inzwischen anders. Es wurde nichts geändert; angezeigt ist jetzt der Stand der Anlage.")
+        case .failed(let text, _): return text
+        }
+    }
+}
+
+extension EVEdit {
+    public typealias Request = (_ method: String, _ path: String, _ body: JSONValue?) async throws -> LinkResponse
+
+    /// Einen Schalter sofort speichern. Dieselbe Konfliktprüfung wie beim Wochenplan: erst frisch lesen;
+    /// steht der Schalter nicht mehr so da wie beim Antippen gesehen (`seen`), wird nichts geschickt.
+    /// Nach dem Schreiben wird zurückgelesen — auch nach einer Ablehnung, damit die Seite den Stand
+    /// der Box zeigt. Bricht die Verbindung beim Schreiben ab, kommt der Fehler beim Aufrufer an
+    /// (ob die Box es noch übernommen hat, ist dann offen: neu lesen).
+    public static func setSwitch(_ sw: EVSwitch, to on: Bool, seen: Bool, request: Request) async throws -> EVSwitchResult {
+        let fresh = try await request("GET", "/api/ev", nil)
+        guard fresh.status == 200, let now = EVState.from(fresh.body) else {
+            return .failed(L("E-Auto nicht verfügbar (HTTP \(fresh.status))."), nil)
+        }
+        guard sw.value(in: now) == seen else { return .conflict(now) }
+        let out = WriteOutcome.from(try await request("POST", "/api/ev", sw.body(on)))
+        let back = try? await request("GET", "/api/ev", nil)
+        let after = back.flatMap { $0.status == 200 ? EVState.from($0.body) : nil }
+        guard out.ok else { return .failed(out.message, after) }
+        guard let after else {
+            return .failed(L("Gespeichert, aber der Stand der Anlage ließ sich nicht zurücklesen. Bitte aktualisieren."), nil)
+        }
+        guard sw.value(in: after) == on else {
+            return .failed(L("Die Anlage hat den Schalter nicht übernommen. Angezeigt ist der Stand der Anlage."), after)
+        }
+        return .saved(after)
     }
 }
 

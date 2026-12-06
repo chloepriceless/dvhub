@@ -10,6 +10,11 @@ import Foundation
 public struct LinkResponse: Sendable {
     public let status: Int
     public let body: JSONValue
+
+    public init(status: Int, body: JSONValue) {
+        self.status = status
+        self.body = body
+    }
 }
 
 public struct MailboxItem: Sendable {

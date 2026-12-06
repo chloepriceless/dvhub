@@ -61,6 +61,7 @@ struct HistoryView: View {
                 if s.view == .day {
                     dayCharts(s, wide: Layout.isWide(width))
                 } else {
+                    if let tariff = s.tariff { TariffCard(report: tariff) }
                     periodCharts(s)
                     rowsTable(s)
                 }
@@ -225,7 +226,7 @@ struct HistoryView: View {
 
     private func moneyCard(_ s: HistorySummary) -> some View {
         let net = s.netEur
-        let tint = net >= 0 ? Brand.money : Brand.red
+        let tint = (net ?? 0) >= 0 ? Brand.money : Brand.red
         return GlassCard(tint: tint) {
             VStack(alignment: .leading, spacing: 10) {
                 Eyebrow(text: "Ergebnis", icon: "eurosign.circle.fill", tint: tint)
@@ -233,7 +234,7 @@ struct HistoryView: View {
                     MetricValue(value: Format.signedEuro(net), style: .largeTitle, color: tint, id: "historyNet")
                     Text("netto").font(.subheadline).foregroundStyle(Brand.text2)
                 }
-                MoneyBar(revenue: s.exportRevenueEur, cost: s.importCostEur)
+                if let revenue = s.exportRevenueEur, let cost = s.importCostEur { MoneyBar(revenue: revenue, cost: cost) }
                 HStack(alignment: .top) {
                     money(String(localized: "Einnahmen"), s.exportRevenueEur, Brand.money)
                     Spacer(minLength: 6)
@@ -248,7 +249,7 @@ struct HistoryView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func money(_ label: String, _ v: Double, _ c: Color) -> some View {
+    private func money(_ label: String, _ v: Double?, _ c: Color) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.caption2).foregroundStyle(Brand.dim)
             Text(Format.euro(v)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(c)
@@ -394,8 +395,8 @@ struct HistoryView: View {
                         Divider().overlay(Brand.hairline).gridCellUnsizedAxes(.horizontal)
                         GridRow {
                             Text(rowLabel(r, s.view)).font(.subheadline).foregroundStyle(Brand.text).gridColumnAlignment(.leading)
-                            Text(Format.number(r.value("pvKwh"), digits: r.value("pvKwh") >= 100 ? 0 : 1))
-                            Text(Format.number(r.value("loadKwh"), digits: r.value("loadKwh") >= 100 ? 0 : 1))
+                            Text(Format.number(r.values["pvKwh"], digits: r.value("pvKwh") >= 100 ? 0 : 1))
+                            Text(Format.number(r.values["loadKwh"], digits: r.value("loadKwh") >= 100 ? 0 : 1))
                             Text(Format.signedEuro(r.values["netEur"])).foregroundStyle((r.values["netEur"] ?? 0) >= 0 ? Brand.money : Brand.red)
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Brand.dim)
                         }
@@ -630,13 +631,14 @@ private struct PeriodBarChart: View {
             Text(readout).font(.caption.monospacedDigit()).foregroundStyle(selection == nil ? Brand.dim : Brand.text)
             Chart {
                 ForEach(rows) { r in
-                    let v = r.value(metric.key)
-                    BarMark(x: .value("Zeitraum", r.key), y: .value(metric.title, v))
-                        .foregroundStyle(metric.isMoney && v < 0 ? Brand.red : metric.color)
-                        .opacity(selection == nil || selection == r.key ? 1 : 0.4)
-                        .cornerRadius(3)
-                        .accessibilityLabel(r.label)
-                        .accessibilityValue(metric.isMoney ? Format.euro(v) : Format.energy(v))
+                    if let v = r.values[metric.key] {
+                        BarMark(x: .value("Zeitraum", r.key), y: .value(metric.title, v))
+                            .foregroundStyle(metric.isMoney && v < 0 ? Brand.red : metric.color)
+                            .opacity(selection == nil || selection == r.key ? 1 : 0.4)
+                            .cornerRadius(3)
+                            .accessibilityLabel(r.label)
+                            .accessibilityValue(metric.isMoney ? Format.euro(v) : Format.energy(v))
+                    }
                 }
             }
             .chartXSelection(value: $selection)
@@ -666,7 +668,8 @@ private struct PeriodBarChart: View {
     }
 
     private var readoutSum: String {
-        let sum = rows.reduce(0) { $0 + $1.value(metric.key) }
+        let known = rows.compactMap { $0.values[metric.key] }
+        let sum: Double? = known.isEmpty ? nil : known.reduce(0, +)
         return String(localized: "Summe \(metric.isMoney ? Format.signedEuro(sum) : Format.energy(sum))")
     }
 
@@ -677,7 +680,7 @@ private struct PeriodBarChart: View {
 
     private var readout: String {
         guard let selection, let r = rows.first(where: { $0.key == selection }) else { return readoutSum }
-        let v = r.value(metric.key)
+        let v = r.values[metric.key]
         return "\(longLabel(r)) · " + (metric.isMoney ? Format.signedEuro(v) : Format.energy(v))
     }
 }
@@ -691,13 +694,19 @@ private struct MoneyBarChart: View {
         VStack(alignment: .leading, spacing: 6) {
             Chart {
                 ForEach(rows) { r in
-                    BarMark(x: .value("Zeitraum", r.key), y: .value("€", r.value("exportRevenueEur")))
-                        .foregroundStyle(Brand.money.opacity(0.85)).cornerRadius(3)
-                    BarMark(x: .value("Zeitraum", r.key), y: .value("€", -(r.values["gridCostEur"] ?? r.value("importCostEur"))))
-                        .foregroundStyle(Brand.red.opacity(0.8)).cornerRadius(3)
-                    LineMark(x: .value("Zeitraum", r.key), y: .value("€", r.value("netEur")))
-                        .foregroundStyle(Brand.text).lineStyle(StrokeStyle(lineWidth: 1.5))
-                        .symbol(.circle).symbolSize(rows.count > 12 ? 0 : 20)
+                    if let revenue = r.values["exportRevenueEur"] {
+                        BarMark(x: .value("Zeitraum", r.key), y: .value("€", revenue))
+                            .foregroundStyle(Brand.money.opacity(0.85)).cornerRadius(3)
+                    }
+                    if let cost = r.values["gridCostEur"] ?? r.values["importCostEur"] {
+                        BarMark(x: .value("Zeitraum", r.key), y: .value("€", -cost))
+                            .foregroundStyle(Brand.red.opacity(0.8)).cornerRadius(3)
+                    }
+                    if let net = r.values["netEur"] {
+                        LineMark(x: .value("Zeitraum", r.key), y: .value("€", net))
+                            .foregroundStyle(Brand.text).lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .symbol(.circle).symbolSize(rows.count > 12 ? 0 : 20)
+                    }
                 }
                 RuleMark(y: .value("Null", 0)).foregroundStyle(Brand.border)
             }

@@ -149,6 +149,8 @@ public struct StatusDetail: Equatable, Sendable {
     public var batteryDirectUseW: Double?
     public var batteryToGridW: Double?
     // Heute (Zähler der Box)
+    /// Tag der Zählerwerte (YYYY-MM-DD); nil: Der Zähler hat noch nichts geliefert.
+    public var costsDay: String?
     public var importKwh: Double?
     public var exportKwh: Double?
     public var costEur: Double?
@@ -216,11 +218,15 @@ public struct StatusDetail: Equatable, Sendable {
         d.activeSetpointSource = active["gridSetpointW"]?["source"]?.string
         d.activeMinSocPct = active["minSocPct"]?["value"]?.number
         let costs = v["costs"] ?? .null
-        d.importKwh = costs["importKwh"]?.number
-        d.exportKwh = costs["exportKwh"]?.number
-        d.costEur = costs["costEur"]?.number
-        d.revenueEur = costs["revenueEur"]?.number
-        d.netEur = costs["netEur"]?.number
+        d.costsDay = costs["day"]?.string
+        // Ohne Zählerwerte meldet die Box day: null und Mengen von 0 — das ist kein Messwert.
+        if costs["day"]?.isNull != true {
+            d.importKwh = costs["importKwh"]?.number
+            d.exportKwh = costs["exportKwh"]?.number
+            d.costEur = costs["costEur"]?.number
+            d.revenueEur = costs["revenueEur"]?.number
+            d.netEur = costs["netEur"]?.number
+        }
         d.spotNowCtKwh = costs["priceNowCtKwh"]?.number
         d.importPriceNowCtKwh = costs["userImportPriceNowCtKwh"]?.number
         if let c = v["userEnergyPricing"]?["current"]?["importPriceCtKwh"]?.number { d.importPriceNowCtKwh = c }
@@ -277,6 +283,8 @@ public struct HistorySummary: Equatable, Sendable {
     /// Zeitraum der Antwort (`range.start`/`range.end` der Box, Tag der Box in ihrer Zeitzone — 23 bis 25 Stunden).
     public var rangeStart: Date? = nil
     public var rangeEnd: Date? = nil
+    /// Arbeitspreis des Netzbezugs (Woche, Monat, Jahr).
+    public var tariff: TariffReport? = nil
 
     public func kpi(_ k: String) -> Double? { kpis[k] }
 
@@ -288,10 +296,14 @@ public struct HistorySummary: Equatable, Sendable {
     }
 
     /// Bezugskosten wie in der Web-Historie: gridCostEur, sonst importCostEur.
-    public var importCostEur: Double { kpis["gridCostEur"] ?? kpis["importCostEur"] ?? 0 }
-    public var exportRevenueEur: Double { kpis["exportRevenueEur"] ?? 0 }
+    public var importCostEur: Double? { kpis["gridCostEur"] ?? kpis["importCostEur"] }
+    public var exportRevenueEur: Double? { kpis["exportRevenueEur"] }
     /// Netto wie in der Web-Historie (Feld netEur der Box).
-    public var netEur: Double { kpis["netEur"] ?? (exportRevenueEur - importCostEur) }
+    public var netEur: Double? {
+        if let net = kpis["netEur"] { return net }
+        guard let exportRevenueEur, let importCostEur else { return nil }
+        return exportRevenueEur - importCostEur
+    }
     /// Autarkie: Anteil des Verbrauchs, der nicht aus dem Netz kam.
     public var autarkyPct: Double? {
         guard let load = kpis["loadKwh"], load > 0 else { return nil }
@@ -330,7 +342,8 @@ public struct HistorySummary: Equatable, Sendable {
         }
         return HistorySummary(view: view, date: date, kpis: kpis, rows: rows, dayPrices: prices,
                               rangeStart: parseISODate(v["range"]?["start"]?.string),
-                              rangeEnd: parseISODate(v["range"]?["end"]?.string))
+                              rangeEnd: parseISODate(v["range"]?["end"]?.string),
+                              tariff: view == .day ? nil : TariffReport.from(kpis: .object(kp)))
     }
 
     static func slotRow(_ r: JSONValue) -> HistoryRow? {
@@ -499,6 +512,8 @@ public enum EnergyDay {
     /// (history-runtime.js, SLOT_BUCKET_SECONDS). Slots ohne Messwerte fehlen
     /// in der Antwort — der Abstand der Zeilen sagt also nichts über die Länge.
     public static let slotSeconds: TimeInterval = 900
+    static let flowKeys = ["solarDirectUseKwh", "solarToBatteryKwh", "solarToGridKwh", "batteryDirectUseKwh", "batteryToGridKwh", "gridDirectUseKwh", "gridToBatteryKwh",
+                           "secondSolarToBatteryKwh", "secondGridToBatteryKwh", "secondBatteryDirectUseKwh", "secondBatteryToGridKwh"]
 
     /// Slots eines Tages aus der Tages-Historie. Nur Vergangenes (Beginn vor
     /// `now`) und nur der Bereich `from ..< to`; ohne Zeitstempel fällt die
@@ -511,6 +526,8 @@ public enum EnergyDay {
         var out: [EnergySlot] = []
         for (d, r) in dated where d >= from && d < to && d < now {
             if let last = out.last, last.start == d { continue }
+            // Ohne einen einzigen Fluss gibt es für diese Viertelstunde keine Messwerte: Lücke, nicht 0 kW.
+            guard flowKeys.contains(where: { r.values[$0] != nil }) else { continue }
             func f(_ k: String) -> Double {
                 let v = r.values[k] ?? 0
                 return v.isFinite && v > 0 ? v : 0

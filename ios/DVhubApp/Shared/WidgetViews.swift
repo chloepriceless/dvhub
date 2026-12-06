@@ -8,12 +8,15 @@ import DVhubLink
 
 // MARK: - Gemeinsame Bausteine
 
-private extension WidgetSnapshot {
-    var gridW: Double { max(gridImportW ?? 0, gridExportW ?? 0) }
-    var exporting: Bool { (gridExportW ?? 0) > (gridImportW ?? 0) }
-    var gridTitle: String { gridW < 20 ? String(localized: "Netz") : (exporting ? String(localized: "Einspeisung") : String(localized: "Bezug")) }
+extension WidgetSnapshot {
+    /// Leistung am Netz ohne Vorzeichen; nil = unbekannt (nie 0).
+    var gridNet: Double? { GridNet.watts(importW: gridImportW, exportW: gridExportW) }
+    var gridW: Double? { gridNet.map(abs) }
+    var exporting: Bool { (gridNet ?? 0) < 0 }
+    var gridTitle: String { (gridW ?? 0) < 20 ? String(localized: "Netz") : (exporting ? String(localized: "Einspeisung") : String(localized: "Bezug")) }
     var batteryText: String {
-        guard let w = batteryW, abs(w) >= 20 else { return String(localized: "Ruhe") }
+        guard let w = batteryW else { return Format.none }
+        if abs(w) < 20 { return String(localized: "Ruhe") }
         return w > 0 ? String(localized: "lädt \(Format.power(w))") : String(localized: "entlädt \(Format.power(w))")
     }
     var alert: String? {
@@ -28,6 +31,7 @@ private extension WidgetSnapshot {
     func dayWord(_ now: Date) -> String { SnapshotDay.of(at, now: now).word }
     /// „Heute verdient“, „Gestern gekostet“ … — als ganze Wendung, damit sie sich übersetzen lässt.
     func netTitle(_ now: Date) -> String {
+        guard todayNetEur != nil else { return String(localized: "Erlös und Kosten") }
         switch (SnapshotDay.of(at, now: now), netPositive) {
         case (.today, true): return String(localized: "Heute verdient")
         case (.today, false): return String(localized: "Heute gekostet")
@@ -194,7 +198,7 @@ struct StatusWidgetContent: View {
                     Cell(icon: s.exporting ? "arrow.up.to.line" : "arrow.down.to.line", title: s.gridTitle, value: Format.power(s.gridW),
                          tint: s.exporting ? Brand.cyan : Brand.grid)
                     Cell(icon: "eurosign.circle.fill", title: s.netTitle(now),
-                         value: Format.euro(abs(s.todayNetEur ?? 0)), tint: s.netPositive ? Brand.money : Brand.red, sensitive: true)
+                         value: Format.euro(s.todayNetEur.map(abs)), tint: s.netPositive ? Brand.money : Brand.red, sensitive: true)
                 }
                 HStack {
                     if let a = s.alert {
@@ -217,8 +221,26 @@ struct StatusWidgetContent: View {
         }
     }
 
-    private func circular(_ s: WidgetSnapshot) -> some View {
-        Gauge(value: max(0, min(100, s.soc ?? 0)), in: 0...100) {
+    @ViewBuilder private func circular(_ s: WidgetSnapshot) -> some View {
+        if let soc = s.soc {
+            gauge(s, soc)
+        } else {
+            // Ohne Ladestand keine Skala: Ihre Markierung stünde sonst auf 0.
+            VStack(spacing: 0) {
+                Text(verbatim: Format.none).font(.title2.weight(.semibold))
+                if s.isDemo {
+                    Text(verbatim: "DEMO").font(.system(size: 8, weight: .heavy))
+                } else {
+                    Image(systemName: "bolt.fill").font(.caption)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(s.isDemo ? "Demo: Akku \(Format.percent(s.soc))" : "Akku \(Format.percent(s.soc))")
+        }
+    }
+
+    private func gauge(_ s: WidgetSnapshot, _ soc: Double) -> some View {
+        Gauge(value: max(0, min(100, soc)), in: 0...100) {
             // Werte der Beispielanlage: „DEMO“ statt des Blitzes — auch im kleinsten Widget sichtbar.
             if s.isDemo {
                 Text(verbatim: "DEMO").font(.system(size: 8, weight: .heavy)).minimumScaleFactor(0.6)
@@ -226,7 +248,7 @@ struct StatusWidgetContent: View {
                 Image(systemName: "bolt.fill")
             }
         } currentValueLabel: {
-            Text("\(Int((s.soc ?? 0).rounded()))")
+            Text(verbatim: String(Int(soc.rounded())))
         }
         .gaugeStyle(.accessoryCircular)
         .accessibilityLabel(s.isDemo ? "Demo: Akku \(Format.percent(s.soc))" : "Akku \(Format.percent(s.soc))")
@@ -285,7 +307,7 @@ struct MoneyWidgetContent: View {
         return VStack(alignment: .leading, spacing: 4) {
             Label(s.netTitle(now), systemImage: "eurosign.circle.fill")
                 .font(.caption.weight(.semibold)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.8)
-            Text(Format.euro(abs(s.todayNetEur ?? 0)))
+            Text(Format.euro(s.todayNetEur.map(abs)))
                 .privacySensitive()
                 .font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(Brand.text)
                 .lineLimit(1).minimumScaleFactor(0.5)
@@ -310,7 +332,7 @@ struct MoneyWidgetContent: View {
     private func rectangular(_ s: WidgetSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Label(s.isDemo ? "Demo · \(s.netTitle(now))" : s.netTitle(now), systemImage: "eurosign.circle.fill").font(.caption.weight(.bold))
-            Text(Format.euro(abs(s.todayNetEur ?? 0))).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit()
+            Text(Format.euro(s.todayNetEur.map(abs))).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit()
                 .privacySensitive()
             Text("Erlös \(Format.euro(s.todayRevenueEur)) · Kosten \(Format.euro(s.todayCostEur))").font(.caption2.monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.7)

@@ -51,6 +51,12 @@ enum Format {
         return String(localized: "\(number(c)) ct", comment: "Preis in Cent, z. B. 12,3 ct")
     }
 
+    /// Arbeitspreis mit zwei Nachkommastellen, wie in der Web-Historie.
+    static func ctPerKwh(_ c: Double?) -> String {
+        guard let c, c.isFinite else { return none }
+        return String(localized: "\(number(c, digits: 2)) ct/kWh", comment: "Arbeitspreis, z. B. 24,15 ct/kWh")
+    }
+
     /// 30 Min., 2 Std. 15 Min. — Dauer aus Stunden.
     static func hours(_ h: Double?) -> String {
         guard let h, h.isFinite else { return none }

@@ -1,0 +1,626 @@
+{
+ "source": "dvhub/services/optimizer/price-outlook.js buildPriceOutlookPayload; dvhub/public/app.js priceChartImportBandSeries",
+ "cases": [
+  {
+   "name": "dynamischer Tarif, negative Stunde und Stunde ohne Spanne",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "status": "live",
+    "reason": null,
+    "zone": "DE-LU",
+    "source": "dvhub.online",
+    "unit": "ct/kWh",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "fetchedAt": "2026-11-29T09:20:00.000Z",
+    "unavailableSince": null,
+    "lastKnownDay": null,
+    "modelVersion": null,
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "hours": [
+     {
+      "ts": 1795993200000,
+      "p50": 8,
+      "p10": 6,
+      "p90": 10.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1795996800000,
+      "p50": -1.2,
+      "p10": -4,
+      "p90": 0.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 7,
+      "p10": null,
+      "p90": null,
+      "leadDays": 1
+     }
+    ],
+    "importSlots": [
+     {
+      "ts": 1795993200000,
+      "p50": 27.37,
+      "p10": 24.99,
+      "p90": 30.35
+     },
+     {
+      "ts": 1795994100000,
+      "p50": 27.37,
+      "p10": 24.99,
+      "p90": 30.35
+     },
+     {
+      "ts": 1795995000000,
+      "p50": 27.37,
+      "p10": 24.99,
+      "p90": 30.35
+     },
+     {
+      "ts": 1795995900000,
+      "p50": 27.37,
+      "p10": 24.99,
+      "p90": 30.35
+     },
+     {
+      "ts": 1795996800000,
+      "p50": 16.42,
+      "p10": 13.09,
+      "p90": 18.45
+     },
+     {
+      "ts": 1795997700000,
+      "p50": 16.42,
+      "p10": 13.09,
+      "p90": 18.45
+     },
+     {
+      "ts": 1795998600000,
+      "p50": 16.42,
+      "p10": 13.09,
+      "p90": 18.45
+     },
+     {
+      "ts": 1795999500000,
+      "p50": 16.42,
+      "p10": 13.09,
+      "p90": 18.45
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 26.18,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": 26.18,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": 26.18,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": 26.18,
+      "p10": null,
+      "p90": null
+     }
+    ],
+    "eosTail": null
+   },
+   "expected": {
+    "status": "live",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "slots": [
+     {
+      "ts": 1795993200000,
+      "p50": 27.37,
+      "bandLow": 24.99,
+      "bandHigh": 30.35
+     },
+     {
+      "ts": 1795994100000,
+      "p50": 27.37,
+      "bandLow": 24.99,
+      "bandHigh": 30.35
+     },
+     {
+      "ts": 1795995000000,
+      "p50": 27.37,
+      "bandLow": 24.99,
+      "bandHigh": 30.35
+     },
+     {
+      "ts": 1795995900000,
+      "p50": 27.37,
+      "bandLow": 24.99,
+      "bandHigh": 30.35
+     },
+     {
+      "ts": 1795996800000,
+      "p50": 16.42,
+      "bandLow": 13.09,
+      "bandHigh": 18.45
+     },
+     {
+      "ts": 1795997700000,
+      "p50": 16.42,
+      "bandLow": 13.09,
+      "bandHigh": 18.45
+     },
+     {
+      "ts": 1795998600000,
+      "p50": 16.42,
+      "bandLow": 13.09,
+      "bandHigh": 18.45
+     },
+     {
+      "ts": 1795999500000,
+      "p50": 16.42,
+      "bandLow": 13.09,
+      "bandHigh": 18.45
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 26.18,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": 26.18,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": 26.18,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": 26.18,
+      "bandLow": null,
+      "bandHigh": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "Festpreis: Spanne fällt zusammen und wird nicht gezeichnet",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "status": "live",
+    "reason": null,
+    "zone": "DE-LU",
+    "source": "dvhub.online",
+    "unit": "ct/kWh",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "fetchedAt": "2026-11-29T09:20:00.000Z",
+    "unavailableSince": null,
+    "lastKnownDay": null,
+    "modelVersion": null,
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "hours": [
+     {
+      "ts": 1795993200000,
+      "p50": 8,
+      "p10": 6,
+      "p90": 10.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1795996800000,
+      "p50": -1.2,
+      "p10": -4,
+      "p90": 0.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 7,
+      "p10": null,
+      "p90": null,
+      "leadDays": 1
+     }
+    ],
+    "importSlots": [
+     {
+      "ts": 1795993200000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795994100000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795995000000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795995900000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795996800000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795997700000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795998600000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1795999500000,
+      "p50": 26.9,
+      "p10": 26.9,
+      "p90": 26.9
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 26.9,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": 26.9,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": 26.9,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": 26.9,
+      "p10": null,
+      "p90": null
+     }
+    ],
+    "eosTail": null
+   },
+   "expected": {
+    "status": "live",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "slots": [
+     {
+      "ts": 1795993200000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795994100000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795995000000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795995900000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795996800000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795997700000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795998600000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795999500000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": 26.9,
+      "bandLow": null,
+      "bandHigh": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "kein Bezugspreis auflösbar: null, nie der Börsenpreis",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "status": "live",
+    "reason": null,
+    "zone": "DE-LU",
+    "source": "dvhub.online",
+    "unit": "ct/kWh",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "fetchedAt": "2026-11-29T09:20:00.000Z",
+    "unavailableSince": null,
+    "lastKnownDay": null,
+    "modelVersion": null,
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "hours": [
+     {
+      "ts": 1795993200000,
+      "p50": 8,
+      "p10": 6,
+      "p90": 10.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1795996800000,
+      "p50": -1.2,
+      "p10": -4,
+      "p90": 0.5,
+      "leadDays": 1
+     },
+     {
+      "ts": 1796000400000,
+      "p50": 7,
+      "p10": null,
+      "p90": null,
+      "leadDays": 1
+     }
+    ],
+    "importSlots": [
+     {
+      "ts": 1795993200000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795994100000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795995000000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795995900000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795996800000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795997700000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795998600000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1795999500000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796000400000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": null,
+      "p10": null,
+      "p90": null
+     }
+    ],
+    "eosTail": null
+   },
+   "expected": {
+    "status": "live",
+    "issuedAt": "2026-11-29T09:15:00.000Z",
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "slots": [
+     {
+      "ts": 1795993200000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795994100000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795995000000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795995900000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795996800000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795997700000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795998600000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1795999500000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796000400000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796001300000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796002200000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     },
+     {
+      "ts": 1796003100000,
+      "p50": null,
+      "bandLow": null,
+      "bandHigh": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "Prognose nicht verfügbar",
+   "http": 200,
+   "input": {
+    "ok": true,
+    "status": "unavailable",
+    "reason": "fetch_failed",
+    "zone": "DE-LU",
+    "source": "dvhub.online",
+    "unit": "ct/kWh",
+    "issuedAt": null,
+    "fetchedAt": null,
+    "unavailableSince": "2026-11-29T06:00:00.000Z",
+    "lastKnownDay": null,
+    "modelVersion": null,
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "hours": [],
+    "importSlots": [],
+    "eosTail": null
+   },
+   "expected": {
+    "status": "unavailable",
+    "issuedAt": null,
+    "realUntil": "2026-11-29T23:00:00.000Z",
+    "slots": []
+   }
+  },
+  {
+   "name": "ältere DVhub-Version ohne Freigabe (403): keine Bezugspreis-Prognose, keine Fehlermeldung",
+   "http": 403,
+   "input": {
+    "ok": false,
+    "error": "forbidden"
+   },
+   "expected": null
+  }
+ ]
+}
