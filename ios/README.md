@@ -16,6 +16,7 @@ Ohne eigene Anlage zeigt die **Demo** alles an einer Beispielanlage (siehe unten
 | `DVhubLink/` | Swift-Paket: Kryptografie, QR-Code, Kopplung, Verbindung, Schlüsselbund; `Demo/` = die Beispielanlage |
 | `DVhubApp/` | Die App und die Widget-Erweiterung `DVhubWidgets` (Xcode-Projekt aus `project.yml` per XcodeGen); `Shared/` gehört beiden |
 | `tools/` | String-Kataloge abgleichen und prüfen |
+| `docs/ANSICHTEN.md`, `docs/testdaten/` | Gemeinsame Vorlage und Testdaten für iOS und Android (erzeugt mit `tools/ansichten-testdaten.mjs`) |
 | `interop/harness.mjs` | Echte DVhub-Gegenstelle (Relay + Box-Agent mit Beispielwerten) für Tests |
 
 ## Bauen
@@ -93,7 +94,7 @@ eine eigene Anlage in der Anlagenliste – eine Beispielanlage mit Victron, 20 k
 und dynamischem Tarif. Jeder Bereich der App zeigt Inhalt, und alles lässt sich bedienen: Not-Halt, Zeitplan-Regeln,
 Grundwerte, Börsenautomatik, E-Auto-Planung, Wochenplan, „Sofort laden“. Dabei ändert sich nur der Zustand der Demo.
 
-**Nie verwechselbar.** Solange die Demo gewählt ist, trägt jede Seite oben das Band „DEMO · Beispielanlage · nichts
+**Nie verwechselbar.** Solange die Demo gewählt ist, trägt jede Seite (außer dem Koppeln) oben das Band „DEMO · Beispielanlage · nichts
 wird geschaltet“ (es bleibt beim Rollen stehen), die Verbindungsanzeige sagt „Demo läuft – im Gerät, ohne Netz“, die
 Anlage heißt „Demo-Anlage“ und steht in der Anlagenliste unter „Demo“ mit der Marke DEMO. Widgets schreiben „Demo“
 statt „Stand“, Kurzbefehle antworten mit „Demo-Anlage: …“. **Beenden** geht jederzeit: über das Band, unter „Mehr“
@@ -117,6 +118,7 @@ Beispielmeldungen haben ein eigenes Lesezeichen; das der echten Nachrichten blei
 | `OnlineSource` (`Online/OnlineService.swift`) – Preise, Prognose, Nachrichten | `LiveOnline` (dvhub.online) | `DemoOnline` → `DemoMarket` |
 
 Die Beispielanlage liegt im Paket (`DVhubLink/Sources/DVhubLink/Demo/`), damit `swift test` sie prüft:
+Was jede Ansicht braucht, steht in [`docs/ANSICHTEN.md`](docs/ANSICHTEN.md) (auch für Android).
 `DemoWorld` (Sonne, Wetter, Verbrauch und Börsenpreise als reine Funktionen der Zeit), `DemoPlant` (Lauf eines Tages
 in Viertelstunden samt den Vorgaben, die ein Optimierer fände; dazu der bediente Zustand) und `DemoPlant+API`
 (Antworten auf dieselben Pfade und in derselben Form wie die Box – Vorbild `interop/harness.mjs`). Derselbe Zeitpunkt
@@ -140,12 +142,14 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   nach dem Vorbild von `dvhub/public/dvhub-powerflow.js`: Leuchtpunkte mit
   Schweif in der Farbe ihrer Quelle; Richtung, Dichte und Tempo folgen der
   Leistung; mit „Bewegung reduzieren“ stehen Pfeile. Die Karten darunter zeigen,
-  was **heute** zusammenkam – erzeugt, verbraucht, Akku geladen/entladen,
-  eingespeist/bezogen, je mit Spitze und Tagesverlauf (aus den 5-Minuten-Werten
-  der Box, `DayEnergy` im Paket) – also keine zweite Anzeige der Momentanwerte.
-  Dazu Erlös und Kosten, die Preis-Karte (Tagesverlauf und Ausblick; was gerade
-  gilt, steht klein), Zustand und Meldungen. Jede Karte und jeder Knoten öffnet
-  Detailwerte. Ist die Anlage nicht erreichbar, zeigt die App den letzten Stand
+  was **heute** zusammenkam – erzeugt, verbraucht, Netzbezug, eingespeist und
+  Akku geladen/entladen, mit Spitze und Tagesverlauf – also keine zweite Anzeige
+  der Momentanwerte. Netzbezug und Einspeisung sind Zählerwerte der Box
+  (`costs`), nie gegeneinander verrechnet. Ohne Zählerwert steht „–“, und der
+  Verlauf erscheint nur, wenn er zum Zählerwert passt. Dazu Erlös und Kosten,
+  **Preise und Energie** in einem Diagramm (derselbe Baustein wie im Markt),
+  der **EOS-Plan (Leistung)**, Zustand und Meldungen. Karten und Knoten öffnen
+  Detailwerte, bei den beiden Diagrammen tut das die Kopfzeile. Ist die Anlage nicht erreichbar, zeigt die App den letzten Stand
   aus dem Briefkasten mit Uhrzeit.
 - **Markt:** die nächsten Tage als Karten (Datum,
   Tagesmittel, Spanne, Ampel und die Lage des Tagesmittels zwischen den
@@ -158,18 +162,27 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   einem normalen Tag nahe einer Schwelle glimmt in der Ampel das Nachbarlicht
   mit. Die Lage ist eine Darstellung, keine zweite Einstufung. Darunter zwei
   getrennte Diagramme:
-  **Einspeisung und Bezug** von heute bzw. morgen in einem Bild – Balken: was
-  die Einspeisung bringt (Börsenpreis je Viertelstunde, so rechnet DVhub die
-  Erlöse, ohne Marktprämie); Linie: was der Bezug kostet (eigener Tarif brutto
-  aus der Box, `/api/status` → `userEnergyPricing.slots`); der Abstand ist die
-  Spanne, mit Mittelwerten, kleinster und größter Spanne. Was gerade gilt,
-  steht klein darüber. Ohne gekoppelte Anlage oder ohne Tarif in DVhub bleiben
-  die Balken, mit Hinweis. Dazu die Preisprognose der Folgetage
-  mit Band. Quelle: `dvhub.online` (`/api/prices`, `/v1/residual-load/outlook`).
+  **Einspeisung und Bezug** von heute bzw. morgen in einem Bild
+  (`Design/PriceEnergyChart.swift`): der Börsenpreis als durchgezogene Linie
+  (so rechnet DVhub die Erlöse, ohne Marktprämie), der eigene Bezugspreis
+  brutto als gestrichelte Linie (`/api/status` → `userEnergyPricing.slots`)
+  und dahinter die Energie des Tages als Balken (oben, woher der Strom kam,
+  unten, wohin er ging). Links steht ct/kWh, rechts kW, mit gemeinsamer
+  Nulllinie und gemeinsamem Raster (`DualAxis` im Paket). Antippen oder Halten
+  und Ziehen zeigt Preise, kW und kWh. Dazu Mittelwerte, kleinste und größte
+  Spanne; was gerade gilt, steht klein darüber. Energie gibt es nur für heute.
+  Ohne Anlage oder Tarif entfällt die jeweilige Reihe, mit Hinweis.
+  Getrennt davon die Preisprognose der Folgetage mit Band, dazu die
+  **Bezugspreis-Prognose** mit Spanne und Stand, wenn die Box sie liefert
+  (`/api/price/outlook`; ältere Versionen antworten mit 403, dann fehlt sie
+  ohne Fehlermeldung). Börse: `dvhub.online` (`/api/prices`,
+  `/v1/residual-load/outlook`).
   Methodik, Bilanz und Vergleichsverfahren zeigt die App bewusst nicht.
 - **Historie:** Tag, Woche, Monat, Jahr aus `/api/history/summary?lean=1`
   (Energie, Erlöse, Kosten, Autarkie, Kennzahlen); Zeile antippen öffnet den
-  Tag bzw. Monat. Woche/Monat/Jahr brauchen in DVhub Pro.
+  Tag bzw. Monat. Woche, Monat und Jahr zeigen den **Arbeitspreis**:
+  Durchschnitt je kWh, Lastverschiebung, Vergleich mit einem Festpreis (auch
+  „mehr bezahlt“), geschätzter Anteil, Grundgebühr und Marktprämie getrennt. Woche/Monat/Jahr brauchen in DVhub Pro.
 - **Nachrichten:** Energie-Meldungen von `dvhub.online/api/news`, Filter nach
   Quelle. Antippen zeigt Bild und Auszug (schmal als Blatt, breit als Seite
   neben der Seitenleiste, Lesespalte höchstens 620 pt); „Ganzen Artikel lesen“
@@ -182,7 +195,9 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
     Ladestrom), jede Regel – auch die vom Optimierer – einzeln aus- und
     einschalten, Grundwerte, Börsenautomatik (an/aus, Suchfenster, Reserve,
     Entladeleistung) und „Neu planen“.
-  - **E-Auto:** Zustand, nächste Abfahrt, was EOS bis dahin lädt.
+  - **E-Auto:** Zustand, nächste Abfahrt und der **Ladeplan von EOS**: wann
+    das Auto mit welcher Leistung lädt, Ladestand, Ziel und Abfahrt. Vor der
+    Ankunft zeigt er keine Ladezeit.
     **Sofort laden** und **Laden stoppen** mit Leistung (in den Grenzen der
     Wallbox) und Dauer (bis zum Abstecken oder 30 min … 8 h), jederzeit zu
     beenden – je mit Rückfrage und Bestätigung am Gerät. Planung: „Auto bei
@@ -473,13 +488,18 @@ Detailansicht, `-DVHUB_HISTORY week|month|year` und `-DVHUB_MARKET_DAY <n>`
 wählen Zeitraum bzw. Tag, `-DVHUB_DUO closed|closed-landscape|open` zeigt die
 Flächen des iPhone Duo, `-navPlacement side|bottom` erzwingt die Leistenlage.
 `-DVHUB_DEMO on|off` startet bzw. beendet die Demo, `-DVHUB_DEMO_SHIFT <Stunden>` verstellt
-ihre Uhr (nachts den Mittag der Beispielanlage fotografieren).
+ihre Uhr (nachts den Mittag der Beispielanlage fotografieren),
+`-DVHUB_DEMO_EMPTY YES` lässt sie antworten wie eine Anlage ohne Werte.
 
 Ohne Gegenstelle laufen die Tests der Demo: `DVhubAppTests/DemoModeTests` (im Prozess der App: Demo als eigener
 Eintrag, Bedienen ohne Bestätigung am Gerät, kein Weg zu einer gekoppelten Anlage, Quellenwechsel von Markt und
 Nachrichten) und `DVhubAppUITests/DemoTests` (Demo starten, jeder Bereich zeigt Inhalt, Regel anlegen, Sofort laden,
 Not-Halt, Neustart, Demo beenden; „Auto bei EOS mitplanen“ gilt ohne „Speichern“ und steht nach einem Neustart noch so da). Im Paket prüfen `DemoPlantTests`, `DemoMarketTests` und `DemoConnectionTests`
 die Beispielanlage selbst – auch, dass sie kein Netz anfasst.
+
+`OverlayTests` prüft an der Demo, hell und dunkel: Netzkacheln, das Diagramm aus Preis und Energie (Antippen ändert
+die Werte), EOS-Plan, Prognosekarte, Ladeplan und Arbeitspreis. Mit `TEST_RUNNER_DVHUB_SHOTS=<Ordner>` legt es
+Bildschirmfotos ab.
 
 `ControlPagesTests` prüft die Bedien-Seiten in der Pose, in der der Simulator steht: Leitstand (Anordnung wie
 im Web-Leitstand, Momentanwerte nur im Energiefluss), Markt (Einspeisung und Bezug in einem Diagramm, aktueller
