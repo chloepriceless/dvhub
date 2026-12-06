@@ -286,7 +286,7 @@ export function createBatteryActuatorHost({
       const file = statePathFor(n);
       let v;
       try { v = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; } catch { v = null; }
-      // owns: battery-core/battery-loop, owned: Regler (battery-actuators.js)
+      // owns: battery-core (beide Treiberverträge), owned: Regler (battery-actuators.js)
       if (!v || typeof v !== 'object' || (v.owns !== true && v.owned !== true && !v.pendingRestore)) continue;
       if (cfg?.manufacturer === n && (!v.endpointKey || v.endpointKey === key)) { instance(n); continue; }
       if (orphanLogged.has(n)) continue;

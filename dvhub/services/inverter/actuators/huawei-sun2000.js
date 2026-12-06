@@ -31,7 +31,8 @@
 //     oder Arbeitsmodus diesen Wert nutzt — unbelegt, darum nicht geschrieben.
 
 import { registerBatteryActuator } from '../battery-actuators.js';
-import { createBatteryLoopActuator, detectWordOrder, decode32, encode32 } from './battery-loop.js';
+import { createBatteryActuator } from './battery-core.js';
+import { detectWordOrder, decode32, encode32 } from './battery-words.js';
 
 export const HUAWEI_REG = Object.freeze({
   MAX_CHARGING_POWER: 47075,
@@ -199,7 +200,7 @@ export const huaweiSun2000Driver = Object.freeze({
 });
 
 export function createHuaweiSun2000Actuator(deps) {
-  return createBatteryLoopActuator({ driver: huaweiSun2000Driver, deps });
+  return createBatteryActuator({ name: huaweiSun2000Driver.name, deps, driver: huaweiSun2000Driver });
 }
 
 registerBatteryActuator('huawei-sun2000', createHuaweiSun2000Actuator);

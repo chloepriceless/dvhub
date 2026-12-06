@@ -33,7 +33,7 @@
 
 import { registerBatteryActuator } from '../battery-actuators.js';
 import { decodeSunspecFloat32, encodeSunspecFloat32 } from '../sunspec.js';
-import { createBatteryLoopActuator } from './battery-loop.js';
+import { createBatteryActuator } from './battery-core.js';
 
 export const KOSTAL_REG = Object.freeze({
   BYTE_ORDER: 0x05,
@@ -103,7 +103,7 @@ async function writeSetpoint(ctx, watts) {
 }
 
 export function createKostalPlenticoreActuator(deps) {
-  return createBatteryLoopActuator({ driver: kostalPlenticoreDriver, deps });
+  return createBatteryActuator({ name: kostalPlenticoreDriver.name, deps, driver: kostalPlenticoreDriver });
 }
 
 registerBatteryActuator('kostal-plenticore', createKostalPlenticoreActuator);

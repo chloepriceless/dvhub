@@ -1,4 +1,6 @@
-// services/inverter/actuators/battery-core.js — gemeinsamer Kern der Akku-Aktuatoren Deye HP3, SolaX G4, Growatt SPH.
+// services/inverter/actuators/battery-core.js — der eine Kern aller Akku-Aktuatoren mit eigenem Regler: Deye HP3/LV,
+// SolaX G4, Growatt SPH (Treibervertrag A) und Huawei SUN2000, SolarEdge StorEdge, KOSTAL PLENTICORE (Treibervertrag P,
+// „prepare/apply“, bis 06.12.2026 ein eigener Kern in battery-loop.js).
 //
 // Der Kern bildet DVhubs Netz-Sollwert (gridSetpointW, + = Bezug) nach wie der Sungrow-EMS (sungrow.js): aus Netz-,
 // Akku-, PV- und Lastmessung wird je Takt die Akku-Leistung bestimmt (derselbe Regler `decideEmsCommand`), der
@@ -7,30 +9,69 @@
 //
 // Grundsätze (gelten für jeden Treiber):
 //   • Jeder Write geht über deps.submit (Schreibtor am Gerät `battery-<name>`, battery-actuator-host.js). Ohne submit
-//     schreibt der Kern nichts.
-//   • Besitz: DVhub übernimmt nur ein Gerät, an dem keine fremde Fernsteuerung aktiv ist (driver.probe). Der Besitz
-//     gilt ab dem ersten Write (wie sungrow.js: geht die Bestätigung verloren, kann der Befehl trotzdem wirken).
+//     schreibt der Kern nichts. Es gibt genau einen Weg dorthin (sendWrite), für beide Treiberverträge.
+//   • Besitz: DVhub übernimmt nur ein Gerät, an dem keine fremde Fernsteuerung aktiv ist (driver.probe bzw. prepare).
+//     Der Besitz gilt ab dem ersten Write (wie sungrow.js: geht die Bestätigung verloren, kann der Befehl trotzdem
+//     wirken) und steht vor diesem Write in deps.store — ist er nicht speicherbar, übernimmt DVhub nicht.
 //   • Freigabe (release) = zurück in den Eigenverbrauch des Geräts: der Treiber schreibt seine Grundzustands-Literale
 //     und stellt gesicherte Kundenwerte zurück (H-8: nur, was DVhub selbst geändert hat).
-//   • Nach jedem Write liest der Treiber zurück (driver.verify). Weicht das Gerät ab, gilt der Write nicht.
-//   • Not-Halt: kein Befehl, kein Lebenszeichen. release('emergency_stop') schreibt genau einmal die Literale
-//     Richtung Grundzustand (action haltNeutralize); gesicherte Kundenwerte folgen nach dem Not-Halt (autoRestore).
+//   • Nach jedem Write liest der Treiber zurück (driver.verify bzw. Rücklesen jedes Writes). Weicht das Gerät ab, gilt
+//     der Write nicht.
+//   • Not-Halt: kein Befehl, kein Lebenszeichen. Die Freigabe im Not-Halt schreibt genau einmal Richtung Grundzustand
+//     (action haltNeutralize); danach nichts mehr.
 //   • Ein Sollwert, der nicht mehr aufgefrischt wird (targetMaxAgeMs), fällt in den Eigenverbrauch zurück.
+//
+// Ein Regelschritt (step) läuft für beide Verträge gleich: Sollwert prüfen (fehlt/abgelaufen/Entlade-Boden → Freigabe),
+// planen (Messwerte, Grenzen, Entscheidung; „selbst regeln“ → Freigabe bzw. nichts), eintreten (ohne Besitz), im Besitz
+// nachsehen und den Befehl schreiben, Fehler einordnen. Was die Verträge dabei unterscheidet, steht in den Funktionen
+// planA/enterA/commandA/failA bzw. planP/enterP/recheckP/commandP/failP und releaseA/releaseP.
+//
+// Treibervertrag A (Deye, SolaX, Growatt):
+//   readInfo/probe/enter/update/keepalive/exit/exitOwn/verify/restore/cleanup, optional decide/changeDue/noteAttempt/
+//   persistCommand/verifyNeedsCommand/updateRefreshesWatchdog/keepaliveEveryMs/defaults (Optionen im Profil unter
+//   controlWrite.gridSetpointW.batteryActuator). io.read(fc, address, count), io.write(point, { fc, address, words,
+//   kind, action, readback }).
+//
+// Treibervertrag P (Huawei, SolarEdge, Kostal; Optionen im Profil unter controlWrite.gridSetpointW.batteryLoop):
+//   name, defaults, selfNative (true: Befehl „selbst regeln“ ohne Konfig-Write möglich, Band nutzbar),
+//   async prepare(ctx) → { ok } | { ok:false, blocked:true, error }   Vorbedingungen lesen, Steuerzustand herstellen
+//   async apply(cmd, ctx, { prev, renew })  Befehl schreiben (nur Geändertes; renew = Herzschlag/Zeitfenster fällig)
+//   async release(ctx, { reason, halt })    zurück in den Eigenverbrauch, eigene Konfig-Writes zurück (halt = Not-Halt)
+//   async inspect(ctx, { cmd }) → 'ours' | 'neutral' | 'foreign'   optional: steht das Gerät noch in DVhubs Betrieb?
+//                                           vor jeder Freigabe und im Besitz alle deviceRecheckMs gelesen
+//   async cleanup(ctx, { state })           optional: nicht (mehr) DVhubs Betrieb — nur von DVhub gesetzte Hilfsregister
+//                                           zurück, nie den Akku-Betrieb
+//   async limits(ctx) → { maxChargeW, maxDischargeW }   optional; sonst Profilpunkte deviceMax*
+//   Befehle (cmd.kind): self (Gerät regelt selbst) · idle (Akku steht) · charge (powerW, gridCharge) · discharge
+//   (powerW, toGrid). ctx = { cfg, opts, name, now, read(address, count, fc), write({ point, address, words, value,
+//   verify?, keepalive?, fc? }), saved, persist, claim, intend(key), configWritesLeft(budget), countConfigWrite, log }.
+//   Jeder Write wird zurückgelesen; während der Freigabe tragen Writes `restore: true` (Torklasse autoRestore bzw. im
+//   Not-Halt haltNeutralize). ctx.intend setzt einen Merker VOR dem Write und speichert ihn (sonst kein Write),
+//   ctx.countConfigWrite zählt Konfig-Writes (Flash) je Tag — beides übersteht einen Neustart.
 //
 // deps (Vertrag aus services/inverter/battery-actuators.js, Host battery-actuator-host.js):
 //   getCfg, read(fc, address, count, unitId?), write(...) (unbenutzt: jeder Write geht über submit),
 //   submit({ point, value, source, fn, args, keepalive?, restore? }), pushLog(event, data, level?), now()
 //   optional: telemetry(opts) → { gridImportW, batteryW (+ = Laden), pvW, loadW, socPct } aus den Messwerten des
 //             Pollers (ohne: der Kern liest die Profil-Punkte selbst), isHalted() → Not-Halt aktiv,
-//             store { load(), save(obj) } (Besitz und Sicherung über Neustarts), feedInBlocked(), chargeBlocked(),
-//             monoNow().
+//             store { load(), save(obj) } (Besitz und Sicherung über Neustarts; ohne store: statePath, eine Datei),
+//             feedInBlocked(), chargeBlocked(), monoNow().
 // submit bekommt den Schreibaufruf in der Form der Legacy-Modbus-Senke (services/gate/legacy.js):
 //   fn 'mbWriteSingle' (FC 06) bzw. 'mbWriteMultiple' (FC 16), args [{ host, port, unitId, timeoutMs, address, value|values }].
 //   keepalive: true markiert ein Lebenszeichen, restore: true die Rückstellung gesicherter Kundenwerte (Tor-Klasse).
+//
+// Gespeicherter Stand (deps.store, beim Host <DATA_DIR>/battery_actuator_<name>.json): Vertrag A { actuator, owns,
+// saved, pendingRestore, cmd, lastKnownCmd, endpointKey, at }, Vertrag P { actuator, owns, saved, budget, at } — beide
+// Formate unverändert seit den getrennten Kernen, damit DVhub nach einem Update seinen Besitz nicht vergisst.
+
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { s16 } from '../../../server-utils.js';
 import { pickMonoNow } from '../../mono-clock.js';
-import { readPointValue } from '../point-read.js';
+import { notHaltActive } from '../../emergency-stop/policy.js';
+import { readPointValue, awaitsSunspec } from '../point-read.js';
+import { evaluateIdentify, identifyQuantity } from '../register-identify.js';
 import { decideEmsCommand } from '../sungrow.js';
 
 export const BATTERY_TARGETS = Object.freeze(['gridSetpointW', 'chargeCurrentA', 'minSocPct', 'maxDischargeW']);
@@ -73,6 +114,41 @@ export function resolveActuatorOptions(cfg, driverDefaults = {}) {
   return out;
 }
 
+// Grundwerte des Reglers für Treibervertrag P; die Treiber überschreiben, was ihr Gerät verlangt, das Profil
+// (controlWrite.gridSetpointW.batteryLoop) überschreibt beides.
+export const LOOP_DEFAULTS = Object.freeze({
+  bandW: 300, // |Sollwert| bis hier: Gerät regelt selbst (nur Treiber mit selfNative)
+  gain: 0.7, // Dämpfung je Schritt wie Sungrow
+  minPowerW: 50,
+  stepW: 100, // Leistung erst ab dieser Änderung neu schreiben
+  regulateEveryMs: 10000,
+  renewEveryMs: 30000, // Herzschlag/Zeitfenster des Herstellers erneuern
+  targetMaxAgeMs: 120000, // ohne Auffrischung des Sollwerts zurück an das Gerät
+  limitsEveryMs: 300000, // Lade-/Entladegrenzen des Geräts neu lesen
+  identifyEveryMs: 600000, // Gerätekennung vor dem Eintritt und danach so oft
+  deviceRecheckMs: 60000, // im Besitz so oft prüfen, ob das Gerät noch in DVhubs Betrieb steht
+  maxPowerW: null, // zusätzliche Obergrenze (W)
+});
+
+const LOOP_NUM_KEYS = Object.keys(LOOP_DEFAULTS);
+
+/** Wirksame Regler-Einstellungen (Vertrag P): Grundwerte ← Treiber ← Profil (nur endliche Zahlen ≥ 0). */
+export function resolveLoopOptions(conf, driverDefaults = {}) {
+  const out = { ...LOOP_DEFAULTS, ...driverDefaults };
+  const o = conf?.batteryLoop && typeof conf.batteryLoop === 'object' ? conf.batteryLoop : {};
+  for (const k of Object.keys(o)) {
+    if (k.startsWith('_')) continue;
+    const v = Number(o[k]);
+    if (LOOP_NUM_KEYS.includes(k) || Object.hasOwn(driverDefaults, k)) {
+      if (o[k] === null) out[k] = null;
+      else if (Number.isFinite(v) && v >= 0) out[k] = v;
+    }
+  }
+  out.gain = Math.min(1, Math.max(0.1, Number(out.gain) || LOOP_DEFAULTS.gain));
+  out.regulateEveryMs = Math.max(1000, Number(out.regulateEveryMs) || LOOP_DEFAULTS.regulateEveryMs);
+  return out;
+}
+
 /** Endpunkt des Wechselrichters aus der wirksamen Config (wie schedule-eval/sungrow.js). */
 export function endpointOf(cfg) {
   const v = cfg?.victron || {};
@@ -81,6 +157,13 @@ export function endpointOf(cfg) {
 
 const fin = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 
+function codedError(code, message, extra = {}) {
+  const e = new Error(message || code);
+  e.code = code;
+  Object.assign(e, extra);
+  return e;
+}
+
 /** Blockiert-Fehler (Not-Halt, Tor, Lese-Modus): nichts gesendet. */
 export function isBlockedError(e) {
   const c = e?.code;
@@ -88,27 +171,53 @@ export function isBlockedError(e) {
     || /Lese-Modus|blocked_nothalt|blocked_gate/.test(String(e?.message || ''));
 }
 
+/** Treibervertrag P (prepare/apply/release)? Sonst Vertrag A (probe/enter/update/exit/verify). */
+export function isPrepareApplyDriver(driver) {
+  return typeof driver?.prepare === 'function' && typeof driver?.apply === 'function' && typeof driver?.release === 'function';
+}
+
+/** Gespeicherter Stand in einer Datei (deps.statePath, ohne Host-Store): atomar über eine .tmp-Datei. */
+function fileStore(statePath) {
+  return {
+    load: () => JSON.parse(fs.readFileSync(statePath, 'utf8')),
+    save: (data) => {
+      fs.mkdirSync(path.dirname(statePath), { recursive: true });
+      const tmp = `${statePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(data));
+      fs.renameSync(tmp, statePath);
+    },
+  };
+}
+
 /**
- * Baut einen Akku-Aktuator aus Kern + Hersteller-Treiber.
- * @param {{ name: string, deps: object, driver: object }} p
+ * Baut einen Akku-Aktuator aus Kern + Hersteller-Treiber (Vertrag A oder P, siehe Kopf).
+ * @param {{ name?: string, deps: object, driver: object }} p  name: emulate-Name (Vertrag P: driver.name)
  */
-export function createBatteryActuator({ name, deps = {}, driver }) {
+export function createBatteryActuator({ name: givenName, deps = {}, driver }) {
+  const pa = isPrepareApplyDriver(driver);
+  const name = givenName ?? driver?.name;
+  if (pa && (typeof deps?.getCfg !== 'function' || typeof deps.read !== 'function' || typeof deps.submit !== 'function')) {
+    throw new Error(`${driver?.name}: deps getCfg/read/submit fehlen`);
+  }
   const getCfg = typeof deps.getCfg === 'function' ? deps.getCfg : () => ({});
   const pushLog = typeof deps.pushLog === 'function' ? deps.pushLog : () => {};
   const now = typeof deps.now === 'function' ? deps.now : Date.now;
-  const monoNow = pickMonoNow(deps.monoNow, deps.now);
-  const halted = () => { try { return deps.isHalted?.() === true; } catch { return true; } };
+  // Abstände monoton (Systemzeit-Sprung verkürzt/verlängert nichts); Wanduhr nur für Tageszähler und Status.
+  const monoNow = pa ? (typeof deps.monoNow === 'function' ? deps.monoNow : now) : pickMonoNow(deps.monoNow, deps.now);
+  const halted = pa
+    ? () => (typeof deps.isHalted === 'function' ? deps.isHalted() === true : notHaltActive() === true)
+    : () => { try { return deps.isHalted?.() === true; } catch { return true; } };
 
   const st = {
     owns: false,
-    target: null,          // { setpointW, source, at, monoAt, noGridCharge, releaseForFloor, dischargeLoadOnly, noCharge }
+    target: null,          // { setpointW, source, at, monoAt, noGridCharge, releaseForFloor, dischargeLoadOnly, noCharge, opts? }
     caps: { maxDischargeW: null, minSocPct: null },
     cmd: null,             // zuletzt bestätigter Befehl des Treibers
     lastKnownCmd: null,    // letzter bestätigter Befehl, bleibt während eines unbestätigten Wechsels (persistCommand)
     cmdMonoAt: null,
     info: null,            // Ergebnis von driver.probe (Kennung, Nennleistung)
-    saved: null,           // gesicherte Kundenwerte (Treiber-Format)
-    pendingRestore: null,  // nach Not-Halt-Freigabe noch zurückzustellende Kundenwerte
+    saved: pa ? {} : null, // gesicherte Kundenwerte (Treiber-Format; Vertrag P: Objekt, vom Treiber über ctx.saved gefüllt)
+    pendingRestore: null,  // nach Not-Halt-Freigabe noch zurückzustellende Kundenwerte (Vertrag A)
     lastStepMono: null,
     lastVerifyMono: null,
     lastKeepaliveMono: null,
@@ -119,52 +228,124 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     error: null,
     lastDecision: null,
     writes: { day: null, counts: {} },
+    writeCount: 0,         // Writes und Rücklesungen insgesamt (Status Vertrag P)
+    readbacks: 0,
     seq: 0,
+    // Vertrag P:
+    budget: { day: null, n: 0 }, // Konfig-Writes je Tag (Treiber zählt über ctx.countConfigWrite)
+    lastRegulateAt: -Infinity,   // monoton
+    lastRenewAt: -Infinity,
+    limits: null,
+    limitsAt: -Infinity,
+    identified: null,
+    identifiedAt: -Infinity,
+    checkedAt: -Infinity,        // letzte Prüfung „noch DVhubs Betrieb?“ im Besitz (monoton)
+    haltDone: false,
+    blockedReason: null,
+    telemetry: null,
+    updatedAt: null,
   };
 
+  // --- Protokoll ---------------------------------------------------------------------------------------------------
+  // Vertrag A meldet `battery_actuator_<Ereignis>` mit { actuator }, Vertrag P `battery_<name>_<Ereignis>` (Bestandsnamen).
+  const logPrefix = `battery_${String(name).replace(/-/g, '_')}`;
+  const noteP = (event, data, level) => pushLog(`${logPrefix}_${event}`, data, level);
+
   // --- Besitz und Sicherung über Neustarts (deps.store des Hosts: <DATA_DIR>/battery_actuator_<name>.json) ----------
-  const store = deps.store && typeof deps.store.load === 'function' && typeof deps.store.save === 'function' ? deps.store : null;
+  const statePath = deps.statePath || null;
+  const store = deps.store && typeof deps.store.load === 'function' && typeof deps.store.save === 'function'
+    ? deps.store : (statePath ? fileStore(statePath) : null);
   if (store) {
     try {
       const m = store.load();
       if (m && m.actuator === name) {
         st.owns = m.owns === true;
-        // Letzter Befehl: nach einem Neustart weiß der Treiber so, welchen Betrieb DVhub gesetzt hat (Growatt: welche
-        // Liste, welche Werte) — sonst hielte er DVhubs eigenes Fenster für „zurückgefallen“.
-        st.cmd = st.owns && m.cmd && typeof m.cmd === 'object' ? m.cmd : null;
-        st.lastKnownCmd = st.owns && m.lastKnownCmd && typeof m.lastKnownCmd === 'object' ? m.lastKnownCmd : st.cmd;
-        st.saved = m.saved ?? null;
-        st.pendingRestore = m.pendingRestore ?? null;
-        st.endpointKey = m.endpointKey ?? null;
-        if (st.owns || st.pendingRestore) pushLog('battery_actuator_resume', { actuator: name, owns: st.owns, pendingRestore: !!st.pendingRestore });
+        if (pa) {
+          st.saved = m.saved && typeof m.saved === 'object' ? m.saved : {};
+          if (m.budget && typeof m.budget === 'object') st.budget = { day: m.budget.day ?? null, n: Number(m.budget.n) || 0 };
+        } else {
+          // Letzter Befehl: nach einem Neustart weiß der Treiber so, welchen Betrieb DVhub gesetzt hat (Growatt: welche
+          // Liste, welche Werte) — sonst hielte er DVhubs eigenes Fenster für „zurückgefallen“.
+          st.cmd = st.owns && m.cmd && typeof m.cmd === 'object' ? m.cmd : null;
+          st.lastKnownCmd = st.owns && m.lastKnownCmd && typeof m.lastKnownCmd === 'object' ? m.lastKnownCmd : st.cmd;
+          st.saved = m.saved ?? null;
+          st.pendingRestore = m.pendingRestore ?? null;
+          st.endpointKey = m.endpointKey ?? null;
+          if (st.owns || st.pendingRestore) pushLog('battery_actuator_resume', { actuator: name, owns: st.owns, pendingRestore: !!st.pendingRestore });
+        }
       }
     } catch (e) {
-      pushLog('battery_actuator_store_unreadable', { actuator: name, error: e?.message || String(e) }, 'warn');
+      // Vertrag P: keine (lesbare) Datei = nichts im Besitz, ohne Meldung (wie bisher).
+      if (!pa) pushLog('battery_actuator_store_unreadable', { actuator: name, error: e?.message || String(e) }, 'warn');
     }
   }
+  if (pa && st.owns) noteP('owned_after_restart', { saved: Object.keys(st.saved) }, 'warn');
+
   // Treiber ohne Watchdog: ein Schreibversuch zählt schon vor dem Write als „vielleicht geschrieben“ (übersteht Abbruch/Neustart).
   function noteAttempt(known, decision) {
     if (driver.persistCommand !== true || typeof driver.noteAttempt !== 'function') return known;
     try { return driver.noteAttempt(known, decision) ?? known; } catch { return known; }
   }
+  // false = nicht gespeichert (dann übernimmt DVhub nicht: ohne Sicherung kein Rückweg nach einem Neustart).
   function persist() {
     if (!store) return true;
     try {
-      store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, lastKnownCmd: st.owns && driver.persistCommand === true ? st.lastKnownCmd : null, endpointKey: endpointKey(), at: now() });
+      store.save(pa
+        ? { actuator: name, owns: st.owns, saved: st.saved, budget: st.budget, at: now() }
+        : { actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, lastKnownCmd: st.owns && driver.persistCommand === true ? st.lastKnownCmd : null, endpointKey: endpointKey(), at: now() });
       return true;
     } catch (e) {
-      pushLog('battery_actuator_persist_error', { actuator: name, error: e?.message || String(e) }, 'warn');
+      if (pa) noteP('state_write_error', { error: e.message }, 'error');
+      else pushLog('battery_actuator_persist_error', { actuator: name, error: e?.message || String(e) }, 'warn');
       return false;
     }
   }
   const endpointKey = () => { const e = endpointOf(getCfg()); return `${e.host ?? ''}:${e.port ?? ''}:${e.unitId ?? ''}`; };
 
   // --- Lesen/Schreiben für den Treiber ----------------------------------------------------------------------------
-  function countWrite(point) {
+  const dayKey = () => {
     const d = new Date(now());
-    const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  };
+  function countWrite(point) {
+    const day = dayKey();
     if (st.writes.day !== day) st.writes = { day, counts: {} };
     st.writes.counts[point] = (st.writes.counts[point] || 0) + 1;
+    st.writeCount += 1;
+  }
+  async function readWords(fc, address, count, incomplete) {
+    if (typeof deps.read !== 'function') throw new Error('battery_actuator_no_read');
+    const regs = await deps.read(fc, address, count, endpointOf(getCfg()).unitId);
+    if (!Array.isArray(regs) || regs.length < count) throw incomplete();
+    return regs.map((x) => Number(x) & 0xffff);
+  }
+  /**
+   * Der eine Schreibweg beider Verträge: ein Write über das Tor (deps.submit). words: Registerwörter (fc 6: genau eins).
+   * Rücklesen und Einordnen machen die Aufrufer (io.write, ctx.write).
+   */
+  async function sendWrite(point, { fc, address, words, value, kind, action, source }) {
+    if (typeof deps.submit !== 'function') {
+      const e = new Error('battery_actuator_no_gate');
+      e.code = 'gate_blocked';
+      throw e;
+    }
+    const ws = words.map((x) => Number(x) & 0xffff);
+    const ep = endpointOf(getCfg());
+    const fn = fc === 6 ? 'mbWriteSingle' : 'mbWriteMultiple';
+    if (fc === 6 && ws.length !== 1) throw new Error('fc6 schreibt genau ein Register');
+    const args = fc === 6 ? { ...ep, address, value: ws[0] } : { ...ep, address, values: ws };
+    st.seq += 1;
+    const res = await deps.submit({
+      point, value: value ?? ws[0], source: source || name, fn, args: [args], kind, action, seq: st.seq,
+      keepalive: action === 'keepalive', restore: action === 'autoRestore',
+    });
+    if (res && typeof res === 'object' && typeof res.outcome === 'string' && res.outcome.startsWith('blocked')) {
+      const e = new Error(`gate ${res.outcome}`);
+      e.code = 'gate_blocked';
+      throw e;
+    }
+    countWrite(point);
+    return res;
   }
   const io = {
     name,
@@ -172,10 +353,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     monoNow,
     cfg: () => getCfg(),
     async read(fc, address, count = 1) {
-      if (typeof deps.read !== 'function') throw new Error('battery_actuator_no_read');
-      const regs = await deps.read(fc, address, count, endpointOf(getCfg()).unitId);
-      if (!Array.isArray(regs) || regs.length < count) throw new Error(`Register ${address}: unvollständige Antwort`);
-      return regs.map((x) => Number(x) & 0xffff);
+      return readWords(fc, address, count, () => new Error(`Register ${address}: unvollständige Antwort`));
     },
     /**
      * Ein Write über das Tor. words: Registerwörter (ein Wort → bei fc 6 Write Single).
@@ -183,27 +361,8 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
      * @param {{ fc?: 6|16, address: number, words: number[], value?: number, kind?: string, action?: string, source?: string }} w
      */
     async write(point, { fc = 16, address, words, value, kind = 'write', action = 'command', source, readback }) {
-      if (typeof deps.submit !== 'function') {
-        const e = new Error('battery_actuator_no_gate');
-        e.code = 'gate_blocked';
-        throw e;
-      }
+      const res = await sendWrite(point, { fc, address, words, value, kind, action, source });
       const ws = words.map((x) => Number(x) & 0xffff);
-      const ep = endpointOf(getCfg());
-      const fn = fc === 6 ? 'mbWriteSingle' : 'mbWriteMultiple';
-      if (fc === 6 && ws.length !== 1) throw new Error('fc6 schreibt genau ein Register');
-      const args = fc === 6 ? { ...ep, address, value: ws[0] } : { ...ep, address, values: ws };
-      st.seq += 1;
-      const res = await deps.submit({
-        point, value: value ?? ws[0], source: source || name, fn, args: [args], kind, action, seq: st.seq,
-        keepalive: action === 'keepalive', restore: action === 'autoRestore',
-      });
-      if (res && typeof res === 'object' && typeof res.outcome === 'string' && res.outcome.startsWith('blocked')) {
-        const e = new Error(`gate ${res.outcome}`);
-        e.code = 'gate_blocked';
-        throw e;
-      }
-      countWrite(point);
       // Rücknahme-Writes (neutralize/restore) zurücklesen (Regel 5): enter/update prüft driver.verify, die Rücknahme
       // sonst niemand — ein Gerät, das den Write annimmt, aber nicht übernimmt, würde als „frei“ gemeldet. Ein Treiber
       // schaltet es je Write ab (readback: false), wenn das Register nicht lesbar ist, und prüft dann selbst.
@@ -224,6 +383,90 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     // Übersteht die Sicherung einen Neustart? (Host mit Datei; ein reiner Speicher-Store meldet persistent: false.)
     persistent: store != null && store.persistent !== false,
   };
+
+  // --- Vertrag P: Lesen/Schreiben, Konfig-Budget, Merker ------------------------------------------------------------
+  let restoring = false; // Freigabe läuft: Writes sind Rückstellungen (restore), im Not-Halt die eine Rücknahme
+  const readRegs = (address, count, fc = 3) => readWords(fc, address, count,
+    () => codedError('read_error', `Lesen @${address}: unvollständige Antwort`));
+
+  /**
+   * Ein Register (oder ein 32-bit-Paar) über das Tor schreiben und zurücklesen.
+   * spec: { point, address, words, value, verify?(regs) → bool, keepalive? }
+   * Im Not-Halt nur während der Freigabe (die eine Rücknahme). Ungültige Config (writeSafety) sperrt jeden Regel-Write.
+   */
+  async function writeReg(spec) {
+    const { point, address, words, keepalive = false } = spec;
+    if (halted() && !restoring) throw codedError('emergency_stop_active', 'emergency_stop_active');
+    const cfg = getCfg();
+    if (cfg?.writeSafety?.ok === false && !restoring) {
+      throw codedError('config_unsafe', `config_unsafe_${cfg.writeSafety.reason || 'config_invalid'}`);
+    }
+    if (!Array.isArray(words) || words.length < 1 || words.length > 2) throw new Error(`${point}: ungültige Wortzahl`);
+    const fc = words.length === 1 && spec.fc !== 16 ? 6 : 16;
+    const value = fin(spec.value) ? Number(spec.value) : words[0];
+    try {
+      await sendWrite(point, {
+        fc, address, words, value, kind: restoring ? 'restore' : (keepalive ? 'keepalive' : 'write'),
+        action: restoring ? 'autoRestore' : (keepalive ? 'keepalive' : 'command'),
+      });
+    } catch (e) {
+      if (e && typeof e === 'object') { e.batteryPoint ??= point; e.batteryAddress ??= address; e.batteryValue ??= value; }
+      throw e;
+    }
+    // Rücklesen (jeder Write): dieselbe Adresse, dieselbe Wortzahl.
+    const back = await readRegs(address, words.length);
+    st.readbacks += 1;
+    const ok = typeof spec.verify === 'function' ? spec.verify(back) : back.every((w, i) => w === (words[i] & 0xffff));
+    if (!ok) {
+      throw codedError('readback_mismatch', `${point} @${address}: geschrieben ${JSON.stringify(words)}, gelesen ${JSON.stringify(back)}`,
+        { batteryPoint: point, batteryAddress: address, written: words, readback: back });
+    }
+    return back;
+  }
+
+  // Konfig-Writes (Flash) je Tag zählen; über dem Budget lehnt der Treiber den Eintritt ab.
+  function configWritesLeft(budget) {
+    const day = dayKey();
+    if (st.budget.day !== day) st.budget = { day, n: 0 };
+    return Math.max(0, Number(budget) - st.budget.n);
+  }
+  function countConfigWrite() {
+    const day = dayKey();
+    if (st.budget.day !== day) st.budget = { day, n: 0 };
+    st.budget.n += 1;
+    persist();
+  }
+
+  function ctxOf(cfg, opts) {
+    return {
+      cfg, opts, name, now, read: readRegs, write: writeReg, saved: st.saved, persist, configWritesLeft, countConfigWrite,
+      // Absicht vor dem Write festhalten (der Write kann wirken, auch wenn Antwort oder Rücklesen verloren gehen):
+      // Merker setzen und speichern, sonst kein Write.
+      intend: (key) => {
+        st.saved[key] = true;
+        if (!persist()) throw codedError('store_failed', `${name}_store_failed: Sicherung nicht speicherbar — kein Write`);
+      },
+      log: noteP,
+      // Besitz vor dem ersten Write festhalten; nicht speicherbar → keine Übernahme.
+      claim: () => {
+        if (st.owns) return;
+        st.owns = true;
+        if (!persist()) {
+          st.owns = false;
+          throw codedError('store_failed', `${name}_store_failed: Sicherung nicht speicherbar — keine Übernahme`);
+        }
+      },
+    };
+  }
+
+  // Vertrag P ist nur aktiv, solange das Profil ihn als Netz-Sollwert-Aktuator führt.
+  function loopConf() {
+    const c = getCfg()?.controlWrite?.gridSetpointW;
+    return c?.enabled === true && c.emulate === name ? c : null;
+  }
+  const optionsOf = (cfg) => (pa
+    ? resolveLoopOptions(loopConf() || cfg?.controlWrite?.gridSetpointW, driver.defaults)
+    : resolveActuatorOptions(cfg, driver.defaults));
 
   // --- Messwerte ------------------------------------------------------------------------------------------------
   async function readProfileTelemetry(cfg) {
@@ -270,6 +513,34 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     return readProfileTelemetry(cfg);
   }
 
+  // Vertrag P: Messwerte am Gerät (Profil-Lesepunkte, DVhub-Vorzeichen: Netz + = Bezug, Akku + = Laden). Ein Lesefehler
+  // fällt nicht auf leere Werte zurück, sondern geht an den Regelschritt (Gerät regelt dann selbst).
+  async function readPointP(pconf) {
+    if (!pconf || pconf.enabled === false || awaitsSunspec(pconf)) return null;
+    if (pconf.derive) return null;
+    return readPointValue(pconf, (c) => deps.read(Number(c.fc ?? 3), c.address, c.quantity, c.unitId));
+  }
+  async function telemetryP(cfg, opts) {
+    if (typeof deps.telemetry === 'function') {
+      const t = deps.telemetry(opts) || {};
+      const v = (x) => (fin(x) ? Number(x) : null);
+      const gridW = v(t.gridImportW);
+      const batteryW = v(t.batteryW);
+      const pvW = v(t.pvW);
+      const loadW = v(t.loadW) ?? (gridW != null && batteryW != null && pvW != null ? pvW + gridW - batteryW : null);
+      st.telemetry = { gridW, batteryW, pvW, loadW, socPct: v(t.socPct), at: now(), source: 'poller' };
+      return st.telemetry;
+    }
+    const gridW = await readPointP(cfg.meter);
+    const batteryW = await readPointP(cfg.points?.batteryPowerW);
+    const pvW = await readPointP(cfg.points?.pvPowerW);
+    let socPct;
+    try { socPct = await readPointP(cfg.points?.soc); } catch { socPct = null; }
+    const loadW = fin(gridW) && fin(batteryW) && fin(pvW) ? Number(pvW) + Number(gridW) - Number(batteryW) : null;
+    st.telemetry = { gridW, batteryW, pvW, loadW, socPct, at: now(), source: 'device' };
+    return st.telemetry;
+  }
+
   // --- Grenzen ----------------------------------------------------------------------------------------------------
   function limits(cfg, opts) {
     const opt = cfg?.optimizer || {};
@@ -284,6 +555,44 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       floorSocPct: Math.max(fin(opt.hardFloorSocPct) ? Number(opt.hardFloorSocPct) : 5, fin(st.caps.minSocPct) ? Number(st.caps.minSocPct) : 0),
       gridLimitW,
     };
+  }
+
+  // Vertrag P: Gerätegrenze (driver.limits oder Profilpunkte deviceMax*), gedeckelt durch die Profil-Obergrenze und
+  // die Akku-Grenzen der Anlage (optimizer.maxCharge/DischargeW); alle limitsEveryMs neu gelesen.
+  async function ensureLimitsP(cfg, opts, ctx) {
+    if (st.limits && monoNow() - st.limitsAt < opts.limitsEveryMs) return st.limits;
+    let l;
+    if (typeof driver.limits === 'function') l = await driver.limits(ctx);
+    else {
+      l = {
+        maxChargeW: await readPointP(cfg.points?.deviceMaxChargeW),
+        maxDischargeW: await readPointP(cfg.points?.deviceMaxDischargeW),
+      };
+    }
+    // Ohne Gerätegrenze gilt die kleinste bekannte Grenze.
+    const cap = (v, cfgW) => {
+      const c = [v, opts.maxPowerW, cfgW].filter((x) => fin(x) && Number(x) > 0).map(Number);
+      return c.length ? Math.min(...c) : null;
+    };
+    st.limits = {
+      maxChargeW: cap(l?.maxChargeW, cfg?.optimizer?.maxChargeW),
+      maxDischargeW: cap(l?.maxDischargeW, cfg?.optimizer?.maxDischargeW),
+    };
+    st.limitsAt = monoNow();
+    return st.limits;
+  }
+
+  // Vertrag P: Gerätekennung (identify im Profil, requiredForWrites) vor dem Eintritt und danach alle identifyEveryMs.
+  async function ensureIdentifiedP(cfg, opts) {
+    const idc = cfg?.identify;
+    if (!idc || idc.requiredForWrites !== true || idc.kind !== 'register') return { ok: true };
+    if (st.identified === true && monoNow() - st.identifiedAt < opts.identifyEveryMs) return { ok: true };
+    const regs = await readRegs(Number(idc.address), identifyQuantity(idc), Number(idc.fc ?? 3));
+    const r = evaluateIdentify(idc, regs);
+    st.identified = r.supported === true;
+    st.identifiedAt = monoNow();
+    if (!st.identified) return { ok: false, blocked: true, error: `device_not_identified (${r.idText ?? r.idRaw ?? '?'})` };
+    return { ok: true };
   }
 
   /** Standard-Entscheidung (Regler wie Sungrow-EMS): Akku-Leistung, + = Laden. */
@@ -305,7 +614,26 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
 
   function emptyTel(tel) { return !fin(tel.gridImportW) || !fin(tel.batteryW); }
 
+  // Vertrag P: Entscheidung des Reglers → Befehl an den Treiber.
+  function cmdFromDecision(d, s, topts) {
+    if (d.mode === 'self') return { kind: 'self', reason: d.reason };
+    if (d.command === 'stop') return { kind: 'idle', powerW: 0, reason: d.reason };
+    if (d.command === 'charge') return { kind: 'charge', powerW: d.powerW, gridCharge: s > 0 && topts.noGridCharge !== true, reason: d.reason };
+    return { kind: 'discharge', powerW: d.powerW, toGrid: s < 0 && topts.dischargeLoadOnly !== true, reason: d.reason };
+  }
+  function sameCmd(a, b, stepW) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    if (a.kind === 'charge' && a.gridCharge !== b.gridCharge) return false;
+    if (a.kind === 'discharge' && a.toGrid !== b.toGrid) return false;
+    return Math.abs((Number(a.powerW) || 0) - (Number(b.powerW) || 0)) < Math.max(1, Number(stepW) || 0);
+  }
+  function setError(e) {
+    st.error = e ? (e.message || String(e)) : null;
+    st.updatedAt = now();
+  }
+
   // --- Ablauf -----------------------------------------------------------------------------------------------------
+  // Serielle Ausführung: tick, applySetpoint und release greifen nie gleichzeitig aufs Gerät.
   let chain = Promise.resolve();
   const serial = (fn) => {
     const p = chain.then(fn, fn);
@@ -320,7 +648,13 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
   // Auswertung (wie der Rahmen, battery-actuators.js).
   function refusedResult(error) { st.blocked = error; return { ok: false, deferred: true, refused: true, error }; }
 
-  async function doRelease(reason) {
+  // --- Freigabe ---------------------------------------------------------------------------------------------------
+  /** Zurück in den Eigenverbrauch des Geräts (nur DVhubs Eigenes, H-8). o (Vertrag P): { halt, keepTarget, skipInspect }. */
+  function doRelease(reason, o) {
+    return pa ? releaseP(reason, o) : releaseA(reason);
+  }
+
+  async function releaseA(reason) {
     const haltNow = halted() || reason === 'emergency_stop';
     if (!haltNow) st.haltReleaseTried = false;
     else if (st.haltReleaseTried) return { ok: false, error: st.error || 'halt_release_failed' }; // je Not-Halt einmal
@@ -415,41 +749,152 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     }
   }
 
+  // Vertrag P: steht das Gerät noch in DVhubs Betrieb? driver.inspect → 'ours' | 'neutral' (selbst zurückgefallen) |
+  // 'foreign' (App/anderes EMS hat übernommen). Ohne inspect gilt 'ours'.
+  async function inspectP(ctx) {
+    return typeof driver.inspect === 'function' ? driver.inspect(ctx, { cmd: st.cmd }) : 'ours';
+  }
+  // Vertrag P: Besitz endet ohne Rückstell-Write des Akku-Betriebs. Bei 'neutral' und 'foreign' räumt der Treiber nur
+  // Register auf, die DVhub selbst gesetzt hat (H-8), nie den Akku-Betrieb. Scheitert das Aufräumen, bleibt der Besitz
+  // samt Sicherung (nächster Versuch).
+  async function dropOwnershipP(ctx, cls, reason) {
+    ctx.log('device_left', { reason, state: cls }, 'warn');
+    if (typeof driver.cleanup === 'function') {
+      restoring = true;
+      try {
+        await driver.cleanup(ctx, { state: cls });
+      } catch (e) {
+        // Nächster Schritt prüft sofort wieder (kein Regel-Write an einem Gerät, das nicht in DVhubs Betrieb steht).
+        st.checkedAt = -Infinity;
+        throw e;
+      } finally { restoring = false; }
+    }
+    st.owns = false;
+    st.cmd = null;
+    st.checkedAt = -Infinity;
+    for (const k of Object.keys(st.saved)) delete st.saved[k];
+    persist();
+  }
+
+  async function releaseP(reason, { halt = false, keepTarget = false, skipInspect = false } = {}) {
+    const cfg = getCfg();
+    const opts = optionsOf(cfg);
+    if (!keepTarget) st.target = null;
+    if (!st.owns) { st.cmd = null; return { ok: true, skipped: true, reason: 'not_owned' }; }
+    const ctx = ctxOf(cfg, opts);
+    try {
+      // Vorher neu lesen: nur DVhubs eigener Betrieb wird zurückgestellt (nicht beim Abbruch des eigenen Eintritts).
+      const cls = skipInspect ? 'ours' : await inspectP(ctx);
+      if (cls !== 'ours') {
+        await dropOwnershipP(ctx, cls, reason);
+        setError(null);
+        return { ok: true, skipped: true, reason: `device_${cls}` };
+      }
+    } catch (e) {
+      setError(e);
+      ctx.log('release_error', { reason, error: e.message }, 'error');
+      return { ok: false, error: e.message };
+    }
+    restoring = true;
+    try {
+      await driver.release(ctx, { reason, halt });
+      st.cmd = null;
+      st.owns = false;
+      st.checkedAt = -Infinity;
+      for (const k of Object.keys(st.saved)) delete st.saved[k];
+      persist();
+      setError(null);
+      ctx.log('released', { reason, halt });
+      return { ok: true };
+    } catch (e) {
+      st.cmd = null;
+      setError(e);
+      ctx.log('release_error', { reason, error: e.message, point: e.batteryPoint ?? null, address: e.batteryAddress ?? null }, 'error');
+      return { ok: false, error: e.message };
+    } finally {
+      restoring = false;
+    }
+  }
+
+  // Vertrag P: Eintritt abgebrochen (Write gescheitert, Rücklesen falsch, Vorbedingung nach dem ersten Write): sofort
+  // zurück, was DVhub schon gesetzt hat oder gesetzt haben kann. Gelingt das nicht, bleibt der Besitz und der nächste
+  // Schritt prüft das Gerät sofort.
+  async function rollbackEntryP(err) {
+    const r = await releaseP('entry_failed', { keepTarget: true, skipInspect: true });
+    if (!r.ok) st.checkedAt = -Infinity;
+    pushLog(`${logPrefix}_entry_rolled_back`, { error: err?.message ?? null, released: r.ok === true }, 'warn');
+  }
+
+  // --- Ein Regelschritt -------------------------------------------------------------------------------------------
   async function step(reason) {
     const cfg = getCfg();
-    const opts = resolveActuatorOptions(cfg, driver.defaults);
-    st.lastStepMono = monoNow();
-    if (halted()) return blockedResult('emergency_stop_active');
-    if (st.pendingRestore && !st.owns) {
-      const r = await finishRestore();
-      if (!r.ok) return r;
+    if (pa && !loopConf()) return { ok: true, idle: true };
+    const opts = optionsOf(cfg);
+    if (!pa) {
+      st.lastStepMono = monoNow();
+      if (halted()) return blockedResult('emergency_stop_active');
+      if (st.pendingRestore && !st.owns) {
+        const r = await finishRestore();
+        if (!r.ok) return r;
+      }
+      // Verbindung gewechselt: Besitz gehört dem alten Gerät — nichts annehmen, nichts schreiben.
+      const ek = endpointKey();
+      if (st.endpointKey && st.endpointKey !== ek && st.owns) {
+        io.log('battery_actuator_endpoint_changed', { from: st.endpointKey, to: ek }, 'warn');
+        st.owns = false; st.cmd = null; st.saved = null; persist();
+      }
+      if (st.endpointKey !== ek) st.info = null;
+      st.endpointKey = ek;
     }
-    // Verbindung gewechselt: Besitz gehört dem alten Gerät — nichts annehmen, nichts schreiben.
-    const ek = endpointKey();
-    if (st.endpointKey && st.endpointKey !== ek && st.owns) {
-      io.log('battery_actuator_endpoint_changed', { from: st.endpointKey, to: ek }, 'warn');
-      st.owns = false; st.cmd = null; st.saved = null; persist();
-    }
-    if (st.endpointKey !== ek) st.info = null;
-    st.endpointKey = ek;
 
+    // Sollwert: fehlt oder veraltet → zurück an das Gerät; Entlade-Boden mit unbekanntem SoC (releaseForFloor, wie
+    // Sungrow Absicherung C) ebenso.
     const t = st.target;
     const fresh = t && monoNow() - t.monoAt <= opts.targetMaxAgeMs;
     if (!t || !fresh) {
+      if (pa && t) {
+        noteP('target_expired', { ageMs: monoNow() - t.monoAt });
+        return doRelease('target_expired');
+      }
       if (st.owns) return doRelease(t ? 'target_expired' : 'no_target');
       return { ok: true, idle: true };
     }
     if (t.releaseForFloor) {
+      if (pa) {
+        st.target = null;
+        return st.owns ? doRelease('soc_floor_unknown') : { ok: true, idle: true, reason: 'soc_floor_unknown' };
+      }
       if (st.owns) return doRelease('discharge_floor_release');
       return { ok: true, idle: true };
     }
+
+    // Planen: Messwerte, Grenzen, Entscheidung; „selbst regeln“ endet hier (Freigabe bzw. nichts zu tun).
+    const plan = pa ? await planP(cfg, opts, t) : await planA(cfg, opts, t);
+    if (plan.result) return plan.result;
+
+    try {
+      if (!st.owns) {
+        const r = pa ? await enterP(plan, cfg, opts, reason) : await enterA(plan, cfg, opts);
+        if (r) return r;
+      } else if (pa) {
+        const r = await recheckP(plan, opts);
+        if (r) return r;
+      }
+      return pa ? await commandP(plan, opts) : await commandA(plan, opts);
+    } catch (e) {
+      return pa ? failP(e, plan) : failA(e, reason);
+    }
+  }
+
+  // --- Vertrag A: planen, eintreten, Befehl, Fehler ---------------------------------------------------------------
+  async function planA(cfg, opts, t) {
     const tel = await telemetry(cfg);
     // Band: ohne Besitz bleibt das Gerät im Eigenverbrauch; mit Besitz erst nach selfReleaseMs freigeben.
     const inBand = Math.abs(t.setpointW) <= opts.bandW && t.noGridCharge !== true;
-    if (inBand && !st.owns) { st.lastDecision = { kind: 'self', reason: 'band' }; return { ok: true, idle: true }; }
+    if (inBand && !st.owns) { st.lastDecision = { kind: 'self', reason: 'band' }; return { result: { ok: true, idle: true } }; }
     if (inBand) {
       if (st.bandSinceMono == null) st.bandSinceMono = monoNow();
-      if (monoNow() - st.bandSinceMono >= opts.selfReleaseMs) return doRelease('band');
+      if (monoNow() - st.bandSinceMono >= opts.selfReleaseMs) return { result: await doRelease('band') };
     } else st.bandSinceMono = null;
 
     // Gerätedaten (Kennung, Nennleistung) einmal je Verbindung lesen, bevor geregelt wird — auch bei einem Besitz aus
@@ -459,9 +904,9 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         st.error = e?.code || `info: ${e?.message || e}`;
         if (e?.code === 'device_not_supported') {
           if (st.blocked !== e.code) io.log('battery_actuator_device_not_supported', { text: e.message }, 'warn');
-          return refusedResult(e.code);
+          return { result: refusedResult(e.code) };
         }
-        return { ok: false, readError: true, error: st.error };
+        return { result: { ok: false, readError: true, error: st.error } };
       }
     }
     const since = (x) => (x == null ? Infinity : monoNow() - x);
@@ -487,82 +932,89 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     st.lastDecision = { ...decision, setpointW: t.setpointW, at: now() };
 
     if (decision.kind === 'self') {
-      if (st.owns) return doRelease(decision.reason || 'self');
-      if (decision.reason === 'telemetry_missing') return { ok: false, readError: true, error: 'telemetry_missing' };
-      return { ok: true, idle: true, reason: decision.reason };
+      if (st.owns) return { result: await doRelease(decision.reason || 'self') };
+      if (decision.reason === 'telemetry_missing') return { result: { ok: false, readError: true, error: 'telemetry_missing' } };
+      return { result: { ok: true, idle: true, reason: decision.reason } };
     }
+    return { t, tel, tgt, decision };
+  }
 
-    try {
-      if (!st.owns) {
-        // Eintritt: Gerät prüfen (Kennung, fremde Fernsteuerung, Nennleistung), Kundenwerte sichern, dann schreiben.
-        const p = await driver.probe(io, { cfg, opts });
-        if (!p?.ok) {
-          const err = p?.error || 'probe_failed';
-          if (st.blocked !== err) io.log('battery_actuator_entry_blocked', { error: err, text: p?.text || null }, 'warn');
-          st.error = err;
-          return p?.readError ? { ok: false, readError: true, error: err } : refusedResult(err);
-        }
-        st.info = p.info || null;
-        // Nennleistung jetzt bekannt → Grenzen und Entscheidung neu (Leistung nie über die Gerätegrenze).
-        const lim2 = limits(cfg, opts);
-        if (typeof driver.decide !== 'function') {
-          decision = regulate({ setpointW: t.setpointW, tel, lim: lim2, opts, target: tgt });
-          if (decision.kind === 'self') return { ok: true, idle: true, reason: decision.reason };
-        }
-        if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
-        st.saved = p.saved ?? null;
-        st.owns = true; st.lastKnownCmd = noteAttempt(null, decision);
-        // Besitz und Sicherung vor dem ersten Write speichern; geht das nicht, keine Übernahme (wie Regler und Loop) —
-        // nach einem Neustart wüsste DVhub sonst nichts von seinem Betrieb.
-        if (!persist()) {
-          st.owns = false; st.saved = null; st.lastKnownCmd = null;
-          st.error = 'store_failed';
-          return refusedResult('store_failed');
-        }
-        await driver.enter(io, decision, { info: st.info, opts, saved: st.saved, lastKnown: st.lastKnownCmd });
-        st.cmd = decision; st.lastKnownCmd = decision;
-        if (driver.persistCommand === true) persist();
-        st.cmdMonoAt = monoNow();
-        st.lastKeepaliveMono = monoNow();
-        const v = await verifyNow(decision);
-        if (!v.ok) return v;
-        st.blocked = null; st.error = null;
-        io.log('battery_actuator_entered', { decision, setpointW: t.setpointW, source: t.source });
-        return { ok: true, entered: true };
-      }
-      // Im Besitz: Leistung/Betriebsart nur bei echter Änderung, mit Mindestabstand (Schreiblast schonen).
-      let wrote = false;
-      if (changeDue(decision, st.cmd, opts)) {
-        const prevCmd = st.cmd;
-        // Treiber ohne Watchdog (persistCommand): während des Wechsels gilt der Befehl als unbekannt — geht eine
-        // Bestätigung verloren oder stürzt DVhub mittendrin ab, nimmt die Freigabe alles zurück (beide Listen), statt
-        // nach dem alten Befehl einzuordnen (Gegenprüfung 9beef5e7).
-        if (driver.persistCommand === true) { st.cmd = null; st.lastKnownCmd = noteAttempt(st.lastKnownCmd, decision); persist(); }
-        const r = await driver.update(io, decision, prevCmd, { info: st.info, opts, lastKnown: st.lastKnownCmd });
-        if (r?.written === false) st.cmd = prevCmd;
-        else {
-          st.cmd = decision; st.lastKnownCmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
-          if (driver.persistCommand === true) persist(); // nur Treiber mit seltenen Befehlen (Growatt), schont die Karte
-          if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();
-        }
-      }
-      if (typeof driver.keepalive === 'function' && (st.lastKeepaliveMono == null || monoNow() - st.lastKeepaliveMono >= (driver.keepaliveEveryMs?.(opts) ?? Infinity))) {
-        await driver.keepalive(io, { info: st.info, opts });
-        st.lastKeepaliveMono = monoNow();
-        wrote = true;
-      }
-      if (wrote || st.lastVerifyMono == null || monoNow() - st.lastVerifyMono >= opts.deviceRecheckMs) {
-        const v = await verifyNow(st.cmd);
-        if (!v.ok) return v;
-      }
-      st.blocked = null; st.error = null;
-      return { ok: true, ...(wrote ? { written: true } : { unchanged: true }) };
-    } catch (e) {
-      st.error = e?.message || String(e);
-      if (isBlockedError(e)) return blockedResult(st.error);
-      io.log('battery_actuator_write_error', { error: st.error, reason }, 'error');
-      return { ok: false, error: st.error };
+  async function enterA(plan, cfg, opts) {
+    const { t, tel, tgt } = plan;
+    let { decision } = plan;
+    // Eintritt: Gerät prüfen (Kennung, fremde Fernsteuerung, Nennleistung), Kundenwerte sichern, dann schreiben.
+    const p = await driver.probe(io, { cfg, opts });
+    if (!p?.ok) {
+      const err = p?.error || 'probe_failed';
+      if (st.blocked !== err) io.log('battery_actuator_entry_blocked', { error: err, text: p?.text || null }, 'warn');
+      st.error = err;
+      return p?.readError ? { ok: false, readError: true, error: err } : refusedResult(err);
     }
+    st.info = p.info || null;
+    // Nennleistung jetzt bekannt → Grenzen und Entscheidung neu (Leistung nie über die Gerätegrenze).
+    const lim2 = limits(cfg, opts);
+    if (typeof driver.decide !== 'function') {
+      decision = regulate({ setpointW: t.setpointW, tel, lim: lim2, opts, target: tgt });
+      if (decision.kind === 'self') return { ok: true, idle: true, reason: decision.reason };
+    }
+    if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
+    st.saved = p.saved ?? null;
+    st.owns = true; st.lastKnownCmd = noteAttempt(null, decision);
+    // Besitz und Sicherung vor dem ersten Write speichern; geht das nicht, keine Übernahme (wie Regler und Vertrag P) —
+    // nach einem Neustart wüsste DVhub sonst nichts von seinem Betrieb.
+    if (!persist()) {
+      st.owns = false; st.saved = null; st.lastKnownCmd = null;
+      st.error = 'store_failed';
+      return refusedResult('store_failed');
+    }
+    await driver.enter(io, decision, { info: st.info, opts, saved: st.saved, lastKnown: st.lastKnownCmd });
+    st.cmd = decision; st.lastKnownCmd = decision;
+    if (driver.persistCommand === true) persist();
+    st.cmdMonoAt = monoNow();
+    st.lastKeepaliveMono = monoNow();
+    const v = await verifyNow(decision);
+    if (!v.ok) return v;
+    st.blocked = null; st.error = null;
+    io.log('battery_actuator_entered', { decision, setpointW: t.setpointW, source: t.source });
+    return { ok: true, entered: true };
+  }
+
+  async function commandA(plan, opts) {
+    const { decision } = plan;
+    // Im Besitz: Leistung/Betriebsart nur bei echter Änderung, mit Mindestabstand (Schreiblast schonen).
+    let wrote = false;
+    if (changeDue(decision, st.cmd, opts)) {
+      const prevCmd = st.cmd;
+      // Treiber ohne Watchdog (persistCommand): während des Wechsels gilt der Befehl als unbekannt — geht eine
+      // Bestätigung verloren oder stürzt DVhub mittendrin ab, nimmt die Freigabe alles zurück (beide Listen), statt
+      // nach dem alten Befehl einzuordnen (Gegenprüfung 9beef5e7).
+      if (driver.persistCommand === true) { st.cmd = null; st.lastKnownCmd = noteAttempt(st.lastKnownCmd, decision); persist(); }
+      const r = await driver.update(io, decision, prevCmd, { info: st.info, opts, lastKnown: st.lastKnownCmd });
+      if (r?.written === false) st.cmd = prevCmd;
+      else {
+        st.cmd = decision; st.lastKnownCmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
+        if (driver.persistCommand === true) persist(); // nur Treiber mit seltenen Befehlen (Growatt), schont die Karte
+        if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();
+      }
+    }
+    if (typeof driver.keepalive === 'function' && (st.lastKeepaliveMono == null || monoNow() - st.lastKeepaliveMono >= (driver.keepaliveEveryMs?.(opts) ?? Infinity))) {
+      await driver.keepalive(io, { info: st.info, opts });
+      st.lastKeepaliveMono = monoNow();
+      wrote = true;
+    }
+    if (wrote || st.lastVerifyMono == null || monoNow() - st.lastVerifyMono >= opts.deviceRecheckMs) {
+      const v = await verifyNow(st.cmd);
+      if (!v.ok) return v;
+    }
+    st.blocked = null; st.error = null;
+    return { ok: true, ...(wrote ? { written: true } : { unchanged: true }) };
+  }
+
+  function failA(e, reason) {
+    st.error = e?.message || String(e);
+    if (isBlockedError(e)) return blockedResult(st.error);
+    io.log('battery_actuator_write_error', { error: st.error, reason }, 'error');
+    return { ok: false, error: st.error };
   }
 
   function reentryBudgetExhausted(opts) {
@@ -623,8 +1075,167 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     return st.cmdMonoAt == null || monoNow() - st.cmdMonoAt >= opts.powerMinIntervalMs;
   }
 
+  // --- Vertrag P: planen, eintreten, nachsehen, Befehl, Fehler ----------------------------------------------------
+  async function planP(cfg, opts, target) {
+    const ctx = ctxOf(cfg, opts);
+    st.lastRegulateAt = monoNow();
+    // Messwerte: ohne sie keine Zwangsvorgabe — das Gerät regelt selbst (bzw. bekommt es zurück), bis sie wieder da sind.
+    let t = null;
+    let readErr = null;
+    try {
+      t = await telemetryP(cfg, opts);
+    } catch (e) {
+      readErr = e;
+      ctx.log('read_error', { error: e.message }, 'warn');
+    }
+    const s = Number(target.setpointW);
+    const topts = { ...(target.opts || {}) };
+    // Sperren des Rahmens (wie Sungrow): Einspeisung gesperrt → Akku nur für die Last; Feldtest „nicht laden“.
+    if (typeof deps.feedInBlocked === 'function' && deps.feedInBlocked() === true) topts.dischargeLoadOnly = true;
+    // „Akku nicht laden“ begrenzt wie bei Sungrow (M25) auch das Entladen auf die Hauslast.
+    if (typeof deps.chargeBlocked === 'function' && deps.chargeBlocked() === true) { topts.noCharge = true; topts.dischargeLoadOnly = true; }
+    // Entlade-Boden: Vorgabe des Aufrufers, sonst optimizer.hardFloorSocPct (Vorgabe 5 %).
+    const floorSocPct = fin(topts.floorSocPct) ? Number(topts.floorSocPct)
+      : (fin(cfg?.optimizer?.hardFloorSocPct) ? Number(cfg.optimizer.hardFloorSocPct) : 5);
+    let decision;
+    if (readErr) decision = { mode: 'self', reason: 'telemetry_read_error' };
+    else {
+      let lim;
+      try {
+        lim = await ensureLimitsP(cfg, opts, ctx);
+      } catch (e) {
+        // Grenzen nicht bestimmbar: ohne Besitz gar nicht erst eintreten (Grund melden), im Besitz regelt das Gerät selbst.
+        if (!st.owns && e?.code === 'blocked') {
+          st.blockedReason = e.message;
+          setError(e);
+          ctx.log('blocked', { error: e.message }, 'warn');
+          return { result: { ok: false, blocked: true, error: e.message } };
+        }
+        lim = { maxChargeW: null, maxDischargeW: null };
+      }
+      decision = decideEmsCommand({
+        setpointW: s, gridImportW: t.gridW, batteryW: t.batteryW, pvW: t.pvW, loadW: t.loadW,
+        maxChargeW: lim.maxChargeW, maxDischargeW: lim.maxDischargeW,
+        bandW: driver.selfNative ? opts.bandW : 0, gain: opts.gain, minPowerW: opts.minPowerW,
+        noGridCharge: topts.noGridCharge === true, forced: driver.selfNative !== true || opts.bandW <= 0,
+        socPct: t.socPct, floorSocPct,
+        noCharge: topts.noCharge === true, dischargeLoadOnly: topts.dischargeLoadOnly === true,
+      });
+      // Jeder Entlade-Befehl prüft den SoC selbst (auch im Band-Pfad ohne forced): unbekannt → Gerät regelt selbst,
+      // unter dem Boden → Halten.
+      if (decision.mode === 'forced' && decision.command === 'discharge') {
+        if (!fin(t.socPct)) decision = { mode: 'self', reason: 'soc_unknown' };
+        else if (Number(t.socPct) < floorSocPct) decision = { mode: 'forced', command: 'stop', powerW: 0, reason: 'discharge_floor' };
+      }
+    }
+    st.lastDecision = { ...decision, setpointW: s, at: now() };
+    const cmd = cmdFromDecision(decision, s, topts);
+    // Treiber ohne Eigenverbrauch auf Abruf (Kostal): „selbst regeln“ (Messwert fehlt, Grenze unbekannt) heißt
+    // zurückgeben — einmal neutral schreiben, dann nichts; das Gerät kehrt nach seiner Rückfallzeit zur eigenen
+    // Steuerung zurück. Der Sollwert bleibt, mit gültigen Werten übernimmt DVhub wieder.
+    const readFail = () => ({ ok: false, readError: true, error: readErr.message });
+    if (cmd.kind === 'self' && !driver.selfNative) {
+      if (st.owns) {
+        const r = await doRelease(`self_${decision.reason}`, { keepTarget: true });
+        if (readErr) setError(readErr);
+        return { result: readErr ? readFail() : r };
+      }
+      st.cmd = null; setError(readErr);
+      return { result: readErr ? readFail() : { ok: true, idle: true, reason: decision.reason } };
+    }
+    // Noch nicht im Besitz und das Gerät soll selbst regeln: nichts zu tun.
+    if (!st.owns && cmd.kind === 'self') {
+      st.cmd = null; setError(readErr);
+      return { result: readErr ? readFail() : { ok: true, idle: true, reason: cmd.reason } };
+    }
+    return { ctx, cmd, s, t, readErr, readFail };
+  }
+
+  async function enterP(plan, cfg, opts, reason) {
+    const { ctx } = plan;
+    const idr = await ensureIdentifiedP(cfg, opts);
+    if (!idr.ok) { st.blockedReason = idr.error; setError(codedError('blocked', idr.error)); return idr; }
+    let pr;
+    try {
+      pr = await driver.prepare(ctx);
+    } catch (e) {
+      // Eintritt abgebrochen (Write gescheitert, Rücklesen falsch): sofort zurück, was DVhub schon gesetzt hat oder
+      // gesetzt haben kann. Gelingt das nicht, bleibt der Besitz und der nächste Schritt prüft das Gerät sofort.
+      if (st.owns) await rollbackEntryP(e);
+      throw e;
+    }
+    if (!pr?.ok) {
+      if (st.owns) await rollbackEntryP(null);
+      st.blockedReason = pr?.error || 'prepare_failed';
+      setError(codedError('blocked', st.blockedReason));
+      ctx.log('blocked', { error: st.blockedReason }, 'warn');
+      return { ok: false, blocked: pr?.blocked === true, error: st.blockedReason };
+    }
+    ctx.claim();
+    st.checkedAt = monoNow();
+    st.blockedReason = null;
+    ctx.log('takeover', { reason });
+    return null; // weiter mit dem ersten Befehl
+  }
+
+  // Im Besitz regelmäßig nachsehen, ob das Gerät noch in DVhubs Betrieb steht (App, anderes EMS, Rückfall) — vor dem
+  // Befehl, damit ein fremd gesteuertes Gerät keinen Write bekommt.
+  async function recheckP(plan, opts) {
+    if (monoNow() - st.checkedAt < opts.deviceRecheckMs) return null;
+    const { ctx } = plan;
+    st.checkedAt = monoNow();
+    const cls = await inspectP(ctx);
+    if (cls !== 'ours') {
+      await dropOwnershipP(ctx, cls, 'device_left');
+      if (cls === 'foreign') { st.blockedReason = `${name}_foreign_control`; setError(codedError('blocked', st.blockedReason)); return { ok: false, blocked: true, error: st.blockedReason }; }
+      return { ok: true, idle: true, reason: 'device_fell_back' };
+    }
+    return null;
+  }
+
+  async function commandP(plan, opts) {
+    const { ctx, cmd, s, t, readErr, readFail } = plan;
+    const renew = monoNow() - st.lastRenewAt >= opts.renewEveryMs;
+    if (sameCmd(cmd, st.cmd, opts.stepW) && !renew) { setError(readErr); return readErr ? readFail() : { ok: true, unchanged: true }; }
+    await driver.apply(cmd, ctx, { prev: st.cmd, renew });
+    if (!sameCmd(cmd, st.cmd, 1)) ctx.log('command', { kind: cmd.kind, powerW: cmd.powerW ?? null, reason: cmd.reason, setpointW: s, gridW: t?.gridW ?? null, batteryW: t?.batteryW ?? null });
+    st.cmd = cmd;
+    if (renew) st.lastRenewAt = monoNow();
+    setError(readErr);
+    return readErr ? readFail() : { ok: true };
+  }
+
+  function failP(e, plan) {
+    setError(e);
+    if (e?.code === 'emergency_stop_active') return { ok: false, blocked: true, error: 'emergency_stop_active' };
+    // Unbekannter Zustand am Gerät: Befehl beim nächsten Schritt vollständig neu schreiben.
+    st.cmd = null;
+    plan.ctx.log('write_error', { error: e.message, point: e.batteryPoint ?? null, address: e.batteryAddress ?? null, value: e.batteryValue ?? null }, 'error');
+    return { ok: false, error: e.message };
+  }
+
+  // --- Vertrag nach außen (battery-actuators.js) ------------------------------------------------------------------
   function applySetpoint(target, value, source, opts = {}) {
     return serial(async () => {
+      if (pa) {
+        if (target !== 'gridSetpointW') {
+          // Ladestrom, Min-SoC und Entladegrenze schreibt ein Vertrag-P-Aktuator nicht (siehe Treiber-Kopf, H-8).
+          return { ok: false, blocked: true, error: `${target}_not_supported_by_${name}` };
+        }
+        if (halted()) {
+          st.target = null;
+          return { ok: false, blocked: true, error: 'emergency_stop_active' };
+        }
+        st.haltDone = false;
+        if (!loopConf()) return { ok: false, blocked: true, error: `${name}_not_configured` };
+        if (!fin(value)) return { ok: false, blocked: true, error: 'invalid_setpoint' };
+        const o = { ...(opts || {}) };
+        st.target = {
+          setpointW: Number(value), source: String(source ?? ''), at: now(), monoAt: monoNow(),
+          releaseForFloor: o.releaseForFloor === true, opts: o,
+        };
+        return step('setpoint');
+      }
       if (!BATTERY_TARGETS.includes(target)) return { ok: false, error: `unknown_target_${target}` };
       if (target === 'gridSetpointW') {
         if (!fin(value)) return { ok: false, error: 'invalid_value' };
@@ -657,6 +1268,23 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
 
   function tick() {
     return serial(async () => {
+      if (pa) {
+        // Not-Halt: kein Takt, kein Write. Die eine Rücknahme läuft über release() (der Rahmen ruft sie beim Eintritt
+        // in einem im Not-Halt zugelassenen Lauf auf; ein Write außerhalb davon sperrt das Tor ohnehin).
+        if (halted()) {
+          st.target = null;
+          return { ok: true, idle: true, halted: true };
+        }
+        st.haltDone = false;
+        // Profil gewechselt/abgeschaltet, aber noch im Besitz: zurückgeben.
+        if (!loopConf()) return st.owns ? doRelease('not_configured') : { ok: true, idle: true };
+        const opts = optionsOf(getCfg());
+        if (!st.target && !st.owns) return { ok: true, idle: true };
+        const dueRegulate = monoNow() - st.lastRegulateAt >= opts.regulateEveryMs;
+        const dueRenew = st.owns && monoNow() - st.lastRenewAt >= opts.renewEveryMs;
+        if (!dueRegulate && !dueRenew) return { ok: true, idle: true };
+        return step('tick');
+      }
       const opts = resolveActuatorOptions(getCfg(), driver.defaults);
       // Not-Halt: hat niemand die Freigabe angestoßen, nimmt der Aktuator seine Vorgabe selbst genau einmal zurück
       // (Literale Richtung Grundzustand); danach schreibt er nichts mehr, bis der Not-Halt endet.
@@ -675,17 +1303,50 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
   }
 
   function release(reason = 'release') {
-    return serial(() => doRelease(String(reason)));
+    return serial(async () => {
+      if (pa && halted()) {
+        // Not-Halt (Vertrag P): einmal zurücknehmen (nur, was DVhub besitzt), danach nichts. Ergebnis der Rücknahme selbst.
+        if (st.haltDone) { st.target = null; return { ok: true, skipped: true, reason: 'emergency_stop_done' }; }
+        st.haltDone = true;
+        st.target = null;
+        return { ...(await doRelease('emergency_stop', { halt: true })), halt: true };
+      }
+      return doRelease(pa ? reason : String(reason));
+    });
   }
 
   // Verbindung gewechselt (Host, Codex f375e314): die Instanz wird ohne Write verworfen. Die Sicherung bleibt an der
   // alten Verbindung (der Host bindet den Store an sie); an das neue Gerät geht nichts.
-  function abandon(reason = 'abandoned') {
-    if (st.owns || st.pendingRestore) io.log('battery_actuator_abandoned', { reason, owns: st.owns, pendingRestore: !!st.pendingRestore }, 'warn');
+  function abandon(reason) {
+    if (pa) {
+      if (st.owns) noteP('abandoned', { reason: reason ?? 'abandon' }, 'error');
+      st.target = null; st.owns = false; st.cmd = null; st.saved = {};
+      return;
+    }
+    if (st.owns || st.pendingRestore) io.log('battery_actuator_abandoned', { reason: reason ?? 'abandoned', owns: st.owns, pendingRestore: !!st.pendingRestore }, 'warn');
     st.owns = false; st.cmd = null; st.target = null; st.saved = null; st.pendingRestore = null;
   }
 
   function status() {
+    if (pa) {
+      return {
+        actuator: name,
+        configured: loopConf() != null,
+        owns: st.owns,
+        target: st.target ? { value: st.target.setpointW, source: st.target.source, at: st.target.at } : null,
+        command: st.cmd,
+        decision: st.lastDecision,
+        telemetry: st.telemetry,
+        limits: st.limits,
+        blockedReason: st.blockedReason,
+        error: st.error,
+        halted: halted(),
+        writes: st.writeCount,
+        readbacks: st.readbacks,
+        configWritesToday: st.budget.n,
+        updatedAt: st.updatedAt,
+      };
+    }
     return {
       actuator: name,
       owns: st.owns,

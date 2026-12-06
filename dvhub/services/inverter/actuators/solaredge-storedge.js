@@ -39,7 +39,8 @@
 
 import { registerBatteryActuator } from '../battery-actuators.js';
 import { decodeSunspecFloat32, encodeSunspecFloat32 } from '../sunspec.js';
-import { createBatteryLoopActuator, detectWordOrder, decode32, encode32 } from './battery-loop.js';
+import { createBatteryActuator } from './battery-core.js';
+import { detectWordOrder, decode32, encode32 } from './battery-words.js';
 
 export const SE_REG = Object.freeze({
   ADVANCED_PWR_CONTROL_EN: 0xf142,
@@ -214,7 +215,7 @@ async function restoreDefaultMode(ctx) {
 }
 
 export function createSolaredgeStoredgeActuator(deps) {
-  return createBatteryLoopActuator({ driver: solaredgeStoredgeDriver, deps });
+  return createBatteryActuator({ name: solaredgeStoredgeDriver.name, deps, driver: solaredgeStoredgeDriver });
 }
 
 registerBatteryActuator('solaredge-storedge', createSolaredgeStoredgeActuator);
