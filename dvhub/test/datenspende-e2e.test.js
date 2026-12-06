@@ -12,7 +12,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { spawn } from 'node:child_process';
+import { spawnDvhub } from './helpers/dvhub-server.js';
 
 const DVHUB_DIR = path.resolve(import.meta.dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -84,8 +84,7 @@ test('Datenspende E2E: Einwilligung → Einrichtung → Shelly-Werte beim Projek
     datenspende: { intervalSec: 5 },
   }));
   const out = fs.openSync(path.join(rig, 'dvhub.log'), 'w');
-  const proc = spawn(process.execPath, ['server.js'], {
-    cwd: DVHUB_DIR,
+  const proc = spawnDvhub({
     env: { ...process.env, DV_APP_CONFIG: path.join(rig, 'etc', 'config.json'), DV_DATA_DIR: path.join(rig, 'data'),
       DV_DATENSPENDE_URL: `http://127.0.0.1:${comsysSrv.address().port}`, DV_DATENSPENDE_FLUSH_SEC: '2', NODE_ENV: 'test' },
     stdio: ['ignore', out, out],

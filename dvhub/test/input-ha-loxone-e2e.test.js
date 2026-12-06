@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
 import mqtt from 'mqtt';
+import { spawnDvhub } from './helpers/dvhub-server.js';
 
 const DVHUB_DIR = path.resolve(import.meta.dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,8 +40,7 @@ test('HA/Loxone-Eingang E2E: Push-Schlüssel, HTTP-Push, MQTT-Publish, toter Zuf
     mqtt: { enabled: true, embeddedBroker: { enabled: true, port: brokerPort } },
   }));
   const out = fs.openSync(path.join(rig, 'dvhub.log'), 'w');
-  const proc = spawn(process.execPath, ['server.js'], {
-    cwd: DVHUB_DIR,
+  const proc = spawnDvhub({
     env: { ...process.env, DV_APP_CONFIG: path.join(rig, 'etc', 'config.json'), DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test' },
     stdio: ['ignore', out, out],
   });
@@ -127,8 +126,7 @@ test('Loxone ohne Broker: reiner HTTP-Push-Modus, keine Verbindungs-Wiederholung
     victron: { host: '', mqtt: { schema: 'dvhub', topicPrefix: 'dvhub' } },
   }));
   const logFile = path.join(rig, 'dvhub.log');
-  const proc = spawn(process.execPath, ['server.js'], {
-    cwd: DVHUB_DIR,
+  const proc = spawnDvhub({
     env: { ...process.env, DV_APP_CONFIG: path.join(rig, 'etc', 'config.json'), DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test' },
     stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
   });
