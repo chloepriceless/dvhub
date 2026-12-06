@@ -202,11 +202,19 @@ export function createGrowattSphDriver() {
     async enter(io, cmd) {
       await writeMode(io, cmd);
     },
-    async update(io, cmd, prev) {
-      // Vorher DVhubs Fenster der anderen Liste aus — auch wenn der vorige Befehl unbekannt ist (abgebrochener Wechsel).
+    async update(io, cmd, prev, ctx = {}) {
       const other = cmd.mode === 'batFirst' ? 'gridFirst' : 'batFirst';
-      if (!prev || prev.mode !== cmd.mode) await disable(io, other);
-      await writeMode(io, cmd, prev);
+      // Vorher DVhubs Fenster der anderen Liste aus. Ist der vorige Befehl unbekannt (abgebrochener Wechsel), nur wenn
+      // DVhub dort geschrieben hat und Fenster 1 noch genau DVhubs Muster zeigt — ein Fenster des Kunden bleibt, die
+      // Prüfung danach meldet es als fremd (Gegenprüfung 394b3f40 P3). Die Schreib-Historie (wrote) des letzten
+      // bestätigten Befehls geht dabei nicht verloren (P2).
+      const known = prev ?? ctx.lastKnown ?? null;
+      if (prev && prev.mode !== cmd.mode) await disable(io, other);
+      else if (!prev && (!known || known.wrote?.[other])) {
+        const slot = await io.read(3, other === 'batFirst' ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1, 3);
+        if (slot[0] === WHOLE_DAY[0] && slot[1] === WHOLE_DAY[1] && slot[2] !== 0) await disable(io, other);
+      }
+      await writeMode(io, cmd, known);
       return { written: true };
     },
     async exit(io, { halt, saved }) {

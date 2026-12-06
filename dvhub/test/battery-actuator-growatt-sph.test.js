@@ -345,3 +345,46 @@ test('growatt-sph: Wechsel auf Grid First mit verlorener Bestätigung, danach Fr
     assert.equal(rig.actuator.status().owns, false);
   } finally { await done(); }
 });
+
+test('growatt-sph: abgebrochener Wechsel, erfolgreiche Wiederholung, dann fällt das Gerät zurück → auch Battery-First-Werte zurück (Gegenprüfung 394b3f40 P2)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    let dropped = false;
+    dev.dropReply = (w) => { if (w.address === 1080 && !dropped) { dropped = true; return true; } return false; };
+    for (let i = 0; i < 30 && !dropped; i += 1) await runTicks(rig, 1, { stepMs: 30000, setpointW: -2000 });
+    assert.ok(dropped);
+    dev.dropReply = null;
+    await runTicks(rig, 2, { stepMs: 30000, setpointW: -2000 }); // Wiederholung mit unbekanntem Vorgänger gelingt
+    const h = dev.image.holding;
+    assert.equal(h.get(1082), 1, 'Grid First aktiv');
+    assert.equal(rig.actuator.status().owns, true);
+    h.set(1082, 0); // App schaltet DVhubs Grid-First-Fenster aus
+    rig.advance(70000); await rig.poll(); await rig.actuator.tick();
+    await rig.actuator.release('manual');
+    assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams, 'Battery-First-Raten des Kunden zurück');
+    assert.deepEqual([h.get(1100), h.get(1101)], [0, 0], 'Battery-First-Fensterzeiten zurück');
+    assert.deepEqual([h.get(1070), h.get(1071)], CUSTOMER.gridParams, 'Grid-First-Raten des Kunden zurück');
+  } finally { await done(); }
+});
+
+test('growatt-sph: verlorene Bestätigung bei Ratenänderung, Kunde schaltet Battery-First-Fenster ein → DVhub schaltet es nicht aus (Gegenprüfung 394b3f40 P3)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    const h = dev.image.holding;
+    assert.equal(h.get(1082), 1, 'Grid First aktiv');
+    let dropped = false;
+    dev.dropReply = (w) => { if (w.address === 1070 && !dropped) { dropped = true; return true; } return false; };
+    for (let i = 0; i < 40 && !dropped; i += 1) await runTicks(rig, 1, { stepMs: 30000, setpointW: -4000 });
+    assert.ok(dropped, 'Ratenänderung geschrieben, Antwort verloren');
+    dev.dropReply = null;
+    h.set(1100, 1 << 8); h.set(1101, 2 << 8); h.set(1102, 1); // Kunde: Battery First 01:00–02:00
+    const before = dev.writes.length;
+    await runTicks(rig, 3, { stepMs: 30000, setpointW: -4000 });
+    assert.equal(h.get(1102), 1, 'Kundenfenster bleibt an');
+    assert.ok(!dev.writes.slice(before).some((w) => w.address === 1102), 'kein Write auf 1102');
+    assert.equal(h.get(1082), 0, 'DVhubs Grid-First-Fenster aus (fremd → eigenes zurück)');
+    assert.equal(rig.actuator.status().owns, false);
+  } finally { await done(); }
+});

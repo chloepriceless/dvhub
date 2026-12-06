@@ -104,6 +104,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     target: null,          // { setpointW, source, at, monoAt, noGridCharge, releaseForFloor, dischargeLoadOnly, noCharge }
     caps: { maxDischargeW: null, minSocPct: null },
     cmd: null,             // zuletzt bestätigter Befehl des Treibers
+    lastKnownCmd: null,    // letzter bestätigter Befehl, bleibt während eines unbestätigten Wechsels (persistCommand)
     cmdMonoAt: null,
     info: null,            // Ergebnis von driver.probe (Kennung, Nennleistung)
     saved: null,           // gesicherte Kundenwerte (Treiber-Format)
@@ -131,6 +132,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         // Letzter Befehl: nach einem Neustart weiß der Treiber so, welchen Betrieb DVhub gesetzt hat (Growatt: welche
         // Liste, welche Werte) — sonst hielte er DVhubs eigenes Fenster für „zurückgefallen“.
         st.cmd = st.owns && m.cmd && typeof m.cmd === 'object' ? m.cmd : null;
+        st.lastKnownCmd = st.owns && m.lastKnownCmd && typeof m.lastKnownCmd === 'object' ? m.lastKnownCmd : st.cmd;
         st.saved = m.saved ?? null;
         st.pendingRestore = m.pendingRestore ?? null;
         st.endpointKey = m.endpointKey ?? null;
@@ -143,7 +145,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
   function persist() {
     if (!store) return;
     try {
-      store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, endpointKey: endpointKey(), at: now() });
+      store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, lastKnownCmd: st.owns && driver.persistCommand === true ? st.lastKnownCmd : null, endpointKey: endpointKey(), at: now() });
     } catch (e) {
       pushLog('battery_actuator_persist_error', { actuator: name, error: e?.message || String(e) }, 'warn');
     }
@@ -199,6 +201,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     },
     log: (event, data, level) => pushLog(event, { actuator: name, ...data }, level),
     lastCommand: () => st.cmd,
+    lastKnownCommand: () => (st.owns ? st.lastKnownCmd : null),
     // Übersteht die Sicherung einen Neustart? (Host mit Datei; ein reiner Speicher-Store meldet persistent: false.)
     persistent: store != null && store.persistent !== false,
   };
@@ -485,10 +488,10 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         }
         if (reentryBudgetExhausted(opts)) return refusedResult('reentry_budget_exhausted');
         st.saved = p.saved ?? null;
-        st.owns = true;
+        st.owns = true; st.lastKnownCmd = null;
         persist();
         await driver.enter(io, decision, { info: st.info, opts, saved: st.saved });
-        st.cmd = decision;
+        st.cmd = decision; st.lastKnownCmd = decision;
         if (driver.persistCommand === true) persist();
         st.cmdMonoAt = monoNow();
         st.lastKeepaliveMono = monoNow();
@@ -506,10 +509,10 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         // Bestätigung verloren oder stürzt DVhub mittendrin ab, nimmt die Freigabe alles zurück (beide Listen), statt
         // nach dem alten Befehl einzuordnen (Gegenprüfung 9beef5e7).
         if (driver.persistCommand === true) { st.cmd = null; persist(); }
-        const r = await driver.update(io, decision, prevCmd, { info: st.info, opts });
+        const r = await driver.update(io, decision, prevCmd, { info: st.info, opts, lastKnown: st.lastKnownCmd });
         if (r?.written === false) st.cmd = prevCmd;
         else {
-          st.cmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
+          st.cmd = decision; st.lastKnownCmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
           if (driver.persistCommand === true) persist(); // nur Treiber mit seltenen Befehlen (Growatt), schont die Karte
           if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();
         }
