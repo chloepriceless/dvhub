@@ -10,6 +10,8 @@ verweist hierher.
 
 ## [Unreleased]
 
+## [1.0.12] - 2026-12-06
+
 ### Entfernt
 - **Sungrow: Kein Box-Watchdog mehr außerhalb des Schreibtors (SG-1, Entscheidung Christin 06.12.2026).** Der systemd-Timer `dvhub-sungrow-watchdog` und das `ExecStopPost`-Skript nahmen den Forced mode ohne DVhub-Prozess per Modbus zurück — als einziger Schreibweg außerhalb des Tors (Ausnahme D.1 #7, jetzt gestrichen). Für Sungrow gilt jetzt dasselbe wie für alle Hersteller: Freigabe, Not-Halt und Beenden stellen zurück, nach einem Absturz oder Neustart stellt DVhub beim Start als Erstes zurück (Besitz-Merker bleibt). Das Update entfernt Timer, Service und Drop-in auf jeder Box (`sungrow-provision.sh`); beide Skripte bleiben als wirkungslose Platzhalter, falls das Entfernen scheitert. Lebenszeichen, Rücknahme-Liste in `/run` und die Portal-Zeile „Sungrow Forced-Schutz“ entfallen. Restrisiko: Bleibt DVhub dauerhaft aus, bleibt der letzte Befehl stehen, bis der Wechselrichter ihn selbst beendet; BMS und Gerätegrenzen greifen weiter.
 

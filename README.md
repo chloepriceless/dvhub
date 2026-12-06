@@ -37,7 +37,7 @@ Linux-Hardware, ohne Cloud-Zwang. Getestet mit Victron und LUOX Energy (ehem. Lu
 
 | | |
 |---|---|
-| **Status** | Version 1.0.11 — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
+| **Status** | Version 1.0.12 — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
 | **Plattform** | Debian, Ubuntu, Raspberry Pi OS (Node.js 22, PostgreSQL) · Docker (amd64/arm64) |
 | **Lizenz** | Energy Community License (ECL-1.0) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md) |
@@ -1050,8 +1050,8 @@ Die vollständige Versionshistorie steht in [`CHANGELOG.md`](CHANGELOG.md)
 
 Die wichtigsten Neuerungen von **1.0.10** stehen oben unter [Neu in 1.0.10](#neu-in-1010).
 
-> Hinweis zur Versionierung: `package.json`/`app-version.js` führen `1.0.10`.
-> Ältere Einträge (1.0.9, 1.0.8, 1.0.7, 1.0.6, 1.0.5, 1.0.4, 1.0.2, 1.0.1, 1.0.0, 0.8.0, 0.4.x, 0.3.x)
+> Hinweis zur Versionierung: `package.json`/`app-version.js` führen `1.0.12`.
+> Ältere Einträge (1.0.11, 1.0.10, 1.0.9, 1.0.8, 1.0.7, 1.0.6, 1.0.5, 1.0.4, 1.0.2, 1.0.1, 1.0.0, 0.8.0, 0.4.x, 0.3.x)
 > stehen vollständig in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
