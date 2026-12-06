@@ -6043,6 +6043,17 @@ function appendEosRestartControlForecastInspector(banner, rs) {
   banner.appendChild(row);
 }
 
+// OHMRAKEL42 (Beta): gesperrte Läufe (mit Feldnamen) und nicht abbildbare Werte.
+function appendOhmNoticeForecastInspector(banner, notice) {
+  if (!banner || !notice || !notice.text) return;
+  banner.classList.remove('u-hidden');
+  if (notice.severity === 'error') { banner.classList.remove('warn'); banner.classList.add('error'); }
+  else if (!banner.classList.contains('error')) banner.classList.add('warn');
+  var line = document.createElement('div');
+  line.textContent = notice.text;
+  banner.appendChild(line);
+}
+
 function renderEosInspector(payload) {
   if (!payload) return;
 
@@ -6070,6 +6081,7 @@ function renderEosInspector(payload) {
           ? 'EOS ist ausgeschaltet. Einschalten unter Einstellungen → Betriebsart (Stellung „EOS“).'
           : 'EOS-Daten nicht verfügbar.';
       if (payload.reason === 'eos_not_answering') appendEosRestartControlForecastInspector(banner, payload.restart);
+      appendOhmNoticeForecastInspector(banner, payload.ohmNotice);
     }
     if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="dv-log-empty">' + (payload.reason === 'eos_not_answering' ? 'EOS antwortet gerade nicht.' : 'EOS aus.') + '</td></tr>';
     if (meta) meta.textContent = '--';
@@ -6108,6 +6120,8 @@ function renderEosInspector(payload) {
          (staleInfo.lastError ? ' Letzter Fehler: ' + staleInfo.lastError + '.' : ''));
     appendEosRestartControlForecastInspector(banner, staleInfo.restart);
   }
+
+  appendOhmNoticeForecastInspector(banner, payload.ohmNotice);
 
   var push = payload.push || {};
   var pull = payload.pull || {};

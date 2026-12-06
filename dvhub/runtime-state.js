@@ -1,3 +1,4 @@
+import { EOS_FLAVOR, EOS_OHM_UNCLEAR_REASON, EOS_UNSUPPORTED_REASON } from './services/optimizer/eos-capabilities.js';
 const METER_FIELDS = [
   'ok',
   'updatedAt',
@@ -346,19 +347,76 @@ function buildEosRunSnapshot(eosRun = null) {
   return pickFields(eosRun, EOS_RUN_FIELDS);
 }
 
-/** Web-Prozess: eosRun aus dem Runtime-Schnappschuss übernehmen (eigene Felder bleiben). */
+// OHMRAKEL42 (eos-ohmrakel.js): Prüfung und Freigabe laufen im Runtime-Prozess.
+// Der Web-Prozess braucht die Freigabe, sonst lehnte er jeden Plan ab, und die
+// Fassung, damit er überhaupt prüft. Kein OHM → null.
+function buildEosOhmSnapshot(eosOhm = null, eosFlavor = null) {
+  if (!eosOhm || typeof eosOhm !== 'object') return null;
+  return { flavor: eosFlavor, ...pickFields(eosOhm, ['check', 'limitations', 'approved', 'rejected', 'importLimit']) };
+}
+
+/**
+ * Übernommene EOS-Fassung samt `supported` und Grund. Ohne beides bliebe
+ * `supported: true` von vorher stehen, und der Web-Prozess ließe Läufe und
+ * GENETIC-Werte an ein nicht eindeutiges EOS zu (Codex a7705378). Ist
+ * `supported` unbekannt, gilt null: keine Läufe, bis es feststeht.
+ */
+function eosWithFlavor(state, flavor, supported) {
+  const unclear = flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR;
+  const value = unclear ? false : typeof supported === 'boolean' ? supported : null;
+  return {
+    ...(state.optimizer.eos || {}), flavor, supported: value, fromRuntime: true,
+    reason: unclear ? EOS_OHM_UNCLEAR_REASON : value === false ? EOS_UNSUPPORTED_REASON : null,
+  };
+}
+
+/**
+ * Web-Prozess: eosRun aus dem Runtime-Schnappschuss übernehmen (eigene Felder bleiben).
+ * @returns {string|null} Kennung eines neu freigegebenen OHMRAKEL42-Plans: Der
+ *   Monitor im Web-Prozess muss ihn dann neu holen. Sonst null.
+ */
 export function applyRuntimeEosRun(state, snapshot) {
-  if (!state || !snapshot || typeof snapshot !== 'object') return;
+  if (!state || !snapshot || typeof snapshot !== 'object') return null;
+  let newlyApproved = null;
   // Preisschwanz: wie im Runtime-Prozess, auch null (kein Schwanz-Zustand) —
   // unabhängig davon, ob es schon Läufe gab.
   if ('eosPriceTail' in snapshot) {
     state.optimizer = state.optimizer || {};
     state.optimizer.eosPriceTail = snapshot.eosPriceTail;
   }
+  // Nicht erreichbar (unknown, unterstützt unbekannt): die gemerkte Fassung bleibt.
+  const unreachable = snapshot.eosFlavor === EOS_FLAVOR.UNKNOWN && snapshot.eosSupported !== false;
+  if (snapshot.eosOhm && typeof snapshot.eosOhm === 'object') {
+    const { flavor, ...ohm } = snapshot.eosOhm;
+    state.optimizer = state.optimizer || {};
+    const id = ohm.approved?.solutionId ?? null;
+    if (id && id !== state.optimizer.eosOhm?.approved?.solutionId) newlyApproved = id;
+    state.optimizer.eosOhm = ohm;
+    if (flavor && !unreachable) state.optimizer.eos = eosWithFlavor(state, flavor, snapshot.eosSupported);
+  } else if ('eosOhm' in snapshot && state.optimizer?.eosOhm) {
+    delete state.optimizer.eosOhm;
+  }
+  // Anderes EOS hinter derselben Adresse: auch die geerbte Kennung ersetzen,
+  // sonst verlangte der Web-Prozess weiter eine Freigabe, die es nie gibt. Ist
+  // die Fassung im Runtime-Prozess noch unbekannt, bleibt sie vorsichtig stehen.
+  // „Nicht eindeutig“ gilt auch hier sofort: ohne Freigabe kein Plan.
+  const known = state.optimizer?.eos?.flavor;
+  // Wer einmal den Stand des
+  // Runtime-Prozesses übernommen hat, folgt ihm weiter: Sonst bliebe der
+  // Web-Prozess nach „unbekannt“ ohne Läufe stehen (Codex 0a7545f2).
+  const follows = String(known).startsWith('ohmrakel42') || state.optimizer?.eos?.fromRuntime === true;
+  const changed = snapshot.eosFlavor !== known
+    || (typeof snapshot.eosSupported === 'boolean' && snapshot.eosSupported !== state.optimizer?.eos?.supported);
+  if (snapshot.eosFlavor && !unreachable && changed
+    && (follows || snapshot.eosFlavor === 'ohmrakel42-unclear')) {
+    state.optimizer = state.optimizer || {};
+    state.optimizer.eos = eosWithFlavor(state, snapshot.eosFlavor, snapshot.eosSupported);
+  }
   const run = snapshot.eosRun;
-  if (!run || typeof run !== 'object') return;
+  if (!run || typeof run !== 'object') return newlyApproved;
   state.optimizer = state.optimizer || {};
   state.optimizer.eosRun = { ...(state.optimizer.eosRun || {}), ...run };
+  return newlyApproved;
 }
 
 export function buildRuntimeSnapshot({
@@ -370,6 +428,9 @@ export function buildRuntimeSnapshot({
   historyImport = null,
   vpn = null,
   eosRun = null,
+  eosOhm = null,
+  eosFlavor = null,
+  eosSupported = null,
   eosPriceTail = undefined,
   storage = undefined,
   sungrowWarnings = undefined
@@ -383,6 +444,9 @@ export function buildRuntimeSnapshot({
     historyImport: buildHistoryImportSnapshot(historyImport),
     vpn: buildVpnSnapshot(vpn),
     eosRun: buildEosRunSnapshot(eosRun),
+    ...(eosOhm ? { eosOhm: buildEosOhmSnapshot(eosOhm, eosFlavor) } : { eosOhm: null }),
+    eosFlavor: eosFlavor || null,
+    eosSupported: typeof eosSupported === 'boolean' ? eosSupported : null,
     ...(eosPriceTail === undefined ? {} : { eosPriceTail: buildEosPriceTailSnapshot(eosPriceTail) }),
     ...(storage === undefined ? {} : { storage: buildStorageSnapshot(storage) }),
     ...(sungrowWarnings === undefined ? {} : { sungrowWarnings: buildSungrowWarningsSnapshot(sungrowWarnings) })

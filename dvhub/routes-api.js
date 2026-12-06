@@ -28,6 +28,8 @@ import { resolveEosProxy } from './services/optimizer/eos-adapter.js';
 import { resolveEosMinSocPct } from './services/optimizer/eos-config-sync.js';
 import { eosPlanFeedInBasis, controlHorizonMode } from './services/optimizer/eos-forecast-bridge.js';
 import { eosSlowRunHint } from './services/optimizer/eos-run-hint.js';
+import { EOS_FLAVOR, EOS_OHM_UNCLEAR_REASON, isOhmrakel42Answer } from './services/optimizer/eos-capabilities.js';
+import { isOhmState, ohmNotice } from './services/optimizer/eos-ohmrakel.js';
 import { eosHorizonHint } from './services/optimizer/eos-horizon-hint.js';
 import { planControlFor } from './services/optimizer/eos-run-trigger.js';
 import { requestEosReplanAfterSave } from './services/optimizer/eos-replan-after-save.js';
@@ -7269,7 +7271,7 @@ export function createApiRoutes(ctx) {
         // Eingeschaltet, aber gerade keine Antwort (rechnet, überlastet, startet
         // neu) ist etwas anderes als „aus“ — die Anzeige sagte bisher „EOS
         // deaktiviert“, obwohl EOS lief (eHive 2026-10-06, gedrosselter Prozessor).
-        return json(res, 200, { ok: true, available: status.reachable, reason: status.reachable ? null : 'eos_not_answering', output: null, eos: { status: status.status }, remote: eosRemoteSummary() });
+        return json(res, 200, { ok: true, available: status.reachable, reason: status.reachable ? null : 'eos_not_answering', output: null, eos: { status: status.status }, remote: eosRemoteSummary(), ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}) });
       }
       const maxRows = Math.min(Math.max(Number(url.searchParams.get('rows')) || 300, 1), 8 * 24 * 4);
       const rows = Array.isArray(plan.data.rows) ? plan.data.rows : [];
@@ -7307,6 +7309,8 @@ export function createApiRoutes(ctx) {
         // Mit der Preisprognose Tage im Voraus planen (1.0.11): nur Hinweis
         // mit Laufzeit-Schätzung, nichts wird umgestellt.
         horizonHint: horizonHintFor({ state, cfg: getCfg(), priceOutlook: ctx.priceOutlook }),
+        // OHMRAKEL42 (Beta): gesperrte Läufe mit Feldnamen und nicht abbildbare Werte.
+        ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}),
         eos: { status: status.status, push: status.push },
         remote: eosRemoteSummary(),
       });
@@ -7342,6 +7346,30 @@ export function createApiRoutes(ctx) {
       // Fernbetrieb: es gibt kein EOS zum Beschreiben; der Abgleich
       // (eos-config-sync) geht ohnehin mit jedem Auftrag mit.
       if (resolveEosProxy(cfg).mode === 'remote') return json(res, 409, { ok: false, error: 'eos_remote_mode' });
+      // OHMRAKEL42: Die Schreibweise unten verwirft OHM still oder lehnt sie ab,
+      // und mode=OPTIMIZATION startete ungeprüfte Läufe. Dort gilt allein der
+      // normale Abgleich mit der Übersetzung (eos-ohmrakel.js). Direkt nach dem
+      // Start ist die Fassung noch unbekannt: erst feststellen. Ist EOS dann
+      // nicht lesbar, nichts schreiben — es könnte OHMRAKEL42 sein.
+      const flavor = typeof ctx.eosConfigSync?.detectFlavor === 'function' ? await ctx.eosConfigSync.detectFlavor() : undefined;
+      if (flavor === null) return json(res, 503, { ok: false, error: 'eos_not_readable', detail: 'EOS antwortet nicht. Fassung unbekannt, nichts geschrieben.' });
+      const syncOhm = async () => {
+        if (typeof ctx.eosConfigSync?.sync !== 'function') return json(res, 503, { ok: false, error: 'eos_sync_unavailable' });
+        ctx.eosConfigSync.invalidateSentConfig?.();
+        const r = await ctx.eosConfigSync.sync();
+        const results = {};
+        for (const section of r.applied || []) results[section] = { ok: true };
+        for (const [section, error] of Object.entries(r.errors || {})) results[section] = { ok: false, error };
+        return json(res, r.ok ? 200 : 207, { ok: r.ok, results, ohmrakel42: true });
+      };
+      // Nur ein Teil der OHM-Merkmale: in keiner Form schreiben.
+      const unclear = () => json(res, 409, { ok: false, error: 'eos_ohmrakel42_unclear', detail: EOS_OHM_UNCLEAR_REASON });
+      if (flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR) return unclear();
+      if (isOhmState(state) || flavor === EOS_FLAVOR.OHMRAKEL42) return syncOhm();
+      // Steht hinter der Adresse eines erkannten anderen EOS jetzt OHMRAKEL42,
+      // verrät es schon die erste Antwort (EOS schickt seine ganze Config
+      // zurück): dann nichts weiter in alter Form schreiben.
+      let ohmAnswered = false;
       const sma = cfg.schedule?.smallMarketAutomation || {};
       const battCapKwh = resolvePlantBattery(cfg).capacityKwh ?? (Number(sma.batteryCapacityKwh) || null);
       // NB: sma.minSocPct is deliberately NOT used here — EOS min_soc uses the
@@ -7354,6 +7382,7 @@ export function createApiRoutes(ctx) {
       const eosBase = cfg.optimizer?.eosProxy?.url || 'http://localhost:8503';
 
       async function putEos(path, value) {
+        if (ohmAnswered) return { ok: false, error: 'eos_ohmrakel42' };
         try {
           const resp = await fetch(`${eosBase}/v1/config${path}`, {
             method: 'PUT',
@@ -7364,6 +7393,7 @@ export function createApiRoutes(ctx) {
             const body = await resp.text().catch(() => '');
             return { ok: false, status: resp.status, body: body.slice(0, 200) };
           }
+          if (isOhmrakel42Answer(await resp.json().catch(() => null))) ohmAnswered = true;
           return { ok: true };
         } catch (e) {
           return { ok: false, error: e.message };
@@ -7426,6 +7456,10 @@ export function createApiRoutes(ctx) {
 
       // EMS Mode: schalte automatische Optimierung scharf.
       results.ems_mode = await putEos('/ems/mode', 'OPTIMIZATION');
+      if (ohmAnswered) {
+        const now = await ctx.eosConfigSync?.detectFlavor?.({ fresh: true });
+        return now === EOS_FLAVOR.OHMRAKEL42_UNCLEAR ? unclear() : syncOhm();
+      }
 
       const allOk = Object.values(results).every((r) => r && r.ok);
       pushLog('eos_sync_from_dvhub', { ok: allOk, fields: Object.keys(results) });

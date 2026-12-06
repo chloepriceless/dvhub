@@ -36,6 +36,8 @@ import { isGridStorageOnly, createStandbyEstimator, resolveStandbyW, buildGridSt
 // erwartete bei Ankunft (ev-registration.js).
 import { evSocForEos } from './ev-registration.js';
 import { dvhubTriggersEosRuns } from './eos-run-trigger.js';
+import { eosHorizonPath, isOhmLikeState } from './eos-ohmrakel.js';
+import { blockedEosWrite, isOhmrakel42Answer } from './eos-capabilities.js';
 import { buildEosOptimization } from './eos-config-sync.js';
 import { eosTargetKey, resolveEosProxy } from './eos-adapter.js';
 import http from 'node:http';
@@ -352,7 +354,7 @@ export function keepOnGridSlots(slots, slotMs = 15 * 60_000) {
  * Internal HTTP helper. Mirrors eos-config-sync.js — never throws,
  * returns { ok, data?, error? }.
  */
-function eosHttpRequest(baseUrl, method, path, body) {
+function sendEosRequest(baseUrl, method, path, body) {
   return new Promise((resolve) => {
     try {
       const url = new URL(path, baseUrl);
@@ -746,6 +748,23 @@ export function createEosForecastBridge(ctx) {
     getSolarMarketValueSummary,
     getApplicableValueSummary,
   } = ctx;
+
+  // Alle Anfragen der Brücke. An ein nicht eindeutiges EOS geht kein
+  // Schreibzugriff. Steht hinter der Adresse inzwischen OHMRAKEL42, die alte
+  // Fassung ist aber noch gemerkt, verrät es die Antwort auf den ersten
+  // Config-PUT: neu erkennen und abbrechen, bevor ein weiterer GENETIC-Pfad
+  // folgt. Andere Fassungen: keine zusätzliche Anfrage.
+  async function eosHttpRequest(baseUrl, method, path, body) {
+    const blocked = blockedEosWrite(state, method);
+    if (blocked) return blocked;
+    const res = await sendEosRequest(baseUrl, method, path, body);
+    if (method === 'PUT' && path.startsWith('/v1/config/') && res.ok && !isOhmLikeState(state) && isOhmrakel42Answer(res.data)) {
+      if (pushLog) pushLog('eos_flavor_changed', { from: state?.optimizer?.eos?.flavor ?? null, source: 'forecast_bridge' });
+      await ctx.eosConfigSync?.detectFlavor?.({ fresh: true });
+      return { ok: false, error: 'eos_flavor_changed' };
+    }
+    return res;
+  }
 
   let tickHandle = null;
   let watchdogHandle = null;
@@ -1202,7 +1221,7 @@ export function createEosForecastBridge(ctx) {
     // mehr ein — sonst überschriebe eine verspätete Antwort den Stand des
     // neueren Pushs (Gegenprüfung aa0d76e9, P3).
     const putHorizon = async () => {
-      const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/optimization/genetic/horizon_hours', hours);
+      const res = await eosHttpRequest(baseUrl, 'PUT', eosHorizonPath(state, 'horizon_hours'), hours);
       if (gone()) return { ok: false, abandoned: true };
       if (res.ok) {
         lastHorizonHours = hours;
@@ -1303,7 +1322,7 @@ export function createEosForecastBridge(ctx) {
     const value = want ?? EOS_DEFAULT_TAIL_HOURS;
     if (want === null && lastTailHours === EOS_DEFAULT_TAIL_HOURS) return;
     if (gone()) return;
-    const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/optimization/genetic/tail_horizon_hours', value);
+    const res = await eosHttpRequest(baseUrl, 'PUT', eosHorizonPath(state, 'tail_horizon_hours'), value);
     if (gone()) return;
     if (res.ok) {
       if (lastTailHours !== value && pushLog) pushLog('eos_tail_horizon', { hours: value, previous: lastTailHours });
@@ -1437,6 +1456,9 @@ export function createEosForecastBridge(ctx) {
     if (cfg?.optimizer?.eosProxy?.enabled === false) {
       return { ok: true, pushed: [], errors: {}, skipped: 'eosProxy.enabled=false' };
     }
+
+    const blocked = blockedEosWrite(state, 'PUT');
+    if (blocked) return recordPush({ ok: false, pushed: [], errors: { eos: blocked.error } });
 
     if (!forecastService?.buildForecastResponse) {
       const err = 'forecastService.buildForecastResponse unavailable — bridge inactive';

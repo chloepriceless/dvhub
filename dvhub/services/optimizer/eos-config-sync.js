@@ -34,12 +34,17 @@ import { planningCfg, planningMinSocPct } from '../multi-gx/planning.js';
 import { loadSchedulableDevices } from '../devices/schedulable.js';
 import http from 'node:http';
 
-import { createEosCapabilityProbe, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
-import { resolveEvTargets } from './ev-targets.js';
+import { createEosCapabilityProbe, EOS_FLAVOR, blockedEosWrite, isOhmrakel42Answer, ohmEvFieldsInAnswer, EOS_EV_CHARGE_START_FIELD, EOS_EV_SOC_VALUE_FIELD, EOS_GRID_IMPORT_LIMIT_FIELD, validSocValueSteps } from './eos-capabilities.js';
+import {
+  buildOhmDeviceTasks, buildOhmExpectation, buildOhmOptimizationTasks, isOhmState, ohmHomeAppliances, ohmLimitations, ohmProfileTasks, verifyOhmProfile,
+  ohmVehicleBody, OHM_NATIVE_SOLUTION_PATH, verifyOhmConfig, verifyOhmSolution,
+} from './eos-ohmrakel.js';
+import { configuredMaxSocPct, resolveEvTargets } from './ev-targets.js';
 import { evChargeRates, onePhaseChargingAvailable, resolveEvccBridgeConfig, effectiveEvMaxChargeW } from './eos-evcc-bridge.js';
 import { dvhubTriggersEosRuns } from './eos-run-trigger.js';
 import { requestHostname } from '../host-address.js';
 import { resolveEosProxy } from './eos-adapter.js';
+import { EOS_DEFAULT_TAIL_HOURS, resolveEosTailHours } from './eos-forecast-bridge.js';
 
 const TIMEOUT_MS = 8_000;
 const BATTERY_DEVICE_ID = 'battery1';   // EOS default — mirrors what EOS bootstraps.
@@ -465,7 +470,7 @@ function devicesAsMap(list) {
  * Internal HTTP helper. Mirrors eos-adapter.js — never throws, returns
  * { ok, data?, error? } so the caller can fan out per-section errors.
  */
-function eosHttpRequest(baseUrl, method, path, body) {
+function sendEosRequest(baseUrl, method, path, body) {
   return new Promise((resolve) => {
     try {
       const url = new URL(path, baseUrl);
@@ -528,6 +533,8 @@ function protectiveRank({ section, body }) {
  */
 export function createEosConfigSync(ctx) {
   const { getCfg, pushLog, state } = ctx;
+  // Ein nicht eindeutiges EOS bekommt nichts geschrieben (auch persist, syncEv).
+  const eosHttpRequest = async (baseUrl, method, path, body) => blockedEosWrite(state, method) ?? sendEosRequest(baseUrl, method, path, body);
 
   // Erkennung, ob ein EOS 0.4 antwortet (eos-capabilities.js). Ergebnis wird
   // gemerkt (5 min) und in state.optimizer.eos veröffentlicht, sodass
@@ -566,6 +573,10 @@ export function createEosConfigSync(ctx) {
     lastRestartKey = key;
     invalidateSentConfig();
   }
+  // Fassung des letzten Abgleichs. Wechselt sie von oder zu OHMRAKEL42, gilt
+  // nichts mehr als gesendet: ems/mode=DISABLED etwa ging ans alte EOS und
+  // bliebe beim neuen sonst bis zu SENT_CONFIG_TTL_MS aus.
+  let lastSyncFlavor = null;
   // Hat EOS nachweislich KEIN E-Auto (max_electric_vehicles = 0 quittiert)?
   // Erst dann darf der Behelf die Auto-Ladeleistung wieder freigeben — sonst
   // könnte EOS mit gelockerter Akku-Ladegrenze UND angemeldetem Auto planen
@@ -576,6 +587,23 @@ export function createEosConfigSync(ctx) {
   // stünde in EOS ein Fahrzeug bei „höchstens 0“ (Codex a06a107e, P2).
   // null = in diesem Lauf noch kein voller Abgleich (wie bisher erlaubt).
   let evRegistered = null;
+
+  // OHMRAKEL42 (eos-ohmrakel.js): Soll des letzten Abgleichs. `rev` zählt jede
+  // Änderung, damit ein Lauf erkennt, dass sich das Soll während des Rechnens
+  // geändert hat — auch wenn es am Ende wieder gleich ist.
+  const ohm = { tasks: null, expectation: null, profiles: [], key: null, rev: 0 };
+  function setOhmTasks(tasks) {
+    const expectation = tasks ? buildOhmExpectation(tasks) : null;
+    const profiles = tasks ? ohmProfileTasks(tasks) : [];
+    const key = expectation ? JSON.stringify([expectation, profiles]) : null;
+    if (key !== ohm.key) ohm.rev += 1;
+    Object.assign(ohm, { tasks, expectation, profiles, key });
+  }
+  function publishOhm(patch) {
+    if (!state) return;
+    state.optimizer = state.optimizer || {};
+    state.optimizer.eosOhm = { ...(state.optimizer.eosOhm || {}), ...patch };
+  }
 
   function publishCaps(caps) {
     if (state) {
@@ -656,7 +684,7 @@ export function createEosConfigSync(ctx) {
     onePhaseCharging: (() => { try { return onePhaseChargingAvailable(cfg, ctx.evccIntegration?.getLoadpoints?.() || []); } catch { return false; } })(),
   });
 
-  async function sync() {
+  async function sync({ redetected = false, evFieldsChecked = false } = {}) {
     const cfg = getCfg();
     const baseUrl = resolveEosProxy(cfg).url;
 
@@ -688,6 +716,11 @@ export function createEosConfigSync(ctx) {
     // scheitert dort mit 400 ("Input should be a valid dictionary") — gemessen
     // am 20.09.2026 gegen v0.4.0rc1 — und EOS behält sein Bootstrap-Gerät.
     const asDevices = devicesAsMap;
+    const isOhm = caps.flavor === EOS_FLAVOR.OHMRAKEL42;
+    if (lastSyncFlavor !== null && lastSyncFlavor !== caps.flavor && [lastSyncFlavor, caps.flavor].includes(EOS_FLAVOR.OHMRAKEL42)) {
+      invalidateSentConfig();
+    }
+    lastSyncFlavor = caps.flavor;
 
     // Single-floor model (2026-06-16): EOS min_soc = DVhub's ONE discharge floor.
     // Source of truth = the live Victron BMS min (the absolute level DVhub itself
@@ -748,10 +781,11 @@ export function createEosConfigSync(ctx) {
     // during the day, and that load is already captured by the LoadImport
     // forecast. When ON, EOS models the EV as a separately-optimised device.
     const optimizeEv = evDecision.register;
+    const evList = optimizeEv ? evDevices(cfg, caps, evDecision) : null;
     const evTasks = optimizeEv
       ? [
           { section: 'devices/max_electric_vehicles', body: 1, evRegister: true },
-          { section: 'devices/electric_vehicles', body: asDevices(evDevices(cfg, caps, evDecision)), evRegister: true },
+          { section: 'devices/electric_vehicles', body: asDevices(evList), evRegister: true },
         ]
       : [
           { section: 'devices/max_electric_vehicles', body: 0 },
@@ -786,7 +820,7 @@ export function createEosConfigSync(ctx) {
         const applianceIdMap = built.idMap;
         homeApplianceTasks = [
           { section: 'devices/max_home_appliances', body: built.appliances.length },
-          { section: 'devices/home_appliances', body: asDevices(built.appliances) },
+          { section: 'devices/home_appliances', body: isOhm ? ohmHomeAppliances(asDevices(built.appliances)) : asDevices(built.appliances) },
         ];
         if (state) { state.optimizer = state.optimizer || {}; state.optimizer.eosApplianceIdMap = applianceIdMap; }
       } else {
@@ -824,21 +858,39 @@ export function createEosConfigSync(ctx) {
     // und gingen beim ersten Neustart verloren. Nach dem Nachziehen der beiden
     // Zeilen erschienen die Messschluessel sofort, der SoC-PUT kam durch, und
     // der naechste Lauf lieferte wieder eine vollstaendige Loesung.
+    // Schalter Direktvermarktung (Begründung unten bei seinem PUT); OHMRAKEL42
+    // braucht ihn schon für die Geräte.
+    const directMarketing = String(cfg?.optimizer?.tariff?.feedInMode || 'fixed').toLowerCase() === 'spot';
+    const gridShareLocked = ctx.gridShare?.isLocked?.() === true;
+
     const deviceCountTasks = [
       { section: 'devices/max_batteries', body: batteries.length },
       { section: 'devices/max_inverters', body: inverters.length },
     ];
 
+    // OHMRAKEL42: dieselben Werte auf anderen Pfaden (eos-ohmrakel.js), ohne
+    // Algorithmus, Generationen und Individuen.
     const tasks = [
-      ...deviceCountTasks,
-      { section: 'devices/batteries', body: asDevices(batteries) },
-      { section: 'devices/inverters', body: asDevices(inverters) },
-      ...evTasks,
+      ...(isOhm
+        ? buildOhmDeviceTasks({
+          batteries, inverters, vehicles: evList, directMarketing: directMarketing && !gridShareLocked,
+          exportLimitW: getPowerLimits(cfg).limits.gridConnectionExportLimitW,
+        }).tasks
+        : [
+          ...deviceCountTasks,
+          { section: 'devices/batteries', body: asDevices(batteries) },
+          { section: 'devices/inverters', body: asDevices(inverters) },
+          ...evTasks,
+        ]),
       ...homeApplianceTasks,
-      { section: 'optimization/algorithm', body: 'GENETIC' },
-      { section: 'optimization/genetic/interval_sec', body: optimization.interval },
-      { section: 'optimization/genetic/generations', body: geneticSizing.generations },
-      { section: 'optimization/genetic/individuals', body: geneticSizing.individuals },
+      ...(isOhm
+        ? buildOhmOptimizationTasks({ intervalSec: optimization.interval, tailHours: resolveEosTailHours(cfg) ?? EOS_DEFAULT_TAIL_HOURS })
+        : [
+          { section: 'optimization/algorithm', body: 'GENETIC' },
+          { section: 'optimization/genetic/interval_sec', body: optimization.interval },
+          { section: 'optimization/genetic/generations', body: geneticSizing.generations },
+          { section: 'optimization/genetic/individuals', body: geneticSizing.individuals },
+        ]),
       // Hat die Erstplan-Wache den Takt gerade hochgesetzt, bleibt ihr Wert
       // stehen — sonst setzt der Boot-Abgleich (alle 20 s) ihn sofort auf den
       // Soll-Takt zurueck, und der Boost wirkt nie (prod 2026-09-22).
@@ -870,8 +922,9 @@ export function createEosConfigSync(ctx) {
       // Seit 2026-10-11 stößt DVhub jeden Lauf selbst an (eos-run-trigger.js):
       // EOS' eigene Läufe sind dann aus (DISABLED); ein angestoßener Lauf
       // rechnet trotzdem. Nur mit optimizer.eosStartAfterPreviousRun rechnet
-      // EOS wie früher nach eigenem Takt.
-      { section: 'ems/mode', body: dvhubTriggersEosRuns(cfg) ? 'DISABLED' : 'OPTIMIZATION' },
+      // EOS wie früher nach eigenem Takt. OHMRAKEL42 nie: Einen Lauf nach
+      // eigenem Takt kann DVhub nicht prüfen (wird als Grenze gemeldet).
+      { section: 'ems/mode', body: isOhm || dvhubTriggersEosRuns(cfg) ? 'DISABLED' : 'OPTIMIZATION' },
       // Fitness-Cache standardmäßig aus (EOS PR #1376 / DV-EOS rc1.5): kostete
       // unbegrenzt 120–170 MB je Lauf, brachte auf dem Pi bei 6–15 % Treffern
       // kaum Zeit. Begrenzt einschaltbar (optimizer.eosFitnessCacheMaxEntries).
@@ -896,7 +949,6 @@ export function createEosConfigSync(ctx) {
     // Seit EOS 0.4 auch bei fester Vergütung: ohne Einspeisevergütung im
     // Steuerzeitraum bricht 0.4 jeden Lauf ab. Der Bridge pusht dann die feste
     // Vergütung als Reihe (fixedFeedInSlots).
-    const directMarketing = String(cfg?.optimizer?.tariff?.feedInMode || 'fixed').toLowerCase() === 'spot';
     tasks.push({ section: 'feedintariff/provider', body: 'FeedInTariffImport' });
 
     // Direktvermarktungs-Generalschalter (Christin 2026-08-07).
@@ -927,8 +979,26 @@ export function createEosConfigSync(ctx) {
     // geht er deshalb auf false: EOS plant dann keinen Akku-Verkauf (und keine
     // DC-Lade-Optimierung). Die echte §51-Abregelung macht DVhub selbst
     // (schedule-eval negative_price_protection), sie hängt nicht daran.
-    const gridShareLocked = ctx.gridShare?.isLocked?.() === true;
     tasks.push({ section: 'feedintariff/direct_marketing_enabled', body: directMarketing && !gridShareLocked });
+
+    // Soll fürs Rücklesen, BEVOR geschrieben wird: scheitert ein PUT, gilt
+    // trotzdem das neue Soll, und das Rücklesen zeigt die Abweichung.
+    setOhmTasks(isOhm ? tasks : null);
+    if (isOhm) {
+      publishOhm({
+        limitations: ohmLimitations(cfg, {
+          inverter: inverters[0], peakShavingTargetW: peakShavingEosTarget(ctx, cfg), triggersRuns: dvhubTriggersEosRuns(cfg),
+          chargeStart: caps.evChargeStart === true, socValue: caps.evSocValue === true,
+          // Für die Meldung zählt der EINGESTELLTE Max-Ladestand (ohne Wochenplan bekommt EOS 100 %).
+          ev: evList && configuredMaxSocPct(cfg?.optimizer) !== null ? {
+            minSocPct: evList[0].min_soc_percentage, socPct: evDecision.socPct,
+            maxSocPct: Math.max(configuredMaxSocPct(cfg.optimizer), evList[0].min_soc_percentage),
+          } : null,
+        }),
+      });
+    } else if (state?.optimizer?.eosOhm) {
+      delete state.optimizer.eosOhm; // anderes EOS: Freigaben und Meldungen gelten nicht mehr
+    }
 
     const applied = [];
     const errors = {};
@@ -973,10 +1043,27 @@ export function createEosConfigSync(ctx) {
         if (evMax && t.body === 1) evRegistered = true;
         continue;
       }
-      const res = await eosHttpRequest(baseUrl, 'PUT', `/v1/config/${t.section}`, t.body);
+      const res = await eosHttpRequest(baseUrl, 'PUT', t.path || `/v1/config/${t.section}`, t.body);
       // Neustart während der Anfrage: Ob das alte oder das neue EOS sie bekam,
       // ist offen. Nicht als gesendet merken, der neue Abgleich schickt alles.
       if (sentGeneration !== generation) return aborted();
+      // Hinter der Adresse steht inzwischen OHMRAKEL42 (die gemerkte Fassung
+      // gilt bis zu 5 min): sofort aufhören, neu erkennen und übersetzt
+      // abgleichen. Erst dann eine zusätzliche Anfrage, und nur an OHM.
+      if (res.ok && !isOhm && !redetected && isOhmrakel42Answer(res.data)) {
+        if (pushLog) pushLog('eos_flavor_changed', { from: caps.flavor, to: EOS_FLAVOR.OHMRAKEL42 });
+        capabilityProbe.reset?.();
+        invalidateSentConfig();
+        return sync({ redetected: true, evFieldsChecked });
+      }
+      // OHMRAKEL42: Ladestart und Wertstufen zeigt EOS erst, wenn es einen Akku
+      // oder ein Auto kennt. Weicht die Antwort von der gemerkten Erkennung ab
+      // (erster Abgleich, EOS getauscht): einmal neu erkennen und abgleichen.
+      const evFields = res.ok && isOhm && !evFieldsChecked ? ohmEvFieldsInAnswer(res.data) : null;
+      if (evFields && (evFields.evChargeStart !== (caps.evChargeStart === true) || evFields.evSocValue !== (caps.evSocValue === true))) {
+        capabilityProbe.reset?.();
+        return sync({ redetected, evFieldsChecked: true });
+      }
       if (res.ok) {
         applied.push(t.section);
         sentConfig.values.set(t.section, body);
@@ -1107,7 +1194,11 @@ export function createEosConfigSync(ctx) {
     // gescheitert): nichts allein nachschreiben (Codex a06a107e, P2).
     if (evRegistered === false) return { ok: false, skipped: 'ev_not_registered' };
     const list = evDevices(cfg, caps, decision);
-    const body = devicesAsMap(list);
+    const isOhm = caps.flavor === EOS_FLAVOR.OHMRAKEL42;
+    const body = isOhm ? ohmVehicleBody(list[0]) : devicesAsMap(list);
+    if (isOhm && ohm.tasks) {
+      setOhmTasks(ohm.tasks.map((t) => (t.section === 'devices/electric_vehicles' ? { ...t, body } : t)));
+    }
     const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/devices/electric_vehicles', body);
     if (pushLog) {
       pushLog('eos_ev_sync', {
@@ -1124,5 +1215,102 @@ export function createEosConfigSync(ctx) {
     return { ok: res.ok, error: res.error, ev: list[0] };
   }
 
-  return { sync, persist, syncEv, invalidateSentConfig, noteEosRestart };
+  /**
+   * Fassung feststellen, bevor jemand an sync() vorbei schreibt
+   * (POST /api/eos/sync-from-dvhub). Ist sie erkannt, ohne Anfrage.
+   * `fresh`: gemerkte Fassung verwerfen (eine Antwort hat eine andere verraten).
+   * @returns {Promise<string|null>} Fassung, null = EOS nicht lesbar
+   */
+  async function detectFlavor({ fresh = false } = {}) {
+    if (fresh) capabilityProbe.reset?.();
+    else if (state?.optimizer?.eos?.reachable === true) return state.optimizer.eos.flavor;
+    const caps = await capabilityProbe.get(resolveEosProxy(getCfg()).url);
+    if (!caps.reachable) return null;
+    publishCaps(caps);
+    return caps.flavor;
+  }
+
+  // ── OHMRAKEL42: vor und nach jedem Lauf zurücklesen (eos-ohmrakel.js) ──────
+
+  // Steuerzeitraum: die Forecast-Brücke stellt ihn vor jedem Lauf ein.
+  const controlHorizonH = () => state?.optimizer?.eosControlHorizonH ?? null;
+  async function readBack(horizonHours = controlHorizonH()) {
+    const baseUrl = resolveEosProxy(getCfg()).url;
+    const { expectation, profiles } = ohm;
+    const res = await eosHttpRequest(baseUrl, 'GET', '/v1/config');
+    if (!res.ok || !res.data) return [{ field: 'GET /v1/config', want: 'lesbar', got: res.error || 'leer' }];
+    const out = verifyOhmConfig(res.data, expectation, { horizonHours });
+    for (const profile of profiles) {
+      const got = await eosHttpRequest(baseUrl, 'GET', profile.path);
+      out.push(...(got.ok && got.data ? verifyOhmProfile(profile, got.data) : [{ field: profile.section, want: 'lesbar', got: got.error || 'leer' }]));
+    }
+    return out;
+  }
+
+  function reportCheck(phase, mismatches, error = null) {
+    const ok = mismatches.length === 0;
+    publishOhm({ check: { ok, phase, at: Date.now(), mismatches, error } });
+    if (!ok && pushLog) pushLog('eos_ohm_check_failed', { phase, fields: mismatches.map((m) => m.field), mismatches });
+    return ok;
+  }
+  const mismatchText = (list) => list.map((m) => `${m.field} (Soll ${JSON.stringify(m.want)}, Ist ${JSON.stringify(m.got)})`).join('; ');
+
+  /**
+   * Vor einem Lauf (eos-run-trigger.js), direkt vor POST /v1/optimize: erst
+   * abgleichen (sendet nur Geändertes), dann zurücklesen. Bei einer Abweichung
+   * einmal alles neu senden und noch einmal lesen. Weicht es dann noch ab,
+   * kein Lauf. Andere EOS-Fassungen: keine Anfrage, `applies: false`.
+   * @returns {Promise<{ok:boolean, applies:boolean, token?:object, error?:string}>}
+   */
+  async function verifyBeforeRun() {
+    if (!isOhmState(state)) return { ok: true, applies: false };
+    const first = await sync();
+    // Beim Abgleich als anderes EOS erkannt: dessen Läufe prüft DVhub nicht.
+    if (!isOhmState(state) && !first.skipped) return { ok: true, applies: false };
+    if (first.skipped) {
+      const mismatches = [{ field: 'abgleich', want: 'abgeschlossen', got: first.skipped }];
+      reportCheck('vor_lauf', mismatches);
+      return { ok: false, applies: true, error: `OHMRAKEL42: kein Lauf, Abgleich nicht möglich (${first.skipped})` };
+    }
+    let mismatches = await readBack();
+    if (mismatches.length) {
+      invalidateSentConfig();
+      capabilityProbe.reset?.(); // evtl. läuft inzwischen eine andere EOS-Fassung
+      const again = await sync();
+      if (!again.skipped && !isOhmState(state)) {
+        return { ok: false, applies: true, error: 'EOS-Fassung hat gewechselt, der nächste Lauf rechnet damit' };
+      }
+      if (!again.skipped) mismatches = await readBack();
+    }
+    if (!reportCheck('vor_lauf', mismatches)) {
+      return { ok: false, applies: true, error: `OHMRAKEL42: kein Lauf, Werte in EOS stimmen nicht: ${mismatchText(mismatches)}` };
+    }
+    return { ok: true, applies: true, token: { rev: ohm.rev, expectation: ohm.expectation, horizonHours: controlHorizonH() } };
+  }
+
+  /**
+   * Nach einem Lauf: gilt das Soll noch, hat sich währenddessen nichts geändert
+   * und hat der Lauf wirklich mit diesen Werten gerechnet? Nur dann wird genau
+   * dieser Plan freigegeben. Eine frühere Freigabe endet hier immer, weil EOS
+   * ihren Plan nicht mehr ausliefert.
+   */
+  async function verifyAfterRun({ token, soc, startedAt, doneAt }) {
+    publishOhm({ approved: null });
+    const baseUrl = resolveEosProxy(getCfg()).url;
+    const nativeRes = await eosHttpRequest(baseUrl, 'GET', OHM_NATIVE_SOLUTION_PATH);
+    // Mit dem Steuerzeitraum von vor dem Lauf: Ein neuer gilt erst für den nächsten.
+    const after = await readBack(token.horizonHours);
+    const mismatches = [...after];
+    if (ohm.rev !== token.rev) mismatches.push({ field: 'abgleich', want: 'während des Laufs unverändert', got: 'geändert' });
+    const run = verifyOhmSolution(nativeRes.ok ? nativeRes.data : null, { expectation: token.expectation, soc, startedAt, doneAt });
+    mismatches.push(...run.mismatches);
+    if (!reportCheck('nach_lauf', mismatches)) {
+      return { ok: false, error: `OHMRAKEL42: Plan nicht übernommen: ${mismatchText(mismatches)}` };
+    }
+    publishOhm({ approved: run.approved, rejected: null });
+    if (pushLog) pushLog('eos_ohm_plan_verified', { solutionId: run.approved.solutionId, firstSlotFraction: run.approved.firstSlotFraction, directMarketing: run.approved.directMarketing, warnings: run.approved.warnings });
+    return { ok: true };
+  }
+
+  return { sync: () => sync(), persist, syncEv, invalidateSentConfig, noteEosRestart, detectFlavor, verifyBeforeRun, verifyAfterRun };
 }

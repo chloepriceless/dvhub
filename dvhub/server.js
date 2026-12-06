@@ -219,6 +219,7 @@ import { createEvWatch } from './services/optimizer/ev-watch.js';
 import { createVehiclePull } from './services/vehicle-pull/index.js';
 import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './services/optimizer/ev-soc.js';
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
+import { fetchApprovedOhmPlan } from './services/optimizer/eos-ohmrakel.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
 import { createWriteDayMirror } from './services/inverter/sungrow-forced-guard.js';
@@ -994,6 +995,9 @@ function buildCurrentRuntimeSnapshot() {
     historyImport: historyImportManager ? historyImportManager.getStatus() : null,
     vpn: state.vpn,
     eosRun: state.optimizer?.eosRun || null,
+    eosOhm: state.optimizer?.eosOhm || null,
+    eosFlavor: state.optimizer?.eos?.flavor || null,
+    eosSupported: state.optimizer?.eos?.supported ?? null,
     eosPriceTail: state.optimizer?.eosPriceTail || null,
     // M30: nur der Runtime-Prozess (dort läuft der Sungrow-Regler) meldet seine Hinweise an den Web-Prozess.
     ...(PROCESS_ROLE === 'runtime-worker' ? { sungrowWarnings: state.systemWarnings } : {}),
@@ -1196,7 +1200,9 @@ function startDedicatedRuntimeWorker() {
     if (message.type === RUNTIME_MESSAGE_TYPES.RUNTIME_SNAPSHOT) {
       runtimeWorkerSnapshot = message.snapshot;
       // Laufdauer und Steuerzeitraum des EOS-Plans für /api/eos/plan.
-      applyRuntimeEosRun(state, message.snapshot);
+      const approvedOhmPlan = applyRuntimeEosRun(state, message.snapshot);
+      // OHMRAKEL42: neu freigegeben, evtl. nach EOS' Meldung — jetzt holen.
+      if (approvedOhmPlan) fetchApprovedOhmPlan(ctx?.eosMonitor, approvedOhmPlan).catch(() => {});
       // Platz-Wache: Status und Hinweise für /api/storage/status und /api/status.
       applyRuntimeStorage(state, message.snapshot);
       // M30: Sungrow-Hinweise (Lebenszeichen, Rücknahme durch den Box-Watchdog) entstehen im Runtime-Prozess.

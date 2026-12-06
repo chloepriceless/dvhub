@@ -181,7 +181,9 @@ export function buildEvPlan(solution, bc) {
       chargePowerW,
       currentA: action === 'charge' ? powerToCurrentA(chargePowerW, bc) : null,
       action,
-      evSocPct: typeof row.evSocPct === 'number' ? row.evSocPct : null
+      evSocPct: typeof row.evSocPct === 'number' ? row.evSocPct : null,
+      // Nur OHMRAKEL42: So viel darf das Auto in diesem Slot höchstens ziehen.
+      ...(typeof row.evLimitW === 'number' && Number.isFinite(row.evLimitW) ? { planLimitW: row.evLimitW } : {})
     };
   }).filter((slot) => Number.isFinite(slot.ts));
 }
@@ -1631,10 +1633,23 @@ export function createEosEvccBridge(deps) {
         // evcc hoert nur auf uns: ohne E-Auto-Plan gilt Stopp — sonst laedt
         // evcc im eigenen Modus (z.B. „smart“) los, sobald das Auto steckt.
         if (lastSent?.action === 'charge') pushLog('eos_evcc_plan_lost', { reason: planNote });
-        slot = { ts: now(), endTs: now(), action: 'stop', currentA: null, chargePowerW: null };
+        slot = { ts: now(), endTs: now(), action: 'stop', currentA: null, chargePowerW: null,
+          ...(slot?.planLimitW != null ? { planLimitW: slot.planLimitW } : {}) };
       }
+      // OHMRAKEL42: DVhub hat diesen Slot auf die Netzbezugsgrenze gekürzt
+      // (eos-adapter.js). Die Obergrenze gilt dreiphasig gerechnet und ohne
+      // Phasenumschaltung, wie bei jedem Deckel. Passt der Mindeststrom nicht,
+      // oder soll das Auto gar nicht laden, ist der Stopp hart: „minpv“ lüde
+      // sonst weiter. Kein Vermerk als §14a-/Anschluss-Deckel, es ist ein
+      // Planwert. „Sofort laden“ von Hand ist oben schon durch.
+      const planLimitW = slot.planLimitW ?? null;
+      const underPlanLimit = (x) => {
+        if (planLimitW === null || x.action !== 'charge') return x;
+        const c = applyGridCap({ action: 'charge', currentA: x.currentA }, bc, planLimitW);
+        return c.action === 'charge' ? { ...x, currentA: c.currentA } : { ...x, action: 'stop', currentA: null, chargePowerW: null };
+      };
 
-      slot = applyGridCap(slot, bc, getGridCapW());
+      slot = applyGridCap(underPlanLimit(slot), bc, getGridCapW());
       // Abgesteckt (evcc meldet es): kein Ladevorgang — DVhub stellt dann
       // keine Phasen ein und gibt eigene zurück (Christin 10.11.2026).
       const unplugged = charger.type === 'evcc' && findLoadpoint(bc.loadpoint)?.connected === false;
@@ -1667,9 +1682,9 @@ export function createEosEvccBridge(deps) {
         if (customerPhases(bc) === 1) {
           const one = powerToCurrentA(slot.chargePowerW, { ...bc, phases: 1 });
           const capped = applyGridCap({ ...slot, currentA: one }, bc, getGridCapW());
-          slot = capped.action === 'charge' ? { ...slot, currentA: capped.currentA, ...(capped.gridCapW != null ? { gridCapW: capped.gridCapW } : {}) } : slot;
+          slot = capped.action === 'charge' ? underPlanLimit({ ...slot, currentA: capped.currentA, ...(capped.gridCapW != null ? { gridCapW: capped.gridCapW } : {}) }) : slot;
         }
-      } else if (slot.action === 'charge' && typeof charger.setPhases === 'function' && getGridCapW() == null
+      } else if (slot.action === 'charge' && typeof charger.setPhases === 'function' && getGridCapW() == null && planLimitW === null
         && !unplugged && onePhaseChargingAvailable(cfg, getEvccLoadpoints())) {
         // Einphasig nur, was mit höchstens onePhaseMaxA geht; darüber (bis zur
         // dreiphasigen Mindestleistung) dreiphasig mit Mindeststrom — sonst
@@ -1694,13 +1709,14 @@ export function createEosEvccBridge(deps) {
         slot = { ...slot, action: 'stop', currentA: null, chargePowerW: null, onePhaseBlocked: true };
       }
       const capStop = slot.action === 'stop' && (slot.gridCapW != null || getGridCapW() != null);
-      const hardStop = capStop || maxStop || onePhaseBlocked;
+      const limitStop = slot.action === 'stop' && planLimitW !== null && !capStop && !maxStop && !onePhaseBlocked;
+      const hardStop = capStop || maxStop || onePhaseBlocked || limitStop;
       // DVhubs Ladung vorbei (oder kein Auto da): Phasen danach zurück.
       const phasesDone = slot.action !== 'charge' || unplugged;
-      const phaseReason = unplugged ? 'unplugged' : (maxStop ? 'max_soc' : (capStop ? 'grid_cap' : 'plan_stop'));
+      const phaseReason = unplugged ? 'unplugged' : (maxStop ? 'max_soc' : (capStop ? 'grid_cap' : (limitStop ? 'plan_limit' : 'plan_stop')));
       const key = onePhaseBlocked ? `${bc.charger}:${bc.loadpoint}:one-phase-blocked`
         : capStop ? `${bc.charger}:${bc.loadpoint}:grid-cap-stop`
-        : (maxStop ? `${bc.charger}:${bc.loadpoint}:max-soc-stop` : commandKey(bc, slot));
+        : (maxStop ? `${bc.charger}:${bc.loadpoint}:max-soc-stop` : (limitStop ? `${bc.charger}:${bc.loadpoint}:plan-limit-stop` : commandKey(bc, slot)));
       if (!force && lastSent?.key === key) {
         // Unveraendert — aber wurde evcc inzwischen von aussen umgestellt
         // (evcc-App, Anstecken im Standardmodus)? Dann unseren Modus erneut setzen.
@@ -1738,6 +1754,7 @@ export function createEosEvccBridge(deps) {
         released: slot.action !== 'charge' && !hardStop && bc.charger !== 'evcc' && bc.stopMode !== 'off',
         ...(capStop ? { gridCapW: slot.gridCapW ?? getGridCapW() } : {}),
         ...(maxStop ? { maxSocPct: maxHold?.maxSocPct ?? null } : {}),
+        ...(planLimitW !== null ? { planLimitW } : {}),
         slotTs: new Date(slot.ts).toISOString(),
         at: new Date(now()).toISOString()
       };

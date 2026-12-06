@@ -15,6 +15,7 @@ import { buildScheduleRules, insertOptimizerRules, optimizerSlotsToGridSetpoints
 import { createEosAdapter, resolveEosProxy } from './eos-adapter.js';
 import { createEosFirstPlanWatch, isFreshEosSolution } from './eos-first-plan.js';
 import { createEosRunTrigger, dvhubTriggersEosRuns } from './eos-run-trigger.js';
+import { fetchApprovedOhmPlan, isOhmLikeState, isOhmState } from './eos-ohmrakel.js';
 import { controlHorizonMode } from './eos-forecast-bridge.js';
 import { socDriftReplan, sparseEosCadence } from './eos-replan-triggers.js';
 import { buildEosOptimization, pickEmsIntervalSec } from './eos-config-sync.js';
@@ -204,7 +205,12 @@ export function readLastEosPlan(file) {
   try {
     const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!plan || !Number.isFinite(plan.at) || !Array.isArray(plan.schedule)) return null;
-    return { schedule: plan.schedule, gridSetpoints: Array.isArray(plan.gridSetpoints) ? plan.gridSetpoints : [], at: plan.at };
+    return {
+      schedule: plan.schedule,
+      gridSetpoints: Array.isArray(plan.gridSetpoints) ? plan.gridSetpoints : [],
+      at: plan.at,
+      ...(plan.ohmVerified === true ? { ohmVerified: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -364,13 +370,27 @@ export function createOptimizerService(ctx) {
     },
     postOptimize: (body, runTimeoutMs) => eosAdapter.triggerOptimization(body, runTimeoutMs),
     // Auch ohne Meldung von EOS (ems.notify_url gibt es nur auf derselben Box).
-    onSolution: () => ctx.eosMonitor?.notifySolutionReady?.(),
+    // OHMRAKEL42: Meldet EOS den Plan vor der Freigabe, kann ein noch laufender
+    // Abruf ihn verwerfen, und der Abruf hier teilt sich dessen Ergebnis. Dann
+    // einmal frisch holen, sonst käme der Plan erst mit der Rückfall-Abfrage.
+    onSolution: async () => {
+      await ctx.eosMonitor?.notifySolutionReady?.();
+      if (isOhmState(state)) await fetchApprovedOhmPlan(ctx.eosMonitor, state.optimizer.eosOhm?.approved?.solutionId);
+    },
     eosStatus: () => ctx.eosMonitor?.status?.() || null,
     // Gürtel A: Scheitert ein Lauf mit einem heilbaren Datenmangel-Fehler
     // (serve hat seinen RAM-Zustand verloren), fährt der Trigger einmal diesen
     // vollen Reconcile (config-sync + Prognose + SoC per Bridge-Tick) und danach
     // GENAU einen Re-Trigger — statt bis zum nächsten Boundary-Tick zu warten.
     recoverEosState: (reason) => recoverEosState(reason),
+    // OHMRAKEL42: ohne geprüfte Werte kein Lauf und kein Plan. Fehlt der
+    // Abgleich, gilt das bei OHM als Fehler; andere Fassungen betrifft es nicht.
+    verifyBeforeRun: async () => {
+      if (!isOhmState(state)) return { ok: true, applies: false };
+      if (typeof ctx.eosConfigSync?.verifyBeforeRun !== 'function') return { ok: false, applies: true, error: 'OHMRAKEL42: Abgleich nicht bereit' };
+      return ctx.eosConfigSync.verifyBeforeRun();
+    },
+    verifyAfterRun: (run) => ctx.eosConfigSync.verifyAfterRun(run),
     state,
     pushLog,
   });
@@ -764,6 +784,7 @@ export function createOptimizerService(ctx) {
       // 15 min and never used a single plan. The tiers are gone.
       let eosSchedule = null;
       let eosGridSetpoints = null;
+      let eosOhmVerified = false; // Plan aus einem geprüften OHMRAKEL42-Lauf
       if (resolveEosProxy(cfg).enabled) {
         try {
           // Prognose an EOS: schreibt allein die Forecast-Bridge (Adapter
@@ -797,6 +818,7 @@ export function createOptimizerService(ctx) {
             }
           }
           const solStamp = eosSolution?.generatedAt || null;
+          eosOhmVerified = eosSolution?.planner === 'ohmrakel42';
           eosSchedule = await eosAdapter.pullSchedule({ solution: eosSolution });
           // planSlots: Schwelle fürs Peak-Shaving steht am Plan (EOS-PR D).
           eosGridSetpoints = await eosAdapter.pullGridSetpoints(undefined, { solution: eosSolution, planSlots: eosSchedule });
@@ -859,11 +881,20 @@ export function createOptimizerService(ctx) {
           && storedPlanState(lastEosPlan?.at, lastEosPlanMark, eosPlanKeepMs(cfg)) === 'expired';
         const kept = (freshPlan && eosGridSetpoints) || storedGone
           ? null
-          : keepLastEosPlan(lastEosPlan, Date.now(), eosPlanKeepMs(cfg));
+          // Mit OHMRAKEL42 nur einen gemerkten Plan weiterfahren, der bei der
+          // Übernahme geprüft war. Er gilt auch dann weiter, wenn jetzt ein
+          // Rücklesen scheitert: Seine Werte stimmten. Pläne ohne diesen
+          // Vermerk (vor dem Umstieg gemerkt) können ungeprüft sein.
+          : (isOhmLikeState(state) && lastEosPlan?.ohmVerified !== true
+            ? null
+            : keepLastEosPlan(lastEosPlan, Date.now(), eosPlanKeepMs(cfg)));
         if (freshPlan && eosGridSetpoints) {
           winningSchedule = eosSchedule;
           source = 'eos';
-          lastEosPlan = { schedule: eosSchedule, gridSetpoints: eosGridSetpoints, at: eosPlanAt };
+          lastEosPlan = {
+            schedule: eosSchedule, gridSetpoints: eosGridSetpoints, at: eosPlanAt,
+            ...(eosOhmVerified ? { ohmVerified: true } : {}),
+          };
           lastEosPlanMark = null;
           writeLastEosPlan(lastEosPlanFile, lastEosPlan, (e) => pushLog('eos_plan_store_error', { error: e.message }));
         } else if (kept) {
