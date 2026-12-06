@@ -4,3 +4,4 @@
 import './alphaess-smile.js';
 import './goodwe-et.js';
 import './sofar.js';
+import './solis.js';

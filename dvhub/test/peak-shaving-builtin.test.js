@@ -25,7 +25,7 @@ const BUILTIN_PROFILES = {
 // schreibbaren Netz-Sollwert — Peak Shaving läuft dort über den Hebel 'native' (Akku-Hilfe über den Aktuator). Die
 // eingebaute Funktion bleibt ungenutzt (sie schriebe sonst dasselbe Betriebsart-Register: GoodWe 47511, SOFAR 0x1110).
 // Die Tests der eingebauten Funktion selbst laufen als Rückfall mit cfg.controlWrite.gridSetpointW.enabled = false.
-const NATIVE_BATTERY = new Set(['goodwe-et', 'sofar']);
+const NATIVE_BATTERY = new Set(['goodwe-et', 'sofar', 'solis']);
 
 function loadProfileConfig(manufacturer, persisted = {}) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-ps-builtin-'));
@@ -175,8 +175,14 @@ test('Deye HV: 10-W-Schritte (9 700 W → 970), FC 16', async () => {
   assert.equal(encodeLimit({ scale: 10 }, 9700).raw, 970);
 });
 
-test('Solis: Bit 2048 per Lesen-Ändern-Schreiben (Self-Use 1 → 2049), Rücknahme auf 1', async () => {
-  const { act, transport, cfg } = rig('solis', PS({ enabled: true }), { 43110: 1 });
+test('Solis mit Akku-Steuerung (Hebel native): die eingebaute Funktion schreibt 43110 nicht — kein zweiter Regler', async () => {
+  const { act, transport } = rig('solis', PS({ enabled: true }), { 43110: 1 }, { withActuator: true });
+  await act.tick();
+  assert.deepEqual(transport.writes, []);
+});
+
+test('Solis ohne Akku-Steuerung: Bit 2048 per Lesen-Ändern-Schreiben (Self-Use 1 → 2049), Rücknahme auf 1', async () => {
+  const { act, transport, cfg } = rig('solis', PS({ enabled: true }), { 43110: 1 }); // rig schaltet den Akku-Punkt aus
   await act.tick();
   assert.deepEqual(transport.writes, [{ fc: 6, address: 43110, value: 2049 }]);
   cfg.peakShaving.builtin.enabled = false;

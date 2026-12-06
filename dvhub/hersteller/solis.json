@@ -1,7 +1,7 @@
 {
-  "label": "Solis Hybrid (S5/S6-EH, RHI) — Anzeige + Abregelung",
+  "label": "Solis Hybrid (S5/S6-EH, RHI) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV, Akku-Leistung, SoC, Hauslast und die BMS-Stromgrenzen über ein RS485-Ethernet-Gateway oder einen Solis-Datenlogger mit Modbus TCP (Port 502, Slave-ID 1, Input-Register FC 04). Das Vorzeichen der Akku-Leistung nimmt DVhub aus dem Richtungsregister des Wechselrichters; am Gerät zu prüfen. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 43052 (Schalter 43070) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/solis.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung, Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz, PV, Akku-Leistung, SoC, Hauslast und die BMS-Stromgrenzen über ein RS485-Ethernet-Gateway oder einen Solis-Datenlogger mit Modbus TCP (Port 502, Slave-ID 1, Input-Register FC 04). Das Vorzeichen der Akku-Leistung nimmt DVhub aus dem Richtungsregister des Wechselrichters; am Gerät zu prüfen. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 43052 (Schalter 43070) so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau die vorher gesicherten Werte wieder her. Den Akku steuert DVhub über die Solis-Fernsteuerung (43135 Laden/Entladen mit 43136/43129, Lebenszeichen jede Minute; schweigt DVhub, kehrt das Gerät nach 5 Minuten selbst in den Eigenverbrauch zurück) und regelt so EOS-Pläne, Netzladen, Halten und Peak Shaving am Netzpunkt. Laut Solis nur für die dreiphasigen RHI-3P und S6-EH3P, nicht für einphasige EH1P. Anleitung: docs/hersteller/solis.md.",
   "_doc": [
     "Solis-Hybrid (Ginlong): S5-EH1P, S6-EH1P, S6-EH3P, RHI-Serie (ESINV-Karte 33000 ff.). Reine String-WR (S5-GR, Mini, 3000er",
     "Karte) sind NICHT abgedeckt. SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
@@ -150,8 +150,9 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "enabled": true,
+      "emulate": "solis",
+      "_comment": "Akku-Steuerung über die Solis-Fernsteuerung V0000 (services/inverter/actuators/solis.js): DVhub regelt den Netzpunkt mit Laden 43135=1/43136 bzw. Entladen 43135=2/43129 und gibt mit 43135=0 an den lokalen Betrieb zurück; Lebenszeichen alle 60 s (Geräte-Frist 43282, Vorgabe 5 min). Quelle: Solis „Communication Protocol for Energy Storage Inverters“ Ver 3.5 (V000B000D001, 08.07.2026), S. 54–56, 60, 105–107. Laut Solis nur RHI-3P(3-10)K-HVES-5G und S6-EH3P (S. 113–114), nicht einphasige EH1P. Beta, am Gerät ungeprüft."
     },
     "chargeCurrentA": {
       "enabled": false
