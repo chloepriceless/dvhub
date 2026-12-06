@@ -22,7 +22,13 @@ import path from 'node:path';
 
 import { createSungrowEms, wire, EMS_MODE, EMS_CMD, sungrowEmsConf, endpointKeyOf } from '../services/inverter/sungrow.js';
 import { createLegacyGate } from '../services/gate/legacy.js';
-import { readForcedMarker } from '../services/inverter/sungrow-forced-safeoff.js';
+// Besitz-Merker (sungrow_ems_state.json) lesen — der eigene Rückweg DVhubs beim Neustart (seit SG-1 ohne Box-Watchdog).
+function readForcedMarker(statePath) {
+  try {
+    const m = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    return { owned: Number(m?.ownMode) === 2 };
+  } catch { return { owned: false }; }
+}
 import { setEmergencyStop } from '../services/control-commands.js';
 import { loadConfigFile } from '../config-model.js';
 import { loadSungrowConfig, sungrowImage, mockSungrow, sungrowDevice } from './helpers/sungrow-fixture.js';
@@ -444,7 +450,7 @@ for (const [label, foreign] of [['VPP (Modus 4)', EMS_MODE.VPP], ['fremdes Exter
     assert.equal(rel?.reason, 'foreign_mode');
     assert.equal(rel?.mode, foreign);
     assert.equal(r.ems._st.owns, false, 'Besitz abgegeben');
-    assert.equal(readForcedMarker(r.masterPath).owned, false, 'Merker weg: Watchdog/ExecStopPost fassen das fremde System nicht an');
+    assert.equal(readForcedMarker(r.masterPath).owned, false, 'Merker weg: ein Neustart fasst das fremde System nicht an');
     const a = abandonedLogs(r, 'master');
     assert.equal(a.length, 1);
     assert.equal(a[0].level, 'warn');

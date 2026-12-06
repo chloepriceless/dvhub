@@ -1118,6 +1118,9 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     pushLog('sungrow_ems_heartbeat_write_failed', { sinceS: Math.round((m - hbAlarm.sinceMono) / 1000), dataError: r.data.error || null, runError: r.run?.error || (r.run ? null : 'run_not_used') }, 'error');
   }
   function forcedGuardStatus() {
+    // SG-1 a (06.12.2026): Ohne Lebenszeichen (kein Box-Watchdog mehr) gibt es keinen Forced-Schutz-Block; das Portal
+    // blendet die Zeile dann aus, statt „Lebenszeichen: unbekannt“ zu zeigen.
+    if (!forcedHeartbeat) return null;
     let lastRelease = null;
     try { lastRelease = watchdogReleases?.status() ?? null; } catch { /* nur Anzeige */ }
     return {

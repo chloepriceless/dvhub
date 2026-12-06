@@ -100,7 +100,7 @@ import {
 import { atomicWriteControlState, readControlState } from './control-state-io.js';
 import { createModbusServer } from './modbus-server.js';
 import { createDvLimitController, ctrlDeadlinePassed } from './dv-interface-luox.js';
-import { stampMono, monoNow, readBootClock } from './services/mono-clock.js';
+import { stampMono, monoNow } from './services/mono-clock.js';
 import { createFeedInLimitArbiter } from './services/feed-in-limit-arbiter.js';
 import { keepLastPlantSize } from './services/pv-plants.js';
 import { setNotHaltProbe } from './services/emergency-stop/policy.js';
@@ -221,9 +221,7 @@ import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './service
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
-import { createWriteDayMirror, runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
-import { createForcedOwner } from './services/inverter/sungrow-forced-owner.js';
-import { createWatchdogReleaseFeed } from './services/inverter/sungrow-watchdog-releases.js';
+import { createWriteDayMirror } from './services/inverter/sungrow-forced-guard.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -1319,10 +1317,6 @@ const SUNGROW_SLAVE_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_e
 // Akku-Aktuatoren weiterer Hersteller (services/inverter/battery-actuator-host.js): Besitz und gesicherte Kundenwerte je
 // Aktuator, damit DVhub nach einem Neustart genau sie zurückstellt.
 const batteryActuatorStatePath = (name) => path.join(DATA_DIR || __dirname, `battery_actuator_${String(name).replace(/[^a-z0-9-]/g, '_')}.json`);
-// Lebenszeichen für den unabhängigen Box-Watchdog (Absicherung C4, Dauer-Forced): der Master-Aktuator frischt es
-// auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es. M30: dazu eine Datei in /run
-// (sungrow-forced-guard.js), damit ein voller Datenträger es nicht altern lässt.
-const SUNGROW_FORCED_HEARTBEAT_PATH = path.join(DATA_DIR || __dirname, 'sungrow_forced_heartbeat.json');
 // Peak Shaving (GitHub #28): eine von DVhub aufgehobene Akku-Sperre (Victron
 // 2704) steht gespeichert im GX — der Merker sorgt dafür, dass ein neuer
 // Prozess sie zurückschreibt statt sie zu vergessen.
@@ -1566,16 +1560,10 @@ const ctx = {
   sungrowEmsStatePath: SUNGROW_EMS_STATE_PATH,
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
   batteryActuatorStatePath,
-  sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
-  resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
+  // SG-1 a (Christin 06.12.2026): kein Box-Watchdog mehr außerhalb des Tors. Kein Lebenszeichen, kein Merker-Ersatz in
+  // /run, keine Rücknahme-Liste: Freigabe, Not-Halt und Neustart stellen zurück wie bei allen Herstellern
+  // (sungrow_ems_state.json bleibt). Der Spiegel des Tages-Schreibzählers in /run gehört nicht zum Watchdog.
   sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
-  sungrowForcedOwner: IS_RUNTIME_PROCESS ? createForcedOwner({ dataDir: DATA_DIR || __dirname }) : null,
-  // M30 T12–T14, E7: Rücknahmen des Box-Watchdogs melden, zuordnen und anzeigen (setSystemWarning spät gebunden).
-  sungrowWatchdogReleases: IS_RUNTIME_PROCESS ? createWatchdogReleaseFeed({
-    dataDir: DATA_DIR || __dirname, report: (event, data, level) => pushLog(event, data, level),
-    setWarning: (id, message, severity) => setSystemWarning(id, message, severity), monoNow, boot: readBootClock,
-    clock: (at) => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: cfg.schedule?.timezone || 'Europe/Berlin' }),
-  }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,

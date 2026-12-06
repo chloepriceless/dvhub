@@ -96,28 +96,15 @@ Betreiber die Frist, gilt für die Erkennung eines Hängers die im Gerät zuletz
 
 **Moduswechsel zur Laufzeit:** erst Befehl Stopp + Modus 0 (bestätigt), der neue Modus folgt im nächsten Takt.
 
-**Box-Watchdog (nur native Installation, nicht in Docker/LXC):** Forced mode hat keinen geräteeigenen Rückfall. Ein
-systemd-Timer prüft jede Minute: Steht der Master in Modus 2, besitzt DVhub ihn (Merker) und ist das Lebenszeichen
-mindestens 120 s alt, setzt er beide WR auf Stopp und den Master auf Modus 0. DVhub schreibt das Lebenszeichen alle 5 s
-aus dem Regeltakt, zuerst in den Datenordner (`sungrow_forced_heartbeat.json`) und dann nach
-`/run/dvhub-sungrow/heartbeat-<Kennung>.json` (M30). Es zählt das jüngere. So veraltet es nicht, wenn nur der
-Datenordner nicht beschreibbar ist, z. B. bei voller Platte. `/run` zählt nur mit Laufzeit aus demselben Systemstart, für
-dieselbe Verbindung, in einem geprüften Ordner und als Datei des Dienstnutzers. Es kann eine Rücknahme nur verhindern,
-nie auslösen. Nach `/run` schreibt nur, wer regulär schreiben darf; das Lebenszeichen dort löscht niemand. Den Ordner legt der
-Watchdog an (Besitzer laut DVhub-Unit, 0750); ist er nicht nutzbar, steht der Grund einmal im Journal
-(`journalctl -u dvhub-sungrow-watchdog`), und es gilt nur der Datenordner. **Das sichert eine volle Platte nicht
-vollständig ab.** Passt der Besitz-Merker nicht auf die Platte, gilt für den Watchdog ein Eintrag in `/run`, aber nur,
-wenn DVhub Modus 2 nach dem eigenen Write zurückgelesen hat, und nur, solange genau dieser Prozess lebt (Hänger).
-Nach einem Absturz ohne Merker auf der Platte nimmt weder `ExecStopPost` noch der Watchdog zurück; dann schützt erst
-die Übernahme beim nächsten Start (H-9). Die übrigen Grenzen stehen im Changelog.
-
-**Rücknahmen sichtbar:** Jede Rücknahme legt der Watchdog in `/run/dvhub-sungrow-watchdog/releases.json` ab (vor dem
-ersten Befehl und danach mit Ergebnis). DVhub zeigt sie als roten Systemhinweis mit Uhrzeit und Alter des Lebenszeichens,
-nach dem Wiedereintritt 24 h gelb, und meldet sie als `sungrow_watchdog_release` ins Protokoll und ans
-Installateursportal. Der Wiedereintritt nennt die Ursache („vom Box-Watchdog zurückgenommen“, „vermutlich vom
-Box-Watchdog“ oder „Ursache unbekannt“). Das Portal zeigt eine Zeile „Sungrow Forced-Schutz“ mit Lebenszeichen, letzter
-Rücknahme und letztem Rückfall; sie sagt nie „OK“. Nach einem Neustart der Box ist die Liste leer, dann bleibt nur das
-Journal des Watchdogs.
+**Kein Box-Watchdog mehr (SG-1, Entscheidung Christin 06.12.2026):** Forced mode hat keinen geräteeigenen Rückfall.
+Bis zur Version mit diesem Eintrag nahmen ein systemd-Timer (Box-Watchdog) und ein `ExecStopPost`-Skript den Forced
+mode ohne DVhub-Prozess per Modbus zurück — außerhalb des Schreibtors. Beides entfällt: Es gilt dasselbe wie bei allen
+Herstellern. Freigabe, Not-Halt und Beenden stellen zurück; nach einem Absturz oder Neustart liest DVhub beim Start den
+Besitz-Merker (`sungrow_ems_state.json`) und stellt als Erstes zurück. Das Update entfernt Timer und Drop-in
+(`sungrow-provision.sh`); die beiden Skripte bleiben als wirkungslose Platzhalter. **Restrisiko:** Bleibt DVhub dauerhaft
+aus (Box aus, Prozess hängt), bleibt der letzte Befehl stehen, bis der Wechselrichter ihn selbst beendet (voll geladen
+oder Entlade-Untergrenze erreicht). BMS und Gerätegrenzen greifen weiter. Das Lebenszeichen, die Rücknahme-Liste in `/run`
+und die Portal-Zeile „Sungrow Forced-Schutz“ entfallen mit dem Watchdog.
 
 **Fremdes EMS:** Modus 4 (VPP) ist immer fremd. Modus 3 ist nur dann DVhubs eigener, wenn DVhub ihn gesetzt hat;
 das merkt sich DVhub in `sungrow_ems_state.json` im Datenordner (übersteht Neustarts). Fremdes Modus 3/4 wird nie
@@ -141,7 +128,7 @@ Modus 2 wie bisher mit bekannten Writes (Rückgabe in Modus 0 bzw. Eintritt in M
 **Knopf „Sungrow freigeben“** (WR-Kachel, `POST /api/sungrow/release`, auch im Not-Halt): Stopp (0xCC) erst an den
 Slave, dann an den Master, danach Master in Modus 0, zurücklesen. Die Steuerung gibt DVhub erst ab, wenn es Stopp und
 Modus 0 zurückliest. Scheitert das (Zeitüberschreitung, nur halb angekommen), bleibt die Freigabe als Auftrag stehen:
-der Betrieb bleibt DVhubs (Merker, Not-Halt, Beenden, Stopp-Skript und Box-Watchdog greifen weiter), DVhub regelt bis
+der Betrieb bleibt DVhubs (Merker, Not-Halt und Beenden greifen weiter), DVhub regelt bis
 zur Bestätigung nicht und wiederholt dieselbe Abfolge im Regeltakt — nach drei Fehlschlägen in Folge alle 5 Minuten,
 wie die Freigabe nach einer Abregelung; ein erneuter Knopfdruck versucht es sofort. Antwortet der Wechselrichter mit
 einer Modbus-Ausnahme, steht der Wert aber, zählt der Schritt als erledigt. Kachel und Protokoll

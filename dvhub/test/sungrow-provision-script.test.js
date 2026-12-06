@@ -1,6 +1,6 @@
-// test/sungrow-provision-script.test.js — Sungrow-Absicherung C2/C4 (M3, Feld 16.11.).
-// Auf der Paket-Box fehlten nach dem Update ExecStopPost (sungrow-forced-release.mjs) und der Watchdog-Timer.
-// sungrow-provision.sh hängt beides als Drop-in/Unit ein — nur für Sungrow-Anlagen; sonst räumt es auf.
+// test/sungrow-provision-script.test.js — SG-1 a (Christin 06.12.2026): kein Schreibweg außerhalb des Tors.
+// sungrow-provision.sh entfernt beim Update/Install die frühere Absicherung C2 (ExecStopPost-Drop-in) und C4
+// (Box-Watchdog-Timer) auf jeder Box und legt nichts mehr an. Die beiden Skripte sind wirkungslose Platzhalter.
 // Getestet mit einer systemctl-Attrappe und einem überschreibbaren SYSTEMD_DIR (kein Root/echtes systemd nötig).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,75 +46,75 @@ const dropin = (sysd) => path.join(sysd, 'dvhub.service.d', 'sungrow-forced-rele
 const wdTimer = (sysd) => path.join(sysd, 'dvhub-sungrow-watchdog.timer');
 const wdSvc = (sysd) => path.join(sysd, 'dvhub-sungrow-watchdog.service');
 
-test('Sungrow-Anlage → ExecStopPost-Drop-in + Watchdog-Service/Timer werden angelegt und der Timer aktiviert', () => {
+// Altbestand einer früheren Version anlegen (wie sie die alte sungrow-provision.sh hinterlassen hat).
+function legacy(sysd, { otherDropin = false } = {}) {
+  fs.mkdirSync(path.join(sysd, 'dvhub.service.d'), { recursive: true });
+  fs.writeFileSync(dropin(sysd), '[Service]\nExecStopPost=/usr/bin/node /opt/dvhub/dvhub/scripts/sungrow-forced-release.mjs\n');
+  if (otherDropin) fs.writeFileSync(path.join(sysd, 'dvhub.service.d', 'clock.conf'), '[Service]\n');
+  fs.writeFileSync(wdSvc(sysd), '[Service]\nExecStart=/usr/bin/node sungrow-forced-watchdog.mjs\n');
+  fs.writeFileSync(wdTimer(sysd), '[Timer]\nOnUnitActiveSec=60s\n');
+}
+
+for (const manufacturer of ['sungrow', 'victron']) {
+  test(`${manufacturer}: Update entfernt ExecStopPost-Drop-in, Watchdog-Service und -Timer, deaktiviert den Timer, lädt systemd neu`, () => {
+    const { sysd, calls, env } = setup({ manufacturer });
+    legacy(sysd);
+    const r = run(env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(dropin(sysd)), false, 'Drop-in weg');
+    assert.equal(fs.existsSync(wdSvc(sysd)), false, 'Watchdog-Service weg');
+    assert.equal(fs.existsSync(wdTimer(sysd)), false, 'Watchdog-Timer weg');
+    assert.equal(fs.existsSync(path.join(sysd, 'dvhub.service.d')), false, 'leerer Drop-in-Ordner weg');
+    const log = fs.readFileSync(calls, 'utf8');
+    assert.match(log, /disable --now dvhub-sungrow-watchdog\.timer/);
+    assert.match(log, /daemon-reload/);
+    assert.match(r.stdout, /entfernt \(SG-1\)/);
+  });
+}
+
+test('neue Installation: legt nichts an, ruft systemctl nicht auf', () => {
   const { sysd, calls, env } = setup({ manufacturer: 'sungrow' });
   const r = run(env);
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(fs.existsSync(dropin(sysd)), 'Drop-in angelegt');
-  const conf = fs.readFileSync(dropin(sysd), 'utf8');
-  assert.match(conf, /ExecStopPost=.*scripts\/sungrow-forced-release\.mjs/);
-  assert.match(conf, /Environment=DATA_DIR=/, 'DATA_DIR gesetzt (Merker im richtigen Verzeichnis)');
-  assert.ok(fs.existsSync(wdSvc(sysd)), 'Watchdog-Service angelegt');
-  const svc = fs.readFileSync(wdSvc(sysd), 'utf8');
-  assert.match(svc, /sungrow-forced-watchdog\.mjs/);
-  assert.ok(fs.existsSync(wdTimer(sysd)), 'Watchdog-Timer angelegt');
-  assert.match(fs.readFileSync(wdTimer(sysd), 'utf8'), /OnUnitActiveSec=60s/);
-  const log = fs.readFileSync(calls, 'utf8');
-  assert.match(log, /daemon-reload/);
-  assert.match(log, /enable --now dvhub-sungrow-watchdog\.timer/);
+  assert.equal(fs.existsSync(dropin(sysd)), false);
+  assert.equal(fs.existsSync(wdTimer(sysd)), false);
+  assert.equal(fs.existsSync(calls), false, 'kein systemctl-Aufruf');
 });
 
-test('idempotent: zweiter Lauf ändert nichts (kein zweites daemon-reload nötig)', () => {
-  const { sysd, env, dir } = setup({ manufacturer: 'sungrow' });
-  run(env);
-  const calls2 = path.join(dir, 'calls2.log');
-  const r = run({ ...env, CALLS: calls2 });
-  assert.equal(r.status, 0);
-  assert.ok(fs.existsSync(dropin(sysd)));
-  const log = fs.readFileSync(calls2, 'utf8');
-  assert.doesNotMatch(log, /daemon-reload/, 'keine Unit-Änderung → kein daemon-reload');
-});
-
-test('M3a: ExecStopPost-Drop-in auch OHNE Sungrow-Anlage (unbedingt) — nur der Timer bleibt weg', () => {
-  // Die Rückgabe soll auf ALLEN Boxen am Dienst-Stop greifen (das Skript ist ein sicherer No-op ohne Forced-Merker).
-  const { sysd, env } = setup({ manufacturer: 'victron' });
-  const r = run(env);
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(fs.existsSync(dropin(sysd)), 'Drop-in auch bei Nicht-Sungrow angelegt');
-  assert.match(fs.readFileSync(dropin(sysd), 'utf8'), /ExecStopPost=.*sungrow-forced-release\.mjs/);
-  assert.ok(!fs.existsSync(wdTimer(sysd)), 'kein Watchdog-Timer ohne Sungrow');
-});
-
-test('M3a: Herstellerwechsel sungrow→victron entfernt den Timer, lässt den ExecStopPost-Drop-in stehen', () => {
-  const { sysd, app, env } = setup({ manufacturer: 'sungrow' });
-  run(env);
-  assert.ok(fs.existsSync(dropin(sysd)) && fs.existsSync(wdTimer(sysd)));
-  fs.writeFileSync(path.join(app, 'config.json'), JSON.stringify({ manufacturer: 'victron' }));
-  const r = run(env);
-  assert.equal(r.status, 0);
-  assert.ok(fs.existsSync(dropin(sysd)), 'Drop-in BLEIBT (unbedingt)');
-  assert.ok(!fs.existsSync(wdTimer(sysd)), 'Timer entfernt');
-});
-
-test('Opt-out (.no-sungrow-watchdog) → Drop-in bleibt, nur der Timer entfällt', () => {
-  const { sysd, env } = setup({ manufacturer: 'sungrow', optOut: true });
-  const r = run(env);
-  assert.equal(r.status, 0);
-  assert.ok(fs.existsSync(dropin(sysd)), 'Drop-in trotz Opt-out (unbedingt)');
-  assert.ok(!fs.existsSync(wdTimer(sysd)), 'kein Timer bei Opt-out');
-});
-
-test('--check: read-only, legt nichts an', () => {
+test('andere Drop-ins der DVhub-Unit bleiben stehen', () => {
   const { sysd, env } = setup({ manufacturer: 'sungrow' });
+  legacy(sysd, { otherDropin: true });
+  assert.equal(run(env).status, 0);
+  assert.ok(fs.existsSync(path.join(sysd, 'dvhub.service.d', 'clock.conf')));
+  assert.equal(fs.existsSync(dropin(sysd)), false);
+});
+
+test('--check ändert nichts und meldet den Altbestand', () => {
+  const { sysd, calls, env } = setup({ manufacturer: 'sungrow' });
+  legacy(sysd);
   const r = run(env, ['--check']);
   assert.equal(r.status, 0);
-  assert.ok(!fs.existsSync(dropin(sysd)), 'check legt nichts an');
-  assert.match(r.stdout, /Sungrow-Absicherung/);
+  assert.match(r.stdout, /noch vorhanden: ExecStopPost-Drop-in Watchdog-Timer/);
+  assert.ok(fs.existsSync(dropin(sysd)) && fs.existsSync(wdTimer(sysd)));
+  assert.equal(fs.existsSync(calls), false);
 });
 
-test('M3a: daemon-reload wird nach Anlegen des Drop-ins aufgerufen (systemd kennt den ExecStopPost)', () => {
-  const { calls, env } = setup({ manufacturer: 'victron' }); // Nicht-Sungrow: nur Drop-in, aber reload nötig
+test('ohne systemctl: entfernt die Dateien trotzdem, Exit 0', () => {
+  const { sysd, env, dir } = setup({ manufacturer: 'sungrow' });
+  legacy(sysd);
+  fs.rmSync(path.join(dir, 'bin', 'systemctl'));
   const r = run(env);
-  assert.equal(r.status, 0);
-  assert.match(fs.readFileSync(calls, 'utf8'), /daemon-reload/, 'daemon-reload nach Drop-in');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(dropin(sysd)), false);
+  assert.equal(fs.existsSync(wdTimer(sysd)), false);
+});
+
+test('die früheren Skripte sind wirkungslose Platzhalter: Exit 0, kein Modbus, auch mit --prepare', () => {
+  for (const [name, args] of [['sungrow-forced-release.mjs', []], ['sungrow-forced-watchdog.mjs', []], ['sungrow-forced-watchdog.mjs', ['--prepare']]]) {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'dvhub', 'scripts', name), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.equal(r.status, 0, `${name} ${args}: ${r.stderr}`);
+    assert.match(r.stdout, /entfällt seit SG-1/);
+    const src = fs.readFileSync(path.join(ROOT, 'dvhub', 'scripts', name), 'utf8');
+    assert.doesNotMatch(src, /^\s*import /m, `${name}: kein Import (kein Modbus, kein Ladeweg)`);
+  }
 });
