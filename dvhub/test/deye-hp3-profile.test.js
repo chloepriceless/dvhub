@@ -184,7 +184,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /HP3.*Akku \+ Abregelung/);
+  assert.match(dev.label, /HP3.*Anzeige, Abregelung, Akku/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
