@@ -62,6 +62,12 @@ function vendor() {
     const [back] = await io.read(3, address, 1);
     if ((Number(back) & 0xffff) !== word) throw readbackMismatch('solis', String(address), word, back);
   }
+  async function restorePower(io, saved, cur) {
+    const charge = Number(saved.chargeWord) & 0xffff;
+    const discharge = Number(saved.dischargeWord) & 0xffff;
+    if (cur.chargeWord !== charge) await writeOne(io, SOLIS_CHARGE_POWER, charge, 'solisChargePower');
+    if (cur.dischargeWord !== discharge) await writeOne(io, SOLIS_DISCHARGE_POWER, discharge, 'solisDischargePower');
+  }
   return {
     name: 'solis',
     // Lebenszeichen 60 s < Geräte-Frist 5 min (43282-Vorgabe); Gerät spätestens alle 30 s nachlesen.
@@ -83,10 +89,11 @@ function vendor() {
     async restore(io, saved) {
       // Zuerst raus aus der Fernsteuerung (lokaler Betrieb), dann die Leistungsregister wie vorgefunden.
       await writeOne(io, SOLIS_BATTERY_MODE, Number(saved.mode) & 0xffff, 'solisBatteryMode');
-      const cur = await readDevice(io);
-      if (cur.chargeWord !== (Number(saved.chargeWord) & 0xffff)) await writeOne(io, SOLIS_CHARGE_POWER, Number(saved.chargeWord) & 0xffff, 'solisChargePower');
-      if (cur.dischargeWord !== (Number(saved.dischargeWord) & 0xffff)) await writeOne(io, SOLIS_DISCHARGE_POWER, Number(saved.dischargeWord) & 0xffff, 'solisDischargePower');
+      await restorePower(io, saved, await readDevice(io));
     },
+    // Gerät ist selbst zurückgefallen (Frist 43282 ohne Lebenszeichen, 43135 = 0): der Modus steht schon richtig,
+    // aber 43136/43129 tragen womöglich noch DVhubs Leistung — nur diese zurück (H-8: nur, was DVhub gesetzt hat).
+    async cleanup(io, saved, dev) { await restorePower(io, saved, dev); },
   };
 }
 

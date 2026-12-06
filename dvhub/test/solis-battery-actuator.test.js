@@ -179,3 +179,14 @@ test('Not-Halt ohne DVhub-Besitz: nichts zurückgesetzt (H-8)', async () => {
   assert.equal(out.ok, true);
   assert.deepEqual(r.t.writes, []);
 });
+
+test('Gerät selbst zurückgefallen (43135 = 0 nach der Frist): Freigabe stellt nur die Leistung zurück, kein Modus-Write', async () => {
+  const r = rig();
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  r.t.regs.set(MODE, 0); // Frist abgelaufen, Solis im lokalen Betrieb; 43129 steht noch auf DVhubs 245
+  r.t.writes.length = 0;
+  const res = await r.ev.applyControlTarget('gridSetpointW', -100, 'eos_optimization');
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(r.t.writes, [[DISCHARGE, 150]]);
+  assert.equal(r.state.ctrl.batteryActuators.solis.owns, false);
+});
