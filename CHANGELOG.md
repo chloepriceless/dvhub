@@ -10,6 +10,9 @@ verweist hierher.
 
 ## [Unreleased]
 
+### Behoben
+- **Planbare Geräte: Frist und frühester Start stimmen auch an der Zeitumstellung.** War die Uhrzeit heute schon vorbei, rechnete DVhub für morgen fest 24 h dazu; beim Start am Vortag zog es 24 h ab. An der Zeitumstellung lagen Frist und Start dadurch um eine Stunde daneben: „fertig bis 18:00“ wurde am 28.03.2026 abends zu 19:00, am 24.10.2026 zu 17:00. Im Herbst konnte ein Fenster von einer Stunde (06:00–07:00) auf null schrumpfen, EOS lehnt solche Gerätedaten ab. Jetzt gilt immer dieselbe Uhrzeit am nächsten bzw. vorigen Kalendertag. Eine Uhrzeit, die es im Frühjahr nicht gibt, liegt eine Stunde später (02:30 → 03:30). Gibt es sie im Herbst zweimal, gilt die zweite. Der Fehler trat bis Mitternacht vor der Umstellung auf und verschwand bei der nächsten Berechnung danach. (`services/optimizer/eos-devices.js`)
+
 ## [1.0.12] - 2026-12-06
 
 ### Entfernt

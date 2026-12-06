@@ -161,3 +161,64 @@ describe('Codex fixes', () => {
     assert.ok(d.appl_dw2, 'appl_dw2 wird korrekt erkannt');
   });
 });
+
+// Gerätefristen an der Zeitumstellung (29.11.2026): Ein Tag weiter heißt die
+// gleiche Uhrzeit am nächsten Kalendertag, nicht +24 h. Europe/Berlin stellt am
+// 29.03.2026 um 02:00 auf 03:00 vor und am 25.10.2026 um 03:00 auf 02:00 zurück.
+describe('Gerätefrist an der Zeitumstellung', () => {
+  const TZ = 'Europe/Berlin';
+  const at = (iso) => Date.parse(iso);
+
+  it('Frühjahr: 18:00 bleibt am Umstellungstag 18:00 (vorher 19:00)', () => {
+    const now = at('2026-03-28T18:00:00Z'); // 19:00 MEZ, 18:00 ist vorbei
+    assert.equal(nextLocalTimeIso('18:00', TZ, now), '2026-03-29T16:00:00.000Z');
+    assert.deepEqual(resolveApplianceWindow('08:00', '18:00', TZ, now), {
+      deadlineIso: '2026-03-29T16:00:00.000Z',
+      earliestIso: '2026-03-29T06:00:00.000Z',
+    });
+  });
+
+  it('Herbst: 18:00 bleibt am Umstellungstag 18:00 (vorher 17:00)', () => {
+    const now = at('2026-10-24T17:00:00Z'); // 19:00 MESZ
+    assert.equal(nextLocalTimeIso('18:00', TZ, now), '2026-10-25T17:00:00.000Z');
+    assert.equal(resolveApplianceWindow(null, '18:00', TZ, now).deadlineIso, '2026-10-25T17:00:00.000Z');
+  });
+
+  it('Herbst: Fenster 06:00–07:00 bleibt eine Stunde lang (EOS lehnt Frist = Start ab)', () => {
+    const w = resolveApplianceWindow('06:00', '07:00', TZ, at('2026-10-24T18:00:00Z'));
+    assert.deepEqual(w, { deadlineIso: '2026-10-25T06:00:00.000Z', earliestIso: '2026-10-25T05:00:00.000Z' });
+  });
+
+  it('Start am Vortag: 22:00 bleibt 22:00, im Frühjahr wie im Herbst', () => {
+    // Frist 06:00 am Umstellungstag, Start am Abend davor.
+    const spring = resolveApplianceWindow('22:00', '06:00', TZ, at('2026-03-28T19:00:00Z'));
+    assert.deepEqual(spring, { deadlineIso: '2026-03-29T04:00:00.000Z', earliestIso: '2026-03-28T21:00:00.000Z' });
+    const autumn = resolveApplianceWindow('22:00', '06:00', TZ, at('2026-10-24T18:00:00Z'));
+    assert.deepEqual(autumn, { deadlineIso: '2026-10-25T05:00:00.000Z', earliestIso: '2026-10-24T20:00:00.000Z' });
+  });
+
+  it('02:30 gibt es im Frühjahr nicht: 03:30 Sommerzeit, einen Tag später wieder 02:30', () => {
+    assert.equal(nextLocalTimeIso('02:30', TZ, at('2026-03-28T12:00:00Z')), '2026-03-29T01:30:00.000Z');
+    assert.equal(nextLocalTimeIso('02:30', TZ, at('2026-03-29T12:00:00Z')), '2026-03-30T00:30:00.000Z');
+  });
+
+  it('02:30 gibt es im Herbst zweimal: es gilt das zweite (Winterzeit), danach der nächste Tag', () => {
+    const second = '2026-10-25T01:30:00.000Z';
+    assert.equal(nextLocalTimeIso('02:30', TZ, at('2026-10-24T12:00:00Z')), second);
+    assert.equal(nextLocalTimeIso('02:30', TZ, at('2026-10-25T00:45:00Z')), second); // zwischen beiden 02:30
+    assert.equal(nextLocalTimeIso('02:30', TZ, at(second)), '2026-10-26T01:30:00.000Z');
+  });
+
+  it('Monats- und Jahreswechsel: der nächste Kalendertag stimmt', () => {
+    assert.equal(nextLocalTimeIso('08:00', TZ, at('2026-12-31T12:00:00Z')), '2027-01-01T07:00:00.000Z');
+    assert.equal(nextLocalTimeIso('08:00', TZ, at('2026-02-28T12:00:00Z')), '2026-03-01T07:00:00.000Z');
+  });
+
+  it('Gegenkontrolle: ohne Umstellung dazwischen sind es weiter genau 24 h', () => {
+    for (const day of ['2026-01-15', '2026-07-15', '2026-03-29', '2026-10-25']) {
+      const now = at(`${day}T21:30:00Z`);
+      const today = nextLocalTimeIso('20:00', TZ, at(`${day}T12:00:00Z`));
+      assert.equal(Date.parse(nextLocalTimeIso('20:00', TZ, now)) - Date.parse(today), 24 * 3600_000, day);
+    }
+  });
+});

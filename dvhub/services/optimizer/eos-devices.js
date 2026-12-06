@@ -36,10 +36,15 @@ function ymdInZone(ms, timeZone) {
   return { year: g('year'), month: g('month'), day: g('day') };
 }
 
-/** UTC-ms von HH:MM am Kalendertag von `refMs` (in der Zeitzone). */
-function localInstantOnDayOf(refMs, hour, minute, timeZone) {
+/**
+ * UTC-ms von HH:MM am Kalendertag von `refMs` (in der Zeitzone), `dayOffset`
+ * Kalendertage weiter. Nicht 24 h addieren: An der Zeitumstellung hat der Tag
+ * 23 oder 25 h, die Uhrzeit wäre um eine Stunde verschoben. Date.UTC in
+ * zonedToUtcMs rechnet Tage über das Monatsende hinaus selbst um.
+ */
+function localInstantOnDayOf(refMs, hour, minute, timeZone, dayOffset = 0) {
   const { year, month, day } = ymdInZone(refMs, timeZone);
-  return zonedToUtcMs(year, month, day, hour, minute, timeZone);
+  return zonedToUtcMs(year, month, day + dayOffset, hour, minute, timeZone);
 }
 
 /**
@@ -50,7 +55,7 @@ export function nextLocalTimeIso(hhmm, timeZone = 'Europe/Berlin', nowMs = Date.
   const t = parseHHMM(hhmm);
   if (!t) return null;
   let utc = localInstantOnDayOf(nowMs, t.hour, t.minute, timeZone);
-  if (utc <= nowMs) utc += 24 * 3600_000; // schon vorbei → morgen
+  if (utc <= nowMs) utc = localInstantOnDayOf(nowMs, t.hour, t.minute, timeZone, 1); // schon vorbei → morgen
   return new Date(utc).toISOString();
 }
 
@@ -67,7 +72,7 @@ export function resolveApplianceWindow(earliestHHMM, deadlineHHMM, timeZone = 'E
   let deadlineMs = null;
   if (dl) {
     deadlineMs = localInstantOnDayOf(nowMs, dl.hour, dl.minute, timeZone);
-    if (deadlineMs <= nowMs) deadlineMs += 24 * 3600_000;
+    if (deadlineMs <= nowMs) deadlineMs = localInstantOnDayOf(nowMs, dl.hour, dl.minute, timeZone, 1);
   }
   let earliestMs = null;
   if (es) {
@@ -75,7 +80,9 @@ export function resolveApplianceWindow(earliestHHMM, deadlineHHMM, timeZone = 'E
     const anchor = deadlineMs != null ? deadlineMs : nowMs;
     earliestMs = localInstantOnDayOf(anchor, es.hour, es.minute, timeZone);
     // … liegt der früheste Start NACH der Deadline, gehört er auf den Vortag.
-    if (deadlineMs != null && earliestMs > deadlineMs) earliestMs -= 24 * 3600_000;
+    if (deadlineMs != null && earliestMs > deadlineMs) {
+      earliestMs = localInstantOnDayOf(anchor, es.hour, es.minute, timeZone, -1);
+    }
   }
   return {
     deadlineIso: deadlineMs != null ? new Date(deadlineMs).toISOString() : null,
