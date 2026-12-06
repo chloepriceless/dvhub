@@ -217,6 +217,11 @@ export function createGrowattSphDriver() {
     },
     restore,
     cleanup,
+    // Nur DVhubs eigenes Fenster aus (bei einer dazugekommenen fremden Einstellung); Literal 0, auch im Not-Halt.
+    async exitOwn(io, { cmd }) {
+      const modes = cmd?.mode ? [cmd.mode] : ['batFirst', 'gridFirst'];
+      for (const m of modes) await disable(io, m, { kind: 'neutralize', action: 'haltNeutralize' });
+    },
     persistCommand: true,
     verifyNeedsCommand: true,
     async verify(io, cmd) {

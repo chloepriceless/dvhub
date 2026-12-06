@@ -315,6 +315,23 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     if (typeof driver.verify === 'function' && !(st.cmd == null && driver.verifyNeedsCommand === true)) {
       let v;
       try { v = await driver.verify(io, st.cmd, { info: st.info, opts: resolveActuatorOptions(getCfg(), driver.defaults) }); } catch { v = null; }
+      if (v?.state === 'foreign' && v.releaseOwn === true && typeof driver.exitOwn === 'function') {
+        // Eine andere Steuerung ist dazugekommen, DVhubs eigener Betrieb läuft noch (Treiber ohne Watchdog): nur
+        // DVhubs Eigenes abschalten, dann zurückstellen, was noch genau DVhubs Werte trägt — die Einstellungen der
+        // anderen Steuerung bleiben (H-8).
+        io.log('battery_actuator_release_conflict', { reason, text: `${v.text || ''} DVhub nimmt nur seinen eigenen Betrieb zurück.`.trim() }, 'warn');
+        try { await driver.exitOwn(io, { halt: haltNow, cmd: st.cmd }); } catch (e) {
+          st.error = e?.message || String(e);
+          if (!haltNow) return { ok: false, error: st.error, ...(isBlockedError(e) ? { blocked: true } : {}) };
+        }
+        const cleanup = st.saved && typeof driver.cleanup === 'function' ? { cleanup: true, saved: st.saved, cmd: st.cmd } : null;
+        st.owns = false; st.cmd = null; st.target = null; st.bandSinceMono = null; st.releasedMonoAt = monoNow();
+        st.saved = null;
+        st.pendingRestore = cleanup;
+        persist();
+        if (cleanup && !haltNow) return finishRestore();
+        return { ok: true, released: true };
+      }
       if ((v?.state === 'foreign' && v.releaseOwn !== true) || v?.state === 'idle') {
         io.log(v.state === 'foreign' ? 'battery_actuator_release_foreign' : 'battery_actuator_release_idle', {
           reason, text: `${v.text || ''} ${v.state === 'foreign' ? 'DVhub schreibt nichts zurück.' : 'Keine Rücknahme des Betriebs nötig.'}`.trim(),

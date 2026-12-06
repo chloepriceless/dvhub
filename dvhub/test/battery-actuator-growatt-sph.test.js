@@ -299,3 +299,28 @@ test('growatt-sph: nach Wechsel Battery First → Grid First fällt das Gerät z
     assert.deepEqual([h.get(1100), h.get(1101)], [0, 0], 'Battery-First-Fensterzeiten zurück');
   } finally { await done(); }
 });
+
+test('growatt-sph: Kunde schaltet Grid-First-Fenster 1 mit eigener Rate ein, während DVhub Battery First führt → nur DVhubs Fenster aus, Kundeneinstellung bleibt (Gegenprüfung edcd27fb P1)', async () => {
+  for (const halt of [false, true]) {
+    const { dev, rig, done } = await setup();
+    try {
+      await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+      const h = dev.image.holding;
+      h.set(1070, 50); h.set(1082, 1); // Kunde: Grid First mit 50 % in Fenster 1
+      dev.writes.length = 0;
+      if (halt) await rig.halt();
+      else { rig.advance(70000); await rig.poll(); await rig.actuator.tick(); }
+      assert.equal(h.get(1102), 0, `${halt}: DVhubs Battery-First-Fenster aus`);
+      assert.equal(h.get(1082), 1, `${halt}: Kunden-Fenster bleibt an`);
+      assert.equal(h.get(1070), 50, `${halt}: Kunden-Rate bleibt`);
+      assert.ok(dev.writes.every((w) => w.address !== 1080 && w.address !== 1070), `${halt}: Grid-First-Liste nie geschrieben`);
+      if (halt) {
+        assert.deepEqual(dev.writes, [{ fc: 6, address: 1102, words: [0] }], 'im Not-Halt nur das Literal');
+        await rig.resume();
+        await runTicks(rig, 1, { stepMs: 30000 });
+      }
+      assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams, `${halt}: Battery-First-Raten des Kunden zurück`);
+      assert.equal(rig.actuator.status().owns, false);
+    } finally { await done(); }
+  }
+});
