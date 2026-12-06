@@ -69,8 +69,14 @@ async function writeU16(ctx, point, address, value, opts = {}) {
 
 async function restoreSettingMode(ctx) {
   if (ctx.saved.settingModeWritten !== true || !Number.isInteger(ctx.saved.settingMode)) return;
-  ctx.countConfigWrite();
-  await writeU16(ctx, 'huaweiForcibleSettingMode', HUAWEI_REG.FORCIBLE_SETTING_MODE, ctx.saved.settingMode);
+  // Nur zurück, solange noch DVhubs Wert (0) drinsteht; hat der Kunde ihn inzwischen geändert, bleibt seiner (H-8).
+  const [cur] = await ctx.read(HUAWEI_REG.FORCIBLE_SETTING_MODE, 1);
+  if (cur === HUAWEI_SETTING_DURATION) {
+    ctx.countConfigWrite();
+    await writeU16(ctx, 'huaweiForcibleSettingMode', HUAWEI_REG.FORCIBLE_SETTING_MODE, ctx.saved.settingMode);
+  } else if (cur !== ctx.saved.settingMode) {
+    ctx.log('setting_mode_changed_by_customer', { value: cur }, 'warn');
+  }
   ctx.saved.settingModeWritten = false;
   ctx.persist();
 }
@@ -99,11 +105,10 @@ export const huaweiSun2000Driver = Object.freeze({
       if (ctx.configWritesLeft(budget) < 2) return { ok: false, blocked: true, error: `huawei_config_write_budget (${budget}/Tag)` };
       ctx.saved.settingMode = settingMode;
       ctx.claim();
-      ctx.persist();
+      // Merker VOR dem Write: wirkt er trotz verlorener Antwort, stellt die Freigabe 47246 sicher zurück.
+      ctx.intend('settingModeWritten');
       ctx.countConfigWrite();
       await writeU16(ctx, 'huaweiForcibleSettingMode', HUAWEI_REG.FORCIBLE_SETTING_MODE, HUAWEI_SETTING_DURATION);
-      ctx.saved.settingModeWritten = true;
-      ctx.persist();
     }
     return { ok: true };
   },
@@ -143,7 +148,7 @@ export const huaweiSun2000Driver = Object.freeze({
     return cmd && cmd.kind === 'self' ? 'ours' : 'neutral';
   },
 
-  // Selbst zurückgefallen: nur den von DVhub geänderten Einstellmodus 47246 zurück.
+  // Selbst zurückgefallen (oder Eintritt abgebrochen): nur den von DVhub geänderten Einstellmodus 47246 zurück.
   async cleanup(ctx) {
     await restoreSettingMode(ctx);
   },

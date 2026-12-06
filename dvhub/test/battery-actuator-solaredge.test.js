@@ -43,7 +43,7 @@ test('SolarEdge: Netzladen → Eintritt (E00A Rückfall 7, E004 Remote), dann Ze
     assert.equal(r.dev.float(R.E00E, 'le'), 2100);
     assert.equal(r.dev.get(R.E00D), 3, 'aus PV + Netz laden');
     for (const w of r.dev.writes) assert.ok(r.dev.reads.some((x) => x.address === w.address), `Rücklesen ${w.address}`);
-    assert.deepEqual(r.stored.saved, { wordOrder: 'le', storageControlMode: 1, defaultMode: 0, acChargePolicy: 1, defaultModeWritten: true, storageControlModeWritten: true });
+    assert.deepEqual(r.stored.saved, { wordOrder: 'le', storageControlMode: 1, defaultMode: 0, acChargePolicy: 1, defaultModeSet: 7, defaultModeWritten: true, storageControlModeWritten: true });
   } finally { await r.close(); }
 });
 
@@ -174,7 +174,7 @@ test('SolarEdge: Tagesbudget für Konfig-Writes erschöpft → kein Eintritt', a
   } finally { await r.close(); }
 });
 
-test('SolarEdge: Kunde hat den Steuermodus umgestellt (E004 ≠ 4) → Freigabe schreibt nichts (H-8)', async () => {
+test('SolarEdge: Kunde hat den Steuermodus umgestellt (E004 ≠ 4) → kein Akku-Befehl, nur DVhubs Rückfallmodus E00A zurück', async () => {
   const r = await rig();
   try {
     await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
@@ -182,8 +182,79 @@ test('SolarEdge: Kunde hat den Steuermodus umgestellt (E004 ≠ 4) → Freigabe 
     r.dev.writes.length = 0;
     const res = await r.act.release('test');
     assert.equal(res.ok, true);
-    assert.deepEqual(r.dev.writes, []);
+    assert.deepEqual(r.dev.writes.map((w) => [w.address, ...w.words]), [[R.E00A, 0]], 'E004/E00D unberührt, E00A (von DVhub) zurück');
     assert.equal(r.act.status().owns, false);
     assert.equal(r.dev.get(R.E004), 2);
+  } finally { await r.close(); }
+});
+
+test('SolarEdge: E004-Write beim Eintritt scheitert → sofort zurück (E00A), kein Befehl ohne Remote, nächster Schritt tritt neu ein', async () => {
+  const r = await rig();
+  try {
+    let fail = true;
+    r.dev.hooks.onWrite = ({ address }) => (fail && address === R.E004 ? 'fail' : null);
+    const res = await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    assert.equal(res.ok, false);
+    assert.equal(r.act.status().owns, false, 'kein Besitz ohne Remote');
+    assert.equal(r.dev.get(R.E00A), 0, 'Rückfallmodus zurück');
+    assert.equal(r.dev.writtenAt(R.E00D).length, 0, 'kein Befehl, solange E004 nicht 4 ist');
+    fail = false;
+    r.advance(10000);
+    await r.act.tick();
+    assert.equal(r.dev.get(R.E004), 4);
+    assert.equal(r.dev.get(R.E00D), 3);
+  } finally { await r.close(); }
+});
+
+test('SolarEdge: E004 = 4 wirkt, aber das Rücklesen scheitert → Freigabe stellt E004 trotzdem zurück', async () => {
+  const r = await rig();
+  try {
+    let written = false;
+    r.dev.hooks.onWrite = ({ address }) => { if (address === R.E004) written = true; return null; };
+    r.dev.hooks.onRead = ({ address }) => (written && address === R.E004 && !r.allowRead ? 'fail' : null);
+    const res = await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    assert.equal(res.ok, false);
+    r.allowRead = true;
+    r.advance(10000);
+    await r.act.release('test');
+    assert.equal(r.dev.get(R.E004), 1, 'Kundenwert zurück');
+    assert.equal(r.dev.get(R.E00A), 0);
+    assert.equal(r.act.status().owns, false);
+  } finally { await r.close(); }
+});
+
+test('SolarEdge: Kunde hat E00A nach dem Eintritt selbst geändert → Freigabe lässt seinen Wert (H-8), E004 zurück', async () => {
+  const r = await rig();
+  try {
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    r.dev.set(R.E00A, 2);
+    r.dev.writes.length = 0;
+    assert.equal((await r.act.release('test')).ok, true);
+    assert.deepEqual(r.dev.writes.map((w) => [w.address, ...w.words]), [[R.E00D, 7], [R.E004, 1]]);
+    assert.equal(r.dev.get(R.E00A), 2);
+  } finally { await r.close(); }
+});
+
+test('SolarEdge: fremd übernommen, Aufräumen von E00A scheitert → kein Befehl mehr an das fremd gesteuerte Gerät, nächster Schritt prüft neu', async () => {
+  const r = await rig();
+  try {
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    r.dev.set(R.E004, 2);
+    let fail = true;
+    r.dev.hooks.onWrite = ({ address }) => (fail && address === R.E00A ? 'fail' : null);
+    r.dev.writes.length = 0;
+    r.advance(60000);
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    r.advance(10000);
+    await r.act.applySetpoint('gridSetpointW', 2500, 'eos_optimization');
+    r.advance(10000);
+    await r.act.tick();
+    assert.deepEqual(r.dev.writes.filter((w) => w.address !== R.E00A), [], 'kein E00B/E00D/E00E an E004 = 2');
+    fail = false;
+    r.advance(10000);
+    await r.act.tick();
+    assert.equal(r.dev.get(R.E00A), 0, 'Rückfallmodus zurück');
+    assert.equal(r.act.status().owns, false);
+    assert.equal(r.dev.get(R.E004), 2, 'Kundenmodus unberührt');
   } finally { await r.close(); }
 });

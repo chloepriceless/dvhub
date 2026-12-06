@@ -281,3 +281,33 @@ test('Huawei: abandon (Verbindung gewechselt) → Besitz weg ohne Write', async 
     assert.deepEqual(r.dev.writes, []);
   } finally { await r.close(); }
 });
+
+test('Huawei: 47246-Write beim Eintritt scheitert → zurück (Stop, 47246 Kundenwert), kein Zwangsbefehl ohne Dauer-Modus', async () => {
+  const r = await rig({ setting: 1 });
+  try {
+    let fail = true;
+    r.dev.hooks.onWrite = ({ address, words }) => (fail && address === R.SETTING && words[0] === 0 ? 'fail' : null);
+    const res = await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    assert.equal(res.ok, false);
+    assert.equal(r.act.status().owns, false);
+    assert.equal(r.dev.writtenAt(R.CHARGE).length, 0, 'keine Leistung');
+    assert.ok(r.dev.writtenAt(R.CMD).every((w) => w.words[0] === 0), 'nie Befehl 1/2');
+    fail = false;
+    r.advance(10000);
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    assert.equal(r.dev.get(R.SETTING), 0);
+    assert.equal(r.dev.get(R.CMD), 1);
+  } finally { await r.close(); }
+});
+
+test('Huawei: Kunde hat 47246 nach dem Eintritt selbst geändert → Freigabe lässt seinen Wert (H-8)', async () => {
+  const r = await rig({ setting: 1 });
+  try {
+    await r.act.applySetpoint('gridSetpointW', 3000, 'eos_optimization');
+    r.dev.set(R.SETTING, 2);
+    r.dev.writes.length = 0;
+    assert.equal((await r.act.release('test')).ok, true);
+    assert.deepEqual(r.dev.writes.map((w) => [w.address, ...w.words]), [[R.CMD, 0]]);
+    assert.equal(r.dev.get(R.SETTING), 2);
+  } finally { await r.close(); }
+});

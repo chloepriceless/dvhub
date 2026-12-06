@@ -66,7 +66,11 @@ DVhub nutzt **Remote Control** des StorEdge-Blocks:
 
 Reihenfolge je Befehl: Zeitlimit → Grenze → Modus. Sollwert bis ±300 W: Modus 7 (Eigenverbrauch des Geräts). Akku
 halten: Modus 0. **Rückfall:** Bleibt DVhub weg, fällt das Gerät nach 60 s auf 0xE00A zurück. **Freigabe:** Modus 7,
-dann 0xE004 und 0xE00A genau auf die gesicherten Kundenwerte. Konfig-Writes (0xE004/0xE00A) höchstens 20 je Tag.
+dann 0xE004 und 0xE00A genau auf die gesicherten Kundenwerte — jeweils nur, solange dort noch DVhubs eigener Wert
+steht (hat der Kunde einen davon inzwischen geändert, bleibt seiner). Scheitert ein Write beim Eintritt, nimmt DVhub
+sofort zurück, was es schon gesetzt hat, und versucht es im nächsten Takt neu. Stellt der Kunde oder ein anderer Regler
+0xE004 von 4 weg, schickt DVhub keinen Befehl mehr und stellt nur seinen Rückfallwert 0xE00A zurück. Konfig-Writes
+(0xE004/0xE00A) höchstens 20 je Tag.
 
 Wortreihenfolge der 32-bit-Register: v1.3 nennt sie nicht. DVhub ermittelt sie aus 0xE144 (Battery 1 Max Charge
 Continuous Power, Float32): genau eine Lesart muss 100 W … 100 kW ergeben, sonst schreibt DVhub nichts

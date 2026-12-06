@@ -61,7 +61,8 @@ DVhub nutzt das **Zwangsladen/-entladen für eine Dauer** („Forcible charge/di
 
 Reihenfolge je Befehl: Leistung → Dauer → Befehl. Sollwert bis ±300 W: 47100 = 0, der Wechselrichter fährt seinen
 eigenen Arbeitsmodus. **Rückfall:** Bleibt DVhub weg, endet das Zwangsladen nach höchstens 5 Minuten, danach gilt der
-Arbeitsmodus des Kunden (47086, unberührt).
+Arbeitsmodus des Kunden (47086, unberührt). 47246 stellt DVhub nur zurück, solange dort noch DVhubs 0 steht. Scheitert
+der Write auf 47246 beim Eintritt, nimmt DVhub sofort zurück und startet kein Zwangsladen ohne Dauer-Modus.
 
 Vor dem ersten Write prüft DVhub: Gerätekennung (30000 „SUN2000“), kein fremdes Zwangsladen (47100 = 0, sonst
 `huawei_foreign_control`), Wortreihenfolge der U32-Register. Das Dokument nennt sie nicht; DVhub ermittelt sie aus 47075

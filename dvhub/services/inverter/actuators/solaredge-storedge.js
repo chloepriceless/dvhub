@@ -121,19 +121,19 @@ export const solaredgeStoredgeDriver = Object.freeze({
     ctx.saved.storageControlMode = ctrlMode;
     ctx.saved.defaultMode = defaultMode;
     ctx.saved.acChargePolicy = acPolicy;
-    ctx.claim(); // Besitz vor dem ersten Write: bricht der Eintritt ab, stellt die Freigabe trotzdem zurück
-    ctx.persist();
     const fallback = ctrlMode === SE_CONTROL_MODE.MSC ? SE_CMD_MODE.MSC : SE_CMD_MODE.PV_EXCESS;
+    ctx.saved.defaultModeSet = fallback;
+    ctx.claim(); // Besitz vor dem ersten Write: bricht der Eintritt ab, stellt die Freigabe trotzdem zurück
+    // Merker VOR dem Write (der Write kann wirken, auch wenn die Antwort verloren geht): die Freigabe stellt dann
+    // sicher zurück — den gesicherten Wert erneut zu schreiben schadet nicht.
     if (defaultMode !== fallback) {
+      ctx.intend('defaultModeWritten');
       ctx.countConfigWrite();
       await writeU16(ctx, 'solaredgeDefaultMode', SE_REG.DEFAULT_MODE, fallback);
-      ctx.saved.defaultModeWritten = true;
-      ctx.persist();
     }
+    ctx.intend('storageControlModeWritten');
     ctx.countConfigWrite();
     await writeU16(ctx, 'solaredgeStorageControlMode', SE_REG.STORAGE_CONTROL_MODE, SE_CONTROL_MODE.REMOTE);
-    ctx.saved.storageControlModeWritten = true;
-    ctx.persist();
     if (acPolicy !== 1) ctx.log('ac_charge_policy_off', { acChargePolicy: acPolicy }, 'warn');
     return { ok: true };
   },
@@ -162,36 +162,56 @@ export const solaredgeStoredgeDriver = Object.freeze({
     if (renew || modeChanged) await writeU16(ctx, 'solaredgeCommandMode', SE_REG.COMMAND_MODE, want.mode, { keepalive: !modeChanged });
   },
 
-  // Noch DVhubs Betrieb? Steht 0xE004 nicht mehr auf Remote Control, hat der Kunde/Installateur (App, SetApp)
-  // umgestellt — dann schreibt DVhub nichts zurück (H-8). Nach Ablauf des Zeitlimits bleibt das Gerät auf Remote und
-  // fährt 0xE00A: das ist weiter DVhubs Betrieb und wird normal freigegeben.
+  // Noch DVhubs Betrieb? Nur wenn 0xE004 wirklich auf Remote Control steht. Ist der Eintritt nicht bis dahin gekommen,
+  // steht das Gerät im Betrieb des Kunden ('neutral'). Hat der Kunde/Installateur nach dem Eintritt umgestellt (App,
+  // SetApp), 'foreign' — der Akku-Betrieb wird dann nicht zurückgeschrieben (H-8). Nach Ablauf des Zeitlimits bleibt
+  // das Gerät auf Remote und fährt 0xE00A: weiter DVhubs Betrieb.
   async inspect(ctx) {
-    if (ctx.saved.storageControlModeWritten !== true) return 'ours';
     const [ctrlMode] = await ctx.read(SE_REG.STORAGE_CONTROL_MODE, 1);
-    return ctrlMode === SE_CONTROL_MODE.REMOTE ? 'ours' : 'foreign';
+    if (ctrlMode === SE_CONTROL_MODE.REMOTE) return 'ours';
+    return ctx.saved.storageControlModeWritten === true ? 'foreign' : 'neutral';
   },
 
-  // Freigabe (auch die eine Rücknahme im Not-Halt): laufender Befehl auf Eigenverbrauch (7), dann der Steuermodus
-  // E004 und der Rückfallmodus E00A genau auf die gesicherten Kundenwerte — nur, was DVhub geschrieben hat (H-8).
+  // Nicht (mehr) in DVhubs Betrieb: nur den Rückfallmodus 0xE00A zurück — ihn hat DVhub selbst gesetzt (H-8 erlaubt
+  // das Zurückstellen eigener Werte); Steuermodus und Befehl bleiben, wie sie sind.
+  async cleanup(ctx) {
+    await restoreDefaultMode(ctx);
+  },
+
+  // Freigabe (auch die eine Rücknahme im Not-Halt und der Abbruch des Eintritts): steht das Gerät auf Remote, den
+  // Befehl auf Eigenverbrauch (7); dann 0xE004 und 0xE00A genau auf die gesicherten Kundenwerte — nur, was DVhub
+  // geschrieben hat (H-8).
   async release(ctx) {
     const saved = ctx.saved;
     if (saved.storageControlModeWritten === true) {
-      await writeU16(ctx, 'solaredgeCommandMode', SE_REG.COMMAND_MODE, SE_CMD_MODE.MSC);
-      if (Number.isInteger(saved.storageControlMode)) {
+      const [ctrlMode] = await ctx.read(SE_REG.STORAGE_CONTROL_MODE, 1);
+      if (ctrlMode === SE_CONTROL_MODE.REMOTE) await writeU16(ctx, 'solaredgeCommandMode', SE_REG.COMMAND_MODE, SE_CMD_MODE.MSC);
+      // Nur DVhubs eigenen Wert (4) zurückstellen; ein anderer Wert stammt vom Kunden/Installateur (H-8).
+      if (ctrlMode === SE_CONTROL_MODE.REMOTE && Number.isInteger(saved.storageControlMode) && saved.storageControlMode !== SE_CONTROL_MODE.REMOTE) {
         ctx.countConfigWrite();
         await writeU16(ctx, 'solaredgeStorageControlMode', SE_REG.STORAGE_CONTROL_MODE, saved.storageControlMode);
       }
       saved.storageControlModeWritten = false;
       ctx.persist();
     }
-    if (saved.defaultModeWritten === true && Number.isInteger(saved.defaultMode)) {
-      ctx.countConfigWrite();
-      await writeU16(ctx, 'solaredgeDefaultMode', SE_REG.DEFAULT_MODE, saved.defaultMode);
-      saved.defaultModeWritten = false;
-      ctx.persist();
-    }
+    await restoreDefaultMode(ctx);
   },
 });
+
+async function restoreDefaultMode(ctx) {
+  const saved = ctx.saved;
+  if (saved.defaultModeWritten !== true || !Number.isInteger(saved.defaultMode)) return;
+  // Nur zurück, solange noch DVhubs Rückfallwert drinsteht; hat der Kunde ihn inzwischen geändert, bleibt seiner (H-8).
+  const [cur] = await ctx.read(SE_REG.DEFAULT_MODE, 1);
+  if (cur === saved.defaultModeSet) {
+    ctx.countConfigWrite();
+    await writeU16(ctx, 'solaredgeDefaultMode', SE_REG.DEFAULT_MODE, saved.defaultMode);
+  } else if (cur !== saved.defaultMode) {
+    ctx.log('default_mode_changed_by_customer', { value: cur }, 'warn');
+  }
+  saved.defaultModeWritten = false;
+  ctx.persist();
+}
 
 export function createSolaredgeStoredgeActuator(deps) {
   return createBatteryLoopActuator({ driver: solaredgeStoredgeDriver, deps });

@@ -127,7 +127,8 @@ const fin = (v) => v != null && v !== '' && Number.isFinite(Number(v));
  *   async release(ctx, { reason, halt })    zurück in den Eigenverbrauch, eigene Konfig-Writes zurück (halt = Not-Halt)
  *   async inspect(ctx, { cmd }) → 'ours' | 'neutral' | 'foreign'   optional: steht das Gerät noch in DVhubs Betrieb?
  *                                           vor jeder Freigabe und im Besitz alle deviceRecheckMs gelesen
- *   async cleanup(ctx)                      optional: Gerät selbst zurückgefallen — nur DVhubs Hilfsregister zurück
+ *   async cleanup(ctx, { state })           optional: nicht (mehr) DVhubs Betrieb — nur von DVhub gesetzte Hilfsregister
+ *                                           zurück, nie den Akku-Betrieb
  *   async limits(ctx) → { maxChargeW, maxDischargeW }   optional; sonst Profilpunkte deviceMax*
  * }
  */
@@ -283,6 +284,12 @@ export function createBatteryLoopActuator({ driver, deps }) {
   function ctxOf(cfg, opts) {
     return {
       cfg, opts, name, now, read: readRegs, write: writeReg, saved: st.saved, persist, configWritesLeft, countConfigWrite,
+      // Absicht vor dem Write festhalten (der Write kann wirken, auch wenn Antwort oder Rücklesen verloren gehen):
+      // Merker setzen und speichern, sonst kein Write.
+      intend: (key) => {
+        st.saved[key] = true;
+        if (!persist()) throw codedError('store_failed', `${name}_store_failed: Sicherung nicht speicherbar — kein Write`);
+      },
       log: (event, data, level) => pushLog(`${logPrefix()}_${event}`, data, level),
       // Besitz vor dem ersten Write festhalten; nicht speicherbar → keine Übernahme.
       claim: () => {
@@ -383,29 +390,36 @@ export function createBatteryLoopActuator({ driver, deps }) {
   async function inspect(ctx) {
     return typeof driver.inspect === 'function' ? driver.inspect(ctx, { cmd: st.cmd }) : 'ours';
   }
-  // Besitz endet ohne Rückstell-Write des Akku-Betriebs. Bei 'neutral' räumt der Treiber nur DVhubs eigene
-  // Hilfsregister auf (driver.cleanup); bei 'foreign' wird nichts geschrieben (H-8).
+  // Besitz endet ohne Rückstell-Write des Akku-Betriebs. Bei 'neutral' und 'foreign' räumt der Treiber nur Register auf, die DVhub selbst gesetzt hat (H-8), nie den
+  // Akku-Betrieb. Scheitert das Aufräumen, bleibt der Besitz samt Sicherung (nächster Versuch).
   async function dropOwnership(ctx, cls, reason) {
     ctx.log('device_left', { reason, state: cls }, 'warn');
-    if (cls === 'neutral' && typeof driver.cleanup === 'function') {
+    if (typeof driver.cleanup === 'function') {
       restoring = true;
-      try { await driver.cleanup(ctx); } finally { restoring = false; }
+      try {
+        await driver.cleanup(ctx, { state: cls });
+      } catch (e) {
+        // Nächster Schritt prüft sofort wieder (kein Regel-Write an einem Gerät, das nicht in DVhubs Betrieb steht).
+        st.checkedAt = -Infinity;
+        throw e;
+      } finally { restoring = false; }
     }
     st.owns = false;
     st.cmd = null;
+    st.checkedAt = -Infinity;
     for (const k of Object.keys(st.saved)) delete st.saved[k];
     persist();
   }
 
-  async function releaseInternal(reason, { halt = false, keepTarget = false } = {}) {
+  async function releaseInternal(reason, { halt = false, keepTarget = false, skipInspect = false } = {}) {
     const cfg = getCfg();
     const opts = resolveLoopOptions(conf() || cfg?.controlWrite?.gridSetpointW, driver.defaults);
     if (!keepTarget) st.target = null;
     if (!st.owns) { st.cmd = null; return { ok: true, skipped: true, reason: 'not_owned' }; }
     const ctx = ctxOf(cfg, opts);
     try {
-      // Vorher neu lesen: nur DVhubs eigener Betrieb wird zurückgestellt.
-      const cls = await inspect(ctx);
+      // Vorher neu lesen: nur DVhubs eigener Betrieb wird zurückgestellt (nicht beim Abbruch des eigenen Eintritts).
+      const cls = skipInspect ? 'ours' : await inspect(ctx);
       if (cls !== 'ours') {
         await dropOwnership(ctx, cls, reason);
         setError(null);
@@ -421,6 +435,7 @@ export function createBatteryLoopActuator({ driver, deps }) {
       await driver.release(ctx, { reason, halt });
       st.cmd = null;
       st.owns = false;
+      st.checkedAt = -Infinity;
       for (const k of Object.keys(st.saved)) delete st.saved[k];
       persist();
       setError(null);
@@ -442,6 +457,12 @@ export function createBatteryLoopActuator({ driver, deps }) {
     st.target = null;
     const r = await releaseInternal('emergency_stop', { halt: true });
     return { ...r, halt: true };
+  }
+
+  async function rollbackEntry(err) {
+    const r = await releaseInternal('entry_failed', { keepTarget: true, skipInspect: true });
+    if (!r.ok) st.checkedAt = -Infinity;
+    pushLog(`${logPrefix()}_entry_rolled_back`, { error: err?.message ?? null, released: r.ok === true }, 'warn');
   }
 
   // --- Ein Regelschritt ---------------------------------------------------------------------------------------
@@ -535,8 +556,17 @@ export function createBatteryLoopActuator({ driver, deps }) {
       if (!st.owns) {
         const idr = await ensureIdentified(cfg, opts);
         if (!idr.ok) { st.blockedReason = idr.error; setError(codedError('blocked', idr.error)); return idr; }
-        const pr = await driver.prepare(ctx);
+        let pr;
+        try {
+          pr = await driver.prepare(ctx);
+        } catch (e) {
+          // Eintritt abgebrochen (Write gescheitert, Rücklesen falsch): sofort zurück, was DVhub schon gesetzt hat oder
+          // gesetzt haben kann. Gelingt das nicht, bleibt der Besitz und der nächste Schritt prüft das Gerät sofort.
+          if (st.owns) await rollbackEntry(e);
+          throw e;
+        }
         if (!pr?.ok) {
+          if (st.owns) await rollbackEntry(null);
           st.blockedReason = pr?.error || 'prepare_failed';
           setError(codedError('blocked', st.blockedReason));
           ctx.log('blocked', { error: st.blockedReason }, 'warn');
