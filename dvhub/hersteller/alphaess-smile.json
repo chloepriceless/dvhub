@@ -1,14 +1,20 @@
 {
-  "label": "AlphaESS SMILE (SMILE5/B3/G3) — Anzeige + Abregelung",
+  "label": "AlphaESS SMILE (SMILE5/B3/G3) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (AlphaESS-Netzzähler), PV (MPPT 1–3), Akku-Leistung und SoC am EMS (Modbus TCP, Port 502, Unit-ID 85) und rechnet die Hauslast aus der Energiebilanz. AlphaESS verlangt über 300 ms Abstand zwischen zwei Anfragen; DVhub hält 400 ms ein. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub „Feed into grid percent“ (0x0700) auf 0 % und stellt danach genau den vorher gesicherten Wert wieder her. Anleitung: docs/hersteller/alphaess-smile.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (AlphaESS-Netzzähler), PV (MPPT 1–3), Akku-Leistung und SoC am EMS (Modbus TCP, Port 502, Unit-ID 85) und rechnet die Hauslast aus der Energiebilanz. AlphaESS verlangt über 300 ms Abstand zwischen zwei Anfragen; DVhub hält 400 ms ein. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub „Feed into grid percent“ (0x0700) auf 0 % und stellt danach genau den vorher gesicherten Wert wieder her. Akku-Steuerung: DVhub setzt den Akku-Modus (0x072D: Laden, Entladen, Standby) mit Leistung (0x072E, W) und regelt am AlphaESS-Netzzähler nach; zurück geht es auf genau die vorher gelesenen Werte (in der Regel „Auto“). Übernahme nur aus „Auto“ und ohne laufenden Dispatch. AlphaESS hat dafür keinen geräteeigenen Rückfall: fällt DVhub aus, bleibt der letzte Modus stehen. Anleitung: docs/hersteller/alphaess-smile.md.",
   "_doc": [
     "AlphaESS SMILE-Reihe am EMS mit Modbus TCP: SMILE5, SMILE-B3/-B3-Plus, SMILE-Hi, SMILE-G3 (einphasig und T-Serie),",
     "Storion-SMILE. Die Leseregister sind auf beiden Plattformen gleich (evcc nutzt ein Profil für alle; die G3-",
     "Integration liest dieselben Adressen). EMS mit Seriennummer AL200… (nur RS485) nur über ein RS485-Gateway (siehe",
     "„AL200…“ unten). Nicht für die C&I-Reihe Storion-T30/T50 (ungeprüft).",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
-    "(AlphaESS Modbus V1.17 [SPEC] §4 (0x0700)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, 0x0700).",
+    "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den Akku-Modus nachgebildet (controlWrite.gridSetpointW",
+    "emulate 'alphaess-smile'). Quelle: AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 vom 11.08.2020,",
+    "https://www.loxone.com/cscz/wp-content/uploads/sites/7/2021/01/Alpha-Modbus-Protocol_V1.17.pdf — S. 15 (0x072D = 1837",
+    "Battery Mode, 0x0722 = 1826 Dispatch Start), S. 16 (0x072E = 1838 Set Battery Power). Bewusst nicht geschrieben:",
+    "Dispatch 0x0722–0x0728 (Modi nur als Namen in Note 7), 0x072C User Mode, SoC-Grenzen. Ob 0x072D im Flash landet und ob",
+    "die G3-Generation den 0x07xx-Block gleich belegt, sagt die Doku nicht. Kein geräteeigener Rückfall. Ladestrom, Min-SoC,",
+    "Entladegrenze bleiben aus. Beta: erscheint nur im Bleeding-Edge-Kanal. Anleitung: docs/hersteller/alphaess-smile.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 (11.08.2020) · [SPEC-neu]",
     "AlphaESS-Registerliste der SMILE-G3-Generation (im Repo ramonvanraaij/ha-alphaess-modbus) · [COMM] evcc",
@@ -156,8 +162,11 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) über den Akku-Modus nachgebildet (emulate 'alphaess-smile', services/inverter/actuators/alphaess-smile.js): AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 (11.08.2020) S. 15: 0x072D Battery Mode (0 Auto, 1 Charge, 2 Discharge, 3 Standby), 0x0722 Dispatch Start (läuft → keine Übernahme); S. 16: 0x072E Set Battery Power (short, 1 W). FC 16 auf 0x072D/0x072E, jeder Write zurückgelesen. keepaliveMs: DVhub frischt den Sollwert alle 30 s auf; bleibt er 2 min aus, stellt DVhub die gesicherten Werte zurück.",
+      "enabled": true,
+      "emulate": "alphaess-smile",
+      "keepaliveMs": 30000,
+      "batteryActuator": { "bandW": 300, "gain": 0.7, "stepW": 100, "regulateEveryMs": 10000, "telemetryMaxAgeMs": 20000, "targetMaxAgeMs": 120000, "deviceRecheckMs": 30000 }
     },
     "chargeCurrentA": {
       "enabled": false

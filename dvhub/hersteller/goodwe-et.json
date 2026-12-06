@@ -1,13 +1,19 @@
 {
-  "label": "GoodWe ET/EH/BT/BH (Hybrid) — Anzeige + Abregelung",
+  "label": "GoodWe ET/EH/BT/BH (Hybrid) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (GoodWe-Zähler am Wechselrichter), PV (MPPT 1–4), Akku-Leistung und SoC über das LAN-Kit (Modbus TCP, Port 502, Slave-ID 247) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub die Einspeisebegrenzung (47509/47510) auf 0 W und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/goodwe-et.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (GoodWe-Zähler am Wechselrichter), PV (MPPT 1–4), Akku-Leistung und SoC über das LAN-Kit (Modbus TCP, Port 502, Slave-ID 247) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub die Einspeisebegrenzung (47509/47510) auf 0 W und stellt danach genau die vorher gesicherten Werte wieder her. Akku-Steuerung: DVhub bildet den Netz-Sollwert über den EMS-Modus nach (47511/47512: Laden, Entladen, Halten mit Leistung in W) und regelt am GoodWe-Zähler nach; zurück geht es auf genau die vorher gelesenen Werte (in der Regel „Auto“). Übernahme nur aus „Auto“. GoodWe hat dafür keinen geräteeigenen Rückfall: fällt DVhub aus, bleibt der letzte Befehl bis zum Neustart des Wechselrichters stehen. Anleitung: docs/hersteller/goodwe-et.md.",
   "_doc": [
     "GoodWe-Hybrid der ET-Plattform (ARM205-Firmware-Familie): ET/EH/BT/BH, ET Plus, ESA, mit Lynx-Home-Speicher und",
     "GoodWe-Zähler am Wechselrichter. NICHT für netzgeführte GoodWe-WR (DT-Serie, eigene Karte), ältere Familien mit",
     "eigener Karte (Plexlog-Legacy-Treiber) und Geräte im SunSpec-Modus (Register 45153 = 1).",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
-    "(GoodWe Third-Party EMS Protocol [SPEC] §3.1 (47509/47510)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, 47509/47510).",
+    "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den EMS-Modus nachgebildet (controlWrite.gridSetpointW",
+    "emulate 'goodwe-et'). Quelle: GoodWe „Modbus Protocol Hybrid — For Energy Storage Inverters“ Ver. 1.2 vom 02.02.2024,",
+    "https://en.goodwe.com/Ftp/EN/Downloads/GW_Third-Party-EMS-Protocol_MODBUS-EN.pdf — S. 133 (47511/47512, Flash N),",
+    "S. 164–165 Tabelle 8-16 (Modi). Bewusst nicht geschrieben: 47117/47118 (Wirkung bei Ablauf nicht beschrieben),",
+    "42101 (ETC-Reihe), 47505 Manufacturer Code (Flash), SoC-Grenzen. Ladestrom, Min-SoC, Entladegrenze bleiben aus",
+    "(kein flüchtiges Register belegt). Kein geräteeigener Rückfall. Beta: erscheint nur im Bleeding-Edge-Kanal.",
+    "Anleitung: docs/hersteller/goodwe-et.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] GoodWe „Third-Party EMS Protocol — MODBUS“ V1.1.x (Rohregister 35xxx/36xxx/",
     "37xxx) · [COMM] evcc templates/definition/meter/goodwe-hybrid.yaml (liest 36025 int32 mit scale −1, 35182 int32",
@@ -104,8 +110,11 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) über den EMS-Modus nachgebildet (emulate 'goodwe-et', services/inverter/actuators/goodwe-et.js): GoodWe „Modbus Protocol Hybrid — For Energy Storage Inverters“ Ver. 1.2 (02.02.2024) S. 133: 47511 EMS Power Mode, 47512 EMS Power Set [0,10000] W, beide Flash N; S. 164–165 Tabelle 8-16: 0x0001 Auto, 0x0008 Battery standby, 0x000B Charge-BAT, 0x000C Discharge-BAT. FC 16 auf 47511/47512, jeder Write zurückgelesen. keepaliveMs: DVhub frischt den Sollwert alle 30 s auf; bleibt er 2 min aus, stellt DVhub die gesicherten Werte zurück.",
+      "enabled": true,
+      "emulate": "goodwe-et",
+      "keepaliveMs": 30000,
+      "batteryActuator": { "bandW": 300, "gain": 0.7, "stepW": 100, "regulateEveryMs": 10000, "telemetryMaxAgeMs": 20000, "targetMaxAgeMs": 120000, "deviceRecheckMs": 30000, "maxPowerW": 10000 }
     },
     "chargeCurrentA": {
       "enabled": false

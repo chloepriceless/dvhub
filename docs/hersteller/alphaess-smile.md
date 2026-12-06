@@ -1,13 +1,56 @@
-# AlphaESS SMILE (SMILE5/B3/G3) — Anzeige und Abregelung (Beta)
+# AlphaESS SMILE (SMILE5/B3/G3) — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Profil `alphaess-smile` (`dvhub/hersteller/alphaess-smile.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz („Feed into grid percent“
-0x0700 auf 0 %). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts); die
-Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht —
-EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal
-(`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub
+liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab („Feed into grid percent“ 0x0700 auf 0 %)
+und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Akku-Modus des EMS um (0x072D/0x072E). Vor jedem
+ersten Write liest DVhub die Werte am Gerät und sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese
+Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und erscheint nur im
+Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: AlphaESS „Modbus_RTU/TCP Protocol“ V1.17 vom 11.08.2020
+(<https://www.loxone.com/cscz/wp-content/uploads/sites/7/2021/01/Alpha-Modbus-Protocol_V1.17.pdf>), S. 15–16.
+Code: `dvhub/services/inverter/actuators/alphaess-smile.js`.
+
+| Register | Inhalt | DVhub schreibt |
+|---|---|---|
+| 0x0722 (1826) Dispatch Start | 1 start, 0 stop | nie (nur gelesen) |
+| 0x072D (1837) Battery Mode | 0 Auto, 1 Charge, 2 Discharge, 3 Standby | 1 Laden, 2 Entladen, 3 Halten; gesicherter Wert bei der Freigabe |
+| 0x072E (1838) Set Battery Power | short, 1 W | Akku-Leistung als Betrag (0 bei Halten) |
+
+Ablauf:
+- Übernahme nur, wenn 0x072D auf „Auto“ steht und kein Dispatch läuft (0x0722 = 0).
+- DVhub schreibt Modus und Leistung in einem Block (FC 16) und liest zurück.
+- Nachgeregelt wird am AlphaESS-Netzzähler wie bei Sungrow: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz).
+- Ein neuer Write kommt bei einer Änderung ab 100 W, nachgeführt wird höchstens alle 10 s.
+- Spätestens alle 30 s liest DVhub Dispatch und Modus neu. Hat jemand umgestellt, endet DVhubs Steuerung ohne
+  Rückschreiben.
+- Zurück auf die gesicherten Werte geht es im Band ±300 W, nach 2 min ohne frischen Sollwert, beim Not-Halt
+  (einmal), bei einer Tor-Absage, beim Beenden und beim Neustart nach eigener Steuerung.
+
+Bewusst nicht geschrieben:
+- **Dispatch 0x0722–0x0728:** Die Dispatch-Modi stehen nur als Namen in Note 7 (S. 70–71), ohne Ablauf und Rückfall.
+- **0x072C User Mode, Systemeinstellungen, SoC-Grenzen.**
+
+Offen (am Gerät prüfen):
+- ob 0x072D im Flash landet,
+- ob die G3-Generation den 0x07xx-Block gleich belegt,
+- ob 0x072E ein Vorzeichen erwartet. DVhub schreibt nur den Betrag, die Richtung gibt der Modus.
+
+Vor jeder Freigabe liest DVhub das Gerät neu und stellt nur zurück, was noch in DVhubs Betrieb steht. Unter dem
+Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält DVhub den Akku, statt zu entladen.
+
+**Kein geräteeigener Rückfall:** Stürzt DVhub ab, bleibt der letzte Akku-Modus stehen, bis DVhub wieder läuft.
+
+**Feldtest Akku-Steuerung:**
+1. Im Leitstand −2000 W als Netz-Sollwert setzen (Handeingabe, Entladen ins Netz erlaubt). Am Netzpunkt müssen etwa
+   2000 W Einspeisung stehen (`battery_actuator_write`).
+2. Die Handeingabe löschen. Das EMS muss wieder auf „Auto“ stehen (`battery_actuator_release`).
+3. Den Not-Halt auslösen, während DVhub steuert. Das EMS muss sofort auf „Auto“ zurückgehen.
+4. Ergebnis mit EMS-Firmware melden, auch eine Rücklese-Abweichung.
 
 ## Abregelung (Beta)
 
@@ -139,6 +182,7 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-alphaess-modbus-control-s
 
 | Lücke | Folge | Braucht |
 |---|---|---|
+| Geräteeigener Rückfall der Akku-Steuerung | stürzt DVhub ab, bleibt der letzte Akku-Modus stehen | Beleg vom Hersteller |
 | PV4–PV6 | Geräte mit mehr als drei MPPT zeigen zu wenig PV | Fassungsprüfung (E10), dann per `combine` nachtragen |
 | AC-gekoppelte PV am PV-Zähler (neu 0xA1, alt 0x12) | fehlt in PV und Hauslast | Fassungsprüfung (E10) |
 | Netz je Phase (0x1B/0x1D/0x1F) | Phasenwerte bleiben leer | ginge heute als `meter.phases`; drei Anfragen mehr (je gut 0,4 s) |

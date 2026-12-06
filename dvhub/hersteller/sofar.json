@@ -1,12 +1,17 @@
 {
-  "label": "SOFAR HYD (3PH/EP, Karte „General“) — Anzeige + Abregelung",
+  "label": "SOFAR HYD (3PH/EP, Karte „General“) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (mit Phasen), PV (MPPT 1+2), Akku-Leistung, SoC, Hauslast und die eingestellten Akku-Stromgrenzen über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1, FC 03). Nur für die Registerkarte „General“ (HYD 5–20K-3PH, HYD 3–6K-EP), nicht für ME3000SP/HYD-ES. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Rückspeisebegrenzung (0x1023/0x1024) auf 0 % und stellt danach genau die vorher gesicherten Werte wieder her. Anleitung: docs/hersteller/sofar.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (mit Phasen), PV (MPPT 1+2), Akku-Leistung, SoC, Hauslast und die eingestellten Akku-Stromgrenzen über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1, FC 03). Nur für die Registerkarte „General“ (HYD 5–20K-3PH, HYD 3–6K-EP), nicht für ME3000SP/HYD-ES. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Rückspeisebegrenzung (0x1023/0x1024) auf 0 % und stellt danach genau die vorher gesicherten Werte wieder her. Akku-Steuerung: DVhub schaltet in den Passiv-Modus (0x1110 = 3), gibt die Akku-Leistung über 0x1187–0x118C vor und regelt am SOFAR-Zähler nach; schweigt DVhub 120 s, kehrt das Gerät selbst in den vorherigen Modus zurück (0x1184/0x1185). Übernahme nur aus „Self-use“, zurück geht es auf genau die vorher gelesenen Werte. Anleitung: docs/hersteller/sofar.md.",
   "_doc": [
     "SOFAR-Hybrid mit der Registerkarte „SOFAR Modbus Protocol – General“ (0x0400 ff.): HYD 5…20K-3PH, HYD 3…6K-EP,",
     "HYD-KTL-3PH/-PRO. Ältere ME3000SP und HYD 3…6K-ES haben eine andere Karte (0x0200 ff.) und sind NICHT abgedeckt.",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
-    "(SOFAR Modbus Protocol General [SPEC S1] §4b (0x1023/0x1024)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, 0x1023/0x1024).",
+    "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den Passiv-Modus nachgebildet (controlWrite.gridSetpointW",
+    "emulate 'sofar'). Quelle: SOFAR „Modbus Protocol – General“ (Stand 23.11.2020) S. 13 (0x1110 = 4368) und S. 15",
+    "(0x1184/0x1185 = 4484/4485 Rückfall, 0x1187–0x118C = 4487–4492 Gdes/Blo/Bup). Bewusst nicht geschrieben:",
+    "0x118D/0x118F Gdzup/Gdzlo (keine Vorgabe in der Doku), 0x1104, Zeitpläne, SoC-Grenzen. Ob 0x1110 und der Passiv-",
+    "Block im Flash landen, sagt die Doku nicht. Ladestrom, Min-SoC, Entladegrenze bleiben aus. Beta: erscheint nur im",
+    "Bleeding-Edge-Kanal. Anleitung: docs/hersteller/sofar.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SOFAR „Modbus Protocol – General, valid for HYD 5…20K-3PH and HYD3…6K-EP“",
     "(Stand 23.11.2020). [DECOMP] Plexlog SOFAR-Treiber (nur gelesen): Netz 0x0488 × −10, PV1 0x0586 × 10, PV2 0x0589 × 10,",
@@ -139,8 +144,11 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) über den Passiv-Modus nachgebildet (emulate 'sofar', services/inverter/actuators/sofar.js): SOFAR „Modbus Protocol – General“ (HYD 5…20K-3PH, HYD3…6K-EP, Stand 23.11.2020) S. 13: 0x1110 Energy_Storage_Mode_Control (0 Self-use, 3 Passive); S. 15: 0x1184 Passive_Timeout (s), 0x1185 Timeout-Aktion (1 = vorheriger Modus), 0x1187 Gdes / 0x1189 Blo / 0x118B Bup (I32 W, + = Laden). FC 16, jeder Write zurückgelesen; Passiv-Block alle 45 s neu (Rückfall des Geräts nach 120 s). keepaliveMs: DVhub frischt den Sollwert alle 30 s auf.",
+      "enabled": true,
+      "emulate": "sofar",
+      "keepaliveMs": 30000,
+      "batteryActuator": { "bandW": 300, "gain": 0.7, "stepW": 100, "regulateEveryMs": 10000, "telemetryMaxAgeMs": 20000, "targetMaxAgeMs": 120000, "deviceRecheckMs": 30000, "keepaliveMs": 45000 }
     },
     "chargeCurrentA": {
       "enabled": false

@@ -167,7 +167,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /AlphaESS SMILE.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /AlphaESS SMILE.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -246,9 +246,10 @@ test('E12: AL200… über transparentes Gateway — mit victron.framing liest de
   }
 });
 
-// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; keine Akku-Steuerung ---------------------
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; Akku-Steuerung eigener Test -----------------
 registerCurtailmentTests({
   id: ID, flag: 'feedExcessDcPv', fc: 6, labelVendor: /AlphaESS/,
+  actuator: { name: 'alphaess-smile', registers: [0x072d, 0x072e] },
   customer: { feedGridPct: 70 },
   block: { feedGridPct: 0 },
 });

@@ -89,8 +89,11 @@ function mirrorOf(cfg) {
  * @param {object} o.block         { Punkt: Rohwert, den DVhub zum Sperren schreibt } (Reihenfolge = Schreibreihenfolge)
  * @param {number} o.fc            erwarteter Funktionscode der Writes (6 oder 16)
  * @param {RegExp} o.labelVendor   Herstellername im Label
+ * @param {{ name: string, registers: number[] }} [o.actuator]  Profil mit Akku-Steuerung über einen Registry-Aktuator
+ *                                 (controlWrite.gridSetpointW.emulate = name): Label „… — Anzeige, Abregelung, Akku“, Hilfe „Akku-Steuerung am Gerät ungeprüft (Beta)“,
+ *                                 der Netz-Sollwert ist an, und der Draht darf zusätzlich genau diese Register treffen.
  */
-export function registerCurtailmentTests({ id, flag, customer, block, fc, labelVendor }) {
+export function registerCurtailmentTests({ id, flag, customer, block, fc, labelVendor, actuator = null }) {
   const points = Object.keys(block);
   const cfgOf = () => loadProfile(id).effectiveConfig;
   const seqOf = (cfg, sperren) => cfg.dvControl[flag].sequence[(flag === 'feedExcessDcPv') === sperren ? '0' : '1'];
@@ -103,14 +106,21 @@ export function registerCurtailmentTests({ id, flag, customer, block, fc, labelV
   });
   const seqPoints = (cfg) => [...new Set([...seqOf(cfg, true), ...seqOf(cfg, false)].map((st) => st.point))];
 
-  test(`${id}: Beta-Profil mit Abregelung — kein readOnly, Label und Hilfetext sagen „keine Akku-Steuerung“`, () => {
+  test(`${id}: Beta-Profil mit Abregelung — kein readOnly, Label und Hilfetext sagen ehrlich, was DVhub steuert`, () => {
     const raw = readShippedProfile(id);
     assert.equal(raw.readOnly, undefined, 'readOnly würde die Abregelung wieder abschalten');
     assert.equal(raw.beta, true, 'nur im Bleeding-Edge-Kanal, am Gerät ungeprüft');
     assert.match(raw.label, labelVendor);
-    assert.match(raw.label, /Anzeige \+ Abregelung/);
     assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-    assert.match(raw.help, /keine Akku-Steuerung, am Gerät ungeprüft/);
+    if (actuator) {
+      assert.match(raw.label, /Anzeige, Abregelung, Akku/);
+      assert.match(raw.help, /Akku-Steuerung am Gerät ungeprüft \(Beta\)/);
+      assert.doesNotMatch(raw.help, /keine Akku-Steuerung/);
+      assert.doesNotMatch(raw._doc.join(' '), /keine Akku-Steuerung/);
+    } else {
+      assert.match(raw.label, /Anzeige \+ Abregelung/);
+      assert.match(raw.help, /keine Akku-Steuerung, am Gerät ungeprüft/);
+    }
     assert.doesNotMatch(raw.help, /schreibt nichts/);
     assert.doesNotMatch(raw._doc.join(' '), /NUR LESEN/);
   });
@@ -120,8 +130,14 @@ export function registerCurtailmentTests({ id, flag, customer, block, fc, labelV
     assert.equal(cfg.writeSafety, undefined, 'Profil gültig — sonst schriebe DVhub gar nichts');
     assert.deepEqual(writeTargets(cfg).sort(), [
       ...seqPoints(cfg).map((p) => `controlWrite.${p}`), 'dvControl.dontFeedExcessAcPv', 'dvControl.feedExcessDcPv',
+      ...(actuator ? ['controlWrite.gridSetpointW'] : []),
     ].sort());
-    for (const k of ['gridSetpointW', 'chargeCurrentA', 'minSocPct', 'maxDischargeW']) {
+    if (actuator) {
+      assert.equal(cfg.controlWrite.gridSetpointW.enabled, true);
+      assert.equal(cfg.controlWrite.gridSetpointW.emulate, actuator.name, 'Netz-Sollwert über den Registry-Aktuator');
+      assert.equal(cfg.controlWrite.gridSetpointW.address, undefined, 'kein eigenes Register — der Aktuator schreibt');
+    }
+    for (const k of [...(actuator ? [] : ['gridSetpointW']), 'chargeCurrentA', 'minSocPct', 'maxDischargeW']) {
       assert.equal(cfg.controlWrite[k]?.enabled, false, k);
     }
     assert.equal(cfg.dvControl.enabled, true);
@@ -136,9 +152,9 @@ export function registerCurtailmentTests({ id, flag, customer, block, fc, labelV
     }
   });
 
-  test(`${id}: Draht — alle Schreibwege des Evaluators landen nur auf den Abregel-Registern`, async () => {
+  test(`${id}: Draht — alle Schreibwege des Evaluators landen nur auf den Abregel-${actuator ? ' und Akku-' : ''}Registern`, async () => {
     const cfg = cfgOf();
-    const allowed = new Set(seqPoints(cfg).map((p) => addressOf(cfg, p)));
+    const allowed = new Set([...seqPoints(cfg).map((p) => addressOf(cfg, p)), ...(actuator?.registers || [])]);
     const seen = (await evaluatorWrites(cfg)).map(([address]) => address);
     assert.ok(seen.length > 0, 'die Abregelung muss auf dem Draht landen');
     for (const a of seen) assert.ok(allowed.has(a), `Write auf ${a} ist kein Abregel-Register`);

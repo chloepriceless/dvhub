@@ -134,13 +134,14 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /SOFAR.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /SOFAR.*Anzeige, Abregelung, Akku/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
-// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; keine Akku-Steuerung ---------------------
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; Akku-Steuerung eigener Test -----------------
 registerCurtailmentTests({
   id: ID, flag: 'feedExcessDcPv', fc: 16, labelVendor: /SOFAR/,
+  actuator: { name: 'sofar', registers: [0x1110, 0x1184, 0x1185, 0x1187, 0x1188, 0x1189, 0x118a, 0x118b, 0x118c] },
   customer: { antiRefluxPowerPct: 100, antiRefluxControl: 0 },
   block: { antiRefluxPowerPct: 0, antiRefluxControl: 1 },
 });

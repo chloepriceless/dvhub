@@ -21,6 +21,12 @@ const BUILTIN_PROFILES = {
   'growatt-sph': { limit: 3307, reserveSoc: 3310 }, solis: { mode: 43110 }, sofar: { mode: 4368 }, 'solax-g4': { mode: 31 }
 };
 
+// P5 (Akku vor eingebauter Funktion): Profile mit Akku-Steuerung über einen Registry-Aktuator (06.12.2026) haben einen
+// schreibbaren Netz-Sollwert — Peak Shaving läuft dort über den Hebel 'native' (Akku-Hilfe über den Aktuator). Die
+// eingebaute Funktion bleibt ungenutzt (sie schriebe sonst dasselbe Betriebsart-Register: GoodWe 47511, SOFAR 0x1110).
+// Die Tests der eingebauten Funktion selbst laufen als Rückfall mit cfg.controlWrite.gridSetpointW.enabled = false.
+const NATIVE_BATTERY = new Set(['goodwe-et', 'sofar']);
+
 function loadProfileConfig(manufacturer, persisted = {}) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-ps-builtin-'));
   fs.mkdirSync(path.join(rootDir, 'hersteller'), { recursive: true });
@@ -55,6 +61,11 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
   for (const m of Object.keys(BUILTIN_PROFILES)) {
     const { cfg } = loadProfileConfig(m, PS());
     assert.ok(cfg.peakShavingBuiltin, `${m}: Block in der wirksamen Config`);
+    if (NATIVE_BATTERY.has(m)) {
+      assert.equal(resolvePeakShaving(cfg).lever, 'native', m);
+      assert.equal(resolvePeakShaving({ ...cfg, peakShaving: { ...cfg.peakShaving, builtin: { enabled: true } } }).lever, 'native', m);
+      continue;
+    }
     const r = resolvePeakShaving(cfg);
     assert.equal(r.lever, 'builtin_off', m);
     assert.equal(r.active, false, m);
@@ -73,7 +84,8 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
   // Abregel-Profile (04.12.2026): die Peak-Shaving-Register laufen nicht über controlWrite, nur die Abregel-Punkte.
   const { cfg: gw } = loadProfileConfig('goodwe-et', PS());
   assert.deepEqual(Object.keys(gw.controlWrite).filter((k) => gw.controlWrite[k]?.enabled).sort(),
-    ['feedPowerEnable', 'feedPowerLimitW']);
+    ['feedPowerEnable', 'feedPowerLimitW', 'gridSetpointW']);
+  assert.equal(gw.controlWrite.gridSetpointW.emulate, 'goodwe-et', 'Akku-Steuerung über den Aktuator, kein eigenes Register');
 });
 
 function registerTransport(registers = {}, { failReads = false } = {}) {
@@ -97,6 +109,8 @@ function registerTransport(registers = {}, { failReads = false } = {}) {
 
 function rig(manufacturer, persisted, registers, opts = {}) {
   const { cfg, rootDir } = loadProfileConfig(manufacturer, persisted);
+  // Rückfall für die Tests der eingebauten Funktion: ohne Akku-Steuerung (sonst Hebel 'native', siehe NATIVE_BATTERY).
+  if (NATIVE_BATTERY.has(manufacturer) && opts.withActuator !== true) cfg.controlWrite.gridSetpointW.enabled = false;
   const state = { ctrl: {}, victron: {} };
   const transport = registerTransport(registers, opts);
   const gate = createLegacyGate({ isHalted: () => state.ctrl.discretionaryWritesPaused === true, isReadOnly: () => false });
@@ -115,6 +129,16 @@ test('Schalter aus (Werk): kein Lesen, kein Write, kein Zustand', async () => {
   assert.deepEqual(transport.reads, []);
   assert.deepEqual(transport.writes, []);
   assert.equal(state.ctrl._peakShaving, undefined);
+});
+
+test('P5: mit Akku-Steuerung (Hebel native) schreibt die eingebaute Funktion nichts — auch mit Schalter an', async () => {
+  for (const [m, regs] of [['goodwe-et', { 47542: 0, 47543: 20000, 47544: 10 }], ['sofar', { 4368: 0 }]]) {
+    const { act, transport, cfg } = rig(m, PS({ enabled: true }), regs, { withActuator: true });
+    assert.equal(cfg.controlWrite.gridSetpointW.enabled, true, m);
+    await act.tick();
+    await act.tick();
+    assert.deepEqual(transport.writes, [], m);
+  }
 });
 
 test('GoodWe an: Ist-Wert lesen und sichern, dann 47542–47543 = 9 700 W (U32, FC 16); Reserve nur mit Wert', async () => {
