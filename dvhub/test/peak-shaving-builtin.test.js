@@ -25,7 +25,7 @@ const BUILTIN_PROFILES = {
 // schreibbaren Netz-Sollwert — Peak Shaving läuft dort über den Hebel 'native' (Akku-Hilfe über den Aktuator). Die
 // eingebaute Funktion bleibt ungenutzt (sie schriebe sonst dasselbe Betriebsart-Register: GoodWe 47511, SOFAR 0x1110).
 // Die Tests der eingebauten Funktion selbst laufen als Rückfall mit cfg.controlWrite.gridSetpointW.enabled = false.
-const NATIVE_BATTERY = new Set(['goodwe-et', 'sofar', 'solis']);
+const NATIVE_BATTERY = new Set(['deye-hp3', 'goodwe-et', 'growatt-sph', 'sofar', 'solax-g4', 'solis']);
 
 function loadProfileConfig(manufacturer, persisted = {}) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-ps-builtin-'));
@@ -37,10 +37,6 @@ function loadProfileConfig(manufacturer, persisted = {}) {
   if (loaded.manufacturerProfileError) throw new Error(loaded.manufacturerProfileError);
   return { cfg: loaded.effectiveConfig, rootDir };
 }
-
-// Profile mit Akku-Aktuator (controlWrite.gridSetpointW.emulate, 06.12.2026): Hebel 'native' — der Akku hilft über den
-// Netz-Sollwert, die eingebaute Funktion schreibt dann nichts (P5: Akku vor eingebauter Funktion).
-const NATIVE_BATTERY = new Set(['deye-hp3', 'growatt-sph', 'solax-g4']);
 
 const PS = (builtin = {}) => ({ peakShaving: { enabled: true, gridImportLimitW: 10000, marginW: 300, billing15min: false, builtin: { enabled: false, ...builtin } } });
 
@@ -71,12 +67,6 @@ test('Profile mit eingebautem Peak Shaving: Hebel ab Werk „eingebaut, aus“; 
       continue;
     }
     const r = resolvePeakShaving(cfg);
-    if (NATIVE_BATTERY.has(m)) {
-      assert.equal(r.lever, 'native', m);
-      const on = resolvePeakShaving({ ...cfg, peakShaving: { ...cfg.peakShaving, builtin: { enabled: true } } });
-      assert.equal(on.lever, 'native', `${m}: Schalter der eingebauten Funktion ändert den Hebel nicht`);
-      continue;
-    }
     assert.equal(r.lever, 'builtin_off', m);
     assert.equal(r.active, false, m);
     assert.equal(r.reason, 'builtin_disabled', m);
@@ -180,7 +170,7 @@ test('GoodWe: Reserve-SoC mit eingetragenem Wert einmal geschrieben und beim Aus
 
 test('Deye HV: 10-W-Schritte (9 700 W → 970); mit Akku-Aktuator schreibt die eingebaute Funktion nichts', async () => {
   assert.equal(encodeLimit({ scale: 10 }, 9700).raw, 970);
-  const { act, transport } = rig('deye-hp3', PS({ enabled: true }), { 191: 1200 });
+  const { act, transport } = rig('deye-hp3', PS({ enabled: true }), { 191: 1200 }, { withActuator: true });
   await act.tick();
   assert.deepEqual(transport.reads, []);
   assert.deepEqual(transport.writes, [], 'Hebel native: Akku-Hilfe über den Netz-Sollwert, nicht Register 191');
@@ -204,7 +194,7 @@ test('Solis ohne Akku-Steuerung: Bit 2048 per Lesen-Ändern-Schreiben (Self-Use 
 test('Profile mit Akku-Aktuator (SolaX G4, Growatt SPH): eingebaute Funktion an, trotzdem kein Lesen und kein Write', async () => {
   for (const [m, regs] of [['solax-g4', { 139: 0 }], ['growatt-sph', { 3307: 20, 3310: 10 }]]) {
     assert.ok(NATIVE_BATTERY.has(m));
-    const { act, transport } = rig(m, PS({ enabled: true, reserveSocPct: 20 }), regs);
+    const { act, transport } = rig(m, PS({ enabled: true, reserveSocPct: 20 }), regs, { withActuator: true });
     await act.tick();
     assert.deepEqual(transport.reads, [], m);
     assert.deepEqual(transport.writes, [], `${m}: Betriebsart/Grenze nie geschrieben, der Akku-Aktuator führt`);
