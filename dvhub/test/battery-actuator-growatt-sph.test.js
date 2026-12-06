@@ -259,3 +259,43 @@ test('growatt-sph: Kunde schaltet ein weiteres Fenster ein, während DVhubs Fens
     assert.deepEqual(dev.writes, []);
   } finally { await done(); }
 });
+
+test('growatt-sph: DVhub-Neustart im Battery First → Freigabe schaltet DVhubs Fenster aus und stellt zurück (Gegenprüfung 54652546 P1)', async () => {
+  for (const lostCommand of [false, true]) {
+    const { dev, rig, done } = await setup();
+    try {
+      await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+      if (lostCommand) { // Bestätigung verloren: Besitz gespeichert, Befehl unbekannt
+        const fs = await import('node:fs');
+        const m = JSON.parse(fs.readFileSync(rig.statePath, 'utf8'));
+        fs.writeFileSync(rig.statePath, JSON.stringify({ ...m, cmd: null }));
+      }
+      const again = buildActuatorRig({ profile: 'growatt-sph', name: 'growatt-sph', dev, statePath: rig.statePath, cfgOver: { optimizer: { maxChargeW: P_MAX, maxDischargeW: P_MAX, hardFloorSocPct: 10 } } });
+      await again.poll();
+      assert.equal(again.actuator.status().owns, true);
+      dev.writes.length = 0;
+      await runTicks(again, 1, { stepMs: 30000 }); // kein Sollwert nach dem Neustart → Freigabe
+      const h = dev.image.holding;
+      assert.equal(h.get(1102), 0, `${lostCommand}: Battery-First-Fenster aus`);
+      assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams, `${lostCommand}: Kundenwerte zurück`);
+      assert.equal(again.actuator.status().owns, false);
+      await again.transport.destroy();
+    } finally { await done(); }
+  }
+});
+
+test('growatt-sph: nach Wechsel Battery First → Grid First fällt das Gerät zurück → beide Listen zurück, soweit noch DVhubs Werte (P2)', async () => {
+  const { dev, rig, done } = await setup();
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+    await runTicks(rig, 21, { stepMs: 30000, setpointW: -2000 }); // nach 10 min Grid First
+    const h = dev.image.holding;
+    assert.equal(h.get(1082), 1, 'Grid First aktiv');
+    h.set(1082, 0); // App schaltet DVhubs Grid-First-Fenster aus
+    rig.advance(70000); await rig.poll(); await rig.actuator.tick();
+    await rig.actuator.release('manual');
+    assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams, 'Battery-First-Raten des Kunden zurück');
+    assert.deepEqual([h.get(1070), h.get(1071)], CUSTOMER.gridParams, 'Grid-First-Raten des Kunden zurück');
+    assert.deepEqual([h.get(1100), h.get(1101)], [0, 0], 'Battery-First-Fensterzeiten zurück');
+  } finally { await done(); }
+});

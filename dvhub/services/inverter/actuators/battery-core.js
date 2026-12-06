@@ -128,6 +128,9 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       const m = store.load();
       if (m && m.actuator === name) {
         st.owns = m.owns === true;
+        // Letzter Befehl: nach einem Neustart weiß der Treiber so, welchen Betrieb DVhub gesetzt hat (Growatt: welche
+        // Liste, welche Werte) — sonst hielte er DVhubs eigenes Fenster für „zurückgefallen“.
+        st.cmd = st.owns && m.cmd && typeof m.cmd === 'object' ? m.cmd : null;
         st.saved = m.saved ?? null;
         st.pendingRestore = m.pendingRestore ?? null;
         st.endpointKey = m.endpointKey ?? null;
@@ -140,7 +143,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
   function persist() {
     if (!store) return;
     try {
-      store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, endpointKey: endpointKey(), at: now() });
+      store.save({ actuator: name, owns: st.owns, saved: st.saved, pendingRestore: st.pendingRestore, cmd: st.owns && driver.persistCommand === true ? st.cmd : null, endpointKey: endpointKey(), at: now() });
     } catch (e) {
       pushLog('battery_actuator_persist_error', { actuator: name, error: e?.message || String(e) }, 'warn');
     }
@@ -307,7 +310,9 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     // Gerät selbst zurückgefallen (Watchdog, Neustart, App), räumt driver.cleanup höchstens Werte auf, die noch genau
     // so stehen, wie DVhub sie geschrieben hat (im Not-Halt erst danach). Ist das Gerät nicht lesbar, nimmt DVhub seine
     // Vorgabe trotzdem zurück (Literale Richtung Grundzustand).
-    if (typeof driver.verify === 'function') {
+    // Braucht der Treiber den letzten Befehl zum Einordnen (Growatt: welche Liste) und ist er unbekannt (Bestätigung
+    // verloren), nimmt exit alles zurück, was DVhub gesetzt haben kann.
+    if (typeof driver.verify === 'function' && !(st.cmd == null && driver.verifyNeedsCommand === true)) {
       let v;
       try { v = await driver.verify(io, st.cmd, { info: st.info, opts: resolveActuatorOptions(getCfg(), driver.defaults) }); } catch { v = null; }
       if ((v?.state === 'foreign' && v.releaseOwn !== true) || v?.state === 'idle') {
@@ -467,6 +472,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         persist();
         await driver.enter(io, decision, { info: st.info, opts, saved: st.saved });
         st.cmd = decision;
+        if (driver.persistCommand === true) persist();
         st.cmdMonoAt = monoNow();
         st.lastKeepaliveMono = monoNow();
         const v = await verifyNow(decision);
@@ -481,6 +487,7 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
         const r = await driver.update(io, decision, st.cmd, { info: st.info, opts });
         if (r?.written !== false) {
           st.cmd = decision; st.cmdMonoAt = monoNow(); wrote = true;
+          if (driver.persistCommand === true) persist(); // nur Treiber mit seltenen Befehlen (Growatt), schont die Karte
           if (driver.updateRefreshesWatchdog === true) st.lastKeepaliveMono = monoNow();
         }
       }

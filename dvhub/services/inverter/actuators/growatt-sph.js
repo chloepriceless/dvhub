@@ -71,7 +71,11 @@ export function createGrowattSphDriver() {
   // Offset 2/5/8, grid 1028/1031/1034 → Offset 11/14/17).
   const enables = (a) => [a.grid[2], a.grid[5], a.grid[8], a.bat[2], a.bat[5], a.bat[8], ...(a.extra ? [a.extra[2], a.extra[5], a.extra[8], a.extra[11], a.extra[14], a.extra[17]] : [])];
 
+  // Je Liste die zuletzt von DVhub geschriebenen Raten im Befehl mitführen (übersteht Neustarts über den Store):
+  // cleanup stellt nur zurück, was noch genau so steht — in BEIDEN Listen, auch nach einem Wechsel der Betriebsart.
+  const paramsOf = (cmd) => (cmd.mode === 'batFirst' ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct]);
   async function writeMode(io, cmd) {
+    cmd.wrote = { ...(io.lastCommand?.()?.wrote || {}), [cmd.mode]: paramsOf(cmd) };
     if (cmd.mode === 'batFirst') {
       await io.write('growattBatFirstParams', { fc: 16, address: GROWATT_REG.BAT_PARAMS, words: [cmd.ratePct, cmd.stopSocPct, 1] });
       await io.write('growattBatFirstSlot', { fc: 16, address: GROWATT_REG.BAT_SLOT1, words: [...WHOLE_DAY, 1] });
@@ -105,16 +109,19 @@ export function createGrowattSphDriver() {
   async function cleanup(io, saved, cmd) {
     if (!saved || !cmd?.mode) return;
     const now = await readAll(io);
-    const bat = cmd.mode === 'batFirst';
-    const wroteParams = bat ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct];
-    const haveParams = bat ? now.batParams : now.gridParams;
-    const haveSlot = (bat ? now.bat : now.grid).slice(0, 3);
+    const wrote = cmd.wrote || { [cmd.mode]: paramsOf(cmd) };
     const blocks = [];
-    if (wroteParams.every((w, i) => w === haveParams[i])) {
-      blocks.push([bat ? 'growattBatFirstParams' : 'growattGridFirstParams', bat ? GROWATT_REG.BAT_PARAMS : GROWATT_REG.GRID_PARAMS, bat ? saved.batParams : saved.gridParams, haveParams]);
-    }
-    if (haveSlot[0] === WHOLE_DAY[0] && haveSlot[1] === WHOLE_DAY[1] && haveSlot[2] === 0) {
-      blocks.push([bat ? 'growattBatFirstSlot' : 'growattGridFirstSlot', bat ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1, bat ? saved.batSlot : saved.gridSlot, haveSlot]);
+    for (const mode of ['batFirst', 'gridFirst']) {
+      if (!wrote[mode]) continue;
+      const bat = mode === 'batFirst';
+      const haveParams = bat ? now.batParams : now.gridParams;
+      const haveSlot = (bat ? now.bat : now.grid).slice(0, 3);
+      if (wrote[mode].every((w, i) => w === haveParams[i])) {
+        blocks.push([bat ? 'growattBatFirstParams' : 'growattGridFirstParams', bat ? GROWATT_REG.BAT_PARAMS : GROWATT_REG.GRID_PARAMS, bat ? saved.batParams : saved.gridParams, haveParams]);
+      }
+      if (haveSlot[0] === WHOLE_DAY[0] && haveSlot[1] === WHOLE_DAY[1] && haveSlot[2] === 0) {
+        blocks.push([bat ? 'growattBatFirstSlot' : 'growattGridFirstSlot', bat ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1, bat ? saved.batSlot : saved.gridSlot, haveSlot]);
+      }
     }
     for (const [point, address, want, have] of blocks) {
       if (!Array.isArray(want) || want.every((w, i) => w === have[i])) continue;
@@ -210,6 +217,8 @@ export function createGrowattSphDriver() {
     },
     restore,
     cleanup,
+    persistCommand: true,
+    verifyNeedsCommand: true,
     async verify(io, cmd) {
       const a = await readAll(io);
       const own = cmd?.mode === 'batFirst' ? a.bat : a.grid;
