@@ -185,9 +185,15 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   - **E-Auto:** Zustand, nächste Abfahrt, was EOS bis dahin lädt.
     **Sofort laden** und **Laden stoppen** mit Leistung (in den Grenzen der
     Wallbox) und Dauer (bis zum Abstecken oder 30 min … 8 h), jederzeit zu
-    beenden – je mit Rückfrage und Bestätigung am Gerät. Planung (EOS plant
-    mit, nur wenn angesteckt, Abfahrten planen, Mindest-Ladestand, „weiter
-    laden, wenn günstig“ bis zu einem Höchststand), Einmal-Ziel und der ganze
+    beenden – je mit Rückfrage und Bestätigung am Gerät. Planung: „Auto bei
+    EOS mitplanen“ und „Nur planen, wenn angesteckt“ gelten sofort beim
+    Umlegen, wie in der Weboberfläche (`EVEdit.setSwitch`: frisch lesen, nichts
+    schicken, wenn der Schalter auf der Box inzwischen anders steht, danach
+    zurücklesen; der Schalter zeigt immer den Stand der Box, bei einem Fehler
+    springt er zurück). Abfahrten planen, Mindest-Ladestand und „weiter laden,
+    wenn günstig“ bis zu einem Höchststand übernimmt – wie „Übernehmen“ im
+    Web – erst „Speichern“; bis dahin steht „Noch nicht gespeichert“ da.
+    Dazu das Einmal-Ziel und der ganze
     **Wochenplan**: Abfahrten anlegen (auch mehrere am Tag, höchstens 14),
     ändern und löschen, je mit eigenem Ziel, Verbrauch der Fahrt (in % des
     Akkus, wie in der Weboberfläche) und „Zuhause ab“ (am selben Tag oder am
@@ -472,13 +478,13 @@ ihre Uhr (nachts den Mittag der Beispielanlage fotografieren).
 Ohne Gegenstelle laufen die Tests der Demo: `DVhubAppTests/DemoModeTests` (im Prozess der App: Demo als eigener
 Eintrag, Bedienen ohne Bestätigung am Gerät, kein Weg zu einer gekoppelten Anlage, Quellenwechsel von Markt und
 Nachrichten) und `DVhubAppUITests/DemoTests` (Demo starten, jeder Bereich zeigt Inhalt, Regel anlegen, Sofort laden,
-Not-Halt, Neustart, Demo beenden). Im Paket prüfen `DemoPlantTests`, `DemoMarketTests` und `DemoConnectionTests`
+Not-Halt, Neustart, Demo beenden; „Auto bei EOS mitplanen“ gilt ohne „Speichern“ und steht nach einem Neustart noch so da). Im Paket prüfen `DemoPlantTests`, `DemoMarketTests` und `DemoConnectionTests`
 die Beispielanlage selbst – auch, dass sie kein Netz anfasst.
 
 `ControlPagesTests` prüft die Bedien-Seiten in der Pose, in der der Simulator steht: Leitstand (Anordnung wie
 im Web-Leitstand, Momentanwerte nur im Energiefluss), Markt (Einspeisung und Bezug in einem Diagramm, aktueller
 Preis klein), Integrationen (nichts auf der Seite sieht nach Adresse aus – der Harness legt Köder in die große
-Übersicht), E-Auto (speichern und zurücklesen; Sofort laden starten und beenden; Abfahrt anlegen und löschen) und Zeitplan (Regel anlegen, in der Liste sehen, löschen). Die
+Übersicht), E-Auto (Schalter speichert sofort und liest zurück; Sofort laden starten und beenden; Abfahrt anlegen und löschen) und Zeitplan (Regel anlegen, in der Liste sehen, löschen). Die
 Schreib-Tests brauchen `HARNESS_PERMS=read,control`, eingeschriebene Biometrie und die Freigabe in Schleife
 (iPhone Duo: `com.apple.BiometricKit_Sim.fingerTouch.match`).
 

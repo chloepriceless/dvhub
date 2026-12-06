@@ -301,6 +301,16 @@
         }
       }
     },
+    "Der Schalter steht auf der Anlage inzwischen anders. Es wurde nichts geändert; angezeigt ist jetzt der Stand der Anlage." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The switch has been changed on the system in the meantime. Nothing was changed; the screen now shows the system's setting."
+          }
+        }
+      }
+    },
     "Der Wert liegt außerhalb des erlaubten Bereichs (höchstens %lld)." : {
       "localizations" : {
         "en" : {
@@ -337,6 +347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The system rejected the request (HTTP %@)."
+          }
+        }
+      }
+    },
+    "Die Anlage hat den Schalter nicht übernommen. Angezeigt ist der Stand der Anlage." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system did not accept the switch. The screen shows the system's setting."
           }
         }
       }
@@ -481,6 +501,16 @@
         }
       }
     },
+    "E-Auto nicht verfügbar (HTTP %lld)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EV not available (HTTP %lld)."
+          }
+        }
+      }
+    },
     "E-Auto: Mindest-Ladestand zur Abfahrt, der Rest wenn es günstig ist" : {
       "localizations" : {
         "en" : {
@@ -567,6 +597,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved – but without a Pro licence DVhub does not control the wallbox."
+          }
+        }
+      }
+    },
+    "Gespeichert, aber der Stand der Anlage ließ sich nicht zurücklesen. Bitte aktualisieren." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved, but the system's setting could not be read back. Please refresh."
           }
         }
       }

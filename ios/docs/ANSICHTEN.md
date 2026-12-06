@@ -140,6 +140,30 @@ des Servers enthalten diese Ladung.
 
 **Testdaten:** `eauto-ladeplan.json` (`now` = Uhrzeit des Falls).
 
+## E-Auto: Schalter der Planung speichern sofort
+
+Wie in der Weboberfläche (`dvhub/public/ev-tile.js`, `toggleOptimize`, `toggleOnlyPlugged`) gelten „Auto bei EOS
+mitplanen“ (`optimizeEv`) und „Nur planen, wenn angesteckt“ (`onlyWhenPlugged`) sofort beim Umlegen: `POST /api/ev`
+mit genau diesem einen Feld. Anlass: Im Feld war der Schalter in der App vom 02. bis 06.12.2026 „an“, ohne gespeichert
+zu sein; auf der Box war die EOS-Planung des Autos aus.
+
+Ablauf (iOS: `EVEdit.setSwitch`, getestet in `ControlLogicTests`):
+1. `GET /api/ev` frisch lesen. Steht der Schalter dort nicht mehr so, wie er beim Antippen zu sehen war: nichts
+   schicken, Hinweis „Der Schalter steht auf der Anlage inzwischen anders …“, Seite zeigt den Stand der Box (dieselbe
+   Konfliktprüfung wie beim Wochenplan).
+2. `POST /api/ev` mit `{"optimizeEv": true|false}` bzw. `{"onlyWhenPlugged": true|false}`.
+3. Zurücklesen (`GET /api/ev`). Nur wenn der Schalter dort wie gewünscht steht, gilt es als gespeichert. Abgelehnt
+   (Text wie bei jeder Schreibanfrage, etwa „braucht Pro“), nicht übernommen (200 ohne Wirkung) oder nicht lesbar:
+   Fehler sichtbar unter dem Schalter, der Schalter zeigt den zurückgelesenen Stand der Box.
+
+Der Schalter zeigt immer den Stand der Box; nur solange gespeichert wird (mit Fortschrittsanzeige), den gewünschten
+Wert. Bricht die Bestätigung am Gerät ab, springt er zurück. Erfolgstexte wie im Web („EOS plant das Auto jetzt mit –
+der neue Plan kommt mit dem nächsten EOS-Lauf.“, „EOS plant das Auto nicht mehr.“).
+
+„Abfahrten planen“, Mindest-Ladestand und „Weiter laden, wenn es günstig ist“ übernimmt das Web erst mit „Übernehmen“;
+die Apps erst mit „Speichern“. Solange etwas davon nicht gespeichert ist, steht „Noch nicht gespeichert – erst
+„Speichern“ übernimmt die Änderung.“ in der Karte.
+
 ## Historie: Arbeitspreis (Woche, Monat, Jahr)
 
 **Daten:** `GET /api/history/summary?lean=1` → `kpis` und `kpis.tariff`. Auswahl der Felder wie `history.js

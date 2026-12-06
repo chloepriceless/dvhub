@@ -1462,6 +1462,16 @@
         }
       }
     },
+    "Auch ohne Stecker planen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan even when unplugged"
+          }
+        }
+      }
+    },
     "Aufheben …" : {
       "localizations" : {
         "en" : {
@@ -1548,6 +1558,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Include the car in the EOS plan"
+          }
+        }
+      }
+    },
+    "Auto nicht mehr bei EOS mitplanen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop including the car in the EOS plan"
           }
         }
       }
@@ -3159,6 +3179,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "EOS charges until then"
+          }
+        }
+      }
+    },
+    "EOS plant das Auto immer mit, auch ohne Stecker." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS now always plans the car, even when it is unplugged."
+          }
+        }
+      }
+    },
+    "EOS plant das Auto jetzt mit – der neue Plan kommt mit dem nächsten EOS-Lauf." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS now plans the car – the new plan arrives with the next EOS run."
+          }
+        }
+      }
+    },
+    "EOS plant das Auto nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS no longer plans the car."
+          }
+        }
+      }
+    },
+    "EOS plant das Auto nur noch, wenn es angesteckt ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS now plans the car only when it is plugged in."
           }
         }
       }
@@ -5922,6 +5982,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No values yet"
+          }
+        }
+      }
+    },
+    "Noch nicht gespeichert – erst „Speichern“ übernimmt die Änderung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved yet – the change only applies after “Save”."
           }
         }
       }

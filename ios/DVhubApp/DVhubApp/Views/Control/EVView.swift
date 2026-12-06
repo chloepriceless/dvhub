@@ -20,10 +20,17 @@ struct EVView: View {
     @State private var feedback: WriteFeedback?
     @State private var weekFeedback: WriteFeedback?
     @State private var chargeFeedback: WriteFeedback?
+    @State private var switchFeedback: WriteFeedback?
+    /// Schalter, der gerade gespeichert wird, und der gewünschte Wert (nur bis die Box antwortet).
+    @State private var switchPending: EVSwitch?
+    @State private var switchWanted = false
+    /// Zählt Stände der Box, die die Seite übernommen hat, und Schreibversuche der Schalter. Ein Lesen,
+    /// das vorher begonnen hat, überschreibt danach nichts mehr (sonst stünde der alte Stand wieder da).
+    @State private var stateGen = 0
 
-    // Entwurf der Planung — gespeichert wird erst mit „Speichern“.
-    @State private var optimize = false
-    @State private var onlyPlugged = true
+    // „Auto bei EOS mitplanen“ und „Nur planen, wenn angesteckt“ speichern sofort (wie im Web) und
+    // zeigen sonst immer den Stand der Box. Entwurf der übrigen Planung — gespeichert wird erst mit
+    // „Speichern“ (im Web „Übernehmen“).
     @State private var planDepartures = false
     @State private var minSoc = 80.0
     @State private var maxOn = false
@@ -171,7 +178,7 @@ struct EVView: View {
     // MARK: Planung
 
     private func planningDirty(_ ev: EVState) -> Bool {
-        optimize != ev.optimizeEv || onlyPlugged != ev.onlyWhenPlugged || planDepartures != ev.departureEnabled
+        planDepartures != ev.departureEnabled
             || minSoc != (ev.defaultMinSocPct ?? 80).rounded() || maxOn != (ev.maxSocPct != nil) || (maxOn && maxSoc != (ev.maxSocPct ?? 80).rounded())
     }
 
@@ -179,11 +186,18 @@ struct EVView: View {
         GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 12) {
                 Eyebrow(text: "Planung", icon: "slider.horizontal.3", tint: Brand.violet)
-                Toggle("Auto bei EOS mitplanen", isOn: $optimize).accessibilityIdentifier("ev.optimize")
-                if optimize {
-                    Toggle("Nur planen, wenn angesteckt", isOn: $onlyPlugged)
+                let optimize = switchBinding(.optimize, ev)
+                Toggle("Auto bei EOS mitplanen", isOn: optimize)
+                    .disabled(!canEdit)
+                    .accessibilityIdentifier("ev.optimize")
+                if optimize.wrappedValue {
+                    Toggle("Nur planen, wenn angesteckt", isOn: switchBinding(.onlyWhenPlugged, ev))
+                        .disabled(!canEdit)
+                        .accessibilityIdentifier("ev.onlyPlugged")
                 }
+                WriteStatus(busy: switchPending != nil, feedback: switchFeedback, id: "ev.switchStatus")
                 Toggle("Abfahrten planen", isOn: $planDepartures)
+                    .accessibilityIdentifier("ev.departures")
                 Hairline()
                 PercentField(title: "Mindest-Ladestand bis zur Abfahrt", value: $minSoc, id: "ev.minSoc")
                 FormNote(text: "So voll ist das Auto zur Abfahrt mindestens – auch wenn der Strom gerade teuer ist.")
@@ -195,6 +209,12 @@ struct EVView: View {
                 if maxOn && maxSoc < minSoc {
                     Label("Der Höchststand liegt unter dem Mindest-Ladestand.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Brand.orange)
                 }
+                if planningDirty(ev) {
+                    // Nie den Eindruck erwecken, es gelte schon (Schalter im Feld nicht gespeichert, 02.–06.12.).
+                    Label("Noch nicht gespeichert – erst „Speichern“ übernimmt die Änderung.", systemImage: "pencil.circle")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Brand.orange)
+                        .accessibilityIdentifier("ev.unsaved")
+                }
                 HStack {
                     Button { Task { await savePlanning(ev) } } label: { Label("Speichern", systemImage: "checkmark") }
                         .buttonStyle(.borderedProminent)
@@ -204,7 +224,7 @@ struct EVView: View {
                         Button("Verwerfen") { apply(ev) }.disabled(busy)
                     }
                 }
-                WriteStatus(busy: busy, feedback: feedback, id: "ev.status")
+                WriteStatus(busy: busy && switchPending == nil, feedback: feedback, id: "ev.status")
             }
             .font(.subheadline)
             .tint(Brand.cyan)
@@ -214,13 +234,63 @@ struct EVView: View {
 
     private func savePlanning(_ ev: EVState) async {
         var parts: [JSONValue] = []
-        if optimize != ev.optimizeEv { parts.append(EVEdit.optimize(optimize)) }
-        if onlyPlugged != ev.onlyWhenPlugged { parts.append(EVEdit.onlyWhenPlugged(onlyPlugged)) }
         if planDepartures != ev.departureEnabled { parts.append(EVEdit.departurePlanning(planDepartures)) }
         if minSoc != (ev.defaultMinSocPct ?? 80).rounded(), let b = EVEdit.minSoc(minSoc) { parts.append(b) }
         if maxOn != (ev.maxSocPct != nil) || (maxOn && maxSoc != (ev.maxSocPct ?? 80).rounded()), let b = EVEdit.maxSoc(maxOn ? maxSoc : nil) { parts.append(b) }
         guard !parts.isEmpty else { return }
         await send(EVEdit.merge(parts), reason: String(localized: "E-Auto-Planung ändern"))
+    }
+
+    /// Der Schalter zeigt den Stand der Box; nur solange er gespeichert wird, den gewünschten Wert.
+    /// Umlegen speichert sofort (`saveSwitch`).
+    private func switchBinding(_ sw: EVSwitch, _ ev: EVState) -> Binding<Bool> {
+        Binding(
+            get: { switchPending == sw ? switchWanted : sw.value(in: ev) },
+            set: { on in
+                // `seen`: so stand der Schalter beim Antippen da — Grundlage der Konfliktprüfung.
+                let seen = sw.value(in: ev)
+                guard switchPending == nil, on != seen else { return }
+                // Sofort vormerken: kein Zurückspringen bis zum Start der Aufgabe, kein zweites Speichern.
+                switchPending = sw
+                switchWanted = on
+                Task { await saveSwitch(sw, to: on, seen: seen) }
+            })
+    }
+
+    private func saveSwitch(_ sw: EVSwitch, to on: Bool, seen: Bool) async {
+        switchPending = sw
+        switchWanted = on
+        stateGen += 1
+        switchFeedback = nil
+        feedback = nil
+        busy = true
+        var boxState: EVState?
+        let reason: String
+        switch sw {
+        case .optimize: reason = on ? String(localized: "Auto bei EOS mitplanen") : String(localized: "Auto nicht mehr bei EOS mitplanen")
+        case .onlyWhenPlugged: reason = on ? String(localized: "Nur planen, wenn angesteckt") : String(localized: "Auch ohne Stecker planen")
+        }
+        var result = await controller.confirmed(reason) {
+            let r = try await EVEdit.setSwitch(sw, to: on, seen: seen) { m, p, b in try await controller.request(m, p, body: b) }
+            boxState = r.state
+            return WriteFeedback(ok: r.ok, text: r.message)
+        }
+        if result.ok {
+            // Wie im Web: sagen, was jetzt gilt.
+            switch sw {
+            case .optimize:
+                result = WriteFeedback(ok: true, text: on ? String(localized: "EOS plant das Auto jetzt mit – der neue Plan kommt mit dem nächsten EOS-Lauf.")
+                                                         : String(localized: "EOS plant das Auto nicht mehr."))
+            case .onlyWhenPlugged:
+                result = WriteFeedback(ok: true, text: on ? String(localized: "EOS plant das Auto nur noch, wenn es angesteckt ist.")
+                                                         : String(localized: "EOS plant das Auto immer mit, auch ohne Stecker."))
+            }
+        }
+        busy = false
+        switchPending = nil
+        // Danach zeigt der Schalter den zurückgelesenen Stand der Box; war sie nicht lesbar, neu laden.
+        if let boxState { take(boxState) } else { await load() }
+        switchFeedback = result
     }
 
     // MARK: Einmal-Ziel
@@ -594,8 +664,6 @@ struct EVView: View {
     // MARK: Laden und Schreiben
 
     private func apply(_ s: EVState) {
-        optimize = s.optimizeEv
-        onlyPlugged = s.onlyWhenPlugged
         planDepartures = s.departureEnabled
         minSoc = (s.defaultMinSocPct ?? 80).rounded()
         maxOn = s.maxSocPct != nil
@@ -611,23 +679,32 @@ struct EVView: View {
         }
         loading = true
         defer { loading = false }
+        let gen = stateGen
         do {
             let r = try await controller.request("GET", "/api/ev")
+            // Inzwischen geschrieben oder neuer gelesen: Diese Antwort ist älter.
+            guard gen == stateGen else { return }
             guard r.status == 200, let s = EVState.from(r.body) else {
                 loadError = String(localized: "E-Auto nicht verfügbar (HTTP \(r.status)).")
                 return
             }
-            // Ungespeicherte Eingaben nicht überschreiben: nur übernehmen, wenn der Entwurf dem alten Stand entspricht.
-            let untouched = ev.map { !planningDirty($0) } ?? true
-            ev = s
-            loadError = nil
-            if untouched { apply(s) }
-            // Ladeleistung: beim ersten Mal die höchste, danach in den Grenzen der Wallbox halten.
-            if let lim = s.overrideLimits {
-                chargeW = chargeW == 0 ? lim.maxPowerW : min(lim.maxPowerW, max(lim.minPowerW, chargeW))
-            }
+            take(s)
         } catch {
             loadError = userMessage(for: error)
+        }
+    }
+
+    /// Frisch gelesenen Stand der Box übernehmen.
+    private func take(_ s: EVState) {
+        // Ungespeicherte Eingaben nicht überschreiben: nur übernehmen, wenn der Entwurf dem alten Stand entspricht.
+        let untouched = ev.map { !planningDirty($0) } ?? true
+        stateGen += 1
+        ev = s
+        loadError = nil
+        if untouched { apply(s) }
+        // Ladeleistung: beim ersten Mal die höchste, danach in den Grenzen der Wallbox halten.
+        if let lim = s.overrideLimits {
+            chargeW = chargeW == 0 ? lim.maxPowerW : min(lim.maxPowerW, max(lim.minPowerW, chargeW))
         }
     }
 

@@ -202,6 +202,102 @@ final class ControlLogicTests: XCTestCase {
         XCTAssertEqual(EVEdit.merge([]), [:])
     }
 
+    // MARK: Schalter der E-Auto-Planung (sofort speichern wie die Weboberfläche)
+
+    /// Kleine Box für die Schalter: hält optimizeEv/onlyWhenPlugged, zeichnet die Anfragen auf.
+    private final class SwitchBox: @unchecked Sendable {
+        var optimizeEv = false
+        var onlyWhenPlugged = true
+        var getStatus = 200
+        var postStatus = 200
+        var postError: String?
+        /// false: Die Box antwortet 200, übernimmt den Wert aber nicht.
+        var applies = true
+        var postThrows = false
+        var log: [String] = []
+        var bodies: [JSONValue] = []
+
+        func request(_ method: String, _ path: String, _ body: JSONValue?) async throws -> LinkResponse {
+            log.append("\(method) \(path)")
+            if method == "GET" {
+                guard getStatus == 200 else { return LinkResponse(status: getStatus, body: ["ok": false, "error": "x"]) }
+                return LinkResponse(status: 200, body: ["ok": true, "optimizeEv": .bool(optimizeEv), "onlyWhenPlugged": .bool(onlyWhenPlugged)])
+            }
+            bodies.append(body ?? .null)
+            if postThrows { throw LinkError.boxOffline }
+            guard postStatus == 200 else { return LinkResponse(status: postStatus, body: ["ok": false, "error": postError.map(JSONValue.string) ?? .null]) }
+            if applies {
+                if let v = body?["optimizeEv"]?.bool { optimizeEv = v }
+                if let v = body?["onlyWhenPlugged"]?.bool { onlyWhenPlugged = v }
+            }
+            return LinkResponse(status: 200, body: ["ok": true])
+        }
+    }
+
+    func testEVSwitchIsSavedAtOnceAndReadBack() async throws {
+        let box = SwitchBox()
+        let r = try await EVEdit.setSwitch(.optimize, to: true, seen: false, request: box.request)
+        XCTAssertEqual(box.log, ["GET /api/ev", "POST /api/ev", "GET /api/ev"])
+        // Nur dieses eine Feld geht zur Box, wie bei toggleOptimize in ev-tile.js.
+        XCTAssertEqual(box.bodies, [["optimizeEv": true]])
+        XCTAssertTrue(r.ok, r.message)
+        XCTAssertEqual(r.state?.optimizeEv, true, "angezeigt wird der zurückgelesene Stand der Box")
+
+        let off = SwitchBox()
+        off.onlyWhenPlugged = true
+        let r2 = try await EVEdit.setSwitch(.onlyWhenPlugged, to: false, seen: true, request: off.request)
+        XCTAssertEqual(off.bodies, [["onlyWhenPlugged": false]])
+        XCTAssertTrue(r2.ok)
+        XCTAssertEqual(r2.state?.onlyWhenPlugged, false)
+        XCTAssertEqual(EVSwitch.optimize.value(in: try XCTUnwrap(r2.state)), false)
+    }
+
+    /// Dieselbe Konfliktprüfung wie beim Wochenplan: Steht der Schalter auf der Box inzwischen
+    /// anders als beim Antippen gesehen, wird nichts geschickt; die Seite zeigt den Stand der Box.
+    func testEVSwitchSendsNothingWhenTheBoxChangedMeanwhile() async throws {
+        let box = SwitchBox()
+        box.optimizeEv = true
+        let r = try await EVEdit.setSwitch(.optimize, to: false, seen: false, request: box.request)
+        XCTAssertEqual(box.log, ["GET /api/ev"])
+        XCTAssertTrue(box.bodies.isEmpty)
+        XCTAssertFalse(r.ok)
+        XCTAssertEqual(r.state?.optimizeEv, true)
+        XCTAssertEqual(r, .conflict(try XCTUnwrap(r.state)))
+    }
+
+    /// Abgelehnt oder nicht übernommen: Fehler in Worten, der Schalter zeigt wieder den Stand der Box.
+    func testEVSwitchFailureShowsTheBoxState() async throws {
+        let pro = SwitchBox()
+        pro.postStatus = 403
+        pro.postError = "pro_required"
+        let r = try await EVEdit.setSwitch(.optimize, to: true, seen: false, request: pro.request)
+        XCTAssertEqual(pro.log, ["GET /api/ev", "POST /api/ev", "GET /api/ev"])
+        XCTAssertFalse(r.ok)
+        XCTAssertEqual(r.message, WriteOutcome.proRequired.message)
+        XCTAssertEqual(r.state?.optimizeEv, false)
+
+        let ignored = SwitchBox()
+        ignored.applies = false
+        let r2 = try await EVEdit.setSwitch(.optimize, to: true, seen: false, request: ignored.request)
+        XCTAssertFalse(r2.ok, "200 ohne Wirkung ist kein Erfolg")
+        XCTAssertEqual(r2.state?.optimizeEv, false)
+        XCTAssertNotEqual(r2.message, WriteOutcome.done.message)
+
+        let unreadable = SwitchBox()
+        unreadable.getStatus = 503
+        let r3 = try await EVEdit.setSwitch(.optimize, to: true, seen: false, request: unreadable.request)
+        XCTAssertEqual(unreadable.log, ["GET /api/ev"], "ohne frischen Stand keine Schreibanfrage")
+        XCTAssertFalse(r3.ok)
+        XCTAssertNil(r3.state)
+
+        let gone = SwitchBox()
+        gone.postThrows = true
+        do {
+            _ = try await EVEdit.setSwitch(.optimize, to: true, seen: false, request: gone.request)
+            XCTFail("ein Abbruch beim Schreiben muss beim Aufrufer ankommen (der liest dann neu)")
+        } catch {}
+    }
+
     func testWeekPlanChangesExactlyOneRow() throws {
         let s = try XCTUnwrap(EVState.from(ev))
         XCTAssertEqual(s.week[0].homeFrom, "18:00")

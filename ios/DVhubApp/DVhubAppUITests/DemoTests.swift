@@ -235,6 +235,39 @@ final class DemoTests: XCTestCase {
         XCTAssertFalse(any("demoStrip").exists)
     }
 
+    /// „Auto bei EOS mitplanen“ gilt sofort, wie in der Weboberfläche — ohne „Speichern“. Im Feld blieb der
+    /// Schalter vom 02. bis 06.12. ungespeichert „an“, während die Box „aus“ hatte. Belegt über einen Neustart:
+    /// Die Demo hält ihren Stand über Neustarts, ein nur angezeigter Entwurf ginge dabei verloren.
+    func testEVPlanningSwitchIsSavedAtOnce() throws {
+        launch(["-DVHUB_DEMO", "on", "-DVHUB_TAB", "ev"])
+        let toggle = app.switches["ev.optimize"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30), "E-Auto ohne Planung")
+        reveal(toggle, tries: 3)
+        let before = toggle.value as? String
+        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        let status = any("ev.switchStatus")
+        XCTAssertTrue(status.waitForExistence(timeout: 20), "keine Rückmeldung: Der Schalter wurde nicht gespeichert")
+        XCTAssertTrue(status.label.contains("EOS plant das Auto"), status.label)
+        XCTAssertNotEqual(toggle.value as? String, before)
+        XCTAssertFalse(any("ev.unsaved").exists, "nach dem Schalter bleibt nichts ungespeichert")
+        let save = app.buttons["ev.save"].firstMatch
+        if save.exists { XCTAssertFalse(save.isEnabled, "der Schalter darf nicht auf „Speichern“ warten") }
+        Shots.take("eauto-schalter", app: app, defaultPose: "ui")
+
+        // Neustart: Der Schalter steht so, wie ihn die Beispielanlage gespeichert hat.
+        launch(["-DVHUB_TAB", "ev"])
+        let again = app.switches["ev.optimize"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 30))
+        XCTAssertNotEqual(again.value as? String, before, "nach dem Neustart steht der alte Stand da: nicht gespeichert")
+
+        // Zurückstellen (wieder sofort gespeichert).
+        reveal(again, tries: 3)
+        again.switches.firstMatch.exists ? again.switches.firstMatch.tap() : again.tap()
+        XCTAssertTrue(any("ev.switchStatus").waitForExistence(timeout: 20))
+        expectation(for: NSPredicate(format: "value == %@", before ?? ""), evaluatedWith: again)
+        waitForExpectations(timeout: 20)
+    }
+
     /// „Mehr“ bietet das Beenden jederzeit an; danach steht — ohne gekoppelte Anlage — wieder der Startbildschirm da.
     func testDemoCanBeEndedFromMore() throws {
         launch(["-DVHUB_DEMO", "on", "-DVHUB_TAB", "more"])
