@@ -259,7 +259,7 @@ function loadProfile(name, persisted = {}) {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
-test('3: nur Victron, Sungrow und die beiden MQTT-Profile können einen Netz-Sollwert tragen — sonst gibt es nichts zurückzunehmen', async () => {
+test('3: nur Victron, Sungrow, die beiden MQTT-Profile und die Akku-Aktuatoren (1.0.12) können einen Netz-Sollwert tragen — sonst gibt es nichts zurückzunehmen', async () => {
   const names = fs.readdirSync(HERSTELLER).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)).sort();
   const capable = [];
   for (const name of names) {
@@ -270,7 +270,9 @@ test('3: nur Victron, Sungrow und die beiden MQTT-Profile können einen Netz-Sol
     const res = await h.evaluator.applyControlTarget('gridSetpointW', 12000, 'rule:opt-1', { eosGridCharge: true });
     assert.deepEqual([res.ok, state.schedule.active.gridSetpointW, gridSetpointWrites(h.transport)], [false, undefined, []], name);
   }
-  assert.deepEqual(capable, ['bridge-mqtt', 'dvhub-mqtt', 'sungrow', 'victron']);
+  // Akku-Aktuatoren (1.0.12): ihre Plan-Rücknahme (0 W im Band → Freigabe) prüft test/solis-battery-actuator.test.js.
+  assert.deepEqual(capable, ['alphaess-smile', 'bridge-mqtt', 'deye-hp3', 'deye-lv', 'dvhub-mqtt', 'goodwe-et', 'growatt-sph',
+    'huawei-sun2000', 'kostal-plenticore', 'sofar', 'solaredge-storedge', 'solax-g4', 'solis', 'sungrow', 'victron']);
 });
 
 test('3: MQTT-Profile (bridge-mqtt, dvhub-mqtt): genau einmal 0 auf den Netz-Sollwert (laut MQTT-SCHEMA „Nulleinspeisung“)', async () => {

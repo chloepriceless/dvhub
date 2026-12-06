@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawnDvhub } from './helpers/dvhub-server.js';
 
 const DVHUB_DIR = path.resolve(import.meta.dirname, '..');
 const VORSPANN = path.join(import.meta.dirname, 'helpers', 'regelverlust-server.mjs');
@@ -67,6 +67,7 @@ async function anlage(t) {
   fs.writeFileSync(planDatei, JSON.stringify({ rules: [{
     id: 'plan', enabled: true, autoManaged: true, source: 'forecast_optimizer', optimizer: 'eos', target: 'gridSetpointW',
     value: -3000, start: '05:00', end: '05:15', slotTs, slotEndTs: slotTs + 900_000,
+    planAt: Date.now() - 60_000, // abgelegte EOS-Regeln gelten nur mit Planzeitpunkt (plan-age.js)
   }] }));
 
   let proc = null;
@@ -74,9 +75,12 @@ async function anlage(t) {
   const dv = (p) => `http://127.0.0.1:${port}${p}`;
   const start = async () => {
     const out = fs.openSync(logPath, 'a');
-    proc = spawn(process.execPath, ['--import', VORSPANN, 'server.js'], {
-      cwd: DVHUB_DIR,
-      env: { ...process.env, DV_APP_CONFIG: configPath, DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test', REGELVERLUST_RIG: rig },
+    // Nur auf localhost (test/e2e-nur-localhost.test.js); der Vorspann kommt über NODE_OPTIONS dazu.
+    proc = spawnDvhub({
+      env: {
+        ...process.env, NODE_OPTIONS: [`--import ${JSON.stringify(VORSPANN)}`, process.env.NODE_OPTIONS].filter(Boolean).join(' '),
+        DV_APP_CONFIG: configPath, DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test', REGELVERLUST_RIG: rig,
+      },
       stdio: ['ignore', out, out],
     });
     fs.closeSync(out);

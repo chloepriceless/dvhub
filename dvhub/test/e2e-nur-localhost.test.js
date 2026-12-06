@@ -120,5 +120,6 @@ test('jeder Test, der server.js startet, nimmt den Helfer', () => {
     }
   }
   assert.deepEqual(offenders, []);
-  assert.deepEqual(users.sort(), ['datenspende-e2e.test.js', 'grid-share-reset-worker-e2e.test.js', 'input-ha-loxone-e2e.test.js', 'schedule-rules-store-e2e.test.js']);
+  assert.deepEqual(users.sort(), ['datenspende-e2e.test.js', 'grid-share-reset-worker-e2e.test.js', 'input-ha-loxone-e2e.test.js', 'market-automation-regelverlust-e2e.test.js',
+    'schedule-rules-store-e2e.test.js']);
 });

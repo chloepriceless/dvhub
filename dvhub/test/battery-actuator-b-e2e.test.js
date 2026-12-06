@@ -57,7 +57,7 @@ async function e2e(id) {
   const dev = await startModbusDevice();
   VENDORS[id].image(dev);
   const cfg = loadProfile(id, {
-    config: { updateChannel: 'dev', optimizer: { allowGridCharge: true, maxChargeW: 5000, maxDischargeW: 5000 } },
+    config: { updateChannel: 'dev', optimizer: { allowGridCharge: true, mispel: { mode: 'pauschal' }, maxChargeW: 5000, maxDischargeW: 5000 } },
   }).effectiveConfig;
   pointAtDevice(cfg, dev.port);
   assert.equal(cfg.victron.host, '127.0.0.1');

@@ -15,6 +15,7 @@ import { getBatteryActuatorFactory } from '../services/inverter/battery-actuator
 import { endpointKeyOf } from '../services/inverter/sungrow.js';
 import { registerIdentifyKey } from '../services/inverter/register-identify.js';
 import { setupProfile } from './helpers/readonly-profile-rig.js';
+import { buildScheduleRules } from '../services/optimizer/schedule-builder.js';
 
 const DISCHARGE = 43129;
 const GRID_REG = 43132;
@@ -24,7 +25,7 @@ const CHARGE = 43136;
 function profileCfg() {
   const loaded = loadConfigFile(setupProfile('solis', {
     host: '192.0.2.74',
-    config: { optimizer: { maxChargeW: 5000, maxDischargeW: 5000, allowGridCharge: true, allowGridDischarge: true } },
+    config: { optimizer: { maxChargeW: 5000, maxDischargeW: 5000, allowGridCharge: true, mispel: { mode: 'pauschal' }, allowGridDischarge: true } },
   }));
   assert.equal(loaded.valid, true, loaded.manufacturerProfileError);
   return loaded.effectiveConfig;
@@ -77,6 +78,7 @@ function rig({ over = {}, grid = 1500, load = 3000, pv = 0, battery = 0, mono = 
   const ev = createScheduleEvaluator({
     state, getCfg: () => cfg, transport: t, pushLog, gate, batteryActuatorHost: host,
     telemetrySafeWrite: () => {}, persistConfig: async () => {}, telemetryStore: null, epexNowNext: () => null,
+    regenerateSmallMarketAutomationRules: async () => {}, onEvalComplete: () => {},
   });
   const ctx = { state, pushLog, getCfg: () => cfg, batteryActuators: ev.batteryActuators, sungrowEms: ev.sungrowEms, applyControlTarget: ev.applyControlTarget, gate };
   return { t, state, ev, logs, events, cfg, ctx };
@@ -223,4 +225,30 @@ test('Gerät selbst zurückgefallen, Kunde hat 43129 per App neu gesetzt → DVh
   assert.equal(res.ok, true, res.error);
   assert.deepEqual(r.t.writes, []);
   assert.equal(r.t.regs.get(DISCHARGE), 400);
+});
+
+// Zusammenführung 1.0.13 (fix/eos-netzladen-freigabe + Akku-Aktuatoren), Schutztest: Fällt die Netzlade-Freigabe weg,
+// während ein EOS-Netzlade-Sollwert über den Aktuator steht, und kommt kein neuer Sollwert, schreibt die Plan-Rücknahme
+// 0 W. Beim Aktuator liegt 0 W im Band (±300 W) → Freigabe: Modus 0, Kundenwert zurück. (Kostal ohne selfNative regelt
+// 0 W bewusst selbst als Eigenverbrauch.) Der Test war schon vor der Zusammenführung grün; er hält das Verhalten fest.
+test('EOS-Netzladen nicht mehr freigegeben → Plan-Rücknahme 0 W liegt im Band, Aktuator gibt frei (43135 = 0, Kundenwert zurück)', async () => {
+  const r = rig({ grid: 500, load: 500 });
+  r.cfg.optimizer.enabled = true;
+  r.cfg.schedule.defaultGridSetpointW = null;
+  r.state.schedule.config.defaultGridSetpointW = null;
+  const now = Date.now();
+  r.state.schedule.rules = buildScheduleRules({
+    slots: [{ ts: now - 60_000, endTs: now + 840_000, lever: 'gridSetpointW', powerW: 3000, confidence: 0.7, planAction: 'eos_grid_charge' }],
+    source: 'forecast_optimizer', optimizer: 'eos', getCfg: () => ({ schedule: { timezone: 'Europe/Berlin' } }), planAt: now - 60_000,
+  });
+  await r.ev.evaluateSchedule();
+  assert.equal(r.state.ctrl.batteryActuators.solis.owns, true, JSON.stringify(r.t.writes));
+  assert.equal(r.t.regs.get(MODE), 1);
+  r.t.writes.length = 0;
+  delete r.cfg.optimizer.mispel;          // Freigabe weg (kein MiSpeL-Modus mehr) …
+  r.state.schedule.rules = [];             // … und kein neuer Sollwert
+  await r.ev.evaluateSchedule();
+  assert.deepEqual(r.t.writes, [[MODE, 0], [CHARGE, 220]]);
+  assert.equal(r.state.ctrl.batteryActuators.solis.owns, false);
+  assert.ok(r.logs.some((l) => l.event === 'eos_setpoint_ended'));
 });

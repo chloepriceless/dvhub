@@ -290,6 +290,7 @@ test('Codex f375e314 P1: Verbindung gewechselt, während DVhub steuert → kein 
 test('Codex f375e314 P1: Entlade-Boden im Regler — SoC unter hardFloorSocPct → Halten statt Entladen; SoC unbekannt → kein Entladen', async () => {
   const r = rig({ grid: 3000, load: 3000 });
   r.cfg.optimizer.allowGridCharge = true;
+  r.cfg.optimizer.mispel = { mode: 'pauschal' }; // EOS-Netzladen braucht an der Ausführung auch MiSpeL (fix/eos-netzladen-freigabe)
   r.cfg.optimizer.hardFloorSocPct = 5;
   r.state.victron.soc = 1;
   const res = await r.ev.applyControlTarget('gridSetpointW', 1000, 'eos_optimization');

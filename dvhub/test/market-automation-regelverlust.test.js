@@ -34,6 +34,7 @@ const HAND = { id: 'm1', enabled: true, target: 'gridSetpointW', start: '20:00',
 const plan = (id) => ({
   id, enabled: true, autoManaged: true, source: 'forecast_optimizer', optimizer: 'eos', target: 'gridSetpointW',
   start: '13:00', end: '13:15', slotTs: at('13:00'), slotEndTs: at('13:15'), value: -3000,
+  planAt: NOW - 60_000, // abgelegte EOS-Regeln gelten nur mit Planzeitpunkt (plan-age.js, fix/eos-netzladen-freigabe)
 });
 const autoRegel = (hhmm) => ({
   id: `sma-${at(hhmm)}-1`, enabled: true, target: 'gridSetpointW', start: hhmm, end: hhmm, value: -1000,
