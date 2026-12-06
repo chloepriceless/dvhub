@@ -277,3 +277,35 @@ test('deye-hp3: ganzer Weg — echter Evaluator (applyControlTarget) mit dem mit
     assert.deepEqual(dev.writes, [{ fc: 16, address: 1100, words: [0] }], 'im Not-Halt nichts mehr');
   } finally { await done(); }
 });
+
+test('deye-hp3: fremde Steuerung übernimmt während DVhub führt → Freigabe und Not-Halt schreiben nichts (vorher gelesen)', async () => {
+  for (const how of ['release', 'halt']) {
+    const { dev, rig, done } = await setup();
+    try {
+      await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+      assert.equal(rig.actuator.status().owns, true);
+      dev.image.holding.set(1100, 2); // anderer Remote-Modus: eine andere Steuerung führt jetzt
+      dev.writes.length = 0;
+      if (how === 'release') assert.equal((await rig.actuator.release('manual')).ok, true);
+      else await rig.halt();
+      assert.deepEqual(dev.writes, [], how);
+      assert.equal(rig.actuator.status().owns, false, how);
+      assert.ok(rig.logs.some((l) => l.event === 'battery_actuator_release_foreign'), how);
+      assert.equal(dev.image.holding.get(1100), 2, 'fremder Betrieb unberührt');
+    } finally { await done(); }
+  }
+});
+
+test('deye-hp3: Verbindung gewechselt, während DVhub führt → kein Write an alte oder neue Adresse', async () => {
+  const { dev, rig, done } = await setup();
+  const other = await startModbusDevice(deyeImage());
+  try {
+    await rig.actuator.applySetpoint('gridSetpointW', -2000, 'eos');
+    assert.equal(rig.actuator.status().owns, true);
+    dev.writes.length = 0;
+    rig.cfg.victron.port = other.port;
+    await runTicks(rig, 3, { stepMs: 10000 });
+    assert.deepEqual(dev.writes, [], 'alte Adresse: kein Write');
+    assert.deepEqual(other.writes, [], 'neue Adresse: kein Write mit Werten des alten Geräts');
+  } finally { await other.close(); await done(); }
+});

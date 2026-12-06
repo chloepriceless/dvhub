@@ -211,3 +211,30 @@ test('growatt-sph: Gerät ohne Speicher-Block (MIN/MOD) → blockiert, kein Writ
     assert.deepEqual(dev.writes, []);
   } finally { await done(); }
 });
+
+test('growatt-sph: Fenster von außen abgeschaltet → nur zurückstellen, was noch DVhubs Wert ist; Kundenänderung bleibt', async () => {
+  for (const appChangesRate of [false, true]) {
+    const { dev, rig, done } = await setup();
+    try {
+      await rig.actuator.applySetpoint('gridSetpointW', 3000, 'eos');
+      const h = dev.image.holding;
+      h.set(1102, 0); // App schaltet DVhubs Battery-First-Fenster aus
+      if (appChangesRate) h.set(1090, 77);
+      dev.writes.length = 0;
+      rig.advance(70000); // nächste Geräteprüfung (deviceRecheckMs)
+      await rig.poll();
+      await rig.actuator.tick();
+      assert.equal(rig.actuator.status().owns, false);
+      await rig.actuator.release('manual');
+      const at = (a) => dev.writes.filter((w) => w.address === a);
+      if (appChangesRate) {
+        assert.deepEqual(at(1090), [], 'vom Kunden geänderte Rate bleibt');
+        assert.equal(h.get(1090), 77);
+      } else {
+        assert.deepEqual(at(1090), [{ fc: 16, address: 1090, words: CUSTOMER.batParams }]);
+      }
+      assert.deepEqual(at(1100), [{ fc: 16, address: 1100, words: [0, 0, 0] }], 'DVhubs Fensterzeiten zurück auf den Kundenwert');
+      assert.deepEqual(at(1102), [], 'das Fenster schaltet DVhub nicht wieder ein');
+    } finally { await done(); }
+  }
+});

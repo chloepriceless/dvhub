@@ -100,6 +100,28 @@ export function createGrowattSphDriver() {
     }
   }
 
+  // Gerät ist selbst aus DVhubs Fenster gefallen (App, Cloud, Neustart): nur zurückstellen, was noch genau so steht,
+  // wie DVhub es geschrieben hat (H-8) — eine Änderung des Kunden bleibt.
+  async function cleanup(io, saved, cmd) {
+    if (!saved || !cmd?.mode) return;
+    const now = await readAll(io);
+    const bat = cmd.mode === 'batFirst';
+    const wroteParams = bat ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct];
+    const haveParams = bat ? now.batParams : now.gridParams;
+    const haveSlot = (bat ? now.bat : now.grid).slice(0, 3);
+    const blocks = [];
+    if (wroteParams.every((w, i) => w === haveParams[i])) {
+      blocks.push([bat ? 'growattBatFirstParams' : 'growattGridFirstParams', bat ? GROWATT_REG.BAT_PARAMS : GROWATT_REG.GRID_PARAMS, bat ? saved.batParams : saved.gridParams, haveParams]);
+    }
+    if (haveSlot[0] === WHOLE_DAY[0] && haveSlot[1] === WHOLE_DAY[1] && haveSlot[2] === 0) {
+      blocks.push([bat ? 'growattBatFirstSlot' : 'growattGridFirstSlot', bat ? GROWATT_REG.BAT_SLOT1 : GROWATT_REG.GRID_SLOT1, bat ? saved.batSlot : saved.gridSlot, haveSlot]);
+    }
+    for (const [point, address, want, have] of blocks) {
+      if (!Array.isArray(want) || want.every((w, i) => w === have[i])) continue;
+      await io.write(point, { fc: 16, address, words: want, kind: 'restore', action: 'autoRestore' });
+    }
+  }
+
   return {
     label: 'Growatt SPH',
     defaults: { minModeDwellMs: 10 * 60 * 1000, chargeStopSocPct: 100, regulateEveryMs: 30000 },
@@ -187,6 +209,7 @@ export function createGrowattSphDriver() {
       return {};
     },
     restore,
+    cleanup,
     async verify(io, cmd) {
       const a = await readAll(io);
       const own = cmd?.mode === 'batFirst' ? a.bat : a.grid;

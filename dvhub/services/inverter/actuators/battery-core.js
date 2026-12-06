@@ -298,6 +298,31 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
       if (!haltNow && st.pendingRestore) return finishRestore();
       return { ok: true, idle: true };
     }
+    // Vor jeder Rücknahme das Gerät neu lesen (wie der Rahmen, Codex f375e314): nur DVhubs eigener Betrieb wird
+    // zurückgenommen. Hat eine andere Steuerung übernommen, endet der Besitz ohne Write (auch im Not-Halt); ist das
+    // Gerät selbst zurückgefallen (Watchdog, Neustart, App), räumt driver.cleanup höchstens Werte auf, die noch genau
+    // so stehen, wie DVhub sie geschrieben hat (im Not-Halt erst danach). Ist das Gerät nicht lesbar, nimmt DVhub seine
+    // Vorgabe trotzdem zurück (Literale Richtung Grundzustand).
+    if (typeof driver.verify === 'function') {
+      let v;
+      try { v = await driver.verify(io, st.cmd, { info: st.info, opts: resolveActuatorOptions(getCfg(), driver.defaults) }); } catch { v = null; }
+      if (v?.state === 'foreign' || v?.state === 'idle') {
+        io.log(v.state === 'foreign' ? 'battery_actuator_release_foreign' : 'battery_actuator_release_idle', {
+          reason, text: `${v.text || ''} ${v.state === 'foreign' ? 'DVhub schreibt nichts zurück.' : 'Keine Rücknahme des Betriebs nötig.'}`.trim(),
+        }, 'warn');
+        const cleanup = v.state === 'idle' && st.saved && typeof driver.cleanup === 'function'
+          ? { cleanup: true, saved: st.saved, cmd: st.cmd } : null;
+        st.owns = false; st.cmd = null; st.target = null; st.bandSinceMono = null; st.releasedMonoAt = monoNow();
+        st.saved = null;
+        if (cleanup && haltNow) st.pendingRestore = cleanup;
+        persist();
+        if (cleanup && !haltNow) {
+          st.pendingRestore = cleanup;
+          return finishRestore();
+        }
+        return { ok: true, released: true, wrote: false };
+      }
+    }
     try {
       const r = await driver.exit(io, { halt: haltNow, saved: st.saved, info: st.info, reason });
       st.owns = false;
@@ -324,7 +349,9 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
   async function finishRestore() {
     if (!st.pendingRestore || halted()) return { ok: true, idle: true };
     try {
-      await driver.restore?.(io, st.pendingRestore);
+      const pr = st.pendingRestore;
+      if (pr && pr.cleanup === true) await driver.cleanup?.(io, pr.saved, pr.cmd);
+      else await driver.restore?.(io, pr);
       io.log('battery_actuator_restored', {});
       st.pendingRestore = null;
       st.saved = null;
@@ -492,6 +519,10 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     if (v?.state === 'ours') return { ok: true };
     if (v?.state === 'idle') {
       // Gerät hat die Fernsteuerung verlassen (Watchdog, Neustart): Besitz endet, der nächste Takt tritt neu ein.
+      // Gesicherte Kundenwerte nicht verlieren: driver.cleanup stellt sie zurück, wo noch DVhubs Werte stehen —
+      // sonst sicherte der neue Eintritt DVhubs eigene Werte als „Kundenwerte“.
+      if (st.saved && typeof driver.cleanup === 'function') st.pendingRestore = { cleanup: true, saved: st.saved, cmd: st.cmd };
+      st.saved = null;
       st.owns = false; st.cmd = null;
       st.reentries.push(monoNow());
       persist();
@@ -576,6 +607,13 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     return serial(() => doRelease(String(reason)));
   }
 
+  // Verbindung gewechselt (Host, Codex f375e314): die Instanz wird ohne Write verworfen. Die Sicherung bleibt an der
+  // alten Verbindung (der Host bindet den Store an sie); an das neue Gerät geht nichts.
+  function abandon(reason = 'abandoned') {
+    if (st.owns || st.pendingRestore) io.log('battery_actuator_abandoned', { reason, owns: st.owns, pendingRestore: !!st.pendingRestore }, 'warn');
+    st.owns = false; st.cmd = null; st.target = null; st.saved = null; st.pendingRestore = null;
+  }
+
   function status() {
     return {
       actuator: name,
@@ -592,5 +630,5 @@ export function createBatteryActuator({ name, deps = {}, driver }) {
     };
   }
 
-  return { applySetpoint, tick, release, status };
+  return { applySetpoint, tick, release, abandon, status };
 }

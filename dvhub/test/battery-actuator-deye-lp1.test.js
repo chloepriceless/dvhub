@@ -21,10 +21,10 @@ test('deye-lp1: jeder Sollwert wird abgelehnt (keine offizielle Quelle), kein Wr
       const r = await rig.actuator.applySetpoint(t, v, 'eos');
       assert.deepEqual(r, { ok: false, deferred: true, refused: true, error: DEYE_LP1_NO_SOURCE });
     }
+    assert.equal(rig.logs.filter((l) => l.event === 'battery_actuator_entry_blocked').length, 1, 'einmal je Instanz');
     await runTicks(rig, 3, { stepMs: 10000, setpointW: -2000 });
     assert.equal((await rig.actuator.release('manual')).ok, true);
     assert.deepEqual(dev.writes, []);
     assert.ok(!dev.frames.some((f) => [1100, 1104, 1109].includes(f.address)), 'nicht einmal den Remote-Block gelesen');
-    assert.equal(rig.logs.filter((l) => l.event === 'battery_actuator_entry_blocked').length, 1);
   } finally { await rig.transport.destroy(); await dev.close(); }
 });
