@@ -27,7 +27,11 @@ function rawOf(pct, conf) { return Math.round(pct / Number(conf.scale ?? 1)) & 0
  * @param {number} [o.customerEnaRaw]
  * @param {number} [o.enaOn]
  * @param {number} [o.releasePctRaw]       nur Profile mit releaseValue (Kostal): was beim Ende geschrieben wird
+ * @param {string} [o.batteryActuator]     Akku-Steuerung über diesen Aktuator (controlWrite.gridSetpointW.emulate)
  * @param {object} [o.customerLimit]       { pctRaw, enaRaw?, upperPct } — eine wirkende Kundengrenze
+ * @param {string} [o.batteryActuator]     Profil mit Akku-Steuerung über einen Registry-Aktuator
+ *                                         (controlWrite.gridSetpointW.emulate = Name): Label „Anzeige, Abregelung, Akku“,
+ *                                         Hilfe „Akku-Steuerung am Gerät ungeprüft (Beta)“, Netz-Sollwert an.
  */
 export function registerZeroFeedInTests(o) {
   const { id } = o;
@@ -53,9 +57,15 @@ export function registerZeroFeedInTests(o) {
     assert.equal(raw.readOnly, undefined);
     assert.equal(raw.beta, true);
     assert.match(raw.label, o.labelVendor);
-    assert.match(raw.label, /Anzeige \+ Abregelung/);
     assert.ok(raw.label.length <= 64);
-    assert.match(raw.help, /keine Akku-Steuerung, am Gerät ungeprüft/);
+    if (o.batteryActuator) {
+      assert.match(raw.label, /Anzeige, Abregelung, Akku/);
+      assert.match(raw.help, /Akku-Steuerung am Gerät ungeprüft \(Beta\)/);
+      assert.doesNotMatch(raw.help, /keine Akku-Steuerung/);
+    } else {
+      assert.match(raw.label, /Anzeige \+ Abregelung/);
+      assert.match(raw.help, /keine Akku-Steuerung, am Gerät ungeprüft/);
+    }
     assert.doesNotMatch(raw.help, /schreibt nichts/);
     assert.doesNotMatch(raw._doc.join(' '), /NUR LESEN/);
   });
@@ -64,10 +74,17 @@ export function registerZeroFeedInTests(o) {
     const cfg = cfgOf();
     assert.equal(cfg.writeSafety, undefined);
     const pts = ['controlWrite.wMaxLimPct', ...(o.enaAddress != null ? ['controlWrite.wMaxLimEna'] : [])];
-    assert.deepEqual(writeTargets(cfg).sort(), [...pts, 'dvControl.dontFeedExcessAcPv', 'dvControl.feedExcessDcPv', 'dvControl.zeroFeedIn'].sort());
+    assert.deepEqual(writeTargets(cfg).sort(), [
+      ...pts, 'dvControl.dontFeedExcessAcPv', 'dvControl.feedExcessDcPv', 'dvControl.zeroFeedIn',
+      ...(o.batteryActuator ? ['controlWrite.gridSetpointW'] : []),
+    ].sort());
     assert.equal(cfg.controlWrite.wMaxLimPct.address, o.pctAddress);
     if (o.enaAddress != null) assert.equal(cfg.controlWrite.wMaxLimEna.address, o.enaAddress);
-    for (const k of ['gridSetpointW', 'chargeCurrentA', 'minSocPct', 'maxDischargeW']) assert.equal(cfg.controlWrite[k]?.enabled, false, k);
+    if (o.batteryActuator) {
+      assert.equal(cfg.controlWrite.gridSetpointW.enabled, true);
+      assert.equal(cfg.controlWrite.gridSetpointW.emulate, o.batteryActuator, 'Netz-Sollwert über den Registry-Aktuator');
+    }
+    for (const k of [...(o.batteryActuator ? [] : ['gridSetpointW']), 'chargeCurrentA', 'minSocPct', 'maxDischargeW']) assert.equal(cfg.controlWrite[k]?.enabled, false, k);
     assert.equal(cfg.dvControl.enabled, true);
     assert.equal(cfg.dvControl.zeroFeedIn.enabled, true);
     assert.equal(cfg.dvControl.zeroFeedIn.saveRestore, true);

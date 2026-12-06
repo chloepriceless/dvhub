@@ -46,6 +46,8 @@ const ENTRY_KEYS = new Set([
   'readType', 'writeType', 'wordOrder', 'notAvailableRaw', 'rawSentinels', 'rawSentinelMap', 'sumRegisters',
   'sunspec', 'derive', 'chargeModule', 'dischargeModule', 'pollEveryMs', 'emulate', 'keepaliveMs', 'verify',
   'sungrowEms', 'sequence', 'fallback',
+  // Akku-Aktuator (services/inverter/battery-actuators.js): Regler-/Watchdog-Parameter des Netz-Sollwerts.
+  'batteryActuator',
   // SunSpec-M160 je MPPT/String (feat/wr-sunspec-familie, nur Lesen): welche Module keine PV-Strings sind, und ob
   // DCV/DCA/DCWH je String mitgeloggt werden.
   'excludeModules', 'logExtras',

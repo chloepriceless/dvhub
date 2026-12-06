@@ -26,7 +26,7 @@ test('Deye: Sequenz-Flagge dontFeedExcessAcPv ohne eigenes Register schreibt NIC
   // Work-Mode mit Adresse 142 schreibt weiter.
   const wm = await rig.ev.applyControlTarget('workMode', 2, 'api_manual_write');
   assert.equal(wm.ok, true);
-  assert.deepEqual(writes(rig), ['W6 gx/u1 @142=2']);
+  assert.deepEqual(writes(rig), ['W16 gx/u1 @142=[2]']); // Deye: FC 16 (V105)
 });
 
 test('ungültige Adressen (fehlt, null, Text, negativ, gebrochen) sperren; Zahl und Zahlentext schreiben', async (t) => {

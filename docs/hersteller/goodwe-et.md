@@ -1,13 +1,69 @@
-# GoodWe ET/EH/BT/BH (Hybrid) — Anzeige und Abregelung (Beta)
+# GoodWe ET/EH/BT/BH (Hybrid) — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Profil `goodwe-et` (`dvhub/hersteller/goodwe-et.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Einspeisebegrenzung
-47509/47510 auf 0 W). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts);
-die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und Entladegrenze schreibt DVhub
-nicht — EOS-Pläne für den Akku wirken hier noch nicht. Die Begrenzung wirkt am GoodWe-Zähler (Netzpunkt). Es ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub
+liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab (Einspeisebegrenzung 47509/47510 auf 0 W)
+und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den EMS-Modus des Wechselrichters um (47511/47512).
+Vor jedem ersten Write liest DVhub die Werte am Gerät und sichert sie (übersteht Neustarts); die Freigabe schreibt
+genau diese Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
+erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: GoodWe „Modbus Protocol Hybrid — For Energy Storage Inverters“, Ver. 1.2 vom 02.02.2024
+(<https://en.goodwe.com/Ftp/EN/Downloads/GW_Third-Party-EMS-Protocol_MODBUS-EN.pdf>), S. 133 und S. 164–165
+(Tabelle 8-16). Code: `dvhub/services/inverter/actuators/goodwe-et.js`.
+
+| Register | Inhalt | DVhub schreibt |
+|---|---|---|
+| 47511 EMS Power Mode | U16, Flash N (S. 133) | 0x000B Charge-BAT (Laden), 0x000C Discharge-BAT (Entladen), 0x0008 Battery standby (Halten) |
+| 47512 EMS Power Set | U16, 0–10 000 W, Flash N (S. 133) | Akku-Leistung in W (0 bei Halten) |
+
+Ablauf:
+- DVhub regelt den Netz-Sollwert selbst nach. Grundlage ist der GoodWe-Zähler am Netzpunkt.
+- Die Akku-Leistung rechnet DVhub so: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz). Der Wert ist auf 10 000 W begrenzt.
+- Geschrieben wird beides in einem Block (FC 16), danach liest DVhub zurück.
+- Ein neuer Write kommt nur, wenn der Befehl wechselt oder sich die Leistung um mindestens 100 W ändert. Nachgeführt
+  wird höchstens alle 10 s.
+- Sollwerte bis ±300 W heißen Eigenverbrauch. Dann stellt DVhub die gesicherten Werte zurück, das ist normalerweise
+  „Auto“ (0x0001).
+
+Wann DVhub übernimmt und wann nicht:
+- DVhub übernimmt nur, wenn 47511 auf „Auto“ steht.
+- Steht dort etwas anderes (z. B. Import-AC aus der App), steuert etwas anderes. Dann schreibt DVhub nichts und meldet
+  `battery_actuator_foreign`.
+- Spätestens alle 30 s liest DVhub den Modus neu. Hat ihn jemand umgestellt, endet DVhubs Steuerung, ohne dass DVhub
+  etwas zurückschreibt.
+
+Zurück auf die gesicherten Werte geht es:
+- wenn der Sollwert 2 min nicht aufgefrischt wurde,
+- beim Not-Halt (einmal, danach kein Write mehr),
+- wenn ein Tor den Sollwert ablehnt (z. B. Netzladen nicht erlaubt),
+- beim Beenden,
+- nach einem Neustart, wenn DVhub vorher gesteuert hat.
+
+Bewusst nicht geschrieben:
+- **47117/47118** (API Remote TimeOut): Was das Gerät bei Ablauf tut, beschreibt die Doku nicht.
+- **42101**: ein Parameter der Gewerbe-Reihe.
+- **47505 Manufacturer Code**: „If using EMS, must set to 2“, liegt im Flash, und die Wirkung ist unklar. Wenn das
+  Gerät die Modi ohne diesen Wert nicht annimmt, meldet DVhub eine Rücklese-Abweichung.
+- **SoC-Grenzen und App-Modus 47000.**
+
+Vor jeder Freigabe liest DVhub das Gerät neu und stellt nur zurück, was noch in DVhubs Betrieb steht. Unter dem
+Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält DVhub den Akku, statt zu entladen.
+
+**Kein geräteeigener Rückfall:** Stürzt DVhub ab oder verliert es die Verbindung, bleibt der letzte Befehl stehen, bis
+DVhub wieder läuft oder der Wechselrichter neu startet. 47511 ist flüchtig.
+
+**Feldtest Akku-Steuerung:**
+1. In der App notieren, welcher Betriebsmodus eingestellt ist.
+2. Im Leitstand einen Netz-Sollwert von −2000 W setzen (Handeingabe, Entladen ins Netz erlaubt). DVhub muss den Akku
+   entladen, bis am Netzpunkt etwa 2000 W Einspeisung stehen. Im Protokoll steht `battery_actuator_write`.
+3. Die Handeingabe löschen. Danach muss das Gerät wieder auf „Auto“ stehen, und im Protokoll steht
+   `battery_actuator_release`.
+4. Den Not-Halt auslösen, während DVhub steuert. Das Gerät muss sofort auf „Auto“ zurückgehen.
+5. Ergebnis mit Firmware-Stand (ARM/DSP) melden, auch „Rücklesung weicht ab“.
 
 ## Abregelung (Beta)
 
@@ -92,6 +148,7 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-goodwe-modbus-control-spe
 
 | Lücke | Folge | Braucht |
 |---|---|---|
+| Geräteeigener Rückfall der Akku-Steuerung | stürzt DVhub ab, bleibt der letzte EMS-Befehl bis zum Neustart des Wechselrichters stehen | Beleg für 47117/47118 vom Hersteller |
 | Netz je Phase (10481/10483/10485 → 36127/36129/36131) | Phasenwerte bleiben leer | ginge heute als `meter.phases`, erst nach dem Gerätetest |
 | Zweiter Speicher (35264/39005) | zweiter Akku fehlt | eigener Punkt bzw. `combine`, erst nach Gerätetest |
 | Gerätegrenzen | die Spec nennt nur Energie (10476/10478 Wh), keine Lade-/Entladeleistung | — |

@@ -1,11 +1,57 @@
-# Solis Hybrid — Anzeige und Abregelung (Beta)
+# Solis Hybrid — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
-Stand 18.11.2026. Herstellerprofil `solis` **nur zum Lesen**.
+Stand 06.12.2026. Herstellerprofil `solis`.
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
-Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung, am Gerät ungeprüft.** DVhub liest die Anlage, regelt für Direktvermarktung
+und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über die Solis-Fernsteuerung (Netz-Sollwert, damit
+EOS-Pläne, Netzladen, Halten und Peak Shaving). Ladestrom, Min-SoC und Entladegrenze als eigene Werte schreibt DVhub
+nicht. Es ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät
+getestet ist.
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: Solis „Communication Protocol for Energy Storage Inverters“ Ver 3.5 (Versionsstand V000B000D001 vom 08.07.2026),
+<https://oss.soliscloud.com/file/RS485_MODBUS%28ESINV-33000ID%29%20Hybrid%20Inverter.pdf>, verlinkt auf der
+Solis-Seite „Non-NDA Modbus table“. Fernsteuerung V0000 (S. 105–107), für Wohnhausgeräte unter 20 kW.
+
+**Nur dreiphasig:** Solis gibt die Fernsteuerung für RHI-3P(3-10)K-HVES-5G und S6-EH3P frei (S. 113–114). Die
+einphasigen EH1P stehen nicht in der Liste. Ob sie die Register trotzdem annehmen, ist offen: DVhub liest jeden Write
+zurück und meldet einen Fehler, statt so zu tun, als hätte es geklappt.
+
+DVhub regelt den Netzpunkt wie beim Sungrow-EMS: Es liest den Zähler, rechnet die nötige Akku-Leistung und schreibt
+
+| Register | Inhalt (Holding, FC 06, zurückgelesen über FC 03) | Quelle |
+|---|---|---|
+| 43135 Modus | 0 = aus (lokaler Betrieb), 1 = Laden, 2 = Entladen | S. 55–56 |
+| 43136 Ladeleistung | U16, 10 W, wirkt nur bei 43135 = 1 | S. 56 |
+| 43129 Entladeleistung | U16, 10 W, wirkt nur bei 43135 = 2 | S. 54 |
+
+- **Reihenfolge:** erst die Leistung, dann der Modus. Halten (Akku 0 W) ist Laden mit 0 W; die Doku erlaubt 0, ob das
+  Gerät dabei auch nicht entlädt, ist ungeprüft.
+- **Lebenszeichen:** Solis beendet die Fernsteuerung selbst, wenn innerhalb der Frist (43282, Werk 5 Minuten) kein neuer
+  Befehl kommt. DVhub schreibt 43135 jede Minute neu. Fällt DVhub aus, kehrt das Gerät nach 5 Minuten von selbst in den
+  Eigenverbrauch zurück. 43282 selbst schreibt DVhub nicht.
+- **Übernahme nur aus dem Eigenverbrauch:** DVhub übernimmt nur, wenn 43135 = 0 und 43132 = 0 stehen. Steuert schon
+  etwas anderes (App, anderes EMS, AC-Port-Regelung 43132 = 2), schreibt DVhub nichts und meldet
+  `battery_actuator_foreign`.
+- **Sichern und Zurückstellen:** Vor dem ersten Write sichert DVhub 43135, 43136 und 43129 (übersteht Neustarts). Bei
+  der Freigabe, beim Not-Halt (einmal) und nach einem Neustart schreibt DVhub 43135 = 0 und danach nur die
+  Leistungsregister, die vom gesicherten Wert abweichen.
+- **Nicht geschrieben:** 43282 (Frist), 43132/43128 (AC-Port-Regelung), 43110 (Bitfeld), 43117/43118
+  (Lade-/Entladestrom), SoC-Grenzen — das sind Kundeneinstellungen (H-8).
+- **Peak Shaving:** Mit Akku-Steuerung regelt DVhub die Bezugsgrenze selbst am Zähler (Hebel „native“). Die eingebaute
+  Solis-Funktion (43110 Bit 2048) setzt DVhub dann nicht. Während der Fernsteuerung ist das Gerät laut Doku nicht im
+  lokalen Betrieb; ob die eingebaute Funktion dabei aussetzt, ist ungeprüft.
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. In der App notieren, was in „Remote Control“ bzw. Batterie-Modus steht.
+2. Im Leitstand (erweiterte Ansicht) unter „Direkt schreiben“ einen Netz-Sollwert senden, z. B. −1000 W (Entladen ins
+   Haus). Prüfen: Akku entlädt, Netz geht Richtung −1000 W; im Protokoll `battery_actuator_write` mit `entering: true`.
+3. Einen positiven Wert senden (Netzladen, nur wenn erlaubt) — der Akku lädt.
+4. Zurück auf den Standard (z. B. −40 W): `battery_actuator_release`, am Gerät steht 43135 wieder auf 0.
+5. DVhub während einer Steuerung beenden: Nach spätestens 5 Minuten kehrt der Solis selbst in den Eigenverbrauch zurück.
+6. Peak Shaving vergleichen: Lastspitze erzeugen und messen, wie schnell der Bezug wieder unter die Grenze geht.
 
 ## Abregelung (Beta)
 

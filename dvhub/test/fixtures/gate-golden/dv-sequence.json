@@ -195,7 +195,7 @@
         "lastFeedIn": false,
         "wire": [
           "R3 gx/u1 @142 x1",
-          "W6 gx/u1 @142=2"
+          "W16 gx/u1 @142=[2]"
         ],
         "events": [
           "dv_victron_write"
@@ -213,7 +213,7 @@
         "dontFeedExcessAcPv": "ok",
         "lastFeedIn": true,
         "wire": [
-          "W6 gx/u1 @142=1"
+          "W16 gx/u1 @142=[1]"
         ],
         "events": [
           "dv_victron_write"
@@ -232,7 +232,7 @@
         "lastFeedIn": false,
         "wire": [
           "R3 gx/u1 @142 x1",
-          "W6 gx/u1 @142=2"
+          "W16 gx/u1 @142=[2]"
         ],
         "events": [
           "dv_victron_write"
@@ -259,7 +259,7 @@
         "dontFeedExcessAcPv": "ok",
         "lastFeedIn": true,
         "wire": [
-          "W6 gx/u1 @142=1"
+          "W16 gx/u1 @142=[1]"
         ],
         "events": [
           "dv_victron_write"
@@ -287,7 +287,7 @@
         "lastFeedIn": false,
         "wire": [
           "R3 gx/u1 @142 x1",
-          "W6 gx/u1 @142=2"
+          "W16 gx/u1 @142=[2]"
         ],
         "events": [
           "dv_victron_write"
@@ -303,7 +303,7 @@
         "dontFeedExcessAcPv": "ok",
         "lastFeedIn": true,
         "wire": [
-          "W6 gx/u1 @142=1"
+          "W16 gx/u1 @142=[1]"
         ],
         "events": [
           "dv_victron_write"
@@ -331,7 +331,7 @@
         "lastFeedIn": false,
         "wire": [
           "R3 gx/u1 @142 x1",
-          "W6 gx/u1 @142=2"
+          "W16 gx/u1 @142=[2]"
         ],
         "events": [
           "dv_victron_write"

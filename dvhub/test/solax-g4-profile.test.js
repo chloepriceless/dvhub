@@ -157,7 +157,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /SolaX.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /SolaX.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -166,4 +166,5 @@ registerCurtailmentTests({
   id: ID, flag: 'feedExcessDcPv', fc: 16, labelVendor: /SolaX/,
   customer: { exportLimitW: 4000 },
   block: { exportLimitW: 0 },
+  actuator: { name: 'solax-g4', registers: [0x0000, 0x7c] },
 });

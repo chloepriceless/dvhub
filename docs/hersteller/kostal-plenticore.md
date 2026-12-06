@@ -1,11 +1,12 @@
-# Kostal PLENTICORE / PIKO IQ — Anzeige und Abregelung (Beta)
+# Kostal PLENTICORE / PIKO IQ — Anzeige, Abregelung, Akku (Beta)
 
-Stand 18.11.2026. Profil `kostal-plenticore` (`dvhub/hersteller/kostal-plenticore.json`).
+Stand 06.12.2026. Profil `kostal-plenticore` (`dvhub/hersteller/kostal-plenticore.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
-Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
+die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über einen
+nachgebildeten Netz-Sollwert (wie beim Sungrow-EMS): EOS-Pläne, Netzladen, Halten, Entladesperre und Peak Shaving
+wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
+erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
 ## Abregelung (Beta)
 
@@ -40,6 +41,48 @@ im Gerät fest eingestellt hat, liegt woanders und bleibt davon unberührt.
 
 **Gerätekennung:** Vor dem ersten Write liest DVhub den Wechselrichter-Hersteller ab 0x217 = 535 (16 Register). Enthält
 er nicht „KOSTAL“, schreibt DVhub nichts (`inverter_not_supported`).
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: KOSTAL „Interface description MODBUS (TCP) & SunSpec — PIKO IQ / PLENTICORE, with control information“,
+**Revision 2.10, Release 12.11.2026** (ab PLENTICORE G2 SW 02.22, G3 SW 3.07.10), §3.4 „External battery management“
+S. 25–26
+(https://www.kostal-solar-electric.com/fileadmin/downloadcenter/kse/BA/Protokollbeschreibung/BA_KOSTAL_Interface_MODBUS-TCP_SunSpec_with_Control.pdf),
+und die KOSTAL-Online-Betriebsanleitung „External battery control via Modbus (TCP)“
+(https://documents.kostal.com/PLENTICORE-MP-G3/BA/en-GB/66838283.html).
+
+**Einschalten (Installateur):** Webserver → Service-Menü → Batterieeinstellungen → „Extern über Protokoll (Modbus TCP)“,
+dort auch die Zeit, nach der der Wechselrichter ohne Signal zur internen Steuerung zurückkehrt (muss über 5 s liegen).
+
+| Register | Inhalt (Rev. 2.10) | DVhub |
+|---|---|---|
+| 0x05 = 5 MODBUS Byte Order | 0 = CDAB (Werk), 1 = ABCD | liest, muss 0 sein |
+| 0x438 = 1080 Battery management mode | U8 RO, 0x02 = extern über MODBUS (Note 5) | liest, muss 2 sein |
+| 0x40A = 1034 Battery charge power (DC) setpoint, absolute | Float RW, W, FC 0x10; „Negative values will charge the battery, positive values will discharge the battery“ (Note 2) | schreibt −Laden / +Entladen, alle 5 s |
+
+Kostal hat keinen „Eigenverbrauch auf Abruf“: Solange ein Sollwert da ist, regelt DVhub immer (Sollwert 0 W =
+Eigenverbrauch durch DVhub). **Freigabe:** einmal 0 W, danach nichts — nach der Rückfallzeit aus dem Webserver regelt
+der Wechselrichter wieder selbst. Konfigurationswerte schreibt DVhub keine, darum gibt es nichts zurückzustellen.
+
+Der Regler liest Netz (Zähler am Gerät), Akku, PV und SoC aus den Messwerten des Pollers und rechnet wie der
+Sungrow-EMS: Akku-Leistung = jetzige Akku-Leistung + 0,7 × (Sollwert − Netz), begrenzt durch die Lade-/Entladegrenze
+des Geräts und der Anlage (`optimizer.maxChargeW`/`maxDischargeW`). Netzladen nur, wenn der Sollwert Bezug verlangt und
+Netzladen erlaubt ist; Einspeisen aus dem Akku nur, wenn der Sollwert Einspeisung verlangt und die Einspeisung nicht
+gesperrt ist. Jeder Write geht über das Schreibtor (Gerät `battery-<profil>`) und wird zurückgelesen; weicht der
+gelesene Wert ab, meldet DVhub `readback_mismatch` und schreibt im nächsten Takt neu. Ohne frischen Sollwert (2 min),
+ohne Messwerte oder beim Beenden gibt DVhub das Gerät zurück. **Not-Halt:** DVhub nimmt seine eigenen Vorgaben genau
+einmal zurück (unten „Freigabe“) und schreibt danach nichts mehr. Besitz und gesicherte Kundenwerte übersteht einen
+Neustart; ohne Sollwert stellt der neue Prozess sie zurück. Regler-Einstellungen stehen im Profil unter
+`controlWrite.gridSetpointW.batteryLoop`.
+
+**Bewusst nicht geschrieben:** 0x402 AC-Sollwert (laut Note 8 nur einzelne Modelle; der DC-Sollwert gilt für alle),
+0x40E/0x410 maximale Lade-/Entladeleistung und 0x412/0x414 Min-/Max-SoC (RW, aber das Dokument sagt nicht, ob sie nach
+dem Rückfall weiter gelten oder gespeichert werden — H-8), 0x408 DC-Ladestrom (ein Sollwert, keine Grenze),
+0x500–0x508 Batteriebegrenzung (nur G3 ab SW 03.05).
+
+**Offen am Gerät:** Der DC-Sollwert ist in Dänemark dauerhaft und in Österreich im Gradientenfall gesperrt (Note 9) —
+das Gerät lehnt dann ab, DVhub meldet `write_error`. Lage des U8 in 0x438 (DVhub nimmt beide Bytes an). Akku-Vorzeichen
+von 582 (Anzeige).
 
 ## Geräte
 
@@ -136,3 +179,13 @@ Register-Scan: `POST /api/meter/scan` mit
 Ergebnis per `GET /api/meter/scan`. Float-Werte zeigt der Scan als zwei Rohwörter (Low-Wort zuerst).
 
 Ergebnisse bitte an info@bikinibottom.capital.
+
+### Akku-Steuerung prüfen (Bleeding Edge, bitte mit Rückmeldung)
+
+1. Vorher notieren, was am Gerät eingestellt ist (Batteriesteuerung „Extern über Modbus“ und Rückfallzeit).
+2. Im Leitstand einen Netz-Sollwert von z. B. +2000 W (Netzladen) setzen, falls Netzladen erlaubt ist, sonst −1500 W
+   (Einspeisen aus dem Akku). Im Protokoll stehen `battery_kostal_plenticore_takeover` und `battery_kostal_plenticore_command`; der Akku folgt
+   innerhalb von 10–20 s, der Netzpunkt nähert sich dem Sollwert.
+3. `battery_kostal_plenticore_blocked` nennt den Grund, wenn DVhub nicht übernimmt (z. B. `kostal_battery_management_not_modbus`).
+4. Sollwert löschen: nach spätestens 2 min `battery_kostal_plenticore_released`, am Gerät steht wieder der Wert aus Schritt 1.
+5. Not-Halt auslösen: genau eine Rücknahme, danach kein Write mehr (Protokoll prüfen).

@@ -1,13 +1,57 @@
-# AlphaESS SMILE (SMILE5/B3/G3) — Anzeige und Abregelung (Beta)
+# AlphaESS SMILE (SMILE5/B3/G3) — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Profil `alphaess-smile` (`dvhub/hersteller/alphaess-smile.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz („Feed into grid percent“
-0x0700 auf 0 %). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts); die
-Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht —
-EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal
-(`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub
+liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab („Feed into grid percent“ 0x0700 auf 0 %)
+und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Dispatch-Block des EMS um (0x0880 ff.). Vor jedem
+ersten Write liest DVhub die Werte am Gerät und sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese
+Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und erscheint nur im
+Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Stand 06.12.2026. Quelle: Alpha2MQTT (<https://github.com/dxoverdy/Alpha2MQTT>, `Alpha2MQTT/Definitions.h` Abschnitt
+„Dispatch“, `Alpha2MQTT.ino` setCharge/setDischarge/setNormal). Laut README bestätigt an SMILE5, SMILE-B3/-B3-Plus,
+SMILE-T10 und Storion T30. Die offizielle V1.17 (2020) beschreibt denselben Dispatch (Offset 32000, Modi in Note 7,
+SoC in 0,4 %) noch bei 0x0722–0x0728 und ohne Dauer. Code: `dvhub/services/inverter/actuators/alphaess-smile.js`.
+
+| Register | Inhalt | DVhub schreibt |
+|---|---|---|
+| 0x0880 Dispatch Start | 1 Start, 0 Stop | 1 beim Eintritt, 0 bei der Freigabe |
+| 0x0881/0x0882 Active Power | 32 Bit, High-Wort zuerst, 1 W, Offset 32000 (< 32000 Laden, > 32000 Entladen) | 32000 ± Akku-Leistung (Halten: 32000) |
+| 0x0885 Dispatch Mode | Note 7 (2 = State of Charge control) | 2 |
+| 0x0886 Dispatch SOC | 0,4 %/Bit | Laden/Halten 100 % (250), Entladen 10 % (25, `dispatchDischargeSocPct`) |
+| 0x0887/0x0888 Dispatch Time | 32 Bit, s | 300 s (`dispatchTimeS`), alle 60 s erneuert |
+
+Ablauf:
+- Übernahme nur, wenn kein Dispatch läuft (0x0880 = 0). Läuft einer (anderes EMS), übernimmt DVhub nicht.
+- Eintritt in der Reihenfolge von Alpha2MQTT: Start, Leistung, Dauer, SoC, Modus — jeweils FC 16 und zurückgelesen
+  (FC 6 beantwortet das Gerät laut Alpha2MQTT nicht).
+- Nachgeregelt wird am AlphaESS-Netzzähler wie bei Sungrow: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz). Ein neuer
+  Write kommt bei einer Änderung ab 100 W, nachgeführt wird höchstens alle 10 s.
+- Lebenszeichen alle 60 s: Leistung, SoC und Dauer neu.
+- Freigabe (Band ±300 W, 2 min ohne frischen Sollwert, Not-Halt einmal, Tor-Absage, Beenden, Neustart nach eigener
+  Steuerung): Start = 0, dann Leistung, Dauer, SoC und Modus auf die gesicherten Werte, wo sie abweichen.
+
+**Geräteeigener Rückfall:** Nach Ablauf der Dauer (300 s) gibt der Wechselrichter die Steuerung selbst frei (laut
+Alpha2MQTT). Stürzt DVhub ab, regelt das Gerät spätestens nach 5 min wieder selbst.
+
+Bewusst nicht geschrieben: 0x0883/0x0884 Blindleistung, 0x072C User Mode, 0x072D Battery Mode (V1.17), SoC-Grenzen.
+
+Offen (am Gerät prüfen):
+- ob ein erneutes Schreiben der Dauer den Zeitablauf neu startet (sonst kurze Pause alle 5 min, DVhub tritt neu ein),
+- Geräte mit V1.17-Firmware antworten auf 0x0880 nicht: DVhub schreibt dann nichts (Lesefehler im Protokoll).
+
+Vor jeder Freigabe liest DVhub das Gerät neu. Unter dem Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält
+DVhub den Akku, statt zu entladen.
+
+**Feldtest Akku-Steuerung:**
+1. Im Leitstand −2000 W als Netz-Sollwert setzen (Handeingabe, Entladen ins Netz erlaubt). Am Netzpunkt müssen etwa
+   2000 W Einspeisung stehen (`battery_actuator_write`).
+2. Die Handeingabe löschen. Das EMS muss wieder auf „Auto“ stehen (`battery_actuator_release`).
+3. Den Not-Halt auslösen, während DVhub steuert. Das EMS muss sofort auf „Auto“ zurückgehen.
+4. Ergebnis mit EMS-Firmware melden, auch eine Rücklese-Abweichung.
 
 ## Abregelung (Beta)
 

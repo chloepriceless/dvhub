@@ -1,10 +1,11 @@
-# SolaX X1/X3-Hybrid G4 — Anzeige und Abregelung (Beta)
+# SolaX X1/X3-Hybrid G4 — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Profil `solax-g4` (`dvhub/hersteller/solax-g4.json`).
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz. Netz-Sollwert, Ladestrom,
-Min-SoC und Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Es ist `"beta": true`
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
+die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert den Akku über die VPP-Fernsteuerung des
+SolaX-Protokolls (siehe [Akku-Steuerung](#akku-steuerung-beta)): EOS-Pläne, Netzladen, Akku halten und Peak Shaving
+wirken. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht ins Gerät. Es ist `"beta": true`
 und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
 ## Abregelung (Beta)
@@ -91,6 +92,33 @@ Quellen (abgerufen 18.11.2026): SolaX „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21 (
 evcc [solax.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/solax.yaml), Zusammenfassung in
 `.planning/docs/research/2026-11-15-solax-modbus-control-spec.md` §1, §3.
 
+## Akku-Steuerung (Beta)
+
+**Am Gerät ungeprüft.** Quelle ist allein die Herstellerdoku SolaX „Energy Storage Inverter MODBUS Communication
+protocols“ V001.02 (2026-02-10; Spiegel
+<https://community.symcon.de/uploads/short-url/ecxNpsZsby8yDD7kHPxv4Gz6ENS.pdf>), dazu für das Rücklesen auf älterer
+Firmware „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21. DVhub bildet den Netz-Sollwert (+ = Bezug) nach wie beim Sungrow-EMS:
+Es misst Netz (0x46), Akku, PV und SoC und gibt dem Akku je Takt eine Leistung in W vor.
+
+| Schritt | Register | Wert |
+|---|---|---|
+| Gerät prüfen | FC 03 0x0015 Gerätetyp | 0x0E (X3-Hybrid G4) oder 0x0F (X1-Hybrid G4); 0 (ältere Firmware) wird angenommen, alles andere nicht |
+| Freischalten | FC 03 0x00E1 lesen, FC 06 0x0000 schreiben | Advance Password des Geräts (Abschn. 3.5.1/3.5.8); der Wert geht in kein Protokoll |
+| Übernehmen, Nachführen | FC 16 0x7C–0x8A (ein Block) | 0x7C = 4 (Push Power), 0x7D = 1 (sofort), 0x88 WaitTimeout = 30 s, 0x89/0x8A BatWTarget in W (S32, Low-Wort zuerst, + = Entladen) |
+| Lebenszeichen | derselbe Block | alle 10 s |
+| Freigeben, Not-Halt | FC 16 0x7C | 0 (VPP aus) |
+| Rücklesen | FC 03 0x01A0 ff. (V001.02), sonst FC 04 0x0100 (V3.21) | Modus und BatWTarget |
+
+- **Übernahme nur aus dem Grundzustand:** steht der VPP-Modus schon auf einem Wert ≠ 0 (eine andere Steuerung),
+  schreibt DVhub nichts.
+- **Fällt DVhub aus**, verlässt der Wechselrichter den VPP-Modus nach WaitTimeout (30 s) von selbst und arbeitet in
+  seinem eingestellten Arbeitsmodus weiter. Die VPP-Register sind laut Doku keine Speicher-Register (kein ★).
+- **Nach einem Neustart des Wechselrichters** ist die Freischaltung weg; lehnt das Gerät den Block ab, schaltet DVhub
+  einmal neu frei und wiederholt.
+- **Bewusst nicht geschrieben:** Arbeitsmodus 0x1F und Manual-Modus 0x20 (dauerhafter Speicher), Export-Limit 0x42
+  (nur Abregelung), Min-SoC, Ladeströme. Die eingebaute Peak-Shaving-Betriebsart (0x1F = 4) schreibt DVhub nicht mehr:
+  Peak Shaving läuft über den Akku-Sollwert.
+
 ## Was fehlt
 
 | Lücke | Folge | Braucht |
@@ -119,6 +147,10 @@ Profil.
 4. **PV:** Summe mit der App vergleichen. Bei 3 MPPT fehlt PV3.
 5. **Hauslast:** Die abgeleitete Last mit der App vergleichen. Abweichungen um die Wandlerverluste (einige
    Prozent) sind erwartet.
+6. **Akku-Steuerung (erst ohne `DVHUB_READ_ONLY`):** im Leitstand einen Netz-Sollwert von −2000 W vorgeben. Erwartet:
+   VPP-Modus 4, der Akku entlädt, am Zähler etwa 2 kW Einspeisung. Dann +2000 W (Netzladen), dann Not-Halt: 0x7C = 0.
+   DVhub beenden: nach spätestens 30 s verlässt das Gerät den VPP-Modus. Lehnt das Gerät die Freischaltung ab
+   (Modbus-Ausnahme an 0x0000) oder ist 0x00E1 nicht lesbar, steuert DVhub nicht — bitte melden.
 
 Register-Scan: `POST /api/meter/scan` mit
 `{"host":"<IP>","port":502,"unitId":1,"fc":4,"start":22,"end":25,"step":1,"quantity":1,"onlyNonZero":false}`

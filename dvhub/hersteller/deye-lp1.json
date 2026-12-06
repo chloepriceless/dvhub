@@ -26,13 +26,14 @@
   ],
 
   "identify": {
-    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0300 = 1-phasig. An einem 3-phasigen Deye (0x0500/0x0600) bedeutet 244 etwas anderes — ohne passende Kennung schreibt DVhub nichts.",
+    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0300 = 1-phasig (3 = mit vertauschten Bytes, manche Firmware; so führt es auch der Plexlog-Treiber). An einem 3-phasigen Deye (0x0500/0x0600) bedeutet 244 etwas anderes — ohne passende Kennung schreibt DVhub nichts.",
     "kind": "register",
     "requiredForWrites": true,
     "fc": 3,
     "address": 0,
     "accept": [
-      768
+      768,
+      3
     ]
   },
   "victron": {
@@ -97,7 +98,7 @@
   "controlWrite": {
     "gridSetpointW": {
       "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Keine Akku-Steuerung: für die 1-phasigen Deye gibt es keine offizielle Registerkarte mit Steuerregistern (die Remote-Register 1100 ff. der Deye-Doku V105 gelten nur für LP3/HP3). Unbelegte Register schreibt DVhub nicht; der Aktuator 'deye-lp1' (services/inverter/actuators/deye-lp1.js) lehnt jeden Sollwert ab."
     },
     "chargeCurrentA": {
       "enabled": false

@@ -1,13 +1,67 @@
-# SOFAR HYD — Anzeige und Abregelung (Beta)
+# SOFAR HYD — Anzeige, Abregelung und Akku-Steuerung (Beta)
 
 Stand 18.11.2026. Herstellerprofil `sofar` zum Lesen und Abregeln.
 
-**Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft** (Stand 04.12.2026). DVhub liest die Anlage und
-schreibt genau eine Sache: die Abregelung für Direktvermarktung und Negativpreis-Schutz (Rückspeisebegrenzung
-AntiReflux 0x1023/0x1024 auf 0 %). Vor dem Sperren liest DVhub den Wert, der am Gerät steht, und sichert ihn
-(übersteht Neustarts); die Freigabe schreibt genau diesen Wert zurück. Netz-Sollwert, Ladestrom, Min-SoC und
-Entladegrenze schreibt DVhub nicht — EOS-Pläne für den Akku wirken hier noch nicht. Das Profil ist `"beta": true` und
-erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub
+liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab (Rückspeisebegrenzung AntiReflux
+0x1023/0x1024 auf 0 %) und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Passiv-Modus des
+Wechselrichters um (0x1110 = 3, Passiv-Block 0x1187–0x118C). Vor jedem ersten Write liest DVhub die Werte am Gerät und
+sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese Werte zurück. Ladestrom, Min-SoC und Entladegrenze
+schreibt DVhub nicht. Das Profil ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`),
+weil es an keinem Gerät getestet ist.
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: SOFAR „Modbus Protocol – General“ für HYD 5…20K-3PH und HYD3…6K-EP, Stand 23.11.2020, S. 1 (nur FC 0x10,
+32 Bit High-Wort zuerst), S. 13 (0x1110) und S. 15 (Passiv-Modus). Code: `dvhub/services/inverter/actuators/sofar.js`.
+
+| Register | Inhalt | DVhub schreibt |
+|---|---|---|
+| 0x1110 (4368) Energy_Storage_Mode_Control | 0 Self-use, 1 Time of Use, 2 Timing, 3 Passive, 4 Peak Shaving | 3 beim Eintritt, gesicherter Modus bei der Freigabe |
+| 0x1184 (4484) Passive_Timeout | s, 0 = aus | 120 beim Eintritt, gesicherter Wert bei der Freigabe |
+| 0x1185 (4485) Passive_Timeout_Action | 0 Standby, 1 vorheriger Modus | 1 beim Eintritt, gesicherter Wert bei der Freigabe |
+| 0x1187 (4487) Gdes | I32 W, + = Netz → Anlage | Netz-Sollwert |
+| 0x1189 (4489) Blo / 0x118B (4491) Bup | I32 W, + = Laden, − = Entladen | beide = Akku-Leistung (fest vorgegeben) |
+
+Eintritt:
+- Nur wenn 0x1110 auf Self-use (0) steht.
+- Erst Rückfall setzen (0x1184/0x1185 = 120 s, vorheriger Modus), dann den Passiv-Block, dann 0x1110 = 3. Jeder
+  Block geht per FC 16 raus und wird zurückgelesen.
+
+Im Betrieb:
+- DVhub regelt am SOFAR-Zähler nach: Akku-Leistung jetzt + 0,7 × (Sollwert − Netz).
+- Ein neuer Passiv-Block kommt bei einer Änderung ab 100 W, sonst als Lebenszeichen alle 45 s.
+- Schweigt DVhub 120 s, kehrt das Gerät selbst in den vorherigen Modus zurück. Das ist ein geräteeigener Rückfall.
+
+Freigabe:
+- Erst 0x1110 auf den gesicherten Modus, dann 0x1184/0x1185 und den Passiv-Block auf die gesicherten Werte.
+- Auslöser sind: Sollwert im Band ±300 W, Sollwert 2 min nicht aufgefrischt, Not-Halt (einmal), Tor-Absage, Beenden,
+  Neustart nach eigener Steuerung.
+
+Keine Übernahme:
+- In Time of Use, Timing und Peak Shaving: Das sind Kunden-Abläufe.
+- Bei Passiv ohne DVhub: Dann steuert ein anderes EMS.
+- Hat jemand den Modus umgestellt, endet DVhubs Steuerung ohne Rückschreiben.
+- Hat das Gerät selbst auf den Kundenmodus zurückgeschaltet (Rückfall), lässt DVhub den Modus stehen. Es stellt nur
+  0x1184/0x1185 und den Passiv-Block zurück, wo sie abweichen, und setzt beim nächsten frischen Sollwert neu an.
+- Vor jeder Freigabe liest DVhub das Gerät neu und stellt nur zurück, was noch in DVhubs Passiv-Betrieb steht.
+
+Bewusst nicht geschrieben:
+- **0x118D Gdzup / 0x118F Gdzlo:** Die Doku nennt keine Vorgabe und keine Wechselwirkung mit Blo/Bup.
+- **0x1104 Remote_On_Off, Zeitpläne, SoC-Grenzen.**
+
+Ob 0x1110 und der Passiv-Block im Flash landen, sagt die Doku nicht. Deshalb schreibt DVhub höchstens alle 45 s.
+
+Mit der eingebauten Peak-Shaving-Funktion (0x1110 = 4) kommt sich das nicht in die Quere: Peak Shaving läuft bei
+diesem Profil über die Akku-Steuerung (Hebel „Netz-Sollwert“).
+
+**Feldtest Akku-Steuerung:**
+1. Am Gerät muss „Self-use“ stehen.
+2. Im Leitstand −2000 W als Netz-Sollwert setzen (Handeingabe, Entladen ins Netz erlaubt). Am Netzpunkt müssen etwa
+   2000 W Einspeisung stehen. Im Protokoll steht `battery_actuator_write`.
+3. Die Handeingabe löschen. Das Gerät muss wieder auf Self-use stehen (`battery_actuator_release`).
+4. DVhub stoppen, während es steuert. Nach spätestens 120 s muss das Gerät selbst auf Self-use zurück sein.
+5. Ergebnis melden.
 
 ## Abregelung (Beta)
 
@@ -92,6 +146,7 @@ Hinweise:
 
 | Lücke | Folge | Braucht |
 |---|---|---|
+| Gdzup/Gdzlo im Passiv-Modus | DVhub lässt die erlaubte Einspeisung/den erlaubten Bezug wie vorgefunden; begrenzt das Gerät den Netzaustausch damit, wirkt der Sollwert nur teilweise | Beleg vom Hersteller bzw. Feldtest |
 | PV3 und folgende (0x058C ff.) | bei Geräten mit mehr als 2 MPPT fehlt PV; ein fehlendes Register ließe die ganze PV-Summe ausfallen | Adressmaske lesen (E10) |
 | Akku 2 ff. (0x060D ff.) bzw. Akku gesamt 0x0667/0x0668 | bei mehreren Akku-Eingängen fehlen die weiteren in Leistung und SoC | Gerätetest, dann ggf. 0x0667/0x0668 |
 | Kartenerkennung / Adressmasken | Die Plausibilitätsprüfung (Netzfrequenz 0x0484) sieht nur, dass an der Stelle ein Wert der Karte „General“ steht; Adressmasken prüft DVhub nicht | Kennungsprobe (E10) |

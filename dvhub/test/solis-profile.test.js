@@ -178,7 +178,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Solis.*Anzeige \+ Abregelung/);
+  assert.match(dev.label, /Solis.*Anzeige, Abregelung, Akku/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -223,6 +223,7 @@ test('E12: _doc nennt den Durchreiche-Modus mit victron.framing, das Profil selb
 
 // --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
 registerZeroFeedInTests({
+  batteryActuator: 'solis',
   id: ID, labelVendor: /Solis/, pctAddress: 43052, customerPctRaw: 10000, enaAddress: 43070, customerEnaRaw: 0x55, enaOn: 0xaa,
   customerLimit: { pctRaw: 7000, enaRaw: 0xaa, upperPct: 70 },
 });

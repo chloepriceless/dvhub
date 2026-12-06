@@ -1,11 +1,19 @@
 {
-  "label": "Deye SUN-…SG01HP3 (HV, 3-phasig) — Anzeige + Abregelung",
+  "label": "Deye SUN-…SG01HP3 (HV, 3-phasig) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1). Vorzeichen und 10-W-Skala sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) stellt DVhub den Work Mode (Register 142) auf Zero-Export-to-CT und danach genau den vorher gesicherten Modus wieder her; dafür braucht der Wechselrichter einen funktionierenden CT/Zähler am Netzpunkt. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz, PV (MPPT 1–4), Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1). Vorzeichen und 10-W-Skala sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) stellt DVhub den Work Mode (Register 142) auf Zero-Export-to-CT und danach genau den vorher gesicherten Modus wieder her; dafür braucht der Wechselrichter einen funktionierenden CT/Zähler am Netzpunkt. Akku-Steuerung: DVhub bildet den Netz-Sollwert über den Remote mode der Deye-Doku V105 nach (1100–1109: Akku-Leistung in % der Nennleistung mit Watchdog) und regelt am Deye-Zähler nach. Übernahme nur, wenn keine andere Fernsteuerung aktiv ist; Freigabe schaltet den Remote mode aus (1100 = 0), der Wechselrichter regelt dann wieder selbst. Fällt DVhub aus, beendet der Watchdog (60 s) den Remote mode von selbst. Das Vorzeichen der Akku-Leistung (1109) ist in der Doku nicht beschrieben und am Gerät zu prüfen. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
   "_doc": [
     "Deye-Hochvolt-Hybrid, 3-phasig: SUN-5K…50K-SG01HP3 (Gerätetyp Register 0 = 0x0600 für 6–15 kW, 0x0601 für 20–50 kW).",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregel-Sequenz in dvControl",
-    "(V105 [SPEC] §3/§5 (142, FC 16)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, V105 [SPEC] §3/§5",
+    "(142, FC 16)). Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den Remote mode nachgebildet",
+    "(controlWrite.gridSetpointW emulate 'deye-hp3', services/inverter/actuators/deye-hp3.js). Quelle: Deye V105",
+    "(2025-01-13) S. 40–41, Register 1100 Remote-Lock, 1101 Watchdog (s), 1104 Ausgabe-Seite, 1105 Akku-Modus",
+    "(2 = Leistung), 1109 Akku-Leistung (0,1 % der Nennleistung 20/21, S. 3), alles FC 16, jeder Write zurückgelesen.",
+    "Annahmen (am Gerät prüfen): 1109 + = Entladen (V105 nennt kein Vorzeichen; batteryActuator.batteryPowerSign = −1",
+    "kehrt um), Bezugsgröße = Nennleistung 20/21, Watchdog wird durch erneutes Schreiben von 1101 aufgefrischt.",
+    "Bewusst nicht geschrieben: Work Mode 142 (Abregelung), Zeitplan 146–177 (TOU, EEPROM), Ladeströme 108/109,",
+    "Netzladen 128/130, Akku-SoC-Grenzen 115–120 (H-8), 1115. Ladestrom, Min-SoC, Entladegrenze bleiben aus (Min-SoC",
+    "und Entladegrenze wirken nur im DVhub-Regler). Beta: erscheint nur im Bleeding-Edge-Kanal. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] Deye „MODBUS RTU 三相储能通信规约“ V105 (2025-01-13, LP3+HP3),",
     "https://download.axilogi.com/DEYE/Other/MODBUS_RTU.pdf · [COMM] evcc templates/definition/meter/deye-hybrid-3p.yaml ·",
@@ -31,14 +39,16 @@
   ],
 
   "identify": {
-    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0600/0x0601 = HV 3-phasig. LP1 (0x0300) und LP3 (0x0500) haben unter denselben Adressen andere Bedeutungen — ohne passende Kennung schreibt DVhub nichts.",
+    "_comment": "Register 0 Gerätetyp [SPEC V105]: 0x0600/0x0601 = HV 3-phasig (6/262 = dieselben Kennungen mit vertauschten Bytes, manche Firmware; so führt es auch der Plexlog-Treiber). LP1 (0x0300) und LP3 (0x0500) haben unter denselben Adressen andere Bedeutungen — ohne passende Kennung schreibt DVhub nichts.",
     "kind": "register",
     "requiredForWrites": true,
     "fc": 3,
     "address": 0,
     "accept": [
       1536,
-      1537
+      1537,
+      6,
+      262
     ]
   },
   "victron": {
@@ -102,8 +112,10 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) über den Remote mode nachgebildet (emulate 'deye-hp3', services/inverter/actuators/deye-hp3.js): Deye V105 (2025-01-13) S. 40–41: 1100 Remote-Lock (1 = DVhub führt), 1101 Watchdog in s, 1104 Ausgabe auf Akku-Seite (1), 1105 Akku-Modus Leistung (2), 1109 Akku-Leistung in 0,1 % der Nennleistung (Register 20/21, 0,1 W, S. 3). FC 16, jeder Write zurückgelesen. Watchdog 60 s, Lebenszeichen alle 20 s, 1109 höchstens alle 10 s und erst ab 100 W Änderung (Schreiblast). Ohne Auffrischung des Sollwerts 2 min → Freigabe (1100 = 0).",
+      "enabled": true,
+      "emulate": "deye-hp3",
+      "batteryActuator": {"bandW":  300, "gain":  0.7, "stepW":  100, "regulateEveryMs":  10000, "powerMinIntervalMs":  10000, "targetMaxAgeMs":  120000, "watchdogS":  60, "keepaliveMs":  20000, "batteryPowerSign":  1}
     },
     "chargeCurrentA": {
       "enabled": false

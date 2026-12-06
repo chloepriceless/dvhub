@@ -100,7 +100,7 @@ import {
 import { atomicWriteControlState, readControlState } from './control-state-io.js';
 import { createModbusServer } from './modbus-server.js';
 import { createDvLimitController, ctrlDeadlinePassed } from './dv-interface-luox.js';
-import { stampMono, monoNow, readBootClock } from './services/mono-clock.js';
+import { stampMono, monoNow } from './services/mono-clock.js';
 import { createFeedInLimitArbiter } from './services/feed-in-limit-arbiter.js';
 import { keepLastPlantSize } from './services/pv-plants.js';
 import { setNotHaltProbe } from './services/emergency-stop/policy.js';
@@ -221,9 +221,7 @@ import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './service
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
-import { createWriteDayMirror, runHeartbeatPath } from './services/inverter/sungrow-forced-guard.js';
-import { createForcedOwner } from './services/inverter/sungrow-forced-owner.js';
-import { createWatchdogReleaseFeed } from './services/inverter/sungrow-watchdog-releases.js';
+import { createWriteDayMirror } from './services/inverter/sungrow-forced-guard.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -1316,10 +1314,9 @@ const DV_SEQ_WRITEDAY_PATH = path.join(DATA_DIR || __dirname, 'dv_seq_writeday.j
 // Sungrow-EMS (T-0422): Merker, dass DVhub den Zwangs-/External-EMS-Betrieb gesetzt hat (übersteht Neustarts).
 const SUNGROW_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_state.json');
 const SUNGROW_SLAVE_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_slave_state.json');
-// Lebenszeichen für den unabhängigen Box-Watchdog (Absicherung C4, Dauer-Forced): der Master-Aktuator frischt es
-// auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es. M30: dazu eine Datei in /run
-// (sungrow-forced-guard.js), damit ein voller Datenträger es nicht altern lässt.
-const SUNGROW_FORCED_HEARTBEAT_PATH = path.join(DATA_DIR || __dirname, 'sungrow_forced_heartbeat.json');
+// Akku-Aktuatoren weiterer Hersteller (services/inverter/battery-actuator-host.js): Besitz und gesicherte Kundenwerte je
+// Aktuator, damit DVhub nach einem Neustart genau sie zurückstellt.
+const batteryActuatorStatePath = (name) => path.join(DATA_DIR || __dirname, `battery_actuator_${String(name).replace(/[^a-z0-9-]/g, '_')}.json`);
 // Peak Shaving (GitHub #28): eine von DVhub aufgehobene Akku-Sperre (Victron
 // 2704) steht gespeichert im GX — der Merker sorgt dafür, dass ein neuer
 // Prozess sie zurückschreibt statt sie zu vergessen.
@@ -1562,16 +1559,11 @@ const ctx = {
   dvSeqWritedayPath: DV_SEQ_WRITEDAY_PATH,
   sungrowEmsStatePath: SUNGROW_EMS_STATE_PATH,
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
-  sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
-  resolveSungrowForcedRunHeartbeatPath: IS_RUNTIME_PROCESS ? () => runHeartbeatPath({ dataDir: DATA_DIR || __dirname }) : null,
+  batteryActuatorStatePath,
+  // SG-1 a (Christin 06.12.2026): kein Box-Watchdog mehr außerhalb des Tors. Kein Lebenszeichen, kein Merker-Ersatz in
+  // /run, keine Rücknahme-Liste: Freigabe, Not-Halt und Neustart stellen zurück wie bei allen Herstellern
+  // (sungrow_ems_state.json bleibt). Der Spiegel des Tages-Schreibzählers in /run gehört nicht zum Watchdog.
   sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
-  sungrowForcedOwner: IS_RUNTIME_PROCESS ? createForcedOwner({ dataDir: DATA_DIR || __dirname }) : null,
-  // M30 T12–T14, E7: Rücknahmen des Box-Watchdogs melden, zuordnen und anzeigen (setSystemWarning spät gebunden).
-  sungrowWatchdogReleases: IS_RUNTIME_PROCESS ? createWatchdogReleaseFeed({
-    dataDir: DATA_DIR || __dirname, report: (event, data, level) => pushLog(event, data, level),
-    setWarning: (id, message, severity) => setSystemWarning(id, message, severity), monoNow, boot: readBootClock,
-    clock: (at) => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: cfg.schedule?.timezone || 'Europe/Berlin' }),
-  }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,
@@ -1771,6 +1763,8 @@ ctx.curtailmentTest = curtailmentTest;
 // Sungrow-EMS (T-0422): Not-Halt nimmt einen von DVhub gesetzten Zwangsbetrieb
 // einmal zurück (services/control-commands.js setEmergencyStop).
 ctx.sungrowEms = scheduler.sungrowEms;
+// Akku-Aktuatoren der Registry: Not-Halt gibt jeden einmal frei (services/control-commands.js), Beenden ebenso.
+ctx.batteryActuators = scheduler.batteryActuators;
 ctx.applyDvFeedInLimit = scheduler.applyDvFeedInLimit;
 // Eine Einspeisegrenze für alle Quellen (DV-Teilvorgabe, EEBUS-LPP): die
 // kleinste gilt, beim Aufheben wird der Wert davor zurückgeschrieben.
@@ -3604,6 +3598,9 @@ async function gracefulShutdown(signal) {
   // 5-s-Timeout (safeAsync) bricht den Shutdown nie ab. Das externe ExecStopPost-Skript ist der Gürtel-und-
   // Hosenträger für einen Prozess, der diesen Pfad nicht mehr durchläuft (Crash/SIGKILL).
   await safeAsync('sungrowEms.release', () => ctx.sungrowEms?.releaseControl?.('shutdown'));
+  // Akku-Aktuatoren weiterer Hersteller: ebenso zurück in den Eigenverbrauch (gesicherte Kundenwerte), solange der
+  // Transport lebt. Nicht alle Hersteller haben einen geräteeigenen Rückfall (GoodWe, AlphaESS).
+  await safeAsync('batteryActuators.release', () => ctx.batteryActuators?.releaseAll?.('shutdown'));
 
   // 2. Parallel async closes — one rejection must NOT block the others.
   //    Order-of-init is preserved only where needed (forecastSnapshots before forecast above).

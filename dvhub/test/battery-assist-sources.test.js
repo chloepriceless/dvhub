@@ -156,7 +156,7 @@ test('Not-Halt: keine Akku-Hilfe, Anforderungen werden abgelehnt', async () => {
 });
 
 test('Profil ohne steuerbaren Akku: Anforderung abgelehnt (die Quelle drosselt selbst)', () => {
-  const h = rig('deye-lv');
+  const h = rig('deye-lp1');
   const r = h.assist.request({ source: 'p14a', maxImportW: 4200 });
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'battery_not_steerable');
@@ -305,7 +305,7 @@ test('Vertrag §14a: Not-Halt und nicht steuerbarer Akku — Anforderung nein, F
   h.state.ctrl.discretionaryWritesPaused = true;
   assert.equal(h.assist.request({ source: 'p14a', coverW: 4200, untilMs: null }).ok, false);
   assert.deepEqual(h.assist.request({ source: 'p14a', coverW: 0, untilMs: null }), { ok: true, acceptedW: 0 });
-  const d = rig('deye-lv');
+  const d = rig('deye-lp1');
   const r = d.assist.request({ source: 'p14a', coverW: 4200, untilMs: null });
   assert.equal(r.ok, false);
   assert.equal(r.acceptedW, 0);

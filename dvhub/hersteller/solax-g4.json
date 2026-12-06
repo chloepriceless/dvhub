@@ -1,13 +1,22 @@
 {
-  "label": "SolaX X1/X3-Hybrid G4 — Anzeige + Abregelung",
+  "label": "SolaX X1/X3-Hybrid G4 — Anzeige, Abregelung, Akku",
   "beta": true,
-  "help": "Anzeige und Abregelung, keine Akku-Steuerung, am Gerät ungeprüft. DVhub liest Netz (Zähler am Wechselrichter), PV (MPPT 1–2), Akku-Leistung und SoC über Modbus TCP (RS485-Ethernet-Gateway oder PocketWiFi 3.0, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Modbus-Schreibfreigabe frei (Werks-Passwort 2014), setzt das Export-Limit (0x42) auf 0 W und stellt danach genau den vorher gesicherten Wert wieder her; dafür braucht der Wechselrichter einen Zähler/CT. Anleitung: docs/hersteller/solax-g4.md.",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (Zähler am Wechselrichter), PV (MPPT 1–2), Akku-Leistung und SoC über Modbus TCP (RS485-Ethernet-Gateway oder PocketWiFi 3.0, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Modbus-Schreibfreigabe frei (Werks-Passwort 2014), setzt das Export-Limit (0x42) auf 0 W und stellt danach genau den vorher gesicherten Wert wieder her; dafür braucht der Wechselrichter einen Zähler/CT. Akku-Steuerung: DVhub bildet den Netz-Sollwert über die VPP-Fernsteuerung des SolaX-Protokolls V001.02 nach (0x7C–0x8A, Modus 4 „Push Power“: Akku-Leistung in W) und regelt am Zähler nach. Freigeschaltet wird mit dem Advance Password des Geräts (0x00E1). Übernahme nur, wenn keine andere VPP-Steuerung aktiv ist; Freigabe schaltet den VPP-Modus aus (0x7C = 0). Fällt DVhub aus, verlässt der Wechselrichter den VPP-Modus nach 30 s von selbst (WaitTimeout). Anleitung: docs/hersteller/solax-g4.md.",
   "_doc": [
     "SolaX X1-Hybrid G4 (1-phasig) und X3-Hybrid G4 (3-phasig) mit Triple-Power-Speicher (T-BAT H 5.8, T-BAT-SYS-HV, T58)",
     "und Zähler am WR-COM (Chint DTSU666 / Eastron SDM). G3 hat laut evcc dieselben Leseregister (ungeprüft); G5,",
     "X3-Ultra und IES haben abweichende Registerdetails und sind NICHT abgedeckt.",
-    "SCHREIBEN NUR ABREGELUNG (04.12.2026): DVhub schreibt ausschließlich die Abregelung in dvControl",
-    "(SolaX Modbus [SPEC] (0x42/0xB6) + [COMM] (Freischaltung 0x00)) mit Sicherung und Rückstellung; keine Akku-Steuerung, kein Netz-Sollwert. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (SolaX Modbus [SPEC] (0x42/0xB6) +",
+    "[COMM] (Freischaltung 0x00)). Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über die VPP-Fernsteuerung",
+    "nachgebildet (controlWrite.gridSetpointW emulate 'solax-g4', services/inverter/actuators/solax-g4.js). Quelle:",
+    "SolaX „Energy Storage Inverter MODBUS Communication protocols“ V001.02 (2026-02-10), Spiegel",
+    "https://community.symcon.de/uploads/short-url/ecxNpsZsby8yDD7kHPxv4Gz6ENS.pdf — Geräteliste (X1-Hybrid G4 0x0F,",
+    "X3-Hybrid G4 0x0E, Gerätetyp FC03 0x0015), Abschn. 3.5.1 (Unlock 0x0000 mit Advance Password FC03 0x00E1),",
+    "Abschn. 3.5.8 (FC 16 0x7C–0x8A „VPP mode control (old interface)“: Modus 4 Push Power, BatWTarget 0x89/0x8A S32",
+    "LSB zuerst, + = Entladen, WaitTimeout 0x88; Rücklesen FC03 0x01A0 ff.; ohne 0x01A0 FC04 0x0100 aus V3.21). Die",
+    "VPP-Register tragen keinen ★ (kein EEPROM). Bewusst nicht geschrieben: Arbeitsmodus 0x1F, Manual 0x20 (EEPROM),",
+    "Export-Limit 0x42 (Abregelung), Min-SoC, Ladeströme (H-8). Ladestrom, Min-SoC, Entladegrenze bleiben aus.",
+    "Beta: erscheint nur im Bleeding-Edge-Kanal. Anleitung: docs/hersteller/solax-g4.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] SolaX „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21 (06/2022, public version) ·",
     "[COMM] evcc templates/definition/meter/solax.yaml (alles input/FC 04: 0x46 int32s mit scale −1, 0x16 int16 mit",
@@ -128,8 +137,10 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "enabled": false,
-      "_comment": "Akku-Steuerung (Netz-Sollwert) ist für dieses Gerät noch nicht gebaut; nur die Abregelung schreibt."
+      "_comment": "Netz-Sollwert (+ = Bezug) über die VPP-Fernsteuerung nachgebildet (emulate 'solax-g4', services/inverter/actuators/solax-g4.js): SolaX-Protokoll V001.02 (2026-02-10) Abschn. 3.5.8: FC 16 0x7C–0x8A in einem Block, 0x7C = 4 (Push Power), 0x7D = 1 (sofort), 0x88 WaitTimeout 30 s, 0x89/0x8A BatWTarget in W (S32, LSB zuerst, + = Entladen). Vorher Freischaltung FC 06 0x0000 mit dem Advance Password (FC 03 0x00E1, Abschn. 3.5.1; geht in kein Protokoll). Der Block wird alle 10 s neu gesendet; bleibt er aus, verlässt das Gerät den VPP-Modus nach WaitTimeout. Freigabe: 0x7C = 0. Rücklesen FC 03 0x01A0 ff. bzw. FC 04 0x0100.",
+      "enabled": true,
+      "emulate": "solax-g4",
+      "batteryActuator": {"bandW":  300, "gain":  0.7, "stepW":  100, "regulateEveryMs":  10000, "powerMinIntervalMs":  10000, "targetMaxAgeMs":  120000, "waitTimeoutS":  30, "keepaliveMs":  10000}
     },
     "chargeCurrentA": {
       "enabled": false
