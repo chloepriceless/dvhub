@@ -19,7 +19,7 @@ import { isSmallMarketAutomationRule, SLOT_DURATION_MS } from './market-automati
 import { safeInterval } from './services/safe-async.js';
 // A24 (Christin 23.11.2026): Schreib- und Lesezeitpunkte zusätzlich monoton stempeln (unsichtbar, nie gespeichert) —
 // Reihenfolge „Messwert nach dem Schreiben“ und Frische des Zählers überstehen so einen Sprung der Systemzeit.
-import { monoNow, stampMono, monoStampAge } from './services/mono-clock.js';
+import { monoNow, stampAfter, stampMono, monoStampAge, monoStampOf } from './services/mono-clock.js';
 import { encodeSunspecFloat32, decodeSunspecFloat32 } from './services/inverter/sunspec.js';
 import { getPowerLimits } from './services/power-limits.js';
 // Zweite GX am selben Anschluss: EOS-Ziele gelten fuer beide Akkus zusammen.
@@ -31,6 +31,10 @@ import {
   resolvePeakShaving, peakShavingTelemetry, clampGridSetpoint, knownMaxDischargeW, dischargeStep,
   decodeMaxDischargeRaw, DISCHARGE_RELEASE_TICKS, MAX_DISCHARGE_INT32_ADDR, MAX_DISCHARGE_INT16_ADDR
 } from './services/peak-shaving/index.js';
+// EOS-Regeln aus der Ablage gelten nie länger als ihr Plan.
+import { eosPlanKeepMs, planRuleAgeState } from './services/optimizer/plan-age.js';
+// Netzlade-Freigabe: an der Ausführung dieselbe wie beim Planen.
+import { isEosGridChargeRule, isGridChargeLicensed, mayExecuteGridCharge } from './services/optimizer/grid-storage.js';
 // Netzstrom im Akku (Christin 01./02.11.2026): solange der Zähler sperrt, darf
 // der Akku nicht ins Netz entladen — nur der PV-Überschuss geht hinaus.
 import { gridShareExportCapW, GRID_SHARE_FIELD_MAX_AGE_MS } from './services/optimizer/grid-share.js';
@@ -208,6 +212,16 @@ export function controlTargetAction(source, { paused = false, oneShot = false, k
  */
 export function isEosGridHoldRule(rule) {
   return rule?.source === 'forecast_optimizer' && rule?.optimizer === 'eos' && rule?.closedLoopHold === true;
+}
+
+/**
+ * Netzlade-Freigabe für eine Plan-Regel (beim Aufräumen je Takt und bei der Auswahl der aktiven Regel). true = die Regel
+ * darf bleiben: kein Netzladen, „Akku halten“, freigegeben — oder Sungrow, wo das Netzlade-Tor (applyControlTarget)
+ * den Sollwert auf die Hauslast deckelt und das Laden aus dem Netz sperrt (Punkt 1).
+ */
+function planRuleGridChargeOk(rule, cfg) {
+  if (rule.target !== 'gridSetpointW' || !(Number(rule.value) > 0) || isEosGridHoldRule(rule)) return true;
+  return mayExecuteGridCharge(cfg, { eos: isEosGridChargeRule(rule) }) || Boolean(sungrowEmsConf(cfg));
 }
 
 export function createScheduleEvaluator(ctx) {
@@ -581,6 +595,7 @@ export function createScheduleEvaluator(ctx) {
     if (r.target !== 'dcExportMode' || r.enabled === false || !scheduleMatch(r, mod)) return false;
     if (r.source === 'forecast_optimizer') {
       if (!(cfg.optimizer?.enabled ?? false) || isProGateClosed()) return false;
+      if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
     }
     return ruleSlotOpen(r, now);
   }
@@ -656,7 +671,6 @@ export function createScheduleEvaluator(ctx) {
   function effectiveTargetValue(target) {
     const cfg = getCfg();
     const optimizerEnabled = cfg.optimizer?.enabled ?? false;
-    const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
     const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
     // Pro-Gating (Task #11): forecast_optimizer rules (EOS/optimizer dispatch) are
     // a Pro feature. Without an active licence they NEVER actuate — even stale rules
@@ -673,7 +687,8 @@ export function createScheduleEvaluator(ctx) {
       // ── Optimizer rule enforcement (EEG-relevant) ───────────────────
       // Skip ALL optimizer rules when optimizer is disabled.
       // When optimizer IS enabled, enforce grid-permission flags:
-      //   - Positive gridSetpointW (>0) = grid import (Netzladen) → needs allowGridCharge
+      //   - Positive gridSetpointW (>0) = grid import (Netzladen) → EOS: dieselbe Freigabe wie beim Planen
+      //     (isGridChargeLicensed), eingebauter Planer: allowGridCharge (planRuleGridChargeOk)
       //   - Negative gridSetpointW (<0) = grid export (Netzentladung) → needs allowGridDischarge
       // User rules and SMA (Börsenautomatik) are never blocked by these flags.
       // Defence-in-depth: the canonical EEG/§14a gate now lives in applyControlTarget
@@ -681,11 +696,13 @@ export function createScheduleEvaluator(ctx) {
       // short-circuits optimizer rules earlier so they never reach the hardware-write path.
       if (r.source === 'forecast_optimizer') {
         if (!optimizerEnabled || proGateClosed) return false;
+        // Nach einem Neustart wiederhergestellt: nur, solange der Plan dahinter nachweisbar noch gilt (plan-age.js).
+        if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow NICHT pauschal verwerfen — sie laufen durchs
           // Netzlade-Tor (applyControlTarget), das sie auf die Hauslast deckelt. Nur Victron verwirft weiter.
-          if (val > 0 && !allowGridCharge && !isEosGridHoldRule(r) && !sungrowEmsConf(cfg)) return false;   // Netzladen blocked
+          if (!planRuleGridChargeOk(r, cfg)) return false;   // Netzladen blocked
           if (val < 0 && !allowGridDischarge) return false; // Netzentladung blocked
         }
       }
@@ -1682,6 +1699,18 @@ export function createScheduleEvaluator(ctx) {
     // den Soll erneut (voll durch Not-Halt-/EEG-/Floor-Gates) und wird
     // wieder verifiziert.
     delete state.schedule.lastWrite[target];
+    // Rücknahme eines Plan-Sollwerts nicht angekommen: ohne Standard-Sollwert kommt kein „nächster Assert“. Steht am
+    // Gerät noch genau der alte Wert, gilt er wieder als stehend — der nächste Takt versucht es mit derselben Bremse.
+    const returned = planReturnOf.get(lw);
+    const old = returned?.lastWrite;
+    const stillOld = old != null && (transport.type === 'mqtt'
+      ? Math.abs(actual - Number(old.value)) <= toleranceAbs
+      : Array.isArray(actual) && Array.isArray(old.words) && old.words.every((w, i) => (Number(actual[i]) & 0xFFFF) === (Number(w) & 0xFFFF)));
+    if (stillOld && state.schedule.active?.[target]?.source === lw.source) {
+      notePlanReturnFailed(returned.held);
+      state.schedule.active[target] = returned.held;
+      state.schedule.lastWrite[target] = old;
+    }
     if (v.mismatches >= VERIFY_FAIL_ESCALATE) {
       pushLog('control_write_verify_failed', {
         target, expected, actual, mismatches: v.mismatches
@@ -1730,17 +1759,25 @@ export function createScheduleEvaluator(ctx) {
   // Codex 28317bd5: nur widerrufen, wenn seit Beginn dieses Aufrufs kein neuerer
   // Sollwert angenommen wurde; nach dem Widerruf den Schreib-Cache verwerfen, sonst
   // hielte das „unchanged“-Kürzel denselben Wert später fest, ohne den Aktuator zu fragen.
-  async function applyControlTarget(target, value, source) {
+  // origin (planOrigin): woher der Netz-Sollwert stammt, wenn er aus dem Plan kommt — auch wenn eine andere Quelle ihn
+  // weitergibt (§14a-Deckel, erneutes Senden durch den Netzanschluss-Wächter).
+  //   eosGridCharge  EOS-Netzladen: am Tor dieselbe Freigabe wie beim Planen
+  //   storedPlan     Regel aus der Ablage: am Tor nur, solange ihr Plan noch gilt (plan-age.js)
+  // Fällt die Freigabe weg oder läuft der Plan ab, während der Sollwert steht, nimmt DVhub ihn zurück
+  // (endInvalidPlanSetpoint).
+  async function applyControlTarget(target, value, source, origin = {}) {
     const seqAtStart = target === 'gridSetpointW' ? sungrowEms.acceptSeq() : null;
     // Registry-Aktuator (Rahmen 06.12.2026): dieselbe Regel wie beim Sungrow-EMS — lehnt ein Tor den Sollwert ab,
     // gilt auch der im Aktuator gemerkte nicht mehr; er gibt frei (zurück in den Eigenverbrauch des Herstellers),
     // außer ein neuerer Sollwert kam inzwischen an.
     const actName = registryEmulate(getCfg()?.controlWrite?.[target]);
     const actSeqAtStart = actName ? batteryActuators.acceptSeq(actName) : null;
-    const res = await applyControlTargetCore(target, value, source);
+    const res = await applyControlTargetCore(target, value, source, origin);
     if (target === 'gridSetpointW' && res?.ok === false && res.emsFailure !== true && sungrowEmsConf(getCfg())) {
       const r = await sungrowEms.revoke(res.error || 'rejected', { unlessAcceptedAfter: seqAtStart });
       if (r?.revoked) delete state.schedule.lastWrite.gridSetpointW;
+    } else if (target === 'gridSetpointW' && (res?.error === 'grid_charge_not_allowed' || res?.error === 'eos_plan_expired')) {
+      await endInvalidPlanSetpoint();
     }
     if (actName && res?.ok === false && res.emsFailure !== true && registryEmulate(getCfg()?.controlWrite?.[target]) === actName) {
       const r = await batteryActuators.revoke(actName, res.error || 'rejected', { unlessAcceptedAfter: actSeqAtStart });
@@ -1749,8 +1786,121 @@ export function createScheduleEvaluator(ctx) {
     return res;
   }
 
-  async function applyControlTargetCore(target, value, source) {
+  function planOrigin(rule) {
+    return {
+      ...(isEosGridChargeRule(rule) ? { eosGridCharge: true } : {}),
+      ...(rule?._stored ? { storedPlan: { planAt: rule.planAt, _stored: rule._stored } } : {}),
+    };
+  }
+
+  // Der stehende Netz-Sollwert kommt aus dem Plan und darf nicht mehr gelten (Netzladen nicht mehr freigegeben, oder
+  // der Plan einer wiederhergestellten Regel ist abgelaufen — Codex d6bc28a6 P1), und niemand schreibt einen neuen
+  // (Standard-Sollwert leer, oder das Tor hat gerade abgelehnt): DVhub nimmt den EIGENEN Sollwert zurück, sonst
+  // bliebe er auf einem dauerhaften Ziel (2700, MQTT, Abholung per HTTP) stehen. Nur dieser eine Wert, sonst wird nichts
+  // zurückgesetzt (H-8: nie Min-SoC oder Ladestrom); läuft durch dieselben Tore.
+  //   Wie         Netz-Sollwert 0 W („Null am Zähler“, MQTT-SCHEMA.md). Sungrow kennt keinen Netz-Sollwert und nimmt
+  //               seinen eigenen Rückweg: der Aktuator vergisst den gemerkten (revoke, wie nach einer Ablehnung).
+  //   Nur Eigenes planSetpointOwned(): von diesem Plan selbst geschrieben und am Gerät nicht inzwischen geändert.
+  //   Vorrang     Not-Halt: kein Write. Ist gerade ein anderer Netz-Sollwert unterwegs (z. B. eine Vorgabe von Hand),
+  //               beschreibt `active` noch den alten Wert — die 0 W käme NACH dem neuen an, also nichts schreiben
+  //               (Codex cda7061f P2). Kommt eine Vorgabe während der Rücknahme, wird sie danach immer geschrieben,
+  //               auch wenn sie dem alten Wert gleicht (planReturnInFlight, kein „unverändert“).
+  //   Fehler      Höchstens ein Versuch je Takt, nach PLAN_RETURN_FAST_TRIES Fehlern nur noch jede Minute. Aufgegeben
+  //               wird nie. Gelungen → kein zweites Mal, außer die Schreibprüfung findet noch den alten Wert.
+  const PLAN_RETURN_FAST_TRIES = 3;
+  const PLAN_RETURN_RETRY_MS = 60_000;
+  let gridSetpointInFlight = 0;
+  let planReturnInFlight = false;
+  const planReturnFails = new WeakMap(); // stehender Plan-Sollwert (active) → { fails, mono }
+  const planReturnOf = new WeakMap();    // lastWrite der Rücknahme → { held, lastWrite } davor (Schreibprüfung)
+
+  function notePlanReturnFailed(held) {
+    planReturnFails.set(held, { fails: (planReturnFails.get(held)?.fails || 0) + 1, mono: monoNow() });
+  }
+
+  /**
+   * Gehört der stehende Netz-Sollwert noch diesem Plan? Ja, wenn DVhub ihn selbst mit dieser Herkunft geschrieben hat
+   * (lastWrite) und keine neuere Rücklesung desselben Registers etwas anderes zeigt. Ohne lastWrite (nach dem
+   * Fortsetzen aus dem Not-Halt) nur, wenn eine frische Rücklesung genau diesen Wert zeigt. Rücklesung nur bei Modbus
+   * und wenn Lese- und Schreibregister gleich sind — bei MQTT kommt sie von außen und kann alt sein.
+   * @returns {'own'|'foreign'|'unknown'}
+   */
+  function planSetpointOwned(held, cfg) {
+    const v = state.victron || {};
+    const lw = state.schedule.lastWrite?.gridSetpointW;
+    const wrote = lw != null && Number(lw.value) === Number(held.value)
+      && (lw.eosGridCharge === true) === (held.eosGridCharge === true)
+      && (lw.storedPlan?.planAt ?? null) === (held.storedPlan?.planAt ?? null);
+    const readable = transport?.type !== 'mqtt' && !sungrowEmsConf(cfg) && v.gridSetpointW != null
+      && Number.isFinite(Number(v.gridSetpointW)) && !v.errors?.gridSetpointW
+      && Number(cfg.points?.gridSetpointW?.address) === Number(cfg.controlWrite?.gridSetpointW?.address)
+      && !victronFieldStale(state, 'gridSetpointW', Number(cfg.victron?.telemetryMaxAgeMs ?? 90000));
+    const same = readable && Math.abs(Number(v.gridSetpointW) - Number(held.value)) <= 1;
+    if (lw != null && !wrote) return 'foreign';
+    if (!wrote) return same ? 'own' : 'unknown';
+    const newer = readable && stampAfter(
+      { wall: v.fieldUpdatedAt?.gridSetpointW, mono: monoStampOf(v.fieldUpdatedAt, 'gridSetpointW') },
+      { wall: lw.at, mono: monoStampOf(lw, 'at') });
+    return newer && !same ? 'foreign' : 'own';
+  }
+
+  async function endInvalidPlanSetpoint() {
     const cfg = getCfg();
+    const held = state.schedule.active?.gridSetpointW;
+    if (!held || gridSetpointInFlight > 0 || planReturnInFlight || state.ctrl.discretionaryWritesPaused) return;
+    const reason = held.eosGridCharge === true && !isGridChargeLicensed(cfg) ? 'eos_grid_charge_revoked'
+      : held.storedPlan && planRuleAgeState(held.storedPlan, eosPlanKeepMs(cfg)) !== 'ok' ? 'eos_plan_expired' : null;
+    if (!reason) return;
+    const failed = planReturnFails.get(held);
+    if (failed && failed.fails >= PLAN_RETURN_FAST_TRIES && monoNow() - failed.mono < PLAN_RETURN_RETRY_MS) return;
+    const owned = planSetpointOwned(held, cfg);
+    if (owned === 'unknown') return;
+    if (owned === 'foreign') {
+      // Steht nachweislich ein anderer Wert im Gerät, gilt auch der Schreib-Merker nicht mehr: sonst bliebe derselbe,
+      // später wieder erlaubte Wert als „unverändert“ ungeschrieben (Codex 87106ed3 P2). Ein neuerer eigener Write bleibt.
+      const lw = state.schedule.lastWrite?.gridSetpointW;
+      if (lw && Number(lw.value) === Number(held.value)) delete state.schedule.lastWrite.gridSetpointW;
+      delete held.eosGridCharge;
+      delete held.storedPlan;
+      pushLog('eos_setpoint_superseded', { reason, value: held.value, readback: state.victron?.gridSetpointW ?? null });
+      return;
+    }
+    planReturnInFlight = true;
+    try {
+      if (sungrowEmsConf(cfg)) {
+        const r = await sungrowEms.revoke(reason, { unlessAcceptedAfter: sungrowEms.acceptSeq() });
+        // Ab hier führt der Aktuator die Rückgabe selbst zu Ende (sein Takt wiederholt einen gescheiterten Write).
+        if (!r?.revoked && !r?.idle) return;
+        if (state.schedule.active?.gridSetpointW === held) delete state.schedule.lastWrite.gridSetpointW;
+        delete held.eosGridCharge;
+        delete held.storedPlan;
+      } else {
+        const lastWrite = state.schedule.lastWrite?.gridSetpointW;
+        const res = await applyControlTargetCore('gridSetpointW', 0, reason);
+        if (!res?.ok) { if (!res?.blocked) notePlanReturnFailed(held); return; }
+        const now0 = state.schedule.lastWrite?.gridSetpointW;
+        if (now0 && now0.source === reason) planReturnOf.set(now0, { held, lastWrite });
+      }
+    } finally {
+      planReturnInFlight = false;
+    }
+    pushLog('eos_setpoint_ended', {
+      reason,
+      text: reason === 'eos_grid_charge_revoked'
+        ? 'Netzladen ist nicht mehr freigegeben — laufendes EOS-Netzladen beendet.'
+        : 'Der Plan hinter der wiederhergestellten Regel ist abgelaufen — ihr Netz-Sollwert ist beendet.'
+    });
+  }
+
+  // Codex cda7061f P2: Merkmale des zuletzt an den Sungrow-Aktuator gegebenen Sollwerts (EOS-Netzladen, nur Hauslast).
+  // Wechseln sie bei gleichem Wert (EOS 5 kW → von Hand 5 kW), darf der Write nicht als „unverändert“ entfallen: Der
+  // Aktuator prüft sonst bis zum nächsten Keepalive die Freigabe der falschen Quelle.
+  let lastEmsFlags = null;
+
+  async function applyControlTargetCore(target, value, source, { eosGridCharge = false, storedPlan = null } = {}) {
+    const cfg = getCfg();
+    // EOS-Netzladen: aus einer Plan-Regel oder direkt über POST /api/integration/eos/apply.
+    const eosCharge = target === 'gridSetpointW' && (eosGridCharge === true || source === 'eos_optimization');
     // Punkt 1 (Netzlade-Tor): ein positiver Sollwert, der nur die Hauslast aus dem Netz deckt (nicht den Akku
     // lädt), ist bei allowGridCharge=false erlaubt — der Aktuator muss aber „nicht aus dem Netz laden" (noGridCharge)
     // sicher umsetzen. Das Tor setzt die Flagge, der Sungrow-EMS-Write unten gibt sie weiter.
@@ -1836,6 +1986,11 @@ export function createScheduleEvaluator(ctx) {
     const ctlPaused = state.ctrl.discretionaryWritesPaused === true;
     const ctlRun = admitInverterRun('eval', ctlPaused ? String(source || 'control_target') : null);
     // === end T-0099 NOT-HALT gate =============================================
+    // Sollwert einer Regel aus der Ablage: nur, solange ihr Plan gilt — auch beim erneuten Senden eines gemerkten.
+    if (storedPlan && planRuleAgeState(storedPlan, eosPlanKeepMs(cfg)) !== 'ok') {
+      pushLog('control_write_rejected', { target, value, source, reason: 'eos_plan_expired' });
+      return { ok: false, error: 'eos_plan_expired' };
+    }
 
     // === T-0080 write-layer bounds (defense-in-depth at the chokepoint) =======
     // The /api/control/write route bounds values, but EOS/EMHASS (routes-api.js
@@ -1987,7 +2142,8 @@ export function createScheduleEvaluator(ctx) {
 
     // === EEG/§14a legal gate — applies to ALL callers (schedule rules, manual control,
     // dc-export, eos/emhass optimizer, negative-price triggers). Source of truth:
-    // cfg.optimizer.allowGridCharge / allowGridDischarge.
+    // cfg.optimizer.allowGridCharge / allowGridDischarge; EOS-Netzladen zusätzlich die MiSpeL-Freigabe wie beim
+    // Planen (mayExecuteGridCharge → isGridChargeLicensed).
     // User memory: these flags are legally relevant — never auto-flip, never flip for demos.
     // Runs BEFORE the prev-value short-circuit so a flag flip between identical writes
     // cannot produce a silently-skipped illegal write.
@@ -2011,13 +2167,13 @@ export function createScheduleEvaluator(ctx) {
     // (:306) ist getrennt und unverändert. Schwelle -1000 = checkpoint:human-verify.
     if (target === 'gridSetpointW') {
       const numericValue = Number(value);
-      const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
+      const gridChargeOk = mayExecuteGridCharge(cfg, { eos: eosCharge });
       const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
       // Ausnahme 'eos_grid_hold': Netzbezug fuer die LAST, nicht fuer den Akku.
       // Der Wert wird jeden Takt als Live-Last − Live-PV − Puffer gerechnet und
       // liegt damit immer unter der Netto-Last — der Akku laedt dabei nie aus
       // dem Netz, das Netzlade-Verbot (EEG/MiSpeL) bleibt gewahrt.
-      if (numericValue > 0 && !allowGridCharge && source !== 'eos_grid_hold') {
+      if (numericValue > 0 && !gridChargeOk && source !== 'eos_grid_hold') {
         // Punkt 1: Netzbezug bis zur Hauslast ist KEIN Netzladen. Statt pauschal abzulehnen, den positiven
         // Sollwert auf die Live-Netto-Last (Last − PV − Puffer) deckeln und dem Aktuator noGridCharge=true
         // mitgeben — so deckt der Bezug nur die Last, der Akku lädt nie aus dem Netz. NUR für Aktuatoren, die das
@@ -2149,7 +2305,10 @@ export function createScheduleEvaluator(ctx) {
       } else {
         const requested = Number(requestedBeforeImportLimits);
         if (Number.isFinite(requested) && requested > 0) {
-          gcState.request = { requestedW: Math.round(requested), source, at: Date.now() };
+          gcState.request = {
+            requestedW: Math.round(requested), source, at: Date.now(),
+            ...(eosCharge ? { eosGridCharge: true } : {}), ...(storedPlan ? { storedPlan } : {})
+          };
         }
         const res = capPositiveSetpoint(value, ceilingW);
         if (res.clamped) {
@@ -2310,9 +2469,20 @@ export function createScheduleEvaluator(ctx) {
     }
     // === end T-0107 volatile-setpoint guard =================================
 
+    const originMark = { ...(eosCharge && Number(value) > 0 ? { eosGridCharge: true } : {}), ...(storedPlan ? { storedPlan } : {}) };
     const prev = state.schedule.lastWrite[target];
+    const emsFlags = conf.emulate != null ? `${eosCharge && Number(value) > 0}|${noGridChargeForActuator}` : null;
     let isKeepalive = false;
-    if (prev != null && Number(prev.value) === Number(value)) {
+    // Gleicher Wert, andere Herkunft aus dem Plan (z. B. von Hand 12 kW → EOS 12 kW): einmal schreiben. Nur ein Wert,
+    // den der Plan selbst geschrieben hat, darf mit ihm enden (planSetpointOwned). Ebenso, solange eine Rücknahme
+    // unterwegs ist: „unverändert“ meinte dann noch den Wert davor, und die 0 W käme danach an.
+    const originChanged = target === 'gridSetpointW' && prev != null && (planReturnInFlight && source !== 'eos_grid_charge_revoked' && source !== 'eos_plan_expired'
+      || (prev.eosGridCharge === true) !== (originMark.eosGridCharge === true)
+      || (prev.storedPlan?.planAt ?? null) !== (originMark.storedPlan?.planAt ?? null));
+    if (prev != null && Number(prev.value) === Number(value)
+        && (originChanged || (emsFlags !== null && lastEmsFlags !== null && lastEmsFlags !== emsFlags))) {
+      isKeepalive = true; // gleicher Wert, andere Merkmale: auffrischen
+    } else if (prev != null && Number(prev.value) === Number(value)) {
       // A26: Keepalive-Abstand monoton (Marke des Schreibpfads, A24); ohne Marke (Neustart) Wanduhr wie bisher.
       const sinceLastWriteMs = Math.round(monoStampAge(prev, 'at') ?? (Date.now() - (Number(prev.at) || 0)));
       // Registry-Aktuator ohne Keepalive (Codex f375e314 P2): nie festhalten — der Aktuator braucht die Auffrischung
@@ -2322,7 +2492,7 @@ export function createScheduleEvaluator(ctx) {
         // Unchanged and no keepalive due → HOLD (skip the hardware write).
         state.schedule.active[target] = {
           value, source, at: Date.now(), skipped: true,
-          reason: 'unchanged', heldSinceMs: sinceLastWriteMs
+          reason: 'unchanged', heldSinceMs: sinceLastWriteMs, ...originMark
         };
         stampMono(state.schedule.active[target], 'at');
         // Transparency (T-0002): surface a held write once per (target,value)
@@ -2352,6 +2522,7 @@ export function createScheduleEvaluator(ctx) {
     let emsReleasePending = false;
     let emsDeferred = false;
     const writeSentMono = monoNow(); // A24: Absendezeit monoton (Rücklese-Prüfung MQTT, readPointSince)
+    if (target === 'gridSetpointW') gridSetpointInFlight += 1;
     try {
       let encoded, words, fc;
       if (conf.emulate != null) {
@@ -2367,7 +2538,7 @@ export function createScheduleEvaluator(ctx) {
           ? await batteryActuators.applySetpoint(actName, target, value, source, {
             noGridCharge: noGridChargeForActuator || source === 'eos_grid_hold', releaseForFloor: releaseForFloorForActuator,
           })
-          : await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator });
+          : await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator, eosGridCharge: eosCharge });
         if (!r?.ok) {
           emsFailure = r?.blocked !== true;
           // Reiner Kontroll-Lesefehler (nichts geschrieben): der Aktuator hat schon sungrow_ems_read_error
@@ -2383,6 +2554,7 @@ export function createScheduleEvaluator(ctx) {
           emsDeferred = r?.deferred === true;
           throw new Error(r?.error || (actName ? `${actName}_failed` : 'sungrow_ems_failed'));
         }
+        lastEmsFlags = emsFlags;
         encoded = { raw: value, scaled: value, writeType: actName || 'sungrow-ems', wordOrder: 'n/a' };
         words = [value];
         fc = 0;
@@ -2421,13 +2593,14 @@ export function createScheduleEvaluator(ctx) {
         fc,
         address: conf.address,
         at: Date.now(),
-        keepalive: isKeepalive
+        keepalive: isKeepalive,
+        ...originMark
       };
       // A24: `at` (Wanduhr) bekommt die monotone Zeit nach dem Write — Reihenfolge „Messwert nach dem Schreiben“
       // (Übergabe am Entlade-Boden, Entlade-Wächter); die Absendezeit nur für die eigene Rücklese-Prüfung.
       stampMono(state.schedule.lastWrite[target], 'at');
       lastWriteSentMono.set(state.schedule.lastWrite[target], writeSentMono);
-      state.schedule.active[target] = { value, source, at: Date.now(), keepalive: isKeepalive };
+      state.schedule.active[target] = { value, source, at: Date.now(), keepalive: isKeepalive, ...originMark };
       stampMono(state.schedule.active[target], 'at');
       // T-VERIFY: Read-after-Write-Verifikation planen (non-blocking, Flag-gated,
       // keine Keepalives — die re-asserten ohnehin denselben Wert zyklisch).
@@ -2491,6 +2664,8 @@ export function createScheduleEvaluator(ctx) {
         }));
       }
       return { ok: false, error: e.message, ...(emsFailure ? { emsFailure: true } : {}), ...(emsReadError ? { readError: true } : {}) };
+    } finally {
+      if (target === 'gridSetpointW') gridSetpointInFlight -= 1;
     }
   }
 
@@ -2723,30 +2898,43 @@ export function createScheduleEvaluator(ctx) {
 
     // Purge optimizer rules that violate current config.
     // - optimizer disabled: remove ALL optimizer rules
-    // - optimizer enabled but allowGridCharge=false: remove positive gridSetpointW rules (Netzladen)
+    // - optimizer enabled, Netzladen nicht freigegeben: remove positive gridSetpointW rules. EOS braucht dieselbe
+    //   Freigabe wie beim Planen (isGridChargeLicensed: Schalter UND MiSpeL-Option, Netzspeicher oder bewusst ohne),
+    //   der eingebaute Planer wie bisher allowGridCharge. Damit endet auch ein laufendes Netzladen im nächsten Takt.
     // - optimizer enabled but allowGridDischarge=false: remove negative gridSetpointW rules (Netzentladung)
     const optimizerEnabled = cfg.optimizer?.enabled ?? false;
     const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
     const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
     {
       const before = state.schedule.rules.length;
+      let chargeRemoved = false;
+      let expiredRemoved = 0;
       state.schedule.rules = state.schedule.rules.filter(r => {
         if (r.source !== 'forecast_optimizer') return true; // keep non-optimizer rules
         if (!optimizerEnabled) return false; // optimizer off → purge all
+        // Wiederhergestellte EOS-Regel, deren Plan abgelaufen ist. Eine ruhende (Uhr steht noch vor planAt) bleibt.
+        const age = planRuleAgeState(r, eosPlanKeepMs(cfg), now);
+        if (age === 'expired' || age === 'unknown') { expiredRemoved += 1; return false; }
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow nicht pauschal entfernen — sie laufen durchs
           // Netzlade-Tor und werden auf die Hauslast gedeckelt. Nur Victron entfernt weiter.
-          if (val > 0 && !allowGridCharge && !isEosGridHoldRule(r) && !sungrowEmsConf(cfg)) return false;   // Netzladen verboten
+          if (!planRuleGridChargeOk(r, cfg)) { chargeRemoved = true; return false; }   // Netzladen nicht freigegeben
           if (val < 0 && !allowGridDischarge) return false; // Netzentladung verboten
         }
         return true;
       });
-      const removed = before - state.schedule.rules.length;
+      const removed = before - state.schedule.rules.length - expiredRemoved;
+      if (expiredRemoved > 0) {
+        pushLog('optimizer_rules_expired', { removed: expiredRemoved, keepHours: eosPlanKeepMs(cfg) / 3_600_000 });
+        persistConfig();
+      }
       if (removed > 0) {
         const reason = !optimizerEnabled ? 'optimizer_disabled'
           : !allowGridCharge && !allowGridDischarge ? 'grid_charge_and_discharge_blocked'
-          : !allowGridCharge ? 'grid_charge_blocked' : 'grid_discharge_blocked';
+          : !allowGridCharge ? 'grid_charge_blocked'
+          // Schalter an, aber die MiSpeL-Freigabe für EOS-Netzladen fehlt (isGridChargeLicensed).
+          : chargeRemoved ? 'grid_charge_not_released' : 'grid_discharge_blocked';
         pushLog('optimizer_rules_purged', { removed, reason });
         persistConfig();
       }
@@ -2805,6 +2993,8 @@ export function createScheduleEvaluator(ctx) {
     // nicht zur Aktivierung. Ohne aktive Schedule-Regel bleibt dcExportMode AUS.
     const dcScheduleRule = state.schedule.rules.find(r => dcExportRuleActive(r, nowMin, now, cfg));
     let dcExportActive = dcScheduleRule != null && Number(dcScheduleRule.value) === 1;
+    // „100 % Einspeisung“ führt den Netz-Sollwert nur mit PV und ohne Preis-Pause (Codex-Vorabprüfung 29.11., P1).
+    let dcExportDrives = false;
     // SOC-Sicherung: Wenn Akku unter Ziel-SOC UND weniger als X Stunden bis Abend-Peak,
     // DC-Export deaktivieren damit der Akku noch laden kann.
     const dcTargetSoc = Number(cfg.dcExportMode?.targetSocPct ?? 90);
@@ -2920,6 +3110,7 @@ export function createScheduleEvaluator(ctx) {
           : 0;
         const reserveW = liveLoadW + bufferW + chargeReserveW + battEffSurchargeW;
         if (pvW > 50) {
+          dcExportDrives = true;
           // Negativer Setpoint = Einspeisung. Export = PV − Hausverbrauch − Puffer,
           // nie negativ (kein erzwungener Import / Akku-Entladen wenn PV < Last).
           const exportW = Math.round(-Math.max(0, pvW - reserveW));
@@ -2933,7 +3124,7 @@ export function createScheduleEvaluator(ctx) {
           const timeSinceLastWrite = now - (state.ctrl._dcExportLastWriteAt || 0);
           const noHeldWrite = state.schedule.lastWrite?.gridSetpointW?.value == null;
           if (prevVal == null || noHeldWrite || Math.abs(exportW - prevVal) > 50 || timeSinceLastWrite > 60000) {
-            await applyControlTarget('gridSetpointW', exportW, 'dc_export_mode');
+            await applyControlTarget('gridSetpointW', exportW, 'dc_export_mode', planOrigin(dcScheduleRule));
             state.ctrl._dcExportLastWriteAt = now;
             if (!state.ctrl._dcExportLogged) {
               pushLog('dc_export_mode_active', { pvW, exportW, bufferW, liveLoadW, chargeReserveW, battEffSurchargeW, subtractLoad, currentPrice });
@@ -2950,7 +3141,7 @@ export function createScheduleEvaluator(ctx) {
               ?? cfg.schedule?.controlKeepaliveMs ?? 0);
             const held = state.schedule.lastWrite?.gridSetpointW?.value;
             if (kaMs > 0 && held != null && Number.isFinite(Number(held))) {
-              await applyControlTarget('gridSetpointW', Number(held), 'dc_export_mode');
+              await applyControlTarget('gridSetpointW', Number(held), 'dc_export_mode', planOrigin(dcScheduleRule));
             }
           }
         } else {
@@ -2996,8 +3187,15 @@ export function createScheduleEvaluator(ctx) {
       // älteren Sollwert halten, der Bedarf ist also unbekannt (nicht 0).
       if (target === 'gridSetpointW' && eff.value == null) {
         state.ctrl.p14aBatteryWantW = null;
+        // „100 % Einspeisung“ hält die Rücknahme nur auf, wenn ihr eigener Sollwert wirklich steht — nicht, wenn sie
+        // nichts schreibt oder ihr Write gescheitert ist.
+        const dcHolds = dcExportDrives && state.schedule.active?.gridSetpointW?.source === 'dc_export_mode';
+        if (!dcHolds) await endInvalidPlanSetpoint();
       }
       if (eff.value == null) continue;
+      // Vor jeder Umrechnung: Herkunft aus dem Plan. Damit prüft das Tor Freigabe und Planalter auch dann, wenn der
+      // §14a-Deckel unten den Wert unter eigener Quelle schreibt.
+      const origin = target === 'gridSetpointW' ? planOrigin(eff.rule) : {};
 
       // === T-0121/T-0122 EOS closed-loop export: live-PV recompute ============
       // For an EOS rule, re-derive the setpoint from MEASURED PV every cycle. Two
@@ -3132,7 +3330,7 @@ export function createScheduleEvaluator(ctx) {
         const hold = Math.min(0, Number(cfg.schedule?.defaultGridSetpointW ?? 0));
         const capW = Math.max(hold, Number(state.ctrl.p14aBatteryGridW) || 0);
         if (Number(eff.value) > capW) {
-          await applyControlTarget('gridSetpointW', capW, 'paragraph14a_limit');
+          await applyControlTarget('gridSetpointW', capW, 'paragraph14a_limit', origin);
           if (!state.ctrl._p14aHoldLogged) {
             pushLog('paragraph14a_grid_charge_capped', {
               limitW: state.p14a.limitW, source: state.p14a.source, suppressed: Number(eff.value), capW,
@@ -3242,7 +3440,7 @@ export function createScheduleEvaluator(ctx) {
         continue;
       }
 
-      const writeRes = await applyControlTarget(target, eff.value, eff.source);
+      const writeRes = await applyControlTarget(target, eff.value, eff.source, origin);
       if (target === 'gridSetpointW' && eosGridHoldThisTick && eff.source === 'eos_grid_hold' && writeRes?.ok !== false) {
         eosGridHoldConfirmed = eosGridHoldThisTick;
       }

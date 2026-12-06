@@ -5,10 +5,14 @@
 // Dort gehen beim Speichern Felder wie optimizer/closedLoopHold verloren, und
 // jedes Speichern legt eine Config-Sicherung an (2026-10-14). Im Betrieb leben
 // sie nur im Speicher; diese Datei hält sie vollständig (inkl. von Hand
-// abgeschalteter Slots) über einen Neustart, bis der nächste Lauf neu plant.
+// abgeschalteter Slots) über einen Neustart, bis der nächste Lauf neu plant —
+// EOS-Regeln aber nie länger als ihren Plan (optimizer.eosPlanKeepHours, siehe
+// plan-age.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildScheduleRules } from './schedule-builder.js';
+import { eosPlanKeepMs, storedPlanMark, storedPlanState } from './plan-age.js';
 
 export const OPTIMIZER_RULES_FILE = 'optimizer-rules.json';
 export const OPTIMIZER_RULE_SOURCE = 'forecast_optimizer';
@@ -26,16 +30,61 @@ function stripRuntime(rule) {
   return out;
 }
 
-/** Abgelegte Plan-Regeln lesen; abgelaufene Slots fallen weg. Fehlt/kaputt → []. */
-export function readOptimizerRules(file, nowMs = Date.now()) {
+// Inhalt einer Plan-Regel ohne das, was nicht aus dem Slot kommt (Nummer, von Hand abgeschaltet, Ortszeit).
+const NOT_FROM_SLOT = new Set(['id', 'enabled', 'start', 'end', 'planAt']);
+const slotContentKey = (rule) => JSON.stringify(
+  Object.entries(JSON.parse(JSON.stringify(rule))).filter(([k]) => !NOT_FROM_SLOT.has(k) && !k.startsWith('_')).sort(([a], [b]) => (a < b ? -1 : 1))
+);
+
+/**
+ * Wann war der Plan dieser Regel nachweisbar zuletzt gültig? Neue Dateien tragen planAt. Dateien von vor dem
+ * 29.11.2026 nicht, und ihre Speicherzeit beweist nichts (plan-age.js). Dort zählt der gemerkte EOS-Plan
+ * (eos-last-plan.json): Steht genau diese Regel darin, galt sie zu dessen Zeitpunkt — damit läuft der Plan auch nach
+ * dem Update-Neustart sofort weiter. Steht sie nicht darin, ist ihr Alter unbekannt (null).
+ */
+function createPlanAtLookup(lastPlan) {
+  let keys = null;
+  return (rule) => {
+    if (rule.planAt !== undefined) return Number.isFinite(rule.planAt) ? rule.planAt : null;
+    if (!Number.isFinite(lastPlan?.at) || !Array.isArray(lastPlan.gridSetpoints)) return null;
+    keys ??= new Set(buildScheduleRules({
+      slots: lastPlan.gridSetpoints, source: OPTIMIZER_RULE_SOURCE, optimizer: 'eos', getCfg: () => ({ schedule: {} }),
+    }).map(slotContentKey));
+    return keys.has(slotContentKey(rule)) ? lastPlan.at : null;
+  };
+}
+
+/**
+ * Abgelegte Plan-Regeln lesen; abgelaufene Slots fallen weg. Fehlt/kaputt → [].
+ * EOS-Regeln gelten höchstens so lange wie ihr Plan (plan-age.js): zu alte und solche ohne nachweisbares Alter fallen
+ * weg (onDrop), die übrigen bekommen _stored für die Prüfung je Takt. Regeln des eingebauten Planers
+ * (optimizer 'internal') bleiben unverändert; ohne Angabe des Planers zählt eine Regel als EOS.
+ *
+ * @param {string|null} file
+ * @param {number} [nowMs]
+ * @param {{ keepMs?: number, lastPlan?: {at:number, gridSetpoints:Array}|null, monoMs?: number,
+ *   onDrop?: (dropped: {expired:number, unknown:number}) => void }} [opts]
+ */
+export function readOptimizerRules(file, nowMs = Date.now(), { keepMs = eosPlanKeepMs(), lastPlan = null, monoMs, onDrop = () => {} } = {}) {
   if (!file) return [];
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const rules = Array.isArray(data?.rules) ? data.rules : [];
-    return rules
+    const planAtOf = createPlanAtLookup(lastPlan);
+    const dropped = { expired: 0, unknown: 0 };
+    const rules = (Array.isArray(data?.rules) ? data.rules : [])
       .filter(isOptimizerRule)
       .filter((r) => !(Number.isFinite(Number(r.slotEndTs)) && Number(r.slotEndTs) <= nowMs))
-      .map(stripRuntime);
+      .map(stripRuntime)
+      .flatMap((r) => {
+        if (r.optimizer === 'internal') return [r];
+        const planAt = planAtOf(r);
+        const mark = storedPlanMark(planAt, nowMs, monoMs);
+        const age = storedPlanState(planAt, mark, keepMs, nowMs, mark.mono);
+        if (age === 'expired' || age === 'unknown') { dropped[age] += 1; return []; }
+        return [{ ...r, planAt, _stored: mark }];
+      });
+    if (dropped.expired || dropped.unknown) onDrop(dropped);
+    return rules;
   } catch {
     return [];
   }

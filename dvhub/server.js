@@ -232,7 +232,7 @@ import { createLegacyGate } from './services/gate/legacy.js';
 import { createEosForecastBridge } from './services/optimizer/eos-forecast-bridge.js';
 import { createPriceOutlookService } from './services/optimizer/price-outlook.js';
 import { createEosRemoteFacade, eosRemoteActive, readEosPin, readEosBuildInfo, EOS_REMOTE_FACADE_PORT } from './services/optimizer/eos-remote.js';
-import { createOptimizerService } from './services/optimizer/index.js';
+import { createOptimizerService, eosPlanKeepMs, lastEosPlanPath, readLastEosPlan } from './services/optimizer/index.js';
 import { createOptimizerRuleStore, optimizerRulesPath, readOptimizerRules, createScheduleRuleStore, scheduleRulesPath, readScheduleRules } from './services/optimizer/rule-store.js';
 import { createFamilyService } from './services/family/index.js';
 import { createMqttHub } from './services/mqtt/index.js';
@@ -748,8 +748,14 @@ function persistOptimizerRules() {
 }
 // Neustart: die zuletzt gültigen Plan-Regeln gleich wieder einsetzen
 // (abgelaufene Slots fallen weg) — der nächste Optimizer-Lauf ersetzt sie.
+// EOS-Regeln höchstens so lange wie der Plan selbst (plan-age.js); bei Dateien
+// ohne planAt belegt der gemerkte EOS-Plan ihr Alter.
 {
-  const restored = readOptimizerRules(optimizerRuleStore.file);
+  const restored = readOptimizerRules(optimizerRuleStore.file, Date.now(), {
+    keepMs: eosPlanKeepMs(cfg),
+    lastPlan: readLastEosPlan(lastEosPlanPath(DATA_DIR || __dirname)),
+    onDrop: ({ expired, unknown }) => console.log(`Plan-Regeln verworfen: ${expired} zu alt, ${unknown} ohne nachweisbares Alter`),
+  });
   if (restored.length) {
     state.schedule.rules = mergeLoadedScheduleRules(restored, state.schedule.rules);
     console.log(`Plan-Regeln wiederhergestellt: ${restored.length}`);
