@@ -94,7 +94,7 @@ test('Start ohne Sicherung, erster Eval sperrt: Sperre läuft normal', async () 
   const addr = prof.cfg.controlWrite.workMode.address;
   const { ev, writes } = boot(prof, { [addr]: 1 });
   await ev.applyDvVictronControl(false);
-  assert.deepEqual(writes, [[addr, 2]]);
+  assert.deepEqual(writes, [[addr, [2]]]); // Deye: FC 16 (V105 öffnet nur 03H/10H)
   assert.deepEqual(readSaved(prof.savedPath), { workMode: 1 });
 });
 
@@ -121,7 +121,7 @@ test('Deye-Start mit persistierter eigener Sperre: Work-Mode 1 zurück', async (
   fs.writeFileSync(prof.savedPath, JSON.stringify({ workMode: 1 }));
   const { ev, writes } = boot(prof, { [addr]: 2 });
   await ev.applyDvVictronControl(true);
-  assert.deepEqual(writes, [[addr, 1]]);
+  assert.deepEqual(writes, [[addr, [1]]]);
   assert.deepEqual(readSaved(prof.savedPath), {});
 });
 
@@ -142,7 +142,8 @@ test('fehlgeschlagene Wiederherstellung beim Start wird im nächsten Takt wieder
   const transport = {
     type: 'modbus',
     async mbRequest() { return [2]; },
-    async mbWriteSingle({ address, value }) { if (fail) throw new Error('timeout'); writes.push([address, value]); }
+    async mbWriteSingle({ address, value }) { if (fail) throw new Error('timeout'); writes.push([address, value]); },
+    async mbWriteMultiple({ address, values }) { if (fail) throw new Error('timeout'); writes.push([address, values]); }
   };
   const state = { victron: { soc: 50 }, ctrl: {}, schedule: { rules: [], active: {}, lastWrite: {}, manualOverride: {}, config: {}, lastEvalAt: 0 } };
   const ev = createScheduleEvaluator({
@@ -153,7 +154,7 @@ test('fehlgeschlagene Wiederherstellung beim Start wird im nächsten Takt wieder
   assert.equal(state.ctrl._lastDvFeedIn, undefined, 'Fehlschlag setzt den Change-Cache nicht (T-0076)');
   fail = false;
   await ev.applyDvVictronControl(true);
-  assert.deepEqual(writes, [[addr, 1]], 'Sicherung blieb erhalten → zweiter Versuch stellt her');
+  assert.deepEqual(writes, [[addr, [1]]], 'Sicherung blieb erhalten → zweiter Versuch stellt her');
   assert.equal(state.ctrl._lastDvFeedIn, true);
 });
 

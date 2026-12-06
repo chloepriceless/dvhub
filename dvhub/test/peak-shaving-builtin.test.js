@@ -25,7 +25,7 @@ const BUILTIN_PROFILES = {
 // schreibbaren Netz-Sollwert — Peak Shaving läuft dort über den Hebel 'native' (Akku-Hilfe über den Aktuator). Die
 // eingebaute Funktion bleibt ungenutzt (sie schriebe sonst dasselbe Betriebsart-Register: GoodWe 47511, SOFAR 0x1110).
 // Die Tests der eingebauten Funktion selbst laufen als Rückfall mit cfg.controlWrite.gridSetpointW.enabled = false.
-const NATIVE_BATTERY = new Set(['deye-hp3', 'goodwe-et', 'growatt-sph', 'sofar', 'solax-g4', 'solis']);
+const NATIVE_BATTERY = new Set(['deye-hp3', 'deye-lv', 'goodwe-et', 'growatt-sph', 'sofar', 'solax-g4', 'solis']);
 
 function loadProfileConfig(manufacturer, persisted = {}) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-ps-builtin-'));

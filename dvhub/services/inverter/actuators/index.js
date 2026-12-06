@@ -4,6 +4,7 @@
 import './alphaess-smile.js';
 import './deye-hp3.js';
 import './deye-lp1.js';
+import './deye-lv.js';
 import './goodwe-et.js';
 import './growatt-sph.js';
 import './sofar.js';

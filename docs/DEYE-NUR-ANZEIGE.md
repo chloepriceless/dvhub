@@ -17,8 +17,9 @@ wirken dort. Beim LP1 gibt es keine offizielle Registerkarte mit Steuerregistern
 (siehe unten). Ohne funktionierenden CT/Zähler am
 Netzpunkt regelt der Wechselrichter die Einspeisung nicht aus. LP1-Register 244 ist nur aus Community-Quellen belegt.
 Beide Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
-Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das bestehende Profil `deye-lv` und, wenn DVhub auch
-den Akku steuern soll, den [fertigen Node-RED-Flow](DEYE-NODERED-BRIDGE.md) (Beta).
+Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das Profil `deye-lv`: Anzeige, Abregelung und seit
+06.12.2026 Akku-Steuerung über denselben Remote mode wie beim HP3 (siehe
+[Deye LP3](#deye-lp3-deye-lv-akku-steuerung-und-korrigierte-messpunkte-06122026-beta)), am Gerät ungeprüft (Beta).
 
 ## Abregelung (Beta)
 
@@ -149,13 +150,22 @@ Profil.
 
 Ergebnisse bitte an info@bikinibottom.capital.
 
-## Befund zum bestehenden Profil `deye-lv`
+## Deye LP3 (`deye-lv`): Akku-Steuerung und korrigierte Messpunkte (06.12.2026, Beta)
 
-`deye-lv.json` bleibt unverändert, weil Feldkunden es nutzen. Laut den Quellen oben sind dort zwei Dinge
-wahrscheinlich falsch. Beide müssen am Gerät bestätigt werden, bevor das Profil geändert wird:
+Das Protokoll V105 gilt für alle 3-phasigen Deye-Hybride: Gerätetyp 0x0500 = Niedervolt 3-phasig (LP3), 0x0600/0x0601 =
+Hochvolt (HP3) (V105 S. 3). Der Remote mode 1100–1109 steht dort ohne Einschränkung auf HV (S. 40–41), und 1109 ist in
+0,1 % der Nennleistung angegeben, skaliert also nicht mit LV/HV. Deshalb steuert DVhub den Akku beim LP3 genau wie beim
+HP3 (Aktuator `deye-lv` = HP3-Ablauf, nur Gerätetyp 0x0500). Ein HV-Gerät am LP3-Profil und umgekehrt bekommt keinen
+Write.
 
-- **Netz:** `meter.address` 616 liest „Out-of-grid power“ (nur externer CT/Zähler, V105). Ohne externen CT ist das
-  Netz 0 W. Richtig wäre 622 (622–624 folgen der Einstellung intern/extern; so lesen auch evcc und kellerza).
-- **Akku-Vorzeichen:** `batteryPowerW` 590 liest mit `scale 1`. 590 heißt „Battery output power“, und evcc liest das
-  Register unverändert mit seiner Konvention + = Entladen. Dann zeigt `deye-lv` Laden als Entladen. Richtig wäre
-  `scale -1`.
+Dafür musste das Profil zwei Messpunkte richtig lesen, sonst hätte der Regler in die falsche Richtung gearbeitet:
+
+- **Netz:** jetzt 622–624 statt 616–618. 616 ist laut V105 „Out-of-grid power“ (nur externer CT/Zähler) und liefert ohne
+  externen CT 0 W. 622–624 folgen der Einstellung intern/extern; so lesen auch evcc, kellerza und der WR selbst. Mit
+  externem CT ändert sich nichts.
+- **Akku-Vorzeichen:** 590 jetzt mit `scale -1`. 590 heißt „Battery output power“ (+ = Entladen, so liest es evcc);
+  DVhub zählt + = Laden. Vorher zeigte `deye-lv` Laden als Entladen.
+- **Work Mode 142** wird jetzt per FC 16 geschrieben statt FC 6 (V105 Abschn. 3: nur 03H und 10H offen), wie beim HP3.
+
+Wer die Akku-Leistung in der eigenen Konfiguration schon umgedreht hatte (`points.batteryPowerW.scale` = -1), behält
+seinen Wert. Beide Vorzeichen bleiben am Gerät zu prüfen (Feldtest oben, Punkte gelten für LP3 genauso).
