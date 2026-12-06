@@ -503,6 +503,21 @@ function eosHttpRequest(baseUrl, method, path, body) {
   });
 }
 
+const PROTECTIVE_LAST = 9;
+/**
+ * Reihenfolge nach einem EOS-Neustart: zuerst, was EOS bremst. EOS' eigene Läufe
+ * aus, Netzstrom-Sperre (kein Akku-Verkauf), Wechselrichter mit Netzlade-Sperre
+ * und Bezugsgrenze. Gelockertes und OPTIMIZATION bleiben an ihrer Stelle, damit
+ * EOS nicht vor den Geräten rechnet.
+ */
+function protectiveRank({ section, body }) {
+  if (section === 'ems/mode' && body === 'DISABLED') return 0;
+  if (section === 'feedintariff/direct_marketing_enabled' && body === false) return 1;
+  if (section === 'devices/max_inverters') return 2;
+  if (section === 'devices/inverters') return 3;
+  return PROTECTIVE_LAST;
+}
+
 /**
  * Create an EOS config-sync agent. Returns a single `sync()` function that
  * pushes battery + inverter config sections to EOS. Caller can pushLog the
@@ -528,9 +543,28 @@ export function createEosConfigSync(ctx) {
   // Was zuletzt erfolgreich an EOS ging (section → JSON), siehe sync().
   const SENT_CONFIG_TTL_MS = 30 * 60_000;
   const sentConfig = { baseUrl: null, at: 0, values: new Map() };
+  // Zählt bei jedem Leeren hoch. Ein Abgleich, der davor begonnen hat, bricht
+  // ab: Seine Werte gingen teils noch an das alte EOS, und er dürfte den Merker
+  // nicht wieder füllen.
+  let sentGeneration = 0;
+  // Nach dem Leeren gehen die Schutzwerte zuerst raus (protectiveRank), bis alle
+  // bestätigt sind.
+  let protectFirst = false;
   function invalidateSentConfig() {
     sentConfig.values.clear();
     sentConfig.at = 0;
+    sentGeneration += 1;
+    protectFirst = true;
+  }
+
+  // EOS neu gestartet: Es kennt nur noch seine gespeicherte Config. Monitor und
+  // Wache melden denselben Neustart nacheinander (gleicher Schlüssel), der
+  // Merker wird dafür nur einmal geleert, sonst ginge alles doppelt raus.
+  let lastRestartKey = null;
+  function noteEosRestart(key = null) {
+    if (key !== null && key === lastRestartKey) return;
+    lastRestartKey = key;
+    invalidateSentConfig();
   }
   // Hat EOS nachweislich KEIN E-Auto (max_electric_vehicles = 0 quittiert)?
   // Erst dann darf der Behelf die Auto-Ladeleistung wieder freigeben — sonst
@@ -910,7 +944,15 @@ export function createEosConfigSync(ctx) {
       sentConfig.at = now;
     }
     let unchanged = 0;
-    for (const t of tasks) {
+    const generation = sentGeneration;
+    const aborted = () => {
+      if (pushLog) pushLog('eos_config_sync_aborted', { reason: 'eos_restarted', applied });
+      return { ok: false, applied, unchanged, errors: { ...errors, restart: 'eos_restarted' }, skipped: 'eos_restarted' };
+    };
+    // Stabil sortiert: Alles andere behält seine Reihenfolge.
+    const ordered = protectFirst ? [...tasks].sort((a, b) => protectiveRank(a) - protectiveRank(b)) : tasks;
+    for (const t of ordered) {
+      if (sentGeneration !== generation) return aborted();
       const body = JSON.stringify(t.body);
       // Auto erst anmelden, wenn die engere Akku-Ladegrenze des Behelfs in EOS
       // steht (Codex 0190570d, P2): scheitert der Wechselrichter-PUT, bleibt
@@ -932,6 +974,9 @@ export function createEosConfigSync(ctx) {
         continue;
       }
       const res = await eosHttpRequest(baseUrl, 'PUT', `/v1/config/${t.section}`, t.body);
+      // Neustart während der Anfrage: Ob das alte oder das neue EOS sie bekam,
+      // ist offen. Nicht als gesendet merken, der neue Abgleich schickt alles.
+      if (sentGeneration !== generation) return aborted();
       if (res.ok) {
         applied.push(t.section);
         sentConfig.values.set(t.section, body);
@@ -942,6 +987,8 @@ export function createEosConfigSync(ctx) {
         sentConfig.values.delete(t.section);
       }
     }
+
+    if (!tasks.some((t) => protectiveRank(t) < PROTECTIVE_LAST && errors[t.section])) protectFirst = false;
 
     // Frisches EOS: vor diesem Sync gab es noch keinen Wechselrichter, an dem das
     // Kurvenfeld erkennbar war. Jetzt gibt es ihn — einmal neu erkennen und die
@@ -969,6 +1016,7 @@ export function createEosConfigSync(ctx) {
           gridConnectionExtra: { ...victronLimitExtra(state, Date.now(), cfg), evPlanned: evForCap, peakShavingTargetW: peakShavingEosTarget(ctx, cfg) },
         }));
         const res = await eosHttpRequest(baseUrl, 'PUT', '/v1/config/devices/inverters', body);
+        if (sentGeneration !== generation) return aborted();
         if (!res.ok) errors['devices/inverters'] = res.error;
         else sentConfig.values.set('devices/inverters', JSON.stringify(body));
       }
@@ -1076,5 +1124,5 @@ export function createEosConfigSync(ctx) {
     return { ok: res.ok, error: res.error, ev: list[0] };
   }
 
-  return { sync, persist, syncEv, invalidateSentConfig };
+  return { sync, persist, syncEv, invalidateSentConfig, noteEosRestart };
 }

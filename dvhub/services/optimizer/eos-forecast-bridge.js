@@ -2020,6 +2020,8 @@ export function createEosForecastBridge(ctx) {
    *   Polls /v1/health for the EOS pid; on a pid change (= EOS restarted) it runs
    *   a full reconcile tick immediately so providers + data recover in ~seconds
    *   instead of waiting up to intervalMs.
+   * @param {Function} [opts.onEosRestartDetected] - called synchronously BEFORE
+   *   that reconcile tick, so config-sync forgets what it sent to the old process.
    * @param {Function} [opts.onEosRestart] - called after that reconcile tick,
    *   so the optimizer can fetch the first plan of the new EOS process quickly.
    */
@@ -2084,6 +2086,12 @@ export function createEosForecastBridge(ctx) {
         const lastEosPidBefore = lastEosPid;
         if (pushLog) pushLog('eos_restart_detected', { oldPid: lastEosPid, newPid: pid, reason });
         lastEosPid = pid;
+        // VOR dem Abgleich: Er ließe sonst alles aus, was DVhub laut Merker schon
+        // gesendet hat. Bis 1.0.11 kam so nach einem Neustart kein Gerät, keine
+        // Sperre und keine Grenze an, bis zum übernächsten Abgleich.
+        if (typeof opts.onEosRestartDetected === 'function') {
+          try { opts.onEosRestartDetected({ oldPid: lastEosPidBefore, newPid: pid, key: pid }); } catch { /* caller logs */ }
+        }
         await tick(); // re-assert providers + re-push data immediately
         if (typeof opts.onEosRestart === 'function') {
           try { await opts.onEosRestart({ oldPid: lastEosPidBefore, newPid: pid }); } catch { /* caller logs */ }
