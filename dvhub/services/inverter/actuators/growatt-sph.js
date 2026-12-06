@@ -75,11 +75,12 @@ export function createGrowattSphDriver() {
   // cleanup stellt nur zurück, was noch genau so steht — in BEIDEN Listen, auch nach einem Wechsel der Betriebsart.
   const paramsOf = (cmd) => (cmd.mode === 'batFirst' ? [cmd.ratePct, cmd.stopSocPct, 1] : [cmd.ratePct, cmd.stopSocPct]);
   // wrote[mode] = Liste aller Werte, die DVhub (vielleicht) in diese Liste geschrieben hat — auch aus Versuchen, deren
-  // Bestätigung verloren ging (Gegenprüfung f7163cde P1). Alte Stores führen einen einzelnen Wert.
+  // Bestätigung verloren ging (Gegenprüfung f7163cde P1). Keine Grenze: sonst fiele der Wert heraus, der noch im Gerät
+  // steht (Gegenprüfung 7929534d). Alte Stores führen einen einzelnen Wert.
   const wroteList = (v) => (Array.isArray(v) ? (Array.isArray(v[0]) ? v : [v]) : []);
   const addWrote = (wrote, mode, params) => {
     const list = wroteList(wrote?.[mode]).filter((p) => !(p.length === params.length && p.every((x, i) => x === params[i])));
-    return { ...(wrote || {}), [mode]: [...list, params].slice(-6) };
+    return { ...(wrote || {}), [mode]: [...list, params] }; // ohne Grenze: nur ~10 Raten × wenige SoC-Werte möglich
   };
   async function writeMode(io, cmd, prev = null) {
     cmd.wrote = addWrote(prev?.wrote, cmd.mode, paramsOf(cmd));

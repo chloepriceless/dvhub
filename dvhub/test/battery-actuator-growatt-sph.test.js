@@ -456,3 +456,21 @@ test('growatt-sph: DVhub-Neustart mitten im abgebrochenen Wechsel → Schreib-Hi
     assert.deepEqual([h.get(1090), h.get(1091), h.get(1092)], CUSTOMER.batParams, 'Battery-First-Raten des Kunden zurück');
   } finally { if (again) await again.transport.destroy(); await done(); }
 });
+
+test('growatt-sph: viele Fehlversuche verdrängen den Wert nicht, der noch im Gerät steht (Gegenprüfung 7929534d)', async () => {
+  const { createGrowattSphDriver } = await import('../services/inverter/actuators/growatt-sph.js');
+  const d = createGrowattSphDriver();
+  let known = d.noteAttempt(null, { mode: 'gridFirst', ratePct: 30, stopSocPct: 10 });
+  for (let r = 40; r <= 100; r += 10) known = d.noteAttempt(known, { mode: 'gridFirst', ratePct: r, stopSocPct: 10 });
+  const writes = [];
+  const holding = new Map([[1070, 30], [1071, 10], [1090, 60], [1091, 95], [1092, 0]]);
+  for (let a = 1080; a <= 1088; a += 1) holding.set(a, 0);
+  for (let a = 1100; a <= 1108; a += 1) holding.set(a, 0);
+  for (let a = 1017; a <= 1034; a += 1) holding.set(a, 0);
+  const io = {
+    read: async (_fc, addr, n) => Array.from({ length: n }, (_, i) => holding.get(addr + i) ?? 0),
+    write: async (_p, w) => { writes.push(w); w.words.forEach((v, i) => holding.set(w.address + i, v)); },
+  };
+  await d.cleanup(io, { gridParams: CUSTOMER.gridParams, gridSlot: [0, 0, 0], batParams: CUSTOMER.batParams, batSlot: [0, 0, 0] }, { mode: 'gridFirst', ...known });
+  assert.deepEqual([holding.get(1070), holding.get(1071)], CUSTOMER.gridParams);
+});
