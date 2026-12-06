@@ -52,6 +52,7 @@ export function createBatteryActuatorHost({
   now = Date.now, monoNow = () => performance.now(),
 }) {
   const instances = new Map();   // name → { act, device, chain, releasing, points:Set, seq }
+  const attachedSinks = new Set();
   let haltDoneFor = null;        // pausedAt, für den die eine Rücknahme schon lief
 
   const halted = () => state.ctrl?.discretionaryWritesPaused === true;
@@ -60,7 +61,7 @@ export function createBatteryActuatorHost({
     return { host: v.host, port: v.port, unitId: v.unitId, timeoutMs: v.timeoutMs };
   };
 
-  function makeStore(name) {
+  function makeStore(name, boundKey) {
     const file = typeof statePathFor === 'function' ? statePathFor(name) : null;
     if (!file) {
       let mem = null;
@@ -75,10 +76,11 @@ export function createBatteryActuatorHost({
         }
         if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
         // Nur an der Verbindung, an der DVhub übernommen hat (Adresswechsel → nichts zurückschreiben).
-        if (v.endpointKey && v.endpointKey !== endpointKeyOf(getCfg()?.victron)) return null;
+        if (v.endpointKey && v.endpointKey !== boundKey) return null;
         return v;
       },
-      save: (o) => atomicWriteControlState(file, { ...o, endpointKey: endpointKeyOf(getCfg()?.victron) }),
+      // Immer mit der Verbindung der Instanz (nicht der gerade eingestellten).
+      save: (o) => atomicWriteControlState(file, { ...o, endpointKey: boundKey }),
     };
   }
 
@@ -88,8 +90,12 @@ export function createBatteryActuatorHost({
     const factory = getBatteryActuatorFactory(name);
     if (!factory) return null;
     const device = batteryActuatorGateDevice(name);
-    inst = { name, device, chain: Promise.resolve(), releasing: null, points: new Set(), seq: 0, act: null, opSeq: 0 };
-    gate.attachSink(device, modbusLegacySink(transport));
+    // Eine Instanz gehört zu genau einer Verbindung (Codex f375e314): wechselt host/port/unitId, wird sie verworfen
+    // (reconcile) und schreibt bis dahin nichts an die neue Adresse.
+    const endpointKey = endpointKeyOf(getCfg()?.victron);
+    inst = { name, device, endpointKey, chain: Promise.resolve(), releasing: null, points: new Set(), seq: 0, act: null, opSeq: 0 };
+    // Senke je Gerätename genau einmal am Tor (eine neue Instanz nach Verbindungswechsel nutzt dieselbe).
+    if (!attachedSinks.has(device)) { gate.attachSink(device, modbusLegacySink(transport)); attachedSinks.add(device); }
 
     async function submit({ point, value, source, fn, args, keepalive = false, restore = false } = {}) {
       const cfg = getCfg();
@@ -98,6 +104,11 @@ export function createBatteryActuatorHost({
       const a0 = { ...endpoint(cfg), ...((Array.isArray(args) && args[0]) || {}) };
       if (cfg?.manufacturer === 'sungrow' && SUNGROW_FORBIDDEN_WIRE.has(Number(a0.address))) {
         throw new Error(`${name}: Sungrow-Register ${a0.address} (Min-/Max-SoC) schreibt DVhub nie (H-8)`);
+      }
+      if (endpointKeyOf(cfg?.victron) !== inst.endpointKey) {
+        const err = new Error(`${name}: Verbindung geändert — kein Write an das neue Gerät mit Werten des alten`);
+        err.code = 'endpoint_changed';
+        throw err;
       }
       const isHalted = halted();
       const rel = inst.releasing;
@@ -160,7 +171,7 @@ export function createBatteryActuatorHost({
       telemetry: (opts = {}) => batteryTelemetry(state, getCfg(), { now: now(), maxAgeMs: opts.telemetryMaxAgeMs }),
       feedInBlocked: () => feedInBlockedNow(state),
       chargeBlocked: () => curtailmentChargeBlocked(state, now()),
-      store: makeStore(name),
+      store: makeStore(name, endpointKey),
     };
     inst.act = factory(deps);
     instances.set(name, inst);
@@ -200,6 +211,24 @@ export function createBatteryActuatorHost({
     state.ctrl.batteryActuators = instances.size ? out : null;
   }
 
+  /**
+   * Instanzen mit der Config abgleichen (Codex f375e314): Verbindung gewechselt → ohne Write verwerfen; nicht mehr
+   * konfiguriert (Ziel aus, anderer emulate-Name) → `retired`, regelt nicht mehr und gibt im nächsten Takt frei.
+   */
+  function reconcile() {
+    const cfg = getCfg();
+    const key = endpointKeyOf(cfg?.victron);
+    const wanted = new Set(configuredBatteryActuators(cfg));
+    for (const [n, inst] of instances) {
+      if (inst.endpointKey !== key) {
+        try { inst.act.abandon?.('endpoint_changed'); } catch { /* nur Speicher */ }
+        instances.delete(n);
+        continue;
+      }
+      inst.retired = !wanted.has(n);
+    }
+  }
+
   /** Hat die Registry diesen Namen (nicht 'sungrow-ems')? */
   function supports(name) {
     return typeof name === 'string' && !BUILTIN_EMULATE.has(name) && getBatteryActuatorFactory(name) != null;
@@ -207,6 +236,7 @@ export function createBatteryActuatorHost({
 
   /** Sollwert aus applyControlTarget (alle Tore davor durchlaufen). */
   function applySetpoint(name, target, value, source, opts = {}) {
+    reconcile();
     const inst = instance(name);
     if (!inst) return Promise.resolve({ ok: false, error: `unsupported emulate: ${name}` });
     inst.seq += 1;
@@ -228,9 +258,12 @@ export function createBatteryActuatorHost({
    * — außer ein neuerer Sollwert kam inzwischen an. Im Not-Halt nichts (die eine Rücknahme macht emergencyStop).
    */
   async function revoke(name, reason, { unlessAcceptedAfter = null } = {}) {
+    reconcile();
     const inst = instances.get(name);
     if (!inst || halted()) return { ok: true, skipped: true };
     if (unlessAcceptedAfter != null && inst.seq > unlessAcceptedAfter) return { ok: true, skipped: true, reason: 'newer_setpoint' };
+    const gateErr = deviceGate();
+    if (gateErr) return { ok: false, skipped: true, error: gateErr }; // nicht (sicher) erkanntes Gerät: kein Write
     const r = await releaseWith(inst, `rejected:${reason}`);
     publish();
     return { ...r, revoked: true };
@@ -239,11 +272,19 @@ export function createBatteryActuatorHost({
   /** Takt (schedule-eval, wie der Sungrow-EMS): Regeln, Lebenszeichen, Freigabe abgelaufener Sollwerte. */
   async function tick() {
     if (halted()) { publish(); return; }
+    reconcile();
     // Auch Aktuatoren ohne bisherigen Sollwert anlegen: nach einem Neustart mit Besitz stellt erst ihr Takt zurück.
     for (const n of configuredBatteryActuators(getCfg())) instance(n);
+    reconcile();
     const gateErr = deviceGate();
-    for (const inst of instances.values()) {
+    for (const inst of [...instances.values()]) {
       if (gateErr) continue; // nicht (sicher) erkanntes Gerät: kein Write
+      if (inst.retired) {
+        // Nicht mehr konfiguriert: nicht regeln, nur freigeben; danach (oder ohne Besitz) verwerfen.
+        const r = await releaseWith(inst, 'deconfigured');
+        if (r?.ok !== false && inst.act.status()?.owns !== true) instances.delete(inst.name);
+        continue;
+      }
       await serial(inst, async () => {
         if (halted()) return;
         try { await inst.act.tick(); } catch (e) { pushLog('battery_actuator_tick_error', { actuator: inst.name, error: e?.message || String(e) }, 'warn'); }
@@ -260,6 +301,7 @@ export function createBatteryActuatorHost({
     const pausedAt = Number(state.ctrl?.pausedAt) || 0;
     if (haltDoneFor === pausedAt) return { ok: true, skipped: true, reason: 'already_done' };
     haltDoneFor = pausedAt;
+    reconcile();
     for (const n of configuredBatteryActuators(getCfg())) instance(n);
     if (!instances.size) return { ok: true, skipped: true, reason: 'none' };
     const results = {};
@@ -283,8 +325,11 @@ export function createBatteryActuatorHost({
   /** Geordnetes Beenden (server.js): jeder Aktuator gibt frei, solange der Transport noch lebt. */
   async function releaseAll(reason = 'shutdown') {
     const out = {};
+    reconcile();
+    const gateErr = deviceGate();
     for (const inst of instances.values()) {
       if (halted()) { out[inst.name] = { ok: true, skipped: true, reason: 'emergency_stop_active' }; continue; }
+      if (gateErr) { out[inst.name] = { ok: false, skipped: true, error: gateErr }; continue; }
       out[inst.name] = await releaseWith(inst, reason);
     }
     publish();

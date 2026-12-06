@@ -2315,7 +2315,10 @@ export function createScheduleEvaluator(ctx) {
     if (prev != null && Number(prev.value) === Number(value)) {
       // A26: Keepalive-Abstand monoton (Marke des Schreibpfads, A24); ohne Marke (Neustart) Wanduhr wie bisher.
       const sinceLastWriteMs = Math.round(monoStampAge(prev, 'at') ?? (Date.now() - (Number(prev.at) || 0)));
-      if (!(keepaliveMs > 0 && sinceLastWriteMs >= keepaliveMs)) {
+      // Registry-Aktuator ohne Keepalive (Codex f375e314 P2): nie festhalten — der Aktuator braucht die Auffrischung
+      // (sonst läuft sein Sollwert nach 2 min ab, während lastWrite „gilt“ meldet); doppelte Writes filtert er selbst.
+      const actNoKeepalive = registryEmulate(conf) != null && !(keepaliveMs > 0);
+      if (!actNoKeepalive && !(keepaliveMs > 0 && sinceLastWriteMs >= keepaliveMs)) {
         // Unchanged and no keepalive due → HOLD (skip the hardware write).
         state.schedule.active[target] = {
           value, source, at: Date.now(), skipped: true,

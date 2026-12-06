@@ -178,6 +178,10 @@ export function curtailmentChargeBlocked(state, now = Date.now()) {
  *   apply(io, cmd, ctx)          → schreibt { command: 'charge'|'discharge'|'stop', powerW, setpointW } samt
  *                                  Rücklesen; ctx = { entering, keepalive, saved, opts }
  *   restore(io, saved)           → schreibt genau die gesicherten Werte zurück (samt Rücklesen)
+ *   cleanup(io, saved, dev)      → optional: das Gerät ist selbst in den Kundenbetrieb zurückgefallen (classify
+ *                                  'neutral' bei Besitz) — nur die Hilfsregister, die DVhub selbst gesetzt hat, zurück
+ * Vor jeder Rückstellung liest der Regler das Gerät neu: nur in DVhubs Betrieb ('ours') stellt er zurück; steuert
+ * inzwischen etwas anderes ('foreign'), endet der Besitz ohne Write (Codex f375e314).
  * io = { read(fc, address, count), submit(op), write(fc, address, words), log(event, data, level) }.
  * Unterstützt nur das Ziel gridSetpointW; die anderen Ziele lehnt er ab (die Profile schalten sie nicht ein).
  */
@@ -225,9 +229,11 @@ export function createRegulatedBatteryActuator(deps, vendor) {
   };
   if (st.owned) pushLog('battery_actuator_owned_after_restart', { actuator: name, text: `${name}: DVhub hatte die Akku-Steuerung vor dem Neustart — die gesicherten Kundenwerte werden zurückgestellt, sobald kein frischer Sollwert vorliegt.` }, 'warn');
 
+  // Besitz + Sicherung ablegen. false = nicht gespeichert: vor dem ersten Write bricht die Übernahme dann ab
+  // (sonst ließe ein Neustart das Gerät im DVhub-Betrieb ohne Rückweg, Codex f375e314).
   const save = () => {
-    try { deps.store?.save?.(st.owned ? { owned: true, saved: st.saved, at: now() } : { owned: false, at: now() }); }
-    catch (e) { pushLog('battery_actuator_store_error', { actuator: name, error: e?.message || String(e) }, 'warn'); }
+    try { deps.store?.save?.(st.owned ? { owned: true, saved: st.saved, at: now() } : { owned: false, at: now() }); return true; }
+    catch (e) { pushLog('battery_actuator_store_error', { actuator: name, error: e?.message || String(e) }, 'error'); return false; }
   };
   const optsOf = () => resolveRegulatorOptions(getCfg()?.controlWrite?.gridSetpointW, vendor.defaults || {});
   const halted = () => (typeof deps.isHalted === 'function' ? deps.isHalted() === true : false);
@@ -263,15 +269,29 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     if (tg.releaseForFloor) return { mode: 'self', reason: 'soc_floor_unknown' };
     const tel = typeof deps.telemetry === 'function' ? deps.telemetry(opts) : {};
     const caps = capsOf(cfg, opts);
+    const chargeBlocked = typeof deps.chargeBlocked === 'function' ? deps.chargeBlocked() === true : false;
     const d = decideEmsCommand({
       setpointW: tg.setpointW, gridImportW: tel.gridImportW, batteryW: tel.batteryW, pvW: tel.pvW, loadW: tel.loadW,
       maxChargeW: caps.maxChargeW, maxDischargeW: caps.maxDischargeW,
       bandW: opts.bandW, gain: opts.gain, minPowerW: opts.minPowerW,
       noGridCharge: tg.noGridCharge === true,
-      noCharge: typeof deps.chargeBlocked === 'function' ? deps.chargeBlocked() === true : false,
-      dischargeLoadOnly: typeof deps.feedInBlocked === 'function' ? deps.feedInBlocked() === true : false,
+      noCharge: chargeBlocked,
+      // Wie Sungrow (M25): bei gesperrter Einspeisung oder „Akku nicht laden“ nur fürs Haus entladen.
+      dischargeLoadOnly: chargeBlocked || (typeof deps.feedInBlocked === 'function' ? deps.feedInBlocked() === true : false),
     });
-    return d.mode === 'self' ? d : { mode: 'forced', command: d.command, powerW: d.powerW, reason: d.reason, setpointW: tg.setpointW };
+    if (d.mode === 'self') return d;
+    // Entlade-Boden im Regler selbst (Codex f375e314): jeder Entlade-Befehl, auch aus dem Takt, prüft den frischen SoC
+    // gegen optimizer.hardFloorSocPct (Vorgabe 5 %). Darunter: Halten (kein Entladen, Laden aus PV bliebe im nächsten
+    // Takt möglich). SoC unbekannt/veraltet → kein Entlade-Befehl, zurück in den Eigenverbrauch des Herstellers.
+    if (d.command === 'discharge') {
+      const floor = Number(cfg?.optimizer?.hardFloorSocPct ?? 5);
+      const soc = tel.socPct;
+      if (soc == null || !Number.isFinite(Number(soc))) return { mode: 'self', reason: 'soc_unknown' };
+      if (Number.isFinite(floor) && Number(soc) < floor) {
+        return { mode: 'forced', command: 'stop', powerW: 0, reason: 'discharge_floor', setpointW: tg.setpointW };
+      }
+    }
+    return { mode: 'forced', command: d.command, powerW: d.powerW, reason: d.reason, setpointW: tg.setpointW };
   }
 
   function sameCmd(a, b, stepW) {
@@ -280,11 +300,32 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     return Math.abs(Number(a.powerW) - Number(b.powerW)) < Math.max(1, stepW);
   }
 
-  // Zurück in den Eigenverbrauch: gesicherte Kundenwerte zurück. Ohne Besitz nichts (H-8).
+  // Besitz endet ohne Rückstell-Write (Gerät steht nicht mehr in DVhubs Betrieb). Bei 'neutral' (geräteeigener
+  // Rückfall) räumt der Hersteller optional seine Hilfsregister auf.
+  async function dropOwnership(dev, cls, reason) {
+    pushLog('battery_actuator_device_left', { actuator: name, reason, device: dev, text: `${name}: Das Gerät steht nicht mehr in DVhubs Akku-Steuerung — DVhub schreibt den Akku-Betrieb nicht zurück.` }, 'warn');
+    if (cls === 'neutral' && typeof vendor.cleanup === 'function' && st.saved != null) {
+      restoring = true;
+      try { await vendor.cleanup(io, st.saved, dev); countWrite(); } finally { restoring = false; }
+    }
+    st.owned = false; st.saved = null; st.lastCmd = null; st.restoredAfterRestart = false;
+    save();
+  }
+
+  // Zurück in den Eigenverbrauch: gesicherte Kundenwerte zurück. Ohne Besitz nichts (H-8). Vorher das Gerät neu lesen
+  // — nur was noch in DVhubs Betrieb steht, wird zurückgestellt.
   async function doRelease(reason) {
     if (!st.owned) return { ok: true, skipped: true, reason: 'not_owned' };
     try {
       if (st.saved == null) throw new Error(`${name}: keine gesicherten Kundenwerte — nichts zurückgestellt`);
+      const dev = await vendor.readDevice(io);
+      st.dev = dev;
+      const cls = vendor.classify(dev, { owned: true });
+      if (cls !== 'ours') {
+        await dropOwnership(dev, cls, reason);
+        st.error = null;
+        return { ok: true, skipped: true, reason: `device_${cls}` };
+      }
       restoring = true;
       try { await vendor.restore(io, st.saved); } finally { restoring = false; }
       countWrite();
@@ -335,9 +376,15 @@ export function createRegulatedBatteryActuator(deps, vendor) {
       if (st.owned && cls !== 'ours') {
         // Gerät steht nicht mehr in DVhubs Betrieb (geräteeigener Rückfall, App, anderes EMS): Besitz endet, nichts
         // zurückschreiben — der Kundenwert wäre sonst über einen fremden Eingriff gelegt.
-        pushLog('battery_actuator_device_left', { actuator: name, device: dev, text: `${name}: Das Gerät steht nicht mehr in DVhubs Akku-Steuerung — DVhub schreibt nichts zurück und setzt neu an, wenn es wieder darf.` }, 'warn');
-        st.owned = false; st.saved = null; st.lastCmd = null;
-        save();
+        try {
+          await dropOwnership(dev, cls, 'device_left');
+          // Nach dem Aufräumen frisch lesen: die Sicherung für einen neuen Eintritt muss den Stand danach tragen.
+          if (cls === 'neutral') { dev = await vendor.readDevice(io); st.dev = dev; }
+        } catch (e) {
+          st.error = failText(e);
+          logErr(`cleanup:${st.error}`, 'battery_actuator_write_error', { error: st.error });
+          return { ok: false, error: st.error };
+        }
         if (cls === 'foreign') {
           st.error = `${name}_foreign_control`;
           return { ok: false, deferred: true, error: st.error };
@@ -360,8 +407,12 @@ export function createRegulatedBatteryActuator(deps, vendor) {
         // trotzdem wirken (wie Sungrow, Codex 28317bd5).
         st.saved = saved;
         st.owned = true;
+        if (!save()) {
+          st.owned = false; st.saved = null;
+          st.error = `${name}_store_failed`;
+          return { ok: false, error: `${name}_store_failed: Sicherung der Kundenwerte nicht speicherbar — keine Übernahme` };
+        }
         st.enteredAt = now();
-        save();
         entering = true;
       }
     }
@@ -421,6 +472,12 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     return doRelease(reason);
   }
 
+  /** Ohne Write aufgeben (Verbindung gewechselt): die Sicherung gehört zum alten Gerät und bleibt dort abgelegt. */
+  function abandon(reason = 'abandon') {
+    if (st.owned) pushLog('battery_actuator_abandoned', { actuator: name, reason, text: `${name}: Verbindung geändert, während DVhub den Akku steuerte — am alten Gerät kann DVhubs Akku-Betrieb stehen bleiben (GoodWe/AlphaESS ohne Rückfall). Bitte dort prüfen.` }, 'error');
+    st.target = null; st.owned = false; st.saved = null; st.lastCmd = null;
+  }
+
   function status() {
     return {
       actuator: name,
@@ -437,5 +494,5 @@ export function createRegulatedBatteryActuator(deps, vendor) {
     };
   }
 
-  return { applySetpoint, tick, release, status };
+  return { applySetpoint, tick, release, status, abandon };
 }

@@ -269,3 +269,90 @@ test('Ungültige Konfiguration (C2) → kein Write des Aktuators', async () => {
   await r.ev.batteryActuators.tick();
   assert.deepEqual(r.t.writes, []);
 });
+
+// --- Gegenprüfung Codex f375e314 ------------------------------------------------------------------------------------
+
+test('Codex f375e314 P1: Verbindung gewechselt, während DVhub steuert → kein Write an die neue Adresse, auch nicht bei Absage', async () => {
+  const r = rig({ grid: 1500, load: 3000 });
+  r.cfg.optimizer.allowGridDischarge = true;
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  r.t.writes.length = 0;
+  r.cfg.victron = { ...r.cfg.victron, host: '192.0.2.77' };
+  r.state.victron.device = { ...r.state.victron.device, endpointKey: endpointKeyOf(r.cfg.victron) }; // neues Gerät erkannt
+  const res = await r.ev.applyControlTarget('gridSetpointW', 3000, 'eos_optimization'); // Absage → revoke
+  assert.equal(res.ok, false);
+  await r.ev.batteryActuators.tick();
+  await r.ev.batteryActuators.releaseAll('shutdown');
+  assert.deepEqual(r.t.writes, [], 'gesicherte Werte des alten Geräts nie an das neue');
+  assert.equal(r.logs.filter((l) => l.event === 'battery_actuator_abandoned').length, 1);
+});
+
+test('Codex f375e314 P1: Entlade-Boden im Regler — SoC unter hardFloorSocPct → Halten statt Entladen; SoC unbekannt → kein Entladen', async () => {
+  const r = rig({ grid: 3000, load: 3000 });
+  r.cfg.optimizer.allowGridCharge = true;
+  r.cfg.optimizer.hardFloorSocPct = 5;
+  r.state.victron.soc = 1;
+  const res = await r.ev.applyControlTarget('gridSetpointW', 1000, 'eos_optimization');
+  assert.equal(res.ok, true, res.error);
+  assert.deepEqual(r.t.writes, [{ fc: 16, address: MODE, values: [CMD.stop, 0] }], 'Halten, nicht 1400 W entladen');
+  const u = rig({ grid: 1500, load: 3000 });
+  u.cfg.optimizer.allowGridDischarge = true;
+  u.state.victron.fieldUpdatedAt.soc = 0; // SoC veraltet
+  await u.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.deepEqual(u.t.writes, []);
+});
+
+test('Codex f375e314 P1: hat inzwischen ein anderes EMS übernommen, schreibt die Freigabe nichts zurück', async () => {
+  const r = rig({ grid: 1500, load: 3000 });
+  r.cfg.optimizer.allowGridDischarge = true;
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  r.t.regs.set(MODE, 9);
+  r.t.writes.length = 0;
+  const out = await r.ev.batteryActuators.releaseAll('shutdown');
+  assert.equal(out[NAME].ok, true);
+  assert.deepEqual(r.t.writes, []);
+  assert.equal(r.state.ctrl.batteryActuators[NAME].owns, false);
+  // Not-Halt ebenso.
+  const h = rig({ grid: 1500, load: 3000 });
+  h.cfg.optimizer.allowGridDischarge = true;
+  await h.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  h.t.regs.set(MODE, 9);
+  h.t.writes.length = 0;
+  await setEmergencyStop(h.ctx, { on: true });
+  assert.deepEqual(h.t.writes, []);
+});
+
+test('Codex f375e314 P1: Ziel abgeschaltet → einmal zurückstellen, danach regelt der alte Aktuator nicht weiter', async () => {
+  const r = rig({ grid: 1500, load: 3000 });
+  r.cfg.optimizer.allowGridDischarge = true;
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  r.t.writes.length = 0;
+  r.cfg.controlWrite.gridSetpointW.enabled = false;
+  r.state.meter.grid_total_w = 3000; // Regelabweichung: ein aktiver Regler würde nachführen
+  await r.ev.batteryActuators.tick();
+  assert.deepEqual(r.t.writes, [{ fc: 16, address: MODE, values: [0, 777] }]);
+  r.t.writes.length = 0;
+  await r.ev.batteryActuators.tick();
+  assert.deepEqual(r.t.writes, []);
+});
+
+test('Codex f375e314 P1: Sicherung nicht speicherbar → keine Übernahme, kein Write', async () => {
+  const r = rig({ grid: 1500, load: 3000, statePath: '/nonexistent-dvhub-test-dir/x/battery_actuator.json' });
+  r.cfg.optimizer.allowGridDischarge = true;
+  const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.equal(res.ok, false);
+  assert.match(res.error, /store_failed/);
+  assert.deepEqual(r.t.writes, []);
+});
+
+test('Codex f375e314 P2: ohne keepaliveMs kommt auch ein gleicher Sollwert beim Aktuator an (kein „unchanged“-Festhalten)', async () => {
+  const r = rig({ grid: 1500, load: 3000 });
+  r.cfg.optimizer.allowGridDischarge = true;
+  r.cfg.controlWrite.gridSetpointW.keepaliveMs = 0;
+  await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  const seq = r.ev.batteryActuators.acceptSeq(NAME);
+  const res = await r.ev.applyControlTarget('gridSetpointW', -2000, 'eos_optimization');
+  assert.equal(res.ok, true);
+  assert.notEqual(res.skipped, true);
+  assert.equal(r.ev.batteryActuators.acceptSeq(NAME), seq + 1);
+});
