@@ -116,7 +116,7 @@ test('§14a: die gemessene Leistung der Box ist die Untergrenze des Rückhalts',
   const p14a = createParagraph14aService(ctx, { now: () => clock.t, setInterval: () => 0, clearInterval: () => {} });
   p14a.update();
   const s = p14a.summary();
-  assert.equal(s.wallboxHoldW, 11_000 - 300, `Rückhalt ${s.wallboxHoldW} (Messung 11 kW minus Toleranz)`);
+  assert.equal(s.wallboxHoldW, 11_000, `Rückhalt ${s.wallboxHoldW}`);
   assert.equal(state.p14a.shares.wp ?? 0, 0, 'neben 11 kW bleibt bei 10 kW Vorgabe nichts für die Wärmepumpe');
 });
 
@@ -145,7 +145,7 @@ test('Nachweis: nach dem Wechsel auf eine andere Box gleichen Typs geht die Gren
   assert.equal(Math.round(b.gridCapBoundW() ?? -1), 4968, `Befehle: ${writes.join(', ')}`);
 });
 
-test('§14a: Messung über dem Nachweis zählt stetig (kein Sprung um die Toleranz)', () => {
+test('§14a: Messung über dem Nachweis zählt ganz und flattert nicht um die Toleranz (Hysterese)', () => {
   const clock = { t: 1_700_000_000_000 };
   const measured = { w: 4540 };
   const cfg = {
@@ -173,5 +173,9 @@ test('§14a: Messung über dem Nachweis zählt stetig (kein Sprung um die Tolera
   p14a.update();
   const h2 = p14a.summary().wallboxHoldW;
   assert.ok(h1 != null && h2 != null, `Rückhalt ${h1} / ${h2}`);
+  assert.equal(h1, 4540, 'über der Toleranz: die ganze Messung');
   assert.ok(Math.abs(h1 - h2) <= 150, `Sprung ${h1} → ${h2} bei 120 W weniger Messung`);
+  measured.w = 4200; clock.t += 5_000; state.meter.updatedAt = clock.t;
+  p14a.update();
+  assert.equal(p14a.summary().wallboxHoldW ?? 4140, 4140, 'unter der halben Toleranz: wieder der Nachweis');
 });

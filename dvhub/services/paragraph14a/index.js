@@ -419,6 +419,7 @@ export function createParagraph14aService(ctx, deps = {}) {
   // gridCapBoundW). Ohne bestätigte Grenze ihre volle Leistung, mindestens
   // aber, was sie gerade zieht. Ohne Wallbox-Steuerung (Tests, alte
   // Aufrufer): nichts zurückhalten.
+  let measuredHoldOn = false;
   function wallboxHoldW(wb) {
     const bridge = ctx.eosEvccBridge;
     if (typeof bridge?.gridCapBoundW !== 'function') return 0;
@@ -428,11 +429,15 @@ export function createParagraph14aService(ctx, deps = {}) {
     // Untergrenze: was die Box gerade zieht. Von Hand umgestellt, Rückfallstrom
     // der Box, eingestellte Höchstleistung unter der Leistung der Box — der
     // Nachweis kennt nur DVhubs eigene Befehle. Kleine Abweichungen (Messung,
-    // Netzspannung, Rundung) zählen nicht; stetig, damit die übrigen Geräte
-    // nicht um die Toleranz flattern.
+    // Netzspannung, Rundung) zählen nicht. Mit Hysterese: Liegt die Messung
+    // einmal über der Toleranz, zählt sie ganz, bis sie unter die halbe
+    // Toleranz fällt — kein Flattern, keine Unterdeckung.
     const measured = Number(wb.measuredW);
-    if (!Number.isFinite(measured)) return base;
-    return Math.max(base, Math.round(measured - Math.max(300, base * 0.05)));
+    if (!Number.isFinite(measured)) { measuredHoldOn = false; return base; }
+    const tol = Math.max(300, base * 0.05);
+    if (measured > base + tol) measuredHoldOn = true;
+    else if (measured < base + tol / 2) measuredHoldOn = false;
+    return measuredHoldOn ? Math.max(base, Math.round(measured)) : base;
   }
 
   function consumersFor(controllable, c) {
