@@ -39,6 +39,8 @@ const SHARE_HYSTERESIS_W = 300;
 // Sinkender Bedarf wird erst nach dieser Zeit weitergegeben: eine Wärmepumpe,
 // die kurz abtaut oder taktet, behält ihren Anteil (kein Flattern).
 const DEMAND_HOLD_MS = 60_000;
+// Wallbox bestätigt ihre kleinere Grenze nicht: erst dann ins Protokoll.
+const HOLD_LOG_AFTER_MS = 30_000;
 // „Läuft an der Grenze“: Messwert höchstens so weit unter dem letzten Anteil.
 const AT_CAP_TOL_MIN_W = 200;
 const AT_CAP_TOL_SHARE = 0.1;
@@ -163,8 +165,13 @@ export function createParagraph14aService(ctx, deps = {}) {
     batteryAssist: { neededW: 0, requestedW: 0, acceptedW: null, reason: null },
     batteryGridW: null,
     wallboxCapW: null,
+    wallboxHoldW: null,
     relay: { enabled: false, topic: '', level: null, at: null },
   });
+  let holdSince = null;
+  let holdLogged = false;
+  let lastWallboxCapW = null;
+  let wallboxHoldActive = false;
 
   const cfgNow = () => resolveParagraph14aConfig(getCfg());
 
@@ -403,6 +410,18 @@ export function createParagraph14aService(ctx, deps = {}) {
     return h.w;
   }
 
+  // § 14a: Was die Wallbox noch ziehen darf, bis eine kleinere
+  // Grenze an ihr quittiert ist (Wallbox-Steuerung, eos-evcc-bridge
+  // gridCapBoundW). Ohne bestätigte Grenze ihre volle Leistung. Ohne
+  // Wallbox-Steuerung (Tests, alte Aufrufer): nichts zurückhalten.
+  function wallboxHoldW(wb) {
+    const bridge = ctx.eosEvccBridge;
+    if (typeof bridge?.gridCapBoundW !== 'function') return 0;
+    const maxW = Math.max(0, Number(wb.powerW) || 0);
+    const bound = bridge.gridCapBoundW();
+    return bound == null || !Number.isFinite(Number(bound)) ? maxW : Math.min(maxW, Math.max(0, Number(bound)));
+  }
+
   function consumersFor(controllable, c) {
     return controllable.map((d) => {
       const base = { id: d.id, kind: d.kind, maxW: d.powerW };
@@ -518,6 +537,7 @@ export function createParagraph14aService(ctx, deps = {}) {
 
     let budget = null;
     let shares = {};
+    let wallboxHold = null;
     let consumers = [];
     const reserved = {};
     const assist = { neededW: 0, requestedW: 0, acceptedW: null, reason: null };
@@ -557,8 +577,34 @@ export function createParagraph14aService(ctx, deps = {}) {
       requestAssist(assist.reason == null ? assist.neededW : 0, state.ctrl?.eebusConsumptionLimitUntil ?? null);
       // Solange der Speicher hilft, lädt er nicht aus dem Netz (Anteil 0).
       const allocConsumers = assisting ? consumers.filter((x) => x.kind !== 'speicher') : consumers;
-      shares = stable(allocateBudget(free, allocConsumers,
-        { mode: c.allocation, priority: c.priority, demand: c.demandFirst }), free);
+      const allocOpts = { mode: c.allocation, priority: c.priority, demand: c.demandFirst };
+      const alloc = allocateBudget(free, allocConsumers, allocOpts);
+      // Erst senken, dann anheben: Solange die Wallbox ihre kleinere Grenze
+      // nicht quittiert hat, darf sie mit der alten weiterladen. Ihr neuer
+      // Anteil geht trotzdem raus; die übrigen Geräte teilen sich nur, was neben
+      // der alten Grenze frei ist — sonst lägen beide zusammen über der Vorgabe.
+      let holdExtraW = 0;
+      const wbDev = controllable.find((d) => d.id === 'wallbox');
+      if (wbDev && allocConsumers.some((x) => x.id === 'wallbox')) {
+        const holdW = wallboxHoldW(wbDev);
+        const wbShare = Math.floor((ownShare(alloc, 'wallbox') ?? 0) / SHARE_STEP_W) * SHARE_STEP_W;
+        holdExtraW = Math.max(0, holdW - wbShare);
+        if (holdExtraW > 0) {
+          const others = allocConsumers.filter((x) => x.id !== 'wallbox');
+          const rest = allocateBudget(Math.max(0, free - holdW), others, allocOpts);
+          for (const x of others) setShare(alloc, x.id, Math.min(ownShare(alloc, x.id) ?? 0, ownShare(rest, x.id) ?? 0));
+        }
+        wallboxHold = holdExtraW > 0 ? { holdW, shareW: wbShare } : null;
+      }
+      shares = stable(alloc, free - holdExtraW);
+      // Die Hysterese kann die Wallbox unter ihrem neuen Anteil und die übrigen
+      // darüber halten: dann gelten für alle die neuen, abgerundeten Werte.
+      if (wallboxHold) {
+        const othersW = Object.entries(shares).reduce((a, [id, w]) => a + (id === 'wallbox' ? 0 : w), 0);
+        if (othersW + Math.max(ownShare(shares, 'wallbox') ?? 0, wallboxHold.holdW) > free) {
+          for (const id of Object.keys(shares)) setShare(shares, id, Math.floor((ownShare(alloc, id) ?? 0) / SHARE_STEP_W) * SHARE_STEP_W);
+        }
+      }
       if (assisting) for (const x of consumers) if (x.kind === 'speicher') shares[x.id] = 0;
       // Nicht erreichbare EEBUS-Hauptwallbox: ausdrücklich 0 statt „kein
       // Anteil“ — null hieße für die Wallbox-Steuerung „keine Grenze“.
@@ -612,10 +658,39 @@ export function createParagraph14aService(ctx, deps = {}) {
       batteryAssist: assist,
       batteryGridW: active && !suspended ? (shares.speicher ?? 0) : null,
       wallboxCapW: active && !suspended && shares.wallbox != null ? shares.wallbox : null,
+      // Die Wallbox hat ihre kleinere Grenze noch nicht bestätigt —
+      // bis dahin bleibt so viel für sie belegt.
+      wallboxHoldW: wallboxHold ? wallboxHold.holdW : null,
       relay: { enabled: c.relay.enabled, topic: c.relay.topic, level: relay.level, at: relay.at, activeWhen: c.relay.activeWhen, restored: relay.restored, restoredExpired: relay.restoredExpired === true },
     });
     state.ctrl.p14aBatteryGridW = ui.batteryGridW;
     state.ctrl.p14aWallboxCapW = ui.wallboxCapW;
+    wallboxHoldActive = wallboxHold != null;
+    // Protokoll erst, wenn die Bestätigung länger ausbleibt (eine erreichbare
+    // Box quittiert meist in Sekunden; sonst stünde jede Absenkung doppelt drin).
+    if (wallboxHold) {
+      if (holdSince == null) holdSince = now();
+      if (!holdLogged && now() - holdSince >= HOLD_LOG_AFTER_MS) {
+        holdLogged = true;
+        pushLog('paragraph14a_wallbox_hold', { shareW: wallboxHold.shareW, holdW: wallboxHold.holdW }, 'warn');
+      }
+    } else {
+      if (holdLogged) pushLog('paragraph14a_wallbox_hold_end', {});
+      holdSince = null;
+      holdLogged = false;
+    }
+    // Kleinerer Anteil (oder neue Grenze): die Wallbox-Steuerung gleich setzen
+    // lassen statt erst im nächsten Takt — bis zur Quittung warten die übrigen
+    // Geräte. Ohne Zwang: ein unveränderter Befehl geht nicht noch
+    // einmal raus.
+    const capNow = ui.wallboxCapW;
+    if (capNow != null && (lastWallboxCapW == null || capNow < lastWallboxCapW)) {
+      // Nach der Quittung gleich neu aufteilen, nicht erst im nächsten Takt.
+      Promise.resolve().then(() => ctx.eosEvccBridge?.tick?.())
+        .then(() => { if (timer != null && wallboxHoldActive) update(); })
+        .catch(() => {});
+    }
+    lastWallboxCapW = capNow;
     // Im Not-Halt bekommen die Geräte nichts — das Aufheben schreibt neu
     // (services/eebus resumeAfterEmergencyStop).
     if (suspended) return;
@@ -674,6 +749,8 @@ export function createParagraph14aService(ctx, deps = {}) {
       budgetW: ui.budgetW,
       shares: { ...ui.shares },
       reserved: { ...ui.reserved },
+      // für die Wallbox belegt, bis sie ihre kleinere Grenze bestätigt (null = nichts).
+      wallboxHoldW: ui.wallboxHoldW ?? null,
       batteryAssist: { ...ui.batteryAssist },
       // Störungen der Gerätesteuerung (nicht erreichbar, nicht umgesetzt …)
       issues: ctx.eebus?.controlIssues?.() || [],

@@ -148,6 +148,10 @@
             + (d.reservedW != null ? ' (jetzt ' + esc(kw(d.reservedW)) + ')' : '') + '</span>'
           : '')
         + (ignored ? ' · ' + esc(IGNORED[ignored.reason] || ignored.reason) : '')
+        + (d.id === 'wallbox' && st.wallboxHoldW != null
+          ? ' · <span class="eebus-error">kleinere Grenze noch nicht bestätigt — ' + esc(kw(st.wallboxHoldW))
+            + ' bleiben für sie belegt, die übrigen Geräte warten</span>'
+          : '')
         + '</div>'
         + (d.source === 'manual' ? '<button type="button" class="btn sm ghost" data-p14a-remove="' + esc(d.id) + '">Entfernen</button>' : '')
         + '</li>';
