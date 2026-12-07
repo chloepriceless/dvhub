@@ -34,14 +34,14 @@ function aufbau({ allocation = 'priority', demandFirst = true } = {}) {
     charge: async (a) => { box.writes.push(`charge ${a}`); if (box.dead) return { ok: false, error: 'timeout' }; box.appliedA = a; box.stopped = false; return { ok: true }; },
     stop: async () => { box.writes.push('stop'); if (box.dead) return { ok: false, error: 'timeout' }; box.stopped = true; return { ok: true }; },
     release: async () => { box.writes.push('release'); if (box.dead) return { ok: false, error: 'timeout' }; box.appliedA = null; box.stopped = false; return { ok: true }; },
-    status: async () => (box.dead ? { ok: false } : { ok: true, connected: true, charging: true, currentA: box.appliedA }),
+    status: async () => (box.dead ? { ok: false } : { ok: true, connected: true, charging: !box.idle, currentA: box.appliedA }),
   };
   const ctx = {
     state,
     getCfg: () => cfg,
     pushLog: () => {},
     mqttHub: { subscribe: () => {} },
-    chargerStatus: { fresh: () => (box.dead ? null : { ok: true, connected: true, charging: true, powerW: Math.min(7000, effectiveBoxW()) }), raw: () => null },
+    chargerStatus: { fresh: () => (box.dead ? null : { ok: true, connected: true, charging: !box.idle, powerW: box.idle ? 0 : Math.min(7000, effectiveBoxW()) }), raw: () => null },
     eebus: {
       consumptionDevices: () => [{ id: 'wp', name: 'WP', kind: 'waermepumpe', maxW: 9000, powerW: wp.powerW }],
       lostConsumptionDevices: () => [],
@@ -280,4 +280,17 @@ test('§14a: Zufallsläufe — übrige Geräte nie über dem, was neben der Box 
       else if (r() < 0.5) L = cap;
     }
   }
+});
+
+// Schutztest: Eine Box ohne Ladung bekommt die Grenze trotzdem gesetzt und
+// quittiert sie — ihr Anteil ist nachgewiesen, die übrigen Geräte bekommen
+// ihren Teil (kein Dauer-Rückhalt der vollen Leistung, solange kein Auto lädt).
+test('§14a: Box lädt nicht → kein Rückhalt der vollen Leistung, die Wärmepumpe bekommt ihren Anteil [Schutztest]', async () => {
+  const r = aufbau({ allocation: 'priority', demandFirst: true });
+  r.box.idle = true;
+  r.wp.powerW = 4_000;
+  await r.takt(3);
+  const s = r.p14a.summary();
+  assert.ok(s.wallboxHoldW == null || s.wallboxHoldW <= (r.state.p14a.shares.wallbox ?? 0), `Rückhalt ${s.wallboxHoldW} W bei Anteil ${r.state.p14a.shares.wallbox}`);
+  assert.ok((r.state.p14a.shares.wp ?? 0) > 0, `WP-Anteil ${r.state.p14a.shares.wp}`);
 });
