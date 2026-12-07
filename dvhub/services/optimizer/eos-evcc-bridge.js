@@ -1064,7 +1064,7 @@ export function createEosEvccBridge(deps) {
     if (!back || Number(back.to) === 1) return false;
     const at = Date.parse(back.at || '');
     if (!Number.isFinite(at)) return false;
-    let polledAt = null;
+    let polledAt;
     try { const v = Number(getEvccPolledAt()); polledAt = Number.isFinite(v) && v > 0 ? v : null; } catch { polledAt = null; }
     return polledAt !== null ? polledAt <= at : now() - at < EV_PHASE_SETTLE_MS;
   }
