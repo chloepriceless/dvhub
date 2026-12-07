@@ -155,7 +155,7 @@ export function createMqttCommandSubscriber(hub, ctx) {
       if (on) r = await bridge.setOverride({ kind: 'stop' });
       else if (bridge.getOverride?.()?.kind === 'stop') r = await bridge.clearOverride();
       else r = { ok: true, unchanged: true };
-      pushLog('mqtt_ev_stop', { on, ok: r?.ok === true, error: r?.error || null }, MQTT_ACTOR);
+      pushLog('mqtt_ev_stop', { on, ok: r?.ok === true && !(on && r.error), error: r?.error || null }, MQTT_ACTOR);
       return r;
     }
 

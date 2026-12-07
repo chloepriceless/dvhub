@@ -10,6 +10,7 @@
 //   x301 Höchststrom 6–80 A · x306 Strom nach abgelaufenem Watchdog · x307 Watchdog (s, 65535 = aus)
 // Auch für Geräte mit CHARX-Steuerung (Veton, LadeFoxx …).
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 const WATCHDOG_S = 300;
@@ -45,12 +46,16 @@ export function createCharxAdapter(getSettings, deps = {}) {
   return {
     type: 'charx',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       const amps = Math.min(Math.max(6, Math.floor(Number(currentA))), await maxA(x));
       // Watchdog zuerst: stirbt DVhub, fällt die Box nach 5 min auf 6 A zurück.
+      checkStep(opts);
       await write(x, base() + 306, WATCHDOG_FALLBACK_A);
+      checkStep(opts);
       await write(x, base() + 307, WATCHDOG_S);
+      checkStep(opts);
       await write(x, base() + 301, amps);
+      checkStep(opts);
       await write(x, base() + 300, 1);
     }),
     stop: () => guarded(async (x) => {

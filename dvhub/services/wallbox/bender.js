@@ -10,9 +10,9 @@
 //   220/221 Leistung (W) · 1000 HEMS-Stromgrenze (A, 0 = Pause)
 //   131 Strom bei Kommunikationsausfall (A) · 132 Timeout (s)
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const SAFE_A = 6;
 const TIMEOUT_S = 300;
 const RELEASE_A = 32;
@@ -24,7 +24,7 @@ export function createBenderAdapter(getSettings, deps = {}) {
   // Mennekes AMTRON 4You 500 / 4Business 700 (Bender ICC, Register v1.5): Strom über 2000 (A),
   // HEMS-Modus (2010) in der App auf „lesen und schreiben“; Rückfall 131/132 wie OMCCI.
   const limitReg = () => (s().variant === '4you' ? 2000 : 1000);
-  const written = new Map();
+  const memo = createWriteMemo(now); // je Register, 5 min
   function target() {
     const t = deps.getTransport?.();
     const host = String(s().host || '').trim();
@@ -40,12 +40,7 @@ export function createBenderAdapter(getSettings, deps = {}) {
     return w.map(Number);
   }
   const u32 = (hi, lo) => { const v = hi * 0x10000 + lo; return v === NA ? null : v; };
-  async function write(x, address, value) {
-    const last = written.get(address);
-    if (last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await x.t.mbWriteSingle({ ...x.conn, address, value });
-    written.set(address, { value, at: now() });
-  }
+  const write = (x, address, value, o) => memo.write(address, value, () => x.t.mbWriteSingle({ ...x.conn, address, value }), o);
   async function guarded(fn) {
     if (isReadOnlyMode()) return READ_ONLY;
     const x = target();
@@ -56,12 +51,14 @@ export function createBenderAdapter(getSettings, deps = {}) {
   return {
     type: 'bender',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       await write(x, 131, SAFE_A);
+      checkStep(opts);
       await write(x, 132, TIMEOUT_S);
-      await write(x, limitReg(), Math.max(6, Math.floor(Number(currentA))));
+      checkStep(opts);
+      await write(x, limitReg(), Math.max(6, Math.floor(Number(currentA))), { resend: opts.resend });
     }),
-    stop: () => guarded(async (x) => { await write(x, limitReg(), 0); }),
+    stop: (opts = {}) => guarded(async (x) => { await write(x, limitReg(), 0, { resend: opts.resend }); }),
     // Zurück zur Box: Grenze und Rückfallstrom auf 32 A (die Box begrenzt selbst auf ihre Hardware).
     release: () => guarded(async (x) => {
       await write(x, 131, RELEASE_A);

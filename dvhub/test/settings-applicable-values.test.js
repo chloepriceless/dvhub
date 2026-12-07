@@ -88,3 +88,25 @@ test('N8: nicht gebraucht steht zuerst, auch mit gespeicherten Werten; kein „n
   const size = applicableValueStatusText({ needed: false, source: 'dvhub', months: { count: 0 } }, 'size');
   assert.match(size.text, /weil die Anlagengröße fehlt/);
 });
+
+test('Quelle ohne eigene Wahl: die Seite zeigt den wirksamen Wert und speichert ihn nicht; eine eigene Wahl geht vor', async () => {
+  const { loadSettingsPage } = await import('./helpers/settings-page.js');
+  const { normalizeConfigInput, getConfigDefinition } = await import('../config-model.js');
+  for (const [raw, shown] of [
+    [{ epex: { priceSource: 'public' } }, 'public'],
+    [{ epex: { priceSource: 'dvhub' } }, 'dvhub'],
+    [{ epex: { priceSource: 'public' }, referenceData: { applicableValueSource: 'dvhub' } }, 'dvhub']]) {
+    const { context } = loadSettingsPage();
+    const n = normalizeConfigInput(raw);
+    context.__load = { config: n.rawConfig, effectiveConfig: n.effectiveConfig, definition: getConfigDefinition(), meta: {} };
+    vm.runInContext('loadConfigPayloadState(__load)', context);
+    const r = vm.runInContext(`(() => {
+      const field = definition.fields.find((f) => f.path === 'referenceData.applicableValueSource');
+      const m = renderFieldValueFromConfigs(field);
+      const input = createConfigInput(field, m.value, m.inherited);
+      return { shown: (input.querySelector ? input.querySelector('select') : null)?.value ?? input.value };
+    })()`, context);
+    assert.equal(r.shown, shown, JSON.stringify(raw));
+    assert.equal(n.rawConfig.referenceData?.applicableValueSource, raw.referenceData?.applicableValueSource);
+  }
+});

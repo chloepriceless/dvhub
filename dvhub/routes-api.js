@@ -70,6 +70,7 @@ import { resolveEvSocPct, resolveEvPlugged } from './services/optimizer/ev-soc.j
 import { resolveEvArrival } from './services/optimizer/ev-arrival.js';
 import { createOpenEvseAdapter, createGoeAdapter, createWattpilotAdapter } from './services/wallbox/adapters.js';
 import { WALLBOX_TYPES } from './services/wallbox/types.js';
+import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT } from './services/wallbox/victron-host.js';
 import { loadCatalog as loadEvccVehicleCatalog, maskVehicleSettings, mergeVehicleSettings, validateVehicleSettings } from './services/vehicle-evcc/index.js';
 import { mobileIntegrationsView } from './services/mobile-link/integrations-view.js';
 import { mobileAutomationConfigView, parseMobileAutomationPatch } from './services/mobile-link/automation-view.js';
@@ -3870,6 +3871,8 @@ export function createApiRoutes(ctx) {
       if (mode === 'off' && bridge?.setOverride) {
         const out = await bridge.setOverride({ kind: 'stop' });
         if (!out?.ok) return json(res, 400, out || { ok: false, error: 'stop failed' });
+        // Gespeichert, aber die Wallbox wurde nicht angesprochen: kein Erfolg.
+        if (out.error) return json(res, 400, { ...out, ok: false });
         pushLog('family_evcc_mode', { loadpoint, mode, via: 'ev_stop' }, actorContext(req));
         return json(res, 200, { ok: true, mode: 'off', stop: true, override: out.override || null, result: out.result || null });
       }
@@ -3883,7 +3886,9 @@ export function createApiRoutes(ctx) {
       else if (ctx.evccIntegration && typeof ctx.evccIntegration.setMode === 'function') result = await ctx.evccIntegration.setMode(loadpoint, mode);
       else return json(res, 503, { ok: false, error: 'wallbox not available' });
       if (!result || result.ok !== true) {
-        return json(res, result?.error === 'emergency_stop_active' ? 409 : 400, result || { ok: false, error: 'mode set failed' });
+        // 409: gerade nicht möglich (Not-Halt, Leistungsgrenze, kurz nach dem Start)
+        const conflict = ['emergency_stop_active', 'power_limit_active', 'limits_unknown'].includes(result?.error);
+        return json(res, conflict ? 409 : 400, result || { ok: false, error: 'mode set failed' });
       }
       pushLog('family_evcc_mode', { loadpoint, mode }, actorContext(req));
       return json(res, 200, result);
@@ -6470,6 +6475,7 @@ export function createApiRoutes(ctx) {
         override: bridge?.override || null,
         overrideLimits: bridge?.overrideLimits || null,
         chargerConfigured: bridge?.chargerConfigured === true,
+        chargerBlocked: bridge?.chargerBlocked === true,
         lastCommand: bridge?.lastSent || null,
         lastCommandError: bridge?.lastError || null
       });
@@ -6527,7 +6533,7 @@ export function createApiRoutes(ctx) {
       // kind 'stop' = „Laden stoppen“ (2026-10-15), sonst „Sofort laden“ mit powerW.
       const kind = body.kind === 'stop' ? 'stop' : 'charge';
       const out = await ctx.eosEvccBridge.setOverride({ kind, powerW: body.powerW, untilMs });
-      pushLog('ev_override_set', { ok: out.ok === true, kind, powerW: out.override?.powerW ?? null, until: out.override?.until ?? null, error: out.error || null }, actorContext(req));
+      pushLog('ev_override_set', { ok: out.ok === true && !out.error, kind, powerW: out.override?.powerW ?? null, until: out.override?.until ?? null, error: out.error || null }, actorContext(req));
       return json(res, out.ok ? 200 : 400, out);
     }
 
@@ -6615,7 +6621,8 @@ export function createApiRoutes(ctx) {
             openevse: { url: w.openevse?.url || '', usernameSet: Boolean(w.openevse?.username), passwordSet: Boolean(w.openevse?.password) },
             goe: { url: w.goe?.url || '' },
             wattpilot: { host: w.wattpilot?.host || '', passwordSet: Boolean(w.wattpilot?.password) },
-            victron: { unitId: Number(w.victron?.unitId) || 0, gxHost: raw.victron?.host || '', foundUnitId: ctx.victronGx?.findUnit?.('evcharger') ?? null },
+            victron: { unitId: Number(w.victron?.unitId) || 0, gxHost: raw.victron?.host || '', foundUnitId: ctx.victronGx?.findUnit?.('evcharger') ?? null,
+              blocked: victronWallboxBlocked(raw) ? VICTRON_WALLBOX_BLOCKED_TEXT : null },
             openwb: { mode: w.openwb?.mode === 'secondary' ? 'secondary' : 'pro', host: w.openwb?.host || '', chargepoint: Number(w.openwb?.chargepoint) === 1 ? 1 : 0 },
             eebus: { ski: w.eebus?.ski || '', phases: Number(w.eebus?.phases) === 1 ? 1 : 3 },
             charx: { host: w.charx?.host || '', chargePoint: Number(w.charx?.chargePoint) || 1 },

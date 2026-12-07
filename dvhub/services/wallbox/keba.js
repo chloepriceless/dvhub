@@ -9,9 +9,9 @@
 // P40: Modbus in der KEBA-App einschalten; 5014 erst mit späterer Software —
 // Stopp deshalb über Strom 0.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const FAILSAFE_A = 6;
 const FAILSAFE_S = 300;
 
@@ -19,7 +19,7 @@ export function createKebaAdapter(getSettings, deps = {}) {
   const now = deps.now || (() => Date.now());
   const s = () => getSettings() || {};
   const p40 = () => s().model === 'p40';
-  const written = new Map(); // Register → { value, at }
+  const memo = createWriteMemo(now); // je Register, 5 min
   function target() {
     const t = deps.getTransport?.();
     const host = String(s().host || '').trim();
@@ -32,12 +32,7 @@ export function createKebaAdapter(getSettings, deps = {}) {
     const w = Array.isArray(r) ? r : r?.values;
     return (Number(w[0]) * 0x10000) + Number(w[1]);
   }
-  async function write(x, address, value) {
-    const last = written.get(address);
-    if (last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await x.t.mbWriteSingle({ ...x.conn, address, value });
-    written.set(address, { value, at: now() });
-  }
+  const write = (x, address, value, o) => memo.write(address, value, () => x.t.mbWriteSingle({ ...x.conn, address, value }), o);
   async function guarded(fn) {
     if (isReadOnlyMode()) return READ_ONLY;
     const x = target();
@@ -51,16 +46,19 @@ export function createKebaAdapter(getSettings, deps = {}) {
   return {
     type: 'keba',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       // Failsafe zuerst: bricht die Verbindung 5 min ab, lädt die Box mit 6 A weiter.
       await write(x, 5016, FAILSAFE_A * 1000);
+      checkStep(opts);
       await write(x, 5018, FAILSAFE_S);
-      await write(x, 5004, Math.max(6, Math.floor(Number(currentA))) * 1000);
+      checkStep(opts);
+      await write(x, 5004, Math.max(6, Math.floor(Number(currentA))) * 1000, { resend: opts.resend });
+      checkStep(opts);
       if (!p40()) await write(x, 5014, 1);
     }),
-    stop: () => guarded(async (x) => {
-      if (p40()) await write(x, 5004, 0);
-      else await write(x, 5014, 0);
+    stop: (opts = {}) => guarded(async (x) => {
+      if (p40()) await write(x, 5004, 0, { resend: opts.resend });
+      else await write(x, 5014, 0, { resend: opts.resend });
     }),
     // Zurück zur Box: Failsafe aus, Strom auf Hardware-Höchstwert, freigegeben.
     release: () => guarded(async (x) => {

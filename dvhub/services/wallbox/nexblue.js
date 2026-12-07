@@ -12,6 +12,7 @@
 // Nach einem Stromausfall gelten wieder die Standardwerte — DVhub schreibt alles neu.
 // Den Rückfall kann man nicht abschalten: „Freigeben“ setzt ihn auf 16 A.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep } from './steps.js';
 import { notHaltActive } from '../emergency-stop/policy.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
@@ -63,14 +64,19 @@ export function createNexblueAdapter(getSettings, deps = {}) {
   return {
     type: 'nexblue',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => control(async (x) => {
+    charge: (currentA, opts = {}) => control(async (x) => {
       const a = Math.min(32, Math.max(6, Math.floor(Number(currentA))));
+      // Das Lebenszeichen darf nie über den neuen Wert hinaus schreiben — auch
+      // nicht, während dieser Befehl läuft oder wenn er scheitert.
+      if (lastA != null) lastA = Math.min(lastA, a);
       await write(x, 1004, encodeDcba32('uint', TIMEOUT_S));
+      checkStep(opts);
       await write(x, 1002, encodeDcba32('float', FALLBACK_A));
+      checkStep(opts);
       await write(x, 1000, encodeDcba32('float', a));
       lastA = a;
     }),
-    stop: () => control(async (x) => { await write(x, 1000, encodeDcba32('float', 0)); lastA = 0; }),
+    stop: () => control(async (x) => { if (lastA != null) lastA = 0; await write(x, 1000, encodeDcba32('float', 0)); lastA = 0; }),
     release: () => control(async (x) => {
       await write(x, 1002, encodeDcba32('float', 16));
       await write(x, 1000, encodeDcba32('float', 32));

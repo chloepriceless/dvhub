@@ -124,7 +124,7 @@ test('§14a: Box seit dem Start nie erreicht → ihre volle Leistung bleibt bele
   assert.equal(a.state.p14a.wallboxHoldW, 11_000, 'Anzeige: belegt bis zur Bestätigung');
 });
 
-test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze', async () => {
+test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze (Nachweis in ganzen Ampere)', async () => {
   const st = { cap: 7300, ok: true, paused: false };
   let clock = 1_700_000_000_000;
   const charger = {
@@ -140,27 +140,21 @@ test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze', async () => {
     isProActive: () => true, isPaused: () => st.paused, pushLog: () => {},
     loadOwned: () => null, saveOwned: () => {}, loadOverride: () => null, saveOverride: () => {},
   });
-  assert.equal(b.gridCapBoundW(), null, 'vor dem ersten Befehl: keine bestätigte Grenze');
+  assert.equal(b.gridCapBoundW(), null, 'vor dem ersten Befehl: nicht nachgewiesen');
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 7300);
-  st.cap = 1000; st.ok = false; clock += 5000;
+  assert.equal(b.gridCapBoundW(), 10 * 230 * 3, '7,3 kW → 10 A quittiert');
+  st.cap = 5000; st.ok = false; clock += 61_000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 7300, 'nicht angekommen: die alte Grenze gilt weiter');
-  st.cap = 9000; clock += 5000;
+  assert.equal(b.gridCapBoundW(), null, 'kleinere Grenze nicht quittiert: unklar, die Box gilt als frei');
+  st.ok = true; clock += 61_000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 9000, 'eine größere Grenze kann angekommen sein, auch ohne Quittung');
-  st.cap = 1000; st.ok = true; clock += 5000;
+  assert.equal(b.gridCapBoundW(), 7 * 230 * 3, 'quittiert: 7 A');
+  st.cap = 1000; clock += 61_000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 1000, 'quittiert: die kleinere Grenze gilt');
-  st.cap = null; clock += 5000;
-  await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), null, 'ohne Grenze: frei');
-  st.cap = 2000; clock += 5000;
-  await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 2000);
+  assert.equal(b.gridCapBoundW(), 0, 'unter dem Mindeststrom gestoppt: 0 W');
   st.paused = true;
   await b.emergencyStop();
-  assert.equal(b.gridCapBoundW(), null, 'Not-Halt nimmt die eigene Grenze zurück: frei');
+  assert.equal(b.gridCapBoundW(), null, 'Not-Halt nimmt DVhubs Grenze zurück: frei');
 });
 
 // ── Gegenprüfung: Wechsel der Box, „Laden stoppen“, Freigabe, Hysterese ──
@@ -189,15 +183,15 @@ test('§14a: Wechsel auf eine andere Wallbox → deren Grenze ist unbekannt (fre
   const neuOk = { v: false };
   const { b, st, step } = bruecke({ cfg, cap: 1000, charger: (bc) => (bc.charger === 'goe' ? box() : { ...box(neuOk), type: 'openevse' }) });
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 1000);
+  assert.equal(b.gridCapBoundW(), 0, 'alte Box: unter dem Mindeststrom gestoppt');
   cfg.wallbox.type = 'openevse';
   assert.equal(b.gridCapBoundW(), null, 'sofort nach dem Wechsel: keine bestätigte Grenze');
   step();
   await b.tick({ force: true });
   assert.equal(b.gridCapBoundW(), null, 'neue Box nicht erreichbar: bleibt frei');
-  neuOk.v = true; step(); st.cap = 2000;
+  neuOk.v = true; step(); st.cap = 5000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 2000, 'neue Box quittiert');
+  assert.equal(b.gridCapBoundW(), 7 * 230 * 3, 'neue Box quittiert 7 A');
 });
 
 test('§14a: „Laden stoppen“ an der Box gilt als eingehaltene Grenze', async () => {
@@ -206,27 +200,28 @@ test('§14a: „Laden stoppen“ an der Box gilt als eingehaltene Grenze', async
   await b.setOverride({ kind: 'stop' });
   step();
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 1000, 'gestoppt: die Grenze ist eingehalten');
+  assert.equal(b.gridCapBoundW(), 0, 'gestoppt: 0 W');
   step();
   await b.tick();
-  assert.equal(b.gridCapBoundW(), 1000, 'auch ohne neuen Befehl (unverändert)');
+  assert.equal(b.gridCapBoundW(), 0, 'auch ohne neuen Befehl (unverändert)');
 });
 
-test('§14a: Freigabe an der Box (Ende „Sofort laden“) → frei, auch wenn die Grenze danach scheitert', async () => {
+// Schutztest: Unter einer Grenze gibt DVhub die Box nicht frei, sondern setzt
+// gleich die Grenze; ohne Grenze gibt es frei, und der Nachweis gilt nicht mehr.
+test('§14a: Ende „Sofort laden“ unter einer Grenze → keine Freigabe, Nachweis bleibt; ohne Grenze → frei [Schutztest]', async () => {
   const cfg = { wallbox: { type: 'goe', goe: { url: 'http://box' } }, optimizer: { evMaxChargeW: 11_000 } };
-  const ok = { v: true };
   const writes = [];
-  const b0 = box(ok, writes);
-  // Nach der Freigabe scheitern alle weiteren Befehle.
-  const charger = { ...b0, release: async () => { writes.push('release'); ok.v = false; return { ok: true }; } };
-  const { b, step } = bruecke({ cfg, cap: 1000, charger: () => charger });
+  const { b, st, step } = bruecke({ cfg, cap: 5000, charger: () => box({ v: true }, writes) });
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 1000);
   await b.setOverride({ kind: 'stop' });
   step();
   await b.clearOverride();
-  assert.ok(writes.includes('release'), `Befehle: ${writes.join(', ')}`);
-  assert.equal(b.gridCapBoundW(), null, 'freigegeben und Grenze nicht angekommen: frei');
+  assert.ok(!writes.includes('release'), `Befehle: ${writes.join(', ')}`);
+  assert.ok(b.gridCapBoundW() != null && b.gridCapBoundW() <= 5000, `Nachweis ${b.gridCapBoundW()} W`);
+  st.cap = null; step();
+  await b.tick({ force: true });
+  assert.ok(writes.includes('release'), `ohne Grenze freigegeben: ${writes.join(', ')}`);
+  assert.equal(b.gridCapBoundW(), null, 'freigegeben: kein Nachweis mehr');
 });
 
 // Zufallsläufe nach der Gegenprüfung (zwei Wärmepumpen, Speicher, PV-Überschuss,

@@ -14,6 +14,7 @@
 // 64-Bit-Werte kommen mit dem niederwertigen Wort zuerst; je nach Firmware Holding-Register
 // mit FC6 oder Input-Register mit FC16; Vorgabe 0 = aus. Ungeprüft an einer echten Box.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep } from './steps.js';
 import { notHaltActive } from '../emergency-stop/policy.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
@@ -61,8 +62,9 @@ export function createSchneiderAdapter(getSettings, deps = {}) {
     if (typeof x.t.mbWriteSingle !== 'function' && typeof x.t.mbWriteMultiple !== 'function') return { ok: false, error: 'Schneider: Modbus-Schreiben nicht verfügbar' };
     try { await fn(x); return { ok: true }; } catch (e) { return { ok: false, error: `Schneider: ${e?.message || e}` }; }
   }
-  async function setpoint(x, a) {
+  async function setpoint(x, a, opts) {
     await write(x, 4000, 1);
+    checkStep(opts);
     await write(x, 4004, a);
     controlling = true;
   }
@@ -70,7 +72,7 @@ export function createSchneiderAdapter(getSettings, deps = {}) {
   return {
     type: 'schneider',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => control((x) => setpoint(x, Math.min(MAX_A, Math.max(6, Math.floor(Number(currentA)))))),
+    charge: (currentA, opts = {}) => control((x) => setpoint(x, Math.min(MAX_A, Math.max(6, Math.floor(Number(currentA)))), opts)),
     stop: () => control((x) => setpoint(x, 0)),
     release: () => control(async (x) => {
       await write(x, 4004, MAX_A);

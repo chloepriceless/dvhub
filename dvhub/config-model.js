@@ -4430,7 +4430,7 @@ function buildFieldDefinitions() {
     {
       // 19.11.2026 (Christin): anzulegende Werte zentral von dvhub.online, wie die
       // Börsenpreise wählbar. Ohne eigene Wahl folgt die Quelle einer öffentlichen
-      // Preisquelle (migrateApplicableValueSource) — wer dvhub.online meidet, bleibt dabei.
+      // Preisquelle (derivesPublicApplicableValues) — wer dvhub.online meidet, bleibt dabei.
       section: 'pricing',
       group: 'marketPremium',
       groupLabel: 'Marktprämie',
@@ -4439,6 +4439,8 @@ function buildFieldDefinitions() {
       label: 'Quelle der anzulegenden Werte',
       type: 'select',
       default: 'dvhub',
+      // Ohne eigene Wahl zeigt die Seite den wirksamen Wert (kann 'public' sein).
+      showEffective: true,
       options: [
         { value: 'dvhub', label: 'DVhub (dvhub.online)' },
         { value: 'public', label: 'Direkt von der Bundesnetzagentur' }
@@ -6836,14 +6838,21 @@ function migrateLegacyPriceApiUrl(raw) {
 
 // Anzulegende Werte (19.11.2026): Ohne eigene Wahl gilt 'dvhub'. Wer seine
 // Börsenpreise bewusst „Öffentlich (ohne dvhub.online)“ holt, soll nach dem
-// Update nicht plötzlich dvhub.online fragen — er bekommt 'public' (sichtbar in
-// den Einstellungen, gespeichert beim nächsten Speichern). Eine eigene Wahl
-// bleibt unberührt; andere Configs bekommen keinen neuen Schlüssel.
-function migrateApplicableValueSource(raw) {
-  if (raw?.epex?.priceSource !== 'public') return;
-  if (raw.referenceData != null && !isPlainObject(raw.referenceData)) return;
-  if (raw.referenceData?.applicableValueSource != null && raw.referenceData.applicableValueSource !== '') return;
-  raw.referenceData = { ...(raw.referenceData || {}), applicableValueSource: 'public' };
+// Update nicht plötzlich dvhub.online fragen — bei ihm gilt 'public'. Der
+// abgeleitete Wert steht nur in der wirksamen Config (normalizeConfigInput) und
+// wird nie gespeichert: v1.0.11 und älter kennen referenceData nicht und lehnen
+// nach einem Rückweg sonst jedes Speichern der Einstellungen ab. Eine eigene
+// Wahl und schon gespeicherte Werte bleiben unberührt.
+// Gibt true zurück, wenn 'public' abgeleitet gilt.
+function derivesPublicApplicableValues(raw) {
+  if (raw?.epex?.priceSource !== 'public') return false;
+  if (raw.referenceData != null && !isPlainObject(raw.referenceData)) return false;
+  const value = raw.referenceData?.applicableValueSource;
+  if (value != null && value !== '') return false;
+  // Leer gespeichert ist keine Wahl: kein leerer Rest in der Datei.
+  if (raw.referenceData) delete raw.referenceData.applicableValueSource;
+  if ('referenceData' in raw && !Object.keys(raw.referenceData || {}).length) delete raw.referenceData;
+  return true;
 }
 
 // E-Auto-Wochenplan (ev-departure.js migrateWeeklyConfig): seit T-0427 ist die
@@ -6938,7 +6947,7 @@ function sanitizeRawConfig(rawInput) {
   migrateSetpointWatchdog(raw);
   migrateDatenspendeClientType(raw);
   migrateLegacyPriceApiUrl(raw);
-  migrateApplicableValueSource(raw);
+  const derivedPublicValues = derivesPublicApplicableValues(raw);
   migrateEvWeeklyPlan(raw);
   migratePvTotalKwp(raw);
   migrateSolcastEnabled(raw);
@@ -7070,7 +7079,7 @@ function sanitizeRawConfig(rawInput) {
   }
   resetLegacyPlaceholderRegisters(raw, warnings);
   stripManufacturerManagedFields(raw, warnings);
-  return { raw, warnings };
+  return { raw, warnings, derivedPublicValues };
 }
 
 // Sweep package 6: shape-level config-schema validation.
@@ -7220,8 +7229,9 @@ export function normalizeConfigInput(rawInput) {
   const defaults = createDefaultConfig();
   // sanitizeRawConfig runs the sweep-package-6 validateConfigSchema shape checks
   // first, then the FIELD_DEFINITIONS coercion pass — both push to `warnings`.
-  const { raw, warnings } = sanitizeRawConfig(rawInput);
+  const { raw, warnings, derivedPublicValues } = sanitizeRawConfig(rawInput);
   const persistedConfig = deepMerge(defaults, raw);
+  if (derivedPublicValues) persistedConfig.referenceData = { ...persistedConfig.referenceData, applicableValueSource: 'public' };
   if (!Array.isArray(persistedConfig.schedule?.rules)) persistedConfig.schedule.rules = [];
   // Default BZN to DE-LU when EPEX is enabled but no zone is set
   if (persistedConfig.epex?.enabled && !persistedConfig.epex?.bzn) persistedConfig.epex.bzn = 'DE-LU';

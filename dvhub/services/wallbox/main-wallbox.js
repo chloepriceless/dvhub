@@ -11,6 +11,7 @@
 // Ist eine Box direkt gewählt, wird evcc nicht mehr gefragt — auch nicht
 // ersatzweise, wenn die Box schweigt. Dann ist der Zustand „unbekannt“.
 
+import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT } from './victron-host.js';
 import { resolveEvccBridgeConfig } from '../optimizer/eos-evcc-bridge.js';
 
 import { WALLBOX_TYPES } from './types.js';
@@ -79,8 +80,10 @@ export function directModeFromRaw(raw) {
  * @param {object} [deps.evccIntegration]   getStatus()/getLoadpoints()/setMode()
  * @param {object} [deps.chargerStatus]     fresh()/raw() (charger-status.js)
  * @param {(type:string)=>object|null} deps.getAdapter  direkte Box (adapters.js)
+ * @param {()=>object|null} [deps.getBridge]  EOS-Brücke: Jeder Moduswechsel läuft
+ *   durch ihr Schloss (manualMode) — dort gilt die Leistungsgrenze.
  */
-export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getAdapter }) {
+export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getAdapter, getBridge = () => null }) {
   const type = () => wallboxType(getCfg());
   const isDirect = () => type() !== 'evcc';
 
@@ -129,7 +132,7 @@ export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getA
         modes: DIRECT_MODES,
         loadpointId: 1,
         source: t,
-        error: d ? null : (last?.error || null)
+        error: d ? null : (t === 'victron' && victronWallboxBlocked(getCfg()) ? VICTRON_WALLBOX_BLOCKED_TEXT : last?.error || null)
       };
     }
     const lp = evccLoadpoint();
@@ -171,18 +174,23 @@ export function createMainWallbox({ getCfg, evccIntegration, chargerStatus, getA
     // wer laden will, stellt es an der Box (bzw. in evcc) selbst ein.
     if (notHaltActive()) return { ok: false, error: 'emergency_stop_active' };
     const m = String(mode || '').trim().toLowerCase();
+    const viaBridge = (req) => {
+      const bridge = getBridge();
+      return bridge?.manualMode ? bridge.manualMode({ mode: m, ...req }) : req.command({});
+    };
     if (!isDirect()) {
       if (!evccIntegration || typeof evccIntegration.setMode !== 'function') return { ok: false, error: 'evcc not available' };
       const lp = Number(loadpoint) || state().loadpointId || 1;
-      return evccIntegration.setMode(lp, m);
+      const command = () => evccIntegration.setMode(lp, m);
+      return EVCC_MODES.some((x) => x.mode === m) ? viaBridge({ loadpoint: lp, command }) : command();
     }
     const adapter = getAdapter?.(type());
-    if (!adapter || adapter.isConfigured?.() === false) return { ok: false, error: 'Wallbox nicht eingerichtet' };
-    if (m === 'off') return adapter.stop();
-    if (m === 'pv' || m === 'minpv') return adapter.release();
+    if (!adapter || adapter.isConfigured?.() === false) return { ok: false, error: type() === 'victron' && victronWallboxBlocked(getCfg()) ? VICTRON_WALLBOX_BLOCKED_TEXT : 'Wallbox nicht eingerichtet' };
+    if (m === 'off') return viaBridge({ command: () => adapter.stop() });
+    if (m === 'pv' || m === 'minpv') return viaBridge({ command: () => adapter.release() });
     if (m === 'now') {
       // Schnell: mit dem höchsten Strom, den die E-Auto-Einstellungen erlauben.
-      return adapter.charge(resolveEvccBridgeConfig(getCfg()).maxCurrentA);
+      return viaBridge({ command: (opts) => adapter.charge(resolveEvccBridgeConfig(getCfg()).maxCurrentA, opts) });
     }
     return { ok: false, error: `mode must be one of ${DIRECT_MODES.map((x) => x.mode).join('|')}` };
   }

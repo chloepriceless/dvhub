@@ -17,6 +17,7 @@ import { runtimeInfo } from '../runtime-info.js';
 import { streamPgDump, runDbRestore } from '../services/db-backup.js';
 import { readTimescaleStatus, runTimescaleExtUpgrade } from '../services/timescale-maintenance.js';
 import { readReleaseInfo } from '../release-info.js';
+import { assertTargetKnowsProfile } from '../services/update-profile-check.js';
 
 // GUI DB-Restore (POST /api/db/restore): stream a raw request body straight to
 // a file on disk with a hard byte ceiling and proper backpressure, so a
@@ -108,6 +109,11 @@ export function createAdminRoutes(deps) {
   } = deps;
 
   const updateHelper = (args, timeout = 30000) => execFileAsync('sudo', ['-n', UPDATE_HELPER, ...args], { timeout });
+  // Vor jedem gewollten Checkout, nie beim automatischen Rückweg (checkout-commit rollbackRev).
+  const assertKnowsProfile = (ref, repoRoot, appDir) => assertTargetKnowsProfile({
+    ref, repoRoot, appDir, loadedConfig: ctx.getLoadedConfig?.() ?? null,
+    git: (args) => execFileAsync('git', args, { cwd: repoRoot, timeout: 5000 }),
+  });
   const npmInstallOmitDev = () => updateHelper(['npm-install'], NPM_INSTALL_TIMEOUT_MS);
   // stash: nur „nichts zu sichern“ darf weiterlaufen. Exit 4 (Sperre belegt,
   // npm im Hintergrund) bricht das Update ab, bevor etwas ausgecheckt wird
@@ -306,7 +312,9 @@ export function createAdminRoutes(deps) {
       // wie ein gescheiterter Wechsel behandeln.
       abandoned = true;
     }
-    if (st.state === 'ok') { clearChannelSwitch(); return { state: 'kept', channel: m.to }; }
+    // Bleibt eine Fortsetzung auf der neuen Version, bleibt auch ihr Kanal. Der Auftrag gilt weiter als gescheitert.
+    const kept = st.job === 'resume' && st.state === 'failed' && st.result === 'kept' && helperOut?.pending !== true && releaseInfo();
+    if (st.state === 'ok' || (kept && kept.version === st.version && kept.channel === m.to)) { clearChannelSwitch(); return { state: 'kept', channel: m.to }; }
     const now = ctx.getRawCfg() || {};
     const result = abandoned ? 'abandoned' : (st.result || st.state || 'failed');
     if ((now.updateChannel || 'stable') !== m.to) {
@@ -929,6 +937,7 @@ export function createAdminRoutes(deps) {
             let mainVersion;
             try { mainVersion = JSON.parse(mainPkg.stdout || '{}').version || null; } catch { mainVersion = null; }
             assertNoDowngrade(mainVersion, currentVersionNow, { allowDowngrade, label: 'origin/main' });
+            await assertKnowsProfile('origin/main', repoRoot, appDir);
             await updateHelper(['checkout-main']);
             // Operator-facing gitOutput: the checkout -B above already moved HEAD to
             // origin/main, so the pull is a no-op and prints "Already up to date." even
@@ -954,6 +963,7 @@ export function createAdminRoutes(deps) {
             try {
               await execFileAsync('git', ['merge-base', '--is-ancestor', refSha, 'origin/main'], { cwd: repoRoot, timeout: 5000 });
             } catch { const e = new Error(`ref_not_reachable: ${pinRef} ist nicht von origin/main erreichbar`); e.code = 'ref_not_reachable'; throw e; }
+            await assertKnowsProfile(refSha, repoRoot, appDir);
             await updateHelper(['checkout-commit', refSha]);
             pushLog('update_pinned_ref', { ref: pinRef, sha: refSha.slice(0, 7), from: rollbackRev.slice(0, 7) });
             gitOutput = `Pinned ${rollbackRev.slice(0, 7)} → ${refSha.slice(0, 7)} (ref ${pinRef})`;
@@ -965,6 +975,7 @@ export function createAdminRoutes(deps) {
             if (selectedTag) {
               // Explicit targetVersion was already downgrade-checked; guard an auto-selected tag.
               if (!targetVersion) assertNoDowngrade(selectedTag, currentVersionNow, { allowDowngrade, label: 'latest release tag' });
+              await assertKnowsProfile(selectedTag, repoRoot, appDir);
               const checkout = await updateHelper(['checkout-tag', selectedTag]);
               gitOutput = `Checked out ${selectedTag}: ${checkout.stderr.trim()}`;
             } else {
@@ -1152,8 +1163,9 @@ export function createAdminRoutes(deps) {
             if (latestTag) assertNoDowngrade(latestTag, currentVersionNow, { allowDowngrade, label: 'latest release tag' });
             else assertNoDowngrade(await originMainVersion(), currentVersionNow, { allowDowngrade, label: 'origin/main' });
             await assertTargetContainsHead(latestTag || 'origin/main');
+            await assertKnowsProfile(latestTag || 'origin/main', repoRoot, appDir);
           } catch (guardErr) {
-            if (guardErr.code !== 'downgrade_blocked' && guardErr.code !== 'version_undeterminable') throw guardErr;
+            if (!['downgrade_blocked', 'version_undeterminable', 'profile_unknown'].includes(guardErr.code)) throw guardErr;
             pushLog('update_channel_rejected', { channel, reason: guardErr.code, current: currentVersionNow, target: latestTag || 'origin/main' });
             return json(res, 400, { ok: false, error: guardErr.code, detail: guardErr.message, current: currentVersionNow, target: latestTag || 'origin/main' });
           }

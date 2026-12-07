@@ -13,16 +13,16 @@
 // (22-kW-Variante später 32 A). Heidelberg Energy Control (nur RS485) geht über
 // ein Modbus-TCP-Gateway mit derselben Registerbelegung.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const WATCHDOG_MS = 60_000;
 const FAILSAFE_DA = 60; // 6,0 A
 
 export function createHeidelbergAdapter(getSettings, deps = {}) {
   const now = deps.now || (() => Date.now());
   const s = () => getSettings() || {};
-  const written = new Map();
+  const memo = createWriteMemo(now); // je Register, 5 min
   function target() {
     const t = deps.getTransport?.();
     const host = String(s().host || '').trim();
@@ -35,12 +35,7 @@ export function createHeidelbergAdapter(getSettings, deps = {}) {
     const r = await x.t.mbRequest({ ...x.conn, fc: 4, address, quantity });
     return Array.isArray(r) ? r : r?.values;
   }
-  async function write(x, address, value) {
-    const last = written.get(address);
-    if (last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await x.t.mbWriteSingle({ ...x.conn, address, value });
-    written.set(address, { value, at: now() });
-  }
+  const write = (x, address, value, o) => memo.write(address, value, () => x.t.mbWriteSingle({ ...x.conn, address, value }), o);
   async function hwMaxDa(x) {
     try { const v = Number((await input(x, 100))[0]); return v >= 6 && v <= 32 ? v * 10 : 160; } catch { return 160; }
   }
@@ -54,13 +49,15 @@ export function createHeidelbergAdapter(getSettings, deps = {}) {
   return {
     type: 'heidelberg',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       const da = Math.min(Math.max(6, Math.floor(Number(currentA))) * 10, await hwMaxDa(x));
       await write(x, 262, FAILSAFE_DA);
+      checkStep(opts);
       await write(x, 257, WATCHDOG_MS);
-      await write(x, 261, da);
+      checkStep(opts);
+      await write(x, 261, da, { resend: opts.resend });
     }),
-    stop: () => guarded(async (x) => { await write(x, 261, 0); }),
+    stop: (opts = {}) => guarded(async (x) => { await write(x, 261, 0, { resend: opts.resend }); }),
     release: () => guarded(async (x) => {
       await write(x, 257, 0);
       await write(x, 261, await hwMaxDa(x));

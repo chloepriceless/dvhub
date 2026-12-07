@@ -20,6 +20,7 @@ import path from 'node:path';
 import { parseMqttPayload } from '../../transport-mqtt.js';
 import { resolveEvccBridgeConfig } from '../optimizer/eos-evcc-bridge.js';
 import { directWallboxConfigured } from '../wallbox/types.js';
+import { victronWallboxBlocked } from '../wallbox/victron-host.js';
 import { mergeDeviceCaps, meterImport } from '../import-limit/core.js';
 import { monoStampAge } from '../mono-clock.js';
 import {
@@ -64,6 +65,8 @@ const RELAY_STATE_FILE = 'p14a_relay.json';
 export const RELAY_RESTORED_MAX_MS = 24 * 3600_000;
 // Wiederholte gleiche Relais-Meldungen höchstens so oft speichern.
 const RELAY_CONFIRM_PERSIST_MS = 10 * 60_000;
+// Nach dem Start ohne jede Relais-Meldung: so lange gilt die Vorgabe als unbekannt.
+const RELAY_UNKNOWN_MS = 60_000;
 
 /** Konfiguration mit Vorgaben; ungültige Geräte fallen raus. */
 export function resolveParagraph14aConfig(cfg) {
@@ -174,6 +177,7 @@ export function createParagraph14aService(ctx, deps = {}) {
   let wallboxHoldActive = false;
 
   const cfgNow = () => resolveParagraph14aConfig(getCfg());
+  let firstUpdateAt = null;
 
   // --- Geräte ------------------------------------------------------------------
 
@@ -518,9 +522,10 @@ export function createParagraph14aService(ctx, deps = {}) {
 
   function update() {
     const c = cfgNow();
+    firstUpdateAt ??= now();
     syncRelaySubscription(c);
     const list = devices();
-    const pmin = computePmin14a(list);
+    const pmin = computePmin14a(forPmin(list));
     const eebusW = Number.isFinite(state.ctrl?.eebusConsumptionLimitW) ? state.ctrl.eebusConsumptionLimitW : null;
     // Relais meldet nur „gedimmt“: es gilt die Mindestleistung, mindestens 4,2 kW.
     const relayW = relayActive(c) ? Math.max(P14A_MIN_W, pmin.pminW) : null;
@@ -714,6 +719,9 @@ export function createParagraph14aService(ctx, deps = {}) {
       if (w != null && merged[id] === w) untilById[id] = null;
     }
     ctx.eebus?.applyConsumptionShares?.(merged, state.ctrl?.eebusConsumptionLimitUntil ?? null, untilById);
+    // Eine neue oder strengere Grenze gilt an der Wallbox sofort (Brücke).
+    Promise.resolve(ctx.eosEvccBridge?.limitsChanged?.())
+      .catch((e) => pushLog('paragraph14a_wallbox_error', { error: e?.message || String(e) }, 'warn'));
   }
 
   function start() {
@@ -727,9 +735,29 @@ export function createParagraph14aService(ctx, deps = {}) {
     timer = null;
   }
 
+  /**
+   * Ist die Vorgabe nach dem Start schon bekannt? Steuerbox: bis sie sich meldet
+   * oder der Failsafe gilt (höchstens 120 s, services/eebus). Relais ohne
+   * gespeicherten Zustand: bis zur ersten Meldung, höchstens 60 s — viele
+   * melden nur Wechsel, dann gilt wie bisher „keine Vorgabe“.
+   */
+  function limitsKnown() {
+    if (firstUpdateAt == null) return false;
+    const c = cfgNow();
+    if (c.relay.enabled && relay.level == null && now() - firstUpdateAt < RELAY_UNKNOWN_MS) return false;
+    return ctx.eebus?.gridLimitKnown?.() !== false;
+  }
+
   /** Mindestleistung der aktuellen Geräteliste (für den Failsafe-Vorgabewert). */
+  // Eine Victron-Wallbox, die mit diesem Profil nicht steuerbar ist
+  // (wallbox/victron-host.js), zählt nicht für Pmin,14a.
+  function forPmin(list) {
+    const cfg = getCfg() || {};
+    return resolveEvccBridgeConfig(cfg).charger === 'victron' && victronWallboxBlocked(cfg) ? list.filter((d) => d.id !== 'wallbox') : list;
+  }
+
   function pminW() {
-    return computePmin14a(devices()).pminW;
+    return computePmin14a(forPmin(devices())).pminW;
   }
 
   /** Kurzfassung für Leitstand und Installateurportal. */
@@ -759,5 +787,5 @@ export function createParagraph14aService(ctx, deps = {}) {
     };
   }
 
-  return { start, stop, update, pminW, summary, _relay: relay };
+  return { start, stop, update, pminW, summary, limitsKnown, _relay: relay };
 }

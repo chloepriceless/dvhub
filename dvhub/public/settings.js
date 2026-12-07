@@ -111,7 +111,8 @@ function createConfigInput(field, value, inherited) {
     // Select (EPEX-Preisquelle/Strahlungsquelle zeigten nichts). Ohne default
     // gar nicht setzen → Browser wählt die erste Option statt „nichts".
     const hasValue = value !== null && value !== undefined && value !== '';
-    const effectiveSelectValue = hasValue ? value : fieldDefaultValue(field);
+    const effectiveSelectValue = hasValue ? value
+      : (field.showEffective && inherited !== undefined && inherited !== null ? inherited : fieldDefaultValue(field));
     if (effectiveSelectValue !== undefined) input.value = String(effectiveSelectValue);
   } else if (field.type === 'dynamicSelect') {
     input = document.createElement('select');

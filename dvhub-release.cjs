@@ -101,6 +101,7 @@ function settings(env = process.env) {
     dropinDir: test ? (env.DVHUB_RELEASE_TEST_DROPIN_DIR || '') : `/etc/systemd/system/${serviceName}.service.d`,
     lockDir: test ? path.join(env.DVHUB_RELEASE_TEST_STATE_DIR || '/nonexistent', 'lock') : '/run/dvhub-release.lock',
     euid: test ? Number(env.DVHUB_RELEASE_TEST_EUID ?? process.geteuid()) : process.geteuid(),
+    unitRoots: test ? (env.DVHUB_RELEASE_TEST_UNIT_ROOTS || '').split(':').filter(Boolean) : ['/etc', '/run', '/usr/local/lib', '/usr/lib', '/lib'],
     systemctl: test ? (env.DVHUB_RELEASE_TEST_SYSTEMCTL || '') : 'systemctl',
     systemdRun: test ? (env.DVHUB_RELEASE_TEST_SYSTEMD_RUN || 'systemd-run') : 'systemd-run',
     healthUrl: test ? (env.DVHUB_RELEASE_TEST_HEALTH_URL || '') : '',
@@ -665,6 +666,115 @@ function configPath(s) {
   return unitEnv(s, 'DV_APP_CONFIG') || path.join(s.configDir || '/etc/dvhub', 'config.json');
 }
 
+// ── Kennt der Zielstand das eingestellte Herstellerprofil? ──────────────────
+// Eine Version kann nur mit einem Profil umgehen, das sie kennt. Sie kennt genau
+// die Profile, deren Datei sie mitliefert (dvhub/test/rueckweg-profile.test.js).
+
+/** Pfad der Config, mit der der Dienst läuft (samt Drop-ins), oder null = nicht sicher. */
+function effectiveConfigPath(s) {
+  const standard = path.join(s.configDir || '/etc/dvhub', 'config.json');
+  const r = s.systemctl ? run(s.systemctl, ['show', '-p', 'LoadState,Environment,EnvironmentFiles,UnsetEnvironment,PassEnvironment',
+    `${s.serviceName}.service`], { timeout: 5000, killSignal: 'SIGKILL' }) : { status: 1 };
+  const env = r.status === 0 && /^LoadState=loaded$/m.test(r.stdout) ? /^Environment=(.*)$/m.exec(r.stdout) : null;
+  if (env) {
+    if (/^(EnvironmentFiles|UnsetEnvironment|PassEnvironment)=./m.test(r.stdout)) return null;
+    // Ein Wort ohne Sonderzeichen oder "…" mit \-Zeichen, sonst unklar. Der letzte Wert gilt.
+    let value = null;
+    for (let rest = env[1]; rest;) {
+      const m = /^(?:"((?:[^"\\]|\\["\\$`])*)"|([^\s"'\\$`]+))(?: +|$)/.exec(rest);
+      if (!m) return null;
+      const word = m[2] ?? m[1].replace(/\\(.)/g, '$1');
+      if (word.startsWith('DV_APP_CONFIG=')) value = word.slice('DV_APP_CONFIG='.length);
+      rest = rest.slice(m[0].length);
+    }
+    return value === null && !unitEnv(s, 'DV_APP_CONFIG') ? standard : value && path.isAbsolute(value) ? value : null;
+  }
+  // Keine Antwort: die Unit gilt nur, wenn nachweislich nichts anderes den Pfad ändert.
+  const other = /DV_APP_CONFIG|^\s*(EnvironmentFile|UnsetEnvironment|PassEnvironment)\s*=|^\s*Environment\s*=\s*$|\\$/m;
+  const list = (dir) => { try { return fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+  try {
+    if (s.serviceName.includes('-')) return null; // dazu gäbe es weitere Ordner (dvhub-.service.d)
+    for (const dir of s.unitRoots.flatMap((d) => [`${s.serviceName}.service.d`, 'service.d'].map((n) => path.join(d, 'systemd/system', n)))) {
+      for (const f of list(dir)) if (f.endsWith('.conf') && other.test(fs.readFileSync(path.join(dir, f), 'utf8'))) return null;
+    }
+    let value = standard;
+    const unit = fs.readFileSync(s.unitFile, 'utf8').replace(/^Environment=DV_APP_CONFIG=(\/[^\s"'\\%]+)$/m, (_, p) => { value = p; return ''; });
+    return other.test(unit) ? null : value;
+  } catch { return null; }
+}
+
+/** Hersteller aus der Config: { id } ('victron' = keiner eingetragen) oder { error }. */
+function configuredManufacturer(file) {
+  if (!file) return { error: 'Pfad der Config nicht sicher' };
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' ? { id: 'victron' } : { error: 'Config nicht lesbar' };
+  }
+  let cfg;
+  try { cfg = text.trim() ? JSON.parse(text) : {}; } catch { cfg = null; }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { error: 'Config nicht lesbar' };
+  const raw = cfg.manufacturer;
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') return { error: 'Hersteller in der Config nicht lesbar' };
+  const id = String(raw ?? '').trim().toLowerCase() || 'victron';
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) ? { id } : { error: 'Hersteller in der Config nicht lesbar' };
+}
+
+/** true = Stand liefert das Profil mit, false = sicher nicht, null = unklar. */
+function shipsProfile(root, id) {
+  const dir = path.join(root, 'dvhub', 'hersteller');
+  const isFile = (name) => {
+    try { return fs.lstatSync(path.join(dir, name)).isFile() ? true : null; } catch (e) { return e.code === 'ENOENT' ? false : null; }
+  };
+  const has = isFile(`${id}.json`);
+  if (has !== false) return has;
+  // Sicher fehlt es nur in einem vollständigen Profilordner (victron.json ist immer dabei).
+  return isFile('victron.json') === true ? false : null;
+}
+
+/** Sicher neuer: höhere Grundversion oder ein jüngerer dev-Stand derselben. */
+function surelyNewer(to, from) {
+  const a = parseVersion(to);
+  const b = parseVersion(from);
+  if (!a || !b) return false;
+  for (const k of ['major', 'minor', 'patch']) if (a[k] !== b[k]) return a[k] > b[k];
+  return a.pre.length > 0 && b.pre.length > 0 && compareVersions(to, from) > 0;
+}
+
+/** Grund, warum ein gewollter Wechsel from → to abgelehnt wird, sonst null. */
+function switchRefusal(s, to, from) {
+  const m = configuredManufacturer(effectiveConfigPath(s));
+  if (m.id === 'victron') return null;
+  const target = m.id ? shipsProfile(path.join(releasesDir(s), to), m.id) : null;
+  if (target === true) return null;
+  if (m.id && target === false && shipsProfile(path.join(releasesDir(s), from), m.id) === true) {
+    return `${to} kennt das eingestellte Herstellerprofil „${m.id}“ nicht — Wechsel abgelehnt, ${from} läuft weiter`;
+  }
+  if (surelyNewer(to, from)) return null;
+  return `Es ist nicht sicher, ob ${to} das eingestellte Herstellerprofil kennt${m.error ? ` (${m.error})` : ` („${m.id}“)`} — Wechsel abgelehnt, ${from} läuft weiter`;
+}
+
+/**
+ * Nur für die Fortsetzung eines alten Auftrags (resume): Name des Profils, wenn
+ * der Stand `target` (Ordner) es sicher nicht kennt und die laufende Version `to`
+ * das Gerät damit nur liest, also auf ihr keine Steuerung verloren geht. In jedem anderen und jedem unklaren Fall
+ * null — dann geht der automatische Rückweg wie immer.
+ */
+function unsafeReturnProfile(s, to, target) {
+  const config = effectiveConfigPath(s);
+  const { id } = configuredManufacturer(config);
+  if (!id || id === 'victron') return null;
+  const release = path.join(releasesDir(s), to);
+  if (shipsProfile(release, id) !== true || shipsProfile(target, id) !== false) return null;
+  // Beide müssen nur lesen: das mitgelieferte Profil und das wirksame neben der
+  // Config (es kann von Hand geändert sein).
+  for (const dir of [path.join(release, 'dvhub'), path.dirname(config)]) {
+    let profile;
+    try { profile = JSON.parse(fs.readFileSync(path.join(dir, 'hersteller', `${id}.json`), 'utf8')); } catch { return null; }
+    if (!profile || typeof profile !== 'object' || profile.readOnly !== true) return null;
+  }
+  return id;
+}
+
 function readChannel(s) {
   const c = readJson(configPath(s), {})?.updateChannel;
   return CHANNELS.includes(c) ? c : 'stable';
@@ -932,6 +1042,12 @@ async function jobInstall(s, job, { version, channel }) {
     throw new Exit(3, `${target} ist älter als ${from} — dafür gibt es „rollback“`);
   }
   const { manifest } = await fetchAndUnpack(s, job, { channel, version: target, index });
+  const refused = switchRefusal(s, manifest.version, from);
+  if (refused) {
+    if (manifest.version !== st.previous) fs.rmSync(path.join(releasesDir(s), manifest.version), { recursive: true, force: true });
+    job.finish('failed', refused, { result: 'profile_unknown', version: manifest.version, from });
+    return;
+  }
   const outcome = await switchAndVerify(s, st, job, { to: manifest.version, from, op: 'install' });
   if (outcome === 'ok') {
     finalizeInstall(s, st, manifest.version, job);
@@ -957,6 +1073,8 @@ async function jobRollback(s, job) {
   const to = st.previous;
   if (!to || to === from || !fs.existsSync(path.join(releasesDir(s), to, MANIFEST))) throw new Exit(3, 'keine vorige Version vorhanden');
   job.status.version = to;
+  const refused = switchRefusal(s, to, from);
+  if (refused) { job.finish('failed', refused, { result: 'profile_unknown', version: to, from }); return; }
   const outcome = await switchAndVerify(s, st, job, { to, from, op: 'rollback' });
   if (outcome === 'ok') {
     job.finish('ok', `zurück auf ${to}`, { result: 'ok', version: to, from });
@@ -1227,6 +1345,28 @@ async function settleInterrupted(s, job) {
   return true;
 }
 
+// Auf `to` bleiben statt auf `from` zurückzugehen. Der Auftrag ist damit
+// abgeschlossen (st ohne pending/migration): Er wiederholt sich nicht, und das
+// nächste Update läuft normal. Der Dienst wird wie beim Rückweg neu gestartet.
+async function keepVersion(s, st, job, { to, from, profile, finalize }) {
+  const message = `${to} meldet sich nicht gesund. Kein Rückweg auf ${from}: Diese Version kennt das Herstellerprofil „${profile}“ nicht. Bitte ein neueres Update installieren`;
+  record(st, to, 'kept');
+  // Nicht speicherbar (Platte voll): Der nächste Dienststart prüft noch einmal.
+  // Dann kein Neustart — sonst startete DVhub immer wieder neu.
+  try { saveState(s, st); } catch (e) {
+    job.log(`Zustand ließ sich nicht speichern (${e.message})`);
+    return { state: 'failed', message, extra: { result: 'kept', version: to, from } };
+  }
+  job.phase('restart', `${from} kennt das Herstellerprofil „${profile}“ nicht — ${to} bleibt, Dienst neu starten`);
+  restartService(s, job);
+  const healthy = await waitHealthy(s, to, job);
+  if (healthy) record(st, to, 'ok');
+  finalize();
+  afterwork(job, 'Zustand speichern', () => saveState(s, st));
+  if (healthy) return { state: 'ok', message: `${to} läuft nach einem Neustart gesund`, extra: { result: 'ok', version: to } };
+  return { state: 'failed', message, extra: { result: 'kept', version: to, from } };
+}
+
 // Gibt { state, message, extra } zurück oder null, wenn nichts vorliegt.
 async function resumeInterrupted(s, st, job) {
   if (st.migration) {
@@ -1242,6 +1382,20 @@ async function resumeInterrupted(s, st, job) {
       afterwork(job, 'Notfall-Drop-in entfernen', () => removeDropin(s, job));
       afterwork(job, 'Zustand speichern', () => saveState(s, st));
       return { state: 'ok', message: `Umstellung auf ${v} abgeschlossen (nach Unterbrechung)`, extra: { result: 'ok', version: v } };
+    }
+    // Wie unten beim Paket: kein Rückweg auf einen git-Stand ohne das Profil.
+    const keep = st.migration.phase === 'provision' && currentVersion(s) === v
+      ? unsafeReturnProfile(s, v, st.migration.legacy) : null;
+    if (keep) {
+      const gitVersion = `git ${st.migration.git_version}`;
+      st.current = v;
+      st.legacy = { dir: st.migration.legacy, git_sha: st.migration.git_sha, version: st.migration.git_version, at: new Date().toISOString() };
+      st.migration = null;
+      return keepVersion(s, st, job, { to: v, from: gitVersion, profile: keep, finalize: () => {
+        afterwork(job, 'Vertrauensdatei übernehmen', () => updateTrust(s, st, v, job));
+        afterwork(job, 'Notfall-Drop-in entfernen', () => removeDropin(s, job));
+        afterwork(job, 'Zustand speichern', () => saveState(s, st));
+      } });
     }
     revertMigration(s, st, job);
     record(st, v, 'migration_interrupted');
@@ -1266,6 +1420,16 @@ async function resumeInterrupted(s, st, job) {
       afterwork(job, 'Zustand speichern', () => saveState(s, st));
       if (op === 'install') finalizeInstall(s, st, to, job);
       return { state: 'ok', message: `${to} läuft gesund (nach Unterbrechung bestätigt)`, extra: { result: 'ok', version: to } };
+    }
+    // Ausnahme: Inzwischen ist ein Nur-Lese-Profil gewählt, das die alte Version
+    // nicht kennt (unsafeReturnProfile) — dann bleibt die neue.
+    const keep = cur === to && from ? unsafeReturnProfile(s, to, path.join(releasesDir(s), from)) : null;
+    if (keep) {
+      const op = st.pending.op;
+      st.previous = from;
+      st.current = to;
+      st.pending = null;
+      return keepVersion(s, st, job, { to, from, profile: keep, finalize: () => { if (op === 'install') finalizeInstall(s, st, to, job); } });
     }
     let back = false;
     if (from && fs.existsSync(path.join(releasesDir(s), from))) {
@@ -1505,7 +1669,7 @@ module.exports = {
   parseArgs, compareVersions, parseVersion, satisfiesEngine, versionFromLabel, debArch, readConf, settings,
   validateIndex, verifyTree, symlinkEscapes, reconcileLinks, dropinContent, switchCurrent, currentVersion, rewriteUnit, migrationCheck,
   OFFICIAL_REPO_RE, VERSION_RE, main, Exit, trustedKeyCount, verifySignature, download, unpack, readStatus, actionCheck,
-  packageNamespaces, indexNamespaces, INDEX_FILE,
+  packageNamespaces, indexNamespaces, INDEX_FILE, switchRefusal, unsafeReturnProfile, surelyNewer, effectiveConfigPath,
 };
 
 if (require.main === module) {
