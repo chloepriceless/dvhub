@@ -9,11 +9,11 @@ import { createEosEvccBridge } from '../services/optimizer/eos-evcc-bridge.js';
 import { createParagraph14aService } from '../services/paragraph14a/index.js';
 import { createRig, evccServer } from './helpers/wallbox-limit-rig.js';
 
-function direkt({ cap, charger, paused = () => false }) {
+function direkt({ cap, charger, paused = () => false, cfg = { wallbox: { type: 'goe', goe: { url: 'http://b' } }, optimizer: { evMaxChargeW: 11_000 } } }) {
   const clock = { t: 1_700_000_000_000 };
   const b = createEosEvccBridge({
     now: () => clock.t,
-    getCfg: () => ({ wallbox: { type: 'goe', goe: { url: 'http://b' } }, optimizer: { evMaxChargeW: 11_000 } }),
+    getCfg: () => cfg,
     getSolution: async () => null, getCharger: () => charger, getGridCapW: () => cap.w,
     isProActive: () => true, isPaused: paused, pushLog: () => {},
     loadOwned: () => null, saveOwned: () => {}, loadOverride: () => null, saveOverride: () => {},
@@ -90,7 +90,7 @@ test('Nachweis nach Not-Halt: die Grenze geht wieder hinaus, auch an eine ruhend
 
 test('Nachweis: keine eingerichtete Box → nichts zurückhalten (0 W), die Messung zählt', async () => {
   const charger = { type: 'goe', isConfigured: () => false, identity: () => 'x' };
-  const { b } = direkt({ cap: { w: 5000 }, charger });
+  const { b } = direkt({ cap: { w: 5000 }, charger, cfg: { wallbox: { type: 'goe', goe: { url: '' } }, optimizer: { evMaxChargeW: 11_000 } } });
   assert.equal(b.gridCapBoundW(), 0);
 });
 
@@ -116,6 +116,62 @@ test('§14a: die gemessene Leistung der Box ist die Untergrenze des Rückhalts',
   const p14a = createParagraph14aService(ctx, { now: () => clock.t, setInterval: () => 0, clearInterval: () => {} });
   p14a.update();
   const s = p14a.summary();
-  assert.equal(s.wallboxHoldW, 11_000, `Rückhalt ${s.wallboxHoldW}`);
+  assert.equal(s.wallboxHoldW, 11_000 - 300, `Rückhalt ${s.wallboxHoldW} (Messung 11 kW minus Toleranz)`);
   assert.equal(state.p14a.shares.wp ?? 0, 0, 'neben 11 kW bleibt bei 10 kW Vorgabe nichts für die Wärmepumpe');
+});
+
+test('Nachweis: eingerichtete, aber gerade nicht auffindbare Box (Victron vor dem GX-Scan) → nicht nachgewiesen, nicht 0', async () => {
+  const charger = { type: 'goe', isConfigured: () => false, identity: () => 'x' };
+  const { b } = direkt({ cap: { w: 5000 }, charger });
+  // direkt() richtet go-e mit URL ein: laut Einstellung ist eine Box da.
+  assert.equal(b.gridCapBoundW(), null);
+});
+
+test('Nachweis: nach dem Wechsel auf eine andere Box gleichen Typs geht die Grenze an die neue (auch wenn sie ruht)', async () => {
+  const writes = [];
+  let ident = 'goe|url=http://alt';
+  const charger = {
+    type: 'goe', isConfigured: () => true, identity: () => ident,
+    charge: async (a) => { writes.push(`${ident} charge ${a}`); return { ok: true }; },
+    stop: async () => ({ ok: true }), release: async () => ({ ok: true }),
+    status: async () => ({ ok: true, connected: true, charging: false }),
+  };
+  const cap = { w: 5000 };
+  const { b, clock } = direkt({ cap, charger });
+  await b.tick();
+  assert.equal(Math.round(b.gridCapBoundW()), 4968);
+  ident = 'goe|url=http://neu';
+  for (let i = 0; i < 2; i++) { clock.t += 30_000; await b.tick(); await b.limitsChanged(); }
+  assert.equal(Math.round(b.gridCapBoundW() ?? -1), 4968, `Befehle: ${writes.join(', ')}`);
+});
+
+test('§14a: Messung über dem Nachweis zählt stetig (kein Sprung um die Toleranz)', () => {
+  const clock = { t: 1_700_000_000_000 };
+  const measured = { w: 4540 };
+  const cfg = {
+    gridPositiveMeans: 'feed_in',
+    wallbox: { type: 'goe', goe: { url: 'http://box' } },
+    optimizer: { evMaxChargeW: 11_000 },
+    paragraph14a: { allocation: 'priority', demandFirst: true, usePvSurplus: false },
+  };
+  const state = { ctrl: { eebusConsumptionLimitW: 10_000 }, meter: { ok: true, updatedAt: clock.t, grid_total_w: 0 }, victron: {} };
+  const ctx = {
+    state, getCfg: () => cfg, pushLog: () => {}, mqttHub: { subscribe: () => {} },
+    chargerStatus: { fresh: () => ({ ok: true, connected: true, charging: true, powerW: measured.w }), raw: () => null },
+    eebus: {
+      consumptionDevices: () => [{ id: 'wp', name: 'WP', kind: 'waermepumpe', maxW: 9000, powerW: 9000 }],
+      lostConsumptionDevices: () => [], controlIssues: () => [], applyConsumptionShares: () => {},
+    },
+    eosEvccBridge: { gridCapBoundW: () => 4140, tick: async () => ({ ok: true }) },
+  };
+  const p14a = createParagraph14aService(ctx, { now: () => clock.t, setInterval: () => 0, clearInterval: () => {} });
+  // Anteil der Box liegt hier unter dem Rückhalt — so wird er sichtbar.
+  state.ctrl.eebusConsumptionLimitW = 6_000;
+  p14a.update();
+  const h1 = p14a.summary().wallboxHoldW;
+  measured.w = 4420; clock.t += 5_000; state.meter.updatedAt = clock.t;
+  p14a.update();
+  const h2 = p14a.summary().wallboxHoldW;
+  assert.ok(h1 != null && h2 != null, `Rückhalt ${h1} / ${h2}`);
+  assert.ok(Math.abs(h1 - h2) <= 150, `Sprung ${h1} → ${h2} bei 120 W weniger Messung`);
 });

@@ -428,10 +428,11 @@ export function createParagraph14aService(ctx, deps = {}) {
     // Untergrenze: was die Box gerade zieht. Von Hand umgestellt, Rückfallstrom
     // der Box, eingestellte Höchstleistung unter der Leistung der Box — der
     // Nachweis kennt nur DVhubs eigene Befehle. Kleine Abweichungen (Messung,
-    // Rundung) zählen nicht.
+    // Netzspannung, Rundung) zählen nicht; stetig, damit die übrigen Geräte
+    // nicht um die Toleranz flattern.
     const measured = Number(wb.measuredW);
-    if (Number.isFinite(measured) && measured > base + Math.max(300, base * 0.05)) return Math.round(measured);
-    return base;
+    if (!Number.isFinite(measured)) return base;
+    return Math.max(base, Math.round(measured - Math.max(300, base * 0.05)));
   }
 
   function consumersFor(controllable, c) {

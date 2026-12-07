@@ -23,7 +23,7 @@
  * DVhub-Neustart.
  */
 import { safeInterval } from '../safe-async.js';
-import { WALLBOX_TYPES } from '../wallbox/types.js';
+import { WALLBOX_TYPES, directWallboxConfigured } from '../wallbox/types.js';
 import { STEP_ABORTED } from '../wallbox/steps.js';
 import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT, VICTRON_WALLBOX_UNTOUCHED_TEXT } from '../wallbox/victron-host.js';
 
@@ -710,7 +710,7 @@ export function createEosEvccBridge(deps) {
       };
     }
     if (typeof c.stop === 'function') {
-      wrapped.stop = async () => {
+      wrapped.stop = async ({ resend: forceResend = false } = {}) => {
         // evcc: „Stopp“ in einen eigenen Modus (pv/minpv, Rückkehr) gibt frei.
         const frees = c.type === 'evcc' && bc?.stopMode !== 'off';
         if (frees && !neutralizing) {
@@ -721,7 +721,7 @@ export function createEosEvccBridge(deps) {
         const proofKey = c.type === 'evcc' ? `${key}:off` : key;
         const lim = neutralizing || c.type === 'evcc' ? null : chargeLimit(tgt, bc);
         const before = boxMax.get(proofKey);
-        const resend = (before != null && before.amps == null) || (lim != null && before?.amps === 0 && await chargingAbove(c, { capW: 0, amps: 0 }));
+        const resend = forceResend || (before != null && before.amps == null) || (lim != null && before?.amps === 0 && await chargingAbove(c, { capW: 0, amps: 0 }));
         if (frees) boxMax.delete(proofKey);
         else {
           // Ein Stopp senkt nur: höchstens das bisher Nachgewiesene (§ 14a).
@@ -1388,11 +1388,12 @@ export function createEosEvccBridge(deps) {
     // Erzwungen (Wächter: Deckel geändert oder nicht befolgt): ohne Dubletten-Filter.
     // Unverändert nur, solange an der Box etwas nachgewiesen ist — nach dem
     // Not-Halt (Nachweis gelöscht) geht der Grenz-Befehl neu hinaus (§ 14a).
-    const unproven = !boxMax.has(targetKey(bc));
+    const proof = boxMax.get(targetKey(bc));
+    const unproven = !proof || proof.identity !== charger.limitIdentity;
     if (!force && lastSent?.key === key && !unproven) return { ok: true, unchanged: true, gridCapW: Number(capW) };
     if (slot.action === 'charge' && !limitsKnown()) return { ok: false, skipped: 'limits_unknown' };
     // Ohne Nachweis wirklich schreiben (nicht am Schreib-Merker des Treibers hängen bleiben).
-    const res = await capOnly(() => (slot.action === 'stop' ? charger.stop() : charger.charge(slot.currentA, unproven ? { resend: true } : undefined)));
+    const res = await capOnly(() => (slot.action === 'stop' ? charger.stop(unproven ? { resend: true } : undefined) : charger.charge(slot.currentA, unproven ? { resend: true } : undefined)));
     if (!res?.ok && !res?.stopped) {
       lastError = res?.error || 'wallbox write failed';
       pushLog('paragraph14a_wallbox_error', { charger: charger.type, error: lastError });
@@ -2599,9 +2600,13 @@ export function createEosEvccBridge(deps) {
         const cfg = getCfg() || {};
         const bc = resolveEvccBridgeConfig(cfg);
         const charger = getCharger(cfg, bc);
-        // Keine eingerichtete Box: DVhub begrenzt nichts und hält nichts
-        // zurück — was sie zieht, zählt über die Messung (paragraph14a).
-        if (!charger?.isConfigured?.()) return 0;
+        if (!charger?.isConfigured?.()) {
+          // Laut Einstellung keine Box (evcc ohne URL, direkte Box ohne
+          // Adresse): nichts zurückhalten, was sie zieht, zählt über die
+          // Messung (paragraph14a). Eingerichtet, aber gerade nicht auffindbar
+          // (Victron vor dem GX-Scan, EEBUS ohne LPC): nicht nachgewiesen.
+          return bc.charger !== 'evcc' && directWallboxConfigured(cfg) ? null : 0;
+        }
         const key = targetKey(bc);
         const ident = charger.limitIdentity;
         // Strom je Phase in W. Dreiphasig gerechnet (schaltet die Box hoch, gilt
