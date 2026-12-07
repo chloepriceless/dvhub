@@ -416,14 +416,22 @@ export function createParagraph14aService(ctx, deps = {}) {
 
   // § 14a: Was die Wallbox noch ziehen darf, bis eine kleinere
   // Grenze an ihr quittiert ist (Wallbox-Steuerung, eos-evcc-bridge
-  // gridCapBoundW). Ohne bestätigte Grenze ihre volle Leistung. Ohne
-  // Wallbox-Steuerung (Tests, alte Aufrufer): nichts zurückhalten.
+  // gridCapBoundW). Ohne bestätigte Grenze ihre volle Leistung, mindestens
+  // aber, was sie gerade zieht. Ohne Wallbox-Steuerung (Tests, alte
+  // Aufrufer): nichts zurückhalten.
   function wallboxHoldW(wb) {
     const bridge = ctx.eosEvccBridge;
     if (typeof bridge?.gridCapBoundW !== 'function') return 0;
     const maxW = Math.max(0, Number(wb.powerW) || 0);
     const bound = bridge.gridCapBoundW();
-    return bound == null || !Number.isFinite(Number(bound)) ? maxW : Math.min(maxW, Math.max(0, Number(bound)));
+    const base = bound == null || !Number.isFinite(Number(bound)) ? maxW : Math.min(maxW, Math.max(0, Number(bound)));
+    // Untergrenze: was die Box gerade zieht. Von Hand umgestellt, Rückfallstrom
+    // der Box, eingestellte Höchstleistung unter der Leistung der Box — der
+    // Nachweis kennt nur DVhubs eigene Befehle. Kleine Abweichungen (Messung,
+    // Rundung) zählen nicht.
+    const measured = Number(wb.measuredW);
+    if (Number.isFinite(measured) && measured > base + Math.max(300, base * 0.05)) return Math.round(measured);
+    return base;
   }
 
   function consumersFor(controllable, c) {

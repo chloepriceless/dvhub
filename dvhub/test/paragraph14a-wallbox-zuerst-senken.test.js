@@ -124,7 +124,7 @@ test('§14a: Box seit dem Start nie erreicht → ihre volle Leistung bleibt bele
   assert.equal(a.state.p14a.wallboxHoldW, 11_000, 'Anzeige: belegt bis zur Bestätigung');
 });
 
-test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze (Nachweis in ganzen Ampere)', async () => {
+test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze (angefragter Strom)', async () => {
   const st = { cap: 7300, ok: true, paused: false };
   let clock = 1_700_000_000_000;
   const charger = {
@@ -142,13 +142,13 @@ test('§14a: Wallbox-Steuerung meldet die bestätigte Obergrenze (Nachweis in ga
   });
   assert.equal(b.gridCapBoundW(), null, 'vor dem ersten Befehl: nicht nachgewiesen');
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 10 * 230 * 3, '7,3 kW → 10 A quittiert');
+  assert.equal(Math.round(b.gridCapBoundW()), 7245, '7,3 kW → 10,5 A quittiert');
   st.cap = 5000; st.ok = false; clock += 61_000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), null, 'kleinere Grenze nicht quittiert: unklar, die Box gilt als frei');
+  assert.equal(Math.round(b.gridCapBoundW()), 7245, 'kleinere Grenze nicht quittiert: höchstens die alte');
   st.ok = true; clock += 61_000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 7 * 230 * 3, 'quittiert: 7 A');
+  assert.equal(Math.round(b.gridCapBoundW()), 4968, 'quittiert: 7,2 A');
   st.cap = 1000; clock += 61_000;
   await b.tick({ force: true });
   assert.equal(b.gridCapBoundW(), 0, 'unter dem Mindeststrom gestoppt: 0 W');
@@ -191,7 +191,7 @@ test('§14a: Wechsel auf eine andere Wallbox → deren Grenze ist unbekannt (fre
   assert.equal(b.gridCapBoundW(), null, 'neue Box nicht erreichbar: bleibt frei');
   neuOk.v = true; step(); st.cap = 5000;
   await b.tick({ force: true });
-  assert.equal(b.gridCapBoundW(), 7 * 230 * 3, 'neue Box quittiert 7 A');
+  assert.equal(Math.round(b.gridCapBoundW()), 4968, 'neue Box quittiert 7,2 A');
 });
 
 test('§14a: „Laden stoppen“ an der Box gilt als eingehaltene Grenze', async () => {
