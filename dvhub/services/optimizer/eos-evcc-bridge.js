@@ -1051,6 +1051,24 @@ export function createEosEvccBridge(deps) {
     const capA = Math.floor(cap / (bc.voltageV * ph));
     return capA < minA || !proven(`evcc:${Number(lpId)}`, wallboxIdentity(getCfg() || {}, 'evcc'), capA);
   }
+  // § 14a (gridCapBoundW): Ein eigener Phasenbefehl auf mehr als eine Phase
+  // (oder die Rückkehr dahin) ist unterwegs oder noch nicht in einer neueren
+  // evcc-Abfrage angekommen — evcc kann schon dreiphasig laden, während die
+  // letzte Meldung noch eine Phase zeigt. Dann dreiphasig rechnen.
+  function phasesUpPending(key, ident) {
+    const e = owned.get(key);
+    if (!e || (e.identity != null && ident != null && e.identity !== ident)) return false;
+    if (e.phasesTried != null && Number(e.phasesTried) !== 1) return true;
+    if (e.phasesRestoring === true && e.phasesPrev != null && Number(e.phasesPrev) !== 1) return true;
+    const back = e.phasesRestored;
+    if (!back || Number(back.to) === 1) return false;
+    const at = Date.parse(back.at || '');
+    if (!Number.isFinite(at)) return false;
+    let polledAt = null;
+    try { const v = Number(getEvccPolledAt()); polledAt = Number.isFinite(v) && v > 0 ? v : null; } catch { polledAt = null; }
+    return polledAt !== null ? polledAt <= at : now() - at < EV_PHASE_SETTLE_MS;
+  }
+
   function findLoadpoint(lpId) {
     try { return (getEvccLoadpoints() || []).find((l) => Number(l?.id) === Number(lpId)) || null; } catch { return null; }
   }
@@ -2614,7 +2632,7 @@ export function createEosEvccBridge(deps) {
         let ph = bc.phases === 1 ? 1 : 3;
         if (bc.charger === 'evcc') {
           const lp = findLoadpoint(bc.loadpoint);
-          ph = Number(lp?.phasesConfigured) === 1 || (lp == null && bc.phases === 1) ? 1 : 3;
+          ph = !phasesUpPending(key, ident) && (Number(lp?.phasesConfigured) === 1 || (lp == null && bc.phases === 1)) ? 1 : 3;
           const off = boxMax.get(`${key}:off`);
           if (off && off.identity === ident && off.amps === 0) return 0;
         }
@@ -2624,6 +2642,17 @@ export function createEosEvccBridge(deps) {
         if (a == null || !Number.isFinite(Number(a))) return null;
         return Number(a) * bc.voltageV * ph;
       } catch { return null; }
+    },
+    /**
+     * § 14a: Kann DVhub die eingestellte Box gerade steuern? false = eingerichtet,
+     * aber kein Weg dorthin (Victron vor dem GX-Scan, Victron über MQTT) — die
+     * §14a-Aufteilung zeigt dann einen eigenen Grund für den Rückhalt.
+     */
+    chargerSteerable() {
+      try {
+        const cfg = getCfg() || {};
+        return getCharger(cfg, resolveEvccBridgeConfig(cfg))?.isConfigured?.() === true;
+      } catch { return false; }
     },
     /** Moduswechsel von Hand (main-wallbox.js): { mode, loadpoint, command(opts) }. */
     manualMode,

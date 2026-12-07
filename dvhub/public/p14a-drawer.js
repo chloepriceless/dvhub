@@ -8,6 +8,12 @@
   let pollTimer = null;
   let last = null;
 
+  // Warum für die Wallbox noch Leistung belegt ist (paragraph14a wallboxHoldReason).
+  const HOLD_REASONS = {
+    unconfirmed: 'kleinere Grenze noch nicht bestätigt',
+    not_steerable: 'Wallbox eingerichtet, aber gerade nicht steuerbar',
+    measured: 'zieht mehr als vorgegeben (von Hand umgestellt?)',
+  };
   const KINDS = {
     ladepunkt: 'Ladepunkt (Wallbox)',
     waermepumpe: 'Wärmepumpe',
@@ -149,8 +155,12 @@
           : '')
         + (ignored ? ' · ' + esc(IGNORED[ignored.reason] || ignored.reason) : '')
         + (d.id === 'wallbox' && st.wallboxHoldW != null
-          ? ' · <span class="eebus-error">kleinere Grenze noch nicht bestätigt — ' + esc(kw(st.wallboxHoldW))
+          ? ' · <span class="eebus-error">' + esc(HOLD_REASONS[st.wallboxHoldReason] || HOLD_REASONS.unconfirmed) + ' — ' + esc(kw(st.wallboxHoldW))
             + ' bleiben für sie belegt, die übrigen Geräte warten</span>'
+          : '')
+        + (st.consumerHoldW && st.consumerHoldW[d.id] != null
+          ? ' · <span class="eebus-error">kleinerer Anteil noch nicht umgesetzt — zieht noch ' + esc(kw(st.consumerHoldW[d.id]))
+            + ', die Wallbox wartet</span>'
           : '')
         + '</div>'
         + (d.source === 'manual' ? '<button type="button" class="btn sm ghost" data-p14a-remove="' + esc(d.id) + '">Entfernen</button>' : '')
