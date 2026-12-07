@@ -42,6 +42,9 @@ const SHARE_HYSTERESIS_W = 300;
 const DEMAND_HOLD_MS = 60_000;
 // Wallbox bestätigt ihre kleinere Grenze nicht: erst dann ins Protokoll.
 const HOLD_LOG_AFTER_MS = 30_000;
+// Gegenrichtung: so lange muss ein Gerät unter seinem Anteil (+ Toleranz)
+// bleiben, bis sein Überhang nicht mehr zählt (gegen Flattern).
+const OVER_HOLD_MIN_MS = 30_000;
 // „Läuft an der Grenze“: Messwert höchstens so weit unter dem letzten Anteil.
 const AT_CAP_TOL_MIN_W = 200;
 const AT_CAP_TOL_SHARE = 0.1;
@@ -175,6 +178,7 @@ export function createParagraph14aService(ctx, deps = {}) {
   });
   let holdSince = null;
   let holdLogged = false;
+  let holdLoggedReason = null;
   let consumerHoldSince = null;
   let consumerHoldLogged = false;
   let lastWallboxCapW = null;
@@ -462,16 +466,24 @@ export function createParagraph14aService(ctx, deps = {}) {
   // über seinem Anteil zieht, zählt als belegt — die Wallbox bekommt es erst,
   // wenn es angekommen ist. Kleine Abweichungen zählen nicht; mit Hysterese wie
   // beim Rückhalt der Wallbox.
+  // Einmal erkannt, gilt der größte Überhang, bis die Messung OVER_HOLD_MIN_MS
+  // lang nicht mehr über der Toleranz lag — eine schwankende Messung ließe die
+  // übrigen Anteile sonst bei jedem Takt springen (und jede Senkung stößt
+  // einen Befehl an die Wallbox an). Im Zweifel bleibt etwas mehr belegt.
   const overOn = new Map();
   function consumerOverW(d, shareW) {
     const measured = d.measuredW == null ? NaN : Number(d.measuredW);
     if (!Number.isFinite(measured)) { overOn.delete(d.id); return 0; }
     const tol = Math.max(300, shareW * 0.05);
-    let on = overOn.get(d.id) === true;
-    if (measured > shareW + tol) on = true;
-    else if (measured < shareW + tol / 2) on = false;
-    if (on) overOn.set(d.id, true); else overOn.delete(d.id);
-    return on ? Math.max(0, Math.round(measured) - shareW) : 0;
+    const over = Math.max(0, Math.round(measured) - shareW);
+    const h = overOn.get(d.id);
+    if (measured > shareW + tol) {
+      overOn.set(d.id, { lastHighAt: now(), peakW: Math.max(over, h?.peakW ?? 0) });
+      return Math.max(over, h?.peakW ?? 0);
+    }
+    if (!h) return 0;
+    if (measured < shareW + tol / 2 && now() - h.lastHighAt >= OVER_HOLD_MIN_MS) { overOn.delete(d.id); return 0; }
+    return h.peakW;
   }
 
   function consumersFor(controllable, c) {
@@ -661,26 +673,36 @@ export function createParagraph14aService(ctx, deps = {}) {
       }
       // Gegenrichtung (siehe consumerOverW): Der Speicher zählt nicht — sein
       // Messwert ist die Akkuleistung, nicht sein Netzbezug.
-      if (wbDev && shares.wallbox != null) {
-        let overW = 0;
-        let othersW = 0;
-        for (const d of controllable) {
-          if (d.id === 'wallbox') continue;
-          const share = ownShare(shares, d.id) ?? 0;
-          othersW += share;
-          if (d.kind === 'speicher') continue;
-          const over = consumerOverW(d, share);
-          if (over > 0) {
-            overW += over;
-            consumerHold ??= {};
-            setShare(consumerHold, d.id, share + over);
-          }
-        }
-        if (overW > 0) {
-          const maxWb = Math.max(0, Math.floor((free - othersW - overW) / SHARE_STEP_W) * SHARE_STEP_W);
-          if (shares.wallbox > maxWb) shares.wallbox = maxWb;
+      // Liegt die Summe aus Anteilen und diesem Überhang über dem freien
+      // Budget, wird zuerst zurückgenommen, was andere Geräte gerade mehr
+      // bekommen hätten (Speicher, weitere EEBUS-Geräte, Wallbox), dann die
+      // Wallbox, dann die übrigen.
+      let overW = 0;
+      for (const d of controllable) {
+        if (d.id === 'wallbox' || d.kind === 'speicher') continue;
+        const share = ownShare(shares, d.id) ?? 0;
+        const over = consumerOverW(d, share);
+        if (over > 0) {
+          overW += over;
+          consumerHold ??= {};
+          setShare(consumerHold, d.id, share + over);
         }
       }
+      for (const id of overOn.keys()) if (!controllable.some((d) => d.id === id)) overOn.delete(id);
+      if (overW > 0) {
+        let excess = Object.values(shares).reduce((a, w) => a + (Number(w) || 0), 0) + overW - free;
+        const cut = (id, maxCut) => {
+          if (excess <= 0 || maxCut <= 0) return;
+          const cur = ownShare(shares, id) ?? 0;
+          const c = Math.min(cur, maxCut, Math.ceil(excess / SHARE_STEP_W) * SHARE_STEP_W);
+          setShare(shares, id, cur - c);
+          excess -= c;
+        };
+        const ids = Object.keys(shares).filter((id) => ownShare(consumerHold, id) == null);
+        for (const id of ids) cut(id, (ownShare(shares, id) ?? 0) - (ownShare(lastShares, id) ?? 0));
+        if (ids.includes('wallbox')) cut('wallbox', Infinity);
+        for (const id of ids) cut(id, Infinity);
+      } else if (!consumerHold) overOn.clear();
       if (assisting) for (const x of consumers) if (x.kind === 'speicher') shares[x.id] = 0;
       // Nicht erreichbare EEBUS-Hauptwallbox: ausdrücklich 0 statt „kein
       // Anteil“ — null hieße für die Wallbox-Steuerung „keine Grenze“.
@@ -751,8 +773,10 @@ export function createParagraph14aService(ctx, deps = {}) {
     // Box quittiert meist in Sekunden; sonst stünde jede Absenkung doppelt drin).
     if (wallboxHold) {
       if (holdSince == null) holdSince = now();
-      if (!holdLogged && now() - holdSince >= HOLD_LOG_AFTER_MS) {
+      // Wechselt der Grund (z. B. nicht steuerbar → nicht bestätigt), noch einmal.
+      if ((!holdLogged && now() - holdSince >= HOLD_LOG_AFTER_MS) || (holdLogged && holdLoggedReason !== wallboxHold.reason)) {
         holdLogged = true;
+        holdLoggedReason = wallboxHold.reason;
         pushLog('paragraph14a_wallbox_hold', { shareW: wallboxHold.shareW, holdW: wallboxHold.holdW, reason: wallboxHold.reason }, 'warn');
       }
     } else {

@@ -21,7 +21,8 @@ test('N4: eigener Befehl auf drei Phasen unterwegs → Nachweis dreiphasig, obwo
   const r = await createRig({ evcc, cap: 3000, enabled: true, stores: { owned } });
   r.s.pro = false;
   try {
-    await r.tick(2);
+    // Ohne Abfragezeit: innerhalb von EV_PHASE_SETTLE_MS nach dem Befehl.
+    await r.tick(1);
     const a = evcc.lps[0].maxCurrent;
     const bound = r.bridge.gridCapBoundW();
     assert.ok(bound == null || bound >= a * 230 * 3, `gemeldet ${bound} W, schaltet evcc auf drei Phasen, gelten ${a * 230 * 3} W`);
@@ -82,9 +83,14 @@ test('G: Wallbox bekommt erst mehr, wenn die Wärmepumpe ihren kleineren Anteil 
   assert.ok((sh.wallbox ?? 0) + Math.max(sh.wp ?? 0, wp.w) <= 10_000,
     `Wallbox ${sh.wallbox} W + Wärmepumpe ${wp.w} W (Anteil ${sh.wp}) über 10 kW`);
   assert.ok(p14a.summary().consumerHoldW?.wp >= 9000, `angezeigt ${JSON.stringify(p14a.summary().consumerHoldW)}`);
-  // Wärmepumpe ist gesunken: jetzt bekommt die Wallbox ihren Anteil.
+  // Wärmepumpe ist gesunken: spätestens nach 30 s (Schutz gegen Flattern)
+  // bekommt die Wallbox ihren Anteil; bis dahin bleibt die Summe im Budget.
   wp.w = sh.wp;
-  step();
+  for (let i = 0; i < 7; i++) {
+    step();
+    const x = state.p14a.shares;
+    assert.ok((x.wallbox ?? 0) + Math.max(x.wp ?? 0, wp.w) <= 10_000, JSON.stringify(x));
+  }
   const sh2 = state.p14a.shares;
   assert.ok((sh2.wallbox ?? 0) >= 4100, `Wallbox danach ${sh2.wallbox} W (vorher ${sh.wallbox} W)`);
   assert.ok((sh2.wallbox ?? 0) + (sh2.wp ?? 0) <= 10_000);
@@ -120,4 +126,77 @@ test('S: steuerbare Box ohne Quittung → Grund „noch nicht bestätigt“ (Sch
   const s = p14a.summary();
   assert.equal(s.wallboxHoldW, 11_000);
   assert.equal(s.wallboxHoldReason, 'unconfirmed');
+});
+
+test('N4: gescheiterter Befehl auf drei Phasen — nach einer neueren evcc-Abfrage gilt wieder die gemeldete eine Phase', async () => {
+  const evcc = await evccServer([{ mode: 'pv', phasesConfigured: 1, pvPhases: 1 }]);
+  const owned = [{ charger: 'evcc', loadpoint: 1, identity: `evcc|${evcc.url}`, cmd: 'limit', confirmed: true, gridCap: false,
+    phases: 1, phasesTried: 3, phasesAt: new Date(T0).toISOString(), phasesPrev: 0, dvhubModes: ['pv'] }];
+  let polledAt = T0 - 1000;
+  const r = await createRig({ evcc, cap: 3000, enabled: true, stores: { owned }, deps: { getEvccPolledAt: () => polledAt } });
+  r.s.pro = false;
+  try {
+    await r.tick(1);
+    const a = evcc.lps[0].maxCurrent;
+    assert.ok((r.bridge.gridCapBoundW() ?? Infinity) >= a * 230 * 3, 'vor der neueren Abfrage dreiphasig');
+    polledAt = r.now;
+    await r.tick(1);
+    const bound = r.bridge.gridCapBoundW();
+    assert.ok(bound != null && bound <= 3000, `nach der Abfrage ${bound} W (evcc meldet weiter eine Phase)`);
+  } finally { await r.close(); }
+});
+
+function multi({ limitW, devs, preset = 'storage_first', batteryWantW = null }) {
+  const clock = { t: 1_700_000_000_000 };
+  const cfg = {
+    gridPositiveMeans: 'feed_in', wallbox: { type: 'goe', goe: { url: '' } },
+    optimizer: { evMaxChargeW: 11_000, maxChargeW: 6000 },
+    paragraph14a: { allocation: 'priority', priorityPreset: preset, demandFirst: true, usePvSurplus: false },
+  };
+  const state = { ctrl: { eebusConsumptionLimitW: limitW }, meter: { ok: true, updatedAt: clock.t, grid_total_w: 0 }, victron: { batteryPowerW: 0 } };
+  if (batteryWantW != null) state.ctrl.p14aBatteryWantW = { w: batteryWantW, at: clock.t };
+  const ctx = {
+    state, getCfg: () => cfg, pushLog: () => {}, mqttHub: { subscribe: () => {} },
+    chargerStatus: { fresh: () => null, raw: () => null },
+    eebus: {
+      consumptionDevices: () => devs.map((d) => ({ ...d })),
+      lostConsumptionDevices: () => [], controlIssues: () => [], applyConsumptionShares: () => {},
+    },
+  };
+  const p14a = createParagraph14aService(ctx, { now: () => clock.t, setInterval: () => 0, clearInterval: () => {} });
+  const step = () => { clock.t += 5_000; state.meter.updatedAt = clock.t; if (state.ctrl.p14aBatteryWantW) state.ctrl.p14aBatteryWantW.at = clock.t; p14a.update(); };
+  return { p14a, state, step };
+}
+
+test('G: auch ohne Wallbox — der Speicher bekommt den Teil der Wärmepumpe erst, wenn sie gesunken ist', () => {
+  const wp = { id: 'wp', name: 'WP', kind: 'waermepumpe', maxW: 9000, powerW: 8000 };
+  const m = multi({ limitW: 8000, devs: [wp], batteryWantW: 0 });
+  m.p14a.update();
+  assert.equal(m.state.p14a.shares.wp, 8000, JSON.stringify(m.state.p14a.shares));
+  // Speicher will jetzt aus dem Netz laden und geht vor: die Wärmepumpe bekommt weniger.
+  m.state.ctrl.p14aBatteryWantW = { w: 6000, at: 0 };
+  m.step();
+  const sh = m.state.p14a.shares;
+  assert.ok((sh.wp ?? 0) < 8000, JSON.stringify(sh));
+  assert.ok((sh.speicher ?? 0) + Math.max(sh.wp ?? 0, wp.powerW) <= 8000, `Speicher ${sh.speicher} + Wärmepumpe ${wp.powerW} (Anteil ${sh.wp})`);
+  wp.powerW = sh.wp;
+  for (let i = 0; i < 7; i++) m.step();
+  assert.ok((m.state.p14a.shares.speicher ?? 0) >= 5000, JSON.stringify(m.state.p14a.shares));
+});
+
+test('G: schwankende Messung um die Toleranz lässt den Anteil der Wallbox nicht flattern', () => {
+  const wp = { w: 9000 };
+  const car = { on: false };
+  const s = service({ wp, car });
+  s.p14a.update();
+  car.on = true;
+  s.step();
+  const seen = [];
+  for (let i = 0; i < 20; i++) {
+    wp.w = (s.state.p14a.shares.wp ?? 0) + (i % 2 ? 400 : 0);
+    s.step();
+    seen.push(s.state.p14a.shares.wallbox);
+  }
+  const changes = seen.filter((w, i) => i > 0 && w !== seen[i - 1]).length;
+  assert.ok(changes <= 2, `Wallbox-Anteil ${seen.join(' ')}`);
 });

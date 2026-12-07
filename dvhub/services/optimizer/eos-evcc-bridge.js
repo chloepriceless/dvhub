@@ -1058,11 +1058,17 @@ export function createEosEvccBridge(deps) {
   function phasesUpPending(key, ident) {
     const e = owned.get(key);
     if (!e || (e.identity != null && ident != null && e.identity !== ident)) return false;
-    if (e.phasesTried != null && Number(e.phasesTried) !== 1) return true;
-    if (e.phasesRestoring === true && e.phasesPrev != null && Number(e.phasesPrev) !== 1) return true;
-    const back = e.phasesRestored;
-    if (!back || Number(back.to) === 1) return false;
-    const at = Date.parse(back.at || '');
+    // Befehl bzw. Rückkehr auf mehr als eine Phase, sonst eine abgeschlossene
+    // Rückkehr dahin. Gilt nur, bis eine evcc-Abfrage nach dem Befehl vorliegt
+    // (ohne Abfragezeit: EV_PHASE_SETTLE_MS) — danach zählt, was evcc meldet,
+    // auch wenn der Befehl gescheitert ist (sonst bliebe es dauerhaft dreiphasig).
+    let at;
+    if ((e.phasesTried != null && Number(e.phasesTried) !== 1)
+      || (e.phasesRestoring === true && e.phasesPrev != null && Number(e.phasesPrev) !== 1)) {
+      at = Date.parse(e.phasesAt || '');
+    } else if (e.phasesRestored && Number(e.phasesRestored.to) !== 1) {
+      at = Date.parse(e.phasesRestored.at || '');
+    } else return false;
     if (!Number.isFinite(at)) return false;
     let polledAt;
     try { const v = Number(getEvccPolledAt()); polledAt = Number.isFinite(v) && v > 0 ? v : null; } catch { polledAt = null; }

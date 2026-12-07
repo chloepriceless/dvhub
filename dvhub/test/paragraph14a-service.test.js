@@ -439,6 +439,15 @@ test('nach Bedarf: Speicher-Bedarf ist der geplante Netzbezug (gleiche Einheit w
   // Plan will 6 kW aus dem Netz laden, der Akku steht noch (Sollwert gedeckelt)
   s.state.ctrl.p14aBatteryWantW = { w: 6000, at: s.clock.t };
   s.svc.update();
+  // Die WP zieht noch 3,5 kW über ihrem kleineren Anteil: so viel bekommt der
+  // Speicher erst, wenn sie gesunken ist (Gegenrichtung, 07.12.2026).
+  const wpShare = s.state.p14a.shares['eebus:hp'];
+  assert.ok(s.state.p14a.shares.speicher + 3500 <= 7560, JSON.stringify(s.state.p14a.shares));
+  s.eebusDevices[0].powerW = wpShare;
+  s.state.meter.grid_total_w = 1000 + wpShare;
+  s.clock.t += 31_000;
+  s.state.ctrl.p14aBatteryWantW = { w: 6000, at: s.clock.t };
+  s.svc.update();
   assert.equal(s.state.p14a.shares.speicher, 6000);
   // Plan will nicht aus dem Netz laden: kein Bedarf, die WP bekommt alles
   s.state.ctrl.p14aBatteryWantW = { w: 0, at: s.clock.t };
