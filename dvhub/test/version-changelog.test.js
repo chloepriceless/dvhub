@@ -63,3 +63,10 @@ test('README status badge advertises the package.json version and drops the obso
   assert.match(readme, new RegExp(`Version ${esc(shown)}`), `README must advertise Version ${shown}`);
   assert.doesNotMatch(readme, /bewusst als 0\.8 geführt/, 'README must no longer claim the build is deliberately 0.8');
 });
+
+test('README hat einen Abschnitt „Neu in <Version>“ für das gezeigte Release (Christin 09.12.2026: bei jedem Release mitdenken)', () => {
+  // Gleiche Regel wie beim Badge: während die nächste Version in Arbeit ist, gilt das letzte Release.
+  const shown = inDevelopment() ? newestRelease.join('.') : pkg.version;
+  assert.match(readme, new RegExp(`^### Neu in ${esc(shown)}\\b`, 'm'),
+    `README.md braucht unter „Funktionen“ einen Abschnitt „### Neu in ${shown}“ (Release-Checkliste: README mit nachziehen)`);
+});

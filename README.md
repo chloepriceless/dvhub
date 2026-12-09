@@ -46,7 +46,24 @@ Linux-Hardware, ohne Cloud-Zwang. Getestet mit Victron und LUOX Energy (ehem. Lu
 
 ## Funktionen
 
-### Neu in 1.0.10
+### Neu in 1.0.12
+
+Enthält auch alles aus 1.0.11. Vollständig in [`CHANGELOG.md`](CHANGELOG.md).
+
+| Funktion | Was sie tut | Edition |
+|---|---|---|
+| **Akku-Steuerung für elf weitere Hersteller** | EOS-Pläne, Netzladen und Entladesperre wirken jetzt auch bei GoodWe ET, SOFAR HYD, AlphaESS SMILE, Solis, Deye LP3 und HP3, SolaX G4, Growatt SPH, Huawei, SolarEdge und Kostal. Alle Schreibwege laufen über einen gemeinsamen Kern mit denselben Sperren wie bei Victron. Beta, an den meisten Geräten noch ungeprüft. | Free |
+| **Abregelung für weitere Hersteller** | Deye HP3/LP1, GoodWe, AlphaESS, SOFAR, Huawei, Kostal, Growatt und SolarEdge regelt DVhub jetzt selbst ab. Vor dem ersten Write prüft DVhub, ob wirklich das passende Gerät antwortet. Beta. | Free |
+| **Weitere Hersteller lesen** | Neue Profile zur Anzeige, u. a. SMA (Speedwire), E3/DC, FoxESS; RS485-Geräte auch über ein Gateway; Leistung je MPPT/String über SunSpec. Beta. | Free |
+| **Peak Shaving (Beta)** | Hält die Bezugsspitze nach dem 15-Minuten-Mittel ein, zeigt das Leistungsentgelt in €, passt die Grenze auf Wunsch an die erreichte Jahresspitze an. EOS plant mit derselben Grenze. In jedem Profil, das es steuern kann. | Free |
+| **Historie: Arbeitspreis und Tarif** | Ø Arbeitspreis, Vergleich mit einem Festpreis (auch mit § 14a Modul 3), Auswertung des dynamischen Tarifs mit Grundgebühr, Netzbezug aufgeschlüsselt, Akku- und Systemwirkungsgrad in kWh und €. | Pro |
+| **Speicher passt auf die Platte** | Profil nach Plattengröße, Werte in 5-s-, 1-min- und 15-min-Stufen, Platz-Wache für die richtige Platte, Karte „Speicher“ mit Reichweite. | Free |
+| **Zwei Sungrow-Wechselrichter** | Master/Slave-Betrieb mit Aufteilung der Vorgaben, Systemsumme für Akku, PV und SoC, Absicherungen gegen hängenden Zwangsbetrieb (seit 1.0.11). Beta. | Free |
+| **Deye über Node-RED** | Fertiger Flow zum Importieren für 3-phasige Deye-Hybride (Beta). | Free |
+| **Anzulegende Werte zentral** | Die anzulegenden Werte der Bundesnetzagentur kommen von dvhub.online, statt dass jede Box selbst sucht. | Free |
+
+<details>
+<summary>Neu in 1.0.10</summary>
 
 | Funktion | Was sie tut | Edition |
 |---|---|---|
@@ -60,6 +77,8 @@ Linux-Hardware, ohne Cloud-Zwang. Getestet mit Victron und LUOX Energy (ehem. Lu
 | **Netz · Zähler** | Netzspannung L1–L3 und Netzfrequenz zentral im Leitstand; an die Datenspende nur mit eigener Zustimmung. | Free |
 | **Zweite Victron-Anlage** | Speist aus Akku 2 ein, wenn Akku 1 leer ist (Beta). | Free |
 | **Updates** | Die Oberfläche lädt nach einem Update selbst neu. Bleeding Edge gibt es auch für Paket-Installationen. | Free |
+
+</details>
 
 ### Grundfunktionen
 
@@ -1048,7 +1067,7 @@ dieses Ordners.
 Die vollständige Versionshistorie steht in [`CHANGELOG.md`](CHANGELOG.md)
 (Keep-a-Changelog-Format, SemVer).
 
-Die wichtigsten Neuerungen von **1.0.10** stehen oben unter [Neu in 1.0.10](#neu-in-1010).
+Die wichtigsten Neuerungen von **1.0.12** stehen oben unter [Neu in 1.0.12](#neu-in-1012).
 
 > Hinweis zur Versionierung: `package.json`/`app-version.js` führen `1.0.12`.
 > Ältere Einträge (1.0.11, 1.0.10, 1.0.9, 1.0.8, 1.0.7, 1.0.6, 1.0.5, 1.0.4, 1.0.2, 1.0.1, 1.0.0, 0.8.0, 0.4.x, 0.3.x)
