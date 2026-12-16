@@ -6,7 +6,7 @@
 // Neue Version: Pseudo-Versionen hier ändern, `go mod tidy`, build-go.sh, Tests.
 module dvhub-eebus
 
-go 1.24.1
+go 1.25.0
 
 require (
 	github.com/enbility/eebus-go v0.7.1-0.20260930170458-8583642861c3
@@ -26,8 +26,8 @@ require (
 	github.com/rickb777/plural v1.4.7 // indirect
 	gitlab.com/c0b/go-ordered-json v0.0.0-20201030195603-febf46534d5a // indirect
 	golang.org/x/mod v0.33.0 // indirect
-	golang.org/x/net v0.50.0 // indirect
+	golang.org/x/net v0.55.0 // indirect
 	golang.org/x/sync v0.19.0 // indirect
-	golang.org/x/sys v0.41.0 // indirect
+	golang.org/x/sys v0.45.0 // indirect
 	golang.org/x/tools v0.42.0 // indirect
 )
