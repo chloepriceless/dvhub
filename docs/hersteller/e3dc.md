@@ -62,6 +62,7 @@ Werte ungeprüft an und sagt das ebenfalls.
 | Zusätzliche Einspeiser (Dok. 40076) | Leistung eines weiteren PV-Wechselrichters am E3/DC fehlt in der PV-Anzeige; Vorzeichen in der Community uneinheitlich | Gerätetest, dann `combine` |
 | Wallbox (Dok. 40078/40080) | nicht gelesen | — |
 | Lade-/Entladegrenzen | nur über RSCP verfügbar | neuer Transport |
+| Zweites Gerät (Farm: Master + Slave) | nur der Master wird gelesen, PV/Akku des Slaves fehlen, Hausverbrauch verfälscht | Hilfsskript [e3dc-farm.md](e3dc-farm.md) |
 
 ## Am Gerät prüfen (Feldtest)
 
