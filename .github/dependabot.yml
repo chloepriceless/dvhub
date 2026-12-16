@@ -1,0 +1,36 @@
+# Dependabot (16.12.2026): schlägt Updates nur als Pull Request vor, gemergt wird von Hand.
+# Docker-Basisimages bleiben außen vor: Sie hängen an Build-Argumenten und am Speicherbudget der Images.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/dvhub", "/relay", "/installer-portal"]
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 5
+    groups:
+      kleine-updates:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: "deps" }
+    labels: [dependencies]
+
+  - package-ecosystem: pip
+    directory: /dvhub/python
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 3
+    groups:
+      python:
+        update-types: [minor, patch]
+    commit-message: { prefix: "deps(python)" }
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message: { prefix: "ci" }
+    labels: [dependencies]
