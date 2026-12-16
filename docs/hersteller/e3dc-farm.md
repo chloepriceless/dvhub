@@ -30,12 +30,12 @@ Fällt eines der beiden Geräte aus, schickt das Skript in diesem Durchlauf nich
   Jedes Gerät braucht eine eigene, feste IP-Adresse im Hausnetz.
 - Ein Rechner im Hausnetz, der dauerhaft läuft und Python 3 hat (z. B. der DVhub-Rechner selbst, ein Raspberry Pi oder
   ein NAS). Zusatzpakete braucht das Skript nicht.
-- DVhub mit dem Herstellerprofil **„Universal (DVhub-MQTT-Schema: HA/Loxone)“** (Beta, sichtbar mit Update-Kanal
-  „dev“: Einstellungen → Status → Updates). Nur mit diesem Profil nimmt DVhub Werte über den Eingang an.
+- DVhub ab 1.0.10 mit dem Herstellerprofil **„Universal (DVhub-MQTT-Schema: HA/Loxone)“**. Nur mit diesem Profil
+  nimmt DVhub Werte über den Eingang an. Ein MQTT-Broker ist dafür nicht nötig.
 
 ## Einrichten
 
-1. In DVhub: **Einstellungen → Verbindung → Hersteller:** „Universal (DVhub-MQTT-Schema: HA/Loxone) — Beta“.
+1. In DVhub: **Einstellungen → Verbindung → Hersteller:** „Universal (DVhub-MQTT-Schema: HA/Loxone)“.
 2. **Einstellungen → Status → Kachel „Eingang für Home Assistant / Loxone“ → „Push-Schlüssel erzeugen“.** Der
    Schlüssel erscheint nur einmal — sofort kopieren. Ein neuer Schlüssel macht den alten ungültig.
 3. Das Skript [e3dc-farm.py](e3dc-farm.py) herunterladen und oben im Abschnitt „hier anpassen“ eintragen:
