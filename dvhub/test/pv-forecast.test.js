@@ -486,3 +486,39 @@ test('#36: Ensemble mit pvlib speichert auch pvlibs eigene Zeilen', async () => 
   const r12 = pvlibRows.find(r => new Date(r.ts_utc).getTime() === Date.parse('2026-04-03T12:00:00Z'));
   assert.equal(r12?.power_w, 4000, 'pvlibs eigener Wert, nicht der gemischte');
 });
+
+test('#36: scheitert das Speichern der pvlib-Zeilen, wird die Mischung trotzdem veröffentlicht', async () => {
+  const mockStore = makeEnsembleMockStore();
+  const orig = mockStore.insertPvForecastBatch;
+  mockStore.insertPvForecastBatch = async (rows) => {
+    if (rows.some(r => r.model === 'pvlib')) throw new Error('db weg');
+    return orig(rows);
+  };
+  mockStore.getLatestWeather = async () => [
+    { ts_utc: '2026-04-03T10:00:00Z', ghi_wm2: 500, dni_wm2: 400, dhi_wm2: 100, temperature_c: 15, wind_speed_ms: 3 }
+  ];
+  const mockState = { forecast: { pv: {} } };
+  const events = [];
+  const ctx = makeAutoCtx(mockState, { pushLog: (ev) => events.push(ev) });
+  ctx.getCfg = () => ({
+    forecast: {
+      location: { latitude: 48.15, longitude: 9.48 },
+      pv: { configLevel: 'simple', totalKwp: 10, tiltDeg: 35, azimuthDeg: 180, strings: [], model: 'both' },
+      solcast: {}
+    },
+    telemetry: { historyImport: { enabled: true, vrmPortalId: '123456', vrmToken: 'test-token' } }
+  });
+  const pv = createPvForecast(ctx, {
+    tier: 2,
+    store: mockStore,
+    pythonBridge: { call: async () => [{ ts: '2026-04-03T12:00:00Z', power_w: 4000 }] },
+    solcastClient: { fetchPvForecast: async () => [] },
+    forecastSolar: { fetchForecast: async () => [] },
+    vrmForecast: { isAvailable: () => true, readPvForecast: async () => [{ ts_utc: '2026-04-03T12:00:00Z', power_w: 5000 }] },
+    openMeteoSolar: { generateForecast: async () => [] },
+    pvnodeClient: { isConfigured: false, fetchForecast: async () => [] }
+  });
+  await pv.runForecast();
+  assert.equal(mockState.forecast.pv.model, 'combined', 'die Mischung bleibt veröffentlicht');
+  assert.ok(events.includes('pv_pvlib_rows_error'), 'der Fehler steht im Protokoll');
+});
