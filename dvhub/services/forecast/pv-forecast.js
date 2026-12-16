@@ -523,6 +523,19 @@ export function createPvForecast(ctx, { store, pythonBridge, solcastClient, fore
             confidence: 0.5
           }))
         );
+        // Issue #36 (16.12.2026): pvlib schreibt seine Zeilen nicht selbst (anders als VRM,
+        // Open-Meteo, Forecast.Solar, Solcast und pvnode in ihren Clients). Ohne sie fehlen im
+        // Leitstand Tages-Peak, kWh, Zeit und Einzelkurve von pvlib, sobald das Ensemble läuft.
+        if (pvlibResult.length > 0) {
+          await store.insertPvForecastBatch(
+            pvlibResult.map((row) => ({
+              model: 'pvlib',
+              ts_utc: row.ts ?? row.ts_utc,
+              power_w: row.power_w,
+              confidence: 0.4
+            }))
+          );
+        }
         state.forecast.pv = {
           lastFetchAt: new Date().toISOString(),
           model: 'combined',
