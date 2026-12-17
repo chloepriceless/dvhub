@@ -138,7 +138,9 @@ OLD_IMAGES="$(docker compose images -q 2>/dev/null | sort -u || true)"
 say "Lade Images (DVhub, TimescaleDB$( [ "$NO_EOS" = 1 ] || echo ', EOS'))"
 docker compose pull
 say "Starte"
-docker compose up -d
+# --remove-orphans: Die compose.yml von 1.1 hat keinen EOS-Container mehr (OHMRAKEL rechnet in DVhub); ein alter
+# EOS-Container aus 1.0.x bliebe sonst ungenutzt stehen (Update-Test 17.12.2026, F3).
+docker compose up -d --remove-orphans
 
 HTTP_PORT="$(grep '^DVHUB_HTTP_PORT=' .env | cut -d= -f2)"
 say "Warte auf DVhub …"
