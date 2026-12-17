@@ -1,0 +1,148 @@
+{
+  "userEnergyPricing": {
+    "mode": 1,
+    "fixedGrossImportCtKwh": "31,5",
+    "usesParagraph14aModule3": "ja",
+    "periods": [
+      {
+        "id": "p2",
+        "label": "Zwei",
+        "startDate": "2026-07-01",
+        "endDate": "2026-12-31",
+        "mode": "dynamic",
+        "dynamicComponents": {
+          "energyMarkupCtKwh": "1.5",
+          "gridChargesCtKwh": 10,
+          "leviesAndFeesCtKwh": 3,
+          "vatPct": 19,
+          "extra": "x"
+        },
+        "costs": {
+          "pvCtKwh": "abc",
+          "batteryBaseCtKwh": ""
+        }
+      },
+      {
+        "id": "",
+        "startDate": "2026-01-01",
+        "endDate": "2026-06-30",
+        "mode": "fixed",
+        "fixedGrossImportCtKwh": "30.123",
+        "usesParagraph14aModule3": 1,
+        "module3Windows": {
+          "window1": {
+            "enabled": "ja",
+            "start": "00:00",
+            "end": "05:00",
+            "priceCtKwh": "x"
+          },
+          "window9": {}
+        }
+      },
+      {
+        "id": "overlap",
+        "startDate": "2026-06-15",
+        "endDate": "2026-06-20",
+        "mode": "fixed",
+        "fixedGrossImportCtKwh": 1
+      },
+      {
+        "id": "dyn-incomplete",
+        "startDate": "2027-01-01",
+        "endDate": "2027-02-01",
+        "mode": "dynamic",
+        "dynamicComponents": {
+          "vatPct": 19
+        }
+      },
+      {
+        "id": "prov",
+        "startDate": "2027-03-01",
+        "endDate": "2027-04-01",
+        "mode": "provider",
+        "dynamicComponents": {
+          "vatPct": "x"
+        }
+      },
+      {
+        "id": "bad-mode",
+        "startDate": "2027-05-01",
+        "endDate": "2027-05-02",
+        "mode": "spot"
+      },
+      {
+        "id": "reversed",
+        "startDate": "2027-06-02",
+        "endDate": "2027-06-01",
+        "mode": "fixed"
+      },
+      {
+        "id": "bad-date",
+        "startDate": "2027-6-1",
+        "endDate": "2027-06-30",
+        "mode": "fixed"
+      },
+      {
+        "id": "fixed-missing",
+        "startDate": "2027-07-01",
+        "endDate": "2027-07-30",
+        "mode": "fixed"
+      },
+      "kein Objekt"
+    ],
+    "pvPlants": [
+      {
+        "kwp": "9.876",
+        "commissionedAt": "2020-05-01",
+        "tiltDeg": "30",
+        "azimuthDeg": 400,
+        "skyObstructionConfig": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "shadingConfig": ""
+      },
+      {
+        "kwp": 0,
+        "commissionedAt": "2020-01-01"
+      },
+      {
+        "kwp": 5,
+        "commissionedAt": "2020/01/01"
+      },
+      null,
+      {
+        "kwp": 1.005,
+        "commissionedAt": "2021-01-01",
+        "tiltDeg": "",
+        "azimuthDeg": "180"
+      }
+    ],
+    "dvCostMonthlyEur": "-1",
+    "dynamicComponents": {
+      "vatPct": "19"
+    },
+    "module3Windows": {
+      "window2": {
+        "enabled": true,
+        "label": null,
+        "priceCtKwh": "7.5"
+      }
+    },
+    "costs": {
+      "pvCtKwh": "8",
+      "batteryLossMarkupPct": null
+    },
+    "provider": {
+      "name": "tibber",
+      "priceBasis": "net_energy",
+      "tibber": {
+        "token": "  tok  ",
+        "homeId": 5
+      },
+      "lichtblick": {
+        "email": " a@b.c ",
+        "password": " pw ",
+        "contractId": "12"
+      },
+      "extra": 1
+    }
+  }
+}

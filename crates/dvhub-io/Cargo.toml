@@ -1,0 +1,29 @@
+[package]
+name = "dvhub-io"
+description = "Feldbus-Zugriff: Modbus-TCP-Client wie transport-modbus.js, MQTT nur lesend, Nur-Lesen-Sperre auf Rahmenebene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+thiserror.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+# Zahlentext `String(x)` aus einer Quelle (P00 Runde 10).
+dvhub-types.workspace = true
+rumqttc.workspace = true
+# TLS/WebSocket-Weg für MQTT (mqtt_tunnel, mqtt_tls): rustls/ring wie dvhub-api, Mozilla-Wurzeln wie Node ohne `ca`.
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "test-util"] }
+
+[lints]
+workspace = true

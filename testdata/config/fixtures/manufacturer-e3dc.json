@@ -1,0 +1,9 @@
+{
+  "manufacturer": "e3dc",
+  "victron": {
+    "host": "192.0.2.13"
+  },
+  "dvControl": {
+    "enabled": true
+  }
+}

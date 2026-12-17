@@ -1,0 +1,3389 @@
+{
+ "format": "dvhub.routes/1",
+ "node": "84694cce",
+ "erzeugt": "2026-12-08 (P00, Welle 0; Nachtrag 08.12.: GET /api/mobile-link/integrations, beispiel je Präfix-GET; Nachtrag 10.12.: die sechs /api/installer/*-Delegierungen routes-api.js:2994–3001, Auth Installer wie /api/installer/info)",
+ "quelle": "routes-api.js + routes/*.js per AST (acorn): jede if-Bedingung mit url.pathname/p; Methode aus req.method; Pro aus requirePro im Rumpf und in umschließenden Routen-ifs; LAN-Gruppen aus LAN_SAFE_ENDPOINTS/ENDPOINT_GROUP; Bearer-Pflicht aus BEARER_REQUIRED_ENDPOINTS; Container-Sperre aus CONTAINER_REFUSED_ENDPOINTS; UiToken = Rumpf antwortet ui_token_required. Paket nach BAUPLAN §3.3 (Streitfälle P00, siehe streitfaelle).",
+ "authKette": [
+  "/healthz (Public, vor allem)",
+  "Host-Prüfung (isHostAllowed; boxInternal-Ausnahme)",
+  "checkWriteOrigin für /api/* außer GET/HEAD/OPTIONS",
+  "/ und /health (Public)",
+  "/api/setup/state|complete (Bootstrap: LAN/Loopback + vertrauter Host, Rate-Limit)",
+  "/api/input/push (PushKey)",
+  "/api/installer* (selbst geprüft)",
+  "/api/* und /dv/*: Rate-Limit + checkAuth (lanTrust open/restricted/strict, Loopback immer, BEARER_REQUIRED ohne LAN-Freibrief, ?token= verboten außer /api/config/export)",
+  "Container-Sperre (409 container_runtime)",
+  "/api-docs*, /openapi.json: checkAuth",
+  "Route → requirePro im Rumpf (403 pro_required)",
+  "keine Route → statische Datei (serveStatic)"
+ ],
+ "streitfaelle": {
+  "/api/battery/grid-share*": "P04 statt P02 (grid_share*.rs gehört P04)",
+  "/api/admin/backfill*": "P12 (Historie-Rückfüllung)",
+  "/api/admin/accuracy-backfill": "P13 (Prognose-Genauigkeit)",
+  "/api/integrations/notification-providers, /api/integrations/uptime-kuma*": "P16 (Benachrichtigungen)",
+  "/api/integrations/dveos, /api/integration/eos*, /api/integration/emhass*, /api/integration/evcc/eos*": "P09 (Optimierer)",
+  "/api/forecast/inspector/eos, /api/forecast/inspector/optimizer-cold": "P09 (Plan-Teile von /api/forecast)",
+  "/api/meter/scan": "P05 (Koordinator 08.12.2026, WUNSCH-P04-1): Register-Scan ist reines Lesen am Feldbus; kein Register-Port für dvhub-grid",
+  "/dv/control-value": "P18 (DV-Schnittstelle)",
+  "/family, /family.html": "P17 (Seiten mit Pro-Prüfung)",
+  "/integrations, /, /api-docs*, /openapi.json": "P15",
+  "/api/curtailment/preview, /api/curtailment/recalibrate": "P06 (Koordinator 08.12.2026, WUNSCH-P06-3); /api/control/curtailment-test* bleibt P02; Tabelle pv_calibration bei P11",
+  "Auth /integrations, /family, /family.html": "Public (WUNSCH-P15-3 Nr. 6): Node schickt nur /api/* und /dv/* durch checkAuth; /integrations ist frei wie jede Seite, /family* prüft die Pro-Sperre im Handler (pro family-dashboard bleibt)",
+  "Auth /api/mobile-link/ws": "Public (WUNSCH-P17-1): Node behandelt das Upgrade vor checkAuth (server.js 3079–3094); wer etwas bekommt, entscheidet das eingebettete Relay per Kryptografie",
+  "Pro je Ansicht /api/history/summary, /api/history/viz/*, /api/history/export": "pro null + proViews (WUNSCH-P12-4): Node sperrt nur view ∈ {week, month, year, all} (HISTORY_PREMIUM_VIEWS, routes-api.js 8728/8793/8819), Tag/ohne Ansicht frei; die Sperre steht im Handler (P12), nicht im Rahmen",
+  "Auth /api/installer*": "bleibt LanOrToken als Klasse; Node prüft vor dem globalen Tor in handleInstallerRequest selbst (routes-api.js:3576), die P15-Kette lässt den Präfix durch (WUNSCH-P15-3 Nr. 6)",
+  "Auth Loopback": "/api/eos/restart-request, /api/eos/solution-ready: die P15-Kette erzwingt die Klasse (403 loopback_only wie die Node-Handler), seit pkg/15-api f29b2d5",
+  "fetchVrmForecast": "P13 (Koordinator 08.12.2026, WUNSCH-P14-4): VRM-Solar-/Verbrauchsprognose aus epex-fetch.js; braucht Prognose-Ablage (P11) und resolveVrmSiteId (P12/P05)"
+ },
+ "entfallen": {
+  "/eosdash/*": "eosdash-proxy.js entfällt (BAUPLAN P09)",
+  "OPTIONS /api/* (CORS-Preflight)": "Rahmen P15, keine Route"
+ },
+ "routes": [
+  {
+   "method": "GET",
+   "path": "/",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3500"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api-docs",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3602"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api-docs-init.js",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3602"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api-docs.html",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3602"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/accuracy-backfill",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:9575"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/backfill",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:9504"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/backfill/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:9558"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/health",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:534"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/service/restart",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:539"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/system/info",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:624"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/system/reboot",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:652"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/system/updates/apply",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:579"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/system/updates/check",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:556"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/token/revoke",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:703"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/token/rotate",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:676"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/update/apply",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:830"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/update/channel",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:1060"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/update/check",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:732"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "POST",
+   "path": "/api/admin/update/rollback",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:1051"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/admin/update/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/admin-routes.js:1038"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/battery/grid-share",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "routes-api.js:8670"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/battery/grid-share/protocol.csv",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "routes-api.js:8705"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/battery/grid-share/reset",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "routes-api.js:8681"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/config-routes.js:48"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/config-routes.js:98"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/config/export",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/config-routes.js:50"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/config/export",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/config-routes.js:68"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/config/import",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes/config-routes.js:98"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/control/curtailment-test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9308"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/control/curtailment-test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9313"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/control/curtailment-test/stop",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9325"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/control/resume",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9298"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/control/stop",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9293"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/control/write",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9265"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/costs",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:3670"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/curtailment/preview",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P06",
+   "node": [
+    "routes-api.js:8536"
+   ],
+   "note": "Paket P06 statt P02 (Koordinator 08.12., WUNSCH-P06-3): Kalibrierdienst services/curtailment/*; Tabelle pv_calibration bei P11"
+  },
+  {
+   "method": "POST",
+   "path": "/api/curtailment/recalibrate",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P06",
+   "node": [
+    "routes-api.js:8508"
+   ],
+   "note": "Paket P06 statt P02 (Koordinator 08.12., WUNSCH-P06-3): Kalibrierdienst services/curtailment/*; Tabelle pv_calibration bei P11"
+  },
+  {
+   "method": "POST",
+   "path": "/api/datenspende/backfill",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5873"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/datenspende/link",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5783"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/datenspende/settings",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5824"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/datenspende/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5780"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/datenspende/unlink",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5891"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/db/backup",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:381"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/db/backup/run",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:412"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/db/backup/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:403"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/db/restore",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:425"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/db/timescale/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:483"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/db/timescale/upgrade",
+   "match": "exact",
+   "auth": "ServiceAction",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes/admin-routes.js:500"
+   ],
+   "note": "CONTAINER_REFUSED_ENDPOINTS: im Container 409 code=container_runtime"
+  },
+  {
+   "method": "GET",
+   "path": "/api/devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:4653"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/devices/",
+   "match": "prefix",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:4659"
+   ],
+   "note": "Node: startsWith + split → in Rust Muster /api/devices/:id (ein Segment, sonst 400 invalid_device_id)",
+   "beispiel": "/api/devices/parity-nix"
+  },
+  {
+   "method": "GET",
+   "path": "/api/spine/devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "nur 1.1 (A-P08-35)"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/devices/schedulable",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:4330"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/devices/schedulable",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:4377"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/devices/schedulable/",
+   "match": "prefix",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:4399"
+   ],
+   "note": "Node: startsWith + split → Muster /api/devices/schedulable/:id"
+  },
+  {
+   "method": "GET",
+   "path": "/api/discovery/systems",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3658"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/eebus/device-limit",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P18",
+   "node": [
+    "routes-api.js:6034"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/eebus/pairing",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P18",
+   "node": [
+    "routes-api.js:6003"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/eebus/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P18",
+   "node": [
+    "routes-api.js:5999"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/eebus/trust",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P18",
+   "node": [
+    "routes-api.js:6010"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/eebus/trust",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P18",
+   "node": [
+    "routes-api.js:6010"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/eeg/extension",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:7753"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/eos/plan",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": "forecast-inspector-eos",
+   "package": "P09",
+   "node": [
+    "routes-api.js:7271"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/eos/remote/debug",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7329"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/eos/restart",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:6059"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/eos/restart-request",
+   "match": "exact",
+   "auth": "Loopback",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7250"
+   ],
+   "note": "boxInternal: Socket und Host-Header Loopback, vor der Host-Prüfung"
+  },
+  {
+   "method": "POST",
+   "path": "/api/eos/solution-ready",
+   "match": "exact",
+   "auth": "Loopback",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7259"
+   ],
+   "note": "boxInternal: Socket und Host-Header Loopback, vor der Host-Prüfung"
+  },
+  {
+   "method": "GET",
+   "path": "/api/eos/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:6046"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/eos/sync-from-dvhub",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7351"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/epex/backfill",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:8599"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/epex/gaps",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:8582"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/epex/refresh",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:8561"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/epex/zones",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:8566"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/ev",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P10",
+   "node": [
+    "routes-api.js:6336"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/ev",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "eos",
+   "package": "P10",
+   "node": [
+    "routes-api.js:6483"
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/ev/override",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P10",
+   "node": [
+    "routes-api.js:6512"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/ev/override",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P10",
+   "node": [
+    "routes-api.js:6512"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/ev/preview",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P10",
+   "node": [
+    "routes-api.js:6500"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3901"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3857"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:4420"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/mqtt-tiles",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3920"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/mqtt-tiles",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3927"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/presence",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "dashboard",
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3766"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/presence",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3775"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/settings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3801"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/shelly-devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:4255"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/shelly-devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:4260"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "dashboard",
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:3751"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/family/tesla-config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:4207"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/tesla-history",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "dashboard",
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:4056"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/tesla-sessions",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:4096"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/family/tile-history",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "dashboard",
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:4011"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/feed-in-cap/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P03",
+   "node": [
+    "routes-api.js:5754"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8316"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/ghi-backfill",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8492"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/ghi-coverage",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8476"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/inspector/eos",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": "forecast-inspector-eos",
+   "package": "P09",
+   "node": [
+    "routes-api.js:8449"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/inspector/load",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8425"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/inspector/optimizer-cold",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:8350"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/inspector/pv-providers",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8362"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/nowcast-track",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8389"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/providers/eos-akkudoktor/probe",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:7097"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/providers/pvnode",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:6949"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/providers/pvnode",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:6966"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/providers/pvnode/probe",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:7031"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/providers/solcast",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:6863"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/providers/solcast",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:6875"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/providers/solcast/probe",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:6917"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/forecast/pvnode/quota",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:9490"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/forecast/refresh",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P13",
+   "node": [
+    "routes-api.js:8550"
+   ],
+   "note": "fetchVrmForecast (epex-fetch.js:294, VRM-Prognose alle 2 h) gehört P13 (Koordinator 08.12., WUNSCH-P14-4)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/history/backfill/prices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:9044"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/history/backfill/vrm",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:9002"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/export",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "proViews": {"feature": "history-multiperiod", "views": ["week", "month", "year", "all"]},
+   "package": "P12",
+   "node": [
+    "routes-api.js:8819"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/history/import",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:8904"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/import/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:8662"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/mispel",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:8717"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/peak-billing",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "history-multiperiod",
+   "package": "P12",
+   "node": [
+    "routes-api.js:8772"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/raw",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:7852"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/raw/export.csv",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:7980"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/raw/export.parquet",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:8151"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/summary",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "proViews": {"feature": "history-multiperiod", "views": ["week", "month", "year", "all"]},
+   "package": "P12",
+   "node": [
+    "routes-api.js:8728"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/tariff-scatter",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": "history-multiperiod",
+   "package": "P12",
+   "node": [
+    "routes-api.js:8754"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/history/viz/",
+   "match": "prefix",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "proViews": {"feature": "history-multiperiod", "views": ["week", "month", "year", "all"]},
+   "package": "P12",
+   "node": [
+    "routes-api.js:8793"
+   ],
+   "note": "Präfix; Unterpfade im Handler (P12)",
+   "beispiel": "/api/history/viz/inverter-efficiency?view=day"
+  },
+  {
+   "method": "GET",
+   "path": "/api/input/push",
+   "match": "exact",
+   "auth": "PushKey",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3573"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/input/push",
+   "match": "exact",
+   "auth": "PushKey",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3573"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/input/push-key",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5483"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/input/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5467"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/client/disconnect",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3187"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/client/pair",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3191"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/client/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3182"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/confirm",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3297",
+    "routes-api.js:3299"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/history/raw",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2996"
+   ],
+   "note": "Loopback-Delegierung auf /api/history/raw (INSTALLER_DELEGATE); Gates wie /api/installer/info"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/history/summary",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2995"
+   ],
+   "note": "Loopback-Delegierung auf /api/history/summary (INSTALLER_DELEGATE); Pro-Gating der Ziel-Route wirkt durchgereicht"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/info",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3310"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/license/activate",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3003"
+   ],
+   "note": "Loopback-Delegierung auf /api/license/activate (INSTALLER_DELEGATE); ohne Lizenz-Gate (Lizenz einspielen geht ohne Pro)"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/list",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3280"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/login",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3156"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/login/challenge",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3148"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/register",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3128"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/revoke",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3287"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/settings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3237"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/settings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3247"
+   ],
+   "note": "Kundenseite des Installateurs-Portals: läuft vor dem globalen Gate durch handleInstallerRequest, prüft dort checkAuth"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/status",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2994"
+   ],
+   "note": "Loopback-Delegierung auf /api/status (INSTALLER_DELEGATE); Lizenz-Gate isProActive (nicht in INSTALLER_SUPPORT_ROUTES)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/support-tunnel/close",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3001"
+   ],
+   "note": "Loopback-Delegierung auf /api/support/tunnel/close (INSTALLER_SUPPORT_ROUTES, Lizenz-Gate isSupportEligible); Kill-Switch ohne Freigabe-Gate"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/support-tunnel/open",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:3000"
+   ],
+   "note": "Loopback-Delegierung auf /api/support/tunnel/open (INSTALLER_SUPPORT_ROUTES, Lizenz-Gate isSupportEligible); Freigabe allowTunnel, sonst 403 tunnel_not_permitted"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/support-tunnel/status",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2999"
+   ],
+   "note": "Loopback-Delegierung auf /api/support/tunnel/status (INSTALLER_SUPPORT_ROUTES, Lizenz-Gate isSupportEligible)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/installer/updates/apply",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2998"
+   ],
+   "note": "Loopback-Delegierung auf /api/admin/update/apply (INSTALLER_SUPPORT_ROUTES, Lizenz-Gate isSupportEligible); Freigabe allowUpdates, sonst 403 updates_not_permitted"
+  },
+  {
+   "method": "GET",
+   "path": "/api/installer/updates/check",
+   "match": "exact",
+   "auth": "Installer",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:2997"
+   ],
+   "note": "Loopback-Delegierung auf /api/admin/update/check (INSTALLER_SUPPORT_ROUTES, Lizenz-Gate isSupportEligible)"
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/emhass",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7477"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integration/emhass/apply",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:8878"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/eos",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:7245"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integration/eos/apply",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:8852"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/evcc",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3672"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/evcc/eos",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:3679"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integration/evcc/eos/apply",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "eos",
+   "package": "P09",
+   "node": [
+    "routes-api.js:3686"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/home-assistant",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3694"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integration/loxone",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3696"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/dataflow",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5426"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/dveos",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:5904"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/dveos",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:6081"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/evcc",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6540"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/evcc",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6651"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/health",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5101"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/homeassistant",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6259"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/homeassistant",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6279"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/mid",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5376"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/mid",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6113"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/mqtt/action",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5170"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/mqtt/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5156"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/mqtt/topics",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5143"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/notification-providers",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7140"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/notification-providers",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7174"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:4694"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/uptime-kuma",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5209"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/uptime-kuma",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5225"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/uptime-kuma/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5266"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/victron",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6176"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/victron",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:6214"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/integrations/vrm",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5311"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/integrations/vrm",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:5323"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/inverter-efficiency/curve",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:5966"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/keepalive/modbus",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3650"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/keepalive/pulse",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3651"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/license/activate",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:4569"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/license/activate-node-lock",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:4616"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/license/remove",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:4600"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/license/revalidate",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:4588"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/license/state",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:4583"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/log",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:7479"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/log",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:7637"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/log/dv-signals",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:7675"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/luox",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5703"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/luox/contracts",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5707"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/luox/refresh",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5730"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/luox/settlement",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5736"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/luox/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5721"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/meter/scan",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P05",
+   "node": [
+    "routes-api.js:8651"
+   ],
+   "note": "Paket P05 statt P04 (Koordinator 08.12., WUNSCH-P04-1): reines Feldbus-Lesen, dvhub-read darf dvhub-io"
+  },
+  {
+   "method": "POST",
+   "path": "/api/meter/scan",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P05",
+   "node": [
+    "routes-api.js:8629"
+   ],
+   "note": "Paket P05 statt P04 (Koordinator 08.12., WUNSCH-P04-1): reines Feldbus-Lesen, dvhub-read darf dvhub-io"
+  },
+  {
+   "method": "GET",
+   "path": "/api/metrics",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3628"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/devices/remove",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5568"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/devices/update",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5571"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/mobile-link/integrations",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:4692"
+   ],
+   "note": "Teilt sich den Block mit GET /api/integrations/status (Bedingung über die Variable mobileIntegrations, daher vom AST-Werkzeug übersehen); Antwort per Positivliste services/mobile-link/integrations-view.js (Nachtrag P00 08.12., Hinweis P20)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/pair/approve",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5558"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/pair/cancel",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5565"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/pair/start",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5554"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/mobile-link/settings",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5524"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/mobile-link/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "routes-api.js:5518"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/mobile-link/ws",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P17",
+   "node": [
+    "server.js:3086"
+   ],
+   "note": "WebSocket-Upgrade (server.js on(\"upgrade\") vor der Auth-Kette), Prüfung im Dienst: Relay-Kryptografie (Ticket + Signatur bzw. Kopplungs-Token), WUNSCH-P17-1"
+  },
+  {
+   "method": "GET",
+   "path": "/api/notifications/providers/ntfy",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:21"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/ntfy",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:33"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/ntfy/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:73"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/notifications/providers/pushover",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:199"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/pushover",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:214"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/pushover/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:252"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/notifications/providers/telegram",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:114"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/telegram",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:129"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/notifications/providers/telegram/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes/notification-routes.js:165"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/ocpp/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:5747"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/optimizer/runs/latest",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:3713"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/optimizer/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P09",
+   "node": [
+    "routes-api.js:3702"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/ortsnetz/send-now",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5619"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/ortsnetz/settings",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5587"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/ortsnetz/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:5584"
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/api/p14a/devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "routes-api.js:5983"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/p14a/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "routes-api.js:5978"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/price/outlook",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "forecast",
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:8304"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:4923"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/pv-strings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:4954"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/pv-strings/backfill",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:5006"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings/discover",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:4932"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings/discover-fronius",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:4942"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings/export.csv",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:5016"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings/mppt",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:5045"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/pv-strings/mppt-export.csv",
+   "match": "exact",
+   "auth": "TokenOnly",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P12",
+   "node": [
+    "routes-api.js:5069"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/schedule",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:8653"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/schedule/automation/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9172"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/schedule/automation/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9201"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/schedule/automation/replan",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9244"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/schedule/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9147"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/schedule/rules",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9071"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/schedule/rules/toggle",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P02",
+   "node": [
+    "routes-api.js:9126"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/setup/complete",
+   "match": "exact",
+   "auth": "Bootstrap",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3556"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/setup/state",
+   "match": "exact",
+   "auth": "Bootstrap",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3553"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3665"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/storage/profile",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes-api.js:5948"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/storage/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": null,
+   "package": "P11",
+   "node": [
+    "routes-api.js:5930"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/sungrow/release",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P07",
+   "node": [
+    "routes-api.js:4357"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/support/bundle",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7496"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/support/tunnel/close",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7627"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/support/tunnel/open",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7590"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/support/tunnel/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:7586"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/tariff-provider",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5669"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/tariff-provider/refresh",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5693"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/tariff-provider/stats",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5675"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/tariff-provider/test",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P14",
+   "node": [
+    "routes-api.js:5684"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/telemetry/series",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "history",
+   "pro": null,
+   "package": "P05",
+   "node": [
+    "routes-api.js:7690"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/vehicle-evcc",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:5631"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vehicle-evcc/refresh",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:5660"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vehicle-evcc/settings",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P08",
+   "node": [
+    "routes-api.js:5641"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/victron/devices",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": null,
+   "package": "P05",
+   "node": [
+    "routes-api.js:5761"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/victron/devices/scan",
+   "match": "exact",
+   "auth": "UiToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P05",
+   "node": [
+    "routes-api.js:5765"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/vpn/config",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9338"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vpn/config/upload",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9407"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/vpn/history",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9399"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vpn/restart",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9381"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vpn/start",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9345"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/vpn/status",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "integrations",
+   "pro": "vpn-manager",
+   "package": "P16",
+   "node": [
+    "routes-api.js:9332"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/vpn/stop",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P16",
+   "node": [
+    "routes-api.js:9365"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/dv/control-value",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": "status",
+   "pro": "dv-interface",
+   "package": "P18",
+   "node": [
+    "routes-api.js:3617"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/family",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:4633"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/family.html",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": "family-dashboard",
+   "package": "P17",
+   "node": [
+    "routes-api.js:4646"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3508"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/healthz",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3425"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/integrations",
+   "match": "exact",
+   "auth": "Public",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:7240"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/openapi.json",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P15",
+   "node": [
+    "routes-api.js:3602"
+   ]
+  }
+ ],
+ "felder": "method, path, match (exact|prefix), auth, lanGroup, pro (Pro-Merkmal oder null), package (Pxx), node (Fundstellen), note, beispiel (nur Präfix-GET: aufrufbarer Beispielpfad für die Vergleichsbank)"
+}

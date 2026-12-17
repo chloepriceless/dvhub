@@ -1,0 +1,37 @@
+{
+  "controlWrite": {
+    "gridSetpointW": {
+      "address": 0,
+      "quantity": 0,
+      "scale": 0,
+      "offset": 0,
+      "signed": false
+    },
+    "chargeCurrentA": {
+      "address": "",
+      "fc": 0,
+      "writeType": " ",
+      "wordOrder": ""
+    },
+    "minSocPct": {
+      "address": 2901,
+      "fc": 6
+    },
+    "maxDischargeW": {}
+  },
+  "dvControl": {
+    "enabled": true,
+    "feedExcessDcPv": {
+      "address": 0,
+      "signed": "nein"
+    },
+    "dontFeedExcessAcPv": {
+      "address": 0,
+      "allowAddressZero": true
+    },
+    "negativePriceProtection": {
+      "enabled": true,
+      "gridSetpointW": "0"
+    }
+  }
+}

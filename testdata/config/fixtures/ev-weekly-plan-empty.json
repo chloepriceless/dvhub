@@ -1,0 +1,16 @@
+{
+  "optimizer": {
+    "evTargetMode": "km",
+    "evTargetValue": null,
+    "evWeeklyPlan": [
+      {
+        "day": 1,
+        "arrival": "",
+        "departure": ""
+      },
+      {
+        "day": 2
+      }
+    ]
+  }
+}

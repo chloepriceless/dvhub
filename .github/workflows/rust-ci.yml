@@ -1,0 +1,30 @@
+# Vorbereitet, NICHT aktiv (Repo liegt nur lokal; Auslöser nur von Hand). Spiegel von scripts/ci.sh.
+# Aktivieren: `on:` um push/pull_request ergänzen, sobald chloepriceless/dvhub-rs existiert (E1).
+name: rust-ci
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bau-Container
+        run: docker build -f docker/builder.Dockerfile -t dvhub-rs-builder:m1 docker
+      - name: CI (Format, Clippy, Tests, deny/audit, Geheimnisse, SBOM, Cross-Builds, armv7/qemu, Budget)
+        run: scripts/ci.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dvhub-rs-${{ github.sha }}
+          path: |
+            bench-out/cross/*/dvhub
+            bench-out/cross/sizes.json
+            bench-out/budget/result.json
+            bench-out/sbom.json
+  arm64-native:
+    # Tests nativ auf arm64-Läufern (PLAN §4.3), sobald verfügbar.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/builder.Dockerfile -t dvhub-rs-builder:m1 docker && scripts/ci.sh schnell

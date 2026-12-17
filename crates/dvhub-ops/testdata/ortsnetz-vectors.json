@@ -1,0 +1,1165 @@
+{
+ "now": 1796724000000,
+ "payloadCases": [
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": true,
+    "payload": {
+     "observed_at": "2026-12-08T10:00:00Z",
+     "latitude": 52.520008,
+     "longitude": 13.40495,
+     "l1_v": 231,
+     "l2_v": 230,
+     "l3_v": 230.6,
+     "grid_frequency_hz": 50,
+     "plant_capacity_kwp": 29.72,
+     "pv_forecast_kwh": 12.35,
+     "smartmeter_model": "Victron GX Netzzähler",
+     "integration_version": "dvhub-1.1.0-dev"
+    }
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": null,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "location_missing"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": "",
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "location_missing"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": 181,
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "location_missing"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": null,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_missing"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": 149.9,
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_out_of_range"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 300.01,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_out_of_range"
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": 55.1,
+    "plantKwp": 0,
+    "pvForecastKwh": -1,
+    "model": "",
+    "version": ""
+   },
+   "out": {
+    "ok": true,
+    "payload": {
+     "observed_at": "2026-12-08T10:00:00Z",
+     "latitude": 52.520008,
+     "longitude": 13.40495,
+     "l1_v": 231,
+     "l2_v": 230,
+     "l3_v": 230.6
+    }
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000123,
+    "latitude": 52.5200081234,
+    "longitude": "13.40495",
+    "l1": 231.04,
+    "l2": 229.96,
+    "l3": "230.55",
+    "frequencyHz": "45",
+    "plantKwp": 1000,
+    "pvForecastKwh": 0,
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+   },
+   "out": {
+    "ok": true,
+    "payload": {
+     "observed_at": "2026-12-08T10:00:00Z",
+     "latitude": 52.520008,
+     "longitude": 13.40495,
+     "l1_v": 231,
+     "l2_v": 230,
+     "l3_v": 230.6,
+     "grid_frequency_hz": 45,
+     "plant_capacity_kwp": 1000,
+     "pv_forecast_kwh": 0,
+     "smartmeter_model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "integration_version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    }
+   }
+  },
+  {
+   "input": {
+    "nowMs": 1796724000000,
+    "latitude": -90,
+    "longitude": -180,
+    "l1": 150,
+    "l2": 300,
+    "l3": 299.95,
+    "frequencyHz": 50.004,
+    "plantKwp": 29.715,
+    "pvForecastKwh": 12.345,
+    "model": "Victron GX Netzzähler",
+    "version": "dvhub-1.1.0-dev"
+   },
+   "out": {
+    "ok": true,
+    "payload": {
+     "observed_at": "2026-12-08T10:00:00Z",
+     "latitude": -90,
+     "longitude": -180,
+     "l1_v": 150,
+     "l2_v": 300,
+     "l3_v": 300,
+     "grid_frequency_hz": 50,
+     "plant_capacity_kwp": 29.72,
+     "pv_forecast_kwh": 12.35,
+     "smartmeter_model": "Victron GX Netzzähler",
+     "integration_version": "dvhub-1.1.0-dev"
+    }
+   }
+  }
+ ],
+ "gvCases": [
+  {
+   "gv": null,
+   "out": {
+    "ok": false,
+    "reason": "voltage_unavailable"
+   }
+  },
+  {
+   "gv": {},
+   "out": {
+    "ok": false,
+    "reason": "voltage_unavailable"
+   }
+  },
+  {
+   "gv": {
+    "error": "grid_meter_not_found"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_unavailable",
+    "error": "grid_meter_not_found"
+   }
+  },
+  {
+   "gv": {
+    "l1": null,
+    "l2": null,
+    "l3": null,
+    "error": "x"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_unavailable",
+    "error": "x"
+   }
+  },
+  {
+   "gv": {
+    "l1": 230,
+    "updatedAt": 1796723880000,
+    "source": "victron_modbus"
+   },
+   "out": {
+    "ok": true,
+    "l1": 230,
+    "frequencyHz": null,
+    "updatedAt": 1796723880000,
+    "source": "victron_modbus"
+   }
+  },
+  {
+   "gv": {
+    "l1": 230,
+    "updatedAt": 1796723879999,
+    "source": "victron_modbus"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_stale"
+   }
+  },
+  {
+   "gv": {
+    "l1": 230,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 50,
+    "updatedAt": 1796723999000,
+    "source": "spine_http"
+   },
+   "out": {
+    "ok": true,
+    "l1": 230,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 50,
+    "updatedAt": 1796723999000,
+    "source": "spine_http"
+   }
+  },
+  {
+   "gv": {
+    "l1": 230,
+    "updatedAt": "kaputt"
+   },
+   "out": {
+    "ok": false,
+    "reason": "voltage_stale"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "name": "aus",
+   "cfg": {},
+   "gv": null,
+   "now": 1796724000000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "disabled"
+   },
+   "sent": [],
+   "status": {
+    "enabled": false,
+    "sendPvForecast": true,
+    "location": null,
+    "source": "voltage_unavailable",
+    "lastAttemptAt": null,
+    "lastSentAt": null,
+    "lastError": null,
+    "lastSkip": null,
+    "lastMeasurement": null,
+    "lastResponse": null,
+    "sentCount": 0
+   },
+   "pvCalls": 0
+  },
+  {
+   "name": "ohne Spannung",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    }
+   },
+   "gv": null,
+   "now": 1796724000000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "voltage_unavailable"
+   },
+   "sent": [],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": null,
+    "source": "voltage_unavailable",
+    "lastAttemptAt": "2026-12-08T10:00:00.000Z",
+    "lastSentAt": null,
+    "lastError": null,
+    "lastSkip": "voltage_unavailable",
+    "lastMeasurement": null,
+    "lastResponse": null,
+    "sentCount": 0
+   },
+   "pvCalls": 0
+  },
+  {
+   "name": "Fehler vom Zähler",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    }
+   },
+   "gv": {
+    "error": "grid_meter_not_found"
+   },
+   "now": 1796724000000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "voltage_unavailable"
+   },
+   "sent": [],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": null,
+    "source": "voltage_unavailable",
+    "lastAttemptAt": "2026-12-08T10:00:00.000Z",
+    "lastSentAt": null,
+    "lastError": "grid_meter_not_found",
+    "lastSkip": "voltage_unavailable",
+    "lastMeasurement": null,
+    "lastResponse": null,
+    "sentCount": 0
+   },
+   "pvCalls": 0
+  },
+  {
+   "name": "veraltet",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    }
+   },
+   "gv": {
+    "l1": 230,
+    "l2": 231,
+    "l3": 229,
+    "updatedAt": 1796723800000,
+    "source": "victron_modbus"
+   },
+   "now": 1796724000000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "voltage_stale"
+   },
+   "sent": [],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": null,
+    "source": "voltage_stale",
+    "lastAttemptAt": "2026-12-08T10:00:00.000Z",
+    "lastSentAt": null,
+    "lastError": null,
+    "lastSkip": "voltage_stale",
+    "lastMeasurement": null,
+    "lastResponse": null,
+    "sentCount": 0
+   },
+   "pvCalls": 0
+  },
+  {
+   "name": "ohne Standort",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796723999000,
+    "source": "victron_modbus"
+   },
+   "now": 1796724000000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "location_missing"
+   },
+   "sent": [],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": null,
+    "source": "victron_modbus",
+    "lastAttemptAt": "2026-12-08T10:00:00.000Z",
+    "lastSentAt": null,
+    "lastError": null,
+    "lastSkip": "location_missing",
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T09:59:59.000Z"
+    },
+    "lastResponse": null,
+    "sentCount": 0
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "Standort aus forecast, 202",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true,
+     "sendPvForecast": false
+    },
+    "forecast": {
+     "location": {
+      "latitude": "48.1",
+      "longitude": 11.5
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 9
+      },
+      {
+       "kwp": 18,
+       "baseKwp": 17.5
+      },
+      {
+       "kwp": -1
+      }
+     ]
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796723999000,
+    "source": "victron_modbus"
+   },
+   "now": 1796724000000,
+   "answers": [
+    {
+     "status": 202,
+     "body": {
+      "status": "accepted",
+      "storage_recommendation": "charge"
+     }
+    }
+   ],
+   "log": [],
+   "result": {
+    "ok": true
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T09:59:59Z",
+      "latitude": 48.1,
+      "longitude": 11.5,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "plant_capacity_kwp": 26.5,
+      "smartmeter_model": "Victron GX Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": false,
+    "location": {
+     "latitude": 48.1,
+     "longitude": 11.5,
+     "source": "forecast"
+    },
+    "source": "victron_modbus",
+    "lastAttemptAt": "2026-12-08T10:00:00.000Z",
+    "lastSentAt": "2026-12-08T10:00:00.000Z",
+    "lastError": null,
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T09:59:59.000Z"
+    },
+    "lastResponse": {
+     "status": "accepted",
+     "storageRecommendation": "charge"
+    },
+    "sentCount": 1
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "403 gesperrt",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true,
+     "sendPvForecast": false
+    },
+    "forecast": {
+     "location": {
+      "latitude": "48.1",
+      "longitude": 11.5
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 9
+      },
+      {
+       "kwp": 18,
+       "baseKwp": 17.5
+      },
+      {
+       "kwp": -1
+      }
+     ]
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796724299500,
+    "source": "victron_modbus"
+   },
+   "now": 1796724300000,
+   "answers": [
+    {
+     "status": 403,
+     "body": {
+      "error": "blocked"
+     }
+    }
+   ],
+   "log": [
+    [
+     "ortsnetz_send_failed",
+     {
+      "status": 403
+     }
+    ]
+   ],
+   "result": {
+    "ok": false,
+    "status": 403
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T10:04:59Z",
+      "latitude": 48.1,
+      "longitude": 11.5,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "plant_capacity_kwp": 26.5,
+      "smartmeter_model": "Victron GX Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": false,
+    "location": {
+     "latitude": 48.1,
+     "longitude": 11.5,
+     "source": "forecast"
+    },
+    "source": "victron_modbus",
+    "lastAttemptAt": "2026-12-08T10:05:00.000Z",
+    "lastSentAt": "2026-12-08T10:00:00.000Z",
+    "lastError": "standort_gesperrt",
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T10:04:59.500Z"
+    },
+    "lastResponse": {
+     "status": "accepted",
+     "storageRecommendation": "charge"
+    },
+    "sentCount": 1
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "500 ohne JSON",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true,
+     "sendPvForecast": false
+    },
+    "forecast": {
+     "location": {
+      "latitude": "48.1",
+      "longitude": 11.5
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 9
+      },
+      {
+       "kwp": 18,
+       "baseKwp": 17.5
+      },
+      {
+       "kwp": -1
+      }
+     ]
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796724299500,
+    "source": "victron_modbus"
+   },
+   "now": 1796724300000,
+   "answers": [
+    {
+     "status": 500
+    }
+   ],
+   "log": [
+    [
+     "ortsnetz_send_failed",
+     {
+      "status": 500
+     }
+    ]
+   ],
+   "result": {
+    "ok": false,
+    "status": 500
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T10:04:59Z",
+      "latitude": 48.1,
+      "longitude": 11.5,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "plant_capacity_kwp": 26.5,
+      "smartmeter_model": "Victron GX Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": false,
+    "location": {
+     "latitude": 48.1,
+     "longitude": 11.5,
+     "source": "forecast"
+    },
+    "source": "victron_modbus",
+    "lastAttemptAt": "2026-12-08T10:05:00.000Z",
+    "lastSentAt": "2026-12-08T10:00:00.000Z",
+    "lastError": "http_500",
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T10:04:59.500Z"
+    },
+    "lastResponse": {
+     "status": "accepted",
+     "storageRecommendation": "charge"
+    },
+    "sentCount": 1
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "Netzfehler",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true,
+     "sendPvForecast": false
+    },
+    "forecast": {
+     "location": {
+      "latitude": "48.1",
+      "longitude": 11.5
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 9
+      },
+      {
+       "kwp": 18,
+       "baseKwp": 17.5
+      },
+      {
+       "kwp": -1
+      }
+     ]
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796724299500,
+    "source": "victron_modbus"
+   },
+   "now": 1796724300000,
+   "answers": [
+    {
+     "error": "fetch failed"
+    }
+   ],
+   "log": [],
+   "result": {
+    "ok": false,
+    "error": "fetch failed"
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T10:04:59Z",
+      "latitude": 48.1,
+      "longitude": 11.5,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "plant_capacity_kwp": 26.5,
+      "smartmeter_model": "Victron GX Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": false,
+    "location": {
+     "latitude": 48.1,
+     "longitude": 11.5,
+     "source": "forecast"
+    },
+    "source": "victron_modbus",
+    "lastAttemptAt": "2026-12-08T10:05:00.000Z",
+    "lastSentAt": "2026-12-08T10:00:00.000Z",
+    "lastError": "fetch failed",
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T10:04:59.500Z"
+    },
+    "lastResponse": {
+     "status": "accepted",
+     "storageRecommendation": "charge"
+    },
+    "sentCount": 1
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "eigener Standort vor forecast, 200 leer",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true,
+     "latitude": 52.1,
+     "longitude": "9.9"
+    },
+    "forecast": {
+     "location": {
+      "latitude": "48.1",
+      "longitude": 11.5
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 9
+      },
+      {
+       "kwp": 18,
+       "baseKwp": 17.5
+      },
+      {
+       "kwp": -1
+      }
+     ]
+    },
+    "schedule": {
+     "smallMarketAutomation": {
+      "location": {
+       "latitude": 1,
+       "longitude": 2
+      }
+     }
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796724299500,
+    "source": "spine_http"
+   },
+   "now": 1796724300000,
+   "answers": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "log": [],
+   "result": {
+    "ok": true
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T10:04:59Z",
+      "latitude": 52.1,
+      "longitude": 9.9,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "plant_capacity_kwp": 26.5,
+      "pv_forecast_kwh": 7.26,
+      "smartmeter_model": "SPiNE EnergyLink Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": {
+     "latitude": 52.1,
+     "longitude": 9.9,
+     "source": "ortsnetz"
+    },
+    "source": "spine_http",
+    "lastAttemptAt": "2026-12-08T10:05:00.000Z",
+    "lastSentAt": "2026-12-08T10:05:00.000Z",
+    "lastError": null,
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T10:04:59.500Z"
+    },
+    "lastResponse": {
+     "status": null,
+     "storageRecommendation": null
+    },
+    "sentCount": 2
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "Standort aus schedule, Spannung außerhalb",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    },
+    "schedule": {
+     "smallMarketAutomation": {
+      "location": {
+       "latitude": 1,
+       "longitude": 2
+      }
+     }
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 310,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796724299500,
+    "source": "spine_http"
+   },
+   "now": 1796724300000,
+   "answers": [],
+   "log": [],
+   "result": {
+    "skipped": "voltage_out_of_range"
+   },
+   "sent": [],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": {
+     "latitude": 1,
+     "longitude": 2,
+     "source": "schedule"
+    },
+    "source": "spine_http",
+    "lastAttemptAt": "2026-12-08T10:05:00.000Z",
+    "lastSentAt": "2026-12-08T10:05:00.000Z",
+    "lastError": null,
+    "lastSkip": "voltage_out_of_range",
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 310,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T10:04:59.500Z"
+    },
+    "lastResponse": {
+     "status": null,
+     "storageRecommendation": null
+    },
+    "sentCount": 2
+   },
+   "pvCalls": 1
+  },
+  {
+   "name": "nach einer Stunde neue Prognose",
+   "cfg": {
+    "ortsnetz": {
+     "enabled": true
+    },
+    "forecast": {
+     "location": {
+      "latitude": 47,
+      "longitude": 8
+     }
+    },
+    "schedule": {
+     "smallMarketAutomation": {
+      "location": {
+       "latitude": 1,
+       "longitude": 2
+      }
+     }
+    }
+   },
+   "gv": {
+    "l1": 230.04,
+    "l2": 231,
+    "l3": 229,
+    "frequencyHz": 49.987,
+    "updatedAt": 1796727899990,
+    "source": "spine_http"
+   },
+   "now": 1796727900000,
+   "answers": [
+    {
+     "status": 202,
+     "body": {
+      "status": "ok"
+     }
+    }
+   ],
+   "log": [],
+   "result": {
+    "ok": true
+   },
+   "sent": [
+    {
+     "url": "https://www.ortsnetz-auslastung.de/v1/measurements",
+     "method": "POST",
+     "headers": {
+      "content-type": "application/json",
+      "accept": "application/json"
+     },
+     "body": {
+      "observed_at": "2026-12-08T11:04:59Z",
+      "latitude": 47,
+      "longitude": 8,
+      "l1_v": 230,
+      "l2_v": 231,
+      "l3_v": 229,
+      "grid_frequency_hz": 49.99,
+      "pv_forecast_kwh": 7.26,
+      "smartmeter_model": "SPiNE EnergyLink Netzzähler",
+      "integration_version": "dvhub-1.1.0-dev"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "sendPvForecast": true,
+    "location": {
+     "latitude": 47,
+     "longitude": 8,
+     "source": "forecast"
+    },
+    "source": "spine_http",
+    "lastAttemptAt": "2026-12-08T11:05:00.000Z",
+    "lastSentAt": "2026-12-08T11:05:00.000Z",
+    "lastError": null,
+    "lastSkip": null,
+    "lastMeasurement": {
+     "l1": 230.04,
+     "l2": 231,
+     "l3": 229,
+     "frequencyHz": 49.987,
+     "at": "2026-12-08T11:04:59.990Z"
+    },
+    "lastResponse": {
+     "status": "ok",
+     "storageRecommendation": null
+    },
+    "sentCount": 3
+   },
+   "pvCalls": 2
+  }
+ ]
+}

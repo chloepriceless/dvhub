@@ -1,0 +1,1 @@
+{"manufacturer":"victron","victron":{"host":"10.0.0.5","setpointWatchdog":{"enabled":false,"minSuspectShare":0.9}}}

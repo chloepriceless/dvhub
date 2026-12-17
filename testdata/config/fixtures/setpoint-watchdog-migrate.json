@@ -1,0 +1,10 @@
+{
+  "victron": {
+    "host": "192.168.1.10",
+    "setpointWatchdog": {
+      "enabled": false,
+      "holdMs": 600000,
+      "thresholdW": 50
+    }
+  }
+}

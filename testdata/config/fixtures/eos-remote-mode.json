@@ -1,0 +1,8 @@
+{
+  "optimizer": {
+    "eosProxy": {
+      "mode": "remote",
+      "url": "http://192.0.2.17:8503"
+    }
+  }
+}

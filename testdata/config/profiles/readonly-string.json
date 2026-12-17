@@ -1,0 +1,29 @@
+{
+  "label": "Testgerät readOnly als Text",
+  "readOnly": "true",
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 1000
+  },
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": true,
+      "fc": 6,
+      "address": 4000,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 1,
+      "offset": 0
+    }
+  },
+  "dvControl": {
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "fc": 6,
+      "address": 4001
+    }
+  }
+}

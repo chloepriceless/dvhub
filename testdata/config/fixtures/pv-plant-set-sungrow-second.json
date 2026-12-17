@@ -1,0 +1,13 @@
+{
+  "manufacturer": "sungrow",
+  "sungrow": { "secondInverter": { "host": " 192.168.1.50 ", "pvKwp": "11.88" } },
+  "forecast": { "pv": { "totalKwp": 24.2 } },
+  "userEnergyPricing": {
+    "pvPlants": [ { "kwp": 36.08, "commissionedAt": "2019-03-01" } ],
+    "pvPlantSet": {
+      "v": 1,
+      "legacy": [ { "kwp": 36.08, "commissionedAt": "2019-03-01" } ],
+      "plants": [ { "commissionedAt": "2019-03-01", "kwpSource": "plant", "confirmedKwp": 36.08 } ]
+    }
+  }
+}

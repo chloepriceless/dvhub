@@ -1,0 +1,8 @@
+{
+  "dvControl": {
+    "dontFeedExcessAcPv": {},
+    "negativePriceProtection": {
+      "gridSetpointW": null
+    }
+  }
+}

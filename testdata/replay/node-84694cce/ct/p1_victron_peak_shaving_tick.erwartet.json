@@ -1,0 +1,432 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_peak_shaving_tick",
+ "wire": [
+  "W6 gx/u100 @2704=0",
+  "R3 gx/u100 @2720 x2",
+  "W6 gx/u100 @2707=1",
+  "W6 gx/u100 @2708=0",
+  "R3 gx/u100 @2720 x2",
+  "W6 gx/u100 @2704=430",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2",
+  "W6 gx/u100 @2704=0",
+  "R3 gx/u100 @2720 x2",
+  "R3 gx/u100 @2720 x2"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-maxDischargeW",
+   "op_id": "eval-1-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-feedExcessDcPv",
+   "op_id": "eval-2-inverter-feedExcessDcPv-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedExcessDcPv",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "default",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "autoRestore",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-dontFeedExcessAcPv",
+   "op_id": "eval-2-inverter-dontFeedExcessAcPv-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dontFeedExcessAcPv",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "default",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "autoRestore",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-maxDischargeW",
+   "op_id": "eval-3-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 4300,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "peak_shaving",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996045000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-maxDischargeW",
+   "op_id": "eval-4-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "peak_shaving_restore",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "autoRestore",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Sperre per API",
+   "value": {
+    "ok": true,
+    "raw": 0,
+    "words": [
+     0
+    ],
+    "scaled": 0,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2704,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Spitze 1",
+   "value": {
+    "phase": "idle",
+    "liftedW": null,
+    "since": null,
+    "lastWriteAt": null,
+    "over": 1,
+    "under": 0,
+    "quiet": 0
+   }
+  },
+  {
+   "step": "Spitze 2",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 0,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "Spitze 3",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 0,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 1",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 1,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 2",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 2,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 3",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 3,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 4",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 4,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 5",
+   "value": {
+    "phase": "lifted",
+    "liftedW": 4300,
+    "since": 1794996010000,
+    "lastWriteAt": 1794996010000,
+    "over": 0,
+    "under": 5,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": 0,
+    "lastWriteTick": 2,
+    "waiting": null
+   }
+  },
+  {
+   "step": "ruhig 6",
+   "value": {
+    "phase": "idle",
+    "liftedW": null,
+    "since": null,
+    "lastWriteAt": null,
+    "over": 0,
+    "under": 0,
+    "quiet": 0,
+    "writeIssue": null,
+    "prevW": null,
+    "lastWriteTick": 2,
+    "waiting": null,
+    "restoreError": null
+   }
+  },
+  {
+   "step": "ruhig 7",
+   "value": {
+    "phase": "idle",
+    "liftedW": null,
+    "since": null,
+    "lastWriteAt": null,
+    "over": 0,
+    "under": 0,
+    "quiet": 1,
+    "writeIssue": null,
+    "prevW": null,
+    "lastWriteTick": 2,
+    "waiting": null,
+    "restoreError": null
+   }
+  },
+  {
+   "step": "ruhig 8",
+   "value": {
+    "phase": "idle",
+    "liftedW": null,
+    "since": null,
+    "lastWriteAt": null,
+    "over": 0,
+    "under": 0,
+    "quiet": 2,
+    "writeIssue": null,
+    "prevW": null,
+    "lastWriteTick": 2,
+    "waiting": null,
+    "restoreError": null
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

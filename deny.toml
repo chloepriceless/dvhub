@@ -1,0 +1,41 @@
+# cargo-deny: Lizenzen, Advisories, doppelte/unerwünschte Crates, Quellen.
+[graph]
+all-features = false
+
+[advisories]
+# RUSTSEC-Datenbank; Sicherheitslücken sind Fehler, „unmaintained“ ebenso für direkte Abhängigkeiten
+# der Workspace-Crates.
+unmaintained = "workspace"
+yanked = "deny"
+# Bewusste Ausnahmen, nur „unmaintained“ ohne bekannte Lücke. Gleiche Liste in .cargo/audit.toml.
+# Ablösung: eos-genetic von chrono/chrono-tz auf jiff (Workspace-Wahl, PLAN §4.6) – nur mit erneutem
+# Paritätsnachweis P1/P2/E2E, Aufgabe des eos-genetic-Bereichs (offen seit 20.11.2026).
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, nur über eos-genetic und parquet (P11, fest verdrahtet); Ablösung durch jiff offen" },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, nur über eos-genetic; Ablösung durch jiff offen" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+  "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+  "ISC", "Unicode-3.0", "Zlib", "CC0-1.0", "MPL-2.0", "0BSD", "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+# Eigene Crates (publish = false, ECL-1.0 bzw. Apache-2.0 bei eos-genetic) nicht prüfen.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # TLS nur über rustls/ring (ARCHITEKTUR/Probebau), kein OpenSSL im statischen Binary.
+  { name = "openssl-sys" },
+  { name = "native-tls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

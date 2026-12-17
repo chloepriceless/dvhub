@@ -1,0 +1,2937 @@
+{
+ "now": 1796740632000,
+ "cases": [
+  {
+   "name": "settings ok",
+   "opts": {},
+   "raw": {
+    "family": {
+     "screensaver": {
+      "extra": 1
+     }
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "screensaver": {
+     "enabled": 0,
+     "defaultTimeoutSec": "90.6"
+    },
+    "weather": {
+     "detail": "detailed",
+     "size": "xl"
+    }
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "screensaver": {
+     "extra": 1,
+     "enabled": true,
+     "defaultTimeoutSec": 91
+    },
+    "weather": {
+     "detail": "detailed",
+     "size": "md"
+    }
+   },
+   "saved": [
+    {
+     "family": {
+      "screensaver": {
+       "extra": 1,
+       "enabled": true,
+       "defaultTimeoutSec": 91
+      },
+      "weather": {
+       "detail": "detailed",
+       "size": "md"
+      }
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_settings_saved",
+     "d": {
+      "enabled": true,
+      "defaultTimeoutSec": 91,
+      "weatherDetail": "detailed",
+      "weatherSize": "md"
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "settings nur wetter",
+   "opts": {},
+   "raw": {
+    "family": "kaputt"
+   },
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "weather": {
+     "detail": 1
+    }
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "screensaver": null,
+    "weather": {
+     "detail": "normal",
+     "size": "md"
+    }
+   },
+   "saved": [
+    {
+     "family": {
+      "weather": {
+       "detail": "normal",
+       "size": "md"
+      }
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_settings_saved",
+     "d": {
+      "weatherDetail": "normal",
+      "weatherSize": "md"
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "settings zeit falsch",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "screensaver": {
+     "defaultTimeoutSec": 29
+    }
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "defaultTimeoutSec must be 30..7200"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "settings leer",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "screensaver": []
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "defaultTimeoutSec must be 30..7200"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "settings arr",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "screensaver": [
+     1
+    ]
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "defaultTimeoutSec must be 30..7200"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "settings json",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": "{x",
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid json"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "settings speichern scheitert",
+   "opts": {
+    "saveFails": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/settings",
+   "body": {
+    "weather": {}
+   },
+   "status": 500,
+   "response": {
+    "ok": false,
+    "error": "save failed"
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_settings_save_error",
+     "d": {
+      "error": "disk full"
+     },
+     "x": null
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "evcc aus",
+   "opts": {
+    "bridge": true,
+    "main": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "off",
+    "loadpoint": "2"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "mode": "off",
+    "stop": true,
+    "override": {
+     "kind": "stop"
+    },
+    "result": {
+     "ok": true
+    }
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_evcc_mode",
+     "d": {
+      "loadpoint": 2,
+      "mode": "off",
+      "via": "ev_stop"
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "setOverride",
+     {
+      "kind": "stop"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "evcc aus weich",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "stopSoft": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "off",
+    "loadpoint": 1
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "wallbox_unreachable",
+    "override": {
+     "kind": "stop"
+    }
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "setOverride",
+     {
+      "kind": "stop"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "evcc aus not-halt",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "stopFails": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "off"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "emergency_stop_active"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "setOverride",
+     {
+      "kind": "stop"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "evcc pv nach stopp",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "override": "stop"
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "pv",
+    "loadpoint": 1
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "mode": "pv"
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_evcc_mode",
+     "d": {
+      "loadpoint": 1,
+      "mode": "pv"
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "clearOverride"
+    ],
+    [
+     "mode",
+     "pv",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "evcc pv stopp bleibt",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "override": "stop",
+    "clearFails": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "pv",
+    "loadpoint": 1
+   },
+   "status": 409,
+   "response": {
+    "ok": false,
+    "error": "emergency_stop_active"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "clearOverride"
+    ]
+   ]
+  },
+  {
+   "name": "evcc grenze",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "modeError": "power_limit_active"
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "now",
+    "loadpoint": 1
+   },
+   "status": 409,
+   "response": {
+    "ok": false,
+    "error": "power_limit_active"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "mode",
+     "now",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "evcc anderer fehler",
+   "opts": {
+    "bridge": true,
+    "main": true,
+    "modeError": "bad_mode"
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "x"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "bad_mode"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "mode",
+     "x",
+     "NaN"
+    ]
+   ]
+  },
+  {
+   "name": "evcc ohne box",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "pv"
+   },
+   "status": 503,
+   "response": {
+    "ok": false,
+    "error": "wallbox not available"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "evcc aus ohne bruecke",
+   "opts": {
+    "main": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/evcc/mode",
+   "body": {
+    "mode": "off",
+    "loadpoint": "a"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "mode": "off"
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_evcc_mode",
+     "d": {
+      "loadpoint": null,
+      "mode": "off"
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "mode",
+     "off",
+     "NaN"
+    ]
+   ]
+  },
+  {
+   "name": "geraet ohne dienst",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "body": {
+    "id": "sh1",
+    "on": true
+   },
+   "status": 503,
+   "response": {
+    "ok": false,
+    "error": "device_service_unavailable"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "geraet ohne id",
+   "opts": {
+    "devices": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "body": {
+    "on": true
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "device_id_required"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "geraet an",
+   "opts": {
+    "devices": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "body": {
+    "id": "sh1",
+    "on": "true"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "output": true
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_device_output",
+     "d": {
+      "id": "sh1",
+      "on": true,
+      "output": true
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "device",
+     "sh1",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "geraet unbekannt",
+   "opts": {
+    "devices": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "body": {
+    "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "on": 1
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "unknown_device"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "device",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "geraet not-halt",
+   "opts": {
+    "devices": true,
+    "deviceEstop": true
+   },
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/device-output",
+   "body": {
+    "id": "zz",
+    "on": false
+   },
+   "status": 409,
+   "response": {
+    "ok": false,
+    "error": "emergency_stop_active"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "device",
+     "zz",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "kacheln speichern",
+   "opts": {},
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "old"
+      }
+     ]
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-tiles",
+   "body": {
+    "tiles": [
+     {
+      "id": "a b!",
+      "topic": "  home/temp  ",
+      "label": "",
+      "unit": "°C",
+      "icon": "🌡️",
+      "color": "#F7B731"
+     },
+     {
+      "id": "a b!",
+      "topic": "x/y",
+      "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+      "field": " val ",
+      "icon": "💀",
+      "color": "#f7b731",
+      "enabled": false
+     },
+     {
+      "topic": ""
+     },
+     null,
+     "str",
+     {
+      "topic": 5,
+      "id": 7,
+      "unit": "kWhkWhkWhkWhkWhkWh"
+     },
+     {
+      "topic": "z",
+      "id": ""
+     }
+    ]
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "tiles": [
+     {
+      "id": "ab",
+      "label": "home/temp",
+      "topic": "home/temp",
+      "unit": "°C",
+      "icon": "🌡️",
+      "color": "#F7B731"
+     },
+     {
+      "id": "tmxeszcg01",
+      "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+      "topic": "x/y",
+      "field": "val",
+      "enabled": false
+     },
+     {
+      "id": "7",
+      "label": "5",
+      "topic": "5",
+      "unit": "kWhkWhkWhkWhkWhk"
+     },
+     {
+      "id": "tmxeszcg03",
+      "label": "z",
+      "topic": "z"
+     }
+    ]
+   },
+   "saved": [
+    {
+     "family": {
+      "mqttTiles": [
+       {
+        "id": "ab",
+        "label": "home/temp",
+        "topic": "home/temp",
+        "unit": "°C",
+        "icon": "🌡️",
+        "color": "#F7B731"
+       },
+       {
+        "id": "tmxeszcg01",
+        "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+        "topic": "x/y",
+        "field": "val",
+        "enabled": false
+       },
+       {
+        "id": "7",
+        "label": "5",
+        "topic": "5",
+        "unit": "kWhkWhkWhkWhkWhk"
+       },
+       {
+        "id": "tmxeszcg03",
+        "label": "z",
+        "topic": "z"
+       }
+      ]
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_tiles_saved",
+     "d": {
+      "count": 4
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "kacheln zu viele",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/mqtt-tiles",
+   "body": {
+    "tiles": [
+     {
+      "topic": "t0"
+     },
+     {
+      "topic": "t1"
+     },
+     {
+      "topic": "t2"
+     },
+     {
+      "topic": "t3"
+     },
+     {
+      "topic": "t4"
+     },
+     {
+      "topic": "t5"
+     },
+     {
+      "topic": "t6"
+     },
+     {
+      "topic": "t7"
+     },
+     {
+      "topic": "t8"
+     },
+     {
+      "topic": "t9"
+     },
+     {
+      "topic": "t10"
+     },
+     {
+      "topic": "t11"
+     },
+     {
+      "topic": "t12"
+     },
+     {
+      "topic": "t13"
+     },
+     {
+      "topic": "t14"
+     },
+     {
+      "topic": "t15"
+     },
+     {
+      "topic": "t16"
+     },
+     {
+      "topic": "t17"
+     },
+     {
+      "topic": "t18"
+     },
+     {
+      "topic": "t19"
+     },
+     {
+      "topic": "t20"
+     },
+     {
+      "topic": "t21"
+     },
+     {
+      "topic": "t22"
+     },
+     {
+      "topic": "t23"
+     },
+     {
+      "topic": "t24"
+     },
+     {
+      "topic": "t25"
+     },
+     {
+      "topic": "t26"
+     },
+     {
+      "topic": "t27"
+     },
+     {
+      "topic": "t28"
+     },
+     {
+      "topic": "t29"
+     },
+     {
+      "topic": "t30"
+     },
+     {
+      "topic": "t31"
+     },
+     {
+      "topic": "t32"
+     },
+     {
+      "topic": "t33"
+     },
+     {
+      "topic": "t34"
+     },
+     {
+      "topic": "t35"
+     },
+     {
+      "topic": "t36"
+     },
+     {
+      "topic": "t37"
+     },
+     {
+      "topic": "t38"
+     },
+     {
+      "topic": "t39"
+     },
+     {
+      "topic": "t40"
+     },
+     {
+      "topic": "t41"
+     },
+     {
+      "topic": "t42"
+     },
+     {
+      "topic": "t43"
+     },
+     {
+      "topic": "t44"
+     },
+     {
+      "topic": "t45"
+     },
+     {
+      "topic": "t46"
+     },
+     {
+      "topic": "t47"
+     },
+     {
+      "topic": "t48"
+     },
+     {
+      "topic": "t49"
+     },
+     {
+      "topic": "t50"
+     }
+    ]
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "too_many_tiles"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "kacheln kein array",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/mqtt-tiles",
+   "body": {
+    "tiles": {}
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "tiles array required"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "kacheln lesen",
+   "opts": {},
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/mqtt-tiles",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "tiles": [
+     {
+      "id": "a",
+      "topic": "b"
+     }
+    ]
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "kacheln lesen leer",
+   "opts": {},
+   "raw": {
+    "family": {
+     "mqttTiles": "x"
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/mqtt-tiles",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "tiles": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "verlauf ohne speicher",
+   "opts": {},
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a-1",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/tile-history?id=a-1",
+   "body": null,
+   "status": 503,
+   "response": {
+    "ok": false,
+    "error": "telemetry store not available"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "verlauf ohne id",
+   "opts": {
+    "store": true
+   },
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a-1",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/tile-history?id=%21%21",
+   "body": null,
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "missing id"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "verlauf unbekannt",
+   "opts": {
+    "store": true
+   },
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a-1",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/tile-history?id=zz",
+   "body": null,
+   "status": 404,
+   "response": {
+    "ok": false,
+    "error": "unknown tile"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "verlauf ok",
+   "opts": {
+    "store": true,
+    "rows": [
+     {
+      "ts": "2026-12-08T10:00:00.000Z",
+      "key": "mqtt_tile_a-1",
+      "value": 3
+     }
+    ]
+   },
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a-1",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/tile-history?id=a-1%3F",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "id": "a-1",
+    "start": "2026-12-07T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": [
+     {
+      "ts": "2026-12-08T10:00:00.000Z",
+      "key": "mqtt_tile_a-1",
+      "value": 3
+     }
+    ]
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "mqtt_tile_a-1"
+      ],
+      "start": "2026-12-07T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "verlauf fehler",
+   "opts": {
+    "store": true,
+    "storeFails": true
+   },
+   "raw": {
+    "family": {
+     "mqttTiles": [
+      {
+       "id": "a-1",
+       "topic": "b"
+      }
+     ]
+    }
+   },
+   "method": "GET",
+   "path": "/api/family/tile-history?id=a-1",
+   "body": null,
+   "status": 500,
+   "response": {
+    "ok": false,
+    "error": "db down"
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_tile_history_error",
+     "d": {
+      "id": "a-1",
+      "error": "db down"
+     },
+     "x": null
+    }
+   ],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "mqtt_tile_a-1"
+      ],
+      "start": "2026-12-07T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla verlauf ",
+   "opts": {
+    "store": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-history",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 7,
+    "start": "2026-12-01T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-01T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla verlauf 0",
+   "opts": {
+    "store": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-history?days=0",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 1,
+    "start": "2026-12-07T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-07T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla verlauf 40",
+   "opts": {
+    "store": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-history?days=40",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 31,
+    "start": "2026-11-07T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-11-07T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla verlauf abc",
+   "opts": {
+    "store": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-history?days=abc",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 7,
+    "start": "2026-12-01T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-01T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla verlauf 3x",
+   "opts": {
+    "store": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-history?days=3x",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 3,
+    "start": "2026-12-05T23:00:00.000Z",
+    "end": "2026-12-08T23:00:00.000Z",
+    "data": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-05T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla sitzungen",
+   "opts": {
+    "store": true,
+    "rows": [
+     {
+      "ts": "2026-12-08T04:37:12.000Z",
+      "key": "tesla_battery_level",
+      "value": 40
+     },
+     {
+      "ts": "2026-12-08T04:47:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 0.05
+     },
+     {
+      "ts": "2026-12-08T04:57:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 11
+     },
+     {
+      "ts": "2026-12-08T05:07:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 11.2
+     },
+     {
+      "ts": "2026-12-08T05:17:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 7.333
+     },
+     {
+      "ts": "2026-12-08T06:17:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 0
+     },
+     {
+      "ts": "2026-12-08T06:27:12.000Z",
+      "key": "tesla_battery_level",
+      "value": 55
+     },
+     {
+      "ts": "2026-12-08T09:37:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 3.7
+     },
+     {
+      "ts": "2026-12-08T09:38:12.000Z",
+      "key": "tesla_charger_power",
+      "value": null
+     },
+     {
+      "ts": "kaputt",
+      "key": "tesla_charger_power",
+      "value": 4
+     },
+     {
+      "ts": "2026-12-08T09:47:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 3.6
+     },
+     {
+      "ts": "2026-12-08T12:57:12.000Z",
+      "key": "tesla_charger_power",
+      "value": 0
+     }
+    ]
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-sessions?days=2",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 2,
+    "sessions": [
+     {
+      "startTs": "2026-12-08T09:37:12.000Z",
+      "endTs": "2026-12-08T09:47:12.000Z",
+      "durationMin": 10,
+      "energyKwh": 0.61,
+      "peakPowerW": 3700,
+      "avgPowerW": 3650,
+      "socStartPct": 55,
+      "socEndPct": null,
+      "sampleCount": 2
+     },
+     {
+      "startTs": "2026-12-08T04:57:12.000Z",
+      "endTs": "2026-12-08T05:17:12.000Z",
+      "durationMin": 20,
+      "energyKwh": 3.39,
+      "peakPowerW": 11200,
+      "avgPowerW": 9844,
+      "socStartPct": 40,
+      "socEndPct": 55,
+      "sampleCount": 3
+     }
+    ]
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-06T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla sitzungen leer",
+   "opts": {
+    "store": true,
+    "rows": []
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-sessions",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "days": 7,
+    "sessions": []
+   },
+   "saved": [],
+   "logs": [],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-01T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla sitzungen fehler",
+   "opts": {
+    "store": true,
+    "storeFails": true
+   },
+   "raw": {},
+   "method": "GET",
+   "path": "/api/family/tesla-sessions",
+   "body": null,
+   "status": 500,
+   "response": {
+    "ok": false,
+    "error": "db down"
+   },
+   "saved": [],
+   "logs": [
+    {
+     "ev": "family_tesla_sessions_error",
+     "d": {
+      "error": "db down"
+     },
+     "x": null
+    }
+   ],
+   "calls": [
+    [
+     "query",
+     {
+      "seriesKeys": [
+       "tesla_charger_power",
+       "tesla_battery_level"
+      ],
+      "start": "2026-12-01T23:00:00.000Z",
+      "end": "2026-12-08T23:00:00.000Z",
+      "maxResolution": 900
+     }
+    ]
+   ]
+  },
+  {
+   "name": "tesla konfig",
+   "opts": {},
+   "raw": {
+    "integrations": {
+     "tesla": {
+      "enabled": false,
+      "topicPrefix": "alt"
+     }
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/tesla-config",
+   "body": {
+    "enabled": true,
+    "teslamateCarId": 120.7,
+    "snapshotIntervalSec": 5,
+    "name": "  ",
+    "topicPrefix": "/tm/+#cars/"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "tesla": {
+     "enabled": true,
+     "topicPrefix": "tm/cars",
+     "teslamateCarId": 99,
+     "snapshotIntervalSec": 30,
+     "name": "Tesla"
+    }
+   },
+   "saved": [
+    {
+     "integrations": {
+      "tesla": {
+       "enabled": true,
+       "topicPrefix": "tm/cars",
+       "teslamateCarId": 99,
+       "snapshotIntervalSec": 30,
+       "name": "Tesla"
+      }
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_tesla_config_saved",
+     "d": {
+      "enabled": true,
+      "carId": 99,
+      "intervalSec": 30
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "tesla konfig 2",
+   "opts": {},
+   "raw": {
+    "integrations": "x"
+   },
+   "method": "POST",
+   "path": "/api/family/tesla-config",
+   "body": {
+    "enabled": "ja",
+    "teslamateCarId": "3",
+    "name": "Mein Auto",
+    "topicPrefix": "#"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "tesla": {
+     "name": "Mein Auto"
+    }
+   },
+   "saved": [
+    {
+     "integrations": {
+      "tesla": {
+       "name": "Mein Auto"
+      }
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_tesla_config_saved",
+     "d": {},
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "tesla konfig kein objekt",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/tesla-config",
+   "body": "5",
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "object_required"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "tesla konfig json",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/tesla-config",
+   "body": "{",
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_json"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "shelly lesen",
+   "opts": {},
+   "raw": {
+    "devices": [
+     {
+      "id": "k",
+      "adapter": "keba"
+     },
+     {
+      "id": "s0",
+      "adapter": "shelly-http"
+     },
+     null
+    ]
+   },
+   "method": "GET",
+   "path": "/api/family/shelly-devices",
+   "body": null,
+   "status": 200,
+   "response": {
+    "ok": true,
+    "devices": [
+     {
+      "id": "s0",
+      "adapter": "shelly-http"
+     }
+    ]
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "shelly speichern",
+   "opts": {
+    "restartRequired": true
+   },
+   "raw": {
+    "devices": [
+     {
+      "id": "k",
+      "adapter": "keba"
+     },
+     {
+      "id": "s0",
+      "adapter": "shelly-http"
+     },
+     null
+    ]
+   },
+   "method": "POST",
+   "path": "/api/family/shelly-devices",
+   "body": {
+    "devices": [
+     {
+      "id": "Küche 1",
+      "name": " Küche ",
+      "host": "192.168.1.20:80",
+      "pollIntervalSec": 1
+     },
+     {
+      "id": "Küche 1",
+      "name": "B",
+      "shelly": {
+       "host": "10.0.0.5",
+       "pollIntervalSec": "30.9"
+      },
+      "enabled": false
+     },
+     {
+      "name": "C",
+      "host": "172.16.4.4",
+      "pollIntervalSec": "x"
+     },
+     null
+    ]
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "devices": [
+     {
+      "id": "Kche1",
+      "name": "Küche",
+      "adapter": "shelly-http",
+      "enabled": true,
+      "shelly": {
+       "host": "192.168.1.20:80",
+       "pollIntervalSec": 2
+      }
+     },
+     {
+      "id": "shelly_mxeszcg01",
+      "name": "B",
+      "adapter": "shelly-http",
+      "enabled": false,
+      "shelly": {
+       "host": "10.0.0.5",
+       "pollIntervalSec": 30
+      }
+     },
+     {
+      "id": "shelly_mxeszcg02",
+      "name": "C",
+      "adapter": "shelly-http",
+      "enabled": true,
+      "shelly": {
+       "host": "172.16.4.4",
+       "pollIntervalSec": 10
+      }
+     }
+    ],
+    "restartRequired": true
+   },
+   "saved": [
+    {
+     "devices": [
+      {
+       "id": "k",
+       "adapter": "keba"
+      },
+      {
+       "id": "Kche1",
+       "name": "Küche",
+       "adapter": "shelly-http",
+       "enabled": true,
+       "shelly": {
+        "host": "192.168.1.20:80",
+        "pollIntervalSec": 2
+       }
+      },
+      {
+       "id": "shelly_mxeszcg01",
+       "name": "B",
+       "adapter": "shelly-http",
+       "enabled": false,
+       "shelly": {
+        "host": "10.0.0.5",
+        "pollIntervalSec": 30
+       }
+      },
+      {
+       "id": "shelly_mxeszcg02",
+       "name": "C",
+       "adapter": "shelly-http",
+       "enabled": true,
+       "shelly": {
+        "host": "172.16.4.4",
+        "pollIntervalSec": 10
+       }
+      }
+     ]
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_shelly_saved",
+     "d": {
+      "count": 3,
+      "restartRequired": true
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "shelly fehler",
+   "opts": {},
+   "raw": {
+    "devices": [
+     {
+      "id": "k",
+      "adapter": "keba"
+     },
+     {
+      "id": "s0",
+      "adapter": "shelly-http"
+     },
+     null
+    ]
+   },
+   "method": "POST",
+   "path": "/api/family/shelly-devices",
+   "body": {
+    "devices": [
+     {
+      "name": "",
+      "host": "1.2.3.4"
+     },
+     {
+      "name": "a"
+     },
+     {
+      "name": "b",
+      "host": "8.8.8.8"
+     },
+     {
+      "name": "c",
+      "host": "172.32.0.1:99"
+     },
+     {
+      "name": "d",
+      "host": "localhost"
+     }
+    ]
+   },
+   "status": 422,
+   "response": {
+    "ok": false,
+    "error": "validation_failed",
+    "details": [
+     "Zeile 1: Name fehlt",
+     "Zeile 2: Host fehlt",
+     "Zeile 3: 8.8.8.8 ist keine private IP (SSRF-Schutz)",
+     "Zeile 4: 172.32.0.1:99 ist keine private IP (SSRF-Schutz)"
+    ]
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "shelly zu viele",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/shelly-devices",
+   "body": {
+    "devices": [
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {}
+    ]
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "too_many_devices"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "shelly kein array",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/shelly-devices",
+   "body": {},
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "devices_array_required"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt gleiches ziel",
+   "opts": {
+    "hub": true
+   },
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": " mqtt://ALT ",
+    "password": "***",
+    "topicPrefix": " h a/+# ",
+    "publishIntervalMs": "2000",
+    "applyNow": true
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": true,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "mqtt://ALT",
+     "embedded": false,
+     "embeddedPort": 1883,
+     "username": "u",
+     "passwordSet": true,
+     "topicPrefix": "ha/",
+     "publishIntervalMs": 2000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "brokerUrl": "mqtt://ALT",
+      "username": "u",
+      "password": "geheim",
+      "topicPrefix": "ha/",
+      "enabled": true,
+      "publishIntervalMs": 2000
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": "mqtt://ALT",
+      "embedded": false,
+      "usernameSet": true,
+      "passwordSet": true,
+      "applied": true,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "hubRestart"
+    ],
+    [
+     "publisherRestart"
+    ],
+    [
+     "resubscribe"
+    ]
+   ]
+  },
+  {
+   "name": "mqtt neues ziel",
+   "opts": {
+    "hub": true
+   },
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtts://neu:8883",
+    "clientId": "dv.hub:1",
+    "rejectUnauthorized": false,
+    "embeddedPort": 2883
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "mqtts://neu:8883",
+     "embedded": false,
+     "embeddedPort": 2883,
+     "username": "",
+     "passwordSet": false,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "dv.hub:1",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": false,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "brokerUrl": "mqtts://neu:8883",
+      "username": "",
+      "password": "",
+      "topicPrefix": "dvhub",
+      "enabled": true,
+      "embeddedBroker": {
+       "enabled": false,
+       "port": 2883
+      },
+      "clientId": "dv.hub:1",
+      "rejectUnauthorized": false
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "config_secret_dropped_target_changed",
+     "d": {
+      "paths": [
+       "mqtt.username",
+       "mqtt.password"
+      ]
+     },
+     "x": "actor"
+    },
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": "mqtts://neu:8883",
+      "embedded": false,
+      "usernameSet": false,
+      "passwordSet": false,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt tls-upgrade",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtts://alt"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "mqtts://alt",
+     "embedded": false,
+     "embeddedPort": 1883,
+     "username": "u",
+     "passwordSet": true,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "brokerUrl": "mqtts://alt",
+      "username": "u",
+      "password": "geheim",
+      "topicPrefix": "dvhub",
+      "enabled": true
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": "mqtts://alt",
+      "embedded": false,
+      "usernameSet": true,
+      "passwordSet": true,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt neues ziel neue daten",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtt://neu",
+    "username": " neu ",
+    "password": "pw2"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "mqtt://neu",
+     "embedded": false,
+     "embeddedPort": 1883,
+     "username": "neu",
+     "passwordSet": true,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "brokerUrl": "mqtt://neu",
+      "username": "neu",
+      "password": "pw2",
+      "topicPrefix": "dvhub",
+      "enabled": true
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": "mqtt://neu",
+      "embedded": false,
+      "usernameSet": true,
+      "passwordSet": true,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt leeren",
+   "opts": {
+    "hub": true,
+    "hubFails": true
+   },
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "",
+    "username": "",
+    "password": "",
+    "topicPrefix": "+#",
+    "clientId": "",
+    "applyNow": true
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "",
+     "embedded": false,
+     "embeddedPort": 1883,
+     "username": "",
+     "passwordSet": false,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "enabled": true
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "mqtt_config_apply_error",
+     "d": {
+      "error": "no broker"
+     },
+     "x": "warn"
+    },
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": null,
+      "embedded": false,
+      "usernameSet": false,
+      "passwordSet": false,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": [
+    [
+     "hubRestart"
+    ]
+   ]
+  },
+  {
+   "name": "mqtt eingebettet",
+   "opts": {
+    "restartRequired": true
+   },
+   "raw": {
+    "mqtt": {
+     "embeddedBroker": {
+      "port": "x"
+     }
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "embedded": true,
+    "enabled": false,
+    "keepaliveSec": 60,
+    "reconnectPeriodMs": "",
+    "connectTimeoutMs": null
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": true,
+    "applied": false,
+    "mqtt": {
+     "enabled": false,
+     "brokerUrl": "",
+     "embedded": true,
+     "embeddedPort": 1883,
+     "username": "",
+     "passwordSet": false,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": 60,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "embeddedBroker": {
+       "port": 1883,
+       "enabled": true
+      },
+      "enabled": false,
+      "keepaliveSec": 60
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": false,
+      "brokerUrl": null,
+      "embedded": true,
+      "usernameSet": false,
+      "passwordSet": false,
+      "applied": false,
+      "restartRequired": true
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt port ohne eb",
+   "opts": {},
+   "raw": {},
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "embeddedPort": "1884"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": false,
+     "brokerUrl": "",
+     "embedded": false,
+     "embeddedPort": 1884,
+     "username": "",
+     "passwordSet": false,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "embeddedBroker": {
+       "enabled": false,
+       "port": 1884
+      }
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": null,
+      "embedded": false,
+      "usernameSet": false,
+      "passwordSet": false,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt schema",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "http://x"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_broker_url_scheme"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt leerzeichen",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtt://a b"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_broker_url"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt kaputt",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtt://"
+   },
+   "status": 200,
+   "response": {
+    "ok": true,
+    "restartRequired": false,
+    "applied": false,
+    "mqtt": {
+     "enabled": true,
+     "brokerUrl": "mqtt://",
+     "embedded": false,
+     "embeddedPort": 1883,
+     "username": "",
+     "passwordSet": false,
+     "topicPrefix": "dvhub",
+     "publishIntervalMs": 5000,
+     "clientId": "",
+     "keepaliveSec": null,
+     "reconnectPeriodMs": 5000,
+     "connectTimeoutMs": 10000,
+     "rejectUnauthorized": true,
+     "haDiscovery": false
+    }
+   },
+   "saved": [
+    {
+     "mqtt": {
+      "brokerUrl": "mqtt://",
+      "username": "",
+      "password": "",
+      "topicPrefix": "dvhub",
+      "enabled": true
+     }
+    }
+   ],
+   "logs": [
+    {
+     "ev": "config_secret_dropped_target_changed",
+     "d": {
+      "paths": [
+       "mqtt.username",
+       "mqtt.password"
+      ]
+     },
+     "x": "actor"
+    },
+    {
+     "ev": "family_mqtt_config_saved",
+     "d": {
+      "enabled": true,
+      "brokerUrl": "mqtt://",
+      "embedded": false,
+      "usernameSet": false,
+      "passwordSet": false,
+      "applied": false,
+      "restartRequired": false
+     },
+     "x": "actor"
+    }
+   ],
+   "calls": []
+  },
+  {
+   "name": "mqtt backslash",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtt://a\\b"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_broker_url"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt lang",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "brokerUrl": "mqtt://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_broker_url"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt intervall",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "publishIntervalMs": 999
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_publish_interval"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt intervall bruch",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "publishIntervalMs": 1500.5
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_publish_interval"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt keepalive",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "keepaliveSec": 4
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_keepalive"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt reconnect",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "reconnectPeriodMs": "x"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_reconnect_period"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt timeout",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "connectTimeoutMs": 120001
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_connect_timeout"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt port",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "embeddedPort": 1023
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_embedded_port"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt client",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "clientId": "a b"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_client_id"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt client lang",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": {
+    "clientId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_client_id"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt kein objekt",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": "null",
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "object_required"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  },
+  {
+   "name": "mqtt json",
+   "opts": {},
+   "raw": {
+    "mqtt": {
+     "brokerUrl": "mqtt://alt:1883",
+     "username": "u",
+     "password": "geheim",
+     "topicPrefix": "dvhub",
+     "enabled": true
+    }
+   },
+   "method": "POST",
+   "path": "/api/family/mqtt-config",
+   "body": "{",
+   "status": 400,
+   "response": {
+    "ok": false,
+    "error": "invalid_json"
+   },
+   "saved": [],
+   "logs": [],
+   "calls": []
+  }
+ ]
+}

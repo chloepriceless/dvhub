@@ -1,0 +1,380 @@
+{
+ "refCommit": "84694ccea045cdf180c0d5c5947a74c4aa640a43",
+ "portalId": "p05tls",
+ "source": "transport-mqtt.js + services/mqtt/index.js, mqtt.js 5.16.1, aedes 1.2.0, ws 8.22.0",
+ "transport": [
+  {
+   "name": "mqtts-ohne-angabe",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": null,
+   "init": "ok",
+   "events": [
+    "mqtt_connected"
+   ],
+   "seen": [
+    "R/p05tls/keepalive"
+   ]
+  },
+  {
+   "name": "mqtts-pruefung-aus",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": false,
+   "init": "ok",
+   "events": [
+    "mqtt_connected"
+   ],
+   "seen": [
+    "R/p05tls/keepalive"
+   ]
+  },
+  {
+   "name": "mqtts-selbstsigniert",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": true,
+   "init": "err:self-signed certificate",
+   "events": [
+    "mqtt_connect_error:self-signed certificate"
+   ],
+   "seen": []
+  },
+  {
+   "name": "mqtts-fremde-ca",
+   "kind": "tls",
+   "front": {
+    "cert": "leaf",
+    "wsPath": "/mqtt"
+   },
+   "broker": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": true,
+   "init": "err:unable to verify the first certificate",
+   "events": [
+    "mqtt_connect_error:unable to verify the first certificate"
+   ],
+   "seen": []
+  },
+  {
+   "name": "mqtts-verweigert",
+   "kind": null,
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": true,
+   "init": "err:connect ECONNREFUSED 127.0.0.1:<port>",
+   "events": [
+    "mqtt_connect_error:connect ECONNREFUSED 127.0.0.1:<port>"
+   ],
+   "seen": []
+  },
+  {
+   "name": "ssl-vorgabe",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "ssl://127.0.0.1:<port>",
+   "rejectUnauthorized": false,
+   "init": "err:self-signed certificate",
+   "events": [
+    "mqtt_connect_error:self-signed certificate"
+   ],
+   "seen": []
+  },
+  {
+   "name": "ws",
+   "kind": "ws",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "init": "ok",
+   "events": [
+    "mqtt_connected"
+   ],
+   "seen": [
+    "R/p05tls/keepalive"
+   ]
+  },
+  {
+   "name": "ws-pfad-vorgabe",
+   "kind": "ws",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/"
+   },
+   "broker": "ws://127.0.0.1:<port>",
+   "rejectUnauthorized": null,
+   "init": "ok",
+   "events": [
+    "mqtt_connected"
+   ],
+   "seen": [
+    "R/p05tls/keepalive"
+   ]
+  },
+  {
+   "name": "ws-404",
+   "kind": "http404",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "init": "err:MQTT connect timeout (ws://127.0.0.1:<port>)",
+   "events": [
+    "mqtt_connect_error:timeout"
+   ],
+   "seen": []
+  },
+  {
+   "name": "ws-verweigert",
+   "kind": null,
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "init": "err:connect ECONNREFUSED 127.0.0.1:<port>",
+   "events": [
+    "mqtt_connect_error:connect ECONNREFUSED 127.0.0.1:<port>"
+   ],
+   "seen": []
+  },
+  {
+   "name": "wss-selbstsigniert",
+   "kind": "wss",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "broker": "wss://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": false,
+   "init": "err:self-signed certificate",
+   "events": [
+    "mqtt_connect_error:self-signed certificate"
+   ],
+   "seen": []
+  }
+ ],
+ "hub": [
+  {
+   "name": "mqtts-vorgabe",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": null,
+   "connected": false,
+   "state": "offline",
+   "lastError": "self-signed certificate",
+   "log": [
+    "info:Connecting to mqtts://127.0.0.1:<port>",
+    "error:Client error: self-signed certificate",
+    "error:Client error: self-signed certificate",
+    "warn:Client offline",
+    "warn:Connection closed"
+   ],
+   "got": [],
+   "seen": []
+  },
+  {
+   "name": "mqtts-pruefung-aus",
+   "kind": "tls",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": false,
+   "connected": true,
+   "state": "connected",
+   "lastError": null,
+   "log": [
+    "info:Connecting to mqtts://127.0.0.1:<port>",
+    "info:Connected to mqtts://127.0.0.1:<port>"
+   ],
+   "got": [
+    "hub/echo=hallo"
+   ],
+   "seen": [
+    "hub/echo=hallo"
+   ]
+  },
+  {
+   "name": "mqtts-fremde-ca-aus",
+   "kind": "tls",
+   "front": {
+    "cert": "leaf",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": false,
+   "connected": true,
+   "state": "connected",
+   "lastError": null,
+   "log": [
+    "info:Connecting to mqtts://127.0.0.1:<port>",
+    "info:Connected to mqtts://127.0.0.1:<port>"
+   ],
+   "got": [
+    "hub/echo=hallo"
+   ],
+   "seen": [
+    "hub/echo=hallo"
+   ]
+  },
+  {
+   "name": "ws",
+   "kind": "ws",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "connected": true,
+   "state": "connected",
+   "lastError": null,
+   "log": [
+    "info:Connecting to ws://127.0.0.1:<port>/mqtt",
+    "info:Connected to ws://127.0.0.1:<port>/mqtt"
+   ],
+   "got": [
+    "hub/echo=hallo"
+   ],
+   "seen": [
+    "hub/echo=hallo"
+   ]
+  },
+  {
+   "name": "wss-pruefung-aus",
+   "kind": "wss",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "wss://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": false,
+   "connected": true,
+   "state": "connected",
+   "lastError": null,
+   "log": [
+    "info:Connecting to wss://127.0.0.1:<port>/mqtt",
+    "info:Connected to wss://127.0.0.1:<port>/mqtt"
+   ],
+   "got": [
+    "hub/echo=hallo"
+   ],
+   "seen": [
+    "hub/echo=hallo"
+   ]
+  },
+  {
+   "name": "wss-vorgabe",
+   "kind": "wss",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "wss://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "connected": false,
+   "state": "offline",
+   "lastError": "self-signed certificate",
+   "log": [
+    "info:Connecting to wss://127.0.0.1:<port>/mqtt",
+    "error:Client error: self-signed certificate",
+    "warn:Client offline",
+    "warn:Connection closed"
+   ],
+   "got": [],
+   "seen": []
+  },
+  {
+   "name": "mqtts-verweigert",
+   "kind": null,
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "mqtts://127.0.0.1:<port>",
+   "rejectUnauthorized": null,
+   "connected": false,
+   "state": "offline",
+   "lastError": "connect ECONNREFUSED 127.0.0.1:<port>",
+   "log": [
+    "info:Connecting to mqtts://127.0.0.1:<port>",
+    "error:Client error: connect ECONNREFUSED 127.0.0.1:<port>",
+    "error:Client error: connect ECONNREFUSED 127.0.0.1:<port>",
+    "warn:Client offline",
+    "warn:Connection closed"
+   ],
+   "got": [],
+   "seen": []
+  },
+  {
+   "name": "ws-verweigert",
+   "kind": null,
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "connected": false,
+   "state": "offline",
+   "lastError": "connect ECONNREFUSED 127.0.0.1:<port>",
+   "log": [
+    "info:Connecting to ws://127.0.0.1:<port>/mqtt",
+    "error:Client error: connect ECONNREFUSED 127.0.0.1:<port>",
+    "warn:Client offline",
+    "warn:Connection closed"
+   ],
+   "got": [],
+   "seen": []
+  },
+  {
+   "name": "ws-404",
+   "kind": "http404",
+   "front": {
+    "cert": "ss",
+    "wsPath": "/mqtt"
+   },
+   "brokerUrl": "ws://127.0.0.1:<port>/mqtt",
+   "rejectUnauthorized": null,
+   "connected": false,
+   "state": "offline",
+   "lastError": null,
+   "log": [
+    "info:Connecting to ws://127.0.0.1:<port>/mqtt",
+    "warn:Client offline",
+    "warn:Connection closed"
+   ],
+   "got": [],
+   "seen": []
+  }
+ ]
+}

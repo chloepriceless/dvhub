@@ -1,0 +1,7 @@
+{
+  "epex": {
+    "enabled": 0,
+    "bzn": null,
+    "priceApiUrl": "HTTP://API.DVHUB.DE"
+  }
+}

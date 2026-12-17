@@ -1,0 +1,14 @@
+{
+  "manufacturer": "victron",
+  "updateChannel": "dev",
+  "victron": {
+    "host": "192.0.2.10",
+    "setpointWatchdog": {
+      "enabled": false,
+      "holdMs": 900000,
+      "minImportW": 450,
+      "minShortfallW": 800,
+      "idleW": 200
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "manufacturer": "fronius",
+  "updateChannel": "dev",
+  "monitoring": {
+    "setpointWatchdog": {
+      "enabled": false,
+      "holdMinutes": 15,
+      "minImportW": 400,
+      "minShortfallW": 700
+    }
+  }
+}

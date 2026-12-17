@@ -1,0 +1,2041 @@
+{
+ "dump": [
+  {
+   "scope": "full",
+   "database": {},
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {},
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {},
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "-Fc"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {},
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "-Fc"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {},
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {},
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {},
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {},
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {},
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {},
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {},
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {},
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "u1",
+     "-d",
+     "dvx",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "u1",
+     "-d",
+     "dvx",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "postgres",
+     "-d",
+     "dvx",
+     "-Fc"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvx",
+     "-Fc"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "u1",
+     "-d",
+     "dvx",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "u1",
+     "-d",
+     "dvx",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "postgres",
+     "-d",
+     "dvx",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvx",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dvhub",
+     "-d",
+     "alt",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dvhub",
+     "-d",
+     "alt",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "postgres",
+     "-d",
+     "alt",
+     "-Fc"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dbadmin",
+     "-d",
+     "alt",
+     "-Fc"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dvhub",
+     "-d",
+     "alt",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dvhub",
+     "-d",
+     "alt",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "postgres",
+     "-d",
+     "alt",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dbadmin",
+     "-d",
+     "alt",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "-Fc"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "full",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "-Fc"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dvhub",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "--no-owner",
+     "--no-privileges",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "energy15m",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "-Fc",
+     "-t",
+     "energy_slots_15m"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": false,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": false,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  },
+  {
+   "scope": "bogus",
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "superuser": true,
+   "direct": true,
+   "out": {
+    "ok": false,
+    "error": "invalid scope"
+   }
+  }
+ ],
+ "restore": [
+  {
+   "database": {},
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {},
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {},
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {},
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "postgres",
+     "-d",
+     "dvx",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvx",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "postgres",
+     "-d",
+     "dvx",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "127.0.0.1",
+     "-p",
+     "5433",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvx",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvx"
+   }
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "postgres",
+     "-d",
+     "alt",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dbadmin",
+     "-d",
+     "alt",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "postgres",
+     "-d",
+     "alt",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "6000",
+     "-U",
+     "dbadmin",
+     "-d",
+     "alt",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "alt"
+   }
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "file": "/tmp/a b.dump",
+   "clean": true,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "--clean",
+     "--if-exists",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": false,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "postgres",
+     "-d",
+     "dvhub",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "file": "/tmp/a b.dump",
+   "clean": false,
+   "direct": true,
+   "out": {
+    "ok": true,
+    "args": [
+     "-h",
+     "/var/run/postgresql",
+     "-p",
+     "5432",
+     "-U",
+     "dbadmin",
+     "-d",
+     "dvhub",
+     "/tmp/a b.dump"
+    ],
+    "dbName": "dvhub"
+   }
+  }
+ ],
+ "psql": [
+  {
+   "database": {},
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "postgres",
+    "-d",
+    "dvhub",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {},
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "dbadmin",
+    "-d",
+    "dvhub",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {},
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "postgres",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {},
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "dbadmin",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": false,
+   "out": [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    "5433",
+    "-U",
+    "postgres",
+    "-d",
+    "dvx",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": true,
+   "out": [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    "5433",
+    "-U",
+    "dbadmin",
+    "-d",
+    "dvx",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": false,
+   "out": [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    "5433",
+    "-U",
+    "postgres",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "name": "dvx",
+    "user": "u1"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": true,
+   "out": [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    "5433",
+    "-U",
+    "dbadmin",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "6000",
+    "-U",
+    "postgres",
+    "-d",
+    "alt",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "6000",
+    "-U",
+    "dbadmin",
+    "-d",
+    "alt",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "6000",
+    "-U",
+    "postgres",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "database": "alt",
+    "port": "6000"
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "6000",
+    "-U",
+    "dbadmin",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "postgres",
+    "-d",
+    "dvhub",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": null,
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "dbadmin",
+    "-d",
+    "dvhub",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": false,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "postgres",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  },
+  {
+   "database": {
+    "host": "",
+    "name": ""
+   },
+   "sql": "SELECT 'x'",
+   "dbOverride": "postgres",
+   "direct": true,
+   "out": [
+    "-h",
+    "/var/run/postgresql",
+    "-p",
+    "5432",
+    "-U",
+    "dbadmin",
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    "SELECT 'x'"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "sql": "ALTER TABLE public.t OWNER TO dvhub;",
+   "out": [
+    "dvhub"
+   ]
+  },
+  {
+   "sql": "GRANT ALL ON TABLE t TO grafana, \"Reader\", public;",
+   "out": [
+    "Reader",
+    "grafana"
+   ]
+  },
+  {
+   "sql": "GRANT SELECT ON t TO r2 WITH GRANT OPTION;",
+   "out": [
+    "r2"
+   ]
+  },
+  {
+   "sql": "REVOKE ALL ON SCHEMA public FROM pg_database_owner;",
+   "out": []
+  },
+  {
+   "sql": "ALTER SCHEMA x OWNER TO postgres;",
+   "out": []
+  },
+  {
+   "sql": "GRANT x TO bad name;",
+   "out": []
+  },
+  {
+   "sql": "ALTER TABLE a OWNER TO \"q-1\";\nGRANT y TO z;\nREVOKE q FROM CURRENT_USER;",
+   "out": [
+    "q-1",
+    "z"
+   ]
+  },
+  {
+   "sql": "ALTER TABLE a OWNER TO toolongxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;",
+   "out": []
+  },
+  {
+   "sql": "GRANT a TO b",
+   "out": []
+  }
+ ],
+ "toc": [
+  {
+   "toc": "1; 2 3 EXTENSION - timescaledb\n",
+   "out": true
+  },
+  {
+   "toc": "  12;  3079 16385 EXTENSION - timescaledb postgres",
+   "out": true
+  },
+  {
+   "toc": "1; 2 3 EXTENSION - timescaledb_toolkit",
+   "out": false
+  },
+  {
+   "toc": "1; 2 3 COMMENT - EXTENSION timescaledb",
+   "out": false
+  },
+  {
+   "toc": ";2 3 EXTENSION - timescaledb",
+   "out": false
+  },
+  {
+   "toc": "x\n5; 6 7 EXTENSION  -  timescaledb",
+   "out": true
+  },
+  {
+   "toc": "1;2 3 EXTENSION - timescaledb",
+   "out": true
+  },
+  {
+   "toc": "1; 2 3 EXTENSION - timescaledb-x",
+   "out": true
+  }
+ ],
+ "select": [
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": 0,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": 1,
+   "out": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump"
+   ]
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": 2,
+   "out": [
+    "dvhub-full-2026-01-01-0330.dump"
+   ]
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": 5,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": -1,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "full",
+   "keep": null,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": 0,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": 1,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": 2,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": 5,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": -1,
+   "out": []
+  },
+  {
+   "files": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-full-2026-01-03-0330.dump",
+    "dvhub-full-2026-01-02-0330.dump",
+    "dvhub-energy15m-2026-01-01-0330.dump",
+    "x.dump",
+    "dvhub-full-a.txt"
+   ],
+   "scope": "energy15m",
+   "keep": null,
+   "out": []
+  }
+ ]
+}

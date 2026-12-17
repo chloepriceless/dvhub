@@ -1,0 +1,289 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_dvhub_http_pickup",
+ "wire": [
+  "EV mqtt_push_only info"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "pickupPending",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996006000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-maxDischargeW",
+   "op_id": "eval-2-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "pickupPending",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996011000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-gridSetpointW",
+   "op_id": "eval-3-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "keepalive",
+   "action": "keepalive",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "pickupPending",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "push-only"
+   }
+  },
+  {
+   "step": "-500",
+   "value": {
+    "ok": true,
+    "raw": -500,
+    "words": [
+     -500
+    ],
+    "scaled": -500,
+    "writeType": "http_pickup",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Prüfung nach 4 s",
+   "value": null
+  },
+  {
+   "step": "Nachfassen nach 2 s",
+   "value": null
+  },
+  {
+   "step": "maxDischargeW 0",
+   "value": {
+    "ok": true,
+    "raw": 0,
+    "words": [
+     0
+    ],
+    "scaled": 0,
+    "writeType": "http_pickup",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "-500 Keepalive",
+   "value": {
+    "ok": true,
+    "raw": -500,
+    "words": [
+     -500
+    ],
+    "scaled": -500,
+    "writeType": "http_pickup",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": true
+   }
+  },
+  {
+   "step": "Abholpuffer nach Writes",
+   "value": {
+    "http": 200,
+    "loxone": [
+     "dvhub_control_grid_setpoint_w=-500",
+     "dvhub_control_charge_current_a=null",
+     "dvhub_control_min_soc_pct=null",
+     "dvhub_control_max_discharge_w=0",
+     "dvhub_control_source=rule",
+     "dvhub_control_rule=abend",
+     "dvhub_control_updated_at=2026-11-18T10:00:11.000Z",
+     "dvhub_control_paused=false",
+     "dvhub_control_grid_limit_active=false",
+     "dvhub_control_grid_limit_source=none",
+     "dvhub_control_grid_limit_consumption_w=null",
+     "dvhub_control_grid_limit_production_w=null",
+     "dvhub_control_grid_limit_production_blocked=false",
+     "gridSetpointW=undefined"
+    ]
+   }
+  },
+  {
+   "step": "-1000 im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Abholpuffer im Not-Halt",
+   "value": {
+    "http": 200,
+    "loxone": [
+     "dvhub_control_grid_setpoint_w=null",
+     "dvhub_control_charge_current_a=null",
+     "dvhub_control_min_soc_pct=null",
+     "dvhub_control_max_discharge_w=null",
+     "dvhub_control_source=none",
+     "dvhub_control_rule=null",
+     "dvhub_control_updated_at=null",
+     "dvhub_control_paused=true",
+     "dvhub_control_suspended=not_halt",
+     "dvhub_control_grid_limit_active=false",
+     "dvhub_control_grid_limit_source=none",
+     "dvhub_control_grid_limit_consumption_w=null",
+     "dvhub_control_grid_limit_production_w=null",
+     "dvhub_control_grid_limit_production_blocked=false",
+     "gridSetpointW=undefined"
+    ]
+   }
+  },
+  {
+   "step": "-1200 bei writeSafety.ok=false",
+   "value": {
+    "ok": false,
+    "error": "config_unsafe_manufacturer_profile_error"
+   }
+  },
+  {
+   "step": "Abholpuffer bei ungültiger Config",
+   "value": {
+    "http": 200,
+    "loxone": [
+     "dvhub_control_grid_setpoint_w=null",
+     "dvhub_control_charge_current_a=null",
+     "dvhub_control_min_soc_pct=null",
+     "dvhub_control_max_discharge_w=null",
+     "dvhub_control_source=none",
+     "dvhub_control_rule=null",
+     "dvhub_control_updated_at=null",
+     "dvhub_control_paused=false",
+     "dvhub_control_suspended=config_unsafe",
+     "dvhub_control_grid_limit_active=false",
+     "dvhub_control_grid_limit_source=none",
+     "dvhub_control_grid_limit_consumption_w=null",
+     "dvhub_control_grid_limit_production_w=null",
+     "dvhub_control_grid_limit_production_blocked=false",
+     "gridSetpointW=undefined"
+    ]
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

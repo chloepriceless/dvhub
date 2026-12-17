@@ -1,0 +1,23 @@
+[
+  {"name": "pro", "settings": {"host": "{HOST}", "mode": "pro"},
+   "http": {"GET /connect.php": [
+      {"status": 200, "json": {"plug_state": 1, "charge_state": "1", "power_all": 7012.5, "offered_current": 16, "soc_value": 0, "phases_in_use": 3, "phases_target": "3", "imported": 12345, "serial": "S-1"}},
+      {"status": 200, "json": {"plug_state": "true", "charge_state": "true", "power_all": "", "offered_current": "16", "soc_value": 55}},
+      {"status": 200, "json": {"plug_state": false, "offered_current": 16}},
+      {"status": 200, "json": {"plug_state": false, "offered_current": 16}},
+      {"status": 500, "text": "kaputt"},
+      {"status": 200, "text": "kein json"}],
+    "POST /connect.php": [{"status": 200, "text": "ok"}, {"status": 200, "text": ""}, {"status": 403, "text": "nein"}]},
+   "steps": [["isConfigured"], ["status"], ["charge", 16.7], ["stop"], ["release"], ["status"], ["dvhubState", [16, 10]], ["dvhubState", [10]], ["status"], ["status"], ["charge", 4]]},
+  {"name": "secondary", "settings": {"host": "http://wb.lan:8080/x", "mode": "secondary", "chargepoint": 1},
+   "steps": [["status"], ["mqttConnect"], ["status"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/plug_state", "1"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/charge_state", "true"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/power", "7000.5"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/evse_current", "10"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/soc", "0"],
+     ["mqttMsg", "openWB/internal_chargepoint/1/get/fault_str", "\"Kein Fehler\""],
+     ["mqttMsg", "openWB/internal_chargepoint/0/get/plug_state", "0"],
+     ["status"], ["charge", 10.9], ["stop"], ["dvhubState", [10]], ["advance", 121000], ["status"], ["release"]]},
+  {"name": "leer", "settings": {"mode": "secondary"}, "steps": [["isConfigured"], ["status"], ["charge", 6]]}
+]

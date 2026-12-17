@@ -1,0 +1,7 @@
+{
+  "manufacturer": "fronius",
+  "victron": {
+    "host": "10.0.0.3",
+    "port": 1502
+  }
+}

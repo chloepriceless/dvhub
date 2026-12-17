@@ -1,0 +1,8 @@
+{
+  "manufacturer": "fronius",
+  "victron": {
+    "host": "192.0.2.15",
+    "acPvSource": "grid"
+  },
+  "pvCoupling": "ac"
+}

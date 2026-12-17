@@ -1,0 +1,1368 @@
+{
+ "_quelle": "Node 84694cce test/gate-sungrow-parity.test.js, Seite 'new' (Legacy-Tor), je Szenario Draht-Folge, Protokoll (Ereignis[:Stufe]), Rückgaben, Tor-Ereignisse; erzeugt mit einer Dump-Kopie des Tests (P07, 08.12.2026).",
+ "golden_single_discharge_limit": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "golden_single_charge_gridcharge": {
+  "wire": [
+   "M:13051=2300",
+   "M:13050=170",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "charge",
+     "powerW": 2300,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=2300:command:ok",
+   "sungrow-master:emsCmd=170:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "golden_single_setpoint_zero": {
+  "wire": [
+   "M:13051=500",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 500,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=500:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "golden_split_discharge_balanced": {
+  "wire": [
+   "S:13051=111",
+   "S:13050=187",
+   "M:13051=2889",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 2889,
+    "slaveW": 111,
+    "slaveFellBack": false
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=2889:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "golden_split_master_floor": {
+  "wire": [
+   "S:13051=3000",
+   "S:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 0,
+    "slaveW": 3000,
+    "slaveFellBack": false
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=3000:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "golden_split_slave_fallback": {
+  "wire": [],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_read_reset_streak:warn",
+   "sungrow_ems_split_slave_fallback:warn",
+   "sungrow_ems_entry_deferred:warn"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "deferred": true,
+    "error": "Eintritt in Modus 2 zurückgestellt: Slave nicht auf Stopp bestätigt (EMS-Register (13050–13052) lesen fehlgeschlagen: modbus exception 4)"
+   }
+  ],
+  "events": [],
+  "readOnlyLines": []
+ },
+ "golden_split_slave_fallback_running": {
+  "wire": [
+   "S:13051=111",
+   "S:13050=187",
+   "M:13051=2889",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13051=3140"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_read_reset_streak:warn",
+   "sungrow_ems_split_slave_fallback:warn",
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 2889,
+    "slaveW": 111,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3140,
+     "reason": "regulate"
+    },
+    "masterW": 3140,
+    "slaveW": 0,
+    "slaveFellBack": true
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=2889:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-master:emsPower=3140:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "forced_ticks_and_expiry": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "decision": {
+     "mode": "self",
+     "reason": "target_expired"
+    }
+   },
+   {
+    "ok": true,
+    "revoked": true
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-master:emsCmd=204:command:ok",
+   "sungrow-master:emsMode=0:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "external_entry_keepalive": {
+  "wire": [
+   "M:13051=2600",
+   "M:13050=187",
+   "M:13049=3",
+   "M:13079=30",
+   "M:13079=30",
+   "M:13079=30",
+   "M:13051=2600",
+   "M:13079=30"
+  ],
+  "logs": [
+   "sungrow_ems_heartbeat_fc",
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 2600,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 2600,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 2600,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 2600,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=2600:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=3:command:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok",
+   "sungrow-master:emsPower=2600:keepalive:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "external_heartbeat_mismatch": {
+  "wire": [
+   "M:13051=2600",
+   "M:13050=187",
+   "M:13049=3",
+   "M:13079=30",
+   "M:13079=[30]",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_ems_heartbeat_unsupported:warn"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "readError": true,
+    "error": "Herzschlag nicht übernommen (Soll 30 s, Ist 20) — External EMS abgebrochen, zurück in Self-consumption"
+   },
+   {
+    "ok": false,
+    "error": "sungrow_heartbeat_unsupported"
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=2600:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=3:command:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok",
+   "sungrow-master:heartbeat=30:keepalive:ok",
+   "sungrow-master:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsMode=0:haltNeutralize:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "emergency_stop_single": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13050=204",
+   "M:13049=0",
+   "M:13050=204",
+   "M:13049=0",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_write",
+   "emergency_stop_activated:warn",
+   "sungrow_ems_write",
+   "sungrow_ems_manual_release",
+   "emergency_stop_resumed:warn",
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "paused": true,
+    "pausedAt": "<t>",
+    "neutralize": {
+     "ok": true,
+     "skipped": true,
+     "reason": "setpoint_unchanged"
+    },
+    "devices": {
+     "wallbox": null,
+     "heater": null,
+     "devices": null,
+     "eebus": null,
+     "feedInLimit": null,
+     "batteryEms": {
+      "ok": true
+     },
+     "batteryActuators": null
+    },
+    "persisted": true
+   },
+   {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   },
+   {
+    "ok": true,
+    "idle": true
+   },
+   {
+    "ok": true,
+    "device": {
+     "mode": 0,
+     "cmd": 204,
+     "powerW": 3000
+    },
+    "requestedAt": 1000000
+   },
+   {
+    "ok": true,
+    "skipped": true,
+    "reason": "not_owned"
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "resumed": true,
+    "persisted": true
+   },
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-master:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsMode=0:haltNeutralize:ok",
+   "sungrow-master:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsMode=0:manualForceRelease:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "emergency_stop_split": {
+  "wire": [
+   "S:13051=111",
+   "S:13050=187",
+   "M:13051=2889",
+   "M:13050=187",
+   "M:13049=2",
+   "S:13050=204",
+   "M:13050=204",
+   "M:13049=0",
+   "S:13050=204",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "emergency_stop_activated:warn",
+   "sungrow_ems_write",
+   "sungrow_ems_manual_release"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 2889,
+    "slaveW": 111,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "paused": true,
+    "pausedAt": "<t>",
+    "neutralize": {
+     "ok": true,
+     "skipped": true,
+     "reason": "setpoint_unchanged"
+    },
+    "devices": {
+     "wallbox": null,
+     "heater": null,
+     "devices": null,
+     "eebus": null,
+     "feedInLimit": null,
+     "batteryEms": {
+      "ok": true
+     },
+     "batteryActuators": null
+    },
+    "persisted": true
+   },
+   {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   },
+   {
+    "ok": true,
+    "device": {
+     "mode": 0,
+     "cmd": 204,
+     "powerW": 2889
+    },
+    "requestedAt": 1000000
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=2889:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-slave:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsMode=0:haltNeutralize:ok",
+   "sungrow-slave:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsMode=0:manualForceRelease:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "emergency_stop_mid_sequence": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13050=204"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   },
+   {
+    "ok": true
+   },
+   {
+    "ok": true,
+    "skipped": true,
+    "reason": "already_done"
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsCmd=204:haltNeutralize:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "read_only": {
+  "wire": [],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_split_slave_fallback:warn",
+   "sungrow_ems_split_aborted:warn",
+   "sungrow_ems_manual_release:warn"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "readError": false,
+    "error": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)"
+   },
+   {
+    "ok": false,
+    "error": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)",
+    "requestedAt": 1000000
+   },
+   {
+    "ok": true,
+    "skipped": true,
+    "reason": "not_owned"
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:blocked_readonly",
+   "sungrow-master:emsPower=3000:command:blocked_readonly",
+   "sungrow-slave:emsCmd=204:manualForceRelease:blocked_readonly",
+   "sungrow-master:emsCmd=204:manualForceRelease:blocked_readonly"
+  ],
+  "readOnlyLines": [
+   "[READ-ONLY] Schreibzugriff blockiert: Modbus fc=6 an 192.168.68.83:502",
+   "[READ-ONLY] Schreibzugriff blockiert: Modbus fc=6 an 192.0.2.50:502",
+   "[READ-ONLY] Schreibzugriff blockiert: Modbus fc=6 an 192.168.68.83:502",
+   "[READ-ONLY] Schreibzugriff blockiert: Modbus fc=6 an 192.0.2.50:502"
+  ]
+ },
+ "config_unsafe": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13051=1900",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_ems_write",
+   "sungrow_write_blocked_config_unsafe:error",
+   "sungrow_ems_error:warn",
+   "sungrow_ems_write",
+   "sungrow_ems_manual_release"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": false,
+    "error": "config_unsafe_manufacturer_profile_error"
+   },
+   {
+    "ok": false,
+    "error": "config_unsafe_manufacturer_profile_error"
+   },
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1900,
+     "reason": "regulate"
+    }
+   },
+   {
+    "ok": true,
+    "device": {
+     "mode": 0,
+     "cmd": 204,
+     "powerW": 1900
+    },
+    "requestedAt": 1000000
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-master:emsPower=1900:command:ok",
+   "sungrow-master:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsMode=0:manualForceRelease:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "device_not_identified": {
+  "wire": [
+   "M:13050=204",
+   "M:13049=0",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "emergency_stop_activated:warn",
+   "sungrow_ems_write",
+   "sungrow_ems_manual_release"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "error": "sungrow_device_not_identified"
+   },
+   {
+    "ok": false,
+    "error": "sungrow_device_not_supported"
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "paused": true,
+    "pausedAt": "<t>",
+    "neutralize": {
+     "ok": true,
+     "skipped": true,
+     "reason": "setpoint_unchanged"
+    },
+    "devices": {
+     "wallbox": null,
+     "heater": null,
+     "devices": null,
+     "eebus": null,
+     "feedInLimit": null,
+     "batteryEms": {
+      "ok": true
+     },
+     "batteryActuators": null
+    },
+    "persisted": true
+   },
+   {
+    "ok": true,
+    "device": {
+     "mode": 0,
+     "cmd": 204,
+     "powerW": 3000
+    },
+    "requestedAt": 1000000
+   }
+  ],
+  "events": [
+   "sungrow-master:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsMode=0:haltNeutralize:ok",
+   "sungrow-master:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsMode=0:manualForceRelease:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "modbus_exception_2_cmd": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187"
+  ],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_error:warn",
+   "sungrow_ems_release"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "error": "modbus exception 2"
+   },
+   {
+    "ok": true
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:error"
+  ],
+  "readOnlyLines": []
+ },
+ "modbus_exception_4_mode": {
+  "wire": [
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_error:warn",
+   "sungrow_ems_release_already_set:warn",
+   "sungrow_ems_manual_release"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "error": "modbus exception 4"
+   },
+   {
+    "ok": true,
+    "device": {
+     "mode": 0,
+     "cmd": 204,
+     "powerW": 3000
+    },
+    "requestedAt": 1000000
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:error",
+   "sungrow-master:emsCmd=204:manualForceRelease:ok",
+   "sungrow-master:emsMode=0:manualForceRelease:error"
+  ],
+  "readOnlyLines": []
+ },
+ "modbus_timeout_split_slave": {
+  "wire": [
+   "S:13051=111",
+   "M:13051=3000",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_split_slave_fallback:warn",
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 3000,
+    "slaveW": 0,
+    "slaveFellBack": true
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:error",
+   "sungrow-master:emsPower=3000:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "shutdown_release_forced_split": {
+  "wire": [
+   "S:13051=111",
+   "S:13050=187",
+   "M:13051=2889",
+   "M:13050=187",
+   "M:13049=2",
+   "S:13050=204",
+   "M:13050=204",
+   "M:13049=0"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "sungrow_ems_release"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    },
+    "masterW": 2889,
+    "slaveW": 111,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true
+   },
+   {
+    "ok": true,
+    "skipped": true,
+    "reason": "not_owned"
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=111:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=2889:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-slave:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsCmd=204:haltNeutralize:ok",
+   "sungrow-master:emsMode=0:haltNeutralize:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "startup_reset_with_merker": {
+  "wire": [
+   "M:13050=204",
+   "M:13050=187"
+  ],
+  "logs": [
+   "sungrow_ems_startup_reset",
+   "sungrow_ems_write",
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "stop",
+     "powerW": 0,
+     "reason": "startup_reset"
+    }
+   },
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 3000,
+     "reason": "regulate"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsCmd=204:command:ok",
+   "sungrow-master:emsCmd=187:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m27_block_slave_keeps_share": {
+  "wire": [
+   "S:13051=410",
+   "S:13050=187",
+   "M:13051=820",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1230,
+     "reason": "regulate"
+    },
+    "masterW": 820,
+    "slaveW": 410,
+    "slaveFellBack": false
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=410:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=820:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m25_charge_blocked_split": {
+  "wire": [
+   "S:13051=343",
+   "S:13050=187",
+   "M:13051=687",
+   "M:13050=187",
+   "M:13049=2",
+   "S:13050=204",
+   "M:13050=204"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1030,
+     "reason": "regulate"
+    },
+    "masterW": 687,
+    "slaveW": 343,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "stop",
+     "powerW": 0,
+     "reason": "charge_blocked"
+    },
+    "masterW": 0,
+    "slaveW": 0,
+    "slaveFellBack": false
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=343:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=687:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-slave:emsCmd=204:command:ok",
+   "sungrow-master:emsCmd=204:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m25_charge_hold_confirmed_slave_stop": {
+  "wire": [
+   "S:13051=343",
+   "S:13050=187",
+   "M:13051=687",
+   "M:13050=187",
+   "M:13049=2",
+   "M:13051=820",
+   "S:13050=204",
+   "M:13050=204"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "sungrow_ems_split_write",
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1030,
+     "reason": "regulate"
+    },
+    "masterW": 687,
+    "slaveW": 343,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1230,
+     "reason": "regulate"
+    },
+    "masterW": 820,
+    "slaveW": 410,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "stop",
+     "powerW": 0,
+     "reason": "charge_blocked_hold"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=343:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=687:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-master:emsPower=820:command:ok",
+   "sungrow-slave:emsCmd=204:command:ok",
+   "sungrow-master:emsCmd=204:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m25_discharge_load_only_single": {
+  "wire": [
+   "M:13051=800",
+   "M:13050=187",
+   "M:13049=2"
+  ],
+  "logs": [
+   "sungrow_ems_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 800,
+     "reason": "discharge_load_only"
+    }
+   }
+  ],
+  "events": [
+   "sungrow-master:emsPower=800:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m28_master_stalled_slave_takes_over": {
+  "wire": [
+   "S:13051=720",
+   "S:13050=187",
+   "M:13051=480",
+   "M:13050=187",
+   "M:13049=2",
+   "S:13051=1200",
+   "S:13051=900",
+   "S:13051=1200",
+   "M:13050=204"
+  ],
+  "logs": [
+   "sungrow_ems_split_write",
+   "sungrow_ems_split_write",
+   "sungrow_ems_split_write",
+   "sungrow_ems_share_stalled",
+   "sungrow_ems_split_write"
+  ],
+  "results": [
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 720,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 720,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 720,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 720,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": false,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 1200,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 1200,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 1200,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 1200,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": false,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 900,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 900,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 900,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "unchanged": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 480,
+    "slaveW": 900,
+    "slaveFellBack": false
+   },
+   {
+    "ok": true,
+    "split": true,
+    "decision": {
+     "mode": "forced",
+     "command": "discharge",
+     "powerW": 1200,
+     "reason": "regulate"
+    },
+    "masterW": 0,
+    "slaveW": 1200,
+    "slaveFellBack": false
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=720:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=480:command:ok",
+   "sungrow-master:emsCmd=187:command:ok",
+   "sungrow-master:emsMode=2:command:ok",
+   "sungrow-slave:emsPower=1200:command:ok",
+   "sungrow-slave:emsPower=900:command:ok",
+   "sungrow-slave:emsPower=1200:command:ok",
+   "sungrow-master:emsCmd=204:command:ok"
+  ],
+  "readOnlyLines": []
+ },
+ "m22_master_rejects_power_split": {
+  "wire": [
+   "S:13051=189",
+   "S:13050=187",
+   "M:13051=4911",
+   "S:13050=204"
+  ],
+  "logs": [
+   "sungrow_modbus_error:warn",
+   "sungrow_ems_split_aborted:warn"
+  ],
+  "results": [
+   {
+    "ok": false,
+    "readError": false,
+    "error": "modbus exception 4"
+   }
+  ],
+  "events": [
+   "sungrow-slave:emsPower=189:command:ok",
+   "sungrow-slave:emsCmd=187:command:ok",
+   "sungrow-master:emsPower=4911:command:error",
+   "sungrow-slave:emsCmd=204:haltNeutralize:ok"
+  ],
+  "readOnlyLines": []
+ }
+}

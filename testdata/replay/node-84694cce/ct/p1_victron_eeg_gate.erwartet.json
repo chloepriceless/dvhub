@@ -1,0 +1,271 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_eeg_gate",
+ "wire": [
+  "W16 gx/u100 @2716=[65535,63536]",
+  "W16 gx/u100 @2716=[65535,64636]",
+  "W16 gx/u100 @2716=[65535,63536]",
+  "W16 gx/u100 @2716=[0,1500]"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-gridSetpointW",
+   "op_id": "eval-2-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -2000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-gridSetpointW",
+   "op_id": "eval-3-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -900,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "eos_optimization",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-gridSetpointW",
+   "op_id": "eval-4-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -2000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "dc_export_mode",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 6
+   },
+   "decision_id": "eval-6-gridSetpointW",
+   "op_id": "eval-6-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": 1500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "eos_grid_hold",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "-2000 diskretionär",
+   "value": {
+    "ok": false,
+    "error": "grid_discharge_not_allowed"
+   }
+  },
+  {
+   "step": "-2000 Pflicht",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     63536
+    ],
+    "scaled": -2000,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "-900 unter der Schwelle",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     64636
+    ],
+    "scaled": -900,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "-2000 Einspeisung DC",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     63536
+    ],
+    "scaled": -2000,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "+1500 Netzladen verboten",
+   "value": {
+    "ok": false,
+    "error": "grid_charge_not_allowed"
+   }
+  },
+  {
+   "step": "+1500 EOS Akku halten",
+   "value": {
+    "ok": true,
+    "raw": 0,
+    "words": [
+     0,
+     1500
+    ],
+    "scaled": 1500,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

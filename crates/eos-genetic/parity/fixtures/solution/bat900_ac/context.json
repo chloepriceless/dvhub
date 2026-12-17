@@ -1,0 +1,11 @@
+{
+ "scenario": "bat900_ac",
+ "note": "AC-Laden/Klemmung",
+ "timezone": "Europe/Berlin",
+ "server_timezone": "Europe/Berlin",
+ "now": "2026-11-10T10:07:31.250000+01:00",
+ "generated_at": "2026-11-10T10:07:31.250000+01:00",
+ "ems_start_datetime": "2026-11-10T10:00:00+01:00",
+ "instruction_id_seed": 1592590337,
+ "interval_seconds": 900
+}

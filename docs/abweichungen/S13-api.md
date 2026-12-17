@@ -1,0 +1,127 @@
+# S13-api: bewusste Abweichungen von Node 84694cce (Codex voll 14-api / 16-preise-config, 14.12.2026)
+
+## V-API2: Netzladen/Netzentladung ohne Bestätigung (auch in Node)
+
+Node prüft `x-confirm-legal-gate` gegen die rohe Eingabe (`routes/config-routes.js:351–355,379–387`) und erkennt nur echtes `true`.
+`1`, `"true"`, `"ja"` werden erst beim Speichern zu `true` (`coerceBoolean`), die Freigabe käme ohne Bestätigung durch.
+Rust prüft gegen den Stand, der wirklich gespeichert wird (`dvhub_config::load::normalized_raw_for_save`,
+`crates/dvhub-api/src/config_routes.rs`, Stelle „Freigaben gegen den Stand prüfen“). Die Oberfläche in Node (`public/settings.js`)
+bleibt, wie sie ist; sie sendet echte Booleans.
+
+## V-API1: Gleichzeitiges Speichern (nur Rust)
+
+Node ist einfädig: Lesen, Zusammenführen, Speichern und Übernehmen laufen ohne Unterbrechung. Rust hat dafür die gemeinsame Sperre
+`ConfigHandle::with_edit_lock` (`crates/dvhub-core/src/config.rs`); jeder Speicherweg legt Lesen bis Veröffentlichen hinein.
+
+## V-PREIS1: Aktueller Preis für den Regeltakt (Rust-eigener Fehler)
+
+Node nimmt für Anzeige und Regelung dasselbe `epexNowNext().current`. Rust nutzte im Regeltakt `price_slots()` (nur Abschnitte, die „jetzt“
+überdecken, `ok` ignoriert). Neu: `PriceSource::current_price` mit der Semantik von `epexNowNext` (letzter Wert vor „jetzt“, bei `ok=false` keiner);
+`RuntimePriceSource` setzt es um, `Kern::price_now` ruft es.
+
+## V-API4: evcc-Ladepunkt 11 bis 64 (auch in Node)
+
+Node und Rust nahmen in der Integrationsroute 1..64 an, der Sanierer (`fields.json`/`config-definition.json`) erlaubte nur 1..10 und entfernte
+größere Werte; es galt still Ladepunkt 1. `optimizer.evEvccLoadpoint` gilt jetzt überall 1..64.
+
+## V-API3/V-API5: Mehrfahrzeug-Zuordnung (nur Rust, Node kennt nur ein Auto)
+
+Ein Eintrag in `optimizer.evCars` mit eigenem `evEvccLoadpoint` ungleich `loadpoint` wird beim Speichern abgelehnt (`ev_cars_loadpoint_conflict`).
+Die evcc-Integrationsroute prüft vor dem Speichern dieselbe Zuordnung (`ev_cars_loadpoint_is_first` usw.). Offen in `crates/dvhub-ev/src/cars.rs`
+(gehört rs-v-auto): `opt.extend(car.settings)` überschreibt weiter vor dem Setzen der Nummer; Reihenfolge dort umkehren.
+
+## V-API6: Wechsel der Vorzeichenkonvention (auch in Node)
+
+Node (`routes-api.js:6157–6161`, `server.js:638–641`, `polling.js:1137`) aktualisiert Konfiguration und Messwert getrennt. Rust: der Poller-Dienst
+(`crates/dvhub-read/src/poller_service.rs`) setzt bei einem Wechsel von `gridPositiveMeans` den Zähler sofort auf `ok:false`
+(„waiting for a new measurement“), auch während eines laufenden Abrufs, und verwirft einen Abruf, der unter der alten Konvention begann. Alle Regler
+lesen den Zähler nur mit `ok:true`. Restfenster: die Zeit zwischen Veröffentlichung der Konfiguration und dem Aufwachen der Aufgabe (Mikrosekunden bis
+Millisekunden); nicht auf null gebracht.
+
+## V-API7: Metrik-Reihen begrenzt (auch in Node)
+
+`dvhub_http_*`: höchstens 256 verschiedene (Methode, Pfad)-Reihen, weitere Pfade zählen unter `/other`, unbekannte Methoden unter `OTHER`.
+
+## V-API8: PBKDF2 mit langem Passwort (nur Rust)
+
+Der HMAC-Schlüssel (> 64 Byte) wird einmal vor der Schleife gehasht (mathematisch gleiches Ergebnis wie `crypto.pbkdf2Sync`).
+
+## V-API9: Einrichtung bei vorhandenem Token (auch in Node)
+
+`POST /api/setup/complete` bleibt bei offenem Einrichtungsfenster möglich wie in Node, gibt ein schon gespeichertes `apiToken` aber
+nur mit Bearer-Nachweis zurück (sonst leerer Text).
+
+## V-API10: Token-Rotation ohne Token (bewusst wie Node)
+
+Der Befund wollte für das erste Token das Bootstrap-Token verlangen. Nicht übernommen: Die Oberfläche kennt dieses Token nicht; nach
+„API-Token zurückziehen“ könnte der Kunde sonst nie wieder ein Token erzeugen. Der Weg bleibt wie in Node auf das Heimnetz begrenzt.
+
+## V-PREIS2: Prognose-Verlängerung (auch in Node)
+
+`real_price_coverage` ignoriert Zeitstempel-Abstände unter 15 Minuten für die Slot-Länge; die Verlängerung erzeugt höchstens 14 Tage Viertelstunden.
+
+## V-PREIS3: ZIP-Offsets auf ARMv7 (nur Rust)
+
+`xlsx_lite::read_zip_entries` rechnet Offsets mit `saturating_add`. Auf dem 64-Bit-Mac war der Fehler nicht auslösbar (Test grün vorher und nachher).
+
+## V-CFG1: Schreibweise von Zeitzonen (auch in Node-Nähe, Rust-Rechner)
+
+`dvhub_config::system_timezone::effective_time_zone` gibt die kanonische Schreibweise aus `timezones.json` weiter (`europe/london` → `Europe/London`).
+Node löst die Schreibweise über `Intl` auf; Rust-Rechner vergleichen exakt.
+
+## V-API11: Zugangsdaten in URL-/Hostfeldern (auch in Node)
+
+`evcc.url` und die Victron-Broker-Adresse erscheinen in Integrationsantworten (`/api/integrations/status`, `/victron`), MID-URL und -Host in
+`/api/integrations/mid` nur noch mit geschwärzten Zugangsdaten (`***:***@…`); `redact_config` (Config-GET, Sicherung ohne Passwort) schwärzt auch `evcc.url`.
+Kommt der geschwärzte Wert unverändert zurück (`/api/integrations/evcc`, `/mid`, `restore_redacted`), gilt der gespeicherte. Die verschlüsselte Sicherung
+legt das Original aller dieser Felder (`URL_CRED_PATHS`) in den Geheimteil und stellt es beim Import wieder her (`collect_secrets`/`apply_secrets`).
+
+## V-API12: Größe der Sicherung (auch in Node)
+
+Der Import (`POST /api/config/import`) nimmt bis 1 MiB (`MAX_IMPORT_BODY_BYTES`), alle anderen Routen weiter 256 KiB. Der verschlüsselte Export
+meldet 413 `export_too_large`, wenn die Sicherung über der Import-Grenze läge, statt eine unbrauchbare Datei auszugeben.
+
+## V-API13: Geräte-Tausch mit fehlgeschlagener Schlüsseldatei (auch in Node)
+
+Die Konfiguration ist dann schon übernommen; die Antwort lautet aber 500 `migration_files_failed` (`ok:false`, sonst gleicher Inhalt) statt 200/`ok:true`.
+Nicht umgesetzt: Dateien vor der Konfiguration vorbereiten und alles zurückrollen (größerer Umbau).
+
+## V-API14: Update-Anfrage mit kaputtem Körper (auch in Node)
+
+`/api/admin/system/updates/apply` und `/api/admin/update/apply` antworten bei ungültigem JSON mit 400 `invalid_json_body`, bei zu großem Körper mit 413,
+statt auf `upgrade-all`/`latest` zurückzufallen. Leerer Körper bleibt `{}` wie in Node (die Oberfläche sendet immer gültiges JSON oder nichts).
+
+## V-API15: Kanalwechsel (auch in Node)
+
+Die Zuordnung des Release-Helfer-Auftrags zur Wechselnotiz vergleicht auf volle Sekunden (der Helfer schreibt keine Millisekunden).
+`resume_channel_watch` wird beim Start in `serve` aufgerufen (Node: beim Anlegen der Routen).
+
+## V-API16: Prometheus (auch in Node bis auf den Weg)
+
+`dvhub_meter_poll_duration_seconds`/`dvhub_meter_poll_errors_total` werden aus der Victron-Probe des Pollers gespeist (`serve::P15IntegrationHealthSink`;
+Dauer = ganzer Takt, wie bei der Gesundheitsprobe), `dvhub_telemetry_freeze_active` beim Abruf aus `state.victron.freeze.active`.
+
+## V-PREIS4: EOS-Marktprämie (nur Rust)
+
+`RuntimeMarketValues::weighted_applicable_value_ct` war nicht umgesetzt (immer `None`, Prämie 0). Jetzt wie Node `resolveApplicableValueCtKwh`:
+Handwert > 0, sonst nach kWp gewichteter anzulegender Wert; fehlt Inbetriebnahme, Größe oder Monatswert, `None` (Prämie 0).
+
+## V-PREIS5: Akku-Ausbaustufen im Betrieb (nur Rust)
+
+`ConfigHandle::refresh_derived_battery_capacity`, stündlich aus `serve` (Node `server.js:3273,3285`); ändert nur die wirksame Konfiguration.
+
+## V-PREIS6: Langsame Datenbank bei Anbieterpreisen (nur Rust)
+
+Die Abfrage aller Anbieterpreise läuft als eigene Aufgabe weiter, wenn ein Aufrufer nur begrenzt wartet (Node begrenzt auch nur das Warten).
+
+## V-PREIS7: Wochenplan, XLSX, Marktwert (Wochenplan/XLSX auch in Node)
+
+`legacy_from_departures`: übrige Abfahrten ohne Platz werden in einer Schleife statt per Rekursion abgehandelt (gleiches Ergebnis). XLSX: höchstens
+2 Mio. angelegte Zellen je Tabelle (LUOX), BNetzA-Archiv: 32 MiB je Eintrag und 64 MiB insgesamt entpackt. Marktwert: nach Erwerb der Sperre erneut
+prüfen, ob das Jahr noch abzurufen ist (Node teilt den laufenden Abruf).
+
+## Nicht geändert (Node rechnet gleich, Grund im Bericht)
+
+Tibber Netto (`total` als Netto), LUOX Netto/Brutto-Wechsel, verspäteter Anbieterabruf, Anbieterpreise nach Neustart, OAuth-Umleitung 307/308,
+Anbieterspeicher ohne Obergrenze; Export der Sicherung ohne Berechtigungsnachweis (die Oberfläche schickt im Heimnetz ohne Token keinen Nachweis,
+`public/settings.js:4583–4620`).

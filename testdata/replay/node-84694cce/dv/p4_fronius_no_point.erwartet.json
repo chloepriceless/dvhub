@@ -1,0 +1,23 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p4_fronius_no_point",
+ "wire": [],
+ "events": [],
+ "steps": [
+  {
+   "step": "Fronius Grenze 3000 W (kein 2706)",
+   "threw": {
+    "name": "Error",
+    "message": "sequence point not enabled: dvFeedInLimitW",
+    "code": null
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

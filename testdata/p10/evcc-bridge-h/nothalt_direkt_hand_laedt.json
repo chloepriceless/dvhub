@@ -1,0 +1,187 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "nothalt_direkt_hand_laedt",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "wallbox": {
+     "type": "goe",
+     "goe": {
+      "host": "127.0.0.1",
+      "url": "http://127.0.0.1:31051"
+     }
+    },
+    "optimizer": {
+     "eosOptimizeEv": false,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": 0.5,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": 0,
+      "evSocPct": 41
+     },
+     {
+      "ts_utc": "2026-09-22T10:30:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 42
+     },
+     {
+      "ts_utc": "2026-09-22T10:45:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 43
+     }
+    ]
+   },
+   "loadpoints": [],
+   "boxes": {
+    "goe": {
+     "caps": [
+      "dvhubState"
+     ],
+     "state": {
+      "connected": true,
+      "charging": true,
+      "currentA": 16,
+      "powerW": 11040,
+      "limitA": null
+     }
+    }
+   }
+  },
+  "steps": [
+   {
+    "call": "tick"
+   },
+   {
+    "set": {
+     "paused": true
+    }
+   },
+   {
+    "call": "emergencyStop"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": {
+    "ok": false,
+    "skipped": "disabled"
+   },
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 1,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 2,
+   "result": {
+    "ok": true,
+    "skipped": "not_controlled"
+   },
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  }
+ ]
+}

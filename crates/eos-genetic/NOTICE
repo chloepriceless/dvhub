@@ -1,0 +1,26 @@
+eos-genetic – nativer Port des GENETIC-Optimierers von Akkudoktor-EOS (Energie Optimierungs System)
+
+Dieses Crate ist ein abgeleitetes Werk (Port nach Rust) von Akkudoktor-EOS,
+Copyright (c) 2024 Dr. Andreas Schmitz und die EOS-Mitwirkenden,
+lizenziert unter der Apache License, Version 2.0 (siehe LICENSE).
+
+Grundlage des Ports (seit 21.11.2026, P4): Akkudoktor-EOS v0.4.0rc3 (525dad18) mit den Pull
+Requests #1518 (feste Rechenreihenfolge, stabile Sortierung), #1531 (Netzbezugsgrenze
+max_grid_import_power_w, Schwellen-Spitzenkappung) und #1532 (E-Auto-Ladebeginn
+charge_start_datetime, Startlösungen/Verschiebe-Mutation, Wertstufen soc_value_steps), den
+Rückportierungen #1423 und #1483 sowie DVhub-Korrekturen (Slot-0-Teilung auch ohne Grenze),
+Stand Zweig dvhub/rc3-plus-eigene db8aa0a7. Kern (Simulation, Optimierer, Kern-Eingang), Anfrage,
+Lösung und HTTP-Fassade folgen diesem Stand (P4 R2/R3, siehe README.md).
+Vorher: upstream/main 93ccb8d (09.11.2026) mit #1397/#1401 und den DVhub-Erweiterungen,
+Zweig feat/prod-on-upstream-20261110 fcea184.
+
+Änderungsvermerk (Apache-2.0 §4b): Der Python-Quelltext wurde nach Rust übertragen und
+dabei auf die Teile beschränkt, die DVhub nutzt. Rechenreihenfolge, Zufallszahlen
+(CPython random / MT19937) und DEAP-Operatoren sind so nachgebildet, dass Läufe mit
+festem Seed bitgleich zum Python-Original sein sollen. Abweichungen sind in
+README.md beschrieben.
+
+Ebenfalls nachgebildet (Verhalten, kein Quelltext übernommen): DEAP 1.4.4 (LGPL-3.0)
+– cxTwoPoint, mutUniformInt, selTournament, selBest, HallOfFame – und NumPy-Rechenwege
+(paarweise Summe, interp, quantile) sowie der OpenBLAS-ddot-Kern, jeweils nach
+Dokumentation bzw. Disassemblat nachprogrammiert.

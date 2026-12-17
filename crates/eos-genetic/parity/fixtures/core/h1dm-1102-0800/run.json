@@ -1,0 +1,41 @@
+{
+ "genetic": {
+  "interval_sec": 3600,
+  "horizon_hours": 15,
+  "individuals": 300,
+  "generations": 200,
+  "seed": 11,
+  "fitness_cache_max_entries": 3000,
+  "workers": 1,
+  "pin_workers": true,
+  "measurement_max_age_seconds": 300,
+  "tail_horizon_hours": 48,
+  "terminal_value_mode": "AUTO",
+  "terminal_value_euro_per_kwh": 0.0,
+  "terminal_value_window_hours": 24,
+  "penalties": {
+   "ev_soc_miss": 10,
+   "ac_charge_break_even": 1.0,
+   "grid_import_limit_excess": 10.0
+  },
+  "horizon": 15
+ },
+ "prediction_hours": 72,
+ "direct_marketing_enabled": true,
+ "timezone": "Europe/Berlin",
+ "start_datetime": "2026-11-02T07:00:00+00:00",
+ "observation_datetime": "2026-11-02T07:00:00+00:00",
+ "seed": 11,
+ "generations": 200,
+ "individuals": 300,
+ "fallback_battery_charge_rates": [
+  1.0
+ ],
+ "fallback_battery_grid_export_rates": [
+  0.25,
+  0.5,
+  0.75,
+  1.0
+ ],
+ "fallback_ev_charge_rates": null
+}

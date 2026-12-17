@@ -1,0 +1,4920 @@
+{
+  "ref": "84694ccea045cdf180c0d5c5947a74c4aa640a43",
+  "node": "v22.23.5",
+  "urls": [
+    {
+      "in": "",
+      "out": "",
+      "host": ""
+    },
+    {
+      "in": "mqtt://user:pass@b.example:1883",
+      "out": "mqtt://***:***@b.example:1883",
+      "host": "***@b.example:1883"
+    },
+    {
+      "in": "mqtt://user@b.example",
+      "out": "mqtt://***@b.example",
+      "host": "***@b.example"
+    },
+    {
+      "in": "mqtt://:pass@b.example",
+      "out": "mqtt://:***@b.example",
+      "host": "***@b.example"
+    },
+    {
+      "in": "HTTP://USER:PASS@Host.example:80/x?y=1#f",
+      "out": "http://***:***@host.example/x?y=1#f",
+      "host": "***@Host.example:80/x?y=1#f"
+    },
+    {
+      "in": "https://a b@h",
+      "out": "https://***@h/",
+      "host": "***@h"
+    },
+    {
+      "in": "not a url @x",
+      "out": "***@redacted",
+      "host": "***@x"
+    },
+    {
+      "in": "plain",
+      "out": "plain",
+      "host": "plain"
+    },
+    {
+      "in": "mqtt://b:1883",
+      "out": "mqtt://b:1883",
+      "host": "mqtt://b:1883"
+    },
+    {
+      "in": "ws://user:pass%41@h.example/p a",
+      "out": "ws://***:***@h.example/p%20a",
+      "host": "***@h.example/p a"
+    },
+    {
+      "in": "HTTP://USER:PASS@0x7f.1",
+      "out": "http://***:***@127.0.0.1/",
+      "host": "***@0x7f.1"
+    },
+    {
+      "in": "tcp://user:pass@h.example:1883/",
+      "out": "tcp://***:***@h.example:1883/",
+      "host": "***@h.example:1883/"
+    },
+    {
+      "in": "mqtts://ü:ö@h.example",
+      "out": "mqtts://***:***@h.example",
+      "host": "***@h.example"
+    },
+    {
+      "in": "http://user:pass@h.example/a\\b",
+      "out": "http://***:***@h.example/a/b",
+      "host": "***@h.example/a\\b"
+    },
+    {
+      "in": "mqtt://user:pass@h.example?x y",
+      "out": "mqtt://***:***@h.example?x%20y",
+      "host": "***@h.example?x y"
+    },
+    {
+      "in": "x://user:pass@",
+      "out": "***@redacted",
+      "host": "***@"
+    }
+  ],
+  "texts": [
+    {
+      "in": "",
+      "out": ""
+    },
+    {
+      "in": "Bearer abcdefghijklmnop",
+      "out": "Bearer ***"
+    },
+    {
+      "in": "token=supergeheim",
+      "out": "token=***"
+    },
+    {
+      "in": "password: \"placeholder1\"",
+      "out": "password: \"***\""
+    },
+    {
+      "in": "APIKEY = abcdef123",
+      "out": "APIKEY = ***"
+    },
+    {
+      "in": "eyJabcdefghijklmnopqrstuvwxyz",
+      "out": "***"
+    },
+    {
+      "in": "0123456789abcdef0123456789abcdef",
+      "out": "***"
+    },
+    {
+      "in": "mail an a.b@example.com",
+      "out": "mail an ***@***"
+    },
+    {
+      "in": "mqtt://user:pass@localhost",
+      "out": "mqtt://***:***@localhost"
+    },
+    {
+      "in": "8.8.8.8 und 192.168.1.2 und 172.20.1.1 und 999.1.1.1 und 1.2.3.400",
+      "out": "***.***.***.*** und 192.168.1.2 und 172.20.1.1 und 999.1.1.1 und ***.***.***.***"
+    },
+    {
+      "in": "v1.2.3.4",
+      "out": "v1.2.3.4"
+    },
+    {
+      "in": "auth: abcdefgh",
+      "out": "auth: ***"
+    },
+    {
+      "in": "secret=abc",
+      "out": "secret=abc"
+    },
+    {
+      "in": "Token=\"abc,def\"",
+      "out": "Token=\"abc,def\""
+    },
+    {
+      "in": "pwd=abcdefg}",
+      "out": "pwd=***}"
+    }
+  ],
+  "deep": [
+    {
+      "in": {
+        "a": "token=supergeheim",
+        "password": "x",
+        "api_key": "",
+        "nested": {
+          "Signing-Key": "k",
+          "list": [
+            "8.8.8.8",
+            1,
+            null
+          ]
+        }
+      },
+      "out": {
+        "a": "token=***",
+        "password": "***",
+        "api_key": "",
+        "nested": {
+          "Signing-Key": "***",
+          "list": [
+            "***.***.***.***",
+            1,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "in": [
+        "Bearer abcdefghijklmnopq"
+      ],
+      "out": [
+        "Bearer ***"
+      ]
+    },
+    {
+      "in": "x",
+      "out": "x"
+    },
+    {
+      "in": 5,
+      "out": 5
+    },
+    {
+      "in": null,
+      "out": null
+    }
+  ],
+  "redact": [
+    {
+      "in": {},
+      "out": {}
+    },
+    {
+      "in": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      }
+    },
+    {
+      "in": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      }
+    },
+    {
+      "in": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      }
+    },
+    {
+      "in": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      }
+    }
+  ],
+  "restore": [
+    {
+      "edit": 0,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 1,
+      "current": {},
+      "incoming": {
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 2,
+      "current": {},
+      "incoming": {
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 3,
+      "current": {},
+      "incoming": {
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 4,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 5,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 6,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 7,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 8,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 9,
+      "current": {},
+      "incoming": {},
+      "out": {},
+      "unchanged": []
+    },
+    {
+      "edit": 0,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883",
+          "username": "",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 2,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883",
+          "username": "",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 3,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884",
+          "username": "",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 4,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": "***"
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "incoming": {
+        "apiToken": "***",
+        "mqtt": {
+          "brokerUrl": "mqtt://***:***@b.example:1883",
+          "username": "***",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://***:***@up.example/push"
+        }
+      },
+      "out": {
+        "apiToken": "abc",
+        "mqtt": {
+          "brokerUrl": "mqtt://user:pass@b.example:1883",
+          "username": "u",
+          "password": ""
+        },
+        "monitoring": {
+          "pushUrl": "https://k:s@up.example/push"
+        }
+      },
+      "unchanged": [
+        "mqtt.username"
+      ]
+    },
+    {
+      "edit": 0,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 1,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 2,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 3,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 4,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5434
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5434
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 5,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 6,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 7,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 8,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 9,
+      "current": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": null,
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "incoming": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://***:***@m.example/"
+          },
+          "modbus": {
+            "host": "***@10.0.0.1"
+          }
+        }
+      },
+      "out": {
+        "apiToken": "",
+        "telemetry": {
+          "database": {
+            "password": "",
+            "host": "db",
+            "port": 5433
+          }
+        },
+        "meterSource": {
+          "http": {
+            "url": "http://user:pass@m.example"
+          },
+          "modbus": {
+            "host": "u:p@10.0.0.1"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 0,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtts://b:8883"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtts://b:8883"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 2,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtt://anderer:1883"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtt://anderer:1883"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 3,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtt://b:1884"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": {
+          "0": "arr",
+          "brokerUrl": "mqtt://b:1884"
+        },
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 4,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx2:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "",
+            "broker": "mqtt://gx2:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtts://w:8883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtts://w:8883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "incoming": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "***",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "***"
+            }
+          }
+        }
+      },
+      "out": {
+        "mqtt": [
+          "arr"
+        ],
+        "victron": {
+          "mqtt": {
+            "password": "vp",
+            "broker": "mqtt://gx:1883"
+          },
+          "mqttCrossCheck": {}
+        },
+        "forecast": {
+          "weather": {
+            "provider": "mqtt",
+            "mqtt": {
+              "brokerUrl": "mqtt://w:1883",
+              "password": "wp"
+            }
+          }
+        }
+      },
+      "unchanged": [
+        "forecast.weather.mqtt.password",
+        "victron.mqtt.password"
+      ]
+    },
+    {
+      "edit": 0,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 2,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 3,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 4,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://other.example/"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "",
+              "endpoint": "https://other.example/",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "incoming": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "***",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "***",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "out": {
+        "optimizer": {
+          "eosProxy": {
+            "remote": {
+              "token": "t",
+              "endpoint": "https://eos.example",
+              "tokenEndpoint": "https://t.example"
+            }
+          },
+          "evHaToken": "ha",
+          "evHaUrl": "http://ha:8123"
+        }
+      },
+      "unchanged": [
+        "optimizer.evHaToken",
+        "optimizer.eosProxy.remote.token"
+      ]
+    },
+    {
+      "edit": 0,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 2,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 3,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 4,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//NAS/share/",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.6",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//NAS/share/",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.6",
+            "password": ""
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "incoming": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "***",
+            "password": "***"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "***"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "***",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "dbBackup": {
+          "smb": {
+            "host": "//nas/share",
+            "username": "u",
+            "password": "p"
+          }
+        },
+        "wallbox": {
+          "nrgkick": {
+            "host": "10.0.0.5",
+            "password": "n"
+          },
+          "openevse": {
+            "url": "http://evse",
+            "username": "e",
+            "password": "f"
+          }
+        }
+      },
+      "unchanged": [
+        "dbBackup.smb.username",
+        "dbBackup.smb.password",
+        "wallbox.openevse.username",
+        "wallbox.openevse.password",
+        "wallbox.nrgkick.password"
+      ]
+    },
+    {
+      "edit": 0,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 2,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 3,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 4,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": [
+        "notifications.providers.ntfy.token"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "https://ntfy.sh/x",
+              "token": "tk"
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "incoming": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "http://ntfy.sh/x",
+              "token": "***"
+            },
+            "telegram": {
+              "botToken": "***",
+              "chatId": "***"
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "***"
+          }
+        }
+      },
+      "out": {
+        "notifications": {
+          "providers": {
+            "ntfy": {
+              "topicUrl": "http://ntfy.sh/x",
+              "token": ""
+            },
+            "telegram": {
+              "botToken": 0,
+              "chatId": false
+            }
+          }
+        },
+        "luox": {
+          "partner": {
+            "clientSecret": "cs"
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 0,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": ""
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883",
+          "password": ""
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 2,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": ""
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883",
+          "password": ""
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 3,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": ""
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884",
+          "password": ""
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 4,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 5,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***",
+            "broker": "mqtt://gx2:1883"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "",
+            "broker": "mqtt://gx2:1883"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "incoming": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "***"
+        }
+      },
+      "out": {
+        "victron": {
+          "host": "gx.local",
+          "mqtt": {
+            "schema": "dvhub",
+            "username": "vu"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://hub:1883",
+          "password": "hp"
+        }
+      },
+      "unchanged": [
+        "victron.mqtt.username",
+        "mqtt.password"
+      ]
+    },
+    {
+      "edit": 0,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 1,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtts://b:8883"
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 2,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://anderer:1883"
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 3,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        },
+        "mqtt": {
+          "brokerUrl": "mqtt://b:1884"
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 4,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***",
+            "port": 5434
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "",
+            "port": 5434
+          }
+        }
+      },
+      "unchanged": []
+    },
+    {
+      "edit": 5,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 6,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 7,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 8,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    },
+    {
+      "edit": 9,
+      "current": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "incoming": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "***"
+          }
+        }
+      },
+      "out": {
+        "telemetry": {
+          "database": {
+            "host": "fe80::1",
+            "password": "dbp"
+          }
+        }
+      },
+      "unchanged": [
+        "telemetry.database.password"
+      ]
+    }
+  ],
+  "redactedPaths": [
+    "apiToken",
+    "telemetry.historyImport.vrmToken",
+    "telemetry.database.password",
+    "dbBackup.smb.password",
+    "dbBackup.smb.username",
+    "forecast.solcast.apiKey",
+    "forecast.pvnode.apiKey",
+    "mqtt.username",
+    "mqtt.password",
+    "victron.mqtt.username",
+    "victron.mqtt.password",
+    "victron.mqttCrossCheck.username",
+    "victron.mqttCrossCheck.password",
+    "forecast.weather.mqtt.username",
+    "forecast.weather.mqtt.password",
+    "monitoring.signingKey",
+    "notifications.providers.telegram.botToken",
+    "notifications.providers.telegram.chatId",
+    "notifications.providers.pushover.appToken",
+    "notifications.providers.pushover.userKey",
+    "notifications.providers.ntfy.token",
+    "wallbox.openevse.username",
+    "wallbox.openevse.password",
+    "wallbox.wattpilot.password",
+    "wallbox.nrgkick.username",
+    "wallbox.nrgkick.password",
+    "vehicleEvcc.params",
+    "ocpp.password",
+    "optimizer.evHttpToken",
+    "optimizer.evHaToken",
+    "userEnergyPricing.provider.tibber.token",
+    "userEnergyPricing.provider.lichtblick.email",
+    "userEnergyPricing.provider.lichtblick.password",
+    "luox.email",
+    "luox.password",
+    "luox.partner.clientId",
+    "luox.partner.clientSecret",
+    "optimizer.eosProxy.remote.token"
+  ],
+  "secretTargetPaths": [
+    "notifications.providers.ntfy.token",
+    "optimizer.evHaToken",
+    "optimizer.evHttpToken",
+    "optimizer.eosProxy.remote.token",
+    "dbBackup.smb.username",
+    "dbBackup.smb.password",
+    "telemetry.database.password",
+    "wallbox.openevse.username",
+    "wallbox.openevse.password",
+    "wallbox.nrgkick.username",
+    "wallbox.nrgkick.password",
+    "wallbox.wattpilot.password",
+    "mqtt.username",
+    "forecast.weather.mqtt.username",
+    "victron.mqtt.username",
+    "victron.mqttCrossCheck.username",
+    "mqtt.password",
+    "forecast.weather.mqtt.password",
+    "victron.mqtt.password",
+    "victron.mqttCrossCheck.password"
+  ]
+}

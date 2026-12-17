@@ -1,0 +1,147 @@
+//! Wetter von Open-Meteo (Node `services/forecast/weather-fetch.js`): stündliche Einstrahlung, Temperatur, Wind,
+//! Bewölkung, Sicht, Feuchte für 4 Tage; Ablage in `weather_forecasts`, Zustand `state.forecast.weather`.
+
+use crate::env::{Bump, Env, SharedState, Tasks, lock, node_delay_ms, spawn_every};
+use crate::fetch::{Fetch, Request, node_fetch_message};
+use crate::forecast_store::ForecastStore;
+use crate::js;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+pub const OPEN_METEO_BASE: &str = "https://api.open-meteo.com/v1/forecast";
+pub const HOURLY_VARS: &str = "shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m,windspeed_10m,cloudcover,visibility,relative_humidity_2m,precipitation_probability,weather_code";
+
+/// `buildOpenMeteoUrl(lat, lon)`.
+pub fn build_open_meteo_url(lat: Option<&Value>, lon: Option<&Value>) -> String {
+    format!(
+        "{OPEN_METEO_BASE}?latitude={}&longitude={}&hourly={HOURLY_VARS}&forecast_days=4&timeformat=unixtime",
+        js::to_js_string(lat),
+        js::to_js_string(lon)
+    )
+}
+
+fn at(hourly: &Value, key: &str, i: usize) -> Value {
+    hourly.get(key).and_then(|a| a.get(i)).filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null)
+}
+
+/// `parseOpenMeteoResponse(data)` → Wetterzeilen.
+pub fn parse_open_meteo_response(data: &Value) -> Result<Vec<Value>, String> {
+    let Some(hourly) = data.get("hourly").filter(|h| js::truthy(Some(h))) else { return Ok(Vec::new()) };
+    let Some(times) = hourly.get("time").and_then(Value::as_array) else { return Ok(Vec::new()) };
+    let mut rows = Vec::with_capacity(times.len());
+    for (i, t) in times.iter().enumerate() {
+        let ms = js::number(Some(t)) * 1000.0;
+        let ts = dvhub_types::tz::iso_string(ms).ok_or_else(|| "Invalid time value".to_string())?;
+        rows.push(json!({
+            "provider": "open_meteo",
+            "ts_utc": ts,
+            "ghi_wm2": at(hourly, "shortwave_radiation", i),
+            "dni_wm2": at(hourly, "direct_normal_irradiance", i),
+            "dhi_wm2": at(hourly, "diffuse_radiation", i),
+            "temperature_c": at(hourly, "temperature_2m", i),
+            "wind_speed_ms": at(hourly, "windspeed_10m", i),
+            "cloud_cover_pct": at(hourly, "cloudcover", i),
+            "visibility_m": at(hourly, "visibility", i),
+            "humidity_pct": at(hourly, "relative_humidity_2m", i),
+            "precip_prob_pct": at(hourly, "precipitation_probability", i),
+            "weather_code": at(hourly, "weather_code", i),
+        }));
+    }
+    Ok(rows)
+}
+
+/// `resolveWeatherLocation(cfg)` → `{lat, lon}` (Prognose-Ort, sonst Ort der Marktautomatik).
+pub fn resolve_weather_location(cfg: &Value) -> Option<Value> {
+    let pick = |base: &str| {
+        let lat = cfg.pointer(&format!("{base}/latitude")).filter(|v| !v.is_null());
+        let lon = cfg.pointer(&format!("{base}/longitude")).filter(|v| !v.is_null());
+        lat.zip(lon)
+    };
+    let (lat, lon) = pick("/forecast/location").or_else(|| pick("/schedule/smallMarketAutomation/location"))?;
+    Some(json!({ "lat": lat, "lon": lon }))
+}
+
+pub struct WeatherFetch {
+    env: Env,
+    fetch: Arc<dyn Fetch>,
+    store: Arc<ForecastStore>,
+    state: SharedState,
+    bump: Bump,
+    tasks: Tasks,
+}
+
+impl WeatherFetch {
+    pub fn new(env: Env, fetch: Arc<dyn Fetch>, store: Arc<ForecastStore>, state: SharedState, bump: Bump) -> Arc<Self> {
+        Arc::new(Self { env, fetch, store, state, bump, tasks: Tasks::default() })
+    }
+
+    fn set_weather(&self, f: impl FnOnce(&mut serde_json::Map<String, Value>)) {
+        if let Some(w) = lock(&self.state).pointer_mut("/weather").and_then(Value::as_object_mut) {
+            f(w);
+        }
+    }
+
+    /// `fetchWeather()`.
+    pub async fn fetch_weather(&self) {
+        let Some(loc) = resolve_weather_location(&self.env.cfg()) else {
+            self.env.log("weather_fetch_skip", json!({ "reason": "no_location_configured" }));
+            return;
+        };
+        let url = build_open_meteo_url(loc.get("lat"), loc.get("lon"));
+        let r: Result<Vec<Value>, String> = async {
+            // Node global `fetch` folgt Umleitungen.
+            let res = self.fetch.fetch(Request::get(url, 15_000).follow()).await.map_err(|e| node_fetch_message(&e))?;
+            if !res.ok() {
+                return Err(format!("Open-Meteo HTTP {}", res.status));
+            }
+            let data = js::json_parse(&res.text())?;
+            let rows = parse_open_meteo_response(&data)?;
+            for row in &rows {
+                self.store.insert_weather(row).await.map_err(|e| e.message)?;
+            }
+            Ok(rows)
+        }
+        .await;
+        match r {
+            Ok(rows) => {
+                let n = rows.len();
+                let now = self.env.now();
+                self.set_weather(|w| {
+                    w.insert("lastFetchAt".into(), json!(now));
+                    w.insert("data".into(), Value::Array(rows));
+                    w.insert("error".into(), Value::Null);
+                });
+                (self.bump)();
+                self.env.log("weather_fetch_ok", json!({ "count": n }));
+            }
+            Err(e) => {
+                let changed = lock(&self.state).pointer("/weather/error") != Some(&json!(e.clone()));
+                self.set_weather(|w| {
+                    w.insert("error".into(), json!(e.clone()));
+                });
+                // Die Status-API liest die veröffentlichte Kopie, also auch einen neuen Fehler veröffentlichen.
+                if changed {
+                    (self.bump)();
+                }
+                self.env.log("weather_fetch_error", json!({ "error": e }));
+            }
+        }
+    }
+
+    /// `start()`: sofort einmal, dann alle `forecast.weather.fetchIntervalMs` (1 h).
+    pub fn start(self: &Arc<Self>) {
+        let cfg = self.env.cfg();
+        let iv = cfg.pointer("/forecast/weather/fetchIntervalMs").filter(|v| !v.is_null()).cloned().unwrap_or(json!(3_600_000));
+        let me = Arc::clone(self);
+        self.tasks.push(tokio::spawn(async move { me.fetch_weather().await }));
+        let me = Arc::clone(self);
+        self.tasks.push(spawn_every(node_delay_ms(Some(&iv)), move || {
+            let me = Arc::clone(&me);
+            async move { me.fetch_weather().await }
+        }));
+    }
+
+    pub fn close(&self) {
+        self.tasks.close();
+    }
+}

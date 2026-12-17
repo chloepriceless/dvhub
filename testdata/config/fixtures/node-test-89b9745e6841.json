@@ -1,0 +1,6 @@
+{
+  "manufacturer": "bridge-mqtt",
+  "victron": {
+    "host": "h"
+  }
+}

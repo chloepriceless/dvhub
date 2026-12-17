@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InputEvent",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "$ref": "#/$defs/SchemaTag"
+    },
+    "impl": {
+      "$ref": "#/$defs/Impl"
+    },
+    "ts_ms": {
+      "description": "Empfangs-/Abschlusszeit beim Erzeuger, ms seit Epoche.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "seq": {
+      "description": "Laufende Nummer im Strom (lückenlos; Lücke = verlorene Zeilen).",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "schema",
+    "impl",
+    "ts_ms",
+    "seq"
+  ],
+  "oneOf": [
+    {
+      "description": "Ein Modbus-Lesezugriff (Antwort oder Fehler).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "modbus_read"
+        },
+        "device": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unit_id": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "fc": {
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "address": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "words": {
+          "description": "Rohwörter bei Erfolg.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          }
+        },
+        "error": {
+          "description": "Fehlertext wie in Node (`modbus timeout`, `modbus exception 2`, …).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latency_ms": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "kind",
+        "device",
+        "host",
+        "port",
+        "unit_id",
+        "fc",
+        "address",
+        "quantity",
+        "latency_ms"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "mqtt_message"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "string"
+        },
+        "retained": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "kind",
+        "topic",
+        "payload"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "http_response"
+        },
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "body": {
+          "description": "Antwortkörper (oder sein sha256, wenn zu groß; dann `body_sha256`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "url",
+        "status"
+      ]
+    },
+    {
+      "description": "Takt-Anstoß: im Abgriff-Schatten stößt Node den Rust-Takt an (gleiche `seq`).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "tick"
+        },
+        "loop": {
+          "$ref": "#/$defs/Loop"
+        },
+        "tick_seq": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "loop",
+        "tick_seq"
+      ]
+    },
+    {
+      "description": "Eingehendes Ereignis (API-Aufruf, DV-Write, EEBUS-Nachricht, Not-Halt …).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "event"
+        },
+        "source": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "data": {
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "name"
+      ]
+    },
+    {
+      "description": "Neue effektive Config (Hash + optional Inhalt ohne Geheimnisse).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "config_rev"
+        },
+        "rev": {
+          "type": "string"
+        },
+        "redacted": true
+      },
+      "required": [
+        "kind",
+        "rev"
+      ]
+    },
+    {
+      "description": "Zustandsdatei beim Start (control_state.json, dv_seq_saved.json, …).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "state_file"
+        },
+        "name": {
+          "type": "string"
+        },
+        "content": {
+          "description": "Inhalt oder `null`, wenn die Datei fehlt; `error`, wenn sie unlesbar war.",
+          "default": null
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    }
+  ],
+  "$defs": {
+    "SchemaTag": {
+      "type": "string",
+      "enum": [
+        "dvhub.input/1"
+      ]
+    },
+    "Impl": {
+      "type": "string",
+      "enum": [
+        "node",
+        "rust"
+      ]
+    },
+    "Loop": {
+      "description": "Takt, aus dem die Absicht kommt (STEUERLOGIK-INVENTAR.md §1.2).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "poll",
+            "eval",
+            "zfi",
+            "multigx",
+            "ev_bridge",
+            "device_bridge",
+            "eebus",
+            "mypv"
+          ]
+        },
+        {
+          "description": "Ereignisgetrieben (API, DV-Write, Not-Halt-Eintritt, Start).",
+          "type": "string",
+          "const": "event"
+        }
+      ]
+    }
+  }
+}

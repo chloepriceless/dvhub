@@ -1,0 +1,21 @@
+# In-Repo-Kern-Fixtures (parity/fixtures/core/<name>), erzeugt mit make_fixtures.sh. Spalte 3: Dateien.
+smoke|--at 2026-11-05T03:00:00+01:00 --seed 1 --gens 20 --individuals 40|all
+smoke-longprice|--at 2026-11-05T03:00:00+01:00 --seed 1 --gens 20 --individuals 40 --extend-price 12|noP1
+smoke-fitnan|--at 2026-11-05T03:00:00+01:00 --seed 1 --gens 20 --individuals 40 --fit-nan-from 200|noP1
+h1dm-1102-0800|--at 2026-11-02T08:00:00+01:00 --seed 11 --interval 3600 --dm|all
+smoke-gl-d|--at 2026-11-05T10:00:00+01:00 --seed 1 --gens 20 --individuals 40 --limit-w 8000|all
+smoke-ev-socvalue|--at 2026-11-05T10:00:00+01:00 --seed 1 --gens 20 --individuals 40 --ev-soc-value-steps 80:0.25,100:0.1|all
+smoke-ev-socvalue-reached|--at 2026-11-05T10:00:00+01:00 --seed 1 --gens 20 --individuals 40 --ev-initial-soc 60 --ev-soc-value-steps 80:0.25,100:0.1|all
+smoke-midslot-ev|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40|all
+smoke-midslot-gl-ev|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --limit-w 8000 --ev-soc-value-steps 80:0.25,100:0.1|all
+smoke-ev-maxdur|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --ev-deadline none --ev-max-duration-h 3.3|all
+smoke-ev-passed|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --ev-deadline 2026-11-05T10:05:00+01:00 --ev-max-duration-h 2.6|all
+smoke-ev-passed-only|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --ev-deadline 2026-11-05T10:05:00+01:00|all
+smoke-ev-slot0-deadline|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --ev-deadline 2026-11-05T10:12:00+01:00|all
+smoke-ev-dl-before-start|--at 2026-11-05T10:00:00+01:00 --seed 1 --gens 20 --individuals 40 --ev-charge-start 2026-11-05T13:00:00+01:00 --ev-deadline 2026-11-05T12:50:00+01:00|all
+smoke-ev-start-dl-same-slot|--at 2026-11-05T10:00:00+01:00 --seed 1 --gens 20 --individuals 40 --ev-charge-start 2026-11-05T13:05:00+01:00 --ev-deadline 2026-11-05T13:10:00+01:00|all
+smoke-gl-c-shift|--at 2026-11-05T03:00:00+01:00 --seed 4 --gens 20 --individuals 40 --limit-w 4000 --ev-min-soc 95|all
+smoke-midslot-gl-c-shift|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --limit-w 4000 --ev-min-soc 90|all
+smoke-midslot-dm-ev|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --dm|all
+smoke-midslot-gldm-ev|--at 2026-11-05T10:07:30+01:00 --seed 1 --gens 20 --individuals 40 --dm --limit-w 8000|all
+smoke-gldm-c-shift|--at 2026-11-05T03:00:00+01:00 --seed 4 --gens 20 --individuals 40 --limit-w 4000 --ev-min-soc 95 --dm|all

@@ -1,0 +1,12 @@
+{
+  "victron": {
+    "setpointWatchdog": {
+      "holdMs": "abc",
+      "constructor": 3,
+      "x": 1
+    }
+  },
+  "monitoring": {
+    "setpointWatchdog": "alt"
+  }
+}

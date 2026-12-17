@@ -1,0 +1,752 @@
+{
+ "format": "dvhub.status-slices/1",
+ "node": "84694cce",
+ "erzeugt": "2026-12-08",
+ "quelle": "GET /api/status an Node 84694cce (server.js, Fixture-Config: setupCompleted, Telemetrie aus, Geräte 127.0.0.1:18733 ohne Gegenstelle, nur 127.0.0.1, ohne Netz nach außen); Reihenfolge = Node-Antwort; inStatus=false: interne Scheiben ohne eigenen /api/status-Schlüssel",
+ "regel": "Je Scheibe genau EIN Schreiber (owner). systemWarnings: alle Pakete melden über StateHub::warn/clear_warning, ausgeliefert von P15.",
+ "slices": [
+  {
+   "key": "now",
+   "owner": "P15",
+   "inStatus": true,
+   "jsonType": "number",
+   "fields": [],
+   "desc": "Serverzeit der Antwort (berechnet, keine Scheibe im engeren Sinn)",
+   "node": "routes-api.js buildApiStatusResponse / server.js buildCurrentStatusPayload"
+  },
+  {
+   "key": "timeZone",
+   "owner": "P15",
+   "inStatus": true,
+   "jsonType": "string",
+   "fields": [],
+   "desc": "cfg.schedule.timezone",
+   "node": "server.js buildCurrentStatusPayload"
+  },
+  {
+   "key": "dvControlValue",
+   "owner": "P18",
+   "inStatus": true,
+   "jsonType": "number",
+   "fields": [],
+   "desc": "DV-Steuerwert 0/1",
+   "node": "server.js controlValue()"
+  },
+  {
+   "key": "dcExportMode",
+   "owner": "P02",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "enabled",
+    "priceThresholdCtKwh",
+    "pvTotalW",
+    "pvDcW"
+   ],
+   "desc": "DC-Einspeise-Modus",
+   "node": "server.js buildCurrentStatusPayload"
+  },
+  {
+   "key": "dvRegs",
+   "owner": "P18",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "DV-Register",
+   "node": "server.js state.dvRegs / modbus-server.js"
+  },
+  {
+   "key": "ctrl",
+   "owner": "P02",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "forcedOff",
+    "offUntil",
+    "lastSignal",
+    "updatedAt",
+    "_dcExportLastWriteAt",
+    "_dcExportLogged",
+    "_dcExportPriceBlockLogged",
+    "discretionaryWritesPaused",
+    "pausedAt",
+    "pausedBy",
+    "pausedReason",
+    "_stopBlockLogged",
+    "_dvSeqWriteDay",
+    "dvSeqBudget",
+    "p14aBatteryGridW",
+    "p14aWallboxCapW",
+    "_dcSocGuardLogged",
+    "p14aBatteryWantW",
+    "_p14aHoldLogged",
+    "_writeUnsafeAlarm",
+    "eosGridHold",
+    "batteryActuators",
+    "_zfi",
+    "_fic",
+    "dvControl"
+   ],
+   "desc": "Steuerzustand (forcedOff, Not-Halt-Felder, dvControl)",
+   "node": "server.js state.ctrl"
+  },
+  {
+   "key": "keepalive",
+   "owner": "P18",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "modbusLastQuery",
+    "appPulse"
+   ],
+   "desc": "DV-Keepalive (modbusLastQuery, appPulse)",
+   "node": "server.js state.keepalive"
+  },
+  {
+   "key": "meter",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "ok",
+    "updatedAt",
+    "raw",
+    "grid_l1_w",
+    "grid_l2_w",
+    "grid_l3_w",
+    "grid_total_w",
+    "error",
+    "l1Dir",
+    "l2Dir",
+    "l3Dir",
+    "totalDir",
+    "semantics"
+   ],
+   "desc": "Zähler",
+   "node": "runtime-state.js METER_FIELDS"
+  },
+  {
+   "key": "victron",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "updatedAt",
+    "soc",
+    "batteryPowerW",
+    "pvPowerW",
+    "acPvL1W",
+    "acPvL2W",
+    "acPvL3W",
+    "acPv2L1W",
+    "acPv2L2W",
+    "acPv2L3W",
+    "pvAcW",
+    "pvTotalW",
+    "gridSetpointW",
+    "minSocPct",
+    "maxDischargeW",
+    "feedExcessDcPv",
+    "dontFeedExcessAcPv",
+    "gridImportW",
+    "gridExportW",
+    "selfConsumptionW",
+    "batteryChargeW",
+    "batteryDischargeW",
+    "solarDirectUseW",
+    "solarToBatteryW",
+    "solarToGridW",
+    "gridDirectUseW",
+    "gridToBatteryW",
+    "batteryDirectUseW",
+    "batteryToGridW",
+    "secondBatteryChargeW",
+    "secondBatteryDischargeW",
+    "secondSolarToBatteryW",
+    "secondGridToBatteryW",
+    "secondBatteryToGridW",
+    "secondBatteryDirectUseW",
+    "secondBatterySocPct",
+    "batteryToSecondBatteryW",
+    "secondBatteryToBatteryW",
+    "errors",
+    "freeze"
+   ],
+   "desc": "Wechselrichter/Akku/PV (Victron und Herstellerprofile)",
+   "node": "runtime-state.js VICTRON_FIELDS"
+  },
+  {
+   "key": "scan",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "running",
+    "updatedAt",
+    "params",
+    "rows",
+    "error"
+   ],
+   "desc": "Zähler-Scan",
+   "node": "server.js state.scan"
+  },
+  {
+   "key": "schedule",
+   "owner": "P02",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "config",
+    "rules",
+    "active",
+    "lastWrite",
+    "manualOverride",
+    "lastEvalAt",
+    "smallMarketAutomation"
+   ],
+   "desc": "Zeitplan, aktive Regeln, letzter Write",
+   "node": "runtime-state.js SCHEDULE_FIELDS"
+  },
+  {
+   "key": "costs",
+   "owner": "P12",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "day",
+    "importWh",
+    "exportWh",
+    "importKwh",
+    "exportKwh",
+    "costEur",
+    "revenueEur",
+    "netEur",
+    "priceNowCtKwh",
+    "userImportPriceNowCtKwh"
+   ],
+   "desc": "Tageskosten aus Live-Werten und Preisen",
+   "node": "server.js ctx.costSummary()"
+  },
+  {
+   "key": "userEnergyPricing",
+   "owner": "P14",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "configured",
+    "mode",
+    "usesParagraph14aModule3",
+    "dynamicComponents",
+    "fixedGrossImportCtKwh",
+    "module3Windows",
+    "costs",
+    "current",
+    "slots"
+   ],
+   "desc": "Nutzerpreise (validFrom, §14a Modul 3)",
+   "node": "server.js ctx.userEnergyPricingSummary()"
+  },
+  {
+   "key": "epex",
+   "owner": "P14",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "ok",
+    "date",
+    "nextDate",
+    "updatedAt",
+    "data",
+    "error",
+    "summary"
+   ],
+   "desc": "Day-Ahead-Preise + jetzt/nächste",
+   "node": "epex-fetch.js state.epex"
+  },
+  {
+   "key": "eebus",
+   "owner": "P18",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "enabled"
+   ],
+   "desc": "EEBUS-Zusammenfassung",
+   "node": "services/eebus/index.js summary()"
+  },
+  {
+   "key": "p14a",
+   "owner": "P04",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "active",
+    "suspended",
+    "limitW",
+    "source",
+    "belowPmin",
+    "pminW",
+    "n",
+    "gzf",
+    "formula",
+    "allocation",
+    "demandFirst",
+    "budgetW",
+    "shares",
+    "reserved",
+    "wallboxHoldW",
+    "wallboxHoldReason",
+    "consumerHoldW",
+    "batteryAssist",
+    "issues",
+    "devices",
+    "relay"
+   ],
+   "desc": "§14a-Dienst",
+   "node": "services/paragraph14a/index.js summary()"
+  },
+  {
+   "key": "peakShaving",
+   "owner": "P04",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Peak Shaving RLM",
+   "node": "services/peak-shaving/index.js summary()"
+  },
+  {
+   "key": "gridConnection",
+   "owner": "P04",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Netzanschluss-Wächter",
+   "node": "services/grid-connection/index.js summary()"
+  },
+  {
+   "key": "energyBalance",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "battery"
+   ],
+   "desc": "Energiebilanz Akku",
+   "node": "services/energy-balance-battery.js"
+  },
+  {
+   "key": "gridShare",
+   "owner": "P04",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "gridWh",
+    "gridKwh",
+    "sharePct",
+    "storedKwh",
+    "locked",
+    "applies",
+    "gridChargeEnabled",
+    "thresholdKwh",
+    "releaseKwh",
+    "toHomeW",
+    "toGridW",
+    "capacityMissing",
+    "floorResetAt",
+    "uncertain",
+    "countVersion",
+    "countVersionSince",
+    "today",
+    "totals",
+    "since",
+    "updatedAt",
+    "lockChangedAt"
+   ],
+   "desc": "Netzstrom im Akku",
+   "node": "services/optimizer/grid-share.js summary()"
+  },
+  {
+   "key": "clock",
+   "owner": "P16",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Uhrprüfung",
+   "node": "services/clock-check.js"
+  },
+  {
+   "key": "licenseBinding",
+   "owner": "P16",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Lizenz-Bindungshinweis",
+   "node": "services/license/index.js getBindingNotice()"
+  },
+  {
+   "key": "heater",
+   "owner": "P08",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "reservation",
+    "energyToday"
+   ],
+   "desc": "Heizstab: Reservierung, Energie heute",
+   "node": "services/devices/heater-load-reservation.js"
+  },
+  {
+   "key": "telemetry",
+   "owner": "P11",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "enabled",
+    "dbPath",
+    "ok",
+    "lastWriteAt",
+    "lastRollupAt",
+    "lastCleanupAt",
+    "lastError",
+    "historyImport"
+   ],
+   "desc": "Datenbank/Telemetrie + historyImport (P12 liefert historyImport zu)",
+   "node": "runtime-state.js TELEMETRY_FIELDS"
+  },
+  {
+   "key": "forecast",
+   "owner": "P13",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "totalMB",
+    "pythonAvailable",
+    "pvModel",
+    "pvLastFetchAt",
+    "loadLastFetchAt",
+    "weatherLastFetchAt",
+    "weatherError"
+   ],
+   "desc": "Prognose-Zustand",
+   "node": "server.js state.forecast"
+  },
+  {
+   "key": "runtime",
+   "owner": "P15",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "ready",
+    "busy",
+    "queueDepth",
+    "snapshotAgeMs",
+    "heartbeatAgeMs",
+    "mode",
+    "lastError"
+   ],
+   "desc": "Laufzeit-Meta (ready, mode …)",
+   "node": "runtime-state.js RUNTIME_FIELDS"
+  },
+  {
+   "key": "setup",
+   "owner": "P15",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "path",
+    "exists",
+    "valid",
+    "parseError",
+    "needsSetup",
+    "broken",
+    "brokenCopy",
+    "warnings"
+   ],
+   "desc": "Konfig-Meta (configMetaPayload)",
+   "node": "routes-api.js configMetaPayload()"
+  },
+  {
+   "key": "supportTunnel",
+   "owner": "P16",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "open",
+    "expiresAt",
+    "ttlRemainingSec",
+    "expiringSoon",
+    "recentChanges"
+   ],
+   "desc": "Fern-Support (liteStatus)",
+   "node": "services/support-tunnel.js liteStatus()"
+  },
+  {
+   "key": "emergencyStop",
+   "owner": "P02",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "active",
+    "pausedAt",
+    "reason",
+    "suspended"
+   ],
+   "desc": "Not-Halt (aktiv, Grund, ausgesetzt)",
+   "node": "routes-api.js buildApiStatusResponse"
+  },
+  {
+   "key": "multiGx",
+   "owner": "P04",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "enabled",
+    "online",
+    "socPct",
+    "batteryPowerW",
+    "acInW",
+    "minSocPct",
+    "setpointW",
+    "desiredBatteryW",
+    "sharePct",
+    "totalBatteryW",
+    "reason",
+    "errors",
+    "updatedAt"
+   ],
+   "desc": "Zweite Victron-GX",
+   "node": "services/multi-gx/index.js"
+  },
+  {
+   "key": "sungrowSecond",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Zweiter Sungrow-WR (Slave-Zusammenfassung)",
+   "node": "services/inverter/sungrow-second.js"
+  },
+  {
+   "key": "sungrowEms",
+   "owner": "P07",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Sungrow-EMS Master",
+   "node": "services/inverter/sungrow.js state.ctrl.sungrowEms"
+  },
+  {
+   "key": "sungrowEmsSlave",
+   "owner": "P07",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Sungrow-EMS Slave",
+   "node": "services/inverter/sungrow.js state.ctrl.sungrowEmsSlave"
+  },
+  {
+   "key": "batteryActuators",
+   "owner": "P06",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Akku-Aktuatoren der 11 Hersteller",
+   "node": "services/inverter/battery-actuator-host.js"
+  },
+  {
+   "key": "dvSeqBudget",
+   "owner": "P07",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "day",
+    "count",
+    "left",
+    "max"
+   ],
+   "desc": "M14b Tagesbudget dvControl-Sequenz",
+   "node": "services/inverter/sungrow.js state.ctrl.dvSeqBudget"
+  },
+  {
+   "key": "victronAlarms",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "configured",
+    "active",
+    "updatedAt",
+    "ageMs",
+    "stale",
+    "severity"
+   ],
+   "desc": "Victron-Gerätealarme",
+   "node": "services/victron-alarms.js"
+  },
+  {
+   "key": "telemetryFreeze",
+   "owner": "P03",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Einfrier-Wächter",
+   "node": "services/telemetry-freeze-watchdog.js"
+  },
+  {
+   "key": "gridVoltage",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "object",
+   "fields": [
+    "ok",
+    "reason"
+   ],
+   "desc": "Netzspannung L1–L3 + Frequenz",
+   "node": "services/grid-voltage.js"
+  },
+  {
+   "key": "systemWarnings",
+   "owner": "P15",
+   "inStatus": true,
+   "jsonType": "array",
+   "fields": [],
+   "desc": "Systemhinweise (Sammelscheibe: alle Pakete melden über StateHub::warn, P15 liefert aus)",
+   "node": "server.js state.systemWarnings"
+  },
+  {
+   "key": "identityProbe",
+   "owner": "P05",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Kennungsprobe des Herstellerprofils",
+   "node": "services/inverter/identity-probe.js"
+  },
+  {
+   "key": "telemetrySourceMismatch",
+   "owner": "P03",
+   "inStatus": true,
+   "jsonType": "null",
+   "fields": [],
+   "desc": "Kreuzprüfung MQTT/Modbus",
+   "node": "services/mqtt-crosscheck.js"
+  },
+  {
+   "key": "isDay",
+   "owner": "P13",
+   "inStatus": true,
+   "jsonType": "boolean",
+   "fields": [],
+   "desc": "Tag/Nacht (Sonnenzeiten)",
+   "node": "sun-times-*.js ctx.getIsDay"
+  },
+  {
+   "key": "optimizer",
+   "owner": "P09",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Optimierer: Lauf, Plan, Freigabe, Reserve (Node state.optimizer, /api/optimizer/status, eosRun im Runtime-Snapshot)",
+   "node": "services/optimizer/index.js"
+  },
+  {
+   "key": "ev",
+   "owner": "P10",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "E-Auto-Planung (/api/ev)",
+   "node": "services/optimizer/ev-*.js"
+  },
+  {
+   "key": "wallbox",
+   "owner": "P08",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Wallboxen und Ladezustand",
+   "node": "services/wallbox/*"
+  },
+  {
+   "key": "devices",
+   "owner": "P08",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Geräte (/api/devices)",
+   "node": "services/devices/*"
+  },
+  {
+   "key": "prices",
+   "owner": "P14",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Preisreihe inkl. Prognose-Schwanz (eosPriceTail im Runtime-Snapshot)",
+   "node": "services/optimizer/price-outlook.js"
+  },
+  {
+   "key": "storage",
+   "owner": "P11",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Speicherplatz/Profil (storage im Runtime-Snapshot, /api/storage/status)",
+   "node": "services/storage-guard.js"
+  },
+  {
+   "key": "license",
+   "owner": "P16",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Lizenzstatus (/api/license)",
+   "node": "services/license/index.js"
+  },
+  {
+   "key": "mobile",
+   "owner": "P17",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Handy-App-Kopplung (/api/mobile-link/status)",
+   "node": "services/mobile-link/*"
+  },
+  {
+   "key": "curtailment",
+   "owner": "P06",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Abregelung (/api/curtailment/*)",
+   "node": "services/curtailment/*"
+  },
+  {
+   "key": "integrationsHealth",
+   "owner": "P15",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Integrations-Gesundheit (/api/integrations/health)",
+   "node": "services/integrations-health-tracker.js"
+  },
+  {
+   "key": "vpn",
+   "owner": "P16",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "VPN (vpn im Runtime-Snapshot)",
+   "node": "vpn-manager.js"
+  },
+  {
+   "key": "historyImport",
+   "owner": "P12",
+   "inStatus": false,
+   "jsonType": "object",
+   "fields": [],
+   "desc": "Historie-Import (historyImport im Runtime-Snapshot, telemetry.historyImport im Status)",
+   "node": "history-import.js"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+  "manufacturer": "bridge-mqtt",
+  "victron": {
+    "host": "",
+    "mqtt": {
+      "broker": "",
+      "portalId": null,
+      "topicPrefix": "N/x",
+      "keepaliveSec": 30
+    }
+  }
+}

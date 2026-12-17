@@ -1,0 +1,7 @@
+{
+  "manufacturer": "bridge-mqtt",
+  "pvCoupling": "dc",
+  "victron": {
+    "acPvSource2": "genset"
+  }
+}

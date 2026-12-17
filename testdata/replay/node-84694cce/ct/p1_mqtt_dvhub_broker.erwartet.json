@@ -1,0 +1,307 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_mqtt_dvhub_broker",
+ "wire": [
+  "CONNECT mqtt://192.0.2.12:1883",
+  "SUB 19 q0",
+  "EV mqtt_connected info",
+  "PUB dvhub/control/grid_setpoint_w/set \"-500\" q0",
+  "PUB dvhub/control/max_discharge_w/set \"-1\" q0",
+  "PUB dvhub/control/charge_current_a/set \"30\" q0",
+  "PUB dvhub/control/min_soc_pct/set \"20\" q0"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996006000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-maxDischargeW",
+   "op_id": "eval-2-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": -1,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996006000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-chargeCurrentA",
+   "op_id": "eval-3-inverter-chargeCurrentA-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "chargeCurrentA",
+   "value": {
+    "eng": 30,
+    "unit": "A"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996006000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-minSocPct",
+   "op_id": "eval-4-inverter-minSocPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "minSocPct",
+   "value": {
+    "eng": 20,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "own"
+   }
+  },
+  {
+   "step": "-500",
+   "value": {
+    "ok": true,
+    "raw": -500,
+    "words": [
+     -500
+    ],
+    "scaled": -500,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Prüfung nach 4 s",
+   "value": null
+  },
+  {
+   "step": "Nachfassen nach 2 s",
+   "value": null
+  },
+  {
+   "step": "maxDischargeW -1",
+   "value": {
+    "ok": true,
+    "raw": -1,
+    "words": [
+     -1
+    ],
+    "scaled": -1,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "chargeCurrentA 30",
+   "value": {
+    "ok": true,
+    "raw": 30,
+    "words": [
+     30
+    ],
+    "scaled": 30,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "minSocPct 20",
+   "value": {
+    "ok": true,
+    "raw": 20,
+    "words": [
+     20
+    ],
+    "scaled": 20,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "feedExcessDcPv 0 (§ 51)",
+   "value": {
+    "ok": false,
+    "error": "write target not enabled in config"
+   }
+  },
+  {
+   "step": "Abholpuffer (Loxone)",
+   "value": {
+    "http": 200,
+    "loxone": [
+     "dvhub_control_grid_setpoint_w=-500",
+     "dvhub_control_charge_current_a=30",
+     "dvhub_control_min_soc_pct=20",
+     "dvhub_control_max_discharge_w=-1",
+     "dvhub_control_source=rule",
+     "dvhub_control_rule=abend",
+     "dvhub_control_updated_at=2026-11-18T10:00:06.000Z",
+     "dvhub_control_paused=false",
+     "dvhub_control_grid_limit_active=false",
+     "dvhub_control_grid_limit_source=none",
+     "dvhub_control_grid_limit_consumption_w=null",
+     "dvhub_control_grid_limit_production_w=null",
+     "dvhub_control_grid_limit_production_blocked=false",
+     "gridSetpointW=undefined"
+    ]
+   }
+  },
+  {
+   "step": "-1000 im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

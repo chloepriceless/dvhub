@@ -1,0 +1,13 @@
+{
+  "manufacturer": "victron",
+  "dvControl": {
+    "enabled": true,
+    "feedExcessDcPv": {
+      "address": 9999,
+      "fc": 16
+    },
+    "dontFeedExcessAcPv": {
+      "address": 9998
+    }
+  }
+}

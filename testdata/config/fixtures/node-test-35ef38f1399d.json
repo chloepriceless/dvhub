@@ -1,0 +1,6 @@
+{
+  "manufacturer": "victron",
+  "victron": {
+    "host": "venus-gx.local"
+  }
+}

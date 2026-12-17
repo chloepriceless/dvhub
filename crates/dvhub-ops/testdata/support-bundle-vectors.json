@@ -1,0 +1,3606 @@
+{
+  "node": "84694cce",
+  "bundleCases": [
+    {
+      "name": "voll",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fenster_1h",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "sinceMs": 3600000
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 10,
+            "audit": 2
+          },
+          "window": {
+            "sinceMs": 3600000
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fenster_3h_cap2",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "sinceMs": 10800000,
+        "maxLogEntries": 2,
+        "maxAuditEntries": 2
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 2,
+            "audit": 2
+          },
+          "window": {
+            "sinceMs": 10800000
+          },
+          "caps": {
+            "maxLogEntries": 2,
+            "maxAuditEntries": 2
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cap_bruch",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "maxLogEntries": 2.5,
+        "maxAuditEntries": 0.5
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 2,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 2.5,
+            "maxAuditEntries": 0.5
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cap_negativ_text",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "maxLogEntries": -3,
+        "maxAuditEntries": "2"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 11,
+            "audit": 2
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": -3,
+            "maxAuditEntries": "2"
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cap_null",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "maxLogEntries": null,
+        "sinceMs": 0
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": null,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "since_text",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "sinceMs": "3600000"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": "3600000"
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "since_negativ",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z",
+        "sinceMs": -5
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": -5
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "now_zahl",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": 1796726400000,
+        "sinceMs": 3600000
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": 1796726400000,
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": 3600000
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "now_kaputt",
+      "sources": {
+        "version": {
+          "version": "1.1.0-dev",
+          "versionLabel": "v1.1.0-dev (abc1234)",
+          "revision": "abc1234"
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "93.184.216.34"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "logRing": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "203.0.113.7"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "kunde@example.com",
+            "note": "password=example-pw-123"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.example.signature"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://u:example-pw@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit 1.2.3.4",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "example-secret-value"
+          }
+        ],
+        "auditEntries": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "example-audit-token"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "198.51.100.20"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an info@example.net"
+          }
+        ],
+        "config": {
+          "apiToken": "example-tok-0123456789",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "example-user",
+              "password": "example-pw"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://example-user:example-pw@broker.example.com:1883",
+            "password": "example-pw"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "example-db-pw"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "123456:example-bot-token",
+                "chatId": "4711"
+              },
+              "ntfy": {
+                "token": "tk_example_ntfy",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "kunde@example.com",
+            "password": "example-luox-pw"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "example-smb",
+              "password": "example-smb-pw",
+              "host": "93.184.216.34"
+            }
+          },
+          "location": {
+            "note": "Server 8.8.8.8 und 10.0.0.5, Kontakt admin@example.org"
+          },
+          "hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "weird": {
+            "apiKey": "example-api-key-xyz",
+            "client-secret": "example-s",
+            "nested": [
+              {
+                "token": "x"
+              },
+              "Bearer abcdefghijklmnop"
+            ]
+          }
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect 203.0.113.9 failed"
+        }
+      },
+      "options": {
+        "nowIso": "gestern",
+        "sinceMs": 3600000
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "gestern",
+          "dvhubVersion": {
+            "version": "1.1.0-dev",
+            "versionLabel": "v1.1.0-dev (abc1234)",
+            "revision": "abc1234"
+          },
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 14,
+            "audit": 3
+          },
+          "window": {
+            "sinceMs": 3600000
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {
+          "node": "v22.0.0",
+          "platform": "linux",
+          "arch": "arm64",
+          "uptimeSec": 123,
+          "serviceActive": "active",
+          "transport": "modbus",
+          "host": "***.***.***.***"
+        },
+        "migrations": {
+          "configSchemaVersion": 7,
+          "applied": [
+            "a@b.de"
+          ]
+        },
+        "health": {
+          "configValid": true,
+          "needsSetup": false,
+          "telemetryEnabled": true,
+          "telemetryOk": false,
+          "err": "connect ***.***.***.*** failed"
+        },
+        "config": {
+          "apiToken": "***",
+          "configSchemaVersion": 7,
+          "victron": {
+            "host": "192.168.1.19",
+            "transport": "mqtt",
+            "mqtt": {
+              "username": "***",
+              "password": "***"
+            }
+          },
+          "mqtt": {
+            "broker": "mqtt://***:***@***:1883",
+            "password": "***"
+          },
+          "telemetry": {
+            "enabled": true,
+            "database": {
+              "host": "127.0.0.1",
+              "password": "***"
+            }
+          },
+          "notifications": {
+            "providers": {
+              "telegram": {
+                "botToken": "***",
+                "chatId": "***"
+              },
+              "ntfy": {
+                "token": "***",
+                "url": "https://ntfy.example.com/topic"
+              }
+            }
+          },
+          "luox": {
+            "email": "***",
+            "password": "***"
+          },
+          "dbBackup": {
+            "smb": {
+              "username": "***",
+              "password": "***",
+              "host": "***.***.***.***"
+            }
+          },
+          "location": {
+            "note": "Server ***.***.***.*** und 10.0.0.5, Kontakt ***@***"
+          },
+          "hex": "***",
+          "weird": {
+            "apiKey": "***",
+            "client-secret": "***",
+            "nested": [
+              {
+                "token": "***"
+              },
+              "Bearer ***"
+            ]
+          }
+        },
+        "logs": [
+          {
+            "ts": "2026-12-08T05:40:00.000Z",
+            "event": "old_event",
+            "level": "info",
+            "ip": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T08:40:00.000Z",
+            "event": "login",
+            "level": "info",
+            "user": "***@***",
+            "note": "password=***"
+          },
+          {
+            "ts": 1796724600000,
+            "event": "numeric_ts",
+            "level": "warn",
+            "auth": "Bearer ***"
+          },
+          {
+            "at": "2026-12-08T10:30:00.000Z",
+            "event": "at_field",
+            "level": "info"
+          },
+          {
+            "timestamp": "kein datum",
+            "event": "bad_date",
+            "level": "info"
+          },
+          {
+            "event": "undated",
+            "level": "info",
+            "url": "http://***:***@192.168.1.2/x"
+          },
+          {
+            "ts": null,
+            "at": "2026-12-08T03:40:00.000Z",
+            "event": "null_ts_old_at",
+            "level": "info"
+          },
+          0,
+          "",
+          false,
+          null,
+          "nur text mit ***.***.***.***",
+          42,
+          {
+            "ts": 1796726399000,
+            "event": "newest",
+            "level": "error",
+            "secretKey": "***"
+          }
+        ],
+        "audit": [
+          {
+            "ts": "2026-12-08T07:40:00.000Z",
+            "event": "control_write",
+            "target": "gridSetpointW",
+            "value": 1200,
+            "meta": {
+              "token": "***"
+            }
+          },
+          {
+            "ts": "2026-12-08T10:20:00.000Z",
+            "event": "config_saved",
+            "source": "***.***.***.***"
+          },
+          {
+            "ts": "2026-12-08T10:39:00Z",
+            "event": "manual",
+            "valueText": "Mail an ***@***"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leer",
+      "sources": {},
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": null,
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 0,
+            "audit": 0
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {},
+        "migrations": {},
+        "health": {},
+        "config": null,
+        "logs": [],
+        "audit": []
+      }
+    },
+    {
+      "name": "nulls",
+      "sources": {
+        "version": null,
+        "system": null,
+        "migrations": null,
+        "logRing": null,
+        "auditEntries": "x",
+        "config": null,
+        "health": null
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": null,
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 0,
+            "audit": 0
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {},
+        "migrations": {},
+        "health": {},
+        "config": null,
+        "logs": [],
+        "audit": []
+      }
+    },
+    {
+      "name": "config_leer_obj",
+      "sources": {
+        "config": {},
+        "logRing": [],
+        "version": "v1.0.12"
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": "v1.0.12",
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 0,
+            "audit": 0
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": {},
+        "migrations": {},
+        "health": {},
+        "config": {},
+        "logs": [],
+        "audit": []
+      }
+    },
+    {
+      "name": "config_falsch",
+      "sources": {
+        "config": "",
+        "system": "host 8.8.4.4",
+        "health": [
+          1,
+          "a@b.cd"
+        ]
+      },
+      "options": {
+        "nowIso": "2026-12-08T10:40:00.000Z"
+      },
+      "out": {
+        "meta": {
+          "bundleVersion": 1,
+          "generatedAt": "2026-12-08T10:40:00.000Z",
+          "dvhubVersion": null,
+          "redaction": "allowlist-sources + redactConfig + scrubDeep",
+          "counts": {
+            "logs": 0,
+            "audit": 0
+          },
+          "window": {
+            "sinceMs": null
+          },
+          "caps": {
+            "maxLogEntries": 1000,
+            "maxAuditEntries": 1000
+          }
+        },
+        "system": "host ***.***.***.***",
+        "migrations": {},
+        "health": [
+          1,
+          "***@***"
+        ],
+        "config": null,
+        "logs": [],
+        "audit": []
+      }
+    }
+  ],
+  "fileCases": [
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": {
+        "version": "1.1.0-dev",
+        "versionLabel": "v1.1.0-dev (abc1234)",
+        "revision": "abc1234"
+      },
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v1.1.0-dev.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": {
+        "versionLabel": "V1.0.12 (abc)"
+      },
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v1.0.12abc.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": {
+        "version": "",
+        "versionLabel": ""
+      },
+      "out": "dvhub-support_2026-12-08_10-40-00-000.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "v1.0.9",
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v1.0.9.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "V2",
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v2.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "",
+      "out": "dvhub-support_2026-12-08_10-40-00-000.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": null,
+      "out": "dvhub-support_2026-12-08_10-40-00-000.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": 1.5,
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v1.5.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": 0,
+      "out": "dvhub-support_2026-12-08_10-40-00-000.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": [
+        "1.2"
+      ],
+      "out": "dvhub-support_2026-12-08_10-40-00-000.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "kunde@example.com",
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v.json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "1.0 build 93.184.216.34",
+      "out": "dvhub-support_2026-12-08_10-40-00-000_v1.0build....json"
+    },
+    {
+      "nowIso": "2026-12-08T10:40:00.000Z",
+      "version": "vv1/../x y",
+      "out": "dvhub-support_2026-12-08_10-40-00-000_vv1..xy.json"
+    },
+    {
+      "nowIso": "2026-01-02T03:04:05.678Z",
+      "version": "v1",
+      "out": "dvhub-support_2026-01-02_03-04-05-678_v1.json"
+    },
+    {
+      "nowIso": "kaputt:T.Z.Z",
+      "version": "x",
+      "out": "dvhub-support_kaputt-_--Z_vx.json"
+    },
+    {
+      "nowIso": 1796724000000,
+      "version": "x",
+      "out": "dvhub-support_1796724000000_vx.json"
+    }
+  ]
+}

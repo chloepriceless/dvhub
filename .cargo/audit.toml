@@ -1,0 +1,3 @@
+# cargo audit: dieselben bewussten Ausnahmen wie deny.toml [advisories].ignore (Grund und Ablöseplan dort).
+[advisories]
+ignore = ["RUSTSEC-2026-0543", "RUSTSEC-2026-0555"]

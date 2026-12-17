@@ -1,0 +1,5 @@
+{"ts":"2026-12-01T09:01:02.000Z","event":"lock_on","gridKwh":0.103,"sharePct":0.3,"thresholdKwh":0.1}
+{"ts":"2026-12-02T09:00:00.000Z","event":"day","date":"2026-12-01","gridToBatteryKwh":3,"batteryToHomeFromGridKwh":1.5,"batteryToGridFromGridKwh":0,"lossFromGridKwh":0,"maxGridKwh":3,"endGridKwh":1.5,"endSharePct":3.5,"lockedMinutes":59,"uncertainMinutes":0,"uncertainGridToBatteryKwh":0,"filteredGridToBatteryKwh":0,"lockApplies":true,"countVersion":2}
+{"ts":"2026-12-02T09:11:40.000Z","event":"reset","gridKwh":1.867,"reason":"=Zählertausch; \"neu\"","actor":"192.168.1.5"}
+{"ts":"2026-12-02T09:11:40.000Z","event":"lock_off","gridKwh":0,"sharePct":0,"thresholdKwh":0.1}
+{"ts":"2026-12-02T09:12:42.000Z","event":"lock_on","gridKwh":0.1,"sharePct":0.2,"thresholdKwh":0.1}

@@ -1,0 +1,31 @@
+{
+  "schedule": {
+    "smallMarketAutomation": {
+      "enabled": "ja",
+      "searchWindowStart": 14,
+      "searchWindowEnd": null,
+      "targetSlotCount": "4",
+      "maxDischargeW": "abc",
+      "minSocPct": "",
+      "aggressivePremiumPct": null,
+      "batteryCapacityKwh": "-3",
+      "inverterEfficiencyPct": "150",
+      "location": {
+        "label": 5,
+        "latitude": "52.5",
+        "longitude": "x"
+      },
+      "stages": [
+        {
+          "dischargeW": "-1000",
+          "dischargeSlots": "",
+          "cooldownW": "x",
+          "cooldownSlots": 2,
+          "other": 1
+        },
+        "kaputt"
+      ],
+      "unknown": true
+    }
+  }
+}

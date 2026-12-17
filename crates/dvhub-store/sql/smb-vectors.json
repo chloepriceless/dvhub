@@ -1,0 +1,95 @@
+{
+ "ls": [
+  {
+   "in": "",
+   "out": []
+  },
+  {
+   "in": "  dvhub-full-2026-01-01-0330.dump  A 123\n  dvhub-energy15m-2026-01-02-0330.dump N 5\n dvhub-full-2026-01-01-0330.dump",
+   "out": [
+    "dvhub-full-2026-01-01-0330.dump",
+    "dvhub-energy15m-2026-01-02-0330.dump"
+   ]
+  },
+  {
+   "in": "xdvhub-full-2026-01-01-0330.dumpx dvhub-full-26-01-01-0330.dump dvhub-other-2026-01-01-0330.dump dvhub-full-2026-01-01-03301.dump",
+   "out": [
+    "dvhub-full-2026-01-01-0330.dump"
+   ]
+  },
+  {
+   "in": "dvhub-dvhub-full-2026-12-31-2359.dump",
+   "out": [
+    "dvhub-full-2026-12-31-2359.dump"
+   ]
+  },
+  {
+   "in": "NT_STATUS_NO_SUCH_FILE listing \\dvhub-*.dump",
+   "out": []
+  }
+ ],
+ "args": [
+  {
+   "host": "nas.local",
+   "share": "backup",
+   "out": [
+    "//nas.local/backup",
+    "-A",
+    "/t/a",
+    "-c",
+    "ls"
+   ]
+  },
+  {
+   "host": "1.2.3.4;rm -rf",
+   "share": "Share $ 1/../x",
+   "out": [
+    "//1.2.3.4rm-rf/Share $ 1..x",
+    "-A",
+    "/t/a",
+    "-c",
+    "ls"
+   ]
+  },
+  {
+   "host": "ä-b_c",
+   "share": "a\"b",
+   "out": [
+    "//-b_c/ab",
+    "-A",
+    "/t/a",
+    "-c",
+    "ls"
+   ]
+  }
+ ],
+ "cmd": [
+  {
+   "sub": "",
+   "actions": [
+    "ls x"
+   ],
+   "out": "ls x"
+  },
+  {
+   "sub": "/a/b/",
+   "actions": [
+    "put \"a\" \"b\"",
+    "del \"c\""
+   ],
+   "out": "cd \"a/b/\"; put \"a\" \"b\"; del \"c\""
+  },
+  {
+   "sub": "  x\";y\\z ",
+   "actions": [],
+   "out": "cd \"xyz\""
+  },
+  {
+   "sub": "",
+   "actions": [
+    "ls"
+   ],
+   "out": "ls"
+  }
+ ]
+}

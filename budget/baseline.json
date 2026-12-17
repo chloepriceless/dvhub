@@ -1,0 +1,50 @@
+{
+ "sizes": {
+  "armv7-unknown-linux-musleabihf": {
+   "dvhub": 26799424,
+   "dvhub_sim": 586716
+  },
+  "aarch64-unknown-linux-musl": {
+   "dvhub": 26184504,
+   "dvhub_sim": 562864
+  },
+  "x86_64-unknown-linux-musl": {
+   "dvhub": 30343504,
+   "dvhub_sim": 591192
+  }
+ },
+ "prod": {
+  "event": "end",
+  "seconds": 46.0,
+  "cycles": 20,
+  "cycle_us_p50": 37735,
+  "cycle_us_p95": 38898,
+  "cycle_us_p99": 41327,
+  "cycle_us_max": 41327,
+  "rss_kb": 9680,
+  "hwm_kb": 9680,
+  "max_rss_kb_seen": 9680,
+  "cpu_ms_total": 40,
+  "cpu_pct_avg": 0.09,
+  "blocked_writes": 0,
+  "errors_total": 0,
+  "meter_ok": true
+ },
+ "stress": {
+  "event": "end",
+  "seconds": 22.0,
+  "cycles": 9041,
+  "cycle_us_p50": 778,
+  "cycle_us_p95": 1054,
+  "cycle_us_p99": 1150,
+  "cycle_us_max": 3461,
+  "rss_kb": 7656,
+  "hwm_kb": 7656,
+  "max_rss_kb_seen": 7656,
+  "cpu_ms_total": 5350,
+  "cpu_pct_avg": 24.02,
+  "blocked_writes": 0,
+  "errors_total": 0,
+  "meter_ok": true
+ }
+}

@@ -1,0 +1,6 @@
+{
+  "manufacturer": "victron",
+  "dvControl": {
+    "enabled": false
+  }
+}

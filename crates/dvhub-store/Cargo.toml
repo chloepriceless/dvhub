@@ -1,0 +1,42 @@
+[package]
+name = "dvhub-store"
+description = "DVhub 1.1 – P11 DATEN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+dvhub-sql.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "process", "fs"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+tokio-postgres.workspace = true
+deadpool-postgres.workspace = true
+postgres-types.workspace = true
+parquet.workspace = true
+flate2.workspace = true
+brotli.workspace = true
+rustix.workspace = true
+http-body.workspace = true
+bytes.workspace = true
+dvhub-config.workspace = true
+hex.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+dvhub-vectors.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

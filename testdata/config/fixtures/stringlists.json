@@ -1,0 +1,24 @@
+{
+  "allowedHosts": "a.local, b.local;c\td\n e",
+  "corsAllowedOrigins": [
+    " x ",
+    "",
+    null,
+    5,
+    {},
+    [
+      1,
+      2
+    ],
+    true
+  ],
+  "security": {
+    "lanCidrs": null,
+    "trustedClientIps": "",
+    "lanSafeGroups": ";;status,,history;"
+  },
+  "modbusAllowedClients": 42,
+  "trustedProxyIps": [
+    "10.0.0.1"
+  ]
+}

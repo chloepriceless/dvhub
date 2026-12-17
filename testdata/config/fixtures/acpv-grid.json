@@ -1,0 +1,6 @@
+{
+  "victron": {
+    "host": "1.1.1.1",
+    "acPvSource": "grid"
+  }
+}

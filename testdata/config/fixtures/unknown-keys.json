@@ -1,0 +1,35 @@
+{
+  "zzz": {
+    "b": 1,
+    "a": [
+      1,
+      {
+        "x": null
+      }
+    ],
+    "10": "zehn",
+    "2": "zwei",
+    "-1": "minus",
+    "01": "null-eins"
+  },
+  "victron": {
+    "host": "gx.local",
+    "futureKey": {
+      "deep": true
+    }
+  },
+  "schedule": {
+    "future": "x"
+  },
+  "text": "Grüße 😀 \u0001\u001f \"zitat\" \\ /   ",
+  "arr": [
+    [],
+    {},
+    null,
+    true,
+    1.5
+  ],
+  "manufacturerFuture": {
+    "x": 1
+  }
+}

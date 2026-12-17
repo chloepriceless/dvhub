@@ -1,0 +1,152 @@
+{
+ "cfg": {
+  "optimizer": {
+   "allowGridCharge": true,
+   "gridChargeWithoutMispel": true
+  },
+  "schedule": {
+   "timezone": "Europe/Berlin"
+  }
+ },
+ "summary": {
+  "gridWh": 199.99999999999974,
+  "gridKwh": 0.2,
+  "sharePct": 0.5,
+  "storedKwh": 43.12,
+  "locked": true,
+  "applies": true,
+  "gridChargeEnabled": true,
+  "thresholdKwh": 0.1,
+  "releaseKwh": 0.05,
+  "toHomeW": 0,
+  "toGridW": 0,
+  "capacityMissing": false,
+  "floorResetAt": null,
+  "uncertain": null,
+  "countVersion": 2,
+  "countVersionSince": "2026-12-08T16:21:25.512Z",
+  "today": {
+   "date": "2026-12-02",
+   "countVersion": 2,
+   "gridToBatteryKwh": 0.567,
+   "batteryToHomeFromGridKwh": 0,
+   "batteryToGridFromGridKwh": 0,
+   "lossFromGridKwh": 0,
+   "lockedMinutes": 13,
+   "uncertainMinutes": 0,
+   "uncertainGridToBatteryKwh": 0,
+   "filteredGridToBatteryKwh": 0
+  },
+  "totals": {
+   "gridToBatteryKwh": 3.567,
+   "batteryToHomeFromGridKwh": 1.5,
+   "batteryToGridFromGridKwh": 0,
+   "lossFromGridKwh": 0
+  },
+  "since": "2026-12-08T16:21:25.510Z",
+  "updatedAt": "2026-12-02T09:14:42.000Z",
+  "lockChangedAt": "2026-12-02T09:12:42.000Z"
+ },
+ "protocol400": [
+  {
+   "ts": "2026-12-01T09:01:02.000Z",
+   "event": "lock_on",
+   "gridKwh": 0.103,
+   "sharePct": 0.3,
+   "thresholdKwh": 0.1
+  },
+  {
+   "ts": "2026-12-02T09:00:00.000Z",
+   "event": "day",
+   "date": "2026-12-01",
+   "gridToBatteryKwh": 3,
+   "batteryToHomeFromGridKwh": 1.5,
+   "batteryToGridFromGridKwh": 0,
+   "lossFromGridKwh": 0,
+   "maxGridKwh": 3,
+   "endGridKwh": 1.5,
+   "endSharePct": 3.5,
+   "lockedMinutes": 59,
+   "uncertainMinutes": 0,
+   "uncertainGridToBatteryKwh": 0,
+   "filteredGridToBatteryKwh": 0,
+   "lockApplies": true,
+   "countVersion": 2
+  },
+  {
+   "ts": "2026-12-02T09:11:40.000Z",
+   "event": "reset",
+   "gridKwh": 1.867,
+   "reason": "=Zählertausch; \"neu\"",
+   "actor": "192.168.1.5"
+  },
+  {
+   "ts": "2026-12-02T09:11:40.000Z",
+   "event": "lock_off",
+   "gridKwh": 0,
+   "sharePct": 0,
+   "thresholdKwh": 0.1
+  },
+  {
+   "ts": "2026-12-02T09:12:42.000Z",
+   "event": "lock_on",
+   "gridKwh": 0.1,
+   "sharePct": 0.2,
+   "thresholdKwh": 0.1
+  }
+ ],
+ "protocol3": [
+  {
+   "ts": "2026-12-02T09:11:40.000Z",
+   "event": "reset",
+   "gridKwh": 1.867,
+   "reason": "=Zählertausch; \"neu\"",
+   "actor": "192.168.1.5"
+  },
+  {
+   "ts": "2026-12-02T09:11:40.000Z",
+   "event": "lock_off",
+   "gridKwh": 0,
+   "sharePct": 0,
+   "thresholdKwh": 0.1
+  },
+  {
+   "ts": "2026-12-02T09:12:42.000Z",
+   "event": "lock_on",
+   "gridKwh": 0.1,
+   "sharePct": 0.2,
+   "thresholdKwh": 0.1
+  }
+ ],
+ "range": {
+  "batteryToHomeFromGridKwh": 1.5,
+  "days": 2,
+  "firstDate": "2026-12-01",
+  "dayRows": [
+   {
+    "ts": "2026-12-02T09:00:00.000Z",
+    "event": "day",
+    "date": "2026-12-01",
+    "gridToBatteryKwh": 3,
+    "batteryToHomeFromGridKwh": 1.5,
+    "batteryToGridFromGridKwh": 0,
+    "lossFromGridKwh": 0,
+    "maxGridKwh": 3,
+    "endGridKwh": 1.5,
+    "endSharePct": 3.5,
+    "lockedMinutes": 59,
+    "uncertainMinutes": 0,
+    "uncertainGridToBatteryKwh": 0,
+    "filteredGridToBatteryKwh": 0,
+    "lockApplies": true,
+    "countVersion": 2
+   }
+  ]
+ },
+ "rangeBad": null,
+ "csv": "﻿Zeit;Ereignis;Datum;Netz→Akku kWh;Akku→Haus aus Netzstrom kWh;Akku→Netz aus Netzstrom kWh;Verlust Netzstrom kWh;Netzstrom max kWh;Netzstrom Tagesende kWh;Anteil Tagesende %;Sperre min;Akkuwerte unsicher min (nicht abgebucht);davon Netz→Akku bei unsicheren Werten kWh;Netz→Akku verworfen (Regelrauschen, kurze Regelvorgänge) kWh;Netzstrom kWh;Anteil %;Schwelle kWh;Sperre gilt;Grund;Ausgelöst von\n2026-12-01T09:01:02.000Z;lock_on;;;;;;;;;;;;;0,103;0,3;0,1;;;\n2026-12-02T09:00:00.000Z;day;2026-12-01;3;1,5;0;0;3;1,5;3,5;59;0;0;0;;;;ja;;\n2026-12-02T09:11:40.000Z;reset;;;;;;;;;;;;;1,867;;;;\"'=Zählertausch; \"\"neu\"\"\";192.168.1.5\n2026-12-02T09:11:40.000Z;lock_off;;;;;;;;;;;;;0;0;0,1;;;\n2026-12-02T09:12:42.000Z;lock_on;;;;;;;;;;;;;0,1;0,2;0,1;;;\n",
+ "reset": {
+  "ok": false,
+  "error": "read_only_process"
+ }
+}

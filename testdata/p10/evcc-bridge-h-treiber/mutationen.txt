@@ -1,0 +1,7 @@
+== m1-lockern-sofort-gesperrt: 37 grün, 3 rot ── grenze_direkt_nur_begrenzen ── grenze_evcc_erst_senken_dann_anheben ── override_mit_grenze 
+== m2-rueckhalt-ohne-grund:  
+== m3-nothalt-eigentum-bleibt: 39 grün, 1 rot ── nothalt_direkt_nur_begrenzt 
+== m4-phasen-hochschalten-aus: 38 grün, 2 rot ── phasen_einphasig_und_zurueck ── phasen_von_aussen 
+== m5-max-stopp-ohne-wirkung: 39 grün, 1 rot ── max_ladestand_stopp_halten_frei 
+== m2b-hand-rueckhalt-ohne-grund: 39 grün, 1 rot ── hand_evcc_mit_grenze 
+== m2-rueckhalt-ohne-grund (release HELD unter Grenze): überlebt – Pfad in Node nicht erreichbar (alle Aufrufer prüfen die Grenze vorher)

@@ -1,0 +1,21 @@
+[package]
+name = "dvhub-vectors"
+description = "Golden-Vektoren aus der Node-Testsuite lesen und abspielen (Test-Hilfe, PLAN §2.6 Weg 2; Quelle tools/node-vectors/hook)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+dvhub-gate.workspace = true
+dvhub-io.workspace = true
+dvhub-record.workspace = true
+dvhub-types.workspace = true
+
+[lints]
+workspace = true

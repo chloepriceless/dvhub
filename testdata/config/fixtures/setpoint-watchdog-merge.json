@@ -1,0 +1,17 @@
+{
+  "victron": {
+    "setpointWatchdog": {
+      "enabled": false,
+      "holdMinutes": 7,
+      "toleranceW": 80,
+      "holdMs": 1
+    }
+  },
+  "monitoring": {
+    "pushIntervalSec": 120,
+    "setpointWatchdog": {
+      "enabled": true,
+      "toString": 1
+    }
+  }
+}

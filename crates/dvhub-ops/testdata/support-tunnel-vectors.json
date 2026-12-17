@@ -1,0 +1,2631 @@
+{
+  "node": "84694cce",
+  "pub": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box",
+  "pure": {
+    "validateRelayPorts": [
+      {
+        "in": {
+          "shellPort": 49001,
+          "webPort": 49002
+        },
+        "out": {
+          "shellPort": 49001,
+          "webPort": 49002
+        }
+      },
+      {
+        "in": {
+          "shellPort": "49001",
+          "webPort": "49002"
+        },
+        "out": {
+          "shellPort": 49001,
+          "webPort": 49002
+        }
+      },
+      {
+        "in": {
+          "shellPort": 48999,
+          "webPort": 49002
+        },
+        "out": null
+      },
+      {
+        "in": {
+          "shellPort": 49001,
+          "webPort": 50000
+        },
+        "out": null
+      },
+      {
+        "in": {
+          "shellPort": 49001,
+          "webPort": 49001
+        },
+        "out": null
+      },
+      {
+        "in": {
+          "shellPort": 49001.5,
+          "webPort": 49002
+        },
+        "out": null
+      },
+      {
+        "in": null,
+        "out": null
+      },
+      {
+        "in": {},
+        "out": null
+      }
+    ],
+    "normalizePublicKey": [
+      {
+        "in": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box",
+        "out": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+      },
+      {
+        "in": "  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box\n",
+        "out": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+      },
+      {
+        "in": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box",
+        "out": null
+      },
+      {
+        "in": "ssh-dss AAAA",
+        "out": null
+      },
+      {
+        "in": "ssh-ed25519",
+        "out": null
+      },
+      {
+        "in": "ssh-ed25519 AAA$",
+        "out": null
+      },
+      {
+        "in": "ssh-rsa AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "out": null
+      },
+      {
+        "in": "ecdsa-sha2-nistp256\tAAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+        "out": "ecdsa-sha2-nistp256 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+      },
+      {
+        "in": "",
+        "out": null
+      },
+      {
+        "in": null,
+        "out": null
+      }
+    ],
+    "sshKeyFingerprint": [
+      {
+        "in": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH attrappe@box",
+        "out": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ"
+      },
+      {
+        "in": "ssh-ed25519",
+        "out": null
+      },
+      {
+        "in": "ssh-ed25519 !!!!",
+        "out": null
+      },
+      {
+        "in": "x AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH=",
+        "out": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ"
+      },
+      {
+        "in": "  a  QUJD  ",
+        "out": "SHA256:tdQEXD9Gb6kf4sxqvnkjKhpXzfEE96JucW4KHieJ33g"
+      },
+      {
+        "in": "",
+        "out": null
+      }
+    ],
+    "clampTtlMin": [
+      {
+        "in": [
+          30
+        ],
+        "out": 30
+      },
+      {
+        "in": [
+          1
+        ],
+        "out": 5
+      },
+      {
+        "in": [
+          4.4
+        ],
+        "out": 5
+      },
+      {
+        "in": [
+          4.6
+        ],
+        "out": 5
+      },
+      {
+        "in": [
+          1000
+        ],
+        "out": 240
+      },
+      {
+        "in": [
+          0,
+          30
+        ],
+        "out": 30
+      },
+      {
+        "in": [
+          -1,
+          0
+        ],
+        "out": 60
+      },
+      {
+        "in": [
+          "45"
+        ],
+        "out": 45
+      },
+      {
+        "in": [
+          null
+        ],
+        "out": 60
+      },
+      {
+        "in": [
+          null,
+          15
+        ],
+        "out": 15
+      },
+      {
+        "in": [
+          "x",
+          "y"
+        ],
+        "out": 60
+      },
+      {
+        "in": [
+          240.5
+        ],
+        "out": 240
+      }
+    ],
+    "supportWebPort": [
+      {
+        "in": {},
+        "out": 47822
+      },
+      {
+        "in": {
+          "DVHUB_SUPPORT_WEB_PORT": "48000"
+        },
+        "out": 48000
+      },
+      {
+        "in": {
+          "DVHUB_SUPPORT_WEB_PORT": "0"
+        },
+        "out": 47822
+      },
+      {
+        "in": {
+          "DVHUB_SUPPORT_WEB_PORT": "65536"
+        },
+        "out": 47822
+      },
+      {
+        "in": {
+          "DVHUB_SUPPORT_WEB_PORT": "x"
+        },
+        "out": 47822
+      },
+      {
+        "in": {
+          "DVHUB_SUPPORT_WEB_PORT": "1.5"
+        },
+        "out": 47822
+      }
+    ],
+    "buildTunnelArgs": [
+      {
+        "in": {
+          "host": "support.dvhub.de",
+          "port": 47821,
+          "user": "dvhub-support",
+          "shellPort": 49001,
+          "webPort": 49002,
+          "keyPath": "/d/support/relay_id_ed25519",
+          "knownHostsPath": "/d/support/known_hosts",
+          "localShellPort": 22,
+          "localWebPort": 47822
+        },
+        "binary": "autossh",
+        "out": [
+          "-M",
+          "0",
+          "-N",
+          "-T",
+          "-o",
+          "ServerAliveInterval=30",
+          "-o",
+          "ServerAliveCountMax=3",
+          "-o",
+          "ExitOnForwardFailure=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-o",
+          "UserKnownHostsFile=/d/support/known_hosts",
+          "-R",
+          "127.0.0.1:49001:127.0.0.1:22",
+          "-R",
+          "127.0.0.1:49002:127.0.0.1:47822",
+          "-p",
+          "47821",
+          "-i",
+          "/d/support/relay_id_ed25519",
+          "dvhub-support@support.dvhub.de"
+        ]
+      },
+      {
+        "in": {
+          "host": "h",
+          "port": "22",
+          "user": "u",
+          "shellPort": "49001",
+          "webPort": 49002,
+          "keyPath": "/k"
+        },
+        "binary": "ssh",
+        "out": [
+          "-N",
+          "-T",
+          "-o",
+          "ServerAliveInterval=30",
+          "-o",
+          "ServerAliveCountMax=3",
+          "-o",
+          "ExitOnForwardFailure=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-R",
+          "127.0.0.1:49001:127.0.0.1:22",
+          "-R",
+          "127.0.0.1:49002:127.0.0.1:80",
+          "-p",
+          "22",
+          "-i",
+          "/k",
+          "u@h"
+        ]
+      },
+      {
+        "in": {
+          "host": "",
+          "port": 0,
+          "user": 5,
+          "shellPort": -1,
+          "webPort": 1.5
+        },
+        "binary": "ssh",
+        "error": "support tunnel misconfigured: missing/invalid host, port, user, shellPort, webPort, keyPath"
+      }
+    ],
+    "classifyTunnelError": [
+      {
+        "in": "",
+        "out": null
+      },
+      {
+        "in": null,
+        "out": null
+      },
+      {
+        "in": "disk_full",
+        "out": "disk_full"
+      },
+      {
+        "in": "write failed: ENOSPC",
+        "out": "disk_full"
+      },
+      {
+        "in": "Host key verification failed.",
+        "out": "host_key_failed"
+      },
+      {
+        "in": "Permission denied (publickey).",
+        "out": "key_rejected"
+      },
+      {
+        "in": "Error: remote port forwarding failed for listen port 49001",
+        "out": "port_rejected"
+      },
+      {
+        "in": "ssh: Could not resolve hostname x: Name",
+        "out": "relay_unreachable"
+      },
+      {
+        "in": "ssh: connect to host a port 22: Connection refused",
+        "out": "relay_unreachable"
+      },
+      {
+        "in": "connect_to 127.0.0.1 port 47822: failed.",
+        "out": "local_web_unreachable"
+      },
+      {
+        "in": "connect_to 127.0.0.1 port 22: failed.",
+        "out": "local_shell_unreachable"
+      },
+      {
+        "in": "connect_to 127.0.0.1 port 8080: failed.",
+        "out": "unknown"
+      },
+      {
+        "in": "request write failed: runtime_full",
+        "out": "runtime_full"
+      },
+      {
+        "in": "x: unknown",
+        "out": "unknown"
+      },
+      {
+        "in": "ENOSPC Host key verification failed",
+        "out": "unknown"
+      },
+      {
+        "in": "irgendwas",
+        "out": "unknown"
+      }
+    ],
+    "portalTunnelResult": [
+      {
+        "in": {
+          "ok": true,
+          "status": {
+            "open": true,
+            "expiresAt": 123
+          }
+        },
+        "out": {
+          "ok": true,
+          "open": true,
+          "expiresAt": 123
+        }
+      },
+      {
+        "in": {
+          "ok": true,
+          "alreadyOpen": true,
+          "refreshed": true,
+          "status": {
+            "open": true,
+            "expiresAt": 0
+          }
+        },
+        "out": {
+          "ok": true,
+          "alreadyOpen": true,
+          "refreshed": true,
+          "open": true
+        }
+      },
+      {
+        "in": {
+          "ok": false,
+          "error": "not_provisioned",
+          "detail": "appliance-id fehlt — Box ist nicht beim Relay registriert."
+        },
+        "out": {
+          "ok": false,
+          "error": "not_provisioned",
+          "detail": "unknown"
+        }
+      },
+      {
+        "in": {
+          "ok": false,
+          "error": "spawn_failed",
+          "detail": "disk_full"
+        },
+        "out": {
+          "ok": false,
+          "error": "spawn_failed",
+          "detail": "disk_full"
+        }
+      },
+      {
+        "in": {
+          "ok": false,
+          "error": "boom"
+        },
+        "out": {
+          "ok": false,
+          "error": "unknown"
+        }
+      },
+      {
+        "in": {
+          "ok": true,
+          "portsSaved": false,
+          "detail": "relay_changed"
+        },
+        "out": {
+          "ok": true,
+          "portsSaved": false,
+          "detail": "relay_changed"
+        }
+      },
+      {
+        "in": {
+          "ok": true,
+          "alreadyClosed": true,
+          "status": {
+            "open": false,
+            "expiresAt": 5
+          }
+        },
+        "out": {
+          "ok": true,
+          "alreadyClosed": true,
+          "open": false
+        }
+      },
+      {
+        "in": null,
+        "out": {
+          "ok": false,
+          "error": "unknown"
+        }
+      },
+      {
+        "in": [
+          1
+        ],
+        "out": {
+          "ok": false,
+          "error": "unknown"
+        }
+      },
+      {
+        "in": "x",
+        "out": {
+          "ok": false,
+          "error": "unknown"
+        }
+      },
+      {
+        "in": {
+          "ok": "true"
+        },
+        "out": {
+          "ok": false,
+          "error": "unknown"
+        }
+      }
+    ],
+    "tunnelLogCode": [
+      {
+        "in": {
+          "error": "not_provisioned: appliance-id missing"
+        },
+        "out": "not_provisioned"
+      },
+      {
+        "in": {
+          "error": "systemctl start failed: x"
+        },
+        "out": "unknown"
+      },
+      {
+        "in": {
+          "error": "request write failed: disk_full"
+        },
+        "out": "disk_full"
+      },
+      {
+        "in": {},
+        "out": "unknown"
+      },
+      {
+        "in": null,
+        "out": "unknown"
+      },
+      {
+        "in": {
+          "error": "unknown: y"
+        },
+        "out": "unknown"
+      }
+    ]
+  },
+  "flows": {
+    "nicht_eingerichtet": {
+      "steps": [
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": false,
+            "applianceId": null,
+            "applianceKeyFingerprint": null,
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 0,
+              "webPort": 0
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": false,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        },
+        {
+          "name": "open",
+          "out": {
+            "ok": false,
+            "error": "not_provisioned",
+            "detail": "appliance-id fehlt — Box ist nicht beim Relay registriert."
+          }
+        },
+        {
+          "name": "close",
+          "out": {
+            "ok": true,
+            "alreadyClosed": true,
+            "status": {
+              "open": false,
+              "openedAt": null,
+              "openedBy": null,
+              "expiresAt": null,
+              "ttlRemainingSec": null,
+              "expiringSoon": false,
+              "provisioned": false,
+              "applianceId": null,
+              "applianceKeyFingerprint": null,
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 0,
+                "webPort": 0
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 60,
+              "mode": "process",
+              "capable": false,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": "not_provisioned: appliance-id missing",
+              "lastErrorAt": 1796726400000,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "lite",
+          "out": {
+            "open": false,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "recentChanges": []
+          }
+        },
+        {
+          "name": "publicKey",
+          "out": null
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_error",
+          "details": {
+            "error": "not_provisioned: appliance-id missing"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [],
+      "spawns": [],
+      "actionsFile": null,
+      "relayFile": null
+    },
+    "oeffnen_schliessen": {
+      "steps": [
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 30,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        },
+        {
+          "name": "publicKey",
+          "out": {
+            "pubkey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+            "fingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ"
+          }
+        },
+        {
+          "name": "open",
+          "out": {
+            "ok": true,
+            "status": {
+              "open": true,
+              "openedAt": 1796726400000,
+              "openedBy": {
+                "actor_ip": "192.168.1.10",
+                "actor_ua": "UA",
+                "actor_session": null
+              },
+              "expiresAt": 1796740800000,
+              "ttlRemainingSec": 14400,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 30,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": null,
+              "lastErrorAt": null,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "lite",
+          "out": {
+            "open": true,
+            "expiresAt": 1796740800000,
+            "ttlRemainingSec": 14340,
+            "expiringSoon": false,
+            "recentChanges": []
+          }
+        },
+        {
+          "name": "open_again",
+          "out": {
+            "ok": true,
+            "alreadyOpen": true,
+            "refreshed": true,
+            "status": {
+              "open": true,
+              "openedAt": 1796726400000,
+              "openedBy": {
+                "actor_ip": "192.168.1.10",
+                "actor_ua": "UA",
+                "actor_session": null
+              },
+              "expiresAt": 1796728260000,
+              "ttlRemainingSec": 1800,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 30,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": null,
+              "lastErrorAt": null,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "stderr",
+          "out": null
+        },
+        {
+          "name": "close",
+          "out": {
+            "ok": true,
+            "status": {
+              "open": false,
+              "openedAt": null,
+              "openedBy": null,
+              "expiresAt": null,
+              "ttlRemainingSec": null,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 30,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": "Warning: Permanently added",
+              "lastErrorAt": 1796726460000,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "close_again",
+          "out": {
+            "ok": true,
+            "alreadyClosed": true,
+            "status": {
+              "open": false,
+              "openedAt": null,
+              "openedBy": null,
+              "expiresAt": null,
+              "ttlRemainingSec": null,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 30,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": "Warning: Permanently added",
+              "lastErrorAt": 1796726460000,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_opened",
+          "details": {
+            "ttlMin": 240,
+            "requestedMin": 1000,
+            "effectiveMin": 240,
+            "binary": "autossh",
+            "relay": "dvhub-support@support.dvhub.de:47821",
+            "shellPort": 49001,
+            "webPort": 49002,
+            "applianceId": "box-0001"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        },
+        {
+          "event": "support_tunnel_refreshed",
+          "details": {
+            "ttlMin": 30,
+            "openedAt": 1796726400000,
+            "expiresAt": 1796728260000
+          },
+          "actor": {
+            "actor_ip": "10.0.0.2"
+          }
+        },
+        {
+          "event": "support_tunnel_closed",
+          "details": {
+            "reason": "manual",
+            "openedAt": 1796726400000,
+            "expiresAt": 1796728260000
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Support-Tunnel geöffnet",
+          "body": "Fernzugriff für den Support ist jetzt möglich — schließt automatisch in 240 min. Falls du das nicht warst: Einstellungen → Freigaben → Fern-Support → Schließen."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "info",
+          "title": "Support-Tunnel geschlossen",
+          "body": "Der Support-Tunnel wurde geschlossen."
+        }
+      ],
+      "spawns": [
+        {
+          "bin": "/usr/bin/autossh",
+          "args": [
+            "-M",
+            "0",
+            "-N",
+            "-T",
+            "-o",
+            "ServerAliveInterval=30",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-R",
+            "127.0.0.1:49001:127.0.0.1:22",
+            "-R",
+            "127.0.0.1:49002:127.0.0.1:47822",
+            "-p",
+            "47821",
+            "-i",
+            "<DATA>/support/relay_id_ed25519",
+            "dvhub-support@support.dvhub.de"
+          ]
+        },
+        {
+          "kill": "SIGTERM"
+        }
+      ],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "auto_close": {
+      "steps": [
+        {
+          "name": "open",
+          "out": {
+            "ok": true,
+            "status": {
+              "open": true,
+              "openedAt": 1796726400000,
+              "openedBy": {
+                "actor_ip": "192.168.1.10",
+                "actor_ua": "UA",
+                "actor_session": null
+              },
+              "expiresAt": 1796726700000,
+              "ttlRemainingSec": 300,
+              "expiringSoon": true,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 60,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": null,
+              "lastErrorAt": null,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "lite_kurz",
+          "out": {
+            "open": true,
+            "expiresAt": 1796726700000,
+            "ttlRemainingSec": 60,
+            "expiringSoon": true,
+            "recentChanges": []
+          }
+        },
+        {
+          "name": "fire",
+          "out": 300000
+        },
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_opened",
+          "details": {
+            "ttlMin": 5,
+            "requestedMin": 5,
+            "effectiveMin": 5,
+            "binary": "autossh",
+            "relay": "dvhub-support@support.dvhub.de:47821",
+            "shellPort": 49001,
+            "webPort": 49002,
+            "applianceId": "box-0001"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        },
+        {
+          "event": "support_tunnel_closed",
+          "details": {
+            "reason": "auto_close",
+            "openedAt": 1796726400000,
+            "expiresAt": 1796726700000
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Support-Tunnel geöffnet",
+          "body": "Fernzugriff für den Support ist jetzt möglich — schließt automatisch in 5 min. Falls du das nicht warst: Einstellungen → Freigaben → Fern-Support → Schließen."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "info",
+          "title": "Support-Tunnel geschlossen",
+          "body": "Der Support-Tunnel wurde nach Ablauf der Zeit automatisch geschlossen."
+        }
+      ],
+      "spawns": [
+        {
+          "bin": "/usr/bin/autossh",
+          "args": [
+            "-M",
+            "0",
+            "-N",
+            "-T",
+            "-o",
+            "ServerAliveInterval=30",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-R",
+            "127.0.0.1:49001:127.0.0.1:22",
+            "-R",
+            "127.0.0.1:49002:127.0.0.1:47822",
+            "-p",
+            "47821",
+            "-i",
+            "<DATA>/support/relay_id_ed25519",
+            "dvhub-support@support.dvhub.de"
+          ]
+        },
+        {
+          "kill": "SIGTERM"
+        }
+      ],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "prozess_ende": {
+      "steps": [
+        {
+          "name": "open",
+          "out": {
+            "ok": true,
+            "status": {
+              "open": true,
+              "openedAt": 1796726400000,
+              "openedBy": {
+                "actor_ip": "192.168.1.10",
+                "actor_ua": "UA",
+                "actor_session": null
+              },
+              "expiresAt": 1796727600000,
+              "ttlRemainingSec": 1200,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49001,
+                "webPort": 49002
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 60,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": null,
+              "lastErrorAt": null,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": "ssh: connect to host support.dvhub.de port 47821: Connection refused",
+            "lastErrorAt": 1796726400000,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_opened",
+          "details": {
+            "ttlMin": 20,
+            "requestedMin": 20,
+            "effectiveMin": 20,
+            "binary": "ssh",
+            "relay": "dvhub-support@support.dvhub.de:47821",
+            "shellPort": 49001,
+            "webPort": 49002,
+            "applianceId": "box-0001"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        },
+        {
+          "event": "support_tunnel_closed",
+          "details": {
+            "reason": "exit:255",
+            "unexpected": true,
+            "lastError": "ssh: connect to host support.dvhub.de port 47821: Connection refused",
+            "openedAt": 1796726400000,
+            "expiresAt": 1796727600000
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Support-Tunnel geöffnet",
+          "body": "Fernzugriff für den Support ist jetzt möglich — schließt automatisch in 20 min. Falls du das nicht warst: Einstellungen → Freigaben → Fern-Support → Schließen."
+        }
+      ],
+      "spawns": [
+        {
+          "bin": "ssh",
+          "args": [
+            "-N",
+            "-T",
+            "-o",
+            "ServerAliveInterval=30",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-R",
+            "127.0.0.1:49001:127.0.0.1:22",
+            "-R",
+            "127.0.0.1:49002:127.0.0.1:47822",
+            "-p",
+            "47821",
+            "-i",
+            "<DATA>/support/relay_id_ed25519",
+            "dvhub-support@support.dvhub.de"
+          ]
+        }
+      ],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "port_konflikt": {
+      "steps": [
+        {
+          "name": "open",
+          "out": {
+            "ok": false,
+            "error": "support_web_port_conflict",
+            "detail": "Support-Port 47822 ist zugleich der Web-Port — DVHUB_SUPPORT_WEB_PORT anders setzen."
+          }
+        },
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": "support_web_port_conflict: 47822",
+            "lastErrorAt": 1796726400000,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_error",
+          "details": {
+            "error": "support_web_port_conflict: 47822"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [],
+      "spawns": [],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "ports_nonce_aktionen": {
+      "steps": [
+        {
+          "name": "assign_bad",
+          "out": {
+            "ok": false,
+            "error": "invalid_ports"
+          }
+        },
+        {
+          "name": "assign",
+          "out": {
+            "ok": true,
+            "changed": true
+          }
+        },
+        {
+          "name": "assign_same",
+          "out": {
+            "ok": true,
+            "changed": false
+          }
+        },
+        {
+          "name": "tok_falsch",
+          "out": false
+        },
+        {
+          "name": "tok_zahl",
+          "out": false
+        },
+        {
+          "name": "tok_ok",
+          "out": true
+        },
+        {
+          "name": "tok_wieder",
+          "out": false
+        },
+        {
+          "name": "tok_abgelaufen",
+          "out": false
+        },
+        {
+          "name": "open",
+          "out": {
+            "ok": true,
+            "status": {
+              "open": true,
+              "openedAt": 1796727000001,
+              "openedBy": {
+                "actor_ip": "192.168.1.10",
+                "actor_ua": "UA",
+                "actor_session": null
+              },
+              "expiresAt": 1796730600001,
+              "ttlRemainingSec": 3600,
+              "expiringSoon": false,
+              "provisioned": true,
+              "applianceId": "box-0001",
+              "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+              "relay": {
+                "host": "support.dvhub.de",
+                "port": 47821,
+                "user": "dvhub-support",
+                "shellPort": 49011,
+                "webPort": 49012
+              },
+              "localUserEnabled": true,
+              "autoCloseMin": 60,
+              "mode": "process",
+              "capable": true,
+              "loginUser": "dvhub-support",
+              "shellAvailable": true,
+              "shellReason": null,
+              "lastError": null,
+              "lastErrorAt": null,
+              "portsVolatile": false,
+              "uiToken": "<32>",
+              "recentActions": []
+            }
+          }
+        },
+        {
+          "name": "rec1",
+          "out": {
+            "ts": "2026-12-08T10:50:00.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [
+              "a",
+              "b"
+            ],
+            "changedPaths": [
+              "p1",
+              "p2",
+              "p3",
+              "p4",
+              "p5",
+              "p6"
+            ],
+            "kind": "config",
+            "label": "Einstellungen"
+          }
+        },
+        {
+          "name": "rec2",
+          "out": {
+            "ts": "2026-12-08T10:50:01.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [],
+            "kind": "config",
+            "label": "Einstellungen"
+          }
+        },
+        {
+          "name": "rec3",
+          "out": {
+            "ts": "2026-12-08T10:51:02.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [],
+            "kind": "config",
+            "label": "config"
+          }
+        },
+        {
+          "name": "rec4",
+          "out": {
+            "ts": "2026-12-08T10:51:02.001Z",
+            "method": "GETGETGETG",
+            "route": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "status": 0,
+            "keys": [
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+            ]
+          }
+        },
+        {
+          "name": "recent",
+          "out": [
+            {
+              "ts": "2026-12-08T10:51:02.001Z",
+              "method": "GETGETGETG",
+              "route": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "status": 0,
+              "keys": [
+                "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+              ]
+            },
+            {
+              "ts": "2026-12-08T10:51:02.001Z",
+              "method": "POST",
+              "route": "/api/config",
+              "status": 200,
+              "keys": [],
+              "kind": "config",
+              "label": "config"
+            },
+            {
+              "ts": "2026-12-08T10:50:01.001Z",
+              "method": "POST",
+              "route": "/api/config",
+              "status": 200,
+              "keys": [],
+              "kind": "config",
+              "label": "Einstellungen"
+            },
+            {
+              "ts": "2026-12-08T10:50:00.001Z",
+              "method": "POST",
+              "route": "/api/config",
+              "status": 200,
+              "keys": [
+                "a",
+                "b"
+              ],
+              "changedPaths": [
+                "p1",
+                "p2",
+                "p3",
+                "p4",
+                "p5",
+                "p6"
+              ],
+              "kind": "config",
+              "label": "Einstellungen"
+            }
+          ]
+        },
+        {
+          "name": "lite",
+          "out": {
+            "open": true,
+            "expiresAt": 1796730600001,
+            "ttlRemainingSec": 3538,
+            "expiringSoon": false,
+            "recentChanges": [
+              {
+                "ts": "2026-12-08T10:51:02.001Z",
+                "kind": "config",
+                "label": "config",
+                "route": "/api/config"
+              },
+              {
+                "ts": "2026-12-08T10:50:01.001Z",
+                "kind": "config",
+                "label": "Einstellungen",
+                "route": "/api/config"
+              },
+              {
+                "ts": "2026-12-08T10:50:00.001Z",
+                "kind": "config",
+                "label": "Einstellungen",
+                "route": "/api/config"
+              }
+            ]
+          }
+        }
+      ],
+      "log": [
+        {
+          "event": "support_tunnel_ports_assigned",
+          "details": {
+            "shellPort": 49011,
+            "webPort": 49012
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        },
+        {
+          "event": "support_tunnel_opened",
+          "details": {
+            "ttlMin": 60,
+            "requestedMin": 60,
+            "effectiveMin": 60,
+            "binary": "autossh",
+            "relay": "dvhub-support@support.dvhub.de:47821",
+            "shellPort": 49011,
+            "webPort": 49012,
+            "applianceId": "box-0001"
+          },
+          "actor": {
+            "actor_ip": "192.168.1.10",
+            "actor_ua": "UA",
+            "actor_session": null
+          }
+        }
+      ],
+      "notes": [
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Support-Tunnel geöffnet",
+          "body": "Fernzugriff für den Support ist jetzt möglich — schließt automatisch in 60 min. Falls du das nicht warst: Einstellungen → Freigaben → Fern-Support → Schließen."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: Einstellungen geändert",
+          "body": "Über den Support-Tunnel geändert: /api/config (p1, p2, p3, p4, p5, …). Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: config geändert",
+          "body": "Über den Support-Tunnel geändert: /api/config. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        }
+      ],
+      "spawns": [
+        {
+          "bin": "/usr/bin/autossh",
+          "args": [
+            "-M",
+            "0",
+            "-N",
+            "-T",
+            "-o",
+            "ServerAliveInterval=30",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-R",
+            "127.0.0.1:49011:127.0.0.1:22",
+            "-R",
+            "127.0.0.1:49012:127.0.0.1:47822",
+            "-p",
+            "47821",
+            "-i",
+            "<DATA>/support/relay_id_ed25519",
+            "dvhub-support@support.dvhub.de"
+          ]
+        }
+      ],
+      "actionsFile": {
+        "actions": [
+          {
+            "ts": "2026-12-08T10:51:02.001Z",
+            "method": "GETGETGETG",
+            "route": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "status": 0,
+            "keys": [
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+            ]
+          },
+          {
+            "ts": "2026-12-08T10:51:02.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [],
+            "kind": "config",
+            "label": "config"
+          },
+          {
+            "ts": "2026-12-08T10:50:01.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [],
+            "kind": "config",
+            "label": "Einstellungen"
+          },
+          {
+            "ts": "2026-12-08T10:50:00.001Z",
+            "method": "POST",
+            "route": "/api/config",
+            "status": 200,
+            "keys": [
+              "a",
+              "b"
+            ],
+            "changedPaths": [
+              "p1",
+              "p2",
+              "p3",
+              "p4",
+              "p5",
+              "p6"
+            ],
+            "kind": "config",
+            "label": "Einstellungen"
+          }
+        ]
+      },
+      "relayFile": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49011,\n  \"webPort\": 49012\n}\n"
+    },
+    "aktionen_kappung": {
+      "steps": [
+        {
+          "name": "recent",
+          "out": [
+            "/r69",
+            "/r68",
+            "/r67",
+            "/r66",
+            "/r65",
+            "/r64",
+            "/r63",
+            "/r62",
+            "/r61",
+            "/r60",
+            "/r59",
+            "/r58",
+            "/r57",
+            "/r56",
+            "/r55",
+            "/r54",
+            "/r53",
+            "/r52",
+            "/r51",
+            "/r50",
+            "/r49",
+            "/r48",
+            "/r47",
+            "/r46",
+            "/r45",
+            "/r44",
+            "/r43",
+            "/r42",
+            "/r41",
+            "/r40",
+            "/r39",
+            "/r38",
+            "/r37",
+            "/r36",
+            "/r35",
+            "/r34",
+            "/r33",
+            "/r32",
+            "/r31",
+            "/r30",
+            "/r29",
+            "/r28",
+            "/r27",
+            "/r26",
+            "/r25",
+            "/r24",
+            "/r23",
+            "/r22",
+            "/r21",
+            "/r20",
+            "/r19",
+            "/r18",
+            "/r17",
+            "/r16",
+            "/r15",
+            "/r14",
+            "/r13",
+            "/r12",
+            "/r11",
+            "/r10"
+          ]
+        }
+      ],
+      "log": [],
+      "notes": [
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r1. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r3. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r5. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r7. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r9. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r11. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r13. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r15. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r17. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r19. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r21. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r23. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r25. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r27. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r29. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r31. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r33. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r35. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r37. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r39. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r41. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r43. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r45. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r47. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r49. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r51. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r53. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r55. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r57. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r59. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r61. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r63. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r65. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r67. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        },
+        {
+          "event": "support_tunnel",
+          "level": "warning",
+          "title": "Fern-Support: L geändert",
+          "body": "Über den Support-Tunnel geändert: /r69. Alle Aktionen: Einstellungen → Freigaben → Fern-Support."
+        }
+      ],
+      "spawns": [],
+      "actionsFile": {
+        "actions": [
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r69",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r68",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r67",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r66",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r65",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r64",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r63",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r62",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r61",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r60",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r59",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r58",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r57",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r56",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r55",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r54",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r53",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r52",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r51",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r50",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r49",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r48",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r47",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r46",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r45",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r44",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r43",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r42",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r41",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r40",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r39",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r38",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r37",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r36",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r35",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r34",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r33",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r32",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r31",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r30",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r29",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r28",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r27",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r26",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r25",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r24",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r23",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r22",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r21",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r20",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r19",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r18",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r17",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r16",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r15",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r14",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r13",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r12",
+            "status": 200,
+            "keys": []
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r11",
+            "status": 200,
+            "keys": [],
+            "kind": "k",
+            "label": "L"
+          },
+          {
+            "ts": "2026-12-08T10:40:00.000Z",
+            "method": "POST",
+            "route": "/r10",
+            "status": 200,
+            "keys": []
+          }
+        ]
+      },
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "shell_aus": {
+      "steps": [
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": false,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": false,
+            "shellReason": "local_user_disabled",
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [],
+      "notes": [],
+      "spawns": [],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "sshd_hoert_nicht": {
+      "steps": [
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "support.dvhub.de",
+              "port": 47821,
+              "user": "dvhub-support",
+              "shellPort": 49001,
+              "webPort": 49002
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": false,
+            "shellReason": "sshd_not_listening",
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [],
+      "notes": [],
+      "spawns": [],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    },
+    "kein_proc_cfg_relay": {
+      "steps": [
+        {
+          "name": "status",
+          "out": {
+            "open": false,
+            "openedAt": null,
+            "openedBy": null,
+            "expiresAt": null,
+            "ttlRemainingSec": null,
+            "expiringSoon": false,
+            "provisioned": true,
+            "applianceId": "box-0001",
+            "applianceKeyFingerprint": "SHA256:gNSIRW+2Iyiuvsdp/bgjy38bvWHw6wQm3tuoXrl3WjQ",
+            "relay": {
+              "host": "eigen.example",
+              "port": 2200,
+              "user": "dvhub-support",
+              "shellPort": 49500,
+              "webPort": 49501
+            },
+            "localUserEnabled": true,
+            "autoCloseMin": 60,
+            "mode": "process",
+            "capable": true,
+            "loginUser": "dvhub-support",
+            "shellAvailable": true,
+            "shellReason": null,
+            "lastError": null,
+            "lastErrorAt": null,
+            "portsVolatile": false,
+            "uiToken": "<32>",
+            "recentActions": []
+          }
+        }
+      ],
+      "log": [],
+      "notes": [],
+      "spawns": [],
+      "actionsFile": null,
+      "relayFile": "{\"host\":\"support.dvhub.de\",\"port\":47821,\"user\":\"dvhub-support\",\"shellPort\":49001,\"webPort\":49002}"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "manufacturer": "dvhub-mqtt",
+  "victron": {
+    "mqtt": {
+      "broker": "mqtt://broker.local:1883",
+      "portalId": "abc"
+    }
+  },
+  "mqtt": {
+    "brokerUrl": "mqtt://broker.local"
+  }
+}

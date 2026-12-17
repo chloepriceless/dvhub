@@ -1,0 +1,233 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_mqtt_battery_assist_nothalt",
+ "wire": [
+  "CONNECT mqtt://192.0.2.11:1883",
+  "SUB 27 q0",
+  "EV mqtt_connected info",
+  "PUB R/dvhub/keepalive \"\"",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower \"{\\\"value\\\":6000}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower \"{\\\"value\\\":10000}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower \"{\\\"value\\\":0}\" q0"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996002000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-maxDischargeW",
+   "op_id": "eval-1-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 6000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_assist",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996004000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-maxDischargeW",
+   "op_id": "eval-2-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 10000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_assist",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996006000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-maxDischargeW",
+   "op_id": "eval-3-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_restore",
+    "gates": []
+   },
+   "kind": "neutralize",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "own"
+   }
+  },
+  {
+   "step": "Wächter-Takt 1",
+   "value": {
+    "kind": "native",
+    "paused": false,
+    "active": true,
+    "targetW": 4200,
+    "gridTargetW": 19000,
+    "sourceTargetW": 4200,
+    "helpW": 0,
+    "valueW": 6000,
+    "sources": [
+     {
+      "source": "p14a",
+      "maxImportW": 4200,
+      "coverW": null,
+      "at": 1794996000000,
+      "expiresAt": 1794996120000
+     }
+    ]
+   }
+  },
+  {
+   "step": "Wächter-Takt 2",
+   "value": {
+    "kind": "native",
+    "paused": false,
+    "active": true,
+    "targetW": 4200,
+    "gridTargetW": 19000,
+    "sourceTargetW": 4200,
+    "helpW": 6000,
+    "valueW": 10000,
+    "sources": [
+     {
+      "source": "p14a",
+      "maxImportW": 4200,
+      "coverW": null,
+      "at": 1794996000000,
+      "expiresAt": 1794996120000
+     }
+    ]
+   }
+  },
+  {
+   "step": "Wächter-Takt 3",
+   "value": {
+    "kind": "native",
+    "paused": false,
+    "active": true,
+    "targetW": 4200,
+    "gridTargetW": 19000,
+    "sourceTargetW": 4200,
+    "helpW": 6000,
+    "valueW": 10000,
+    "sources": [
+     {
+      "source": "p14a",
+      "maxImportW": 4200,
+      "coverW": null,
+      "at": 1794996000000,
+      "expiresAt": 1794996120000
+     }
+    ]
+   }
+  },
+  {
+   "step": "Wächter im Not-Halt",
+   "value": null
+  },
+  {
+   "step": "Wächter im Not-Halt (2)",
+   "value": null
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

@@ -1,0 +1,6 @@
+{
+  "victron": {
+    "acPvSource": "dach",
+    "acPvSource2": "keller"
+  }
+}
