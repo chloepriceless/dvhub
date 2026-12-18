@@ -65,8 +65,9 @@ fn waermegeraete_werden_gelesen_und_gerechnet() {
     assert_eq!(req.problem.thermal.len(), 1);
     let found = solve(&req).unwrap();
     let want = eos_ohmrakel::io::objective_breakdown(&rec["solution"]["cold"]["objective"], "objective").unwrap();
-    // 32-Bit-ARM: gleiche Qualität statt bitgleich (Entscheidung Christin 09.12.), höchstens 1e-6 €.
-    if cfg!(target_arch = "arm") {
+    // Außer auf aarch64 (Fixture-Herkunft; armv7, x86_64): gleiche Qualität statt bitgleich (Entscheidung Christin 09.12.),
+    // höchstens 1e-6 €.
+    if cfg!(not(target_arch = "aarch64")) {
         assert!((found.objective.total_eur - want.total_eur).abs() <= 1e-6, "{} ≠ {}", found.objective.total_eur, want.total_eur);
     } else {
         assert_eq!(found.objective.total_eur.to_bits(), want.total_eur.to_bits());

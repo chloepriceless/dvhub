@@ -1278,11 +1278,12 @@ fn ausgabe_diff(path: &str, want: &Value, got: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// 32-Bit-ARM (Christin 09.12.: „gleiche Qualität reicht“): Eine Ausgabe mit anderem Plan gilt nur, wenn ihr Zielwert höchstens
+/// Außer auf aarch64 (dort sind die Fixtures aufgenommen; armv7 und x86_64 runden anders, x86_64 seit GitHub-CI 18.12.)
+/// (Christin 09.12.: „gleiche Qualität reicht“): Eine Ausgabe mit anderem Plan gilt nur, wenn ihr Zielwert höchstens
 /// 1e-6 € neben Python liegt und dieselben Warnungen kommen. Ob der Plan zulässig ist, prüft `waerme_suche_gleichwertig`.
-/// Auf 64 Bit immer `false`: dort bleibt bitgleich Pflicht.
-fn gleichwertig_auf_arm(case: &str, want: &Value, got: &Value, diffs: &[String]) -> bool {
-    if !cfg!(target_arch = "arm") {
+/// Auf aarch64 immer `false`: dort bleibt bitgleich Pflicht.
+fn gleichwertig_anders_gerundet(case: &str, want: &Value, got: &Value, diffs: &[String]) -> bool {
+    if cfg!(target_arch = "aarch64") {
         return false;
     }
     let total = |v: &Value| v["objective"]["total_eur"].as_f64().unwrap_or(f64::NAN);
@@ -1353,7 +1354,7 @@ fn waerme_ausgabe_ueber_den_dienst_gleich_python() {
         ausgabe_diff("native", &want["native"], &get("/v1/energy-management/optimization/solution/OHMRAKEL42"), &mut diffs);
         ausgabe_diff("thermal_plans", &want["thermal_plans"], &get("/v1/energy-management/thermal-plan"), &mut diffs);
         let native = get("/v1/energy-management/optimization/solution/OHMRAKEL42");
-        if diffs.is_empty() || gleichwertig_auf_arm(&case, &want["native"], &native, &diffs) {
+        if diffs.is_empty() || gleichwertig_anders_gerundet(&case, &want["native"], &native, &diffs) {
             gleich += 1;
         } else {
             abweichend += 1;
@@ -1456,7 +1457,7 @@ fn waerme_ausgabe_mit_anwesenheit_gleich_python() {
         ausgabe_diff("plan", &want["plan"], &out.plan, &mut diffs);
         ausgabe_diff("native", &want["native"], &out.native, &mut diffs);
         ausgabe_diff("thermal_plans", &want["thermal_plans"], &out.thermal_plans, &mut diffs);
-        if diffs.is_empty() || gleichwertig_auf_arm(&case, &want["native"], &out.native, &diffs) {
+        if diffs.is_empty() || gleichwertig_anders_gerundet(&case, &want["native"], &out.native, &diffs) {
             gleich += 1;
         } else {
             abweichend += 1;

@@ -64,6 +64,13 @@ jobs:
       - name: CI schnell
         run: scripts/ci.sh schnell
 
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-ci-protokolle-amd64-${{ github.sha }}
+          if-no-files-found: ignore
+          path: target/ci-*.log
+
   arm64:
     name: rust-ci voll (arm64, Cross-Builds, armv7/qemu, Budget)
     runs-on: ubuntu-24.04-arm
@@ -98,6 +105,13 @@ jobs:
 
       - name: CI voll
         run: scripts/ci.sh
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-ci-protokolle-arm64-${{ github.sha }}
+          if-no-files-found: ignore
+          path: target/ci-*.log
 
       - uses: actions/upload-artifact@v4
         if: always()

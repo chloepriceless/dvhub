@@ -82,9 +82,10 @@ fn lp_der_waermefaelle_bitgleich_zu_scipy() {
         };
         let sol = solve(&lp, None).expect("solve");
         let ok = call.status == 0 && sol.model_status == MODEL_STATUS_OPTIMAL;
-        // 32-Bit-ARM rechnet anders gerundet: dort zählt der Zielwert (Christin 09.12.: „gleiche Qualität reicht“).
+        // Bitgleich nur auf aarch64 (dort aufgenommen). armv7 und x86_64 runden anders (x86_64: alle LPs bitweise anders,
+        // Zielwert gleich; GitHub-CI 18.12.): dort zählt der Zielwert (Christin 09.12.: „gleiche Qualität reicht“).
         let zielwert = |x: &mut dyn Iterator<Item = f64>| cost.iter().zip(x).map(|(c, x)| c * x).sum::<f64>();
-        let gleichwertig = cfg!(target_arch = "arm")
+        let gleichwertig = cfg!(not(target_arch = "aarch64"))
             && ok
             && call.x.as_ref().is_some_and(|x| {
                 x.len() == sol.x.len()
