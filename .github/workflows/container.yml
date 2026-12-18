@@ -32,11 +32,16 @@
 # SECURITY: nur GITHUB_TOKEN (packages: write fürs Pushen). Die DB-Passwörter
 # des Smoke-Tests sind Wegwerfwerte der ephemeren Runner-Instanz.
 
+# SEIT DVhub 1.1 AUF main AUSGESCHALTET (18.12.2026): Dieser Ablauf baut das Node-Image (Dockerfile im
+# Wurzelordner, dvhub/package.json) und würde nach dem Merge von 1.1 bei einem Tag ein Node-Image als
+# :latest veröffentlichen. Er lebt im Zweig 1.0 weiter: Tag-Läufe nehmen die Datei aus dem getaggten
+# Commit, ein v1.0.x-Tag auf 1.0 nutzt also die dortige Fassung. Hier löst nichts mehr aus (nur von
+# Hand, und auch dann ist jeder Job aus). Für 1.1 fehlt noch ein eigener Release-Ablauf (Rust-Image).
+
 name: Container
 
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -50,6 +55,8 @@ jobs:
   # Release nur seinen eigenen Smoke-Test (Codex-Review Q2, 2026-10-18).
   tests:
     name: volle Tests (ci.yml)
+    # Aus (siehe oben): ohne diesen Job laufen smoke/publish nicht (needs).
+    if: ${{ false }}
     uses: ./.github/workflows/ci.yml
 
   smoke:

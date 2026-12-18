@@ -3,6 +3,9 @@
 # Läuft im Bau-Container. Jede Stufe ist eine harte Sperre (set -e).
 #   scripts/ci.sh            # alles
 #   scripts/ci.sh schnell    # ohne Cross-Builds, armv7-Tests und Budget-Messung
+# Schalter (Vorgabe 1 = an; GitHub-Läufer, .github/workflows/rust-ci.yml):
+#   DVHUB_CI_PARITY=0   Prüfstand-Werkzeuge mit Node-Referenz (NODE_REF_DIR mit node_modules) überspringen
+#   DVHUB_CI_BUDGET=0   Budget-Gate (Größe, RSS unter Last) überspringen
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 MODE=${1:-voll}
@@ -125,6 +128,7 @@ step "Werkzeug-Tests (Python, Host): Schatten-Vergleich"
 python3 -I "$ROOT/tools/prod-shadow/test_compare.py"
 
 step "Prüfstand-Werkzeuge (P20, Host, Node 22): Werkzeug-Tests + Replay-Korpus aktuell zum Pin"
+if [ "${DVHUB_CI_PARITY:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_PARITY=0)"; else
 NODE22=${NODE_BIN:-/opt/homebrew/opt/node@22/bin/node}
 NODE_REF_DIR=${NODE_REF_DIR:-$HOME/.worktrees/node-84694cce/dvhub}
 [ -x "$NODE22" ] || { echo "✗ Node 22 fehlt ($NODE22)"; exit 1; }
@@ -138,6 +142,7 @@ if [ "$(uname -s)" = Darwin ]; then
   "$ROOT/tools/pruefstand/test/rust-serve-pfade.sh"
 else
   echo "Colima-Freigaben werden nur unter macOS geprüft."
+fi
 fi
 
 step "SBOM (Abhängigkeitsliste aus cargo metadata)"
@@ -172,6 +177,6 @@ if [ "${PARITY_BANK:-0}" = 1 ]; then
 fi
 
 step "Budget-Gate (Größe, RSS unter Last)"
-"$ROOT/scripts/budget-gate.sh"
+if [ "${DVHUB_CI_BUDGET:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_BUDGET=0)"; else "$ROOT/scripts/budget-gate.sh"; fi
 
 echo; echo "CI grün"

@@ -1,30 +1,111 @@
-# Vorbereitet, NICHT aktiv (Repo liegt nur lokal; Auslöser nur von Hand). Spiegel von scripts/ci.sh.
-# Aktivieren: `on:` um push/pull_request ergänzen, sobald chloepriceless/dvhub-rs existiert (E1).
+# rust-ci — CI für DVhub 1.1 (Rust) auf GitHub-Läufern, Spiegel von scripts/ci.sh (seit 18.12.2026 aktiv).
+#
+#   amd64 (ubuntu-24.04):     scripts/ci.sh schnell  — Format, Clippy, Tests, Regeln, deny/audit, Geheimnisse,
+#                                                    Oberfläche, Prüfstand-Werkzeuge, SBOM
+#   arm64 (ubuntu-24.04-arm): scripts/ci.sh          — dazu Cross-Builds (armv7/aarch64/x86_64), armv7-Tests unter
+#                                                    qemu-user und Budget-Gate. Die Budget-Basis (budget/baseline.json)
+#                                                    ist auf aarch64 gemessen; gemessen wird das Binär der eigenen
+#                                                    Architektur, deshalb läuft die volle Stufe auf arm64.
+#
+# Alles läuft im Bau-Container (docker/builder.Dockerfile) wie lokal; nichts wird veröffentlicht. Keine Secrets:
+# nur GITHUB_TOKEN mit contents: read. Die Prüfstand-Werkzeuge brauchen den Node-Stand zum Pin
+# (testdata/vectors/PIN.txt, ref=) mit node_modules; er wird neben den Checkout geholt (öffentlicher Commit).
+# Schalter in scripts/ci.sh: DVHUB_CI_PARITY=0, DVHUB_CI_BUDGET=0.
 name: rust-ci
+
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch: {}
+
 permissions:
   contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
+  amd64:
+    name: rust-ci schnell (amd64)
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # Bau-Container, target-Volume und Cargo-Cache brauchen mehr als die ~14 GB freien Platz des Läufers.
+      - name: Platz schaffen
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - name: Node-Referenz zum Pin (Prüfstand-Werkzeuge)
+        run: |
+          set -euo pipefail
+          ref="$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::PIN.txt ohne gültige ref: '$ref'"; exit 1; }
+          git fetch -q --depth 1 origin "$ref"
+          git worktree add -q --detach "$RUNNER_TEMP/node-ref" FETCH_HEAD
+          (cd "$RUNNER_TEMP/node-ref/dvhub" && npm ci --ignore-scripts --no-audit --no-fund)
+          { echo "NODE_REF_DIR=$RUNNER_TEMP/node-ref/dvhub"; echo "NODE_BIN=$(command -v node)"; } >> "$GITHUB_ENV"
+
       - name: Bau-Container
         run: docker build -f docker/builder.Dockerfile -t dvhub-rs-builder:m1 docker
-      - name: CI (Format, Clippy, Tests, deny/audit, Geheimnisse, SBOM, Cross-Builds, armv7/qemu, Budget)
+
+      - name: CI schnell
+        run: scripts/ci.sh schnell
+
+  arm64:
+    name: rust-ci voll (arm64, Cross-Builds, armv7/qemu, Budget)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Platz schaffen
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - name: Node-Referenz zum Pin (Prüfstand-Werkzeuge)
+        run: |
+          set -euo pipefail
+          ref="$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::PIN.txt ohne gültige ref: '$ref'"; exit 1; }
+          git fetch -q --depth 1 origin "$ref"
+          git worktree add -q --detach "$RUNNER_TEMP/node-ref" FETCH_HEAD
+          (cd "$RUNNER_TEMP/node-ref/dvhub" && npm ci --ignore-scripts --no-audit --no-fund)
+          { echo "NODE_REF_DIR=$RUNNER_TEMP/node-ref/dvhub"; echo "NODE_BIN=$(command -v node)"; } >> "$GITHUB_ENV"
+
+      - name: Bau-Container
+        run: docker build -f docker/builder.Dockerfile -t dvhub-rs-builder:m1 docker
+
+      - name: CI voll
         run: scripts/ci.sh
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: dvhub-rs-${{ github.sha }}
+          if-no-files-found: ignore
           path: |
             bench-out/cross/*/dvhub
             bench-out/cross/sizes.json
             bench-out/budget/result.json
             bench-out/sbom.json
-  arm64-native:
-    # Tests nativ auf arm64-Läufern (PLAN §4.3), sobald verfügbar.
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -f docker/builder.Dockerfile -t dvhub-rs-builder:m1 docker && scripts/ci.sh schnell
