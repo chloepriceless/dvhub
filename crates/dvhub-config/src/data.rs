@@ -69,7 +69,7 @@ pub fn defaults() -> Value {
 /// - `optimizer.eosExportForPvRoom`: bei fester Vergütung aus dem Akku einspeisen, damit die Mittagsspitze Platz hat
 ///   (A-P09-40). Fehlt = an (Christin 13.12.2026); wirkt nur mit `allowGridDischarge`. Keine Oberfläche.
 /// - `optimizer.eosChargeEqualizeCtKwh` (0–5): Netzladen gleichmäßig verteilen, wo die Viertelstundenpreise höchstens so
-///   viele ct/kWh auseinander liegen (OHMRAKEL-Kern, nach der Suche). Fehlt = 0,5 (Christin 18.12.2026), 0 = aus.
+///   viele ct/kWh auseinander liegen (OHMRAKEL-Kern, nach der Suche). Fehlt = 0 = aus (Opt-in, Vorschlag 0,5; 18.12.2026).
 /// - `userEnergyPricing.timeBands` (Liste `{id, label, start, end, priceCtKwh, days?, months?}`, auch je
 ///   `periods[]`): zeitvariabler Festpreis (Octopus Heat/Go), nur im Modus `fixed`, höchstens 24 (A-P14-22).
 const RUST_FIELDS_JSON: &str = r#"[

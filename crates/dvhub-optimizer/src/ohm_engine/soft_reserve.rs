@@ -106,6 +106,13 @@ impl Memory {
         self.interpolate(t_s, false)
     }
 
+    /// Unteres Ende des erwarteten Bereichs: Plan oder Stand bei Nutzung der Entladefreigabe, je nachdem, was tiefer
+    /// liegt. Ohne Freigabe-Kurs der Plan; `None` außerhalb des Plans.
+    fn lowest_expected_at(&self, t_s: f64) -> Option<f64> {
+        let planned = self.expected_at(t_s)?;
+        Some(self.interpolate(t_s, true).map_or(planned, |allowed| planned.min(allowed)))
+    }
+
     fn interpolate(&self, t_s: f64, allowed: bool) -> Option<f64> {
         let right = self.expected.partition_point(|(t, _)| *t <= t_s);
         let (t0, s0) = *self.expected.get(right.checked_sub(1)?)?;
@@ -293,9 +300,11 @@ pub fn resolve(
             let missing = battery.soc_pct.clamp(expected.min(allowed), expected.max(allowed)) - battery.soc_pct;
             balance = if missing > 0.0 {
                 // Nur was die Reserve trifft: Verbrauch aus dem Teil, der laut Plan über ihr geblieben wäre, zählt nicht.
+                // Gemessen wird wie `missing` vom unteren Kurs: Wer der Entladefreigabe folgt, hat nur den Raum
+                // zwischen ihr und der Reserve (sonst bliebe der Boden über dem Messwert).
                 let end = end_for(below.max(before + missing));
                 let spare = (0..=end)
-                    .filter_map(|b| Some(memory.expected_at(boundary_s(grid, b))? - current.floor[b]))
+                    .filter_map(|b| Some(memory.lowest_expected_at(boundary_s(grid, b))? - current.floor[b]))
                     .fold(f64::INFINITY, f64::min);
                 before.max((before + missing).min(missing - spare))
             } else {
@@ -881,6 +890,24 @@ mod tests {
             assert_eq!(next.drawn_pct, drawn);
             m = holding(next, h, soc);
         }
+    }
+
+    /// Plan hält 60 %, die Entladefreigabe führt zu 55 %, Reserve 50 %. Wer der Freigabe folgt, steht bei 55 %:
+    /// Nur 5 Punkte liegen zwischen diesem Kurs und der Reserve, der Boden darf nicht über dem Messwert bleiben
+    /// (wie Akkudoktor-EOS 075d9ec0).
+    #[test]
+    fn spielraum_einer_freigegebenen_entladung_vom_unteren_kurs() {
+        let mut m = holding(run(9, 60.0, None).1, 9, 60.0);
+        m.allowed = vec![55.0; m.expected.len()];
+        m.allowed[0] = 60.0;
+        // Im erwarteten Bereich fehlt nichts.
+        let (parts, next) = run(10, 57.0, Some(&m));
+        assert_eq!((parts[0].1[0], next.drawn_pct), (50.0, 0.0));
+        // 10 bzw. 15 Punkte unter dem erlaubten Kurs, davon 5 über der Reserve.
+        let (parts, next) = run(10, 45.0, Some(&m));
+        assert_eq!((parts[0].1[0], next.drawn_pct), (45.0, 5.0));
+        let (parts, next) = run(10, 40.0, Some(&m));
+        assert_eq!((parts[0].1[0], next.drawn_pct), (40.0, 10.0));
     }
 
     /// Zu Preisen, zu denen für die Reserve nicht geladen wird, gilt sie auch nicht als nachgeladen.
