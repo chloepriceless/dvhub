@@ -6,6 +6,7 @@
 # Schalter (Vorgabe 1 = an; GitHub-Läufer, .github/workflows/rust-ci.yml):
 #   DVHUB_CI_PARITY=0   Prüfstand-Werkzeuge mit Node-Referenz (NODE_REF_DIR mit node_modules) überspringen
 #   DVHUB_CI_BUDGET=0   Budget-Gate (Größe, RSS unter Last) überspringen
+#   DVHUB_CI_CROSS=0    Cross-Check (cargo-zigbuild check für x86_64/aarch64/armv7) überspringen
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 MODE=${1:-voll}
@@ -115,7 +116,9 @@ NODE=$(command -v "${NODE_BIN:-/opt/homebrew/opt/node@22/bin/node}" node | head 
 "$NODE" "$ROOT/scripts/test-ui-kosten.js"
 
 step "Cross-Check x86_64/aarch64/armv7 (musl, cargo-zigbuild check, eigene Crates)"
+if [ "${DVHUB_CI_CROSS:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_CROSS=0)"; else
 "$ROOT/scripts/in-builder.sh" bash -c "set -e; for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf; do echo \$t; cargo-zigbuild check -q --locked --target \$t $OWN; done"
+fi
 
 step "Lieferkette: cargo deny + cargo audit"
 "$ROOT/scripts/in-builder.sh" bash -c 'cargo deny --locked check > /tmp/deny.log 2>&1; rc=$?; tail -5 /tmp/deny.log; [ $rc -eq 0 ] || { cat /tmp/deny.log | tail -40; exit $rc; }
