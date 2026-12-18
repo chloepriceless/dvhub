@@ -27,7 +27,11 @@ fn zehn_stufen_geben_rechtzeitig_auf() {
     let t = Instant::now();
     let p = milp(&stufen(10), 40, 10.0);
     assert!(p.selected.is_empty());
-    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    // Unter Emulation (scripts/ci.sh, armv7 unter qemu-user: DVHUB_TEST_EMULATOR) sind Zeiten nicht repräsentativ;
+    // dort zählt nur die Funktion (GitHub arm64-Läufer: 21,5 s).
+    if std::env::var_os("DVHUB_TEST_EMULATOR").is_none() {
+        assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    }
 }
 
 /// Vier Stufen über einen Tag mit 40 kWh (314 928 Zustände) bleiben exakt gelöst.
