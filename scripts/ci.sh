@@ -16,6 +16,9 @@ step() { printf '\n== %s ==\n' "$1"; }
 step "Paketversionen"
 bash "$ROOT/packaging/test/version.sh"
 
+step "Updatehelfer: Manifest mit Symlinks (GNU-Werkzeuge, im Bau-Container)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/helfer-manifest.sh
+
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'

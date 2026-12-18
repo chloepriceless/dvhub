@@ -37,6 +37,59 @@ setze() { # <ziel> <modus> <quelle-datei>
   if [ -f "$1" ] && [ ! -L "$1" ] && cmp -s "$3" "$1" && [ "$(stat -c %a "$1")" = "$2" ] && [ "$(stat -c %u "$1")" = 0 ]; then return 0; fi
   mkdir -p "$(dirname "$1")" && install -o root -g root -m "$2" "$3" "$1.neu-$$" && sync -f "$1.neu-$$" 2>/dev/null; mv -f "$1.neu-$$" "$1" && log "geschrieben: $1" && neu=1
 }
+SERVICE_USER=${SERVICE_USER:-$(sed -n 's/^User=//p' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null | head -n 1)}; SERVICE_USER=${SERVICE_USER:-dvhub}
+helfer() { # <quelle> <ziel>: Platzhalter füllen wie dvhub_install_helper des Node-Installers, nur bei Änderung
+  local src=$1 dest=$2 t; [ -f "$src" ] || return 0
+  t=$(mktemp "$dest.XXXXXX" 2>/dev/null || mktemp) || return 1
+  sed -e "s|^INSTALL_DIR=\"@INSTALL_DIR@\"\$|INSTALL_DIR=\"$INSTALL_DIR\"|" -e "s|^CONFIG_DIR=\"@CONFIG_DIR@\"\$|CONFIG_DIR=\"$CONFIG_DIR\"|" \
+      -e "s|^SERVICE_USER=\"@SERVICE_USER@\"\$|SERVICE_USER=\"$SERVICE_USER\"|" -e "s|^SERVICE_NAME=\"@SERVICE_NAME@\"\$|SERVICE_NAME=\"$SERVICE_NAME\"|" \
+      -e 's|^INSTALLED="@INSTALLED@"$|INSTALLED="1"|' "$src" > "$t" && chmod 0755 "$t" && chown root:root "$t" || { rm -f "$t"; return 1; }
+  if [ -f "$dest" ] && [ ! -L "$dest" ] && cmp -s "$t" "$dest"; then rm -f "$t"; return 0; fi
+  mv -f "$t" "$dest" || { rm -f "$t"; return 1; }
+  log "geschrieben: $dest"; neu=1
+}
+# dvhub-release: bash-Ersatz (ohne Node). Er ersetzt auch einen Node-Helfer von 1.0.x: Nur er kennt den Rückweg einer
+# git-Box, die per „migrate“ ohne vorigen Paket-Stand auf 1.1 kam (neuestes 1.0.x des Kanals, Christin 17.12.2026).
+# Ein Rückweg auf 1.0.x legt dessen Node-Helfer wieder hin (post-update.sh von 1.0.x); das Zustandsformat ist dasselbe.
+# Nicht, solange der Node-Helfer noch arbeitet: Während seiner Umstellung (state.json „migration“, Sperre
+# /run/dvhub-release.lock mit Node-Eigentümer, Unit dvhub-release-migrate) kennt nur er Fortsetzung und Rückweg auf den
+# git-Stand. Dann wechselt ein Übergabe-Dienst (systemd-run, eine Schleife) den Helfer, sobald der Node-Helfer fertig ist
+# (alle 90 s, höchstens eine Stunde), mit den hier ermittelten Ordnern; sonst beim nächsten Start.
+node_helfer_arbeitet() {
+  [ -f "$LIBEXEC/dvhub-release" ] && head -n 1 "$LIBEXEC/dvhub-release" | grep -q node || return 1
+  node_umstellung_laeuft
+}
+# Umstellung oder Auftrag des Node-Helfers aktiv, unabhängig davon, welcher Helfer gerade in libexec liegt.
+node_umstellung_laeuft() {
+  # Die Sperre teilen sich beide Helfer; nur eine Sperre ohne boot_id (Node schreibt nur die pid) eines lebenden
+  # Prozesses gehört dem Node-Helfer.
+  local pid
+  if [ -f /run/dvhub-release.lock/owner ] && ! grep -q '"boot_id"' /run/dvhub-release.lock/owner; then
+    pid=$(sed -n 's/.*"pid":[[:space:]]*\([0-9]*\).*/\1/p' /run/dvhub-release.lock/owner)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
+  fi
+  grep -q '^  "migration": {' /var/lib/dvhub-release/state.json 2>/dev/null && return 0
+  systemctl is-active --quiet dvhub-release-migrate.service 2>/dev/null && return 0
+  return 1
+}
+# Übergabe-Dienst (siehe unten, nach dem Ende einer Node-Umstellung): nur den Updatehelfer wechseln, sonst nichts
+# schreiben. Alle 90 s, höchstens 40-mal; Ende ohne Wechsel, sobald current nicht mehr auf dieses Paket zeigt (Rückweg,
+# neueres Paket) oder schon ein bash-Helfer liegt (ein Dienststart dazwischen hat gewechselt, mit dessen Ordnern).
+if [ "${1:-}" = --uebergabe ]; then
+  for _ in $(seq 40); do
+    sleep 90
+    [ "$(readlink -f "$INSTALL_DIR/current" 2>/dev/null)" = "$HERE" ] || { log "dvhub-release: current ist nicht mehr $HERE — kein Wechsel"; exit 0; }
+    # Nur ein sicher erkannter bash-Helfer gilt als erledigt; ein Lesefehler → nächster Versuch, ein fehlender wird gelegt.
+    if [ -e "$LIBEXEC/dvhub-release" ]; then
+      erste=$(head -n 1 "$LIBEXEC/dvhub-release" 2>/dev/null) || continue
+      case $erste in *node*) ;; *bash*) exit 0 ;; *) continue ;; esac
+    fi
+    node_umstellung_laeuft && continue
+    helfer "$HERE/libexec/dvhub-release" "$LIBEXEC/dvhub-release" && exit 0
+    log "WARNUNG: dvhub-release nicht installiert — nächster Versuch in 90 s"
+  done
+  log "dvhub-release: Node-Helfer nach einer Stunde noch aktiv — Wechsel beim nächsten Start"; exit 1
+fi
 setze "$LIBEXEC/dvhub-start" 755 "$HERE/libexec/dvhub-start" || { log "FEHLER: dvhub-start nicht geschrieben"; exit 1; }
 t=$(mktemp); trap 'rm -f "$t"' EXIT
 printf '%s\n' "# DVhub 1.1 (post-update.sh): Start über dvhub-start, startet 1.1 oder 1.0.x je nach current." \
@@ -53,24 +106,23 @@ setze "$UNIT_DIR/$SERVICE_NAME.service.d/50-dvhub-start.conf" 644 "$t" || { log 
 # ── Box-Ausstattung wie der Node-Installer (P19-10): Hilfsskripte, dvhub-release, Vertrauensanker, sudoers, Fern-Support ──
 # Nur, was fehlt oder von uns stammt; ein vorhandener Node-dvhub-release (1.0.x-Box) bleibt, solange Node da ist,
 # damit der Rückweg ein reines Umschalten bleibt.
-SERVICE_USER=${SERVICE_USER:-$(sed -n 's/^User=//p' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null | head -n 1)}; SERVICE_USER=${SERVICE_USER:-dvhub}
-helfer() { # <quelle> <ziel>: Platzhalter füllen wie dvhub_install_helper des Node-Installers, nur bei Änderung
-  local src=$1 dest=$2 t; [ -f "$src" ] || return 0
-  t=$(mktemp "$dest.XXXXXX" 2>/dev/null || mktemp) || return 1
-  sed -e "s|^INSTALL_DIR=\"@INSTALL_DIR@\"\$|INSTALL_DIR=\"$INSTALL_DIR\"|" -e "s|^CONFIG_DIR=\"@CONFIG_DIR@\"\$|CONFIG_DIR=\"$CONFIG_DIR\"|" \
-      -e "s|^SERVICE_USER=\"@SERVICE_USER@\"\$|SERVICE_USER=\"$SERVICE_USER\"|" -e "s|^SERVICE_NAME=\"@SERVICE_NAME@\"\$|SERVICE_NAME=\"$SERVICE_NAME\"|" \
-      -e 's|^INSTALLED="@INSTALLED@"$|INSTALLED="1"|' "$src" > "$t" && chmod 0755 "$t" && chown root:root "$t" || { rm -f "$t"; return 1; }
-  if [ -f "$dest" ] && [ ! -L "$dest" ] && cmp -s "$t" "$dest"; then rm -f "$t"; return 0; fi
-  mv -f "$t" "$dest" && log "geschrieben: $dest" && neu=1
-}
 for h in dvhub-vpn dvhub-modbus-redirect dvhub-ipsec-link dvhub-apt dvhub-setcap; do
   helfer "$HERE/libexec/$h" "$LIBEXEC/$h" || log "WARNUNG: $h nicht installiert"
 done
 setze "$LIBEXEC/dvhub-json" 755 "$HERE/libexec/dvhub-json" || log "WARNUNG: dvhub-json nicht installiert"
-# dvhub-release: bash-Ersatz (ohne Node) – nicht über ein vorhandenes Node-Skript legen, solange node da ist.
 if [ -f "$HERE/libexec/dvhub-release" ]; then
-  if [ -f "$LIBEXEC/dvhub-release" ] && head -n 1 "$LIBEXEC/dvhub-release" | grep -q node && command -v node >/dev/null 2>&1; then :
-  else helfer "$HERE/libexec/dvhub-release" "$LIBEXEC/dvhub-release" || log "WARNUNG: dvhub-release nicht installiert"; fi
+  if ! node_helfer_arbeitet; then helfer "$HERE/libexec/dvhub-release" "$LIBEXEC/dvhub-release" || log "WARNUNG: dvhub-release nicht installiert"
+  # Ein Übergabe-Dienst je Paket (Ordnername); ein älterer für ein anderes Paket endet von selbst, sobald current
+  # nicht mehr auf seines zeigt (Prüfung in der Schleife). Kein eingebettetes Skript: systemd-run schreibt den Befehl in
+  # die Unit-Datei, systemd ersetzt dort $-Ausdrücke und Zeilenumbrüche zerlegen sie (Testbox 18.12.).
+  elif uebergabe_unit=dvhub-release-uebergabe-$(printf '%s' "$(basename "$HERE")" | tr -c 'A-Za-z0-9_.-' '_'); \
+      systemctl is-active --quiet "$uebergabe_unit.service" 2>/dev/null; then log "dvhub-release: Node-Helfer arbeitet noch — Wechsel ist schon geplant"
+  elif command -v systemd-run >/dev/null 2>&1 && systemd-run --collect --quiet --unit="$uebergabe_unit" \
+      --setenv=INSTALL_DIR="$INSTALL_DIR" --setenv=SERVICE_NAME="$SERVICE_NAME" --setenv=SERVICE_USER="$SERVICE_USER" \
+      --setenv=CONFIG_DIR="$CONFIG_DIR" --setenv=CONFIG_PATH="$CONFIG_PATH" --setenv=DATA_DIR="$DATA_DIR" \
+      /usr/bin/bash "$HERE/post-update.sh" --uebergabe >/dev/null 2>&1; then
+    log "dvhub-release: Node-Helfer arbeitet noch — Wechsel auf den bash-Helfer alle 90 s erneut versucht (höchstens 1 h)"
+  else log "dvhub-release: Node-Helfer arbeitet noch — Wechsel beim nächsten Start"; fi
 fi
 TRUST=${DVHUB_RELEASE_TRUST:-/etc/dvhub-release/allowed_signers}
 if [ -f "$HERE/release-keys/allowed_signers" ] && ! grep -qE '^[^#]*(ssh-ed25519|ssh-rsa|ecdsa-sha2-)' "$TRUST" 2>/dev/null; then

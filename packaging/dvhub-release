@@ -285,6 +285,23 @@ get_index() { # <kanal> → INDEX_TSV (Text), IDX_LATEST, IDX_URL; prüft Signat
   [ -n "$IDX_LATEST" ] || IDX_LATEST=$(awk -F'\t' '$1=="R"{print $2; exit}' <<<"$INDEX_TSV")
 }
 idx_art() { awk -F'\t' -v v="$1" -v a="$ARCH" '$1=="A" && $2==v && $3==a {print; exit}' <<<"$INDEX_TSV"; }
+# Rückweg über die Hauptversion (Christin 17.12.2026): Eine Box, die ohne vorigen Paket-Stand auf 1.1 kam (git-Box nach
+# „migrate“), bekommt als Rückweg das neueste 1.0.x des Kanals mit Paket für diese Architektur. Leer, wenn die Box selbst
+# auf 1.0.x läuft oder der Index kein 1.0.x anbietet. Braucht INDEX_TSV (get_index).
+is_legacy() { [[ "${1#v}" == 1.0.* ]]; }
+# Nur eine Box, die aus einem git-Stand von 1.0.x kam (alter Checkout .legacy-git) und Node noch hat, kann ein 1.0.x-Paket
+# starten; eine frische 1.1-Box (packaging/install.sh, ohne Node) bekommt diesen Rückweg nicht.
+legacy_capable() { [ -d "$INSTALL_DIR/.legacy-git" ] && command -v node >/dev/null 2>&1; }
+legacy_target() { # <aktuelle Version> → neueste 1.0.x-Version im geladenen Index
+  local cur=$1 v best=""
+  is_legacy "$cur" && return 0
+  legacy_capable || return 0
+  while IFS= read -r v; do
+    is_legacy "$v" && [ -n "$(idx_art "$v")" ] || continue
+    { [ -z "$best" ] || [ "$(vcmp "$v" "$best")" = 1 ]; } && best=$v
+  done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
+  printf '%s' "$best"
+}
 
 # Manifest in TSV: path type sha256 size mode target (Kopf: M key value)
 man_tsv() {
@@ -306,9 +323,11 @@ man_tsv() {
 verify_tree() { # <wurzel> <manifest-tsv-text>: Rückgabe 0 gut; Meldung in VT_ERR
   local root=$1 tsv=$2 line p t sh sz md tg abs r seen=0
   declare -A W_T W_SH W_SZ W_MD W_TG SEEN
-  while IFS=$'\t' read -r _ p t sh sz md tg; do
+  # Trenner \037 statt Tab: bash fasst mehrere Tabs (leere Felder, z. B. Symlink ohne sha256/size/mode) zusammen, das
+  # Ziel rutschte sonst in die Spalte sha256 (Rückweg auf ein 1.0.x-Paket mit node_modules/.bin, 18.12.2026).
+  while IFS=$'\037' read -r _ p t sh sz md tg; do
     [ -n "$p" ] || continue; W_T[$p]=$t W_SH[$p]=$sh W_SZ[$p]=$sz W_MD[$p]=$md W_TG[$p]=$tg
-  done < <(awk -F'\t' '$1=="P"' <<<"$tsv")
+  done < <(awk -F'\t' -v OFS=$'\037' '$1=="P" { $1 = $1; print }' <<<"$tsv")
   local rootreal; rootreal=$(readlink -f "$root")
   while IFS= read -r -d '' abs; do
     r=${abs#"$root"/}
@@ -586,8 +605,8 @@ settle_interrupted() { # Rückgabe 0 = weitermachen, 1 = Auftrag beendet (Status
   return 0
 }
 
-job_install() { # <version|latest> <kanal>
-  local version=$1 ch=$2 from target cm_ch refused
+job_install() { # <version|latest> <kanal> [rollback]
+  local version=$1 ch=$2 how=${3:-install} from target cm_ch refused
   settle_interrupted || return 1
   st_load; from=$(current_version) || die 3 "keine Paket-Installation"
   ST_CURRENT=$from; ST_PEND_OP=""
@@ -596,16 +615,21 @@ job_install() { # <version|latest> <kanal>
   target=$version; [ "$version" = latest ] && target=$IDX_LATEST
   if [ "$target" = "$from" ]; then j_finish ok "$from ist bereits aktuell" up_to_date "$from"; return 0; fi
   cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)")
-  if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
+  # Ausnahme von der Sperre nur für den Rückweg auf das neueste 1.0.x, ausdrücklich verlangt (Version oder rollback),
+  # nie für „latest“: ein veralteter Index darf eine Box nicht still auf 1.0.x zurücksetzen.
+  local legacy_ok=0; { [ "$how" = rollback ] || [ "$version" != latest ]; } && [ "$target" = "$(legacy_target "$from")" ] && legacy_ok=1
+  if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ] && [ $legacy_ok = 0 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
   fetch_and_unpack "$ch" "$target"
   refused=$(refusal "$MAN_VERSION" "$from")
   if [ -n "$refused" ]; then
     drop_release "$MAN_VERSION"
     j_finish failed "$refused" profile_unknown "$MAN_VERSION" "$from"; return 1
   fi
+  # Auch der Rückweg auf 1.0.x ist ein neu geholter Stand: als „install“ vermerken (Vertrauensanker nach einem Abbruch).
   switch_and_verify "$MAN_VERSION" "$from" install
   if [ "$SV_OUT" = ok ]; then
     update_trust "$MAN_VERSION"; prune_releases; st_save
+    if [ "$how" = rollback ]; then j_finish ok "zurück auf $MAN_VERSION (neuestes 1.0.x aus dem Kanal $ch)" ok "$MAN_VERSION" "$from"; return 0; fi
     j_finish ok "$MAN_VERSION installiert und gesund" ok "$MAN_VERSION" "$from"; return 0
   fi
   drop_release "$MAN_VERSION"
@@ -633,10 +657,22 @@ job_local() { # <version>
   esac
   return 1
 }
+# Ein vermerkter voriger Stand ist nur nutzbar, wenn er vollständig in releases/ liegt (gleiche Regel für check und rollback).
+prev_usable() { [ -n "$1" ] && [ "$1" != "$2" ] && [ -f "$INSTALL_DIR/releases/$1/$MANIFEST" ]; }
 job_rollback() {
   local from to refused; settle_interrupted || return 1; st_load; from=$(current_version) || die 3 "keine Paket-Installation"
   to=$ST_PREVIOUS; ST_CURRENT=$from; ST_PEND_OP=""
-  { [ -n "$to" ] && [ "$to" != "$from" ] && [ -f "$INSTALL_DIR/releases/$to/$MANIFEST" ]; } || die 3 "keine vorige Version vorhanden"
+  if [ -n "$to" ] && ! prev_usable "$to" "$from"; then die 3 "vorige Version $to ist nicht mehr vollständig vorhanden"; fi
+  if [ -z "$to" ]; then
+    # Kein voriger Paket-Stand (git-Box nach „migrate“): Rückweg ist das neueste 1.0.x des eigenen Kanals.
+    local ch; ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)")
+    case "$ch" in stable|dev) ;; *) ch=stable;; esac
+    is_legacy "$from" && die 3 "keine vorige Version vorhanden"
+    legacy_capable || die 3 "keine vorige Version vorhanden (Rückweg auf 1.0.x nur für eine Box, die aus einem git-Stand mit Node kam)"
+    j_phase index "Kanal-Index $ch laden (Rückweg auf 1.0.x)"; get_index "$ch"
+    to=$(legacy_target "$from"); [ -n "$to" ] || die 3 "keine vorige Version vorhanden (der Kanal $ch bietet kein 1.0.x für $ARCH)"
+    J_VERSION=$to; job_install "$to" "$ch" rollback; return $?
+  fi
   J_VERSION=$to
   refused=$(refusal "$to" "$from")
   if [ -n "$refused" ]; then j_finish failed "$refused" profile_unknown "$to" "$from"; return 1; fi
@@ -658,7 +694,7 @@ chk_version() { [ "$1" = latest ] && return 0; [ ${#1} -le 64 ] && [[ "$1" =~ $V
 json_status() {
   local cur prev running=false pend=false stj=null
   cur=$(current_version) || cur=""; st_load
-  prev=$ST_PREVIOUS; [ -n "$prev" ] && [ ! -e "$INSTALL_DIR/releases/$prev" ] && prev=""
+  prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
   [ -f "$STATUS_FILE" ] && stj=$(tr -d '\n' < "$STATUS_FILE")
   case "$stj" in *'"state": "running"'*|*'"state": "queued"'*) running=true;; esac
   [ "$ST_PENDING" = 1 ] && pend=true
@@ -686,7 +722,10 @@ action_check() {
   [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
   local vl="" cnt=0 x; for x in $avail; do [ $cnt -lt 10 ] && { vl="${vl:+$vl,}\"$x\""; cnt=$((cnt + 1)); }; done
   local gsha date; gsha=$(awk -F'\t' -v v="$latest_v" '$1=="G"&&$2==v{print $3; exit}' <<<"$INDEX_TSV"); date=$(awk -F'\t' -v v="$latest_v" '$1=="D"&&$2==v{print $3; exit}' <<<"$INDEX_TSV")
-  prev=$ST_PREVIOUS; [ -n "$prev" ] && [ ! -e "$INSTALL_DIR/releases/$prev" ] && prev=""
+  prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
+  # Ohne vermerkten vorigen Stand bietet die Oberfläche als Rückweg das neueste 1.0.x des eigenen Kanals an (job_rollback);
+  # ein vermerkter, aber unbrauchbarer Stand wird nicht still ersetzt (rollback lehnt ihn ab).
+  if [ -z "$ST_PREVIOUS" ] && [ -n "$cur" ] && { [ "$cm_ch" = "$ch" ] || [ -z "$cm_ch" ]; }; then prev=$(legacy_target "$cur"); fi
   local cursha=""; [ -n "$cur" ] && cursha=$(awk -F'\t' '$1=="M"&&$2=="git_sha"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
   printf '{"ok":true,"mode":"%s","channel":"%s","arch":"%s","current":%s,"previous":%s,"latest":{"version":"%s","git_sha":%s,"date":%s,"available":%s},"updateAvailable":%s,"availableVersions":[%s],"changelog":[%s]}\n' \
     "$([ -n "$cur" ] && echo package || echo git)" "$ch" "$ARCH" \

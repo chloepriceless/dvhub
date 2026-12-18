@@ -1,6 +1,6 @@
 # DVhub 1.1 (Rust) + TimescaleDB — Docker Compose mit getrennten Containern (wie docker/compose.yml von 1.0.x)
 #
-#   cp docker/.env.example docker/.env      # Passwörter und DVHUB_TAG setzen!
+#   cp docker/.env.example docker/.env      # Passwörter setzen (DVHUB_TAG optional, sonst „latest“)
 #   docker compose -f docker/compose.yml --env-file docker/.env up -d
 #
 # Abgeleitet aus docker/compose.yml @84694cce (1.0.13). Gleich geblieben, damit Update und Rückweg nur ein Image-Tausch
@@ -89,9 +89,10 @@ services:
       start_period: 30s
 
   dvhub:
-    # DVhub 1.1 ohne Datenbank (docker/energylink/build.sh mit DB=extern). Rückweg: DVHUB_IMAGE/DVHUB_TAG auf das
-    # 1.0.x-Image zurückstellen (gleiche Volumes, gleiche Ordner /etc/dvhub und /var/lib/dvhub, gleicher Benutzer 10001).
-    image: ${DVHUB_IMAGE:-dvhub-rs-p19-app}:${DVHUB_TAG:?DVHUB_TAG in docker/.env setzen (Image aus build.sh DB=extern)}
+    # DVhub von Docker Hub (Christin 17.12.2026), wie 1.0.x; 1.1 ist das Image ohne Datenbank (docker/energylink/build.sh
+    # mit DB=extern). Ein lokal gebautes Image: DVHUB_IMAGE=dvhub-rs-p19-app, DVHUB_TAG=<sha9>. Rückweg: DVHUB_TAG auf
+    # das 1.0.x-Image zurückstellen (gleiche Volumes, gleiche Ordner /etc/dvhub und /var/lib/dvhub, Benutzer 10001).
+    image: ${DVHUB_IMAGE:-docker.io/bikinibottomcapital/dvhub}:${DVHUB_TAG:-latest}
     restart: unless-stopped
     logging: *dvhub-logging
     # Docker bricht sonst nach 10 s ab: Geräte zurücknehmen, dann die Puffer in die Datenbank leeren.
