@@ -1,0 +1,1442 @@
+[
+ {
+  "m": "ensureSchema",
+  "ok": null
+ },
+ {
+  "m": "ensureSchema",
+  "ok": null
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "id",
+     "data_type": "bigint",
+     "is_nullable": "NO",
+     "column_default": "nextval('forecast_accuracy_id_seq'::regclass)"
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "forecast_type",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "model",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "evaluation_date",
+     "data_type": "date",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "rmse",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mape",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "sample_count",
+     "data_type": "integer",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "confidence_score",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "meta_json",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_pvnode",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_solcast",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_pvlib",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_merged",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_ml",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_pvnode",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_solcast",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_pvlib",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_merged",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_ml",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_vrm",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_forecast_solar",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_daily_open_meteo",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_vrm",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_forecast_solar",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_accuracy",
+     "column_name": "mae_7d_open_meteo",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "provider",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": "'pvnode'::text"
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "evaluation_date",
+     "data_type": "date",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "sample_count",
+     "data_type": "integer",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "mae_dayahead",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "mae_nowcast",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "mean_revision",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "abs_revision",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "improvement_pct",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "mean_horizon_min",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_nowcast_accuracy",
+     "column_name": "computed_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "forecast_date",
+     "data_type": "date",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "target_date",
+     "data_type": "date",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "slot_utc",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "layer",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "power_w",
+     "data_type": "double precision",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "forecast_snapshots",
+     "column_name": "fetched_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "id",
+     "data_type": "bigint",
+     "is_nullable": "NO",
+     "column_default": "nextval('load_forecasts_id_seq'::regclass)"
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "model",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": "'sql_weekday'::text"
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "ts_utc",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "power_w",
+     "data_type": "double precision",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "confidence",
+     "data_type": "double precision",
+     "is_nullable": "NO",
+     "column_default": "0.3"
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "fetched_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "load_forecasts",
+     "column_name": "meta_json",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "array_id",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "month",
+     "data_type": "smallint",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "elev_band",
+     "data_type": "smallint",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "slope",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "sample_count",
+     "data_type": "integer",
+     "is_nullable": "NO",
+     "column_default": "0"
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "trusted",
+     "data_type": "boolean",
+     "is_nullable": "NO",
+     "column_default": "false"
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "p_ac_rated",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "inputs_hash",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "computed_from",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "computed_to",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_calibration",
+     "column_name": "updated_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "id",
+     "data_type": "bigint",
+     "is_nullable": "NO",
+     "column_default": "nextval('pv_forecasts_id_seq'::regclass)"
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "model",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "ts_utc",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "power_w",
+     "data_type": "double precision",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "confidence",
+     "data_type": "double precision",
+     "is_nullable": "NO",
+     "column_default": "0.3"
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "fetched_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "pv_forecasts",
+     "column_name": "meta_json",
+     "data_type": "text",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "pvnode_quota",
+     "column_name": "month_utc",
+     "data_type": "date",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "pvnode_quota",
+     "column_name": "calls_used",
+     "data_type": "integer",
+     "is_nullable": "NO",
+     "column_default": "0"
+    },
+    {
+     "table_name": "pvnode_quota",
+     "column_name": "last_updated",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "id",
+     "data_type": "bigint",
+     "is_nullable": "NO",
+     "column_default": "nextval('weather_forecasts_id_seq'::regclass)"
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "provider",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": "'open_meteo'::text"
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "ts_utc",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "ghi_wm2",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "dni_wm2",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "dhi_wm2",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "temperature_c",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "wind_speed_ms",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "cloud_cover_pct",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "visibility_m",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "humidity_pct",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_forecasts",
+     "column_name": "fetched_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "id",
+     "data_type": "bigint",
+     "is_nullable": "NO",
+     "column_default": "nextval('weather_observed_id_seq'::regclass)"
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "source",
+     "data_type": "text",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "ts_utc",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "ghi_wm2",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "temperature_c",
+     "data_type": "double precision",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "resolution_seconds",
+     "data_type": "integer",
+     "is_nullable": "YES",
+     "column_default": null
+    },
+    {
+     "table_name": "weather_observed",
+     "column_name": "observed_at",
+     "data_type": "timestamp with time zone",
+     "is_nullable": "NO",
+     "column_default": "now()"
+    }
+   ],
+   "rowCount": 89
+  }
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "conname": "forecast_accuracy_forecast_type_model_evaluation_date_key",
+     "def": "UNIQUE (forecast_type, model, evaluation_date)"
+    },
+    {
+     "conname": "forecast_accuracy_mae_nonneg",
+     "def": "CHECK (((mae IS NULL) OR (mae >= (0)::double precision)))"
+    },
+    {
+     "conname": "forecast_accuracy_mape_nonneg",
+     "def": "CHECK (((mape IS NULL) OR (mape >= (0)::double precision)))"
+    },
+    {
+     "conname": "forecast_accuracy_pkey",
+     "def": "PRIMARY KEY (id)"
+    },
+    {
+     "conname": "forecast_accuracy_rmse_nonneg",
+     "def": "CHECK (((rmse IS NULL) OR (rmse >= (0)::double precision)))"
+    },
+    {
+     "conname": "forecast_accuracy_sample_count_nonneg",
+     "def": "CHECK (((sample_count IS NULL) OR (sample_count >= 0)))"
+    },
+    {
+     "conname": "forecast_nowcast_accuracy_pkey",
+     "def": "PRIMARY KEY (provider, evaluation_date)"
+    },
+    {
+     "conname": "forecast_snapshots_pkey",
+     "def": "PRIMARY KEY (target_date, slot_utc, layer)"
+    },
+    {
+     "conname": "load_forecasts_model_ts_utc_key",
+     "def": "UNIQUE (model, ts_utc)"
+    },
+    {
+     "conname": "load_forecasts_pkey",
+     "def": "PRIMARY KEY (id)"
+    },
+    {
+     "conname": "pv_calibration_array_id_month_elev_band_key",
+     "def": "UNIQUE (array_id, month, elev_band)"
+    },
+    {
+     "conname": "pv_forecasts_confidence_range",
+     "def": "CHECK (((confidence IS NULL) OR ((confidence >= (0.0)::double precision) AND (confidence <= (1.0)::double precision))))"
+    },
+    {
+     "conname": "pv_forecasts_model_ts_utc_key",
+     "def": "UNIQUE (model, ts_utc)"
+    },
+    {
+     "conname": "pv_forecasts_pkey",
+     "def": "PRIMARY KEY (id)"
+    },
+    {
+     "conname": "pvnode_quota_pkey",
+     "def": "PRIMARY KEY (month_utc)"
+    },
+    {
+     "conname": "weather_forecasts_pkey",
+     "def": "PRIMARY KEY (id)"
+    },
+    {
+     "conname": "weather_forecasts_provider_ts_utc_key",
+     "def": "UNIQUE (provider, ts_utc)"
+    },
+    {
+     "conname": "weather_observed_pkey",
+     "def": "PRIMARY KEY (id)"
+    },
+    {
+     "conname": "weather_observed_source_ts_utc_key",
+     "def": "UNIQUE (source, ts_utc)"
+    }
+   ],
+   "rowCount": 19
+  }
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "indexname": "forecast_accuracy_forecast_type_model_evaluation_date_key",
+     "indexdef": "CREATE UNIQUE INDEX forecast_accuracy_forecast_type_model_evaluation_date_key ON public.forecast_accuracy USING btree (forecast_type, model, evaluation_date)"
+    },
+    {
+     "indexname": "forecast_accuracy_pkey",
+     "indexdef": "CREATE UNIQUE INDEX forecast_accuracy_pkey ON public.forecast_accuracy USING btree (id)"
+    },
+    {
+     "indexname": "forecast_nowcast_accuracy_pkey",
+     "indexdef": "CREATE UNIQUE INDEX forecast_nowcast_accuracy_pkey ON public.forecast_nowcast_accuracy USING btree (provider, evaluation_date)"
+    },
+    {
+     "indexname": "forecast_snapshots_pkey",
+     "indexdef": "CREATE UNIQUE INDEX forecast_snapshots_pkey ON public.forecast_snapshots USING btree (target_date, slot_utc, layer)"
+    },
+    {
+     "indexname": "idx_forecast_accuracy_date",
+     "indexdef": "CREATE INDEX idx_forecast_accuracy_date ON public.forecast_accuracy USING btree (evaluation_date)"
+    },
+    {
+     "indexname": "idx_forecast_snapshots_forecast_date",
+     "indexdef": "CREATE INDEX idx_forecast_snapshots_forecast_date ON public.forecast_snapshots USING btree (forecast_date)"
+    },
+    {
+     "indexname": "idx_forecast_snapshots_layer",
+     "indexdef": "CREATE INDEX idx_forecast_snapshots_layer ON public.forecast_snapshots USING btree (layer)"
+    },
+    {
+     "indexname": "idx_forecast_snapshots_target_date",
+     "indexdef": "CREATE INDEX idx_forecast_snapshots_target_date ON public.forecast_snapshots USING btree (target_date)"
+    },
+    {
+     "indexname": "idx_load_forecasts_ts",
+     "indexdef": "CREATE INDEX idx_load_forecasts_ts ON public.load_forecasts USING btree (ts_utc)"
+    },
+    {
+     "indexname": "idx_pv_forecasts_ts",
+     "indexdef": "CREATE INDEX idx_pv_forecasts_ts ON public.pv_forecasts USING btree (ts_utc)"
+    },
+    {
+     "indexname": "idx_weather_forecasts_ts",
+     "indexdef": "CREATE INDEX idx_weather_forecasts_ts ON public.weather_forecasts USING btree (ts_utc)"
+    },
+    {
+     "indexname": "idx_weather_observed_ts",
+     "indexdef": "CREATE INDEX idx_weather_observed_ts ON public.weather_observed USING btree (ts_utc)"
+    },
+    {
+     "indexname": "load_forecasts_model_ts_utc_key",
+     "indexdef": "CREATE UNIQUE INDEX load_forecasts_model_ts_utc_key ON public.load_forecasts USING btree (model, ts_utc)"
+    },
+    {
+     "indexname": "load_forecasts_pkey",
+     "indexdef": "CREATE UNIQUE INDEX load_forecasts_pkey ON public.load_forecasts USING btree (id)"
+    },
+    {
+     "indexname": "pv_calibration_array_id_month_elev_band_key",
+     "indexdef": "CREATE UNIQUE INDEX pv_calibration_array_id_month_elev_band_key ON public.pv_calibration USING btree (array_id, month, elev_band)"
+    },
+    {
+     "indexname": "pv_forecasts_model_ts_utc_key",
+     "indexdef": "CREATE UNIQUE INDEX pv_forecasts_model_ts_utc_key ON public.pv_forecasts USING btree (model, ts_utc)"
+    },
+    {
+     "indexname": "pv_forecasts_pkey",
+     "indexdef": "CREATE UNIQUE INDEX pv_forecasts_pkey ON public.pv_forecasts USING btree (id)"
+    },
+    {
+     "indexname": "pvnode_quota_pkey",
+     "indexdef": "CREATE UNIQUE INDEX pvnode_quota_pkey ON public.pvnode_quota USING btree (month_utc)"
+    },
+    {
+     "indexname": "weather_forecasts_pkey",
+     "indexdef": "CREATE UNIQUE INDEX weather_forecasts_pkey ON public.weather_forecasts USING btree (id)"
+    },
+    {
+     "indexname": "weather_forecasts_provider_ts_utc_key",
+     "indexdef": "CREATE UNIQUE INDEX weather_forecasts_provider_ts_utc_key ON public.weather_forecasts USING btree (provider, ts_utc)"
+    },
+    {
+     "indexname": "weather_observed_pkey",
+     "indexdef": "CREATE UNIQUE INDEX weather_observed_pkey ON public.weather_observed USING btree (id)"
+    },
+    {
+     "indexname": "weather_observed_source_ts_utc_key",
+     "indexdef": "CREATE UNIQUE INDEX weather_observed_source_ts_utc_key ON public.weather_observed USING btree (source, ts_utc)"
+    }
+   ],
+   "rowCount": 22
+  }
+ },
+ {
+  "m": "insertWeather",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertWeather",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertWeather",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertWeather",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "getLatestWeather",
+  "ok": [
+   {
+    "id": "1",
+    "provider": "open_meteo",
+    "ts_utc": "2026-12-08T10:00:00.000Z",
+    "ghi_wm2": 101,
+    "dni_wm2": null,
+    "dhi_wm2": null,
+    "temperature_c": null,
+    "wind_speed_ms": null,
+    "cloud_cover_pct": null,
+    "visibility_m": null,
+    "humidity_pct": null,
+    "fetched_at": "2026-12-08T19:27:34.673Z"
+   },
+   {
+    "id": "3",
+    "provider": "open_meteo",
+    "ts_utc": "2026-12-08T11:00:00.000Z",
+    "ghi_wm2": 0,
+    "dni_wm2": null,
+    "dhi_wm2": null,
+    "temperature_c": null,
+    "wind_speed_ms": null,
+    "cloud_cover_pct": null,
+    "visibility_m": null,
+    "humidity_pct": null,
+    "fetched_at": "2026-12-08T19:27:34.672Z"
+   }
+  ]
+ },
+ {
+  "m": "getLatestWeather",
+  "ok": [
+   {
+    "id": "1",
+    "provider": "open_meteo",
+    "ts_utc": "2026-12-08T10:00:00.000Z",
+    "ghi_wm2": 101,
+    "dni_wm2": null,
+    "dhi_wm2": null,
+    "temperature_c": null,
+    "wind_speed_ms": null,
+    "cloud_cover_pct": null,
+    "visibility_m": null,
+    "humidity_pct": null,
+    "fetched_at": "2026-12-08T19:27:34.673Z"
+   },
+   {
+    "id": "3",
+    "provider": "open_meteo",
+    "ts_utc": "2026-12-08T11:00:00.000Z",
+    "ghi_wm2": 0,
+    "dni_wm2": null,
+    "dhi_wm2": null,
+    "temperature_c": null,
+    "wind_speed_ms": null,
+    "cloud_cover_pct": null,
+    "visibility_m": null,
+    "humidity_pct": null,
+    "fetched_at": "2026-12-08T19:27:34.672Z"
+   }
+  ]
+ },
+ {
+  "m": "insertPvForecast",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertPvForecast",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertPvForecastBatch",
+  "ok": {
+   "rowCount": 2
+  }
+ },
+ {
+  "m": "insertPvForecastBatch",
+  "ok": null
+ },
+ {
+  "m": "getLatestPvForecast",
+  "ok": [
+   {
+    "id": "1",
+    "model": "solcast",
+    "ts_utc": "2026-12-08T10:00:00.000Z",
+    "power_w": 1234.5,
+    "confidence": 0.7,
+    "fetched_at": "2026-12-08T19:27:34.675Z",
+    "meta_json": "{\"a\":1}"
+   },
+   {
+    "id": "2",
+    "model": "pvnode",
+    "ts_utc": "2026-12-08T10:00:00.000Z",
+    "power_w": 1000,
+    "confidence": 0.3,
+    "fetched_at": "2026-12-08T19:27:34.676Z",
+    "meta_json": null
+   },
+   {
+    "id": "3",
+    "model": "vrm",
+    "ts_utc": "2026-12-08T10:15:00.000Z",
+    "power_w": 900,
+    "confidence": 0.5,
+    "fetched_at": "2026-12-08T19:27:34.677Z",
+    "meta_json": null
+   },
+   {
+    "id": "4",
+    "model": "vrm",
+    "ts_utc": "2026-12-08T10:30:00.000Z",
+    "power_w": 950.25,
+    "confidence": 0.3,
+    "fetched_at": "2026-12-08T19:27:34.677Z",
+    "meta_json": null
+   }
+  ]
+ },
+ {
+  "m": "insertLoadForecast",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertLoadForecast",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "getLatestLoadForecast",
+  "ok": [
+   {
+    "id": "1",
+    "model": "sql_weekday",
+    "ts_utc": "2026-12-08T10:00:00.000Z",
+    "power_w": 456.7,
+    "confidence": 0.4,
+    "fetched_at": "2026-12-08T19:27:34.678Z",
+    "meta_json": null
+   },
+   {
+    "id": "2",
+    "model": "ml",
+    "ts_utc": "2026-12-08T10:15:00.000Z",
+    "power_w": 400,
+    "confidence": 0.3,
+    "fetched_at": "2026-12-08T19:27:34.679Z",
+    "meta_json": "{}"
+   }
+  ]
+ },
+ {
+  "m": "insertAccuracy",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertAccuracy",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "getAccuracyHistory",
+  "ok": [
+   {
+    "id": "2",
+    "forecast_type": "pv",
+    "model": "merged",
+    "evaluation_date": "2026-12-05T23:00:00.000Z",
+    "mae": 10,
+    "rmse": null,
+    "mape": null,
+    "sample_count": null,
+    "confidence_score": null,
+    "meta_json": null,
+    "mae_daily_pvnode": null,
+    "mae_daily_solcast": null,
+    "mae_daily_pvlib": null,
+    "mae_daily_merged": null,
+    "mae_daily_ml": null,
+    "mae_7d_pvnode": null,
+    "mae_7d_solcast": null,
+    "mae_7d_pvlib": null,
+    "mae_7d_merged": null,
+    "mae_7d_ml": null,
+    "mae_daily_vrm": null,
+    "mae_daily_forecast_solar": null,
+    "mae_daily_open_meteo": null,
+    "mae_7d_vrm": null,
+    "mae_7d_forecast_solar": null,
+    "mae_7d_open_meteo": null
+   },
+   {
+    "id": "1",
+    "forecast_type": "pv",
+    "model": "merged",
+    "evaluation_date": "2026-12-06T23:00:00.000Z",
+    "mae": 12.5,
+    "rmse": 20,
+    "mape": 0.1,
+    "sample_count": 96,
+    "confidence_score": 0.8,
+    "meta_json": "{}",
+    "mae_daily_pvnode": null,
+    "mae_daily_solcast": null,
+    "mae_daily_pvlib": null,
+    "mae_daily_merged": null,
+    "mae_daily_ml": null,
+    "mae_7d_pvnode": null,
+    "mae_7d_solcast": null,
+    "mae_7d_pvlib": null,
+    "mae_7d_merged": null,
+    "mae_7d_ml": null,
+    "mae_daily_vrm": null,
+    "mae_daily_forecast_solar": null,
+    "mae_daily_open_meteo": null,
+    "mae_7d_vrm": null,
+    "mae_7d_forecast_solar": null,
+    "mae_7d_open_meteo": null
+   }
+  ]
+ },
+ {
+  "m": "getForecastAccuracyRow",
+  "ok": {
+   "id": "1",
+   "forecast_type": "pv",
+   "model": "merged",
+   "evaluation_date": "2026-12-06T23:00:00.000Z",
+   "mae": 12.5,
+   "rmse": 20,
+   "mape": 0.1,
+   "sample_count": 96,
+   "confidence_score": 0.8,
+   "meta_json": "{}",
+   "mae_daily_pvnode": null,
+   "mae_daily_solcast": null,
+   "mae_daily_pvlib": null,
+   "mae_daily_merged": null,
+   "mae_daily_ml": null,
+   "mae_7d_pvnode": null,
+   "mae_7d_solcast": null,
+   "mae_7d_pvlib": null,
+   "mae_7d_merged": null,
+   "mae_7d_ml": null,
+   "mae_daily_vrm": null,
+   "mae_daily_forecast_solar": null,
+   "mae_daily_open_meteo": null,
+   "mae_7d_vrm": null,
+   "mae_7d_forecast_solar": null,
+   "mae_7d_open_meteo": null
+  }
+ },
+ {
+  "m": "getForecastAccuracyRow",
+  "ok": null
+ },
+ {
+  "m": "getLatestAccuracyRow",
+  "ok": {
+   "id": "1",
+   "forecast_type": "pv",
+   "model": "merged",
+   "evaluation_date": "2026-12-06T23:00:00.000Z",
+   "mae": 12.5,
+   "rmse": 20,
+   "mape": 0.1,
+   "sample_count": 96,
+   "confidence_score": 0.8,
+   "meta_json": "{}",
+   "mae_daily_pvnode": null,
+   "mae_daily_solcast": null,
+   "mae_daily_pvlib": null,
+   "mae_daily_merged": null,
+   "mae_daily_ml": null,
+   "mae_7d_pvnode": null,
+   "mae_7d_solcast": null,
+   "mae_7d_pvlib": null,
+   "mae_7d_merged": null,
+   "mae_7d_ml": null,
+   "mae_daily_vrm": null,
+   "mae_daily_forecast_solar": null,
+   "mae_daily_open_meteo": null,
+   "mae_7d_vrm": null,
+   "mae_7d_forecast_solar": null,
+   "mae_7d_open_meteo": null
+  }
+ },
+ {
+  "m": "upsertNowcastAccuracy",
+  "ok": null
+ },
+ {
+  "m": "upsertNowcastAccuracy",
+  "ok": null
+ },
+ {
+  "m": "getNowcastAccuracyHistory",
+  "ok": [
+   {
+    "provider": "pvnode",
+    "evaluation_date": "2026-12-06T23:00:00.000Z",
+    "sample_count": 40,
+    "mae_dayahead": 120.5,
+    "mae_nowcast": 80,
+    "mean_revision": -3.5,
+    "abs_revision": 12,
+    "improvement_pct": 33.6,
+    "mean_horizon_min": 45,
+    "computed_at": "2026-12-08T19:27:34.683Z"
+   },
+   {
+    "provider": "pvnode",
+    "evaluation_date": "2026-12-05T23:00:00.000Z",
+    "sample_count": 0,
+    "mae_dayahead": null,
+    "mae_nowcast": null,
+    "mean_revision": null,
+    "abs_revision": null,
+    "improvement_pct": null,
+    "mean_horizon_min": null,
+    "computed_at": "2026-12-08T19:27:34.683Z"
+   }
+  ]
+ },
+ {
+  "m": "getNowcastAccuracyHistory",
+  "ok": [
+   {
+    "provider": "pvnode",
+    "evaluation_date": "2026-12-06T23:00:00.000Z",
+    "sample_count": 40,
+    "mae_dayahead": 120.5,
+    "mae_nowcast": 80,
+    "mean_revision": -3.5,
+    "abs_revision": 12,
+    "improvement_pct": 33.6,
+    "mean_horizon_min": 45,
+    "computed_at": "2026-12-08T19:27:34.683Z"
+   },
+   {
+    "provider": "pvnode",
+    "evaluation_date": "2026-12-05T23:00:00.000Z",
+    "sample_count": 0,
+    "mae_dayahead": null,
+    "mae_nowcast": null,
+    "mean_revision": null,
+    "abs_revision": null,
+    "improvement_pct": null,
+    "mean_horizon_min": null,
+    "computed_at": "2026-12-08T19:27:34.683Z"
+   }
+  ]
+ },
+ {
+  "m": "insertSnapshot",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertSnapshot",
+  "ok": {
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "insertSnapshotBatch",
+  "ok": {
+   "rowCount": 2
+  }
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "forecast_date": "2026-12-06T23:00:00.000Z",
+     "target_date": "2026-12-07T23:00:00.000Z",
+     "slot_utc": "2026-12-08T10:00:00.000Z",
+     "layer": "merged",
+     "power_w": 1000
+    },
+    {
+     "forecast_date": "2026-12-07T23:00:00.000Z",
+     "target_date": "2026-12-07T23:00:00.000Z",
+     "slot_utc": "2026-12-08T10:15:00.000Z",
+     "layer": "pvnode",
+     "power_w": 500
+    },
+    {
+     "forecast_date": "2026-12-07T23:00:00.000Z",
+     "target_date": "2026-12-08T23:00:00.000Z",
+     "slot_utc": "2026-12-09T08:00:00.000Z",
+     "layer": "merged",
+     "power_w": 10
+    },
+    {
+     "forecast_date": "2026-12-07T23:00:00.000Z",
+     "target_date": "2026-12-08T23:00:00.000Z",
+     "slot_utc": "2026-12-09T08:15:00.000Z",
+     "layer": "merged",
+     "power_w": 20
+    }
+   ],
+   "rowCount": 4
+  }
+ },
+ {
+  "m": "incrementPvnodeQuota",
+  "ok": null
+ },
+ {
+  "m": "incrementPvnodeQuota",
+  "ok": null
+ },
+ {
+  "m": "getPvnodeQuotaUsed",
+  "ok": 4
+ },
+ {
+  "m": "insertObservedWeatherBatch",
+  "ok": {
+   "written": 3
+  }
+ },
+ {
+  "m": "insertObservedWeatherBatch",
+  "ok": {
+   "written": 0
+  }
+ },
+ {
+  "m": "getObservedWeather",
+  "ok": [
+   {
+    "source": "open_meteo_archive",
+    "ts_utc": "2026-12-07T10:00:00.000Z",
+    "ghi_wm2": 200,
+    "temperature_c": 2,
+    "resolution_seconds": 3600
+   },
+   {
+    "source": "loxone_measured",
+    "ts_utc": "2026-12-07T10:00:00.000Z",
+    "ghi_wm2": 190,
+    "temperature_c": null,
+    "resolution_seconds": 60
+   },
+   {
+    "source": "open_meteo_archive",
+    "ts_utc": "2026-12-07T11:00:00.000Z",
+    "ghi_wm2": 250.5,
+    "temperature_c": null,
+    "resolution_seconds": null
+   }
+  ]
+ },
+ {
+  "m": "getObservedWeather",
+  "ok": [
+   {
+    "source": "loxone_measured",
+    "ts_utc": "2026-12-07T10:00:00.000Z",
+    "ghi_wm2": 190,
+    "temperature_c": null,
+    "resolution_seconds": 60
+   }
+  ]
+ },
+ {
+  "m": "getObservedGhiCoverage",
+  "ok": [
+   {
+    "source": "loxone_measured",
+    "min_ts": "2026-12-07T10:00:00.000Z",
+    "max_ts": "2026-12-07T10:00:00.000Z",
+    "n": 1,
+    "n_ghi": 1
+   },
+   {
+    "source": "open_meteo_archive",
+    "min_ts": "2026-12-07T10:00:00.000Z",
+    "max_ts": "2026-12-07T11:00:00.000Z",
+    "n": 2,
+    "n_ghi": 2
+   }
+  ]
+ },
+ {
+  "m": "upsertCalibrationBins",
+  "ok": {
+   "written": 2
+  }
+ },
+ {
+  "m": "upsertCalibrationBins",
+  "ok": {
+   "written": 1
+  }
+ },
+ {
+  "m": "upsertCalibrationBins",
+  "ok": {
+   "written": 0
+  }
+ },
+ {
+  "m": "getCalibrationBins",
+  "ok": [
+   {
+    "array_id": "nord",
+    "month": 12,
+    "elev_band": 0,
+    "slope": null,
+    "sample_count": 2,
+    "trusted": false,
+    "p_ac_rated": null,
+    "inputs_hash": null,
+    "computed_from": null,
+    "computed_to": null,
+    "updated_at": "2026-12-08T19:27:34.690Z"
+   },
+   {
+    "array_id": "sued",
+    "month": 12,
+    "elev_band": 1,
+    "slope": 0.9,
+    "sample_count": 31,
+    "trusted": true,
+    "p_ac_rated": 18000,
+    "inputs_hash": "abd",
+    "computed_from": "2026-11-01",
+    "computed_to": "2026-12-08",
+    "updated_at": "2026-12-08T19:27:34.690Z"
+   }
+  ]
+ },
+ {
+  "m": "getCalibrationBins",
+  "ok": [
+   {
+    "array_id": "sued",
+    "month": 12,
+    "elev_band": 1,
+    "slope": 0.9,
+    "sample_count": 31,
+    "trusted": true,
+    "p_ac_rated": 18000,
+    "inputs_hash": "abd",
+    "computed_from": "2026-11-01",
+    "computed_to": "2026-12-08",
+    "updated_at": "2026-12-08T19:27:34.690Z"
+   }
+  ]
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "n": "1",
+     "s": "4"
+    }
+   ],
+   "rowCount": 1
+  }
+ },
+ {
+  "m": "query",
+  "ok": {
+   "rows": [
+    {
+     "t": "2026-12-08T10:00:00.000Z",
+     "d": "2026-12-07T23:00:00.000Z",
+     "n": "1.5",
+     "b": "42"
+    }
+   ],
+   "rowCount": 1
+  }
+ }
+]

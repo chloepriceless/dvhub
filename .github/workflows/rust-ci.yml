@@ -1,0 +1,114 @@
+# rust-ci — schnelle CI für DVhub 1.1 (Rust) auf GitHub-Läufern (seit 18.12.2026 aktiv).
+#
+# Entscheidung Christin 18.12.2026: Die volle Prüfung (Cross-Builds, armv7 unter qemu, Budget-Gate) läuft lokal
+# (voll-test.sh, um Längen schneller). Hier je Architektur nur der schnelle Teil von scripts/ci.sh, nativ auf
+# x86_64 (ubuntu-24.04) und arm64 (ubuntu-24.04-arm): Regeln, Format, Clippy, native Tests, deny/audit, Geheimnisse,
+# Oberfläche, Prüfstand-Werkzeuge, SBOM. Der Cross-Check ist per Schalter aus (DVHUB_CI_CROSS=0).
+#
+# Volle Variante nur von Hand: workflow_dispatch mit voll=true → arm64 fährt scripts/ci.sh komplett (Cross-Builds,
+# armv7/qemu ~3,5 h, Budget-Gate; die Budget-Basis budget/baseline.json ist auf aarch64 gemessen).
+#
+# Alles läuft im Bau-Container (docker/builder.Dockerfile, Schichten im GitHub-Cache) wie lokal; nichts wird
+# veröffentlicht. Keine Secrets: nur GITHUB_TOKEN mit contents: read. Die Prüfstand-Werkzeuge brauchen den Node-Stand
+# zum Pin (testdata/vectors/PIN.txt, ref=) mit node_modules; er wird neben den Checkout geholt (öffentlicher Commit).
+# Schalter in scripts/ci.sh: DVHUB_CI_CROSS=0, DVHUB_CI_PARITY=0, DVHUB_CI_BUDGET=0.
+name: rust-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      voll:
+        description: Volle Prüfung auf arm64 (Cross-Builds, armv7 unter qemu, Budget-Gate; mehrere Stunden)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: rust-ci ${{ (inputs.voll && matrix.arch == 'arm64') && 'voll' || 'schnell' }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ (inputs.voll && matrix.arch == 'arm64') && 350 || 90 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # Bau-Container, target-Volume und Cargo-Cache brauchen mehr als die ~14 GB freien Platz des Läufers.
+      - name: Platz schaffen
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - name: Node-Referenz zum Pin (Prüfstand-Werkzeuge)
+        run: |
+          set -euo pipefail
+          ref="$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::PIN.txt ohne gültige ref: '$ref'"; exit 1; }
+          git fetch -q --depth 1 origin "$ref"
+          git worktree add -q --detach "$RUNNER_TEMP/node-ref" FETCH_HEAD
+          (cd "$RUNNER_TEMP/node-ref/dvhub" && npm ci --ignore-scripts --no-audit --no-fund)
+          { echo "NODE_REF_DIR=$RUNNER_TEMP/node-ref/dvhub"; echo "NODE_BIN=$(command -v node)"; } >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Bau-Container
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/builder.Dockerfile
+          tags: dvhub-rs-builder:m1
+          load: true
+          push: false
+          cache-from: type=gha,scope=rust-ci-builder-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=rust-ci-builder-${{ matrix.arch }}
+
+      - name: CI schnell
+        if: ${{ !(inputs.voll && matrix.arch == 'arm64') }}
+        env:
+          DVHUB_CI_CROSS: '0'
+        run: scripts/ci.sh schnell
+
+      - name: CI voll
+        if: ${{ inputs.voll && matrix.arch == 'arm64' }}
+        run: scripts/ci.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-ci-protokolle-${{ matrix.arch }}-${{ github.sha }}
+          if-no-files-found: ignore
+          path: target/ci-*.log
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.voll && matrix.arch == 'arm64' }}
+        with:
+          name: dvhub-rs-${{ github.sha }}
+          if-no-files-found: ignore
+          path: |
+            bench-out/cross/*/dvhub
+            bench-out/cross/sizes.json
+            bench-out/budget/result.json
+            bench-out/sbom.json

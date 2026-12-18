@@ -1,0 +1,365 @@
+//! Eigene Ablauftests: DC-Export-Modus („100 % Einspeisung“), EOS „Akku halten“ (`closedLoopHold`) und
+//! Verkaufs-Preisboden (`optimizer.minSellPriceCtKwh`).
+//!
+//! Fälle nach den Node-Tests @84694cce (`dc-export-mode*.test.js`, `eos-grid-hold*.test.js`,
+//! `sell-price-floor.test.js`).
+
+mod common;
+
+use common::{Lauf, NOON, events, lauf};
+use dvhub_core::Slice;
+use dvhub_core::ports::{PriceSlot, PriceSource, UserPrice};
+use dvhub_types::Clock;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+struct Preis(f64);
+impl PriceSource for Preis {
+    fn slots(&self, f: i64, _t: i64) -> Vec<PriceSlot> {
+        vec![PriceSlot { ts_ms: f - 1, end_ts_ms: f + 900_000, ct_kwh: self.0, source: "test".into(), estimated: false }]
+    }
+    fn slot_price(&self, _ts: i64) -> Option<UserPrice> {
+        None
+    }
+}
+
+fn cfg() -> Value {
+    json!({
+        "victron": {"transport": "modbus"},
+        "controlWrite": {"gridSetpointW": {"enabled": true, "address": 2700, "fc": 6, "signed": true, "keepaliveMs": 30000}},
+        "schedule": {"rules": [], "defaultGridSetpointW": -50},
+        "dvControl": {"enabled": false}
+    })
+}
+
+fn live(l: &Lauf, v: Value) {
+    let now = l.clock.now_ms();
+    let mut v = v;
+    let keys: Vec<String> = v.as_object().expect("Objekt").keys().cloned().collect();
+    v["fieldUpdatedAt"] = Value::Object(keys.into_iter().map(|k| (k, json!(now))).collect());
+    l.victron.set(v);
+}
+
+fn sources(l: &Lauf) -> Vec<(f64, String)> {
+    l.spur
+        .ops
+        .lock()
+        .expect("Sperre")
+        .drain(..)
+        .filter(|o| o.point == "gridSetpointW")
+        .map(|o| {
+            let v = match o.value {
+                dvhub_record::write::EngValue::Number(x) => x,
+                _ => f64::NAN,
+            };
+            (v, o.source)
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// DC-Export
+// ------------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn dc_export_speist_pv_ueberschuss_ein() {
+    let mut c = cfg();
+    c["dcExportMode"] = json!({"enabled": true, "bufferW": 100});
+    c["schedule"]["rules"] = json!([{"id": "dc", "target": "dcExportMode", "value": 1, "start": "00:00", "end": "23:59"}]);
+    let l = lauf("dc", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 95, "pvTotalW": 6000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    // Reserve = Last 1000 + Puffer 100 + Akku-Verlust round(1000 · 8 %) = 1180 → −4820
+    assert_eq!(sources(&l), vec![(-4820.0, "dc_export_mode".into())]);
+    let a = events(&l.kern, "dc_export_mode_active");
+    assert_eq!(a.len(), 1);
+    assert_eq!((a[0]["exportW"].clone(), a[0]["battEffSurchargeW"].clone()), (json!(-4820), json!(80)));
+    // kleine Änderung (< 50 W) innerhalb 60 s: kein neuer Write
+    l.clock.advance(15_000);
+    live(&l, json!({"soc": 95, "pvTotalW": 6020, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert!(sources(&l).is_empty());
+    // große Änderung: neu
+    l.clock.advance(15_000);
+    live(&l, json!({"soc": 95, "pvTotalW": 8000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-6820.0, "dc_export_mode".into())]);
+    // negativer Preis: keine DC-Einspeisung
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(-0.5)));
+    l.clock.advance(15_000);
+    l.kern.evaluate_schedule().await;
+    assert!(sources(&l).is_empty(), "nichts schreiben, solange der Preis negativ ist");
+    assert_eq!(events(&l.kern, "pv_export_price_blocked"), vec![json!({"currentPrice": -0.5})]);
+    // Regel aus → Standardwert, Meldung „aus“
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    {
+        let mut st = l.kern.st.lock().await;
+        st.set_rules(vec![]);
+    }
+    l.clock.advance(15_000);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+    assert_eq!(events(&l.kern, "dc_export_mode_off").len(), 1);
+}
+
+#[tokio::test]
+async fn dc_export_soc_waechter_vor_der_ladefrist() {
+    let mut c = cfg();
+    c["dcExportMode"] = json!({"enabled": true, "targetSocPct": 90, "chargeDeadlineHour": 13, "chargeGuardHours": 2});
+    c["schedule"]["rules"] = json!([{"id": "dc", "target": "dcExportMode", "value": 1, "start": "00:00", "end": "23:59"}]);
+    let l = lauf("dc-guard", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 50, "pvTotalW": 6000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())], "Akku zuerst laden");
+    assert_eq!(
+        events(&l.kern, "dc_export_soc_guard"),
+        vec![json!({"currentSoc": 50, "dcTargetSoc": 90, "dcDeadlineHour": 13, "currentHour": 12})]
+    );
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Gestrecktes PV-Laden unter der Einspeisegrenze (A-P09-39)
+// ------------------------------------------------------------------------------------------------------------------
+
+fn stretch_cfg(default: Value) -> Value {
+    let mut c = cfg();
+    c["schedule"]["defaultGridSetpointW"] = default;
+    c["optimizer"] = json!({"enabled": true});
+    c["feedInCap"] = json!({"mode": "watts", "watts": 6000});
+    c["schedule"]["rules"] = json!([{
+        "id": "opt-1", "source": "forecast_optimizer", "optimizer": "eos", "target": "dcExportMode", "value": 1,
+        "autoManaged": true, "start": "00:00", "end": "23:59", "planAt": NOON,
+        "pvStretch": {"minChargeW": 0, "minSocPct": 40, "minPvW": 3000},
+        "slotTs": NOON - 300_000, "slotEndTs": NOON + 600_000
+    }]);
+    c
+}
+
+#[tokio::test]
+async fn gestrecktes_laden_speist_den_ueberschuss_bis_zur_grenze_ein() {
+    let l = lauf("stretch", stretch_cfg(json!(-50))).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 50, "pvAcW": 5000, "pvTotalW": 5000, "selfConsumptionW": 500, "batteryPowerW": 0}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-4400.0, "dc_export_mode".into())]);
+    // Mittagsspitze: genau die Grenze, der Rest lädt den Akku.
+    l.clock.advance(5_000);
+    live(&l, json!({"soc": 50, "pvAcW": 9000, "pvTotalW": 9000, "selfConsumptionW": 500, "batteryPowerW": 0}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-6000.0, "dc_export_mode".into())]);
+    // Wolke: sofort normal laden, und erst nach einer Minute zurück.
+    l.clock.advance(5_000);
+    live(&l, json!({"soc": 50, "pvAcW": 2000, "pvTotalW": 2000, "selfConsumptionW": 500, "batteryPowerW": -4000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+    assert_eq!(events(&l.kern, "pv_stretch_normal"), vec![json!({"reason": "pv_below_cautious"})]);
+    for (wait, want) in [(30_000, vec![]), (30_000, vec![(-6000.0, "dc_export_mode".to_string())])] {
+        l.clock.advance(wait);
+        live(&l, json!({"soc": 50, "pvAcW": 9000, "pvTotalW": 9000, "selfConsumptionW": 500, "batteryPowerW": 0}));
+        l.kern.evaluate_schedule().await;
+        let got: Vec<_> = sources(&l).into_iter().filter(|s| s.1 != "default").collect();
+        assert_eq!(got, want);
+    }
+    // Alte Messwerte: normal laden.
+    l.clock.advance(31_000);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+}
+
+#[tokio::test]
+async fn gestrecktes_laden_laesst_ohne_standardwert_keine_einspeisung_stehen() {
+    let l = lauf("stretch-null", stretch_cfg(Value::Null)).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 50, "pvAcW": 5000, "pvTotalW": 5000, "selfConsumptionW": 500, "batteryPowerW": 0}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-4400.0, "dc_export_mode".into())]);
+    // Plan weg: genau einmal zurück auf 0 W.
+    l.kern.st.lock().await.set_rules(vec![]);
+    for want in [vec![(0.0, "pv_stretch_release".to_string())], vec![]] {
+        l.clock.advance(5_000);
+        l.kern.evaluate_schedule().await;
+        assert_eq!(sources(&l), want);
+    }
+}
+
+/// Not-Halt mitten in der Einspeisung: DVhub schreibt den Netz-Sollwert nicht mehr, auch keine Rücknahme (Entscheidung
+/// Christin 10.11.2026: „das was in Victron drinsteht – nichts ändern“).
+#[tokio::test]
+async fn gestrecktes_laden_endet_mit_dem_not_halt() {
+    let l = lauf("stretch-halt", stretch_cfg(json!(-50))).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    let sonne = json!({"soc": 50, "pvAcW": 5000, "pvTotalW": 5000, "selfConsumptionW": 500, "batteryPowerW": 0});
+    live(&l, sonne.clone());
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-4400.0, "dc_export_mode".into())]);
+    l.kern.set_emergency_stop(true, &dvhub_kern::emergency_stop::Actor::default()).await;
+    assert!(sources(&l).is_empty());
+    for _ in 0..4 {
+        l.clock.advance(61_000);
+        live(&l, sonne.clone());
+        l.kern.evaluate_schedule().await;
+        assert!(sources(&l).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn gestrecktes_laden_weicht_hand_14a_und_negativem_preis() {
+    let sonne = json!({"soc": 50, "pvAcW": 5000, "pvTotalW": 5000, "selfConsumptionW": 500, "batteryPowerW": 0});
+    let l = lauf("stretch-neg", stretch_cfg(json!(-50))).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(-0.5)));
+    live(&l, sonne.clone());
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+
+    let l = lauf("stretch-14a", stretch_cfg(json!(-50))).await;
+    let p14a = l.kern.ctx.state.writer(Slice::P14a).expect("§14a-Schreiber");
+    p14a.update(|v| *v = json!({"active": true, "limitW": 4200}));
+    live(&l, sonne.clone());
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+
+    let mut c = stretch_cfg(json!(-50));
+    let hand = json!({"id": "hand", "target": "gridSetpointW", "value": 0, "start": "00:00", "end": "23:59"});
+    c["schedule"]["rules"].as_array_mut().expect("Liste").push(hand);
+    let l = lauf("stretch-hand", c).await;
+    live(&l, sonne);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(0.0, "rule:hand".into())]);
+}
+
+#[tokio::test]
+async fn platz_schaffen_bleibt_unter_der_grenze_und_ueber_dem_plan() {
+    let mut c = stretch_cfg(json!(-50));
+    c["optimizer"]["allowGridDischarge"] = json!(true);
+    c["schedule"]["rules"] = json!([{
+        "id": "opt-1", "source": "forecast_optimizer", "optimizer": "eos", "target": "gridSetpointW", "value": -5000,
+        "closedLoopExport": true, "batteryShareW": 5000, "minSocPct": 40,
+        "autoManaged": true, "start": "00:00", "end": "23:59", "planAt": NOON,
+        "slotTs": NOON - 300_000, "slotEndTs": NOON + 600_000
+    }]);
+    let l = lauf("platz", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    let tick = |soc: i64, pv: i64| json!({"soc": soc, "pvAcW": pv, "pvTotalW": pv, "selfConsumptionW": 500, "batteryPowerW": 0});
+    for (soc, pv, want) in [(50, 0, -5000.0), (50, 3500, -6000.0), (39, 3500, -3000.0)] {
+        live(&l, tick(soc, pv));
+        l.kern.evaluate_schedule().await;
+        assert_eq!(sources(&l).first().map(|s| s.0), Some(want), "SoC {soc} PV {pv}");
+        l.clock.advance(5_000);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// EOS „Akku halten“
+// ------------------------------------------------------------------------------------------------------------------
+
+fn eos_hold_cfg() -> Value {
+    let mut c = cfg();
+    c["optimizer"] = json!({"enabled": true});
+    c["schedule"]["rules"] = json!([{
+        "id": "eos-1", "source": "forecast_optimizer", "optimizer": "eos", "target": "gridSetpointW", "value": 0,
+        "closedLoopHold": true, "start": "00:00", "end": "23:59",
+        "slotTs": NOON - 300_000, "slotEndTs": NOON + 600_000
+    }]);
+    c
+}
+
+#[tokio::test]
+async fn eos_akku_halten_netz_deckt_die_last() {
+    let l = lauf("eos-hold", eos_hold_cfg()).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 1000, "selfConsumptionW": 3000}));
+    l.kern.evaluate_schedule().await;
+    // Netto-Last 2000 − Abstand 300 → 1700 W Bezug, Akku ≈ 0
+    assert_eq!(sources(&l), vec![(1700.0, "eos_grid_hold".into())]);
+    assert_eq!(
+        events(&l.kern, "eos_grid_hold"),
+        vec![json!({"known": true, "loadW": 3000, "pvW": 1000, "marginW": 300, "gridSetpointW": 1700, "evPlanned": false})]
+    );
+    let c = l.kern.ctx.state.get(Slice::Ctrl);
+    assert_eq!(c["eosGridHold"]["valueW"], 1700);
+    assert_eq!(c["eosGridHold"]["ruleId"], "eos-1");
+    // Last unbekannt → 0 W (kein Netzladen auf Verdacht)
+    l.clock.advance(15_000);
+    live(&l, json!({"soc": 60, "pvTotalW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(0.0, "eos_grid_hold".into())]);
+    assert_eq!(events(&l.kern, "eos_grid_hold")[1]["known"], false);
+}
+
+/// An der Reserve (A-P09-43): höchstens der geplante Bezug (800 W), nie mehr als die gemessene Last, sonst 0 W.
+#[tokio::test]
+async fn eos_reserve_haelt_den_geplanten_bezug() {
+    let mut c = eos_hold_cfg();
+    c["schedule"]["rules"][0]["reserveHold"] = json!(true);
+    c["schedule"]["rules"][0]["value"] = json!(800);
+    let l = lauf("eos-reserve", c).await;
+    for (load, want) in [(json!(850), 800.0), (json!(3000), 800.0), (json!(400), 350.0), (json!(null), 0.0)] {
+        live(&l, json!({"soc": 20, "pvTotalW": 0, "selfConsumptionW": load}));
+        l.kern.evaluate_schedule().await;
+        assert_eq!(l.kern.ctx.state.get(Slice::Ctrl)["eosGridHold"]["valueW"].as_f64(), Some(want), "Last {load}");
+        l.clock.advance(15_000);
+    }
+}
+
+#[tokio::test]
+async fn eos_akku_halten_mit_auto_groesserer_abstand() {
+    let mut c = eos_hold_cfg();
+    c["schedule"]["rules"][0]["evPlanned"] = json!(true);
+    let l = lauf("eos-hold-ev", c).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 3000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(2000.0, "eos_grid_hold".into())]);
+}
+
+#[tokio::test]
+async fn eos_akku_halten_endet_mit_dem_slot() {
+    let l = lauf("eos-hold-end", eos_hold_cfg()).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 1000, "selfConsumptionW": 3000}));
+    l.kern.evaluate_schedule().await;
+    sources(&l);
+    l.clock.advance(600_000);
+    live(&l, json!({"soc": 60, "pvTotalW": 1000, "selfConsumptionW": 3000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+    assert!(l.kern.ctx.state.get(Slice::Ctrl)["eosGridHold"].is_null());
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Verkaufs-Preisboden
+// ------------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn verkaufs_preisboden_haelt_zwangseinspeisung_zurueck() {
+    let mut c = cfg();
+    c["optimizer"] = json!({"minSellPriceCtKwh": 6, "allowGridDischarge": true});
+    c["schedule"]["rules"] = json!([{"id": "verkauf", "target": "gridSetpointW", "value": -3000, "start": "00:00", "end": "23:59"}]);
+    let l = lauf("sell-floor", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(4.0)));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "sell_price_floor".into())]);
+    assert_eq!(
+        events(&l.kern, "sell_price_floor_hold"),
+        vec![json!({"price": 4, "floor": 6, "suppressed": -3000, "held": -50, "source": "rule:verkauf"})]
+    );
+    // gleicher Fall: nicht erneut melden
+    l.clock.advance(15_000);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(events(&l.kern, "sell_price_floor_hold").len(), 1);
+    // Preis über dem Boden → verkaufen
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    l.clock.advance(15_000);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-3000.0, "rule:verkauf".into())]);
+}
+
+#[tokio::test]
+async fn verkaufs_preisboden_nur_fuer_zwangseinspeisung() {
+    let mut c = cfg();
+    c["optimizer"] = json!({"minSellPriceCtKwh": 6, "allowGridDischarge": true});
+    c["schedule"]["rules"] = json!([{"id": "klein", "target": "gridSetpointW", "value": -500, "start": "00:00", "end": "23:59"}]);
+    let l = lauf("sell-floor-small", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(4.0)));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-500.0, "rule:klein".into())], "über −1000 W kein Boden");
+}

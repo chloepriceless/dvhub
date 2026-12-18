@@ -1,0 +1,586 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ManufacturerProfile",
+  "description": "Ganzes Profil.",
+  "type": "object",
+  "properties": {
+    "label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "beta": {
+      "type": "boolean",
+      "default": false
+    },
+    "victron": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TransportConf"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "meter": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MeterConf"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "points": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/PointConf"
+      },
+      "default": {}
+    },
+    "controlWrite": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/WriteConf"
+      },
+      "default": {}
+    },
+    "dvControl": {
+      "description": "Gemischt: `enabled`, `negativePriceProtection` gehören dem Betreiber, der Rest dem Profil.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "TransportConf": {
+      "description": "`victron`-Block: historisch benannt, ist der **allgemeine WR-Transport** (auch Fronius/Deye).",
+      "type": "object",
+      "properties": {
+        "transport": {
+          "description": "`modbus` | `mqtt`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unitId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "timeoutMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "mqtt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MqttConf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "MqttConf": {
+      "type": "object",
+      "properties": {
+        "broker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "portalId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keepaliveIntervalMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "qos": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "schema": {
+          "description": "`dvhub` = DVhub-Schema (HA/Loxone), sonst Venus.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "topicPrefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "staleMaxAgeMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "MeterConf": {
+      "description": "Netzzähler (`meter`).",
+      "type": "object",
+      "properties": {
+        "fc": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "address": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "quantity": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "readType": {
+          "description": "`float32` (SunSpec-Zähler) oder `spine-http`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wordOrder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unitId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "timeoutMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "PointConf": {
+      "description": "Lesepunkt (`points.<name>`).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "fc": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "address": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "quantity": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "signed": {
+          "type": "boolean",
+          "default": false
+        },
+        "scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "offset": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "wordOrder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "readType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sumRegisters": {
+          "type": "boolean",
+          "default": false
+        },
+        "pollEveryMs": {
+          "description": "Nur so oft lesen (z. B. Netzanschluss-Grenze 2714 alle 60 s).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "sunspec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SunspecRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "derive": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chargeModule": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dischargeModule": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rawSentinels": {
+          "description": "Rohwerte, die Modi sind und unskaliert durchgehen (2704: −1 unbegrenzt, 0 gesperrt).",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "rawSentinelMap": {
+          "description": "Modus-Wert → Rohwert (2704: `{\"-1\": 32767}`).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unitId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "timeoutMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "SunspecRef": {
+      "description": "SunSpec-Verweis (Adresse wird erst nach dem Geräte-Scan aufgelöst).",
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "offset": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        }
+      },
+      "required": [
+        "model"
+      ]
+    },
+    "WriteConf": {
+      "description": "Schreibpunkt (`controlWrite.<name>` bzw. `dvControl.feedExcessDcPv` …).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "fc": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "address": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "sunspec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SunspecRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "writeType": {
+          "description": "`int16` | `uint16` | `int32`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signed": {
+          "type": "boolean",
+          "default": false
+        },
+        "scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "offset": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "wordOrder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keepaliveMs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "rawSentinels": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "rawSentinelMap": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "allowAddressZero": {
+          "type": "boolean",
+          "default": false
+        },
+        "sequence": {
+          "description": "Hersteller-Sequenz (`{\"0\": [step], \"1\": [step]}`) statt eines Registers.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "array",
+            "items": true
+          }
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "unitId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "timeoutMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

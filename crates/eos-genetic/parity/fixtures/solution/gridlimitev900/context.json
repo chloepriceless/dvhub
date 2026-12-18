@@ -1,0 +1,11 @@
+{
+ "scenario": "gridlimitev900",
+ "note": "EMS-Lauf wie im Server",
+ "timezone": "Europe/Berlin",
+ "server_timezone": "Europe/Berlin",
+ "now": "2026-11-10T16:27:30+01:00",
+ "generated_at": "2026-11-10T16:27:30+01:00",
+ "ems_start_datetime": "2026-11-10T16:15:00+01:00",
+ "instruction_id_seed": 1592590336,
+ "interval_seconds": 900
+}

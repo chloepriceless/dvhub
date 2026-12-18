@@ -1,0 +1,63 @@
+/* zeitzonen.css -- Zeitzonen-Tarife (zeitzonen.js). Nur Variablen der vorhandenen Oberflaeche (dvhub-app.css), damit
+   hell/dunkel stimmen; alles unter .zv-*, nichts am Node-Stand geaendert. */
+.zv-box { margin: 12px 0 4px; padding: 12px 14px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-brd); display: flex; flex-direction: column; gap: 8px; }
+.zv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.zv-title { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--yellow); }
+.zv-intro, .zv-note, .zv-hint { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-dim); }
+.zv-note { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--glass-brd); color: var(--text-2, var(--text)); }
+.zv-hint { font-size: 11.5px; }
+.zv-l { font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.zv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.zv-preset { display: inline-flex; align-items: center; gap: 8px; }
+.zv-preset-select { min-width: 150px; }
+.zv-msg { margin: 0; font-size: 12.5px; line-height: 1.4; }
+.zv-msg.is-error { color: var(--red); font-weight: 600; }
+.zv-msg.is-warn { color: var(--yellow); }
+.zv-sum { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--red); }
+
+.zv-table-wrap { overflow-x: auto; }
+.zv-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.zv-table th { text-align: left; font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--hairline); }
+.zv-table td { padding: 4px 6px; vertical-align: middle; }
+.zv-table tr.is-error > td { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.zv-table tr.is-error .zv-price, .zv-table tr.is-error .zv-time { border-color: var(--red); }
+.zv-table .zv-detail td, .zv-table .zv-msgrow td { padding-top: 0; }
+.zv-table .zv-detail[hidden], .zv-table .zv-msgrow[hidden] { display: none; }
+.zv-sw { white-space: nowrap; width: 1%; }
+.zv-n { font-family: var(--f-mono); font-size: 11px; color: var(--text-dim); margin-left: 6px; }
+.zv-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; background: var(--text-dim); }
+.zv-dot.is-gap { background: transparent; border: 1px dashed var(--text-dim); }
+.zv-name { width: 100%; min-width: 90px; box-sizing: border-box; text-align: left; }
+.zv-time { min-width: 84px; }
+.zv-price { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.zv-when { white-space: nowrap; }
+.zv-more { appearance: none; background: transparent; border: 0; padding: 2px 0; cursor: pointer; color: var(--accent); font-size: 12px; text-decoration: underline dotted; }
+.zv-act { white-space: nowrap; width: 1%; }
+.zv-icon { appearance: none; background: transparent; border: 1px solid var(--glass-brd); color: var(--text); border-radius: 6px; width: 26px; height: 26px; cursor: pointer; margin-left: 2px; }
+.zv-icon:disabled { opacity: .35; cursor: default; }
+.zv-icon.is-del { color: var(--red); }
+.zv-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; }
+.zv-chips .zv-l { min-width: 86px; }
+.zv-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+
+.zv-bar-wrap { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.zv-bar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.zv-date { width: auto; }
+.zv-bar { display: flex; height: 30px; border-radius: 6px; overflow: hidden; border: 1px solid var(--glass-brd); }
+.zv-seg { position: relative; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.zv-seg + .zv-seg { box-shadow: inset 1px 0 0 rgba(0, 0, 0, .25); }
+.zv-seg.is-gap { background: repeating-linear-gradient(90deg, transparent 0 6px, var(--hairline) 6px 7px); }
+.zv-seg.is-overlap::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, rgba(0, 0, 0, .45) 0 4px, transparent 4px 9px); }
+.zv-seg-l { position: relative; z-index: 1; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; color: #0b1020; }
+.zv-seg.is-gap .zv-seg-l { color: var(--text-dim); font-weight: 500; }
+.zv-ticks { position: relative; height: 14px; font-family: var(--f-mono); font-size: 10px; color: var(--text-dim); }
+.zv-ticks span { position: absolute; transform: translateX(-50%); }
+.zv-ticks span:first-child { transform: none; }
+.zv-ticks span:last-child { transform: translateX(-100%); }
+.zv-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2, var(--text)); }
+.zv-leg { display: inline-flex; align-items: center; gap: 6px; }
+.zv-bar-notes { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 600px) { .zv-box { padding: 10px; } .zv-price { width: 64px; } }
+.zv-box .config-input.zv-name { text-align: left; }
+.zv-seg.is-m3 { background: repeating-linear-gradient(-45deg, var(--yellow) 0 6px, color-mix(in srgb, var(--yellow) 55%, transparent) 6px 10px); }
+.zv-dot.is-m3 { background: var(--yellow); }

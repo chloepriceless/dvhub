@@ -1,0 +1,216 @@
+{
+  "label": "GoodWe ET/EH/BT/BH (Hybrid) — Anzeige, Abregelung, Akku",
+  "beta": true,
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (GoodWe-Zähler am Wechselrichter), PV (MPPT 1–4), Akku-Leistung und SoC über das LAN-Kit (Modbus TCP, Port 502, Slave-ID 247) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) setzt DVhub die Einspeisebegrenzung (47509/47510) auf 0 W und stellt danach genau die vorher gesicherten Werte wieder her. Akku-Steuerung: DVhub bildet den Netz-Sollwert über den EMS-Modus nach (47511/47512: Laden, Entladen, Halten mit Leistung in W) und regelt am GoodWe-Zähler nach; zurück geht es auf genau die vorher gelesenen Werte (in der Regel „Auto“). Übernahme nur aus „Auto“. GoodWe hat dafür keinen geräteeigenen Rückfall: fällt DVhub aus, bleibt der letzte Befehl bis zum Neustart des Wechselrichters stehen. Anleitung: docs/hersteller/goodwe-et.md.",
+  "_doc": [
+    "GoodWe-Hybrid der ET-Plattform (ARM205-Firmware-Familie): ET/EH/BT/BH, ET Plus, ESA, mit Lynx-Home-Speicher und",
+    "GoodWe-Zähler am Wechselrichter. NICHT für netzgeführte GoodWe-WR (DT-Serie, eigene Karte), ältere Familien mit",
+    "eigener Karte (Plexlog-Legacy-Treiber) und Geräte im SunSpec-Modus (Register 45153 = 1).",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, 47509/47510).",
+    "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den EMS-Modus nachgebildet (controlWrite.gridSetpointW",
+    "emulate 'goodwe-et'). Quelle: GoodWe „Modbus Protocol Hybrid — For Energy Storage Inverters“ Ver. 1.2 vom 02.02.2024,",
+    "https://en.goodwe.com/Ftp/EN/Downloads/GW_Third-Party-EMS-Protocol_MODBUS-EN.pdf — S. 133 (47511/47512, Flash N),",
+    "S. 164–165 Tabelle 8-16 (Modi). Bewusst nicht geschrieben: 47117/47118 (Wirkung bei Ablauf nicht beschrieben),",
+    "42101 (ETC-Reihe), 47505 Manufacturer Code (Flash), SoC-Grenzen. Ladestrom, Min-SoC, Entladegrenze bleiben aus",
+    "(kein flüchtiges Register belegt). Kein geräteeigener Rückfall. Beta: erscheint nur im Bleeding-Edge-Kanal.",
+    "Anleitung: docs/hersteller/goodwe-et.md.",
+    "",
+    "Quellen (abgerufen 18.11.2026): [SPEC] GoodWe „Third-Party EMS Protocol — MODBUS“ V1.1.x (Rohregister 35xxx/36xxx/",
+    "37xxx) · [COMM] evcc templates/definition/meter/goodwe-hybrid.yaml (liest 36025 int32 mit scale −1, 35182 int32",
+    "unverändert, 37007 uint16, PV 35105/35109/35113/35117 je uint32). Zusammenfassung:",
+    ".planning/docs/research/2026-11-15-goodwe-modbus-control-spec.md §1–2 und 2026-11-18-hersteller-lesend-luecken.md §3.7.",
+    "",
+    "Registerwahl: die Spec empfiehlt den zusammengefassten EMS-Block 10400ff. (10412 PV, 10414 Akku, 10418 Netz,",
+    "10472 SoC). Das Profil liest stattdessen die Rohregister, auf die dieser Block verweist (35182, 36025, 37007, PV-",
+    "Strings). Grund: sie stehen ebenso in der Spec und sind über evcc im Feld genutzt; ob der 104xx-Block auf jeder",
+    "ET-Firmware existiert, belegt keine Quelle. Der 104xx-Block bleibt die Alternative für den Gerätetest.",
+    "",
+    "Transport: Modbus TCP 502 nur mit LAN-Kit (WiFi+LAN-Modul), Slave-ID 247, FC 03, High-Wort zuerst. Ohne DC und AC",
+    "(nachts dunkel und netzlos) antwortet das Gerät nicht.",
+    "",
+    "Bewusst NICHT gelesen bzw. nicht abbildbar:",
+    "- Netz je Phase 10481/10483/10485 (→ 36127/36129/36131): Phasenwerte bleiben leer, bis der Gerätetest Summe und",
+    "  Vorzeichen bestätigt (ließen sich als meter.phases nachtragen).",
+    "- Hauslast: kein Lastregister in der Spec (10416 ist nur der Back-up-Ausgang) → Energiebilanz.",
+    "- Zweiter Speicher (35264/39005): kein zweiter Akku-Punkt.",
+    "- Gerätegrenzen: die Spec nennt nur Energie (10476/10478 Wh), keine Lade-/Entladeleistung oder -ströme.",
+    "- Firmware vor ARM09: Netz liegt dort nur in 36008 (S16); DVhub prüft die Firmware nicht (E10)."
+  ],
+
+  "identify": {
+    "_comment": "Modellname 35011 (5 Register, ASCII, z. B. „GW10K-ET“) enthält „GW“ [SPEC EMS-Protokoll, DECOMP Goodwe_ETHProtocollA.cs prüft „GW“ für die älteren Karten]. OEM-Geräte mit fremdem Modellnamen erkennt DVhub nicht. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 35011,
+    "quantity": 5,
+    "asciiContains": "GW"
+  },
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 247,
+    "timeoutMs": 2000
+  },
+
+  "meter": {
+    "_comment": "Netz gesamt, Register 36025 „Meter Total Active Power“ (S32, 1 W, ab ARM09) [SPEC] = Quelle von 10418. UNSICHER (am Gerät prüfen): Vorzeichen. Annahme Rohwert + = Einspeisung — evcc liest 36025 mit scale −1 bei evcc-Konvention + = Bezug [COMM]; die Spec nennt keine Richtung [GERÄT]. DVhub erwartet + = Bezug, daher sign −1. Zeigt DVhub bei Netzbezug Einspeisung, gehört sign weg. Ältere Firmware: 36008 (S16).",
+    "layout": "point",
+    "fc": 3,
+    "address": 36025,
+    "quantity": 2,
+    "readType": "int32",
+    "sign": -1
+  },
+
+  "points": {
+    "soc": {
+      "_comment": "SoC Speicher 1, Register 37007 „BMS1 SOC“ (U16, 1 %) [SPEC] = Quelle von 10472; evcc ebenso [COMM]. 0xFFFF = kein Wert (evcc uint16nan).",
+      "enabled": true,
+      "fc": 3,
+      "address": 37007,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [65535]
+    },
+    "batteryPowerW": {
+      "_comment": "Akku 1, Register 35182 „Battery1 Power“ (S32, 1 W, 200-ms-Mittel) [SPEC] = Quelle von 10414. UNSICHER (am Gerät prüfen): Vorzeichen. Annahme Rohwert + = Entladen — evcc liest 35182 unverändert bei evcc-Konvention + = Entladen [COMM]; die Spec sagt nur „BMS-Konvention“ [GERÄT]. DVhub erwartet + = Laden, daher sign −1. Zeigt DVhub beim Laden einen negativen Wert, gehört sign weg.",
+      "enabled": true,
+      "fc": 3,
+      "address": 35182,
+      "quantity": 2,
+      "readType": "int32",
+      "sign": -1,
+      "scale": 1,
+      "offset": 0
+    },
+    "pvPowerW": {
+      "_comment": "PV = PV1 + PV2 + PV3 + PV4, Register 35105/35109/35113/35117 (je U32, 1 W) [SPEC], summiert (combine); evcc liest dieselben vier [COMM]. Geräte mit weniger MPPT melden die übrigen vermutlich mit 0 W. 0xFFFFFFFF = kein Wert (evcc uint32nan): dann ist die PV-Summe unbekannt statt 4,3 GW (am Gerät prüfen, ob ein unbelegter String so antwortet). Alternative: 10412 „PV Total Power“ (U32) aus dem EMS-Block.",
+      "enabled": true,
+      "fc": 3,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [4294967295],
+      "combine": [
+        { "address": 35105 },
+        { "address": 35109 },
+        { "address": 35113 },
+        { "address": 35117 }
+      ]
+    },
+    "selfConsumptionW": {
+      "_comment": "Kein Lastregister in der Spec. Hauslast = PV + Bezug − Einspeisung − Akku (+ = Laden), jeden Takt neu (E6).",
+      "enabled": false,
+      "derive": "energy_balance"
+    }
+  },
+
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Netz-Sollwert (+ = Bezug) über den EMS-Modus nachgebildet (emulate 'goodwe-et', services/inverter/actuators/goodwe-et.js): GoodWe „Modbus Protocol Hybrid — For Energy Storage Inverters“ Ver. 1.2 (02.02.2024) S. 133: 47511 EMS Power Mode, 47512 EMS Power Set [0,10000] W, beide Flash N; S. 164–165 Tabelle 8-16: 0x0001 Auto, 0x0008 Battery standby, 0x000B Charge-BAT, 0x000C Discharge-BAT. FC 16 auf 47511/47512, jeder Write zurückgelesen. keepaliveMs: DVhub frischt den Sollwert alle 30 s auf; bleibt er 2 min aus, stellt DVhub die gesicherten Werte zurück.",
+      "enabled": true,
+      "emulate": "goodwe-et",
+      "keepaliveMs": 30000,
+      "batteryActuator": { "bandW": 300, "gain": 0.7, "stepW": 100, "regulateEveryMs": 10000, "telemetryMaxAgeMs": 20000, "targetMaxAgeMs": 120000, "deviceRecheckMs": 30000, "maxPowerW": 10000 }
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "feedPowerLimitW": {
+      "_comment": "47510 Feed Power Parameter, S16, 1 W, Flash [SPEC §3.1]: erlaubte Einspeisung am Netzpunkt (GoodWe-Zähler). Nur über die Abregel-Sequenz, also nur bei echtem Wechsel.",
+      "enabled": true,
+      "fc": 6,
+      "address": 47510,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    },
+    "feedPowerEnable": {
+      "_comment": "47509 Feed Power Enable, 0/1, Flash [SPEC §3.1]: schaltet die Einspeisebegrenzung ein.",
+      "enabled": true,
+      "fc": 6,
+      "address": 47509,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
+
+  "dvControl": {
+    "_comment": "Abregelung über die GoodWe-Einspeisebegrenzung am Netzpunkt (wie Sungrow): Haus und Akku bleiben versorgt, nur die Einspeisung geht auf 0 W. Gesichert wird vorher, was am Gerät steht; die Freigabe stellt genau das wieder her. Kein restoreDefault: ohne Sicherung schreibt die Freigabe nichts (eine Grenze des Netzbetreibers darf DVhub nie abschalten). Über 30 kW oder im Parallelbetrieb gilt 42004 statt 47510 — dafür ist das Profil nicht gedacht.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "feedPowerEnable",
+            "value": 1,
+            "saveBefore": true
+          },
+          {
+            "point": "feedPowerLimitW",
+            "value": 0,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "feedPowerLimitW",
+            "restore": true
+          },
+          {
+            "point": "feedPowerEnable",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
+  },
+
+  "peakShavingBuiltin": {
+    "_doc": [
+      "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
+      "47542–47543 „Peak Shaving Power Limit“ (U32, 1 W, Flash) und 47544 „Peak Shaving SOC“ (Reserve, 1 %, Flash).",
+      "Peak-Shaving-Schreibpunkte neben der Abregelung: DVhub schreibt nur mit Peak Shaving + Schalter",
+      "peakShaving.builtin.enabled, über das Schreibtor, Grenze mit Sicherung/Rücknahme, Reserve nur mit eingetragenem",
+      "Wert und nie zurück (H-8). Ob zusätzlich die Betriebsart (47511) auf Peak Shaving stehen muss, ist ungeprüft."
+    ],
+    "status": "ungetestet",
+    "source": ".planning/docs/research/2026-11-15-goodwe-modbus-control-spec.md (Getrennte Lade-/Entlade-Grenzen, [SPEC] GoodWe EMS-Protokoll)",
+    "limit": {
+      "address": 47542,
+      "fc": 16,
+      "writeType": "uint32",
+      "wordOrder": "be",
+      "scale": 1,
+      "unit": "W"
+    },
+    "reserveSoc": {
+      "address": 47544,
+      "fc": 6,
+      "writeType": "uint16",
+      "scale": 1,
+      "unit": "%"
+    }
+  }
+}

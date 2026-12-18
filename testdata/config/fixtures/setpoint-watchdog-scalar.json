@@ -1,0 +1,6 @@
+{
+  "victron": {
+    "setpointWatchdog": null
+  },
+  "monitoring": null
+}

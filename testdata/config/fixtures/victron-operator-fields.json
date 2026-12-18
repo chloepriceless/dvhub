@@ -1,0 +1,29 @@
+{
+  "victron": {
+    "host": "10.0.0.9",
+    "alarms": {
+      "enabled": true,
+      "pollIntervalMs": "5000"
+    },
+    "freezeWatchdog": {
+      "enabled": true
+    },
+    "mqttCrossCheck": {
+      "enabled": true,
+      "broker": "mqtts://gx:8883"
+    },
+    "telemetryMaxAgeMs": 60000,
+    "modbusConnectTimeoutMs": 3000,
+    "mqtt": {
+      "broker": "",
+      "portalId": "c0ffee",
+      "topicPrefix": null
+    }
+  },
+  "dvControl": {
+    "enabled": "ja",
+    "negativePriceProtection": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "optimizer": {
+    "batteryCapacityWh": 10000,
+    "batteryStages": []
+  }
+}

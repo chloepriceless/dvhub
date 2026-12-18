@@ -1,0 +1,20 @@
+modul services/optimizer/ev-minmax.js datei=services.optimizer.ev-minmax.jsonl vektoren=228 rein=228 unrein=0 sha256=05d684a4ee37396641c7eb95fd79e3ca45129abf375d71203ada17fe614c74a0
+modul services/optimizer/ev-departure.js datei=services.optimizer.ev-departure.jsonl vektoren=2971 rein=2971 unrein=0 sha256=fe830066ef4e6bb71e78acd375d1c35bb640688c7b308fba3e0246fa1ee4f993
+modul services/optimizer/ev-soc.js datei=services.optimizer.ev-soc.jsonl vektoren=1175 rein=1175 unrein=0 sha256=b79299ee277a6792ab096c61917f73b5598b42cf0dc25c1d3be17ba30fa0ab9a
+modul services/optimizer/ev-arrival.js datei=services.optimizer.ev-arrival.jsonl vektoren=14 rein=14 unrein=0 sha256=2fa31d6d8ff34118ebfa59b1c2aed5d6dbfa70dc404cb4812dd4027ad6907cff
+modul services/optimizer/ev-targets.js datei=services.optimizer.ev-targets.jsonl vektoren=484 rein=456 unrein=28 sha256=3b762318d841310a558f094a7dd880fda076482e3ce4a67687854b1a22903c29
+modul services/optimizer/ev-registration.js datei=services.optimizer.ev-registration.jsonl vektoren=268 rein=268 unrein=0 sha256=666b72f8a3c93297babe778a1a8feda541af250410d8ae69d16deec131ef8252
+modul services/optimizer/ev-watch.js datei=services.optimizer.ev-watch.jsonl vektoren=1 rein=1 unrein=0 sha256=ed3dc371c023e61934469d08d81cfd2e068ed6197a5b802d8f99705d587341f9
+modul services/optimizer/eos-evcc-bridge.js datei=services.optimizer.eos-evcc-bridge.jsonl vektoren=762 rein=687 unrein=75 sha256=8e8b1073cfea410642c812171222b607f594103bf90170646fc618a83888d5cf
+# Golden-Vektoren aus der Node-Testsuite (tools/node-vectors/hook, PLAN §2.6 Weg 2).
+# Neu ziehen: node tools/node-vectors/hook/run.mjs (Anleitung: tools/node-vectors/hook/README.md).
+# Gilt nur für die *.jsonl-Dateien in diesem Ordner (die *.json stammen aus den Einzel-Generatoren).
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=feat/vcl-tor
+node=v22.23.5
+n=400
+hook=6d9bea390f8b5fb5
+erzeugt=2026-12-08
+suite_dateien=60
+suite_mit_hook=tests=1573 pass=1573 fail=0 cancelled=0 skipped=0 todo=0

@@ -1,0 +1,588 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "hand_evcc_mit_grenze",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "evcc": {
+     "url": "http://127.0.0.1:31050"
+    },
+    "optimizer": {
+     "eosOptimizeEv": false,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": 0.5,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": 0,
+      "evSocPct": 41
+     },
+     {
+      "ts_utc": "2026-09-22T10:30:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 42
+     },
+     {
+      "ts_utc": "2026-09-22T10:45:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 43
+     }
+    ]
+   },
+   "loadpoints": [
+    {
+     "id": 1,
+     "mode": "pv",
+     "connected": true,
+     "charging": false,
+     "phasesConfigured": 3,
+     "phasesActive": 3,
+     "phases1p3p": false,
+     "maxCurrentA": 16,
+     "minCurrentA": 6
+    }
+   ]
+  },
+  "steps": [
+   {
+    "call": "manualMode",
+    "mode": "now"
+   },
+   {
+    "set": {
+     "gridCapW": 6900
+    }
+   },
+   {
+    "call": "tick"
+   },
+   {
+    "call": "manualMode",
+    "mode": "now",
+    "loadpoint": 1
+   },
+   {
+    "set": {
+     "gridCapW": 3000
+    }
+   },
+   {
+    "call": "manualMode",
+    "mode": "now"
+   },
+   {
+    "call": "manualMode",
+    "mode": "off"
+   },
+   {
+    "set": {
+     "limitsKnown": false
+    }
+   },
+   {
+    "call": "manualMode",
+    "mode": "pv"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": {
+    "ok": true
+   },
+   "trace": [
+    {
+     "t": "command",
+     "m": "now",
+     "args": [],
+     "hooks": [],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "now",
+       "connected": true,
+       "charging": true,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 16,
+       "minCurrentA": 6
+      }
+     ]
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 1,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 2,
+   "result": {
+    "ok": false,
+    "skipped": "disabled"
+   },
+   "trace": [
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "cmd": "limit",
+       "confirmed": true,
+       "gridCap": false,
+       "capSelected": true
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "cmd": "limit",
+       "confirmed": true,
+       "gridCap": false,
+       "capSelected": true,
+       "origMaxCurrentA": 16
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "cmd": "limit",
+       "confirmed": true,
+       "gridCap": false,
+       "capSelected": true,
+       "origMaxCurrentA": 16,
+       "limitTried": true
+      }
+     ]
+    },
+    {
+     "t": "evcc:1:off",
+     "m": "limit",
+     "args": [
+      10
+     ],
+     "hooks": [],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "now",
+       "connected": true,
+       "charging": true,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 10,
+       "minCurrentA": 6
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "cmd": "limit",
+       "confirmed": true,
+       "gridCap": true,
+       "capSelected": true,
+       "origMaxCurrentA": 16,
+       "limitTried": true,
+       "limitA": 10,
+       "limitOff": false
+      }
+     ]
+    },
+    {
+     "log": "grid_connection_evcc_limited",
+     "data": {
+      "loadpoint": 1,
+      "capW": 6900,
+      "currentA": 10
+     }
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 3,
+   "result": {
+    "ok": true,
+    "limited": true,
+    "limitW": 6900
+   },
+   "trace": [
+    {
+     "t": "command",
+     "m": "now",
+     "args": [],
+     "hooks": [],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "now",
+       "connected": true,
+       "charging": true,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 10,
+       "minCurrentA": 6
+      }
+     ]
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 4,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 5,
+   "result": {
+    "ok": false,
+    "error": "power_limit_active",
+    "limitW": 3000,
+    "minW": 4140,
+    "message": "Leistungsgrenze aktiv (3000 W) – Laden ist gerade nicht möglich (mindestens 4140 W)."
+   },
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 6,
+   "result": {
+    "ok": true
+   },
+   "trace": [
+    {
+     "t": "command",
+     "m": "off",
+     "args": [],
+     "hooks": [],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "off",
+       "connected": true,
+       "charging": false,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 10,
+       "minCurrentA": 6
+      }
+     ]
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 7,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 8,
+   "result": {
+    "ok": false,
+    "skipped": "limits_unknown",
+    "error": "limits_unknown",
+    "message": "DVhub ist gerade gestartet und fragt die Leistungsgrenzen noch ab – bitte gleich noch einmal versuchen."
+   },
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  }
+ ]
+}

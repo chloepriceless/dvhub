@@ -1,0 +1,215 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p5_zfi_write_safety",
+ "wire": [
+  "W6 gx/u1 @40198=10000",
+  "W6 gx/u1 @40244=300",
+  "W6 gx/u1 @40242=950",
+  "W6 gx/u1 @40246=1"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-outWRte",
+   "op_id": "zfi-2-inverter-outWRte-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": 100
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimPctRvrtTms",
+   "op_id": "zfi-2-inverter-wMaxLimPctRvrtTms-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPctRvrtTms",
+   "value": {
+    "eng": 300,
+    "unit": "s"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimPct",
+   "op_id": "zfi-2-inverter-wMaxLimPct-2",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 9.5,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 2,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimEna",
+   "op_id": "zfi-2-inverter-wMaxLimEna-3",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 3,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Takt 1",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  },
+  {
+   "step": "Takt 2 → an",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Takt 3 bei writeSafety.ok=false",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Freigabe bei writeSafety.ok=false",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

@@ -1,0 +1,48 @@
+{
+  "trustProxy": "ja",
+  "eebus": {
+    "enabled": "1",
+    "devices": {
+      "forwardGridLimit": "nein"
+    }
+  },
+  "paragraph14a": {
+    "demandFirst": "off",
+    "usePvSurplus": 0,
+    "batteryAssist": 2,
+    "autoDevices": "",
+    "relay": {
+      "enabled": "  "
+    }
+  },
+  "dcExportMode": {
+    "enabled": "maybe",
+    "subtractHouseLoad": null
+  },
+  "multiGx": {
+    "enabled": [],
+    "exportHandoffAtFloor": {}
+  },
+  "peakShaving": {
+    "enabled": " YES "
+  },
+  "support": {
+    "localUser": {
+      "enabled": "On"
+    }
+  },
+  "telemetry": {
+    "enabled": "FALSE"
+  },
+  "dbBackup": {
+    "enabled": 0.0
+  },
+  "victron": {
+    "alarms": {
+      "enabled": "true"
+    },
+    "freezeWatchdog": {
+      "enabled": "no"
+    }
+  }
+}

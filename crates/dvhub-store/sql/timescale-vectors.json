@@ -1,0 +1,60 @@
+{
+ "parse": [
+  {
+   "in": "",
+   "out": {
+    "extVersion": null,
+    "binaryVersion": null,
+    "updatePending": false
+   }
+  },
+  {
+   "in": "2.29.0|2.30.2",
+   "out": {
+    "extVersion": "2.29.0",
+    "binaryVersion": "2.30.2",
+    "updatePending": true
+   }
+  },
+  {
+   "in": "2.30.2|2.30.2\nx",
+   "out": {
+    "extVersion": "2.30.2",
+    "binaryVersion": "2.30.2",
+    "updatePending": false
+   }
+  },
+  {
+   "in": "|2.30.2",
+   "out": {
+    "extVersion": null,
+    "binaryVersion": "2.30.2",
+    "updatePending": false
+   }
+  },
+  {
+   "in": " 2.1 | ",
+   "out": {
+    "extVersion": "2.1",
+    "binaryVersion": null,
+    "updatePending": false
+   }
+  },
+  {
+   "in": "a|b|c",
+   "out": {
+    "extVersion": "a",
+    "binaryVersion": "b",
+    "updatePending": true
+   }
+  },
+  {
+   "in": "2.1",
+   "out": {
+    "extVersion": "2.1",
+    "binaryVersion": null,
+    "updatePending": false
+   }
+  }
+ ]
+}

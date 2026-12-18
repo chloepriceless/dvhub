@@ -1,0 +1,305 @@
+{
+ "cfgA": {
+  "gridPositiveMeans": "grid_import",
+  "manufacturer": "victron",
+  "optimizer": {
+   "eosOptimizeEv": true,
+   "evEvccControl": true,
+   "evMaxChargeW": 11000,
+   "maxChargeW": 10000
+  },
+  "wallbox": {
+   "type": "evcc"
+  },
+  "paragraph14a": {
+   "devices": [
+    {
+     "name": "WP",
+     "kind": "waermepumpe",
+     "powerW": 6000
+    },
+    {
+     "kind": "toaster",
+     "powerW": 1
+    }
+   ]
+  }
+ },
+ "a": {
+  "summary": {
+   "active": false,
+   "suspended": null,
+   "limitW": null,
+   "source": null,
+   "belowPmin": false,
+   "pminW": 10500,
+   "n": 3,
+   "gzf": 0.75,
+   "formula": "standard",
+   "allocation": "priority",
+   "demandFirst": true,
+   "budgetW": null,
+   "shares": {},
+   "reserved": {},
+   "wallboxHoldW": null,
+   "wallboxHoldReason": null,
+   "consumerHoldW": null,
+   "batteryAssist": {
+    "neededW": 0,
+    "requestedW": 0,
+    "acceptedW": null,
+    "reason": null
+   },
+   "issues": [],
+   "devices": [
+    {
+     "id": "wallbox",
+     "name": "Wallbox",
+     "kind": "ladepunkt",
+     "powerW": 11000,
+     "control": "ems",
+     "controllable": true,
+     "source": "auto",
+     "unreachable": false,
+     "currentW": null,
+     "needW": null,
+     "reservedW": null
+    },
+    {
+     "id": "speicher",
+     "name": "Stromspeicher",
+     "kind": "speicher",
+     "powerW": 10000,
+     "control": "ems",
+     "controllable": true,
+     "source": "auto",
+     "unreachable": false,
+     "currentW": 0,
+     "needW": null,
+     "reservedW": null
+    },
+    {
+     "id": "manual-1",
+     "name": "WP",
+     "kind": "waermepumpe",
+     "powerW": 6000,
+     "control": "ems",
+     "controllable": false,
+     "source": "manual",
+     "unreachable": false,
+     "currentW": null,
+     "needW": null,
+     "reservedW": null
+    }
+   ],
+   "relay": {
+    "enabled": false,
+    "topic": "",
+    "level": null,
+    "at": null,
+    "activeWhen": "high",
+    "restored": false,
+    "restoredExpired": false
+   }
+  },
+  "logs": [
+   [
+    "paragraph14a_released",
+    {},
+    null
+   ]
+  ],
+  "ctrl": {
+   "p14aBatteryGridW": null,
+   "p14aWallboxCapW": null
+  }
+ },
+ "devicesB": [
+  {
+   "id": "k1",
+   "name": "Klima",
+   "kind": "klima",
+   "powerW": 3000,
+   "control": "ems"
+  },
+  {
+   "name": "WP2",
+   "kind": "waermepumpe",
+   "powerW": 12000,
+   "control": "direct"
+  }
+ ],
+ "b": {
+  "summary": {
+   "active": false,
+   "suspended": null,
+   "limitW": null,
+   "source": null,
+   "belowPmin": false,
+   "pminW": 7560,
+   "n": 2,
+   "gzf": 0.8,
+   "formula": "standard",
+   "allocation": "priority",
+   "demandFirst": true,
+   "budgetW": null,
+   "shares": {},
+   "reserved": {},
+   "wallboxHoldW": null,
+   "wallboxHoldReason": null,
+   "consumerHoldW": null,
+   "batteryAssist": {
+    "neededW": 0,
+    "requestedW": 0,
+    "acceptedW": null,
+    "reason": null
+   },
+   "issues": [],
+   "devices": [
+    {
+     "id": "wallbox",
+     "name": "Wallbox",
+     "kind": "ladepunkt",
+     "powerW": 11000,
+     "control": "ems",
+     "controllable": true,
+     "source": "auto",
+     "unreachable": false,
+     "currentW": null,
+     "needW": null,
+     "reservedW": null
+    },
+    {
+     "id": "speicher",
+     "name": "Stromspeicher",
+     "kind": "speicher",
+     "powerW": 10000,
+     "control": "ems",
+     "controllable": true,
+     "source": "auto",
+     "unreachable": false,
+     "currentW": 0,
+     "needW": null,
+     "reservedW": null
+    },
+    {
+     "id": "k1",
+     "name": "Klima",
+     "kind": "klima",
+     "powerW": 3000,
+     "control": "ems",
+     "controllable": false,
+     "source": "manual",
+     "unreachable": false,
+     "currentW": null,
+     "needW": null,
+     "reservedW": null
+    },
+    {
+     "id": "manual-2",
+     "name": "WP2",
+     "kind": "waermepumpe",
+     "powerW": 12000,
+     "control": "direct",
+     "controllable": false,
+     "source": "manual",
+     "unreachable": false,
+     "currentW": null,
+     "needW": null,
+     "reservedW": null
+    }
+   ],
+   "relay": {
+    "enabled": false,
+    "topic": "",
+    "level": null,
+    "at": null,
+    "activeWhen": "high",
+    "restored": false,
+    "restoredExpired": false
+   }
+  },
+  "logs": [
+   [
+    "paragraph14a_released",
+    {},
+    null
+   ]
+  ],
+  "ctrl": {
+   "p14aBatteryGridW": null,
+   "p14aWallboxCapW": null
+  }
+ },
+ "cfgC": {
+  "gridPositiveMeans": "grid_import",
+  "manufacturer": "victron",
+  "optimizer": {
+   "eosOptimizeEv": true,
+   "evEvccControl": true,
+   "evMaxChargeW": 11000,
+   "maxChargeW": 10000
+  },
+  "wallbox": {
+   "type": "evcc"
+  },
+  "paragraph14a": {
+   "allocation": "proportional",
+   "demandFirst": false,
+   "autoDevices": false,
+   "relay": {
+    "enabled": true,
+    "topic": "box/relay"
+   }
+  }
+ },
+ "c": {
+  "summary": {
+   "active": false,
+   "suspended": null,
+   "limitW": null,
+   "source": null,
+   "belowPmin": false,
+   "pminW": 0,
+   "n": 0,
+   "gzf": 1,
+   "formula": "none",
+   "allocation": "proportional",
+   "demandFirst": false,
+   "budgetW": null,
+   "shares": {},
+   "reserved": {},
+   "wallboxHoldW": null,
+   "wallboxHoldReason": null,
+   "consumerHoldW": null,
+   "batteryAssist": {
+    "neededW": 0,
+    "requestedW": 0,
+    "acceptedW": null,
+    "reason": null
+   },
+   "issues": [],
+   "devices": [],
+   "relay": {
+    "enabled": true,
+    "topic": "box/relay",
+    "level": null,
+    "at": null,
+    "activeWhen": "high",
+    "restored": false,
+    "restoredExpired": false
+   }
+  },
+  "logs": [
+   [
+    "paragraph14a_released",
+    {},
+    null
+   ]
+  ],
+  "ctrl": {
+   "p14aBatteryGridW": null,
+   "p14aWallboxCapW": null
+  }
+ }
+}

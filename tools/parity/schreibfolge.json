@@ -1,0 +1,15 @@
+{
+  "schema": "dvhub.parity.schreibfolge/1",
+  "hinweis": "Läuft nur mit --schreiben und nur gegen Loopback-Instanzen mit Wegwerf-Config (stack.mjs legt je Lauf frische Rigs an). Gleiche Anfrage an A und B, Antwort vergleichen, danach die GET-Routen unter 'danach'. Reihenfolge zählt.",
+  "schritte": [
+    { "name": "Fehlerform Regeln ohne Liste", "methode": "POST", "pfad": "/api/schedule/rules", "body": {} },
+    { "name": "Regel anlegen", "methode": "POST", "pfad": "/api/schedule/rules",
+      "body": { "rules": [ { "id": "parity-1", "enabled": true, "target": "gridSetpointW", "start": "02:00", "end": "03:00", "value": -100 } ] },
+      "warteMs": 500, "danach": ["/api/schedule"] },
+    { "name": "Config ändern (base = eigener Stand)", "methode": "POST", "pfad": "/api/config",
+      "configPatch": { "schedule": { "defaultGridSetpointW": -55 } }, "warteMs": 1500, "danach": ["/api/config"] },
+    { "name": "Fehlerform Config ohne Objekt", "methode": "POST", "pfad": "/api/config", "body": { "config": [] } },
+    { "name": "Not-Halt", "methode": "POST", "pfad": "/api/control/stop", "body": {}, "warteMs": 3000, "danach": ["/api/status"] },
+    { "name": "Not-Halt aufheben", "methode": "POST", "pfad": "/api/control/resume", "body": {}, "warteMs": 3000, "danach": ["/api/status"] }
+  ]
+}

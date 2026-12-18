@@ -1,0 +1,7 @@
+# Orakel-Image eos-main:d461b80d (Nachzug EOS #1699): Python-Umgebung von eos-main:0974b4cc, Quellen von d461b80d.
+FROM eos-main:0974b4cc
+USER 0
+RUN rm -rf /work/src
+ADD src.tar /work/
+RUN chown -R tester: /work/src && find /work/src -name __pycache__ -prune -exec rm -rf {} +
+LABEL eos.commit=d461b80d1173d0b73cea7ac2406ca5f530e52236

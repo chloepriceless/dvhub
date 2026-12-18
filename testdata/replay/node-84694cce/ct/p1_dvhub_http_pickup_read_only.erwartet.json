@@ -1,0 +1,97 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_dvhub_http_pickup_read_only",
+ "wire": [
+  "EV mqtt_push_only info"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "push-only"
+   }
+  },
+  {
+   "step": "-500 im Lese-Modus",
+   "value": {
+    "ok": false,
+    "error": "Schreibzugriff im Lese-Modus abgelehnt (MQTT gridSetpointW)"
+   }
+  },
+  {
+   "step": "Abholpuffer",
+   "value": {
+    "http": 200,
+    "loxone": [
+     "dvhub_control_grid_setpoint_w=null",
+     "dvhub_control_charge_current_a=null",
+     "dvhub_control_min_soc_pct=null",
+     "dvhub_control_max_discharge_w=null",
+     "dvhub_control_source=none",
+     "dvhub_control_rule=null",
+     "dvhub_control_updated_at=null",
+     "dvhub_control_paused=false",
+     "dvhub_control_suspended=read_only",
+     "dvhub_control_grid_limit_active=false",
+     "dvhub_control_grid_limit_source=none",
+     "dvhub_control_grid_limit_consumption_w=null",
+     "dvhub_control_grid_limit_production_w=null",
+     "dvhub_control_grid_limit_production_blocked=false",
+     "gridSetpointW=undefined"
+    ]
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": true,
+ "readOnlyBlocked": 1
+}

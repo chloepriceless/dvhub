@@ -1,0 +1,14 @@
+{
+  "httpPort": {
+    "a": 1
+  },
+  "httpsPort": "abc",
+  "apiToken": 12345,
+  "keepalivePulseSec": -1,
+  "schedule": {
+    "timezone": "Europe/Berln"
+  },
+  "epex": {
+    "timezone": "europe/berlin"
+  }
+}

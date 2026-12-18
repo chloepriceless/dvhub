@@ -1,0 +1,34 @@
+{
+  "apiToken": "***",
+  "mqtt": {
+    "password": "***",
+    "username": "user"
+  },
+  "vehicleEvcc": {
+    "params": "***"
+  },
+  "telemetry": {
+    "database": {
+      "password": "***"
+    }
+  },
+  "notifications": {
+    "providers": {
+      "ntfy": {
+        "token": "***"
+      }
+    }
+  },
+  "userEnergyPricing": {
+    "provider": {
+      "tibber": {
+        "token": "***"
+      }
+    }
+  },
+  "victron": {
+    "mqtt": {
+      "password": "****"
+    }
+  }
+}

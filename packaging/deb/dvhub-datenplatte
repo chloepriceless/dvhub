@@ -1,0 +1,436 @@
+#!/bin/bash
+# dvhub-datenplatte — legt die DVhub-Datenbank auf einen USB-Stick oder eine USB-SSD (Befehl fuer root, auf dem Geraet).
+#   dvhub-datenplatte liste
+#   dvhub-datenplatte einrichten <geraet> [--formatieren] [--ja-loeschen=<geraet>] [--vorhandene-nutzen]
+#   dvhub-datenplatte status | zurueck | aufraeumen [--ja] | aufgeben [--ja]
+# Nur die Datenbank zieht um. Konfiguration, Lizenz und Geheimnisse bleiben in /var/lib/dvhub: Fehlt der Stick, steuert
+# DVhub mit denselben Einstellungen weiter, nur ohne Aufzeichnung. Der Stick wird nach UUID eingehaengt (systemd-Unit,
+# haengt den Start nie auf); Merkdatei intern + Kennung auf dem Stick verhindern, dass je eine leere Datenbank entsteht.
+set -u
+DATA=${DVHUB_DATA:-/var/lib/dvhub}
+ROOT=${DVHUB_ROOT:-/usr/lib/dvhub}
+UNITDIR=${DVHUB_UNITDIR:-/etc/systemd/system}
+MP=$DATA/datenplatte                 # im Dienst: /data/datenplatte
+MERK=$DATA/datenplatte.merk
+KENNUNG=DVHUB-DATENPLATTE
+MPUNIT=$(printf '%s' "${MP#/}" | sed -e 's/-/\\x2d/g' -e 's#/#-#g').mount
+DIENST=dvhub.service
+TRIES=${DVHUB_WAIT_TRIES:-90}
+GEPLANT_MB=${DVHUB_DB_MIN_FREE_MB:-600}
+
+say() { echo "$*"; }
+fehler() { echo "dvhub-datenplatte: $*" >&2; }
+halt() { fehler "$1"; [ -z "${2:-}" ] || fehler "$2"; exit 1; }
+esc() { printf '%s' "$1" | sed -e 's/-/\\x2d/g' -e 's#/#-#g'; }   # systemd-Unitname aus einem Pfad ohne Anfangs-/
+kb_mb() { echo $(( ($1 + 512) / 1024 )); }
+merk_get() { sed -n "s/^$1=//p" "$MERK" 2>/dev/null | head -n 1; }
+kennung_get() { sed -n "s/^$1=//p" "$MP/$KENNUNG" 2>/dev/null | head -n 1; }
+eingehaengt() { awk -v d="$1" '$5 == d { f = 1 } END { exit !f }' /proc/self/mountinfo; }
+db_kb() { du -sk "$1" 2>/dev/null | cut -f1; }
+frei_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 { print $4 }'; }
+gesamt_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 { print $2 }'; }
+nur_root() { [ "$(id -u)" = 0 ] || halt "Dieser Befehl muss als root laufen (sudo dvhub-datenplatte ...)."; }
+atomar() { local t; t=$(mktemp "$1.XXXXXX") && cat > "$t" && chmod "${2:-600}" "$t" && sync && mv -f "$t" "$1"; }
+
+# ----------------------------------------------------------------------------------------------------------------
+# Datentraeger finden: nur USB, nie die Systemplatte.
+# ----------------------------------------------------------------------------------------------------------------
+ist_usb() { # <name>  (DVHUB_USB_ALS: Namen, die als USB gelten, nur fuer Tests mit Loop-Abbildern)
+  local t; t=$(lsblk -dn -o TRAN "/dev/$1" 2>/dev/null | tr -d ' ')
+  [ "$t" = usb ] && return 0
+  case " ${DVHUB_USB_ALS:-} " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+# Einhaengepunkte des Datentraegers samt Unterlaeufern (Partitionen, LVM, verschluesselt).
+mounts_von() { lsblk -n -o MOUNTPOINTS "/dev/$1" 2>/dev/null | tr ' ' '\n' | sed '/^$/d'; }
+# system: Systemplatte (nie anbieten); extern: vom Benutzer eingehaengt; frei: nichts eingehaengt
+art_von() { # <disk-name>
+  local m art=frei
+  while read -r m; do
+    case "$m" in
+      "") ;;
+      "$MP") art=eigen ;;
+      /media/*|/run/media/*|/mnt/*) [ "$art" = eigen ] || art=extern ;;
+      *) echo system; return ;;
+    esac
+  done < <(mounts_von "$1")
+  echo "$art"
+}
+fs_von() { blkid -o value -s TYPE "$1" 2>/dev/null | head -n 1; }
+uuid_von() { blkid -o value -s UUID "$1" 2>/dev/null | head -n 1; }
+groesse_von() { lsblk -dn -o SIZE "$1" 2>/dev/null | tr -d ' '; }
+modell_von() { lsblk -dn -o VENDOR,MODEL "/dev/$1" 2>/dev/null | sed 's/  */ /g; s/^ //; s/ $//'; }
+
+# Inhalt eines Dateisystems ansehen (nur lesend, kurz eingehaengt): "<belegt-MB> <Eintraege> <hat-dvhub-db>"
+inhalt_von() { # <geraet> <fs>
+  local t o=ro,nosuid,nodev,noexec r
+  t=$(mktemp -d) || return 1
+  [ "$2" != ext4 ] || o=$o,noload
+  if mount -o "$o" "$1" "$t" 2>/dev/null; then
+    local used n=0 d=nein; used=$(df -Pk "$t" | awk 'NR==2 { print int($3/1024) }')
+    n=$(ls -A "$t" | grep -vxE 'lost\+found|System Volume Information|\$RECYCLE\.BIN' | wc -l)
+    [ -e "$t/$KENNUNG" ] && [ -s "$t/db/PG_VERSION" ] && d=ja
+    umount "$t" 2>/dev/null; r="$used $n $d"
+  else r="? ? ?"; fi
+  rmdir "$t" 2>/dev/null; echo "$r"
+}
+
+kandidaten() { # Zeilen: <geraet> <disk-name> <art>   (Partitionen und unpartitionierte Datentraeger an USB)
+  local d art p parts
+  for d in $(lsblk -dn -o NAME,TYPE | awk '$2 == "disk" || $2 == "loop" { print $1 }'); do
+    ist_usb "$d" || continue
+    art=$(art_von "$d"); [ "$art" != system ] || continue
+    parts=$(lsblk -ln -o NAME,TYPE "/dev/$d" | awk '$2 == "part" { print $1 }')
+    echo "/dev/$d $d $art ganz"
+    for p in $parts; do echo "/dev/$p $d $art teil"; done
+  done
+}
+
+cmd_liste() {
+  local any=0 dev d art kind fs sz used n db m
+  while read -r dev d art kind; do
+    any=1
+    fs=$(fs_von "$dev"); sz=$(groesse_von "$dev"); m=$(modell_von "$d")
+    if [ "$kind" = ganz ] && [ -n "$(lsblk -ln -o TYPE "/dev/$d" | awk '$1 == "part"')" ]; then
+      printf '%s  %s  %s  (ganzer Datentraeger mit Partitionen, siehe unten)\n' "$dev" "$sz" "${m:-USB-Datentraeger}"; continue
+    fi
+    if [ "$art" != frei ] && [ "$art" != eigen ]; then
+      printf '%s  %s  %s  %s  eingehaengt: erst aushaengen (umount)\n' "$dev" "$sz" "${m:-USB-Datentraeger}" "${fs:-ohne Dateisystem}"; continue
+    fi
+    if [ -z "$fs" ]; then printf '%s  %s  %s  ohne Dateisystem  Daten: keine erkennbar\n' "$dev" "$sz" "${m:-USB-Datentraeger}"; continue; fi
+    if [ "$art" = eigen ]; then printf '%s  %s  %s  %s  DVhub-Datenplatte (in Benutzung)\n' "$dev" "$sz" "${m:-USB-Datentraeger}" "$fs"; continue; fi
+    read -r used n db < <(inhalt_von "$dev" "$fs")
+    printf '%s  %s  %s  %s  Daten: %s\n' "$dev" "$sz" "${m:-USB-Datentraeger}" "$fs" \
+      "$( [ "$db" = ja ] && echo "DVhub-Datenbank vorhanden ($used MB)" || { [ "$n" = 0 ] && echo "leer" || echo "ja, $n Eintraege, $used MB belegt"; } )"
+  done < <(kandidaten)
+  [ "$any" = 1 ] || say "Kein USB-Datentraeger gefunden (Systemplatten werden nie angezeigt)."
+  say "Einrichten: dvhub-datenplatte einrichten <geraet>   (ext4 wird direkt genommen, alles andere nur mit --formatieren)"
+}
+
+# ----------------------------------------------------------------------------------------------------------------
+# Hilfen fuer Dienst und Pruefungen
+# ----------------------------------------------------------------------------------------------------------------
+dienst_aktiv() { systemctl is-active --quiet "$DIENST"; }
+pg_lebt() { # <db-ordner>: laeuft dort ein PostgreSQL?
+  local pid; pid=$(head -n 1 "$1/postmaster.pid" 2>/dev/null)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+dienst_gesund() { # DVhub antwortet
+  local port; port=$(sed -n 's/^[[:space:]]*"httpPort":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$DATA/config/config.json" 2>/dev/null | head -n 1)
+  chroot "$ROOT" /usr/bin/wget -q -T 3 -O - "http://127.0.0.1:${port:-8080}/healthz" 2>/dev/null | grep -q '"uptimeSec"'
+}
+warte_laeuft() { # <db-ordner im host>: bis DVhub antwortet und die Datenbank dort laeuft
+  local i=0
+  while [ "$i" -lt "$TRIES" ]; do
+    if dienst_gesund && pg_lebt "$1"; then return 0; fi
+    i=$((i+1)); sleep 2
+  done
+  return 1
+}
+dienst_stoppen() {
+  dienst_aktiv && { say "Stoppe DVhub (die Datenbank wird sauber geschlossen) ..."; systemctl stop "$DIENST"; }
+  dienst_aktiv && halt "DVhub liess sich nicht stoppen." "Nichts wurde veraendert."
+  pg_lebt "$DATA/db" && halt "In $DATA/db laeuft noch eine Datenbank." "Nichts wurde veraendert."
+  [ ! -e "$MP/db" ] || ! pg_lebt "$MP/db" || halt "Auf der Datenplatte laeuft noch eine Datenbank." "Nichts wurde veraendert."
+  return 0
+}
+
+manifest() { (cd "$1" && find . -printf '%P\t%y\t%m\t%U\t%G\t%s\n' | awk -F'\t' '{ s = ($2 == "f") ? $6 : 0; print $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" s }' | LC_ALL=C sort); }
+kopieren_pruefen() { # <von> <nach>: Dateiliste, Groessen, Besitzer, PG_VERSION, pg_control
+  local a b
+  [ -s "$1/PG_VERSION" ] && [ -s "$2/PG_VERSION" ] && cmp -s "$1/PG_VERSION" "$2/PG_VERSION" || return 1
+  [ ! -e "$1/global/pg_control" ] || cmp -s "$1/global/pg_control" "$2/global/pg_control" || return 1
+  a=$(manifest "$1") && b=$(manifest "$2") && [ "$a" = "$b" ] || return 1
+  [ "$(stat -c '%u:%g %a' "$1")" = "$(stat -c '%u:%g %a' "$2")" ]
+}
+kopieren() { # <von> <nach>
+  mkdir -p "$2" || return 1
+  say "Kopiere die Datenbank ($(kb_mb "$(db_kb "$1")") MB) ..."
+  cp -a -- "$1/." "$2/" || return 1
+  sync
+  kopieren_pruefen "$1" "$2"
+}
+
+# Spur eines abgebrochenen Kopierlaufs: nur was diese Datei als unsere ausweist, wird je aufgeraeumt.
+SPUR=db.neu.dvhub
+spur_ok() { [ -f "$MP/$SPUR" ] && [ ! -L "$MP/$SPUR" ] && [ "$(head -n 1 "$MP/$SPUR" 2>/dev/null)" = dvhub-datenplatte-spur ]; }
+belegt() { [ -e "$1" ] || [ -L "$1" ]; }
+kennung_unsere() { [ -f "$1" ] && [ ! -L "$1" ] && grep -q '^id=[0-9a-f]\{32\}$' "$1" && grep -q '^angelegt=' "$1"; }
+fremder_pfad() { # Name des ersten Pfads auf dem Stick, den DVhub brauchen wuerde und der nicht von uns stammt (sonst nichts)
+  belegt "$MP/db" && { echo db; return; }
+  if belegt "$MP/db.neu"; then { spur_ok && [ -d "$MP/db.neu" ] && [ ! -L "$MP/db.neu" ]; } || { echo db.neu; return; }; fi
+  belegt "$MP/$SPUR" && ! spur_ok && { echo "$SPUR"; return; }
+  local k; for k in "$KENNUNG" "$KENNUNG.neu"; do belegt "$MP/$k" && ! kennung_unsere "$MP/$k" && { echo "$k"; return; }; done
+  return 0
+}
+
+unit_schreiben() { # <uuid>
+  local dev; dev="dev-$(esc "disk/by-uuid/$1").device"   # wie systemd-escape: dev-disk-by\x2duuid-<UUID>.device
+  mkdir -p "$UNITDIR" || return 1
+  atomar "$UNITDIR/$MPUNIT" 644 <<UNIT
+# Von dvhub-datenplatte angelegt. Haengt den Boot nie auf: gestartet wird erst, wenn der Stick da ist.
+[Unit]
+Description=DVhub-Datenplatte (USB)
+Before=dvhub.service
+After=$dev
+BindsTo=$dev
+Wants=dvhub-datenplatte-sync.service
+
+[Mount]
+What=/dev/disk/by-uuid/$1
+Where=$MP
+Type=ext4
+Options=noatime,nodev,nosuid
+DirectoryMode=0755
+TimeoutSec=15
+
+[Install]
+WantedBy=$dev
+UNIT
+}
+
+unit_entfernen() {
+  systemctl stop "$MPUNIT" >/dev/null 2>&1 || true
+  eingehaengt "$MP" && umount "$MP" 2>/dev/null
+  systemctl disable "$MPUNIT" >/dev/null 2>&1 || true
+  rm -f "$UNITDIR/$MPUNIT"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+bestaetigen_loeschen() { # <geraet> <beschreibung> <ja-loeschen-wert>
+  say ""; say "ACHTUNG: Auf $1 wird ALLES geloescht:"; say "  $2"
+  if [ -n "$3" ]; then
+    [ "$3" = "$1" ] || halt "--ja-loeschen=$3 passt nicht zu $1." "Nichts wurde veraendert."
+    return 0
+  fi
+  [ -t 0 ] || halt "Zum Formatieren fehlt die Bestaetigung (nicht interaktiv: --ja-loeschen=$1)." "Nichts wurde veraendert."
+  printf 'Zur Bestaetigung den Namen des Geraets eintippen (%s): ' "$1"
+  local a; read -r a
+  [ "$a" = "$1" ] || halt "Eingabe stimmt nicht, abgebrochen." "Nichts wurde veraendert."
+}
+
+# ----------------------------------------------------------------------------------------------------------------
+cmd_einrichten() {
+  nur_root
+  local dev="" format=0 loeschen="" adopt=0 a
+  for a in "$@"; do case "$a" in
+    --formatieren) format=1 ;; --ja-loeschen=*) loeschen=${a#*=} ;; --vorhandene-nutzen) adopt=1 ;;
+    -*) halt "Unbekannte Angabe $a" ;; *) [ -z "$dev" ] && dev=$a || halt "Nur ein Geraet angeben." ;; esac; done
+  [ -n "$dev" ] || halt "Welches Geraet? (dvhub-datenplatte liste)"
+  dev=$(readlink -f "$dev"); [ -b "$dev" ] || halt "$dev ist kein Datentraeger."
+  [ ! -s "$MERK" ] || halt "Eine Datenplatte ist schon eingerichtet ($(merk_get dev))." "Erst 'dvhub-datenplatte zurueck'."
+  local line art kind d=""
+  line=$(kandidaten | awk -v x="$dev" '$1 == x { print; exit }')
+  [ -n "$line" ] || halt "$dev ist kein USB-Datentraeger, den DVhub nehmen darf." "(Systemplatten und SD/eMMC/SATA/NVMe werden nie angeboten. Siehe: dvhub-datenplatte liste)"
+  read -r _ d art kind <<<"$line"
+  [ "$art" = frei ] || halt "$dev ist schon eingehaengt." "Bitte erst aushaengen (umount)."
+  if [ "$kind" = ganz ] && [ -n "$(lsblk -ln -o TYPE "/dev/$d" | awk '$1 == "part"')" ] && [ "$format" = 0 ]; then
+    halt "$dev hat Partitionen." "Eine Partition angeben (z. B. ${dev}1) oder den ganzen Datentraeger mit --formatieren neu einrichten."
+  fi
+  local fs; fs=$(fs_von "$dev")
+  # Formatieren nur ausdruecklich.
+  local formatiert=0
+  if [ "$fs" != ext4 ] || [ "$format" = 1 ]; then
+    if [ "$format" = 0 ]; then
+      halt "$dev hat ${fs:+das Dateisystem $fs}${fs:-kein Dateisystem}; PostgreSQL braucht ein Linux-Dateisystem (ext4)." \
+        "Mit --formatieren wird $dev neu als ext4 eingerichtet und ALLES darauf geloescht. Es wird nichts still formatiert."
+    fi
+    local was inh="" used n db
+    if [ -n "$fs" ]; then read -r used n db < <(inhalt_von "$dev" "$fs"); inh=", $n Eintraege, $used MB belegt"; fi
+    was="$(groesse_von "$dev") $(modell_von "$d") (${fs:-kein Dateisystem}$inh)"
+    bestaetigen_loeschen "$dev" "$was" "$loeschen"
+    say "Formatiere $dev als ext4 ..."
+    wipefs -a "$dev" >/dev/null && mkfs.ext4 -F -q -m 0 -L DVHUB-DATEN "$dev" || halt "Formatieren fehlgeschlagen." "Die Datenbank im Geraet ist unberuehrt."
+    command -v udevadm >/dev/null 2>&1 && udevadm settle >/dev/null 2>&1
+    formatiert=1; fs=ext4
+  fi
+  local uuid; uuid=$(uuid_von "$dev"); [ -n "$uuid" ] || halt "Keine UUID fuer $dev erkannt." "Nichts wurde veraendert."
+
+  local vorher=0; dienst_aktiv && vorher=1
+  dienst_stoppen
+  unit_schreiben "$uuid" || halt "Mount-Unit nicht geschrieben." "Nichts wurde veraendert."
+  mkdir -p "$MP"
+  systemctl daemon-reload >/dev/null 2>&1
+  if ! systemctl start "$MPUNIT" >/dev/null 2>&1 || ! eingehaengt "$MP"; then
+    unit_entfernen
+    [ "$vorher" = 0 ] || systemctl start "$DIENST"
+    halt "Der Datentraeger liess sich nicht einhaengen." "DVhub laeuft wie bisher auf der internen Platte."
+  fi
+  local neu_db=0 stick_db=0 id; id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  [ -s "$MP/db/PG_VERSION" ] && stick_db=1
+  ablehnen() { # <meldung> <folgezeile>: Stick wieder aus, nichts auf ihm veraendert, Dienst wie vorher
+    systemctl stop "$MPUNIT" >/dev/null 2>&1; unit_entfernen; [ "$vorher" = 0 ] || systemctl start "$DIENST"; halt "$1" "$2"
+  }
+  local fremd=""
+  [ "$stick_db" = 1 ] || fremd=$(fremder_pfad)
+  [ -z "$fremd" ] || ablehnen "Auf $dev liegt schon '$fremd', das nicht von DVhub stammt." \
+    "Nichts auf dem Stick wurde veraendert, DVhub laeuft wie bisher. Bitte '$fremd' vom Stick nehmen oder umbenennen, oder einen anderen Stick waehlen."
+  # Nur was dieser Aufruf selbst anlegt, raeumt rueck() wieder weg (belegte Pfade sind oben schon abgelehnt).
+  local mk_neu=0 mk_db=0 mk_kenn=0
+  rueck() { # <meldung>: zurueck auf intern, die interne Datenbank war nie angefasst
+    rm -f "$MERK"
+    [ "$mk_neu" = 0 ] || rm -rf "$MP/db.neu" "$MP/$SPUR"
+    [ "$mk_db" = 0 ] || rm -rf "$MP/db"
+    [ "$mk_kenn" = 0 ] || rm -f "$MP/$KENNUNG.neu" "$MP/$KENNUNG"
+    dienst_aktiv && systemctl stop "$DIENST"
+    unit_entfernen
+    [ "$vorher" = 0 ] || systemctl start "$DIENST"
+    halt "$1" "Zurueck auf die interne Platte: die bisherige Datenbank ist unveraendert, DVhub laeuft wie vorher."
+  }
+  if [ "$stick_db" = 1 ]; then
+    [ "$adopt" = 1 ] || ablehnen "Auf $dev liegt schon eine DVhub-Datenbank." "Mit --vorhandene-nutzen wird sie verwendet (die interne bleibt unberuehrt und wird nicht mehr benutzt)."
+    say "Nutze die vorhandene DVhub-Datenbank auf $dev."
+  elif [ -s "$DATA/db/PG_VERSION" ]; then
+    local need free; need=$(( $(db_kb "$DATA/db") * 11 / 10 + 51200 )); free=$(frei_kb "$MP")
+    [ "${free:-0}" -ge "$need" ] || rueck "Auf $dev ist zu wenig Platz: frei $(kb_mb "${free:-0}") MB, gebraucht etwa $(kb_mb "$need") MB."
+    # Ein db.neu mit unserer Spur stammt aus einem abgebrochenen Lauf (sonst waere oben abgelehnt worden).
+    rm -rf "$MP/db.neu"; rm -f "$MP/$SPUR"
+    mk_neu=1; { echo dvhub-datenplatte-spur; echo "id=$id"; } > "$MP/$SPUR" || rueck "Spurdatei auf dem Stick nicht geschrieben."
+    kopieren "$DATA/db" "$MP/db.neu" || rueck "Die Kopie ist nicht vollstaendig (Dateiliste, Groessen, Besitzer oder PG_VERSION weichen ab)."
+    mv "$MP/db.neu" "$MP/db" || rueck "Umbenennen auf dem Stick fehlgeschlagen."
+    mk_neu=0; mk_db=1; rm -f "$MP/$SPUR"
+    say "Kopie geprueft: Dateiliste, Groessen, Besitzer und PG_VERSION stimmen."
+  elif [ -d "$DATA/db" ] && [ -n "$(ls -A "$DATA/db" 2>/dev/null)" ]; then
+    rueck "$DATA/db ist keine PostgreSQL-Datenbank und wird nicht angefasst."
+  else
+    neu_db=1; mk_db=1   # DVhub legt db beim Start an; belegt war der Pfad oben nicht
+    say "Noch keine Datenbank: DVhub legt sie beim Start direkt auf dem Stick an (nichts wird kopiert)."
+  fi
+  [ "$stick_db" = 1 ] || mk_kenn=1
+  { echo "id=$id"; echo "angelegt=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; [ "$neu_db" = 0 ] || echo "anlegen=ja"; } > "$MP/$KENNUNG.neu" \
+    && sync && mv -f "$MP/$KENNUNG.neu" "$MP/$KENNUNG" || rueck "Kennung auf dem Stick nicht geschrieben."
+  { echo "id=$id"; echo "geraet=$dev"; echo "uuid=$uuid"; echo "dateisystem=ext4"; echo "eingerichtet=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } | atomar "$MERK" 600 \
+    || rueck "Merkdatei nicht geschrieben."
+  systemctl enable "$MPUNIT" >/dev/null 2>&1 || true
+  if [ "$vorher" = 1 ] || [ "${DVHUB_DATENPLATTE_STARTEN:-0}" = 1 ]; then
+    systemctl start "$DIENST" || rueck "DVhub liess sich nicht starten."
+    say "Starte DVhub mit der Datenbank auf dem Stick ..."
+    warte_laeuft "$MP/db" || rueck "DVhub oder die Datenbank laeuft auf dem Stick nicht."
+    say "DVhub laeuft und nutzt die Datenbank auf $dev."
+  else
+    say "DVhub war nicht gestartet und bleibt so; beim naechsten Start nutzt es die Datenplatte."
+  fi
+  say "Fertig: Datenplatte $dev ($(groesse_von "$dev"), UUID $uuid)."
+  if [ -s "$DATA/db/PG_VERSION" ]; then
+    say "Die interne Kopie ($(kb_mb "$(db_kb "$DATA/db")") MB in $DATA/db) bleibt vorerst als Sicherung stehen."
+    say "Platz schaffen (erst wenn alles gut laeuft): dvhub-datenplatte aufraeumen"
+  fi
+}
+
+# ----------------------------------------------------------------------------------------------------------------
+cmd_status() {
+  if [ ! -s "$MERK" ]; then
+    say "Datenbank: intern ($DATA/db)"
+    if [ -s "$DATA/db/PG_VERSION" ]; then say "  belegt $(kb_mb "$(db_kb "$DATA/db")") MB, frei auf der Systemplatte $(kb_mb "$(frei_kb "$DATA")") MB"
+    else
+      local f; f=$(kb_mb "$(frei_kb "$DATA")")
+      if [ "$f" -lt "$GEPLANT_MB" ]; then
+        say "  Noch keine Datenbank, und nur $f MB frei (unter $GEPLANT_MB MB): DVhub steuert, zeichnet aber nicht auf."
+        say "  Ein USB-Speicher wird gebraucht: dvhub-datenplatte liste / einrichten <geraet>"
+      else say "  Noch keine Datenbank; DVhub legt sie beim Start an."; fi
+    fi
+    return 0
+  fi
+  say "Datenbank: Datenplatte $(merk_get geraet) (UUID $(merk_get uuid))"
+  local ok=1
+  if eingehaengt "$MP"; then
+    say "  eingehaengt: ja ($MP), $(kb_mb "$(gesamt_kb "$MP")") MB gross, $(kb_mb "$(frei_kb "$MP")") MB frei"
+    if [ "$(kennung_get id)" = "$(merk_get id)" ]; then say "  Kennung: stimmt"; else say "  Kennung: FEHLT oder falscher Stick"; ok=0; fi
+    if pg_lebt "$MP/db"; then say "  Datenbank laeuft"; else say "  Datenbank laeuft nicht"; ok=0; fi
+  else
+    say "  eingehaengt: NEIN - Stick fehlt. DVhub steuert weiter, zeichnet aber nicht auf; sobald der Stick wieder steckt, geht die Datenbank von selbst an."
+    ok=0
+  fi
+  [ ! -s "$DATA/db/PG_VERSION" ] || say "  Interne Kopie noch da: $(kb_mb "$(db_kb "$DATA/db")") MB (dvhub-datenplatte aufraeumen)"
+  [ "$ok" = 1 ]
+}
+
+cmd_aufraeumen() {
+  nur_root
+  [ -s "$MERK" ] || halt "Es ist keine Datenplatte eingerichtet." "Die interne Datenbank ist die einzige und wird nie geloescht."
+  [ -d "$DATA/db" ] || { say "Keine interne Kopie vorhanden."; return 0; }
+  eingehaengt "$MP" && [ "$(kennung_get id)" = "$(merk_get id)" ] && pg_lebt "$MP/db" \
+    || halt "Die Datenbank auf dem Stick laeuft nicht." "Die interne Kopie bleibt (sie ist dann die einzige Sicherung)."
+  local mb; mb=$(kb_mb "$(db_kb "$DATA/db")")
+  if [ "${1:-}" != --ja ]; then
+    [ -t 0 ] || halt "Bestaetigung fehlt (nicht interaktiv: --ja)." "Nichts geloescht."
+    printf 'Interne Kopie (%s MB) in %s loeschen? Die Datenbank auf dem Stick bleibt. [ja/nein] ' "$mb" "$DATA/db"
+    local a; read -r a; [ "$a" = ja ] || halt "Abgebrochen." "Nichts geloescht."
+  fi
+  rm -rf --one-file-system "$DATA/db"
+  say "Interne Kopie geloescht, $mb MB frei."
+}
+
+cmd_zurueck() {
+  nur_root
+  [ -s "$MERK" ] || halt "Es ist keine Datenplatte eingerichtet."
+  eingehaengt "$MP" && [ "$(kennung_get id)" = "$(merk_get id)" ] && [ -s "$MP/db/PG_VERSION" ] \
+    || halt "Der Stick ist nicht da (oder nicht der richtige)." "Stick einstecken und nochmal, oder ohne Stick: dvhub-datenplatte aufgeben"
+  local need free; need=$(( $(db_kb "$MP/db") * 11 / 10 + 51200 )); free=$(frei_kb "$DATA")
+  # Ist eine interne Kopie da, wird sie zuerst beiseite gelegt (gleiche Platte, ohne Platzbedarf).
+  [ "${free:-0}" -ge "$need" ] || halt "Auf der internen Platte ist zu wenig Platz: frei $(kb_mb "${free:-0}") MB, gebraucht etwa $(kb_mb "$need") MB." \
+    "Nichts wurde veraendert; DVhub bleibt auf der Datenplatte."
+  # Reste eines frueheren, abgebrochenen Laufs koennten die einzige Kopie sein: nie ueberschreiben oder verschachteln.
+  local r; for r in "$DATA/db.alt" "$DATA/merk.zurueck"; do
+    ! belegt "$r" || halt "Von einem frueheren Lauf liegt noch '$r' vor." "Nichts wurde veraendert; bitte pruefen (es kann die einzige Kopie der Datenbank sein) und erst dann entfernen."
+  done
+  local vorher=0; dienst_aktiv && vorher=1
+  dienst_stoppen
+  rm -rf --one-file-system "$DATA/db.neu"   # nur unsere eigene, unfertige Kopie in /var/lib/dvhub
+  rueckw() {
+    rm -rf --one-file-system "$DATA/db.neu"
+    [ ! -e "$DATA/merk.zurueck" ] || mv -f "$DATA/merk.zurueck" "$MERK"
+    [ ! -e "$DATA/db.alt" ] || { rm -rf --one-file-system "$DATA/db"; mv "$DATA/db.alt" "$DATA/db"; }
+    dienst_aktiv && systemctl stop "$DIENST"
+    [ "$vorher" = 0 ] || systemctl start "$DIENST"
+    halt "$1" "DVhub bleibt auf der Datenplatte, nichts ging verloren."
+  }
+  kopieren "$MP/db" "$DATA/db.neu" || rueckw "Die Kopie auf die interne Platte ist nicht vollstaendig."
+  [ ! -e "$DATA/db" ] || mv "$DATA/db" "$DATA/db.alt"
+  mv "$DATA/db.neu" "$DATA/db" && mv "$MERK" "$DATA/merk.zurueck" || rueckw "Umschalten fehlgeschlagen."
+  if [ "$vorher" = 1 ]; then
+    systemctl start "$DIENST" || rueckw "DVhub liess sich nicht starten."
+    warte_laeuft "$DATA/db" || { dienst_aktiv && systemctl stop "$DIENST"; rueckw "DVhub oder die Datenbank laeuft intern nicht."; }
+  fi
+  rm -rf --one-file-system "$DATA/db.alt" "$DATA/merk.zurueck"
+  unit_entfernen
+  say "Zurueck auf die interne Platte. Die Datenbank auf dem Stick bleibt dort unveraendert (selbst loeschen, wenn nicht mehr gebraucht)."
+}
+
+cmd_aufgeben() {
+  nur_root
+  [ -s "$MERK" ] || halt "Es ist keine Datenplatte eingerichtet."
+  say "Die Datenplatte wird vergessen. Danach nutzt DVhub die interne Datenbank ($( [ -s "$DATA/db/PG_VERSION" ] && echo "vorhanden, aber veraltet: Stand vom Umzug" || echo "keine: es wird eine neue, leere angelegt, wenn genug Platz ist" ))."
+  if [ "${1:-}" != --ja ]; then
+    [ -t 0 ] || halt "Bestaetigung fehlt (nicht interaktiv: --ja)."
+    printf 'Fortfahren? [ja/nein] '; local a; read -r a; [ "$a" = ja ] || halt "Abgebrochen."
+  fi
+  local vorher=0; dienst_aktiv && vorher=1
+  dienst_aktiv && systemctl stop "$DIENST"
+  rm -f "$MERK"; unit_entfernen
+  [ "$vorher" = 0 ] || systemctl start "$DIENST"
+  say "Erledigt. Die Daten auf dem Stick sind unberuehrt."
+}
+
+# Vom Dienst dvhub-datenplatte-sync nach dem Einhaengen: Sieht DVhub den Stick nicht, gezielt neu starten.
+cmd_sync() {
+  [ -s "$MERK" ] || return 0
+  dienst_aktiv || return 0
+  local pid; pid=$(systemctl show -p MainPID --value "$DIENST" 2>/dev/null)
+  case "$pid" in ''|0) return 0 ;; esac
+  if ! awk -v d="/data/datenplatte" '$5 == d { f = 1 } END { exit !f }' "${DVHUB_PROC:-/proc}/$pid/mountinfo" 2>/dev/null; then
+    echo "dvhub-datenplatte: DVhub sieht den eingehaengten Stick nicht - starte DVhub gezielt neu"
+    systemctl restart --no-block "$DIENST"
+  fi
+}
+
+case "${1:-}" in
+  liste) shift; cmd_liste "$@" ;;
+  einrichten) shift; cmd_einrichten "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  zurueck) shift; cmd_zurueck "$@" ;;
+  aufraeumen) shift; cmd_aufraeumen "$@" ;;
+  aufgeben) shift; cmd_aufgeben "$@" ;;
+  sync) shift; cmd_sync "$@" ;;
+  *) sed -n 2,6p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

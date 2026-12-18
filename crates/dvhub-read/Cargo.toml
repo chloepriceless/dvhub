@@ -1,0 +1,42 @@
+[package]
+name = "dvhub-read"
+description = "DVhub 1.1 – P05 LESEN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+dvhub-io.workspace = true
+dvhub-drivers.workspace = true
+dvhub-config.workspace = true
+rumqttc.workspace = true
+bytes.workspace = true
+http-body.workspace = true
+mdns-sd.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+
+[dev-dependencies]
+# Nur im Test: Anschluss der Kreuzprobe über den echten P03-Wächter (WUNSCH-P05-3 Nr. 3).
+dvhub-watch.workspace = true
+# Nur im Test: WebSocket-Gegenstelle vor dem MiniBroker (mqtt_tls_ws.rs).
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,239 @@
+{
+  "label": "SOFAR HYD (3PH/EP, Karte „General“) — Anzeige, Abregelung, Akku",
+  "beta": true,
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (mit Phasen), PV (MPPT 1+2), Akku-Leistung, SoC, Hauslast und die eingestellten Akku-Stromgrenzen über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1, FC 03). Nur für die Registerkarte „General“ (HYD 5–20K-3PH, HYD 3–6K-EP), nicht für ME3000SP/HYD-ES. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Rückspeisebegrenzung (0x1023/0x1024) auf 0 % und stellt danach genau die vorher gesicherten Werte wieder her. Akku-Steuerung: DVhub schaltet in den Passiv-Modus (0x1110 = 3), gibt die Akku-Leistung über 0x1187–0x118C vor und regelt am SOFAR-Zähler nach; schweigt DVhub 120 s, kehrt das Gerät selbst in den vorherigen Modus zurück (0x1184/0x1185). Übernahme nur aus „Self-use“, zurück geht es auf genau die vorher gelesenen Werte. Anleitung: docs/hersteller/sofar.md.",
+  "_doc": [
+    "SOFAR-Hybrid mit der Registerkarte „SOFAR Modbus Protocol – General“ (0x0400 ff.): HYD 5…20K-3PH, HYD 3…6K-EP,",
+    "HYD-KTL-3PH/-PRO. Ältere ME3000SP und HYD 3…6K-ES haben eine andere Karte (0x0200 ff.) und sind NICHT abgedeckt.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (Sequenz in dvControl, 0x1023/0x1024).",
+    "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über den Passiv-Modus nachgebildet (controlWrite.gridSetpointW",
+    "emulate 'sofar'). Quelle: SOFAR „Modbus Protocol – General“ (Stand 23.11.2020) S. 13 (0x1110 = 4368) und S. 15",
+    "(0x1184/0x1185 = 4484/4485 Rückfall, 0x1187–0x118C = 4487–4492 Gdes/Blo/Bup). Bewusst nicht geschrieben:",
+    "0x118D/0x118F Gdzup/Gdzlo (keine Vorgabe in der Doku), 0x1104, Zeitpläne, SoC-Grenzen. Ob 0x1110 und der Passiv-",
+    "Block im Flash landen, sagt die Doku nicht. Ladestrom, Min-SoC, Entladegrenze bleiben aus. Beta: erscheint nur im",
+    "Bleeding-Edge-Kanal. Anleitung: docs/hersteller/sofar.md.",
+    "",
+    "Quellen (abgerufen 18.11.2026): [SPEC] SOFAR „Modbus Protocol – General, valid for HYD 5…20K-3PH and HYD3…6K-EP“",
+    "(Stand 23.11.2020). [DECOMP] Plexlog SOFAR-Treiber (nur gelesen): Netz 0x0488 × −10, PV1 0x0586 × 10, PV2 0x0589 × 10,",
+    "Akku gesamt 0x0667 × −100. [COMM] wills106 solax_modbus plugin_sofar.py (0x04AF „Active Power Load Sys“, 0x0504",
+    "„Active Power Offgrid Total“, 0x05C4 PV gesamt 0,1 kW, 0x104B/0x104C Akku-Stromgrenzen 0,01 A). Zusammenfassung:",
+    ".planning/docs/research/2026-11-15-sofar-modbus-control-spec.md §2–3 und 2026-11-18-hersteller-lesend-luecken.md §3.3.",
+    "",
+    "Transport: RTU 9600 8N1, Slave 1, Lesen FC 03, 16-bit-Werte. RS485-Ethernet-Gateway im Modus Modbus TCP. Ein",
+    "Solarman-WLAN-Stick geht nicht (V5-Protokoll, E12 fehlt); laut Community kann er auch Funktionscodes sperren.",
+    "Registeradressen in JSON dezimal: 0x0488 = 1160, 0x0493 = 1171, 0x049E = 1182, 0x04A9 = 1193, 0x04AF = 1199,",
+    "0x0586 = 1414, 0x0589 = 1417, 0x0606 = 1542, 0x0608 = 1544, 0x104B = 4171, 0x104C = 4172.",
+    "",
+    "Bewusst NICHT gelesen:",
+    "- PV3 und folgende (0x058C ff.): ob ein String-Register existiert, sagt nur die Adressmaske des Blocks (Bitmasken prüft die Kennungsprobe E10 nicht).",
+    "  Ein fehlendes Register ließe die ganze PV-Summe ausfallen. Die Zielgeräte haben 2 MPPT.",
+    "- PV gesamt 0x05C4 (0,1 kW [COMM], in der Herstellerkarte nicht bestätigt): gröber als PV1 + PV2.",
+    "- Akku 2 ff. (0x060D ff.) und Akku gesamt 0x0667/0x0668 (0,1 kW, [DECOMP]/[COMM], nicht in der Herstellerkarte):",
+    "  das Profil liest Akku 1. Bei mehreren Akku-Eingängen fehlen die weiteren — am Gerät prüfen.",
+    "- Gerätekennung: Vor dem ersten Write prüft DVhub die Netzfrequenz 0x0484 (Plausibilität, siehe identify). Adressmasken prüft DVhub nicht."
+  ],
+
+  "identify": {
+    "_comment": "Kein Kennungsregister: Plausibilitätsprüfung — Frequency_Grid 0x0484 = 1156 (0,01 Hz) [SPEC Modbus Protocol General] muss 47–53 oder 57–63 Hz zeigen. Im Stillstand (0 Hz) prüft DVhub jede Minute neu und schreibt bis dahin nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 1156,
+    "scale": 0.01,
+    "range": [
+      [
+        47,
+        53
+      ],
+      [
+        57,
+        63
+      ]
+    ]
+  },
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 2000
+  },
+
+  "meter": {
+    "_comment": "Netz, 0x0488 ActivePower_PCC_Total (I16, 0,01 kW) [SPEC]. Vorzeichen [SPEC; Plexlog × −10]: positiv = Einspeisung, negativ = Bezug → scale 10 (0,01 kW → W), sign −1. Phasen 0x0493/0x049E/0x04A9 ActivePower_PCC_R/S/T (I16, 0,01 kW) [SPEC; COMM]; Vorzeichen wie die Summe angenommen (gleicher Block, Herstellerkarte nennt es nur für die Summe) — am Gerät prüfen. Bei 1-phasigen EP-Geräten bleiben S/T vermutlich 0.",
+    "layout": "point",
+    "fc": 3,
+    "address": 1160,
+    "quantity": 1,
+    "signed": true,
+    "scale": 10,
+    "sign": -1,
+    "timeoutMs": 2000,
+    "phases": [
+      { "address": 1171 },
+      { "address": 1182 },
+      { "address": 1193 }
+    ]
+  },
+
+  "points": {
+    "soc": {
+      "_comment": "SoC Akku 1, 0x0608 (U16, %) [SPEC; COMM „Battery Capacity 1“].",
+      "enabled": true,
+      "fc": 3,
+      "address": 1544,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "batteryPowerW": {
+      "_comment": "Akku 1, 0x0606 Power_Bat1 (I16, 0,01 kW) [SPEC; COMM S16]. Vorzeichen [SPEC]: Laden positiv, Entladen negativ — wie DVhub, kein sign; scale 10. Nicht 0x0485/0x0487: deren Vorzeichen widerspricht sich in der Herstellerkarte.",
+      "enabled": true,
+      "fc": 3,
+      "address": 1542,
+      "quantity": 1,
+      "signed": true,
+      "scale": 10,
+      "offset": 0
+    },
+    "pvPowerW": {
+      "_comment": "PV = PV1 0x0586 + PV2 0x0589 (je U16, 0,01 kW) [SPEC; Plexlog × 10; COMM], getrennte Register → combine, scale 10.",
+      "enabled": true,
+      "fc": 3,
+      "signed": false,
+      "scale": 10,
+      "offset": 0,
+      "combine": [
+        { "address": 1414 },
+        { "address": 1417 }
+      ]
+    },
+    "selfConsumptionW": {
+      "_comment": "Hauslast, 0x04AF ActivePower_Load_Sys (U16, 0,01 kW) [SPEC; COMM „Active Power Load Sys“], scale 10. Nicht 0x0504: das ist laut Community die Off-Grid-/EPS-Leistung („Active Power Offgrid Total“).",
+      "enabled": true,
+      "fc": 3,
+      "address": 1199,
+      "quantity": 1,
+      "signed": false,
+      "scale": 10,
+      "offset": 0
+    },
+    "deviceMaxChargeA": {
+      "_comment": "Max. Ladestrom, 0x104B (U16, 0,01 A) [SPEC Installateur-Einstellung; COMM „BatConfig: Maximum Charge Current Limit“]. Die am WR eingestellte Grenze, keine BMS-Live-Grenze. Nur Anzeige.",
+      "enabled": true,
+      "fc": 3,
+      "address": 4171,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "pollEveryMs": 60000
+    },
+    "deviceMaxDischargeA": {
+      "_comment": "Max. Entladestrom, 0x104C (U16, 0,01 A) [SPEC Installateur-Einstellung; COMM]. Nur Anzeige.",
+      "enabled": true,
+      "fc": 3,
+      "address": 4172,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "pollEveryMs": 60000
+    }
+  },
+
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Netz-Sollwert (+ = Bezug) über den Passiv-Modus nachgebildet (emulate 'sofar', services/inverter/actuators/sofar.js): SOFAR „Modbus Protocol – General“ (HYD 5…20K-3PH, HYD3…6K-EP, Stand 23.11.2020) S. 13: 0x1110 Energy_Storage_Mode_Control (0 Self-use, 3 Passive); S. 15: 0x1184 Passive_Timeout (s), 0x1185 Timeout-Aktion (1 = vorheriger Modus), 0x1187 Gdes / 0x1189 Blo / 0x118B Bup (I32 W, + = Laden). FC 16, jeder Write zurückgelesen; Passiv-Block alle 45 s neu (Rückfall des Geräts nach 120 s). keepaliveMs: DVhub frischt den Sollwert alle 30 s auf.",
+      "enabled": true,
+      "emulate": "sofar",
+      "keepaliveMs": 30000,
+      "batteryActuator": { "bandW": 300, "gain": 0.7, "stepW": 100, "regulateEveryMs": 10000, "telemetryMaxAgeMs": 20000, "targetMaxAgeMs": 120000, "deviceRecheckMs": 30000, "keepaliveMs": 45000 }
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "antiRefluxPowerPct": {
+      "_comment": "0x1024 AntiReflux_Power, U16, % der Nennleistung [SPEC S1 §4b]: erlaubte Rückspeisung. Nur FC 16 (SOFAR öffnet kein FC 06).",
+      "enabled": true,
+      "fc": 16,
+      "address": 4132,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    },
+    "antiRefluxControl": {
+      "_comment": "0x1023 AntiReflux_Control, 0/1 [SPEC S1 §4b]: schaltet die Rückspeisebegrenzung ein.",
+      "enabled": true,
+      "fc": 16,
+      "address": 4131,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true
+    }
+  },
+
+  "dvControl": {
+    "_comment": "Abregelung über die SOFAR-Rückspeisebegrenzung (AntiReflux 0x1023/0x1024, Karte „General“): Sperren = Begrenzung an, 0 % der Nennleistung; vorher wird gesichert, was am Gerät steht, die Freigabe stellt genau das wieder her. Kein restoreDefault. Ob das Gerät die beiden Register einzeln annimmt oder nur als Block, ist ungeprüft — verify meldet einen Fehlschlag.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "antiRefluxPowerPct",
+            "value": 0,
+            "saveBefore": true
+          },
+          {
+            "point": "antiRefluxControl",
+            "value": 1,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "antiRefluxPowerPct",
+            "restore": true
+          },
+          {
+            "point": "antiRefluxControl",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
+  },
+
+  "peakShavingBuiltin": {
+    "_doc": [
+      "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
+      "0x1110 (4368) Energy_Storage_Mode_Control = 4 (Peak Shaving). Die Bezugsgrenze stellt man am Gerät ein. Rücknahme =",
+      "gesicherter Modus vor DVhub (meist 0, Self-use). Bei Legacy-Modellen ggf. zusätzlich am LCD (ungeprüft). Nur dieser",
+      "Schreibpunkt neben der Abregelung."
+    ],
+    "status": "ungetestet",
+    "source": ".planning/docs/research/2026-11-15-sofar-modbus-control-spec.md §5 (0x1110 Wert 4, Herstellerdokument)",
+    "mode": {
+      "address": 4368,
+      "fc": 16,
+      "value": 4
+    }
+  }
+}

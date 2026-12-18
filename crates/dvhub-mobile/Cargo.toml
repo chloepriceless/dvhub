@@ -1,0 +1,45 @@
+[package]
+name = "dvhub-mobile"
+description = "DVhub 1.1 – P17 APP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+p256.workspace = true
+x25519-dalek.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+chacha20poly1305.workspace = true
+rand_core.workspace = true
+base64.workspace = true
+qrcode.workspace = true
+tokio-tungstenite.workspace = true
+rumqttc.workspace = true
+dvhub-config.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+regex-lite.workspace = true
+
+[dev-dependencies]
+# Nur Test: eingebetteter Broker (P05) für den Ende-zu-Ende-Lauf auf 127.0.0.1 (CI-Regel zählt nur normale Abhängigkeiten).
+dvhub-read.workspace = true
+hex.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Vor dem Auspacken: kein zweites DVhub neben ein vorhandenes stellen; vor einem Update Konfig und Betriebsdaten sichern.
+set -e
+halt() { echo "DVhub: $1" >&2; echo "DVhub: Installation abgebrochen, nichts wurde veraendert." >&2; exit 1; }
+DATA=/var/lib/dvhub
+case "$1" in install|upgrade) ;; *) exit 0 ;; esac
+# Genug Platz fuer die neuen Dateien? Beim Update liegen alte und neue Dateien kurz zugleich da (dpkg legt alles neu an,
+# tauscht erst dann). Lieber hier mit klarer Meldung abbrechen als mitten im Auspacken.
+NEED_KB=@SIZE_KB@
+FREI_KB=$(df -Pk /usr/lib 2>/dev/null | awk 'NR==2 { print $4 }')
+if [ -n "$FREI_KB" ] && [ "$FREI_KB" -lt $((NEED_KB + 20480)) ]; then
+  halt "Zu wenig freier Platz auf der Systemplatte: $((FREI_KB / 1024)) MB frei, gebraucht werden etwa $(((NEED_KB + 20480) / 1024)) MB."
+fi
+if [ -e /opt/dvhub/current ] || [ -e /etc/systemd/system/dvhub.service ]; then
+  halt "Hier ist schon ein DVhub aus install.sh eingerichtet (/opt/dvhub). Bitte dieses weiter aktualisieren."
+fi
+if command -v docker >/dev/null 2>&1; then
+  C=$(docker ps --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -iE '[/ ](local-app-)?dvhub(-[a-z0-9]+)*(:|@|$)' | head -n 1 || true)
+  [ -z "$C" ] || halt "DVhub laeuft hier schon in Docker (${C%% *}). Bitte erst dort beenden."
+fi
+# Daten eines fremden DVhub (install.sh nutzt denselben Ordner, aber ohne config/ und db/).
+if [ -d "$DATA" ] && [ -n "$(ls -A "$DATA" 2>/dev/null)" ] && [ ! -d "$DATA/config" ]; then
+  halt "$DATA enthaelt Daten eines anderen DVhub. Bitte erst sichern und verschieben."
+fi
+rm -f /run/dvhub-bleibt-aus
+if [ "$1" = upgrade ]; then
+  # Absichtlich abgeschaltet: postinst laesst den Dienst dann aus.
+  [ "$(systemctl is-enabled dvhub.service 2>/dev/null || true)" != disabled ] || : > /run/dvhub-bleibt-aus
+  if [ -d "$DATA/config" ]; then
+    S=$DATA/sicherung-vor-update
+    rm -rf "$S.neu"; mkdir -p "$S.neu"; chmod 700 "$S.neu"
+    cp -a "$DATA/config" "$S.neu/"
+    [ ! -d "$DATA/app" ] || cp -a "$DATA/app" "$S.neu/"
+    echo "${2:-}" > "$S.neu/VERSION"
+    rm -rf "$S"; mv "$S.neu" "$S"
+  fi
+fi

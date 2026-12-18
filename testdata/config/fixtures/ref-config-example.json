@@ -1,0 +1,160 @@
+{
+  "manufacturer": "victron",
+  "setupCompleted": false,
+  "httpPort": 80,
+  "httpsPort": 443,
+  "modbusListenHost": "0.0.0.0",
+  "modbusListenPort": 502,
+  "offLeaseMs": 480000,
+  "meterPollMs": 2000,
+  "keepalivePulseSec": 60,
+  "gridPositiveMeans": "feed_in",
+  "victron": {
+    "host": "192.168.x.x"
+  },
+  "schedule": {
+    "timezone": "Europe/Berlin",
+    "evaluateMs": 15000,
+    "defaultGridSetpointW": -40,
+    "defaultChargeCurrentA": null,
+    "smallMarketAutomation": {
+      "enabled": false,
+      "searchWindowStart": "14:00",
+      "searchWindowEnd": "09:00",
+      "targetSlotCount": 4,
+      "maxDischargeW": -12000,
+      "minSocPct": 30,
+      "aggressivePremiumPct": 20,
+      "location": {
+        "label": "",
+        "latitude": null,
+        "longitude": null
+      },
+      "stages": []
+    },
+    "rules": [
+      {
+        "id": "fallback",
+        "enabled": false,
+        "target": "gridSetpointW",
+        "start": "18:00",
+        "end": "23:59",
+        "value": -40
+      }
+    ]
+  },
+  "userEnergyPricing": {
+    "mode": "fixed",
+    "fixedGrossImportCtKwh": 31.5,
+    "periods": [
+      {
+        "id": "winter-2026",
+        "label": "Fixpreis Winter",
+        "startDate": "2026-01-01",
+        "endDate": "2026-04-30",
+        "mode": "fixed",
+        "fixedGrossImportCtKwh": 31.5
+      },
+      {
+        "id": "summer-2026",
+        "label": "Dynamisch Sommer",
+        "startDate": "2026-05-01",
+        "endDate": "2026-12-31",
+        "mode": "dynamic",
+        "dynamicComponents": {
+          "energyMarkupCtKwh": 0,
+          "gridChargesCtKwh": 8.5,
+          "leviesAndFeesCtKwh": 3,
+          "vatPct": 19
+        }
+      }
+    ],
+    "dynamicComponents": {
+      "energyMarkupCtKwh": 0,
+      "gridChargesCtKwh": 8.5,
+      "leviesAndFeesCtKwh": 3,
+      "vatPct": 19
+    },
+    "usesParagraph14aModule3": false,
+    "module3Windows": {
+      "window1": {
+        "enabled": false,
+        "label": "",
+        "start": "",
+        "end": "",
+        "priceCtKwh": null
+      },
+      "window2": {
+        "enabled": false,
+        "label": "",
+        "start": "",
+        "end": "",
+        "priceCtKwh": null
+      },
+      "window3": {
+        "enabled": false,
+        "label": "",
+        "start": "",
+        "end": "",
+        "priceCtKwh": null
+      }
+    },
+    "costs": {
+      "pvCtKwh": 6,
+      "batteryBaseCtKwh": 2,
+      "batteryLossMarkupPct": 20
+    }
+  },
+  "scan": {
+    "host": "192.168.x.x",
+    "port": 502,
+    "unitId": 0,
+    "fc": 4,
+    "start": 2500,
+    "end": 2700,
+    "step": 10,
+    "quantity": 10,
+    "timeoutMs": 700,
+    "onlyNonZero": true
+  },
+  "telemetry": {
+    "enabled": true,
+    "database": {
+      "host": "/var/run/postgresql",
+      "port": 5432,
+      "name": "dvhub",
+      "user": "dvhub",
+      "password": "",
+      "timescaledb": false
+    },
+    "rawRetentionDays": 45,
+    "historyImport": {
+      "enabled": false,
+      "provider": "vrm",
+      "vrmPortalId": "",
+      "vrmToken": ""
+    }
+  },
+  "epex": {
+    "enabled": true,
+    "bzn": "DE-LU",
+    "timezone": "Europe/Berlin"
+  },
+  "optimizer": {},
+  "vpn": {
+    "enabled": false,
+    "protocol": "openvpn",
+    "autoConnect": true,
+    "profileName": "direktvermarkter",
+    "watchdog": {
+      "enabled": true,
+      "intervalMs": 10000,
+      "failThreshold": 3,
+      "maxBackoffMs": 120000
+    }
+  },
+  "licensing": {
+    "keygenAccount": "7458ae2d-50d2-469a-9174-8a7fcd9934a1"
+  },
+  "configSchemaVersion": 1
+}

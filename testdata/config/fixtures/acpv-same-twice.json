@@ -1,0 +1,6 @@
+{
+  "victron": {
+    "acPvSource": "grid",
+    "acPvSource2": "grid"
+  }
+}

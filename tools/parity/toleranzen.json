@@ -1,0 +1,187 @@
+{
+  "schema": "dvhub.parity.toleranzen/1",
+  "hinweis": "Erste passende Regel gilt (Reihenfolge). Jede Regel braucht einen grund. Ohne Regel: Epoch-ms und ISO-Zeiten (auch eingebettet in Texte) innerhalb zeitfensterMs gelten als toleriert (zeit-auto, zeit-auto-text). Rig-Pfad und DB-Name normalisiert bank.mjs vorher (stack.json). Neue Regeln nur mit Beleg aus einem Lauf Node gegen Node; fachliche Abweichungen Rust/Node gehören NICHT hierher, sondern nach docs/abweichungen/<Paket>.md.",
+  "standard": {
+    "zeitfensterMs": 120000,
+    "kopfzeilen": [
+      "content-type",
+      "cache-control",
+      "content-disposition",
+      "content-security-policy",
+      "x-content-type-options",
+      "x-frame-options",
+      "referrer-policy"
+    ]
+  },
+  "regeln": [
+    {
+      "route": "*",
+      "pfad": "**.uiToken",
+      "art": "muster",
+      "muster": "^[0-9a-f]{32}$",
+      "grund": "Einmal-Nonce je Instanz (Zufall); geprüft wird nur die Form"
+    },
+    {
+      "route": "*",
+      "pfad": "**.database.host",
+      "art": "typ",
+      "grund": "Prüfstand: der Rust-Container hat kein Netz, die DB geht nur per Unix-Socket (host /run/postgresql, stack.mjs rustContainer); Node auf dem Mac per TCP 127.0.0.1"
+    },
+    {
+      "route": "*",
+      "pfad": "**.database.port",
+      "art": "typ",
+      "grund": "Prüfstand: siehe database.host (Socket-Datei .s.PGSQL.5432 statt TCP-Port)"
+    },
+    {
+      "route": "*",
+      "pfad": "**.httpPort",
+      "art": "typ",
+      "grund": "Prüfstand: je Instanz eigener HTTP-Port (stack.mjs)"
+    },
+    {
+      "route": "*",
+      "pfad": "**.modbusListenPort",
+      "art": "typ",
+      "grund": "Prüfstand: je Instanz eigener DV-Modbus-Port (stack.mjs)"
+    },
+    {
+      "route": "GET /api/admin/health",
+      "pfad": "runtime.pid",
+      "art": "typ",
+      "grund": "Prozess-ID"
+    },
+    {
+      "route": "*",
+      "pfad": "**.exportWh",
+      "art": "abs",
+      "wert": 2,
+      "grund": "Energiezähler integrieren seit Prozessstart; A und B starten einige ms versetzt (bei 2,7 kW ≈ 0,1 Wh je 100 ms)"
+    },
+    {
+      "route": "*",
+      "pfad": "**.importWh",
+      "art": "abs",
+      "wert": 2,
+      "grund": "wie exportWh"
+    },
+    {
+      "route": "*",
+      "pfad": "**.exportKwh",
+      "art": "abs",
+      "wert": 0.002,
+      "grund": "wie exportWh, in kWh"
+    },
+    {
+      "route": "*",
+      "pfad": "**.importKwh",
+      "art": "abs",
+      "wert": 0.002,
+      "grund": "wie exportWh, in kWh"
+    },
+    {
+      "route": "*",
+      "pfad": "**.costEur",
+      "art": "abs",
+      "wert": 0.001,
+      "grund": "aus den Energiezählern abgeleitet"
+    },
+    {
+      "route": "*",
+      "pfad": "**.revenueEur",
+      "art": "abs",
+      "wert": 0.001,
+      "grund": "aus den Energiezählern abgeleitet"
+    },
+    {
+      "route": "*",
+      "pfad": "**.ageMs",
+      "art": "abs",
+      "wert": 3000,
+      "grund": "Alter eines Messwerts hängt davon ab, wann im 2-s-Poll gefragt wird"
+    },
+    {
+      "route": "GET /api/integrations/health",
+      "pfad": "victron.sampleIntervalHistogramMs.*",
+      "art": "abs",
+      "wert": 500,
+      "grund": "gemessene Poll-Abstände; Takt-Jitter unter Mac-Last (nice 15, parallele Agenten) bis ~200 ms gesehen"
+    },
+    {
+      "route": "GET /api/integrations/health",
+      "pfad": "featured.victronHeartbeatSec",
+      "art": "abs",
+      "wert": 3,
+      "grund": "Sekunden seit letztem Poll, hängt vom Abfragezeitpunkt ab"
+    },
+    {
+      "route": "GET /api/log*",
+      "pfad": "rows",
+      "art": "typ",
+      "grund": "Ereignisprotokoll: Reihenfolge und Anzahl hängen von Takt und Startzeit ab. Inhalte prüfen Replay und Schatten, nicht die Bank (bekannte Lücke, P20.md)"
+    },
+    {
+      "route": "GET /api/log*",
+      "pfad": "count",
+      "art": "typ",
+      "grund": "wie rows"
+    },
+    {
+      "route": "GET /api/history/raw",
+      "pfad": "query_ms",
+      "art": "typ",
+      "grund": "Laufzeit der DB-Abfrage in ms"
+    },
+    {
+      "route": "GET /api/integrations/dataflow",
+      "pfad": "out.channels.*.port",
+      "art": "typ",
+      "grund": "Prüfstand: je Instanz eigener DV-Modbus-Port (stack.mjs)"
+    },
+    {
+      "route": "GET /api/integrations/health",
+      "pfad": "victron.latencyMs",
+      "art": "abs",
+      "wert": 50,
+      "grund": "gemessene Modbus-Antwortzeit der Attrappe"
+    },
+    {
+      "route": "GET /api/integration/loxone",
+      "pfad": "$text",
+      "art": "text-ersetzen",
+      "muster": "(?<=\"(?:import|export)(?:Wh|Kwh)\":)[0-9.]+|(?<=\"(?:costEur|revenueEur|netEur)\":)-?[0-9.]+|(?<=^timestamp=)[0-9]{13}",
+      "flags": "gm",
+      "grund": "Energiezähler im Loxone-Text (wie Regel exportWh); timestamp= ist die Antwortzeit in ms (A und B werden ms versetzt gefragt; Lauf 13.12. Rust: 2 ms Unterschied)"
+    },
+    {
+      "route": "*",
+      "pfad": "**.uptimeSec",
+      "art": "abs",
+      "wert": 10,
+      "grund": "Laufzeit in s; A und B starten einige Sekunden versetzt"
+    },
+    {
+      "route": "GET /api/metrics",
+      "pfad": "$text",
+      "art": "zeilen-menge",
+      "grund": "Prometheus-Textformat: die Reihenfolge der Zeilen (Label-Sätze in Reihenfolge des ersten Aufrufs) trägt keine Bedeutung; jede Zeile muss vorkommen"
+    },
+    {
+      "route": "GET /api/metrics",
+      "pfad": "$text",
+      "art": "text-ersetzen",
+      "muster": "^dvhub_node_nodejs_gc_duration_seconds_[a-z]+\\{[^\\n]*\\n",
+      "flags": "gm",
+      "ersatz": "",
+      "grund": "GC-Histogramm: welche GC-Arten (minor/major/incremental) schon liefen, ist je Prozess verschieden; HELP/TYPE-Zeilen bleiben geprüft"
+    },
+    {
+      "route": "GET /api/metrics",
+      "pfad": "$text",
+      "art": "text-ersetzen",
+      "muster": "(?<=^(?:dvhub_node_(?:process|nodejs)_[a-z0-9_]+|dvhub_http_request[a-z_]*|dvhub_uptime_seconds|dvhub_meter_poll_duration_seconds)(?:\\{[^}]*\\})? ).*$",
+      "flags": "gm",
+      "grund": "Prozess-Messwerte (CPU, RSS, Event-Loop, GC), Anfragezähler/-dauern (hängen von Bereitschaftsprüfung und Vorgeschichte ab) und Laufzeit sind je Prozess verschieden; Namen und Label-Mengen bleiben geprüft; dvhub_meter_poll_duration_seconds ist die gemessene Dauer des letzten Polls"
+    }
+  ]
+}

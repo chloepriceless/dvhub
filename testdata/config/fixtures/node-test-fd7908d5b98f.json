@@ -1,0 +1,10 @@
+{
+  "manufacturer": "victron",
+  "victron": {
+    "host": "venus-gx.local",
+    "transport": "mqtt",
+    "mqtt": {
+      "portalId": "c0619ab8db22"
+    }
+  }
+}

@@ -1,0 +1,252 @@
+{
+  "schema": "dvhub.parity.anfragen/1",
+  "hinweis": "Anfragen mit Query, Beispiel-IDs für Platzhalter-Routen und Auth-Varianten. Datum innerhalb der Seed-Historie (fixtures/seed.sql).",
+  "anfragen": [
+    {
+      "pfad": "/api/history/summary?view=day&date=2026-12-01",
+      "grund": "Historie aus Seed-DB (24.11.–07.12.)"
+    },
+    {
+      "pfad": "/api/history/summary?view=week&date=2026-12-01",
+      "grund": "Historie aus Seed-DB (24.11.–07.12.)"
+    },
+    {
+      "pfad": "/api/history/summary?view=month&date=2026-12-01",
+      "grund": "Historie aus Seed-DB (24.11.–07.12.)"
+    },
+    {
+      "pfad": "/api/history/summary?view=year&date=2026-12-01",
+      "grund": "Historie aus Seed-DB (24.11.–07.12.)"
+    },
+    {
+      "pfad": "/api/history/summary?view=day&date=2026-11-24",
+      "grund": "erster Seed-Tag"
+    },
+    {
+      "pfad": "/api/history/export?view=day&date=2026-12-01",
+      "grund": "CSV-Export eines Seed-Tags"
+    },
+    {
+      "pfad": "/api/history/mispel?year=2026",
+      "grund": "MiSpeL-Jahr"
+    },
+    {
+      "pfad": "/api/history/peak-billing?view=month&date=2026-12-01",
+      "grund": "Spitzenabrechnung (Pro)"
+    },
+    {
+      "pfad": "/api/history/tariff-scatter?view=day&date=2026-12-01",
+      "grund": "Tarif-Streuung (Pro)"
+    },
+    {
+      "pfad": "/api/history/viz/autarky-calendar?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/cal-year?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/cycles?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/day-profile?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/duration?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/heatmap?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/inverter-efficiency?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/neg-price?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/pheat?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/ring?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/sankey?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/scatter?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/spaghetti?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/stack?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/top10?view=day&date=2026-12-01",
+      "grund": "Historie-Karte (Frontend-Slug)"
+    },
+    {
+      "pfad": "/api/history/viz/heatmap?view=month&date=2026-12-01&granularity=hour",
+      "grund": "Karte mit granularity"
+    },
+    {
+      "pfad": "/api/history/viz/parity-unbekannt?view=day&date=2026-12-01",
+      "grund": "Fehlerform unbekannte Karte (404)"
+    },
+    {
+      "pfad": "/api/history/raw/export.csv?sources=local_live&signals=pv_total_w&from=2026-12-01T00:00:00Z&to=2026-12-01T06:00:00Z",
+      "grund": "Rohdaten-CSV"
+    },
+    {
+      "pfad": "/api/history/raw/export.parquet?sources=local_live&signals=pv_total_w&from=2026-12-01T00:00:00Z&to=2026-12-01T06:00:00Z",
+      "grund": "Rohdaten-Parquet (Bytes)"
+    },
+    {
+      "pfad": "/api/telemetry/series?keys=pv_total_w&start=2026-12-01T00:00:00.000Z&end=2026-12-02T00:00:00.000Z&maxResolution=900",
+      "grund": "Reihe aus Seed-DB"
+    },
+    {
+      "pfad": "/api/telemetry/series?keys=price_ct_kwh&start=2026-12-01T00:00:00.000Z&end=2026-12-02T00:00:00.000Z",
+      "grund": "Preisreihe aus Seed-DB"
+    },
+    {
+      "pfad": "/api/curtailment/preview?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z",
+      "grund": "Abregel-Vorschau mit Fenster"
+    },
+    {
+      "pfad": "/api/forecast/inspector/load?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z",
+      "grund": "Lastprognose-Prüfer"
+    },
+    {
+      "pfad": "/api/forecast/inspector/pv-providers?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z",
+      "grund": "PV-Anbieter-Prüfer"
+    },
+    {
+      "pfad": "/api/forecast/inspector/load?from=2026-12-01T00:00:00Z&to=2026-12-20T00:00:00Z",
+      "grund": "Fehlerform: Fenster > 7 Tage (400)"
+    },
+    {
+      "pfad": "/api/log?limit=50",
+      "grund": "Protokoll"
+    },
+    {
+      "pfad": "/api/log/dv-signals?limit=50",
+      "grund": "DV-Signale"
+    },
+    {
+      "pfad": "/api/integrations/mqtt/status?limit=80",
+      "grund": "MQTT-Status"
+    },
+    {
+      "pfad": "/api/eos/plan?rows=768",
+      "grund": "EOS-Plan (Pro)"
+    },
+    {
+      "pfad": "/api/luox/settlement?days=30",
+      "grund": "LUOX-Abrechnung"
+    },
+    {
+      "pfad": "/api/tariff-provider/stats?days=30",
+      "grund": "Anbieterpreis-Statistik"
+    },
+    {
+      "pfad": "/api/battery/grid-share?limit=400",
+      "grund": "Netzstrom-Anteil Akku"
+    },
+    {
+      "pfad": "/api/battery/grid-share/protocol.csv",
+      "grund": "Netzstrom-Anteil CSV"
+    },
+    {
+      "pfad": "/api/pv-strings/mppt-export.csv?n=1",
+      "grund": "MPPT-Export"
+    },
+    {
+      "pfad": "/api/pv-strings/export.csv?id=parity-nix",
+      "grund": "Fehlerform unbekannter String"
+    },
+    {
+      "pfad": "/api/devices/parity-nix",
+      "grund": "Fehlerform unbekanntes Gerät"
+    },
+    {
+      "pfad": "/api/devices/schedulable/parity-nix",
+      "grund": "Fehlerform unbekanntes planbares Gerät"
+    },
+    {
+      "pfad": "/api/control/events/1",
+      "grund": "Steuerereignis per ID"
+    },
+    {
+      "pfad": "/api/optimizer/runs/1",
+      "grund": "Optimiererlauf per ID"
+    },
+    {
+      "pfad": "/api/forecast/parity-nix",
+      "grund": "Fehlerform /api/forecast/:id"
+    },
+    {
+      "pfad": "/api/datenspende/parity-nix",
+      "grund": "Präfix-Fehlerform"
+    },
+    {
+      "pfad": "/api/ortsnetz/parity-nix",
+      "grund": "Präfix-Fehlerform"
+    },
+    {
+      "pfad": "/api/installer/parity-nix",
+      "grund": "Präfix-Fehlerform"
+    },
+    {
+      "pfad": "/dv/parity-nix",
+      "grund": "Präfix-Fehlerform"
+    },
+    {
+      "pfad": "/api/discovery/systems?manufacturer=parity-nix",
+      "grund": "Fehlerform unbekannter Hersteller (kein Scan)"
+    },
+    {
+      "pfad": "/api/family/tesla-sessions?days=7",
+      "grund": "Familie (403 ohne Familien-Token)"
+    },
+    {
+      "pfad": "/api/family/tile-history?id=x",
+      "grund": "Familie"
+    },
+    {
+      "pfad": "/api/status",
+      "grund": "zweiter Status-Abruf ohne Token-Abhängigkeit"
+    },
+    {
+      "pfad": "/api/status",
+      "ohneToken": true,
+      "grund": "Auth-Kette: ohne Token von Loopback"
+    },
+    {
+      "pfad": "/api/config",
+      "ohneToken": true,
+      "grund": "Auth-Kette ohne Token"
+    },
+    {
+      "pfad": "/api/status",
+      "kopf": {
+        "authorization": "Bearer falsch-falsch-falsch"
+      },
+      "ohneToken": true,
+      "grund": "Auth-Kette: falsches Token"
+    }
+  ]
+}

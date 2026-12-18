@@ -1,0 +1,51 @@
+{
+  "schedule": {
+    "rules": [
+      {
+        "id": "r1",
+        "target": "gridSetpointW",
+        "start": "08:00",
+        "end": "09:00",
+        "value": "-500",
+        "enabled": "ja",
+        "extra": "weg"
+      },
+      {
+        "id": "r2",
+        "value": "abc"
+      },
+      {
+        "value": "x"
+      },
+      {
+        "id": "",
+        "stopSocPct": "x",
+        "value": 5,
+        "autoManaged": 0,
+        "displayTone": 3,
+        "activeDate": 20261110
+      },
+      {
+        "source": "forecast_optimizer",
+        "id": "opt"
+      },
+      {
+        "source": "manual",
+        "slotTs": "abc",
+        "slotEndTs": "1730000000000",
+        "stopSocPct": ""
+      },
+      "string",
+      null,
+      [
+        1
+      ],
+      {
+        "id": 42,
+        "value": null,
+        "stopSocPct": null,
+        "enabled": null
+      }
+    ]
+  }
+}

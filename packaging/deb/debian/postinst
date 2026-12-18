@@ -1,0 +1,49 @@
+#!/bin/sh
+set -e
+case "$1" in
+  configure) ;;
+  # Update abgebrochen: prerm hat den Dienst gestoppt; lief er vorher, laeuft die alte Version weiter.
+  abort-*) [ ! -e /run/dvhub-lief ] || systemctl start dvhub.service || true; rm -f /run/dvhub-lief; exit 0 ;;
+  *) exit 0 ;;
+esac
+rm -f /run/dvhub-lief
+install -d -m 0755 /var/lib/dvhub
+if [ ! -e /etc/default/dvhub ]; then
+  { echo "# Einstellungen fuer den Dienst dvhub (NAME=WERT), bleibt bei Updates erhalten."
+    # App im SmartHub der eHive: dessen Oberflaeche zeigt DVhub in ihrem Fenster.
+    if [ -d /opt/smarthub ]; then echo "DVHUB_EMBED_SAME_HOST=1"; fi
+  } > /etc/default/dvhub
+fi
+chmod 0600 /etc/default/dvhub   # kann den Lizenzschluessel enthalten
+systemctl daemon-reload
+# Datenplatte schon vor der ersten Datenbank: DVHUB_DATENPLATTE=<geraet> in /etc/default/dvhub (Formatieren nur zusaetzlich
+# mit DVHUB_DATENPLATTE_LOESCHEN=<dasselbe geraet>). Scheitert das, laeuft DVhub ohne Datenbank oder intern weiter.
+if [ ! -s /var/lib/dvhub/datenplatte.merk ] && [ -x /usr/sbin/dvhub-datenplatte ]; then
+  DP=$(sed -n 's/^DVHUB_DATENPLATTE=//p' /etc/default/dvhub | tail -n 1 | tr -d "\"' ")
+  if [ -n "$DP" ]; then
+    DL=$(sed -n 's/^DVHUB_DATENPLATTE_LOESCHEN=//p' /etc/default/dvhub | tail -n 1 | tr -d "\"' ")
+    # Die Erlaubnis zum Loeschen gilt genau einmal: sonst wuerde ein spaeteres Update (nach 'zurueck') wieder formatieren.
+    sed -i '/^DVHUB_DATENPLATTE_LOESCHEN=/d' /etc/default/dvhub
+    if [ -n "$DL" ] && [ "$(readlink -f "$DL")" = "$(readlink -f "$DP")" ]; then
+      /usr/sbin/dvhub-datenplatte einrichten "$DP" --formatieren "--ja-loeschen=$(readlink -f "$DP")" || echo "DVhub: Datenplatte $DP nicht eingerichtet (dvhub-datenplatte liste)"
+    else
+      /usr/sbin/dvhub-datenplatte einrichten "$DP" || echo "DVhub: Datenplatte $DP nicht eingerichtet (dvhub-datenplatte liste)"
+    fi
+  fi
+fi
+if [ -e /run/dvhub-bleibt-aus ]; then
+  rm -f /run/dvhub-bleibt-aus; echo "DVhub: der Dienst ist abgeschaltet und bleibt aus (einschalten: systemctl enable --now dvhub)"; exit 0
+fi
+systemctl enable dvhub.service >/dev/null 2>&1 || true
+echo "DVhub: starte Datenbank und Dienst ..."
+systemctl restart dvhub.service
+i=0
+while [ $i -lt "${DVHUB_WAIT_TRIES:-90}" ]; do
+  # Der Dienst traegt den Port beim Start in die Config ein: jedes Mal neu lesen, und nur DVhubs Antwort zaehlt.
+  PORT=$(sed -n 's/^[[:space:]]*"httpPort":[[:space:]]*\([0-9][0-9]*\).*/\1/p' /var/lib/dvhub/config/config.json 2>/dev/null | head -n 1)
+  if chroot /usr/lib/dvhub /usr/bin/wget -q -T 3 -O - "http://127.0.0.1:${PORT:-8080}/healthz" 2>/dev/null | grep -q '"uptimeSec"'; then
+    echo "DVhub ist bereit: http://<Adresse dieses Geraets>:${PORT:-8080}"; exit 0
+  fi
+  i=$((i+1)); sleep 2
+done
+echo "DVhub startet noch. Stand ansehen: systemctl status dvhub"

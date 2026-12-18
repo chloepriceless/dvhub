@@ -1,0 +1,8 @@
+{
+  "manufacturer": "victron",
+  "dvControl": {
+    "negativePriceProtection": {
+      "gridSetpointW": -100
+    }
+  }
+}

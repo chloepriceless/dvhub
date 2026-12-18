@@ -1,0 +1,2684 @@
+{
+  "schema": "dvhub.parity.routes/1",
+  "erzeugt": "2026-12-08T14:51:41.520Z",
+  "node": "GET-Ermittlung am laufenden Node (siehe Kopf von routes-node.mjs)",
+  "get": [
+    {
+      "method": "GET",
+      "path": "/api-docs-init.js",
+      "status": 200,
+      "contentType": "application/javascript; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api-docs.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/backfill/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/health",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/service/restart",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/info",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/reboot",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/updates/apply",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/updates/check",
+      "ausnahme": "Paketquellen-Prüfung (apt/Außenverkehr)",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/update/apply",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/update/channel",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/update/check",
+      "ausnahme": "Update-Prüfung: git fetch im Repo bzw. Außenverkehr",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/update/rollback",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/update/status",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/battery/grid-share",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/battery/grid-share/protocol.csv",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/battery/grid-share/reset",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/config",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/config-routes.js",
+        "inventur:*",
+        "inventur:GET",
+        "inventur:POST",
+        "public:settings.js",
+        "public:setup.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/config/export",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/config-routes.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:common.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/curtailment-test",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "public:app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/curtailment-test/stop",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "public:app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/stop",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/costs",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/curtailment/preview",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/datenspende/backfill",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/datenspende/link",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/datenspende/settings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/datenspende/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/datenspende/unlink",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/db/backup",
+      "ausnahme": "pg_dump-Download, teuer; eigener Lauf mit --mit-backup",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/db/backup/run",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/db/backup/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/db/timescale/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/devices",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/devices/a/b",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/devices/schedulable",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/discovery/systems",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js",
+        "public:onboarding.js",
+        "public:settings.js",
+        "public:setup.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eebus/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:eebus-drawer.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eeg/extension",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/plan",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:family.js",
+        "public:leitstand-charts.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/remote/debug",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/restart",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/restart-request",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/eos/sync-from-dvhub",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/epex/gaps",
+      "status": 502,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/epex/refresh",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/epex/zones",
+      "status": 502,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:config-model.js",
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/ev",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:ev-once.js",
+        "public:ev-tile.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/mqtt-tiles",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/presence",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:family.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/shelly-devices",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/status",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:family.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/tesla-history",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:family.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/tesla-sessions",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/family/tile-history",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:family.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/feed-in-cap/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:app.js",
+        "public:explorer.js",
+        "public:family.js",
+        "public:leitstand-charts.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/ghi-coverage",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/inspector/eos",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/inspector/load",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/inspector/optimizer-cold",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:family.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/inspector/pv-providers",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:leitstand-charts.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/nowcast-track",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/providers/eos-akkudoktor/probe",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/providers/pvnode",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/providers/pvnode/probe",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/providers/solcast",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/providers/solcast/probe",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/pvnode/quota",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/refresh",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/export",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/import",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/import/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/mispel",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/peak-billing",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/raw",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/raw/export.csv",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:explorer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/raw/export.parquet",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:explorer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/summary",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:app.js",
+        "public:explorer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/tariff-scatter",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/input/push",
+      "ausnahme": "Schreibroute (Messwert-Push mit Schlüssel)",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/dataflow.js",
+        "inventur:POST|GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/input/push-key",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/input/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/client/disconnect",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/client/pair",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/client/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/confirm",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/info",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/list",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/login",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/login/challenge",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/register",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/revoke",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/installer/settings",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/emhass",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/emhass/apply",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/eos",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/eos/apply",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/evcc",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/evcc/eos",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/evcc/eos/apply",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/home-assistant",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integration/loxone",
+      "status": 200,
+      "contentType": "text/plain; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/dataflow",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/dveos",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/evcc",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/health",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/homeassistant",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/mid",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/mqtt/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/mqtt/topics",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/notification-providers",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:integrations.js",
+        "public:leitstand-charts.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/uptime-kuma",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/uptime-kuma/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/victron",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/integrations/vrm",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/inverter-efficiency/curve",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/keepalive/modbus",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/keepalive/pulse",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/license/state",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:history.js",
+        "public:pro-modal.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/log",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/forecast/solcast-client.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:app.js",
+        "public:common.js",
+        "public:integrations.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/log/dv-signals",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/luox",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/luox/contracts",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:config-model.js",
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/luox/refresh",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/luox/settlement",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/luox/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/meter/scan",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics",
+      "status": 200,
+      "contentType": "text/plain; version=0.0.4; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile-link/devices/update",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile-link/integrations",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile-link/pair/start",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile-link/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile-link/ws",
+      "ausnahme": "Websocket",
+      "quellen": [
+        "code:services/mobile-link/agent.js",
+        "code:services/mobile-link/qr.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/ntfy",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/ntfy/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/pushover",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/pushover/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/telegram",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications/providers/telegram/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes/notification-routes.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/ocpp/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/optimizer/runs/latest",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:leitstand-charts.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/optimizer/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/ortsnetz/send-now",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/ortsnetz/settings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/ortsnetz/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/p14a/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:p14a-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/price/outlook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "public:app.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings/discover",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings/discover-fronius",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings/export.csv",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings/mppt",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/pv-strings/mppt-export.csv",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/schedule",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:app.js",
+        "public:leitstand-charts.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/schedule/automation/config",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "inventur:POST",
+        "public:app.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/setup/complete",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:*",
+        "inventur:POST",
+        "public:onboarding.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/setup/state",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*",
+        "inventur:GET",
+        "public:onboarding.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:app.js",
+        "public:explorer.js",
+        "public:integrations.js",
+        "public:leitstand-charts.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/storage/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/support/bundle",
+      "ausnahme": "Support-Paket bauen (teuer, schreibt Dateien)",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/support/tunnel/close",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/support/tunnel/open",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/support/tunnel/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tariff-provider",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tariff-provider/refresh",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tariff-provider/stats",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tariff-provider/test",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/telemetry/series",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:explorer.js",
+        "public:history.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vehicle-evcc",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vehicle-evcc/refresh",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/victron/devices",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "public:eebus-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/victron/devices/scan",
+      "ausnahme": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)",
+      "quellen": [
+        "code:routes-api.js",
+        "public:eebus-drawer.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/config",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:settings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/history",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/restart",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/start",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/status",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:GET",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/vpn/stop",
+      "ausnahme": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/dv/control-value",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/family",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/family.html",
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/relay-server.js",
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/integrations",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/openapi.json",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*"
+      ]
+    }
+  ],
+  "keinGet": [
+    {
+      "path": "/api-docs",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:*"
+      ]
+    },
+    {
+      "path": "/api/admin/accuracy-backfill",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/admin/backfill",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/admin/token/revoke",
+      "status": 404,
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "path": "/api/admin/token/rotate",
+      "status": 404,
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:POST",
+        "public:tools.js"
+      ]
+    },
+    {
+      "path": "/api/config/import",
+      "status": 404,
+      "quellen": [
+        "code:routes/config-routes.js",
+        "inventur:POST",
+        "public:settings.js",
+        "public:setup.js"
+      ]
+    },
+    {
+      "path": "/api/control/resume",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "path": "/api/control/write",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "path": "/api/curtailment/recalibrate",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/db/restore",
+      "status": 404,
+      "quellen": [
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/db/timescale/upgrade",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:routes/admin-routes.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/eebus/device-limit",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/eebus/pairing",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:POST",
+        "public:eebus-drawer.js"
+      ]
+    },
+    {
+      "path": "/api/eebus/trust",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "inventur:POST|DELETE",
+        "public:eebus-drawer.js"
+      ]
+    },
+    {
+      "path": "/api/eos/solution-ready",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/optimizer/eos-config-sync.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/epex/backfill",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/ev/override",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST|DELETE",
+        "public:ev-tile.js"
+      ]
+    },
+    {
+      "path": "/api/ev/preview",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:ev-once.js",
+        "public:ev-weekly-editor.js"
+      ]
+    },
+    {
+      "path": "/api/family/device-output",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:family.js"
+      ]
+    },
+    {
+      "path": "/api/family/evcc/mode",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:family.js"
+      ]
+    },
+    {
+      "path": "/api/family/mqtt-config",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/family/settings",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:family.js"
+      ]
+    },
+    {
+      "path": "/api/family/tesla-config",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/forecast/ghi-backfill",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST"
+      ]
+    },
+    {
+      "path": "/api/history/backfill/prices",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:history.js"
+      ]
+    },
+    {
+      "path": "/api/history/backfill/vrm",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "path": "/api/history/raw/x",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/integrations/mqtt/action",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/license/activate",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/license/activate-node-lock",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/license/remove",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/license/revalidate",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/devices/remove",
+      "status": 405,
+      "quellen": [
+        "code:routes-api.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/pair/approve",
+      "status": 405,
+      "quellen": [
+        "code:routes-api.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/pair/cancel",
+      "status": 405,
+      "quellen": [
+        "code:routes-api.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/settings",
+      "status": 405,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/support-tunnel-policy.js",
+        "public:mobile-link.js"
+      ]
+    },
+    {
+      "path": "/api/p14a/devices",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:PUT",
+        "public:p14a-drawer.js"
+      ]
+    },
+    {
+      "path": "/api/pv-strings/backfill",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:pv-strings-drawer.js"
+      ]
+    },
+    {
+      "path": "/api/schedule/automation/replan",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "path": "/api/schedule/config",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "path": "/api/schedule/rules",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js",
+        "public:tools.js"
+      ]
+    },
+    {
+      "path": "/api/schedule/rules/toggle",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js",
+        "inventur:POST",
+        "public:app.js"
+      ]
+    },
+    {
+      "path": "/api/state",
+      "status": 404,
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/storage/profile",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/sungrow/release",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "public:sungrow-inverter-view.js"
+      ]
+    },
+    {
+      "path": "/api/v1",
+      "status": 404,
+      "quellen": [
+        "code:services/datenspende/client.js"
+      ]
+    },
+    {
+      "path": "/api/vehicle-evcc/settings",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/vpn/config/upload",
+      "status": 404,
+      "quellen": [
+        "code:routes-api.js",
+        "inventur:POST",
+        "public:settings.js"
+      ]
+    }
+  ],
+  "platzhalter": [
+    {
+      "path": "/",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "path": "/api/",
+      "quellen": [
+        "code:routes-api.js",
+        "code:server.js",
+        "code:services/mobile-link/permissions.js",
+        "code:services/support-tunnel-policy.js"
+      ]
+    },
+    {
+      "path": "/api/*",
+      "quellen": [
+        "inventur:!GET|!HEAD|!OPTIONS",
+        "inventur:*"
+      ]
+    },
+    {
+      "path": "/api/control/events/:id",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/datenspende/",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/datenspende/*",
+      "quellen": [
+        "inventur:*"
+      ]
+    },
+    {
+      "path": "/api/devices/",
+      "quellen": [
+        "code:routes-api.js",
+        "public:family.js"
+      ]
+    },
+    {
+      "path": "/api/devices/:id",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/devices/*",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "path": "/api/devices/schedulable/",
+      "quellen": [
+        "code:routes-api.js",
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/devices/schedulable/*",
+      "quellen": [
+        "inventur:DELETE"
+      ]
+    },
+    {
+      "path": "/api/forecast/:id",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/history/raw/export.*",
+      "quellen": [
+        "public:explorer.js"
+      ]
+    },
+    {
+      "path": "/api/history/viz/",
+      "quellen": [
+        "code:routes-api.js",
+        "code:services/mobile-link/permissions.js"
+      ]
+    },
+    {
+      "path": "/api/history/viz/*",
+      "quellen": [
+        "inventur:GET"
+      ]
+    },
+    {
+      "path": "/api/installer/",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/installer/*",
+      "quellen": [
+        "inventur:*"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/{id}/mode/{mode}",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/{id}/phases/{0|1|3}",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/${id}/maxcurrent/${a}",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/${id}/mode/${mode}",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/${id}/phases/${p}",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/loadpoints/1/...",
+      "quellen": [
+        "code:evcc-integration.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/mobile-link/pair/",
+      "quellen": [
+        "code:services/support-tunnel-policy.js"
+      ]
+    },
+    {
+      "path": "/api/optimizer/runs/:id",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/ortsnetz/",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/api/ortsnetz/*",
+      "quellen": [
+        "inventur:*"
+      ]
+    },
+    {
+      "path": "/api/push/",
+      "quellen": [
+        "public:integrations.js"
+      ]
+    },
+    {
+      "path": "/api/vpn/",
+      "quellen": [
+        "code:services/support-tunnel-policy.js",
+        "public:settings.js"
+      ]
+    },
+    {
+      "path": "/api/vpn/${action}",
+      "quellen": [
+        "public:tools.js"
+      ]
+    },
+    {
+      "path": "/dv/",
+      "quellen": [
+        "code:routes-api.js"
+      ]
+    },
+    {
+      "path": "/dv/*",
+      "quellen": [
+        "inventur:*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1341 @@
+{
+ "integrations": [
+  {
+   "in": {},
+   "out": {
+    "ok": true,
+    "timestamp": null,
+    "mqtt": {
+     "enabled": false,
+     "connected": false,
+     "embedded": false,
+     "topicCount": 0,
+     "passwordSet": false,
+     "haDiscovery": false
+    },
+    "tesla": {
+     "enabled": false,
+     "name": null,
+     "hasState": false,
+     "lastUpdate": null
+    },
+    "victron": {
+     "configured": false,
+     "modelId": null,
+     "firmware": null
+    },
+    "mid": {
+     "configured": false,
+     "firmware": null
+    },
+    "dveos": {
+     "enabled": false,
+     "active": false,
+     "primarySource": null
+    },
+    "luox": {
+     "configured": false,
+     "firmware": null
+    },
+    "loxone": {
+     "configured": false
+    },
+    "devices": {
+     "total": 0,
+     "online": 0
+    },
+    "notifications": {
+     "enabled": false,
+     "providers": []
+    },
+    "vrm": {
+     "enabled": false,
+     "portalIdSet": false,
+     "tokenSet": false
+    },
+    "forecastProviders": {
+     "solcast": {
+      "enabled": false,
+      "apiKeySet": false,
+      "siteIdSet": false
+     },
+     "pvnode": {
+      "enabled": false,
+      "apiKeySet": false,
+      "siteIdSet": false,
+      "nowcastEnabled": false
+     }
+    },
+    "evcc": {
+     "configured": false,
+     "reachable": false,
+     "loadpointCount": 0,
+     "wallboxType": null,
+     "hasError": false,
+     "charger": null
+    },
+    "p14a": {
+     "available": false,
+     "active": false,
+     "source": null,
+     "limitW": null,
+     "pminW": null,
+     "devices": 0,
+     "relayEnabled": false
+    },
+    "eebus": {
+     "enabled": false,
+     "status": null,
+     "statusLabel": null,
+     "gridPeer": false,
+     "gridConnected": false,
+     "gridStateLabel": null,
+     "devices": 0
+    },
+    "schedulable": {
+     "total": 0,
+     "deferrable": 0,
+     "modulating": 0,
+     "eosActive": false
+    },
+    "pvStrings": {
+     "enabled": false,
+     "sourceCount": 0,
+     "groupCount": 0,
+     "lastSyncAt": null,
+     "hasError": false,
+     "backfillRunning": false
+    }
+   }
+  },
+  {
+   "in": {
+    "timestamp": 1765200000000,
+    "mqtt": {
+     "enabled": true,
+     "connected": true,
+     "embedded": false,
+     "topicCount": 12,
+     "config": {
+      "passwordSet": true,
+      "host": "192.168.1.5"
+     }
+    },
+    "homeAssistant": {
+     "haDiscovery": true
+    },
+    "tesla": {
+     "enabled": true,
+     "config": {
+      "name": "Model Y"
+     },
+     "state": {
+      "lat": 52
+     },
+     "lastUpdate": "2026-12-08T10:00:00Z"
+    },
+    "victron": {
+     "host": "192.168.1.19",
+     "modelId": "Cerbo GX",
+     "firmware": "v3.50"
+    },
+    "mid": {
+     "configured": true,
+     "firmware": "fw 1.2 @ 10.0.0.5"
+    },
+    "dveos": {
+     "enabled": true,
+     "active": false,
+     "primarySource": "eos"
+    },
+    "luox": {
+     "identifier": "abc",
+     "firmware": "http://x"
+    },
+    "loxone": {
+     "configured": true
+    },
+    "devices": {
+     "total": 4,
+     "online": 3
+    },
+    "notifications": {
+     "enabled": true,
+     "providers": [
+      {
+       "name": "ntfy",
+       "enabled": true
+      },
+      {
+       "name": "mail@x.de",
+       "enabled": true
+      },
+      {
+       "name": "",
+       "enabled": false
+      },
+      {
+       "name": 42,
+       "enabled": "ja"
+      }
+     ]
+    },
+    "vrm": {
+     "enabled": true,
+     "vrmPortalId": "c0619ab",
+     "vrmTokenSet": true
+    },
+    "forecast-providers": {
+     "solcast": {
+      "enabled": true,
+      "apiKeySet": true,
+      "siteIdSet": false
+     },
+     "pvnode": {
+      "enabled": true,
+      "apiKeySet": true,
+      "siteIdSet": true,
+      "nowcastEnabled": true
+     }
+    },
+    "evcc": {
+     "url": "http://evcc.local:7070",
+     "reachable": true,
+     "loadpointCount": 2,
+     "wallboxType": "easee",
+     "lastError": "connect 10.0.0.9",
+     "charger": {
+      "reachable": true,
+      "connected": false,
+      "charging": "nein",
+      "powerW": 3700.5,
+      "mode": "pv",
+      "lastError": ""
+     }
+    },
+    "p14a": {
+     "available": true,
+     "active": true,
+     "source": "eebus",
+     "limitW": 4200,
+     "pminW": 4200,
+     "devices": 2,
+     "relayEnabled": false
+    },
+    "eebus": {
+     "enabled": true,
+     "status": "connected",
+     "statusLabel": "Verbunden mit fe80::1:2:3:4",
+     "gridPeer": true,
+     "gridConnected": true,
+     "gridStateLabel": "Normal",
+     "devices": 1
+    },
+    "schedulable": {
+     "total": 3,
+     "deferrable": 1,
+     "modulating": 2,
+     "eosActive": true
+    },
+    "pvstrings": {
+     "enabled": true,
+     "sourceCount": 2,
+     "groupCount": 1,
+     "lastSyncAt": 1765200000000,
+     "lastError": null,
+     "backfillRunning": false
+    }
+   },
+   "out": {
+    "ok": true,
+    "timestamp": 1765200000000,
+    "mqtt": {
+     "enabled": true,
+     "connected": true,
+     "embedded": false,
+     "topicCount": 12,
+     "passwordSet": true,
+     "haDiscovery": true
+    },
+    "tesla": {
+     "enabled": true,
+     "name": "Model Y",
+     "hasState": true,
+     "lastUpdate": "2026-12-08T10:00:00Z"
+    },
+    "victron": {
+     "configured": true,
+     "modelId": "Cerbo GX",
+     "firmware": "v3.50"
+    },
+    "mid": {
+     "configured": true,
+     "firmware": null
+    },
+    "dveos": {
+     "enabled": true,
+     "active": false,
+     "primarySource": "eos"
+    },
+    "luox": {
+     "configured": true,
+     "firmware": null
+    },
+    "loxone": {
+     "configured": true
+    },
+    "devices": {
+     "total": 4,
+     "online": 3
+    },
+    "notifications": {
+     "enabled": true,
+     "providers": [
+      {
+       "name": "ntfy",
+       "enabled": true
+      },
+      {
+       "name": "42",
+       "enabled": false
+      }
+     ]
+    },
+    "vrm": {
+     "enabled": true,
+     "portalIdSet": true,
+     "tokenSet": true
+    },
+    "forecastProviders": {
+     "solcast": {
+      "enabled": true,
+      "apiKeySet": true,
+      "siteIdSet": false
+     },
+     "pvnode": {
+      "enabled": true,
+      "apiKeySet": true,
+      "siteIdSet": true,
+      "nowcastEnabled": true
+     }
+    },
+    "evcc": {
+     "configured": true,
+     "reachable": true,
+     "loadpointCount": 2,
+     "wallboxType": "easee",
+     "hasError": true,
+     "charger": {
+      "reachable": true,
+      "connected": false,
+      "charging": null,
+      "powerW": 3700.5,
+      "mode": "pv",
+      "hasError": false
+     }
+    },
+    "p14a": {
+     "available": true,
+     "active": true,
+     "source": "eebus",
+     "limitW": 4200,
+     "pminW": 4200,
+     "devices": 2,
+     "relayEnabled": false
+    },
+    "eebus": {
+     "enabled": true,
+     "status": "connected",
+     "statusLabel": null,
+     "gridPeer": true,
+     "gridConnected": true,
+     "gridStateLabel": "Normal",
+     "devices": 1
+    },
+    "schedulable": {
+     "total": 3,
+     "deferrable": 1,
+     "modulating": 2,
+     "eosActive": true
+    },
+    "pvStrings": {
+     "enabled": true,
+     "sourceCount": 2,
+     "groupCount": 1,
+     "lastSyncAt": 1765200000000,
+     "hasError": false,
+     "backfillRunning": false
+    }
+   }
+  },
+  {
+   "in": {
+    "mqtt": {
+     "topicCount": null
+    },
+    "tesla": {
+     "lastUpdate": "kein datum"
+    },
+    "evcc": {
+     "charger": []
+    },
+    "devices": {
+     "total": "4"
+    },
+    "pvstrings": {
+     "lastSyncAt": "2026-12-08"
+    }
+   },
+   "out": {
+    "ok": true,
+    "timestamp": null,
+    "mqtt": {
+     "enabled": false,
+     "connected": false,
+     "embedded": false,
+     "topicCount": 0,
+     "passwordSet": false,
+     "haDiscovery": false
+    },
+    "tesla": {
+     "enabled": false,
+     "name": null,
+     "hasState": false,
+     "lastUpdate": null
+    },
+    "victron": {
+     "configured": false,
+     "modelId": null,
+     "firmware": null
+    },
+    "mid": {
+     "configured": false,
+     "firmware": null
+    },
+    "dveos": {
+     "enabled": false,
+     "active": false,
+     "primarySource": null
+    },
+    "luox": {
+     "configured": false,
+     "firmware": null
+    },
+    "loxone": {
+     "configured": false
+    },
+    "devices": {
+     "total": 0,
+     "online": 0
+    },
+    "notifications": {
+     "enabled": false,
+     "providers": []
+    },
+    "vrm": {
+     "enabled": false,
+     "portalIdSet": false,
+     "tokenSet": false
+    },
+    "forecastProviders": {
+     "solcast": {
+      "enabled": false,
+      "apiKeySet": false,
+      "siteIdSet": false
+     },
+     "pvnode": {
+      "enabled": false,
+      "apiKeySet": false,
+      "siteIdSet": false,
+      "nowcastEnabled": false
+     }
+    },
+    "evcc": {
+     "configured": false,
+     "reachable": false,
+     "loadpointCount": 0,
+     "wallboxType": null,
+     "hasError": false,
+     "charger": {
+      "reachable": false,
+      "connected": null,
+      "charging": null,
+      "powerW": null,
+      "mode": null,
+      "hasError": false
+     }
+    },
+    "p14a": {
+     "available": false,
+     "active": false,
+     "source": null,
+     "limitW": null,
+     "pminW": null,
+     "devices": 0,
+     "relayEnabled": false
+    },
+    "eebus": {
+     "enabled": false,
+     "status": null,
+     "statusLabel": null,
+     "gridPeer": false,
+     "gridConnected": false,
+     "gridStateLabel": null,
+     "devices": 0
+    },
+    "schedulable": {
+     "total": 0,
+     "deferrable": 0,
+     "modulating": 0,
+     "eosActive": false
+    },
+    "pvStrings": {
+     "enabled": false,
+     "sourceCount": 0,
+     "groupCount": 0,
+     "lastSyncAt": "2026-12-08",
+     "hasError": false,
+     "backfillRunning": false
+    }
+   }
+  }
+ ],
+ "automationView": [
+  {
+   "config": {
+    "enabled": true,
+    "searchWindowStart": "14:00",
+    "searchWindowEnd": "24:00",
+    "targetSlotCount": 4,
+    "maxDischargeW": -5000,
+    "minSocPct": 20,
+    "location": {
+     "latitude": 1
+    },
+    "stages": []
+   },
+   "cfg": {},
+   "out": {
+    "enabled": true,
+    "searchWindowStart": "14:00",
+    "targetSlotCount": 4,
+    "maxDischargeW": -5000,
+    "minSocPct": 20,
+    "maxDischargeFromPlant": false
+   }
+  },
+  {
+   "config": {
+    "enabled": "ja",
+    "targetSlotCount": 2.5,
+    "maxDischargeW": 200000,
+    "minSocPct": 101
+   },
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": 6000,
+     "inverterMaxPowerW": 8000
+    }
+   },
+   "out": {
+    "maxDischargeW": -6000,
+    "maxDischargeFromPlant": true
+   }
+  },
+  {
+   "config": null,
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": -3000
+    }
+   },
+   "out": {
+    "maxDischargeW": -3000,
+    "maxDischargeFromPlant": true
+   }
+  },
+  {
+   "config": {
+    "targetSlotCount": null,
+    "searchWindowStart": "23:59"
+   },
+   "cfg": {
+    "optimizer": {
+     "inverterMaxPowerW": "7000"
+    }
+   },
+   "out": {
+    "searchWindowStart": "23:59",
+    "targetSlotCount": null,
+    "maxDischargeW": -7000,
+    "maxDischargeFromPlant": true
+   }
+  }
+ ],
+ "automationPatch": [
+  {
+   "body": {
+    "enabled": false
+   },
+   "cfg": {},
+   "out": {
+    "ok": true,
+    "patch": {
+     "enabled": false
+    }
+   }
+  },
+  {
+   "body": {
+    "location": {}
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "field_not_allowed:location"
+   }
+  },
+  {
+   "body": {
+    "maxDischargeW": -1
+   },
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": 1
+    }
+   },
+   "out": {
+    "ok": false,
+    "status": 409,
+    "error": "managed_by_plant"
+   }
+  },
+  {
+   "body": {},
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "nothing to change"
+   }
+  },
+  {
+   "body": [],
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "invalid body"
+   }
+  },
+  {
+   "body": {
+    "searchWindowStart": "24:00"
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "searchWindowStart invalid"
+   }
+  },
+  {
+   "body": {
+    "targetSlotCount": 25
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "targetSlotCount invalid"
+   }
+  },
+  {
+   "body": {
+    "minSocPct": 50,
+    "enabled": true
+   },
+   "cfg": {},
+   "out": {
+    "ok": true,
+    "patch": {
+     "minSocPct": 50,
+     "enabled": true
+    }
+   }
+  },
+  {
+   "body": {
+    "enabled": true,
+    "stages": []
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "field_not_allowed:stages"
+   }
+  },
+  {
+   "body": "x",
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "invalid body"
+   }
+  }
+ ],
+ "compact": [
+  {
+   "cfg": {},
+   "payload": {
+    "victron": {
+     "soc": 63,
+     "batteryPowerW": -1200,
+     "pvTotalW": 3400,
+     "gridImportW": 100,
+     "gridExportW": 0,
+     "selfConsumptionW": 2300,
+     "gridSetpointW": 50,
+     "minSocPct": 10
+    },
+    "meter": {
+     "ok": true
+    },
+    "costs": {
+     "netEur": 1.234,
+     "revenueEur": 2.005,
+     "costEur": "0.77"
+    },
+    "ctrl": {},
+    "victronAlarms": {
+     "configured": false,
+     "active": [],
+     "updatedAt": null,
+     "ageMs": null,
+     "stale": false,
+     "severity": 0
+    },
+    "supportTunnel": {
+     "open": false
+    }
+   },
+   "now": 1796731200000,
+   "out": {
+    "ts": "2026-12-08T12:00:00.000Z",
+    "soc": 63,
+    "batteryPowerW": -1200,
+    "pvTotalW": 3400,
+    "sungrowMasterSocPct": null,
+    "sungrowSecond": null,
+    "gridSetpointW": 50,
+    "gridSetpointSource": "device",
+    "gridImportW": 100,
+    "gridExportW": 0,
+    "loadW": 2300,
+    "minSocPct": 10,
+    "minSocSource": "device",
+    "alarmsActive": 0,
+    "alarmsSeverity": 0,
+    "alarmsStale": false,
+    "emergencyStop": false,
+    "telemetryFrozen": false,
+    "supportTunnelOpen": false,
+    "todayNetEur": 1.23,
+    "todayRevenueEur": 2.01,
+    "todayCostEur": 0.77,
+    "version": "1.1.0-test",
+    "controls": {
+     "provider": {
+      "id": "victron",
+      "label": "Victron"
+     },
+     "gridMeter": {
+      "source": "profile",
+      "mode": "profile",
+      "externalConfigured": false,
+      "label": null,
+      "live": true
+     },
+     "controlMode": {
+      "kind": "read-only",
+      "writes": false,
+      "paused": false,
+      "readOnly": false,
+      "dvControl": true,
+      "detail": {}
+     },
+     "topology": {
+      "multiDevice": false,
+      "kind": "single",
+      "deviceCount": 1,
+      "split": null,
+      "devices": []
+     },
+     "dv": {
+      "profile": "plexlog",
+      "curtailed": false,
+      "limitPct": null,
+      "until": null
+     },
+     "negativePrice": {
+      "protection": true,
+      "active": false
+     },
+     "feedInLimit": {
+      "limitW": null,
+      "sources": {},
+      "blocked": false
+     },
+     "p14a": null,
+     "eebus": null
+    }
+   }
+  },
+  {
+   "cfg": {
+    "manufacturer": "sungrow",
+    "sungrow": {
+     "secondInverter": {
+      "host": "x",
+      "ratioMasterPct": 60,
+      "batteryCapacityWh": 10000,
+      "pvKwp": 9.5
+     }
+    }
+   },
+   "payload": {
+    "victron": {
+     "soc": 50,
+     "sungrowMasterSocPct": 48,
+     "sungrowSecond": {
+      "online": true,
+      "socPct": 52,
+      "batteryPowerW": 300,
+      "pvPowerW": 900,
+      "bdcRatedW": 5000,
+      "strategyCharge": "ratio"
+     },
+     "freeze": {
+      "active": true
+     }
+    },
+    "meter": {
+     "ok": false
+    },
+    "schedule": {
+     "lastWrite": {
+      "gridSetpointW": {
+       "value": "-200"
+      },
+      "minSocPct": {
+       "value": null
+      }
+     }
+    },
+    "ctrl": {
+     "discretionaryWritesPaused": false,
+     "sungrowEms": {
+      "controlMode": "forced",
+      "owns": true,
+      "heartbeatSupported": true,
+      "decision": {
+       "split": {
+        "strategy": "ratio",
+        "masterW": 1000,
+        "slaveW": 700
+       }
+      },
+      "forcedGuard": {
+       "v": 1,
+       "at": "2026-12-08T11:59:00Z",
+       "heartbeat": {
+        "dataOk": true,
+        "runOk": false,
+        "failingSince": null,
+        "alarm": false
+       },
+       "lastRelease": {
+        "at": "2026-12-08T11:00:00Z",
+        "ageS": 3600.4,
+        "modeWritten": true
+       },
+       "lastFallback": {
+        "cause": "watchdog",
+        "at": "2026-12-08T10:00:00Z"
+       }
+      }
+     }
+    },
+    "victronAlarms": {
+     "configured": false,
+     "active": [],
+     "updatedAt": null,
+     "ageMs": null,
+     "stale": false,
+     "severity": 0
+    },
+    "supportTunnel": {
+     "open": false
+    }
+   },
+   "now": 1796731200000,
+   "out": {
+    "ts": "2026-12-08T12:00:00.000Z",
+    "soc": 50,
+    "batteryPowerW": null,
+    "pvTotalW": null,
+    "sungrowMasterSocPct": 48,
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 52,
+     "batteryPowerW": 300,
+     "pvPowerW": 900,
+     "bdcRatedW": 5000,
+     "strategyCharge": "ratio"
+    },
+    "gridSetpointW": -200,
+    "gridSetpointSource": "dvhub",
+    "gridImportW": null,
+    "gridExportW": null,
+    "loadW": null,
+    "minSocPct": null,
+    "minSocSource": null,
+    "alarmsActive": 0,
+    "alarmsSeverity": 0,
+    "alarmsStale": false,
+    "emergencyStop": false,
+    "telemetryFrozen": true,
+    "supportTunnelOpen": false,
+    "todayNetEur": null,
+    "todayRevenueEur": null,
+    "todayCostEur": null,
+    "version": "1.1.0-test",
+    "controls": {
+     "provider": {
+      "id": "sungrow",
+      "label": "Sungrow SH Hybrid"
+     },
+     "gridMeter": {
+      "source": "profile",
+      "mode": "profile",
+      "externalConfigured": false,
+      "label": null,
+      "live": false
+     },
+     "controlMode": {
+      "kind": "sungrow-ems",
+      "writes": true,
+      "paused": false,
+      "readOnly": false,
+      "dvControl": true,
+      "detail": {
+       "mode": "forced",
+       "emsModeValue": 2,
+       "owns": true,
+       "foreign": false,
+       "heartbeatSupported": true,
+       "heartbeatTimeoutS": null
+      }
+     },
+     "topology": {
+      "multiDevice": true,
+      "kind": "sungrow-dual",
+      "deviceCount": 2,
+      "split": {
+       "active": true,
+       "blocked": false,
+       "strategyCharge": "ratio",
+       "strategyDischarge": null,
+       "strategyActive": "ratio",
+       "masterW": 1000,
+       "slaveW": 700,
+       "ratioMasterPct": 60
+      },
+      "devices": [
+       {
+        "role": "master",
+        "controlled": true,
+        "socPct": 48,
+        "batteryPowerW": null,
+        "pvPowerW": null
+       },
+       {
+        "role": "slave",
+        "online": true,
+        "controlled": true,
+        "socPct": 52,
+        "batteryPowerW": 300,
+        "pvPowerW": 900,
+        "ratedW": 5000,
+        "capacityWh": 10000,
+        "maxChargeW": null,
+        "maxDischargeW": null,
+        "pvKwp": 9.5,
+        "runningState": null
+       }
+      ]
+     },
+     "dv": {
+      "profile": "plexlog",
+      "curtailed": false,
+      "limitPct": null,
+      "until": null
+     },
+     "negativePrice": {
+      "protection": true,
+      "active": false
+     },
+     "feedInLimit": {
+      "limitW": null,
+      "sources": {},
+      "blocked": false
+     },
+     "p14a": null,
+     "eebus": null
+    },
+    "sungrowForcedGuard": {
+     "v": 1,
+     "at": "2026-12-08T11:59:00.000Z",
+     "heartbeat": {
+      "dataOk": true,
+      "runOk": false,
+      "failingSince": null,
+      "alarm": false
+     },
+     "lastRelease": {
+      "at": "2026-12-08T11:00:00.000Z",
+      "ageS": 3600,
+      "modeWritten": true,
+      "delivered": false
+     },
+     "lastFallback": {
+      "cause": "watchdog",
+      "at": "2026-12-08T10:00:00.000Z"
+     }
+    }
+   }
+  },
+  {
+   "cfg": {
+    "manufacturer": "fronius",
+    "dvControl": {
+     "zeroFeedIn": {
+      "enabled": true
+     },
+     "enabled": false
+    },
+    "dvInterface": {
+     "profile": "luox"
+    },
+    "meterSource": {
+     "mode": "external",
+     "label": "  Zähler  "
+    }
+   },
+   "payload": {
+    "victron": {
+     "soc": 80
+    },
+    "meter": {},
+    "p14a": {
+     "active": true,
+     "source": "relay",
+     "limitW": 4200,
+     "n": 2,
+     "relay": {
+      "enabled": true,
+      "level": 1,
+      "activeWhen": 1
+     },
+     "devices": [
+      {
+       "kind": "wp",
+       "name": "",
+       "powerW": 3000,
+       "controllable": true
+      }
+     ]
+    },
+    "eebus": {
+     "enabled": true,
+     "status": "ok",
+     "grid": {
+      "connected": true
+     },
+     "lpc": {
+      "state": "active",
+      "limitW": 4200
+     }
+    },
+    "ctrl": {
+     "forcedOff": true,
+     "offUntil": 1765200000000,
+     "negativePriceActive": true,
+     "eebusProductionBlock": true
+    },
+    "victronAlarms": {
+     "configured": false,
+     "active": [],
+     "updatedAt": null,
+     "ageMs": null,
+     "stale": false,
+     "severity": 0
+    },
+    "supportTunnel": {
+     "open": false
+    }
+   },
+   "now": 1796731200000,
+   "out": {
+    "ts": "2026-12-08T12:00:00.000Z",
+    "soc": 80,
+    "batteryPowerW": null,
+    "pvTotalW": null,
+    "sungrowMasterSocPct": null,
+    "sungrowSecond": null,
+    "gridSetpointW": null,
+    "gridSetpointSource": null,
+    "gridImportW": null,
+    "gridExportW": null,
+    "loadW": null,
+    "minSocPct": null,
+    "minSocSource": null,
+    "alarmsActive": 0,
+    "alarmsSeverity": 0,
+    "alarmsStale": false,
+    "emergencyStop": false,
+    "telemetryFrozen": false,
+    "supportTunnelOpen": false,
+    "todayNetEur": null,
+    "todayRevenueEur": null,
+    "todayCostEur": null,
+    "version": "1.1.0-test",
+    "controls": {
+     "provider": {
+      "id": "fronius",
+      "label": "Fronius GEN24"
+     },
+     "gridMeter": {
+      "source": "profile",
+      "mode": "external",
+      "externalConfigured": true,
+      "label": "Zähler",
+      "live": true
+     },
+     "controlMode": {
+      "kind": "battery-regulation",
+      "writes": false,
+      "paused": false,
+      "readOnly": false,
+      "dvControl": false,
+      "detail": {
+       "zeroFeedIn": true,
+       "feedExcessDcPv": false,
+       "dontFeedExcessAcPv": false
+      }
+     },
+     "topology": {
+      "multiDevice": false,
+      "kind": "single",
+      "deviceCount": 1,
+      "split": null,
+      "devices": []
+     },
+     "dv": {
+      "profile": "luox",
+      "curtailed": true,
+      "limitPct": null,
+      "until": 1765200000000
+     },
+     "negativePrice": {
+      "protection": true,
+      "active": true
+     },
+     "feedInLimit": {
+      "limitW": null,
+      "sources": {},
+      "blocked": true
+     },
+     "p14a": {
+      "active": true,
+      "source": "relay",
+      "limitW": 4200,
+      "belowPmin": false,
+      "pminW": 0,
+      "n": 2,
+      "gzf": 1,
+      "relay": {
+       "level": 1,
+       "dimmed": true
+      },
+      "devices": [
+       {
+        "kind": "wp",
+        "name": null,
+        "powerW": 3000,
+        "controllable": true
+       }
+      ]
+     },
+     "eebus": {
+      "status": "ok",
+      "gridPeer": true,
+      "connected": true,
+      "lpc": {
+       "state": "active",
+       "limitW": 4200
+      },
+      "lpp": null
+     }
+    }
+   }
+  },
+  {
+   "cfg": {
+    "controlWrite": {
+     "gridSetpointW": {
+      "enabled": true,
+      "emulate": "huawei-sun2000"
+     }
+    },
+    "multiGx": {
+     "host": "10.0.0.2",
+     "batteryCapacityWh": 5000
+    }
+   },
+   "payload": {
+    "victron": {
+     "soc": 30,
+     "gridSetpointW": null
+    },
+    "multiGx": {
+     "enabled": true,
+     "online": true,
+     "setpointW": 500,
+     "sharePct": 40.6,
+     "socPct": 70
+    },
+    "ctrl": {
+     "dvLimitPct": 60,
+     "dvLimitUntil": "2026-12-08T13:00:00Z",
+     "batteryActuators": {
+      "huawei-sun2000": {
+       "owns": true,
+       "error": "foreign_control x"
+      }
+     },
+     "discretionaryWritesPaused": true
+    },
+    "victronAlarms": {
+     "configured": false,
+     "active": [],
+     "updatedAt": null,
+     "ageMs": null,
+     "stale": false,
+     "severity": 0
+    },
+    "supportTunnel": {
+     "open": false
+    }
+   },
+   "now": 1796731200000,
+   "out": {
+    "ts": "2026-12-08T12:00:00.000Z",
+    "soc": 30,
+    "batteryPowerW": null,
+    "pvTotalW": null,
+    "sungrowMasterSocPct": null,
+    "sungrowSecond": null,
+    "gridSetpointW": null,
+    "gridSetpointSource": null,
+    "gridImportW": null,
+    "gridExportW": null,
+    "loadW": null,
+    "minSocPct": null,
+    "minSocSource": null,
+    "alarmsActive": 0,
+    "alarmsSeverity": 0,
+    "alarmsStale": false,
+    "emergencyStop": true,
+    "telemetryFrozen": false,
+    "supportTunnelOpen": false,
+    "todayNetEur": null,
+    "todayRevenueEur": null,
+    "todayCostEur": null,
+    "version": "1.1.0-test",
+    "controls": {
+     "provider": {
+      "id": "victron",
+      "label": "Victron"
+     },
+     "gridMeter": {
+      "source": "profile",
+      "mode": "profile",
+      "externalConfigured": false,
+      "label": null,
+      "live": null
+     },
+     "controlMode": {
+      "kind": "battery-actuator",
+      "writes": false,
+      "paused": true,
+      "readOnly": false,
+      "dvControl": true,
+      "detail": {
+       "actuator": "huawei-sun2000",
+       "owns": true,
+       "foreign": true
+      }
+     },
+     "topology": {
+      "multiDevice": true,
+      "kind": "second-gx",
+      "deviceCount": 2,
+      "split": {
+       "active": false,
+       "blocked": false,
+       "strategy": "floor-handoff",
+       "sharePct": 41,
+       "mainDischargeBlocked": false
+      },
+      "devices": [
+       {
+        "role": "main-gx",
+        "controlled": false,
+        "socPct": 30,
+        "batteryPowerW": null,
+        "pvPowerW": null
+       },
+       {
+        "role": "second-gx",
+        "online": true,
+        "controlled": false,
+        "socPct": 70,
+        "batteryPowerW": null,
+        "setpointW": 500,
+        "capacityWh": 5000,
+        "maxChargeW": null,
+        "maxDischargeW": null,
+        "minSocPct": null,
+        "fallback": null
+       }
+      ]
+     },
+     "dv": {
+      "profile": "plexlog",
+      "curtailed": false,
+      "limitPct": 60,
+      "until": "2026-12-08T13:00:00Z"
+     },
+     "negativePrice": {
+      "protection": true,
+      "active": false
+     },
+     "feedInLimit": {
+      "limitW": null,
+      "sources": {},
+      "blocked": false
+     },
+     "p14a": null,
+     "eebus": null
+    }
+   }
+  }
+ ]
+}

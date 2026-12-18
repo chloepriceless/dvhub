@@ -1,0 +1,1 @@
+{"manufacturer":"victron","victron":{"host":"10.0.0.5","telemetryMaxAgeMs":45000,"modbusConnectTimeoutMs":3000,"freezeWatchdog":{"enabled":true,"freezeMs":60000,"minSamples":15}}}

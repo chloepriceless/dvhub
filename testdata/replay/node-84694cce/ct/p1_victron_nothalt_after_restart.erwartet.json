@@ -1,0 +1,92 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_nothalt_after_restart",
+ "wire": [
+  "W6 gx/u100 @2704=200"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-maxDischargeW",
+   "op_id": "eval-1-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 2000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_restore",
+    "gates": []
+   },
+   "kind": "neutralize",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Rücknahme 2000 W, Rücklesung 2000",
+   "value": {
+    "ok": true,
+    "skipped": true,
+    "reason": "already_set"
+   }
+  },
+  {
+   "step": "Rücknahme 2000 W, Rücklesung 4000",
+   "value": {
+    "ok": true,
+    "raw": 200,
+    "words": [
+     200
+    ],
+    "scaled": 200,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2704,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Rücknahme erneut",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

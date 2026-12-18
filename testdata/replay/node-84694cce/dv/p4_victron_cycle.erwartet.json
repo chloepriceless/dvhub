@@ -1,0 +1,318 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p4_victron_cycle",
+ "wire": [
+  "R3 gx/u100 @2706 x1",
+  "W6 gx/u100 @2706=30",
+  "W6 gx/u100 @2706=25",
+  "W6 gx/u100 @2706=25",
+  "W6 gx/u100 @2706=0",
+  "W6 gx/u100 @2706=0",
+  "W6 gx/u100 @2706=65535"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 1
+   },
+   "decision_id": "event-1-dvFeedInLimitW",
+   "op_id": "event-1-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 3000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 2
+   },
+   "decision_id": "event-2-dvFeedInLimitW",
+   "op_id": "event-2-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 2500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 3
+   },
+   "decision_id": "event-3-dvFeedInLimitW",
+   "op_id": "event-3-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 2549,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 4
+   },
+   "decision_id": "event-4-dvFeedInLimitW",
+   "op_id": "event-4-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 5
+   },
+   "decision_id": "event-5-dvFeedInLimitW",
+   "op_id": "event-5-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 6
+   },
+   "decision_id": "event-6-dvFeedInLimitW",
+   "op_id": "event-6-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": -1,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "autoRestore",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Grenze 3000 W (sichert -1)",
+   "value": {
+    "saved": -1
+   }
+  },
+  {
+   "step": "Grenze 2500 W",
+   "value": {
+    "saved": -1
+   }
+  },
+  {
+   "step": "Grenze 2549 W (abwärts)",
+   "value": {
+    "saved": -1
+   }
+  },
+  {
+   "step": "Grenze 0 W",
+   "value": {
+    "saved": -1
+   }
+  },
+  {
+   "step": "Grenze -500 W (auf 0)",
+   "value": {
+    "saved": -1
+   }
+  },
+  {
+   "step": "Rücknahme",
+   "value": {
+    "saved": null
+   }
+  },
+  {
+   "step": "Rücknahme ohne Sicherung",
+   "value": {
+    "saved": null
+   }
+  }
+ ],
+ "files": {
+  "saved": {},
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

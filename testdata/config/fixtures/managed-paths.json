@@ -1,0 +1,43 @@
+{
+  "meter": {
+    "fc": 4,
+    "address": 1
+  },
+  "points": {
+    "soc": {
+      "address": 1
+    }
+  },
+  "controlWrite": {
+    "gridSetpointW": {
+      "address": 2700,
+      "fc": 6
+    }
+  },
+  "dvControl": {
+    "enabled": false,
+    "feedExcessDcPv": {
+      "address": 2707
+    },
+    "dontFeedExcessAcPv": {
+      "address": 2708
+    },
+    "zeroFeedIn": {
+      "x": 1
+    },
+    "negativePriceProtection": {
+      "enabled": false,
+      "gridSetpointW": -100
+    },
+    "custom": {
+      "address": 9
+    }
+  },
+  "victron": {
+    "transport": "mqtt",
+    "port": 503,
+    "unitId": 7,
+    "timeoutMs": 9,
+    "host": "10.0.0.2"
+  }
+}

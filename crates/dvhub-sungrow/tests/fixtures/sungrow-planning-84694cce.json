@@ -1,0 +1,840 @@
+{
+ "schema": "dvhub.p07.planning-gold/1",
+ "node": "84694cce",
+ "quelle": "scratchpad planning-gold.mjs: services/multi-gx/planning.js + services/energy-balance-battery.js",
+ "faelle": [
+  {
+   "name": "master_allein",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {}
+   },
+   "state": {
+    "victron": {
+     "soc": 50,
+     "minSocPct": 12,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 10000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 9000,
+      "batteryCapacityWh": 25600,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 9000
+     }
+    },
+    "sungrow": {}
+   },
+   "planningSocPct": 55,
+   "floorSocPct": 55,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": 25600,
+    "socPct": 55,
+    "minSocPct": 12,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "zwei_wr_frisch",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "192.0.2.51",
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 50,
+     "sungrowMasterSocPct": 60,
+     "minSocPct": 5,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    },
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 40,
+     "minSocPctDevice": 15,
+     "maxSocPctDevice": 95,
+     "maxChargeWDevice": 10600,
+     "maxDischargeWDevice": 8000,
+     "bdcRatedW": 10600,
+     "batteryCapacityLimitWh": 25600
+    }
+   },
+   "ageMs": 5000,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 20600,
+     "maxDischargeW": 17000,
+     "batteryCapacityWh": 51200,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 17000,
+      "batteryCapacityWh": 51200,
+      "batteryMaxChargeW": 20600,
+      "batteryMaxDischargeDcW": 17000
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "192.0.2.51",
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "planningSocPct": 55.5,
+   "floorSocPct": 47,
+   "floorParts": {
+    "deviceMinSocPct": 15,
+    "bufferPct": 0
+   },
+   "minSocPct7": 15,
+   "energyBalanceBattery": {
+    "capacityWh": 51200,
+    "socPct": 55.5,
+    "minSocPct": 15,
+    "deviceMinSocPct": 15,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "zwei_wr_veraltet",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "192.0.2.51",
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 50,
+     "sungrowMasterSocPct": 60,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    },
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 40,
+     "minSocPctDevice": 15,
+     "maxSocPctDevice": 95,
+     "maxChargeWDevice": 10600,
+     "maxDischargeWDevice": 8000,
+     "bdcRatedW": 10600,
+     "batteryCapacityLimitWh": 25600
+    }
+   },
+   "ageMs": 30000,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 10000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 9000,
+      "batteryCapacityWh": 25600,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 9000
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "192.0.2.51",
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "planningSocPct": 64,
+   "floorSocPct": 64,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": 25600,
+    "socPct": 64,
+    "minSocPct": 10,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "zwei_wr_nicht_aggregiert",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "x",
+      "aggregateTelemetry": false
+     }
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 50,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    },
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 40,
+     "minSocPctDevice": 15,
+     "maxSocPctDevice": 95,
+     "maxChargeWDevice": 10600,
+     "maxDischargeWDevice": 8000,
+     "bdcRatedW": 10600,
+     "batteryCapacityLimitWh": 25600
+    }
+   },
+   "ageMs": 1000,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 10000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 9000,
+      "batteryCapacityWh": 25600,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 9000
+     }
+    },
+    "sungrow": {
+     "secondInverter": {
+      "host": "x",
+      "aggregateTelemetry": false
+     }
+    }
+   },
+   "planningSocPct": 55,
+   "floorSocPct": 55,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": 25600,
+    "socPct": 55,
+    "minSocPct": 10,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "unsicher_beide",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {
+     "socFloorBufferPct": 3,
+     "secondInverter": {
+      "aggregateTelemetry": true,
+      "maxChargeW": 5000,
+      "batteryCapacityWh": 20000
+     }
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 61,
+     "sungrowMasterSocPct": 60,
+     "sungrowMasterSocRawPct": 20,
+     "sungrowSocUncertain": {
+      "master": true
+     },
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 5,
+      "maxSocPctDevice": 95,
+      "batteryCapacityLimitWh": 0
+     }
+    },
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 50,
+     "minSocPctDevice": 15,
+     "maxSocPctDevice": 95,
+     "maxChargeWDevice": 10600,
+     "maxDischargeWDevice": 8000,
+     "bdcRatedW": 10600,
+     "batteryCapacityLimitWh": 25600,
+     "socUncertain": true,
+     "socRawPct": 30
+    }
+   },
+   "ageMs": 2000,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 15000,
+     "maxDischargeW": 17000,
+     "batteryCapacityWh": 45600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 17000,
+      "batteryCapacityWh": 45600,
+      "batteryMaxChargeW": 15000,
+      "batteryMaxDischargeDcW": 17000
+     }
+    },
+    "sungrow": {
+     "socFloorBufferPct": 3,
+     "secondInverter": {
+      "aggregateTelemetry": true,
+      "maxChargeW": 5000,
+      "batteryCapacityWh": 20000
+     }
+    }
+   },
+   "planningSocPct": 57.25,
+   "floorSocPct": 23,
+   "floorParts": {
+    "deviceMinSocPct": 15,
+    "bufferPct": 3
+   },
+   "minSocPct7": 18,
+   "energyBalanceBattery": {
+    "capacityWh": 45600,
+    "socPct": 57.25,
+    "minSocPct": 18,
+    "deviceMinSocPct": 15,
+    "floorBufferPct": 3
+   }
+  },
+  {
+   "name": "unsicher_roh_fehlt",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {}
+   },
+   "state": {
+    "victron": {
+     "soc": 40,
+     "sungrowSocUncertain": {
+      "master": true
+     },
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 10000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 9000,
+      "batteryCapacityWh": 25600,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 9000
+     }
+    },
+    "sungrow": {}
+   },
+   "planningSocPct": 46,
+   "floorSocPct": 46,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": 25600,
+    "socPct": 46,
+    "minSocPct": 10,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "sungrow_ohne_geraetewerte",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {}
+   },
+   "state": {
+    "victron": {
+     "soc": 33,
+     "device": {
+      "vendor": "sungrow"
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": null,
+   "planningSocPct": 33,
+   "floorSocPct": 33,
+   "floorParts": {
+    "deviceMinSocPct": null,
+    "bufferPct": 0
+   },
+   "minSocPct7": 7,
+   "energyBalanceBattery": {
+    "capacityWh": 25600,
+    "socPct": 33,
+    "minSocPct": 8,
+    "deviceMinSocPct": null,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "nur_vendor_ohne_kapazitaet",
+   "cfg": {
+    "optimizer": {},
+    "sungrow": {}
+   },
+   "state": {
+    "victron": {
+     "soc": "45",
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 12800
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": {
+    "optimizer": {
+     "batteryCapacityWh": 12800,
+     "maxChargeW": 10000,
+     "maxDischargeW": 10000
+    },
+    "sungrow": {},
+    "system": {
+     "power": {
+      "inverterMaxPowerW": 10000,
+      "batteryCapacityWh": 12800,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 10000
+     }
+    }
+   },
+   "planningSocPct": 50.5,
+   "floorSocPct": 50.5,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": null,
+    "socPct": 45,
+    "minSocPct": 5,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "kapazitaet_null",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "batteryCapacityWh": 0
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 45,
+     "minSocPct": 20,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "batteryCapacityWh": 0,
+     "maxChargeW": 10000,
+     "maxDischargeW": 10000
+    },
+    "system": {
+     "power": {
+      "inverterMaxPowerW": 10000,
+      "batteryMaxChargeW": 10000,
+      "batteryMaxDischargeDcW": 10000
+     }
+    }
+   },
+   "planningSocPct": 50.5,
+   "floorSocPct": 50.5,
+   "floorParts": {
+    "deviceMinSocPct": 10,
+    "bufferPct": 0
+   },
+   "minSocPct7": 10,
+   "energyBalanceBattery": {
+    "capacityWh": null,
+    "socPct": 45,
+    "minSocPct": 20,
+    "deviceMinSocPct": 10,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "victron",
+   "cfg": {
+    "manufacturer": "victron",
+    "optimizer": {
+     "batteryCapacityWh": 10000
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 70,
+     "socFloorPct": 64,
+     "minSocPct": 10
+    }
+   },
+   "ageMs": null,
+   "planningCfg": null,
+   "planningSocPct": 70,
+   "floorSocPct": 64,
+   "floorParts": null,
+   "minSocPct7": 7,
+   "energyBalanceBattery": {
+    "capacityWh": 10000,
+    "socPct": 70,
+    "minSocPct": 10
+   }
+  },
+  {
+   "name": "victron_ohne_soc",
+   "cfg": {
+    "manufacturer": "victron"
+   },
+   "state": {
+    "victron": {
+     "soc": null
+    }
+   },
+   "ageMs": null,
+   "planningCfg": null,
+   "planningSocPct": null,
+   "floorSocPct": null,
+   "floorParts": null,
+   "minSocPct7": 7,
+   "energyBalanceBattery": {
+    "capacityWh": null,
+    "socPct": null,
+    "minSocPct": 5
+   }
+  },
+  {
+   "name": "identify_kind",
+   "cfg": {
+    "identify": {
+     "kind": "sungrow"
+    },
+    "optimizer": {
+     "batteryCapacityWh": 9000,
+     "maxChargeW": ""
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 0,
+     "device": {
+      "maxDischargeWDevice": 5000,
+      "minSocPctDevice": 0,
+      "maxSocPctDevice": 100
+     }
+    }
+   },
+   "ageMs": null,
+   "planningCfg": {
+    "identify": {
+     "kind": "sungrow"
+    },
+    "optimizer": {
+     "batteryCapacityWh": 9000,
+     "maxChargeW": 0,
+     "maxDischargeW": 5000
+    },
+    "system": {
+     "power": {
+      "inverterMaxPowerW": 5000,
+      "batteryCapacityWh": 9000,
+      "batteryMaxChargeW": 0,
+      "batteryMaxDischargeDcW": 5000
+     }
+    }
+   },
+   "planningSocPct": 0,
+   "floorSocPct": 0,
+   "floorParts": {
+    "deviceMinSocPct": 0,
+    "bufferPct": 0
+   },
+   "minSocPct7": 7,
+   "energyBalanceBattery": {
+    "capacityWh": 9000,
+    "socPct": 0,
+    "minSocPct": 5,
+    "deviceMinSocPct": 0,
+    "floorBufferPct": 0
+   }
+  },
+  {
+   "name": "puffer_gross",
+   "cfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 12000,
+     "maxDischargeW": 9000,
+     "batteryCapacityWh": 25600,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1
+     }
+    },
+    "sungrow": {
+     "socFloorBufferPct": 80,
+     "secondInverter": {
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "state": {
+    "victron": {
+     "soc": 90,
+     "device": {
+      "vendor": "sungrow",
+      "maxChargeWDevice": 10600,
+      "maxDischargeWDevice": 10600,
+      "bdcRatedW": 10000,
+      "minSocPctDevice": 10,
+      "maxSocPctDevice": 100,
+      "batteryCapacityLimitWh": 0
+     }
+    },
+    "sungrowSecond": {
+     "online": true,
+     "socPct": 40,
+     "minSocPctDevice": 15,
+     "maxSocPctDevice": 95,
+     "maxChargeWDevice": 10600,
+     "maxDischargeWDevice": 8000,
+     "bdcRatedW": 10600,
+     "batteryCapacityLimitWh": 25600,
+     "emergencyCharge": true
+    }
+   },
+   "ageMs": 100,
+   "planningCfg": {
+    "manufacturer": "sungrow",
+    "optimizer": {
+     "maxChargeW": 20600,
+     "maxDischargeW": 17000,
+     "batteryCapacityWh": 51200,
+     "hardFloorSocPct": 8
+    },
+    "system": {
+     "power": {
+      "foo": 1,
+      "inverterMaxPowerW": 17000,
+      "batteryCapacityWh": 51200,
+      "batteryMaxChargeW": 20600,
+      "batteryMaxDischargeDcW": 17000
+     }
+    },
+    "sungrow": {
+     "socFloorBufferPct": 80,
+     "secondInverter": {
+      "aggregateTelemetry": true
+     }
+    }
+   },
+   "planningSocPct": 69,
+   "floorSocPct": 47,
+   "floorParts": {
+    "deviceMinSocPct": 15,
+    "bufferPct": 50
+   },
+   "minSocPct7": 65,
+   "energyBalanceBattery": {
+    "capacityWh": 51200,
+    "socPct": 69,
+    "minSocPct": 65,
+    "deviceMinSocPct": 15,
+    "floorBufferPct": 50
+   }
+  }
+ ]
+}

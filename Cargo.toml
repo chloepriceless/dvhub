@@ -1,0 +1,162 @@
+# dvhub-rs – DVhub 1.1 komplett in Rust (Bauplan: DVhub/.planning/rust-1.1/BAUPLAN-1.1-DEV.md, Paket P00)
+#
+# Mitglieder per Glob `crates/*`. Regel: jedes Verzeichnis unter crates/ braucht ein Cargo.toml.
+# Besitz (BAUPLAN §3.0): diese Datei, Cargo.lock, dvhub-types, dvhub-core, dvhub (bin) und scripts/* ändert nur P00.
+# Abhängigkeiten nur aus [workspace.dependencies]; ein Paket braucht ein neues externes Crate → Wunsch an P00
+# (`.planning/pakete/WUNSCH-P<nn>-<n>.md`). Abhängigkeitsrichtung:
+#   types ← record ← config ← io ← drivers ← gate ← core ← (Fach-Crates) ← dvhub (bin)
+# Fach-Crates hängen nicht voneinander ab, sondern reden über die Ports in dvhub-core (BAUPLAN §3.1).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+# DVhub 1.1-dev (WUNSCH-P15-3 Nr. 7); eos-* behalten ihre eigene 0.1.0.
+version = "1.1.0-dev"
+edition = "2024"
+rust-version = "1.99"
+license = "LicenseRef-ECL-1.0"
+publish = false
+repository = "https://github.com/chloepriceless/dvhub-rs"
+
+[workspace.dependencies]
+# ── eigene Crates ────────────────────────────────────────────────────────────────────────────────────────────────
+dvhub-types = { path = "crates/dvhub-types" }
+dvhub-record = { path = "crates/dvhub-record" }
+dvhub-config = { path = "crates/dvhub-config" }
+dvhub-io = { path = "crates/dvhub-io" }
+dvhub-drivers = { path = "crates/dvhub-drivers" }
+dvhub-gate = { path = "crates/dvhub-gate" }
+dvhub-replay = { path = "crates/dvhub-replay" }
+dvhub-shadow = { path = "crates/dvhub-shadow" }
+dvhub-vectors = { path = "crates/dvhub-vectors" }
+dvhub-control = { path = "crates/dvhub-control" }
+dvhub-core = { path = "crates/dvhub-core" }
+dvhub-sql = { path = "crates/dvhub-sql" }
+dvhub-api = { path = "crates/dvhub-api" }
+dvhub-store = { path = "crates/dvhub-store" }
+dvhub-history = { path = "crates/dvhub-history" }
+dvhub-forecast = { path = "crates/dvhub-forecast" }
+dvhub-prices = { path = "crates/dvhub-prices" }
+dvhub-optimizer = { path = "crates/dvhub-optimizer" }
+dvhub-highs = { path = "crates/dvhub-highs" }
+dvhub-ev = { path = "crates/dvhub-ev" }
+dvhub-actuators = { path = "crates/dvhub-actuators" }
+dvhub-sungrow = { path = "crates/dvhub-sungrow" }
+dvhub-devices = { path = "crates/dvhub-devices" }
+dvhub-grid = { path = "crates/dvhub-grid" }
+dvhub-iface = { path = "crates/dvhub-iface" }
+dvhub-ops = { path = "crates/dvhub-ops" }
+dvhub-mobile = { path = "crates/dvhub-mobile" }
+dvhub-kern = { path = "crates/dvhub-kern" }
+dvhub-read = { path = "crates/dvhub-read" }
+dvhub-watch = { path = "crates/dvhub-watch" }
+eos-ohmrakel = { path = "crates/eos-ohmrakel" }
+eos-genetic = { path = "crates/eos-genetic" }
+
+# ── Grundlagen (bestehend) ───────────────────────────────────────────────────────────────────────────────────────
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+schemars = "1"
+thiserror = "2"
+anyhow = "1"
+async-trait = "0.1"
+tokio = { version = "1", default-features = false }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+sha2 = "0.10"
+rumqttc = { version = "0.25", default-features = false }
+jsonschema = { version = "0.33", default-features = false }
+
+# ── HTTP-Server, WebSocket (A14; P00 Rahmen, P15 API, P17 App-WS, P08 OCPP) ─────────────────────────────────────
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "ws", "matched-path", "original-uri"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.6", default-features = false, features = ["fs", "set-header"] }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+bytes = "1"
+hyper-util = { version = "0.1", default-features = false, features = ["tokio", "server-auto", "http1"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+# Sink/Stream-Hilfen für WebSocket (OCPP, Wattpilot; P08, WUNSCH-P08-4) – kommt ohnehin über tokio-tungstenite/axum.
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+
+# ── HTTP-Client (Ausgang mit Filter wie outbound-fetch.js; rustls/ring, keine System-Zertifikate nötig) ─────────
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream"] }
+# Mozilla-Wurzeln für eigene TLS-Clients mit Prüfung (Kreuzprobe `mqtts://` mit rejectUnauthorized, P05, WUNSCH-P05-3
+# Nr. 2) – kommt ohnehin über reqwest/tungstenite (1.x), keine neue Quelle.
+webpki-roots = "1"
+
+# ── Datenbank (A2/A4: dieselbe PostgreSQL/TimescaleDB, Pool ≤ 3, statement_timeout) ──────────────────────────────
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime", "with-serde_json-1"] }
+deadpool-postgres = { version = "0.14", default-features = false, features = ["rt_tokio_1"] }
+postgres-types = { version = "0.2", features = ["derive", "with-serde_json-1"] }
+
+# MQTT-Broker 127.0.0.1:1883 (P05): rumqttd 0.19 bewusst NICHT in der Liste – zieht axum 0.6, config, yaml-rust
+# (RUSTSEC-2024-0320, unmaintained) nach. BAUPLAN A14 Rückfall: eigener Mini-Broker nur 127.0.0.1 (P05, P00 08.12.).
+# ── mDNS-Discovery (P05) ────────────────────────────────────────────────────────────────────────────────────────
+mdns-sd = { version = "0.13", default-features = false }
+# ── Parquet-Export ohne Arrow, Speicher fest (P11) ──────────────────────────────────────────────────────────────
+parquet = { version = "60.2", default-features = false }
+# ── MILP interner Planer (P09; reines Rust statt highs) ─────────────────────────────────────────────────────────
+microlp = "0.2"
+# ── QR-Code Kopplung (P17) ──────────────────────────────────────────────────────────────────────────────────────
+qrcode = { version = "0.14", default-features = false }
+# ── Kryptografie (P15 Geheimnisse AES-256-GCM, P16 Lizenz Ed25519/Portal, P17 Handy-App P-256/X25519/HKDF/ChaCha) ──
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "ecdh", "std"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "zeroize"] }
+hkdf = "0.12"
+hmac = "0.12"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
+getrandom = "0.3"
+base64 = "0.22"
+hex = "0.4"
+# ── Kompression (XLSX-Lesen P14, Sicherungen P11) ───────────────────────────────────────────────────────────────
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# 15-min-Pakete der 5-s-Werte wie Node (brotliCompressSync Q6); ohne: +16 % WAL (WUNSCH-P11-1, „wenig schreiben“)
+brotli = { version = "8", default-features = false, features = ["std"] }
+crc32fast = "1"
+# ── Dateisystem: statvfs ohne Fremdprogramm (P11 Platz-Wache, WUNSCH-P11-2; unsafe nur in der Bibliothek) ─────────
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+
+# ── Sonstiges ───────────────────────────────────────────────────────────────────────────────────────────────────
+regex-lite = "0.1"
+uuid = { version = "1", default-features = false, features = ["v4", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+unwrap_used = "warn"
+
+# Die Simulationen der Reserve rechnen viele Pläne: ohne Optimierung brauchen sie unter qemu Stunden. Überlauf- und
+# Debug-Prüfungen bleiben im Testprofil an.
+[profile.dev.package.eos-ohmrakel]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Optimierer rechnet mit opt-level 3 ~10–40 % schneller, Ergebnis bitgleich (Bitte M2, KOORDINATION.md).
+[profile.release.package.eos-genetic]
+opt-level = 3
+
+# OHMRAKEL rechnet mit opt-level 3 (BAUPLAN §4.3), Ergebnis bitgleich.
+[profile.release.package.eos-ohmrakel]
+opt-level = 3
+
+# Messbau mit Symbolen (Budget-Gate, Profiling)
+[profile.bench-rel]
+inherits = "release"
+strip = false
+debug = "line-tables-only"

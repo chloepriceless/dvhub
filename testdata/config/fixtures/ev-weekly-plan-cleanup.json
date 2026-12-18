@@ -1,0 +1,69 @@
+{
+  "optimizer": {
+    "evTargetMode": "kwh",
+    "evTargetValue": "30",
+    "evConsumptionKwhPer100km": 0,
+    "evWeeklyPlan": [
+      {
+        "day": 1,
+        "arrival": "09:56",
+        "departure": "08:30",
+        "targetValue": 20
+      },
+      {
+        "day": 2,
+        "arrival": "19:00",
+        "departure": "7:00",
+        "targetValue": "35",
+        "tripSocPct": "12.5"
+      },
+      {
+        "day": 3,
+        "arrival": "",
+        "departure": " 07:00 ",
+        "minSocPct": 55
+      },
+      {
+        "day": 3,
+        "arrival": "23:00",
+        "departure": "23:30"
+      },
+      {
+        "day": 4,
+        "arrival": "18:00",
+        "departure": ""
+      },
+      {
+        "day": 5,
+        "arrival": "",
+        "departure": "07:30",
+        "minSocPct": 150,
+        "tripSocPct": -1
+      },
+      {
+        "day": 5.5,
+        "arrival": "10:00",
+        "departure": "11:00"
+      },
+      {
+        "day": 6,
+        "arrival": "20:00",
+        "departure": "05:00",
+        "targetValue": []
+      },
+      {
+        "day": 7,
+        "arrival": "06:00",
+        "departure": "07:00",
+        "targetValue": " ",
+        "minSocPct": "40"
+      },
+      "kaputt",
+      null,
+      {
+        "day": "7",
+        "arrival": "12:00"
+      }
+    ]
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "base": "77abf1c24876416e50095bc04bda2c06da9f8d09",
+  "native": {
+    "programs": 481,
+    "ok": 481,
+    "passed": 3024,
+    "failed": [],
+    "ignored": 23,
+    "filtered": 0
+  },
+  "armv7_qemu": {
+    "programs": 463,
+    "ok": 463,
+    "passed": 2830,
+    "failed": [],
+    "ignored": 14,
+    "filtered": 9,
+    "retries": {
+      "viz_db_vergleich": "rebuilt",
+      "ohm_planning_fixtures": "release",
+      "schreibrate": "release"
+    }
+  },
+  "bench": {
+    "sizes": {
+      "armv7-unknown-linux-musleabihf": {
+        "dvhub": 28698736,
+        "dvhub_sim": 587324
+      },
+      "aarch64-unknown-linux-musl": {
+        "dvhub": 27985328,
+        "dvhub_sim": 563448
+      },
+      "x86_64-unknown-linux-musl": {
+        "dvhub": 32432320,
+        "dvhub_sim": 591936
+      }
+    },
+    "prod": {
+      "event": "end",
+      "seconds": 46.0,
+      "cycles": 20,
+      "cycle_us_p50": 33020,
+      "cycle_us_p95": 38402,
+      "cycle_us_p99": 38993,
+      "cycle_us_max": 38993,
+      "rss_kb": 9852,
+      "hwm_kb": 9852,
+      "max_rss_kb_seen": 9852,
+      "anon_kb": 1464,
+      "max_anon_kb_seen": 1464,
+      "cpu_ms_total": 30,
+      "cpu_pct_avg": 0.07,
+      "blocked_writes": 0,
+      "errors_total": 0,
+      "meter_ok": true
+    },
+    "stress": {
+      "event": "end",
+      "seconds": 22.0,
+      "cycles": 9139,
+      "cycle_us_p50": 394,
+      "cycle_us_p95": 1754,
+      "cycle_us_p99": 2200,
+      "cycle_us_max": 5614,
+      "rss_kb": 10340,
+      "hwm_kb": 10340,
+      "max_rss_kb_seen": 10340,
+      "anon_kb": 1952,
+      "max_anon_kb_seen": 1952,
+      "cpu_ms_total": 5270,
+      "cpu_pct_avg": 23.76,
+      "blocked_writes": 0,
+      "errors_total": 0,
+      "meter_ok": true
+    }
+  },
+  "poll_bench_300s_before_last_price_fallback_adjustment": {
+    "event": "end",
+    "seconds": 305.0,
+    "cycles": 158878,
+    "cycle_us_p50": 353,
+    "cycle_us_p95": 1013,
+    "cycle_us_p99": 2878,
+    "cycle_us_max": 10358,
+    "rss_kb": 7908,
+    "hwm_kb": 10252,
+    "max_rss_kb_seen": 10436,
+    "anon_kb": 3136,
+    "max_anon_kb_seen": 3136,
+    "cpu_ms_total": 71270,
+    "cpu_pct_avg": 23.35,
+    "blocked_writes": 0,
+    "errors_total": 0,
+    "meter_ok": true
+  },
+  "debian_package_checks": 25,
+  "energylink": {
+    "grund": 31,
+    "rueckweg": 26,
+    "samples": 486470
+  },
+  "sha256": {
+    "crates/dvhub-api/src/config_routes.rs": "6d60294017b9dbe1658e3df60aa5bd2bba6264316e2e6107f4350bc2bd041e9b",
+    "crates/dvhub-api/src/config_secrets_crypto.rs": "a5c4f7d9ae81b7c88cc4c4bf925b1e2e42d33d55f15ffb725f1ae0cc5cd42bf9",
+    "crates/dvhub-api/tests/config_routes.rs": "56bde9350088a011df5ad1afca0de98d5630c99f29e146d32172d817843e2df0",
+    "crates/dvhub-ev/tests/autos_befehle.rs": "851e93d1e9fc48124213091cd603d7189523bbe23967606d514af86b155d704f",
+    "crates/dvhub-history/src/aggregator/cards_c.rs": "94d893c566a983439fc56e6626164adac23cf032ee96b8525d6331977686df27",
+    "crates/dvhub-history/src/energy_costs.rs": "f0011ef087ff816f4beefcd387f0a9d7249106e4979fe2eed67c1ebd57f6aa57",
+    "crates/dvhub-history/src/history_runtime/calc.rs": "a883dc46283161dce2e1880bb49e549d63c89aeadd6631731c5219bed9a23356",
+    "crates/dvhub-history/src/history_runtime/months.rs": "4f80e48748c67236d3c139df4d9a088e7786eb7daee327769c6cc52e7f76d8a7",
+    "crates/dvhub-history/tests/viz_db_vergleich.rs": "af3d68b1811b884b038e1e941140793e9db33992793b2c490d188bc767587ff0",
+    "crates/dvhub-history/tests/zeitzonen_historie.rs": "453b295be1ec36905c2d07495e1a7aee00d1a048b9a6a1cbe67b55708cc46154",
+    "crates/dvhub-optimizer/src/ohm_engine/mod.rs": "48b0892103fb24f5af57cb87e13c082433909196251dcf79fe14ca07bac6fcf9",
+    "crates/dvhub-optimizer/tests/genetic_engine_eingaben.rs": "70d4518fb7d081f55640adf068ad17995713ce40c86763a5547442860574668e",
+    "crates/dvhub-prices/src/epex_fetch.rs": "2bb6f0d3be363df8476687ce20e21ad0b14c3f7f04cf11be2a3897181da69066",
+    "crates/dvhub-read/tests/mqtt_broker.rs": "ed2cf658f5faef48b30f08fc7294e3ae344e234a170c4f747d549a59d54067ef",
+    "crates/dvhub/tests/review_11.rs": "25937ecc6719715aa76bfedfa1a4b719fda2be19c958b7d5d7d242c7732ef155",
+    "crates/eos-genetic/src/facade/config.rs": "69c05d1b337fbcb671ac4ddc3c0bea30078c6f01ee7a60e87d0ad777e40a788b",
+    "crates/eos-genetic/src/facade/store.rs": "215471172e36b37844b0b1629d8d5e34e877482da589354010175670b325c81b",
+    "scripts/ci.sh": "1be1c31f5664172fb16be32147dfed15935bb28876e062fd6081ea5a4796c7cc",
+    "scripts/test-ui-einhaengen.py": "35fdf94649196f03f9490e78a62b5df160616259b7224f8a27b2f53ec904ef86",
+    "scripts/test-ui-kosten.js": "2ec95f914fda1339c19f6afb97588da702450bcfb24d2c6a68e3f1f3af17cead",
+    "scripts/ui-einhaengen.py": "57d4e5c3e9eb0a16a4d37948278c27ec76bea103f44978d9baa6b0103e7e04c1",
+    "ui-1.1/kosten.js": "33559d7d0ea022ee9182e3084539631208eca6a0a21e1ec874f5285705c42a57"
+  },
+  "release_sha256": {
+    "cross/aarch64-unknown-linux-musl/dvhub": "8fbd4d46bf38cdf6b29c5216bb3f494269c953d472418b35528048dc5e3d7dc7",
+    "cross/armv7-unknown-linux-musleabihf/dvhub": "1fb17137bd464c4aab8746832f2b14d46f93e5ac6aff9ae5d179bc7ccc8107db",
+    "cross/x86_64-unknown-linux-musl/dvhub": "0c60e64a2aa9f69f079a751292c1ef68c00abd6a373cdb088690aa138cd2d0d5",
+    "cross/aarch64-unknown-linux-musl/dvhub-sim": "7db7afdcce68585a66353f7640ff2b7a73a0577274dabf5237acf34f2a393001",
+    "cross/armv7-unknown-linux-musleabihf/dvhub-sim": "303a74f5f95e27d15d865e5f8b8357bd3544b708b97a354ea9a1ed2eff128c5b",
+    "cross/x86_64-unknown-linux-musl/dvhub-sim": "672b7ae798e5ce561513927d9c07e25efc3147c809c9ad75ec30ec847d3cddf5"
+  }
+}

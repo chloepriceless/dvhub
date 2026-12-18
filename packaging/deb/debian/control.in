@@ -1,0 +1,12 @@
+Package: dvhub
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: DVhub <support@dvhub.de>
+Section: utils
+Priority: optional
+Depends: systemd (>= 247), util-linux, e2fsprogs
+Installed-Size: @SIZE@
+Homepage: https://dvhub.de
+Description: DVhub - Energiemanagement und Direktvermarktung
+ Steuert Wechselrichter, Batteriespeicher und Wallbox nach Boersenstrompreis
+ und Prognose. Datenbank und Planer sind enthalten.

@@ -1,0 +1,127 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_mqtt_venus_read_only",
+ "wire": [
+  "CONNECT mqtt://192.0.2.11:1883",
+  "SUB 27 q0",
+  "EV mqtt_connected info",
+  "PUB R/dvhub/keepalive \"\""
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-maxDischargeW",
+   "op_id": "eval-2-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "own"
+   }
+  },
+  {
+   "step": "-500 im Lese-Modus",
+   "value": {
+    "ok": false,
+    "error": "Schreibzugriff im Lese-Modus abgelehnt (MQTT gridSetpointW)"
+   }
+  },
+  {
+   "step": "maxDischargeW im Lese-Modus",
+   "value": {
+    "ok": false,
+    "error": "Schreibzugriff im Lese-Modus abgelehnt (MQTT maxDischargeW)"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": true,
+ "readOnlyBlocked": 2
+}

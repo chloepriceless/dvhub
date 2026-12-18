@@ -1,0 +1,6 @@
+# Bekannt rote Tests nach dem Neuziehen der Referenzdaten auf Node 84694cce (P00, 08.12.2026).
+# Format: <testprogramm>::<testname> <Paket>. Liste darf nur kürzer werden: wer einen Test grün macht,
+# streicht seine Zeile (geprüft von scripts/test-sperrklinke.py in scripts/ci.sh). Befunde:
+# .planning/pakete/NACHZUG-84694cce.md
+# Runde 4 (P00, 08.12.2026): Vektoren neu gezogen mit dem Haken, der auch ein ersetztes performance.now aufzeichnet
+# (WUNSCH-P03-1). Ausnahme von „nur kürzer“: Neuzug durch P00 wie in Welle 0. Befunde: NACHZUG-84694cce.md „Runde 4“.

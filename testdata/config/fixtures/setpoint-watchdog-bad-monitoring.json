@@ -1,0 +1,8 @@
+{
+  "victron": {
+    "setpointWatchdog": {
+      "enabled": true
+    }
+  },
+  "monitoring": "kaputt"
+}

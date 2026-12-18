@@ -1,0 +1,134 @@
+//! Hand-Regeln des Zeitplans in `schedule-rules.json` (eigene Datei, nicht `config.json`).
+//!
+//! Port von Node `services/optimizer/rule-store.js` (`readScheduleRules`, `createScheduleRuleStore`) und
+//! `server.js` `normalizeManualScheduleRules` @84694cce. Datei: `{"savedAt": ISO, "rules": [...]}`, atomar über
+//! `.tmp` + `rename`; Plan-Regeln (`source: forecast_optimizer`) und Laufzeit-Felder (`_…`) bleiben draußen.
+
+use serde_json::{Map, Value, json};
+use std::path::Path;
+use std::sync::Mutex;
+
+pub const SCHEDULE_RULES_FILE: &str = "schedule-rules.json";
+/// Ablage der Plan-Regeln für einen Neustart (Node `OPTIMIZER_RULES_FILE`, `rule-store.js`).
+pub const OPTIMIZER_RULES_FILE: &str = "optimizer-rules.json";
+
+fn is_optimizer_rule(r: &Value) -> bool {
+    r.get("source").and_then(Value::as_str) == Some("forecast_optimizer")
+}
+
+/// Node `stripRuntime`: alle Schlüssel mit `_` am Anfang weg.
+pub fn strip_runtime(r: &Value) -> Value {
+    match r {
+        Value::Object(m) => {
+            Value::Object(m.iter().filter(|(k, _)| !k.starts_with('_')).map(|(k, v)| (k.clone(), v.clone())).collect::<Map<_, _>>())
+        }
+        other => other.clone(),
+    }
+}
+
+fn manual(rules: &[Value]) -> Vec<Value> {
+    rules.iter().filter(|r| r.is_object() && !is_optimizer_rule(r)).map(strip_runtime).collect()
+}
+
+/// Node `readScheduleRules(file)`: `None` = Datei fehlt, `Some([])` = unlesbar.
+pub fn read(file: &Path) -> Option<Result<Vec<Value>, String>> {
+    if !file.exists() {
+        return None;
+    }
+    let r =
+        std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| e.to_string()));
+    Some(r.map(|d| manual(d.get("rules").and_then(Value::as_array).map_or(&[][..], Vec::as_slice))))
+}
+
+/// Node `normalizeManualScheduleRules(rules)`: wie früher in der Config geprüft, ohne Plan-Regeln.
+pub fn normalize_manual_rules(rules: &[Value], now_ms: i64) -> Vec<Value> {
+    let sanitized = dvhub_control::schedule_runtime::sanitize_persisted_schedule_rules(Some(&Value::Array(rules.to_vec())));
+    match dvhub_config::normalize::normalize_config_input(&json!({"schedule": {"rules": sanitized}}), now_ms) {
+        Ok(n) => n.persisted_config.get("schedule").and_then(|s| s.get("rules")).and_then(Value::as_array).cloned().unwrap_or_default(),
+        Err(_) => sanitized,
+    }
+}
+
+/// Merker des zuletzt geschriebenen Stands (Node `lastJson`).
+pub type LastSaved = Mutex<Option<String>>;
+
+/// Node `store.save(allRules)`: `Ok(true)` = geschrieben, `Ok(false)` = unverändert.
+pub fn save(file: &Path, all: &[Value], now_ms: i64, last: &LastSaved) -> Result<bool, String> {
+    write_rules(file, manual(all), now_ms, last, false)
+}
+
+/// Node `store.save(allRules, {force: true})` des Hand-Regel-Speichers (einmalige Übernahme aus der Config).
+pub fn save_forced(file: &Path, all: &[Value], now_ms: i64, last: &LastSaved) -> Result<bool, String> {
+    write_rules(file, manual(all), now_ms, last, true)
+}
+
+/// Node `createOptimizerRuleStore().save(allRules)`: nur Plan-Regeln (`source: forecast_optimizer`), Laufzeitfelder
+/// (`_…`) weg; `Ok(true)` = geschrieben, `Ok(false)` = unverändert.
+pub fn save_optimizer(file: &Path, all: &[Value], now_ms: i64, last: &LastSaved) -> Result<bool, String> {
+    let rules = all.iter().filter(|r| is_optimizer_rule(r)).map(strip_runtime).collect();
+    write_rules(file, rules, now_ms, last, false)
+}
+
+fn write_rules(file: &Path, rules: Vec<Value>, now_ms: i64, last: &LastSaved, force: bool) -> Result<bool, String> {
+    let text = dvhub_core::http::json_text(&Value::Array(rules.clone()));
+    let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !force && l.as_deref() == Some(text.as_str()) {
+        return Ok(false);
+    }
+    let iso = dvhub_types::tz::iso_string(now_ms as f64).unwrap_or_default();
+    let body = json!({"savedAt": iso, "rules": rules});
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, dvhub_core::http::json_text(&body)).and_then(|()| std::fs::rename(&tmp, file)).map_err(|e| e.to_string())?;
+    *l = Some(text);
+    Ok(true)
+}
+
+/// Node `store.prime(rules)`.
+pub fn prime(rules: &[Value], last: &LastSaved) {
+    *last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(dvhub_core::http::json_text(&Value::Array(manual(rules))));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rundlauf_ohne_plan_und_laufzeitfelder() {
+        let d = std::env::temp_dir().join(format!("dvhub-kern-rules-{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("Ordner");
+        let f = d.join(SCHEDULE_RULES_FILE);
+        let _ = std::fs::remove_file(&f);
+        assert!(read(&f).is_none(), "fehlt");
+        let last = LastSaved::default();
+        let rules = vec![
+            json!({"id": "a", "target": "gridSetpointW", "value": 5, "_wasActive": true}),
+            json!({"id": "opt-1", "source": "forecast_optimizer", "target": "gridSetpointW", "value": 1}),
+        ];
+        assert_eq!(save(&f, &rules, 0, &last), Ok(true));
+        assert_eq!(save(&f, &rules, 0, &last), Ok(false), "unverändert");
+        let back = read(&f).expect("da").expect("lesbar");
+        assert_eq!(back, vec![json!({"id": "a", "target": "gridSetpointW", "value": 5})]);
+        std::fs::write(&f, "kaputt").expect("schreiben");
+        assert!(read(&f).expect("da").is_err());
+    }
+
+    /// Datei und Vergleichsmerker mit Zahlen wie `JSON.stringify` (ganze Doubles ohne `.0`, `1e+21`).
+    #[test]
+    fn zahlen_wie_json_stringify() {
+        let d = std::env::temp_dir().join(format!("dvhub-kern-rules-zahlen-{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("Ordner");
+        let f = d.join(SCHEDULE_RULES_FILE);
+        let last = LastSaved::default();
+        let rules = vec![json!({"id": "a", "target": "gridSetpointW", "value": 1500.0, "big": 1e21})];
+        assert_eq!(save(&f, &rules, 0, &last), Ok(true));
+        let text = std::fs::read_to_string(&f).expect("Datei");
+        assert!(text.contains(r#""value":1500,"big":1e+21"#), "{text}");
+        assert_eq!(last.lock().expect("Sperre").as_deref(), Some(r#"[{"id":"a","target":"gridSetpointW","value":1500,"big":1e+21}]"#));
+        // Ein Node-Stand mit derselben Regel als Ganzzahl gilt als unverändert.
+        let gleich = vec![json!({"id": "a", "target": "gridSetpointW", "value": 1500, "big": 1e21})];
+        assert_eq!(save(&f, &gleich, 0, &last), Ok(false));
+        prime(&rules, &last);
+        assert_eq!(last.lock().expect("Sperre").as_deref(), Some(r#"[{"id":"a","target":"gridSetpointW","value":1500,"big":1e+21}]"#));
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "optimizer": {
+    "batteryStages": {
+      "a": 1
+    }
+  }
+}

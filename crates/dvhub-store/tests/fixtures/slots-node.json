@@ -1,0 +1,378 @@
+{
+ "slots": "\nINSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit)\nSELECT TIMESTAMPTZ '2026-12-07 22:00:00+00' + make_interval(mins => 15 * q), k, s, 'raw',\n       CASE WHEN q % 11 = 7 THEN NULL ELSE round((0.0001 + q * 0.0137 + length(k) * 0.01 + length(s) * 0.001)::numeric, 6)::float8 END,\n       'kWh'\nFROM generate_series(0, 23) q, unnest(ARRAY['pv_total_w', 'load_power_w', 'battery_power_w', 'grid_import_w']) k,\n     unnest(ARRAY['local_live', 'vrm_import', 'estimate']) s\nWHERE NOT (s = 'local_live' AND q % 3 = 0) AND NOT (s = 'vrm_import' AND q % 5 = 1);\nINSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit)\nVALUES ('2026-12-08 03:00:00+00', 'battery_power_w', 'vrm_import', 'raw', -0.30000000000000004, 'kWh'),\n       ('2026-12-08 03:00:00+00', 'pv_total_w', 'vrm_import', 'raw', 1e-7, 'kWh')\nON CONFLICT (slot_start_utc, series_key, source_kind) DO UPDATE SET value_num = EXCLUDED.value_num;",
+ "calls": [
+  {
+   "fn": "listPvActualSlots",
+   "series": "pv_total_w",
+   "args": {
+    "start": "2026-12-07T22:00:00.000Z",
+    "end": "2026-12-08T04:00:00.000Z"
+   },
+   "out": [
+    {
+     "start": "2026-12-07T22:00:00.000Z",
+     "powerW": 440.40000000000003
+    },
+    {
+     "start": "2026-12-07T22:15:00.000Z",
+     "powerW": 495.2
+    },
+    {
+     "start": "2026-12-07T22:30:00.000Z",
+     "powerW": 550
+    },
+    {
+     "start": "2026-12-07T22:45:00.000Z",
+     "powerW": 604.8
+    },
+    {
+     "start": "2026-12-07T23:00:00.000Z",
+     "powerW": 659.5999999999999
+    },
+    {
+     "start": "2026-12-07T23:15:00.000Z",
+     "powerW": 714.4000000000001
+    },
+    {
+     "start": "2026-12-07T23:45:00.000Z",
+     "powerW": 0
+    },
+    {
+     "start": "2026-12-08T00:00:00.000Z",
+     "powerW": 878.8000000000001
+    },
+    {
+     "start": "2026-12-08T00:15:00.000Z",
+     "powerW": 933.6
+    },
+    {
+     "start": "2026-12-08T00:30:00.000Z",
+     "powerW": 988.4
+    },
+    {
+     "start": "2026-12-08T00:45:00.000Z",
+     "powerW": 1043.1999999999998
+    },
+    {
+     "start": "2026-12-08T01:00:00.000Z",
+     "powerW": 1098
+    },
+    {
+     "start": "2026-12-08T01:15:00.000Z",
+     "powerW": 1152.8
+    },
+    {
+     "start": "2026-12-08T01:30:00.000Z",
+     "powerW": 1207.6
+    },
+    {
+     "start": "2026-12-08T01:45:00.000Z",
+     "powerW": 1262.3999999999999
+    },
+    {
+     "start": "2026-12-08T02:00:00.000Z",
+     "powerW": 1317.1999999999998
+    },
+    {
+     "start": "2026-12-08T02:15:00.000Z",
+     "powerW": 1372
+    },
+    {
+     "start": "2026-12-08T02:30:00.000Z",
+     "powerW": 0
+    },
+    {
+     "start": "2026-12-08T02:45:00.000Z",
+     "powerW": 1481.6000000000001
+    },
+    {
+     "start": "2026-12-08T03:00:00.000Z",
+     "powerW": 1536.4
+    },
+    {
+     "start": "2026-12-08T03:30:00.000Z",
+     "powerW": 1646
+    },
+    {
+     "start": "2026-12-08T03:45:00.000Z",
+     "powerW": 1700.8000000000002
+    }
+   ]
+  },
+  {
+   "fn": "listLoadActualSlots",
+   "series": "load_power_w",
+   "args": {
+    "start": "2026-12-07T23:00:00Z",
+    "end": "2026-12-08T02:15:00.000Z"
+   },
+   "out": [
+    {
+     "start": "2026-12-07T23:00:00.000Z",
+     "powerW": 739.6
+    },
+    {
+     "start": "2026-12-07T23:15:00.000Z",
+     "powerW": 794.4
+    },
+    {
+     "start": "2026-12-07T23:45:00.000Z",
+     "powerW": 0
+    },
+    {
+     "start": "2026-12-08T00:00:00.000Z",
+     "powerW": 958.8
+    },
+    {
+     "start": "2026-12-08T00:15:00.000Z",
+     "powerW": 1013.6
+    },
+    {
+     "start": "2026-12-08T00:30:00.000Z",
+     "powerW": 1068.4
+    },
+    {
+     "start": "2026-12-08T00:45:00.000Z",
+     "powerW": 1123.2
+    },
+    {
+     "start": "2026-12-08T01:00:00.000Z",
+     "powerW": 1178
+    },
+    {
+     "start": "2026-12-08T01:15:00.000Z",
+     "powerW": 1232.8
+    },
+    {
+     "start": "2026-12-08T01:30:00.000Z",
+     "powerW": 1287.6000000000001
+    },
+    {
+     "start": "2026-12-08T01:45:00.000Z",
+     "powerW": 1342.4
+    },
+    {
+     "start": "2026-12-08T02:00:00.000Z",
+     "powerW": 1397.2
+    }
+   ]
+  },
+  {
+   "fn": "listBatteryActualSlots",
+   "series": "battery_power_w",
+   "args": {
+    "start": "2026-12-08T00:00:00+01:00",
+    "end": "2026-12-08T05:00:00+01:00"
+   },
+   "out": [
+    {
+     "start": "2026-12-07T23:00:00.000Z",
+     "powerW": 859.6
+    },
+    {
+     "start": "2026-12-07T23:15:00.000Z",
+     "powerW": 914.4
+    },
+    {
+     "start": "2026-12-07T23:45:00.000Z",
+     "powerW": 0
+    },
+    {
+     "start": "2026-12-08T00:00:00.000Z",
+     "powerW": 1078.8
+    },
+    {
+     "start": "2026-12-08T00:15:00.000Z",
+     "powerW": 1133.6
+    },
+    {
+     "start": "2026-12-08T00:30:00.000Z",
+     "powerW": 1188.3999999999999
+    },
+    {
+     "start": "2026-12-08T00:45:00.000Z",
+     "powerW": 1243.2
+    },
+    {
+     "start": "2026-12-08T01:00:00.000Z",
+     "powerW": 1298
+    },
+    {
+     "start": "2026-12-08T01:15:00.000Z",
+     "powerW": 1352.8
+    },
+    {
+     "start": "2026-12-08T01:30:00.000Z",
+     "powerW": 1407.6
+    },
+    {
+     "start": "2026-12-08T01:45:00.000Z",
+     "powerW": 1462.3999999999999
+    },
+    {
+     "start": "2026-12-08T02:00:00.000Z",
+     "powerW": 1517.2
+    },
+    {
+     "start": "2026-12-08T02:15:00.000Z",
+     "powerW": 1572
+    },
+    {
+     "start": "2026-12-08T02:30:00.000Z",
+     "powerW": 0
+    },
+    {
+     "start": "2026-12-08T02:45:00.000Z",
+     "powerW": 1681.6
+    },
+    {
+     "start": "2026-12-08T03:00:00.000Z",
+     "powerW": 1736.3999999999999
+    },
+    {
+     "start": "2026-12-08T03:30:00.000Z",
+     "powerW": 1846
+    },
+    {
+     "start": "2026-12-08T03:45:00.000Z",
+     "powerW": 1900.8
+    }
+   ]
+  },
+  {
+   "fn": "listPvActualSlots",
+   "series": "pv_total_w",
+   "args": {
+    "start": "2026-12-09T00:00:00.000Z",
+    "end": "2026-12-10T00:00:00.000Z"
+   },
+   "out": []
+  },
+  {
+   "fn": "listLoadActualSlots",
+   "series": "load_power_w",
+   "args": {
+    "start": "kaputt",
+    "end": "2026-12-08T02:15:00.000Z"
+   },
+   "error": "Invalid time value"
+  }
+ ],
+ "writes": [
+  {
+   "points": [
+    {
+     "forecastType": "solar",
+     "tsUtc": "2026-12-08T11:00:00.000Z",
+     "valueW": 1234.5,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "forecastForDate": "2026-12-08",
+     "meta": {
+      "big": 1e+21,
+      "mid": 123456789012345680000,
+      "f": 0.30000000000000004,
+      "n": 101,
+      "s": "ä\"x"
+     }
+    },
+    {
+     "forecastType": "solar",
+     "tsUtc": "2026-12-08T12:00:00+01:00",
+     "valueW": 0.30000000000000004,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "forecastForDate": "2026-12-08",
+     "source": "vrm-x",
+     "meta": ""
+    },
+    {
+     "forecastType": "consumption",
+     "tsUtc": "2026-12-08T11:15:00.000Z",
+     "valueW": null,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "forecastForDate": null,
+     "source": "",
+     "meta": 0
+    },
+    {
+     "forecastType": "consumption",
+     "tsUtc": "2026-12-08T11:30:00.000Z",
+     "valueW": -7,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "meta": [
+      1,
+      2.5,
+      "a"
+     ]
+    }
+   ],
+   "out": 4
+  },
+  {
+   "points": [
+    {
+     "forecastType": "solar",
+     "tsUtc": "2026-12-08T11:00:00.000Z",
+     "valueW": 999,
+     "fetchedAt": "2026-12-08T10:00:00.000Z",
+     "forecastForDate": "2026-12-08",
+     "source": "neu",
+     "meta": {
+      "anders": true
+     }
+    }
+   ],
+   "out": 1
+  },
+  {
+   "points": [
+    {
+     "forecastType": "solar",
+     "tsUtc": "2026-12-08T13:00:00.000Z",
+     "valueW": 1,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "forecastForDate": "2026-12-08"
+    },
+    {
+     "tsUtc": "2026-12-08T13:15:00.000Z",
+     "valueW": 2,
+     "fetchedAt": "2026-12-08T09:00:00.000Z",
+     "forecastForDate": "2026-12-08"
+    }
+   ],
+   "error": "23502"
+  },
+  {
+   "points": [],
+   "out": 0
+  }
+ ],
+ "table": [
+  {
+   "forecast_type": "consumption",
+   "ts_utc": "2026-12-08T11:15:00.000Z",
+   "value_w": null,
+   "fetched_at": "2026-12-08T09:00:00.000Z",
+   "forecast_for_date": null,
+   "source": "vrm",
+   "meta_json": null
+  },
+  {
+   "forecast_type": "consumption",
+   "ts_utc": "2026-12-08T11:30:00.000Z",
+   "value_w": -7,
+   "fetched_at": "2026-12-08T09:00:00.000Z",
+   "forecast_for_date": null,
+   "source": "vrm",
+   "meta_json": "[1,2.5,\"a\"]"
+  },
+  {
+   "forecast_type": "solar",
+   "ts_utc": "2026-12-08T11:00:00.000Z",
+   "value_w": 999,
+   "fetched_at": "2026-12-08T10:00:00.000Z",
+   "forecast_for_date": "2026-12-08",
+   "source": "neu",
+   "meta_json": "{\"big\":1e+21,\"mid\":123456789012345680000,\"f\":0.30000000000000004,\"n\":101,\"s\":\"ä\\\"x\"}"
+  }
+ ]
+}

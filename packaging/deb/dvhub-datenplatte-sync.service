@@ -1,0 +1,7 @@
+[Unit]
+Description=DVhub: Datenplatte nach dem Einhaengen im Dienst sichtbar machen
+After=var-lib-dvhub-datenplatte.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/dvhub-datenplatte sync

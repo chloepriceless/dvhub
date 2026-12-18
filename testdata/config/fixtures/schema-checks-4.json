@@ -1,0 +1,12 @@
+{
+  "httpPort": 80.5,
+  "httpsPort": 8443,
+  "apiToken": true,
+  "keepalivePulseSec": "x",
+  "schedule": {
+    "timezone": "−05:30"
+  },
+  "epex": {
+    "timezone": "+24:00"
+  }
+}

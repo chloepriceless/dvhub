@@ -1,0 +1,238 @@
+{
+  "label": "SolaX X1/X3-Hybrid G4 — Anzeige, Abregelung, Akku",
+  "beta": true,
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (Zähler am Wechselrichter), PV (MPPT 1–2), Akku-Leistung und SoC über Modbus TCP (RS485-Ethernet-Gateway oder PocketWiFi 3.0, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) schaltet DVhub die Modbus-Schreibfreigabe frei (Werks-Passwort 2014), setzt das Export-Limit (0x42) auf 0 W und stellt danach genau den vorher gesicherten Wert wieder her; dafür braucht der Wechselrichter einen Zähler/CT. Akku-Steuerung: DVhub bildet den Netz-Sollwert über die VPP-Fernsteuerung des SolaX-Protokolls V001.02 nach (0x7C–0x8A, Modus 4 „Push Power“: Akku-Leistung in W) und regelt am Zähler nach. Freigeschaltet wird mit dem Advance Password des Geräts (0x00E1). Übernahme nur, wenn keine andere VPP-Steuerung aktiv ist; Freigabe schaltet den VPP-Modus aus (0x7C = 0). Fällt DVhub aus, verlässt der Wechselrichter den VPP-Modus nach 30 s von selbst (WaitTimeout). Anleitung: docs/hersteller/solax-g4.md.",
+  "_doc": [
+    "SolaX X1-Hybrid G4 (1-phasig) und X3-Hybrid G4 (3-phasig) mit Triple-Power-Speicher (T-BAT H 5.8, T-BAT-SYS-HV, T58)",
+    "und Zähler am WR-COM (Chint DTSU666 / Eastron SDM). G3 hat laut evcc dieselben Leseregister (ungeprüft); G5,",
+    "X3-Ultra und IES haben abweichende Registerdetails und sind NICHT abgedeckt.",
+    "SCHREIBEN: ABREGELUNG + AKKU-STEUERUNG (06.12.2026). Abregelung wie bisher (SolaX Modbus [SPEC] (0x42/0xB6) +",
+    "[COMM] (Freischaltung 0x00)). Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert über die VPP-Fernsteuerung",
+    "nachgebildet (controlWrite.gridSetpointW emulate 'solax-g4', services/inverter/actuators/solax-g4.js). Quelle:",
+    "SolaX „Energy Storage Inverter MODBUS Communication protocols“ V001.02 (2026-02-10), Spiegel",
+    "https://community.symcon.de/uploads/short-url/ecxNpsZsby8yDD7kHPxv4Gz6ENS.pdf — Geräteliste (X1-Hybrid G4 0x0F,",
+    "X3-Hybrid G4 0x0E, Gerätetyp FC03 0x0015), Abschn. 3.5.1 (Unlock 0x0000 mit Advance Password FC03 0x00E1),",
+    "Abschn. 3.5.8 (FC 16 0x7C–0x8A „VPP mode control (old interface)“: Modus 4 Push Power, BatWTarget 0x89/0x8A S32",
+    "LSB zuerst, + = Entladen, WaitTimeout 0x88; Rücklesen FC03 0x01A0 ff.; ohne 0x01A0 FC04 0x0100 aus V3.21). Die",
+    "VPP-Register tragen keinen ★ (kein EEPROM). Bewusst nicht geschrieben: Arbeitsmodus 0x1F, Manual 0x20 (EEPROM),",
+    "Export-Limit 0x42 (Abregelung), Min-SoC, Ladeströme (H-8). Ladestrom, Min-SoC, Entladegrenze bleiben aus.",
+    "Beta: erscheint nur im Bleeding-Edge-Kanal. Anleitung: docs/hersteller/solax-g4.md.",
+    "",
+    "Quellen (abgerufen 18.11.2026): [SPEC] SolaX „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21 (06/2022, public version) ·",
+    "[COMM] evcc templates/definition/meter/solax.yaml (alles input/FC 04: 0x46 int32s mit scale −1, 0x16 int16 mit",
+    "scale −1, PV 0x0A + 0x0B uint16, SoC 0x1C uint16) · [DECOMP] Plexlog (liest 0x16/0x1C/0x46). Zusammenfassung:",
+    ".planning/docs/research/2026-11-15-solax-modbus-control-spec.md §1, §3 und 2026-11-18-hersteller-lesend-luecken.md §3.9.",
+    "",
+    "Transport: Der WR spricht Modbus RTU (RS485, Baudrate je Firmware 9600…115200). DVhub braucht Modbus TCP: ein",
+    "RS485-Ethernet-Gateway im Modus Modbus TCP (nicht transparent) oder PocketWiFi 3.0 ab Firmware V3.004.03 (Port 502).",
+    "Unit-ID meist 1 [COMM]. Telemetrie liegt in Input-Registern (FC 04). 32 bit: Low-Wort zuerst [SPEC]. Nur EINE",
+    "Modbus-Verbindung: eine zweite (Home Assistant, evcc) stört DVhub.",
+    "",
+    "Bewusst NICHT gelesen bzw. nicht abbildbar:",
+    "- Richtungs-Flag BDCStatus 0x19 (0 = Entladen, 1 = Laden) [SPEC]: DVhub könnte das Vorzeichen daraus nehmen (E8,",
+    "  direction), das Profil tut es bewusst nicht. Keine Integration nutzt 0x19 (evcc liest 0x16 vorzeichenbehaftet), und",
+    "  ob 0x19 im Ruhezustand weitere Werte meldet, ist unbelegt — ein unbekannter Wert ließe Akku und Hauslast leer.",
+    "  Gelesen wird 0x16 als vorzeichenbehafteter Wert; zeigt ein Gerät Entladen als Laden (nur Beträge), am Punkt",
+    "  batteryPowerW \"direction\": { \"address\": 25, \"values\": { \"0\": -1, \"1\": 1 } } ergänzen und melden.",
+    "- PV3 0x124 (3-MPPT-Geräte): auf 2-MPPT-Geräten nicht belegt, ein Lesefehler legte die PV lahm; ließe sich per",
+    "  combine nachtragen.",
+    "- Zweiter Akku-Stapel (0x129/0x12D), Netz je Phase: nicht gelesen.",
+    "- Hauslast: kein Lastregister in der Spec → Energiebilanz.",
+    "- Generation: Die Gerätekennung (0x0007 enthält „SolaX“) prüft den Hersteller, nicht ob ein G4 antwortet (E10)."
+  ],
+
+  "identify": {
+    "_comment": "Herstellername 0x0007 (7 Register, ASCII) enthält „Solax“ [SPEC V3.21, DECOMP Solax_ETHProtocollA.cs:91 prüft genauso]. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 7,
+    "quantity": 7,
+    "asciiContains": "SOLAX"
+  },
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 2000
+  },
+
+  "meter": {
+    "_comment": "Netz am Anschlusspunkt, Input-Register 0x46 = 70 „feedin_power“ (int32, 1 W, Low-Wort zuerst) [SPEC: „positiv = Einspeisung“]; evcc liest es als int32s mit scale −1 [COMM]. DVhub erwartet + = Bezug, daher sign −1. Ohne Zähler am WR-COM keine Netzmessung. 0x7FFFFFFF/0x80000000 als „kein Wert“ defensiv [ANN] (als Leistung unmöglich, Spec nennt keinen Sentinel).",
+    "layout": "point",
+    "fc": 4,
+    "address": 70,
+    "quantity": 2,
+    "readType": "int32",
+    "wordOrder": "le",
+    "sign": -1,
+    "notAvailableRaw": [2147483647, 2147483648]
+  },
+
+  "points": {
+    "soc": {
+      "_comment": "SoC Akku 1, Input-Register 0x1C = 28 „Battery Capacity“ (U16, 1 %) [SPEC], [DECOMP]; evcc ebenso [COMM]. 0xFFFF als „kein Wert“ defensiv [ANN].",
+      "enabled": true,
+      "fc": 4,
+      "address": 28,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [65535]
+    },
+    "batteryPowerW": {
+      "_comment": "Akku 1, Input-Register 0x16 = 22 „Batpower_Charge1“ (int16, 1 W) [SPEC], [DECOMP]. UNSICHER (am Gerät prüfen): Vorzeichen; die Spec nennt die Richtung nur über BDCStatus 0x19 (E8 könnte sie nehmen, bewusst aus, siehe _doc). Annahme Rohwert + = Laden — evcc liest 0x16 als int16 mit scale −1 bei evcc-Konvention + = Entladen [COMM]; der Name „Charge“ passt dazu. Das ist DVhubs Konvention, daher kein sign. Zeigt DVhub beim Laden einen negativen Wert, gehört sign −1 dazu; zeigt es beim Entladen einen positiven, liefert das Gerät nur Beträge (dann bitte melden). 0x7FFF/0x8000 (±32 767 W) als „kein Wert“ defensiv [ANN].",
+      "enabled": true,
+      "fc": 4,
+      "address": 22,
+      "quantity": 1,
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [32767, 32768]
+    },
+    "pvPowerW": {
+      "_comment": "PV = Powerdc1 + Powerdc2, Input-Register 0x0A–0x0B = 10–11 (je U16, 1 W) [SPEC], summiert; evcc ebenso [COMM]. PV3 (0x124, 3-MPPT-Geräte) nicht gelesen, siehe _doc. 0xFFFF je MPPT als „kein Wert“ defensiv [ANN].",
+      "enabled": true,
+      "fc": 4,
+      "address": 10,
+      "quantity": 2,
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sumRegisters": true,
+      "notAvailableRaw": [65535]
+    },
+    "selfConsumptionW": {
+      "_comment": "Kein Lastregister in der Spec. Hauslast = PV + Bezug − Einspeisung − Akku (+ = Laden), jeden Takt neu (E6).",
+      "enabled": false,
+      "derive": "energy_balance"
+    },
+    "deviceMaxChargeA": {
+      "_comment": "Vom BMS vorgegebener maximaler Ladestrom, Input-Register 0x24 = 36 „BMS ChargeMaxCurrent“ (U16, 0,1 A) [SPEC]. Nur Anzeige.",
+      "enabled": true,
+      "fc": 4,
+      "address": 36,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0,
+      "notAvailableRaw": [65535],
+      "pollEveryMs": 60000
+    },
+    "deviceMaxDischargeA": {
+      "_comment": "Vom BMS vorgegebener maximaler Entladestrom, Input-Register 0x25 = 37 „BMS DischargeMaxCurrent“ (U16, 0,1 A) [SPEC]. Nur Anzeige.",
+      "enabled": true,
+      "fc": 4,
+      "address": 37,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0,
+      "notAvailableRaw": [65535],
+      "pollEveryMs": 60000
+    }
+  },
+
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Netz-Sollwert (+ = Bezug) über die VPP-Fernsteuerung nachgebildet (emulate 'solax-g4', services/inverter/actuators/solax-g4.js): SolaX-Protokoll V001.02 (2026-02-10) Abschn. 3.5.8: FC 16 0x7C–0x8A in einem Block, 0x7C = 4 (Push Power), 0x7D = 1 (sofort), 0x88 WaitTimeout 30 s, 0x89/0x8A BatWTarget in W (S32, LSB zuerst, + = Entladen). Vorher Freischaltung FC 06 0x0000 mit dem Advance Password (FC 03 0x00E1, Abschn. 3.5.1; geht in kein Protokoll). Der Block wird alle 10 s neu gesendet; bleibt er aus, verlässt das Gerät den VPP-Modus nach WaitTimeout. Freigabe: 0x7C = 0. Rücklesen FC 03 0x01A0 ff. bzw. FC 04 0x0100.",
+      "enabled": true,
+      "emulate": "solax-g4",
+      "batteryActuator": {"bandW":  300, "gain":  0.7, "stepW":  100, "regulateEveryMs":  10000, "powerMinIntervalMs":  10000, "targetMaxAgeMs":  120000, "waitTimeoutS":  30, "keepaliveMs":  10000}
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "modbusUnlock": {
+      "_comment": "0x00 Installateur-Freischaltung, Werks-Passwort 2014 [COMM]; nach einem WR-Neustart wieder gesperrt. Nur geschrieben, nie gelesen oder gesichert.",
+      "enabled": true,
+      "fc": 16,
+      "address": 0,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": false
+    },
+    "exportLimitW": {
+      "_comment": "0x42 Export control User_Limit, U16 W 0–60000, EEPROM [SPEC]; Rücklesen über Input-Register 0xB6 (182). Nur über die Abregel-Sequenz, also nur bei echtem Wechsel (Tagesbudget).",
+      "enabled": true,
+      "fc": 16,
+      "address": 66,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "verify": true,
+      "read": {
+        "fc": 4,
+        "address": 182
+      }
+    }
+  },
+
+  "dvControl": {
+    "_comment": "Abregelung über das SolaX-Export-Limit am Netzpunkt (0x42): Freischaltung (0x00 = 2014), dann 0 W; vorher wird der eingestellte Wert über 0xB6 gelesen und gesichert, die Freigabe stellt genau ihn wieder her. Kein restoreDefault. Braucht Zähler/CT am WR-COM. Hat der Installateur das Passwort geändert, scheitert der Write sichtbar.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "sequence": {
+        "0": [
+          {
+            "point": "modbusUnlock",
+            "value": 2014,
+            "optional": true
+          },
+          {
+            "point": "exportLimitW",
+            "value": 0,
+            "saveBefore": true
+          }
+        ],
+        "1": [
+          {
+            "point": "modbusUnlock",
+            "value": 2014,
+            "optional": true
+          },
+          {
+            "point": "exportLimitW",
+            "restore": true
+          }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
+  },
+
+  "peakShavingBuiltin": {
+    "_doc": [
+      "Eingebaute Peak-Shaving-Funktion (P5, Christin 24.11.2026) — UNGETESTET, an keinem Gerät geprüft.",
+      "0x1F (31) SolarChargerUseMode = 4 (PeakShaving, neuere G4/G5/G6-Firmware, [COMM]); Rücklesen 0x8B (139, Input).",
+      "EEPROM — DVhub schreibt nur bei Abweichung, höchstens alle 15 min. G3 hat andere Codes (nicht dieses Profil). Die",
+      "Bezugsgrenze stellt man am Gerät ein. Rücknahme = gesicherter Modus. Peak-Shaving-Schreibpunkt neben der Abregelung."
+    ],
+    "status": "ungetestet",
+    "source": ".planning/docs/research/2026-11-15-solax-modbus-control-spec.md §2 (0x1F Wert 4, Write 0x10, Readback 0x8B)",
+    "mode": {
+      "address": 31,
+      "fc": 16,
+      "value": 4,
+      "readAddress": 139,
+      "readFc": 4
+    }
+  }
+}

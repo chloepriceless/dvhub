@@ -1,0 +1,39 @@
+{
+  "paragraph14a": {
+    "devices": [
+      {
+        "id": "wp 1!",
+        "name": "Wärmepumpe",
+        "kind": "waermepumpe",
+        "powerW": "4200.6",
+        "control": "direct"
+      },
+      {
+        "kind": "ladepunkt",
+        "powerW": 11000
+      },
+      {
+        "kind": "toaster",
+        "powerW": 1
+      },
+      {
+        "kind": "klima",
+        "powerW": 0
+      },
+      {
+        "kind": "speicher",
+        "powerW": 2000000
+      },
+      null,
+      0,
+      "x",
+      {
+        "id": "!!!",
+        "name": 12345,
+        "kind": "speicher",
+        "powerW": "1e3",
+        "control": "x"
+      }
+    ]
+  }
+}

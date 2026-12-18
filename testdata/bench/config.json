@@ -1,0 +1,23 @@
+{
+  "manufacturer": "victron",
+  "gridPositiveMeans": "feed_in",
+  "pvCoupling": "ac_dc",
+  "victron": {
+    "host": "127.0.0.1",
+    "acPvSource": "output",
+    "acPvSource2": null,
+    "alarms": {
+      "enabled": false,
+      "pollIntervalMs": 30000,
+      "timeoutMs": 1500,
+      "vebusUnitId": 229,
+      "batteryUnitId": 225
+    }
+  },
+  "dvControl": {
+    "enabled": true
+  },
+  "schedule": {
+    "timezone": "Europe/Berlin"
+  }
+}

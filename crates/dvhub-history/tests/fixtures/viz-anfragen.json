@@ -1,0 +1,754 @@
+[
+{
+"card": "sankey",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "day-profile",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "stack",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "heatmap",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "ledger",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "autarky-calendar",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "ring",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "duration",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "pheat",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "neg-price",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "spaghetti",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "cycles",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "top10",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "cal-year",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "scatter",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "inverter-efficiency",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "sankey",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "day-profile",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "stack",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "heatmap",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "ledger",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "autarky-calendar",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "ring",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "duration",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "pheat",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "neg-price",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "spaghetti",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "cycles",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "top10",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "cal-year",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "scatter",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "inverter-efficiency",
+"view": "day",
+"date": "2026-10-25"
+},
+{
+"card": "sankey",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "day-profile",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "stack",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "heatmap",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "ledger",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "autarky-calendar",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "ring",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "duration",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "pheat",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "neg-price",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "spaghetti",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "cycles",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "top10",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "cal-year",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "scatter",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "inverter-efficiency",
+"view": "day",
+"date": "2026-03-29"
+},
+{
+"card": "sankey",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "day-profile",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "stack",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "heatmap",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "ledger",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "autarky-calendar",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "ring",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "duration",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "pheat",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "neg-price",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "spaghetti",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "cycles",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "top10",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "cal-year",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "scatter",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "inverter-efficiency",
+"view": "week",
+"date": "2026-11-18"
+},
+{
+"card": "sankey",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "day-profile",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "stack",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "heatmap",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "ledger",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "autarky-calendar",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "ring",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "duration",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "pheat",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "neg-price",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "spaghetti",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "cycles",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "top10",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "cal-year",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "scatter",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "inverter-efficiency",
+"view": "month",
+"date": "2026-11-15"
+},
+{
+"card": "sankey",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "day-profile",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "stack",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "heatmap",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "ledger",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "autarky-calendar",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "ring",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "duration",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "pheat",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "neg-price",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "spaghetti",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "cycles",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "top10",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "cal-year",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "scatter",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "inverter-efficiency",
+"view": "month",
+"date": "2026-03-10"
+},
+{
+"card": "sankey",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "day-profile",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "stack",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "heatmap",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "ledger",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "autarky-calendar",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "ring",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "duration",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "pheat",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "neg-price",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "spaghetti",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "cycles",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "top10",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "cal-year",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "scatter",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "inverter-efficiency",
+"view": "year",
+"date": "2025-06-01"
+},
+{
+"card": "sankey",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "day-profile",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "stack",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "heatmap",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "ledger",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "autarky-calendar",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "ring",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "duration",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "pheat",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "neg-price",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "spaghetti",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "cycles",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "top10",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "cal-year",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "scatter",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "inverter-efficiency",
+"view": "year",
+"date": "2026-06-01"
+},
+{
+"card": "sankey",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "day-profile",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "stack",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "heatmap",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "ledger",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "autarky-calendar",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "ring",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "duration",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "pheat",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "neg-price",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "spaghetti",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "cycles",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "top10",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "cal-year",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "scatter",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "inverter-efficiency",
+"view": "all",
+"date": "2026-06-01"
+},
+{
+"card": "heatmap",
+"view": "week",
+"date": "2026-11-18",
+"granularity": "15min"
+},
+{
+"card": "heatmap",
+"view": "month",
+"date": "2026-11-15",
+"granularity": "15min"
+},
+{
+"card": "sankey",
+"view": "hour",
+"date": "2026-11-15"
+},
+{
+"card": "sankey",
+"view": "day",
+"date": "2026-02-30"
+},
+{
+"card": "dayProfile",
+"view": "day",
+"date": "2026-11-15"
+},
+{
+"card": "unbekannt",
+"view": "day",
+"date": "2026-11-15"
+}
+]

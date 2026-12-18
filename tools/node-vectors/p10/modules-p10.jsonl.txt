@@ -1,0 +1,7 @@
+    {"id":  "services/optimizer/ev-departure.js", "max":  400, "note":  "E-Auto Abfahrt/Wochenplan/Einmal-Ziel, Patch-Prüfung, Vorschau – P10"},
+    {"id":  "services/optimizer/ev-soc.js", "exclude":  ["createEvSocMemory"], "note":  "E-Auto-Ladestand: Quellen, Steckzustand, Max-Stopp, Steck-Entprellung; Speicher schreibt Dateien → ausgenommen – P10"},
+    {"id":  "services/optimizer/ev-arrival.js", "exclude":  ["createEvSocMemory"], "note":  "Ankunfts-SoC-Schätzung – P10"},
+    {"id":  "services/optimizer/ev-targets.js", "note":  "Min-/Max-SoC-Ziele für EOS, Wert-Eingänge – P10"},
+    {"id":  "services/optimizer/ev-registration.js", "note":  "Anmeldung des Autos bei EOS (Vorplanung) – P10"},
+    {"id":  "services/optimizer/ev-watch.js", "note":  "E-Auto-Wächter als Sitzung – P10"},
+    {"id":  "services/optimizer/eos-evcc-bridge.js", "prefer":  ["test/eos-evcc-bridge", "test/paragraph14a-wallbox", "test/wallbox-limit"], "max":  400, "note":  "evcc-Brücke ins EOS: reine Exporte + Brücke als Sitzung (Adapter-Aufrufe = H) – P10"},

@@ -1,0 +1,9 @@
+{
+  "manufacturer": "../victron",
+  "victron": {
+    "host": "192.0.2.10"
+  },
+  "dvControl": {
+    "enabled": true
+  }
+}

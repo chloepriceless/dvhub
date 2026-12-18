@@ -1,0 +1,1 @@
+{"manufacturer":"victron","updateChannel":"dev","victron":{"host":"192.0.2.10"},"gridConnection":{"limitKw":20,"marginW":1000},"optimizer":{"allowGridCharge":true}}

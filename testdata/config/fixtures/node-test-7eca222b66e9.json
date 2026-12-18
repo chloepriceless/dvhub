@@ -1,0 +1,1 @@
+{"manufacturer":"bridge-mqtt","updateChannel":"dev","victron":{"host":"192.0.2.10"},"optimizer":{"hardFloorSocPct":20}}

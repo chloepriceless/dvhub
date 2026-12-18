@@ -1,0 +1,32 @@
+# Hilfs-Workspace für parity/mem/build.sh (eos-genetic + membridge), Profil wie das Wurzel-Cargo.toml.
+[workspace]
+resolver = "3"
+members = ["eos-genetic", "membridge"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "LicenseRef-ECL-1.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+unwrap_used = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.eos-genetic]
+opt-level = 3

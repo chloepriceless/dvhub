@@ -1,0 +1,29 @@
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=feat/vcl-tor
+node=v22.23.5
+erzeugt=2026-12-08
+modul services/optimizer/ev-departure.js datei=services.optimizer.ev-departure.jsonl vektoren=2971 rein=2971 unrein=0 sha256=fe830066ef4e6bb71e78acd375d1c35bb640688c7b308fba3e0246fa1ee4f993
+  fn services/optimizer/ev-departure.js#buildEvTrips rein=400 unrein=0 verworfen=0 eindeutig=1292 aufrufe=23837 zugross=0
+  fn services/optimizer/ev-departure.js#departsNextDay rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/ev-departure.js#departuresFromLegacy rein=214 unrein=0 verworfen=0 eindeutig=214 aufrufe=214 zugross=0
+  fn services/optimizer/ev-departure.js#describeEvOnce rein=400 unrein=0 verworfen=0 eindeutig=434 aufrufe=3157 zugross=0
+  fn services/optimizer/ev-departure.js#earlyDepartureWithoutArrival rein=400 unrein=0 verworfen=0 eindeutig=407 aufrufe=583 zugross=0
+  fn services/optimizer/ev-departure.js#effectiveLegacyWeeklyPlan rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=12 zugross=0
+  fn services/optimizer/ev-departure.js#effectiveWeeklyPlan rein=15 unrein=0 verworfen=0 eindeutig=15 aufrufe=19 zugross=0
+  fn services/optimizer/ev-departure.js#evOnceCleanupPatch rein=400 unrein=0 verworfen=0 eindeutig=833 aufrufe=44214 zugross=0
+  fn services/optimizer/ev-departure.js#evOnceUnplugPatch rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=8 zugross=0
+  fn services/optimizer/ev-departure.js#legacyFromDepartures rein=85 unrein=0 verworfen=0 eindeutig=85 aufrufe=85 zugross=0
+  fn services/optimizer/ev-departure.js#legacyPlanKey rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=5 zugross=0
+  fn services/optimizer/ev-departure.js#migrateWeeklyConfig rein=70 unrein=0 verworfen=0 eindeutig=70 aufrufe=70 zugross=0
+  fn services/optimizer/ev-departure.js#migrateWeeklyPlanRows rein=14 unrein=0 verworfen=0 eindeutig=14 aufrufe=15 zugross=0
+  fn services/optimizer/ev-departure.js#nextWeeklyDeparture rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/optimizer/ev-departure.js#normalizeDepartureRows rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/ev-departure.js#parseEvDeparturePatch rein=72 unrein=0 verworfen=0 eindeutig=72 aufrufe=74 zugross=0
+  fn services/optimizer/ev-departure.js#previewEvDeparture rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=11 zugross=0
+  fn services/optimizer/ev-departure.js#resolveEvDeparture rein=400 unrein=0 verworfen=0 eindeutig=2578 aufrufe=58627 zugross=0
+  fn services/optimizer/ev-departure.js#resolveEvWindow rein=400 unrein=0 verworfen=0 eindeutig=402 aufrufe=52743 zugross=0
+  fn services/optimizer/ev-departure.js#summarizeEvPlan rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/optimizer/ev-departure.js#targetSocPct rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=21 zugross=0
+  fn services/optimizer/ev-departure.js#weeklyMigrationNotice rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=12 zugross=0
+  fn services/optimizer/ev-departure.js#zonedToUtcMs rein=31 unrein=0 verworfen=0 eindeutig=31 aufrufe=398 zugross=0

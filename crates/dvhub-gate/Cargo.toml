@@ -1,0 +1,26 @@
+[package]
+name = "dvhub-gate"
+description = "Schreibtor: einzige Stelle, die schreiben darf – Not-Halt, Nur-Lesen, Schatten, Freigabestufen, Besitz-Register, dvhub.write/2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-record.workspace = true
+dvhub-config.workspace = true
+dvhub-io.workspace = true
+dvhub-drivers.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[lints]
+workspace = true

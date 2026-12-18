@@ -1,0 +1,972 @@
+//! `routes/config-routes.js` @84694cce: `/api/config` lesen (geschwärzt) und speichern, Export (mit und ohne
+//! verschlüsselte Geheimnisse), Import (auch Geräte-Tausch). Dazu `saveAndApplyConfig` aus `server.js`
+//! (Geheimnisse zurück, Anlagengröße führen, speichern, neu laden, geänderte Pfade, Neustart-Bedarf).
+//!
+//! Was Node nach dem Speichern in anderen Diensten anstößt (Lizenz-Abgleich, anzulegende Werte, EOS-Abgleich und
+//! Neuplan, SMA-Regeln, Zeitplan-Regeln von Hand), geht über die Ports in `ctx.ports` (`config_saved`, `schedule_rules`, `eos_replan`, `market_values`, `market_automation`) und `ctx.license.kwp()` – die Entscheidung, *ob*, fällt hier.
+
+use crate::auth::{actor_context, ct_eq, derive_client_ip, infer_severity, socket_ip};
+use crate::config_redaction::{REDACTED, REDACTED_PATHS, is_redacted_path, redact_config, restore_redacted};
+use crate::config_secrets_crypto::{self as sc, CryptoError, MigrationDirs};
+use crate::host_address::{HostKind, classify_host, is_allowed_outbound_url, is_internal_host, is_private_or_loopback_host};
+use crate::server_utils::{download_json, json, read_json_body};
+use crate::{config_base_merge, config_model, config_protected_keys as pk, setup, wurl};
+use dvhub_core::Ctx;
+use dvhub_core::http::{AuthClass, PathMatch, Request, Response, RouteDef, handler};
+use http::{Method, StatusCode};
+use serde_json::{Map, Value, json};
+
+pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
+    vec![
+        RouteDef::new("P15", Method::GET, PathMatch::Exact("/api/config"), AuthClass::LanOrToken, handler(get_config)).lan_group("status"),
+        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config"), AuthClass::LanOrToken, handler(post_config)),
+        RouteDef::new("P15", Method::GET, PathMatch::Exact("/api/config/export"), AuthClass::LanOrToken, handler(export_plain))
+            .lan_group("status"),
+        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config/export"), AuthClass::LanOrToken, handler(export_encrypted)),
+        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config/import"), AuthClass::LanOrToken, handler(post_import)),
+    ]
+}
+
+/// `pushLog(event, details, actorContext(req))`: Akteur flach in die Details (Abweichung: Node schreibt ihn in
+/// eigene Audit-Spalten).
+pub fn push(ctx: &Ctx, event: &str, details: Value, actor: &Value) {
+    push_sev(ctx, event, details, actor, infer_severity(event));
+}
+
+fn push_sev(ctx: &Ctx, event: &str, details: Value, actor: &Value, sev: dvhub_core::Severity) {
+    crate::server_utils::push_log(ctx, event, details, Some(actor), Some(sev));
+}
+
+fn basename(p: &std::path::Path) -> Value {
+    p.file_name().map_or(Value::Null, |n| Value::String(n.to_string_lossy().into_owned()))
+}
+
+/// `configMetaPayload()`.
+pub fn config_meta_payload(ctx: &Ctx) -> Value {
+    let c = ctx.config.current();
+    json!({
+        "path": c.path.display().to_string(),
+        "exists": c.exists,
+        "valid": c.valid,
+        "parseError": c.parse_error,
+        "needsSetup": c.needs_setup,
+        "broken": c.broken,
+        "brokenCopy": c.broken_copy_path.as_deref().map_or(Value::Null, basename),
+        "warnings": c.warnings,
+    })
+}
+
+/// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config, Beta-Profile nur im dev-Kanal (oder aktiv).
+pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
+    let c = ctx.config.current();
+    let raw = &c.raw_config;
+    let channel = raw.get("updateChannel").filter(|v| dvhub_config::js::truthy(Some(v))).and_then(Value::as_str).unwrap_or("stable");
+    let current =
+        raw.get("manufacturer").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()).unwrap_or("victron");
+    let show_beta = channel == "dev";
+    let dir = c.path.parent().map(|p| p.join("hersteller")).unwrap_or_default();
+    let mut list: Vec<Value> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        for f in names {
+            if f.starts_with('.') || !f.to_lowercase().ends_with(".json") {
+                continue;
+            }
+            let id = &f[..f.len() - 5];
+            if !dvhub_config::load::is_manufacturer_id(id) {
+                continue;
+            }
+            let mut chars = id.chars();
+            let mut label = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
+            let mut beta = false;
+            if let Ok(t) = std::fs::read_to_string(dir.join(&f))
+                && let Ok(v) = dvhub_config::load::parse_json_text(&t)
+            {
+                if let Some(l) = v.get("label").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()) {
+                    label = dvhub_config::js::utf16_prefix(l, 64);
+                }
+                beta = v.get("beta") == Some(&json!(true));
+            }
+            if !beta || show_beta || id == current {
+                list.push(json!({ "value": id, "label": label, "beta": beta }));
+            }
+        }
+    }
+    if !list.iter().any(|x| x["value"] == "victron") {
+        list.insert(0, json!({ "value": "victron", "label": "Victron", "beta": false }));
+    }
+    list
+}
+
+fn definition_with_manufacturer_options(ctx: &Ctx) -> Value {
+    let mut d = config_model::config_definition();
+    if let Some(Value::Array(fields)) = d.get_mut("fields") {
+        let opts = Value::Array(list_manufacturer_profiles(ctx));
+        for f in fields.iter_mut() {
+            if f.get("path").and_then(Value::as_str) == Some("manufacturer")
+                && let Some(m) = f.as_object_mut()
+            {
+                m.insert("options".into(), opts.clone());
+            }
+        }
+    }
+    d
+}
+
+async fn with_schedule_rules(ctx: &Ctx, mut exported: Value) -> Value {
+    if let Some(rules) = ctx.ports.schedule_rules.get().manual_rules().await
+        && let Some(m) = exported.as_object_mut()
+    {
+        let mut sched = match m.get("schedule") {
+            Some(Value::Object(s)) => s.clone(),
+            _ => Map::new(),
+        };
+        sched.insert("rules".into(), Value::Array(rules));
+        m.insert("schedule".into(), Value::Object(sched));
+    }
+    exported
+}
+
+/// `configApiPayload()`.
+pub fn config_api_payload(ctx: &Ctx) -> Value {
+    let c = ctx.config.current();
+    json!({
+        "ok": true,
+        "meta": config_meta_payload(ctx),
+        "config": redact_config(&c.raw_config),
+        "effectiveConfig": redact_config(&c.effective_config),
+        "definition": definition_with_manufacturer_options(ctx),
+        "referenceData": { "applicableValues": ctx.ports.market_values.get().applicable_value_status() },
+    })
+}
+
+/// `configBrokenBody(e)`.
+pub fn config_broken_body(broken_copy: &Value) -> Value {
+    let detail = match broken_copy.as_str() {
+        Some(b) => format!(
+            "Die config.json auf der Box ist kaputt und wurde nicht überschrieben. Ihr Stand ist als {b} gesichert. Speichern ersetzt sie durch die Vorgaben plus deine Eingabe — nur nach ausdrücklicher Bestätigung."
+        ),
+        None => "Die config.json auf der Box ist kaputt und konnte nicht gesichert werden — sie wird nicht überschrieben.".into(),
+    };
+    json!({ "ok": false, "error": "config_broken", "brokenCopy": broken_copy, "detail": detail })
+}
+
+/// Ergebnis von [`save_and_apply`].
+#[derive(Debug, Clone)]
+pub struct SaveResult {
+    pub changed_paths: Vec<String>,
+    pub restart_required: bool,
+    pub restart_required_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum SaveFailure {
+    /// Node `CONFIG_BROKEN`: fertige 409-Antwort + Dateiname der Sicherung.
+    Broken {
+        body: Box<Value>,
+        broken_copy: Box<Value>,
+    },
+    Other(String),
+}
+
+/// `ctx.saveAndApplyConfig(incoming, { overwriteBroken })`: Geheimnisse zurück (`restoreRedacted`), Anlagengröße
+/// führen (`keepLastPlantSize`), speichern, neu laden, geänderte Pfade + Neustart-Bedarf, Folge-Dienste anstoßen.
+///
+/// Speichern nacheinander (Node ist einfädig): die gemeinsame Sperre `ConfigHandle::with_edit_lock`. Wer `incoming` aus dem
+/// aktuellen Stand ableitet, legt auch das Lesen und Zusammenführen hinein (Wiedereintritt ist erlaubt).
+pub async fn save_and_apply(ctx: &Ctx, incoming: Value, overwrite_broken: bool) -> Result<SaveResult, SaveFailure> {
+    match ctx.config.with_edit_lock(save_and_apply_locked(ctx, incoming, overwrite_broken, None)).await {
+        Ok((result, _)) => Ok(result),
+        Err(ImportFailure::Save(e)) => Err(e),
+        Err(ImportFailure::Files(e)) => Err(SaveFailure::Other(e)),
+    }
+}
+
+enum ImportFailure {
+    Save(SaveFailure),
+    Files(String),
+}
+
+async fn save_and_apply_locked(
+    ctx: &Ctx,
+    incoming: Value,
+    overwrite_broken: bool,
+    files: Option<Map<String, Value>>,
+) -> Result<(SaveResult, Option<Vec<String>>), ImportFailure> {
+    let prev = ctx.config.current();
+    let mut next = restore_redacted(&incoming, &prev.raw_config);
+    dvhub_config::pv_plants::keep_last_plant_size(&mut next, &prev.raw_config);
+    let path = prev.path.clone();
+    let opts = dvhub_config::SaveOptions { overwrite_broken };
+    let dirs = migration_dirs(ctx);
+    // Ein blockierender Auftrag hält die Rücknahme bis zum Ergebnis des Config-Schreibens.
+    // Bis dahin werden weder neue Regeln noch Änderungen an Dienste veröffentlicht.
+    let (mut loaded, written) = tokio::task::spawn_blocking(move || {
+        let migration = files.map(|f| sc::Migration::prepare(&f, &dirs)).transpose().map_err(|e| ImportFailure::Files(e.to_string()))?;
+        let loaded = dvhub_config::save_config_file_with(&path, &next, dvhub_config::load::now_ms(), opts).map_err(|e| {
+            ImportFailure::Save(match e {
+                dvhub_config::SaveError::ConfigBroken { broken_copy_path, .. } => {
+                    let bc = broken_copy_path.as_deref().map_or(Value::Null, basename);
+                    SaveFailure::Broken { body: Box::new(config_broken_body(&bc)), broken_copy: Box::new(bc) }
+                }
+                e => SaveFailure::Other(e.to_string()),
+            })
+        })?;
+        Ok((loaded, migration.map(sc::Migration::commit)))
+    })
+    .await
+    .map_err(|e| ImportFailure::Save(SaveFailure::Other(e.to_string())))??;
+    let changed = config_model::collect_changed_paths(Some(&prev.raw_config), Some(&loaded.raw_config), "");
+    // Node `applyLoadedConfig`: eine Zeitzone für alles (`applySystemTimeZone(cfg)` auf die effektive Config).
+    dvhub_config::system_timezone::apply_system_time_zone(&mut loaded.effective_config, dvhub_config::system_timezone::process_time_zone());
+    ctx.config.publish(loaded);
+    crate::support_audit::record_changed_paths(&changed);
+    let (restart_required, restart_required_paths) = config_model::detect_restart_required(&changed);
+    let effective = ctx.config.current().effective_config.clone();
+    for svc in ctx.ports.config_saved.all() {
+        svc.after_save(&changed, &effective);
+    }
+    Ok((SaveResult { changed_paths: changed, restart_required, restart_required_paths }, written))
+}
+
+fn migration_dirs(ctx: &Ctx) -> MigrationDirs {
+    let data = std::env::var_os("DV_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| ctx.paths.data_dir.clone());
+    MigrationDirs { data_dir: Some(data), config_dir: ctx.config.current().path.parent().map(std::path::Path::to_path_buf) }
+}
+
+async fn get_config(_req: Request, ctx: Ctx) -> Response {
+    json(StatusCode::OK, &config_api_payload(&ctx))
+}
+
+fn header<'a>(h: &'a http::HeaderMap, k: &str) -> Option<&'a str> {
+    h.get(k).and_then(|v| v.to_str().ok())
+}
+
+fn export_actor(req_headers: &http::HeaderMap, ctx: &Ctx, raw_ip: &str) -> (Value, Value) {
+    let actor = header(req_headers, "x-actor").filter(|s| !s.is_empty()).unwrap_or("admin").to_string();
+    let ip = derive_client_ip(raw_ip, req_headers, &ctx.config.effective());
+    (Value::String(actor), Value::String(ip))
+}
+
+async fn export_plain(req: Request, ctx: Ctx) -> Response {
+    let actor = actor_context(&req);
+    let (who, ip) = export_actor(req.headers(), &ctx, &socket_ip(&req));
+    push_sev(
+        &ctx,
+        "config_exported",
+        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": REDACTED_PATHS.len() }),
+        &actor,
+        dvhub_core::Severity::Info,
+    );
+    download_json("dvhub-config.json", &with_schedule_rules(&ctx, redact_config(&ctx.config.current().raw_config)).await)
+}
+
+async fn export_encrypted(req: Request, ctx: Ctx) -> Response {
+    let actor = actor_context(&req);
+    let raw_ip = socket_ip(&req);
+    let (parts, body) = match read_json_body(req).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let password = body.get("password").and_then(Value::as_str).unwrap_or("").to_string();
+    if password.is_empty() {
+        return bad("password_required");
+    }
+    if dvhub_config::js::utf16_len(&password) < 8 {
+        return bad("password_too_short");
+    }
+    let raw = ctx.config.current().raw_config.clone();
+    let token = raw.get("apiToken").filter(|v| dvhub_config::js::truthy(Some(v))).and_then(Value::as_str).map(str::to_string);
+    let dirs = migration_dirs(&ctx);
+    let raw2 = raw.clone();
+    // PBKDF2 mit 210 000 Runden: nicht im Reaktor-Faden.
+    let bundle = tokio::task::spawn_blocking(move || {
+        let files = sc::collect_migration_files(&dirs);
+        sc::encrypt_secrets(&raw2, &password, Some(&files), token.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| Err(CryptoError::Other(e.to_string())));
+    let bundle = match bundle {
+        Ok(b) => b,
+        Err(e) => return bad(&e.to_string()),
+    };
+    let mut out = with_schedule_rules(&ctx, redact_config(&raw)).await;
+    let count = bundle.as_ref().and_then(|b| b["paths"].as_array().map(Vec::len)).unwrap_or(0);
+    if let (Some(b), Some(m)) = (bundle, out.as_object_mut()) {
+        m.insert("_encryptedSecrets".into(), b);
+    }
+    // Eine Sicherung, die der eigene Import ablehnen würde, gar nicht erst als Erfolg ausgeben.
+    if serde_json::to_vec(&out).map_or(0, |v| v.len()) > dvhub_core::http::MAX_IMPORT_BODY_BYTES {
+        return json(StatusCode::PAYLOAD_TOO_LARGE, &json!({ "ok": false, "error": "export_too_large" }));
+    }
+    let (who, ip) = export_actor(&parts.headers, &ctx, &raw_ip);
+    push_sev(
+        &ctx,
+        "config_exported",
+        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": REDACTED_PATHS.len(), "encryptedSecretCount": count }),
+        &actor,
+        dvhub_core::Severity::Info,
+    );
+    json(StatusCode::OK, &out)
+}
+
+async fn post_config(req: Request, ctx: Ctx) -> Response {
+    save_route(req, ctx, false).await
+}
+
+async fn post_import(req: Request, ctx: Ctx) -> Response {
+    save_route(req, ctx, true).await
+}
+
+/// `hasValidBearer(req)`.
+pub(crate) fn has_valid_bearer(h: &http::HeaderMap, cfg: &Value) -> bool {
+    let Some(token) = cfg.get("apiToken").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return false };
+    let auth = header(h, "authorization").unwrap_or("");
+    let given = auth.strip_prefix("Bearer ").map(dvhub_config::js::trim).unwrap_or("");
+    !given.is_empty() && ct_eq(given.as_bytes(), token.as_bytes())
+}
+
+/// `rejectedMigrationVpnFiles(files)`.
+pub fn rejected_migration_vpn_files(files: &Map<String, Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (key, b64) in files {
+        let Some(b64) = b64.as_str() else { continue };
+        if !key.starts_with("config/vpn/profiles/") {
+            continue;
+        }
+        let name = key.rsplit('/').next().unwrap_or("");
+        let content = String::from_utf8_lossy(&sc::node_b64_decode(b64)).into_owned();
+        let errors = vpn_dangerous_errors(name, &content);
+        if !errors.is_empty() {
+            out.push(json!({ "file": key, "errors": errors }));
+        }
+    }
+    out
+}
+
+const OVPN_DANGEROUS: &[&str] = &[
+    "up",
+    "down",
+    "route-up",
+    "route-pre-down",
+    "ipchange",
+    "client-connect",
+    "client-disconnect",
+    "learn-address",
+    "tls-verify",
+    "auth-user-pass-verify",
+    "management-external-key",
+    "plugin",
+    "script-security",
+    "iproute",
+    "tls-crypt-v2-verify",
+    "management",
+    "management-client-auth",
+    "management-client-user",
+    "management-client-group",
+];
+const OVPN_CERT_TAGS: &[&str] = &["ca", "cert", "key", "tls-auth", "tls-crypt", "dh", "extra-certs", "pkcs12"];
+
+/// `/^(\w+)\s*=/` → Schlüssel.
+fn kv_key(line: &str) -> Option<String> {
+    let end = line.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(line.len());
+    if end == 0 {
+        return None;
+    }
+    let rest = line[end..].trim_start_matches(dvhub_config::js::is_js_space);
+    rest.starts_with('=').then(|| line[..end].to_string())
+}
+
+/// `/^<([a-z0-9-]+)>$/i` bzw. `/^<\/([a-z0-9-]+)>$/i` → Name klein.
+fn ovpn_tag(line: &str, close: bool) -> Option<String> {
+    let inner = line.strip_prefix(if close { "</" } else { "<" })?.strip_suffix('>')?;
+    (!inner.is_empty() && inner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then(|| inner.to_lowercase())
+}
+
+fn word_then_space(t: &str, w: &str) -> bool {
+    t.strip_prefix(w).is_some_and(|r| r.starts_with(dvhub_config::js::is_js_space))
+}
+
+/// `validateVpnProfileFile(name, content, { dangerousOnly: true }).errors` (vpn-manager.js): nur, was Code mit
+/// Root-Rechten ausführen kann.
+pub fn vpn_dangerous_errors(name: &str, content: &str) -> Vec<String> {
+    let n = name.to_lowercase();
+    let lines: Vec<&str> = content.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let trim = dvhub_config::js::trim;
+    let mut errors = Vec::new();
+    if n.ends_with(".ovpn") {
+        let mut in_cert: Option<String> = None;
+        for raw in lines {
+            // validateStoredOvpn: die erzwungene Zeile `script-security 0` (`/^\s*script-security\s+0\s*$/`) ist erlaubt.
+            let t = trim(raw);
+            if word_then_space(t, "script-security") && trim(&t["script-security".len()..]) == "0" {
+                continue;
+            }
+            if t.is_empty() || t.starts_with('#') || t.starts_with(';') {
+                continue;
+            }
+            let open = ovpn_tag(t, false);
+            let close = ovpn_tag(t, true);
+            if let Some(o) = &open
+                && OVPN_CERT_TAGS.contains(&o.as_str())
+            {
+                in_cert = Some(o.clone());
+                continue;
+            }
+            if close.is_some() && in_cert == close {
+                in_cert = None;
+                continue;
+            }
+            if in_cert.is_some() {
+                continue;
+            }
+            if open.as_deref() == Some("connection") || close.as_deref() == Some("connection") {
+                continue;
+            }
+            let directive = t.split(dvhub_config::js::is_js_space).next().unwrap_or("").to_lowercase();
+            if OVPN_DANGEROUS.contains(&directive.as_str()) {
+                errors.push(format!("Blocked dangerous directive: {directive}"));
+            }
+        }
+    } else if n == "ipsec.conf" {
+        for raw in lines {
+            let t = trim(raw);
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            if word_then_space(&t.to_lowercase(), "include") {
+                errors.push("Blocked dangerous IPSec directive: include (top-level)".into());
+                continue;
+            }
+            if word_then_space(t, "conn") && !trim(&t[4..]).is_empty() {
+                continue;
+            }
+            if word_then_space(t, "config") || word_then_space(t, "ca") {
+                continue;
+            }
+            if let Some(k) = kv_key(t)
+                && ["leftupdown", "rightupdown", "include"].contains(&k.to_lowercase().as_str())
+            {
+                errors.push(format!("Blocked dangerous IPSec directive: {k}"));
+            }
+        }
+    } else if n.ends_with(".conf") {
+        for raw in lines {
+            let t = trim(raw);
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            if let Some(k) = kv_key(t)
+                && ["postup", "preup", "postdown", "predown"].contains(&k.to_lowercase().as_str())
+            {
+                errors.push(format!("Blocked dangerous WireGuard directive: {k}"));
+            }
+        }
+    }
+    errors
+}
+
+/// `getByPath` mit hasOwnProperty.
+fn get_own<'a>(obj: &'a Value, dot: &str) -> Option<&'a Value> {
+    let mut o = obj;
+    for k in dot.split('.') {
+        o = match o {
+            Value::Object(m) => m.get(k)?,
+            Value::Array(a) => a.get(k.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(o)
+}
+
+fn legal_gate_on(p: &str, v: Option<&Value>) -> bool {
+    if p == "optimizer.mispel.mode" {
+        matches!(v.and_then(Value::as_str), Some("pauschal" | "abgrenzung"))
+    } else {
+        v == Some(&Value::Bool(true))
+    }
+}
+
+fn js_str(v: Option<&Value>) -> String {
+    dvhub_config::js::to_js_string(v)
+}
+
+/// `isAllowedVehicleUrl(raw)` (services/vehicle-pull).
+pub fn is_allowed_vehicle_url(raw: &str) -> bool {
+    let Some(u) = wurl::parse(dvhub_config::js::trim(raw)) else { return false };
+    if u.scheme != "http" && u.scheme != "https" {
+        return false;
+    }
+    if !u.username.is_empty() || !u.password.is_empty() {
+        return false;
+    }
+    let host = u.hostname.to_lowercase();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() {
+        return false;
+    }
+    let v4: Option<Vec<u32>> = {
+        let p: Vec<&str> = host.split('.').collect();
+        (p.len() == 4 && p.iter().all(|x| (1..=3).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit())))
+            .then(|| p.iter().map(|x| x.parse().unwrap_or(999)).collect::<Vec<u32>>())
+            .filter(|n| n.iter().all(|x| *x <= 255))
+    };
+    let local = if let Some(v) = v4 {
+        if v[0] == 0 || v[0] >= 224 || (v[0] == 169 && v[1] == 254) {
+            return false;
+        }
+        v[0] == 127 || v[0] == 10 || (v[0] == 172 && (16..=31).contains(&v[1])) || (v[0] == 192 && v[1] == 168)
+    } else if host.contains(':') {
+        if host == "::" || ["fe8", "fe9", "fea", "feb", "ff"].iter().any(|p| host.starts_with(p)) {
+            return false;
+        }
+        host == "::1" || host.starts_with("fc") || host.starts_with("fd")
+    } else {
+        host == "localhost" || host.ends_with(".local")
+    };
+    if u.scheme == "http" {
+        return local;
+    }
+    true
+}
+
+/// `isAllowedRemoteEndpoint(raw)` = `isTrustedProofEndpoint(raw)` (eos-remote.js; `TRUSTED_PROOF_DOMAIN` dvhub.de,
+/// `DVHUB_EOS_REMOTE_TRUSTED_HOSTS`).
+pub fn is_allowed_remote_endpoint(raw: &str) -> bool {
+    let Some(u) = wurl::parse(dvhub_config::js::trim(raw)) else { return false };
+    if u.scheme != "https" || !u.username.is_empty() || !u.password.is_empty() {
+        return false;
+    }
+    if !matches!(classify_host(&u.hostname), HostKind::Public | HostKind::Name) {
+        return false;
+    }
+    let host = u.hostname.to_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    if host == "dvhub.de" || host.ends_with(".dvhub.de") {
+        return true;
+    }
+    std::env::var("DVHUB_EOS_REMOTE_TRUSTED_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|h| {
+            let h = dvhub_config::js::trim(h).to_lowercase();
+            h.strip_suffix('.').map(str::to_string).unwrap_or(h)
+        })
+        .any(|h| !h.is_empty() && h == host)
+}
+
+/// `supportTunnelKeptConfigRoots()` (support-tunnel-policy.js).
+const SUPPORT_KEPT_ROOTS: &[&str] = crate::support_audit::KEPT_CONFIG_ROOTS;
+
+/// `isSupportTunnelKeptMigrationFile(rel)`.
+fn is_support_kept_migration_file(rel: &str) -> bool {
+    rel == "data/datenspende.json" || rel.starts_with("data/support/")
+}
+
+fn bad(code: &str) -> Response {
+    json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": code }))
+}
+
+async fn save_route(req: Request, ctx: Ctx, is_import: bool) -> Response {
+    let actor = actor_context(&req);
+    let support = req.extensions().get::<crate::auth::SupportTunnel>().is_some();
+    let limit = if is_import { dvhub_core::http::MAX_IMPORT_BODY_BYTES } else { dvhub_core::http::MAX_BODY_BYTES };
+    let (parts, body) = match dvhub_core::http::read_json_body_limit(req, limit).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let headers = parts.headers;
+    if !body.get("config").is_some_and(Value::is_object) {
+        return bad("config object required");
+    }
+    // Lesen des aktuellen Stands, Zusammenführen, Prüfen, Schreiben und Veröffentlichen unter einer Sperre
+    // (Befund V-API1): ein gleichzeitiger zweiter Speichervorgang sieht erst den fertigen Stand des ersten.
+    ctx.config.clone().with_edit_lock(save_route_locked(ctx, actor, support, headers, body, is_import)).await
+}
+
+async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http::HeaderMap, mut body: Value, is_import: bool) -> Response {
+    let Some(b) = body.as_object_mut() else { return bad("config object required") };
+    let imported_rules =
+        if is_import { b["config"].get("schedule").and_then(|s| s.get("rules")).and_then(Value::as_array).cloned() } else { None };
+    for k in ["config", "base"] {
+        if let Some(Value::Object(s)) = b.get_mut(k).and_then(|c| c.get_mut("schedule")) {
+            s.remove("rules");
+        }
+    }
+    let raw_cur = ctx.config.current().raw_config.clone();
+    if !is_import
+        && b.get("base").is_some_and(Value::is_object)
+        && let Some(r) = merge_against_base(b, &raw_cur)
+    {
+        return r;
+    }
+    let migrate = b.get("migrate") == Some(&json!(true));
+    if migrate && let Some(r) = check_migrate_auth(&ctx, &headers, &actor, &raw_cur) {
+        return r;
+    }
+    let password = b.get("password").and_then(Value::as_str).unwrap_or("").to_string();
+    let overwrite_broken = b.get("confirmOverwriteBrokenConfig") == Some(&json!(true));
+    let Some(Value::Object(config)) = b.get_mut("config") else { return bad("config object required") };
+    let mut config = std::mem::take(config);
+    let carried = pk::protect_own_route_keys(&mut config, &raw_cur, is_import);
+    let mut migration_files: Option<Map<String, Value>> = None;
+    if let Err(r) = import_encrypted_secrets(&ctx, &actor, &mut config, &password, migrate, &carried, &mut migration_files).await {
+        return r;
+    }
+    if !config.contains_key("apiToken") && raw_cur.get("apiToken").is_some() {
+        config.insert("apiToken".into(), json!(REDACTED));
+    }
+    if support {
+        for key in SUPPORT_KEPT_ROOTS {
+            match raw_cur.get(*key) {
+                None => {
+                    config.remove(*key);
+                }
+                Some(v) => {
+                    config.insert((*key).into(), v.clone());
+                }
+            }
+        }
+        if let Some(files) = migration_files.as_mut() {
+            let kept: Vec<String> = files.keys().filter(|f| is_support_kept_migration_file(f)).cloned().collect();
+            for f in &kept {
+                files.remove(f);
+            }
+            if !kept.is_empty() {
+                push(&ctx, "support_tunnel_migration_files_kept", json!({ "files": kept }), &actor);
+            }
+        }
+    }
+    if let Some(Value::String(t)) = config.get("apiToken")
+        && !t.is_empty()
+        && t != REDACTED
+        && let Err(code) = config_model::validate_api_token_strength(t)
+    {
+        return bad(code);
+    }
+    let unknown: Vec<&String> = config.keys().filter(|k| !config_model::is_allowed_config_root(k)).collect();
+    if !unknown.is_empty() {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "unknown_config_paths", "paths": unknown }));
+    }
+    let mut config_v = Value::Object(config);
+    if !is_import {
+        config_v = dvhub_config::load::freeze_closed_periods(&raw_cur, &config_v, dvhub_config::load::now_ms());
+    }
+    if let Some(e) = dvhub_config::pv_plants::pv_plant_set_save_error(&config_v, &raw_cur) {
+        return bad(&e);
+    }
+    if let Some((code, detail)) = config_model::ev_cars_save_error(&config_v) {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": code, "detail": detail }));
+    }
+    if let Some(r) = validate_config_urls(&config_v, &raw_cur) {
+        return r;
+    }
+    let eff = ctx.config.effective();
+    let setting_token = matches!(config_v.get("apiToken"), Some(Value::String(s)) if !s.is_empty() && s != REDACTED);
+    let setup_phase = !dvhub_config::js::truthy(eff.get("apiToken")) && setting_token;
+    if setup_phase && let Err(r) = setup::require_bootstrap_token(&ctx, &headers, &actor) {
+        return r;
+    }
+    if let Some(r) = check_legal_gates(&ctx, &headers, &actor, &config_v, &eff) {
+        return r;
+    }
+    let api_token_after = config_v.get("apiToken").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+    let (result, written) = match save_and_apply_locked(&ctx, config_v, overwrite_broken, migration_files).await {
+        Ok(r) => r,
+        Err(ImportFailure::Save(SaveFailure::Broken { body, broken_copy })) => {
+            push(&ctx, "config_save_refused_broken", json!({ "brokenCopy": broken_copy }), &actor);
+            return json(StatusCode::CONFLICT, &body);
+        }
+        Err(ImportFailure::Files(e)) => {
+            push(&ctx, "config_import_migration_error", json!({"error":e}), &actor);
+            return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({"ok":false,"error":"migration_files_failed","migration":{"error":e}}));
+        }
+        Err(ImportFailure::Save(SaveFailure::Other(e))) => {
+            // Node: unbehandelter Fehler → äußerer Fang von handleRequest.
+            tracing::error!("config speichern: {e}");
+            return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": e }));
+        }
+    };
+    if let Some(rules) = imported_rules
+        && let Some(count) = ctx.ports.schedule_rules.get().replace_manual_rules(&rules).await
+    {
+        push(&ctx, "config_import_schedule_rules", json!({ "count": count }), &actor);
+    }
+    let migration = written.map_or(Value::Null, |files| {
+        push(&ctx, "config_import_migration_files", json!({"files":files}), &actor);
+        json!({"files":files,"apiToken":api_token_after})
+    });
+    if setup_phase {
+        setup::consume_bootstrap_token(&ctx);
+        push(&ctx, "setup_bootstrap_consumed", json!({}), &actor);
+    }
+    crate::support_audit::set_explicit_changes(result.changed_paths.clone(), migrate);
+    push(
+        &ctx,
+        "config_saved",
+        json!({
+            "changedPaths": result.changed_paths,
+            "pathCount": result.changed_paths.len(),
+            "restartRequired": result.restart_required,
+            "source": if is_import { "import" } else { "settings" },
+        }),
+        &actor,
+    );
+    if result.changed_paths.iter().any(|p| p.starts_with("schedule.smallMarketAutomation")) {
+        ctx.ports.market_automation.get().regenerate_forced();
+    }
+    if config_model::config_change_needs_eos_replan(&result.changed_paths) {
+        ctx.ports.eos_replan.get().request_replan("config");
+    }
+    let license_cap_warning = license_cap_warning(&ctx);
+    let c = ctx.config.current();
+    let migrated_files = migration.get("files").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    let out = json!({
+            "ok": true,
+            "meta": config_meta_payload(&ctx),
+            "config": redact_config(&c.raw_config),
+            "effectiveConfig": redact_config(&c.effective_config),
+            "changedPaths": result.changed_paths,
+            "restartRequired": result.restart_required || migrated_files,
+            "restartRequiredPaths": result.restart_required_paths,
+            "licenseCapWarning": license_cap_warning,
+            "migration": migration,
+            "referenceData": { "applicableValues": ctx.ports.market_values.get().applicable_value_status() },
+    });
+    json(StatusCode::OK, &out)
+}
+
+/// Dreiwege-Zusammenführung gegen den Stand, den die Oberfläche geladen hat; bei Konflikten 409, sonst ersetzt das Ergebnis `config`.
+fn merge_against_base(b: &mut Map<String, Value>, raw_cur: &Value) -> Option<Response> {
+    let (merged, conflicts) = config_base_merge::merge_against_base_with_conflicts(&b["config"], &b["base"], &redact_config(raw_cur));
+    let conflicts: Vec<Value> = conflicts
+        .into_iter()
+        .filter(|c| {
+            let p = c["path"].as_str().unwrap_or("");
+            !pk::OWN_ROUTE_KEYS.iter().any(|k| p == *k || p.starts_with(&format!("{k}.")))
+        })
+        .collect();
+    if !conflicts.is_empty() && b.get("overwriteConflicts") != Some(&json!(true)) {
+        let shown: Vec<Value> = conflicts
+            .into_iter()
+            .map(|c| if is_redacted_path(c["path"].as_str().unwrap_or("")) { json!({ "path": c["path"], "secret": true }) } else { c })
+            .collect();
+        return Some(json(StatusCode::CONFLICT, &json!({ "ok": false, "error": "config_conflict", "conflicts": shown })));
+    }
+    b.insert("config".into(), merged);
+    None
+}
+
+/// Geräte-Tausch (`migrate`) braucht das API-Token der Box bzw. ihr Setup-Token.
+fn check_migrate_auth(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value, raw_cur: &Value) -> Option<Response> {
+    if dvhub_config::js::truthy(raw_cur.get("apiToken")) {
+        if !has_valid_bearer(headers, &ctx.config.effective()) {
+            push(ctx, "config_import_migrate_denied", json!({ "reason": "token_required" }), actor);
+            return Some(json(
+                StatusCode::UNAUTHORIZED,
+                &json!({ "ok": false, "error": "migrate_token_required", "detail": "Ein Geräte-Tausch braucht das API-Token dieser Box." }),
+            ));
+        }
+    } else {
+        if header(headers, "x-bootstrap-token").is_none_or(str::is_empty) {
+            push(ctx, "config_import_migrate_denied", json!({ "reason": "setup_token_required" }), actor);
+            return Some(json(
+                StatusCode::UNAUTHORIZED,
+                &json!({ "ok": false, "error": "migrate_setup_token_required", "detail": "Diese Box hat kein API-Token — für den Geräte-Tausch das Setup-Token eingeben." }),
+            ));
+        }
+        if let Err(r) = setup::require_bootstrap_token(ctx, headers, actor) {
+            return Some(r);
+        }
+    }
+    None
+}
+
+/// Entschlüsselt `_encryptedSecrets` aus dem Import und setzt sie in `config` ein; bei Geräte-Tausch auch Token und Dateien.
+async fn import_encrypted_secrets(
+    ctx: &Ctx,
+    actor: &Value,
+    config: &mut Map<String, Value>,
+    password: &str,
+    migrate: bool,
+    carried: &Map<String, Value>,
+    migration_files: &mut Option<Map<String, Value>>,
+) -> Result<(), Response> {
+    if let Some(blob) = config.remove("_encryptedSecrets")
+        && (blob.is_object() || blob.is_array())
+    {
+        if password.is_empty() {
+            return Err(bad("secrets_password_required"));
+        }
+        let pw = password.to_string();
+        let res = tokio::task::spawn_blocking(move || sc::decrypt_secrets(&blob, &pw))
+            .await
+            .unwrap_or_else(|e| Err(CryptoError::Other(e.to_string())));
+        let secrets = match res {
+            Ok(s) => s,
+            Err(e) => {
+                let code = match e {
+                    CryptoError::InvalidPassword => "secrets_password_invalid",
+                    CryptoError::Unsupported => "secrets_format_unsupported",
+                    _ => "secrets_decrypt_failed",
+                };
+                push(ctx, "config_import_secrets_failed", json!({ "reason": code }), actor);
+                return Err(bad(code));
+            }
+        };
+        *config = sc::apply_secrets(&Value::Object(std::mem::take(config)), &secrets).as_object().cloned().unwrap_or_default();
+        if migrate {
+            if let Some(t) = secrets.get("__apiToken").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                config.insert("apiToken".into(), Value::String(t.into()));
+            }
+            *migration_files = secrets.get("__files").and_then(Value::as_object).cloned();
+            let rejected = migration_files.as_ref().map(rejected_migration_vpn_files).unwrap_or_default();
+            if !rejected.is_empty() {
+                push(
+                    ctx,
+                    "config_import_vpn_rejected",
+                    json!({ "files": rejected.iter().map(|r| r["file"].clone()).collect::<Vec<_>>() }),
+                    actor,
+                );
+                return Err(json(
+                    StatusCode::BAD_REQUEST,
+                    &json!({ "ok": false, "error": "migration_vpn_profile_rejected", "files": rejected }),
+                ));
+            }
+            let carried_applied = pk::apply_carried_keys(config, carried);
+            if !carried_applied.is_empty() {
+                push(ctx, "config_import_switches_carried", json!({ "keys": carried_applied }), actor);
+            }
+        }
+        push(
+            ctx,
+            "config_import_secrets_restored",
+            json!({
+                "count": secrets.keys().filter(|k| !k.starts_with("__")).count(),
+                "migrate": migrate,
+                "files": migration_files.as_ref().map_or(0, Map::len),
+            }),
+            actor,
+        );
+    }
+    Ok(())
+}
+
+/// Adressen in der Konfiguration: nur zulässige Ziele (EPEX, EOS-Proxy, Fahrzeug-URLs, ntfy).
+fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
+    let set = |p: &str| get_own(config_v, p).filter(|v| dvhub_config::js::truthy(Some(v)));
+    if let Some(u) = set("epex.priceApiUrl")
+        && !wurl::parse(&js_str(Some(u))).is_some_and(|u| u.scheme == "https" && !is_internal_host(&u.hostname))
+    {
+        return Some(bad("invalid_epex_price_api_url"));
+    }
+    if let Some(u) = set("optimizer.eosProxy.url")
+        && !wurl::parse(&js_str(Some(u))).is_some_and(|u| {
+            u.scheme == "https" || (u.scheme == "http" && (is_private_or_loopback_host(&u.hostname) || u.hostname == "localhost"))
+        })
+    {
+        return Some(bad("invalid_eos_proxy_url"));
+    }
+    for (key, err) in [("optimizer.evHttpUrl", "invalid_ev_http_url"), ("optimizer.evHaUrl", "invalid_ev_ha_url")] {
+        if let Some(u) = set(key)
+            && !is_allowed_vehicle_url(&js_str(Some(u)))
+        {
+            return Some(bad(err));
+        }
+    }
+    let norm_ep = |v: Option<&Value>| {
+        let s = if matches!(v, None | Some(Value::Null)) { String::new() } else { js_str(v) };
+        dvhub_config::js::trim(&s).trim_end_matches('/').to_string()
+    };
+    if let Some(ep) = set("optimizer.eosProxy.remote.endpoint")
+        && norm_ep(Some(ep)) != norm_ep(get_own(raw_cur, "optimizer.eosProxy.remote.endpoint"))
+        && !is_allowed_remote_endpoint(&js_str(Some(ep)))
+    {
+        return Some(bad("invalid_eos_remote_endpoint"));
+    }
+    if let Some(n) = set("notifications.providers.ntfy.topicUrl") {
+        let stored = get_own(raw_cur, "notifications.providers.ntfy.topicUrl");
+        let stored_s = if matches!(stored, None | Some(Value::Null)) { String::new() } else { js_str(stored) };
+        if dvhub_config::js::trim(&js_str(Some(n))) != dvhub_config::js::trim(&stored_s) && !is_allowed_outbound_url(&js_str(Some(n))) {
+            return Some(bad("invalid_ntfy_topic_url"));
+        }
+    }
+    None
+}
+
+/// Rechtliche Freigaben dürfen nur mit ausdrücklicher Bestätigung (Header) von aus auf an gestellt werden.
+fn check_legal_gates(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value, config_v: &Value, eff: &Value) -> Option<Response> {
+    const LEGAL: &[&str] =
+        &["optimizer.allowGridCharge", "optimizer.allowGridDischarge", "optimizer.gridChargeWithoutMispel", "optimizer.mispel.mode"];
+    // Freigaben gegen den Stand prüfen, der wirklich gespeichert wird (`"true"`/`1` werden beim Speichern zu `true`).
+    let gate_v = dvhub_config::load::normalized_raw_for_save(config_v, ctx.clock.now_ms()).unwrap_or_else(|_| config_v.clone());
+    let flipped: Vec<&str> =
+        LEGAL.iter().copied().filter(|p| legal_gate_on(p, get_own(&gate_v, p)) && !legal_gate_on(p, get_own(eff, p))).collect();
+    if !flipped.is_empty() && header(headers, "x-confirm-legal-gate") != Some("true") {
+        push(ctx, "legal_gate_flip_rejected", json!({ "paths": flipped }), actor);
+        return Some(json(
+            StatusCode::FORBIDDEN,
+            &json!({
+                "ok": false,
+                "error": "legal_gate_flip_requires_confirmation",
+                "paths": flipped,
+                "hint": "Add header x-confirm-legal-gate: true after reading EEG/§14a compliance documentation",
+            }),
+        ));
+    }
+    if !flipped.is_empty() {
+        push(ctx, "legal_gate_flipped", json!({ "paths": flipped }), actor);
+    }
+    None
+}
+
+/// Warnung, wenn die konfigurierte PV-Leistung über dem Lizenz-Tarif liegt.
+fn license_cap_warning(ctx: &Ctx) -> Value {
+    match ctx.license.kwp() {
+        Some((max, sys)) if max.is_finite() && max > 0.0 && sys.is_finite() && dvhub_config::pv_plants::clean_kwp(sys).floor() > max => {
+            let f = dvhub_config::js::number_to_string;
+            json!({
+                "maxKwp": dvhub_config::js::num(max),
+                "systemKwp": dvhub_config::js::num(sys),
+                "message": format!(
+                    "Konfigurierte PV-Leistung ({} kWp) übersteigt den Lizenz-Tarif ({} kWp). Anzeige, Prognose und EOS-Planung werden auf {} kWp gekappt.",
+                    f(sys), f(max), f(max)
+                ),
+            })
+        }
+        _ => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vpn_gefaehrliches() {
+        assert_eq!(
+            vpn_dangerous_errors("a.ovpn", "client\nscript-security 0\nup /bin/sh\n<ca>\nup x\n</ca>\n"),
+            vec!["Blocked dangerous directive: up"]
+        );
+        assert_eq!(
+            vpn_dangerous_errors("wg0.conf", "[Interface]\nPostUp = rm -rf /\n"),
+            vec!["Blocked dangerous WireGuard directive: PostUp"]
+        );
+        assert_eq!(
+            vpn_dangerous_errors("ipsec.conf", "include /etc/x\nconn a\n  leftupdown=/x\n"),
+            vec!["Blocked dangerous IPSec directive: include (top-level)", "Blocked dangerous IPSec directive: leftupdown"]
+        );
+        assert!(vpn_dangerous_errors("ca.crt", "up x").is_empty());
+    }
+
+    #[test]
+    fn fahrzeug_und_fernadressen() {
+        assert!(is_allowed_vehicle_url("http://192.168.1.5/x"));
+        assert!(!is_allowed_vehicle_url("http://example.com/"));
+        assert!(is_allowed_vehicle_url("https://example.com/"));
+        assert!(!is_allowed_vehicle_url("http://169.254.169.254/"));
+        assert!(is_allowed_remote_endpoint("https://eos.dvhub.de/"));
+        assert!(!is_allowed_remote_endpoint("https://eos.example/"));
+    }
+}

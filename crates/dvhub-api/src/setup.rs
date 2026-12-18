@@ -1,0 +1,211 @@
+//! Einrichtungsfenster (`routes-api.js` `/api/setup/*`, `setupStatePayload`, `completeSetup`, Bootstrap-Token
+//! `requireBootstrapToken`/`consumeBootstrapToken`; `server.js` legt das Token beim Start an) @84694cce.
+//!
+//! Das Tor davor (Rate-Limit, nur Heimnetz/Loopback unter einem Box-Namen, 404 für andere Methoden) steht in
+//! [`crate::auth`].
+
+use crate::auth::{actor_context, ct_eq, raw_json};
+use crate::config_routes::{self, SaveFailure};
+use crate::server_utils::{json, read_json_body};
+use dvhub_core::Ctx;
+use dvhub_core::http::{AuthClass, PathMatch, Request, Response, RouteDef, handler};
+use http::{Method, StatusCode};
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+
+pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
+    vec![
+        RouteDef::new("P15", Method::GET, PathMatch::Exact("/api/setup/state"), AuthClass::Bootstrap, handler(state)),
+        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/setup/complete"), AuthClass::Bootstrap, handler(complete)),
+    ]
+}
+
+/// `getBootstrapTokenPath()`: `$DV_DATA_DIR/bootstrap.token`, sonst im Datenordner.
+pub fn bootstrap_token_path(ctx: &Ctx) -> PathBuf {
+    let dir = std::env::var_os("DV_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| ctx.paths.data_dir.clone());
+    dir.join("bootstrap.token")
+}
+
+/// Beim Start (`server.js`): ohne `apiToken` ein Einmal-Token (24 Byte hex + Zeilenende, 0600) anlegen, falls noch
+/// keins da ist. Gibt den Pfad zurück, wenn eins (neu oder schon) liegt.
+pub fn ensure_bootstrap_token(ctx: &Ctx) -> Option<PathBuf> {
+    let p = bootstrap_token_path(ctx);
+    let has_token = ctx.config.effective().get("apiToken").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+    if has_token {
+        return None;
+    }
+    if p.exists() {
+        return Some(p);
+    }
+    let mut b = [0u8; 24];
+    getrandom::fill(&mut b).ok()?;
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    // Node `writeFileSync(path, token + '\n', { mode: 0o600 })`: die Datei entsteht gleich mit 0600, nie kurz offen.
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    std::io::Write::write_all(&mut o.open(&p).ok()?, format!("{}\n", hex::encode(b)).as_bytes()).ok()?;
+    Some(p)
+}
+
+/// `requireBootstrapToken(req, res)`: `Err` ist die fertige 403-Antwort.
+pub fn require_bootstrap_token(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value) -> Result<(), Response> {
+    let p = bootstrap_token_path(ctx);
+    if !p.exists() {
+        config_routes::push(ctx, "setup_bootstrap_unavailable", json!({ "path": p.display().to_string() }), actor);
+        return Err(raw_json(StatusCode::FORBIDDEN, &json!({ "ok": false, "error": "setup_already_completed" }), &[]));
+    }
+    let expected = std::fs::read_to_string(&p).map(|s| dvhub_config::js::trim(&s).to_string()).unwrap_or_default();
+    let given =
+        headers.get("x-bootstrap-token").and_then(|v| v.to_str().ok()).map(|s| dvhub_config::js::trim(s).to_string()).unwrap_or_default();
+    if expected.is_empty() || given.is_empty() || !ct_eq(given.as_bytes(), expected.as_bytes()) {
+        config_routes::push(ctx, "setup_bootstrap_rejected", json!({}), actor);
+        return Err(raw_json(StatusCode::FORBIDDEN, &json!({ "ok": false, "error": "bootstrap_token_required_or_invalid" }), &[]));
+    }
+    Ok(())
+}
+
+/// `consumeBootstrapToken()`.
+pub fn consume_bootstrap_token(ctx: &Ctx) {
+    let _ = std::fs::remove_file(bootstrap_token_path(ctx));
+}
+
+fn basename(p: &std::path::Path) -> Value {
+    p.file_name().map_or(Value::Null, |n| Value::String(n.to_string_lossy().into_owned()))
+}
+
+/// `setupStatePayload()`.
+pub fn setup_state_payload(ctx: &Ctx) -> Value {
+    let cur = ctx.config.current();
+    let cfg = &cur.effective_config;
+    let loc = cfg.get("forecast").and_then(|f| f.get("location")).filter(|l| l.is_object() || l.is_array());
+    let host = cfg.get("victron").and_then(|v| v.get("host")).and_then(Value::as_str).unwrap_or("");
+    // Platzhalter aus config.example.json („192.168.x.x“) nicht vorbelegen (`/x\.x$/i`).
+    let real_host = if host.to_lowercase().ends_with("x.x") { "" } else { host };
+    let coord = |k: &str| {
+        let n = dvhub_config::js::to_number(loc.and_then(|l| l.get(k)));
+        if n.is_finite() { dvhub_config::js::num(n) } else { Value::Null }
+    };
+    let manufacturer = cfg.get("manufacturer").filter(|v| dvhub_config::js::truthy(Some(v))).cloned().unwrap_or(json!("victron"));
+    json!({
+        "ok": true,
+        "needsSetup": cur.needs_setup,
+        "configBroken": cur.broken,
+        "brokenCopy": cur.broken_copy_path.as_deref().map_or(Value::Null, basename),
+        "manufacturer": manufacturer,
+        "victronHost": real_host,
+        "location": { "latitude": coord("latitude"), "longitude": coord("longitude") },
+    })
+}
+
+async fn state(_req: Request, ctx: Ctx) -> Response {
+    json(StatusCode::OK, &setup_state_payload(&ctx))
+}
+
+async fn complete(req: Request, ctx: Ctx) -> Response {
+    if !ctx.config.current().needs_setup {
+        return json(StatusCode::FORBIDDEN, &json!({ "ok": false, "error": "setup_already_completed" }));
+    }
+    let actor = actor_context(&req);
+    // Befund V-API9: Das Einrichtungsfenster ist auch offen, wenn eine eingerichtete Box nur ein Herstellerprofil verloren hat. Die
+    // Einrichtung bleibt dann möglich (wie Node), ein schon vorhandenes API-Token kommt aber nur mit Bearer-Nachweis zurück.
+    let had_token = ctx.config.current().raw_config.get("apiToken").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
+    let show_token = !had_token || config_routes::has_valid_bearer(req.headers(), &ctx.config.effective());
+    let (_parts, body) = match read_json_body(req).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    complete_setup(&ctx, &body, &actor, show_token).await
+}
+
+/// `completeSetup(req, res, body)`.
+pub async fn complete_setup(ctx: &Ctx, body: &Value, actor: &Value, show_token: bool) -> Response {
+    // Stand lesen, zusammenführen und speichern unter der gemeinsamen Sperre (Befund V-API1).
+    ctx.config.with_edit_lock(complete_setup_locked(ctx, body, actor, show_token)).await
+}
+
+async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_token: bool) -> Response {
+    let empty = Map::new();
+    let input = body.as_object().unwrap_or(&empty);
+    let raw_host = input.get("victronHost").and_then(Value::as_str).map(|s| dvhub_config::js::trim(s).to_string()).unwrap_or_default();
+    if raw_host.is_empty()
+        || dvhub_config::js::utf16_len(&raw_host) > 255
+        || raw_host.chars().any(dvhub_config::js::is_js_space)
+        || raw_host.contains(['/', '\\', '@'])
+    {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_victron_host" }));
+    }
+    let loc_in = input.get("location").filter(|l| l.is_object() || l.is_array());
+    let present = |v: Option<&Value>| !matches!(v, None | Some(Value::Null)) && v.and_then(Value::as_str) != Some("");
+    let lat_v = loc_in.and_then(|l| l.get("latitude"));
+    let lon_v = loc_in.and_then(|l| l.get("longitude"));
+    let mut coords = None;
+    if present(lat_v) || present(lon_v) {
+        let (lat, lon) = (dvhub_config::js::to_number(lat_v), dvhub_config::js::to_number(lon_v));
+        if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) || !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
+            return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_location" }));
+        }
+        coords = Some((lat, lon));
+    }
+    let mut next = ctx.config.current().raw_config.clone();
+    if !next.is_object() {
+        next = json!({});
+    }
+    let Some(m) = next.as_object_mut() else {
+        return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "setup_save_failed" }));
+    };
+    let keep = m.get("manufacturer").and_then(Value::as_str).is_some_and(|s| !dvhub_config::js::trim(s).is_empty());
+    if !keep {
+        m.insert("manufacturer".into(), json!("victron"));
+    }
+    if !m.get("victron").is_some_and(|v| v.is_object() || v.is_array()) {
+        m.insert("victron".into(), json!({}));
+    }
+    if let Some(Value::Object(v)) = m.get_mut("victron") {
+        v.insert("host".into(), Value::String(raw_host));
+    }
+    if let Some((lat, lon)) = coords {
+        if !m.get("forecast").is_some_and(Value::is_object) {
+            m.insert("forecast".into(), json!({}));
+        }
+        if let Some(Value::Object(f)) = m.get_mut("forecast") {
+            if !f.get("location").is_some_and(Value::is_object) {
+                f.insert("location".into(), json!({}));
+            }
+            if let Some(Value::Object(l)) = f.get_mut("location") {
+                l.insert("latitude".into(), dvhub_config::js::num(lat));
+                l.insert("longitude".into(), dvhub_config::js::num(lon));
+            }
+        }
+    }
+    m.insert("setupCompleted".into(), json!(true));
+    let overwrite = input.get("confirmOverwriteBrokenConfig") == Some(&json!(true));
+    let result = match config_routes::save_and_apply(ctx, next, overwrite).await {
+        Ok(r) => r,
+        Err(SaveFailure::Broken { body, broken_copy }) => {
+            push_actor(ctx, "setup_complete_config_broken", json!({ "brokenCopy": broken_copy }), actor);
+            return json(StatusCode::CONFLICT, &body);
+        }
+        Err(SaveFailure::Other(e)) => {
+            push_actor(ctx, "setup_complete_failed", json!({ "error": e }), actor);
+            return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "setup_save_failed" }));
+        }
+    };
+    consume_bootstrap_token(ctx);
+    push_actor(
+        ctx,
+        "setup_completed",
+        json!({ "victronHost": "set", "location": coords.is_some(), "restartRequired": result.restart_required }),
+        actor,
+    );
+    let token =
+        if show_token { ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string() } else { String::new() };
+    json(StatusCode::OK, &json!({ "ok": true, "apiToken": token, "restartRequired": result.restart_required, "redirect": "/" }))
+}
+
+fn push_actor(ctx: &Ctx, event: &str, details: Value, actor: &Value) {
+    config_routes::push(ctx, event, details, actor);
+}

@@ -1,0 +1,616 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p2_sungrow_nothalt",
+ "wire": [
+  "R3 sg/u1 @13087 x1",
+  "R3 sg/u1 @13073 x1",
+  "R3 sg/u1 @31221 x1",
+  "R3 sg/u1 @13086 x1",
+  "W6 sg/u1 @13087=0",
+  "R3 sg/u1 @13087 x1",
+  "W6 sg/u1 @13073=0",
+  "R3 sg/u1 @13073 x1",
+  "W6 sg/u1 @31221=0",
+  "R3 sg/u1 @31221 x1",
+  "W6 sg/u1 @13086=170",
+  "R3 sg/u1 @13086 x1",
+  "W6 sg/u1 @13087=700",
+  "R3 sg/u1 @13087 x1",
+  "W6 sg/u1 @13073=5000",
+  "R3 sg/u1 @13073 x1",
+  "W6 sg/u1 @13086=170",
+  "R3 sg/u1 @13086 x1",
+  "R3 sg/u1 @13087 x1",
+  "R3 sg/u1 @13073 x1",
+  "R3 sg/u1 @31221 x1",
+  "R3 sg/u1 @13086 x1",
+  "W6 sg/u1 @13087=0",
+  "R3 sg/u1 @13087 x1",
+  "W6 sg/u1 @13073=0",
+  "R3 sg/u1 @13073 x1",
+  "W6 sg/u1 @31221=0",
+  "R3 sg/u1 @31221 x1",
+  "W6 sg/u1 @13086=170",
+  "R3 sg/u1 @13086 x1"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-feedInLimitRatio",
+   "op_id": "eval-1-inverter-feedInLimitRatio-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitRatio",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-feedInLimitW",
+   "op_id": "eval-1-inverter-feedInLimitW-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitW",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-feedInLimitWideRange",
+   "op_id": "eval-1-inverter-feedInLimitWideRange-2",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitWideRange",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 2,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-feedInLimitEnable",
+   "op_id": "eval-1-inverter-feedInLimitEnable-3",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitEnable",
+   "value": {
+    "eng": 170
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 3,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-feedInLimitRatio",
+   "op_id": "eval-2-inverter-feedInLimitRatio-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitRatio",
+   "value": {
+    "eng": 700
+   },
+   "cause": {
+    "source": "emergency_stop_release",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-feedInLimitW",
+   "op_id": "eval-2-inverter-feedInLimitW-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitW",
+   "value": {
+    "eng": 5000
+   },
+   "cause": {
+    "source": "emergency_stop_release",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "haltNeutralize",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-feedInLimitEnable",
+   "op_id": "eval-2-inverter-feedInLimitEnable-2",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitEnable",
+   "value": {
+    "eng": 170
+   },
+   "cause": {
+    "source": "emergency_stop_release",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "haltNeutralize",
+   "step": 2,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-feedInLimitRatio",
+   "op_id": "eval-3-inverter-feedInLimitRatio-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitRatio",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-feedInLimitW",
+   "op_id": "eval-3-inverter-feedInLimitW-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitW",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-feedInLimitWideRange",
+   "op_id": "eval-3-inverter-feedInLimitWideRange-2",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitWideRange",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 2,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-feedInLimitEnable",
+   "op_id": "eval-3-inverter-feedInLimitEnable-3",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitEnable",
+   "value": {
+    "eng": 170
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 3,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Sperre (§51)",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre im Not-Halt (§51)",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe im Not-Halt ohne Not-Halt-Grund",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe im Not-Halt (emergency_stop_release)",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "zweite Freigabe im Not-Halt",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre per API im Not-Halt",
+   "value": {
+    "res": {
+     "ok": false,
+     "blocked": true,
+     "error": "emergency_stop_active"
+    },
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre nach dem Aufheben",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "feedInLimitRatio": 700,
+   "feedInLimitW": 5000,
+   "feedInLimitWideRange": 0,
+   "feedInLimitEnable": 170
+  },
+  "writeday": {
+   "key": "Wed Nov 18 2026",
+   "count": 3
+  }
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

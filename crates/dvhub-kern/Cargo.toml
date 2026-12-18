@@ -1,0 +1,36 @@
+[package]
+name = "dvhub-kern"
+description = "DVhub 1.1 – P02 KERN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+dvhub-control.workspace = true
+dvhub-gate.workspace = true
+dvhub-record.workspace = true
+dvhub-config.workspace = true
+
+[dev-dependencies]
+# Echter Begrenzer (P03 `FeedInLimitArbiter`, `CapHooks`) im Replay der Not-Halt-Fälle; nur Tests.
+dvhub-watch.workspace = true
+dvhub-grid.workspace = true
+# Weg Planer → Regel → Regeltakt der weichen Reserve (A-P09-46); nur Tests.
+dvhub-optimizer.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

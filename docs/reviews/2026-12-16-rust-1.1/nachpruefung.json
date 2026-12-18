@@ -1,0 +1,187 @@
+{
+  "branch": "dev/1.1",
+  "basis": "77abf1c24876416e50095bc04bda2c06da9f8d09",
+  "datum": "2026-12-16",
+  "arbeitskopie": true,
+  "laeufe": {
+    "all": {
+      "exit": 101,
+      "bestanden": 2973,
+      "fehlgeschlagen": 0,
+      "ignoriert": 20,
+      "nicht_gestartet": [
+        "planer_s13_bruecke",
+        "weiche_reserve",
+        "zeitzonen_eos"
+      ]
+    },
+    "recheck": {
+      "exit": 0,
+      "bestanden": 100,
+      "fehlgeschlagen": 0,
+      "ignoriert": 3,
+      "nachgeholt": {
+        "planer_s13_bruecke": 9,
+        "weiche_reserve": 12,
+        "zeitzonen_eos": 11
+      }
+    },
+    "changed": {
+      "exit": 0,
+      "bestanden": 649,
+      "fehlgeschlagen": 0,
+      "ignoriert": 9,
+      "pakete": [
+        "dvhub",
+        "dvhub-history",
+        "dvhub-prices",
+        "dvhub-forecast",
+        "dvhub-core",
+        "dvhub-api",
+        "dvhub-record"
+      ]
+    },
+    "verified": {
+      "exit": 0,
+      "bestanden": 86,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0
+    },
+    "focused": {
+      "exit": 0,
+      "bestanden": 351,
+      "fehlgeschlagen": 0,
+      "ignoriert": 1
+    },
+    "host2": {
+      "exit": 0
+    },
+    "lastlint": {
+      "exit": 0
+    },
+    "example": {
+      "exit": 0
+    },
+    "pg4": {
+      "exit": 0,
+      "vergleiche": [
+        {
+          "limit": 1,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 2,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 3,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 499,
+          "seiten": 1536,
+          "referenz": 1536
+        },
+        {
+          "limit": 500,
+          "seiten": 1536,
+          "referenz": 1536
+        },
+        {
+          "limit": 1000,
+          "seiten": 1536,
+          "referenz": 1536
+        },
+        {
+          "limit": 1,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 2,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 3,
+          "seiten": 8,
+          "referenz": 8
+        },
+        {
+          "limit": 499,
+          "seiten": 1537,
+          "referenz": 1537
+        },
+        {
+          "limit": 500,
+          "seiten": 1537,
+          "referenz": 1537
+        },
+        {
+          "limit": 1000,
+          "seiten": 1537,
+          "referenz": 1537
+        },
+        {
+          "limit": 1,
+          "seiten": 14,
+          "referenz": 14
+        },
+        {
+          "limit": 2,
+          "seiten": 14,
+          "referenz": 14
+        },
+        {
+          "limit": 3,
+          "seiten": 14,
+          "referenz": 14
+        },
+        {
+          "limit": 499,
+          "seiten": 1543,
+          "referenz": 1543
+        },
+        {
+          "limit": 500,
+          "seiten": 1543,
+          "referenz": 1543
+        },
+        {
+          "limit": 1000,
+          "seiten": 1543,
+          "referenz": 1543
+        }
+      ]
+    },
+    "ohmrel": {
+      "exit": 0,
+      "bestanden": 8,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0,
+      "revision": "d461b80d1173d0b73cea7ac2406ca5f530e52236",
+      "szenarien": 96
+    },
+    "gencheck": {
+      "exit": 0
+    },
+    "build": {
+      "exit": 0
+    }
+  },
+  "workspace_ueber_alle_laeufe": {
+    "bestanden": 3014,
+    "fehlgeschlagen": 0,
+    "standardmaessig_ignoriert": 23,
+    "zaehlung": "Je Testprogramm einmal gezählt. Der letzte vollständige Lauf des Programms ersetzt frühere Ergebnisse. Die externen Vergleiche sind separat ausgewiesen."
+  },
+  "kernvergleich": {
+    "aufgaben": 323,
+    "planwerte": 500566,
+    "einzelfunktionen": 113258,
+    "abweichungen": 0
+  }
+}

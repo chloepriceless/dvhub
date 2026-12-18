@@ -20,13 +20,16 @@
 # Push-Läufe auf main (nie für Pull Requests aus Forks) und mit dem Commit, den
 # die CI geprüft hat.
 
+# SEIT DVhub 1.1 AUF main AUSGESCHALTET (18.12.2026): Dieser Ablauf baut das Node-Image als :dev
+# (Dockerfile im Wurzelordner). workflow_run nimmt immer die Datei des Standardzweigs; nach dem Merge
+# von 1.1 würde sonst ein Node-Image als :dev erscheinen, während :latest Rust ist. Für 1.1 fehlt noch
+# ein eigener dev-Ablauf (Rust-Image nach grüner rust-ci). Ohne workflow_run-Ereignis sind alle Jobs
+# aus (ihre if-Bedingungen verlangen einen erfolgreichen CI-Push-Lauf auf main).
+
 name: Container (dev)
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  workflow_dispatch: {}
 
 permissions:
   contents: read

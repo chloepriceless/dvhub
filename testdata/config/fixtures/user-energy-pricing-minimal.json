@@ -1,0 +1,11 @@
+{
+  "userEnergyPricing": {
+    "dvCostMonthlyEur": 4.567,
+    "provider": {
+      "name": "x",
+      "lichtblick": {
+        "contractId": 1.5
+      }
+    }
+  }
+}

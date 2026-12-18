@@ -1,0 +1,10 @@
+{
+  "optimizer": {
+    "evTargetMode": "kwh",
+    "evTargetValue": 25,
+    "evCapacityWh": 0,
+    "evWeeklyPlan": {
+      "day": 1
+    }
+  }
+}

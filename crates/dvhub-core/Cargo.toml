@@ -1,0 +1,42 @@
+[package]
+name = "dvhub-core"
+description = "Gerüst für DVhub 1.1 (P00): Laufzeit-Kontext, Dienste/Supervisor, Zustandsscheiben, Befehlsbus, HTTP-Routen-Vertrag und die fachlichen Ports zwischen den Paketen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-record.workspace = true
+dvhub-config.workspace = true
+dvhub-gate.workspace = true
+dvhub-sql.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+getrandom.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum.workspace = true
+http.workspace = true
+bytes.workspace = true
+http-body.workspace = true
+tower.workspace = true
+reqwest.workspace = true
+deadpool-postgres.workspace = true
+tokio-postgres.workspace = true
+# Schwärzen von Texten (config_redaction, WUNSCH-P17-6)
+regex-lite.workspace = true
+# readJsonBody mit Grenze (WUNSCH-P12-6)
+http-body-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

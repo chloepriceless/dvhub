@@ -1,0 +1,1 @@
+Quelle: chloepriceless/dvhub origin/main 84694ccea045cdf180c0d5c5947a74c4aa640a43 dvhub/hersteller/*.json (21 Profile, unverändert kopiert 2026-12-08 von P05; .shipped-hashes.json seit P05 Runde 6 mit übernommen – sha256 jedes Profils steht darin). Vorher: feat/vcl-tor 8c0f34ea (2026-11-20).
