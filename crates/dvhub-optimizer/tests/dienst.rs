@@ -237,6 +237,51 @@ fn reserve_fenster_als_ohm_zeitfenster() {
     assert_eq!(body["reserve_soc_time_windows"]["windows"].as_array().unwrap().len(), 3);
 }
 
+/// Eigener Prozentwert, Monat und Datum je Fenster gehen an OHM (`value`, `month`, `date`); der Wert wird wie der globale
+/// gerundet und in [min_soc, max_soc] des Akkus gehalten. Was der Kern ablehnen würde, fällt als Fenster weg.
+#[test]
+fn reserve_fenster_mit_wert_monat_datum() {
+    let cfg = json!({"optimizer": {"eosReserveSocPct": 30, "eosReserveWindows": [
+        {"start": "00:00", "end": "00:00", "month": 1, "value": 40},
+        {"start": "06:00", "end": "22:00", "month": 3, "value": 10.4, "dayOfWeek": 6},
+        {"start": "00:00", "end": "00:00", "date": "2027-02-25", "value": 2},
+        {"start": "00:00", "end": "00:00", "month": 12, "value": 99},
+        {"start": "17:00", "end": "22:00"},
+        {"start": "00:00", "end": "00:00", "month": 13},
+        {"start": "00:00", "end": "00:00", "date": "2027-02-30"},
+        {"start": "00:00", "end": "00:00", "value": "viel"},
+    ]}});
+    let r = ohm_reserve_fields(Some(&cfg), &battery()).unwrap();
+    assert_eq!(
+        r["reserve_soc_time_windows"],
+        json!({"windows": [
+            {"start_time": "00:00", "end_time": "00:00", "month": 1, "value": 40},
+            {"start_time": "06:00", "end_time": "22:00", "day_of_week": 6, "month": 3, "value": 10},
+            {"start_time": "00:00", "end_time": "00:00", "date": "2027-02-25", "value": 5},
+            {"start_time": "00:00", "end_time": "00:00", "month": 12, "value": 95},
+            {"start_time": "17:00", "end_time": "22:00"},
+        ]})
+    );
+    // Der Kern nimmt die Fenster an.
+    dvhub_optimizer::ohm_engine::resolve::ReserveIn::windows(Some(&r["reserve_soc_time_windows"])).unwrap();
+}
+
+/// Ändert sich nur ein Fenster (Wert, Monat, Datum), ändert sich auch der Revisionsschlüssel des Solls: ein Plan gegen das
+/// alte Ziel wird nicht mehr als aktuell bestätigt. Die Fenster selbst werden weiter nicht zurückgelesen.
+#[test]
+fn reserve_fenster_zaehlen_im_revisionsschluessel() {
+    let with = |windows: Value| {
+        let cfg = json!({"optimizer": {"eosReserveSocPct": 30, "eosReserveWindows": windows}});
+        let t = tasks_with(ohm_reserve_fields(Some(&cfg), &battery()));
+        dvhub_optimizer::eos_ohmrakel::ohm_revision_key(t["tasks"].as_array().unwrap())
+    };
+    let a = with(json!([{"start": "00:00", "end": "00:00", "month": 1, "value": 40}]));
+    assert_eq!(a, with(json!([{"start": "00:00", "end": "00:00", "month": 1, "value": 40}])));
+    assert_ne!(a, with(json!([{"start": "00:00", "end": "00:00", "month": 1, "value": 30}])), "Wert");
+    assert_ne!(a, with(json!([{"start": "00:00", "end": "00:00", "month": 2, "value": 40}])), "Monat");
+    assert_ne!(a, with(json!([{"start": "00:00", "end": "00:00", "date": "2027-01-05", "month": 1, "value": 40}])), "Datum");
+}
+
 // ── Routen (Teil 1) ─────────────────────────────────────────────────────────
 
 async fn call(c: &Ctx, m: http::Method, path: &str) -> (http::StatusCode, Value) {

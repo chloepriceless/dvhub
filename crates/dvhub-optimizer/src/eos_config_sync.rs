@@ -448,6 +448,21 @@ pub fn export_for_pv_room(cfg: &Value, grid_share_locked: bool) -> bool {
     !off && on("allowGridDischarge") && !on("allowGridCharge") && !grid_share_locked
 }
 
+/// Vorgabe für [`grid_charge_equalize_ct_kwh`]: aus, bis das Glätten am Gerät erprobt ist (Opt-in, Koordinator 18.12.2026;
+/// Vorschlag zum Einschalten 0,5 ct/kWh).
+pub const DEFAULT_CHARGE_EQUALIZE_CT_KWH: f64 = 0.0;
+
+/// Schwelle, bis zu der OHMRAKEL das Netzladen nach der Suche gleichmäßig verteilt [ct/kWh]
+/// (`optimizer.eosChargeEqualizeCtKwh`, fehlt = [`DEFAULT_CHARGE_EQUALIZE_CT_KWH`], 0 = aus). `None`, wenn aus oder
+/// DVhub nicht aus dem Netz laden darf: Dann geht das Feld nicht mit, und die Geräte bleiben wie bisher.
+pub fn grid_charge_equalize_ct_kwh(cfg: &Value) -> Option<f64> {
+    let ct = match at(cfg, &["optimizer", "eosChargeEqualizeCtKwh"]) {
+        None | Some(Value::Null) => DEFAULT_CHARGE_EQUALIZE_CT_KWH,
+        Some(v) => v.as_f64().filter(|ct| ct.is_finite() && *ct >= 0.0)?,
+    };
+    (ct > 0.0 && is_grid_charge_licensed(cfg)).then_some(ct)
+}
+
 /// Die Aufgaben eines Abgleichs (Node `sync()`, Zweig `isOhm`), in Node-Reihenfolge. `held` = Hysterese der
 /// Victron-Grenze.
 pub fn build_ohm_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>) -> Vec<Value> {
@@ -462,6 +477,14 @@ pub fn build_ohm_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>)
         if export_for_pv_room(cfg, inp.grid_share_locked) {
             extra.insert("grid_export_for_pv_room".into(), json!(true));
         }
+    }
+    if let Some(ct) = grid_charge_equalize_ct_kwh(cfg) {
+        let extra = reserve.get_or_insert_default();
+        extra.insert("grid_charge_equalize_ct_kwh".into(), jnum(ct));
+        // Ende der echten Preise: dahinter führt DVhub nichts aus (`eos_adapter::estimated_price_cutoff_ms`), also auch
+        // nicht glätten. Unbekannt = 0 (dann glättet der Dienst nichts).
+        let end_ms = crate::jsv::date_parse(at(inp.state, &["optimizer", "eosRealPriceEnd"]));
+        extra.insert("grid_charge_equalize_until_s".into(), jnum(end_ms.map_or(0.0, |ms| (ms / 1000) as f64)));
     }
     let devices = build_ohm_device_tasks(&OhmDeviceInput {
         batteries: &batteries,
@@ -526,6 +549,8 @@ pub struct OhmConfigSync {
     ev_registered: Mutex<Option<bool>>,
     /// Node `state.optimizer.eosEv` / `state.optimizer.evTargets` (der Dienst spiegelt sie, [`Self::ev_state`]).
     eos_ev: Mutex<Option<Value>>,
+    /// Ende der echten Preise für das Glätten des Netzladens ([`Self::set_real_price_end`]).
+    real_price_end: Mutex<Option<Value>>,
     ev_targets: Mutex<Option<Value>>,
     /// Anmeldung und Ziele der weiteren Autos: `{<Kennung>: {decision, targets}}` (`state.optimizer.eosEvCars`).
     ev_cars: Mutex<Map<String, Value>>,
@@ -549,6 +574,7 @@ impl OhmConfigSync {
             rev: std::sync::atomic::AtomicU64::new(0),
             ev_registered: Mutex::default(),
             eos_ev: Mutex::default(),
+            real_price_end: Mutex::default(),
             ev_targets: Mutex::default(),
             ev_cars: Mutex::default(),
             appliance_map: Mutex::default(),
@@ -792,7 +818,7 @@ impl OhmConfigSync {
     fn set_ohm_tasks(&self, tasks: &[Value]) {
         let expectation = Value::Array(build_ohm_expectation(tasks));
         let profiles = crate::eos_ohmrakel::ohm_profile_tasks(tasks);
-        let key = json!([expectation, profiles]).to_string();
+        let key = crate::eos_ohmrakel::ohm_revision_key(tasks);
         let mut k = self.key.lock().unwrap_or_else(PoisonError::into_inner);
         if k.as_deref() != Some(key.as_str()) {
             self.rev.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -828,7 +854,13 @@ impl OhmConfigSync {
 
     /// Node-Zustand für die Victron-Grenze.
     fn node_state(&self) -> Value {
-        json!({"victron": (*self.ctx.state.get(Slice::Victron)).clone()})
+        let real_end = self.real_price_end.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or(Value::Null);
+        json!({"victron": (*self.ctx.state.get(Slice::Victron)).clone(), "optimizer": {"eosRealPriceEnd": real_end}})
+    }
+
+    /// Ende der echten Preise (`state.optimizer.eosRealPriceEnd`, setzt der Dienst vor jedem Abgleich).
+    pub fn set_real_price_end(&self, end: Option<Value>) {
+        *self.real_price_end.lock().unwrap_or_else(PoisonError::into_inner) = end;
     }
 
     /// Ein Abgleich (Node `sync()`) gegen OHMRAKEL42.

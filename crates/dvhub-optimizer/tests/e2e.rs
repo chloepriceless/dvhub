@@ -238,6 +238,56 @@ async fn reserve_im_fenster_gehalten() {
     assert_eq!(checked, 20);
 }
 
+/// Reserve je Jahreszeit: ein Monatsfenster mit eigenem Prozentwert wirkt im Plan, ein Fenster für einen anderen Monat
+/// nicht. Das erste passende Fenster hat Vorrang; der globale Wert (30 %) gilt nur in Fenstern ohne eigenen Wert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reserve_monatsfenster_mit_eigenem_wert() {
+    let seasonal = |windows: Value| {
+        let mut cfg = prod_like(true, Some(30.0));
+        cfg["optimizer"]["eosReserveWindows"] = windows;
+        cfg
+    };
+    let lowest_17_22 = |sol: &Value| {
+        rows(sol)
+            .iter()
+            .filter_map(|row| {
+                let t = dvhub_optimizer::jsdate::date_parse(row["date_time"].as_str().unwrap()).unwrap();
+                let local_h = ((t - DAY0) as f64 / 3_600_000.0).rem_euclid(24.0);
+                ((t - DAY0) < 86_400_000 && (17.0..22.0).contains(&local_h)).then(|| row["battery1_soc_factor"].as_f64().unwrap())
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // November 70 % (gilt am 09.12. nicht), Dezember 55 %, danach ein Fenster ohne eigenen Wert (gilt nur, wo die
+    // Monatsfenster nicht greifen).
+    let (_, _, sol, svc, _) = run(
+        seasonal(json!([
+            {"start": "17:00", "end": "22:00", "month": 11, "value": 70},
+            {"start": "17:00", "end": "22:00", "month": 12, "value": 55},
+            {"start": "17:00", "end": "22:00"},
+        ])),
+        10.0,
+    )
+    .await;
+    let e = svc.engine.lock().unwrap().clone().unwrap();
+    let w = &e.effective_config()["devices"]["batteries"]["battery1"]["reserve_soc_time_windows"]["windows"];
+    assert_eq!(w[1], json!({"start_time": "17:00", "end_time": "22:00", "month": 12, "value": 55}), "{w}");
+    let low = lowest_17_22(&sol);
+    assert!(low >= 0.55 - 1e-6, "Dezember-Fenster hält 55 %: {low}");
+    assert!(low < 0.70 - 1e-6, "November-Fenster gilt im Dezember nicht: {low}");
+
+    // Nur der November hat einen Wert: im Dezember greift das Fenster ohne Wert mit dem globalen Wert 30 %.
+    let (_, _, sol, _, _) = run(
+        seasonal(json!([
+            {"start": "17:00", "end": "22:00", "month": 11, "value": 70},
+            {"start": "17:00", "end": "22:00"},
+        ])),
+        10.0,
+    )
+    .await;
+    let low = lowest_17_22(&sol);
+    assert!((0.30 - 1e-6..0.55 - 1e-6).contains(&low), "globaler Wert im Dezember: {low}");
+}
+
 /// A-P09-43: An der Reserve wird der geplante Netzbezug zur Regel; ohne Reserve gibt es weder Spalte noch Regel.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reserve_haelt_den_geplanten_bezug() {

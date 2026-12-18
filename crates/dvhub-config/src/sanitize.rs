@@ -153,6 +153,14 @@ pub fn sanitize_raw_config(input: &Value, now_ms: i64) -> Result<Sanitized, Node
         let v = sanitize_mispel_changes(m.get("changes"), &mut warnings);
         m.insert("changes".into(), v);
     }
+    if let Some(opt) = obj_mut(&mut raw, "optimizer")
+        && opt.contains_key("eosReserveWindows")
+    {
+        match sanitize_reserve_windows(opt.get("eosReserveWindows"), &mut warnings) {
+            Some(v) => opt.insert("eosReserveWindows".into(), v),
+            None => opt.shift_remove("eosReserveWindows"),
+        };
+    }
     if let Some(m) = jspath::get_obj_mut(&mut raw, "optimizer.mispel")
         && m.contains_key("startDate")
     {
@@ -653,6 +661,128 @@ fn is_date_parse_ok(s: &str) -> bool {
     }
     let (_, m, d) = ymd(s);
     (1..=12).contains(&m) && (1..=31).contains(&d)
+}
+
+/// Höchstzahl der Reserve-Fenster (Rust-eigen): reicht für zwölf Monate mal Tag/Abend und einzelne Tage.
+const MAX_RESERVE_WINDOWS: usize = 64;
+
+/// `HH:MM` wie `eos_ohmrakel::hhmm` (Leerraum außen erlaubt, Stunde 0–23, Minute 0–59).
+fn reserve_hhmm(v: Option<&Value>) -> bool {
+    let Some((h, m)) = v.and_then(Value::as_str).and_then(|s| s.trim().split_once(':')) else { return false };
+    matches!((h.parse::<i64>(), m.parse::<i64>()), (Ok(h), Ok(m)) if (0..24).contains(&h) && (0..60).contains(&m))
+}
+
+/// Ganze Zahl in `lo..=hi` aus Zahl oder Zahltext (`"3"`); `Err` = ungültig, `Ok(None)` = fehlt/leer.
+fn reserve_int(v: Option<&Value>, lo: i64, hi: i64) -> Result<Option<i64>, ()> {
+    let x = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(s)) if s.trim().is_empty() => return Ok(None),
+        Some(Value::String(s)) => s.trim().parse::<f64>().map_err(|_| ())?,
+        Some(Value::Number(n)) => n.as_f64().ok_or(())?,
+        Some(_) => return Err(()),
+    };
+    if x.fract() != 0.0 || !(lo as f64..=hi as f64).contains(&x) {
+        return Err(());
+    }
+    Ok(Some(x as i64))
+}
+
+/// Ein Reserve-Fenster prüfen (`{start, end, dayOfWeek?, month?, date?, value?}`, OHMRAKEL `ValueTimeWindow`): Zahltext
+/// wird Zahl, leere Zusatzfelder fallen weg, andere Schlüssel bleiben.
+fn sanitize_reserve_window(v: &Value) -> Result<Value, &'static str> {
+    let Value::Object(src) = v else { return Err("must be an object") };
+    if !reserve_hhmm(src.get("start")) || !reserve_hhmm(src.get("end")) {
+        return Err("start and end must use HH:MM");
+    }
+    let mut out = src.clone();
+    const BAD_DAY: &str = "dayOfWeek must be 0 (Monday) to 6 (Sunday)";
+    match src.get("dayOfWeek") {
+        // OHM nimmt ohne `locale` nur englische Namen (`resolve.rs` `ReserveIn::windows`).
+        Some(Value::String(s))
+            if ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].contains(&s.to_lowercase().as_str()) => {}
+        d @ (None | Some(Value::Null | Value::Number(_) | Value::String(_))) => match reserve_int(d, 0, 6).map_err(|_| BAD_DAY)? {
+            Some(day) => {
+                out.insert("dayOfWeek".into(), Value::from(day));
+            }
+            None => {
+                out.shift_remove("dayOfWeek");
+            }
+        },
+        Some(_) => return Err(BAD_DAY),
+    }
+    match reserve_int(src.get("month"), 1, 12).map_err(|_| "month must be 1 to 12")? {
+        Some(m) => out.insert("month".into(), Value::from(m)),
+        None => out.shift_remove("month"),
+    };
+    match src.get("date") {
+        None | Some(Value::Null) => {
+            out.shift_remove("date");
+        }
+        Some(Value::String(s)) if s.trim().is_empty() => {
+            out.shift_remove("date");
+        }
+        Some(Value::String(s)) if is_calendar_date(s.trim()) => {
+            out.insert("date".into(), Value::String(s.trim().to_string()));
+        }
+        Some(_) => return Err("date must be a calendar day YYYY-MM-DD"),
+    }
+    // Der Kern verlangt, dass Datum, Monat und Wochentag am selben Starttag passen; sonst gälte das Fenster nie.
+    if let Some(Value::String(d)) = out.get("date") {
+        let (y, m, day) = ymd(d);
+        if out.get("month").and_then(Value::as_u64).is_some_and(|x| x != u64::from(m)) {
+            return Err("month does not match date, window would never apply");
+        }
+        // 0 = Montag; 1970-01-01 war ein Donnerstag (3).
+        let weekday = (dvhub_types::tz::days_from_civil(y, m, day) + 3).rem_euclid(7);
+        let names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+        let want = match out.get("dayOfWeek") {
+            Some(Value::Number(n)) => n.as_i64(),
+            Some(Value::String(s)) => names.iter().position(|x| *x == s.to_lowercase()).map(|i| i as i64),
+            _ => None,
+        };
+        if want.is_some_and(|w| w != weekday) {
+            return Err("dayOfWeek does not match date, window would never apply");
+        }
+    }
+    let value = match src.get("value") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() => None,
+        Some(Value::String(s)) => Some(s.trim().parse::<f64>().map_err(|_| "value must be 0 to 100 %")?),
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(_) => return Err("value must be 0 to 100 %"),
+    };
+    match value {
+        Some(p) if !(finite(p) && (0.0..=100.0).contains(&p)) => return Err("value must be 0 to 100 %"),
+        Some(p) => out.insert("value".into(), num(p)),
+        None => out.shift_remove("value"),
+    };
+    Ok(Value::Object(out))
+}
+
+/// `optimizer.eosReserveWindows` (Rust-eigen, A-P09-2): Liste gültiger Fenster in ihrer Reihenfolge (sie ist der
+/// Vorrang), höchstens [`MAX_RESERVE_WINDOWS`]; ungültige mit Warnung verworfen. `None` = Feld entfernen.
+fn sanitize_reserve_windows(value: Option<&Value>, warnings: &mut Vec<String>) -> Option<Value> {
+    const PREFIX: &str = "optimizer.eosReserveWindows";
+    let items = match value {
+        None | Some(Value::Null) => return None,
+        Some(Value::Array(items)) => items,
+        Some(_) => {
+            warnings.push(format!("{PREFIX}: must be a list, field was removed"));
+            return None;
+        }
+    };
+    let mut out = Vec::new();
+    for (index, entry) in items.iter().enumerate() {
+        if out.len() == MAX_RESERVE_WINDOWS {
+            warnings.push(format!("{PREFIX}: at most {MAX_RESERVE_WINDOWS} windows, the rest was ignored"));
+            break;
+        }
+        match sanitize_reserve_window(entry) {
+            Ok(w) => out.push(w),
+            Err(why) => warnings.push(format!("{PREFIX}.{index}: {why}, window ignored")),
+        }
+    }
+    Some(Value::Array(out))
 }
 
 /// `sanitizeBatteryStages(value, warnings)` (battery-stages.js).
@@ -1452,10 +1582,97 @@ mod tests {
             let r = s(serde_json::json!({"optimizer": {"eosReserveValueCtKwh": price}}));
             assert_eq!(r.raw["optimizer"].get("eosReserveValueCtKwh").is_some(), kept, "{price}");
         }
+        for (ct, kept) in [("0", true), ("0.5", true), ("5", true), ("5.5", false), ("-0.1", false), ("", false)] {
+            let r = s(serde_json::json!({"optimizer": {"eosChargeEqualizeCtKwh": ct}}));
+            assert_eq!(r.raw["optimizer"].get("eosChargeEqualizeCtKwh").is_some(), kept, "{ct}");
+        }
         for (mode, kept) in [("soft", true), ("window", true), ("fest", false)] {
             let r = s(serde_json::json!({"optimizer": {"eosReserveMode": mode}}));
             assert_eq!(r.raw["optimizer"].get("eosReserveMode").is_some(), kept, "{mode}");
         }
+    }
+
+    /// Ein Fenster, dessen Datum nicht zu Monat oder Wochentag passt, gälte nie: mit Warnung verworfen.
+    #[test]
+    fn ohm_reserve_fenster_widerspruechliches_datum() {
+        let r = sanitize_raw_config(
+            &serde_json::json!({"optimizer": {"eosReserveWindows": [
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "month": 2, "dayOfWeek": 3},
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "month": 3},
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "dayOfWeek": 4},
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "dayOfWeek": "thursday"},
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "dayOfWeek": "friday"},
+            ]}}),
+            0,
+        )
+        .expect("ok");
+        let kept: Vec<Value> = r.raw["optimizer"]["eosReserveWindows"].as_array().expect("Liste").clone();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        for i in [1, 2, 4] {
+            let p = format!("optimizer.eosReserveWindows.{i}:");
+            assert!(r.warnings.iter().any(|w| w.starts_with(&p)), "{p} {:?}", r.warnings);
+        }
+    }
+
+    /// Reserve-Fenster mit eigenem Prozentwert, Monat und Datum (OHMRAKEL `ValueTimeWindow`): gültige Fenster bleiben
+    /// (Zahltext wird Zahl, leere Felder fallen weg), ungültige fallen mit Warnung weg, die Reihenfolge bleibt.
+    #[test]
+    fn ohm_reserve_fenster_wert_monat_datum() {
+        let s = |v: Value| sanitize_raw_config(&v, 0).expect("ok");
+        let r = s(serde_json::json!({"optimizer": {"eosReserveWindows": [
+            {"start": "00:00", "end": "00:00", "month": 1, "value": 40},
+            {"start": "06:00", "end": "22:00", "month": "3", "value": "10", "dayOfWeek": 6},
+            {"start": "00:00", "end": "00:00", "date": "2027-02-25", "value": 20.5},
+            {"start": "17:00", "end": "22:00", "value": "", "month": "", "date": ""},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": "sunday"},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": "6"},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": ""},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": null},
+            {"start": "00:00", "end": "00:00", "month": 13},
+            {"start": "00:00", "end": "00:00", "month": 2.5},
+            {"start": "00:00", "end": "00:00", "value": 101},
+            {"start": "00:00", "end": "00:00", "value": -1},
+            {"start": "00:00", "end": "00:00", "value": "viel"},
+            {"start": "00:00", "end": "00:00", "date": "2027-02-30"},
+            {"start": "00:00", "end": "00:00", "date": "25.02.2027"},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": 7},
+            {"start": "00:00", "end": "00:00", "dayOfWeek": "Montag"},
+            {"start": "25:00", "end": "00:00"},
+            {"start": "06:00"},
+            "06:00-22:00",
+        ]}}));
+        assert_eq!(
+            r.raw["optimizer"]["eosReserveWindows"],
+            serde_json::json!([
+                {"start": "00:00", "end": "00:00", "month": 1, "value": 40},
+                {"start": "06:00", "end": "22:00", "month": 3, "value": 10, "dayOfWeek": 6},
+                {"start": "00:00", "end": "00:00", "date": "2027-02-25", "value": 20.5},
+                {"start": "17:00", "end": "22:00"},
+                {"start": "00:00", "end": "00:00", "dayOfWeek": "sunday"},
+                {"start": "00:00", "end": "00:00", "dayOfWeek": 6},
+                {"start": "00:00", "end": "00:00"},
+                {"start": "00:00", "end": "00:00"},
+            ])
+        );
+        for i in 8..=19 {
+            let p = format!("optimizer.eosReserveWindows.{i}:");
+            assert!(r.warnings.iter().any(|w| w.starts_with(&p) && w.ends_with("window ignored")), "{p} {:?}", r.warnings);
+        }
+        // Noch einmal: nichts ändert sich, keine Warnung.
+        let again = s(r.raw.clone());
+        assert_eq!(again.raw["optimizer"]["eosReserveWindows"], r.raw["optimizer"]["eosReserveWindows"]);
+        assert!(!again.warnings.iter().any(|w| w.starts_with("optimizer.eosReserveWindows")), "{:?}", again.warnings);
+        // Keine Liste → Feld weg mit Warnung; null → still weg.
+        let r = s(serde_json::json!({"optimizer": {"eosReserveWindows": {"start": "06:00"}}}));
+        assert!(r.raw["optimizer"].get("eosReserveWindows").is_none());
+        assert!(r.warnings.iter().any(|w| w.starts_with("optimizer.eosReserveWindows:")));
+        let r = s(serde_json::json!({"optimizer": {"eosReserveWindows": null}}));
+        assert!(r.raw["optimizer"].get("eosReserveWindows").is_none());
+        // Höchstens 64 Fenster.
+        let many: Vec<Value> = (0..70).map(|_| serde_json::json!({"start": "06:00", "end": "22:00"})).collect();
+        let r = s(serde_json::json!({"optimizer": {"eosReserveWindows": many}}));
+        assert_eq!(r.raw["optimizer"]["eosReserveWindows"].as_array().map(Vec::len), Some(64));
+        assert!(r.warnings.iter().any(|w| w.contains("at most 64")));
     }
 
     #[test]

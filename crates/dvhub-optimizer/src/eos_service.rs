@@ -660,6 +660,7 @@ impl EosService {
     /// Zweig `!isOhm`).
     pub fn config_sync(&self) -> Value {
         let genetic = self.follow_choice();
+        self.sync.set_real_price_end(self.optimizer_state().get("eosRealPriceEnd").cloned());
         let mut r = if genetic { self.sync.run_genetic(&self.genetic) } else { self.sync.run() };
         // S13-Planer P2: Einschränkungen von OHMRAKEL42 für die Statusanzeige veröffentlichen (Node `publishOhm`).
         if let Some(l) = r.as_object_mut().and_then(|o| o.remove("limitations")) {

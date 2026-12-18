@@ -361,17 +361,25 @@ const RESERVE_WINDOWS_KEY: &str = "reserve_soc_time_windows";
 /// Reserve-Felder für den Akku aus der DVhub-Konfig (neu gegenüber Node, A-P09-2):
 /// * `optimizer.eosReserveSocPct` (Zahl 0–100; fehlt/null/keine Zahl = keine Reserve) → `reserve_soc_percentage`
 ///   (ganze Zahl, in `[min_soc, max_soc]` des Akkus gehalten, sonst lehnt OHM die ganze Konfig ab).
-/// * `optimizer.eosReserveWindows` (Liste `{start: "HH:MM", end: "HH:MM", dayOfWeek?}`; leer/fehlt = OHM-Standard
-///   06:00–22:00 täglich) → `reserve_soc_time_windows: {windows: [{start_time, end_time, day_of_week?}]}`.
-///   `end` ≤ `start` heißt über Mitternacht; ungültige Fenster fallen weg. `dayOfWeek` geht unverändert durch: OHM zählt
-///   **0 = Montag … 6 = Sonntag** (nicht JS `getDay`) oder nimmt einen Wochentagsnamen; er gilt für den Starttag.
+/// * `optimizer.eosReserveWindows` (Liste `{start: "HH:MM", end: "HH:MM", dayOfWeek?, month?, date?, value?}`;
+///   leer/fehlt = OHM-Standard 06:00–22:00 täglich) → `reserve_soc_time_windows: {windows: [{start_time, end_time,
+///   day_of_week?, month?, date?, value?}]}`. `end` ≤ `start` heißt über Mitternacht (`00:00`–`00:00` = ganzer Tag);
+///   ungültige Fenster fallen weg. `dayOfWeek` geht unverändert durch: OHM zählt **0 = Montag … 6 = Sonntag** (nicht JS
+///   `getDay`) oder nimmt einen englischen Wochentagsnamen. `month` (1–12, je Fenster genau einer) und `date`
+///   (`YYYY-MM-DD`) gelten wie der Wochentag für den Starttag. `value` ist der eigene Prozentwert des Fensters (gerundet
+///   und in `[min_soc, max_soc]` gehalten wie der globale); ohne ihn gilt im Fenster `eosReserveSocPct`.
+///   Vorrang (Kern `slot_percents`/`soft_windows`): je Zeitpunkt gilt nur das **erste** passende Fenster der Liste, auch
+///   wenn ein späteres einen höheren Wert hätte; außerhalb aller Fenster gibt es keine Reserve.
 /// * `optimizer.eosReserveMode`: `window` = feste Reserve, wie bisher ohne weiteres Feld; sonst weich (Vorgabe) →
 ///   `reserve_mode: "planning_floor"` (A-P09-46).
 pub fn ohm_reserve_fields(cfg: Option<&Value>, battery: &Value) -> Option<Map<String, Value>> {
     let pct = fin(at(cfg, &["optimizer", "eosReserveSocPct"]))?;
     let lo = fin(battery.get("min_soc_percentage")).unwrap_or(0.0);
     let hi = fin(battery.get("max_soc_percentage")).unwrap_or(100.0);
-    let pct = round(pct.clamp(0.0, 100.0)).max(lo.ceil()).min(hi.floor());
+    // Ganze Prozent in [min_soc, max_soc] des Akkus: OHM lehnt sonst die ganze Konfig ab. Gilt für den globalen Wert und
+    // für den eigenen Wert jedes Fensters.
+    let bounded = |p: f64| round(p.clamp(0.0, 100.0)).max(lo.ceil()).min(hi.floor());
+    let pct = bounded(pct);
     let mut out = Map::new();
     out.insert("reserve_soc_percentage".into(), num(pct));
     if at(cfg, &["optimizer", "eosReserveMode"]).and_then(Value::as_str) != Some("window") {
@@ -391,6 +399,20 @@ pub fn ohm_reserve_fields(cfg: Option<&Value>, battery: &Value) -> Option<Map<St
                     if let Some(d @ (Value::Number(_) | Value::String(_))) = w.get("dayOfWeek") {
                         o.insert("day_of_week".into(), d.clone());
                     }
+                    // Monat (1–12) und Datum (YYYY-MM-DD) gelten wie der Wochentag für den Starttag des Fensters.
+                    if let Some(m @ (Value::Number(_) | Value::String(_))) = w.get("month") {
+                        o.insert("month".into(), m.clone());
+                    }
+                    if let Some(d @ Value::String(_)) = w.get("date") {
+                        o.insert("date".into(), d.clone());
+                    }
+                    // Eigener Prozentwert des Fensters; ohne ihn gilt im Fenster der globale Wert.
+                    match w.get("value") {
+                        None | Some(Value::Null) => {}
+                        Some(v) => {
+                            o.insert("value".into(), num(bounded(fin(Some(v))?)));
+                        }
+                    }
                     // Was der Kern ablehnen würde (z. B. `dayOfWeek: 7`), fällt als Fenster weg, statt später
                     // jeden Lauf scheitern zu lassen.
                     let o = Value::Object(o);
@@ -404,6 +426,17 @@ pub fn ohm_reserve_fields(cfg: Option<&Value>, battery: &Value) -> Option<Map<St
         out.insert("reserve_soc_time_windows".into(), json!({"windows": windows}));
     }
     Some(out)
+}
+
+/// Schlüssel des Solls für die Revision (`OhmConfigSync::set_ohm_tasks`): Erwartung, Profile und die Reserve-Fenster der
+/// Akkus in ihrer Reihenfolge. Die Fenster werden nicht zurückgelesen ([`build_ohm_expectation`]), eine Änderung an ihnen
+/// (Wert, Monat, Datum, Zeiten) muss aber einen Plan gegen das alte Ziel ungültig machen.
+pub fn ohm_revision_key(tasks: &[Value]) -> String {
+    let windows: Vec<Value> = body_of(tasks, "devices/batteries")
+        .and_then(Value::as_object)
+        .map(|m| m.iter().map(|(id, dev)| json!([id, dev.get(RESERVE_WINDOWS_KEY)])).collect())
+        .unwrap_or_default();
+    json!([Value::Array(build_ohm_expectation(tasks)), ohm_profile_tasks(tasks), windows]).to_string()
 }
 
 // ── Rücklesen ────────────────────────────────────────────────────────────────

@@ -278,21 +278,11 @@ pub fn build(
     build_stretched(task, problem, objective, found, result, warm_started, now_ms, held, None, None)
 }
 
-/// Slots, in denen der Akku laut Plan an der Reserve steht (A-P09-43): am Slotende ist die nötige Reserve erreicht oder
-/// unterschritten. Davor zählen auch Slots, in denen der Akku schon auf diesem Stand ruht (nachts vor dem Fenster).
+/// Slots, in denen der Akku laut Plan an der Reserve steht (A-P09-43), siehe
+/// [`eos_ohmrakel::search::discharge_allowed::fixed_reserve_holds`] (dieselbe Regel prüft das Glätten).
 fn at_reserve(capacity: f64, objective: &Objective, result: &SimulationResult, slots: usize) -> Vec<f64> {
-    const EPS_PCT: f64 = 0.05;
-    let end = |s: usize| if s + 1 < slots { result.soc_pct[(0, s + 1)] } else { result.final_soc_wh[0] / capacity * 100.0 };
-    let mut out = vec![0.0; slots];
-    for s in (0..slots).rev() {
-        let required = objective.reserve_pct[(0, s + 1)];
-        let reached = required > 0.0 && end(s) <= required + EPS_PCT;
-        let resting = s + 1 < slots && out[s + 1] > 0.0 && (end(s) - end(s + 1)).abs() <= EPS_PCT;
-        if reached || resting {
-            out[s] = 1.0;
-        }
-    }
-    out
+    let marks = eos_ohmrakel::search::discharge_allowed::fixed_reserve_holds(capacity, objective, result, 0);
+    (0..slots).map(|s| f64::from(u8::from(marks.get(s).copied().unwrap_or(false)))).collect()
 }
 
 /// [`build`] mit den Zusatzfeldern des gestreckten Ladens (A-P09-39) und der Reserve (A-P09-43, A-P09-46);

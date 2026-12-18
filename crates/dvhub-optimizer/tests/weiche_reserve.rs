@@ -506,6 +506,25 @@ async fn weich_haelt_den_geplanten_bezug() {
     assert!(!out.slots.iter().any(|s| s["ts"].as_i64() == Some(start) && s["reserveHold"] == json!(true)), "{:?}", out.slots[0]);
 }
 
+/// Weiche Reserve je Jahreszeit: Ein Dezember-Fenster mit eigenem Wert 50 % (globaler Wert 20 %, November-Fenster 80 %
+/// davor) plant über den Tageslauf genau wie die Reserve 50 % ohne Monat, auch nach dem Trockner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn monatsfenster_mit_eigenem_wert_wie_globaler_wert() {
+    let seasonal = json!({"eosReserveSocPct": 20, "eosReserveWindows": [
+        {"start": "05:00", "end": "00:00", "month": 11, "value": 80},
+        {"start": "05:00", "end": "00:00", "month": 12, "value": 50},
+    ]});
+    for dryer in [None, Some(16.0)] {
+        let want = day(three_levels, 3600, soft("05:00"), 50.0, dryer).await;
+        let got = day(three_levels, 3600, seasonal.clone(), 50.0, dryer).await;
+        assert_eq!(got.soc.len(), want.soc.len());
+        for ((h, a), (_, b)) in got.soc.iter().zip(&want.soc) {
+            assert!((a - b).abs() < 1e-6, "{dryer:?} {h} Uhr: {a} statt {b}");
+        }
+        assert_eq!(got.charge_times(), want.charge_times(), "{dryer:?}");
+    }
+}
+
 /// Ohne Reserve enthält die Lösung nichts davon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn aus_bleibt_ohne_spalten() {

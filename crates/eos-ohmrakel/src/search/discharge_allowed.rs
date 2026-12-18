@@ -1,10 +1,34 @@
 //! Darf ein Akku mit Reserve in einem Slot ungeplanten Verbrauch decken (A-P09-46, `<id>_discharge_allowed`)?
 //! Eigene Fassung der Idee aus Akkudoktor-EOS #1689 (`reserve_discharge_allowed`), nicht in Release 5ac39467.
 use crate::kernel::problem::{Plan, PlanningProblem};
-use crate::kernel::simulate::simulate;
+use crate::kernel::simulate::{SimulationResult, simulate};
 use crate::objective::Objective;
 use crate::search::actions::held_slots;
 use crate::search::settings::SearchSettings;
+
+/// So nah über der festen Reserve gilt der Akku als dort angekommen [%-Punkte].
+pub const RESERVE_REACHED_PCT: f64 = 0.05;
+
+/// Slots, in denen der Akku laut Plan an der festen Reserve steht (A-P09-43): am Slotende ist die nötige Reserve erreicht
+/// oder unterschritten. Davor zählen auch Slots, in denen der Akku schon auf diesem Stand ruht (nachts vor dem Fenster).
+/// DVhub setzt dort die Halteregel (`dvhub-optimizer` `outcome`, `eos_adapter::pull_grid_setpoints`).
+pub fn fixed_reserve_holds(capacity_wh: f64, objective: &Objective, result: &SimulationResult, battery: usize) -> Vec<bool> {
+    let slots = result.soc_pct.cols;
+    let mut out = vec![false; slots];
+    if objective.reserve_pct.cols == 0 {
+        return out;
+    }
+    let end = |s: usize| {
+        if s + 1 < slots { result.soc_pct[(battery, s + 1)] } else { result.final_soc_wh[battery] / capacity_wh * 100.0 }
+    };
+    for s in (0..slots).rev() {
+        let required = objective.reserve_pct[(battery, s + 1)];
+        let reached = required > 0.0 && end(s) <= required + RESERVE_REACHED_PCT;
+        let resting = s + 1 < slots && out[s + 1] && (end(s) - end(s + 1)).abs() <= RESERVE_REACHED_PCT;
+        out[s] = reached || resting;
+    }
+    out
+}
 
 /// Unterschied, der als keiner zählt [EUR].
 const TOLERANCE_EUR: f64 = 1e-6;

@@ -93,6 +93,9 @@ const BATTERY_FIELDS: &[&str] = &[
     "pv_charge_stretch",
     // Zusatz DVhub (A-P09-40): dafür vorher aus dem Akku einspeisen, auch ohne Direktvermarktung.
     "grid_export_for_pv_room",
+    // Zusatz DVhub: Netzladen bei fast gleichen Preisen gleichmäßig verteilen (Schwelle in ct/kWh, 0 = aus).
+    "grid_charge_equalize_ct_kwh",
+    "grid_charge_equalize_until_s",
     "adapter_supports_discharge_limit",
     "adapter_supports_peak_shaving",
     "full_charge_soc_percentage",
@@ -1839,6 +1842,12 @@ pub struct Task {
     pub stretch: bool,
     /// Dazu Platz schaffen: Einspeisen aus dem Akku bei fester Vergütung (`grid_export_for_pv_room` an allen Akkus).
     pub export_for_room: bool,
+    /// Netzladen gleichmäßig verteilen, wo die Preise höchstens so weit auseinander liegen [ct/kWh]; 0 = aus
+    /// (`grid_charge_equalize_ct_kwh`, die kleinste über alle Akkus, fehlt an einem Akku = aus).
+    pub equalize_ct_kwh: f64,
+    /// Ende der echten Preise [s] (`grid_charge_equalize_until_s`, das früheste über alle Akkus): dahinter wird nicht
+    /// geglättet. Fehlt = keine Grenze, ungültig = 0.
+    pub equalize_until_s: Option<f64>,
     pub import_limit_w: Option<f64>,
     /// Geplante Haushaltsgeräte (Reihenfolge wie `appliance_ids`).
     pub appliance_ids: Vec<String>,
@@ -2088,6 +2097,16 @@ pub fn resolve(inp: &Input) -> R<Task> {
         soft_memory,
         stretch: !batteries.is_empty() && batteries.iter().all(|b| flag(b.get("pv_charge_stretch"), false)),
         export_for_room: !batteries.is_empty() && batteries.iter().all(|b| flag(b.get("grid_export_for_pv_room"), false)),
+        equalize_ct_kwh: batteries
+            .iter()
+            .map(|b| num(b.get("grid_charge_equalize_ct_kwh")).filter(|ct| ct.is_finite() && *ct > 0.0).unwrap_or(0.0))
+            .reduce(f64::min)
+            .unwrap_or(0.0),
+        equalize_until_s: batteries
+            .iter()
+            .filter_map(|b| b.get("grid_charge_equalize_until_s"))
+            .map(|v| num(Some(v)).filter(|s| s.is_finite()).unwrap_or(0.0))
+            .reduce(f64::min),
         import_limit_w: import_limit,
         appliance_ids,
         appliances: appliance_inputs,

@@ -53,3 +53,27 @@
 .ma-plan-sum { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 6px; font-size: .85rem; color: var(--text-2, #8b95a8); }
 .ma-plan-item { display: inline-flex; align-items: center; gap: 6px; }
 .ma-plan-canvas { position: relative; height: 160px; }
+
+/* Zeitfenster der Reserve (reserve.js) */
+.ma-rw, .ma-rw-quick { display: flex; flex-direction: column; gap: 6px; }
+.ma-rw[hidden] { display: none; }
+.ma-rw-quick { padding-top: 8px; border-top: 1px solid var(--hairline); }
+/* Die Tabelle scrollt in sich, statt die Karte (und das Raster der Seite) breiter zu machen. */
+.ma-rw, #reserveSettings { min-width: 0; max-width: 100%; }
+.ma-rw-wrap { overflow-x: auto; max-width: 100%; contain: inline-size; }
+.ma-rw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ma-rw-table th { text-align: left; font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--hairline); }
+.ma-rw-table td { padding: 4px 6px; vertical-align: middle; }
+.ma-rw-table tr.is-error > td { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.ma-rw-table .ma-time { min-width: 92px; }
+.ma-rw-table .ma-num { width: 84px; }
+.ma-rw-sel { min-width: 96px; }
+.ma-rw-date { min-width: 130px; }
+.ma-rw-act { white-space: nowrap; width: 1%; }
+.ma-rw-btn { min-width: 28px; padding: 2px 6px; margin-left: 2px; }
+.ma-rw-acts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ma-rw-q { display: flex; flex-direction: column; gap: 4px; }
+.ma-rw-chips { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ma-rw-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.ma-rw-error { color: var(--red); }
+.ma-rw-ok { color: var(--green); }

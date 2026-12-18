@@ -36,6 +36,7 @@ use eos_ohmrakel::kernel::problem::Plan;
 use eos_ohmrakel::kernel::simulate::simulate;
 use eos_ohmrakel::objective::Objective;
 use eos_ohmrakel::search::discharge_allowed::reserve_discharge_allowed;
+use eos_ohmrakel::search::equalize::equalize_limited;
 use eos_ohmrakel::search::stretch::{CAUTIOUS_FACTOR, Room, stretch_pv_charge};
 use eos_ohmrakel::search::warmstart::shift_plan;
 use serde_json::{Map, Value, json};
@@ -837,6 +838,35 @@ impl OhmEngine {
         }
         // Der Warmstart bleibt der Plan der Suche, damit das Strecken keinen späteren Lauf verändert.
         let warm = Warm { plan: found.plan.clone(), start_s: task.grid.start_s, signature };
+        // Netzladen bei fast gleichen Preisen gleichmäßig verteilen (nicht im Warmstart, wie das Strecken). Scheitert der
+        // Zusatzschritt, bleibt der ungeglättete Plan (der Lauf scheitert daran nicht). Nur auf dem Viertelstundenraster: auf
+        // gröberem sind die Preise gemittelt und die Spanne darunter unsichtbar.
+        let quarter_hours = task.grid.slot_duration_h() <= 0.25 + 1e-9;
+        let equalize_ct_kwh = if quarter_hours { task.equalize_ct_kwh } else { 0.0 };
+        // Hinter dem Ende der echten Preise führt DVhub nichts aus: dort nicht glätten.
+        let slots = req.problem.slots();
+        let until = task
+            .equalize_until_s
+            .map_or(slots, |until_s| (0..slots).take_while(|&slot| (task.grid.slot_start_s(slot as i64) as f64) < until_s).count());
+        let equalized = equalize_limited(
+            &req.problem,
+            &objective,
+            &found.plan,
+            Some(&req.search_space),
+            Some(&req.search_settings),
+            equalize_ct_kwh,
+            crate::eos_adapter::DEFAULT_BAND_W,
+            until,
+        )
+        .map(|(out, _)| out)
+        .unwrap_or_else(|error| {
+            tracing::warn!("OHMRAKEL: gleichmäßiges Netzladen übersprungen: {error}");
+            None
+        });
+        if let Some(e) = equalized {
+            found.plan = e.plan;
+            found.objective = e.objective;
+        }
         let mut stretched = None;
         let room = task.export_for_room.then(|| Room { export_levels: req.search_settings.battery_export_levels.clone() });
         if task.stretch

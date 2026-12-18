@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used)]
 
 use dvhub_core::{Ctx, FakeClock, Paths, Service};
-use dvhub_optimizer::eos_config_sync::{OhmConfigSync, SyncInput, build_ohm_sync_tasks, peak_shaving_eos_target};
+use dvhub_optimizer::eos_config_sync::{
+    OhmConfigSync, SyncInput, build_ohm_sync_tasks, grid_charge_equalize_ct_kwh, peak_shaving_eos_target,
+};
 use dvhub_optimizer::eos_ohmrakel::{NODE_OHM_IMPORT_LIMIT_PENALTY, OHM_IMPORT_LIMIT_PENALTY};
 use dvhub_optimizer::ohm_engine::OhmEngine;
 use serde_json::{Value, json};
@@ -54,6 +56,16 @@ fn aufgaben_wie_node() {
             }
         }
         let cfg = &v["cfg"];
+        // Zusatz DVhub (18.12.2026): Mit Netzladen geht die Schwelle für gleichmäßiges Netzladen an den Akku.
+        if let Some(ct) = grid_charge_equalize_ct_kwh(cfg) {
+            for t in want.as_array_mut().unwrap().iter_mut().filter(|t| t["section"] == "devices/batteries") {
+                for body in t["body"].as_object_mut().unwrap().values_mut() {
+                    body["grid_charge_equalize_ct_kwh"] = json!(ct);
+                    let end = dvhub_optimizer::jsv::date_parse(v["state"].pointer("/optimizer/eosRealPriceEnd"));
+                    body["grid_charge_equalize_until_s"] = json!(end.map_or(0, |ms| ms / 1000));
+                }
+            }
+        }
         let target = v["peakTargetW"].as_f64().or_else(|| dvhub_control::peak_shaving::eos_peak_shaving_target_w(Some(cfg)));
         let mut held = None;
         let got = build_ohm_sync_tasks(
@@ -270,4 +282,49 @@ async fn port_abgleich_spiegelt_die_weiteren_autos_sofort() {
     Arc::new(dvhub_optimizer::optimizer::OptimizerHandle(svc)).start(c.clone()).await.unwrap();
     let _ = c.ports.eos_config_sync.get().sync().await;
     assert!(c.state.get(dvhub_core::Slice::Optimizer).get("eosEvCars").is_none(), "ein Auto: kein Schlüssel");
+}
+
+/// Zusatz DVhub (18.12.2026): Mit eingeschalteter Schwelle geht das Ende der echten Preise mit; dahinter glättet OHMRAKEL
+/// nicht (DVhub führt dort nichts aus). Unbekannt = 0.
+#[test]
+fn glaetten_bis_zum_ende_der_echten_preise() {
+    let vs = vectors();
+    let v = vs
+        .iter()
+        .find(|v| {
+            grid_charge_equalize_ct_kwh(&{
+                let mut c = v["cfg"].clone();
+                c["optimizer"]["eosChargeEqualizeCtKwh"] = json!(0.5);
+                c
+            })
+            .is_some()
+        })
+        .expect("ein Vektor mit Netzladen");
+    let mut cfg = v["cfg"].clone();
+    cfg["optimizer"]["eosChargeEqualizeCtKwh"] = json!(0.5);
+    let until = |state: &Value| {
+        let mut held = None;
+        let tasks = build_ohm_sync_tasks(
+            &SyncInput {
+                cfg: &cfg,
+                plan_cfg: &cfg,
+                state,
+                now_ms: v["now"].as_f64().unwrap(),
+                peak_shaving_target_w: None,
+                grid_share_locked: false,
+                inverter_curve: None,
+                vehicles: None,
+                planning_min_soc: None,
+                home_appliances: &[],
+            },
+            &mut held,
+        );
+        let batteries = tasks.iter().find(|t| t["section"] == "devices/batteries").unwrap();
+        batteries["body"].as_object().unwrap().values().next().unwrap()["grid_charge_equalize_until_s"].clone()
+    };
+    let mut state = v["state"].clone();
+    state["optimizer"] = json!({"eosRealPriceEnd": "2026-12-18T23:00:00.000Z"});
+    assert_eq!(until(&state), json!(1_797_634_800));
+    state["optimizer"] = json!({});
+    assert_eq!(until(&state), json!(0));
 }
