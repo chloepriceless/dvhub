@@ -217,33 +217,35 @@ upload staging
 erwarte "apt: Upload, live = Staging, dann lokales Abbild" 0 schritt_apt
 [ "$(cat "$APT_REPO/dists/stable/InRelease")" = neu ] && [ "$(cat "$OUT/apt-vorher/dists/stable/InRelease")" = alt ] && ok "lokales Abbild ersetzt, altes in apt-vorher" || no "lokales Abbild"
 
-# --- Abbruch: Bericht misst, nennt keine Folgeschritte -------------------------------------------------------------
+# --- Abbruch: Bericht nennt Schritt, Fehler, rohe Messwerte — keine Befehle -----------------------------------------
 echo "== Bericht"
-keine_folgebefehle() { ! grep -qE 'veroeffentlichen\.sh|publish-release|gh api -X PUT|git tag -a|git push forgejo|gh workflow run' "$1"; }
-( WEG=$T/weg-b; mkdir -p "$WEG"; PHASE=aussen AKTUELL=apt DRAUSSEN=" push merge tag pakete" FEHLER="apt.dvhub.de hat sich geändert" FERTIG=0; false; bericht ) > "$T/bericht.txt" 2>&1
-grep -q 'ABBRUCH in Schritt apt: apt.dvhub.de hat sich geändert' "$T/bericht.txt" && grep -q 'STOPP — Wiederherstellung von Hand' "$T/bericht.txt" \
-  && ok "außen: Schritt, Fehlermeldung, Stopp" || no "Bericht außen: $(cat "$T/bericht.txt")"
-grep -q 'apt stable InRelease: .* = Staging' "$T/bericht.txt" && grep -q 'GitHub-Release v1.1.0: fehlt' "$T/bericht.txt" && grep -q 'Kanal-Index stable: latest 1.0.12, 1.1.0 nicht genannt, = Sicherung' "$T/bericht.txt" \
-  && ok "außen: draußen gemessen (apt = Staging, Release fehlt, Index = Sicherung)" || no "Messung: $(cat "$T/bericht.txt")"
-keine_folgebefehle "$T/bericht.txt" && ! grep -q 'git reset' "$T/bericht.txt" && ok "außen: keine Befehle für Folgeschritte" || no "außen nennt Befehle"
-( WEG=$T/weg-c; mkdir -p "$WEG"; PHASE=lokal AKTUELL=bauen VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht2.txt" 2>&1
-grep -q 'nichts veröffentlicht' "$T/bericht2.txt" && grep -q "git reset --hard $BASIS" "$T/bericht2.txt" && ok "Abbruch lokal: nichts veröffentlicht, Rücksetzbefehl" || no "Bericht lokal: $(cat "$T/bericht2.txt")"
-# vor dem Merge, Push gescheitert (origin noch auf dem alten Stand): nur lokal zurücksetzen
-pr open false "$BASIS"
-( WEG=$T/weg-e; mkdir -p "$WEG"; PHASE=vor_merge AKTUELL=push VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht4.txt" 2>&1
-grep -q 'nachweislich nur der Push' "$T/bericht4.txt" && grep -q "git reset --hard $BASIS" "$T/bericht4.txt" && ! grep -q force-with-lease "$T/bericht4.txt" \
-  && ok "vor dem Merge, Push nicht draußen: nur reset + Neustart" || no "Bericht Push gescheitert: $(cat "$T/bericht4.txt")"
-# vor dem Merge, CI rot (Push draußen, sonst nichts): Push zurück, reset, Neustart mit derselben PR
-git -C "$R" push -q origin "$REL_SHA:refs/heads/release/1.1"
-( WEG=$T/weg-f; mkdir -p "$WEG"; PR=77; pr open false "$REL_SHA"; PHASE=vor_merge AKTUELL=push VORHER=$BASIS FEHLER="Prüfungen am PR #77 nicht grün" FERTIG=0; false; bericht ) > "$T/bericht5.txt" 2>&1
-grep -q "force-with-lease=release/1.1:$REL_SHA origin $BASIS" "$T/bericht5.txt" && grep -q -- '--los --pr 77 ' "$T/bericht5.txt" && keine_folgebefehle "$T/bericht5.txt" \
-  && ok "vor dem Merge, nur Push draußen: Rücksetzbefehle, Neustart mit --pr 77" || no "Bericht CI rot: $(cat "$T/bericht5.txt")"
-# vor dem Merge, aber draußen mehr als der Push (GitHub-Release da): Stopp ohne Befehle
-touch "$T/release-da"; pr open false "$REL_SHA"
-( WEG=$T/weg-g; mkdir -p "$WEG"; PHASE=vor_merge AKTUELL=index VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht6.txt" 2>&1
-grep -q 'STOPP — Wiederherstellung von Hand' "$T/bericht6.txt" && ! grep -qE 'force-with-lease|git reset' "$T/bericht6.txt" \
-  && ok "vor dem Merge, mehr als der Push draußen: Stopp ohne Befehle" || no "Bericht mehr draußen: $(cat "$T/bericht6.txt")"
-rm -f "$T/release-da"; git -C "$R" push -q -f origin "$BASIS:refs/heads/release/1.1"; pr open false "$BASIS"
+keine_befehle() { ! grep -qE 'git (reset|push|tag)|force-with-lease|--los|veroeffentlichen\.sh|publish-release|gh (api|workflow|run)|rsync|= Sicherung|= Staging' "$1"; }
+kurz() { shasum -a 256 "$1" | cut -c1-12; }
+bericht_lauf() { # <datei> <phase> <schritt> [fehler]
+  ( WEG=$T/weg-$RANDOM; mkdir -p "$WEG"; PHASE=$2 AKTUELL=$3 VORHER=$BASIS FEHLER=${4:-} FERTIG=0; false; bericht ) > "$1" 2>&1
+}
+bericht_lauf "$T/b1.txt" aussen apt "apt.dvhub.de hat sich geändert"
+grep -q 'ABBRUCH in Schritt apt (Phase aussen): apt.dvhub.de hat sich geändert' "$T/b1.txt" && grep -q 'STOPP – Wiederherstellung von Hand' "$T/b1.txt" \
+  && ok "Bericht: Schritt, Fehlermeldung, Stopp" || no "Bericht: $(cat "$T/b1.txt")"
+keine_befehle "$T/b1.txt" && ok "Bericht: keine Befehle, keine Gleichheitsurteile" || no "Bericht nennt Befehle/Urteile: $(cat "$T/b1.txt")"
+grep -q "Kanal-Index live: *json $(kurz "$NETZ/dl.test/channels/index-stable.json"), sig $(kurz "$NETZ/dl.test/channels/index-stable.json.sig"), Signatur gültig: ja" "$T/b1.txt" \
+  && grep -q "Kanal-Index Sicherung: json $(kurz "$OUT/index-vorher/index-stable.json"), sig $(kurz "$OUT/index-vorher/index-stable.json.sig")" "$T/b1.txt" \
+  && ok "Bericht: Index json + sig live neben der Sicherung, Signatur gültig" || no "Index-Messung: $(grep Kanal "$T/b1.txt")"
+grep -q "apt stable InRelease: live $(kurz "$NETZ/apt.test/dists/stable/InRelease"), vor dem Staging [0-9a-f]\{12\}, Staging $(kurz "$OUT/apt-arbeit/dists/stable/InRelease"), lokal $(kurz "$APT_REPO/dists/stable/InRelease")" "$T/b1.txt" \
+  && grep -q 'GitHub-Release v1.1.0: fehlt' "$T/b1.txt" && grep -q "lokal: Zweig release/1.1, HEAD $REL_SHA, Arbeitsbaum sauber: ja" "$T/b1.txt" \
+  && ok "Bericht: apt-Prüfsummen, Release, lokaler Stand roh" || no "Messung: $(cat "$T/b1.txt")"
+# Abfragefehler → „nicht abfragbar“ (nie eine Prüfsumme einer leeren Antwort, nie „fehlt“)
+mv "$NETZ/apt.test/dists/dev/InRelease" "$T/dev.bak"; echo kaputt > "$T/sig.bak"; cp "$NETZ/dl.test/channels/index-stable.json.sig" "$T/sig.gut"; cp "$T/sig.bak" "$NETZ/dl.test/channels/index-stable.json.sig"
+touch "$T/gh-502"; git -C "$R" remote set-url forgejo "$T/gibtsnicht.git"
+bericht_lauf "$T/b2.txt" vor_merge push
+grep -q 'apt dev InRelease: live nicht abfragbar' "$T/b2.txt" && grep -q 'GitHub-Release v1.1.0: nicht abfragbar' "$T/b2.txt" && grep -q 'Forgejo nicht abfragbar' "$T/b2.txt" \
+  && grep -q 'Signatur gültig: nein' "$T/b2.txt" && grep -q 'Rückgabewert 1' "$T/b2.txt" \
+  && ok "Bericht: Abfragefehler → nicht abfragbar, falsche Signatur → nein" || no "Abfragefehler: $(cat "$T/b2.txt")"
+keine_befehle "$T/b2.txt" && ok "Bericht vor dem Merge: auch keine Rücksetzbefehle" || no "vor dem Merge nennt Befehle: $(cat "$T/b2.txt")"
+mv "$T/dev.bak" "$NETZ/apt.test/dists/dev/InRelease"; cp "$T/sig.gut" "$NETZ/dl.test/channels/index-stable.json.sig"; rm -f "$T/gh-502"
+git -C "$R" remote set-url forgejo "$T/forgejo.git"
+bericht_lauf "$T/b3.txt" lokal bauen
+grep -q 'ABBRUCH in Schritt bauen (Phase lokal)' "$T/b3.txt" && keine_befehle "$T/b3.txt" && ok "Abbruch lokal: Bericht ohne Befehle" || no "Bericht lokal: $(cat "$T/b3.txt")"
 ( WEG=$T/weg-d; mkdir -p "$WEG"; PHASE=aussen AKTUELL=forgejo FERTIG=1; bericht ) > "$T/bericht3.txt" 2>&1
 [ ! -s "$T/bericht3.txt" ] && ok "kein Bericht nach Erfolg" || no "Bericht nach Erfolg"
 

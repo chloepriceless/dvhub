@@ -26,10 +26,9 @@
 #     merge (PR #N, Merge-Commit, sha-gebunden) → tag (annotiert, startet container.yml) → pakete
 #     (GitHub-Release + Kanal-Index, 1Password einmal) → apt (Upload aus <out>/apt-arbeit, danach lokales Abbild)
 #     → docker (Container-Lauf abwarten) → forgejo (main, Tag, release/1.1) → nachpruefen (alles, vollständig)
-#   Abbruch: sofort Stopp. Der Bericht nennt den Schritt, die Fehlermeldung und misst, was draußen schon ist.
-#   Vor dem Merge und draußen nachweislich nur der Push: Befehle zum Zurücksetzen, dann ein frischer Lauf.
-#   Sonst KEINE Befehle für Folgeschritte: Wiederherstellung von Hand (Claude/Christin), nicht blind fortsetzen.
-#   Ein neuer Lauf mit --los lehnt dann ab (draußen nicht mehr im Ausgangszustand).
+#   Abbruch (in jeder Phase): sofort Stopp. Der Bericht nennt Schritt und Fehlermeldung und gibt rohe Messwerte
+#   aus (lokal, Git, PR, Tag, Release, Index + Signatur neben der Sicherung, apt, Docker, Lauf) — keine Befehle.
+#   STOPP – Wiederherstellung von Hand (Claude/Christin), nicht blind fortsetzen.
 #
 # Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (container.yml setzt :X.Y/:latest nach dem
 # höchsten Tag, ohne Abgleich zwischen gleichzeitigen Läufen).
@@ -452,68 +451,48 @@ schritt_forgejo() {
   git push forgejo "origin/main:refs/heads/main" "refs/tags/$TAG" "origin/$BRANCH:refs/heads/$BRANCH"
 }
 
-# Bericht nach einem Abbruch: nur messen und benennen, nie Folgeschritte vorschlagen.
-da_fehlt() { case $1 in 0) echo fehlt ;; 1) echo da ;; *) echo "nicht abfragbar" ;; esac; }
-draussen_messen() { # nur lesend; ein Abfragefehler heißt „nicht abfragbar“, nie „fehlt“
-  local x c g
-  if x=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null); then x=$(cut -f1 <<<"$x")
-    echo "  origin/$BRANCH: ${x:0:8}$([ "$x" = "$REL_SHA" ] && echo ' = Release-Commit')$([ "$x" = "$VORHER" ] && echo ' = Stand vor dem Lauf')"
-  else echo "  origin/$BRANCH: nicht abfragbar"; fi
-  if x=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '"\(.state), merged=\(.merged), head \(.head.sha[0:8])"' 2>/dev/null); then echo "  PR #$PR: $x"
-  else echo "  PR #$PR: nicht abfragbar"; fi
-  for c in origin forgejo; do
-    if x=$(git ls-remote "$c" "refs/tags/$TAG" 2>/dev/null); then echo "  Tag $TAG auf $c: ${x:+da}${x:-fehlt}"
-    else echo "  Tag $TAG auf $c: nicht abfragbar"; fi
-  done
-  if gh_fehlt "repos/$GH_REPO/releases/tags/$TAG"; then g=0; else g=$?; fi
-  echo "  GitHub-Release $TAG: $(da_fehlt "$g")"
-  if curl -fsSL -m 30 -o "$WEG/m-index.json" "$GH_DL/channels/index-stable.json" 2>/dev/null; then
-    x="latest $(jq -r .latest "$WEG/m-index.json" 2>/dev/null), $VERSION $(jq -e --arg v "$VERSION" 'any(.releases[]; .version == $v)' "$WEG/m-index.json" >/dev/null 2>&1 && echo genannt || echo 'nicht genannt')"
-    [ -f "$OUT/index-vorher/index-stable.json" ] && { cmp -s "$WEG/m-index.json" "$OUT/index-vorher/index-stable.json" && x="$x, = Sicherung" || x="$x, ≠ Sicherung"; }
-    echo "  Kanal-Index stable: $x"
-  else echo "  Kanal-Index stable: nicht abfragbar"; fi
-  for c in dev stable; do
-    x=$(curl -fsSL -m 30 "$APT_URL/dists/$c/InRelease" 2>/dev/null | shasum -a 256 | cut -d' ' -f1)
-    echo "  apt $c InRelease: ${x:0:12}$(grep -qx "$c $x" "$OUT/apt-live.sha" 2>/dev/null && echo ' = vor dem Staging')$([ "$x" = "$(sha256 "$OUT/apt-arbeit/dists/$c/InRelease" 2>/dev/null)" ] && echo ' = Staging'); lokal $(sha256 "$APT_REPO/dists/$c/InRelease" 2>/dev/null | cut -c1-12)"
-  done
-  for x in "$HUB:$VERSION" "$GHCR:$VERSION"; do
-    if image_fehlt "$x"; then g=0; else g=$?; fi
-    echo "  $x: $(da_fehlt "$g")"
-  done
-  if [ -n "$REL_SHA" ] && x=$(container_lauf 2>/dev/null); then echo "  Container-Lauf zu $TAG: ${x:-keiner}"
-  else echo "  Container-Lauf zu $TAG: nicht abfragbar"; fi
+# Bericht nach einem Abbruch: Schritt, Fehlermeldung, rohe Messwerte — keine Befehle, keine Urteile.
+# Jede Messung prüft ihren Rückgabewert; ein Abfragefehler heißt „nicht abfragbar“.
+m_wert() { local v; if v=$("$@" 2>/dev/null); then printf '%s' "${v:-leer}"; else printf 'nicht abfragbar'; fi; }
+m_sha() { [ -f "$1" ] && sha256 "$1" | cut -c1-12; }   # Prüfsumme einer Datei (fehlt sie: nicht abfragbar)
+m_url() { # <url> <datei> → lädt nach <datei>, gibt die Prüfsumme aus
+  rm -f "$2"; curl -fsSL -m 30 -o "$2" "$1" && m_sha "$2"
 }
-PHASE="" AKTUELL="" DRAUSSEN="" VORHER="" REL_SHA="" FERTIG=0
+m_ls() { local r; r=$(git ls-remote "$1" "$2") || return 1; printf '%s' "${r:-fehlt}" | cut -c1-12; }
+m_gh() { if gh_fehlt "$1"; then echo fehlt; else [ $? = 1 ] && echo da || return 1; fi; }
+m_image() { if image_fehlt "$1"; then echo fehlt; else [ $? = 1 ] && echo da || return 1; fi; }
+m_sig() { # <json> <sig> → ja/nein (beide Dateien müssen geladen sein)
+  [ -f "$1" ] && [ -f "$2" ] || return 1
+  if ssh-keygen -Y verify -f "$ANKER" -I dvhub-release -n dvhub-release-index -s "$2" < "$1" >/dev/null 2>&1; then echo ja; else echo nein; fi
+}
+m_sauber() { git diff --quiet HEAD -- && echo ja || { [ $? = 1 ] && echo nein; }; }
+messen() {
+  local c v=$OUT/index-vorher
+  echo "  lokal: Zweig $(m_wert git rev-parse --abbrev-ref HEAD), HEAD $(m_wert git rev-parse HEAD), Arbeitsbaum sauber: $(m_wert m_sauber)"
+  echo "  Stand vor dem Lauf: ${VORHER:-unbekannt}; Release-Commit: ${REL_SHA:-keiner}"
+  echo "  origin/$BRANCH: $(m_wert m_ls origin "refs/heads/$BRANCH"); origin/main: $(m_wert m_ls origin refs/heads/main)"
+  echo "  PR #$PR: $(m_wert gh api "repos/$GH_REPO/pulls/$PR" --jq '"\(.state), merged=\(.merged), head \(.head.sha)"')"
+  echo "  Tag $TAG: origin $(m_wert m_ls origin "refs/tags/$TAG"), Forgejo $(m_wert m_ls forgejo "refs/tags/$TAG")"
+  echo "  GitHub-Release $TAG: $(m_wert m_gh "repos/$GH_REPO/releases/tags/$TAG")"
+  echo "  Kanal-Index live:      json $(m_wert m_url "$GH_DL/channels/index-stable.json" "$WEG/m.json"), sig $(m_wert m_url "$GH_DL/channels/index-stable.json.sig" "$WEG/m.json.sig"), Signatur gültig: $(m_wert m_sig "$WEG/m.json" "$WEG/m.json.sig")"
+  echo "  Kanal-Index Sicherung: json $(m_wert m_sha "$v/index-stable.json"), sig $(m_wert m_sha "$v/index-stable.json.sig")"
+  echo "  Kanal-Index live: latest $(m_wert jq -er .latest "$WEG/m.json"), Versionen $(m_wert jq -er '[.releases[].version] | join(" ")' "$WEG/m.json")"
+  for c in dev stable; do
+    echo "  apt $c InRelease: live $(m_wert m_url "$APT_URL/dists/$c/InRelease" "$WEG/m-$c"), vor dem Staging $(m_wert awk -v c="$c" '$1 == c {print substr($2, 1, 12); f=1} END {exit !f}' "$OUT/apt-live.sha"), Staging $(m_wert m_sha "$OUT/apt-arbeit/dists/$c/InRelease"), lokal $(m_wert m_sha "$APT_REPO/dists/$c/InRelease")"
+  done
+  echo "  Docker: $HUB:$VERSION $(m_wert m_image "$HUB:$VERSION"), $GHCR:$VERSION $(m_wert m_image "$GHCR:$VERSION")"
+  echo "  Container-Lauf zu $TAG: $(if [ -n "$REL_SHA" ]; then m_wert container_lauf; else echo 'kein Release-Commit'; fi)"
+}
+PHASE="" AKTUELL="" VORHER="" REL_SHA="" FERTIG=0
 bericht() {
-  local rc=$? o
+  local rc=$?
   set +e   # der Bericht misst nur; ein Messfehler bricht ihn nicht ab
-  [ "$FERTIG" = 1 ] || [ -z "$PHASE" ] && { rm -rf "$WEG"; return "$rc"; }
-  local neu="bash scripts/release/freigabe-1.1.sh --los --pr $PR --version $VERSION --repo $REPO"
-  echo
-  say "ABBRUCH in Schritt $AKTUELL: ${FEHLER:-Befehl scheiterte mit Rückgabewert $rc (Meldung oben)}"
-  if [ "$PHASE" = lokal ]; then
-    say "Im lokalen Teil — nichts veröffentlicht. Neu starten (im Ordner $REPO):"
-    echo "    git reset --hard $VORHER"
-    echo "    $neu"
-  elif [ "$AKTUELL" = nachpruefen ]; then
-    say "Alles veröffentlicht, die Nachprüfung meldet Fehler (oben). Erneut prüfen: bash scripts/release/freigabe-1.1.sh --nachpruefen --out $OUT"
-  else
-    say "Gemessen, was draußen ist:"
-    draussen_messen
-    o=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null | cut -f1)
-    HINDERNISSE=0
-    if [ "$PHASE" = vor_merge ] && [ -n "$o" ] && { [ "$o" = "$REL_SHA" ] || [ "$o" = "$VORHER" ]; }; then
-      say "Vor dem Merge — draußen sonst im Ausgangszustand?"
-      PR_SOLL=$o aussen_im_ausgangszustand
-    else HINDERNISSE=1; fi
-    if [ "$HINDERNISSE" = 0 ]; then
-      say "Draußen nachweislich nur der Push (oder nichts). Zurücksetzen und frisch starten (im Ordner $REPO):"
-      [ "$o" = "$VORHER" ] || echo "    git push --force-with-lease=$BRANCH:$REL_SHA origin $VORHER:refs/heads/$BRANCH"
-      echo "    git reset --hard $VORHER"
-      echo "    $neu"
-    else
-      say "STOPP — Wiederherstellung von Hand (Claude/Christin), nicht blind fortsetzen. Schritte bis hier:${DRAUSSEN:- keiner}; $AKTUELL kann teilweise draußen sein. Ordner: $OUT"
-    fi
+  if [ "$FERTIG" != 1 ] && [ -n "$PHASE" ]; then
+    echo
+    say "ABBRUCH in Schritt $AKTUELL (Phase $PHASE): ${FEHLER:-Befehl scheiterte mit Rückgabewert $rc (Meldung oben)}"
+    say "Gemessen:"
+    messen
+    say "STOPP – Wiederherstellung von Hand (Claude/Christin), nicht blind fortsetzen. Ordner: $OUT"
   fi
   rm -rf "$WEG"
   return "$rc"
@@ -604,7 +583,7 @@ Plan mit --los (Ausgaben in einem neuen Ordner $HOME/Projects/dvhub-release-out/
   außen   merge PR #$PR → tag $TAG (annotiert) → pakete (Live-Index unverändert?, 1Password ×1) → apt (live unverändert?)
           → docker (container.yml) → forgejo → nachpruefen (Index, Pakete, apt inkl. Pool, Hub + GHCR, Lauf, Git, Forgejo)
   Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (die Docker-Aliase folgen dem höchsten Tag).
-  Abbruch: Stopp, Bericht misst draußen; Rücksetzbefehle nur, wenn vor dem Merge nachweislich nur der Push draußen ist.
+  Abbruch: Stopp; der Bericht nennt Schritt, Fehler und Messwerte, keine Befehle — Wiederherstellung von Hand.
 PLAN
 }
 
@@ -633,7 +612,7 @@ schritt_pruefen
 VORHER=$(git rev-parse HEAD)
 PHASE=lokal
 for AKTUELL in version bauen; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
-PHASE=vor_merge AKTUELL=push; say "=== push"; schritt_push; DRAUSSEN=" push"
+PHASE=vor_merge AKTUELL=push; say "=== push"; schritt_push
 # Unmittelbar vor der Veröffentlichung (nach der langen CI): Index sichern + Probe, apt-Staging, Ausgangszustand.
 PR_SOLL=$REL_SHA
 for AKTUELL in index apt_staging; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
@@ -641,7 +620,7 @@ AKTUELL="Ausgangszustand erneut"; HINDERNISSE=0
 say "Draußen noch im Ausgangszustand?"; aussen_im_ausgangszustand
 [ "$HINDERNISSE" = 0 ] || die "draußen hat sich geändert"
 PHASE=aussen
-for AKTUELL in merge tag pakete apt docker forgejo; do say "=== $AKTUELL"; "schritt_$AKTUELL"; DRAUSSEN="$DRAUSSEN $AKTUELL"; done
+for AKTUELL in merge tag pakete apt docker forgejo; do say "=== $AKTUELL"; "schritt_$AKTUELL"; done
 AKTUELL=nachpruefen; schritt_nachpruefen
 FERTIG=1
 say "DVhub $VERSION ist freigegeben: Docker, apt stable, Kanal-Index stable, GitHub-Release $TAG."

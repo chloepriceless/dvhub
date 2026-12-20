@@ -53,24 +53,33 @@ fi
 # Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
 # Ein ausdrückliches --tag gilt für alle compose-Aufrufe (exportiert, schlägt .env und eine alte Umgebung).
 [ -n "$TAG" ] && export DVHUB_TAG="$TAG"
-# Vor jeder Änderung: welches DVhub-Image würde compose starten? Ermittelt wie später — neue compose.yml, .env aus
-# dem Ordner, dieselbe Umgebung (Platzhalter nur für die Passwörter, falls es noch keine .env gibt). 1.0.x → Abbruch.
-NEU_COMPOSE="$(mktemp)"
-trap 'rm -f "$NEU_COMPOSE"' EXIT
+# Vor jeder Änderung: welches DVhub-Image würde compose starten? Geprüft in einer Wegwerf-Kopie des Ordners (seine
+# Dateien: .env, compose.override.yml …) mit der neuen compose.yml — compose wählt dort Dateien und Umgebung genau
+# wie später bei pull/up (kein eigenes -f; COMPOSE_FILE aus Umgebung oder .env gilt mit). Erst danach echt ersetzen.
+PRUEF="$(mktemp -d)"
+trap 'rm -rf "$PRUEF"' EXIT
+if [ -d "$DIR" ]; then find "$DIR" -maxdepth 1 -type f -exec cp -p {} "$PRUEF/" \; ; fi
 say "Lade compose.yml"
-curl -fsSL -o "$NEU_COMPOSE" "$REPO_RAW/docker/compose.yml"
-DVHUB_IMG="$(DB_ADMIN_PASSWORD="${DB_ADMIN_PASSWORD:-pruefen}" DVHUB_DB_PASSWORD="${DVHUB_DB_PASSWORD:-pruefen}" \
-  docker compose -f "$NEU_COMPOSE" --project-directory "$DIR" config --format json dvhub 2>/dev/null \
+curl -fsSL -o "$PRUEF/compose.yml.neu" "$REPO_RAW/docker/compose.yml"
+cp "$PRUEF/compose.yml.neu" "$PRUEF/compose.yml"
+if [ ! -f "$PRUEF/.env" ]; then   # Erstinstallation: .env wie unten aus der Vorlage, Passwörter nur als Platzhalter
+  curl -fsSL -o "$PRUEF/.env" "$REPO_RAW/docker/.env.example"
+  printf 'DB_ADMIN_PASSWORD=pruefen\nDVHUB_DB_PASSWORD=pruefen\n' >> "$PRUEF/.env"
+fi
+DVHUB_IMG="$(cd "$PRUEF" && docker compose config --format json 2>/dev/null \
   | awk '/^    "dvhub": \{/ {f=1} f && /^      "image": / {sub(/^      "image": "/, ""); sub(/",?$/, ""); print; exit}')" || true
 [ -n "$DVHUB_IMG" ] || die "DVhub-Image nicht ermittelbar (docker compose config) — nichts geändert"
-case "${DVHUB_IMG##*:}" in
-  1.0|1.0.*) die "DVhub ${DVHUB_IMG##*:} (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
+# Tag: ohne @digest-Anhang, nur nach dem letzten „/“ (ein Registry-Port ist kein Tag); ohne Tag gilt latest.
+IMG_NAME="${DVHUB_IMG%%@*}"; IMG_NAME="${IMG_NAME##*/}"
+case "$IMG_NAME" in *:*) IMG_TAG="${IMG_NAME##*:}" ;; *) IMG_TAG=latest ;; esac
+case "$IMG_TAG" in
+  1.0|1.0.*) die "DVhub $IMG_TAG (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
 esac
 
 mkdir -p "$DIR"
 cd "$DIR"
 say "Ordner: $(pwd), Image $DVHUB_IMG"
-cp "$NEU_COMPOSE" compose.yml.new
+cp "$PRUEF/compose.yml.neu" compose.yml.new
 mv compose.yml.new compose.yml
 
 rand() { (openssl rand -hex 24 2>/dev/null) || (head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); }
