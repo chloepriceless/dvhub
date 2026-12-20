@@ -818,15 +818,95 @@ describe('Relay-Speicher: Steuerrahmen und Fragmente (Gegenprüfung faf3cb0)', (
         if (separate) for (const f of frames) { b.ws._socket.write(f); await sleep(20); }
         else b.ws._socket.write(Buffer.concat(frames));
         await sleep(100);
-        // Unfertige Nachricht: 10 Byte zugesagt, 70 Byte Lesestücke festgehalten
-        // (einmal gezählt), 10 Fragmente + Maske je 256 B.
-        const total = frames.reduce((n, f) => n + f.length, 0);
-        assert.equal(srv.socketStats().inPartialBytes - before, Math.max(10, total) + 11 * relayCore.SOCKET_LIMITS.chunkCost);
+        // Unfertige Nachricht: 10 Byte zugesagt. ws 8.23.4 kopiert die
+        // Nutzdaten nicht-finaler Fragmente in eigene, ungepoolte Puffer und
+        // gibt die Maske nach dem Rahmen frei — die Lesestücke (hier 70 Byte)
+        // hält nichts mehr fest. Bleiben 10 Fragmente zu je 1 Byte + 256 B.
+        // (Bis ws 8.22 waren Fragmente und Maske Sichten aufs Lesestück:
+        // max(10, 70) + 11 × 256.)
+        assert.equal(srv.socketStats().inPartialBytes - before, 10 + 10 * relayCore.SOCKET_LIMITS.chunkCost);
       } finally {
         await srv.close();
       }
     });
   }
+
+  test('verbrauchte Lesestücke vor _headIndex zählen ganz mit (ws 8.23)', () => {
+    const cost = relayCore.SOCKET_LIMITS.chunkCost;
+    for (const [name, headIndex] of [['gültig', 1], ['unbrauchbar', 'x'], ['zu groß', 9]]) {
+      const guard = relayCore.createSocketGuard({ stallMs: 1e9 });
+      try {
+        const h = {};
+        const sh = {};
+        const consumed = Buffer.alloc(64 * 1024, 1); // verbraucht, noch nicht verdichtet
+        const head = Buffer.alloc(1000, 2).subarray(400); // Teilsicht, 600 Byte offen
+        const tail = Buffer.alloc(300, 3);
+        const ws = {
+          readyState: 1, bufferedAmount: 0,
+          send() {}, terminate() {}, close() {}, ping() {}, pong() {},
+          on(ev, fn) { (h[ev] ||= []).push(fn); },
+          _socket: { on(ev, fn) { (sh[ev] ||= []).push(fn); } },
+          _receiver: { _buffers: [consumed, head, tail], _headIndex: headIndex, _bufferedBytes: head.length + tail.length, _fragments: [] },
+        };
+        guard.wrap(ws, { remote: 'A', pingMs: 0 });
+        for (const f of sh.data || []) f(Buffer.alloc(1));
+        assert.equal(guard.stats().inPartialBytes, 64 * 1024 + 1000 + 300 + 3 * cost, `_headIndex ${name}`);
+      } finally {
+        guard.close();
+      }
+    }
+  });
+
+  test('Heimnetz-Relay ohne Wächter beantwortet Pings trotz autoPong aus (ws 8.23)', async () => {
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1', ...relayCore.WS_SERVER_OPTIONS });
+    try {
+      await new Promise((r) => wss.once('listening', r));
+      wss.on('connection', (ws) => relayCore.wrapWebSocket(ws, { pingMs: 0 }));
+      const c = new WebSocket(`ws://127.0.0.1:${wss.address().port}`);
+      c.on('error', () => {});
+      await new Promise((r, j) => { c.once('open', r); c.once('error', j); });
+      const pong = new Promise((r) => c.once('pong', r));
+      c.ping(Buffer.from('hallo'));
+      const data = await Promise.race([pong, sleep(2000).then(() => null)]);
+      c.terminate();
+      assert.ok(data, 'kein Pong');
+      assert.equal(data.toString(), 'hallo');
+    } finally {
+      for (const w of wss.clients) w.terminate();
+      await new Promise((r) => wss.close(r));
+    }
+  });
+
+  test('Box-Seite: Ping-Flut ohne Lesen lässt die automatischen Pongs nicht unbegrenzt wachsen (ws 8.23)', async () => {
+    // Die Box verbindet sich mit Standard-Optionen (autoPong an, s. agent.js).
+    // Ein böswilliges Relay schickt Pings und liest die Pongs nicht.
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    try {
+      await new Promise((r) => wss.once('listening', r));
+      const peer = new Promise((r) => wss.once('connection', r));
+      const c = new WebSocket(`ws://127.0.0.1:${wss.address().port}`, { handshakeTimeout: 10_000, maxPayload: 2 * 1024 * 1024 });
+      relayCore.wrapWebSocket(c, { pingMs: 0 });
+      await new Promise((r) => c.once('open', r));
+      const s = await peer;
+      s._socket.pause(); // liest die Pongs nicht
+      const ping = Buffer.from([0x89, 125, ...Buffer.alloc(125, 1)]);
+      const batch = Buffer.concat(Array.from({ length: 2000 }, () => ping));
+      let maxQueued = 0;
+      for (let k = 0; k < 400 && c.readyState === WebSocket.OPEN; k++) {
+        s._socket.write(batch);
+        await sleep(5);
+        maxQueued = Math.max(maxQueued, c._socket?.writableLength || 0);
+      }
+      assert.notEqual(c.readyState, WebSocket.OPEN, 'Box hält die Verbindung trotz ungelesener Pongs');
+      // 60 offene Pongs zu je 131 Byte (maxPendingAutoPongs) + ein Lesestück Luft.
+      assert.ok(maxQueued < 256 * 1024, `Schreibpuffer der Box wuchs auf ${maxQueued} Byte`);
+    } finally {
+      for (const w of wss.clients) w.terminate();
+      await new Promise((r) => wss.close(r));
+    }
+  });
 
   test('großer Rahmen in vielen kleinen Lesestücken wird nicht abgewiesen (maxBufferedChunks, Gegenprüfung 34e9bd0c P3)', async () => {
     const { srv, port } = await localRelay({ limits: { boxFramesPerWindow: 1e6, boxBytesPerWindow: 1e12 } });

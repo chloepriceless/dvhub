@@ -950,7 +950,7 @@ export function createSocketGuard(opts = {}) {
 // Rahmengrenze an `ws` anbringen: der Empfänger liest `_maxPayload` beim Kopf
 // jedes Datenrahmens (mit der Summe der Fragmente in `_totalPayloadLength`) —
 // hier wird erst geprüft und Platz belegt, bevor `ws` Nutzdaten sammelt.
-// Getestet mit ws 8.22 (mobile-link-relay-sicherheit.test.js); fehlen die
+// Getestet mit ws 8.22 und 8.23.4 (mobile-link-relay-sicherheit.test.js); fehlen die
 // Felder, bleibt die Grenze des WebSocketServers.
 function installFrameGate(ws, { getMax, inH, retarget, kill }) {
   const rcv = ws._receiver;
@@ -1072,10 +1072,14 @@ export function wrapWebSocket(ws, { pingMs = 25_000, maxBuffered = MAX_BUFFERED_
     installFrameGate(ws, { getMax: () => frameMax, inH, retarget, kill });
     // Festgehaltene Lesestücke nach jedem Lesen neu bewerten. Node gibt je
     // Lesen einen eigenen Puffer genau der gelesenen Größe; ws hängt sie an
-    // _buffers an und verbraucht von vorn — nur _buffers[0] kann eine
-    // Teilsicht sein, alle späteren sind ganze Stücke: O(1) über
-    // _bufferedBytes. Dazu Fragmente (≤ maxFragments) und die Maske,
-    // verschiedene ArrayBuffer einmal gezählt.
+    // _buffers an und verbraucht von vorn. Ab ws 8.23 bleiben verbrauchte
+    // Stücke bis zur Verdichtung vorn im Array stehen (_headIndex) und halten
+    // ihren Speicher so lange fest — sie zählen ganz mit. Nur das Stück an
+    // _headIndex kann eine Teilsicht sein, alle späteren sind ganze Stücke:
+    // O(1) über _bufferedBytes. Dazu Fragmente (≤ maxFragments; ab ws 8.23
+    // eigene Kopien, bis 8.22 Sichten aufs Lesestück) und die Maske,
+    // verschiedene ArrayBuffer einmal gezählt. Getestet mit ws 8.22 und 8.23.4;
+    // ein unbrauchbarer _headIndex zählt jedes Stück ganz (vorsichtig).
     const repin = () => {
       if (gone || !rcv) return;
       const seen = new Set();
@@ -1089,10 +1093,13 @@ export function wrapWebSocket(ws, { pingMs = 25_000, maxBuffered = MAX_BUFFERED_
         bytes += b.buffer.byteLength;
       };
       const bufs = Array.isArray(rcv._buffers) ? rcv._buffers : [];
-      if (bufs.length) {
-        note(bufs[0]);
-        bytes += Math.max(0, (rcv._bufferedBytes || 0) - bufs[0].length);
-        pieces += bufs.length - 1;
+      const hi = rcv._headIndex === undefined ? 0 : rcv._headIndex;
+      if (Number.isInteger(hi) && hi >= 0 && hi < bufs.length) {
+        for (let i = 0; i <= hi; i++) note(bufs[i]);
+        bytes += Math.max(0, (rcv._bufferedBytes || 0) - bufs[hi].length);
+        pieces += bufs.length - hi - 1;
+      } else {
+        for (const b of bufs) note(b);
       }
       if (Array.isArray(rcv._fragments)) for (const b of rcv._fragments) note(b);
       note(rcv._mask);
@@ -1128,7 +1135,8 @@ export function wrapWebSocket(ws, { pingMs = 25_000, maxBuffered = MAX_BUFFERED_
       data.copy(copy);
       guardedWrite(copy.length + 2, (cb) => ws.pong(copy, undefined, cb));
     });
-  } else if (ws._autoPong === false) {
+  } else if (ws._receiver && ws._autoPong !== true) {
+    // autoPong aus: ws 8.22 setzt _autoPong = false, ab 8.23 bleibt es leer.
     ws.on('ping', (data) => { try { ws.pong(data); } catch { /* egal */ } });
   }
   return {
