@@ -25,6 +25,12 @@ on:
         description: Volle Prüfung auf arm64 (Cross-Builds, armv7 unter qemu, Budget-Gate; mehrere Stunden)
         type: boolean
         default: false
+  # Aus container.yml (Release-Tag): erst grün, dann wird ein Image gebaut. Immer die schnelle Prüfung.
+  workflow_call:
+    inputs:
+      voll:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
