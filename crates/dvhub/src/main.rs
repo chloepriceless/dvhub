@@ -48,7 +48,7 @@ fn main() {
     let _ = tracing_subscriber::fmt().with_writer(std::io::stderr).with_target(false).try_init();
     let code = match cmd.as_str() {
         "version" => {
-            println!("dvhub {} (1.1-dev)", env!("CARGO_PKG_VERSION"));
+            println!("dvhub {}", env!("CARGO_PKG_VERSION"));
             0
         }
         "poll-bench" => bench::run(&rest),
