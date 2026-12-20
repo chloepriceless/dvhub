@@ -1,0 +1,7 @@
+# Orakel EOS #1761 (Head 48cbfce5): v0.4.2 (3f332dda) + Diff 463796c2..48cbfce5 (ohne de.json), Python-Umgebung wie eos-main:3f332dda.
+FROM eos-main:3f332dda
+USER 0
+RUN rm -rf /work/src
+ADD src.tar /work/
+RUN chown -R tester: /work/src && find /work/src -name __pycache__ -prune -exec rm -rf {} +
+LABEL eos.base=3f332ddae474a13312332f719e4a2aeccdc5cc0b eos.pr=1761 eos.pr_head=48cbfce5

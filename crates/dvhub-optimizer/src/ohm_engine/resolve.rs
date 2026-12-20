@@ -914,14 +914,53 @@ fn resolve_reserve_floor(
     Ok(reserve_json)
 }
 
+/// Wie die Reserve eines Akkus geplant wird (`reserve_mode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReserveMode {
+    /// `window` (Vorgabe): fester Boden im Fenster (`reserve.py::reserve_targets`).
+    Window,
+    /// `planning_floor`: weiche Reserve (Entwurf EOS #1689, A-P09-46).
+    Soft,
+    /// `load_margin`: Aufschlag auf die Lastprognose vor jedem Fenster (EOS #1761, A-P09-52).
+    LoadMargin,
+}
+
+fn reserve_mode(dev: &Value) -> R<ReserveMode> {
+    match dev.get("reserve_mode") {
+        None | Some(Value::Null) => Ok(ReserveMode::Window),
+        Some(Value::String(mode)) if mode == "window" => Ok(ReserveMode::Window),
+        Some(Value::String(mode)) if mode == "planning_floor" => Ok(ReserveMode::Soft),
+        Some(Value::String(mode)) if mode == "load_margin" => Ok(ReserveMode::LoadMargin),
+        Some(other) => bad(format!("reserve_mode must be window, planning_floor or load_margin, not {other}")),
+    }
+}
+
 /// Ob der Akku eine weiche Reserve hat (`reserve_mode`, A-P09-46).
 fn is_soft_reserve(dev: &Value) -> R<bool> {
-    match dev.get("reserve_mode") {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::String(mode)) if mode == "window" => Ok(false),
-        Some(Value::String(mode)) if mode == "planning_floor" => Ok(true),
-        Some(other) => bad(format!("reserve_mode must be window or planning_floor, not {other}")),
+    Ok(reserve_mode(dev)? == ReserveMode::Soft)
+}
+
+/// Reserve als Aufschlag auf die Lastprognose (`request/devices.py::_load_margin`, EOS #1761): je Steuer-Slot die Last, die für
+/// die Reserve des Akkus steht [Wh]; leer ohne Reserve oder ohne ein Fenster, das im Steuerhorizont nach dem Lauf beginnt.
+/// `storage` ist der aufgelöste Akku (untere und obere Grenze nach einer fälligen Vollladung, Kapazität).
+fn load_margin(dev: &Value, storage: &Storage, reserve_in: &ReserveIn, first_slot_fraction: f64) -> R<Vec<f64>> {
+    // Konfigurationsprüfung `batterysettings.py::_validate_soc_range` gilt in jeder Art (wie `resolve_reserve_floor`).
+    let (min_soc, max_soc) =
+        (int(dev.get("min_soc_percentage")).unwrap_or(0) as f64, int(dev.get("max_soc_percentage")).unwrap_or(100) as f64);
+    let global = num(dev.get("reserve_soc_percentage"));
+    if global.is_some_and(|p| !(min_soc <= p && p <= max_soc)) {
+        return bad("reserve_soc_percentage must be between min_soc_percentage and max_soc_percentage");
     }
+    let ws = ReserveIn::windows(dev.get("reserve_soc_time_windows").filter(|w| !w.is_null()))?;
+    if ws.iter().filter_map(|w| w.value).any(|v| !(min_soc <= v && v <= max_soc)) {
+        return bad("reserve_soc_time_windows values must be between min_soc_percentage and max_soc_percentage");
+    }
+    // Ohne Prozent und ohne Fenster mit eigenem Wert: keine Reserve (fehlende oder leere Fenster = Standardfenster ohne Wert).
+    if global.is_none() && ws.iter().all(|w| w.value.is_none()) {
+        return Ok(Vec::new());
+    }
+    let margin = reserve_in.load_margin_wh(&ws, global, storage.min_soc_pct, storage.max_soc_pct, storage.capacity_wh, first_slot_fraction);
+    Ok(if margin.iter().any(|value| *value > 0.0) { margin } else { Vec::new() })
 }
 
 /// Weiche Reserve eines Akkus; `None`, wenn kein Slot des Laufs eine hat. `inverter`: Leistung beim Netzladen [W], Referenz-η
@@ -1255,7 +1294,8 @@ impl ReserveIn {
         let c = tz::local_candidates(local, &self.tz);
         Some(match c.last() {
             Some(ms) => *ms / 1000,
-            None => tz::local_to_utc_first(local) / 1000,
+            // Lücke: in der eingestellten Zone nach vorn schieben (Codex 20.12.: fest Berlin traf London um eine Stunde daneben).
+            None => tz::local_to_utc_first_in(local, &self.tz) / 1000,
         })
     }
 
@@ -1398,6 +1438,104 @@ impl ReserveIn {
             })
             .collect()
     }
+
+    /// Vorkommen eines Fensters, die den Steuerzeitraum berühren (`reserve.py::_window_occurrences`, EOS #1761): Beginn und
+    /// Ende in Sekunden ab Slot 0, in zeitlicher Folge. Ein Vorkommen gehört zu dem Tag, an dem es beginnt, und darf vor dem
+    /// Zeitraum begonnen haben. Python zählt die Tage bis zum letzten, der vor dem Ende des Zeitraums beginnt; spätere Tage
+    /// beginnen nicht vor dem Ende und fielen ohnehin weg.
+    fn window_occurrences(&self, w: &Window) -> Vec<(f64, f64)> {
+        let period = (self.slots as i64 * self.interval) as f64;
+        let first_day = tz::local_date(self.start_s * 1000, &self.tz);
+        let days = self.slots as i64 * self.interval / 86400 + 2;
+        (-w.days_back()..=days)
+            .filter_map(|off| self.occurrence(&tz::add_days(&first_day, off)?, w))
+            .filter_map(|(start, end)| {
+                let begin = (start - self.start_s) as f64;
+                let end = begin + (end - start) as f64;
+                (end > begin.max(0.0) && begin < period).then_some((begin, end))
+            })
+            .collect()
+    }
+
+    /// Last je Steuer-Slot, die für die Reserve eines Akkus steht [Wh] (`reserve.py::reserve_load_margin_wh`, EOS #1761,
+    /// `reserve_mode = "load_margin"`): Die Energie zwischen unterer Grenze und Reserve ist Verbrauch, den die Prognose in einem
+    /// Fenster verfehlen kann. Jedes Vorkommen, das nach dem Laufzeitpunkt beginnt, trägt sie einmal, gleichmäßig über seine
+    /// Dauer verteilt (je Slot der Anteil der überlappenden Zeit). Ein begonnenes Vorkommen trägt nichts, ebenso die Zeit eines
+    /// späteren Fensters, die es abdeckt. Wo Fenster sich überlappen, gilt in der gemeinsamen Zeit das erste. Die Rechenschritte
+    /// folgen Python Schritt für Schritt (Reihenfolge der Summanden je Slot).
+    pub fn load_margin_wh(
+        &self,
+        ws: &[Window],
+        global: Option<f64>,
+        min_soc: f64,
+        max_soc: f64,
+        capacity_wh: f64,
+        first_slot_fraction: f64,
+    ) -> Vec<f64> {
+        let count = self.slots;
+        let mut margin = vec![0.0; count];
+        if count == 0 {
+            return margin;
+        }
+        let slot = self.interval as f64;
+        let now = (1.0 - first_slot_fraction) * slot;
+        let mut covered: Vec<(f64, f64)> = Vec::new();
+        for w in ws {
+            let percent = w.value.or(global);
+            let mut reserve_wh = 0.0;
+            if let Some(p) = percent {
+                // Python `min(max(percent, min_soc_percent), max_soc_percent)`
+                let p = if min_soc > p { min_soc } else { p };
+                let p = if max_soc < p { max_soc } else { p };
+                reserve_wh = (p - min_soc) / 100.0 * capacity_wh;
+            }
+            let occurrences = self.window_occurrences(w);
+            for &(begin, end) in &occurrences {
+                if begin <= now + 1e-6 {
+                    // Begonnen: davor lässt sich nichts mehr laden.
+                    continue;
+                }
+                let rate = reserve_wh / (end - begin);
+                for (part_begin, part_end) in uncovered(begin, end, &covered) {
+                    let lowest = ((part_begin / slot).floor() as i64).max(0) as usize;
+                    let highest = ((part_end / slot).ceil() as i64).clamp(0, count as i64) as usize;
+                    for (index, value) in margin.iter_mut().enumerate().take(highest).skip(lowest) {
+                        let upper = ((index + 1) as f64 * slot).min(part_end);
+                        let lower = part_begin.max(index as f64 * slot);
+                        let overlap = upper - lower;
+                        if overlap > 0.0 {
+                            *value += rate * overlap;
+                        }
+                    }
+                }
+            }
+            covered.extend(occurrences);
+        }
+        margin
+    }
+}
+
+/// Teile von `begin … end`, die keine der abgedeckten Spannen enthält (`reserve.py::_uncovered`, EOS #1761), in der
+/// Reihenfolge von Python.
+fn uncovered(begin: f64, end: f64, covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut parts = vec![(begin, end)];
+    for &(covered_begin, covered_end) in covered {
+        let mut remaining = Vec::new();
+        for &(part_begin, part_end) in &parts {
+            if covered_end <= part_begin || covered_begin >= part_end {
+                remaining.push((part_begin, part_end));
+                continue;
+            }
+            if covered_begin > part_begin {
+                remaining.push((part_begin, covered_begin));
+            }
+            if covered_end < part_end {
+                remaining.push((covered_end, part_end));
+            }
+        }
+        parts = remaining;
+    }
+    parts
 }
 
 /// `reserve_targets` (`optimization/reserve.py:130-196`): `percent` ist die Reserve je Slot
@@ -2006,7 +2144,7 @@ pub fn resolve(inp: &Input) -> R<Task> {
     let max_age = int(at(&opt, &["measurement_max_age_seconds"])).unwrap_or(300);
     let mut warnings = Vec::new();
     let reserve_in = ReserveIn { start_s: grid.start_s, interval: grid.interval, slots: grid.control, tz: tzname.clone() };
-    let (storages, reserve_targets_json, full_charge_targets_json) =
+    let (storages, reserve_targets_json, full_charge_targets_json, load_margin_wh) =
         resolve_batteries(inp, &batteries, &grid, &fc, &reserve_in, max_age, &mut warnings)?;
     let (vehicle_targets, vehicle_targets_json, vehicle_storages) =
         resolve_vehicles(inp, &vehicles, &grid, vehicle_available, max_age, &mut warnings)?;
@@ -2042,6 +2180,7 @@ pub fn resolve(inp: &Input) -> R<Task> {
         (inv_json, appliance_json, appliance_cycles, thermal_json),
         (import_limit, export_limit),
         direct_marketing,
+        &load_margin_wh,
     );
     let (search, export_levels, pv_switchable) = search_settings(&opt, &batteries)?;
     // Zielfunktion
@@ -2374,15 +2513,17 @@ fn resolve_batteries(
     reserve_in: &ReserveIn,
     max_age: i64,
     warnings: &mut Vec<Value>,
-) -> R<(Vec<Storage>, Vec<Value>, Vec<Value>)> {
+) -> R<(Vec<Storage>, Vec<Value>, Vec<Value>, Vec<f64>)> {
     let mut storages = Vec::new();
     let mut reserve_targets_json = Vec::new();
     let mut full_charge_targets_json = Vec::new();
+    let mut load_margin_wh: Vec<f64> = Vec::new();
     for b in batteries {
         let id = device_id_of(b);
         let soc = soc_or_warn(inp, max_age, &id, false, warnings);
-        let soft = is_soft_reserve(b)?;
-        let (mut s, r) = resolve_storage(b, inp.profiles, false, soc, (!soft).then_some(reserve_in), &fc.price_per_wh)?;
+        let mode = reserve_mode(b)?;
+        let floor = (mode == ReserveMode::Window).then_some(reserve_in);
+        let (mut s, r) = resolve_storage(b, inp.profiles, false, soc, floor, &fc.price_per_wh)?;
         // Periodische Vollladung (`request/devices.py::resolve`): fällig innerhalb des Horizonts,
         // dann wird die Obergrenze auf das Ziel angehoben, damit der Akku es erreichen kann; das
         // Ziel wird nur erzwungen, wenn Netzladen erlaubt ist. Eine Vollladung, die auf ihren
@@ -2400,10 +2541,18 @@ fn resolve_batteries(
         } else {
             full_charge_targets_json.push(Value::Null);
         }
+        if mode == ReserveMode::LoadMargin {
+            // Die Reserve ist Verbrauch, den die Prognose verfehlen kann: kein Boden, kein Ziel (`devices.py::resolve`).
+            let margin = load_margin(b, &s, reserve_in, grid.first_slot_fraction())?;
+            if !margin.is_empty() {
+                let held = if load_margin_wh.is_empty() { vec![0.0; margin.len()] } else { load_margin_wh };
+                load_margin_wh = held.iter().zip(&margin).map(|(a, b)| a + b).collect();
+            }
+        }
         storages.push(s);
         reserve_targets_json.push(r.unwrap_or(Value::Null));
     }
-    Ok((storages, reserve_targets_json, full_charge_targets_json))
+    Ok((storages, reserve_targets_json, full_charge_targets_json, load_margin_wh))
 }
 
 /// Wechselrichter: je Gerät JSON und (Akku-Index, max. AC-Leistung, AC-Wirkungsgrad, max. Leistung); jeder Akku hängt an höchstens
@@ -2547,6 +2696,8 @@ fn build_problem(
     parts: (Vec<Value>, Vec<Value>, Vec<usize>, Vec<Value>),
     limits: (Option<f64>, Option<f64>),
     direct_marketing: bool,
+    // Reserve als Aufschlag auf die Last (EOS #1761); leer ohne. Slot 0 ist schon der Teil, der noch kommt.
+    load_margin_wh: &[f64],
 ) -> Value {
     let (inv_json, appliance_json, appliance_cycles, thermal_json) = parts;
     let (import_limit, export_limit) = limits;
@@ -2557,6 +2708,9 @@ fn build_problem(
     if fraction < 1.0 {
         pv[0] *= fraction;
         load[0] *= fraction;
+    }
+    if !load_margin_wh.is_empty() {
+        load = load.iter().zip(load_margin_wh).map(|(load, margin)| load + margin).collect();
     }
     json!({
         "slot_duration_h": fl(grid.slot_duration_h()),
@@ -2573,6 +2727,7 @@ fn build_problem(
         "tail_pv_wh": fls(&fc.pv_wh[control..]), "tail_load_wh": fls(&fc.load_wh[control..]),
         "tail_import_price_per_wh": fls(&fc.price_per_wh[control..]),
         "tail_feed_in_tariff_per_wh": fls(&fc.tariff_per_wh[control..]),
+        "load_margin_wh": fls(load_margin_wh),
     })
 }
 
@@ -3363,5 +3518,28 @@ mod best_of_tests {
         assert_eq!(best_of(Some(&Value::Null)), None);
         assert_eq!(best_of(Some(&json!([]))), None);
         assert_eq!(best_of(None), None);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod margin_gap_tests {
+    use super::*;
+
+    /// Codex 20.12.: Ein Fenster, das in der fehlenden Stunde beginnt, wird in der eingestellten Zone nach vorn geschoben,
+    /// nicht in Berlin. London 29.03.2026 (01:00 GMT → 02:00 BST), Fenster 01:30–03:00 Ortszeit, Lauf 00:45 UTC: Beginn
+    /// 02:30 BST = 01:30 UTC, Ende 03:00 BST = 02:00 UTC. Soll aus dem Python-Orakel (eos-1761:48cbfce5, Fall
+    /// `lm-dst-london` aus `tools/ohm-orakel/nachzug-1761/gen_margin_cases.py`): `load_margin_wh` = 0, 0, 0, 23100, 23100, 0 …
+    /// (60 % von 77 kWh über zwei Slots).
+    #[test]
+    fn luecke_in_london() {
+        let start_s = 1_774_745_100; // 2026-03-29T00:45:00Z
+        let reserve_in = ReserveIn { start_s, interval: 900, slots: 16, tz: "Europe/London".into() };
+        let ws = ReserveIn::windows(Some(&json!({"windows": [{"start_time": "01:30", "end_time": "03:00", "value": 60}]}))).unwrap();
+        let margin = reserve_in.load_margin_wh(&ws, None, 0.0, 100.0, 77_000.0, 1.0);
+        let mut want = vec![0.0; 16];
+        want[3] = 23_100.0;
+        want[4] = 23_100.0;
+        assert_eq!(margin, want);
     }
 }

@@ -846,12 +846,34 @@ impl OhmEngine {
         } else {
             None
         };
+        // Lastaufschlag der Reserve (EOS #1761, A-P09-52): Er ist kein echter Verbrauch. Für DVhub rechnet der Dienst die
+        // gefundene Steuerung mit der echten Last nach, bewertet mit einem Ziel über diese Last; Flüsse, Ladestand, Kosten und
+        // Zielwert der Ausgabe stammen daraus, sonst stünde der Aufschlag als Bezug im Netz-Sollwert, in der Ladereserve und
+        // in den Kosten. `start_objective_eur` bleibt der Wert der Suche (ihr Startplan ist hier nicht mehr da). Die Ausgabe
+        // für die Python-Vergleiche (`mark_reserve` aus) bleibt die der Suche.
+        let real = if st.mark_reserve && req.problem.load_margin_wh.iter().any(|m| *m != 0.0) {
+            let mut problem = req.problem.clone();
+            for (load, margin) in problem.load_wh.iter_mut().zip(&req.problem.load_margin_wh) {
+                *load -= margin;
+            }
+            problem.load_margin_wh.clear();
+            let sim = simulate(&problem, &found.plan, 0, None, None).map_err(Resolve::Invalid)?;
+            // Eigenes Ziel über die echte Last: ohne Ausblick hängt die Netzlade-Schwelle (`break_even_best`) an der Last.
+            let real_objective = Objective::new(&problem, Some(req.objective_settings.clone())).map_err(Resolve::Invalid)?;
+            let mut shown = found.clone();
+            shown.objective = real_objective.evaluate(&found.plan, &sim, None);
+            Some((problem, sim, shown, real_objective))
+        } else {
+            None
+        };
+        let (shown_problem, shown_result, shown_found, shown_objective) =
+            real.as_ref().map_or((&req.problem, &result, &found, &objective), |(p, s, f, o)| (p, s, f, o));
         let out = outcome::build_with_marks(
             &task,
-            &req.problem,
-            &objective,
-            &found,
-            &result,
+            shown_problem,
+            shown_objective,
+            shown_found,
+            shown_result,
             warm_started,
             now_ms,
             &held,

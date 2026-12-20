@@ -1,7 +1,7 @@
 // reserve.js -- DVhub 1.1: Reserve fuer ungeplanten Verbrauch (optimizer.eosReserveSocPct, eosReserveMode, eosReserveWindows) in
 // settings.html, mit Zeitfenstern je Wochentag, Monat oder Datum und eigenem Prozentwert (Tabelle + Schnelleingabe).
 // Wird wie mehrere-autos.js von scripts/ui-einhaengen.py eingehaengt (Klassen .ma-* aus mehrere-autos.css). Auswahl Aus / Weich /
-// Fest und Prozentfeld in der Karte „Akku-Grenzen“ (data-group="batteryLimits"), gespeichert ueber GET/POST /api/config mit base (Dreiwege-Abgleich).
+// Fest / Aufschlag auf den Verbrauch (EOS #1761) und Prozentfeld in der Karte „Akku-Grenzen“ (data-group="batteryLimits"), gespeichert ueber GET/POST /api/config mit base (Dreiwege-Abgleich).
 (function () {
   'use strict';
 
@@ -10,10 +10,13 @@
     config_broken: 'Die config.json auf dem Gerät ist beschädigt. Bitte unter Einstellungen prüfen.'
   };
   // Aus = kein eosReserveSocPct. Fehlt eosReserveMode, gilt weich (wie im Planer).
+  // Weich und Fest halten den Akku an der Reserve über den Netz-Sollwert (A-P09-43); ohne schreibbaren Sollwert gibt es kein Halten.
+  var HOLD = 'An der Reserve hält DVhub den Akku über den Netz-Sollwert und lässt ihn nur den ungeplanten Verbrauch decken. Das geht mit Victron und mit Profilen, deren Netz-Sollwert DVhub schreiben darf; sonst verbraucht der Akku die Reserve auch für den geplanten Verbrauch.';
   var MODES = [
     ['off', 'Aus', 'EOS darf den Akku bis zur unteren Akku-Grenze verplanen.'],
-    ['soft', 'Weich', 'Bei unerwartetem Verbrauch darf der Akku die Reserve nutzen. Die Automatik lädt bei günstigen Tarifzeiten oder Börsenpreisen nach. Bei konstantem Preis nutzt sie dafür nur Solarüberschuss.'],
-    ['window', 'Fest', 'EOS plant den Akku nie unter die Reserve. Ist sie erreicht, kommt der geplante Verbrauch aus dem Netz, auch wenn der Strom gerade teuer ist.']
+    ['soft', 'Weich', 'Bei unerwartetem Verbrauch darf der Akku die Reserve nutzen. Die Automatik lädt bei günstigen Tarifzeiten oder Börsenpreisen nach. Bei konstantem Preis nutzt sie dafür nur Solarüberschuss. ' + HOLD],
+    ['window', 'Fest', 'EOS plant den Akku nie unter die Reserve. Ist sie erreicht, kommt der geplante Verbrauch aus dem Netz, auch wenn der Strom gerade teuer ist. ' + HOLD],
+    ['load_margin', 'Aufschlag auf den Verbrauch (Beta)', 'Beta: noch an keiner Anlage erprobt. Keine Untergrenze: EOS rechnet die Reserve als zusätzlichen Verbrauch in jedes kommende Fenster ein und lädt dafür vorher, wenn das günstiger ist als Netzstrom im Fenster. Im Fenster hält EOS nichts zurück, der Akku deckt jeden Verbrauch bis zur unteren Akku-Grenze. Ein Fenster, das schon läuft, bekommt keinen Aufschlag mehr; die günstigen Stunden müssen vor dem Fensterbeginn liegen. Ein Halten an der Reserve braucht es nicht; das Vorladen aus dem Netz läuft wie jedes Netzladen nur, wenn Netzladen erlaubt ist und DVhub den Netz-Sollwert schreiben darf, sonst lädt der Akku vorher nur aus PV.']
   ];
   var select = null, input = null, pctField = null, hint = null, status = null, windows = null;
   var valueField = null, price = null;
@@ -195,10 +198,12 @@
     MODES.forEach(function (m) { if (m[0] === mode) hint.textContent = m[2]; });
     windows.hidden = mode === 'off' || windows.dataset.own === '1';
     if (win.box) win.box.hidden = mode === 'off';
+    refresh();
   }
   function modeOf(config) {
     var o = config.optimizer || {};
-    return o.eosReserveSocPct == null ? 'off' : (o.eosReserveMode === 'window' ? 'window' : 'soft');
+    if (o.eosReserveSocPct == null) return 'off';
+    return o.eosReserveMode === 'window' || o.eosReserveMode === 'load_margin' ? o.eosReserveMode : 'soft';
   }
   function pctOf(config) { var o = config.optimizer || {}; return o.eosReserveSocPct != null ? o.eosReserveSocPct : ''; }
   function valueOf(config) { var o = config.optimizer || {}; return o.eosReserveValueCtKwh != null ? o.eosReserveValueCtKwh : ''; }
@@ -450,7 +455,9 @@
     if (win.quickButtons) win.quickButtons.forEach(function (b) { b.disabled = win.busy; });
     var interval = shown && shown.optimizer ? Number(shown.optimizer.eosOptimizationIntervalSec) : undefined;
     var empty = [];
-    list.forEach(function (w, i) { if (!checkWindow(w).length && slotless(w, interval)) empty.push(i + 1); });
+    // Beim Aufschlag zählt der Anteil der Zeit im Slot, nicht der Slotbeginn (EOS #1761): kein solches Fenster wirkt „nie“.
+    var byStart = !select || select.value !== 'load_margin';
+    list.forEach(function (w, i) { if (byStart && !checkWindow(w).length && slotless(w, interval)) empty.push(i + 1); });
     if (bad) winMsg(bad + ' Fenster mit Fehler (rot markiert, Hinweis beim Darüberfahren). So wird nichts gespeichert.', 'error');
     else if (list.length > MAX_WINDOWS) winMsg('Höchstens ' + MAX_WINDOWS + ' Fenster (jetzt ' + list.length + ').', 'error');
     else if (empty.length) winMsg('Fenster ' + empty.join(', ') + ' enthält keinen Beginn eines Planungsschritts (' + (interval === 900 || interval === 1800 ? '15 min' : '1 h') + ') und wirkt deshalb nie.' + (win.dirty ? ' Noch nicht gespeichert.' : ''), 'error');

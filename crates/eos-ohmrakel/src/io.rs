@@ -380,6 +380,8 @@ pub fn problem_fields(v: &Value, path: &str) -> Res<PlanningProblem> {
     let tail_load_wh = o.get("tail_load_wh", floats)?;
     let tail_import_price_per_wh = o.get("tail_import_price_per_wh", floats)?;
     let tail_feed_in_tariff_per_wh = o.get("tail_feed_in_tariff_per_wh", floats)?;
+    // EOS #1761; ältere Aufnahmen kennen das Feld nicht (dort leer).
+    let load_margin_wh = o.get_or("load_margin_wh", Vec::new(), floats)?;
     o.finish()?;
     Ok(PlanningProblem {
         slot_duration_h,
@@ -400,6 +402,7 @@ pub fn problem_fields(v: &Value, path: &str) -> Res<PlanningProblem> {
         tail_load_wh,
         tail_import_price_per_wh,
         tail_feed_in_tariff_per_wh,
+        load_margin_wh,
         kernel_cache: Default::default(),
     })
 }

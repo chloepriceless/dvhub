@@ -1585,7 +1585,7 @@ mod tests {
         // Entferntes Feld (Glätten des Netzladen, 18.12.2026): alte Konfigurationen laden weiter, ohne Warnung.
         let r = s(serde_json::json!({"optimizer": {"eosChargeEqualizeCtKwh": "0.5"}}));
         assert!(!r.warnings.iter().any(|w| w.contains("eosChargeEqualizeCtKwh")), "{:?}", r.warnings);
-        for (mode, kept) in [("soft", true), ("window", true), ("fest", false)] {
+        for (mode, kept) in [("soft", true), ("window", true), ("load_margin", true), ("fest", false)] {
             let r = s(serde_json::json!({"optimizer": {"eosReserveMode": mode}}));
             assert_eq!(r.raw["optimizer"].get("eosReserveMode").is_some(), kept, "{mode}");
         }

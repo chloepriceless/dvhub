@@ -266,6 +266,29 @@ fn reserve_fenster_mit_wert_monat_datum() {
     dvhub_optimizer::ohm_engine::resolve::ReserveIn::windows(Some(&r["reserve_soc_time_windows"])).unwrap();
 }
 
+/// Art der Reserve (`optimizer.eosReserveMode`) → `reserve_mode` des Akkus: weich (Vorgabe, auch ohne Feld) =
+/// `planning_floor`, fest = kein Feld (OHM-Vorgabe `window`), Aufschlag auf die Last = `load_margin` (EOS #1761, A-P09-52).
+#[test]
+fn reserve_art_an_ohm() {
+    let mode = |m: Option<&str>| {
+        let mut cfg = json!({"optimizer": {"eosReserveSocPct": 30}});
+        if let Some(m) = m {
+            cfg["optimizer"]["eosReserveMode"] = json!(m);
+        }
+        ohm_reserve_fields(Some(&cfg), &battery()).unwrap().get("reserve_mode").cloned()
+    };
+    assert_eq!(mode(None), Some(json!("planning_floor")));
+    assert_eq!(mode(Some("soft")), Some(json!("planning_floor")));
+    assert_eq!(mode(Some("window")), None);
+    assert_eq!(mode(Some("load_margin")), Some(json!("load_margin")));
+    // Der Kern nimmt die Art an.
+    let mut cfg = json!({"optimizer": {"eosReserveSocPct": 30, "eosReserveMode": "load_margin"}});
+    let body = battery_body(&tasks_with(ohm_reserve_fields(Some(&cfg), &battery())));
+    assert_eq!(body["reserve_mode"], json!("load_margin"));
+    cfg["optimizer"]["eosReserveMode"] = json!("window");
+    assert!(battery_body(&tasks_with(ohm_reserve_fields(Some(&cfg), &battery()))).get("reserve_mode").is_none());
+}
+
 /// Ändert sich nur ein Fenster (Wert, Monat, Datum), ändert sich auch der Revisionsschlüssel des Solls: ein Plan gegen das
 /// alte Ziel wird nicht mehr als aktuell bestätigt. Die Fenster selbst werden weiter nicht zurückgelesen.
 #[test]

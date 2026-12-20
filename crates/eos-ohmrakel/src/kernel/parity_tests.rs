@@ -449,6 +449,24 @@ fn supported() -> PlanningProblem {
     .unwrap()
 }
 
+/// EOS #1761 (`problem.py` `__post_init__`): `load_margin_wh` ist leer oder so lang wie `pv_wh` und nie negativ; NaN und
+/// Unendlich nimmt `validated` an (wie numpy), `check_supported` lehnt sie ab.
+#[test]
+fn load_margin_checked() {
+    let mut p = supported();
+    p.load_margin_wh = vec![0.0, 2.5];
+    p.validated().unwrap().check_supported().unwrap();
+    let mut p = supported();
+    p.load_margin_wh = vec![1.0];
+    assert_eq!(p.validated().unwrap_err(), "load_margin_wh must be empty or have 2 values like pv_wh.");
+    let mut p = supported();
+    p.load_margin_wh = vec![0.0, -1.0];
+    assert_eq!(p.validated().unwrap_err(), "load_margin_wh must not be negative.");
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert_rejected("load_margin_wh:", &|p| p.load_margin_wh = vec![0.0, bad]);
+    }
+}
+
 /// Ändert die unterstützte Aufgabe; `validated` nimmt sie (wie Python) an, `check_supported` lehnt ab.
 fn assert_rejected(field: &str, change: &dyn Fn(&mut PlanningProblem)) {
     let mut p = supported();

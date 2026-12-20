@@ -388,7 +388,8 @@ const RESERVE_WINDOWS_KEY: &str = "reserve_soc_time_windows";
 ///   und in `[min_soc, max_soc]` gehalten wie der globale); ohne ihn gilt im Fenster `eosReserveSocPct`.
 ///   Vorrang (Kern `slot_percents`/`soft_windows`): je Zeitpunkt gilt nur das **erste** passende Fenster der Liste, auch
 ///   wenn ein späteres einen höheren Wert hätte; außerhalb aller Fenster gibt es keine Reserve.
-/// * `optimizer.eosReserveMode`: `window` = feste Reserve, wie bisher ohne weiteres Feld; sonst weich (Vorgabe) →
+/// * `optimizer.eosReserveMode`: `window` = feste Reserve, wie bisher ohne weiteres Feld; `load_margin` = Aufschlag auf die
+///   Lastprognose vor jedem Fenster (EOS #1761, A-P09-52) → `reserve_mode: "load_margin"`; sonst weich (Vorgabe) →
 ///   `reserve_mode: "planning_floor"` (A-P09-46).
 pub fn ohm_reserve_fields(cfg: Option<&Value>, battery: &Value) -> Option<Map<String, Value>> {
     let pct = fin(at(cfg, &["optimizer", "eosReserveSocPct"]))?;
@@ -400,8 +401,14 @@ pub fn ohm_reserve_fields(cfg: Option<&Value>, battery: &Value) -> Option<Map<St
     let pct = bounded(pct);
     let mut out = Map::new();
     out.insert("reserve_soc_percentage".into(), num(pct));
-    if at(cfg, &["optimizer", "eosReserveMode"]).and_then(Value::as_str) != Some("window") {
-        out.insert("reserve_mode".into(), json!("planning_floor"));
+    match at(cfg, &["optimizer", "eosReserveMode"]).and_then(Value::as_str) {
+        Some("window") => {}
+        Some("load_margin") => {
+            out.insert("reserve_mode".into(), json!("load_margin"));
+        }
+        _ => {
+            out.insert("reserve_mode".into(), json!("planning_floor"));
+        }
     }
     let windows: Vec<Value> = at(cfg, &["optimizer", "eosReserveWindows"])
         .and_then(Value::as_array)

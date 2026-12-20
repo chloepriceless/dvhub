@@ -1287,7 +1287,14 @@ fn build_curve(
     let terminal = &settings.terminal_value;
     let tail_slots = problem.tail_pv_wh.len();
     let pv_full = [problem.pv_wh.as_slice(), &problem.tail_pv_wh].concat();
-    let load_full = [problem.load_wh.as_slice(), &problem.tail_load_wh].concat();
+    // EOS #1761 (`objective.py`): Der Wert gespeicherter Energie folgt der Prognose; eine Reserve als Aufschlag auf die Last
+    // ist kein Verbrauch, der nach dem Horizont zu erwarten ist.
+    let forecast_load: Vec<f64> = if problem.load_margin_wh.is_empty() {
+        problem.load_wh.clone()
+    } else {
+        problem.load_wh.iter().zip(&problem.load_margin_wh).map(|(load, margin)| load - margin).collect()
+    };
+    let load_full = [forecast_load.as_slice(), &problem.tail_load_wh].concat();
     let price_full = [problem.import_price_per_wh.as_slice(), &problem.tail_import_price_per_wh].concat();
     let tariff_full = [problem.feed_in_tariff_per_wh.as_slice(), &problem.tail_feed_in_tariff_per_wh].concat();
     let end_slot = problem.slots() + tail_slots;

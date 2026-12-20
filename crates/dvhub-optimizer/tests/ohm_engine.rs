@@ -1,5 +1,5 @@
-//! OHMRAKEL42 im Prozess gegen aufgezeichnete EOS-Austausche (Python-EOS v0.4.2, Commit 3f332dda, Aufnahmen aus
-//! `tools/ohm-orakel/nachzug-3f332dda`; Rust-Kern per `EOS_OHMRAKEL_RUST_BIN`). Jede Aufnahme: die Anfragen, die DVhub (Node 84694cce, `buildOhm*Tasks`) an EOS schickt,
+//! OHMRAKEL42 im Prozess gegen aufgezeichnete EOS-Austausche (Python-EOS v0.4.2, Commit 3f332dda, seit 20.12.2026 mit
+//! EOS #1761 bis 48cbfce5 darauf, Aufnahmen aus `tools/ohm-orakel/nachzug-1761`; Rust-Kern per `EOS_OHMRAKEL_RUST_BIN`). Jede Aufnahme: die Anfragen, die DVhub (Node 84694cce, `buildOhm*Tasks`) an EOS schickt,
 //! die Kern-Eingabe, die Python daraus gebaut hat, und die Antworten auf Lösung, Plan und native Lösung.
 //!
 //! Geprüft: Kern-Eingabe bitgleich (Zahlen als f64-Bits), Antworten gleich bis auf Kennungen, Zeitstempel des Laufs
@@ -139,10 +139,12 @@ fn effective(cfg: &Value) -> Value {
 }
 
 fn dirs() -> Vec<PathBuf> {
-    // `ohm-engine-pv`: Aufnahmen mit PV-Ladegrenze (EOS v0.4.2, #1692); die Dienst-Tests lesen nur `ohm-engine`.
+    // `ohm-engine-pv`: Aufnahmen mit PV-Ladegrenze (EOS v0.4.2, #1692); `ohm-engine-1761`: Reserve als Aufschlag auf die
+    // Lastprognose (EOS #1761, `reserve_mode = "load_margin"`, A-P09-52). Die Dienst-Tests lesen nur `ohm-engine`.
     let mut d = vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine-pv"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine-1761"),
     ];
     if let Ok(extra) = std::env::var("DVHUB_OHM_REC_DIR") {
         d.push(PathBuf::from(extra));

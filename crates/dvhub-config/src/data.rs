@@ -63,8 +63,9 @@ pub fn defaults() -> Value {
 ///   date?, value?}`, höchstens 64, Reihenfolge = Vorrang): Reserve des OHMRAKEL-Kerns für ungeplanten Verbrauch
 ///   (Abweichung A-P09-2). `value` = eigener Prozentwert des Fensters, `month` 1–12, `date` YYYY-MM-DD. Leer/ungültig →
 ///   Feld bzw. Fenster weg (mit Warnung).
-/// - `optimizer.eosReserveMode`: `soft` (weich, Vorgabe auch ohne das Feld) oder `window` (feste Untergrenze im Fenster);
-///   wirkt nur mit `eosReserveSocPct` (A-P09-46).
+/// - `optimizer.eosReserveMode`: `soft` (weich, Vorgabe auch ohne das Feld), `window` (feste Untergrenze im Fenster) oder
+///   `load_margin` (Aufschlag auf die Lastprognose vor jedem Fenster, EOS #1761, A-P09-52); wirkt nur mit
+///   `eosReserveSocPct` (A-P09-46).
 /// - `optimizer.eosReserveValueCtKwh`: optionaler Wert der weichen Reserve in ct/kWh. Fehlt = automatisch.
 /// - (`optimizer.eosExportForPvRoom` gibt es nicht mehr: Platz schaffen, A-P09-40, ist seit 20.12.2026 durch die PV-Ladegrenze des
 ///   Planers #1692 ersetzt. Alte Configs mit dem Schlüssel bleiben gültig, er wird ignoriert.)
@@ -72,7 +73,7 @@ pub fn defaults() -> Value {
 ///   `periods[]`): zeitvariabler Festpreis (Octopus Heat/Go), nur im Modus `fixed`, höchstens 24 (A-P14-22).
 const RUST_FIELDS_JSON: &str = r#"[
   {"path": "optimizer.eosReserveSocPct", "type": "number", "min": 0, "max": 100},
-  {"path": "optimizer.eosReserveMode", "type": "select", "options": ["soft", "window"]},
+  {"path": "optimizer.eosReserveMode", "type": "select", "options": ["soft", "window", "load_margin"]},
   {"path": "optimizer.eosReserveValueCtKwh", "type": "number", "min": 0},
   {"path": "optimizer.eosReserveWindows", "type": "array"},
   {"path": "userEnergyPricing.timeBands", "type": "array"}

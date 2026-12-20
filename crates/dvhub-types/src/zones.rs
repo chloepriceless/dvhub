@@ -164,10 +164,16 @@ pub fn local_candidates(local_as_utc: i64, tz: &str) -> Vec<i64> {
 /// Ortszeit ohne Versatz (als UTC-Zahl) → UTC wie JS `new Date('YYYY-MM-DDTHH:MM')`: doppelte Zeit = die frühere,
 /// Lücke = um die Lücke nach vorn geschoben.
 pub fn local_to_utc_first(local_as_utc: i64) -> i64 {
-    let c = local_candidates(local_as_utc, BERLIN);
+    local_to_utc_first_in(local_as_utc, BERLIN)
+}
+
+/// Wie [`local_to_utc_first`] in der Zone `tz`: doppelte Ortszeit = die frühere, fehlende = um die Lücke nach vorn
+/// geschoben (Versatz vor der Lücke).
+pub fn local_to_utc_first_in(local_as_utc: i64, tz: &str) -> i64 {
+    let c = local_candidates(local_as_utc, tz);
     match c.first() {
         Some(x) => *x,
-        None => local_as_utc - offset_ms(local_as_utc - 3 * HOUR_MS, BERLIN),
+        None => local_as_utc - offset_ms(local_as_utc - 3 * HOUR_MS, tz),
     }
 }
 
@@ -189,6 +195,17 @@ mod tests {
         let b = local_midnight("2026-10-26", BERLIN).map(|x| x.0).unwrap_or(0);
         assert_eq!(b - a, 25 * HOUR_MS);
         assert_eq!(local_midnight("2026-01-01", "UTC").map(|x| x.1).as_deref(), Some("2026-01-01T00:00:00+00:00"));
+    }
+
+    /// Fehlende Ortszeit in der eigenen Zone nach vorn schieben: London 29.03.2026 01:30 (Lücke 01:00 → 02:00) ist
+    /// 02:30 BST = 01:30 UTC, Berlin 02:30 (Lücke 02:00 → 03:00) ist 03:30 MESZ = 01:30 UTC (wie bisher).
+    #[test]
+    fn luecke_in_der_eigenen_zone() {
+        let day = days_from_civil(2026, 3, 29) * 24 * HOUR_MS;
+        let utc_0130 = day + 90 * 60_000;
+        assert_eq!(local_to_utc_first_in(day + 90 * 60_000, "Europe/London"), utc_0130);
+        assert_eq!(local_to_utc_first_in(day + 150 * 60_000, BERLIN), utc_0130);
+        assert_eq!(local_to_utc_first(day + 150 * 60_000), utc_0130);
     }
 
     /// Soll aus Node 22 `Intl.DateTimeFormat` (am 08.12.2026 abgefragt), je Zone Winter/Sommer und die Umstellungsminute.

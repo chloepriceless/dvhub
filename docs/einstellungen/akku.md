@@ -21,11 +21,24 @@ Auto, ist der Akku sonst womöglich schon leer. Die Reserve hält dafür einen T
     Automatik dafür nur Solarüberschuss.
   - **Fest** (`window`): Der Planer plant den Akku nie unter die Reserve. Ist sie erreicht, kommt der geplante
     Verbrauch aus dem Netz, auch wenn der Strom gerade teuer ist.
+  - **Aufschlag auf den Verbrauch** (`load_margin`, **Beta**: noch an keiner Anlage erprobt): Es gibt keine Untergrenze. Der Planer rechnet die Reserve als
+    zusätzlichen Verbrauch in jedes kommende Zeitfenster ein, gleichmäßig über das Fenster verteilt, und lädt dafür
+    vorher, wenn das günstiger ist als Netzstrom im Fenster. Im Fenster selbst hält er nichts zurück: Der Akku deckt
+    jeden Verbrauch, bis zur unteren Akku-Grenze. Was nicht gebraucht wird, bleibt im Akku. Ein Fenster, das schon
+    läuft, bekommt keinen Aufschlag mehr; die günstigen Stunden müssen also vor dem Fensterbeginn liegen.
 - **Vorgabe:** Aus. Steht eine Höhe, aber keine Art, gilt **Weich**.
+
+**Halten an der Reserve (Weich und Fest):** Ist die Reserve erreicht, hält DVhub den Akku über den Netz-Sollwert: Der
+geplante Verbrauch kommt aus dem Netz, nur was darüber hinausgeht, deckt der Akku aus der Reserve. Das geht mit
+**Victron** und mit Profilen, deren Netz-Sollwert DVhub schreiben darf, und nur mit einem Akku. Bei anderen Herstellern
+gibt es dieses Halten nicht; dort verbraucht der Akku die Reserve auch für den geplanten Verbrauch. Der **Aufschlag auf
+den Verbrauch** braucht kein Halten. Das Vorladen aus dem Netz läuft aber wie jedes Netzladen: nur wenn Netzladen erlaubt
+ist und DVhub den Netz-Sollwert schreiben darf. Sonst lädt der Akku vor dem Fenster nur aus PV.
 
 **Wann welche Art?** Weich passt für die meisten Anlagen: Die Reserve kostet wenig, weil der Planer selbst abwägt.
 Fest lohnt sich, wenn ein leerer Akku am Abend wirklich stört, etwa weil er bei einem Stromausfall das Haus
-versorgen soll.
+versorgen soll. Der Aufschlag passt, wenn es nachts deutlich günstiger ist als am Abend und der Akku im Fenster frei
+arbeiten soll.
 
 <a id="optimizer.eosReserveSocPct"></a>
 ### Höhe der Reserve (% Ladestand)
@@ -69,6 +82,10 @@ Jedes Fenster hat:
 | Prozent | optional, eigener Wert für dieses Fenster. Ohne ihn gilt die Höhe oben. |
 
 Wochentag, Monat und Datum beziehen sich auf den Tag, an dem das Fenster beginnt.
+
+**Beim Aufschlag auf den Verbrauch** zählt jedes Fenster einmal je Tag, an dem es beginnt: Die Energie zwischen unterer
+Akku-Grenze und Reserve verteilt sich gleichmäßig über das ganze Fenster. Ein langes Fenster (z. B. 6 bis 22 Uhr)
+verteilt sie dünn, ein kurzes (z. B. 17 bis 21 Uhr) legt sie dorthin, wo der Verbrauch wirklich kommt.
 
 **Reihenfolge zählt.** Gelten zur selben Zeit mehrere Fenster, zählt nur das oberste, auch wenn ein unteres mehr
 Prozent hätte. Mit den Pfeilen verschiebst du ein Fenster nach oben.

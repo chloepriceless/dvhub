@@ -386,4 +386,21 @@ test('nach gespeichertem Aus kommt eine unfertige Eingabe nicht zurück',async()
  await s.set(s.sel,'off');
  assert.equal(s.checks[0](),false);
 });
+test('Aufschlag auf die Last (EOS #1761): gespeichert, wieder gelesen, ohne Reservewert',async()=>{
+ const s=await page({optimizer:{eosReserveSocPct:30,eosReserveValueCtKwh:20}});
+ await s.set(s.sel,'load_margin');
+ assert.deepStrictEqual(s.cfg.optimizer,{eosReserveSocPct:30,eosReserveMode:'load_margin'});
+ assert(s.field.hidden,'Reservewert nur bei weich');
+ const t=await page({optimizer:{eosReserveSocPct:30,eosReserveMode:'load_margin'}});
+ assert.equal(t.sel.value,'load_margin');assert.equal(t.inp.value,'30');
+ const opt=s.sel.children.find(o=>o.value==='load_margin');
+ assert.match(opt.textContent,/\(Beta\)/,'als Beta gekennzeichnet, bis am Gerät gesehen');
+ assert.match(s.els.filter(e=>e.className&&String(e.className).startsWith('ma-hint')).map(e=>e.textContent).join('|'),/Beta: noch an keiner Anlage erprobt/);
+});
+test('Aufschlag: Fenster ohne Planungsschritt wirkt trotzdem (Anteil der Zeit), kein Fehlerhinweis',async()=>{
+ const hints=s=>s.els.filter(e=>e.className&&String(e.className).startsWith('ma-hint')).map(e=>e.textContent).join('|');
+ const s=await page({optimizer:{eosReserveSocPct:40,eosReserveMode:'load_margin',eosReserveWindows:[{start:'17:15',end:'17:45'}]}});
+ assert.doesNotMatch(hints(s),/Planungsschritt/);
+ await s.set(s.sel,'window');assert.match(hints(s),/Planungsschritt/,'fest: Hinweis wieder da');
+});
 (async()=>{let bad=0;for(const[n,f]of T){try{await f();console.log('ok',n)}catch(e){bad++;console.log('ROT',n,'|',e.message.split('\n')[0])}}process.exit(bad?1:0)})();

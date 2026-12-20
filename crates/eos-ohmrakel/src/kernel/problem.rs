@@ -80,6 +80,10 @@ pub struct PlanningProblem {
     pub tail_load_wh: Vec<f64>,
     pub tail_import_price_per_wh: Vec<f64>,
     pub tail_feed_in_tariff_per_wh: Vec<f64>,
+    /// Teil von `load_wh`, der die Reserven der Akkus als Aufschlag auf die Lastprognose trägt (EOS #1761,
+    /// `reserve_mode = "load_margin"`) [Wh]; leer ohne solchen Akku. Der Plan sorgt dafür vor wie für die übrige Last,
+    /// der Endwert lässt ihn weg (wie der Nachlauf).
+    pub load_margin_wh: Vec<f64>,
     pub kernel_cache: KernelCache,
 }
 
@@ -104,6 +108,7 @@ impl Default for PlanningProblem {
             tail_load_wh: Vec::new(),
             tail_import_price_per_wh: Vec::new(),
             tail_feed_in_tariff_per_wh: Vec::new(),
+            load_margin_wh: Vec::new(),
             kernel_cache: KernelCache::default(),
         }
     }
@@ -125,6 +130,14 @@ impl PlanningProblem {
         let tail = self.tail_pv_wh.len();
         if self.tail_load_wh.len() != tail || self.tail_import_price_per_wh.len() != tail || self.tail_feed_in_tariff_per_wh.len() != tail {
             return Err("The four tail series must have equal length.".to_string());
+        }
+        // EOS #1761 (`problem.py` `__post_init__`): leer oder so lang wie `pv_wh`, nie negativ (NaN fällt erst in
+        // `check_supported` auf, wie bei den übrigen Reihen).
+        if !self.load_margin_wh.is_empty() && self.load_margin_wh.len() != slots {
+            return Err(format!("load_margin_wh must be empty or have {slots} values like pv_wh."));
+        }
+        if self.load_margin_wh.iter().any(|value| *value < 0.0) {
+            return Err("load_margin_wh must not be negative.".to_string());
         }
         // NaN gilt wie im Original als ungültig.
         if self.slot_duration_h.is_nan() || self.slot_duration_h <= 0.0 {
@@ -189,6 +202,7 @@ impl PlanningProblem {
             ("tail_load_wh", &self.tail_load_wh),
             ("tail_import_price_per_wh", &self.tail_import_price_per_wh),
             ("tail_feed_in_tariff_per_wh", &self.tail_feed_in_tariff_per_wh),
+            ("load_margin_wh", &self.load_margin_wh),
         ] {
             require_finite(name, series)?;
         }
@@ -257,6 +271,7 @@ impl PlanningProblem {
             tail_load_wh,
             tail_import_price_per_wh,
             tail_feed_in_tariff_per_wh,
+            load_margin_wh,
             kernel_cache: _,
         } = self;
         same(slot_duration_h, &other.slot_duration_h)
@@ -277,6 +292,7 @@ impl PlanningProblem {
             && same(tail_load_wh, &other.tail_load_wh)
             && same(tail_import_price_per_wh, &other.tail_import_price_per_wh)
             && same(tail_feed_in_tariff_per_wh, &other.tail_feed_in_tariff_per_wh)
+            && same(load_margin_wh, &other.load_margin_wh)
     }
 
     /// Anzahl der Slots des Horizonts.

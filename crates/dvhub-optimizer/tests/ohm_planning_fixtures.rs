@@ -20,7 +20,7 @@ use flate2::read::GzDecoder;
 use serde_json::{Map, Value, json};
 
 // Die Prüfdaten stammen von d461b80d. Felder, die erst v0.4.2 liefert (Standardwerte, A-P09-50), kennen sie nicht; ihre Werte prüft
-// `ohm_engine.rs` gegen die v0.4.2-Aufnahmen.
+// `ohm_engine.rs` gegen die v0.4.2-Aufnahmen. Ebenso `load_margin_wh` der Kern-Eingabe (EOS #1761, A-P09-52; hier immer leer).
 const IGNORE: &[&str] = &[
     "id",
     "generated_at",
@@ -32,6 +32,7 @@ const IGNORE: &[&str] = &[
     "standby_power_w",
     "battery_pv_limitable",
     "pv_charge_limit_w",
+    "load_margin_wh",
 ];
 
 fn num_eq(a: f64, b: f64) -> bool {
