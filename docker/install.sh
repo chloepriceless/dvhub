@@ -1,12 +1,13 @@
 #!/bin/sh
-# DVhub als Docker-Suite installieren (DVhub + TimescaleDB + EOS).
+# DVhub als Docker-Suite installieren (DVhub + TimescaleDB). Seit 1.1 ohne EOS-Container: der Planer (OHMRAKEL)
+# rechnet in DVhub; ein EOS-Container aus 1.0.x wird beim Update entfernt (--remove-orphans).
 #
 #   curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash
 #
 # Optionen (nach „bash -s --“):
 #   --dir <pfad>     Installationsordner (Standard: ./dvhub)
-#   --tag <tag>      DVhub-Image-Tag (Standard: latest; dev = Vorab-Stand)
-#   --no-eos         ohne EOS-Optimierer (kleine Boxen)
+#   --tag <tag>      DVhub-Image-Tag (Standard: latest; z. B. 1.1.0 fest, 1.0.12 = Rückweg auf 1.0.x)
+#   --no-eos         ohne Wirkung seit 1.1 (es gibt keinen EOS-Container mehr); bleibt für alte Aufrufe
 #   --port <port>    Webport von DVhub (Standard: 8080)
 #
 # Nach einem erfolgreichen Update entfernt der Installer die alten, nicht mehr
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="$2"; shift 2 ;;
     --no-eos) NO_EOS=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -135,7 +136,7 @@ fi
 # Speicher-Konzept 23.11.2026 — auf Prod lagen 13,8 GB alte Images).
 OLD_IMAGES="$(docker compose images -q 2>/dev/null | sort -u || true)"
 
-say "Lade Images (DVhub, TimescaleDB$( [ "$NO_EOS" = 1 ] || echo ', EOS'))"
+say "Lade Images (DVhub, TimescaleDB)"
 docker compose pull
 say "Starte"
 # --remove-orphans: Die compose.yml von 1.1 hat keinen EOS-Container mehr (OHMRAKEL rechnet in DVhub); ein alter
@@ -171,4 +172,5 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Fertig. DVhub läuft: http://${IP:-<host>}:${HTTP_PORT:-8080}"
 say "Aktualisieren:  diesen Befehl erneut ausführen (holt compose.yml, Images und Versionen):"
 say "  curl -fsSL $REPO_RAW/docker/install.sh | bash -s -- --dir $(pwd)"
-say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'"
+# 1.1-Image ohne Node: jq liest den Token aus der Config.
+say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub jq -r .apiToken /etc/dvhub/config.json"
