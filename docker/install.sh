@@ -51,20 +51,26 @@ if [ "${CMAJ:-0}" -lt 2 ] || { [ "${CMAJ:-0}" -eq 2 ] && [ "${CMIN:-0}" -lt 23 ]
 fi
 
 # Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
-# Eine 1.0.x-Version (aus --tag oder als DVHUB_TAG in der .env) wird abgelehnt, bevor irgendetwas geändert wird;
-# ein ausdrückliches --tag (z. B. latest) ersetzt einen alten Eintrag in der .env.
-EFF_TAG="$TAG"
-if [ -z "$EFF_TAG" ] && [ -f "$DIR/.env" ]; then EFF_TAG="$(grep '^DVHUB_TAG=' "$DIR/.env" | head -1 | cut -d= -f2-)"; fi
-case "$EFF_TAG" in
-  1.0|1.0.*) die "DVhub $EFF_TAG (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
+# Ein ausdrückliches --tag gilt für alle compose-Aufrufe (exportiert, schlägt .env und eine alte Umgebung).
+[ -n "$TAG" ] && export DVHUB_TAG="$TAG"
+# Vor jeder Änderung: welches DVhub-Image würde compose starten? Ermittelt wie später — neue compose.yml, .env aus
+# dem Ordner, dieselbe Umgebung (Platzhalter nur für die Passwörter, falls es noch keine .env gibt). 1.0.x → Abbruch.
+NEU_COMPOSE="$(mktemp)"
+trap 'rm -f "$NEU_COMPOSE"' EXIT
+say "Lade compose.yml"
+curl -fsSL -o "$NEU_COMPOSE" "$REPO_RAW/docker/compose.yml"
+DVHUB_IMG="$(DB_ADMIN_PASSWORD="${DB_ADMIN_PASSWORD:-pruefen}" DVHUB_DB_PASSWORD="${DVHUB_DB_PASSWORD:-pruefen}" \
+  docker compose -f "$NEU_COMPOSE" --project-directory "$DIR" config --format json dvhub 2>/dev/null \
+  | awk '/^    "dvhub": \{/ {f=1} f && /^      "image": / {sub(/^      "image": "/, ""); sub(/",?$/, ""); print; exit}')" || true
+[ -n "$DVHUB_IMG" ] || die "DVhub-Image nicht ermittelbar (docker compose config) — nichts geändert"
+case "${DVHUB_IMG##*:}" in
+  1.0|1.0.*) die "DVhub ${DVHUB_IMG##*:} (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
 esac
 
 mkdir -p "$DIR"
 cd "$DIR"
-say "Ordner: $(pwd)"
-
-say "Lade compose.yml"
-curl -fsSL -o compose.yml.new "$REPO_RAW/docker/compose.yml"
+say "Ordner: $(pwd), Image $DVHUB_IMG"
+cp "$NEU_COMPOSE" compose.yml.new
 mv compose.yml.new compose.yml
 
 rand() { (openssl rand -hex 24 2>/dev/null) || (head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); }

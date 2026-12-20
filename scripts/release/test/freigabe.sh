@@ -2,7 +2,7 @@
 # freigabe.sh — prüft scripts/release/freigabe-1.1.sh ohne Netz und ohne echte Schlüssel: Mini-Repo mit eigenem
 # origin/forgejo (bare), Wegwerf-Schlüssel, Attrappen für gh, curl, docker, gpgv (Antworten aus Dateien unter $T/netz).
 # Geprüft: Vorprüfung verlangt draußen den Ausgangszustand, Trockenlauf schreibt nichts, lokale Schritte ohne
-# Außenwirkung (Index-Sicherung + Probe, apt-Staging), Bericht mit Handbefehlen nach einem Abbruch außen.
+# Außenwirkung (Index-Sicherung + Probe, apt-Staging), Bericht nach einem Abbruch (misst, keine Folgeschritte).
 #   bash scripts/release/test/freigabe.sh
 set -uo pipefail
 HIER=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -44,7 +44,7 @@ set -- --repo "$R" --out "$T/out"
 # shellcheck source-path=SCRIPTDIR source=../freigabe-1.1.sh
 . "$SKRIPT"
 set +e
-ANKER=$R/release-keys/allowed_signers   # im Skript: die Datei am Node-Pin
+NODE_REF=$BASIS; anker_laden   # Vertrauensanker wie im Skript: release-keys/allowed_signers am Node-Pin
 OP_SOCK=$T/kein-agent RELKEY=$T/key/release_ed25519 APT_REPO=$T/apt APT_KEYRING=$T/keyring.gpg APT_URL=https://apt.test GH_DL=https://dl.test
 NETZ=$T/netz; mkdir -p "$NETZ/dl.test/channels" "$NETZ/apt.test/dists/dev" "$NETZ/apt.test/dists/stable/main/binary-arm64" "$NETZ/apt.test/dists/stable/main/binary-amd64"
 curl() { # -o DATEI, URL; Antwort aus $NETZ/<host+pfad>, fehlt die Datei: rc 22 (wie curl -f)
@@ -99,7 +99,15 @@ git -C "$R" remote set-url origin "$T/gibtsnicht.git"; erwarte "origin nicht abf
 git -C "$R" remote set-url origin "$T/origin.git"
 git -C "$R" remote set-url forgejo "$T/gibtsnicht.git"; erwarte "Forgejo nicht abfragbar ≠ fehlt → Hindernis" 1 a_tag
 git -C "$R" remote set-url forgejo "$T/forgejo.git"
-erwarte "Anker ohne Release-Schlüssel → Hindernis (Datei am Node-Pin)" 1 eval 'ANKER=/dev/null; p_schluessel' 
+# Vertrauensanker: zählt die Datei am Node-Pin, nicht die im Arbeitsbaum. Pin-Commit mit anderer allowed_signers.
+printf 'fremd namespaces="dvhub-release,dvhub-release-index" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFremdFremdFremdFremdFremdFremdFremdFremd\n' > "$T/fremd-signers"
+PIN_FREMD=$(git -C "$R" commit-tree -p "$BASIS" -m pin "$(git -C "$R" mktree <<<"$(git -C "$R" ls-tree HEAD | grep -v 'release-keys$')
+040000 tree $(git -C "$R" mktree <<<"100644 blob $(git -C "$R" hash-object -w "$T/fremd-signers")	allowed_signers")	release-keys")")
+aus=$( (NODE_REF=$PIN_FREMD; anker_laden; p_schluessel) 2>&1 ); rc=$?
+[ "$rc" = 1 ] && grep -q 'nicht in release-keys/allowed_signers am Node-Pin' <<<"$aus" && grep -q "$(awk '{print $2}' "$T/rel.pub")" "$R/release-keys/allowed_signers" \
+  && ok "Anker am Pin ohne Release-Schlüssel → Hindernis (Arbeitsbaum hätte ihn)" || no "Anker am Pin: rc $rc — $aus"
+aus=$( (NODE_REF=$BASIS; anker_laden; p_schluessel) 2>&1 )
+grep -q '1Password-SSH-Agent läuft nicht' <<<"$aus" && ok "Anker am Pin mit Schlüssel → weiter bis zur Agent-Prüfung" || no "Anker am Pin (gut): $aus"
 erwarte "PR offen auf HEAD" 0 a_pr
 pr open false 0000000000000000000000000000000000000000; erwarte "PR auf anderem Commit → Hindernis" 1 a_pr
 pr closed true "$BASIS"; erwarte "PR schon zusammengeführt → Hindernis" 1 a_pr
@@ -209,17 +217,33 @@ upload staging
 erwarte "apt: Upload, live = Staging, dann lokales Abbild" 0 schritt_apt
 [ "$(cat "$APT_REPO/dists/stable/InRelease")" = neu ] && [ "$(cat "$OUT/apt-vorher/dists/stable/InRelease")" = alt ] && ok "lokales Abbild ersetzt, altes in apt-vorher" || no "lokales Abbild"
 
-# --- Abbruch außen: Bericht mit Handbefehlen -------------------------------------------------------------------------
+# --- Abbruch: Bericht misst, nennt keine Folgeschritte -------------------------------------------------------------
 echo "== Bericht"
-( WEG=$T/weg-b; mkdir -p "$WEG"; PHASE=aussen AKTUELL=apt DRAUSSEN=" push merge tag pakete" FERTIG=0; false; bericht ) > "$T/bericht.txt" 2>&1
-grep -q 'ABBRUCH in Schritt apt' "$T/bericht.txt" && grep -q 'Schon draußen: push merge tag pakete' "$T/bericht.txt" && ok "Bericht nennt Schritt und was draußen ist" || no "Bericht: $(head -3 "$T/bericht.txt")"
-for s in apt docker forgejo nachpruefen; do grep -q "# $s" "$T/bericht.txt" || no "Handbefehl $s fehlt"; done
-grep -q '# push' "$T/bericht.txt" && no "Handbefehl für erledigten Schritt push" || ok "Handbefehle ab apt: apt, docker, forgejo, nachpruefen"
-grep -q "veroeffentlichen.sh --repo $OUT/apt-arbeit" "$T/bericht.txt" && ok "Handbefehl apt nutzt das Staging" || no "Handbefehl apt"
+keine_folgebefehle() { ! grep -qE 'veroeffentlichen\.sh|publish-release|gh api -X PUT|git tag -a|git push forgejo|gh workflow run' "$1"; }
+( WEG=$T/weg-b; mkdir -p "$WEG"; PHASE=aussen AKTUELL=apt DRAUSSEN=" push merge tag pakete" FEHLER="apt.dvhub.de hat sich geändert" FERTIG=0; false; bericht ) > "$T/bericht.txt" 2>&1
+grep -q 'ABBRUCH in Schritt apt: apt.dvhub.de hat sich geändert' "$T/bericht.txt" && grep -q 'STOPP — Wiederherstellung von Hand' "$T/bericht.txt" \
+  && ok "außen: Schritt, Fehlermeldung, Stopp" || no "Bericht außen: $(cat "$T/bericht.txt")"
+grep -q 'apt stable InRelease: .* = Staging' "$T/bericht.txt" && grep -q 'GitHub-Release v1.1.0: fehlt' "$T/bericht.txt" && grep -q 'Kanal-Index stable: latest 1.0.12, 1.1.0 nicht genannt, = Sicherung' "$T/bericht.txt" \
+  && ok "außen: draußen gemessen (apt = Staging, Release fehlt, Index = Sicherung)" || no "Messung: $(cat "$T/bericht.txt")"
+keine_folgebefehle "$T/bericht.txt" && ! grep -q 'git reset' "$T/bericht.txt" && ok "außen: keine Befehle für Folgeschritte" || no "außen nennt Befehle"
 ( WEG=$T/weg-c; mkdir -p "$WEG"; PHASE=lokal AKTUELL=bauen VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht2.txt" 2>&1
 grep -q 'nichts veröffentlicht' "$T/bericht2.txt" && grep -q "git reset --hard $BASIS" "$T/bericht2.txt" && ok "Abbruch lokal: nichts veröffentlicht, Rücksetzbefehl" || no "Bericht lokal: $(cat "$T/bericht2.txt")"
-( WEG=$T/weg-e; mkdir -p "$WEG"; PHASE=vorbereiten AKTUELL=index VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht4.txt" 2>&1
-grep -q 'nichts veröffentlicht' "$T/bericht4.txt" && grep -q "force-with-lease=release/1.1:$REL_SHA origin $BASIS" "$T/bericht4.txt" && ok "Abbruch beim Vorbereiten: nur push draußen, Rücksetzbefehle" || no "Bericht vorbereiten: $(cat "$T/bericht4.txt")"
+# vor dem Merge, Push gescheitert (origin noch auf dem alten Stand): nur lokal zurücksetzen
+pr open false "$BASIS"
+( WEG=$T/weg-e; mkdir -p "$WEG"; PHASE=vor_merge AKTUELL=push VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht4.txt" 2>&1
+grep -q 'nachweislich nur der Push' "$T/bericht4.txt" && grep -q "git reset --hard $BASIS" "$T/bericht4.txt" && ! grep -q force-with-lease "$T/bericht4.txt" \
+  && ok "vor dem Merge, Push nicht draußen: nur reset + Neustart" || no "Bericht Push gescheitert: $(cat "$T/bericht4.txt")"
+# vor dem Merge, CI rot (Push draußen, sonst nichts): Push zurück, reset, Neustart mit derselben PR
+git -C "$R" push -q origin "$REL_SHA:refs/heads/release/1.1"
+( WEG=$T/weg-f; mkdir -p "$WEG"; PR=77; pr open false "$REL_SHA"; PHASE=vor_merge AKTUELL=push VORHER=$BASIS FEHLER="Prüfungen am PR #77 nicht grün" FERTIG=0; false; bericht ) > "$T/bericht5.txt" 2>&1
+grep -q "force-with-lease=release/1.1:$REL_SHA origin $BASIS" "$T/bericht5.txt" && grep -q -- '--los --pr 77 ' "$T/bericht5.txt" && keine_folgebefehle "$T/bericht5.txt" \
+  && ok "vor dem Merge, nur Push draußen: Rücksetzbefehle, Neustart mit --pr 77" || no "Bericht CI rot: $(cat "$T/bericht5.txt")"
+# vor dem Merge, aber draußen mehr als der Push (GitHub-Release da): Stopp ohne Befehle
+touch "$T/release-da"; pr open false "$REL_SHA"
+( WEG=$T/weg-g; mkdir -p "$WEG"; PHASE=vor_merge AKTUELL=index VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht6.txt" 2>&1
+grep -q 'STOPP — Wiederherstellung von Hand' "$T/bericht6.txt" && ! grep -qE 'force-with-lease|git reset' "$T/bericht6.txt" \
+  && ok "vor dem Merge, mehr als der Push draußen: Stopp ohne Befehle" || no "Bericht mehr draußen: $(cat "$T/bericht6.txt")"
+rm -f "$T/release-da"; git -C "$R" push -q -f origin "$BASIS:refs/heads/release/1.1"; pr open false "$BASIS"
 ( WEG=$T/weg-d; mkdir -p "$WEG"; PHASE=aussen AKTUELL=forgejo FERTIG=1; bericht ) > "$T/bericht3.txt" 2>&1
 [ ! -s "$T/bericht3.txt" ] && ok "kein Bericht nach Erfolg" || no "Bericht nach Erfolg"
 
