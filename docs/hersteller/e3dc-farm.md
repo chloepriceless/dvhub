@@ -1,6 +1,6 @@
 # E3/DC-Farm (Master + Slave) — Hilfsskript für die Anzeige (Beta)
 
-Stand 16.12.2026. Für Anlagen mit zwei E3/DC-Hauskraftwerken im Farm-Betrieb (ein Master am Netzanschluss, ein Slave,
+Stand 21.12.2026. Für Anlagen mit zwei E3/DC-Hauskraftwerken im Farm-Betrieb (ein Master am Netzanschluss, ein Slave,
 der über AC in den Master einspeist).
 
 **Nur Anzeige, keine Steuerung.** Das Skript liest beide Geräte über Modbus und schreibt nichts an die E3/DC. DVhub
@@ -35,25 +35,61 @@ Fällt eines der beiden Geräte aus, schickt das Skript in diesem Durchlauf nich
 
 ## Einrichten
 
+Die Befehle unten gelten für einen Raspberry Pi oder einen anderen Linux-Rechner und lassen sich Zeile für Zeile
+kopieren. Am Skript selbst wird nichts geändert: Alle Einstellungen und der Push-Schlüssel stehen in **einer** Datei,
+`/etc/e3dc-farm.env`.
+
 1. In DVhub: **Einstellungen → Verbindung → Hersteller:** „Universal (DVhub-MQTT-Schema: HA/Loxone)“.
-2. **Einstellungen → Status → Kachel „Eingang für Home Assistant / Loxone“ → „Push-Schlüssel erzeugen“.** Der
+2. **Einstellungen → Freigaben → Kachel „Eingang für Home Assistant / Loxone“ → „Push-Schlüssel erzeugen“.** Der
    Schlüssel erscheint nur einmal — sofort kopieren. Ein neuer Schlüssel macht den alten ungültig.
-3. Das Skript [e3dc-farm.py](e3dc-farm.py) herunterladen und oben im Abschnitt „hier anpassen“ eintragen:
-   - `MASTER`, `SLAVE`: IP-Adressen der beiden Hauskraftwerke (optional mit Port, z. B. `"192.168.1.50:502"`)
-   - `MASTER_KWH`, `SLAVE_KWH`: nutzbare Akkugröße je Gerät, nur für den gemeinsamen Ladestand
-   - `DVHUB`: Adresse von DVhub, z. B. `"http://192.168.1.10"`
-4. Starten, den Push-Schlüssel als Umgebungsvariable übergeben (nicht ins Skript schreiben):
+3. Skript herunterladen:
 
    ```bash
-   DVHUB_PUSH_KEY='<schlüssel>' python3 e3dc-farm.py
+   sudo mkdir -p /opt/e3dc-farm
+   sudo curl -fsSL -o /opt/e3dc-farm/e3dc-farm.py \
+     https://raw.githubusercontent.com/chloepriceless/dvhub/main/docs/hersteller/e3dc-farm.py
    ```
 
-   Jede Zeile zeigt die gesendeten Werte und die Antwort von DVhub (`{'ok': True, ...}`).
-5. In der Kachel „Eingang für Home Assistant / Loxone“ erscheinen jetzt Netz, PV, Akku und Ladestand mit Alter.
+4. Einstellungsdatei anlegen — mit `sudo nano /etc/e3dc-farm.env` öffnen, Folgendes einfügen und die Werte anpassen
+   (speichern mit Strg+O, Enter, beenden mit Strg+X):
 
-### Dauerhaft laufen lassen (Linux mit systemd)
+   ```ini
+   E3DC_MASTER=192.168.1.50
+   E3DC_SLAVE=192.168.1.51
+   E3DC_MASTER_KWH=13
+   E3DC_SLAVE_KWH=13
+   DVHUB_URL=http://192.168.1.10
+   DVHUB_PUSH_KEY=hier-den-schlüssel-einfügen
+   ```
 
-`/etc/systemd/system/e3dc-farm.service`:
+   - `E3DC_MASTER`, `E3DC_SLAVE`: IP-Adressen der beiden Hauskraftwerke (optional mit Port, z. B. `192.168.1.50:502`)
+   - `E3DC_MASTER_KWH`, `E3DC_SLAVE_KWH`: nutzbare Akkugröße je Gerät, nur für den gemeinsamen Ladestand
+   - `DVHUB_URL`: Adresse von DVhub, wie im Browser, z. B. `http://192.168.1.10`
+   - `DVHUB_PUSH_KEY`: der Schlüssel aus Schritt 2, ohne Anführungszeichen
+
+   Danach die Datei vor anderen Benutzern schützen, weil sie den Schlüssel enthält:
+
+   ```bash
+   sudo chmod 600 /etc/e3dc-farm.env
+   ```
+
+5. Einmal von Hand testen (Ende mit Strg+C):
+
+   ```bash
+   sudo bash -c 'set -a; . /etc/e3dc-farm.env; python3 /opt/e3dc-farm/e3dc-farm.py'
+   ```
+
+   Jede Zeile zeigt die gesendeten Werte und die Antwort von DVhub (`{'ok': True, ...}`). In der Kachel „Eingang für
+   Home Assistant / Loxone“ erscheinen jetzt Netz, PV, Akku und Ladestand mit Alter.
+
+> **Warum nicht `DVHUB_PUSH_KEY='…' python3 e3dc-farm.py`?** So gilt der Schlüssel nur für dieses eine Terminal.
+> Schließt man es oder startet der Rechner neu, läuft das Skript nicht mehr. Dauerhaft geht es nur als Dienst (nächster
+> Abschnitt), der seine Werte aus `/etc/e3dc-farm.env` liest.
+
+### Dauerhaft laufen lassen (auch nach einem Neustart)
+
+Mit `sudo nano /etc/systemd/system/e3dc-farm.service` die Dienstdatei anlegen und Folgendes einfügen — hier wird
+nichts angepasst, der Schlüssel steht **nicht** in dieser Datei:
 
 ```ini
 [Unit]
@@ -62,7 +98,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Environment=DVHUB_PUSH_KEY=<schlüssel>
+EnvironmentFile=/etc/e3dc-farm.env
 ExecStart=/usr/bin/python3 /opt/e3dc-farm/e3dc-farm.py
 Restart=always
 RestartSec=10
@@ -72,8 +108,26 @@ DynamicUser=yes
 WantedBy=multi-user.target
 ```
 
-Dann `sudo systemctl enable --now e3dc-farm` und mit `journalctl -u e3dc-farm -f` zusehen. Die Datei enthält den
-Push-Schlüssel; sie gehört nur root (`chmod 600`).
+Dann einschalten und starten:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now e3dc-farm
+```
+
+Prüfen:
+
+- `systemctl status e3dc-farm` zeigt **active (running)**.
+- `journalctl -u e3dc-farm -f` zeigt laufend die gesendeten Werte (Ende mit Strg+C).
+- Nach einem Neustart des Rechners (`sudo reboot`) läuft der Dienst von selbst wieder an.
+
+Ändert man später etwas in `/etc/e3dc-farm.env` (z. B. einen neuen Push-Schlüssel), danach
+`sudo systemctl restart e3dc-farm`. Eine neue Skript-Version holt derselbe `curl`-Befehl aus Schritt 3, danach ebenfalls
+neu starten.
+
+**Wer den Schlüssel schon in `e3dc-farm.service` (Zeile `Environment=`) eingetragen hat:** Das läuft auch, die Datei
+ist aber für alle Benutzer lesbar. Besser die Zeile durch `EnvironmentFile=/etc/e3dc-farm.env` ersetzen, die Werte wie
+in Schritt 4 dort eintragen und `sudo systemctl daemon-reload && sudo systemctl restart e3dc-farm` ausführen.
 
 ## Prüfen
 

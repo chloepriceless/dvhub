@@ -195,7 +195,7 @@ Loxone: ein **Virtual Output** mit MQTT-Gateway (z. B. Loxberry MQTT-Plugin) auf
 
 Dieselben Werte können statt per MQTT per HTTP an DVhub geschickt werden — ohne MQTT-Broker. Sie landen im selben Zwischenspeicher wie die MQTT-Eingänge (gleiche Frische-Regeln, gleiche Ableitungen).
 
-1. Einstellungen → Status → Kachel **„Eingang für Home Assistant / Loxone“** → **Push-Schlüssel erzeugen** (wird nur einmal angezeigt).
+1. Einstellungen → Freigaben → Kachel **„Eingang für Home Assistant / Loxone“** → **Push-Schlüssel erzeugen** (wird nur einmal angezeigt).
 2. Senden an `http://<dvhub>/api/input/push` — `GET` mit Parametern (Loxone) oder `POST` mit JSON.
 3. **Header `X-DVhub-Push-Key: <Schlüssel>`** ist Pflicht (alternativ `Authorization: Bearer <apiToken>`). Es gibt bewusst keinen LAN-Freibrief: gefälschte SoC-/Netzwerte würden die Batteriesteuerung beeinflussen.
 
