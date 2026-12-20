@@ -28,6 +28,15 @@ release_versions "$BASE" "$CHANNEL" "$CT" "$SHA"
 TAG=""; [ "$CHANNEL" != stable ] || TAG="v$VERSION"
 NODE_REPO=${NODE_REPO:-$HOME/Projects/DVhub}; NODE_REF=$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)
 OUT=${OUT:-bench-out/p19/pakete/$VERSION}; mkdir -p "$OUT"
+if [ "$CHANNEL" = stable ]; then
+  # Gibt es den Tag schon, muss er genau diesen Commit benennen (sonst Pakete für anderen Code unter dem Tag).
+  if TC=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+    [ "$TC" = "$SHA" ] || { echo "build-release: $TAG zeigt auf ${TC:0:8}, gebaut würde ${SHA:0:8} — Abbruch" >&2; exit 1; }
+  fi
+  # Kein Mischen: release.json nennt nur die Pakete dieses Laufs, also darf für die Version noch keines im Ordner liegen.
+  ! compgen -G "$OUT/dvhub-$VERSION-*" >/dev/null && [ ! -e "$OUT/release.json" ] \
+    || { echo "build-release: in $OUT liegen schon Pakete/release.json für $VERSION — neuer Ordner (--out)" >&2; exit 1; }
+fi
 plat() { case "$1" in arm64) echo linux/arm64;; amd64) echo linux/amd64;; armhf) echo linux/arm/v7;; *) return 1;; esac; }
 dock() { case "$1" in arm64) echo arm64;; amd64) echo amd64;; armhf) echo arm;; esac; }
 PL=""; for a in ${ARCHS//,/ }; do p=$(plat "$a") || { echo "Architektur $a unbekannt" >&2; exit 2; }; PL="${PL:+$PL,}$p"; done

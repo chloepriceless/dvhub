@@ -7,7 +7,8 @@
 #              [--http-port 8080] [--kein-start]
 #
 # Signatur: <paket>.sig (ssh-keygen; Namensraum stable dvhub-release, dev dvhub-release-dev) gegen --allowed-signers;
-# ohne Prüfung nur mit ausdrücklichem --unsigniert. Datenbank (--db auto): läuft ein lokales PostgreSQL, legt das Skript Rolle und
+# ohne Prüfung nur mit ausdrücklichem --unsigniert. --kanal (Vorgabe dev) muss immer zum Kanal im Manifest passen,
+# auch mit --unsigniert. Datenbank (--db auto): läuft ein lokales PostgreSQL, legt das Skript Rolle und
 # Datenbank „dvhub“ an (Passwort zufällig, nur in der Config), nimmt TimescaleDB, wenn das Paket der Box sie anbietet,
 # und stellt PostgreSQL schreibarm ein (conf.d/dvhub-writes.conf, wie pg-write-tuning.sh des Node-Stands); sonst
 # läuft DVhub ohne Aufzeichnung. Wiederholbar: gleiches Paket → nichts ändert sich; anderes Paket → Wechsel wie über
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do case "$1" in
 [ -n "$PAKET" ] && [ -f "$PAKET" ] || die "Aufruf: $0 <paket.tar.gz> [--allowed-signers DATEI | --unsigniert] [--db auto|ja|nein]"
 [ "$(id -u)" = 0 ] || die "nur als root"
 case "$DB" in auto|ja|nein) ;; *) die "--db auto|ja|nein";; esac
+case "$KANAL" in dev|stable) ;; *) die "--kanal dev|stable";; esac
 case "$HTTP_PORT" in ''|*[!0-9]*) die "--http-port: Zahl";; esac
 command -v systemctl >/dev/null && [ -d /run/systemd/system ] || die "braucht systemd"
 
@@ -54,7 +56,7 @@ else
   [ -f "$SIGNERS" ] || die "--allowed-signers DATEI fehlt (oder ausdrücklich --unsigniert)"
   [ -f "$PAKET.sig" ] || die "Signatur <paket>.sig fehlt"
   # Namensräume wie dvhub-release und publish-release.sh: stable dvhub-release (Release-Schlüssel), dev dvhub-release-dev.
-  case "$KANAL" in stable) NS=dvhub-release ;; dev) NS=dvhub-release-dev ;; *) die "--kanal dev|stable" ;; esac
+  case "$KANAL" in stable) NS=dvhub-release ;; *) NS=dvhub-release-dev ;; esac
   ssh-keygen -Y verify -f "$SIGNERS" -I dvhub-release -n "$NS" -s "$PAKET.sig" < "$PAKET" >/dev/null 2>&1 \
     || die "Signatur ungültig (Namensraum $NS)"
   log "Signatur gültig"
@@ -63,6 +65,8 @@ MAN=$(tar -xzOf "$PAKET" ./.dvhub-release.json 2>/dev/null || tar -xzOf "$PAKET"
 feld() { printf '%s\n' "$MAN" | sed -n "s/^  \"$1\": \"\([^\"]*\)\",\{0,1\}$/\1/p" | head -n 1; }
 VERSION=$(feld version) ARCH=$(feld arch) RUNTIME=$(feld runtime)
 [ "$(feld name)" = dvhub ] && [ "$RUNTIME" = rust ] || die "kein DVhub-1.1-Paket (name/runtime)"
+# Kanal unabhängig von der Signatur: der Namensraum allein sagt nicht, dass das Paket zu diesem Kanal gehört.
+[ "$(feld channel)" = "$KANAL" ] || die "Paket ist Kanal '$(feld channel)', verlangt --kanal $KANAL"
 case "$VERSION" in ''|*/*|.*|*[!A-Za-z0-9.+_-]*) die "Version im Manifest unzulässig";; esac
 HOST_ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
 case "$HOST_ARCH" in aarch64) HOST_ARCH=arm64;; x86_64) HOST_ARCH=amd64;; armv7l|armhf) HOST_ARCH=armhf;; esac
