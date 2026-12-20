@@ -44,8 +44,9 @@ set -- --repo "$R" --out "$T/out"
 # shellcheck source-path=SCRIPTDIR source=../freigabe-1.1.sh
 . "$SKRIPT"
 set +e
+ANKER=$R/release-keys/allowed_signers   # im Skript: die Datei am Node-Pin
 OP_SOCK=$T/kein-agent RELKEY=$T/key/release_ed25519 APT_REPO=$T/apt APT_KEYRING=$T/keyring.gpg APT_URL=https://apt.test GH_DL=https://dl.test
-NETZ=$T/netz; mkdir -p "$NETZ/dl.test/channels" "$NETZ/apt.test/dists/stable/main/binary-arm64" "$NETZ/apt.test/dists/stable/main/binary-amd64"
+NETZ=$T/netz; mkdir -p "$NETZ/dl.test/channels" "$NETZ/apt.test/dists/dev" "$NETZ/apt.test/dists/stable/main/binary-arm64" "$NETZ/apt.test/dists/stable/main/binary-amd64"
 curl() { # -o DATEI, URL; Antwort aus $NETZ/<host+pfad>, fehlt die Datei: rc 22 (wie curl -f)
   local o="" u="" a
   while [ $# -gt 0 ]; do case "$1" in -o) o=$2; shift 2;; -m|-w) shift 2;; -*) shift;; *) u=$1; shift;; esac; done
@@ -58,7 +59,10 @@ gh() { # PR, Release, Läufe aus Dateien; --jq wie gh
   for a in "$@"; do [ "$p" = --jq ] && j=$a; p=$a; done
   case "$1 $2" in
     "api repos/$GH_REPO/pulls/$PR") d=$T/pr.json ;;
-    "api repos/$GH_REPO/releases/tags/$TAG") [ -f "$T/release-da" ] && return 0; return 1 ;;
+    "api repos/$GH_REPO/releases/tags/$TAG")
+      [ -f "$T/release-da" ] && return 0
+      [ -f "$T/gh-502" ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; return 1; }
+      echo "gh: Not Found (HTTP 404)" >&2; return 1 ;;
     "api repos/$GH_REPO") echo true; return 0 ;;
     "run list") d=$T/runs.json ;;
     *) echo "gh-Attrappe: $*" >&2; return 1 ;;
@@ -90,6 +94,12 @@ erwarte "Tag (leicht) auf origin → Hindernis" 1 a_tag; git -C "$R" push -q ori
 git -C "$R" tag -a v1.1.0 -m x; git -C "$R" push -q forgejo v1.1.0; git -C "$R" tag -d v1.1.0 >/dev/null
 erwarte "Tag auf Forgejo → Hindernis" 1 a_tag; git -C "$R" push -q forgejo :refs/tags/v1.1.0
 touch "$T/release-da"; erwarte "GitHub-Release da → Hindernis" 1 a_tag; rm "$T/release-da"
+touch "$T/gh-502"; erwarte "GitHub-API 502 ≠ fehlt → Hindernis" 1 a_tag; rm "$T/gh-502"
+git -C "$R" remote set-url origin "$T/gibtsnicht.git"; erwarte "origin nicht abfragbar ≠ fehlt → Hindernis" 1 a_tag
+git -C "$R" remote set-url origin "$T/origin.git"
+git -C "$R" remote set-url forgejo "$T/gibtsnicht.git"; erwarte "Forgejo nicht abfragbar ≠ fehlt → Hindernis" 1 a_tag
+git -C "$R" remote set-url forgejo "$T/forgejo.git"
+erwarte "Anker ohne Release-Schlüssel → Hindernis (Datei am Node-Pin)" 1 eval 'ANKER=/dev/null; p_schluessel' 
 erwarte "PR offen auf HEAD" 0 a_pr
 pr open false 0000000000000000000000000000000000000000; erwarte "PR auf anderem Commit → Hindernis" 1 a_pr
 pr closed true "$BASIS"; erwarte "PR schon zusammengeführt → Hindernis" 1 a_pr
@@ -135,11 +145,13 @@ bash() { printf '%s\n' "$@" > "$T/publish-args"; }
 pakete_veroeffentlichen >/dev/null 2>&1; unset -f bash
 [ "$(sed -n '/^--key$/{n;p;}' "$T/publish-args")" = "$OUT/signkey" ] && cmp -s "$OUT/signkey" "$T/rel.pub" && cmp -s "$OUT/signkey.pub" "$T/rel.pub" \
   && ok "publish-release: --key = Kopie der .pub (Agent)" || no "publish-release ohne --key auf die .pub"
-# Index: Sicherung nur gültig signiert; Probe (Attrappe für publish-release) muss alle Vorgänger behalten.
-pakete_veroeffentlichen() { # Attrappe: schreibt den Probe-Index wie publish-release --dry-run --dest
-  printf '%s\n' "$@" > "$T/pub-args"
+PR_SOLL=$REL_SHA   # im Skript nach dem Push
+# Index: Sicherung nur gültig signiert; Probe (Attrappe für publish-release) nach der Behalte-Regel (neueste zehn).
+bash() { # Attrappe für publish-release.sh: merkt den Aufruf; mit --dest (Probe) schreibt sie den Index dorthin
+  printf '%s\n' "$@" > "$T/pub-args"; touch "$T/publish-lief"
   local d; d=$(sed -n '/^--dest$/{n;p;}' "$T/pub-args")
-  index_signiert "$d/channels/index-stable.json" 1.1.0 ${PROBE_VERSIONEN:-1.1.0 1.0.12 1.0.11}
+  # shellcheck disable=SC2086
+  [ -z "$d" ] || index_signiert "$d/channels/index-stable.json" 1.1.0 ${PROBE_VERSIONEN:-1.1.0 1.0.12 1.0.11}
 }
 echo kaputt > "$NETZ/dl.test/channels/index-stable.json.sig"
 erwarte "Index-Sicherung: Signatur ungültig → Abbruch" 1 schritt_index
@@ -150,9 +162,27 @@ grep -qx -- --dry-run "$T/pub-args" && ok "Probe läuft als publish-release --dr
 rm -rf "$OUT/index-vorher" "$OUT/index-probe"
 PROBE_VERSIONEN="1.1.0 1.0.12" erwarte "Probe verliert Vorgänger 1.0.11 → Abbruch" 1 schritt_index
 rm -rf "$OUT/index-vorher" "$OUT/index-probe"
-unset -f pakete_veroeffentlichen
-# apt-Staging: das lokale Abbild bleibt, bis der Upload durch ist.
-mkdir -p "$APT_REPO/dists/stable/main/binary-arm64" "$APT_REPO/dists/stable/main/binary-amd64"; echo alt > "$APT_REPO/dists/stable/InRelease"
+VOLL="1.0.12 1.0.11 1.0.10 1.0.9 1.0.8 1.0.7 1.0.6 1.0.5 1.0.4 1.0.3"
+# shellcheck disable=SC2086
+index_signiert "$NETZ/dl.test/channels/index-stable.json" 1.0.12 $VOLL
+PROBE_VERSIONEN="1.1.0 ${VOLL% 1.0.3}" erwarte "voller Index (10): Probe behält die neuesten zehn → ok" 0 schritt_index
+rm -rf "$OUT/index-vorher" "$OUT/index-probe"
+PROBE_VERSIONEN="1.1.0 $VOLL" erwarte "voller Index: Probe mit elf Versionen → Abbruch" 1 schritt_index
+rm -rf "$OUT/index-vorher" "$OUT/index-probe"
+index_signiert "$NETZ/dl.test/channels/index-stable.json" 1.0.12 1.0.12 1.0.11
+erwarte "Index: Sicherung + Probe (für pakete)" 0 schritt_index
+index_signiert "$NETZ/dl.test/channels/index-stable.json" 1.0.12 1.0.12
+rm -f "$T/publish-lief"
+erwarte "pakete: Live-Index seit der Sicherung geändert → Abbruch" 1 schritt_pakete
+[ -e "$T/publish-lief" ] && no "publish-release lief trotzdem" || ok "publish-release lief nicht"
+cp "$OUT/index-vorher/index-stable.json" "$OUT/index-vorher/index-stable.json.sig" "$NETZ/dl.test/channels/"
+erwarte "pakete: Live-Index = Sicherung → veröffentlicht" 0 schritt_pakete
+[ -e "$T/publish-lief" ] && ok "publish-release lief" || no "publish-release lief nicht"
+unset -f bash
+# apt: Staging merkt live InRelease (dev, stable); Upload nur, wenn unverändert; lokales Abbild erst, wenn live = Staging.
+mkdir -p "$APT_REPO/dists/dev" "$APT_REPO/dists/stable/main/binary-arm64" "$APT_REPO/dists/stable/main/binary-amd64"
+echo alt > "$APT_REPO/dists/stable/InRelease"; echo dev > "$APT_REPO/dists/dev/InRelease"
+cp "$APT_REPO/dists/stable/InRelease" "$NETZ/apt.test/dists/stable/InRelease"; cp "$APT_REPO/dists/dev/InRelease" "$NETZ/apt.test/dists/dev/InRelease"
 for a in arm64 amd64; do echo "deb $a" > "$OUT/deb/dvhub_1.1.0_$a.deb"; done
 cat > "$R/packaging/deb/paketquelle.sh" <<'K'
 #!/bin/sh
@@ -160,14 +190,24 @@ while [ $# -gt 0 ]; do case "$1" in --repo) r=$2; shift 2;; --*) shift 2;; *) br
 echo neu > "$r/dists/stable/InRelease"
 for d in "$@"; do a=${d##*_}; a=${a%.deb}; printf 'Package: dvhub\nVersion: 1.1.0\nSHA256: %s\n' "$(shasum -a 256 "$d" | cut -d' ' -f1)" > "$r/dists/stable/main/binary-$a/Packages"; done
 K
-printf '#!/bin/sh\necho "Upload gescheitert" >&2; exit 1\n' > "$R/packaging/deb/veroeffentlichen.sh"; chmod +x "$R/packaging/deb/"*.sh
+chmod +x "$R/packaging/deb/paketquelle.sh"
+upload() { # <was der Server danach ausliefert: staging|alt>
+  printf '#!/bin/sh\ntouch "%s"\n' "$T/upload-lief" > "$R/packaging/deb/veroeffentlichen.sh"
+  [ "$1" = staging ] && printf 'cp "%s" "%s"\n' "$OUT/apt-arbeit/dists/stable/InRelease" "$NETZ/apt.test/dists/stable/InRelease" >> "$R/packaging/deb/veroeffentlichen.sh"
+  chmod +x "$R/packaging/deb/"*.sh; rm -f "$T/upload-lief"
+}
 erwarte "apt-Staging" 0 schritt_apt_staging
 [ "$(cat "$APT_REPO/dists/stable/InRelease")" = alt ] && ok "lokales Abbild unverändert nach Staging" || no "Staging hat das Abbild verändert"
-erwarte "apt: Upload scheitert → Abbruch" 1 schritt_apt
-[ "$(cat "$APT_REPO/dists/stable/InRelease")" = alt ] && ok "lokales Abbild unverändert nach gescheitertem Upload" || no "Abbild schon ersetzt"
-printf '#!/bin/sh\nexit 0\n' > "$R/packaging/deb/veroeffentlichen.sh"
-erwarte "apt: Upload, dann lokales Abbild = Staging" 0 schritt_apt
-[ "$(cat "$APT_REPO/dists/stable/InRelease")" = neu ] && ok "lokales Abbild ersetzt" || no "lokales Abbild nicht ersetzt"
+echo dev2 > "$NETZ/apt.test/dists/dev/InRelease"; upload staging
+erwarte "apt: live dev seit dem Staging geändert → Abbruch" 1 schritt_apt
+[ -e "$T/upload-lief" ] && no "trotzdem hochgeladen" || ok "nichts hochgeladen"
+cp "$APT_REPO/dists/dev/InRelease" "$NETZ/apt.test/dists/dev/InRelease"
+upload alt
+erwarte "apt: Server liefert nach dem Upload nicht das Staging → Abbruch" 1 schritt_apt
+[ "$(cat "$APT_REPO/dists/stable/InRelease")" = alt ] && [ ! -e "$OUT/apt-vorher" ] && ok "lokales Abbild unverändert" || no "Abbild schon ersetzt"
+upload staging
+erwarte "apt: Upload, live = Staging, dann lokales Abbild" 0 schritt_apt
+[ "$(cat "$APT_REPO/dists/stable/InRelease")" = neu ] && [ "$(cat "$OUT/apt-vorher/dists/stable/InRelease")" = alt ] && ok "lokales Abbild ersetzt, altes in apt-vorher" || no "lokales Abbild"
 
 # --- Abbruch außen: Bericht mit Handbefehlen -------------------------------------------------------------------------
 echo "== Bericht"
@@ -178,6 +218,8 @@ grep -q '# push' "$T/bericht.txt" && no "Handbefehl für erledigten Schritt push
 grep -q "veroeffentlichen.sh --repo $OUT/apt-arbeit" "$T/bericht.txt" && ok "Handbefehl apt nutzt das Staging" || no "Handbefehl apt"
 ( WEG=$T/weg-c; mkdir -p "$WEG"; PHASE=lokal AKTUELL=bauen VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht2.txt" 2>&1
 grep -q 'nichts veröffentlicht' "$T/bericht2.txt" && grep -q "git reset --hard $BASIS" "$T/bericht2.txt" && ok "Abbruch lokal: nichts veröffentlicht, Rücksetzbefehl" || no "Bericht lokal: $(cat "$T/bericht2.txt")"
+( WEG=$T/weg-e; mkdir -p "$WEG"; PHASE=vorbereiten AKTUELL=index VORHER=$BASIS FERTIG=0; false; bericht ) > "$T/bericht4.txt" 2>&1
+grep -q 'nichts veröffentlicht' "$T/bericht4.txt" && grep -q "force-with-lease=release/1.1:$REL_SHA origin $BASIS" "$T/bericht4.txt" && ok "Abbruch beim Vorbereiten: nur push draußen, Rücksetzbefehle" || no "Bericht vorbereiten: $(cat "$T/bericht4.txt")"
 ( WEG=$T/weg-d; mkdir -p "$WEG"; PHASE=aussen AKTUELL=forgejo FERTIG=1; bericht ) > "$T/bericht3.txt" 2>&1
 [ ! -s "$T/bericht3.txt" ] && ok "kein Bericht nach Erfolg" || no "Bericht nach Erfolg"
 

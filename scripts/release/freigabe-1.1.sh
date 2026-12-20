@@ -15,17 +15,23 @@
 #   Lokal (ohne Außenwirkung; bricht hier etwas ab, ist nichts veröffentlicht):
 #     version      Cargo.toml/Cargo.lock X.Y.Z-dev → X.Y.Z, CHANGELOG-Datum; Commit „release: DVhub X.Y.Z“
 #     bauen        Release-Pakete arm64/amd64/armhf (stable, 1Password je Paket), .deb arm64/amd64; geprüft
+#   Außen: push, rust-ci am PR abwarten. Danach, unmittelbar vor der Veröffentlichung (lokal):
 #     index        alter index-stable.json + .sig nach <out>/index-vorher (Signatur geprüft); neuer Index als
-#                  Trockenlauf von publish-release.sh (1Password einmal), geprüft: signiert, latest, Vorgänger alle da
-#     apt-staging  Kopie des apt-Abbilds nach <out>/apt-arbeit, dort stable signiert und geprüft
+#                  Trockenlauf von publish-release.sh (1Password einmal), geprüft: signiert, latest, Versionen nach
+#                  der Behalte-Regel von publish-release.sh (neueste zehn)
+#     apt-staging  Kopie des apt-Abbilds nach <out>/apt-arbeit, dort stable signiert und geprüft; Prüfsummen von live
+#                  InRelease (dev, stable) gemerkt
 #     Danach noch einmal: draußen alles im Ausgangszustand.
-#   Außen, strikt nacheinander:
-#     push → merge (PR #N, Merge-Commit, sha-gebunden) → tag (annotiert, startet container.yml) → pakete
+#   Außen, strikt nacheinander (pakete/apt vergleichen vorher Live-Index bzw. live InRelease mit dem Gemerkten):
+#     merge (PR #N, Merge-Commit, sha-gebunden) → tag (annotiert, startet container.yml) → pakete
 #     (GitHub-Release + Kanal-Index, 1Password einmal) → apt (Upload aus <out>/apt-arbeit, danach lokales Abbild)
 #     → docker (Container-Lauf abwarten) → forgejo (main, Tag, release/1.1) → nachpruefen (alles, vollständig)
 #   Bricht ein Außenschritt ab: sofort Stopp; das Skript nennt den Schritt, was schon draußen ist, und die
 #   Handbefehle für ihn und jeden Folgeschritt einzeln. Ein neuer Lauf mit --los lehnt danach ab (draußen nicht
 #   mehr im Ausgangszustand).
+#
+# Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (container.yml setzt :X.Y/:latest nach dem
+# höchsten Tag, ohne Abgleich zwischen gleichzeitigen Läufen).
 #
 # Zurück (nur falls nötig, von Hand): apt — auf dem Server /root/dvhub-apt/www/aktuell auf den vorigen r-* setzen;
 # Kanal-Index — alten index-stable.json(.sig) aus <out>/index-vorher hochladen; Docker — :latest per
@@ -51,7 +57,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --pr) PR=$2; shift 2 ;;
   --out) OUT=$2; shift 2 ;;
   --repo) REPO=$(git -C "$2" rev-parse --show-toplevel); shift 2 ;;
-  -h|--help) sed -n 2,34p "$0"; exit 0 ;;
+  -h|--help) sed -n '2,/^# shellcheck/p' "$0"; exit 0 ;;
   *) echo "freigabe: unbekannte Option $1 (--help)" >&2; exit 2 ;;
 esac; done
 cd "$REPO"
@@ -76,7 +82,6 @@ APT_URL=https://apt.dvhub.de
 GH_DL=https://github.com/$GH_REPO/releases/download
 HUB=docker.io/bikinibottomcapital/dvhub
 GHCR=ghcr.io/chloepriceless/dvhub
-ANKER=release-keys/allowed_signers
 NODE_REF=$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)
 BUILD_JOBS=${CARGO_BUILD_JOBS:-8}
 
@@ -85,6 +90,10 @@ die() { printf '\033[1;31m[freigabe] ABBRUCH:\033[0m %s\n' "$*" >&2; exit 1; }
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 # Wegwerf-Ordner für alles Vorläufige (auch im Trockenlauf der einzige Schreibort).
 WEG=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-freigabe.XXXXXX") || { echo "freigabe: mktemp gescheitert" >&2; exit 1; }
+
+# Vertrauensanker: genau die Datei, die build-release.sh ins Paket legt (release-keys/allowed_signers am Node-Pin).
+ANKER=$WEG/allowed_signers
+git show "$NODE_REF:release-keys/allowed_signers" > "$ANKER" 2>/dev/null || : > "$ANKER"
 
 # GitHub-Zugang wie ghx (gh ist nicht eingeloggt); nie ausgeben.
 GH_TOKEN=${GH_TOKEN:-$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')}
@@ -142,7 +151,7 @@ p_schluessel() {
   [ -f "$RELKEY.pub" ] || { echo "$RELKEY.pub fehlt"; return 1; }
   local pub; pub=$(awk '{print $2}' "$RELKEY.pub")
   grep -qF 'namespaces="dvhub-release,dvhub-release-index"' <<<"$(grep -v '^#' "$ANKER" | grep -F "$pub")" \
-    || { echo "Release-Schlüssel nicht in $ANKER (Boxen übernähmen fremdes Vertrauen)"; return 1; }
+    || { echo "Release-Schlüssel nicht in release-keys/allowed_signers am Node-Pin ${NODE_REF:0:8} (Boxen übernähmen fremdes Vertrauen)"; return 1; }
   [ -S "$OP_SOCK" ] || { echo "1Password-SSH-Agent läuft nicht"; return 1; }
   grep -qF "$pub" <<<"$(SSH_AUTH_SOCK=$OP_SOCK ssh-add -L 2>/dev/null || true)" || { echo "Release-Schlüssel nicht im 1Password-Agenten"; return 1; }
   echo "$(ssh-keygen -lf "$RELKEY.pub" | awk '{print $2}') im 1Password-Agenten"
@@ -177,12 +186,20 @@ p_bau() {
 }
 
 # Ausgangszustand draußen (a_*): nichts von X.Y.Z ist veröffentlicht, der PR wartet auf genau diesen Stand.
+gh_fehlt() { # <api-pfad> → 0 nur bei HTTP 404; 1, wenn es ihn gibt; 2 bei jedem anderen Fehler
+  local err; if err=$(gh api "$1" 2>&1 >/dev/null); then return 1; fi
+  grep -q 'HTTP 404' <<<"$err" && return 0
+  return 2
+}
 a_tag() {
   git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && { echo "$TAG gibt es lokal"; return 1; }
-  [ -z "$(git ls-remote origin "refs/tags/$TAG" 2>/dev/null)" ] || { echo "$TAG gibt es auf origin"; return 1; }
-  [ -z "$(git ls-remote forgejo "refs/tags/$TAG" 2>/dev/null)" ] || { echo "$TAG gibt es auf Forgejo"; return 1; }
-  local c; c=$(gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1 && echo da || echo frei)
-  [ "$c" = frei ] || { echo "GitHub-Release $TAG gibt es"; return 1; }
+  local r g
+  r=$(git ls-remote origin "refs/tags/$TAG" 2>/dev/null) || { echo "origin nicht abfragbar"; return 1; }
+  [ -z "$r" ] || { echo "$TAG gibt es auf origin"; return 1; }
+  r=$(git ls-remote forgejo "refs/tags/$TAG" 2>/dev/null) || { echo "Forgejo nicht abfragbar"; return 1; }
+  [ -z "$r" ] || { echo "$TAG gibt es auf Forgejo"; return 1; }
+  if gh_fehlt "repos/$GH_REPO/releases/tags/$TAG"; then g=0; else g=$?; fi
+  [ "$g" = 0 ] || { [ "$g" = 1 ] && echo "GitHub-Release $TAG gibt es" || echo "GitHub-Release $TAG nicht abfragbar"; return 1; }
   echo "$TAG frei (lokal, origin, Forgejo, GitHub-Release)"
 }
 a_pr() {
@@ -191,7 +208,7 @@ a_pr() {
     || { echo "PR #$PR nicht lesbar"; return 1; }
   local st mg base head hs ms; IFS=$'\t' read -r st mg base head hs ms <<<"$pr"
   [ "$st" = open ] && [ "$mg" = false ] && [ "$base" = main ] && [ "$head" = "$BRANCH" ] || { echo "PR #$PR: $st, $head → $base"; return 1; }
-  [ "$hs" = "${START_SHA:-$(git rev-parse HEAD)}" ] || { echo "PR #$PR zeigt auf ${hs:0:8}, nicht auf diesen Stand"; return 1; }
+  [ "$hs" = "${PR_SOLL:-$(git rev-parse HEAD)}" ] || { echo "PR #$PR zeigt auf ${hs:0:8}, nicht auf diesen Stand"; return 1; }
   [ "$ms" != dirty ] || { echo "PR #$PR hat Konflikte"; return 1; }
   [ "$(gh api "repos/$GH_REPO" --jq .allow_merge_commit)" = true ] || { echo "Merge-Commits im Repo nicht erlaubt"; return 1; }
   echo "PR #$PR offen auf ${hs:0:8} ($ms)"
@@ -334,17 +351,33 @@ schritt_index() {
   ssh-keygen -Y verify -f "$ANKER" -I dvhub-release -n dvhub-release-index -s "$p/channels/index-stable.json.sig" < "$p/channels/index-stable.json" >/dev/null \
     || die "neuer Index (Probe): Signatur ungültig"
   [ "$(jq -r .latest "$p/channels/index-stable.json")" = "$VERSION" ] || die "neuer Index (Probe): latest ist nicht $VERSION"
-  local fehlt; fehlt=$(jq -rn --slurpfile a "$v/index-stable.json" --slurpfile n "$p/channels/index-stable.json" \
-    '($a[0].releases | map(.version)) - ($n[0].releases | map(.version)) | join(" ")')
-  [ -z "$fehlt" ] || die "neuer Index (Probe) verliert Vorgänger: $fehlt"
+  # Erwartet nach der Regel von publish-release.sh (mergeIndex, KEEP=10 für stable): alte Versionen + diese,
+  # neueste zuerst, die ersten zehn.
+  local soll ist
+  soll=$({ jq -r '.releases[].version' "$v/index-stable.json"; echo "$VERSION"; } | sort -u -V -r | awk 'NR <= 10' | tr '\n' ' ')
+  ist=$(jq -r '.releases[].version' "$p/channels/index-stable.json" | tr '\n' ' ')
+  [ "$ist" = "$soll" ] || die "neuer Index (Probe): Versionen „$ist“, erwartet „$soll“"
+}
+# Direkt vor der Veröffentlichung: der Live-Index ist noch genau das gesicherte Paar.
+index_unveraendert() {
+  curl -fsSL -m 30 -o "$WEG/jetzt.json" "$GH_DL/channels/index-stable.json" \
+    && curl -fsSL -m 30 -o "$WEG/jetzt.json.sig" "$GH_DL/channels/index-stable.json.sig" || die "Live-Index nicht ladbar"
+  cmp -s "$WEG/jetzt.json" "$OUT/index-vorher/index-stable.json" && cmp -s "$WEG/jetzt.json.sig" "$OUT/index-vorher/index-stable.json.sig" \
+    || die "Live-Index hat sich seit der Sicherung geändert — nichts veröffentlicht"
 }
 # shellcheck disable=SC2120  # ohne Argumente = echte Veröffentlichung
 pakete_veroeffentlichen() { # [weitere Argumente für publish-release.sh, z. B. --dry-run --dest DIR]
   local key; key=$(agent_schluessel)
   PATH=$NODE22:$PATH SSH_AUTH_SOCK=$OP_SOCK bash scripts/release/publish-release.sh "$OUT/pakete" --key "$key" --repo "$REPO" "$@"
 }
+apt_live() { # Prüfsummen von live InRelease dev + stable
+  local c; for c in dev stable; do printf '%s %s\n' "$c" "$(curl -fsSL -m 30 "$APT_URL/dists/$c/InRelease" | shasum -a 256 | cut -d' ' -f1)"; done
+}
+apt_lokal() { local c; for c in dev stable; do printf '%s %s\n' "$c" "$(sha256 "$APT_REPO/dists/$c/InRelease")"; done; }
 schritt_apt_staging() {
   local w=$OUT/apt-arbeit a h
+  apt_live > "$OUT/apt-live.sha"
+  [ "$(apt_lokal)" = "$(cat "$OUT/apt-live.sha")" ] || die "lokales apt-Abbild ≠ apt.dvhub.de (dev/stable)"
   cp -a "$APT_REPO" "$w"
   install -m 0644 scripts/release/apt-index.html "$w/index.html"
   packaging/deb/paketquelle.sh --repo "$w" --channel stable --gnupg "$APT_GNUPG" \
@@ -382,11 +415,20 @@ schritt_tag() {
   git push origin "refs/tags/$TAG"
 }
 schritt_pakete() {
+  index_unveraendert
   say "GitHub-Release $TAG und index-stable.json (1Password fragt einmal nach)"
   pakete_veroeffentlichen
 }
 schritt_apt() {
+  [ "$(apt_live)" = "$(cat "$OUT/apt-live.sha")" ] || die "apt.dvhub.de hat sich seit dem Staging geändert — nichts hochgeladen"
+  [ "$(apt_lokal)" = "$(cat "$OUT/apt-live.sha")" ] || die "lokales apt-Abbild hat sich seit dem Staging geändert — nichts hochgeladen"
   packaging/deb/veroeffentlichen.sh --repo "$OUT/apt-arbeit" --keyring "$APT_KEYRING" --ziel "$APT_ZIEL"
+  # Das lokale Abbild erst ersetzen, wenn apt.dvhub.de genau das Staging ausliefert; vorher eine Kopie.
+  local c; for c in dev stable; do
+    [ "$(curl -fsSL -m 30 "$APT_URL/dists/$c/InRelease" | shasum -a 256 | cut -d' ' -f1)" = "$(sha256 "$OUT/apt-arbeit/dists/$c/InRelease")" ] \
+      || die "apt.dvhub.de liefert für $c nicht das Staging aus — lokales Abbild unverändert"
+  done
+  cp -a "$APT_REPO" "$OUT/apt-vorher"
   rsync -a --checksum --delete "$OUT/apt-arbeit/" "$APT_REPO/"
   diff -rq "$OUT/apt-arbeit" "$APT_REPO" >/dev/null || die "lokales apt-Abbild ≠ $OUT/apt-arbeit"
 }
@@ -414,9 +456,10 @@ handbefehl() {
     merge)   echo "gh api -X PUT repos/$GH_REPO/pulls/$PR/merge -f merge_method=merge -f sha=$REL_SHA -f commit_title='Merge: DVhub $VERSION (Rust) nach main (#$PR)'" ;;
     tag)     echo "git tag -a $TAG -m 'DVhub $VERSION' $REL_SHA   # nur falls lokal noch nicht da"
              echo "git push origin refs/tags/$TAG" ;;
-    pakete)  echo "PATH=$NODE22:\$PATH SSH_AUTH_SOCK='$OP_SOCK' bash scripts/release/publish-release.sh $OUT/pakete --key $OUT/signkey --repo $REPO" ;;
+    pakete)  echo "# erst prüfen: Live-Index = $OUT/index-vorher (cmp), sonst nicht veröffentlichen"
+             echo "PATH=$NODE22:\$PATH SSH_AUTH_SOCK='$OP_SOCK' bash scripts/release/publish-release.sh $OUT/pakete --key $OUT/signkey --repo $REPO" ;;
     apt)     echo "packaging/deb/veroeffentlichen.sh --repo $OUT/apt-arbeit --keyring $APT_KEYRING --ziel $APT_ZIEL"
-             echo "rsync -a --checksum --delete $OUT/apt-arbeit/ $APT_REPO/" ;;
+             echo "curl -fsSL $APT_URL/dists/stable/InRelease | cmp - $OUT/apt-arbeit/dists/stable/InRelease && cp -a $APT_REPO $OUT/apt-vorher && rsync -a --checksum --delete $OUT/apt-arbeit/ $APT_REPO/" ;;
     docker)  echo "gh run list -R $GH_REPO --workflow container.yml --branch $TAG   # Lauf ansehen; rot → gh workflow run container.yml -R $GH_REPO --ref $TAG"
              echo "gh run watch <id> -R $GH_REPO --exit-status" ;;
     forgejo) echo "git fetch origin main $BRANCH && git push forgejo origin/main:refs/heads/main refs/tags/$TAG origin/$BRANCH:refs/heads/$BRANCH" ;;
@@ -432,6 +475,14 @@ bericht() {
   if [ "$PHASE" = lokal ]; then
     say "Abbruch im lokalen Teil (Schritt $AKTUELL) — nichts veröffentlicht."
     say "Neu starten: git reset --hard $VORHER (nimmt den Release-Commit zurück, falls schon da), dann erneut --los."
+    return "$rc"
+  fi
+  if [ "$PHASE" = vorbereiten ]; then
+    say "Abbruch beim Vorbereiten (Schritt $AKTUELL). Draußen: nur push (release/1.1 = Release-Commit ${REL_SHA:0:8}, PR #$PR offen); nichts veröffentlicht."
+    say "Neu starten (setzt release/1.1 zurück, dann ein frischer Lauf):"
+    echo "    git push --force-with-lease=$BRANCH:$REL_SHA origin $VORHER:refs/heads/$BRANCH"
+    echo "    git reset --hard $VORHER"
+    echo "    bash scripts/release/freigabe-1.1.sh --los"
     return "$rc"
   fi
   if [ "$AKTUELL" = nachpruefen ]; then
@@ -456,8 +507,11 @@ bericht() {
 image_digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null; }
 image_revs() { docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>/dev/null \
   | jq -r 'to_entries | map("\(.key)=\(.value.config.Labels["org.opencontainers.image.revision"] // "")") | sort | join(" ")'; }
-hoechster_tag() { # <muster> → höchster vX.Y.Z-Tag auf origin, der zum Muster passt
-  git ls-remote --tags origin 'refs/tags/v*' | sed -n 's,.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$,\1,p' | grep "^$1" | sort -V | tail -n 1
+hoechster_tag() { # <muster> → höchster vX.Y.Z-Tag auf origin, der zum Muster passt; Fehler, wenn nicht ermittelbar
+  local r; r=$(git ls-remote --tags origin 'refs/tags/v*') || return 1
+  r=$(sed -n 's,.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$,\1,p' <<<"$r" | grep "^$1" | sort -V | tail -n 1)
+  [ -n "$r" ] || return 1
+  echo "$r"
 }
 schritt_nachpruefen() {
   local t=$WEG/nach; mkdir -p "$t"; local fehler=0
@@ -476,13 +530,16 @@ schritt_nachpruefen() {
     && ssh-keygen -Y verify -f "$ANKER" -I dvhub-release -n dvhub-release-index -s "$t/i.json.sig" < "$t/i.json" >/dev/null 2>&1; then
     gut "index-stable.json gültig signiert"; else nicht "index-stable.json oder Signatur"; : > "$t/i.json"; fi
   [ "$(jq -r .latest "$t/i.json" 2>/dev/null)" = "$VERSION" ] && gut "latest = $VERSION" || nicht "latest ist nicht $VERSION"
+  [ "$(jq -r --arg v "$VERSION" '.releases[] | select(.version == $v) | .git_sha' "$t/i.json" 2>/dev/null)" = "$REL_SHA" ] \
+    && gut "Index: git_sha = ${REL_SHA:0:8}" || nicht "Index: git_sha ≠ Release-Commit"
   local a f
   for a in arm64 amd64 armhf; do
     f=dvhub-$VERSION-$a.tar.gz
     if curl -fsSL -m 300 -o "$t/$f" "$GH_DL/$TAG/$f" && curl -fsSL -m 30 -o "$t/$f.sig" "$GH_DL/$TAG/$f.sig" \
       && [ "$(sha256 "$t/$f")" = "$(jq -r --arg v "$VERSION" --arg a "$a" '.releases[] | select(.version == $v) | .artifacts[$a].sha256' "$t/i.json")" ] \
+      && [ "$(sha256 "$t/$f")" = "$(jq -r --arg a "$a" '.artifacts[$a].sha256' "$OUT/pakete/release.json")" ] \
       && ssh-keygen -Y verify -f "$ANKER" -I dvhub-release -n dvhub-release -s "$t/$f.sig" < "$t/$f" >/dev/null 2>&1; then
-      gut "$f (Prüfsumme wie Index, Signatur)"; else nicht "$f: abrufbar, Prüfsumme, Signatur"; fi
+      gut "$f (Prüfsumme = Index = dieser Bau, Signatur)"; else nicht "$f: abrufbar, Prüfsumme (Index, dieser Bau), Signatur"; fi
     rm -f "$t/$f"
   done
   # apt: InRelease signiert, Packages passen zu InRelease, Eintrag = lokale .deb, Pool-Datei = Prüfsumme; Abbild = Staging.
@@ -503,13 +560,15 @@ schritt_nachpruefen() {
   # zeigen darauf, wenn X.Y.Z der höchste Tag (der Reihe) ist.
   local l; l=$(container_lauf)
   [ "${l#* }" = "completed success" ] && gut "Container-Lauf ${l%% *} grün" || nicht "Container-Lauf: ${l:-keiner}"
-  local reg d al
+  local reg d al hl hr
+  hl=$(hoechster_tag v) || nicht "höchster Tag auf origin nicht ermittelbar"
+  hr=$(hoechster_tag "v$MINOR.") || nicht "höchster $MINOR.x-Tag auf origin nicht ermittelbar"
   for reg in "$HUB" "$GHCR"; do
     d=$(image_digest "$reg:$VERSION")
     [ "$(image_revs "$reg:$VERSION")" = "linux/amd64=$REL_SHA linux/arm64=$REL_SHA" ] && gut "$reg:$VERSION (amd64, arm64, ${REL_SHA:0:8})" || nicht "$reg:$VERSION"
     for al in latest "$MINOR"; do
-      if [ "$al" = latest ] && [ "$(hoechster_tag v)" != "$TAG" ]; then continue; fi
-      if [ "$al" = "$MINOR" ] && [ "$(hoechster_tag "v$MINOR.")" != "$TAG" ]; then continue; fi
+      if [ "$al" = latest ] && [ -n "$hl" ] && [ "$hl" != "$TAG" ]; then continue; fi
+      if [ "$al" = "$MINOR" ] && [ -n "$hr" ] && [ "$hr" != "$TAG" ]; then continue; fi
       [ -n "$d" ] && [ "$(image_digest "$reg:$al")" = "$d" ] && gut "$reg:$al = :$VERSION" || nicht "$reg:$al ≠ :$VERSION"
     done
   done
@@ -521,9 +580,12 @@ schritt_nachpruefen() {
 plan() {
   cat <<PLAN
 Plan mit --los (Ausgaben in einem neuen Ordner $HOME/Projects/dvhub-release-out/freigabe-$VERSION-<Zeit>):
-  lokal   version → bauen (1Password ×3) → index (Sicherung + Probe, 1Password ×1) → apt-staging → Ausgangszustand erneut
-  außen   push + rust-ci → merge PR #$PR → tag $TAG (annotiert) → pakete (1Password ×1) → apt → docker (container.yml)
-          → forgejo → nachpruefen (Index, Pakete, apt inkl. Pool, Hub + GHCR, Lauf, Git, Forgejo)
+  lokal   version → bauen (1Password ×3)
+  außen   push + rust-ci abwarten
+  vorher  index (Sicherung + Probe, 1Password ×1) → apt-staging → Ausgangszustand erneut (direkt vor der Veröffentlichung)
+  außen   merge PR #$PR → tag $TAG (annotiert) → pakete (Live-Index unverändert?, 1Password ×1) → apt (live unverändert?)
+          → docker (container.yml) → forgejo → nachpruefen (Index, Pakete, apt inkl. Pool, Hub + GHCR, Lauf, Git, Forgejo)
+  Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (die Docker-Aliase folgen dem höchsten Tag).
   Abbruch außen: Stopp mit Handbefehlen für jeden Folgeschritt.
 PLAN
 }
@@ -550,14 +612,18 @@ mkdir -p "$OUT"
 exec > >(tee -a "$OUT/freigabe.log") 2>&1
 say "Freigabe DVhub $VERSION beginnt $(date '+%F %T'), Ordner $OUT"
 schritt_pruefen
-START_SHA=$(git rev-parse HEAD); VORHER=$START_SHA
+VORHER=$(git rev-parse HEAD)
 PHASE=lokal
-for AKTUELL in version bauen index apt_staging; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
+for AKTUELL in version bauen; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
+PHASE=aussen AKTUELL=push; say "=== push"; schritt_push; DRAUSSEN=" push"
+# Unmittelbar vor der Veröffentlichung (nach der langen CI): Index sichern + Probe, apt-Staging, Ausgangszustand.
+PHASE=vorbereiten PR_SOLL=$REL_SHA
+for AKTUELL in index apt_staging; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
 AKTUELL="Ausgangszustand erneut"; HINDERNISSE=0
 say "Draußen noch im Ausgangszustand?"; aussen_im_ausgangszustand
-[ "$HINDERNISSE" = 0 ] || die "draußen hat sich während des Baus etwas geändert"
+[ "$HINDERNISSE" = 0 ] || die "draußen hat sich geändert"
 PHASE=aussen
-for AKTUELL in "${AUSSEN[@]}"; do say "=== $AKTUELL"; "schritt_$AKTUELL"; DRAUSSEN="$DRAUSSEN $AKTUELL"; done
+for AKTUELL in merge tag pakete apt docker forgejo; do say "=== $AKTUELL"; "schritt_$AKTUELL"; DRAUSSEN="$DRAUSSEN $AKTUELL"; done
 AKTUELL=nachpruefen; schritt_nachpruefen
 FERTIG=1
 say "DVhub $VERSION ist freigegeben: Docker, apt stable, Kanal-Index stable, GitHub-Release $TAG."

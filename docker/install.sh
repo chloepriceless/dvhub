@@ -50,6 +50,15 @@ if [ "${CMAJ:-0}" -lt 2 ] || { [ "${CMAJ:-0}" -eq 2 ] && [ "${CMIN:-0}" -lt 23 ]
   die "Docker Compose $CV ist zu alt — mindestens 2.23 nötig (Docker aktualisieren)"
 fi
 
+# Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
+# Eine 1.0.x-Version (aus --tag oder als DVHUB_TAG in der .env) wird abgelehnt, bevor irgendetwas geändert wird;
+# ein ausdrückliches --tag (z. B. latest) ersetzt einen alten Eintrag in der .env.
+EFF_TAG="$TAG"
+if [ -z "$EFF_TAG" ] && [ -f "$DIR/.env" ]; then EFF_TAG="$(grep '^DVHUB_TAG=' "$DIR/.env" | head -1 | cut -d= -f2-)"; fi
+case "$EFF_TAG" in
+  1.0|1.0.*) die "DVhub $EFF_TAG (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
+esac
+
 mkdir -p "$DIR"
 cd "$DIR"
 say "Ordner: $(pwd)"

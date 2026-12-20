@@ -569,6 +569,8 @@ unverändert, Abweichungen stehen in [`docs/abweichungen/`](docs/abweichungen/))
 ## Changelog
 
 Die vollständige Versionshistorie steht in [`CHANGELOG.md`](CHANGELOG.md) (Keep-a-Changelog-Format, SemVer).
+Releases entstehen mit `scripts/release/freigabe-1.1.sh` (Trockenlauf, dann `--los`). Immer nur ein Release
+gleichzeitig, ältere Tags nicht neu anstoßen: die Docker-Aliase `:1.1` und `:latest` folgen dem höchsten Tag.
 Die Änderungen von 1.1 gegenüber 1.0.x stehen oben unter [Neu in 1.1](#neu-in-11) und, jeweils mit Begründung,
 in [`docs/abweichungen/`](docs/abweichungen/).
 

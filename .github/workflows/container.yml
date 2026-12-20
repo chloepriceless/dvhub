@@ -8,6 +8,7 @@
 #   Release: scripts/release/freigabe-1.1.sh --los (setzt Cargo.toml auf X.Y.Z, taggt, wartet auf diesen Lauf).
 #   Der Tag muss zur Cargo-Version ([workspace.package] version in Cargo.toml) passen, sonst bricht der Lauf ab.
 #   Wiederholen: Actions → Container → „Run workflow“ mit dem Tag als Ref (nicht mit einem Zweig).
+#   Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (die Aliase folgen dem höchsten Tag).
 #
 # Seit 1.1 (20.12.2026): Rust-Image statt Node. Gebaut wird genau wie lokal mit docker/energylink/build.sh (DB=extern,
 # das Image für docker/compose.yml mit getrenntem TimescaleDB-Container), je Architektur nativ auf einem eigenen
@@ -222,6 +223,7 @@ jobs:
       HUB: docker.io/bikinibottomcapital/dvhub
     steps:
       # Alle Tags des Repos: die Aliase rücken nur für den höchsten vX.Y.Z-Tag (bzw. den höchsten seiner Reihe) vor.
+      # Kein Abgleich zwischen gleichzeitigen Läufen: immer nur ein Release gleichzeitig, ältere Tags nicht neu anstoßen.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -233,7 +235,8 @@ jobs:
           git fetch -q --tags --force origin
           alle="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
           latest="$(tail -n 1 <<<"$alle")"
-          reihe="$(grep -F "v${MINOR}." <<<"$alle" | tail -n 1)"
+          reihe="$(grep -F "v${MINOR}." <<<"$alle" | tail -n 1 || true)"
+          [ -n "$latest" ] && [ -n "$reihe" ] || { echo "::error::höchster Tag nicht ermittelbar (Tags: '$alle')"; exit 1; }
           echo "höchster Tag: $latest, höchster der Reihe ${MINOR}: $reihe, dieser: v$VERSION"
           { echo "latest=$([ "$latest" = "v$VERSION" ] && echo ja || echo nein)"
             echo "minor=$([ "$reihe" = "v$VERSION" ] && echo ja || echo nein)"; } >> "$GITHUB_OUTPUT"
