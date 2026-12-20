@@ -19,7 +19,20 @@ use dvhub_optimizer::ohm_engine::thermal;
 use flate2::read::GzDecoder;
 use serde_json::{Map, Value, json};
 
-const IGNORE: &[&str] = &["id", "generated_at", "energy_management_plan_id", "optimization_solution_id", "seconds", "pid", "started_at"];
+// Die Prüfdaten stammen von d461b80d. Felder, die erst v0.4.2 liefert (Standardwerte, A-P09-50), kennen sie nicht; ihre Werte prüft
+// `ohm_engine.rs` gegen die v0.4.2-Aufnahmen.
+const IGNORE: &[&str] = &[
+    "id",
+    "generated_at",
+    "energy_management_plan_id",
+    "optimization_solution_id",
+    "seconds",
+    "pid",
+    "started_at",
+    "standby_power_w",
+    "battery_pv_limitable",
+    "pv_charge_limit_w",
+];
 
 fn num_eq(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits() || (a == b) || (a.is_nan() && b.is_nan())
@@ -1236,8 +1249,19 @@ fn waerme_ueber_den_dienst() {
 // im JSON-Format von FastAPI: Lösung (`/optimization/solution`), Plan (`/plan`), native Lösung (`.../OHMRAKEL42`) und die
 // Wärmepläne (`/v1/energy-management/thermal-plan`). Zahlen auf 1e-9 relativ, die Suchstatistik nur auf aarch64 (Referenz).
 
-const AUSGABE_IGNORIERT: &[&str] =
-    &["id", "generated_at", "energy_management_plan_id", "optimization_solution_id", "seconds", "pid", "started_at"];
+// Felder erst ab v0.4.2: siehe `IGNORE`.
+const AUSGABE_IGNORIERT: &[&str] = &[
+    "id",
+    "generated_at",
+    "energy_management_plan_id",
+    "optimization_solution_id",
+    "seconds",
+    "pid",
+    "started_at",
+    "standby_power_w",
+    "battery_pv_limitable",
+    "pv_charge_limit_w",
+];
 
 fn ausgabe_zahl(a: f64, b: f64) -> bool {
     a == b || (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)

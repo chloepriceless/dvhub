@@ -284,17 +284,17 @@ pub fn strip_userinfo(url: &str) -> String {
     }
 }
 
+/// Alter Slot „Akku speist für PV-Platz ein“ (`closedLoopExport` mit `minSocPct`, Platz schaffen A-P09-40): Das Feature ist seit 20.12.2026
+/// weg (#1692 ersetzt es). Aus einem gemerkten Plan (`eos-last-plan.json`) oder gespeicherten Regeln darf ein solcher Slot nie mehr laufen,
+/// denn ohne Direktvermarktung verkauft DVhub keinen Akkustrom.
+pub fn is_legacy_room_export(slot: &Value) -> bool {
+    truthy(slot.get("closedLoopExport")) && crate::jsv::fin(slot.get("minSocPct")).is_some()
+}
+
 /// Node `releasedEosGridSlots(slots, cfg)` (index.js): ohne Netzlade-Freigabe fallen Slots mit positivem Sollwert weg
 /// (außer `dcExportMode` und „Akku halten“).
 pub fn released_eos_grid_slots(slots: &[Value], cfg: &Value) -> Vec<Value> {
-    // S13-Planer P1: Einspeisen aus dem Akku „für PV-Platz“ (A-P09-40) trägt `closedLoopExport` mit `minSocPct`. Ist die
-    // Freigabe inzwischen weg (`eosExportForPvRoom: false`, Entladen oder Netzladen umgestellt), fällt der Slot hier
-    // weg — auch bei einem übernommenen alten Plan. Node kennt die Funktion nicht (docs/abweichungen/S13-planer.md).
-    let pv_room_allowed = crate::eos_config_sync::export_for_pv_room(cfg, false);
-    let slots: Vec<&Value> = slots
-        .iter()
-        .filter(|s| pv_room_allowed || !(truthy(s.get("closedLoopExport")) && crate::jsv::fin(s.get("minSocPct")).is_some()))
-        .collect();
+    let slots: Vec<&Value> = slots.iter().filter(|s| !is_legacy_room_export(s)).collect();
     if crate::eos_config_sync::is_grid_charge_licensed(cfg) {
         return slots.into_iter().cloned().collect();
     }
@@ -868,18 +868,12 @@ fn solution_row(c: &SolutionCols, ohm: Option<&Value>, data: &Map<String, Value>
         out.insert("applianceRun".into(), Value::Object(run));
     }
     out.insert("socPct".into(), opt_num(num_or_null(soc_factor).map(|f| round(f * 100.0))));
-    // Gestrecktes Laden (A-P09-39): nur in Slots, in denen der Plan es vorsieht.
+    // PV-Ladegrenze des Planers (#1692, Ausführungsspalten `_pv_stretch_*`): nur in Slots, in denen der Plan sie vorsieht.
     let stretch = |end: &str| r.iter().find(|(k, _)| k.ends_with(end)).and_then(|(_, v)| fin(Some(v)));
     if let (Some(charge), Some(soc), Some(pv)) =
         (stretch("_pv_stretch_min_charge_w"), stretch("_pv_stretch_min_soc_pct"), stretch("_pv_stretch_min_pv_w"))
     {
         out.insert("pvStretch".into(), json!({"minChargeW": num(round(charge)), "minSocPct": num(soc), "minPvW": num(round(pv))}));
-    }
-    // Platz schaffen (A-P09-40): Einspeisung aus dem Akku ohne Direktvermarktung.
-    if ohm.is_some_and(|o| o.get("directMarketing") == Some(&Value::Bool(false)))
-        && num_or_null(r.get("genetic_battery_grid_export_allowed_factor")).is_some_and(|x| x > 0.0)
-    {
-        out.insert("pvRoomExport".into(), json!(true));
     }
     // Slot an der Reserve (A-P09-43, weich A-P09-46): der geplante Netzbezug wird eingehalten.
     if num_or_null(r.get("genetic_battery_reserve_hold_factor")).is_some_and(|x| x > 0.0) {
@@ -1214,6 +1208,7 @@ pub fn pull_grid_setpoints(
             continue;
         }
         let Some(grid_w) = r.get("dvhubSetpointW").and_then(Value::as_f64) else { continue };
+        let pv_limit_rule = r.get("pvStretch").is_some_and(Value::is_object);
         let base = |lever: &str| {
             let mut m = Map::new();
             m.insert("ts".into(), num(ts));
@@ -1255,10 +1250,17 @@ pub fn pull_grid_setpoints(
                 m.insert("planAction".into(), json!("eos_grid_hold"));
                 m.insert("confidence".into(), json!(EOS_DEFAULT_CONFIDENCE));
                 out.push(with_threshold(Value::Object(m), ts));
+                continue;
             }
-            continue;
+            // Netzladen und Halten behalten ihren Vorrang; sonst entscheidet allein die PV-Grenze (siehe unten).
+            if !pv_limit_rule {
+                continue;
+            }
         }
-        if grid_w >= -band_w {
+        // Eine ausdrückliche Plan-Regel der PV-Ladegrenze (`pvStretch`) ist kein Rauschwert und hängt nicht am Vorzeichen des Netto-Sollwerts
+        // (Bezug und Einspeisung rechnet der Kern getrennt, ein Netto von +164 W kann eine Grenze tragen): Das Band gilt nur für Slots ohne
+        // sie (Codex 0.4.2 gesamt, Runde 3 und 6). Wie viel eingespeist wird, rechnet der Ausführer aus Grenze und Live-Werten.
+        if grid_w >= -band_w && !pv_limit_rule {
             continue;
         }
         if r.get("feedInCtKwh").and_then(Value::as_f64).is_some_and(|c| c < 0.0) {
@@ -1305,11 +1307,6 @@ pub fn pull_grid_setpoints(
         m.insert("powerW".into(), num(grid_w));
         m.insert("batteryShareW".into(), num(battery_share));
         m.insert("closedLoopExport".into(), json!(true));
-        if r.get("pvRoomExport") == Some(&Value::Bool(true)) {
-            // Nie tiefer als geplant: Der Rest gehört dem Haus bis zum nächsten PV-Überschuss.
-            let Some(floor) = rows.get(ri + 1).and_then(|n| fin(n.get("socPct"))) else { continue };
-            m.insert("minSocPct".into(), num(floor));
-        }
         m.insert("planAction".into(), json!("eos_grid_export"));
         m.insert("confidence".into(), json!(EOS_DEFAULT_CONFIDENCE));
         out.push(Value::Object(m));

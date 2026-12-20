@@ -1582,10 +1582,9 @@ mod tests {
             let r = s(serde_json::json!({"optimizer": {"eosReserveValueCtKwh": price}}));
             assert_eq!(r.raw["optimizer"].get("eosReserveValueCtKwh").is_some(), kept, "{price}");
         }
-        for (ct, kept) in [("0", true), ("0.5", true), ("5", true), ("5.5", false), ("-0.1", false), ("", false)] {
-            let r = s(serde_json::json!({"optimizer": {"eosChargeEqualizeCtKwh": ct}}));
-            assert_eq!(r.raw["optimizer"].get("eosChargeEqualizeCtKwh").is_some(), kept, "{ct}");
-        }
+        // Entferntes Feld (Glätten des Netzladen, 18.12.2026): alte Konfigurationen laden weiter, ohne Warnung.
+        let r = s(serde_json::json!({"optimizer": {"eosChargeEqualizeCtKwh": "0.5"}}));
+        assert!(!r.warnings.iter().any(|w| w.contains("eosChargeEqualizeCtKwh")), "{:?}", r.warnings);
         for (mode, kept) in [("soft", true), ("window", true), ("fest", false)] {
             let r = s(serde_json::json!({"optimizer": {"eosReserveMode": mode}}));
             assert_eq!(r.raw["optimizer"].get("eosReserveMode").is_some(), kept, "{mode}");

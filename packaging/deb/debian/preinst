@@ -4,6 +4,8 @@ set -e
 halt() { echo "DVhub: $1" >&2; echo "DVhub: Installation abgebrochen, nichts wurde veraendert." >&2; exit 1; }
 DATA=/var/lib/dvhub
 case "$1" in install|upgrade) ;; *) exit 0 ;; esac
+# Das armhf-Paket ist fuer ARMv7 gebaut; auf ARMv6 meldet dpkg auch armhf, das Programm liefe dort nicht.
+case "$(uname -m)" in armv6*) halt "Dieses Geraet hat einen ARMv6-Prozessor (z. B. Raspberry Pi Zero oder Pi 1). DVhub 1.1 braucht mindestens ARMv7, z. B. Pi Zero 2 W, Pi 2, 3, 4 oder 5." ;; esac
 # Genug Platz fuer die neuen Dateien? Beim Update liegen alte und neue Dateien kurz zugleich da (dpkg legt alles neu an,
 # tauscht erst dann). Lieber hier mit klarer Meldung abbrechen als mitten im Auspacken.
 NEED_KB=@SIZE_KB@

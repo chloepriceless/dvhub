@@ -2,15 +2,14 @@
 //! `energy_management_plan_of`, `build_outcome`, `terminal_value_of`, `vehicle_target_warnings`).
 //!
 //! Abweichungen (A-P09-13): Kennungen der Anweisungen sind fortlaufend statt UUID; die Antwort auf `POST /v1/optimize`
-//! trägt nur, was DVhub liest (`start_solution` null: OHMRAKEL hat keinen Genom-Warmstart).
+//! trägt nur, was DVhub liest (`start_solution` null: OHMRAKEL hat keinen Genom-Warmstart; `start_solution_datetime` ist
+//! seit EOS v0.4.2 (#1721) der Beginn des Rasters wie in Python `configured_response`).
 
-use eos_ohmrakel::kernel::core::{EXPORT_FOR_ROOM, PV_CHARGE_OVERFLOW};
 use eos_ohmrakel::kernel::problem::{Plan, PlanningProblem};
 use eos_ohmrakel::kernel::simulate::SimulationResult;
 use eos_ohmrakel::objective::{Objective, ObjectiveBreakdown};
 use eos_ohmrakel::search::discharge_allowed::ReserveSlots;
 use eos_ohmrakel::search::search::SearchResult;
-use eos_ohmrakel::search::stretch::Stretched;
 use eos_ohmrakel::tailvalue::{tail_diagnostics, tail_plan};
 use eos_ohmrakel::terminalvalue::interpolate;
 use serde_json::{Map, Value, json};
@@ -141,13 +140,14 @@ pub fn check_output_names(batteries: &[String], vehicles: &[String], appliances:
     Ok(())
 }
 
-/// `battery_operation`.
-pub fn battery_operation(g: f64, d: f64, p: f64, e: f64) -> Result<(&'static str, f64), String> {
-    let pv_on = p > 0.5;
+/// `battery_operation` (EOS v0.4.2): `carries_pv_limit` = die Anweisungen des Akkus tragen die PV-Obergrenze als Leistung (#1692).
+pub fn battery_operation(g: f64, d: f64, p: f64, e: f64, carries_pv_limit: bool) -> Result<(&'static str, f64), String> {
+    let pv_on = p > LEVEL_TOLERANCE;
+    let pv_full = p > 1.0 - LEVEL_TOLERANCE;
     if g > 0.0 {
-        if d > 0.0 || e > 0.0 || !pv_on {
+        if d > 0.0 || e > 0.0 || !pv_full {
             return Err(format!(
-                "Grid charging together with discharging, export or no PV charging is illegal (g={g}, d={d}, p={p}, e={e})."
+                "Grid charging together with discharging, export or limited PV charging is illegal (g={g}, d={d}, p={p}, e={e})."
             ));
         }
         return Ok(("FORCED_CHARGE", g));
@@ -160,8 +160,11 @@ pub fn battery_operation(g: f64, d: f64, p: f64, e: f64) -> Result<(&'static str
         }
         return Ok(("GRID_SUPPORT_EXPORT", e));
     }
+    if pv_on && !pv_full && !carries_pv_limit {
+        return Err(format!("No operation mode carries a PV charge limit (p={p}); set adapter_supports_pv_charge_limit of the battery."));
+    }
     if d > 0.0 {
-        if !pv_on {
+        if !pv_on && !carries_pv_limit {
             return Err(format!(
                 "No operation mode carries discharging with PV charging switched off (d={d}); disable pv_charge_switchable of the battery."
             ));
@@ -171,15 +174,22 @@ pub fn battery_operation(g: f64, d: f64, p: f64, e: f64) -> Result<(&'static str
     Ok(if pv_on { ("NON_EXPORT", 1.0) } else { ("IDLE", 1.0) })
 }
 
-/// Exportstufe ohne den Zuschlag fürs Platzschaffen (`EXPORT_FOR_ROOM`).
-fn export_level(x: f64) -> f64 {
-    if x >= EXPORT_FOR_ROOM { x - EXPORT_FOR_ROOM } else { x }
+/// Abschlag der PV-Prognose für die Schutzgrenze der Ausführung (`<id>_pv_stretch_min_pv_w`): Kommt weniger als die Hälfte der
+/// vorhergesagten PV, lädt der Akku normal.
+const CAUTIOUS_FACTOR: f64 = 0.5;
+
+/// PV-Ladegrenze eines Akkus, dessen Adapter sie ausführt [W] je Slot (`pv_charge_limits_w`); die Nennladeleistung heißt „keine Grenze“.
+fn pv_charge_limit_w(task: &Task, problem: &PlanningProblem, plan: &Plan, b: usize, slot: usize) -> Option<f64> {
+    task.pv_limitable.get(b).copied().unwrap_or(false).then(|| plan.battery_pv_charge[(b, slot)] * problem.batteries[b].max_charge_power_w)
 }
 
-/// Mindestladeleistung eines gestreckten Slots [W], `None` = normal laden.
-fn least_charge_w(problem: &PlanningProblem, plan: &Plan, b: usize, slot: usize) -> Option<f64> {
-    let least = plan.battery_pv_charge[(b, slot)] - PV_CHARGE_OVERFLOW;
-    (least >= 0.0).then(|| least * problem.batteries[b].max_charge_power_w)
+/// Mindestladeleistung für den Ausführungsweg des gestreckten Ladens: dort, wo die Grenze unter der Nennleistung liegt, ist die
+/// PV-Ladegrenze die Leistung, die der Akku aus dem Überschuss nimmt; der Rest wird eingespeist, der Überlauf über der Einspeisegrenze
+/// lädt in den Akku (so rechnet `dvhub_control::pv_stretch`).
+fn limit_charge_w(task: &Task, problem: &PlanningProblem, plan: &Plan, b: usize, slot: usize) -> Option<f64> {
+    // Geplante Akku-Einspeisung (GRID_SUPPORT_EXPORT, PV-Laden aus) läuft über `closedLoopExport`; `pvStretch` ginge dem vor und exportierte nur den PV-Überschuss.
+    pv_charge_limit_w(task, problem, plan, b, slot)
+        .filter(|_| plan.battery_pv_charge[(b, slot)] < 1.0 && plan.battery_export[(b, slot)] <= 0.0)
 }
 
 fn vehicle_operation(level: f64) -> (&'static str, f64) {
@@ -221,7 +231,8 @@ fn battery_modes(task: &Task, plan: &Plan, b: usize, slots: usize) -> Result<Vec
                 plan.battery_grid_charge[(b, s)],
                 plan.battery_discharge_limit[(b, s)],
                 plan.battery_pv_charge[(b, s)],
-                export_level(plan.battery_export[(b, s)]),
+                plan.battery_export[(b, s)],
+                task.pv_limitable.get(b).copied().unwrap_or(false),
             )
             .map_err(|e| format!("Battery {}, slot {s}: {e}", task.battery_ids[b]))
         })
@@ -275,7 +286,7 @@ pub fn build(
     // Gerät → Zahl der Verstöße, die `super::heat_hold::hold_valid_heat` ersetzt hat (leer ohne Ersatz).
     held: &std::collections::BTreeMap<usize, usize>,
 ) -> Result<Outputs, String> {
-    build_stretched(task, problem, objective, found, result, warm_started, now_ms, held, None, None)
+    build_with_marks(task, problem, objective, found, result, warm_started, now_ms, held, None, false)
 }
 
 /// Slots, in denen der Akku laut Plan an der Reserve steht (A-P09-43), siehe
@@ -285,10 +296,10 @@ fn at_reserve(capacity: f64, objective: &Objective, result: &SimulationResult, s
     (0..slots).map(|s| f64::from(u8::from(marks.get(s).copied().unwrap_or(false)))).collect()
 }
 
-/// [`build`] mit den Zusatzfeldern des gestreckten Ladens (A-P09-39) und der Reserve (A-P09-43, A-P09-46);
+/// [`build`] mit den Zusatzfeldern der Reserve (A-P09-43, A-P09-46) und der PV-Ladegrenze (Ausführungsspalten);
 /// `None` = Ausgabe genau wie Python. `marks`: je Akku `reserve_discharge_allowed`.
 #[allow(clippy::too_many_arguments)]
-pub fn build_stretched(
+pub fn build_with_marks(
     task: &Task,
     problem: &PlanningProblem,
     objective: &Objective,
@@ -297,8 +308,8 @@ pub fn build_stretched(
     warm_started: bool,
     now_ms: i64,
     held: &std::collections::BTreeMap<usize, usize>,
-    stretched: Option<&Stretched>,
     marks: Option<&[Option<ReserveSlots>]>,
+    service_columns: bool,
 ) -> Result<Outputs, String> {
     let plan = &found.plan;
     let slots = problem.slots();
@@ -307,7 +318,7 @@ pub fn build_stretched(
     let generated = utc_z(now_ms);
     let start_iso = local_iso(task.grid.start_s * 1000, tz);
     let end_iso = local_iso(task.grid.slot_start_s(slots as i64) * 1000, tz);
-    let (cols, bmodes, vmodes) = solution_columns(task, problem, objective, result, plan, stretched, marks, slots)?;
+    let (cols, bmodes, vmodes) = solution_columns(task, problem, objective, result, plan, marks, service_columns, slots)?;
     let pred_cols = prediction_columns(task, problem, result, plan, slots);
     let breakdown = &found.objective;
     let solution_id = format!("optimization-ohmrakel42@{stamp}");
@@ -325,22 +336,21 @@ pub fn build_stretched(
     // Anweisungen. Python `EnergyManagementPlan.add_instruction` sortiert die Liste stabil nach
     // dem Zeitpunkt (`emplan.py`); der ISO-Text wäre bei Zeitumstellungen eine andere Ordnung.
     let mut instructions: Vec<(i64, Value)> = Vec::new();
-    let mut add = |resource: &str, modes: &[(&str, f64)], threshold: Option<f64>, least: &dyn Fn(usize) -> Option<f64>| {
+    let mut add = |resource: &str, modes: &[(&str, f64)], threshold: Option<f64>, limit: &dyn Fn(usize) -> Option<f64>| {
         let mut last: Option<(&str, f64, Option<f64>)> = None;
         for (slot, (mode, factor)) in modes.iter().enumerate() {
-            let least_w = least(slot);
-            if last != Some((mode, *factor, least_w)) {
-                last = Some((mode, *factor, least_w));
-                let mut instruction = json!({
+            let limit_w = limit(slot);
+            if last != Some((mode, *factor, limit_w)) {
+                last = Some((mode, *factor, limit_w));
+                let instruction = json!({
                         "id": format!("{resource}@{}", instructions.len()),
                         "execution_time": local_iso(task.grid.slot_start_s(slot as i64) * 1000, tz),
                         "abnormal_condition": false, "type": "FRBCInstruction", "actuator_id": resource,
                         "operation_mode_id": mode, "operation_mode_factor": factor,
                         "peak_shaving_threshold_w": threshold, "resource_id": resource,
+                        // v0.4.2 (#1692): die PV-Ladegrenze in Watt, wo der Adapter des Akkus sie ausführt, sonst null.
+                        "pv_charge_limit_w": limit_w,
                 });
-                if let Some(w) = least_w {
-                    instruction["pv_charge_stretch"] = json!({"export_limit_w": problem.grid.export_limit_w, "min_charge_power_w": w});
-                }
                 instructions.push((task.grid.slot_start_s(slot as i64) * 1000, instruction));
             }
         }
@@ -348,7 +358,7 @@ pub fn build_stretched(
     let ddbc = ddbc_events(task, plan, slots);
     for (b, id) in task.battery_ids.iter().enumerate() {
         let shaves = problem.batteries[b].peak_shaving;
-        add(id, &bmodes[b], if shaves { task.import_limit_w } else { None }, &|s| least_charge_w(problem, plan, b, s));
+        add(id, &bmodes[b], if shaves { task.import_limit_w } else { None }, &|s| pv_charge_limit_w(task, problem, plan, b, s));
     }
     for (v, id) in task.vehicle_ids.iter().enumerate() {
         add(id, &vmodes[v], None, &|_| None);
@@ -378,7 +388,7 @@ pub fn build_stretched(
     if task.reserve || task.soft {
         parts.insert("reserve_penalty_eur".into(), json!(breakdown.reserve_penalty_eur));
     }
-    let (limits, controls) = limits_and_controls(task, problem, plan, stretched, slots);
+    let (limits, controls) = limits_and_controls(task, plan);
     let st = &found.stats;
     let round6 = |m: &std::collections::BTreeMap<String, f64>| -> Value {
         Value::Object(m.iter().map(|(k, v)| (k.clone(), json!(py_round(*v, 6)))).collect())
@@ -403,7 +413,7 @@ pub fn build_stretched(
         "warm_started": warm_started, "terminal_value": terminal, "warnings": warnings,
     });
     let optimize = json!({
-        "start_solution": null, "start_solution_datetime": null, "interval_seconds": task.grid.interval,
+        "start_solution": null, "start_solution_datetime": start_iso, "interval_seconds": task.grid.interval,
         "first_slot_fraction": task.grid.first_slot_fraction(), "controls_start_at_now": true,
     });
     let thermal_plans = thermal_plans_json(task, problem, result, plan);
@@ -422,8 +432,8 @@ fn solution_columns(
     objective: &Objective,
     result: &SimulationResult,
     plan: &Plan,
-    stretched: Option<&Stretched>,
     marks: Option<&[Option<ReserveSlots>]>,
+    service_columns: bool,
     slots: usize,
 ) -> Result<SolutionColumns, String> {
     let nb = task.battery_ids.len();
@@ -441,16 +451,29 @@ fn solution_columns(
         let modes = battery_modes(task, plan, b, slots)?;
         mode_columns(&mut cols, id, &modes);
         bmodes.push(modes);
+        if task.pv_limitable.get(b).copied().unwrap_or(false) {
+            cols.push((
+                format!("{id}_pv_charge_limit_w"),
+                (0..slots).map(|s| plan.battery_pv_charge[(b, s)] * problem.batteries[b].max_charge_power_w).collect(),
+            ));
+        }
+        if service_columns && task.pv_limitable.get(b).copied().unwrap_or(false) {
+            // Zusatzspalten nur für den DVhub-Dienst (nicht in Python): Ausführungsweg des gestreckten Ladens (Victron: Netz-Sollwert = Überschuss minus Ladeleistung, `dvhub_control::pv_stretch`): nur in
+            // Slots mit Grenze unter der Nennleistung. Ladestand und PV der Prognose bleiben als Schutz: liegt der Akku zurück oder kommt viel
+            // weniger PV, lädt er normal.
+            let scale = eos_ohmrakel::search::actions::slot_scale(problem);
+            let only = |f: &dyn Fn(usize) -> f64| -> Vec<f64> {
+                (0..slots).map(|s| limit_charge_w(task, problem, plan, b, s).map_or(f64::NAN, |_| f(s))).collect()
+            };
+            cols.push((format!("{id}_pv_stretch_min_charge_w"), only(&|s| limit_charge_w(task, problem, plan, b, s).unwrap_or(f64::NAN))));
+            cols.push((format!("{id}_pv_stretch_min_soc_pct"), only(&|s| result.soc_pct[(b, s)])));
+            cols.push((
+                format!("{id}_pv_stretch_min_pv_w"),
+                only(&|s| CAUTIOUS_FACTOR * problem.pv_wh[s] / (problem.slot_duration_h * scale[s])),
+            ));
+        }
         if let Some(allowed) = marks.and_then(|m| m.get(b)).and_then(Option::as_ref) {
             cols.push((format!("{id}_discharge_allowed"), allowed.discharge_allowed.iter().map(|ok| f64::from(u8::from(*ok))).collect()));
-        }
-        if let Some(st) = stretched {
-            let pv = &st.cautious_pv_w;
-            let only =
-                |f: &dyn Fn(usize) -> f64| (0..slots).map(|s| least_charge_w(problem, plan, b, s).map_or(f64::NAN, |_| f(s))).collect();
-            cols.push((format!("{id}_pv_stretch_min_charge_w"), only(&|s| least_charge_w(problem, plan, b, s).unwrap_or(f64::NAN))));
-            cols.push((format!("{id}_pv_stretch_min_soc_pct"), only(&|s| st.cautious_soc_pct[(b, s)])));
-            cols.push((format!("{id}_pv_stretch_min_pv_w"), only(&|s| pv[s])));
         }
     }
     let mut vmodes = Vec::new();
@@ -478,7 +501,7 @@ fn solution_columns(
         cols.push(("genetic_ac_charge_factor".into(), col(&plan.battery_grid_charge, &|x| x)));
         cols.push(("genetic_dc_charge_factor".into(), col(&plan.battery_pv_charge, &|x| x.min(1.0))));
         cols.push(("genetic_discharge_allowed_factor".into(), col(&plan.battery_discharge_limit, &|x| if x > 0.0 { 1.0 } else { 0.0 })));
-        cols.push(("genetic_battery_grid_export_allowed_factor".into(), col(&plan.battery_export, &export_level)));
+        cols.push(("genetic_battery_grid_export_allowed_factor".into(), col(&plan.battery_export, &|x| x)));
         // Weiche Reserve (A-P09-46): Slots, die der Plan nur ihretwegen hält. Wie bei der festen gilt dort der geplante Bezug.
         if task.soft
             && let Some([Some(slots)]) = marks
@@ -637,13 +660,7 @@ fn plan_warnings(
 }
 
 /// `storage_limits` und `controls` der nativen Lösung: Grenzen je Speicher, Steuerreihen je Akku, Fahrzeug, Gerät und Wärmequelle.
-fn limits_and_controls(
-    task: &Task,
-    problem: &PlanningProblem,
-    plan: &Plan,
-    stretched: Option<&Stretched>,
-    slots: usize,
-) -> (Map<String, Value>, Map<String, Value>) {
+fn limits_and_controls(task: &Task, plan: &Plan) -> (Map<String, Value>, Map<String, Value>) {
     let mut limits = Map::new();
     let ids: Vec<&String> = task.battery_ids.iter().chain(&task.vehicle_ids).collect();
     for (i, s) in task.storages.iter().enumerate() {
@@ -664,11 +681,7 @@ fn limits_and_controls(
         controls.insert(format!("{id}_discharge_limit"), json!(plan.battery_discharge_limit.row(b)));
         // Alte Leser sehen „PV-Laden an“; das Strecken steht in einem eigenen Feld (null = normal laden).
         controls.insert(format!("{id}_pv_charge"), json!(plan.battery_pv_charge.row(b).iter().map(|x| x.min(1.0)).collect::<Vec<_>>()));
-        if stretched.is_some() {
-            let least: Vec<Option<f64>> = (0..slots).map(|s| least_charge_w(problem, plan, b, s)).collect();
-            controls.insert(format!("{id}_pv_stretch_min_charge_w"), json!(least));
-        }
-        controls.insert(format!("{id}_export"), json!(plan.battery_export.row(b).iter().map(|x| export_level(*x)).collect::<Vec<_>>()));
+        controls.insert(format!("{id}_export"), json!(plan.battery_export.row(b)));
     }
     for (v, id) in task.vehicle_ids.iter().enumerate() {
         controls.insert(format!("{id}_charge"), json!(plan.vehicle_charge.row(v)));
@@ -981,6 +994,30 @@ mod tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// `battery_operation` wie EOS v0.4.2 (`testdata/ohm-pv/betriebsarten.json`, Bild eos-main:3f332dda): Betriebsart und Faktor, bei einem Fehler
+    /// der Text bis zur Wertangabe (Python schreibt Gleitkommazahlen mit `repr`, Rust ohne Exponent).
+    #[test]
+    fn betriebsarten_wie_python() {
+        let cases: Vec<Value> = serde_json::from_str(include_str!("../../testdata/ohm-pv/betriebsarten.json")).unwrap();
+        assert!(cases.len() > 100);
+        for c in &cases {
+            let f = |k: &str| c[k].as_f64().unwrap();
+            let got = battery_operation(f("g"), f("d"), f("p"), f("e"), c["carries"].as_bool().unwrap());
+            match (got, c["mode"].as_str()) {
+                (Ok((mode, factor)), Some(want)) => {
+                    assert_eq!(mode, want, "{c}");
+                    assert_eq!(factor.to_bits(), f("factor").to_bits(), "{c}");
+                }
+                (Err(text), None) => {
+                    let want = c["error"].as_str().unwrap();
+                    let head = |t: &str| t.split(" (").next().unwrap_or_default().to_string();
+                    assert_eq!(head(&text), head(want), "{c}");
+                }
+                (got, _) => panic!("{c}: Rust {got:?}"),
+            }
+        }
     }
 
     #[test]

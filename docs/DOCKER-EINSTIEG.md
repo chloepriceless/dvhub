@@ -110,3 +110,18 @@ Läuft EOS bei dir woanders (z. B. als Home-Assistant-Add-on), trägst du dessen
 
 Denselben Einzeiler wie bei der Installation im selben Ordner erneut ausführen. Einstellungen, Passwörter und Daten
 bleiben erhalten.
+
+### Umzug von Docker auf das Paket (.deb)
+
+Wer eine Docker-Installation auf ein Gerät mit dem DVhub-Paket umzieht und die Datenbank 1:1 mitnimmt, muss vorher auf
+dem **alten** Gerät die TimescaleDB-Erweiterung in **allen** Datenbanken auf den neuesten Stand bringen. Ältere
+Docker-Stände haben in den Datenbanken `postgres` und `template1` noch eine ältere Erweiterung; das Paket bringt nur die
+Bibliotheken der neuesten mit, und die Datenbank startet sonst nicht.
+
+```bash
+for db in dvhub postgres template1; do
+  docker compose exec db psql -U postgres -d "$db" -c "ALTER EXTENSION timescaledb UPDATE;"
+done
+```
+
+Danach DVhub und die Datenbank anhalten und erst dann die Daten kopieren.

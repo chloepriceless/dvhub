@@ -453,9 +453,9 @@ pub struct Plan {
     pub battery_grid_charge: Arr2<f64>,
     /// Entladeobergrenze je Akku als Anteil der Nennentladeleistung, 0 sperrt.
     pub battery_discharge_limit: Arr2<f64>,
-    /// 1, wo der Akku aus PV-Überschuss laden darf, sonst 0; ab `core::PV_CHARGE_OVERFLOW` (2) gestreckt.
+    /// 1, wo der Akku aus PV-Überschuss laden darf, sonst 0; dazwischen die PV-Obergrenze (#1692).
     pub battery_pv_charge: Arr2<f64>,
-    /// Exportstufe je Akku (nur Direktvermarktung; ab `core::EXPORT_FOR_ROOM` (2) auch ohne).
+    /// Exportstufe je Akku (nur Direktvermarktung).
     pub battery_export: Arr2<f64>,
     /// Ladestufe je E-Auto.
     pub vehicle_charge: Arr2<f64>,

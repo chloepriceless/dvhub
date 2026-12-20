@@ -74,6 +74,10 @@ pub fn read_optimizer_rules(file: &Path, now_ms: f64, keep_ms: f64, last_plan: O
         if end.is_finite() && end <= now_ms {
             continue;
         }
+        // Alte Platz-schaffen-Regeln (A-P09-40, entfernt) nie wiederherstellen.
+        if crate::eos_adapter::is_legacy_room_export(r) {
+            continue;
+        }
         let mut rule = r.clone();
         if let Some(m) = rule.as_object_mut() {
             m.retain(|k, _| !k.starts_with('_'));

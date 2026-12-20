@@ -7,8 +7,7 @@
 //! 3. Akkus decken die Restlast in ihrer Reihenfolge, je bis zu Entladegrenze, Wechselrichter
 //!    und Ladestand. Mit Bezugsgrenze decken danach die gehaltenen Akkus, die Spitzen kappen, nur die
 //!    Last darüber.
-//! 4. PV-Überschuss lädt der Reihe nach die Akkus, die aus PV laden dürfen (mit [`PV_CHARGE_OVERFLOW`] nur der
-//!    Teil über der Einspeisegrenze).
+//! 4. PV-Überschuss lädt der Reihe nach die Akkus, die aus PV laden dürfen (höchstens mit ihrer PV-Obergrenze).
 //! 5. Der Rest wird bis zur Wechselrichterleistung eingespeist, darüber abgeregelt (Verlust).
 //! 6. Direktvermarktung: Akkus mit Exportstufe entladen ins Netz.
 //! 7. Netzladen der Akkus; seine AC-Energie ist Last und Netzbezug. Akkus, die Spitzen kappen, kommen
@@ -32,14 +31,8 @@ pub const C_DIRECT_MARKETING: usize = 2;
 pub const C_IMPORT_LIMIT_W: usize = 3;
 pub const C_EXPORT_LIMIT_W: usize = 4;
 
-/// Werte von `battery_pv_charge` ab 2 (sonst 0 = aus, 1 = an): gestrecktes Laden. `2 + r` heißt, der Akku nimmt vom
-/// PV-Überschuss das Größere aus dem Überlauf (Teil über der Einspeisegrenze) und der Mindestleistung `r` als Anteil
-/// der Nennladeleistung (`0 ≤ r ≤ 1`). Zusatz gegenüber dem Original; die Suche erzeugt ihn nie, nur `search::stretch`.
-pub const PV_CHARGE_OVERFLOW: f64 = 2.0;
-
-/// Werte von `battery_export` ab 2: `2 + Stufe` speist auch ohne Direktvermarktung ein, um vor einem Überlauf Platz zu
-/// schaffen. Zusatz gegenüber dem Original; die Suche erzeugt ihn nie, nur `search::stretch` mit eigener Freigabe.
-pub const EXPORT_FOR_ROOM: f64 = 2.0;
+/// `battery_pv_charge` ist die PV-Obergrenze je Akku und Slot (EOS v0.4.2, #1692): 0 = aus, 1 = nur die Grenzen des Akkus, dazwischen
+/// höchstens dieser Anteil der Nennladeleistung.
 
 // Zeilen des Ergebnisfelds `series` (ein Wert je simuliertem Slot).
 pub const SR_LOAD: usize = 0;
@@ -53,7 +46,7 @@ pub const SR_IMPORT_EXCESS: usize = 7;
 pub const SR_EXPORT_CURTAILED: usize = 8;
 pub const SR_BALANCE_RESIDUAL: usize = 9;
 pub const SR_VEHICLE_LOSS: usize = 10;
-/// PV, die weder lädt noch durch die Wechselrichter passt (nur Zusatz für das gestreckte Laden, nicht in Python).
+/// PV, die weder lädt noch durch die Wechselrichter passt (Zusatz gegenüber Python, für die PV-Ladegrenze #1692).
 pub const SR_INVERTER_CURTAILED: usize = 11;
 pub const N_SERIES: usize = 12;
 
@@ -478,20 +471,15 @@ pub fn run_plan(
             for inverter in 0..inverters {
                 let Some(battery) = attached_battery(i_fields, inverter) else { continue };
                 let pv_charge = plan_pv_charge[(battery, slot)];
-                if remaining_surplus <= 0.0 || pv_charge == 0.0 {
+                if remaining_surplus <= 0.0 || pv_charge <= 0.0 {
                     continue;
                 }
                 let mut offered = remaining_surplus;
-                if pv_charge >= PV_CHARGE_OVERFLOW {
-                    // Nur der Teil, den weder Einspeisegrenze noch Wechselrichter durchlassen (NaN: keine Grenze).
-                    let mut feedable: f64 = spare[..inverters].iter().sum();
-                    if export_cap < feedable {
-                        feedable = export_cap;
-                    }
-                    let base = (pv_charge - PV_CHARGE_OVERFLOW) * s_fields[(battery, sto::F_MAX_CHARGE_W)] * slot_h * scale;
-                    offered = py_max(remaining_surplus - feedable, py_min(base, remaining_surplus));
-                    if offered <= 0.0 {
-                        continue;
+                if pv_charge < 1.0 {
+                    // EOS v0.4.2 (#1692): Obergrenze als Anteil der Nennladeleistung; 1 lässt nur die Grenzen des Akkus selbst.
+                    let ceiling_wh = pv_charge * s_fields[(battery, sto::F_MAX_CHARGE_W)] * slot_h * scale;
+                    if ceiling_wh < offered {
+                        offered = ceiling_wh;
                     }
                 }
                 let (stored, losses) = sto::charge(
@@ -535,16 +523,12 @@ pub fn run_plan(
             inverter_curtailed = curtailed;
         }
 
-        // Akkus speisen ins Netz ein (Direktvermarktung oder Platz schaffen, positiver Tarif).
+        // Akkus speisen ins Netz ein (Direktvermarktung, positiver Tarif).
         for inverter in 0..inverters {
             let Some(battery) = attached_battery(i_fields, inverter) else { continue };
             let mut export_factor = plan_export[(battery, slot)];
-            let for_room = export_factor >= EXPORT_FOR_ROOM;
-            if !(direct_marketing || for_room) || tariff[slot] <= 0.0 {
+            if !direct_marketing || tariff[slot] <= 0.0 {
                 continue;
-            }
-            if for_room {
-                export_factor -= EXPORT_FOR_ROOM;
             }
             if export_factor <= 0.0 || spare[inverter] <= 0.0 {
                 continue;

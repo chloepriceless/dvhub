@@ -231,7 +231,9 @@ pub fn simulate_from(
         return Err(format!("initial_soc_wh needs {storages} values, got {}.", soc.len()));
     }
     let length = slots - start_slot;
-    if let Some(reference) = slot_soc_wh && (reference.rows, reference.cols) != (storages, length) {
+    if let Some(reference) = slot_soc_wh
+        && (reference.rows, reference.cols) != (storages, length)
+    {
         return Err(format!("slot_soc_wh needs shape ({storages}, {length}), got ({}, {}).", reference.rows, reference.cols));
     }
     plan.validate(problem)?;

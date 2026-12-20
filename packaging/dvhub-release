@@ -284,7 +284,9 @@ get_index() { # <kanal> → INDEX_TSV (Text), IDX_LATEST, IDX_URL; prüft Signat
   done < <(awk -F'\t' '$1=="A"' <<<"$INDEX_TSV")
   [ -n "$IDX_LATEST" ] || IDX_LATEST=$(awk -F'\t' '$1=="R"{print $2; exit}' <<<"$INDEX_TSV")
 }
-idx_art() { awk -F'\t' -v v="$1" -v a="$ARCH" '$1=="A" && $2==v && $3==a {print; exit}' <<<"$INDEX_TSV"; }
+# ARMv6 (Pi Zero v1, Pi 1) meldet ebenfalls armhf; die Pakete ab 1.1 sind für ARMv7 gebaut. 1.0.x (Node) bleibt erlaubt (Rückweg).
+armv6_sperrt() { case "$(uname -m)" in armv6*) ! is_legacy "$1";; *) return 1;; esac; }
+idx_art() { armv6_sperrt "$1" && return 0; awk -F'\t' -v v="$1" -v a="$ARCH" '$1=="A" && $2==v && $3==a {print; exit}' <<<"$INDEX_TSV"; }
 # Rückweg über die Hauptversion (Christin 17.12.2026): Eine Box, die ohne vorigen Paket-Stand auf 1.1 kam (git-Box nach
 # „migrate“), bekommt als Rückweg das neueste 1.0.x des Kanals mit Paket für diese Architektur. Leer, wenn die Box selbst
 # auf 1.0.x läuft oder der Index kein 1.0.x anbietet. Braucht INDEX_TSV (get_index).
@@ -355,6 +357,7 @@ fetch_and_unpack() { # <kanal> <version> → MAN_VERSION; entpackt nach releases
   local ch=$1 want=$2 v rel art ver arch url sha size sig dir f sigf partial final mtsv
   v=$want; [ "$v" = latest ] && v=$IDX_LATEST
   [ -n "$(awk -F'\t' -v v="$v" '$1=="R" && $2==v' <<<"$INDEX_TSV")" ] || die 3 "Version $v nicht im Index"
+  ! armv6_sperrt "$v" || die 3 "ARMv6-Prozessor (z. B. Raspberry Pi Zero oder Pi 1): DVhub $v braucht mindestens ARMv7"
   art=$(idx_art "$v"); [ -n "$art" ] || die 3 "kein Paket für $ARCH in $v"
   IFS=$'\t' read -r _ ver arch url sha size sig <<<"$art"
   local need_stage=$((size / 1024 + 16 * 1024)) need_rel=$((size / 1024 * 5 + 64 * 1024))

@@ -15,6 +15,8 @@ use crate::kernel::selfconsumption::{expected_direct_power_w, load_table};
 use crate::kernel::simulate::{SimulationResult, simulate, simulate_batch};
 
 const SOLL: &str = include_str!("../../data/kern_soll.json");
+/// EOS v0.4.2 (#1692): PV-Obergrenze je Akku und Slot zwischen 0 und 1 (Bild eos-main:3f332dda, `kern_pv_gen.py`).
+const SOLL_PV: &str = include_str!("../../data/kern_pv_soll.json");
 
 fn floats(value: &Value) -> Vec<f64> {
     let text = value.as_str().unwrap();
@@ -182,6 +184,10 @@ fn check_cases(root: &Value, title: &str) {
         }
     }
     let batch = &root["batch"];
+    if batch.is_null() {
+        check.finish(title);
+        return;
+    }
     let p = problem(&batch["problem"]);
     let plans = list(&batch["plans"], |v| plan(v, &p));
     let r = simulate_batch(&p, &plans).unwrap();
@@ -321,6 +327,11 @@ fn soll() -> Value {
 #[test]
 fn plans_match_python() {
     check_cases(&soll(), "Planläufe");
+}
+
+#[test]
+fn pv_ceilings_match_python() {
+    check_cases(&parse(SOLL_PV), "PV-Obergrenzen");
 }
 
 #[test]

@@ -186,23 +186,6 @@ fn max_diff(a: &[f64], b: &[f64]) -> f64 {
     })
 }
 
-/// Fälle der alten Referenz (Python 5ac39467 mit SoC-Vorfilter), deren Release-Sollwerte seit
-/// EOS 0974b4cc überholt sind: `release_reserve` hat den SoC-Vorfilter entfernt und gibt auch
-/// Slots über der Entladeuntergrenze frei (einziger Unterschied je Eintrag: die Freigabe
-/// `battery_discharge_limit` 0.0 → 1.0 an genau den vom Vorfilter ausgeschlossenen Slots,
-/// `soc_wh > floors + 1e-6`; Messung in `.qwen/ursache.md` §10.4). Das Orakel
-/// `tools/ohm-orakel/nachzug-0974b4cc` prüft das neue Verhalten. Einträge als (Fallname, Index in
-/// `case["release"]`); Muster wie `UEBERHOLT_0974B4CC` in `search/search/tests.rs`: Erwartung
-/// unverändert, Eintrag nur übersprungen.
-const RELEASE_UEBERHOLT_0974B4CC: [(&str, usize); 6] = [
-    ("reserve_last", 1),
-    ("reserve_last", 3),
-    ("reserve_spitze", 0),
-    ("reserve_spitze", 1),
-    ("reserve_spitze", 2),
-    ("reserve_spitze", 3),
-];
-
 #[test]
 fn vorgaben_und_stufen() {
     let s = SearchSettings::default();
@@ -324,11 +307,7 @@ fn pruefen_reparieren_normalisieren_wie_python() {
             let input = plan(&entry["in"], &problem);
             let reference = simulate(&problem, &input, 0, None, None).unwrap();
             let released = release_reserve(&problem, &input, &settings, None).unwrap();
-            // Überholte Alt-Sollwerte (siehe RELEASE_UEBERHOLT_0974B4CC): wie UEBERHOLT_0974B4CC
-            // (search/search/tests.rs) nur den Sollwert-Vergleich überspringen – Erwartung unverändert, die übrigen Prüfungen laufen.
-            if !RELEASE_UEBERHOLT_0974B4CC.contains(&(name, index)) {
-                assert_eq!(released, plan(&entry["out"], &problem), "{name} release_reserve {index}");
-            }
+            assert_eq!(released, plan(&entry["out"], &problem), "{name} release_reserve {index}");
             let again = release_reserve(&problem, &input, &settings, Some(&reference)).unwrap();
             assert_eq!(again, released, "{name} release_reserve mit Referenz {index}");
             let dropped = drop_cut_charge(&problem, &input).unwrap();
@@ -362,10 +341,6 @@ fn einzelplanung_wie_python() {
     let (mut runs, mut worst) = (0, 0.0f64);
     for case in arr(&data()["cases"]) {
         let name = case["name"].as_str().unwrap();
-        // Sollwert seit EOS 0974b4cc überholt (Spitzenkappung bis zur Entladeuntergrenze, OHM-Nachzug 02).
-        if crate::search::search::tests::UEBERHOLT_0974B4CC.contains(&name) {
-            continue;
-        }
         let problem = problem(&case["problem"]);
         let kern = kern(&problem);
         let slots = problem.slots();
@@ -416,8 +391,7 @@ fn einzelplanung_wie_python() {
         }
     }
     println!("solve_single: {runs} Läufe, größte Abweichung {worst:e} EUR");
-    // 168 Läufe der alten Referenz minus 12 von `reserve_spitze` (seit EOS 0974b4cc überholt, siehe oben).
-    assert_eq!((runs, worst), (156, 0.0));
+    assert_eq!((runs, worst), (168, 0.0));
 }
 
 #[test]

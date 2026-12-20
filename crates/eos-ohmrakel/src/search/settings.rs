@@ -69,6 +69,8 @@ pub struct SearchSettings {
     pub time_budget_s: Option<f64>,
     pub min_improvement_eur: f64,
     pub appliance_joint_limit: usize,
+    /// Je Akku, ob ein Plan seine PV-Ladeleistung begrenzen darf (EOS v0.4.2, #1692); fehlender Eintrag = nein. Nur mit Einspeisegrenze.
+    pub battery_pv_limitable: Vec<bool>,
 }
 
 impl Default for SearchSettings {
@@ -101,6 +103,7 @@ impl Default for SearchSettings {
             time_budget_s: None,
             min_improvement_eur: 1e-9,
             appliance_joint_limit: 400,
+            battery_pv_limitable: Vec::new(),
         }
     }
 }
@@ -167,6 +170,11 @@ impl SearchSettings {
 
     pub fn pv_switchable_of(&self, battery: usize) -> bool {
         self.battery_pv_switchable.get(battery).copied().unwrap_or(self.pv_charge_switchable)
+    }
+
+    /// Darf ein Plan die Leistung begrenzen, mit der ein Akku PV lädt (Standard: nein)?
+    pub fn pv_limitable_of(&self, battery: usize) -> bool {
+        self.battery_pv_limitable.get(battery).copied().unwrap_or(false)
     }
 }
 

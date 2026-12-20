@@ -428,11 +428,15 @@ fn check_simulation(report: &mut Report, problem: &crate::kernel::problem::Plann
                 (Some(result), slot) if slot > 0 => result.state_at(slot).map(Some),
                 _ => Ok(None),
             };
-            thermal.and_then(|thermal| simulate_from(problem, &stage.plan, part.start_slot, Some(&part.initial_soc_wh), thermal.as_ref(), None)).map(|sim| {
-                let mut c = Compare::default();
-                c.simulation("sim", &part.sim, &sim);
-                c
-            })
+            thermal
+                .and_then(|thermal| {
+                    simulate_from(problem, &stage.plan, part.start_slot, Some(&part.initial_soc_wh), thermal.as_ref(), None)
+                })
+                .map(|sim| {
+                    let mut c = Compare::default();
+                    c.simulation("sim", &part.sim, &sim);
+                    c
+                })
         });
     }
 }
@@ -720,11 +724,11 @@ pub fn check(fixture: &Fixture, last: Level, threads: Option<usize>) -> Report {
 mod befund_tests {
     use super::*;
     use crate::arr::Arr2;
-    use crate::io::Partial;
-    use crate::kernel::problem::PlanningProblem;
     use crate::devices::inverter::InverterParams;
     use crate::devices::storage::StorageParams;
     use crate::devices::thermal::ThermalParams;
+    use crate::io::Partial;
+    use crate::kernel::problem::PlanningProblem;
 
     /// Befund 07 (14.12.): `reserve_penalty_eur` zählt beim Vergleich der Zielwerte mit.
     #[test]

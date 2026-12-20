@@ -6,7 +6,7 @@ use crate::kernel::problem::{Plan, PlanningProblem};
 use crate::kernel::simulate::simulate;
 use crate::search::actions::{
     COL_DISCHARGE, COL_EXPORT, COL_GRID, COL_PV, ac_charge_possible, export_possible, held_action, held_slots, normalize_discharge,
-    planned_levels,
+    planned_levels, pv_limit_possible,
 };
 use crate::search::settings::{ApplianceSchedule, SearchSettings, SearchSpace};
 
@@ -73,14 +73,7 @@ fn hold_window(problem: &PlanningProblem, battery: usize) -> usize {
 
 /// `_hold_broken` (`checks.py`:94-110): je Slot, ob ein Slot der gehaltenen Vollladung die Haltezeile
 /// (`held_action`) nicht trägt.
-fn hold_broken(
-    problem: &PlanningProblem,
-    battery: usize,
-    grid: &[f64],
-    discharge: &[f64],
-    pv: &[f64],
-    export: &[f64],
-) -> Vec<bool> {
+fn hold_broken(problem: &PlanningProblem, battery: usize, grid: &[f64], discharge: &[f64], pv: &[f64], export: &[f64]) -> Vec<bool> {
     let hold = hold_window(problem, battery);
     let mut broken = vec![false; grid.len()];
     if hold > 0 {
@@ -132,6 +125,7 @@ pub fn check_plan(
     for battery in 0..problem.batteries.len() {
         let (grid_levels, discharge_levels, export_levels) = allowed_levels(problem, settings, battery);
         let pv_switchable = settings.pv_switchable_of(battery);
+        let limitable = pv_limit_possible(problem, settings, battery);
         let grid = plan.battery_grid_charge.row(battery);
         let discharge = plan.battery_discharge_limit.row(battery);
         let pv = plan.battery_pv_charge.row(battery);
@@ -144,14 +138,18 @@ pub fn check_plan(
             ("discharge ceiling not allowed", &|t| !on_levels(discharge[t], &discharge_levels) && !(export[t] > 0.0)),
             ("PV charge value not allowed", &|t| {
                 let off = pv[t].abs() <= TOLERANCE;
-                !((pv[t] - 1.0).abs() <= TOLERANCE || (pv_switchable && off) || (export[t] > 0.0 && off))
+                // Eine Obergrenze zwischen 0 und 1 gibt es nur bei begrenzbarem Akku; 0 nur mit Entladen (sonst ist es der Leerlauf).
+                let ceiling = limitable && pv[t] >= 0.0 && pv[t] < 1.0 && (pv[t] > 0.0 || discharge[t] > 0.0);
+                !((pv[t] - 1.0).abs() <= TOLERANCE || (pv_switchable && off) || (export[t] > 0.0 && off) || ceiling)
             }),
             ("export level not allowed", &|t| !(on_levels(export[t], &export_levels) && (export[t] <= 0.0 || tariff[t] > 0.0))),
             ("grid charging together with discharging", &|t| grid[t] > 0.0 && discharge[t] > 0.0),
             ("grid charging together with export", &|t| grid[t] > 0.0 && export[t] > 0.0),
-            ("grid charging without PV charging", &|t| grid[t] > 0.0 && pv[t] <= 0.5),
-            ("PV charging off together with discharging", &|t| pv[t] <= 0.5 && discharge[t] > 0.0 && !(export[t] > 0.0)),
-            ("export with PV charging on", &|t| export[t] > 0.0 && pv[t] > 0.5),
+            ("grid charging without PV charging", &|t| grid[t] > 0.0 && pv[t] < 1.0 - TOLERANCE),
+            ("PV charging off together with discharging", &|t| {
+                pv[t] <= TOLERANCE && discharge[t] > 0.0 && !(export[t] > 0.0) && !limitable
+            }),
+            ("export with PV charging on", &|t| export[t] > 0.0 && pv[t] > TOLERANCE),
             ("export with a discharge ceiling below 1", &|t| export[t] > 0.0 && (discharge[t] - 1.0).abs() > TOLERANCE),
             ("full charge hold not kept", &|t| hold[t]),
         ];
@@ -284,6 +282,7 @@ pub fn repair_plan(
     for battery in 0..problem.batteries.len() {
         let (grid_levels, discharge_levels, export_levels) = allowed_levels(problem, settings, battery);
         let pv_switchable = settings.pv_switchable_of(battery);
+        let limitable = pv_limit_possible(problem, settings, battery);
         for slot in 0..slots {
             let at = (battery, slot);
             let grid = snap(repaired.battery_grid_charge[at], &grid_levels);
@@ -292,13 +291,21 @@ pub fn repair_plan(
             if !(problem.feed_in_tariff_per_wh[slot] > 0.0) {
                 export = 0.0;
             }
-            let mut pv = if repaired.battery_pv_charge[at] > 0.5 || !pv_switchable { 1.0 } else { 0.0 };
+            let mut pv = if repaired.battery_pv_charge[at] > 0.5 { 1.0 } else { 0.0 };
+            if limitable {
+                let ceiling = repaired.battery_pv_charge[at];
+                // Ein fehlender Wert lässt den Akku dort frei, wo er entlädt, wie ohne Grenze.
+                pv = if ceiling.is_nan() { if discharge > 0.0 { 1.0 } else { pv } } else { ceiling.clamp(0.0, 1.0) };
+            }
+            if !pv_switchable && !(pv > 0.0 || (limitable && discharge > 0.0)) {
+                pv = 1.0;
+            }
             let charging = grid > 0.0;
-            // Export nur mit voller Obergrenze und PV-Laden aus, Entladen sonst nur mit PV-Laden an.
+            // Export nur mit voller Obergrenze und PV-Laden aus, Entladen sonst nur mit PV-Laden an (ohne PV-Grenze).
             if export > 0.0 {
                 discharge = 1.0;
             }
-            if discharge > 0.0 {
+            if discharge > 0.0 && !limitable {
                 pv = 1.0;
             }
             if export > 0.0 {

@@ -190,7 +190,8 @@ pub(crate) fn usable(action: &[f64], state: f64, low_wh: f64, high_wh: f64, is_v
         return false;
     }
     if state <= low_wh + 1e-6 && (action[1] > 0.0 || action[3] > 0.0) {
-        return false;
+        // Ein leerer Akku entlädt nicht, aber die PV-Obergrenze der Aktion zählt (EOS v0.4.2, #1692).
+        return action[2] < 1.0 && action[3] <= 0.0;
     }
     true
 }

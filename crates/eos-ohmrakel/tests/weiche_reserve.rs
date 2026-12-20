@@ -7,7 +7,7 @@ use eos_ohmrakel::kernel::problem::{Plan, PlanningProblem};
 use eos_ohmrakel::kernel::simulate::simulate;
 use eos_ohmrakel::objective::{Objective, ObjectiveBreakdown, ObjectiveSettings, ReserveTargets};
 use eos_ohmrakel::search::checks::check_plan;
-use eos_ohmrakel::search::discharge_allowed::reserve_discharge_allowed;
+use eos_ohmrakel::search::discharge_allowed::{fixed_reserve_holds, reserve_discharge_allowed};
 use eos_ohmrakel::search::search::DeviceSearch;
 use eos_ohmrakel::search::settings::SearchSettings;
 use eos_ohmrakel::search::soft_dp::drop_losing_charge;
@@ -328,4 +328,23 @@ fn zweiter_akku_kann_freigegebenen_pv_ueberschuss_nutzen() {
         let result = simulate(&p, &found.plan, 0, None, None).unwrap();
         assert!(result.soc_pct.row(1)[10..].iter().all(|soc| *soc >= target - 2.5), "{:?}", result.soc_pct.row(1));
     }
+}
+
+/// Codex Sammel 20.12., P3: Bei einer Simulation ab Slot 4 steht ihr erster Slot an Grenze 5 des Ziels, nicht an Grenze 1.
+#[test]
+fn feste_reserve_haelt_auch_in_der_teilsimulation_ab_start_slot() {
+    let p = problem(&[30.0; 6], 50.0);
+    let mut required = vec![0.0; 7];
+    required[5] = 50.0; // nur das Ende von Slot 4 verlangt 50 %
+    let target = ReserveTargets { floor_percent: vec![0.0; 6], required_percent: required, relaxed_slots: 0 };
+    let objective =
+        Objective::new(&p, Some(ObjectiveSettings { reserve_targets: vec![Some(target)], ..ObjectiveSettings::default() })).unwrap();
+    let plan = held_plan(&p);
+    let capacity = p.batteries[0].capacity_wh;
+    let suffix = simulate(&p, &plan, 4, Some(&[capacity * 0.5]), None).unwrap();
+    assert_eq!(suffix.start_slot, 4);
+    assert_eq!(fixed_reserve_holds(capacity, &objective, &suffix, 0), [true, false], "Slot 4 endet an der verlangten Grenze 5");
+    // Ab Slot 0 unverändert: Slot 4 erreicht die Reserve, die Slots davor ruhen schon auf demselben Stand.
+    let full = simulate(&p, &plan, 0, None, None).unwrap();
+    assert_eq!(fixed_reserve_holds(capacity, &objective, &full, 0), [true, true, true, true, true, false]);
 }

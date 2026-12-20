@@ -35,9 +35,8 @@ use eos_genetic::facade::store::Store;
 use eos_ohmrakel::kernel::problem::Plan;
 use eos_ohmrakel::kernel::simulate::simulate;
 use eos_ohmrakel::objective::Objective;
+use eos_ohmrakel::search::actions::open_discharge;
 use eos_ohmrakel::search::discharge_allowed::reserve_discharge_allowed;
-use eos_ohmrakel::search::equalize::equalize_limited;
-use eos_ohmrakel::search::stretch::{CAUTIOUS_FACTOR, Room, stretch_pv_charge};
 use eos_ohmrakel::search::warmstart::shift_plan;
 use serde_json::{Map, Value, json};
 
@@ -285,7 +284,8 @@ struct State {
     vehicle_away: Map<String, Value>,
     /// DVhub-Dienst: nicht planbare Haushaltsgeräte fallen weg, statt den Lauf scheitern zu lassen (Standard aus = Python).
     drop_unplannable: bool,
-    /// DVhub-Dienst: die Lösung nennt die Slots an der Reserve (`genetic_battery_reserve_hold_factor`, `<id>_discharge_allowed`; Standard aus = Python).
+    /// DVhub-Dienst: die Lösung nennt die Slots an der Reserve (`genetic_battery_reserve_hold_factor`, `<id>_discharge_allowed`) und gibt die PV-Ladegrenze
+    /// zusätzlich in den Spalten des gestreckten Ladens aus (`<id>_pv_stretch_*`, Ausführungsweg im Regeltakt; Standard aus = Python).
     mark_reserve: bool,
     /// Merkzettel der weichen Reserve je Akku-Kennung (A-P09-46).
     soft_memory: std::collections::BTreeMap<String, soft_reserve::Memory>,
@@ -324,7 +324,7 @@ impl OhmEngine {
         lock(&self.state).drop_unplannable = on;
     }
 
-    /// Nimmt die Slots an der Reserve als eigene Spalte in die Lösung auf (nur der DVhub-Dienst, A-P09-43).
+    /// Nimmt die Slots an der Reserve und die Ausführungsspalten der PV-Ladegrenze in die Lösung auf (nur der DVhub-Dienst, A-P09-43).
     pub fn set_mark_reserve(&self, on: bool) {
         lock(&self.state).mark_reserve = on;
     }
@@ -836,47 +836,8 @@ impl OhmEngine {
         if !found.objective.total_eur.is_finite() {
             return Err(Resolve::Invalid("The objective of the plan is not finite. Check for very large prices, penalties and values of vehicle energy (soc_value_steps).".into()));
         }
-        // Der Warmstart bleibt der Plan der Suche, damit das Strecken keinen späteren Lauf verändert.
+        // Der Warmstart ist der Plan der Suche.
         let warm = Warm { plan: found.plan.clone(), start_s: task.grid.start_s, signature };
-        // Netzladen bei fast gleichen Preisen gleichmäßig verteilen (nicht im Warmstart, wie das Strecken). Scheitert der
-        // Zusatzschritt, bleibt der ungeglättete Plan (der Lauf scheitert daran nicht). Nur auf dem Viertelstundenraster: auf
-        // gröberem sind die Preise gemittelt und die Spanne darunter unsichtbar.
-        let quarter_hours = task.grid.slot_duration_h() <= 0.25 + 1e-9;
-        let equalize_ct_kwh = if quarter_hours { task.equalize_ct_kwh } else { 0.0 };
-        // Hinter dem Ende der echten Preise führt DVhub nichts aus: dort nicht glätten.
-        let slots = req.problem.slots();
-        let until = task
-            .equalize_until_s
-            .map_or(slots, |until_s| (0..slots).take_while(|&slot| (task.grid.slot_start_s(slot as i64) as f64) < until_s).count());
-        let equalized = equalize_limited(
-            &req.problem,
-            &objective,
-            &found.plan,
-            Some(&req.search_space),
-            Some(&req.search_settings),
-            equalize_ct_kwh,
-            crate::eos_adapter::DEFAULT_BAND_W,
-            until,
-        )
-        .map(|(out, _)| out)
-        .unwrap_or_else(|error| {
-            tracing::warn!("OHMRAKEL: gleichmäßiges Netzladen übersprungen: {error}");
-            None
-        });
-        if let Some(e) = equalized {
-            found.plan = e.plan;
-            found.objective = e.objective;
-        }
-        let mut stretched = None;
-        let room = task.export_for_room.then(|| Room { export_levels: req.search_settings.battery_export_levels.clone() });
-        if task.stretch
-            && let Some(s) =
-                stretch_pv_charge(&req.problem, &objective, &found.plan, CAUTIOUS_FACTOR, room.as_ref()).map_err(Resolve::Invalid)?
-        {
-            found.plan = s.plan.clone();
-            found.objective = s.objective.clone();
-            stretched = Some(s);
-        }
         let result = simulate(&req.problem, &found.plan, 0, None, None).map_err(Resolve::Invalid)?;
         // Nur der DVhub-Dienst bekommt die Reserve-Spalten (A-P09-43, A-P09-46).
         let marks = if st.mark_reserve && (task.reserve || task.soft) {
@@ -885,7 +846,7 @@ impl OhmEngine {
         } else {
             None
         };
-        let out = outcome::build_stretched(
+        let out = outcome::build_with_marks(
             &task,
             &req.problem,
             &objective,
@@ -894,8 +855,8 @@ impl OhmEngine {
             warm_started,
             now_ms,
             &held,
-            stretched.as_ref(),
             marks.as_deref(),
+            st.mark_reserve,
         )
         .map_err(Resolve::Invalid)?;
         // Eine Freigabe kann in mehreren aufeinanderfolgenden Slots genutzt werden.
@@ -910,8 +871,7 @@ impl OhmEngine {
             for (slot, &allowed) in flags.discharge_allowed.iter().enumerate() {
                 if allowed && found.plan.battery_discharge_limit[(b, slot)] == 0.0 {
                     let plan = released.get_or_insert_with(|| found.plan.clone());
-                    plan.battery_discharge_limit[(b, slot)] = top;
-                    plan.battery_pv_charge[(b, slot)] = 1.0;
+                    open_discharge(&req.problem, &req.search_settings, plan, b, slot, top);
                 }
             }
         }

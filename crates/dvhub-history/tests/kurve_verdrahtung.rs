@@ -105,6 +105,56 @@ async fn efficiency_jobs_sync_einmal_bei_kurvenwechsel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// ── 2b) Ladekurve: Datei, Port und ein gemeinsamer sync() ─────────────────────────────────────────────────────────
+
+/// Liefert für die Ladekurven-Abfrage 20 Tage Messzeilen (drei Lastbereiche), sonst nichts.
+struct LadeZeilen;
+
+#[async_trait]
+impl Sql for LadeZeilen {
+    async fn query(&self, sql: &str, _params: &[Value]) -> DbResult<Rows> {
+        let mut out = Rows::default();
+        if sql.contains("FROM charger_efficiency_bins_daily\nWHERE day >=") {
+            for d in 1..=20 {
+                let day = format!("2026-11-{d:02}");
+                for (bin, ac, dc) in [(2, 450.0, 405.0), (10, 2200.0, 2090.0), (17, 9000.0, 8100.0)] {
+                    let r = json!({ "day": day, "bin": bin, "ac_wh": ac, "dc_wh": dc, "seconds": 3600.0 });
+                    out.rows.extend(r.as_object().cloned());
+                }
+            }
+        }
+        Ok(out)
+    }
+    async fn batch(&self, _sql: &str) -> DbResult<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn ladekurve_kommt_ueber_den_port_und_loest_einen_gemeinsamen_sync_aus() {
+    let dir = tmp_dir("lade");
+    let ctx = test_ctx(&dir);
+    let calls = Arc::new(AtomicUsize::new(0));
+    ctx.ports.eos_config_sync.install(Arc::new(SyncCounter(Arc::clone(&calls))));
+    let pkg = HistoryPackage::new(&ctx);
+    pkg.install_ports();
+    assert!(ctx.ports.inverter_curve.get().charge_curve().is_none(), "ohne Messung keine Ladekurve");
+
+    pkg.efficiency.run(&ctx, Some(&LadeZeilen), false).await;
+
+    let c = ctx.ports.inverter_curve.get().charge_curve().expect("Ladekurve über den Port");
+    assert_eq!(c["points"].as_array().map(Vec::len), Some(3), "{c}");
+    assert!(dir.join("charger-curve.json").exists(), "eigene Datei, die Entladekurven-Datei bleibt getrennt");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "beide Kurven wechseln, aber nur EIN sync()");
+
+    // Neustart: die Ladekurve gilt sofort wieder.
+    let ctx2 = test_ctx(&dir);
+    let pkg2 = HistoryPackage::new(&ctx2);
+    pkg2.install_ports();
+    assert_eq!(ctx2.ports.inverter_curve.get().charge_curve().map(|c| c["points"].clone()), Some(c["points"].clone()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ── 3) /api/admin/backfill* über den Port pvnode_backfill ─────────────────────────────────────────────────────────
 
 /// Fake für `dvhub-forecast` (`ctx.ports.pvnode_backfill`): zählt `run`-Aufrufe und meldet einen festen Zustand.

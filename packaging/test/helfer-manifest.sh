@@ -5,7 +5,7 @@
 set -euo pipefail
 H="$(dirname "$0")/../dvhub-release"
 MANIFEST=.dvhub-release.json
-eval "$(sed -n '/^sha_of()/,/^}/p; /^man_tsv()/,/^}/p; /^verify_tree()/,/^}/p; /^parse_v()/,/^}/p; /^vcmp()/,/^}/p; /^idx_art()/p; /^is_legacy()/p; /^legacy_capable()/p; /^legacy_target()/,/^}/p' "$H")"
+eval "$(sed -n '/^sha_of()/,/^}/p; /^man_tsv()/,/^}/p; /^verify_tree()/,/^}/p; /^parse_v()/,/^}/p; /^vcmp()/,/^}/p; /^armv6_sperrt()/p; /^idx_art()/p; /^is_legacy()/p; /^legacy_capable()/p; /^legacy_target()/,/^}/p' "$H")"
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/r/lib/uuid/bin" "$d/r/lib/.bin"; printf 'x\n' > "$d/r/lib/uuid/bin/uuid"; chmod 0755 "$d/r/lib/uuid/bin/uuid"
 ln -s ../uuid/bin/uuid "$d/r/lib/.bin/uuid"

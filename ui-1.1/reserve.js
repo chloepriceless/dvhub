@@ -17,8 +17,6 @@
   ];
   var select = null, input = null, pctField = null, hint = null, status = null, windows = null;
   var valueField = null, price = null;
-  // Schwelle fuer gleichmaessiges Netzladen (optimizer.eosChargeEqualizeCtKwh, leer = aus) in derselben Karte.
-  var equal = null, equalStatus = null, equalNote = null;
   // Config, wie sie angezeigt wird: Basis für den Abgleich beim Speichern.
   var shown = null;
   // Zählt erfolgreiche Speichervorgänge: ein Ladevorgang, der davor begann, zeigt nichts mehr an.
@@ -179,11 +177,6 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function sayEqual(text, kind) {
-    equalStatus.textContent = text;
-    equalStatus.className = 'ma-status' + (kind ? ' is-' + kind : '');
-    equalStatus.hidden = !text;
-  }
   function say(text, kind) {
     status.textContent = text;
     status.className = 'ma-status' + (kind ? ' is-' + kind : '');
@@ -220,8 +213,6 @@
     select.value = modeOf(config);
     select.disabled = win.busy;
     input.disabled = win.busy;
-    equal.value = o.eosChargeEqualizeCtKwh != null ? o.eosChargeEqualizeCtKwh : '';
-    equal.disabled = win.busy;
     windows.dataset.own = Array.isArray(o.eosReserveWindows) && o.eosReserveWindows.length > 0 ? '1' : '';
     // Ein ungespeicherter Entwurf bleibt samt seiner Basis (und unfertigen Eingaben), auch wenn oben etwas gespeichert wurde.
     // Nach gespeichertem „Aus“ ist der Entwurf verworfen: dann ebenfalls nichts übernehmen.
@@ -267,7 +258,6 @@
     select.disabled = true;
     input.disabled = true;
     price.disabled = true;
-    equal.disabled = true;
     say('Speichere …');
     // Nur, was hier geändert wurde: Eine Änderung von anderswo bleibt, am selben Feld meldet der Server einen Konflikt.
     var next = JSON.parse(JSON.stringify(shown));
@@ -325,42 +315,11 @@
     }).catch(function (e) {
       tell('Nicht gespeichert: ' + (e && e.message ? e.message : e), 'error');
     }).then(function () {
-      input.disabled = false; select.disabled = false; price.disabled = false; equal.disabled = false;
+      input.disabled = false; select.disabled = false; price.disabled = false;
       win.busy = false;
       refresh();
       return ok;
     });
-  }
-
-  // Leer = Vorgabe (Feld weg), 0 = aus, sonst 0 bis 5 ct/kWh. Speichert über post(): solange irgendein Teil speichert,
-  // ist alles gesperrt.
-  function saveEqualize() {
-    if (win.busy) return;
-    // Eine halbe Eingabe oben (z. B. „1e“) meldet sich als leer: erst klären, sonst ginge sie beim Auffrischen verloren.
-    if (input.validity.badInput || price.validity.badInput) {
-      sayEqual('Bitte zuerst die ungültige Eingabe bei der Reserve korrigieren.', 'error');
-      return;
-    }
-    var pending = [
-      { field: function () { return select; }, of: modeOf, mine: select.value },
-      { field: function () { return input; }, of: pctOf, mine: input.value },
-      { field: function () { return price; }, of: valueOf, mine: price.value }
-    ].map(function (e) { e.base = String(e.of(shown)); return e; }).filter(function (e) { return e.mine !== e.base; });
-    var text = equal.value.trim(), ct = text === '' ? null : Number(text);
-    if (equal.validity.badInput || (ct !== null && !(Number.isFinite(ct) && ct >= 0 && ct <= 5))) {
-      sayEqual('Trag einen Wert von 0 bis 5 ct/kWh ein oder lass das Feld leer (aus).', 'error');
-      return;
-    }
-    var next = JSON.parse(JSON.stringify(shown));
-    if (!next.optimizer || typeof next.optimizer !== 'object') next.optimizer = {};
-    if (ct === null) delete next.optimizer.eosChargeEqualizeCtKwh;
-    else next.optimizer.eosChargeEqualizeCtKwh = ct;
-    select.disabled = true;
-    input.disabled = true;
-    price.disabled = true;
-    equal.disabled = true;
-    sayEqual('Speichere …');
-    post(next, undefined, undefined, sayEqual, pending);
   }
 
   // ── Zeitfenster ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -487,16 +446,6 @@
     var proxy = shown && shown.optimizer && shown.optimizer.eosProxy;
     if (win.genetic) win.genetic.hidden = !(proxy && proxy.mode === 'local-native');
     if (win.add) win.add.disabled = win.busy;
-    // Auch die Schwelle fürs gleichmäßige Laden wartet auf jede laufende Speicherung (Codex Sammelreview 18.12.).
-    if (equal) equal.disabled = win.busy;
-    // Die Schwelle wirkt nur mit OHMRAKEL42 und auf dem Viertelstundenraster (30 min plant DVhub in Viertelstunden).
-    if (equalNote) {
-      var stepSec = shown && shown.optimizer ? Number(shown.optimizer.eosOptimizationIntervalSec) : undefined;
-      var why = proxy && proxy.mode === 'local-native' ? 'Wirkt nicht mit dem Planer GENETIC, nur mit OHMRAKEL42.'
-        : stepSec === 900 || stepSec === 1800 ? '' : 'Wirkt nur mit Planungsschritten von 15 oder 30 Minuten; eingestellt ist 1 Stunde.';
-      equalNote.textContent = why;
-      equalNote.hidden = !why;
-    }
     win.controls.forEach(function (c) { c.disabled = win.busy || c.dataset.off === '1'; });
     if (win.quickButtons) win.quickButtons.forEach(function (b) { b.disabled = win.busy; });
     var interval = shown && shown.optimizer ? Number(shown.optimizer.eosOptimizationIntervalSec) : undefined;
@@ -715,28 +664,10 @@
     sec.appendChild(buildWindows());
     sec.appendChild(status);
     body.appendChild(sec);
-    var eq = el('div', 'ma-section');
-    eq.id = 'chargeEqualizeSettings';
-    var eqField = el('label', 'ma-field');
-    eqField.appendChild(el('span', 'ma-field-l', 'Netzladen gleichmäßig verteilen (ct/kWh)'));
-    equal = el('input', 'input mono ma-num');
-    equal.type = 'number'; equal.min = '0'; equal.max = '5'; equal.step = 'any'; equal.placeholder = 'aus'; equal.dataset.equal = '1';
-    equal.addEventListener('change', saveEqualize);
-    eqField.appendChild(equal);
-    eqField.appendChild(el('span', 'ma-hint', 'Neu, standardmäßig aus; Vorschlag 0,5 ct/kWh. Lädt der Akku aus dem Netz und liegen die Viertelstundenpreise dabei höchstens so viele ct/kWh auseinander, lädt er gleichmäßig über diese Zeit statt mit voller Leistung in einzelnen Viertelstunden. Teurer wird das je geladener kWh höchstens um diesen Wert. Leer oder 0 = aus. Wirkt nur mit einem Akku.'));
-    equalNote = el('span', 'ma-hint is-warn');
-    equalNote.dataset.equalNote = '1';
-    equalNote.hidden = true;
-    eqField.appendChild(equalNote);
-    eq.appendChild(eqField);
-    equalStatus = el('p', 'ma-status'); equalStatus.hidden = true;
-    eq.appendChild(equalStatus);
-    body.appendChild(eq);
     showMode();
     select.disabled = true;
     input.disabled = true;
     price.disabled = true;
-    equal.disabled = true;
     var gen = saveGen, mine = ++loadGen;
     load().then(function (c) { showLoaded(c, gen, mine); }).catch(function (e) { if (mine === loadGen) say(e.message, 'error'); });
   }

@@ -78,8 +78,29 @@ fn js_string(v: Option<&Value>) -> String {
     dvhub_config::js::to_js_string(v)
 }
 
-/// `fitInverterCurve(rows, { pnomW, window })`.
+/// Richtung der Kurve: Entladen (Akku-DC → AC, Node) oder Laden (AC → Akku-DC, nur Rust).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dir {
+    Discharge,
+    Charge,
+}
+
+/// `fitInverterCurve(rows, { pnomW, window })`: Entladekurve (Akku-DC → AC), η = `ac_wh / dc_wh`.
 pub fn fit_inverter_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: Option<(&str, &str)>) -> Value {
+    fit_curve(rows, pnom_w, window, Dir::Discharge)
+}
+
+/// Ladekurve (AC → Akku-DC) aus `charger_efficiency_bins_daily`: `ac_wh` ist die AC-Aufnahme, `dc_wh` die Energie in den
+/// Akku, η = `dc_wh / ac_wh` über dem AC-Lastanteil. Gleiche Fenster, Klassen, Mindestmengen, Status und Prüfsummen wie
+/// die Entladekurve, nur mit den Wörtern „Ladedaten“.
+pub fn fit_charger_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: Option<(&str, &str)>) -> Value {
+    fit_curve(rows, pnom_w, window, Dir::Charge)
+}
+
+fn fit_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: Option<(&str, &str)>, dir: Dir) -> Value {
+    let charge = dir == Dir::Charge;
+    // Nenner des Wirkungsgrads: Entladen DC (in den Wechselrichter), Laden AC (aus dem Netz).
+    let den_of = |ac: f64, dc: f64| if charge { ac } else { dc };
     let pnom = num(Some(pnom_w));
     let mut canon: Vec<Canon> = rows
         .iter()
@@ -102,7 +123,7 @@ pub fn fit_inverter_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: O
     let mut days: Vec<&str> = Vec::new();
     let (mut ac, mut dc, mut seconds) = (0.0, 0.0, 0.0);
     for x in &canon {
-        if x.s <= 0.0 || x.dc <= 0.0 {
+        if x.s <= 0.0 || den_of(x.ac, x.dc) <= 0.0 {
             continue;
         }
         if !days.contains(&x.day.as_str()) {
@@ -129,24 +150,27 @@ pub fn fit_inverter_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: O
     let mut sorted: Vec<&(i64, Bin)> = bins.iter().collect();
     sorted.sort_by_key(|(k, _)| *k);
     for (_, b) in sorted {
-        if b.s < CURVE_MIN_SECONDS_PER_BIN || b.dc <= 0.0 || pnom <= 0.0 {
+        if b.s < CURVE_MIN_SECONDS_PER_BIN || den_of(b.ac, b.dc) <= 0.0 || pnom <= 0.0 {
             continue;
         }
         let frac = r((b.ac * 3600.0 / b.s) / pnom, 4);
-        let eta = r(ETA_MAX.min(ETA_MIN.max(b.ac / b.dc)), 3);
+        let ratio = if charge { b.dc / b.ac } else { b.ac / b.dc };
+        let eta = r(ETA_MAX.min(ETA_MIN.max(ratio)), 3);
         if points.last().is_some_and(|p| frac <= p.0) {
             continue;
         }
         points.push((frac, eta));
-        frac_dc += frac * b.dc;
+        frac_dc += frac * den_of(b.ac, b.dc);
     }
     let used_dc = if points.is_empty() {
         0.0
     } else {
-        bins.iter().filter(|(_, b)| b.s >= CURVE_MIN_SECONDS_PER_BIN && b.dc > 0.0).fold(0.0, |a, (_, b)| a + b.dc)
+        bins.iter()
+            .filter(|(_, b)| b.s >= CURVE_MIN_SECONDS_PER_BIN && den_of(b.ac, b.dc) > 0.0)
+            .fold(0.0, |a, (_, b)| a + den_of(b.ac, b.dc))
     };
 
-    let reference_eta = (dc > 0.0).then(|| r(ac / dc, 3));
+    let reference_eta = (den_of(ac, dc) > 0.0).then(|| r(if charge { dc / ac } else { ac / dc }, 3));
     let reference_frac = (used_dc > 0.0).then(|| r(frac_dc / used_dc, 4));
     let hours = r(seconds / 3600.0, 1);
     let points_json = Value::Array(points.iter().map(|(f, e)| json!([jf(*f), jf(*e)])).collect());
@@ -156,11 +180,22 @@ pub fn fit_inverter_curve(rows: &[Map<String, Value>], pnom_w: &Value, window: O
     let (status, reason): (&str, Option<String>) = if pnom <= 0.0 {
         ("insufficient_data", Some("Nennleistung unbekannt".into()))
     } else if days.len() < CURVE_MIN_DAYS {
-        ("insufficient_data", Some(format!("erst {} von {CURVE_MIN_DAYS} Tagen mit Entladedaten", days.len())))
+        (
+            "insufficient_data",
+            Some(format!("erst {} von {CURVE_MIN_DAYS} Tagen mit {}", days.len(), if charge { "Ladedaten" } else { "Entladedaten" })),
+        )
     } else if seconds / 3600.0 < CURVE_MIN_HOURS {
-        ("insufficient_data", Some(format!("erst {} von {} h Entladung", js(hours), js(CURVE_MIN_HOURS))))
+        (
+            "insufficient_data",
+            Some(format!("erst {} von {} h {}", js(hours), js(CURVE_MIN_HOURS), if charge { "Laden" } else { "Entladung" })),
+        )
     } else if reference_eta.unwrap_or(0.0) >= NOT_MEASURABLE_ETA {
-        ("not_measurable", Some("Last wird aus dem Akku abgeleitet — Wirkungsgrad nicht messbar".into()))
+        let why = if charge {
+            "Laden ohne Wandlerverlust — Wirkungsgrad nicht messbar"
+        } else {
+            "Last wird aus dem Akku abgeleitet — Wirkungsgrad nicht messbar"
+        };
+        ("not_measurable", Some(why.into()))
     } else if points.len() < CURVE_MIN_POINTS {
         ("insufficient_data", Some(format!("erst {} von {CURVE_MIN_POINTS} Lastbereichen mit genug Daten", points.len())))
     } else if points[0].0 > CURVE_LOW_LOAD_FRAC {
@@ -230,6 +265,40 @@ mod tests {
         assert_eq!(c["curveHash"], Value::Null);
         let c = fit_inverter_curve(&[], &json!(0), None);
         assert_eq!(c["reason"], "Nennleistung unbekannt");
+    }
+
+    /// 14 Tage Laden aus dem Netz: je Tag drei Lastbereiche mit bekannten η (AC-Aufnahme → Energie in den Akku).
+    fn lade_zeilen() -> Vec<Map<String, Value>> {
+        let mut rows = Vec::new();
+        for d in 1..=14 {
+            let day = format!("2026-11-{d:02}");
+            rows.push(row(&day, 2, 450.0, 405.0, 3600.0)); // 450 W AC, η 0,90
+            rows.push(row(&day, 10, 2200.0, 2090.0, 3600.0)); // 2200 W AC, η 0,95
+            rows.push(row(&day, 17, 9000.0, 8100.0, 3600.0)); // 9000 W AC, η 0,90
+        }
+        rows
+    }
+
+    #[test]
+    fn ladekurve_aus_telemetrie_zeilen() {
+        let c = fit_charger_curve(&lade_zeilen(), &json!(10000), None);
+        assert_eq!(c["status"], "ok", "{c}");
+        // Lastanteil aus der AC-Aufnahme, η = Akku-DC / AC.
+        assert_eq!(c["points"], json!([[0.045, 0.9], [0.22, 0.95], [0.9, 0.9]]));
+        assert_eq!(c["days"].as_u64(), Some(14));
+        assert_eq!(c["hours"].as_f64(), Some(42.0));
+        assert_eq!(c["referenceEta"].as_f64(), Some(0.909)); // (405 + 2090 + 8100) / (450 + 2200 + 9000)
+        assert!(c["curveHash"].is_string());
+        // Die Entladekurve liest dieselben Zeilen andersherum (ac/dc) und bleibt unverändert.
+        let d = fit_inverter_curve(&lade_zeilen(), &json!(10000), None);
+        assert_ne!(d["points"], c["points"]);
+    }
+
+    #[test]
+    fn ladekurve_zu_wenig_daten_sagt_laden() {
+        let c = fit_charger_curve(&[row("2026-11-01", 0, 10.0, 9.0, 100.0)], &json!(24000), None);
+        assert_eq!(c["status"], "insufficient_data");
+        assert_eq!(c["reason"], "erst 1 von 14 Tagen mit Ladedaten");
     }
 
     #[test]

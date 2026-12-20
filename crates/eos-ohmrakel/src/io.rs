@@ -170,6 +170,16 @@ macro_rules! read_struct {
             Ok(Target { $($field,)* })
         }
     };
+    // Mit Standardwerten für die übrigen Felder (Nachzugsfelder, die ein eigener Leser setzt).
+    ($name:ident, $ty:ty { $($field:ident : $read:expr),* $(,)? } rest default) => {
+        pub fn $name(v: &Value, path: &str) -> Res<$ty> {
+            let o = Obj::new(v, path)?;
+            $(let $field = o.get(stringify!($field), $read)?;)*
+            o.finish()?;
+            type Target = $ty;
+            Ok(Target { $($field,)* ..Default::default() })
+        }
+    };
 }
 
 /// Speicher- und Fahrzeugparameter; das letzte Feld ist ein Nachzugsfeld und nimmt `get_or`
@@ -223,7 +233,7 @@ pub fn storage_params(v: &Value, path: &str) -> Res<StorageParams> {
 }
 
 read_struct!(
-    inverter_params,
+    inverter_params_ohne_neue,
     InverterParams {
         max_power_w: float,
         battery_index: option(size),
@@ -236,6 +246,27 @@ read_struct!(
         dc_to_ac_efficiency_reference_load_fraction: float,
     }
 );
+
+/// Wechselrichter wie Python v0.4.2: `standby_power_w` (#1750) kennt der Kern noch nicht. Der Standardwert 0.0 ist die Ausgabe von
+/// Python bei DVhub-Standardwerten und ändert nichts; ein anderer Wert wäre Kern-Logik, die fehlt, und wird abgelehnt.
+pub fn inverter_params(v: &Value, path: &str) -> Res<InverterParams> {
+    let v = ohne_vorgabe(v, path, "standby_power_w", |x| float(x, "").is_ok_and(|f| f == 0.0), "Standby des Wechselrichters (#1750)")?;
+    inverter_params_ohne_neue(&v, path)
+}
+
+/// Gibt `v` ohne das Feld `key` zurück, wenn es fehlt oder den Standardwert hat; sonst Fehler (noch nicht portierte Funktion).
+fn ohne_vorgabe(v: &Value, path: &str, key: &str, is_default: impl Fn(&Value) -> bool, was: &str) -> Res<Value> {
+    let mut v = v.clone();
+    if let Some(m) = v.as_object_mut()
+        && let Some(x) = m.get(key)
+    {
+        if !is_default(x) {
+            return Err(format!("{path}.{key}: {was} ist noch nicht portiert (EOS v0.4.2); nur der Standardwert ist gültig"));
+        }
+        m.remove(key);
+    }
+    Ok(v)
+}
 
 read_struct!(appliance_params, ApplianceParams { run_energy_wh: floats, pinned_load_wh: option(floats) });
 
@@ -389,8 +420,20 @@ pub fn appliance_schedule(v: &Value, path: &str) -> Res<ApplianceSchedule> {
 
 read_struct!(search_space, SearchSpace { appliances: list(appliance_schedule) });
 
+/// Suchparameter wie Python v0.4.2: `battery_pv_limitable` (#1692) je Akku; ohne das Feld (ältere Aufnahmen) darf kein Plan eine PV-Ladegrenze setzen.
+pub fn search_settings(v: &Value, path: &str) -> Res<SearchSettings> {
+    let limitable = Obj::new(v, path)?.get_or("battery_pv_limitable", Vec::new(), list(boolean))?;
+    let mut rest = v.clone();
+    if let Some(m) = rest.as_object_mut() {
+        m.remove("battery_pv_limitable");
+    }
+    let mut settings = search_settings_ohne_neue(&rest, path)?;
+    settings.battery_pv_limitable = limitable;
+    Ok(settings)
+}
+
 read_struct!(
-    search_settings,
+    search_settings_ohne_neue,
     SearchSettings {
         discharge_levels: floats,
         export_levels: floats,
@@ -420,6 +463,7 @@ read_struct!(
         min_improvement_eur: float,
         appliance_joint_limit: size,
     }
+    rest default
 );
 
 read_struct!(
@@ -460,7 +504,7 @@ macro_rules! read_simulation {
             $(let $field = o.get(stringify!($field), $read)?;)*
             let thermal = o.get("thermal", thermal_result)?;
             o.finish()?;
-            // Aufnahmen kennen die Zusatzreihe nicht (nur fürs gestreckte Laden): leer.
+            // Aufnahmen kennen die Zusatzreihe nicht (Zusatz für die PV-Ladegrenze): leer.
             let mut result = SimulationResult { $($field,)* inverter_curtailed_wh: Vec::new(), thermal };
             result.inverter_curtailed_wh = vec![0.0; result.export_curtailed_wh.len()];
             Ok(result)

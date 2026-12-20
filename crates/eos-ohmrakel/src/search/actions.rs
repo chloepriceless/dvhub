@@ -1,4 +1,6 @@
 //! Port von `optimization/search/actions.py` (Aktionslisten der Einzelplanung).
+use std::time::Instant;
+
 use crate::arr::{Arr2, Arr3};
 use crate::devices::storage::{StorageParams, levels_with_steps, np_interp};
 use crate::kernel::problem::{Plan, PlanningProblem};
@@ -85,6 +87,12 @@ pub fn ac_charge_possible(problem: &PlanningProblem, battery: usize) -> bool {
         }
     }
     false
+}
+
+/// Darf ein Plan die PV-Ladeleistung des Akkus begrenzen, um die Einspeisegrenze zu füllen (EOS v0.4.2, `pv_limit_possible`)?
+pub fn pv_limit_possible(problem: &PlanningProblem, settings: &SearchSettings, battery: usize) -> bool {
+    let unit = &problem.batteries[battery];
+    settings.pv_limitable_of(battery) && problem.grid.export_limit_w.is_some() && unit.max_charge_power_w > 0.0 && unit.capacity_wh > 0.0
 }
 
 /// `held_slots`: die Zahl der Slots ab Slot 0, in denen der Akku seine Vollladung hält.
@@ -278,6 +286,293 @@ pub fn normalize_discharge(
     Ok(candidate)
 }
 
+/// Zwei Pläne, die gleich viel kosten, unterscheiden sich um die Rundung ihrer Summen [EUR].
+pub const ROUNDING_EUR: f64 = 1e-9;
+
+/// `np.minimum` (NaN bleibt NaN).
+fn np_minimum(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a <= b {
+        a
+    } else {
+        b
+    }
+}
+
+/// Je Slot die PV-Obergrenze, die genau den Überschuss aufnimmt, der abgeregelt würde (EOS v0.4.2, `_export_limit_ceiling`).
+///
+/// Der Überschuss bleibt, während der Akku kein PV lädt: was Einspeisegrenze und Wechselrichter abschneiden, nach den anderen
+/// Geräten laut Plan. 0, wo nichts abgeregelt wird; 1, wo der Akku nicht mehr als das Ganze aufnehmen kann.
+/// `soc_wh`: Ladestand der Speicher zu Beginn jedes Slots; `None` für einen Akku, der in jedem Slot Energie hat (leer, wo er nicht
+/// entladen darf).
+pub fn export_limit_ceiling(
+    problem: &PlanningProblem,
+    plan: &Plan,
+    battery: usize,
+    discharge_limit: &[f64],
+    soc_wh: Option<&Arr2<f64>>,
+) -> Result<Vec<f64>, String> {
+    let mut idle = neutral_plan(plan, Some(battery), None);
+    idle.battery_pv_charge.row_mut(battery).fill(0.0);
+    let unit = &problem.batteries[battery];
+    let own_soc;
+    let soc = match soc_wh {
+        Some(soc) => soc,
+        None => {
+            // Aus dem ganzen Plan weggelassen, würde der Akku die Energie in den anderen verändern.
+            let mut soc = simulate(problem, plan, 0, None, None)?.soc_wh;
+            // Über dem Minimum würde ein Akku, der Spitzen kappt, selbst bei Grenze 0 entladen.
+            let level_pct = if discharge_limit.iter().any(|&x| x != 0.0) { unit.max_soc_pct } else { unit.min_soc_pct };
+            soc.row_mut(battery).fill(level_pct / 100.0 * unit.capacity_wh);
+            own_soc = soc;
+            &own_soc
+        }
+    };
+    idle.battery_discharge_limit.row_mut(battery).copy_from_slice(discharge_limit);
+    let result = simulate(problem, &idle, 0, None, Some(soc))?;
+    let scale = slot_scale(problem);
+    let slots = problem.slots();
+    let batteries = result.battery_discharge_ac_wh.rows;
+    let mut ceiling = Vec::with_capacity(slots);
+    for t in 0..slots {
+        // Die AC-Bilanz des Hauses ohne den Akku. Was keine andere Verwendung hat, wird abgeregelt.
+        let mut discharged = result.battery_discharge_ac_wh[(0, t)];
+        let mut charged = result.battery_pv_charge_wh[(0, t)];
+        for b in 1..batteries {
+            discharged += result.battery_discharge_ac_wh[(b, t)];
+            charged += result.battery_pv_charge_wh[(b, t)];
+        }
+        let curtailed_wh =
+            problem.pv_wh[t] + result.grid_import_wh[t] + discharged - result.load_wh[t] - charged - result.grid_export_wh[t];
+        let rated_wh = unit.max_charge_power_w * problem.slot_duration_h * scale[t];
+        // Weniger als ein Millionstel der Nennleistung ist Rundung, kein Überschuss.
+        ceiling.push(if curtailed_wh > 1e-6 * rated_wh { np_minimum(curtailed_wh / rated_wh, 1.0) } else { 0.0 });
+    }
+    Ok(ceiling)
+}
+
+/// Die Slots, in denen zwei Simulationen in jedem Gerät und am Netz dieselbe Energie bewegen (`_same_slots`).
+fn same_slots(result: &SimulationResult, reference: &SimulationResult, tolerance_wh: f64) -> Vec<bool> {
+    let slots = result.grid_import_wh.len();
+    let mut same = vec![true; slots];
+    let apart = |a: f64, b: f64| (a - b).abs() > tolerance_wh;
+    for t in 0..slots {
+        if apart(result.grid_import_wh[t], reference.grid_import_wh[t]) || apart(result.grid_export_wh[t], reference.grid_export_wh[t]) {
+            same[t] = false;
+        }
+    }
+    for (a, b) in [
+        (&result.charge_raw_wh, &reference.charge_raw_wh),
+        (&result.charge_stored_wh, &reference.charge_stored_wh),
+        (&result.discharge_raw_wh, &reference.discharge_raw_wh),
+        (&result.discharge_dc_wh, &reference.discharge_dc_wh),
+        (&result.battery_discharge_ac_wh, &reference.battery_discharge_ac_wh),
+        (&result.battery_grid_charge_ac_wh, &reference.battery_grid_charge_ac_wh),
+    ] {
+        for row in 0..a.rows {
+            for (t, flag) in same.iter_mut().enumerate() {
+                if apart(a[(row, t)], b[(row, t)]) {
+                    *flag = false;
+                }
+            }
+        }
+    }
+    same
+}
+
+/// Wie viele Slots es bis zum letzten gibt, in dem PV abgeregelt wird; 0 ohne einen. `plan` lässt die Akkus warten.
+fn slots_to_last_curtailed(problem: &PlanningProblem, plan: &Plan, batteries: &[usize]) -> Result<usize, String> {
+    let slots = problem.slots();
+    let mut curtailed = vec![false; slots];
+    for &battery in batteries {
+        let discharge = if problem.batteries[battery].max_discharge_power_w > 0.0 { 1.0 } else { 0.0 };
+        for limit in [0.0, discharge] {
+            let ceiling = export_limit_ceiling(problem, plan, battery, &vec![limit; slots], None)?;
+            for (flag, value) in curtailed.iter_mut().zip(ceiling) {
+                *flag |= value > 0.0;
+            }
+        }
+    }
+    Ok(curtailed.iter().rposition(|&flag| flag).map_or(0, |last| last + 1))
+}
+
+/// Akkus mit begrenzbarer PV-Ladeleistung (`pv_limit_possible`).
+fn limitable_batteries(problem: &PlanningProblem, settings: &SearchSettings) -> Vec<usize> {
+    (0..problem.batteries.len()).filter(|&battery| pv_limit_possible(problem, settings, battery)).collect()
+}
+
+/// Öffnet das Entladen eines Slots und ändert sonst nichts an der Aktion des Akkus. Das ist der einzige Weg, auf dem Reserve-Code
+/// (`release_reserve`, `reserve_discharge_allowed`, das Nachspielen der Freigaben im Dienst) eine Aktion abwandelt: Mit begrenzbarer
+/// PV-Ladeleistung gehört die PV-Obergrenze zum Entladen und bleibt (`release_pv_limit` entscheidet darüber), sonst lädt der Akku
+/// wie in Python (EOS 0974b4cc) mit PV.
+pub fn open_discharge(problem: &PlanningProblem, settings: &SearchSettings, plan: &mut Plan, battery: usize, slot: usize, top: f64) {
+    plan.battery_discharge_limit[(battery, slot)] = top;
+    if !pv_limit_possible(problem, settings, battery) {
+        plan.battery_pv_charge[(battery, slot)] = 1.0;
+    }
+}
+
+/// Plan ohne die PV-Obergrenzen nach dem letzten Slot, in dem PV abgeregelt wird (`end_waiting`).
+/// Der Plan des letzten Laufs kann auf eine Spitze warten, die die neue Prognose nicht mehr hat.
+pub fn end_waiting(problem: &PlanningProblem, plan: &Plan, settings: &SearchSettings) -> Result<Plan, String> {
+    let batteries = limitable_batteries(problem, settings);
+    if batteries.is_empty() || !batteries.iter().any(|&b| plan.battery_pv_charge.row(b).iter().any(|&x| x < 1.0)) {
+        return Ok(plan.clone());
+    }
+    let mut waiting = plan.clone();
+    for &b in &batteries {
+        waiting.battery_pv_charge.row_mut(b).fill(0.0);
+    }
+    let last = slots_to_last_curtailed(problem, &waiting, &batteries)?;
+    let mut ended = plan.clone();
+    for &battery in &batteries {
+        // Kein PV-Laden ohne Entladen ist der Leerlauf und Teil des Exportmodus.
+        let hold = held_slots(problem, battery);
+        for t in last..problem.slots() {
+            let limited = plan.battery_pv_charge[(battery, t)] > 0.0 || plan.battery_discharge_limit[(battery, t)] > 0.0;
+            if limited && plan.battery_export[(battery, t)] == 0.0 && t >= hold {
+                ended.battery_pv_charge[(battery, t)] = 1.0;
+            }
+        }
+    }
+    Ok(ended)
+}
+
+/// Plan, in dem jeder Akku auf die abgeregelte PV wartet, als Startplan (`feed_in_first`). Mehrere Akkus können sich den Überschuss
+/// gegenseitig abnehmen: Einer, der allein wartet, gewinnt nichts, und die Suche macht keinen Zug ohne Gewinn. `None` mit weniger
+/// als zwei solchen Akkus oder wo nichts abgeregelt wird.
+pub fn feed_in_first(problem: &PlanningProblem, plan: &Plan, settings: &SearchSettings) -> Result<Option<Plan>, String> {
+    let mut waiting = plan.clone();
+    let batteries = limitable_batteries(problem, settings);
+    if batteries.len() < 2 {
+        return Ok(None);
+    }
+    for &battery in &batteries {
+        // Ohne Entladen ist kein PV-Laden der Leerlauf, der einen schaltbaren Akku braucht.
+        let waits_always = settings.pv_switchable_of(battery);
+        let hold = held_slots(problem, battery);
+        for t in hold..problem.slots() {
+            let waits = (plan.battery_discharge_limit[(battery, t)] > 0.0 || waits_always)
+                && problem.pv_wh[t] > 0.0
+                && plan.battery_grid_charge[(battery, t)] == 0.0;
+            if waits {
+                waiting.battery_pv_charge[(battery, t)] = 0.0;
+            }
+        }
+    }
+    let later = slots_to_last_curtailed(problem, &waiting, &batteries)?;
+    if later == 0 {
+        return Ok(None);
+    }
+    for battery in 0..problem.batteries.len() {
+        for t in later..problem.slots() {
+            waiting.battery_pv_charge[(battery, t)] = plan.battery_pv_charge[(battery, t)];
+        }
+    }
+    Ok(Some(waiting))
+}
+
+/// Hebt die PV-Obergrenzen an, die der Plan nicht braucht, damit der Akku früh voll wird (`release_pv_limit`).
+///
+/// Wo mehr PV abgeregelt wird, als der Akku speichern kann, kostet es dasselbe, das Erste oder das Letzte zu speichern. Die
+/// Prognose weiß nicht, welches kommt, also zählt das Erste: Jede Obergrenze nimmt mindestens das Abgeregelte, wenn die
+/// Zielfunktion nicht steigt. Eine Obergrenze, die dann nicht bindet (voller Akku, weniger Überschuss als die Grenze), wird
+/// angehoben, wenn die Simulation gleich bleibt: Ein echter Akku, der weniger hält oder mehr PV sieht als die Prognose, lädt
+/// auch ohne sie. Eine Grenze, die PV einspeist, bleibt.
+///
+/// Nach `deadline` wird keine Grenze mehr einzeln versucht.
+pub fn release_pv_limit(
+    problem: &PlanningProblem,
+    objective: &Objective,
+    plan: &Plan,
+    settings: &SearchSettings,
+    deadline: Option<Instant>,
+) -> Result<Plan, String> {
+    let slots = problem.slots();
+    let late = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
+    let total = |candidate: &Plan, result: &SimulationResult| objective.evaluate(candidate, result, None).total_eur;
+    let mut candidate = plan.clone();
+    for battery in 0..problem.batteries.len() {
+        let ceilings = plan.battery_pv_charge.row(battery).to_vec();
+        // Mit Export gehört PV-Laden aus zum Modus, ohne PV darf ein ruhender Akku ruhen.
+        let limited: Vec<bool> = (0..slots)
+            .map(|t| {
+                ceilings[t] < 1.0
+                    && plan.battery_export[(battery, t)] == 0.0
+                    && (ceilings[t] > 0.0 || plan.battery_discharge_limit[(battery, t)] > 0.0 || problem.pv_wh[t] > 0.0)
+            })
+            .collect();
+        if !pv_limit_possible(problem, settings, battery) || !limited.contains(&true) {
+            continue;
+        }
+        let mut reference = simulate(problem, &candidate, 0, None, None)?;
+        let mut trial = candidate.clone();
+        let needed =
+            export_limit_ceiling(problem, &candidate, battery, plan.battery_discharge_limit.row(battery), Some(&reference.soc_wh))?;
+        let raised: Vec<bool> = (0..slots).map(|t| limited[t] && needed[t] > ceilings[t]).collect();
+        for t in (0..slots).filter(|&t| raised[t]) {
+            trial.battery_pv_charge[(battery, t)] = needed[t];
+        }
+        let mut now_eur = total(&candidate, &reference);
+        let result = simulate(problem, &trial, 0, None, None)?;
+        if total(&trial, &result) <= now_eur + ROUNDING_EUR {
+            candidate = trial;
+            reference = result;
+        } else {
+            // Eine Obergrenze muss bleiben: die anderen anheben, die frühste zuerst.
+            for slot in (0..slots).filter(|&t| raised[t]) {
+                if late() {
+                    break;
+                }
+                let mut trial = candidate.clone();
+                trial.battery_pv_charge[(battery, slot)] = needed[slot];
+                let result = simulate(problem, &trial, 0, None, None)?;
+                let trial_eur = total(&trial, &result);
+                if trial_eur <= now_eur + ROUNDING_EUR {
+                    candidate = trial;
+                    reference = result;
+                    now_eur = trial_eur;
+                }
+            }
+        }
+        let mut trial = candidate.clone();
+        for t in (0..slots).filter(|&t| limited[t]) {
+            trial.battery_pv_charge[(battery, t)] = 1.0;
+        }
+        let result = simulate(problem, &trial, 0, None, Some(&reference.soc_wh))?;
+        // Ein Akku an seiner oberen Grenze hat Platz für einen Rundungsfehler.
+        let same = same_slots(&result, &reference, 1e-6);
+        let free: Vec<bool> = (0..slots).map(|t| limited[t] && same[t]).collect();
+        if !free.contains(&true) {
+            continue;
+        }
+        let mut released = candidate.clone();
+        for t in (0..slots).filter(|&t| free[t]) {
+            released.battery_pv_charge[(battery, t)] = 1.0;
+        }
+        // Die Slots wurden einzeln verglichen: Die Rundungsfehler eines Slots reichen in den nächsten.
+        now_eur = total(&candidate, &reference);
+        let result = simulate(problem, &released, 0, None, None)?;
+        if total(&released, &result) <= now_eur + ROUNDING_EUR {
+            candidate = released;
+            continue;
+        }
+        for slot in (0..slots).filter(|&t| free[t]) {
+            if late() {
+                break;
+            }
+            let mut released = candidate.clone();
+            released.battery_pv_charge[(battery, slot)] = 1.0;
+            let result = simulate(problem, &released, 0, None, None)?;
+            if total(&released, &result) <= now_eur + ROUNDING_EUR {
+                candidate = released;
+            }
+        }
+    }
+    Ok(candidate)
+}
+
 /// Erlaubt Entladen, wo der Plan einen Akku nur an seiner Reserve hält (`release_reserve`).
 ///
 /// Im Reservefenster stoppt die Simulation geplantes Entladen an der Reserve (der Entladeuntergrenze,
@@ -286,7 +581,7 @@ pub fn normalize_discharge(
 /// allen verglichenen Feldern (inklusive `charge_stored_wh`) gleich bleibt. Wie Python 0974b4cc
 /// entscheidet allein die unveränderte Simulation über die Freigabe, nicht der Startladestand:
 /// auch ein Halten über der Untergrenze wird freigegeben, sobald es die Simulation nicht ändert. Das Pflicht-Halten
-/// einer Vollladung behält seine Aktion (EOS d461b80d).
+/// einer Vollladung behält seine Aktion (EOS d461b80d). Ein Akku mit begrenzbarer PV-Ladeleistung behält seine PV-Obergrenze.
 pub fn release_reserve(
     problem: &PlanningProblem,
     plan: &Plan,
@@ -325,36 +620,16 @@ pub fn release_reserve(
         let Some(base) = reference.or(own.as_ref()) else { continue };
         let mut trial = candidate.clone();
         for t in (0..slots).filter(|&t| held[t]) {
-            trial.battery_discharge_limit[(battery, t)] = top;
-            trial.battery_pv_charge[(battery, t)] = 1.0;
+            open_discharge(problem, settings, &mut trial, battery, t, top);
         }
         let result = simulate(problem, &trial, 0, None, Some(&base.soc_wh))?;
-        let storages = base.charge_raw_wh.rows;
-        let batteries = base.battery_discharge_ac_wh.rows;
-        let same: Vec<bool> = (0..slots)
-            .map(|t| {
-                held[t]
-                    && (0..storages).all(|storage| {
-                        let at = (storage, t);
-                        result.charge_raw_wh[at] == base.charge_raw_wh[at]
-                            && result.charge_stored_wh[at] == base.charge_stored_wh[at]
-                            && result.discharge_raw_wh[at] == base.discharge_raw_wh[at]
-                            && result.discharge_dc_wh[at] == base.discharge_dc_wh[at]
-                    })
-                    && (0..batteries).all(|other| {
-                        let at = (other, t);
-                        result.battery_discharge_ac_wh[at] == base.battery_discharge_ac_wh[at]
-                            && result.battery_grid_charge_ac_wh[at] == base.battery_grid_charge_ac_wh[at]
-                    })
-                    && result.grid_import_wh[t] == base.grid_import_wh[t]
-                    && result.grid_export_wh[t] == base.grid_export_wh[t]
-            })
-            .collect();
+        let same = same_slots(&result, base, 0.0);
+        let same: Vec<bool> = (0..slots).map(|t| held[t] && same[t]).collect();
         if same.contains(&true) {
             let mut released = candidate.clone();
             for t in (0..slots).filter(|&t| same[t]) {
                 released.battery_discharge_limit[(battery, t)] = top;
-                released.battery_pv_charge[(battery, t)] = 1.0;
+                released.battery_pv_charge[(battery, t)] = trial.battery_pv_charge[(battery, t)];
             }
             candidate = released;
         }
@@ -393,7 +668,34 @@ pub fn battery_actions(
     let cost_per_level = objective.break_even_cost_per_level(battery);
     // (Netz, Entladen, PV, Export), dazu Rang der Entladestufe und Export-Kennzeichen.
     let mut rows: Vec<([f64; N_COLUMNS], Option<usize>, bool)> = Vec::new();
-    if settings.pv_switchable_of(battery) {
+    let pv_switchable = settings.pv_switchable_of(battery);
+    let top_discharge = discharge_levels.last().copied().unwrap_or(0.0);
+    // Was neben einem leeren Akku abgeregelt wird und, wo es mehr ist, neben einem entladenden. Jede Spalte mit der Entladegrenze,
+    // die zu ihr gehört.
+    let mut ceilings: Vec<(f64, Vec<f64>)> = Vec::new();
+    if pv_limit_possible(problem, settings, battery) {
+        let resting = export_limit_ceiling(problem, plan, battery, &vec![0.0; slots], None)?;
+        ceilings.push((0.0, resting.clone()));
+        if top_discharge > 0.0 {
+            ceilings.push((top_discharge, resting.clone()));
+            let discharging = export_limit_ceiling(problem, plan, battery, &vec![top_discharge; slots], None)?;
+            let more: Vec<bool> = (0..slots).map(|t| discharging[t] > resting[t] + 1e-9).collect();
+            if more.contains(&true) {
+                ceilings.push((top_discharge, (0..slots).map(|t| if more[t] { discharging[t] } else { 0.0 }).collect()));
+            }
+        }
+    }
+    // Ohne Abregelung gibt es keinen Platz zu schaffen.
+    let curtailed: Vec<bool> = (0..slots).map(|t| ceilings.iter().any(|(_, ceiling)| ceiling[t] != 0.0)).collect();
+    let limits_pv = curtailed.contains(&true);
+    // Ohne Entladen ist gar kein PV-Laden der Leerlauf: nur für einen schaltbaren Akku.
+    let feeds_all = limits_pv && (top_discharge > 0.0 || pv_switchable);
+    if feeds_all {
+        // Zuerst, damit sie einen Gleichstand gewinnt: Ein Akku, der ohnehin kein PV nimmt, steht den Plänen der anderen dann nicht
+        // im Weg. `release_pv_limit` hebt eine solche Grenze am Ende an.
+        rows.push(([0.0, top_discharge, 0.0, 0.0], None, false));
+    }
+    if pv_switchable {
         rows.push(([0.0, 0.0, 0.0, 0.0], None, false));
     }
     rows.push(([0.0, 0.0, 1.0, 0.0], None, false));
@@ -407,8 +709,9 @@ pub fn battery_actions(
         rows.push(([0.0, 1.0, 0.0, level], None, true));
     }
 
-    let count = rows.len() + 1; // die letzte Spalte ist „Netzgrenze auffüllen“
-    let fill = count - 1;
+    // Danach folgt eine Spalte „Netzgrenze auffüllen“ und, wenn möglich, je eine „Einspeisegrenze auffüllen“.
+    let fill = rows.len();
+    let count = if limits_pv { fill + 1 + ceilings.len() } else { fill + 1 };
     let mut values = Arr3::filled(slots, count, N_COLUMNS, 0.0);
     let mut valid = Arr2::filled(slots, count, 1u8);
     let mut extra = Arr2::filled(slots, count, 0.0);
@@ -494,16 +797,36 @@ pub fn battery_actions(
             valid[(slot, fill)] = u8::from(level > 0.0 && !grid_levels.contains(&level));
         }
     }
+    if limits_pv {
+        for (offset, (discharge, ceiling)) in ceilings.iter().enumerate() {
+            let column = fill + 1 + offset;
+            for slot in 0..slots {
+                values[(slot, column, COL_DISCHARGE)] = *discharge;
+                values[(slot, column, COL_PV)] = ceiling[slot];
+                // 1 ist gewöhnliches PV-Laden.
+                valid[(slot, column)] = u8::from(ceiling[slot] > 0.0 && ceiling[slot] < 1.0);
+            }
+        }
+    }
+    if feeds_all {
+        // Alle PV einspeisen schafft Platz für das, was später abgeregelt wird. Ohne PV ändert es nichts.
+        let last = curtailed.iter().rposition(|&flag| flag).unwrap_or(0);
+        for slot in 0..slots {
+            valid[(slot, 0)] = u8::from(problem.pv_wh[slot] > 0.0 && slot <= last);
+        }
+    }
     let hold = held_slots(problem, battery);
     if hold > 0 {
-        // Die gehaltene Vollladung lässt nur ihre eigene Aktion (eine Zeile, nie den Fill).
+        // Die gehaltene Vollladung lässt nur ihre eigene Aktion: eine der Zeilen vor dem Fill, nie den Fill oder eine PV-Obergrenze.
         let wanted = held_action(problem, battery);
         for slot in 0..hold {
-            for index in 0..count - 1 {
+            for index in 0..fill {
                 let same = (0..N_COLUMNS).all(|column| (values[(slot, index, column)] - wanted[column]).abs() <= 1e-12);
                 valid[(slot, index)] = if same { MANDATORY } else { 0 };
             }
-            valid[(slot, fill)] = 0;
+            for index in fill..count {
+                valid[(slot, index)] = 0;
+            }
         }
     }
     Ok(ActionTable { values, valid, extra })

@@ -89,15 +89,14 @@ const BATTERY_FIELDS: &[&str] = &[
     "levelized_cost_of_storage_amt_kwh",
     "grid_export_rates",
     "pv_charge_switchable",
-    // Zusatz DVhub (A-P09-39): gestrecktes Laden unter der Einspeisegrenze nach der Suche.
+    // Früher DVhub (A-P09-39/40, eigenes Strecken und Platz schaffen), seit #1692 ersetzt: wird angenommen und ignoriert, damit ein
+    // gespeicherter Abgleich älterer Stände nicht abgelehnt wird.
     "pv_charge_stretch",
-    // Zusatz DVhub (A-P09-40): dafür vorher aus dem Akku einspeisen, auch ohne Direktvermarktung.
     "grid_export_for_pv_room",
-    // Zusatz DVhub: Netzladen bei fast gleichen Preisen gleichmäßig verteilen (Schwelle in ct/kWh, 0 = aus).
-    "grid_charge_equalize_ct_kwh",
-    "grid_charge_equalize_until_s",
     "adapter_supports_discharge_limit",
     "adapter_supports_peak_shaving",
+    // v0.4.2 (#1692): der Adapter des Akkus führt `pv_charge_limit_w` der Anweisungen aus.
+    "adapter_supports_pv_charge_limit",
     "full_charge_soc_percentage",
     "full_charge_allow_grid",
     // Periodische Vollladung, 0974b4cc (Geräte-Felder von `BatteriesCommonSettings`,
@@ -925,13 +924,14 @@ fn is_soft_reserve(dev: &Value) -> R<bool> {
     }
 }
 
-/// Weiche Reserve eines Akkus; `None`, wenn kein Slot des Laufs eine hat. `inverter`: Leistung beim Netzladen [W] und
-/// Wirkungsgrade seines Wechselrichters (Netz → Akku, bester Punkt Akku → Haus).
+/// Weiche Reserve eines Akkus; `None`, wenn kein Slot des Laufs eine hat. `inverter`: Leistung beim Netzladen [W], Referenz-η
+/// des Wechselrichters, bester gemeinsam erreichbarer Wirkungsgrad Netz → Akku (Wechselrichter mal Akku, [`charge_best`]) und
+/// bester Punkt Akku → Haus.
 #[allow(clippy::too_many_arguments)]
 fn soft_reserve(
     dev: &Value,
     storage: &Storage,
-    inverter: Option<(f64, f64, f64)>,
+    inverter: Option<(f64, f64, f64, f64)>,
     soc_known: bool,
     grid: &TimeGrid,
     reserve_in: &ReserveIn,
@@ -945,7 +945,16 @@ fn soft_reserve(
     if global.iter().chain(windows.iter().filter_map(|w| w.value.as_ref())).any(|p| !(lo..=hi).contains(p)) {
         return bad("reserve_soc_percentage and reserve_soc_time_windows must be between min_soc_percentage and max_soc_percentage");
     }
-    let (ac_w, ac_efficiency, dc_efficiency) = inverter.unwrap_or((0.0, 1.0, 1.0));
+    let (ac_w, ac_efficiency, ac_charge, dc_efficiency) = match inverter {
+        Some((w, eff, charge, dc)) => (w, eff, Some(charge), dc),
+        None => (0.0, 1.0, None, 1.0),
+    };
+    let charge_best_eta = ac_charge.unwrap_or_else(|| charge_best(storage, None));
+    // Ob und bis zu welchem Preis sich Nachladen lohnt, hängt vom besten erreichbaren Punkt ab, nicht von der Volllast: bei
+    // Kurven fällt η zur Höchstleistung hin, und gleichmäßiges Laden bleibt im guten Bereich.
+    let dc_in_w = (ac_w * ac_efficiency).min(storage.max_charge_power_w);
+    let (charging_efficiency, discharging_efficiency, refill_efficiency) =
+        reserve_efficiencies(storage, charge_best_eta, dc_efficiency, dc_in_w);
     let signature = json!([
         dev.get("reserve_soc_percentage"),
         dev.get("reserve_soc_time_windows"),
@@ -984,9 +993,9 @@ fn soft_reserve(
         soc_pct: storage.initial_soc_pct,
         soc_known,
         capacity_wh: storage.capacity_wh,
-        refill_w: (ac_w * ac_efficiency).min(storage.max_charge_power_w) * storage.charging_efficiency,
-        charging_efficiency: storage.charging_efficiency * ac_efficiency,
-        discharging_efficiency: storage.discharging_efficiency * dc_efficiency,
+        refill_w: dc_in_w * refill_efficiency,
+        charging_efficiency,
+        discharging_efficiency,
     };
     // Nach einer Unterbrechung, auch einer zwischen zwei Läufen, tragen die gemerkten Stufen die Senkung weiter.
     let run_start = reserve_in.start_s as f64;
@@ -1777,6 +1786,8 @@ fn resolve_inverter(
         "max_ac_charge_power_w": fl(max_ac),
         "ac_charge_limits_total_charge": total,
         "dc_to_ac_efficiency_reference_load_fraction": fl(reference),
+        // v0.4.2 (#1750): Standby-Leistung; DVhub setzt sie nicht, der Kern kennt sie noch nicht (nur 0.0 gilt).
+        "standby_power_w": fl(0.0),
     });
     Ok((id, j, max_power, max_ac, ac_eff, nominal, dc_eff))
 }
@@ -1838,16 +1849,8 @@ pub struct Task {
     pub soft: bool,
     /// Merkzettel der weichen Reserve je Akku für den nächsten Lauf, noch ohne die geplanten Ladestände.
     pub soft_memory: Vec<Option<super::soft_reserve::Memory>>,
-    /// Gestrecktes Laden unter der Einspeisegrenze (`pv_charge_stretch` an allen Akkus).
-    pub stretch: bool,
-    /// Dazu Platz schaffen: Einspeisen aus dem Akku bei fester Vergütung (`grid_export_for_pv_room` an allen Akkus).
-    pub export_for_room: bool,
-    /// Netzladen gleichmäßig verteilen, wo die Preise höchstens so weit auseinander liegen [ct/kWh]; 0 = aus
-    /// (`grid_charge_equalize_ct_kwh`, die kleinste über alle Akkus, fehlt an einem Akku = aus).
-    pub equalize_ct_kwh: f64,
-    /// Ende der echten Preise [s] (`grid_charge_equalize_until_s`, das früheste über alle Akkus): dahinter wird nicht
-    /// geglättet. Fehlt = keine Grenze, ungültig = 0.
-    pub equalize_until_s: Option<f64>,
+    /// Je Akku: der Adapter führt die PV-Ladegrenze des Plans aus (`adapter_supports_pv_charge_limit`, EOS v0.4.2 #1692).
+    pub pv_limitable: Vec<bool>,
     pub import_limit_w: Option<f64>,
     /// Geplante Haushaltsgeräte (Reihenfolge wie `appliance_ids`).
     pub appliance_ids: Vec<String>,
@@ -2095,18 +2098,7 @@ pub fn resolve(inp: &Input) -> R<Task> {
         reserve,
         soft,
         soft_memory,
-        stretch: !batteries.is_empty() && batteries.iter().all(|b| flag(b.get("pv_charge_stretch"), false)),
-        export_for_room: !batteries.is_empty() && batteries.iter().all(|b| flag(b.get("grid_export_for_pv_room"), false)),
-        equalize_ct_kwh: batteries
-            .iter()
-            .map(|b| num(b.get("grid_charge_equalize_ct_kwh")).filter(|ct| ct.is_finite() && *ct > 0.0).unwrap_or(0.0))
-            .reduce(f64::min)
-            .unwrap_or(0.0),
-        equalize_until_s: batteries
-            .iter()
-            .filter_map(|b| b.get("grid_charge_equalize_until_s"))
-            .map(|v| num(Some(v)).filter(|s| s.is_finite()).unwrap_or(0.0))
-            .reduce(f64::min),
+        pv_limitable: batteries.iter().map(|b| flag(b.get("adapter_supports_pv_charge_limit"), false)).collect(),
         import_limit_w: import_limit,
         appliance_ids,
         appliances: appliance_inputs,
@@ -2298,6 +2290,7 @@ fn soc_or_warn(inp: &Input, max_age: i64, id: &str, is_vehicle: bool, warnings: 
 fn search_settings(opt: &Value, batteries: &[Value]) -> R<(Value, Vec<Vec<f64>>, Vec<bool>)> {
     let mut export_levels = Vec::new();
     let mut pv_switchable = Vec::new();
+    let mut pv_limitable = Vec::new();
     for b in batteries {
         let rates = match b.get("grid_export_rates") {
             None => vec![0.25, 0.5, 0.75, 1.0],
@@ -2311,6 +2304,7 @@ fn search_settings(opt: &Value, batteries: &[Value]) -> R<(Value, Vec<Vec<f64>>,
         };
         export_levels.push(rates);
         pv_switchable.push(flag(b.get("pv_charge_switchable"), false));
+        pv_limitable.push(flag(b.get("adapter_supports_pv_charge_limit"), false));
     }
     let effort = at(opt, &["search", "effort"]).and_then(Value::as_str).unwrap_or("NORMAL");
     let (dp, passes) = match effort {
@@ -2328,6 +2322,8 @@ fn search_settings(opt: &Value, batteries: &[Value]) -> R<(Value, Vec<Vec<f64>>,
         "battery_discharge_levels": batteries.iter().map(|_| fls(&[1.0])).collect::<Vec<_>>(),
         "battery_export_levels": export_levels.iter().map(|r| fls(r)).collect::<Vec<_>>(),
         "battery_pv_switchable": pv_switchable,
+        // v0.4.2 (#1692): PV-Ladegrenze je Akku, wo der Adapter sie ausführt (`adapter_supports_pv_charge_limit`).
+        "battery_pv_limitable": pv_limitable,
         "soc_nodes": 15, "soc_nodes_max": 301, "dp_transitions": dp, "pair_levels": 2, "pair_cells": 20, "pair_corridor": 1,
         "pair_moves": ["eb"], "thermal_order": "firstlast", "start_orders": ["batteries_first", "vehicles_first"],
         "rule_starts": true, "vehicle_frozen_view": true, "warm_start_compare": true, "warm_start_keep_margin_eur": fl(0.01),
@@ -2468,13 +2464,15 @@ fn resolve_soft_reserves(
     let mut soft_json = Vec::new();
     let mut soft_memory = Vec::new();
     for (i, b) in batteries.iter().enumerate() {
-        let inverter = inv_info.iter().zip(inv_json).find(|((bi, ..), _)| *bi == Some(i)).map(|((_, max_ac, eff, power), j)| {
-            let curve = j["dc_to_ac_efficiency_curve"].as_array().into_iter().flatten();
-            let best = curve.filter_map(|point| point[1].as_str()?.parse().ok()).fold(0.0, f64::max);
-            (max_ac.min(*power), *eff, best)
-        });
         let known = !warnings.iter().any(|w| w["code"] == "battery_soc_missing" && w["devices"][0] == storages[i].id.as_str());
+        // Erst wenn die weiche Reserve aktiv ist, wird gerechnet (die Suche nach dem Ladepunkt ist nicht billig).
         let resolved = if is_soft_reserve(b)? {
+            let inverter = inv_info.iter().zip(inv_json).find(|((bi, ..), _)| *bi == Some(i)).map(|((_, max_ac, eff, power), j)| {
+                let best = best_of(Some(&j["dc_to_ac_efficiency_curve"])).unwrap_or(0.0);
+                // Netz → Akku: bester Punkt, den Wechselrichter UND Akku zugleich erreichen (AC-Grenze, DC-Ladegrenze des Akkus).
+                let side = ChargeSide { curve: j.get("ac_to_dc_efficiency_curve"), eff: *eff, power_w: *power, max_ac_w: *max_ac };
+                (max_ac.min(*power), *eff, charge_best(&storages[i], Some(&side)), best)
+            });
             soft_reserve(b, &storages[i], inverter, known, grid, reserve_in, fixed_value, fc, inp)?
         } else {
             None
@@ -2938,6 +2936,170 @@ fn vehicle_deadline_slot(dev: &Value, grid: &TimeGrid, charge_start: Option<f64>
 
 // ── Berechnete Felder der Konfiguration (`effective_*`, Bezugspunkt 25 °C) ──────────────────────
 
+/// Wechselrichterseite des Netzladens: Kurve Netz → Akku-DC (über den Anteil der Wechselrichter-Höchstleistung), Referenz-η,
+/// Höchstleistung und AC-Ladegrenze [W].
+struct ChargeSide<'a> {
+    curve: Option<&'a Value>,
+    eff: f64,
+    power_w: f64,
+    max_ac_w: f64,
+}
+
+/// Bester Wirkungsgrad Netz → Akku für die Preisgrenze der weichen Reserve: Wechselrichter mal Akku an einem Betriebspunkt, den
+/// beide zugleich erreichen, wie ihn die Simulation rechnet (AC-Last `x` = Anteil der Wechselrichter-Höchstleistung,
+/// DC `g(x) = x·P·η_wr(x)` darf die Ladegrenze des Akkus nicht übersteigen, Akku-Kurve über den Anteil seiner Ladegrenze).
+/// Getrennte Bestwerte (Wechselrichter-Gipfel bei hoher Last, Akku-Gipfel bei niedriger) wären nie zugleich erreichbar, und
+/// ein Gipfel jenseits der Akkugrenze erst recht nicht (Codex Sammel 20.12., P2). `g` muss nicht steigen (η kann schneller
+/// fallen als `x` wächst): Jeder Kandidat wird einzeln auf `g(x) ≤ P_Akku` geprüft. Kandidaten: ein feines Raster, die
+/// Stützstellen der Wechselrichter-Kurve, die AC-Eingänge, bei denen die Akku-Kurve ihre Stützstellen hat (und die DC-Grenze
+/// erreicht wird), je als exakte Lösung der Gleichung `g(x) = Ziel` in jedem Kurvenstück (Runde 2). Ohne Wechselrichter:
+/// bester Akku-Punkt bei 0 W.
+fn charge_best(storage: &Storage, side: Option<&ChargeSide<'_>>) -> f64 {
+    let batt = storage.json.get("charging_efficiency_curve");
+    let Some(side) = side else {
+        return best_upto(batt, 0.0).unwrap_or(storage.charging_efficiency);
+    };
+    let p_batt = storage.max_charge_power_w;
+    if side.power_w <= 0.0 || side.max_ac_w <= 0.0 || p_batt <= 0.0 {
+        return side.eff * best_upto(batt, 0.0).unwrap_or(storage.charging_efficiency);
+    }
+    // Kurven einmal aufbereiten (nicht je Kandidat neu lesen und sortieren).
+    let inv_points = kurven_punkte(side.curve);
+    let batt_points = kurven_punkte(batt);
+    // Stücke des Wechselrichters als Stützstellen bis 0 und 1 verlängert (außerhalb gilt der nächste Wert).
+    let mut pts = inv_points.clone();
+    if pts.is_empty() {
+        pts = vec![(0.0, side.eff), (1.0, side.eff)];
+    } else {
+        if pts[0].0 > 0.0 {
+            pts.insert(0, (0.0, pts[0].1));
+        }
+        if pts[pts.len() - 1].0 < 1.0 {
+            pts.push((1.0, pts[pts.len() - 1].1));
+        }
+    }
+    let inv_eta = |x: f64| interp(&inv_points, x).unwrap_or(side.eff);
+    let batt_eta = |y: f64| interp(&batt_points, y).unwrap_or(storage.charging_efficiency);
+    let x_cap = (side.max_ac_w / side.power_w).min(1.0);
+    // Obergrenze der DC-Leistung wie im Simulator (`ac_charge_factor`): die Ladegrenze des Akkus, aber auch AC-Grenze · η. Der
+    // Nenner der Akku-Kurve bleibt die Ladegrenze des Akkus.
+    let ceiling = p_batt.min(side.max_ac_w * side.eff);
+    // Alle x in einem Kurvenstück, an denen g(x) = dc [W]: `s·x² + (e0 − s·x0)·x − dc/P = 0`, ohne Auslöschung gelöst.
+    let roots = |dc: f64| -> Vec<f64> {
+        let t = dc / side.power_w;
+        let mut out = Vec::new();
+        for w in pts.windows(2) {
+            let ((x0, e0), (x1, e1)) = (w[0], w[1]);
+            if x1 <= x0 {
+                continue;
+            }
+            let slope = (e1 - e0) / (x1 - x0);
+            let b = e0 - slope * x0;
+            let mut push = |x: f64| {
+                if x >= x0 - 1e-12 && x <= x1 + 1e-12 {
+                    out.push(x.clamp(x0, x1));
+                }
+            };
+            if slope.abs() < 1e-15 {
+                if b.abs() > 1e-12 {
+                    push(t / b);
+                }
+            } else {
+                let disc = b * b + 4.0 * slope * t;
+                if disc >= 0.0 {
+                    // a·x² + b·x + c = 0 mit a = slope, c = −t: q = −(b + sign(b)·√disc)/2, x₁ = q/a, x₂ = c/q.
+                    let q = -0.5 * (b + b.signum() * disc.sqrt());
+                    if q != 0.0 {
+                        push(q / slope);
+                        push(-t / q);
+                    } else {
+                        push(0.0);
+                    }
+                }
+            }
+        }
+        out
+    };
+    let mut xs: Vec<f64> = (0..=1024).map(|i| x_cap * f64::from(i) / 1024.0).collect();
+    xs.push(x_cap);
+    xs.extend(pts.iter().map(|p| p.0));
+    xs.extend(roots(ceiling));
+    xs.extend(batt_points.iter().flat_map(|(y, _)| roots(y * p_batt)));
+    xs.into_iter()
+        .filter(|x| x.is_finite() && *x >= 0.0 && *x <= x_cap + 1e-12)
+        .filter_map(|x| {
+            let x = x.min(x_cap);
+            let eta = inv_eta(x);
+            let dc = x * side.power_w * eta;
+            (dc <= ceiling * (1.0 + 1e-9)).then(|| eta * batt_eta(dc / p_batt))
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Wirkungsgrade (Netz → Akku, Akku → Haus, Nachladen) für die Preisgrenze der weichen Reserve. `charge_best` ist der beste
+/// gemeinsam erreichbare Punkt Netz → Akku ([`charge_best`]). Bei Kurven fällt η zur Höchstleistung hin; mit dem Volllastwert
+/// käme die Grenze unter jeden Preis, und die Reserve würde nie nachgeladen, obwohl gleichmäßiges Laden im guten Bereich bleibt.
+fn reserve_efficiencies(storage: &Storage, charge_best: f64, dc_best: f64, dc_in_w: f64) -> (f64, f64, f64) {
+    // Die Kurven im Speicher-JSON laufen über den Anteil der Akku-Höchstleistung (`efficiency_curve`): laden nur bis zur
+    // wirklich ankommenden Leistung, entladen bis zur Höchstleistung.
+    let cap_in = if storage.max_charge_power_w > 0.0 { (dc_in_w / storage.max_charge_power_w).min(1.0) } else { 1.0 };
+    let discharge = best_upto(storage.json.get("discharging_efficiency_curve"), 1.0).unwrap_or(storage.discharging_efficiency);
+    // Die Dauer des Nachladens rechnet mit dem Wert bei der ankommenden Leistung, nicht bei der Akku-Höchstleistung.
+    let refill = curve_at(storage.json.get("charging_efficiency_curve"), cap_in).unwrap_or(storage.charging_efficiency);
+    (charge_best, discharge * dc_best, refill)
+}
+
+/// Stützstellen `[[x, y], …]` einer Kurve (Zahlen als Text wie in [`fl`] oder als Zahl), nach x sortiert.
+fn kurven_punkte(points: Option<&Value>) -> Vec<(f64, f64)> {
+    let num = |v: &Value| match v {
+        Value::String(t) => t.parse::<f64>().ok(),
+        v => v.as_f64(),
+    };
+    let mut out: Vec<(f64, f64)> =
+        points.and_then(Value::as_array).into_iter().flatten().filter_map(|p| Some((num(&p[0])?, num(&p[1])?))).collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Wert der Kurve bei `x` (linear, außerhalb der Stützstellen der nächste Wert); `None` ohne Punkte.
+fn curve_at(points: Option<&Value>, x: f64) -> Option<f64> {
+    interp(&kurven_punkte(points), x)
+}
+
+/// [`curve_at`] auf schon aufbereiteten (nach x sortierten) Stützstellen.
+fn interp(p: &[(f64, f64)], x: f64) -> Option<f64> {
+    let (first, last) = (p.first()?, p.last()?);
+    if x <= first.0 {
+        return Some(first.1);
+    }
+    if x >= last.0 {
+        return Some(last.1);
+    }
+    let i = p.partition_point(|q| q.0 < x);
+    let (a, b) = (p[i - 1], p[i]);
+    Some(a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0))
+}
+
+/// Bester Wert der Kurve im erreichbaren Bereich `x <= cap` einschließlich des (interpolierten) Werts an der Grenze.
+fn best_upto(points: Option<&Value>, cap: f64) -> Option<f64> {
+    let p = kurven_punkte(points);
+    let at_cap = curve_at(points, cap)?;
+    Some(p.iter().filter(|q| q.0 <= cap).map(|q| q.1).fold(at_cap, f64::max))
+}
+
+/// Höchster Wirkungsgrad einer Kurve `[[x, "y"], …]` (Zahlen als Text wie in [`fl`], auch als Zahl); `None` ohne Punkte.
+fn best_of(points: Option<&Value>) -> Option<f64> {
+    let best = points?
+        .as_array()?
+        .iter()
+        .filter_map(|p| match &p[1] {
+            Value::String(t) => t.parse::<f64>().ok(),
+            v => v.as_f64(),
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    best.is_finite().then_some(best)
+}
+
 fn int_or_float(x: f64) -> Value {
     if x.fract() == 0.0 && x.abs() < 9.0e15 { json!(x as i64) } else { json!(x) }
 }
@@ -2975,4 +3137,231 @@ pub fn effective_inverter_fields(dev: &Value, profiles: &Map<String, Value>) -> 
     m.insert("effective_dc_to_ac_efficiency".into(), f(r.as_ref().map(|x| x.6)));
     m.insert("effective_ac_to_dc_efficiency".into(), f(r.as_ref().map(|x| x.4)));
     m
+}
+
+#[cfg(test)]
+mod best_of_tests {
+    use super::*;
+
+    fn storage(curve_charge: Value, curve_discharge: Value) -> Storage {
+        let mut json = Map::new();
+        json.insert("charging_efficiency_curve".into(), curve_charge);
+        json.insert("discharging_efficiency_curve".into(), curve_discharge);
+        Storage {
+            id: "b".into(),
+            json,
+            capacity_wh: 77_000.0,
+            initial_soc_pct: 20.0,
+            min_soc_pct: 5.0,
+            max_soc_pct: 100.0,
+            max_charge_power_w: 24_000.0,
+            max_discharge_power_w: 24_000.0,
+            discharging_efficiency: 0.92,
+            op_charge_w: 24_000.0,
+            op_discharge_w: 24_000.0,
+            charging_efficiency: 0.92,
+            charge_rates: vec![0.0, 1.0],
+            is_vehicle: false,
+            resolved_min_soc: 5.0,
+        }
+    }
+
+    fn flat_side(eff: f64) -> ChargeSide<'static> {
+        ChargeSide { curve: None, eff, power_w: 24_000.0, max_ac_w: 24_000.0 }
+    }
+
+    #[test]
+    fn reserve_rechnet_mit_dem_besten_punkt_nicht_mit_der_volllast() {
+        // Volllast 0,92, bester Punkt 0,95: die Preisgrenze der Reserve rechnet mit 0,95 · Wechselrichter-Bestwert.
+        let s = storage(json!([["0.0", "0.95"], ["1.0", "0.92"]]), json!([["0.0", "0.95"], ["1.0", "0.92"]]));
+        let charge = charge_best(&s, Some(&flat_side(0.93)));
+        let (c2, discharge, _) = reserve_efficiencies(&s, charge, 0.93, 24_000.0);
+        assert!((c2 - 0.95 * 0.93).abs() < 1e-12, "{c2}");
+        assert!((discharge - 0.95 * 0.93).abs() < 1e-12, "{discharge}");
+        // Ohne Kurven bleibt es der Bezugswert.
+        let s = storage(Value::Null, Value::Null);
+        let charge = charge_best(&s, Some(&flat_side(1.0)));
+        assert_eq!(reserve_efficiencies(&s, charge, 1.0, 24_000.0), (0.92, 0.92, 0.92));
+    }
+
+    #[test]
+    fn nur_erreichbare_punkte_zaehlen() {
+        // Kurve über den Anteil der Höchstleistung: 0,05 = 5 % der Akku-Höchstleistung. Bei gedeckelter Ladeleistung zählt nicht der Wert bei 1 C.
+        let c = json!([["0.0", "0.85"], ["0.1", "0.97"], ["1.0", "0.90"]]);
+        assert!((best_upto(Some(&c), 0.05).expect("Kurve") - 0.91).abs() < 1e-9, "Wert an der Grenze interpoliert");
+        assert!((best_upto(Some(&c), 0.5).expect("Kurve") - 0.97).abs() < 1e-9);
+        assert!((curve_at(Some(&c), 0.05).expect("Kurve") - 0.91).abs() < 1e-9);
+        // Akku 20 kWh, 10 kW, aber nur 1 kW kommt an (10 % der Höchstleistung): Nachladedauer und Preisgrenze rechnen mit 0,97, nicht mit 1 C.
+        let mut s = storage(c.clone(), c);
+        s.capacity_wh = 20_000.0; // Die Kurven im Speicher-JSON laufen über den Anteil der Höchstleistung, nicht über die C-Rate.
+        s.max_charge_power_w = 10_000.0;
+        s.max_discharge_power_w = 10_000.0;
+        // Wechselrichter 1 kW AC, η 1: es kommen 1 kW an.
+        let side = ChargeSide { curve: None, eff: 1.0, power_w: 1_000.0, max_ac_w: 1_000.0 };
+        let (charge, _, refill) = reserve_efficiencies(&s, charge_best(&s, Some(&side)), 1.0, 1_000.0);
+        assert!((refill - 0.97).abs() < 1e-9, "{refill}");
+        assert!((charge - 0.97).abs() < 1e-9, "{charge}");
+        // Bei nur 0,5 kW (5 %) ist 0,91 erreichbar, nicht 0,97.
+        let side = ChargeSide { curve: None, eff: 1.0, power_w: 500.0, max_ac_w: 500.0 };
+        let (charge, _, refill) = reserve_efficiencies(&s, charge_best(&s, Some(&side)), 1.0, 500.0);
+        assert!((refill - 0.91).abs() < 1e-9 && (charge - 0.91).abs() < 1e-9, "{charge} {refill}");
+    }
+
+    #[test]
+    fn wechselrichter_gipfel_jenseits_der_akku_ladegrenze_zaehlt_nicht() {
+        // Codex Sammel 20.12.: 10 kW Wechselrichter mit Gipfel 96 % bei 5 kW AC, Akku nimmt höchstens 2 kW an. Der Gipfel liegt
+        // bei 5 kW AC, dort kämen 4,8 kW in den Akku: unerreichbar. Erreichbar ist nur bis x ≈ 0,217 (η dort ≈ 0,926).
+        let mut s = storage(Value::Null, Value::Null);
+        s.charging_efficiency = 1.0;
+        s.max_charge_power_w = 2_000.0;
+        let curve = json!([["0.0", "0.90"], ["0.5", "0.96"], ["1.0", "0.90"]]);
+        let side = ChargeSide { curve: Some(&curve), eff: 0.93, power_w: 10_000.0, max_ac_w: 10_000.0 };
+        let best = charge_best(&s, Some(&side));
+        assert!(best < 0.93 && best > 0.92, "{best}");
+        // Ohne Akkugrenze (hier 10 kW) ist der Gipfel erreichbar.
+        s.max_charge_power_w = 10_000.0;
+        assert!((charge_best(&s, Some(&side)) - 0.96).abs() < 1e-3);
+    }
+
+    #[test]
+    fn nicht_steigende_dc_leistung_laesst_keinen_unerreichbaren_gipfel_zu() {
+        // Codex Sammel Runde 2: x·η(x) steigt nicht überall. 10 kW Wechselrichter, AC-Grenze 8,6 kW, Akku 7,8 kW. Gipfel 0,97 bei
+        // 84 % Last = 8 148 W DC (unerreichbar), bei 86 % mit 0,90 wieder nur 7 740 W. Erreichbar ist 0,97 nur davor: dort,
+        // wo die DC-Grenze im ansteigenden Stück erreicht wird (η ≈ 0,966).
+        let mut s = storage(Value::Null, Value::Null);
+        s.charging_efficiency = 1.0;
+        s.max_charge_power_w = 7_800.0;
+        let curve = json!([["0.0", "0.88"], ["0.84", "0.97"], ["0.86", "0.90"], ["1.0", "0.90"]]);
+        // Referenz-η 0,90: die AC-Grenze liefert höchstens 8,6 kW · 0,90 = 7 740 W (Simulator `ac_charge_factor`), nicht 7 800 W.
+        let side = ChargeSide { curve: Some(&curve), eff: 0.90, power_w: 10_000.0, max_ac_w: 8_600.0 };
+        let best = charge_best(&s, Some(&side));
+        assert!(best > 0.9655 && best < 0.9662, "{best}");
+    }
+
+    #[test]
+    fn fast_flache_kurvenstuecke_verlieren_die_grenze_nicht() {
+        // Codex Sammel Runde 3: 30 kW Wechselrichter, η 0,9 bei 0 und 0,90000001 bei voller Last, Akku 1 kW, dessen η steigt von
+        // 0,95 bei 95 % auf 0,99 bei voller Leistung. Die Grenze (1 000 W DC) liegt bei x = 0,0370…; mit der Standardformel
+        // verlöre die Wurzel durch Auslöschung ein paar µW und fiele aus der Prüfung (Ergebnis 0,8734 statt 0,891).
+        let mut s = storage(json!([["0.0", "0.95"], ["0.95", "0.95"], ["1.0", "0.99"]]), Value::Null);
+        s.max_charge_power_w = 1_000.0;
+        let curve = json!([["0.0", "0.9"], ["1.0", "0.90000001"]]);
+        let side = ChargeSide { curve: Some(&curve), eff: 0.9, power_w: 30_000.0, max_ac_w: 30_000.0 };
+        let best = charge_best(&s, Some(&side));
+        assert!((best - 0.891).abs() < 1e-5, "{best}");
+    }
+
+    #[test]
+    fn stuetzstellen_der_akkukurve_werden_gefunden() {
+        // Codex Sammel Runde 2: gleiche Grenzen, verlustfreier Wechselrichter, Akku 0,99 bei 10 % Last, 0,90 bei 5 und 15 %.
+        // Der Gipfel bei genau 10 % liegt nicht auf einem Raster: das Ergebnis muss 0,99 sein, nicht 0,987.
+        let s = storage(json!([["0.05", "0.90"], ["0.10", "0.99"], ["0.15", "0.90"], ["1.0", "0.90"]]), Value::Null);
+        let side = ChargeSide { curve: None, eff: 1.0, power_w: 24_000.0, max_ac_w: 24_000.0 };
+        assert!((charge_best(&s, Some(&side)) - 0.99).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bestwerte_von_wechselrichter_und_akku_gelten_nur_gemeinsam() {
+        // Akku am besten bei niedriger Last (0,99 bei 0, 0,90 bei voller Ladegrenze), Wechselrichter am besten bei hoher
+        // (0,90 bei 0, 0,96 bei 1,0): getrennte Bestwerte gäben 0,99 · 0,96 = 0,9504; gemeinsam erreichbar ist weniger.
+        let mut s = storage(json!([["0.0", "0.99"], ["1.0", "0.90"]]), Value::Null);
+        s.max_charge_power_w = 10_000.0;
+        let curve = json!([["0.0", "0.90"], ["1.0", "0.96"]]);
+        let side = ChargeSide { curve: Some(&curve), eff: 0.96, power_w: 10_000.0, max_ac_w: 10_000.0 };
+        let best = charge_best(&s, Some(&side));
+        assert!(best < 0.9504 - 0.01, "{best}");
+    }
+
+    /// Preisgrenze der weichen Reserve durch den echten Weg `resolve_soft_reserves` (nicht nur `charge_best`): Verhältnis
+    /// `max_charge_price / value` = Wirkungsgrad Netz → Akku · Wirkungsgrad Akku → Haus.
+    fn reserve_price_ratio(s: &Storage, inverter: (f64, f64, f64), inv_json: Value) -> f64 {
+        let (cfg, profiles, soc, away, avail) = (json!({}), Map::new(), Map::new(), Map::new(), Map::new());
+        let memory = std::collections::BTreeMap::new();
+        let series = |_: &str| None;
+        let measurement = |_: &str| None;
+        let history = |_: &str| Vec::new();
+        let inp = Input {
+            config: &cfg,
+            profiles: &profiles,
+            series: &series,
+            measurement: &measurement,
+            history: &history,
+            soc: &soc,
+            now_ms: 0,
+            strict_compat: false,
+            drop_unplannable_appliances: false,
+            vehicle_available: &avail,
+            vehicle_away: &away,
+            thermal: None,
+            soft_memory: &memory,
+        };
+        let grid = TimeGrid {
+            interval: 3600,
+            start_s: 0,
+            observation_ms: 0,
+            origin_s: 0,
+            first: 0,
+            control: 24,
+            requested_tail: 0,
+            prediction_hours: 24,
+            configured_tail: 0,
+            tz: "UTC".into(),
+        };
+        let reserve_in = ReserveIn { start_s: 0, interval: 3600, slots: 24, tz: "UTC".into() };
+        let fc = Forecasts {
+            pv_wh: vec![0.0; 24],
+            load_wh: vec![500.0; 24],
+            price_per_wh: vec![0.0003; 24],
+            tariff_per_wh: vec![0.00007; 24],
+            control: 24,
+            tail_limited_by: Vec::new(),
+        };
+        let battery = json!({"device_id": "b", "reserve_mode": "planning_floor", "min_soc_percentage": 10, "max_soc_percentage": 100,
+                             "reserve_soc_percentage": 40});
+        let info = [(Some(0), inverter.0, inverter.1, inverter.2)];
+        let (soft, _) = resolve_soft_reserves(
+            &inp,
+            &[battery],
+            std::slice::from_ref(s),
+            &info,
+            &[inv_json],
+            &[],
+            (&grid, &reserve_in, &fc, Some(0.45)),
+        )
+        .expect("aufgelöst");
+        soft[0]["max_charge_price_eur_per_kwh"]
+            .as_str()
+            .and_then(|t| t.parse::<f64>().ok())
+            .or_else(|| soft[0]["max_charge_price_eur_per_kwh"].as_f64())
+            .expect("Preisgrenze")
+            / soft[0]["value_eur_per_kwh"]
+                .as_str()
+                .and_then(|t| t.parse::<f64>().ok())
+                .or_else(|| soft[0]["value_eur_per_kwh"].as_f64())
+                .expect("Wert")
+    }
+
+    #[test]
+    fn preisgrenze_der_reserve_rechnet_ohne_unerreichbaren_wechselrichter_gipfel() {
+        // Runde 1/2: 10-kW-Wechselrichter mit Gipfel 96 % bei 5 kW AC, Akku nimmt höchstens 2 kW an. Der alte Weg (`best_upto`
+        // über die AC-Grenze allein) nahm den Gipfel 0,96; erreichbar sind bei 2 kW DC nur etwa 0,926.
+        let mut s = storage(Value::Null, Value::Null);
+        s.max_charge_power_w = 2_000.0;
+        s.max_discharge_power_w = 2_000.0;
+        let inv_json = json!({"ac_to_dc_efficiency_curve": [["0.0", "0.90"], ["0.5", "0.96"], ["1.0", "0.90"]],
+                              "dc_to_ac_efficiency_curve": [["0.0", "0.93"], ["1.0", "0.93"]]});
+        let ratio = reserve_price_ratio(&s, (10_000.0, 0.90, 10_000.0), inv_json);
+        // Netz → Akku: 0,926 · 0,92; Akku → Haus: 0,92 · 0,93.
+        let expected = 0.926 * 0.92 * 0.92 * 0.93;
+        assert!((ratio - expected).abs() < 0.002, "{ratio} statt {expected}");
+    }
+
+    #[test]
+    fn bester_punkt_einer_kurve() {
+        assert_eq!(best_of(Some(&json!([["0.1", "0.9"], ["0.5", "0.95"], ["1.0", "0.888"]]))), Some(0.95));
+        assert_eq!(best_of(Some(&json!([[0.1, 0.9], [1.0, 0.8]]))), Some(0.9));
+        assert_eq!(best_of(Some(&Value::Null)), None);
+        assert_eq!(best_of(Some(&json!([]))), None);
+        assert_eq!(best_of(None), None);
+    }
 }

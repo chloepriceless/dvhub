@@ -66,10 +66,8 @@ pub fn defaults() -> Value {
 /// - `optimizer.eosReserveMode`: `soft` (weich, Vorgabe auch ohne das Feld) oder `window` (feste Untergrenze im Fenster);
 ///   wirkt nur mit `eosReserveSocPct` (A-P09-46).
 /// - `optimizer.eosReserveValueCtKwh`: optionaler Wert der weichen Reserve in ct/kWh. Fehlt = automatisch.
-/// - `optimizer.eosExportForPvRoom`: bei fester Vergütung aus dem Akku einspeisen, damit die Mittagsspitze Platz hat
-///   (A-P09-40). Fehlt = an (Christin 13.12.2026); wirkt nur mit `allowGridDischarge`. Keine Oberfläche.
-/// - `optimizer.eosChargeEqualizeCtKwh` (0–5): Netzladen gleichmäßig verteilen, wo die Viertelstundenpreise höchstens so
-///   viele ct/kWh auseinander liegen (OHMRAKEL-Kern, nach der Suche). Fehlt = 0 = aus (Opt-in, Vorschlag 0,5; 18.12.2026).
+/// - (`optimizer.eosExportForPvRoom` gibt es nicht mehr: Platz schaffen, A-P09-40, ist seit 20.12.2026 durch die PV-Ladegrenze des
+///   Planers #1692 ersetzt. Alte Configs mit dem Schlüssel bleiben gültig, er wird ignoriert.)
 /// - `userEnergyPricing.timeBands` (Liste `{id, label, start, end, priceCtKwh, days?, months?}`, auch je
 ///   `periods[]`): zeitvariabler Festpreis (Octopus Heat/Go), nur im Modus `fixed`, höchstens 24 (A-P14-22).
 const RUST_FIELDS_JSON: &str = r#"[
@@ -77,8 +75,6 @@ const RUST_FIELDS_JSON: &str = r#"[
   {"path": "optimizer.eosReserveMode", "type": "select", "options": ["soft", "window"]},
   {"path": "optimizer.eosReserveValueCtKwh", "type": "number", "min": 0},
   {"path": "optimizer.eosReserveWindows", "type": "array"},
-  {"path": "optimizer.eosExportForPvRoom", "type": "boolean"},
-  {"path": "optimizer.eosChargeEqualizeCtKwh", "type": "number", "min": 0, "max": 5},
   {"path": "userEnergyPricing.timeBands", "type": "array"}
 ]"#;
 

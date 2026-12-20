@@ -7,7 +7,10 @@ use crate::arr::Arr2;
 use crate::kernel::problem::{Plan, PlanningProblem};
 use crate::kernel::simulate::{SimulationResult, simulate, simulate_from};
 use crate::objective::{Objective, ObjectiveBreakdown, ObjectiveSettings};
-use crate::search::actions::{drop_cut_charge, import_headroom, normalize_discharge, release_reserve};
+use crate::search::actions::{
+    ROUNDING_EUR, drop_cut_charge, end_waiting, feed_in_first, import_headroom, normalize_discharge, pv_limit_possible, release_pv_limit,
+    release_reserve,
+};
 use crate::search::appliances;
 use crate::search::checks::{Violation, check_plan, repair_plan};
 use crate::search::moves::MoveContext;
@@ -246,7 +249,9 @@ impl<'a> DeviceSearch<'a> {
         let warm = match start {
             None => false,
             Some(plan) => {
-                let plan = secure(repair_plan(problem, plan, space, set)?)?;
+                // Der Plan des letzten Laufs kann auf eine Spitze warten, die die neue Prognose nicht mehr hat.
+                let plan = end_waiting(problem, &repair_plan(problem, plan, space, set)?, settings)?;
+                let plan = secure(plan)?;
                 starts.push(Start { plan, order: &orders[0], affected });
                 true
             }
@@ -259,6 +264,12 @@ impl<'a> DeviceSearch<'a> {
             let plan = secure(empty_plan(problem, space, set)?)?;
             for order in orders {
                 push(&plan, order);
+            }
+            // Alle Akkus warten auf die abgeregelte PV (nur mit mindestens zwei begrenzbaren Akkus).
+            if let Some(waiting) = feed_in_first(problem, &plan, settings)? {
+                for order in orders {
+                    push(&waiting, order);
+                }
             }
             // Ein früherer Akku kann den ganzen PV-Überschuss belegen. Ein Zug für ihn
             // allein sieht den Nutzen für die Reserve des nächsten Akkus nicht (#1689).
@@ -301,6 +312,11 @@ impl<'a> DeviceSearch<'a> {
         }
         let moves = MoveContext::new(problem, objective, settings.clone());
         let mut outcomes = self.search_all(&moves, &starts, deadline)?;
+        // Mit PV-Grenzen senken freigegebene Obergrenzen die Zielfunktion: Verglichen wird, was jeder Plan am Ende wird.
+        let limits_pv = (0..problem.batteries.len()).any(|battery| pv_limit_possible(problem, settings, battery));
+        if limits_pv {
+            outcomes = outcomes.into_iter().map(|outcome| self.finished(outcome, deadline)).collect::<Result<_, _>>()?;
+        }
         let first_cold = usize::from(warm);
         let has_cold = outcomes.len() > first_cold;
         let candidates = if has_cold { &outcomes[first_cold..] } else { &outcomes[..] };
@@ -313,7 +329,12 @@ impl<'a> DeviceSearch<'a> {
             fine.refine_factor = 1;
             let fine_moves = MoveContext::new(problem, objective, fine);
             let refiners: Vec<Start<'_>> = orders.iter().map(|order| Start { plan: best.plan.clone(), order, affected: &[] }).collect();
-            outcomes.extend(self.search_all(&fine_moves, &refiners, deadline)?);
+            let refined = self.search_all(&fine_moves, &refiners, deadline)?;
+            if limits_pv {
+                outcomes.extend(refined.into_iter().map(|outcome| self.finished(outcome, deadline)).collect::<Result<Vec<_>, _>>()?);
+            } else {
+                outcomes.extend(refined);
+            }
             (best, best_valid) = self.cheapest_valid(&outcomes[first_cold..])?;
         }
         let mut winner = "cold";
@@ -355,12 +376,11 @@ impl<'a> DeviceSearch<'a> {
                 }
             }
         }
-        // Größte gleichwertige Entladegrenze im Siegerplan. Python vergleicht die Objekte; ein neues
-        // Objekt weicht dort immer in mindestens einem Wert ab, der Vergleich der Werte ist gleich.
-        let last = normalize_discharge(problem, &best.plan, settings, Some(&best.sim))?;
-        let last = drop_cut_charge(problem, &last)?;
-        // … und Akkus ungeplanten Verbrauch aus einer Reserve decken lassen, an der sie nur gehalten werden.
-        let last = release_reserve(problem, &last, settings, None)?;
+        // Der Siegerplan wird so ausgegeben, wie er ist (ohne PV-Grenzen wird nur er fertig gemacht, mit ihnen sind es schon alle).
+        if !limits_pv {
+            best = self.finished(best, deadline)?;
+        }
+        let last = best.plan.clone();
         // Weiche Reserve (A-P09-46, nicht in Python): kein Netzladen, das sich nicht lohnt.
         let last = drop_losing_charge(problem, objective, last)?;
         if last != best.plan {
@@ -372,6 +392,29 @@ impl<'a> DeviceSearch<'a> {
         check_finite(&best.plan, best.breakdown.total_eur)?;
         let violations = check_plan(problem, &best.plan, space, set)?;
         Ok(SearchResult { plan: best.plan, objective: best.breakdown, start_objective: best.start, stats, trace: best.trace, violations })
+    }
+
+    /// Der Plan eines Ergebnisses, wie er ausgegeben wird (`_finished`): größte gleichwertige Entladegrenzen, Akkus decken
+    /// ungeplanten Verbrauch aus einer Reserve, an der sie nur gehalten werden, und laden ungeplante PV, wo der Plan sie nicht einspeist.
+    /// Mit PV-Grenzen kann neu gespeicherte PV die Zielfunktion senken, darum werden die Kandidaten vor dem Vergleich fertig gemacht.
+    fn finished(&self, outcome: Outcome, deadline: Option<Instant>) -> Result<Outcome, String> {
+        let (problem, settings) = (self.problem, &self.settings);
+        // Python vergleicht die Objekte; ein neues Objekt weicht dort immer in mindestens einem Wert ab, der Vergleich der Werte ist gleich.
+        let last = normalize_discharge(problem, &outcome.plan, settings, Some(&outcome.sim))?;
+        let last = drop_cut_charge(problem, &last)?;
+        let kept = release_reserve(problem, &last, settings, None)?;
+        let last = release_pv_limit(problem, self.objective, &kept, settings, deadline)?;
+        if last == outcome.plan {
+            return Ok(outcome);
+        }
+        let sim = simulate(problem, &last, 0, None, None)?;
+        let breakdown = self.objective.evaluate(&last, &sim, None);
+        let mut trace = outcome.trace.clone();
+        // Neu abgeregelte PV wird gespeichert.
+        if last != kept && trace.last().is_some_and(|&previous| breakdown.total_eur < previous - ROUNDING_EUR) {
+            trace.push(breakdown.total_eur);
+        }
+        Ok(Outcome { plan: last, sim, breakdown, start: outcome.start, trace, stats: outcome.stats })
     }
 
     /// Jeder Startplan ist eine eigene Suche. Die Ergebnisse stehen immer in der Reihenfolge der

@@ -53,6 +53,11 @@ printf '#!/bin/sh\necho "Dateisystem 1024-Blöcke Benutzt Verfügbar Kapazität 
 apt-get -y install "dvhub=$A2" >/tmp/i 2>&1 && rot "Update bei vollem Datentraeger"
 grep -q "Zu wenig freier Platz auf der Systemplatte: 0 MB frei, gebraucht werden etwa" /tmp/i && [ "$(tail -n1 /systemctl.log)" = "start dvhub.service" ] && [ "$(ver)" = "installed $A1" ] && ok "zu wenig Platz: Abbruch mit klarer Meldung, alte Version läuft weiter" || { cat /tmp/i /systemctl.log; rot "Platzprüfung"; }
 mv -f /usr/bin/df.echt /usr/bin/df
+# ARMv6 (Pi Zero v1, Pi 1): dpkg meldet armhf, das Programm braucht aber ARMv7 – preinst lehnt mit klarer Meldung ab.
+mv /usr/bin/uname /usr/bin/uname.echt; printf '#!/bin/sh\n[ "$1" = -m ] && { echo armv6l; exit 0; }\nexec /usr/bin/uname.echt "$@"\n' > /usr/bin/uname; chmod +x /usr/bin/uname; : > /systemctl.log
+apt-get -y install "dvhub=$A2" >/tmp/i 2>&1 && rot "Update auf ARMv6"
+grep -q "ARMv6-Prozessor" /tmp/i && [ "$(ver)" = "installed $A1" ] && ok "ARMv6: Abbruch mit klarer Meldung, alte Version bleibt" || { cat /tmp/i; rot "ARMv6-Prüfung"; }
+mv -f /usr/bin/uname.echt /usr/bin/uname
 # Dienst aus, DVhub läuft inzwischen in Docker: Update abgelehnt, der alte Dienst bleibt aus.
 echo "kombi bikinibottomcapital/dvhub:1.1.0" > /docker.ps; : > /dienst.aus; : > /systemctl.log
 apt-get -y install "dvhub=$A2" >/tmp/i 2>&1 && rot "Update neben Docker"

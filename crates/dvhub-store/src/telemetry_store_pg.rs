@@ -46,6 +46,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("025-storage-efficiency-daily.sql", include_str!("../migrations/025-storage-efficiency-daily.sql")),
     ("027-telemetry-tiers.sql", include_str!("../migrations/027-telemetry-tiers.sql")),
     ("028-live-minutes.sql", include_str!("../migrations/028-live-minutes.sql")),
+    ("029-charger-efficiency-bins.sql", include_str!("../migrations/029-charger-efficiency-bins.sql")),
 ];
 
 fn assert_sql_identifier(v: &str) -> bool {

@@ -1,5 +1,5 @@
-//! OHMRAKEL42 im Prozess gegen aufgezeichnete EOS-Austausche (Python OHMRAKEL Release fab6332f, Rust-Kern per
-//! `EOS_OHMRAKEL_RUST_BIN`). Jede Aufnahme: die Anfragen, die DVhub (Node 84694cce, `buildOhm*Tasks`) an EOS schickt,
+//! OHMRAKEL42 im Prozess gegen aufgezeichnete EOS-Austausche (Python-EOS v0.4.2, Commit 3f332dda, Aufnahmen aus
+//! `tools/ohm-orakel/nachzug-3f332dda`; Rust-Kern per `EOS_OHMRAKEL_RUST_BIN`). Jede Aufnahme: die Anfragen, die DVhub (Node 84694cce, `buildOhm*Tasks`) an EOS schickt,
 //! die Kern-Eingabe, die Python daraus gebaut hat, und die Antworten auf Lösung, Plan und native Lösung.
 //!
 //! Geprüft: Kern-Eingabe bitgleich (Zahlen als f64-Bits), Antworten gleich bis auf Kennungen, Zeitstempel des Laufs
@@ -105,6 +105,10 @@ fn replay(rec: &Value) -> Vec<String> {
         if path.starts_with("/v1/energy-management") && status == 200 {
             diff(path, reply.body.as_ref().unwrap_or(&Value::Null), &ex["reply"], &mut out);
         }
+        // Antwort des Laufs: nur die Felder, die DVhub liest (Aufnahme trägt genau diese, `start_solution_datetime` seit v0.4.2).
+        if path == "/v1/optimize" && status == 200 {
+            diff(path, reply.body.as_ref().unwrap_or(&Value::Null), &ex["reply"], &mut out);
+        }
         // Berechnete Felder der Geräte (`effective_*`), die DVhub beim Rücklesen prüft.
         if path == "/v1/config"
             && method == "GET"
@@ -135,7 +139,11 @@ fn effective(cfg: &Value) -> Value {
 }
 
 fn dirs() -> Vec<PathBuf> {
-    let mut d = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine")];
+    // `ohm-engine-pv`: Aufnahmen mit PV-Ladegrenze (EOS v0.4.2, #1692); die Dienst-Tests lesen nur `ohm-engine`.
+    let mut d = vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine-pv"),
+    ];
     if let Ok(extra) = std::env::var("DVHUB_OHM_REC_DIR") {
         d.push(PathBuf::from(extra));
     }
@@ -182,4 +190,40 @@ fn lauf_mit_soc_ueber_100_abgelehnt() {
     }
     let r = engine.handle("POST", "/v1/optimize", Some(json!({"soc": {"bat1": 100.0}})), 0);
     assert_ne!(r.status, 422, "soc 100 ist gültig: {:?}", r.body);
+}
+
+/// Codex 0.4.2, P2: Slots mit geplanter Akku-Einspeisung (PV-Laden aus) bekommen keine Streck-Ausführungsspalten, sonst liefe die Einspeisung
+/// über `pvStretch` (nur Überschuss) statt über `closedLoopExport`. Die native PV-Grenze bleibt.
+#[test]
+fn einspeisung_ohne_streck_spalten() {
+    let rec: Value = serde_json::from_slice(
+        &std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/ohm-engine-pv/pv-direktvermarktung.json")).unwrap(),
+    )
+    .unwrap();
+    let now = query_now(&rec);
+    let engine = OhmEngine::new(now);
+    engine.set_mark_reserve(true);
+    let (mut native, mut solution) = (Value::Null, Value::Null);
+    for ex in rec["exchange"].as_array().unwrap() {
+        let (method, path) = (ex["method"].as_str().unwrap(), ex["path"].as_str().unwrap());
+        let reply = engine.handle(method, path, ex.get("body").filter(|b| !b.is_null()).cloned(), now);
+        match path {
+            "/v1/energy-management/optimization/solution/OHMRAKEL42" => native = reply.body.unwrap(),
+            "/v1/energy-management/optimization/solution" => solution = reply.body.unwrap(),
+            _ => {}
+        }
+    }
+    let exports: Vec<f64> = serde_json::from_value(native["controls"]["battery1_export"].clone()).unwrap();
+    let limits: Vec<f64> = serde_json::from_value(native["controls"]["battery1_pv_charge"].clone()).unwrap();
+    let rows: Vec<&Value> = solution["solution"]["data"].as_object().unwrap().values().collect();
+    let mut checked = 0;
+    for (i, x) in exports.iter().enumerate() {
+        if *x > 0.0 {
+            checked += 1;
+            assert!(rows[i]["battery1_pv_stretch_min_charge_w"].is_null(), "Slot {i}: Einspeisung mit Streck-Spalte: {}", rows[i]);
+        }
+    }
+    assert!(checked > 0, "Aufnahme ohne Akku-Einspeisung");
+    assert!(limits.iter().any(|p| *p > 0.0 && *p < 1.0));
+    assert!(rows.iter().any(|r| r["battery1_pv_stretch_min_charge_w"].is_number()), "Streck-Spalten fehlen ganz");
 }

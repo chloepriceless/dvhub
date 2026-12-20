@@ -3,7 +3,7 @@
 use crate::kernel::problem::{Plan, PlanningProblem};
 use crate::kernel::simulate::{SimulationResult, simulate};
 use crate::objective::Objective;
-use crate::search::actions::held_slots;
+use crate::search::actions::{held_slots, open_discharge};
 use crate::search::settings::SearchSettings;
 
 /// So nah über der festen Reserve gilt der Akku als dort angekommen [%-Punkte].
@@ -11,7 +11,9 @@ pub const RESERVE_REACHED_PCT: f64 = 0.05;
 
 /// Slots, in denen der Akku laut Plan an der festen Reserve steht (A-P09-43): am Slotende ist die nötige Reserve erreicht
 /// oder unterschritten. Davor zählen auch Slots, in denen der Akku schon auf diesem Stand ruht (nachts vor dem Fenster).
-/// DVhub setzt dort die Halteregel (`dvhub-optimizer` `outcome`, `eos_adapter::pull_grid_setpoints`).
+/// DVhub setzt dort die Halteregel (`dvhub-optimizer` `outcome`, `eos_adapter::pull_grid_setpoints`). Unsere Ergänzung ohne
+/// Python-Gegenstück (upstream kennt nur `reserve_discharge_allowed` ab Slot 0, Akkudoktor-EOS #1689); die Zählung der
+/// Grenzen hält sich an die Reserve-Strafe der Zielfunktion.
 pub fn fixed_reserve_holds(capacity_wh: f64, objective: &Objective, result: &SimulationResult, battery: usize) -> Vec<bool> {
     let slots = result.soc_pct.cols;
     let mut out = vec![false; slots];
@@ -22,7 +24,9 @@ pub fn fixed_reserve_holds(capacity_wh: f64, objective: &Objective, result: &Sim
         if s + 1 < slots { result.soc_pct[(battery, s + 1)] } else { result.final_soc_wh[battery] / capacity_wh * 100.0 }
     };
     for s in (0..slots).rev() {
-        let required = objective.reserve_pct[(battery, s + 1)];
+        // Die Grenzen des Ziels zählen ab Slot 0 des Laufs, das Ergebnis einer Teilsimulation (`simulate` ab `start_slot`) erst
+        // ab diesem Slot: dessen Slot `s` endet an Grenze `start_slot + s + 1` (wie die Reserve-Strafe in `objective`).
+        let required = objective.reserve_pct[(battery, result.start_slot + s + 1)];
         let reached = required > 0.0 && end(s) <= required + RESERVE_REACHED_PCT;
         let resting = s + 1 < slots && out[s + 1] && (end(s) - end(s + 1)).abs() <= RESERVE_REACHED_PCT;
         out[s] = reached || resting;
@@ -76,8 +80,7 @@ pub fn reserve_discharge_allowed(
             continue;
         }
         let mut trial = plan.clone();
-        trial.battery_discharge_limit[at] = top;
-        trial.battery_pv_charge[at] = 1.0;
+        open_discharge(problem, settings, &mut trial, battery, slot, top);
         let (total, penalty) = match &problem.batteries[battery].discharge_floor_pct {
             None => cost(problem, &trial)?,
             Some(floor) => {

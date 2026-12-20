@@ -7,6 +7,8 @@ use crate::{DbError, DbResult, Sql, parse_iso_ms};
 use serde_json::{Value, json};
 
 /// Paketformat 1 (JSON spaltenweise, Zeiten als Abstände, brotli).
+/// Pakete bleiben 7 Tage („Tag 0 - Tag 6“): Löschgrenze im Store, Rohdaten-Fenster der Nachrechnungen in `dvhub-history`.
+pub const PACK_KEEP_DAYS: u32 = 7;
 pub const PACK_FORMAT: i64 = 1;
 /// Obergrenze beim Entpacken (ein 15-min-Paket ist JSON von wenigen MB; schützt vor Kompressionsbomben).
 pub const UNPACK_MAX_BYTES: u64 = 256 * 1024 * 1024;

@@ -17,8 +17,8 @@ pub const LIVE_SCOPE: &str = "live";
 pub const LIVE_SOURCE: &str = "local_poll";
 pub const MINUTE_MS: i64 = 60_000;
 pub const QUARTER_MS: i64 = 900_000;
-/// Pakete bleiben 7 Tage („Tag 0 - Tag 6“).
-pub const PACK_KEEP_DAYS: u32 = 7;
+/// Pakete bleiben 7 Tage („Tag 0 - Tag 6“); die Zahl liegt in `dvhub_sql::live_packs` (auch `dvhub-history` braucht sie).
+pub use dvhub_sql::live_packs::PACK_KEEP_DAYS;
 /// Paket-Kennungen gegen doppeltes Zählen bleiben 2 Tage.
 pub const BATCH_KEEP_DAYS: u32 = 2;
 pub use dvhub_sql::live_packs::PACK_FORMAT;

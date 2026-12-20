@@ -1,22 +1,7 @@
 //! S13-Planer, Plan und Dienst (Korrekturen nach Gegenprüfung, Befunde aus `05-optimierer-dienst.md`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use dvhub_optimizer::eos_adapter::released_eos_grid_slots;
 use serde_json::json;
-
-/// P1 „PV-Platz-Export abgeschaltet“: ein Plan-Slot mit Akku-Einspeisung für PV-Platz (`closedLoopExport` + `minSocPct`)
-/// wird bei der Planübernahme verworfen, sobald `eosExportForPvRoom=false` ist. Vorher rot: der Slot blieb.
-#[test]
-fn pv_platz_export_faellt_bei_abgeschalteter_option_weg() {
-    let slot = json!({"lever": "gridSetpointW", "powerW": -3000, "batteryShareW": 3000, "closedLoopExport": true, "minSocPct": 40});
-    let normal = json!({"lever": "gridSetpointW", "powerW": -1000, "batteryShareW": 1000, "closedLoopExport": true});
-    let an = json!({"optimizer": {"allowGridDischarge": true, "allowGridCharge": false}});
-    assert_eq!(released_eos_grid_slots(&[slot.clone(), normal.clone()], &an).len(), 2);
-    let aus = json!({"optimizer": {"allowGridDischarge": true, "allowGridCharge": false, "eosExportForPvRoom": false}});
-    assert_eq!(released_eos_grid_slots(&[slot.clone(), normal.clone()], &aus), vec![normal.clone()]);
-    let ohne_entladen = json!({"optimizer": {"allowGridDischarge": false, "allowGridCharge": false}});
-    assert_eq!(released_eos_grid_slots(&[slot, normal.clone()], &ohne_entladen), vec![normal]);
-}
 
 /// P2 „Viertelstundenpläne als Stundenleistung“: vier Viertelstunden mit 4000, 0, 0, 0 W ergeben 1000 W für die Stunde
 /// (Node: 4000 W, erster Slot). Vorher rot.
@@ -73,4 +58,42 @@ fn abfahrt_des_zweiten_autos_zaehlt_fuer_den_horizont() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0].kind, "ev");
     assert!((d[0].at_ms - (now + 10.0 * 3_600_000.0)).abs() < 1.0);
+}
+
+/// Codex 0.4.2 gesamt Runde 5, P1: Ein gemerkter Alt-Plan (`eos-last-plan.json`) mit „Akku speist für PV-Platz ein“ (`closedLoopExport` mit
+/// `minSocPct`, A-P09-40, entfernt) läuft nie mehr, auch nicht mit Netzladen-Freigabe. Gewöhnliche Akku-Einspeisung bleibt.
+#[test]
+fn alter_platz_schaffen_slot_aus_gemerktem_plan_faellt_weg() {
+    use dvhub_optimizer::eos_adapter::released_eos_grid_slots;
+    let alt = json!({"lever": "gridSetpointW", "powerW": -3000, "batteryShareW": 3000, "closedLoopExport": true, "minSocPct": 40});
+    let normal = json!({"lever": "gridSetpointW", "powerW": -1000, "batteryShareW": 1000, "closedLoopExport": true});
+    for cfg in [
+        json!({"optimizer": {"allowGridDischarge": true, "allowGridCharge": false}}),
+        json!({"optimizer": {"allowGridDischarge": true, "allowGridCharge": true}}),
+        json!({"optimizer": {}}),
+    ] {
+        let kept = released_eos_grid_slots(&[alt.clone(), normal.clone()], &cfg);
+        assert!(kept.iter().all(|s| s.get("minSocPct").is_none()), "{cfg}: {kept:?}");
+    }
+}
+
+/// Dasselbe für gespeicherte Regeln beim Start (`read_optimizer_rules`).
+#[test]
+fn alte_platz_schaffen_regel_wird_nicht_wiederhergestellt() {
+    use dvhub_optimizer::rule_store::read_optimizer_rules;
+    let now = 1_800_000_000_000.0_f64;
+    let rule = |extra: serde_json::Value| {
+        let mut r = json!({"source": "forecast_optimizer", "optimizer": "internal", "target": "gridSetpointW", "value": -3000,
+            "slotEndTs": now + 900_000.0, "closedLoopExport": true, "batteryShareW": 3000});
+        r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        r
+    };
+    let dir = std::env::temp_dir().join(format!("dvhub-regeln-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rules.json");
+    std::fs::write(&file, json!({"rules": [rule(json!({"minSocPct": 40})), rule(json!({}))]}).to_string()).unwrap();
+    let (rules, _) = read_optimizer_rules(&file, now, 3_600_000.0, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(rules.len(), 1, "{rules:?}");
+    assert!(rules[0].get("minSocPct").is_none());
 }

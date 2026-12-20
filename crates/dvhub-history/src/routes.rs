@@ -311,7 +311,7 @@ impl HistoryPackage {
             // aus Rohwerten (Abdeckung, AC-PV, Speicherweg) durch sind.
             let (cov, pv_ac, eff) = (self.coverage.clone(), self.pv_ac.clone(), self.efficiency.clone());
             let raw_ready: Arc<dyn Fn() -> bool + Send + Sync> =
-                Arc::new(move || cov.is_done() && pv_ac.is_done() && eff.storage.is_backfill_done());
+                Arc::new(move || cov.is_done() && pv_ac.is_done() && eff.storage.is_backfill_done() && eff.charger.is_backfill_done());
             self.ctx.ports.history_hooks.install(Arc::new(StoreHistoryHooks { store: store.clone(), raw_ready }));
             // S13-7: Monatsablage für die Abregel-Schätzung (`dvhub-actuators` `computeForRange({sections, cache})`).
             self.ctx.ports.history_cache.install(Arc::new(StoreHistoryCache(store.clone())));
@@ -347,6 +347,9 @@ struct CurveView(Arc<crate::efficiency_calibrator::EfficiencyJobs>);
 impl dvhub_core::ports::InverterCurveView for CurveView {
     fn get(&self) -> Option<Value> {
         self.0.curve.get()
+    }
+    fn charge_curve(&self) -> Option<Value> {
+        self.0.charge_curve.get()
     }
 }
 

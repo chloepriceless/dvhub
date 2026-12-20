@@ -64,6 +64,7 @@ VERSION=$(feld version) ARCH=$(feld arch) RUNTIME=$(feld runtime)
 case "$VERSION" in ''|*/*|.*|*[!A-Za-z0-9.+_-]*) die "Version im Manifest unzulässig";; esac
 HOST_ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
 case "$HOST_ARCH" in aarch64) HOST_ARCH=arm64;; x86_64) HOST_ARCH=amd64;; armv7l|armhf) HOST_ARCH=armhf;; esac
+case "$(uname -m)" in armv6*) die "Dieses Gerät hat einen ARMv6-Prozessor (z. B. Raspberry Pi Zero oder Pi 1). DVhub 1.1 braucht mindestens ARMv7, z. B. Pi Zero 2 W, Pi 2, 3, 4 oder 5.";; esac
 [ "$ARCH" = "$HOST_ARCH" ] || die "Paket für $ARCH, diese Box ist $HOST_ARCH"
 log "DVhub $VERSION ($ARCH)"
 

@@ -42,6 +42,7 @@ pub mod backfill_pv_ac;
 pub mod eeg_extension;
 pub mod eeg_rules;
 pub mod efficiency_calibrator;
+pub mod efficiency_charger;
 pub mod efficiency_curve;
 pub mod efficiency_daily;
 pub mod efficiency_storage;

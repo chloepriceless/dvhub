@@ -285,6 +285,11 @@ pub trait InverterCurveView: Send + Sync {
     fn get(&self) -> Option<Value> {
         None
     }
+    /// Gemessene Ladekurve (AC → Akku-DC, `charger-curve.json`), roh wie [`Self::get`]; `None` = keine. Die Abstimmung
+    /// entscheidet selbst, ob sie gilt oder die gespiegelte Entladekurve einspringt.
+    fn charge_curve(&self) -> Option<Value> {
+        None
+    }
 }
 
 /// Leer: keine Kurve.

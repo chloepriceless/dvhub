@@ -70,6 +70,19 @@ fn opt(v: Option<&Value>) -> Value {
     v.cloned().unwrap_or(Value::Null)
 }
 
+/// Kurve über die C-Rate aus `[[c, η], …]` (mindestens zwei Punkte), sonst die feste Zahl.
+fn power_curve(points: Option<&Value>, eta: Option<&Value>) -> Value {
+    match points.and_then(Value::as_array).filter(|p| p.len() >= 2) {
+        Some(p) => json!({
+            "c_rate": p.iter().map(|x| opt(x.get(0))).collect::<Vec<_>>(),
+            "efficiency": p.iter().map(|x| opt(x.get(1))).collect::<Vec<_>>(),
+            "interpolation": "linear",
+            "out_of_range_behavior": "clamp_to_nearest",
+        }),
+        None => flat_curve(eta),
+    }
+}
+
 fn flat_curve(eta: Option<&Value>) -> Value {
     let e = opt(eta);
     json!({"c_rate": [0, 1], "efficiency": [e.clone(), e], "interpolation": "linear", "out_of_range_behavior": "clamp_to_nearest"})
@@ -87,8 +100,8 @@ pub fn ohm_battery_profile(dev: &Value, model: &str) -> Value {
         "nominal_capacity_wh": null,
         "max_charge_power_w": null,
         "max_discharge_power_w": null,
-        "charge_efficiency": flat_curve(dev.get("charging_efficiency")),
-        "discharge_efficiency": flat_curve(dev.get("discharging_efficiency")),
+        "charge_efficiency": power_curve(dev.get("charging_efficiency_curve"), dev.get("charging_efficiency")),
+        "discharge_efficiency": power_curve(dev.get("discharging_efficiency_curve"), dev.get("discharging_efficiency")),
         "units": {"temperature": "degC", "soc": "percent", "limit": "W"},
         "interpolation": "bilinear",
         "out_of_range_behavior": "clamp_to_nearest",
@@ -111,6 +124,12 @@ pub fn ohm_inverter_profile(inv: &Value) -> Value {
     };
     let col = |i: usize| -> Vec<Value> { points.iter().map(|p| opt(p.get(i))).collect() };
     let ac = opt(inv.get("ac_to_dc_efficiency"));
+    // Ladeseite wie die Entladeseite: gemessene (oder gespiegelte) Kurve, sonst die feste Zahl.
+    let ac_points: Vec<Value> = match inv.get("ac_to_dc_efficiency_curve").and_then(Value::as_array) {
+        Some(c) if c.len() >= 2 => c.clone(),
+        _ => vec![json!([0, ac.clone()]), json!([1, ac])],
+    };
+    let ac_col = |i: usize| -> Vec<Value> { ac_points.iter().map(|p| opt(p.get(i))).collect() };
     json!({
         "schema_version": "1.0",
         "inverter_model": "DVhub",
@@ -119,7 +138,7 @@ pub fn ohm_inverter_profile(inv: &Value) -> Value {
         "power_derating": null,
         "ac_charge_limits_total_charge": false,
         "dc_to_ac_efficiency": {"load_fraction": col(0), "efficiency": col(1)},
-        "ac_to_dc_efficiency": {"load_fraction": [0, 1], "efficiency": [ac.clone(), ac]},
+        "ac_to_dc_efficiency": {"load_fraction": ac_col(0), "efficiency": ac_col(1)},
     })
 }
 
@@ -183,8 +202,7 @@ pub struct OhmDeviceInput<'a> {
     pub direct_marketing: Option<&'a Value>,
     /// Einspeisegrenze am Netzanschluss, 0 = keine.
     pub export_limit_w: f64,
-    /// Zusatz-Felder für den Akku: Reserve (A-P09-2, [`ohm_reserve_fields`]), `pv_charge_stretch` (A-P09-39),
-    /// `grid_export_for_pv_room` (A-P09-40).
+    /// Zusatz-Felder für den Akku: Reserve (A-P09-2, [`ohm_reserve_fields`]), `adapter_supports_pv_charge_limit` (#1692).
     pub reserve: Option<Map<String, Value>>,
 }
 
@@ -518,8 +536,22 @@ pub fn build_ohm_expectation(tasks: &[Value]) -> Vec<Value> {
     for (p, dev) in ids(&mut out, "batteries") {
         storage(&mut out, &p, &dev);
         let profile = body_of(tasks, &format!("profile/battery/{OHM_BATTERY_PROFILE}"));
-        out.push(entry(format!("{p}.effective_charging_efficiency"), first_eff(profile, "charge_efficiency")));
-        out.push(entry(format!("{p}.effective_discharging_efficiency"), first_eff(profile, "discharge_efficiency")));
+        // OHM liest den Wirkungsgrad bei der höchsten Lade- bzw. Entladeleistung (C-Rate = Leistung / Kapazität) aus der
+        // Kurve; bei einer festen Zahl ist das ihr erster Wert.
+        let capacity = to_number(at(Some(&dev), &["profile_adjustment", "nominal_capacity_wh"]));
+        let at_power = |curve: &str, key: &str| -> Value {
+            let power = to_number(at(Some(&dev), &["profile_adjustment", key]));
+            let c = profile.and_then(|p| p.get(curve)).cloned().unwrap_or(Value::Null);
+            if capacity > 0.0 && power > 0.0 {
+                let xs = c.get("c_rate").and_then(Value::as_array).cloned().unwrap_or_default();
+                let curve_json = json!({"load_fraction": xs, "efficiency": c.get("efficiency").cloned().unwrap_or(Value::Null)});
+                num(curve_value_at(&curve_json, power / capacity))
+            } else {
+                first_eff(profile, curve)
+            }
+        };
+        out.push(entry(format!("{p}.effective_charging_efficiency"), at_power("charge_efficiency", "max_charge_power_w")));
+        out.push(entry(format!("{p}.effective_discharging_efficiency"), at_power("discharge_efficiency", "max_discharge_power_w")));
     }
     for (p, dev) in ids(&mut out, "inverters") {
         let profile = body_of(tasks, &format!("profile/inverter/{OHM_INVERTER_PROFILE}"));
@@ -531,7 +563,18 @@ pub fn build_ohm_expectation(tasks: &[Value]) -> Vec<Value> {
             format!("{p}.effective_max_power_w"),
             at(Some(&dev), &["profile_adjustment", "nominal_power_w"]).cloned().unwrap_or_else(undef),
         ));
-        out.push(entry(format!("{p}.effective_ac_to_dc_efficiency"), first_eff(profile, "ac_to_dc_efficiency")));
+        // OHM liest `ac_to_dc_efficiency` bei der Netzlade-Leistung (`max_ac_charge_power_w`, ohne sie bei Nennleistung)
+        // aus der Kurve; bei einer festen Zahl ist das ihr erster Wert.
+        let nominal = to_number(at(Some(&dev), &["profile_adjustment", "nominal_power_w"]));
+        let max_ac = to_number(at(Some(&dev), &["profile_adjustment", "max_ac_charge_power_w"]));
+        let ac_curve = profile.and_then(|p| p.get("ac_to_dc_efficiency")).cloned().unwrap_or(Value::Null);
+        let ac_power = if max_ac > 0.0 { max_ac } else { nominal };
+        let ac_eff = if nominal > 0.0 && ac_power.is_finite() {
+            num(curve_value_at(&ac_curve, ac_power / nominal))
+        } else {
+            first_eff(profile, "ac_to_dc_efficiency")
+        };
+        out.push(entry(format!("{p}.effective_ac_to_dc_efficiency"), ac_eff));
         let curve = profile.and_then(|p| p.get("dc_to_ac_efficiency")).cloned().unwrap_or(Value::Null);
         let x = to_number(dev.get("dc_to_ac_efficiency_reference_load_fraction"));
         out.push(entry(format!("{p}.effective_dc_to_ac_efficiency"), num(curve_value_at(&curve, x))));
@@ -875,22 +918,22 @@ fn check_battery_controls<'a>(
             Some(a) => a.iter().any(|v| fin(Some(v)).is_none_or(|x| x > 0.0)),
             None => true,
         });
-    // Platz schaffen (A-P09-40): Einspeisen aus dem Akku ist auch ohne Direktvermarktung freigegeben.
-    let for_room = !battery_ids.is_empty()
-        && battery_ids.iter().all(|id| want_of(&format!("devices.batteries.{id}.grid_export_for_pv_room")) == Some(&Value::Bool(true)));
-    let exports_readable = export_series
-        .iter()
-        .all(|s| s.and_then(|s| s.as_array()).is_some_and(|a| a.iter().all(|v| fin(Some(v)).is_some_and(|x| (0.0..=1.0).contains(&x)))));
-    if !direct_marketing && battery_export && !(for_room && exports_readable) {
+    if !direct_marketing && battery_export {
         solution_mismatch(bad, "controls.battery_export", json!("kein Akku-Verkauf (Sperre)"), Some(&json!("Akku-Verkauf oder unbekannt")));
     }
     let pv_series = series("_pv_charge");
+    // Kann der Akku eine PV-Ladegrenze ausführen (#1692), ist `*_pv_charge` ein Anteil der Ladeleistung (0 bis 1) und gehört zum Plan.
+    let limitable = |id: &str| want_of(&format!("devices.batteries.{id}.adapter_supports_pv_charge_limit")) == Some(&Value::Bool(true));
     let pv_always_on = !pv_series.is_empty()
-        && pv_series.iter().zip(&export_series).all(|(s, export)| {
-            // Beim Platzschaffen lädt der Akku in Slots mit Einspeisung nicht.
-            let exports = |i: usize| for_room && fin(export.and_then(|e| e.get(i))).is_some_and(|x| x > 0.0);
-            s.and_then(|s| s.as_array())
-                .is_some_and(|a| a.iter().enumerate().all(|(i, v)| fin(Some(v)).is_some_and(|x| x > 0.5 || (x == 0.0 && exports(i)))))
+        && pv_series.iter().zip(battery_ids).all(|(s, id)| {
+            if limitable(id) {
+                return s
+                    .and_then(|s| s.as_array())
+                    .is_some_and(|a| a.iter().all(|v| fin(Some(v)).is_some_and(|x| (0.0..=1.0).contains(&x))));
+            }
+            // Ohne Fähigkeit ist ein Wert unter 1 eine ausdrückliche Obergrenze (#1692), die der Akku nicht ausführt: nur „an“ (1, in der
+            // Toleranz des Planers) gilt als PV-Laden immer an.
+            s.and_then(|s| s.as_array()).is_some_and(|a| a.iter().all(|v| fin(Some(v)).is_some_and(|x| x >= 1.0 - 1e-9)))
         });
     if !direct_marketing && !pv_always_on {
         solution_mismatch(bad, "controls.pv_charge", json!("PV-Laden immer an"), Some(&json!("abgeschaltet oder unbekannt")));

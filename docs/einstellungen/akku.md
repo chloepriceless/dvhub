@@ -105,31 +105,3 @@ Kommt eine Netzentgelt-Zeitzone dazu (z. B. Modul 3 nach § 14a EnWG mit einer g
 kürzt du die Fenster um diese Zeit.
 
 **Nicht nötig**, wenn du nur nicht willst, dass die Reserve das Laden blockiert: Das tut sie ohnehin nicht.
-
-<a id="optimizer.eosChargeEqualizeCtKwh"></a>
-## Netzladen gleichmäßig verteilen (ct/kWh)
-
-- **Konfig-Pfad:** `optimizer.eosChargeEqualizeCtKwh`
-- **Werte:** 0 bis 5 ct/kWh. Leer oder 0 heißt aus.
-- **Vorgabe:** aus. Vorschlag: 0,5 ct/kWh.
-
-Lädt der Akku aus dem Netz, sucht der Planer die billigsten Viertelstunden. Liegen die Preise nur wenige Zehntel Cent
-auseinander, kommt dabei oft ein Wechsel aus voller Leistung und Pause heraus, z. B. 24 kW, 0, 21,6 kW, 0. Das ist im
-Plan ein paar Zehntel Cent billiger, belastet aber Akku, Wechselrichter und Netzanschluss stärker.
-
-Mit dieser Einstellung verteilt DVhub das Netzladen gleichmäßig über Viertelstunden, deren Preise höchstens um den
-eingetragenen Wert auseinanderliegen. Je geladener kWh wird es dadurch höchstens um diesen Wert teurer.
-
-**Beispiel:** Ein Akku soll vor 6 Uhr rund 13 kWh aus dem Netz laden, die Preise liegen zwischen 33,1 und 33,6 ct.
-Ohne Einstellung plant DVhub 24 / 0 / 4,8 / 0 / 21,6 / 0 / 0 / 2,4 kW. Mit 0,5 ct sind es sieben Viertelstunden
-mit 7,2 kW, dann 2,4 kW. Das kostet knapp 2 Cent mehr.
-
-Die Einstellung **wirkt nicht**:
-
-- mit dem Planer GENETIC, nur mit OHMRAKEL42,
-- bei einem Planungsschritt von einer Stunde, nur bei 15 oder 30 Minuten,
-- mit mehr als einem Akku,
-- in Viertelstunden, für die es noch keine echten Preise gibt.
-
-Reserve, Akku-Grenzen, Netzgrenze und Peak Shaving bleiben dabei immer eingehalten. Laden aus PV, Entladen, E-Auto
-und Wärmepumpe fasst die Einstellung nicht an.

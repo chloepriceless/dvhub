@@ -97,6 +97,18 @@ pub fn resolve_eos_min_soc_pct(live: Option<&Value>, hard_floor: Option<&Value>)
     present.into_iter().reduce(f64::max).unwrap_or(5.0)
 }
 
+/// Form des Akku-Wirkungsgrads über die Leistung (C-Rate, Zellen und BMS), Vorlage upstream-Profil `generic-lfp`.
+const LFP_CHARGE_SHAPE: [(f64, f64); 6] = [(0.05, 0.975), (0.1, 0.975), (0.25, 0.97), (0.5, 0.96), (0.75, 0.95), (1.0, 0.94)];
+const LFP_DISCHARGE_SHAPE: [(f64, f64); 4] = [(0.05, 0.975), (0.1, 0.975), (0.25, 0.97), (0.5, 0.96)];
+/// Höchster Wert beider Formen.
+const LFP_PEAK_ETA: f64 = 0.975;
+
+/// Akku-Kurve `[[C-Rate, η], …]`: die Form von `generic-lfp`, so skaliert, dass ihr höchster Wert die feste Zahl `eff`
+/// (Wurzel der Rundlauf-Zahl) ist. Der Wandler-Anteil steckt nicht darin, er liegt in der Wechselrichterkurve.
+fn battery_efficiency_curve(shape: &[(f64, f64)], eff: f64) -> Value {
+    Value::Array(shape.iter().map(|(c, e)| json!([c, ((e / LFP_PEAK_ETA) * eff * 1e6).round() / 1e6])).collect())
+}
+
 /// Node `buildEosBatteries(cfg, {minSocPct})`.
 pub fn build_eos_batteries(cfg: &Value, min_soc_pct: Option<f64>) -> Vec<Value> {
     let opt = |k: &str| at(cfg, &["optimizer", k]);
@@ -135,14 +147,39 @@ pub fn effective_inverter_curve<'a>(cfg: &Value, curve: Option<&'a Value>) -> Op
     ok.then_some(c)
 }
 
-pub fn eos_efficiency_curve_fields(curve: Option<&Value>, max_power_w: f64) -> Map<String, Value> {
-    let mut none = Map::new();
-    none.insert("dc_to_ac_efficiency_curve".into(), Value::Null);
-    let Some(c) = curve else { return none };
+/// Ladekurve für OHMRAKEL (AC → Akku-DC): nur mit `inverterEfficiencyAuto` ≠ false; eine fertige gemessene Ladekurve
+/// (`status: ok`, mindestens zwei Punkte) gilt, sonst springt die fertige Entladekurve gespiegelt ein, ohne beide
+/// gilt das bisherige Verhalten (feste Zahl).
+pub fn effective_charge_curve(cfg: &Value, discharge: Option<&Value>, charge: Option<&Value>) -> Option<Value> {
+    if cfg.pointer("/optimizer/inverterEfficiencyAuto") == Some(&Value::Bool(false)) {
+        return None;
+    }
+    // Brauchbar heißt auch: bei der Planungsleistung des Wechselrichters bleiben mindestens zwei Punkte übrig.
+    let max_power_w = dvhub_control::power_limits::get_power_limits(Some(cfg)).inverter_max_power_w.value;
+    let usable = |c: &&Value| {
+        let sane = c["points"]
+            .as_array()
+            .is_some_and(|ps| ps.iter().all(|p| p.get(1).and_then(Value::as_f64).is_some_and(|e| e > 0.0 && e <= 1.0)));
+        // Ein vorhandenes `referenceEta` muss eine Zahl in (0, 1] sein: der Abgleich gibt es als feste Zahl weiter, und eine
+        // beschädigte Datei (null, Text, 7) ließe den ganzen Planungsauftrag an der strengen Konfigurationsprüfung scheitern.
+        let eta_ok = c.get("referenceEta").is_none_or(|v| valid_eta(v).is_some());
+        sane && eta_ok && scaled_curve_points(c, max_power_w).is_some()
+    };
+    effective_inverter_curve(cfg, charge).filter(usable).or(discharge.filter(usable)).cloned()
+}
+
+/// Wirkungsgrad als feste Zahl: nur eine Zahl in (0, 1] (Codex Sammel 20.12., P3).
+fn valid_eta(v: &Value) -> Option<&Value> {
+    v.as_f64().is_some_and(|e| e > 0.0 && e <= 1.0).then_some(v)
+}
+
+/// Stützstellen einer Kurve auf die Nennleistung des Wechselrichters umgerechnet (`pnomW` der Messung → `max_power_w`
+/// des Geräts), sortiert, ohne Wiederholungen; weniger als zwei brauchbare Punkte → `None`. Zweiter Wert: Faktor.
+fn scaled_curve_points(c: &Value, max_power_w: f64) -> Option<(Vec<(f64, Value)>, f64)> {
     let pnom = number(c.get("pnomW"));
-    let Some(points) = c.get("points").and_then(Value::as_array) else { return none };
+    let points = c.get("points").and_then(Value::as_array)?;
     if max_power_w.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || pnom.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-        return none;
+        return None;
     }
     let k = pnom / max_power_w;
     let round4 = |v: f64| crate::jsv::round(v * 1e4) / 1e4;
@@ -158,14 +195,31 @@ pub fn eos_efficiency_curve_fields(curve: Option<&Value>, max_power_w: f64) -> M
         }
         out.push((fx, p.get(1).cloned().unwrap_or(Value::Null)));
     }
-    if out.len() < 2 {
-        return none;
-    }
+    (out.len() >= 2).then_some((out, k))
+}
+
+pub fn eos_efficiency_curve_fields(curve: Option<&Value>, max_power_w: f64) -> Map<String, Value> {
+    let mut none = Map::new();
+    none.insert("dc_to_ac_efficiency_curve".into(), Value::Null);
+    let Some(c) = curve else { return none };
+    let Some((out, k)) = scaled_curve_points(c, max_power_w) else { return none };
+    let round4 = |v: f64| crate::jsv::round(v * 1e4) / 1e4;
     let mut m = Map::new();
     m.insert("dc_to_ac_efficiency_curve".into(), Value::Array(out.into_iter().map(|(x, y)| json!([jnum(x), y])).collect()));
     let rf = number(c.get("referenceFrac"));
     if rf.is_finite() {
         m.insert("dc_to_ac_efficiency_reference_load_fraction".into(), jnum(round4(rf * k).clamp(0.0, 1.0)));
+    }
+    m
+}
+
+/// Ladeseite (AC → Akku-DC): `ac_to_dc_efficiency_curve` im Lastanteil der AC-Aufnahme, auf `max_power_w` umgerechnet.
+/// Ohne brauchbare Kurve bleibt die Karte leer (das Feld fehlt wie bisher). Der Akku-Anteil (`charging_efficiency`) steht
+/// getrennt am Akku: gemessen wird die Energie an den Akku-Klemmen, der Wandler-Anteil liegt also nur in dieser Kurve.
+pub fn eos_charge_curve_fields(curve: Option<&Value>, max_power_w: f64) -> Map<String, Value> {
+    let mut m = Map::new();
+    if let Some((out, _)) = curve.and_then(|c| scaled_curve_points(c, max_power_w)) {
+        m.insert("ac_to_dc_efficiency_curve".into(), Value::Array(out.into_iter().map(|(x, y)| json!([jnum(x), y])).collect()));
     }
     m
 }
@@ -181,16 +235,24 @@ fn max_ac_charge_w(cfg: &Value) -> f64 {
 
 /// Node `buildEosInverters(cfg, {curve, curveSupported: true, gridImportLimitSupported: true, gridConnectionExtra})` –
 /// so wie OHMRAKEL42 erkannt wird (Kurve und Bezugsgrenze immer).
-pub fn build_eos_inverters(cfg: &Value, curve: Option<&Value>, extra: &dvhub_control::grid_connection::VictronInput) -> Vec<Value> {
+pub fn build_eos_inverters(
+    cfg: &Value,
+    curve: Option<&Value>,
+    charge: Option<&Value>,
+    extra: &dvhub_control::grid_connection::VictronInput,
+) -> Vec<Value> {
     let max_power_w = dvhub_control::power_limits::get_power_limits(Some(cfg)).inverter_max_power_w.value;
     let grid_charge = is_grid_charge_licensed(cfg);
     let mut inv = Map::new();
     inv.insert("device_id".into(), json!(INVERTER_DEVICE_ID));
     inv.insert("max_power_w".into(), jnum(max_power_w));
     inv.insert("battery_id".into(), json!(BATTERY_DEVICE_ID));
-    inv.insert("ac_to_dc_efficiency".into(), json!(1.0));
-    inv.insert("dc_to_ac_efficiency".into(), curve.and_then(|c| c.get("referenceEta")).cloned().unwrap_or(json!(1.0)));
-    for (k, v) in eos_efficiency_curve_fields(curve, max_power_w) {
+    let charge_fields = eos_charge_curve_fields(charge, max_power_w);
+    // Feste Zahl als Bezug (wie bei `dc_to_ac_efficiency`); ohne Ladekurve unverändert 1,0.
+    let charge_ref = if charge_fields.is_empty() { None } else { charge.and_then(|c| c.get("referenceEta")).and_then(valid_eta).cloned() };
+    inv.insert("ac_to_dc_efficiency".into(), charge_ref.unwrap_or(json!(1.0)));
+    inv.insert("dc_to_ac_efficiency".into(), curve.and_then(|c| c.get("referenceEta")).and_then(valid_eta).cloned().unwrap_or(json!(1.0)));
+    for (k, v) in eos_efficiency_curve_fields(curve, max_power_w).into_iter().chain(charge_fields) {
         inv.insert(k, v);
     }
     inv.insert("max_ac_charge_power_w".into(), jnum(if grid_charge { max_ac_charge_w(cfg) } else { 0.0 }));
@@ -311,6 +373,8 @@ pub struct SyncInput<'a> {
     pub grid_share_locked: bool,
     /// Gemessene WR-Kurve (`effectiveInverterCurve`); `None` = keine.
     pub inverter_curve: Option<&'a Value>,
+    /// Gemessene oder gespiegelte Ladekurve (AC → Akku-DC, [`effective_charge_curve`]); `None` = keine.
+    pub charge_curve: Option<&'a Value>,
     /// Angemeldetes Fahrzeug (`buildEosElectricVehicles`), `None` = abgemeldet.
     pub vehicles: Option<&'a [Value]>,
     /// `planningMinSocPct(ctx, minSoc)` (Mehr-GX, Port `SocHooks`); `None` = unverändert.
@@ -342,7 +406,7 @@ fn sync_devices(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>) -> (Vec<Val
     let batteries = build_eos_batteries(inp.plan_cfg, Some(min_soc));
     let mut extra = victron_limit_extra(&VictronView::from_json(Some(inp.state)), inp.now_ms, Some(cfg), held).input();
     extra.peak_shaving_target_w = inp.peak_shaving_target_w.filter(|w| w.is_finite() && *w > 0.0);
-    let inverters = build_eos_inverters(inp.plan_cfg, inp.inverter_curve, &extra);
+    let inverters = build_eos_inverters(inp.plan_cfg, inp.inverter_curve, inp.charge_curve, &extra);
     let direct_marketing = at(cfg, &["optimizer", "tariff", "feedInMode"])
         .map_or("fixed".to_string(), |v| dvhub_config::js::to_js_string(Some(v)))
         .to_lowercase()
@@ -428,63 +492,42 @@ pub fn build_genetic_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHe
     tasks
 }
 
-/// Darf der Plan das PV-Laden unter der Einspeisegrenze strecken (A-P09-39)? Nur mit einer Grenze, fester Vergütung und
+/// Darf der Plan das PV-Laden unter der Einspeisegrenze begrenzen (`adapter_supports_pv_charge_limit`, #1692; ersetzt seit 20.12.2026
+/// das eigene Strecken A-P09-39 und Platz schaffen A-P09-40)? Nur mit einer Grenze, fester Vergütung und
 /// einer Anlage, deren Netz-Sollwert DVhub schreibt und deren Regelung den Überschuss darüber selbst in den Akku lädt:
 /// bisher nur Victron. Sonst lädt der Akku normal.
-pub fn pv_charge_stretch(cfg: &Value, export_limit_w: Option<f64>) -> bool {
+pub fn pv_charge_limit_supported(cfg: &Value, export_limit_w: Option<f64>, batteries: usize) -> bool {
     let spot = at(cfg, &["optimizer", "tariff", "feedInMode"])
         .is_some_and(|v| dvhub_config::js::to_js_string(Some(v)).eq_ignore_ascii_case("spot"));
-    export_limit_w.is_some_and(|w| w > 1.0)
+    // Harte Grenze: Nur mit genau einem Akku an EOS. Mit mehreren wäre die Reserve-Erreichbarkeit mit PV-Grenze nicht abgesichert
+    // (docs/abweichungen/P09.md A-P09-51); DVhub schickt ohnehin einen.
+    batteries == 1
+        && export_limit_w.is_some_and(|w| w > 1.0)
         && !spot
         && dvhub_control::grid_connection::manufacturer_of(Some(cfg)) == "victron"
         && at(cfg, &["controlWrite", "gridSetpointW", "enabled"]) == Some(&Value::Bool(true))
-}
-
-/// Darf der Akku bei fester Vergütung einspeisen, um Platz für die Mittagsspitze zu schaffen (A-P09-40)? Ab Werk an
-/// (Christin 13.12.2026), `eosExportForPvRoom: false` schaltet es ab. Nur mit erlaubtem Einspeisen aus dem Akku, ohne Netzladen und ohne gesperrten Netzstrom im Akku.
-pub fn export_for_pv_room(cfg: &Value, grid_share_locked: bool) -> bool {
-    let on = |key: &str| at(cfg, &["optimizer", key]) == Some(&Value::Bool(true));
-    let off = at(cfg, &["optimizer", "eosExportForPvRoom"]) == Some(&Value::Bool(false));
-    !off && on("allowGridDischarge") && !on("allowGridCharge") && !grid_share_locked
-}
-
-/// Vorgabe für [`grid_charge_equalize_ct_kwh`]: aus, bis das Glätten am Gerät erprobt ist (Opt-in, Koordinator 18.12.2026;
-/// Vorschlag zum Einschalten 0,5 ct/kWh).
-pub const DEFAULT_CHARGE_EQUALIZE_CT_KWH: f64 = 0.0;
-
-/// Schwelle, bis zu der OHMRAKEL das Netzladen nach der Suche gleichmäßig verteilt [ct/kWh]
-/// (`optimizer.eosChargeEqualizeCtKwh`, fehlt = [`DEFAULT_CHARGE_EQUALIZE_CT_KWH`], 0 = aus). `None`, wenn aus oder
-/// DVhub nicht aus dem Netz laden darf: Dann geht das Feld nicht mit, und die Geräte bleiben wie bisher.
-pub fn grid_charge_equalize_ct_kwh(cfg: &Value) -> Option<f64> {
-    let ct = match at(cfg, &["optimizer", "eosChargeEqualizeCtKwh"]) {
-        None | Some(Value::Null) => DEFAULT_CHARGE_EQUALIZE_CT_KWH,
-        Some(v) => v.as_f64().filter(|ct| ct.is_finite() && *ct >= 0.0)?,
-    };
-    (ct > 0.0 && is_grid_charge_licensed(cfg)).then_some(ct)
 }
 
 /// Die Aufgaben eines Abgleichs (Node `sync()`, Zweig `isOhm`), in Node-Reihenfolge. `held` = Hysterese der
 /// Victron-Grenze.
 pub fn build_ohm_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>) -> Vec<Value> {
     let cfg = inp.cfg;
-    let (batteries, inverters, dm) = sync_devices(inp, held);
+    let (mut batteries, inverters, dm) = sync_devices(inp, held);
+    // Nur OHMRAKEL kennt Akku-Kurven über die Leistung (Profil `charge_efficiency`/`discharge_efficiency`).
+    if let Some(b) = batteries.first_mut().and_then(Value::as_object_mut) {
+        let charge = number(b.get("charging_efficiency"));
+        let discharge = number(b.get("discharging_efficiency"));
+        b.insert("charging_efficiency_curve".into(), battery_efficiency_curve(&LFP_CHARGE_SHAPE, charge));
+        b.insert("discharging_efficiency_curve".into(), battery_efficiency_curve(&LFP_DISCHARGE_SHAPE, discharge));
+    }
     let mut reserve = ohm_reserve_fields(Some(cfg), &batteries[0]);
     // Nulleinspeisung: EOS nimmt nur Werte über 0, also 1 W.
     let export_limit_w = dvhub_control::feed_in_cap::export_limit_w(cfg).map(|w| w.max(1.0));
-    if pv_charge_stretch(cfg, export_limit_w) {
+    if pv_charge_limit_supported(cfg, export_limit_w, batteries.len()) {
         let extra = reserve.get_or_insert_default();
-        extra.insert("pv_charge_stretch".into(), json!(true));
-        if export_for_pv_room(cfg, inp.grid_share_locked) {
-            extra.insert("grid_export_for_pv_room".into(), json!(true));
-        }
-    }
-    if let Some(ct) = grid_charge_equalize_ct_kwh(cfg) {
-        let extra = reserve.get_or_insert_default();
-        extra.insert("grid_charge_equalize_ct_kwh".into(), jnum(ct));
-        // Ende der echten Preise: dahinter führt DVhub nichts aus (`eos_adapter::estimated_price_cutoff_ms`), also auch
-        // nicht glätten. Unbekannt = 0 (dann glättet der Dienst nichts).
-        let end_ms = crate::jsv::date_parse(at(inp.state, &["optimizer", "eosRealPriceEnd"]));
-        extra.insert("grid_charge_equalize_until_s".into(), jnum(end_ms.map_or(0.0, |ms| (ms / 1000) as f64)));
+        // Der Planer rechnet die PV-Ladegrenze selbst (EOS v0.4.2, #1692). Ausgeführt wird sie über den Netz-Sollwert (Schreibtor,
+        // `pvStretch` in der Regel).
+        extra.insert("adapter_supports_pv_charge_limit".into(), json!(true));
     }
     let devices = build_ohm_device_tasks(&OhmDeviceInput {
         batteries: &batteries,
@@ -896,6 +939,7 @@ impl OhmConfigSync {
         // Node `effectiveInverterCurve(cfg, ctx.inverterCurve?.get?.())` (Port `inverter_curve`, gesetzt von `dvhub-history`).
         let curve_raw = self.ctx.ports.inverter_curve.get().get();
         let curve = effective_inverter_curve(&cfg, curve_raw.as_ref());
+        let charge = effective_charge_curve(&plan_cfg, curve, self.ctx.ports.inverter_curve.get().charge_curve().as_ref());
         let (home_appliances, appliance_map) = self.home_appliances(&cfg, now as f64);
         *self.appliance_map.lock().unwrap_or_else(PoisonError::into_inner) = Some(appliance_map);
         let tasks = {
@@ -908,6 +952,7 @@ impl OhmConfigSync {
                 peak_shaving_target_w: peak_shaving_eos_target(&self.ctx, &cfg),
                 grid_share_locked: self.ctx.ports.grid_hooks.get().grid_share_locked(),
                 inverter_curve: curve,
+                charge_curve: charge.as_ref(),
                 vehicles: vehicles.as_deref(),
                 planning_min_soc: Some(&planning_min_soc),
                 home_appliances: &home_appliances,

@@ -120,7 +120,7 @@ if [ -f "$HERE/libexec/dvhub-release" ]; then
   elif command -v systemd-run >/dev/null 2>&1 && systemd-run --collect --quiet --unit="$uebergabe_unit" \
       --setenv=INSTALL_DIR="$INSTALL_DIR" --setenv=SERVICE_NAME="$SERVICE_NAME" --setenv=SERVICE_USER="$SERVICE_USER" \
       --setenv=CONFIG_DIR="$CONFIG_DIR" --setenv=CONFIG_PATH="$CONFIG_PATH" --setenv=DATA_DIR="$DATA_DIR" \
-      /usr/bin/bash "$HERE/post-update.sh" --uebergabe >/dev/null 2>&1; then
+      --setenv=DVHUB_LIBEXEC="$LIBEXEC" /usr/bin/bash "$HERE/post-update.sh" --uebergabe >/dev/null 2>&1; then
     log "dvhub-release: Node-Helfer arbeitet noch — Wechsel auf den bash-Helfer alle 90 s erneut versucht (höchstens 1 h)"
   else log "dvhub-release: Node-Helfer arbeitet noch — Wechsel beim nächsten Start"; fi
 fi

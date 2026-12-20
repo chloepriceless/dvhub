@@ -101,6 +101,9 @@ pub struct EfficiencyJobs {
     pub daily: crate::efficiency_daily::InverterEfficiencyDaily,
     pub storage: crate::efficiency_storage::StorageEfficiencyDaily,
     pub curve: InverterCurveCalibrator,
+    /// Ladekurve (AC → Akku-DC), eigener Tagesjob und eigene Datei `charger-curve.json`.
+    pub charger: crate::efficiency_charger::ChargerEfficiencyDaily,
+    pub charge_curve: crate::efficiency_charger::ChargerCurveCalibrator,
 }
 
 impl EfficiencyJobs {
@@ -109,6 +112,10 @@ impl EfficiencyJobs {
             daily: Default::default(),
             storage: Default::default(),
             curve: InverterCurveCalibrator::new(Some(ctx.paths.state_file(CURVE_FILE))),
+            charger: Default::default(),
+            charge_curve: crate::efficiency_charger::ChargerCurveCalibrator::new(Some(
+                ctx.paths.state_file(crate::efficiency_charger::CHARGER_CURVE_FILE),
+            )),
         }
     }
 
@@ -120,16 +127,25 @@ impl EfficiencyJobs {
         let log = move |e: &str, d: Value| ev.push(e, d, dvhub_core::http::infer_severity(e));
         self.daily.run_once(db, &cfg, now, live_ready, &log).await;
         self.storage.run_once(db, &cfg, ctx.clock.now_ms(), live_ready, &log).await;
-        match self.curve.refresh(db, &cfg, ctx.clock.now_ms(), &log).await {
-            Ok((true, _)) => {
-                // Node `onChange: () => ctx.eosConfigSync?.sync?.()`.
-                let sync = ctx.ports.eos_config_sync.get();
-                if sync.available() {
-                    sync.sync().await;
-                }
+        let mut changed = match self.curve.refresh(db, &cfg, ctx.clock.now_ms(), &log).await {
+            Ok((changed, _)) => changed,
+            Err(e) => {
+                log("inverter_efficiency_daily_error", json!({ "error": e.message }));
+                false
             }
-            Ok(_) => {}
-            Err(e) => log("inverter_efficiency_daily_error", json!({ "error": e.message })),
+        };
+        // Ladekurve: ein Fehler hier lässt die Entladekurve unberührt (und umgekehrt).
+        self.charger.run_once(db, &cfg, ctx.clock.now_ms(), live_ready, &log).await;
+        match self.charge_curve.refresh(db, &cfg, ctx.clock.now_ms(), &log).await {
+            Ok((c, _)) => changed |= c,
+            Err(e) => log("charger_curve_error", json!({ "error": e.message })),
+        }
+        if changed {
+            // Node `onChange: () => ctx.eosConfigSync?.sync?.()` – einmal, auch wenn beide Kurven wechseln.
+            let sync = ctx.ports.eos_config_sync.get();
+            if sync.available() {
+                sync.sync().await;
+            }
         }
     }
 }
