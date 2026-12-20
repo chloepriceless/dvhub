@@ -43,7 +43,10 @@ bau "$T/o4"; erreicht && no "Ordner mit arm64-Paket: trotzdem gebaut (release.js
 mkdir -p "$T/o5"; echo '{}' > "$T/o5/release.json"
 bau "$T/o5"; erreicht && no "Ordner mit release.json: trotzdem gebaut" || ok "Ordner mit release.json → Abbruch vor dem Bau"
 mkdir -p "$T/o6"; : > "$T/o6/dvhub-1.0.12-arm64.tar.gz"
-bau "$T/o6"; erreicht && ok "Paket einer anderen Version stört nicht" || no "andere Version: $(cat "$T/bau.txt")"
+bau "$T/o6"; erreicht && no "Ordner mit Paket einer anderen Version: trotzdem gebaut" || ok "Paket einer anderen Version im Ordner → Abbruch vor dem Bau"
+git -C "$R" tag v1.1.0 "$(git -C "$R" rev-parse HEAD^{tree})"
+bau "$T/o7"; erreicht && no "Tag auf einen Baum: trotzdem gebaut" || { grep -q 'keinen Commit' "$T/bau.txt" && ok "Tag ohne Commit → Abbruch" || no "Tag ohne Commit: $(cat "$T/bau.txt")"; }
+git -C "$R" tag -d v1.1.0 >/dev/null
 
 # --- install.sh: Kanal gegen das Manifest ---------------------------------------------------------------------------
 echo "== install.sh --kanal"
