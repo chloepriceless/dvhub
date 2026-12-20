@@ -257,8 +257,11 @@ curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/in
   `docker compose -f docker/compose.yml --env-file docker/.env up -d`.
 - Einsteiger-Anleitung zu Ports und erstem Aufruf: [`docs/DOCKER-EINSTIEG.md`](docs/DOCKER-EINSTIEG.md)
   (Stand 1.0.x, die Hinweise zu EOS gelten in 1.1 nicht mehr); technische Einzelheiten: [`docker/README.md`](docker/README.md).
-- Rückweg auf 1.0.x: `DVHUB_TAG=1.0.12` in `.env` (oder `--tag 1.0.12` beim Installer); Daten, Konfiguration und
-  Geräte-ID bleiben.
+- Rückweg auf 1.0.x: den Installer mit `--tag 1.0.12` ausführen. Er holt dann auch die `compose.yml` von 1.0.12 (mit
+  EOS-Container) und bleibt bei späteren Läufen darauf, bis `--tag latest` wieder auf 1.1 stellt. Nur den Tag in der
+  `.env` zu ändern reicht nicht: 1.0.x braucht seine eigene `compose.yml`. Von Hand also beides tauschen:
+  `curl -fsSL -o compose.yml https://raw.githubusercontent.com/chloepriceless/dvhub/v1.0.12/docker/compose.yml`,
+  `DVHUB_TAG=1.0.12` in `.env`, dann `docker compose up -d`. Daten, Konfiguration und Geräte-ID bleiben.
 
 ### Release-Paket (für Fortgeschrittene)
 
@@ -280,8 +283,10 @@ auf jedem Weg möglich.
 - **git-Installation auf stable** (`install.sh`): Sie stellt sich wie bisher beim nächsten Dienststart von selbst auf
   das neueste Release-Paket um, jetzt also auf 1.1.0. Danach gilt der Rückweg der Paket-Installation; er führt auf das
   neueste 1.0.x.
-- **Docker:** den Installer erneut ausführen (siehe oben) oder `DVHUB_TAG` leer bzw. auf `1.1.0` setzen und
-  `docker compose pull && docker compose up -d --remove-orphans`. Zurück mit `DVHUB_TAG=1.0.12`.
+- **Docker:** den Installer erneut ausführen (siehe oben); er holt die `compose.yml` von 1.1 (ohne EOS-Container) mit.
+  Von Hand gehören wieder beide Teile zusammen: `compose.yml` aus `v1.1.0/docker/compose.yml` holen, `DVHUB_TAG` leer
+  bzw. auf `1.1.0` setzen, `docker compose pull && docker compose up -d --remove-orphans`. Zurück mit
+  `--tag 1.0.12` (siehe Docker oben).
 - Einstellungen, die nur 1.1 kennt (Zeitbänder, mehrere Autos), ignoriert 1.0.x nach dem Rückweg beziehungsweise
   verliert sie beim Speichern.
 - Der Einzeiler `install.sh` im Hauptordner ist der Installer von 1.0.x. Er richtet eine git-Installation ein, die sich
