@@ -1135,9 +1135,13 @@ export function wrapWebSocket(ws, { pingMs = 25_000, maxBuffered = MAX_BUFFERED_
       data.copy(copy);
       guardedWrite(copy.length + 2, (cb) => ws.pong(copy, undefined, cb));
     });
-  } else if (ws._receiver && ws._autoPong !== true) {
+  } else {
     // autoPong aus: ws 8.22 setzt _autoPong = false, ab 8.23 bleibt es leer.
-    ws.on('ping', (data) => { try { ws.pong(data); } catch { /* egal */ } });
+    // Erst beim Ping prüfen — ein Client ist vor 'open' noch ohne Empfänger.
+    ws.on('ping', (data) => {
+      if (ws._autoPong === true) return;
+      try { ws.pong(data); } catch { /* egal */ }
+    });
   }
   return {
     send: (text) => {

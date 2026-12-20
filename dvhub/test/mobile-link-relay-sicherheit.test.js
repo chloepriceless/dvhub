@@ -878,6 +878,28 @@ describe('Relay-Speicher: Steuerrahmen und Fragmente (Gegenprüfung faf3cb0)', (
     }
   });
 
+  test('Client mit autoPong aus, vor dem Öffnen umhüllt, beantwortet Pings (ws 8.23, Codex 19b8ff8e P3)', async () => {
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    try {
+      await new Promise((r) => wss.once('listening', r));
+      const peer = new Promise((r) => wss.once('connection', r));
+      const c = new WebSocket(`ws://127.0.0.1:${wss.address().port}`, { autoPong: false });
+      relayCore.wrapWebSocket(c, { pingMs: 0 }); // vor 'open': _receiver noch leer
+      await new Promise((r) => c.once('open', r));
+      const s = await peer;
+      const pong = new Promise((r) => s.once('pong', r));
+      s.ping(Buffer.from('hallo'));
+      const data = await Promise.race([pong, sleep(2000).then(() => null)]);
+      c.terminate();
+      assert.ok(data, 'kein Pong');
+      assert.equal(data.toString(), 'hallo');
+    } finally {
+      for (const w of wss.clients) w.terminate();
+      await new Promise((r) => wss.close(r));
+    }
+  });
+
   test('Box-Seite: Ping-Flut ohne Lesen lässt die automatischen Pongs nicht unbegrenzt wachsen (ws 8.23)', async () => {
     // Die Box verbindet sich mit Standard-Optionen (autoPong an, s. agent.js).
     // Ein böswilliges Relay schickt Pings und liest die Pongs nicht.
@@ -891,13 +913,15 @@ describe('Relay-Speicher: Steuerrahmen und Fragmente (Gegenprüfung faf3cb0)', (
       await new Promise((r) => c.once('open', r));
       const s = await peer;
       s._socket.pause(); // liest die Pongs nicht
+      let maxQueued = 0;
+      // Spitze gleich beim Ping messen (nach dem automatischen Pong), nicht
+      // erst nach der Trennung (Codex 19b8ff8e P3).
+      c.on('ping', () => { maxQueued = Math.max(maxQueued, c._socket?.writableLength || 0); });
       const ping = Buffer.from([0x89, 125, ...Buffer.alloc(125, 1)]);
       const batch = Buffer.concat(Array.from({ length: 2000 }, () => ping));
-      let maxQueued = 0;
       for (let k = 0; k < 400 && c.readyState === WebSocket.OPEN; k++) {
         s._socket.write(batch);
         await sleep(5);
-        maxQueued = Math.max(maxQueued, c._socket?.writableLength || 0);
       }
       assert.notEqual(c.readyState, WebSocket.OPEN, 'Box hält die Verbindung trotz ungelesener Pongs');
       // 60 offene Pongs zu je 131 Byte (maxPendingAutoPongs) + ein Lesestück Luft.
