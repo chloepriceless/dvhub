@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DVhub Paketquelle</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark}pre{overflow-x:auto;padding:1rem;border:1px solid #8886;border-radius:8px}</style></head>
+<body><h1>DVhub Paketquelle</h1>
+<p>DVhub als Paket für Debian 12 und neuer, Ubuntu und Raspberry Pi OS (arm64 und amd64). Es gibt zwei Kanäle:</p>
+<ul><li><b>stable</b>: fertige Versionen (DVhub 1.1)</li><li><b>dev</b>: aktueller Entwicklungsstand, zum Testen</li></ul>
+<p>So richtest du den stable-Kanal ein:</p>
+<pre>sudo curl -fsSLo /usr/share/keyrings/dvhub-archive-keyring.gpg https://apt.dvhub.de/dvhub-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/dvhub-archive-keyring.gpg] https://apt.dvhub.de stable main" | sudo tee /etc/apt/sources.list.d/dvhub.list
+sudo apt update
+sudo apt install dvhub</pre>
+<p>Für den dev-Kanal steht in der zweiten Zeile <code>dev</code> statt <code>stable</code>.</p>
+<p>Danach läuft die Weboberfläche auf Port 8080 des Geräts. Läuft auf dem Gerät schon DVhub aus dem Installer oder
+mit Docker, bricht die Installation mit einem Hinweis ab; diese Anlagen aktualisieren über ihren bisherigen Weg.</p>
+<p>Mehr zu DVhub: <a href="https://dvhub.de">dvhub.de</a> · <a href="https://github.com/chloepriceless/dvhub">GitHub</a></p></body></html>
