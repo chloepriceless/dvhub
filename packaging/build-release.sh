@@ -2,22 +2,30 @@
 # build-release.sh — natives Release-Paket von DVhub 1.1 im Format der 1.0.x-Pakete (docs/release-pakete.md des
 # Node-Stands): dvhub-<version>-<arch>.tar.gz mit .dvhub-release.json, sodass `dvhub-release install` einer 1.0.x-Box
 # es annimmt und `dvhub-release rollback` wieder auf 1.0.x umschaltet. Nur lokal; nichts wird veröffentlicht.
-#   packaging/build-release.sh [--arch arm64,amd64,armhf] [--out DIR] [--key PFAD|--no-sign] [--allowed-signers DATEI]
-# Kanal dev. Bei RCs bleibt die Cargo-Version erhalten, sonst mit Zeitstempel und Commit.
+#   packaging/build-release.sh [--channel dev|stable] [--arch arm64,amd64,armhf] [--out DIR] [--key PFAD|--no-sign]
+#                              [--allowed-signers DATEI]
+# Kanal dev (Vorgabe): Bei RCs bleibt die Cargo-Version erhalten, sonst mit Zeitstempel und Commit; Signatur im
+# Namensraum dvhub-release-dev. Kanal stable: Cargo-Version muss X.Y.Z sein (packaging/version.sh), Manifest mit Kanal
+# stable und Tag vX.Y.Z, Signatur im Namensraum dvhub-release (Release-Schlüssel; mit 1Password: --key auf eine Kopie der
+# .pub mit 0600 und SSH_AUTH_SOCK auf den 1Password-Agenten).
+# Neben den Paketen entsteht release.json für scripts/release/publish-release.sh (Kanal-Index, GitHub-Release).
 # Reproduzierbar: gleiche Programme (docker/energylink/build.sh BINS_ONLY=1, je Commit bitgleich), Node-Dateien per
 # git archive am Pin, tar sortiert mit mtime = Commit-Zeit, Besitzer 0/0, gzip mtime 0.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); cd "$ROOT"
-ARCHS=arm64 OUT="" KEY="" SIGN=1 SIGNERS=""
+ARCHS=arm64 OUT="" KEY="" SIGN=1 SIGNERS="" CHANNEL=dev
 while [ $# -gt 0 ]; do case "$1" in
   --arch) ARCHS=$2; shift 2;; --out) OUT=$2; shift 2;; --key) KEY=$2; shift 2;; --no-sign) SIGN=0; shift;;
-  --allowed-signers) SIGNERS=$2; shift 2;; *) echo "Aufruf: $0 [--arch a,b] [--out DIR] [--key PFAD|--no-sign] [--allowed-signers DATEI]" >&2; exit 2;; esac; done
+  --allowed-signers) SIGNERS=$2; shift 2;; --channel) CHANNEL=$2; shift 2;;
+  *) echo "Aufruf: $0 [--channel dev|stable] [--arch a,b] [--out DIR] [--key PFAD|--no-sign] [--allowed-signers DATEI]" >&2; exit 2;; esac; done
+case "$CHANNEL" in dev) NS=dvhub-release-dev ;; stable) NS=dvhub-release ;; *) echo "build-release: --channel dev|stable" >&2; exit 2 ;; esac
 [ "$SIGN" = 0 ] || [ -f "$KEY" ] || { echo "build-release: Schlüssel fehlt (--key PFAD oder --no-sign)" >&2; exit 2; }
 git diff --quiet HEAD -- || { echo "build-release: ungesicherte Änderungen — erst committen" >&2; exit 1; }
 SHA=$(git rev-parse HEAD); CT=$(git show -s --format=%ct HEAD)
 BASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 source packaging/version.sh
-release_versions "$BASE" dev "$CT" "$SHA"
+release_versions "$BASE" "$CHANNEL" "$CT" "$SHA"
+TAG=""; [ "$CHANNEL" != stable ] || TAG="v$VERSION"
 NODE_REPO=${NODE_REPO:-$HOME/Projects/DVhub}; NODE_REF=$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)
 OUT=${OUT:-bench-out/p19/pakete/$VERSION}; mkdir -p "$OUT"
 plat() { case "$1" in arm64) echo linux/arm64;; amd64) echo linux/amd64;; armhf) echo linux/arm/v7;; *) return 1;; esac; }
@@ -25,7 +33,8 @@ dock() { case "$1" in arm64) echo arm64;; amd64) echo amd64;; armhf) echo arm;; 
 PL=""; for a in ${ARCHS//,/ }; do p=$(plat "$a") || { echo "Architektur $a unbekannt" >&2; exit 2; }; PL="${PL:+$PL,}$p"; done
 BINS_ONLY=1 PLATFORMS=$PL docker/energylink/build.sh >"$OUT/programme.log" 2>&1 || { tail -20 "$OUT/programme.log"; exit 1; }
 BINS=bench-out/p19/ctx-$SHA/bins
-echo "build-release: $VERSION ($SHA), Node-Dateien $NODE_REF, $ARCHS -> $OUT"
+echo "build-release: $VERSION ($SHA, Kanal $CHANNEL), Node-Dateien $NODE_REF, $ARCHS -> $OUT"
+ARTEFAKTE="$OUT/.artefakte.jsonl"; : > "$ARTEFAKTE"
 for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
@@ -47,9 +56,9 @@ for a in ${ARCHS//,/ }; do
   install -m 0755 packaging/install.sh "$R/install.sh"   # frische Installation/Wiederholung auf der Box
   printf '{\n  "name": "dvhub",\n  "version": "%s",\n  "private": true\n}\n' "$BASE" > "$R/dvhub/package.json"
   F="$OUT/dvhub-$VERSION-$a.tar.gz"
-  python3 -I - "$R" "$F" "$VERSION" "$SHA" "$CT" "$a" "$NODE_REF" "$(cat "$BINS/dvhub-eebus.version" 2>/dev/null)" <<'PY'
+  python3 -I - "$R" "$F" "$VERSION" "$SHA" "$CT" "$a" "$NODE_REF" "$(cat "$BINS/dvhub-eebus.version" 2>/dev/null)" "$CHANNEL" "$TAG" <<'PY' | tee -a "$ARTEFAKTE"
 import gzip, hashlib, io, json, os, sys, tarfile
-root, out, version, sha, ct, arch, node_ref, eebus = sys.argv[1:9]; ct = int(ct)
+root, out, version, sha, ct, arch, node_ref, eebus, channel, tag = sys.argv[1:11]; ct = int(ct)
 files = []
 for d, ds, fs in os.walk(root):
     ds.sort()
@@ -59,7 +68,7 @@ for d, ds, fs in os.walk(root):
         b = open(p, "rb").read(); x = os.stat(p).st_mode & 0o111
         files.append({"path": rel, "sha256": hashlib.sha256(b).hexdigest(), "size": len(b), "mode": "0755" if x else "0644"})
 files.sort(key=lambda f: f["path"])
-man = {"format": 1, "name": "dvhub", "version": version, "channel": "dev", "tag": None, "git_sha": sha, "commit_time": ct,
+man = {"format": 1, "name": "dvhub", "version": version, "channel": channel, "tag": tag or None, "git_sha": sha, "commit_time": ct,
        "arch": arch, "node_engine": "", "runtime": "rust", "node_ref": node_ref, "eebus": eebus or None, "files": files}
 mb = (json.dumps(man, indent=2, ensure_ascii=False) + "\n").encode()
 open(os.path.join(root, ".dvhub-release.json"), "wb").write(mb)
@@ -82,9 +91,24 @@ with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as t:
     for e in sorted(allp | {".dvhub-release.json"} | {f["path"] for f in files}): add(e)
 with open(out, "wb") as fh:
     with gzip.GzipFile(filename="", mode="wb", fileobj=fh, compresslevel=9, mtime=0) as g: g.write(raw.getvalue())
-print(json.dumps({"file": os.path.basename(out), "sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(), "size": os.path.getsize(out), "files": len(files)}))
+print(json.dumps({"arch": arch, "file": os.path.basename(out), "sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(), "size": os.path.getsize(out), "files": len(files)}))
 PY
-  [ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n dvhub-release-dev "$F" >/dev/null
+  [ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n "$NS" "$F" >/dev/null
   rm -rf "$T"
 done
+# release.json wie scripts/release/build-release.sh (Node): Grundlage für publish-release.sh (Index-Eintrag, Assets).
+# node_engine bleibt leer (kein Node); der 1.0.x-Helfer nimmt ein leeres node_engine an (satisfiesEngine).
+python3 -I - "$ARTEFAKTE" "$VERSION" "$CHANNEL" "$TAG" "$SHA" "$CT" > "$OUT/release.json" <<'PY'
+import datetime, json, sys
+art, version, channel, tag, sha, ct = sys.argv[1:7]
+a = {}
+for line in open(art, encoding="utf-8"):
+    r = json.loads(line)
+    a[r["arch"]] = {"file": r["file"], "sha256": r["sha256"], "size": r["size"], "sig": r["file"] + ".sig",
+                    "manifest": r["file"][:-len(".tar.gz")] + ".manifest.json"}
+d = datetime.datetime.fromtimestamp(int(ct), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+json.dump({"version": version, "channel": channel, "tag": tag or None, "git_sha": sha, "date": d, "node_engine": None,
+           "artifacts": a}, sys.stdout, indent=2); print()
+PY
+rm -f "$ARTEFAKTE"
 echo "$VERSION" > "$OUT/VERSION"; ls -la "$OUT"
