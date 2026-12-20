@@ -18,7 +18,8 @@
 # Ablauf: volle schnelle CI (rust-ci.yml) → Tag = Cargo-Version, Docker-Hub-Token da → je Architektur bauen, mit
 # docker/compose.yml (TimescaleDB) starten und prüfen (Gesundheit, Version, Telemetrie/Migrationen, Container-Sperre
 # für Update, Nicht-root) → je Architektur nach GHCR (:X.Y.Z-amd64/-arm64) → daraus EIN Multi-Arch-Index unter
-# :X.Y.Z, :X.Y und :latest auf Docker Hub und GHCR → Gegenprobe (beide Plattformen am Ziel).
+# :X.Y.Z auf Docker Hub und GHCR, :X.Y und :latest nur vorwärts (nie auf eine ältere Version zurück; dieser Job läuft
+# über alle Tags nacheinander) → Gegenprobe (beide Plattformen am Ziel).
 # Scheitert ein Schritt vor dem letzten Job, liegt auf Docker Hub nichts Neues (kein halbes Release).
 #
 # Die Fassung für 1.0.x lebt im Zweig 1.0 weiter: Tag-Läufe nehmen die Datei aus dem getaggten Commit.
@@ -173,8 +174,9 @@ jobs:
             sleep 5
           done
           cat /tmp/health.json; echo
-          jq -e --arg v "v${VERSION}" '.ok == true and .ready == true and .telemetry.ok == true and ((.version // "") | startswith($v))' /tmp/health.json >/dev/null \
-            || { echo "::error::/health: nicht bereit oder falsche Version (erwartet v${VERSION})"; exit 1; }
+          # telemetry.ok ist auch bei unfertigen Migrationen true (dvhub-store service.rs) → migrationsOk eigens verlangen.
+          jq -e --arg v "v${VERSION}" '.ok == true and .ready == true and .telemetry.ok == true and .telemetry.migrationsOk == true and ((.version // "") | startswith($v))' /tmp/health.json >/dev/null \
+            || { echo "::error::/health: nicht bereit, Migrationen unfertig oder falsche Version (erwartet v${VERSION})"; exit 1; }
           curl -fsS -o /dev/null "$B/"
           # Update/Neustart aus der Oberfläche antworten im Container mit 409 und Hinweis auf den Installer
           # (CONTAINER_REFUSED_ENDPOINTS; von 127.0.0.1 ohne Token, wie im 1.0.x-Rauchtest).
@@ -210,6 +212,10 @@ jobs:
     needs: [pruefen, bauen]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Über alle Tags hinweg nacheinander: zwei Läufe dürfen die Aliase nicht gleichzeitig lesen und setzen.
+    concurrency:
+      group: container-aliase
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -232,23 +238,46 @@ jobs:
           username: bikinibottomcapital
           password: ${{ secrets.DOCKERHUB_TOKEN || secrets.BIKINIBOTTOMCAPITAL }}
 
-      - name: Index anlegen und taggen
+      # :X.Y.Z immer; die wandernden Aliase :X.Y und :latest nur vorwärts: ein später fertiger oder wiederholter Lauf
+      # eines älteren Tags setzt sie nicht zurück (Version aus dem Label org.opencontainers.image.version).
+      - name: Index anlegen, Aliase nur vorwärts
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            -t "$HUB:$VERSION" -t "$HUB:$MINOR" -t "$HUB:latest" \
-            -t "$GHCR:$VERSION" -t "$GHCR:$MINOR" -t "$GHCR:latest" \
-            "$GHCR:$VERSION-amd64" "$GHCR:$VERSION-arm64"
+          docker buildx imagetools create -t "$HUB:$VERSION" -t "$GHCR:$VERSION" "$GHCR:$VERSION-amd64" "$GHCR:$VERSION-arm64"
+          alias_version() { # <ref> → Version hinter dem Alias, leer = Alias gibt es noch nicht
+            local out
+            if out="$(docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>&1)"; then
+              jq -r 'if has("config") then [.] else [.[]] end | map(.config.Labels["org.opencontainers.image.version"] // "") | max' <<<"$out"
+            elif grep -qiE 'not found|manifest unknown' <<<"$out"; then echo ""
+            else echo "::error::$1 nicht lesbar: $out" >&2; return 1; fi
+          }
+          for reg in "$HUB" "$GHCR"; do
+            for a in "$MINOR" latest; do
+              cur="$(alias_version "$reg:$a")"
+              if [ -n "$cur" ] && ! [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$reg:$a trägt Version '$cur'"; exit 1; fi
+              if [ -z "$cur" ] || [ "$(printf '%s\n%s\n' "$cur" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
+                echo "$reg:$a: ${cur:-neu} → $VERSION"
+                docker buildx imagetools create -t "$reg:$a" "$reg:$VERSION"
+              else
+                echo "::notice::$reg:$a bleibt auf $cur (neuer als $VERSION)"
+              fi
+            done
+          done
 
-      - name: Gegenprobe (beide Plattformen, gleicher Index)
+      - name: Gegenprobe (beide Plattformen, Aliase nicht hinter dieser Version)
         run: |
           set -euo pipefail
-          for ref in "$HUB:$VERSION" "$HUB:latest" "$GHCR:$VERSION"; do
+          for ref in "$HUB:$VERSION" "$GHCR:$VERSION" "$HUB:latest" "$HUB:$MINOR"; do
             plats="$(docker buildx imagetools inspect "$ref" --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')"
             echo "$ref: $plats"
             case " $plats " in *" linux/amd64 "*) ;; *) echo "::error::$ref ohne linux/amd64"; exit 1;; esac
             case " $plats " in *" linux/arm64 "*) ;; *) echo "::error::$ref ohne linux/arm64"; exit 1;; esac
           done
           a="$(docker buildx imagetools inspect "$HUB:$VERSION" --format '{{.Manifest.Digest}}')"
-          b="$(docker buildx imagetools inspect "$HUB:latest" --format '{{.Manifest.Digest}}')"
-          test "$a" = "$b" || { echo "::error::latest ($b) ist nicht $VERSION ($a)"; exit 1; }
+          for al in latest "$MINOR"; do
+            v="$(docker buildx imagetools inspect "$HUB:$al" --format '{{json .Image}}' | jq -r 'if has("config") then [.] else [.[]] end | map(.config.Labels["org.opencontainers.image.version"] // "") | max')"
+            b="$(docker buildx imagetools inspect "$HUB:$al" --format '{{.Manifest.Digest}}')"
+            echo "$HUB:$al → $v ($b)"
+            if [ "$v" = "$VERSION" ]; then test "$a" = "$b" || { echo "::error::$al nennt $VERSION, ist aber nicht derselbe Index ($b ≠ $a)"; exit 1; }
+            else test "$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | tail -n 1)" = "$v" || { echo "::error::$al ($v) liegt hinter $VERSION"; exit 1; }; fi
+          done
