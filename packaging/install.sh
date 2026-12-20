@@ -3,11 +3,11 @@
 # Node und ohne 1.0.x-Vorstand. Gleiches Layout wie die 1.0.x-Pakete (dvhub-release): /opt/dvhub/releases/<version>,
 # /opt/dvhub/current → releases/<version>, Unit dvhub.service, /etc/dvhub/config.json, /var/lib/dvhub. Läuft als root.
 #
-#   install.sh <paket.tar.gz> [--allowed-signers DATEI | --unsigniert] [--kanal dev] [--db auto|ja|nein]
+#   install.sh <paket.tar.gz> [--allowed-signers DATEI | --unsigniert] [--kanal dev|stable] [--db auto|ja|nein]
 #              [--http-port 8080] [--kein-start]
 #
-# Signatur: <paket>.sig (ssh-keygen, Namensraum dvhub-release-<kanal>) gegen --allowed-signers; ohne Prüfung nur mit
-# ausdrücklichem --unsigniert. Datenbank (--db auto): läuft ein lokales PostgreSQL, legt das Skript Rolle und
+# Signatur: <paket>.sig (ssh-keygen; Namensraum stable dvhub-release, dev dvhub-release-dev) gegen --allowed-signers;
+# ohne Prüfung nur mit ausdrücklichem --unsigniert. Datenbank (--db auto): läuft ein lokales PostgreSQL, legt das Skript Rolle und
 # Datenbank „dvhub“ an (Passwort zufällig, nur in der Config), nimmt TimescaleDB, wenn das Paket der Box sie anbietet,
 # und stellt PostgreSQL schreibarm ein (conf.d/dvhub-writes.conf, wie pg-write-tuning.sh des Node-Stands); sonst
 # läuft DVhub ohne Aufzeichnung. Wiederholbar: gleiches Paket → nichts ändert sich; anderes Paket → Wechsel wie über
@@ -53,8 +53,10 @@ if [ "$UNSIGNIERT" = 1 ]; then log "WARNUNG: Signatur nicht geprüft (--unsignie
 else
   [ -f "$SIGNERS" ] || die "--allowed-signers DATEI fehlt (oder ausdrücklich --unsigniert)"
   [ -f "$PAKET.sig" ] || die "Signatur <paket>.sig fehlt"
-  ssh-keygen -Y verify -f "$SIGNERS" -I dvhub-release -n "dvhub-release-$KANAL" -s "$PAKET.sig" < "$PAKET" >/dev/null 2>&1 \
-    || die "Signatur ungültig (Namensraum dvhub-release-$KANAL)"
+  # Namensräume wie dvhub-release und publish-release.sh: stable dvhub-release (Release-Schlüssel), dev dvhub-release-dev.
+  case "$KANAL" in stable) NS=dvhub-release ;; dev) NS=dvhub-release-dev ;; *) die "--kanal dev|stable" ;; esac
+  ssh-keygen -Y verify -f "$SIGNERS" -I dvhub-release -n "$NS" -s "$PAKET.sig" < "$PAKET" >/dev/null 2>&1 \
+    || die "Signatur ungültig (Namensraum $NS)"
   log "Signatur gültig"
 fi
 MAN=$(tar -xzOf "$PAKET" ./.dvhub-release.json 2>/dev/null || tar -xzOf "$PAKET" .dvhub-release.json 2>/dev/null) || die "kein .dvhub-release.json im Paket"
