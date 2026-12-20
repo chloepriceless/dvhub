@@ -68,7 +68,7 @@ SUFFIX=""; [ "$BETRIEB" = voll ] || SUFFIX="-$BETRIEB"
 SHA9=${VCS_REF:0:9}; case "$VCS_REF" in *-dirty) SHA9="$SHA9-dirty";; esac
 TAG=${TAG:-$NAME:$SHA9$SUFFIX$ARCHSUFFIX}
 CTX=bench-out/p19/ctx-$VCS_REF
-echo "build.sh: dvhub-rs $VCS_REF, Node $NODE_REF, $PLATFORMS, $BETRIEB -> $TAG (Docker $DOCKER_HOST)"
+echo "build.sh: dvhub-rs $VCS_REF, Node $NODE_REF, $PLATFORMS, $BETRIEB -> $TAG (Docker ${DOCKER_HOST:-Standard-Socket})"
 
 # 1) Node-Dateien am Pin (nur lesen, git archive; nie im Node-Repo auschecken).
 rm -rf "$CTX"; mkdir -p "$CTX/node" "$CTX/bins"
