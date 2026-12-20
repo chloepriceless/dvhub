@@ -162,13 +162,13 @@ jobs:
           } > docker/.env
           docker compose -f docker/compose.yml --env-file docker/.env up -d --pull missing
           cid="$(docker compose -f docker/compose.yml --env-file docker/.env ps -q dvhub)"
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             s="$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)"
             echo "dvhub: $s"; [ "$s" = healthy ] && break; sleep 5
           done
           test "$s" = healthy
           B=http://127.0.0.1:8080
-          for i in $(seq 1 36); do
+          for _ in $(seq 1 36); do
             curl -fsS "$B/health" -o /tmp/health.json && jq -e '.telemetry.ok == true and .telemetry.migrationsOk != false' /tmp/health.json >/dev/null && break
             sleep 5
           done
