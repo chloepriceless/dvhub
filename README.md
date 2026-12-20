@@ -48,7 +48,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 | | |
 |---|---|
-| **Status** | Version 1.1 (Rust) — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
+| **Status** | Version 1.1.0 (Rust) — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
 | **Plattform** | Linux mit systemd: Debian-Paket für arm64 und amd64, Release-Paket auch für armhf (armv7) · Docker (Compose) |
 | **Laufzeit** | ein Rust-Programm (statisch gebaut, kein Node, kein Python); Datenbank PostgreSQL/TimescaleDB |
@@ -211,14 +211,22 @@ Alle Seiten passen sich an schmale Bildschirme an.
 ## Installation
 
 > [!NOTE]
-> Was für 1.1 schon im Repository steht, ist unten beschrieben. Wo ein Weg noch nicht öffentlich nutzbar ist,
-> steht **folgt**. Die Einzeiler `install.sh` im Hauptordner und `docker/install.sh` stammen aus dem Stand
-> 1.0.x; ob sie 1.1 installieren, **folgt** — verlass dich bis dahin nicht darauf.
+> Stand DVhub 1.1.0. Für neue Geräte mit Debian, Ubuntu oder Raspberry Pi OS (arm64, amd64) ist das Debian-Paket der
+> einfachste Weg, sonst Docker. Bestandsanlagen mit 1.0.x aktualisieren auf ihrem bisherigen Weg (unten).
 
 ### Debian-Paket und apt-Quelle
 
 Das Paket `dvhub` bringt DVhub, PostgreSQL/TimescaleDB, den Planer und EEBUS mit; Docker ist nicht nötig
 ([`packaging/deb/`](packaging/deb/)).
+
+```bash
+sudo curl -fsSLo /usr/share/keyrings/dvhub-archive-keyring.gpg https://apt.dvhub.de/dvhub-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/dvhub-archive-keyring.gpg] https://apt.dvhub.de stable main" | sudo tee /etc/apt/sources.list.d/dvhub.list
+sudo apt update
+sudo apt install dvhub
+```
+
+Danach läuft die Weboberfläche auf Port 8080 des Geräts.
 
 - **Architekturen:** arm64 und amd64. Für armv7 (armhf) gibt es das Release-Paket (siehe unten), kein .deb.
 - **Voraussetzungen:** Debian, Ubuntu oder Raspberry Pi OS mit systemd (≥ 247).
@@ -227,47 +235,57 @@ Das Paket `dvhub` bringt DVhub, PostgreSQL/TimescaleDB, den Planer und EEBUS mit
   `apt install dvhub=<version>` zurückgehen kann.
 - **Ablage:** Dienst in `/usr/lib/dvhub`, alle Daten unter `/var/lib/dvhub`. Die Datenbank lässt sich mit
   `dvhub-datenplatte` auf einen USB-Datenträger verlegen.
-
-So ist die Quelle aufgebaut (`packaging/deb/paketquelle.sh`):
-
-```text
-deb [signed-by=/usr/share/keyrings/dvhub-archive-keyring.gpg] https://apt.dvhub.de stable main
-```
-
-**Folgt:** Veröffentlichung der Quelle samt Schlüssel und die Installationsanleitung mit den fertigen Befehlen.
-Ob die Quelle schon erreichbar ist, ist hier nicht belegt.
+- **Nicht für Bestandsanlagen:** Läuft auf dem Gerät schon DVhub aus `install.sh` oder Docker, bricht die Installation
+  mit Hinweis ab. Diese Anlagen aktualisieren auf ihrem Weg (unten).
 
 ### Docker
 
 [`docker/compose.yml`](docker/compose.yml) startet **zwei** Container: DVhub und TimescaleDB (PostgreSQL 17).
-Einen EOS-Container gibt es nicht mehr, der Planer läuft in DVhub. Das Image von DVhub enthält kein Node.
+Einen EOS-Container gibt es nicht mehr, der Planer läuft in DVhub. Das Image `bikinibottomcapital/dvhub`
+(`:1.1.0`, `:1.1`, `:latest`; amd64 und arm64) enthält kein Node.
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash
+```
+
+- Der Installer legt `./dvhub` mit `compose.yml` und `.env` (zufällige Passwörter) an und startet beide Container.
+  Erneut ausgeführt aktualisiert er (Images, `compose.yml`, Datenbank-Version) und behält `.env` und Daten.
 - DVhub läuft im Host-Netz (Modbus zur Anlage, DV-Modbus-Server auf Port 502, mDNS-Suche). Webseite: `http://<host>:8080`.
   Die Datenbank ist nur auf `127.0.0.1:5433` erreichbar.
 - Speichergrenzen laut Vorgabe: DVhub 192 MB, Datenbank 224 MB (in `docker/.env` änderbar).
-- Von Hand: `docker/.env.example` als `.env` kopieren, beide Passwörter und `DVHUB_TAG` setzen, dann
+- Von Hand: `docker/.env.example` als `.env` kopieren, beide Passwörter setzen (`DVHUB_TAG` leer = `latest`), dann
   `docker compose -f docker/compose.yml --env-file docker/.env up -d`.
 - Einsteiger-Anleitung zu Ports und erstem Aufruf: [`docs/DOCKER-EINSTIEG.md`](docs/DOCKER-EINSTIEG.md)
   (Stand 1.0.x, die Hinweise zu EOS gelten in 1.1 nicht mehr); technische Einzelheiten: [`docker/README.md`](docker/README.md).
-- Rückweg auf 1.0.x: `DVHUB_IMAGE` und `DVHUB_TAG` auf ein 1.0.x-Image setzen; Daten, Konfiguration und Geräte-ID bleiben.
-
-**Folgt:** veröffentlichte DVhub-1.1-Images und ein Einzeiler für 1.1. Bis dahin steht in `docker/.env.example`
-„noch nicht veröffentlicht“ — das Image lässt sich mit `docker/energylink/build.sh` selbst bauen.
+- Rückweg auf 1.0.x: `DVHUB_TAG=1.0.12` in `.env` (oder `--tag 1.0.12` beim Installer); Daten, Konfiguration und
+  Geräte-ID bleiben.
 
 ### Release-Paket (für Fortgeschrittene)
 
-`packaging/install.sh <paket.tar.gz>` installiert ein signiertes Release-Paket (arm64, amd64, armhf) frisch und ohne
-Node: Dienst `dvhub.service` unter `/opt/dvhub`, Konfiguration in `/etc/dvhub/config.json`, Daten in `/var/lib/dvhub`.
-Läuft ein lokales PostgreSQL, legt das Skript Rolle und Datenbank an und stellt es schreibarm ein. Die Signatur wird
-gegen eine Datei `--allowed-signers` geprüft. **Folgt:** öffentliche Release-Pakete und der Schlüssel dazu.
+Signierte Pakete `dvhub-1.1.0-<arch>.tar.gz` (arm64, amd64, armhf) liegen am
+[GitHub-Release v1.1.0](https://github.com/chloepriceless/dvhub/releases/tag/v1.1.0).
+`packaging/install.sh <paket.tar.gz> --kanal stable --allowed-signers release-keys/allowed_signers` installiert eines
+frisch und ohne Node: Dienst `dvhub.service` unter `/opt/dvhub`, Konfiguration in `/etc/dvhub/config.json`, Daten in
+`/var/lib/dvhub`. Läuft ein lokales PostgreSQL, legt das Skript Rolle und Datenbank an und stellt es schreibarm ein.
+Die Signatur wird gegen die Datei `--allowed-signers` geprüft (der Release-Schlüssel steht in
+[`release-keys/allowed_signers`](release-keys/allowed_signers)).
 
 ### Bestandsanlagen (1.0.x)
 
-Das Update von 1.0.x auf 1.1 wird für alle Einbauwege (git-Installation, Paket, Docker, Kombi-Container) gerade
-geprüft. **Bis das abgeschlossen ist, wechselt keine Anlage von selbst auf 1.1.** Bleib bis dahin auf 1.0.x; der
-Node-Stand liegt weiter im Zweig `1.0`. Ein Rückweg von 1.1 auf 1.0.x ist vorgesehen
-(Docker: Image tauschen; Paket: `dvhub-release rollback`), Daten und Einstellungen bleiben dabei erhalten (Docker: gleiche Volumes).
-Einstellungen, die nur 1.1 kennt (Zeitbänder, mehrere Autos), ignoriert 1.0.x beziehungsweise verliert sie beim Speichern.
+Daten, Einstellungen, Zugangsschlüssel und Geräte-ID bleiben beim Wechsel auf 1.1 erhalten; der Rückweg auf 1.0.x ist
+auf jedem Weg möglich.
+
+- **Paket-Installation** (Standard ab 1.0.9): Einstellungen → Update zeigt 1.1.0 im Kanal stable an. Zurück mit
+  „Vorige Version wiederherstellen“ oder `sudo /usr/local/libexec/dvhub-release rollback`.
+- **git-Installation auf stable** (`install.sh`): Sie stellt sich wie bisher beim nächsten Dienststart von selbst auf
+  das neueste Release-Paket um, jetzt also auf 1.1.0. Danach gilt der Rückweg der Paket-Installation; er führt auf das
+  neueste 1.0.x.
+- **Docker:** den Installer erneut ausführen (siehe oben) oder `DVHUB_TAG` leer bzw. auf `1.1.0` setzen und
+  `docker compose pull && docker compose up -d --remove-orphans`. Zurück mit `DVHUB_TAG=1.0.12`.
+- Einstellungen, die nur 1.1 kennt (Zeitbänder, mehrere Autos), ignoriert 1.0.x nach dem Rückweg beziehungsweise
+  verliert sie beim Speichern.
+- Der Einzeiler `install.sh` im Hauptordner ist der Installer von 1.0.x. Er richtet eine git-Installation ein, die sich
+  danach wie oben auf 1.1.0 umstellt; für neue Geräte ist das Debian-Paket der direktere Weg.
 
 ### Hardware
 
