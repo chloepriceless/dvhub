@@ -18,8 +18,8 @@
 # Ablauf: volle schnelle CI (rust-ci.yml) → Tag = Cargo-Version, Docker-Hub-Token da → je Architektur bauen, mit
 # docker/compose.yml (TimescaleDB) starten und prüfen (Gesundheit, Version, Telemetrie/Migrationen, Container-Sperre
 # für Update, Nicht-root) → je Architektur nach GHCR (:X.Y.Z-amd64/-arm64) → daraus EIN Multi-Arch-Index unter
-# :X.Y.Z auf Docker Hub und GHCR, :X.Y und :latest nur vorwärts (nie auf eine ältere Version zurück; dieser Job läuft
-# über alle Tags nacheinander) → Gegenprobe (beide Plattformen am Ziel).
+# :X.Y.Z auf Docker Hub und GHCR, danach :X.Y und :latest auf beiden — nur wenn dieser Tag der höchste vX.Y.Z-Tag
+# (bzw. der höchste seiner Reihe X.Y) im Repo ist → Gegenprobe (beide Plattformen, Aliase = :X.Y.Z).
 # Scheitert ein Schritt vor dem letzten Job, liegt auf Docker Hub nichts Neues (kein halbes Release).
 #
 # Die Fassung für 1.0.x lebt im Zweig 1.0 weiter: Tag-Läufe nehmen die Datei aus dem getaggten Commit.
@@ -212,10 +212,6 @@ jobs:
     needs: [pruefen, bauen]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Über alle Tags hinweg nacheinander: zwei Läufe dürfen die Aliase nicht gleichzeitig lesen und setzen.
-    concurrency:
-      group: container-aliase
-      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -225,6 +221,23 @@ jobs:
       GHCR: ghcr.io/${{ github.repository_owner }}/dvhub
       HUB: docker.io/bikinibottomcapital/dvhub
     steps:
+      # Alle Tags des Repos: die Aliase rücken nur für den höchsten vX.Y.Z-Tag (bzw. den höchsten seiner Reihe) vor.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Höchster Tag
+        id: hoechst
+        run: |
+          set -euo pipefail
+          git fetch -q --tags --force origin
+          alle="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
+          latest="$(tail -n 1 <<<"$alle")"
+          reihe="$(grep -F "v${MINOR}." <<<"$alle" | tail -n 1)"
+          echo "höchster Tag: $latest, höchster der Reihe ${MINOR}: $reihe, dieser: v$VERSION"
+          { echo "latest=$([ "$latest" = "v$VERSION" ] && echo ja || echo nein)"
+            echo "minor=$([ "$reihe" = "v$VERSION" ] && echo ja || echo nein)"; } >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -238,46 +251,38 @@ jobs:
           username: bikinibottomcapital
           password: ${{ secrets.DOCKERHUB_TOKEN || secrets.BIKINIBOTTOMCAPITAL }}
 
-      # :X.Y.Z immer; die wandernden Aliase :X.Y und :latest nur vorwärts: ein später fertiger oder wiederholter Lauf
-      # eines älteren Tags setzt sie nicht zurück (Version aus dem Label org.opencontainers.image.version).
-      - name: Index anlegen, Aliase nur vorwärts
+      # Erst :X.Y.Z auf beiden Registries, dann die Aliase auf beiden (nur für den höchsten Tag).
+      - name: Index :X.Y.Z (Docker Hub + GHCR)
         run: |
           set -euo pipefail
           docker buildx imagetools create -t "$HUB:$VERSION" -t "$GHCR:$VERSION" "$GHCR:$VERSION-amd64" "$GHCR:$VERSION-arm64"
-          alias_version() { # <ref> → Version hinter dem Alias, leer = Alias gibt es noch nicht
-            local out
-            if out="$(docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>&1)"; then
-              jq -r 'if has("config") then [.] else [.[]] end | map(.config.Labels["org.opencontainers.image.version"] // "") | max' <<<"$out"
-            elif grep -qiE 'not found|manifest unknown' <<<"$out"; then echo ""
-            else echo "::error::$1 nicht lesbar: $out" >&2; return 1; fi
-          }
-          for reg in "$HUB" "$GHCR"; do
-            for a in "$MINOR" latest; do
-              cur="$(alias_version "$reg:$a")"
-              if [ -n "$cur" ] && ! [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$reg:$a trägt Version '$cur'"; exit 1; fi
-              if [ -z "$cur" ] || [ "$(printf '%s\n%s\n' "$cur" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
-                echo "$reg:$a: ${cur:-neu} → $VERSION"
-                docker buildx imagetools create -t "$reg:$a" "$reg:$VERSION"
-              else
-                echo "::notice::$reg:$a bleibt auf $cur (neuer als $VERSION)"
-              fi
-            done
-          done
 
-      - name: Gegenprobe (beide Plattformen, Aliase nicht hinter dieser Version)
+      - name: Aliase :X.Y und :latest
+        env:
+          LATEST: ${{ steps.hoechst.outputs.latest }}
+          REIHE: ${{ steps.hoechst.outputs.minor }}
         run: |
           set -euo pipefail
-          for ref in "$HUB:$VERSION" "$GHCR:$VERSION" "$HUB:latest" "$HUB:$MINOR"; do
+          tags=()
+          [ "$REIHE" = ja ] && tags+=(-t "$HUB:$MINOR" -t "$GHCR:$MINOR") || echo "::notice:::$MINOR bleibt (es gibt einen höheren ${MINOR}.x-Tag)"
+          [ "$LATEST" = ja ] && tags+=(-t "$HUB:latest" -t "$GHCR:latest") || echo "::notice:::latest bleibt (es gibt einen höheren Tag)"
+          [ "${#tags[@]}" = 0 ] || docker buildx imagetools create "${tags[@]}" "$GHCR:$VERSION"
+
+      - name: Gegenprobe (beide Plattformen, Aliase = :X.Y.Z)
+        env:
+          LATEST: ${{ steps.hoechst.outputs.latest }}
+          REIHE: ${{ steps.hoechst.outputs.minor }}
+        run: |
+          set -euo pipefail
+          refs=("$HUB:$VERSION" "$GHCR:$VERSION")
+          [ "$REIHE" = ja ] && refs+=("$HUB:$MINOR" "$GHCR:$MINOR")
+          [ "$LATEST" = ja ] && refs+=("$HUB:latest" "$GHCR:latest")
+          a="$(docker buildx imagetools inspect "$HUB:$VERSION" --format '{{.Manifest.Digest}}')"
+          for ref in "${refs[@]}"; do
             plats="$(docker buildx imagetools inspect "$ref" --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')"
-            echo "$ref: $plats"
+            d="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+            echo "$ref: $plats $d"
             case " $plats " in *" linux/amd64 "*) ;; *) echo "::error::$ref ohne linux/amd64"; exit 1;; esac
             case " $plats " in *" linux/arm64 "*) ;; *) echo "::error::$ref ohne linux/arm64"; exit 1;; esac
-          done
-          a="$(docker buildx imagetools inspect "$HUB:$VERSION" --format '{{.Manifest.Digest}}')"
-          for al in latest "$MINOR"; do
-            v="$(docker buildx imagetools inspect "$HUB:$al" --format '{{json .Image}}' | jq -r 'if has("config") then [.] else [.[]] end | map(.config.Labels["org.opencontainers.image.version"] // "") | max')"
-            b="$(docker buildx imagetools inspect "$HUB:$al" --format '{{.Manifest.Digest}}')"
-            echo "$HUB:$al → $v ($b)"
-            if [ "$v" = "$VERSION" ]; then test "$a" = "$b" || { echo "::error::$al nennt $VERSION, ist aber nicht derselbe Index ($b ≠ $a)"; exit 1; }
-            else test "$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | tail -n 1)" = "$v" || { echo "::error::$al ($v) liegt hinter $VERSION"; exit 1; }; fi
+            test "$d" = "$a" || { echo "::error::$ref ($d) ist nicht derselbe Index wie $HUB:$VERSION ($a)"; exit 1; }
           done

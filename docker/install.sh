@@ -6,9 +6,8 @@
 #
 # Optionen (nach „bash -s --“):
 #   --dir <pfad>     Installationsordner (Standard: ./dvhub)
-#   --tag <tag>      DVhub-Image-Tag (Standard: latest; z. B. 1.1.0 fest; 1.0.12 = Rückweg auf 1.0.x, dann mit
-#                    compose.yml und Vorgaben aus v1.0.12; zurück auf 1.1 mit --tag latest)
-#   --no-eos         seit 1.1 ohne Wirkung (kein EOS-Container); nur beim Rückweg auf 1.0.x: ohne EOS
+#   --tag <tag>      DVhub-Image-Tag (Standard: latest; z. B. 1.1.0 fest). Rückweg auf 1.0.x: von Hand, README
+#   --no-eos         ohne Wirkung seit 1.1 (es gibt keinen EOS-Container mehr); bleibt für alte Aufrufe
 #   --port <port>    Webport von DVhub (Standard: 8080)
 #
 # Nach einem erfolgreichen Update entfernt der Installer die alten, nicht mehr
@@ -31,7 +30,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="$2"; shift 2 ;;
     --no-eos) NO_EOS=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -54,20 +53,6 @@ fi
 mkdir -p "$DIR"
 cd "$DIR"
 say "Ordner: $(pwd)"
-
-# Rückweg auf 1.0.x: compose.yml und .env-Vorgaben gehören zum Image. 1.0.x braucht seine eigene compose.yml (mit
-# EOS-Container); mit der von 1.1 liefe DVhub ohne Planer. Maßgeblich ist --tag, sonst DVHUB_TAG aus der .env (ein
-# späterer Lauf ohne --tag bleibt so auf 1.0.x und dessen Dateien). Zurück auf 1.1: --tag latest.
-EFF_TAG="$TAG"
-[ -n "$EFF_TAG" ] || EFF_TAG="$( [ -f .env ] && grep '^DVHUB_TAG=' .env | head -1 | cut -d= -f2- || true)"
-case "$EFF_TAG" in
-  1.0.[0-9]*)
-    if [ -z "${DVHUB_REPO_RAW:-}" ]; then
-      REPO_RAW="https://raw.githubusercontent.com/chloepriceless/dvhub/v$EFF_TAG"
-      say "DVhub $EFF_TAG: compose.yml und Vorgaben aus v$EFF_TAG (mit EOS-Container)"
-    fi ;;
-  1.0|1.0.*) die "--tag $EFF_TAG: für 1.0.x eine feste Version angeben (z. B. 1.0.12)" ;;
-esac
 
 say "Lade compose.yml"
 curl -fsSL -o compose.yml.new "$REPO_RAW/docker/compose.yml"
@@ -187,8 +172,5 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Fertig. DVhub läuft: http://${IP:-<host>}:${HTTP_PORT:-8080}"
 say "Aktualisieren:  diesen Befehl erneut ausführen (holt compose.yml, Images und Versionen):"
 say "  curl -fsSL $REPO_RAW/docker/install.sh | bash -s -- --dir $(pwd)"
-# 1.1-Image ohne Node (jq liest den Token), 1.0.x-Image ohne jq (dort node).
-case "$EFF_TAG" in
-  1.0.*) say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'" ;;
-  *)     say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub jq -r .apiToken /etc/dvhub/config.json" ;;
-esac
+say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub jq -r .apiToken /etc/dvhub/config.json   (1.1)"
+say "                docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'   (1.0.x)"
