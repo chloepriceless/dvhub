@@ -58,7 +58,7 @@ fi
 # wie später bei pull/up (kein eigenes -f; COMPOSE_FILE aus Umgebung oder .env gilt mit). Erst danach echt ersetzen.
 PRUEF="$(mktemp -d)"
 trap 'rm -rf "$PRUEF"' EXIT
-if [ -d "$DIR" ]; then find "$DIR" -maxdepth 1 -type f -exec cp -p {} "$PRUEF/" \; ; fi
+if [ -d "$DIR" ]; then find "$DIR" -maxdepth 1 \( -type f -o -type l \) -exec cp -pL {} "$PRUEF/" \; ; fi   # -L: verlinkte .env mit ihrem Inhalt
 say "Lade compose.yml"
 curl -fsSL -o "$PRUEF/compose.yml.neu" "$REPO_RAW/docker/compose.yml"
 cp "$PRUEF/compose.yml.neu" "$PRUEF/compose.yml"
