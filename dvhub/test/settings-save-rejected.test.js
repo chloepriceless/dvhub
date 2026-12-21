@@ -1,0 +1,72 @@
+// test/settings-save-rejected.test.js — „Speichern“ sagt nur dann „gespeichert“,
+// wenn wirklich gespeichert wurde (T9-1/T13-1/T13-3, 21.12.2026). Lehnt der
+// Server einen Wert ab (400 invalid_config_values), steht die Meldung am Feld.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { loadSettingsPage, makeElement } from './helpers/settings-page.js';
+
+const MSG = 'Bezugsgrenze am Netzanschluss: 25 W ist nicht erlaubt. Erlaubt sind 1.000 bis 10.000.000 W.';
+const REJECT = {
+  ok: false,
+  error: 'invalid_config_values',
+  detail: `Es wurde nichts gespeichert, die bisherigen Einstellungen gelten weiter. ${MSG}`,
+  fields: [{ path: 'peakShaving.gridImportLimitW', label: 'Bezugsgrenze am Netzanschluss', unit: 'W', min: 1000, max: 10000000, value: 25, message: MSG }]
+};
+
+function page(status, answer) {
+  const sent = [];
+  const apiFetch = async (url, opts) => {
+    if (opts?.method === 'POST') sent.push({ url, body: JSON.parse(opts.body) });
+    return { ok: status < 300, status, json: async () => answer };
+  };
+  const { context, inputs } = loadSettingsPage({ apiFetch });
+  inputs.set('configMeta', makeElement('p'));
+
+  const banner = makeElement('div');
+  inputs.set('settingsBanner', banner);
+  const field = { path: 'peakShaving.gridImportLimitW', type: 'number', label: 'Bezugsgrenze (W)' };
+  context.__payload = { config: { peakShaving: { gridImportLimitW: 25000 } }, effectiveConfig: {}, definition: { fields: [field], areas: [] }, meta: {} };
+  vm.runInContext('loadConfigPayloadState(__payload)', context);
+  const row = makeElement('div');
+  const input = context.createConfigInput(field, 25, null);
+  const attrs = {};
+  input.setAttribute = (k, v) => { attrs[k] = v; };
+  input.removeAttribute = (k) => { delete attrs[k]; };
+  input.closest = () => row;
+  inputs.set(input.id, input);
+  return { context, banner, row, input, attrs, sent };
+}
+
+test('abgelehnter Wert: Meldung am Feld, Banner nennt den Bereich, nie „gespeichert“', async () => {
+  const p = page(400, REJECT);
+  const ok = await vm.runInContext('saveCurrentForm()', p.context);
+  assert.equal(p.sent.length, 1);
+  assert.equal(p.sent[0].body.config.peakShaving.gridImportLimitW, 25);
+  assert.equal(ok, false, 'Kopfknopf meldet sonst „Einstellungen gespeichert“');
+  assert.match(p.banner.textContent, /nichts gespeichert/i);
+  assert.match(p.banner.textContent, /1\.000 bis 10\.000\.000 W/);
+  assert.match(p.banner.className, /error/);
+  assert.equal(p.attrs['aria-invalid'], 'true');
+  assert.deepEqual(p.row.children.map((c) => c.textContent), [MSG]);
+  assert.equal(p.row.children[0].className, 'config-field-error');
+});
+
+test('jeder Abbruch vor dem Speichern liefert false', async () => {
+  const p = page(200, { ok: true });
+  vm.runInContext("pricingPeriodsDraft = [{ id: 'p', mode: 'fixed', startDate: '', endDate: '' }]", p.context);
+  assert.equal(await vm.runInContext('saveCurrentForm()', p.context), false);
+  assert.equal(p.sent.length, 0);
+});
+
+test('gespeichert heißt true', async () => {
+  const p = page(200, { ok: true, config: { peakShaving: { gridImportLimitW: 1000 } }, effectiveConfig: {}, meta: {} });
+  assert.equal(await vm.runInContext('saveCurrentForm()', p.context), true);
+});
+
+test('bereinigte Werte beim Laden stehen im Klartext in der Kopfzeile', () => {
+  const p = page(200, {});
+  const text = p.context.buildMetaText({ path: '/x', exists: true, valid: true, warnings: ['gridConnection.limitKw: out of range, protective value 2 is used'] });
+  assert.match(text, /gridConnection\.limitKw/);
+});

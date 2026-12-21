@@ -1410,7 +1410,7 @@ function buildMetaText(meta) {
     `Gültig: ${meta.valid ? 'Ja' : 'Nein'}`
   ];
   if (meta.parseError) parts.push(`Parse Fehler: ${meta.parseError}`);
-  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.length}`);
+  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.join('; ')}`);
   parts.push(`Zuletzt geladen: ${fmtTs(Date.now())}`);
   return parts.join(' | ');
 }
@@ -4227,6 +4227,33 @@ async function loadHistoryImportStatus() {
   currentHistoryImportStatus = payload.historyImport || null;
 }
 
+// Abgelehnte Werte (400 invalid_config_values) am Feld zeigen und zum ersten springen. Der eingegebene
+// Wert bleibt stehen; die Meldung verschwindet, sobald das Feld geändert wird.
+let shownFieldErrors = [];
+function clearFieldError(entry) {
+  entry.input.removeAttribute?.('aria-invalid');
+  entry.note.remove?.();
+}
+function showFieldErrors(fields) {
+  shownFieldErrors.forEach(clearFieldError);
+  shownFieldErrors = [];
+  for (const item of Array.isArray(fields) ? fields : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error';
+    note.setAttribute('role', 'alert');
+    note.textContent = item.message || 'Dieser Wert ist nicht erlaubt.';
+    row.appendChild(note);
+    input.setAttribute('aria-invalid', 'true');
+    const entry = { input, note };
+    input.addEventListener('input', () => clearFieldError(entry), { once: true });
+    if (!shownFieldErrors.length) openSettingsField(item.path);
+    shownFieldErrors.push(entry);
+  }
+}
+
 // Fehlercode des letzten gescheiterten saveConfig (z. B. migrate_token_required).
 let lastSaveError = null;
 
@@ -4264,7 +4291,8 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   }
   if (!res.ok || !payload.ok) {
     lastSaveError = payload?.error || null;
-    setBanner(`Speichern fehlgeschlagen: ${payload.error || res.status}`, 'error');
+    setBanner(`Speichern fehlgeschlagen: ${payload.detail || payload.error || res.status}`, 'error');
+    if (source !== 'import') showFieldErrors(payload.fields);
     return false;
   }
 
@@ -4451,6 +4479,7 @@ async function confirmLegalGatesBeforeSave(nextConfig) {
   return { proceed: true, confirmLegalGate: true };
 }
 
+// true nur, wenn die Box gespeichert hat: der Kopfknopf meldet sonst „gespeichert“, obwohl nichts ankam.
 async function saveCurrentForm() {
   const config = collectConfigFromForm();
   const pricingValidation = validatePricingPeriods(pricingPeriodsDraft);
@@ -4476,11 +4505,11 @@ async function saveCurrentForm() {
       || stringsValidation.messages[0]
       || mispelValidation.messages[0];
     setBanner(`Speichern blockiert: ${firstMessage}`, 'error');
-    return;
+    return false;
   }
   const legal = await confirmLegalGatesBeforeSave(config);
-  if (!legal.proceed) return;
-  await saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
+  if (!legal.proceed) return false;
+  return saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
 }
 
 async function importConfigFromFile(file) {
@@ -4560,7 +4589,7 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') : 'Import fehlgeschlagen — Details im Banner oben.',
+        : 'Config importiert und angewendet — Werte oben aktualisiert.') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
       ok ? 'success' : 'error'
     );
   } catch (error) {
@@ -5333,7 +5362,7 @@ function initSettingsPage() {
   // Aurora-Header "Speichern · ⌘S" — leitet auf die bestehende Save-Logik um
   function triggerHeaderSave() {
     saveCurrentForm().then((ok) => {
-      showSettingsToast(ok === false ? 'Speichern fehlgeschlagen' : 'Einstellungen gespeichert');
+      showSettingsToast(ok === true ? 'Einstellungen gespeichert' : 'Nicht gespeichert');
     }).catch((error) => {
       setBanner(`Speichern fehlgeschlagen: ${error.message}`, 'error');
       showSettingsToast('Speichern fehlgeschlagen');

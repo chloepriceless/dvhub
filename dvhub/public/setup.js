@@ -868,7 +868,7 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
     return false;
   }
   if (!response.ok || !payload.ok) {
-    setBanner(`Setup konnte nicht gespeichert werden: ${payload.error || response.status}`, 'error');
+    setBanner(`Setup konnte nicht gespeichert werden: ${payload.detail || payload.error || response.status}`, 'error');
     return false;
   }
 
