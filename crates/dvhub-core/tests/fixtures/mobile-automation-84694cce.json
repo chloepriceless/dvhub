@@ -1,0 +1,183 @@
+{
+ "quelle": "pkg/17-app d84bbc7 testdata/mobile/sichten.json (tools/p17/vektoren-sichten.mjs, Node @84694cce services/mobile-link/automation-view.js)",
+ "automationView": [
+  {
+   "config": {
+    "enabled": true,
+    "searchWindowStart": "14:00",
+    "searchWindowEnd": "24:00",
+    "targetSlotCount": 4,
+    "maxDischargeW": -5000,
+    "minSocPct": 20,
+    "location": {
+     "latitude": 1
+    },
+    "stages": []
+   },
+   "cfg": {},
+   "out": {
+    "enabled": true,
+    "searchWindowStart": "14:00",
+    "targetSlotCount": 4,
+    "maxDischargeW": -5000,
+    "minSocPct": 20,
+    "maxDischargeFromPlant": false
+   }
+  },
+  {
+   "config": {
+    "enabled": "ja",
+    "targetSlotCount": 2.5,
+    "maxDischargeW": 200000,
+    "minSocPct": 101
+   },
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": 6000,
+     "inverterMaxPowerW": 8000
+    }
+   },
+   "out": {
+    "maxDischargeW": -6000,
+    "maxDischargeFromPlant": true
+   }
+  },
+  {
+   "config": null,
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": -3000
+    }
+   },
+   "out": {
+    "maxDischargeW": -3000,
+    "maxDischargeFromPlant": true
+   }
+  },
+  {
+   "config": {
+    "targetSlotCount": null,
+    "searchWindowStart": "23:59"
+   },
+   "cfg": {
+    "optimizer": {
+     "inverterMaxPowerW": "7000"
+    }
+   },
+   "out": {
+    "searchWindowStart": "23:59",
+    "targetSlotCount": null,
+    "maxDischargeW": -7000,
+    "maxDischargeFromPlant": true
+   }
+  }
+ ],
+ "automationPatch": [
+  {
+   "body": {
+    "enabled": false
+   },
+   "cfg": {},
+   "out": {
+    "ok": true,
+    "patch": {
+     "enabled": false
+    }
+   }
+  },
+  {
+   "body": {
+    "location": {}
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "field_not_allowed:location"
+   }
+  },
+  {
+   "body": {
+    "maxDischargeW": -1
+   },
+   "cfg": {
+    "optimizer": {
+     "maxDischargeW": 1
+    }
+   },
+   "out": {
+    "ok": false,
+    "status": 409,
+    "error": "managed_by_plant"
+   }
+  },
+  {
+   "body": {},
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "nothing to change"
+   }
+  },
+  {
+   "body": [],
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "invalid body"
+   }
+  },
+  {
+   "body": {
+    "searchWindowStart": "24:00"
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "searchWindowStart invalid"
+   }
+  },
+  {
+   "body": {
+    "targetSlotCount": 25
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "targetSlotCount invalid"
+   }
+  },
+  {
+   "body": {
+    "minSocPct": 50,
+    "enabled": true
+   },
+   "cfg": {},
+   "out": {
+    "ok": true,
+    "patch": {
+     "minSocPct": 50,
+     "enabled": true
+    }
+   }
+  },
+  {
+   "body": {
+    "enabled": true,
+    "stages": []
+   },
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "field_not_allowed:stages"
+   }
+  },
+  {
+   "body": "x",
+   "cfg": {},
+   "out": {
+    "ok": false,
+    "error": "invalid body"
+   }
+  }
+ ]
+}

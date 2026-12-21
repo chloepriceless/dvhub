@@ -1,0 +1,2154 @@
+{
+  "node": "84694cce",
+  "defaults": {
+    "host": "support.dvhub.de",
+    "port": 47821,
+    "user": "dvhub-support"
+  },
+  "starts": {
+    "fehlt": null,
+    "leer": "",
+    "blank": " \n\t",
+    "kaputt": "{\"host\":",
+    "liste": "[1,2]",
+    "null_json": "null",
+    "text_json": "\"x\"",
+    "ok": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+    "ok_kompakt": "{\"host\":\"eigenes-relay.example\",\"port\":22,\"user\":\"x\",\"shellPort\":12001,\"webPort\":12002,\"extra\":1}",
+    "nur_ports": "{\"shellPort\":49001,\"webPort\":49002}",
+    "port_text": "{\"host\":\"a.example\",\"port\":\"22\",\"user\":\"u\",\"shellPort\":\"0\",\"webPort\":\"04910\"}",
+    "port_null": "{\"host\":null,\"port\":null,\"user\":\"\",\"shellPort\":null}",
+    "port_0": "{\"port\":0}",
+    "shell_65536": "{\"shellPort\":65536}",
+    "port_bruch": "{\"port\":22.5}",
+    "port_bool": "{\"port\":true}",
+    "port_6stellig": "{\"port\":\"000022\"}",
+    "host_minus": "{\"host\":\"-bad\"}",
+    "host_lang": "{\"host\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+    "host_253": "{\"host\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+    "host_zahl": "{\"host\":5}",
+    "user_ziffer": "{\"user\":\"1abc\"}",
+    "user_punkt": "{\"user\":\"_a.b-c\"}",
+    "alt_extra": "{\"host\":\"alt\",\"port\":1,\"user\":\"alt\",\"shellPort\":49101,\"webPort\":49102,\"extra\":\"x\"}",
+    "bom": "﻿{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+    "ordner": {
+      "dir": true
+    },
+    "verweis": {
+      "link": true
+    },
+    "gross": {
+      "big": true
+    },
+    "float_port": "{\"host\":\"a\",\"port\":22.0,\"user\":\"u\"}"
+  },
+  "read": [
+    {
+      "name": "fehlt",
+      "state": "missing",
+      "data": {},
+      "text": null
+    },
+    {
+      "name": "leer",
+      "state": "empty",
+      "data": {},
+      "text": ""
+    },
+    {
+      "name": "blank",
+      "state": "empty",
+      "data": {},
+      "text": " \n\t"
+    },
+    {
+      "name": "kaputt",
+      "state": "broken",
+      "data": {},
+      "text": "{\"host\":"
+    },
+    {
+      "name": "liste",
+      "state": "broken",
+      "data": {},
+      "text": "[1,2]"
+    },
+    {
+      "name": "null_json",
+      "state": "broken",
+      "data": {},
+      "text": "null"
+    },
+    {
+      "name": "text_json",
+      "state": "broken",
+      "data": {},
+      "text": "\"x\""
+    },
+    {
+      "name": "ok",
+      "state": "ok",
+      "data": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support",
+        "shellPort": 49101,
+        "webPort": 49102
+      },
+      "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n"
+    },
+    {
+      "name": "ok_kompakt",
+      "state": "ok",
+      "data": {
+        "host": "eigenes-relay.example",
+        "port": 22,
+        "user": "x",
+        "shellPort": 12001,
+        "webPort": 12002,
+        "extra": 1
+      },
+      "text": "{\"host\":\"eigenes-relay.example\",\"port\":22,\"user\":\"x\",\"shellPort\":12001,\"webPort\":12002,\"extra\":1}"
+    },
+    {
+      "name": "nur_ports",
+      "state": "ok",
+      "data": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "text": "{\"shellPort\":49001,\"webPort\":49002}"
+    },
+    {
+      "name": "port_text",
+      "state": "ok",
+      "data": {
+        "host": "a.example",
+        "port": "22",
+        "user": "u",
+        "shellPort": "0",
+        "webPort": "04910"
+      },
+      "text": "{\"host\":\"a.example\",\"port\":\"22\",\"user\":\"u\",\"shellPort\":\"0\",\"webPort\":\"04910\"}"
+    },
+    {
+      "name": "port_null",
+      "state": "ok",
+      "data": {
+        "host": null,
+        "port": null,
+        "user": "",
+        "shellPort": null
+      },
+      "text": "{\"host\":null,\"port\":null,\"user\":\"\",\"shellPort\":null}"
+    },
+    {
+      "name": "port_0",
+      "state": "broken",
+      "data": {},
+      "text": "{\"port\":0}"
+    },
+    {
+      "name": "shell_65536",
+      "state": "broken",
+      "data": {},
+      "text": "{\"shellPort\":65536}"
+    },
+    {
+      "name": "port_bruch",
+      "state": "broken",
+      "data": {},
+      "text": "{\"port\":22.5}"
+    },
+    {
+      "name": "port_bool",
+      "state": "broken",
+      "data": {},
+      "text": "{\"port\":true}"
+    },
+    {
+      "name": "port_6stellig",
+      "state": "broken",
+      "data": {},
+      "text": "{\"port\":\"000022\"}"
+    },
+    {
+      "name": "host_minus",
+      "state": "broken",
+      "data": {},
+      "text": "{\"host\":\"-bad\"}"
+    },
+    {
+      "name": "host_lang",
+      "state": "broken",
+      "data": {},
+      "text": "{\"host\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "name": "host_253",
+      "state": "ok",
+      "data": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "text": "{\"host\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "name": "host_zahl",
+      "state": "broken",
+      "data": {},
+      "text": "{\"host\":5}"
+    },
+    {
+      "name": "user_ziffer",
+      "state": "broken",
+      "data": {},
+      "text": "{\"user\":\"1abc\"}"
+    },
+    {
+      "name": "user_punkt",
+      "state": "ok",
+      "data": {
+        "user": "_a.b-c"
+      },
+      "text": "{\"user\":\"_a.b-c\"}"
+    },
+    {
+      "name": "alt_extra",
+      "state": "ok",
+      "data": {
+        "host": "alt",
+        "port": 1,
+        "user": "alt",
+        "shellPort": 49101,
+        "webPort": 49102,
+        "extra": "x"
+      },
+      "text": "{\"host\":\"alt\",\"port\":1,\"user\":\"alt\",\"shellPort\":49101,\"webPort\":49102,\"extra\":\"x\"}"
+    },
+    {
+      "name": "bom",
+      "state": "broken",
+      "data": {},
+      "text": "﻿{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n"
+    },
+    {
+      "name": "ordner",
+      "state": "unreadable",
+      "data": {},
+      "text": null
+    },
+    {
+      "name": "verweis",
+      "state": "unreadable",
+      "data": {},
+      "text": null
+    },
+    {
+      "name": "gross",
+      "state": "unreadable",
+      "data": {},
+      "text": null
+    },
+    {
+      "name": "float_port",
+      "state": "ok",
+      "data": {
+        "host": "a",
+        "port": 22,
+        "user": "u"
+      },
+      "text": "{\"host\":\"a\",\"port\":22.0,\"user\":\"u\"}"
+    }
+  ],
+  "ensure": [
+    {
+      "start": "fehlt",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "eigen",
+      "relayIn": {
+        "host": "relay.example.org",
+        "port": "2222",
+        "user": "sup_1"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"relay.example.org\",\n  \"port\": 2222,\n  \"user\": \"sup_1\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "host_leer",
+      "relayIn": {
+        "host": "",
+        "port": 47821,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "port_0",
+      "relayIn": {
+        "host": "a",
+        "port": 0,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "port_text_kaputt",
+      "relayIn": {
+        "host": "a",
+        "port": "abc",
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "user_leer",
+      "relayIn": {
+        "host": "a",
+        "port": 1,
+        "user": ""
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "user_falsch",
+      "relayIn": {
+        "host": "a",
+        "port": 1,
+        "user": "b c"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "relay": "port_gross",
+      "relayIn": {
+        "host": "a",
+        "port": 70000,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "leer",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "empty"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "blank",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "empty"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "kaputt",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "liste",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "null_json",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "text_json",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": false,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "eigen",
+      "relayIn": {
+        "host": "relay.example.org",
+        "port": "2222",
+        "user": "sup_1"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"relay.example.org\",\n  \"port\": 2222,\n  \"user\": \"sup_1\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "host_leer",
+      "relayIn": {
+        "host": "",
+        "port": 47821,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "port_0",
+      "relayIn": {
+        "host": "a",
+        "port": 0,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "port_text_kaputt",
+      "relayIn": {
+        "host": "a",
+        "port": "abc",
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "user_leer",
+      "relayIn": {
+        "host": "a",
+        "port": 1,
+        "user": ""
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "user_falsch",
+      "relayIn": {
+        "host": "a",
+        "port": 1,
+        "user": "b c"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "relay": "port_gross",
+      "relayIn": {
+        "host": "a",
+        "port": 70000,
+        "user": "x"
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_relay",
+        "detail": "invalid_relay"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok_kompakt",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 12001,\n  \"webPort\": 12002,\n  \"extra\": 1\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "nur_ports",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"shellPort\": 49001,\n  \"webPort\": 49002,\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\"\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_text",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": \"0\",\n  \"webPort\": \"04910\"\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_null",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_0",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "shell_65536",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_bruch",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_bool",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_6stellig",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_minus",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_lang",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_253",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_zahl",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "user_ziffer",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "user_punkt",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"user\": \"dvhub-support\",\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "alt_extra",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102,\n  \"extra\": \"x\"\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "bom",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ordner",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "dir",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "verweis",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "link",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "gross",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "file",
+        "text": null,
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "float_port",
+      "relay": "standard",
+      "relayIn": {
+        "host": "support.dvhub.de",
+        "port": 47821,
+        "user": "dvhub-support"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 0,\n  \"webPort\": 0\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    }
+  ],
+  "assign": [
+    {
+      "start": "fehlt",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "texte",
+      "portsIn": {
+        "shellPort": "49001",
+        "webPort": "49002"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "gleich",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49001
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "null",
+      "portsIn": {
+        "shellPort": 0,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "zu_gross",
+      "portsIn": {
+        "shellPort": 70000,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "bruch",
+      "portsIn": {
+        "shellPort": 49001.5,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "fehlt",
+      "portsIn": {
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "missing",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "wie_ok",
+      "portsIn": {
+        "shellPort": 49101,
+        "webPort": 49102
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "fehlt",
+      "ports": "wie_ok_text",
+      "portsIn": {
+        "shellPort": "49101",
+        "webPort": "49102"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "missing"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "leer",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "empty"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "blank",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "empty"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "kaputt",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "liste",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "null_json",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "text_json",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "texte",
+      "portsIn": {
+        "shellPort": "49001",
+        "webPort": "49002"
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "gleich",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49001
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "null",
+      "portsIn": {
+        "shellPort": 0,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "zu_gross",
+      "portsIn": {
+        "shellPort": 70000,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "bruch",
+      "portsIn": {
+        "shellPort": 49001.5,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "fehlt",
+      "portsIn": {
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "invalid_ports"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "wie_ok",
+      "portsIn": {
+        "shellPort": 49101,
+        "webPort": 49102
+      },
+      "r": {
+        "ok": true,
+        "changed": false,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok",
+      "ports": "wie_ok_text",
+      "portsIn": {
+        "shellPort": "49101",
+        "webPort": "49102"
+      },
+      "r": {
+        "ok": true,
+        "changed": false,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49101,\n  \"webPort\": 49102\n}\n",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ok_kompakt",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"eigenes-relay.example\",\n  \"port\": 22,\n  \"user\": \"x\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002,\n  \"extra\": 1\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "nur_ports",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": false,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\"shellPort\":49001,\"webPort\":49002}",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_text",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"a.example\",\n  \"port\": \"22\",\n  \"user\": \"u\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_null",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_0",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "shell_65536",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_bruch",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_bool",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "port_6stellig",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_minus",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_lang",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_253",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "host_zahl",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "user_ziffer",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "user_punkt",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"user\": \"_a.b-c\",\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "alt_extra",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"alt\",\n  \"port\": 1,\n  \"user\": \"alt\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002,\n  \"extra\": \"x\"\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "bom",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "broken"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"support.dvhub.de\",\n  \"port\": 47821,\n  \"user\": \"dvhub-support\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "ordner",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "dir",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "verweis",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "link",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "gross",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": false,
+        "error": "relay_unreadable",
+        "detail": "relay_unreadable",
+        "state": "unreadable"
+      },
+      "after": {
+        "kind": "file",
+        "text": null,
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "start": "float_port",
+      "ports": "zahlen",
+      "portsIn": {
+        "shellPort": 49001,
+        "webPort": 49002
+      },
+      "r": {
+        "ok": true,
+        "changed": true,
+        "state": "ok"
+      },
+      "after": {
+        "kind": "file",
+        "text": "{\n  \"host\": \"a\",\n  \"port\": 22,\n  \"user\": \"u\",\n  \"shellPort\": 49001,\n  \"webPort\": 49002\n}\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    }
+  ],
+  "put": [
+    {
+      "name": "neu",
+      "text": "Port 22\n",
+      "mode": 384,
+      "r": {
+        "ok": true,
+        "changed": true
+      },
+      "after": {
+        "kind": "file",
+        "text": "Port 22\n",
+        "mode": 384,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "neu_666",
+      "text": "umask",
+      "mode": 438,
+      "r": {
+        "ok": true,
+        "changed": true
+      },
+      "after": {
+        "kind": "file",
+        "text": "umask",
+        "mode": 438,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "gleich_gleiche_rechte",
+      "text": "abc",
+      "mode": 416,
+      "r": {
+        "ok": true,
+        "changed": false
+      },
+      "after": {
+        "kind": "file",
+        "text": "abc",
+        "mode": 416,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "gleich_andere_rechte",
+      "text": "abc",
+      "mode": 384,
+      "r": {
+        "ok": true,
+        "changed": true
+      },
+      "after": {
+        "kind": "file",
+        "text": "abc",
+        "mode": 384,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "anders",
+      "text": "abcd\n",
+      "mode": 420,
+      "r": {
+        "ok": true,
+        "changed": true
+      },
+      "after": {
+        "kind": "file",
+        "text": "abcd\n",
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "leer_zu_text",
+      "text": "x",
+      "mode": 384,
+      "r": {
+        "ok": true,
+        "changed": true
+      },
+      "after": {
+        "kind": "file",
+        "text": "x",
+        "mode": 384,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "verweis",
+      "text": "x",
+      "mode": 384,
+      "r": {
+        "ok": false,
+        "error": "file_unreadable",
+        "detail": "unknown"
+      },
+      "after": {
+        "kind": "link",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "ordner",
+      "text": "x",
+      "mode": 384,
+      "r": {
+        "ok": false,
+        "error": "file_unreadable",
+        "detail": "unknown"
+      },
+      "after": {
+        "kind": "dir",
+        "text": null,
+        "mode": null,
+        "tmpLeft": 0
+      }
+    },
+    {
+      "name": "gross",
+      "text": "x",
+      "mode": 384,
+      "r": {
+        "ok": false,
+        "error": "file_unreadable",
+        "detail": "unknown"
+      },
+      "after": {
+        "kind": "file",
+        "text": null,
+        "mode": 420,
+        "tmpLeft": 0
+      }
+    }
+  ],
+  "codes": [
+    {
+      "code": "ENOSPC",
+      "out": "disk_full"
+    },
+    {
+      "code": "EDQUOT",
+      "out": "quota_full"
+    },
+    {
+      "code": "EROFS",
+      "out": "read_only"
+    },
+    {
+      "code": "EACCES",
+      "out": "permission_denied"
+    },
+    {
+      "code": "EPERM",
+      "out": "permission_denied"
+    },
+    {
+      "code": "EIO",
+      "out": "io_error"
+    },
+    {
+      "code": "ENOENT",
+      "out": "unknown"
+    },
+    {
+      "code": "ECHANGED",
+      "out": "unknown"
+    },
+    {
+      "code": null,
+      "out": "unknown"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "manufacturer": "VICTRON",
+  "pvCoupling": "dc",
+  "security": {
+    "lanTrust": 5
+  },
+  "victron": {
+    "acPvSource2": ""
+  },
+  "support": {
+    "tunnel": {
+      "autoCloseMin": "60"
+    }
+  },
+  "optimizer": {
+    "eosOptimizationIntervalSec": "900",
+    "eosControlHorizonMaxHours": "auto",
+    "eosEmsIntervalSec": 7200.0,
+    "eosPredictionHours": "48.0",
+    "evPhases": true
+  },
+  "scan": {
+    "fc": [
+      3
+    ]
+  },
+  "epex": {
+    "priceSource": "public",
+    "bzn": 7
+  }
+}

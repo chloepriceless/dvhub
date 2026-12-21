@@ -1,0 +1,9 @@
+{
+  "manufacturer": "victron",
+  "updateChannel": "dev",
+  "victron": {
+    "setpointWatchdog": {
+      "enabled": false
+    }
+  }
+}

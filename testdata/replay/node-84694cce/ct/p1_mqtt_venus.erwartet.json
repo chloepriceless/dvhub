@@ -1,0 +1,739 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_mqtt_venus",
+ "wire": [
+  "CONNECT mqtt://192.0.2.11:1883",
+  "SUB 27 q0",
+  "EV mqtt_connected info",
+  "PUB R/dvhub/keepalive \"\"",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"{\\\"value\\\":-500}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"{\\\"value\\\":-500}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower \"{\\\"value\\\":-1}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/BatteryLife/MinimumSocLimit \"{\\\"value\\\":5}\" q0",
+  "PUB W/dvhub/settings/0/Settings/SystemSetup/MaxChargeCurrent \"{\\\"value\\\":30}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/PreventFeedback \"{\\\"value\\\":1}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/OvervoltageFeedIn \"{\\\"value\\\":0}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/PreventFeedback \"{\\\"value\\\":1}\" q0",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"{\\\"value\\\":-800}\" q0",
+  "PUB R/dvhub/keepalive \"\"",
+  "PUB R/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"\"",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"{\\\"value\\\":-900}\" q0",
+  "PUB R/dvhub/keepalive \"\"",
+  "PUB W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint \"{\\\"value\\\":-900}\" q0"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-gridSetpointW",
+   "op_id": "eval-3-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "keepalive",
+   "action": "keepalive",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-maxDischargeW",
+   "op_id": "eval-4-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": -1,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 5
+   },
+   "decision_id": "eval-5-minSocPct",
+   "op_id": "eval-5-inverter-minSocPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "minSocPct",
+   "value": {
+    "eng": 5,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 6
+   },
+   "decision_id": "eval-6-chargeCurrentA",
+   "op_id": "eval-6-inverter-chargeCurrentA-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "chargeCurrentA",
+   "value": {
+    "eng": 30,
+    "unit": "A"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 7
+   },
+   "decision_id": "eval-7-dontFeedExcessAcPv",
+   "op_id": "eval-7-inverter-dontFeedExcessAcPv-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "dontFeedExcessAcPv",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 9
+   },
+   "decision_id": "eval-9-feedExcessDcPv",
+   "op_id": "eval-9-inverter-feedExcessDcPv-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "feedExcessDcPv",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996005000,
+   "tick": {
+    "loop": "eval",
+    "seq": 9
+   },
+   "decision_id": "eval-9-dontFeedExcessAcPv",
+   "op_id": "eval-9-inverter-dontFeedExcessAcPv-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "dontFeedExcessAcPv",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996009000,
+   "tick": {
+    "loop": "eval",
+    "seq": 10
+   },
+   "decision_id": "eval-10-gridSetpointW",
+   "op_id": "eval-10-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -800,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996037000,
+   "tick": {
+    "loop": "eval",
+    "seq": 11
+   },
+   "decision_id": "eval-11-gridSetpointW",
+   "op_id": "eval-11-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -900,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996067000,
+   "tick": {
+    "loop": "eval",
+    "seq": 12
+   },
+   "decision_id": "eval-12-gridSetpointW",
+   "op_id": "eval-12-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -900,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "unknown",
+   "error": null,
+   "detail": "no_ack",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996067000,
+   "tick": {
+    "loop": "eval",
+    "seq": 13
+   },
+   "decision_id": "eval-13-gridSetpointW",
+   "op_id": "eval-13-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "mqtt",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -700,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "unknown",
+   "error": "MQTT nicht verbunden",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "init",
+   "value": {
+    "brokerMode": "own"
+   }
+  },
+  {
+   "step": "-500",
+   "value": {
+    "ok": true,
+    "raw": -500,
+    "words": [
+     -500
+    ],
+    "scaled": -500,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Prüfung nach 4 s (Echo)",
+   "value": null
+  },
+  {
+   "step": "-500 gleich",
+   "value": {
+    "ok": true,
+    "skipped": true,
+    "reason": "unchanged",
+    "heldSinceMs": 4000
+   }
+  },
+  {
+   "step": "Keepalive fällig",
+   "value": {
+    "ok": true,
+    "raw": -500,
+    "words": [
+     -500
+    ],
+    "scaled": -500,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": true
+   }
+  },
+  {
+   "step": "maxDischargeW -1",
+   "value": {
+    "ok": true,
+    "raw": -1,
+    "words": [
+     -1
+    ],
+    "scaled": -1,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "minSocPct 3 (Klemme)",
+   "value": {
+    "ok": true,
+    "raw": 5,
+    "words": [
+     5
+    ],
+    "scaled": 5,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "chargeCurrentA 30",
+   "value": {
+    "ok": true,
+    "raw": 30,
+    "words": [
+     30
+    ],
+    "scaled": 30,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "dontFeedExcessAcPv 1 direkt",
+   "value": {
+    "ok": true,
+    "raw": 1,
+    "words": [
+     1
+    ],
+    "scaled": 1,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "feedExcessDcPv 0 (§ 51, DV-Weg)",
+   "value": {
+    "ok": true,
+    "writeType": "dv_control"
+   }
+  },
+  {
+   "step": "Prüfungen nach 4 s",
+   "value": null
+  },
+  {
+   "step": "-800 ohne Echo",
+   "value": {
+    "ok": true,
+    "raw": -800,
+    "words": [
+     -800
+    ],
+    "scaled": -800,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Prüfung nach Mindestabstand (R/)",
+   "value": null
+  },
+  {
+   "step": "Nachfassen nach 2 s",
+   "value": null
+  },
+  {
+   "step": "-900, Gegenstelle meldet -100",
+   "value": {
+    "ok": true,
+    "raw": -900,
+    "words": [
+     -900
+    ],
+    "scaled": -900,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Prüfung (abweichend)",
+   "value": null
+  },
+  {
+   "step": "-900 erneut (lastWrite verworfen)",
+   "value": {
+    "ok": true,
+    "raw": -900,
+    "words": [
+     -900
+    ],
+    "scaled": -900,
+    "writeType": "mqtt",
+    "wordOrder": "n/a",
+    "fc": 0,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "-1000 im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "-700 Broker getrennt",
+   "value": {
+    "ok": false,
+    "error": "MQTT nicht verbunden"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

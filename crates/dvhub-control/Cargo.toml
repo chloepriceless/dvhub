@@ -1,0 +1,21 @@
+[package]
+name = "dvhub-control"
+description = "Reine Fachlogik der Steuerung (M3): Entscheidungen ohne I/O, ohne Async; Uhr und Konfig als Eingabe, Schreiben nur über dvhub-gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Regel (ARCHITEKTUR.md §4, scripts/ci.sh): keine I/O-, Netz- oder Async-Crates (kein dvhub-io, kein tokio).
+[dependencies]
+dvhub-types.workspace = true
+dvhub-config.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dvhub-vectors.workspace = true
+flate2.workspace = true
+
+[lints]
+workspace = true

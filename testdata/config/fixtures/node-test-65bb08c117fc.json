@@ -1,0 +1,17 @@
+{
+  "manufacturer": "victron",
+  "updateChannel": "dev",
+  "victron": {
+    "setpointWatchdog": {
+      "enabled": false,
+      "holdMs": 900000,
+      "minImportW": 450
+    }
+  },
+  "monitoring": {
+    "setpointWatchdog": {
+      "enabled": true,
+      "holdMinutes": 20
+    }
+  }
+}

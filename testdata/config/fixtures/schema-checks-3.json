@@ -1,0 +1,16 @@
+{
+  "httpPort": [
+    8080
+  ],
+  "httpsPort": 70000,
+  "apiToken": [
+    "x"
+  ],
+  "keepalivePulseSec": null,
+  "schedule": {
+    "timezone": null
+  },
+  "epex": {
+    "timezone": "Asia/Calcutta"
+  }
+}

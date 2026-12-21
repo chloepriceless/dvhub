@@ -1,0 +1,31 @@
+{
+  "format": "dvhub.vector-hook/1",
+  "modules": [
+    { "id": "services/gate/index.js", "prefer": ["test/gate-", "test/c2-"], "max": 300, "note": "Schreibtor: createGate als Sitzung (Operationsfolgen + SubmitResult, Senken als Rückrufe) – Kreuztest T5; Tor-Tests zuerst" },
+    { "id": "services/gate/delivery.js", "note": "Zustell-Einordnung (H-6)" },
+    { "id": "services/gate/owner.js", "prefer": ["test/gate-", "test/c2-"], "max": 300, "note": "Besitzregister als Sitzung; Tor-Tests zuerst" },
+    { "id": "services/gate/legacy.js", "note": "Richtlinien (inverterLegacyPolicy, sungrowLegacyPolicies, multiGxLegacyPolicies) – Golden für P1-T1" },
+    { "id": "services/emergency-stop/policy.js", "note": "Not-Halt-Richtlinientabelle" },
+    { "id": "services/feed-in-limit-arbiter.js", "note": "Begrenzer 2706 als Sitzung" },
+    { "id": "services/optimizer/grid-share.js", "exclude": ["createGridShareTracker"], "note": "Netzstrom-Anteil inkl. Netzstrom zuerst ins Haus; Tracker schreibt Dateien → ausgenommen" },
+    { "id": "services/optimizer/ev-minmax.js", "note": "E-Auto Min/Max-SoC" },
+    { "id": "battery-stages.js", "note": "Batteriestufen" },
+    { "id": "services/power-limits.js", "note": "Leistungsgrenzen" },
+    { "id": "services/import-limit/core.js", "note": "Kern der Bezugs-/Einspeisegrenzen (smallestLimit, mergeDeviceCaps, meterImport, capPositiveSetpoint) – Begrenzer 2706, P5" },
+    { "id": "services/paragraph14a/rules.js", "note": "§14a-Regeln (Gleichzeitigkeit, Pmin, Budget, Bedarf, Verteilung) – P5b" },
+    { "id": "services/paragraph14a/index.js", "exclude": ["createParagraph14aService"], "note": "§14a-Konfig und Relais-Nutzlast (rein); Dienst liest MQTT/Dateien → ausgenommen – P5b" },
+    { "id": "services/peak-shaving/index.js", "exclude": ["createPeakShaving", "knownMaxDischargeW"], "note": "Peak Shaving: Konfig, Lagebild, Sollwert-Deckel, Entlade-Freigabe, Spitzenzeiträume; Dienst ausgenommen – P5b; knownMaxDischargeW ausgenommen (vergleicht die Uhr-Funktion per Identität über mono-clock.monoStampOf – der Hook umhüllt Rückruf-Argumente, dann passt die Uhr nicht mehr; 84694cce, monotone-stempel-erzeuger.test.js)" },
+    { "id": "services/grid-connection/index.js", "exclude": ["createGridConnectionGuard"], "prefer": ["test/grid-connection-victron-"], "note": "Netzanschluss-Wächter (resolveGridConnection, guardStep, Victron 2714 ohne Abstand); Dienst schreibt Dateien → ausgenommen; Victron-Tests zuerst – P5b" },
+    { "id": "co-export-setpoint.js", "note": "Mit-Einspeise-Sollwert (EOS-Zeitplan) – P5b" },
+    { "id": "eos-zeitplan-map.js", "note": "EOS-Slot → Steueraktion (classifyEosSlotAction) – P5b" },
+    { "id": "schedule-eval.js", "exclude": ["createScheduleEvaluator"], "note": "reine Exporte der Ausführung (Puffer-Boden, Schreibprüfung, Pflichtquellen, Zielaktion); Auswerter ausgenommen – P5b" },
+    { "id": "services/peak-shaving/billing.js", "note": "Peak Shaving Abrechnung (Tarif, Stufe nach Benutzungsstunden, Jahres-/Monatszeile) – P04" },
+    { "id": "services/peak-shaving/budget.js", "note": "Peak Shaving 15-min-Budget (Viertelstunde, Beobachten, Entscheiden; Uhr in ext) – P04" },
+    { "id": "services/peak-shaving/builtin.js", "exclude": ["createBuiltinPeakShaving"], "note": "eingebautes Peak Shaving je Profil: Richtlinien, Kodierung, Modus; Dienst mit Takt ausgenommen – P04" },
+    { "id": "services/inverter/actuators/battery-core.js", "prefer": ["test/battery-core"], "note": "Akku-Kern der 11 Hersteller (Optionen, Endpunkt, Fehlerklasse, Aktor als Sitzung) – P06" },
+    { "id": "history-tariff.js", "note": "Tarif-Auswertung der Historie (Summen, Fluss je Slot, Ausgleichsgerade, Streudiagramm) – P12" },
+    { "id": "services/telemetry-tiers.js", "exclude": ["createTelemetryTiers"], "note": "Datenstufen 1 min/15 min: SQL-Bausteine, Wertart, Lücken; Dienst ausgenommen – P11" },
+    { "id": "services/live-minutes.js", "note": "eigene 5-s-Werte → Minutenwerte + 15-min-Pakete (Aggregation, Packen/Entpacken, SQL-Bausteine) – P11" },
+    { "id": "read-only-guard.js", "emit": false, "ambient": true, "note": "Lese-Modus: keine eigenen Vektoren, Aufrufe stehen als Eingabe (ext) im äußeren Vektor" }
+  ]
+}

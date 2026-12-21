@@ -1,0 +1,627 @@
+{
+  "source": "chloepriceless/dvhub feat/vcl-tor 8c0f34eaf4401abc744effaa0380f848711ad8d8 dvhub/services/gate/legacy.js",
+  "profiles": [
+    "alphaess-smile.json",
+    "bridge-mqtt.json",
+    "deye-hp3.json",
+    "deye-lp1.json",
+    "deye-lv.json",
+    "dvhub-mqtt.json",
+    "e3dc.json",
+    "foxess-h1.json",
+    "fronius.json",
+    "goodwe-et.json",
+    "growatt-sph.json",
+    "huawei-sun2000.json",
+    "kostal-plenticore.json",
+    "lg-ess-home.json",
+    "sma-speedwire.json",
+    "sofar.json",
+    "solaredge-storedge.json",
+    "solax-g4.json",
+    "solis.json",
+    "sungrow.json",
+    "victron.json"
+  ],
+  "legacyClasses": [
+    "battery_grid",
+    "dv_curtail"
+  ],
+  "sungrowDevices": {
+    "master": "sungrow-master",
+    "slave": "sungrow-slave"
+  },
+  "inverterDevice": "inverter",
+  "multiGxDevice": "gx2",
+  "sungrow": {
+    "sungrow-master": {
+      "emsMode": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-master",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "emsCmd": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-master",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          204
+        ]
+      },
+      "emsPower": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-master",
+        "targetKind": "modbus",
+        "unit": "W",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        }
+      },
+      "heartbeat": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-master",
+        "targetKind": "modbus",
+        "unit": "s",
+        "neutral": {
+          "kind": "never"
+        }
+      }
+    },
+    "sungrow-slave": {
+      "emsMode": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-slave",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "emsCmd": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-slave",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          204
+        ]
+      },
+      "emsPower": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-slave",
+        "targetKind": "modbus",
+        "unit": "W",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        }
+      },
+      "heartbeat": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "sungrow-slave",
+        "targetKind": "modbus",
+        "unit": "s",
+        "neutral": {
+          "kind": "never"
+        }
+      }
+    }
+  },
+  "multiGx": {
+    "gridSetpointW": {
+      "class": "battery_grid",
+      "resource": "batteryControl",
+      "sink": "gx2",
+      "targetKind": "modbus",
+      "unit": "W",
+      "neutral": {
+        "kind": "never"
+      }
+    }
+  },
+  "inverter": {
+    "modbus": {
+      "chaGriSet": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "chargeCurrentA": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "A",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "dontFeedExcessAcPv": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "dvFeedInLimitW": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "W",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedExcessDcPv": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          1
+        ]
+      },
+      "feedInLimitEnable": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitRatio": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitW": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitWideRange": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "gridSetpointW": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "W",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "maxDischargeW": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "W",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "minSocPct": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "%",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "negativePriceProtection": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "outWRte": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "storCtlMod": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "unbekannterPunkt": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "wMaxLimEna": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "wMaxLimPct": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "%",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "wMaxLimPctRvrtTms": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "unit": "s",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "workMode": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "zeroFeedIn": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "modbus",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      }
+    },
+    "mqtt": {
+      "chaGriSet": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "chargeCurrentA": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "A",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "dontFeedExcessAcPv": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "dvFeedInLimitW": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "W",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedExcessDcPv": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          1
+        ]
+      },
+      "feedInLimitEnable": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitRatio": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitW": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "feedInLimitWideRange": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "gridSetpointW": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "W",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "maxDischargeW": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "W",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "minSocPct": {
+        "class": "battery_grid",
+        "resource": "batteryControl",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "%",
+        "neutral": {
+          "kind": "never"
+        }
+      },
+      "negativePriceProtection": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "outWRte": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "storCtlMod": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "unbekannterPunkt": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "wMaxLimEna": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "sequence",
+          "use": "release"
+        },
+        "neutralValues": [
+          0
+        ]
+      },
+      "wMaxLimPct": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "%",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "wMaxLimPctRvrtTms": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "unit": "s",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "workMode": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      },
+      "zeroFeedIn": {
+        "class": "dv_curtail",
+        "resource": "pvExport",
+        "sink": "inverter",
+        "targetKind": "mqtt",
+        "neutral": {
+          "kind": "restoreBefore"
+        }
+      }
+    }
+  },
+  "releaseState": [
+    {
+      "name": "ohne writeSafety",
+      "cfg": {},
+      "state": "open"
+    },
+    {
+      "name": "ok true",
+      "cfg": {
+        "writeSafety": {
+          "ok": true
+        }
+      },
+      "state": "open"
+    },
+    {
+      "name": "Profilfehler",
+      "cfg": {
+        "writeSafety": {
+          "ok": false,
+          "reason": "manufacturer_profile_error",
+          "manufacturer": "sungrow"
+        }
+      },
+      "state": "profileInvalid"
+    },
+    {
+      "name": "kaputte config.json",
+      "cfg": {
+        "writeSafety": {
+          "ok": false,
+          "reason": "config_broken",
+          "manufacturer": "victron"
+        }
+      },
+      "state": "setupIncomplete"
+    },
+    {
+      "name": "ungültige Config",
+      "cfg": {
+        "writeSafety": {
+          "ok": false,
+          "reason": "config_invalid"
+        }
+      },
+      "state": "setupIncomplete"
+    },
+    {
+      "name": "ok false ohne Grund",
+      "cfg": {
+        "writeSafety": {
+          "ok": false
+        }
+      },
+      "state": "setupIncomplete"
+    }
+  ]
+}

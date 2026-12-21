@@ -1,0 +1,656 @@
+[
+ {
+  "name": "snap-20261028T110524Z",
+  "now": "2026-10-28T11:05:24+00:00",
+  "last_solution": null
+ },
+ {
+  "name": "snap-20261028T122436Z",
+  "now": "2026-10-28T12:24:36+00:00",
+  "last_solution": null
+ },
+ {
+  "name": "snap-20261029T0002-ev",
+  "now": "2026-10-29T00:02:17+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "snap-20261029T1134-ev",
+  "now": "2026-10-29T11:34:17+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "snap-20261101T1415-preis",
+  "now": "2026-11-01T14:15:17+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s900_q15",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s3600_q15",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s900_hourly",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s3600_hourly",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s900_mixed",
+  "now": "2026-11-10T00:00:00+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "s3600_halfhour_now",
+  "now": "2026-11-10T13:59:59.999+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gap_tail",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gap_ctrl",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gap_ctrl_hourly",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "nan_tail",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "nan_ctrl",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "null_only_row",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "irregular_5min",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_fall_before",
+  "now": "2026-10-25T01:40:00+02:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_fall_repeat",
+  "now": "2026-10-25T02:20:00+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_fall_hourly_3600",
+  "now": "2026-10-25T02:59:00+02:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_fall_evening",
+  "now": "2026-10-24T21:10:00+02:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_spring_before",
+  "now": "2026-03-29T01:50:00+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_spring_after",
+  "now": "2026-03-29T03:05:00+02:00",
+  "last_solution": null
+ },
+ {
+  "name": "dst_spring_hourly",
+  "now": "2026-03-28T23:30:00+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_deadline",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_naive_deadline_no_ev_soc",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_steps",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_empty",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_null",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_reached",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_ev_soc_value_rising",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_ev_soc_value_unsorted",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_ev_soc_value_range",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_ev_soc_value_negative",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_infinite_dropped",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "battery_soc_value_steps",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gridlimit_8000_ev",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gridlimit_zero",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gridlimit_negzero",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_gridlimit_bool",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_gridlimit_negative",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "fullcharge_due_grid",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "fullcharge_oldest_pv_only",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "fullcharge_not_due_stale_soc",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "soc_measured_fresh",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "soc_measured_stale",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "soc_missing",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "soc_measured_newer_record",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "penalties_checked",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "fullcharge_invalid_ignored",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "fullcharge_deep_path_rejected",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_put_unknown_paths",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "put_whole_devices_section",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "ev_soc_value_lax",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "gridlimit_text_negzero_then_false",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "appliances_cycles",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "appliances_bad_count",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "warm_body_only",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "warm_body_dt",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "warm_last_solution",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": {
+   "start_solution": [
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    0.0,
+    1.0,
+    2.0,
+    3.0
+   ],
+   "start_solution_datetime": "2026-11-10T10:30:00Z"
+  }
+ },
+ {
+  "name": "warm_short",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "pred_hours_equal_horizon",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "pred_hours_too_short",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "pred_hours_zero",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "horizon_zero",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "price_short",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "utc_curve_seed",
+  "now": "2026-11-10T23:59:59Z",
+  "last_solution": null
+ },
+ {
+  "name": "body_forecasts",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_two_batteries",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_max_exceeded",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_unknown_soc",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_inverter_battery",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_no_inverter",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_inverter_no_power",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_soc_range",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_body_extra",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_put_interval",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_put_frac_capacity",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_negative_lcos",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_unknown_measurement",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_no_feedin_provider",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "err_negative_load",
+  "now": "2026-11-10T12:07:31.250+01:00",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-appliance",
+  "now": "2026-11-10T14:39:42.742Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-battery",
+  "now": "2026-11-10T14:39:42.322Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-ev-socvalue-limit",
+  "now": "2026-11-10T14:39:42.537Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-ev",
+  "now": "2026-11-10T14:39:42.537Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-native-appliance",
+  "now": "2026-11-10T14:41:52.329Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-native-battery",
+  "now": "2026-11-10T14:41:45.866Z",
+  "last_solution": null
+ },
+ {
+  "name": "dvhub-job-native-ev",
+  "now": "2026-11-10T14:41:49.209Z",
+  "last_solution": null
+ }
+]

@@ -29,20 +29,14 @@
 # pull_request, Forks bekommen keine Secrets. Keine Secrets in Logs (login-action
 # maskiert; der Token wird nur auf Vorhandensein geprüft).
 
+# SEIT DVhub 1.1 AUF main AUSGESCHALTET (18.12.2026): Das Image dient dem local-native-Modus von
+# DVhub 1.0.x (Node, Pin-Test in dvhub/test). 1.1 rechnet den Optimierer im eigenen Prozess und hat
+# keinen EOS-Container mehr. Der Ablauf lebt im Zweig 1.0 weiter; hier löst kein Push mehr aus, und
+# auch von Hand bleibt der Job aus (if unten).
+
 name: Container (EOS local-native)
 
 on:
-  push:
-    branches:
-      - main
-      - feat/local-native-rc3-eigene
-    paths:
-      - eos-version.env
-      - docker/eos-localnative/**
-      - docker/compose.eos-localnative.yml
-      - scripts/eos-native-wheels.sh
-      - scripts/eos-localnative-smoke.py
-      - .github/workflows/container-eos-localnative.yml
   workflow_dispatch:
     inputs:
       rebuild:
@@ -62,6 +56,7 @@ concurrency:
 jobs:
   publish:
     name: dvhub-eos-localnative (amd64 + arm64)
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

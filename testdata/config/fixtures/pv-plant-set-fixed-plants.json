@@ -1,0 +1,15 @@
+{
+  "forecast": { "pv": { "totalKwp": 40 } },
+  "userEnergyPricing": {
+    "pvPlants": [ { "kwp": "10.004", "commissionedAt": "2018-01-01", "azimuthDeg": 400 } ],
+    "pvPlantSet": {
+      "v": 1,
+      "legacy": [ { "kwp": 10, "commissionedAt": "2018-01-01" } ],
+      "plants": [
+        { "commissionedAt": "2018-01-01", "kwp": 10, "kwpSource": "manual", "azimuthDeg": 180 },
+        { "commissionedAt": "2023-05-05", "kwp": 9.9999999, "skyObstructionConfig": "h" }
+      ],
+      "lastSizeKwp": -1
+    }
+  }
+}

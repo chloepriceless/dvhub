@@ -1,0 +1,14 @@
+{
+  "victron": "gx",
+  "points": [],
+  "meter": null,
+  "dvControl": [
+    {
+      "address": 1
+    }
+  ],
+  "pvCoupling": null,
+  "monitoring": [
+    1
+  ]
+}

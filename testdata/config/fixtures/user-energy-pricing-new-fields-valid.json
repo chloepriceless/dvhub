@@ -1,0 +1,9 @@
+{
+  "userEnergyPricing": {
+    "comparisonFixedCtKwh": 0,
+    "validFrom": "2026-11-23",
+    "baseFeeEurMonth": 0,
+    "comparisonFixedBaseFeeEurMonth": "",
+    "fixedGrossImportCtKwh": 29.5
+  }
+}

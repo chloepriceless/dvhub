@@ -1,0 +1,11 @@
+{
+ "scenario": "dst3600",
+ "note": "EMS-Lauf wie im Server",
+ "timezone": "Europe/Berlin",
+ "server_timezone": "UTC",
+ "now": "2026-10-25T00:30:00+02:00",
+ "generated_at": "2026-10-24T22:30:00Z",
+ "ems_start_datetime": "2026-10-25T00:00:00+02:00",
+ "instruction_id_seed": 1592590336,
+ "interval_seconds": 3600
+}

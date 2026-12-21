@@ -1,0 +1,20 @@
+{
+  "_doc": "Sonderfälle für tools/node-oracle/oracle.mjs. Jede Datei unter fixtures/ ist automatisch ein Fall mit allen Herstellerprofilen aus testdata/hersteller; hier stehen Fälle ohne Datei, mit Verzeichnis statt Datei oder mit anderen Profilen. profiles: \"all\" | [namen] | {name: \"profiles/<datei>\" | \"@<profil>\"}.",
+  "cases": [
+    { "name": "missing-file", "config": null },
+    { "name": "config-is-directory", "dir": true },
+    { "name": "missing-profile", "config": "fixtures/acpv-grid.json", "profiles": [] },
+    { "name": "missing-profile-broken-config", "config": "fixtures/file-broken.json", "profiles": [] },
+    { "name": "profile-empty-file", "config": "fixtures/managed-paths.json", "profiles": { "victron": "profiles/empty.json" } },
+    { "name": "profile-root-array", "config": "fixtures/acpv-two-positions.json", "profiles": { "victron": "profiles/root-array.json" } },
+    { "name": "profile-broken", "config": "fixtures/battery-stages.json", "profiles": { "victron": "profiles/broken.json" } },
+    { "name": "profile-minimal", "config": "fixtures/victron-operator-fields.json", "profiles": { "victron": "profiles/minimal.json" } },
+    { "name": "missing-file-no-profile", "config": null, "profiles": [] },
+    { "name": "profile-no-write-blocks", "config": "fixtures/manufacturer-acme.json", "profiles": { "acme": "profiles/no-write-blocks.json" } },
+    { "name": "profile-readonly-string", "config": "fixtures/manufacturer-acme.json", "profiles": { "acme": "profiles/readonly-string.json" } },
+    { "name": "profile-readonly-false", "config": "fixtures/manufacturer-acme.json", "profiles": { "acme": "profiles/readonly-false.json" } },
+    { "name": "profile-empty-nonvictron", "config": "fixtures/manufacturer-acme.json", "profiles": { "acme": "profiles/empty.json" } },
+    { "name": "profile-broken-nonvictron", "config": "fixtures/manufacturer-acme.json", "profiles": { "acme": "profiles/broken.json" } },
+    { "name": "profile-missing-victron-only-e3dc", "config": "fixtures/manufacturer-e3dc.json", "profiles": ["victron"] }
+  ]
+}

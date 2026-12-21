@@ -1,0 +1,862 @@
+{
+  "stand": "77abf1c24876416e50095bc04bda2c06da9f8d09",
+  "datum": "2026-12-16",
+  "rust": {
+    "ci-test": {
+      "bestanden": 2988,
+      "fehlgeschlagen": 0,
+      "ignoriert": 23
+    },
+    "arm": {
+      "bestanden": 57,
+      "fehlgeschlagen": 0,
+      "ignoriert": 1
+    },
+    "act": {
+      "bestanden": 1,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0
+    },
+    "mobile": {
+      "bestanden": 1,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0
+    },
+    "history2": {
+      "bestanden": 7,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0
+    },
+    "tarif": {
+      "bestanden": 1,
+      "fehlgeschlagen": 0,
+      "ignoriert": 0
+    },
+    "ohm": {
+      "bestanden": 5,
+      "fehlgeschlagen": 3,
+      "ignoriert": 0
+    },
+    "ohmrel": {
+      "bestanden": 5,
+      "fehlgeschlagen": 3,
+      "ignoriert": 0
+    },
+    "gross": {
+      "bestanden": 0,
+      "fehlgeschlagen": 1,
+      "ignoriert": 0
+    },
+    "probes2": {
+      "bestanden": 4,
+      "fehlgeschlagen": 13,
+      "ignoriert": 0
+    }
+  },
+  "zusatztests": {
+    "export_von_96_viertelstunden": "rot",
+    "kein_erloes_mit_morgigem_preis": "rot",
+    "null_ist_kein_nullpreis": "rot",
+    "teilantwort_verliert_keine_bekannten_preise": "rot",
+    "ein_morgenwert_reicht_nicht": "rot",
+    "erneuter_versuch_nach_ausfall": "rot",
+    "luecke_veraendert_den_takt_nicht": "rot",
+    "luecke_waehrend_des_betriebs": "rot",
+    "sechs_stunden_luecke_ist_kein_bestaetigter_slot": "rot",
+    "echte_null_und_negative_preise_sind_gueltig": "grün",
+    "neustart_ueberbrueckt_keine_messpause": "grün",
+    "festpreisband_ohne_boersenpreis": "rot",
+    "wechsel_bei_konstanter_leistung": "rot",
+    "komplette_tage_auch_bei_zeitumstellung": "grün",
+    "ruecksprung_zaehlt_nicht_doppelt": "rot",
+    "wiederholter_zeitstempel_zaehlt_einmal": "grün",
+    "zwei_sekunden_an_der_tarifgrenze": "rot"
+  },
+  "node_84694cce_gegen_rust": {
+    "anfragen": 322,
+    "gleich": 254,
+    "toleriert": 38,
+    "abweichend": 30,
+    "differenzen": [
+      {
+        "anfrage": "GET /api/admin/health",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "app.version",
+          "app.revision",
+          "app.versionLabel",
+          "runtime.kind",
+          "runtime.label",
+          "runtime.os",
+          "runtime.node",
+          "runtime.platform",
+          "checks.5.detail"
+        ]
+      },
+      {
+        "anfrage": "GET /api/config",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "definition.fields.230.max"
+        ]
+      },
+      {
+        "anfrage": "GET /api/costs",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "exportWh",
+          "exportKwh"
+        ]
+      },
+      {
+        "anfrage": "GET /api/db/timescale/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "probeError"
+        ]
+      },
+      {
+        "anfrage": "GET /api/eos/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "restart.mode",
+          "dvhubEos.build",
+          "dvhubEos.nativeCore",
+          "dvhubEos.label"
+        ]
+      },
+      {
+        "anfrage": "GET /api/epex/gaps",
+        "http": [
+          502,
+          502
+        ],
+        "felder": [
+          "error"
+        ]
+      },
+      {
+        "anfrage": "GET /api/epex/zones",
+        "http": [
+          502,
+          502
+        ],
+        "felder": [
+          "error"
+        ]
+      },
+      {
+        "anfrage": "GET /api/history/raw/export.parquet",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "$bytes"
+        ]
+      },
+      {
+        "anfrage": "GET /api/integration/home-assistant",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "costs.exportWh",
+          "costs.exportKwh"
+        ]
+      },
+      {
+        "anfrage": "GET /api/integrations/victron",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "heartbeatSec"
+        ]
+      },
+      {
+        "anfrage": "GET /api/log/dv-signals",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "total"
+        ]
+      },
+      {
+        "anfrage": "GET /api/metrics",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "$text:Zeile 19"
+        ]
+      },
+      {
+        "anfrage": "GET /api/optimizer/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "eosRestart.mode"
+        ]
+      },
+      {
+        "anfrage": "GET /api/spine/devices",
+        "http": [
+          404,
+          200
+        ],
+        "felder": [
+          "$status",
+          "$kopf.content-type",
+          "$bytes"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      },
+      {
+        "anfrage": "GET /api/support/tunnel/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "capable",
+          "shellAvailable",
+          "shellReason"
+        ]
+      },
+      {
+        "anfrage": "GET /health",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "version"
+        ]
+      },
+      {
+        "anfrage": "GET /api/history/summary?view=day&date=2026-12-01",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "app.version",
+          "app.revision",
+          "app.versionLabel"
+        ]
+      },
+      {
+        "anfrage": "GET /api/history/summary?view=day&date=2026-11-24",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "app.version",
+          "app.revision",
+          "app.versionLabel"
+        ]
+      },
+      {
+        "anfrage": "GET /api/history/viz/duration?view=day&date=2026-12-01",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "stats.hoursAboveSellThreshold"
+        ]
+      },
+      {
+        "anfrage": "GET /api/history/raw/export.parquet?sources=local_live&signals=pv_total_w&from=2026-12-01T00:00:00Z&to=2026-12-01T06:00:00Z",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "$bytes"
+        ]
+      },
+      {
+        "anfrage": "GET /api/forecast/inspector/pv-providers?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "providerStatus.pvlib.reason",
+          "providerStatus.pvlib.hint"
+        ]
+      },
+      {
+        "anfrage": "GET /api/pv-strings/mppt-export.csv?n=1",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "$kopf.content-security-policy",
+          "$kopf.x-content-type-options",
+          "$kopf.x-frame-options",
+          "$kopf.referrer-policy"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      },
+      {
+        "anfrage": "GET /api/config",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "definition.fields.230.max"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      },
+      {
+        "anfrage": "GET /api/config",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "definition.fields.230.max"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "victron.gridVoltage",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "gridConnection.limitW",
+          "gridConnection.limitText",
+          "gridConnection.targetW",
+          "gridConnection.phaseLimitW",
+          "gridConnection.ceilingW",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "gridVoltage.ok",
+          "gridVoltage.l1",
+          "gridVoltage.l2",
+          "gridVoltage.l3",
+          "gridVoltage.frequencyHz",
+          "gridVoltage.updatedAt",
+          "gridVoltage.source",
+          "gridVoltage.reason",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      },
+      {
+        "anfrage": "GET /api/status",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "ctrl.batteryActuators",
+          "costs.exportWh",
+          "costs.exportKwh",
+          "clock.error",
+          "telemetry.dbPath",
+          "forecast.totalMB",
+          "forecast.pythonAvailable",
+          "systemWarnings",
+          "systemWarnings.0.id",
+          "systemWarnings.0.message"
+        ]
+      }
+    ]
+  },
+  "node_gegen_node": {
+    "anfragen": 322,
+    "gleich": 278,
+    "toleriert": 41,
+    "abweichend": 3,
+    "differenzen": [
+      {
+        "anfrage": "GET /api/integrations/dataflow",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "in.inputs.10.ageMs",
+          "out.channels.0.bytes"
+        ]
+      },
+      {
+        "anfrage": "GET /api/integrations/victron",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "heartbeatSec"
+        ]
+      },
+      {
+        "anfrage": "GET /api/log/dv-signals?limit=50",
+        "http": [
+          200,
+          200
+        ],
+        "felder": [
+          "total"
+        ]
+      }
+    ]
+  },
+  "modbus_schreibvorgaenge": {
+    "node": 35,
+    "rust": 35,
+    "vergleich": "OK"
+  },
+  "rohwerte": {
+    "A": "Node",
+    "B": "Rust",
+    "seed": [
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 1,
+        "erhalten": 4,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 2,
+        "erhalten": 8,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 3,
+        "erhalten": 6,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 499,
+        "erhalten": 1533,
+        "referenz": 1536
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 500,
+        "erhalten": 1536,
+        "referenz": 1536
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 1000,
+        "erhalten": 1536,
+        "referenz": 1536
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 1,
+        "erhalten": 4,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 2,
+        "erhalten": 8,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 3,
+        "erhalten": 6,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 499,
+        "erhalten": 1533,
+        "referenz": 1536
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 500,
+        "erhalten": 1536,
+        "referenz": 1536
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 1000,
+        "erhalten": 1536,
+        "referenz": 1536
+      }
+    ],
+    "seed_plus_eins": [
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 1,
+        "erhalten": 4,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 2,
+        "erhalten": 8,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 3,
+        "erhalten": 6,
+        "referenz": 8
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 499,
+        "erhalten": 1535,
+        "referenz": 1537
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 500,
+        "erhalten": 1536,
+        "referenz": 1537
+      },
+      {
+        "instanz": "A",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 1000,
+        "erhalten": 1536,
+        "referenz": 1537
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 1,
+        "erhalten": 4,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 2,
+        "erhalten": 8,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-12-01T00:00:00Z",
+        "limit": 3,
+        "erhalten": 6,
+        "referenz": 8
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 499,
+        "erhalten": 1535,
+        "referenz": 1537
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 500,
+        "erhalten": 1536,
+        "referenz": 1537
+      },
+      {
+        "instanz": "B",
+        "von": "2026-11-24T00:00:00Z",
+        "limit": 1000,
+        "erhalten": 1536,
+        "referenz": 1537
+      }
+    ]
+  },
+  "ohm_suchurteile_gegen_5ac39467": {
+    "gridlim": "bitgleich",
+    "gridlim+dm2akkugrenze": "bitgleich",
+    "gridlim+reserve": "bitgleich",
+    "heavy": "bitgleich",
+    "heavy+fein": "bitgleich",
+    "heavy+vollspitze": "bitgleich",
+    "heute24": "bitgleich",
+    "heute24+reserve": "ANDERER PLAN",
+    "heutedm24": "bitgleich",
+    "heutedm24+2akku": "bitgleich",
+    "heutedm24+2akkubb": "bitgleich",
+    "heutedm24+dmkleinwr": "bitgleich",
+    "heutedm24+fein": "bitgleich",
+    "heutedm24+feinkurve": "bitgleich",
+    "heutedm24+feinspitze": "bitgleich",
+    "heutedm24+fix": "bitgleich",
+    "heutedm24+kappkurve": "ANDERER PLAN",
+    "heutedm24+kappstufen": "ANDERER PLAN",
+    "heutedm24+konkav": "bitgleich",
+    "heutedm24+reserve": "ANDERER PLAN",
+    "heutedm24+reserve2akku": "ANDERER PLAN",
+    "heutedm24+reservekurve": "ANDERER PLAN",
+    "heutedm24+spitze": "ANDERER PLAN",
+    "heutedm24+spitzeleer": "ANDERER PLAN",
+    "heutedm24+voll": "bitgleich",
+    "heutedm24+vollgrenze": "bitgleich",
+    "heutedm24+vollspitze": "gleicher Plan, Zielwert-Abweichung 1.1519824283823255e-5 EUR",
+    "heutedm24+vollspitzeeng": "gleicher Plan, Zielwert-Abweichung 5.1658531728946855e-2 EUR",
+    "heutedm24+zeit0": "bitgleich",
+    "heuteev24": "bitgleich",
+    "heuteev24+feinauto": "bitgleich",
+    "heuteev24+reserveende": "ANDERER PLAN",
+    "heuteev24+wertfrist": "bitgleich",
+    "heuteevdm24": "bitgleich",
+    "heuteevdm24+2akku": "bitgleich",
+    "heuteevdm24+2ev": "bitgleich",
+    "heuteevdm24+dm2akku": "bitgleich",
+    "heuteevdm24+dmgrenze": "bitgleich",
+    "heuteevdm24+dmschwanz": "bitgleich",
+    "heuteevdm24+fein": "bitgleich",
+    "heuteevdm24+feinauto": "bitgleich",
+    "heuteevdm24+feinspitze": "bitgleich",
+    "heuteevdm24+gf": "bitgleich",
+    "heuteevdm24+high": "bitgleich",
+    "heuteevdm24+kappstufen": "bitgleich",
+    "heuteevdm24+leer": "bitgleich",
+    "heuteevdm24+low": "bitgleich",
+    "heuteevdm24+neg": "bitgleich",
+    "heuteevdm24+nullwrkurve": "bitgleich",
+    "heuteevdm24+nurwarm": "bitgleich",
+    "heuteevdm24+reserve": "ANDERER PLAN",
+    "heuteevdm24+reservehoch": "ANDERER PLAN",
+    "heuteevdm24+reservespitze": "bitgleich",
+    "heuteevdm24+reserveunter": "bitgleich",
+    "heuteevdm24+spitze": "bitgleich",
+    "heuteevdm24+spitzekurve": "bitgleich",
+    "heuteevdm24+stufen": "bitgleich",
+    "heuteevdm24+vollspitze": "bitgleich",
+    "heuteevdm24+vollspitzeeng": "gleicher Plan, Zielwert-Abweichung 1.0483933294800352e-2 EUR",
+    "heuteevdm24+wert": "bitgleich",
+    "heuteevdm24+wertende": "bitgleich",
+    "heuteevdm24+zweispitze": "bitgleich",
+    "noev": "bitgleich",
+    "noev+2akku": "bitgleich",
+    "noev+dm2akku": "bitgleich",
+    "noev+dm2akkugrenze": "bitgleich",
+    "noev+dmgrenze": "bitgleich",
+    "noev+dmgrenze0": "bitgleich",
+    "noev+dmkeinexport": "bitgleich",
+    "noev+dmkleinwr": "bitgleich",
+    "noev+dmschwanz": "bitgleich",
+    "noev+fix": "bitgleich",
+    "noev+gf": "bitgleich",
+    "noev+high": "bitgleich",
+    "noev+kappkurve": "ANDERER PLAN",
+    "noev+leer": "bitgleich",
+    "noev+low": "bitgleich",
+    "noev+neg": "bitgleich",
+    "noev+nichtschaltbar": "bitgleich",
+    "noev+null": "bitgleich",
+    "noev+nullwrkurve": "bitgleich",
+    "noev+reserve": "bitgleich",
+    "noev+reserve2akku": "ANDERER PLAN",
+    "noev+reservehoch": "bitgleich",
+    "noev+reservekurve": "ANDERER PLAN",
+    "noev+reservespitze": "ANDERER PLAN",
+    "noev+reserveunter": "ANDERER PLAN",
+    "noev+spitze": "bitgleich",
+    "noev+spitzeeng": "ANDERER PLAN",
+    "noev+spitzekurve": "bitgleich",
+    "noev+stufen": "bitgleich",
+    "noev+voll": "bitgleich",
+    "noev+vollgrenze": "bitgleich",
+    "noev+zweispitze": "bitgleich",
+    "y34ev": "bitgleich",
+    "y34ev+wert": "bitgleich"
+  },
+  "binaergroessen": {
+    "aarch64-unknown-linux-musl": {
+      "dvhub": 27947208,
+      "dvhub_sim": 563448
+    },
+    "armv7-unknown-linux-musleabihf": {
+      "dvhub": 28651152,
+      "dvhub_sim": 587324
+    },
+    "x86_64-unknown-linux-musl": {
+      "dvhub": 32386784,
+      "dvhub_sim": 591936
+    }
+  },
+  "budget": {
+    "sizes": {
+      "aarch64-unknown-linux-musl": {
+        "dvhub": 27947208,
+        "dvhub_sim": 563448
+      },
+      "armv7-unknown-linux-musleabihf": {
+        "dvhub": 28651152,
+        "dvhub_sim": 587324
+      },
+      "x86_64-unknown-linux-musl": {
+        "dvhub": 32386784,
+        "dvhub_sim": 591936
+      }
+    },
+    "prod": {
+      "event": "end",
+      "seconds": 46.0,
+      "cycles": 20,
+      "cycle_us_p50": 38698,
+      "cycle_us_p95": 41475,
+      "cycle_us_p99": 42682,
+      "cycle_us_max": 42682,
+      "rss_kb": 9796,
+      "hwm_kb": 9796,
+      "max_rss_kb_seen": 9796,
+      "anon_kb": 1460,
+      "max_anon_kb_seen": 1460,
+      "cpu_ms_total": 50,
+      "cpu_pct_avg": 0.11,
+      "blocked_writes": 0,
+      "errors_total": 0,
+      "meter_ok": true
+    },
+    "stress": {
+      "event": "end",
+      "seconds": 22.0,
+      "cycles": 8184,
+      "cycle_us_p50": 899,
+      "cycle_us_p95": 1544,
+      "cycle_us_p99": 1954,
+      "cycle_us_max": 3664,
+      "rss_kb": 10264,
+      "hwm_kb": 10288,
+      "max_rss_kb_seen": 10264,
+      "anon_kb": 1936,
+      "max_anon_kb_seen": 1936,
+      "cpu_ms_total": 6360,
+      "cpu_pct_avg": 28.85,
+      "blocked_writes": 0,
+      "errors_total": 0,
+      "meter_ok": true
+    }
+  }
+}

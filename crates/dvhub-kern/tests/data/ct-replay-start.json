@@ -1,0 +1,857 @@
+{
+ "p1_victron_setpoint_cycle": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_targets": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_eeg_gate": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_volatile_guard": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_floor": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [
+   "soc"
+  ],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_clamps": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {
+   "ceilingW": null,
+   "floorW": null,
+   "ct": 12
+  },
+  "clock": null,
+  "readOnly": false,
+  "epex": {
+   "current": {
+    "ct_kwh": 12,
+    "eur_mwh": 120
+   },
+   "next": null
+  },
+  "gridConnection": {
+   "ceilingW": null,
+   "floorW": null,
+   "restoreW": null
+  },
+  "transport": "modbus"
+ },
+ "p1_victron_nothalt": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_nothalt_after_restart": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_emergency_stop_real": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_halt_during_write": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_write_safety": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_device_gate": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_sungrow_device_gate": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0,
+   "device": {
+    "vendor": "sungrow",
+    "supported": true,
+    "bdcRatedW": 10000,
+    "endpointKey": "192.0.2.50:502:1"
+   }
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_verify_match": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": [
+   "Date",
+   "setTimeout"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_verify_mismatch": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": [
+   "Date",
+   "setTimeout"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_modbus_errors": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_read_only": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": true,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_eval_rule": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": {
+   "ct": 12
+  },
+  "clock": null,
+  "readOnly": false,
+  "epex": {
+   "current": {
+    "ct_kwh": 12,
+    "eur_mwh": 120
+   },
+   "next": null
+  },
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_victron_peak_shaving_tick": {
+  "ctrl": {
+   "negativePriceActive": false,
+   "forcedOff": false
+  },
+  "victron": {
+   "soc": 60,
+   "selfConsumptionW": 14000,
+   "pvPowerW": 0,
+   "acPvL1W": 0,
+   "acPvL2W": 0,
+   "acPvL3W": 0,
+   "pvTotalW": 0,
+   "gridImportW": 14000,
+   "gridExportW": 0,
+   "batteryPowerW": 0,
+   "batteryChargeW": 0,
+   "batteryDischargeW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 14000
+  },
+  "schedule": {
+   "rules": [],
+   "config": {
+    "defaultGridSetpointW": null,
+    "defaultChargeCurrentA": null,
+    "defaultFeedExcessDcPv": 1
+   }
+  },
+  "files": {},
+  "data": {},
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_mqtt_battery_assist_nothalt": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0,
+   "maxDischargeW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_mqtt_venus": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_mqtt_venus_read_only": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": true,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_mqtt_dvhub_broker": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_dvhub_http_pickup": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_dvhub_http_pickup_read_only": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": [
+   "Date",
+   "setTimeout",
+   "setInterval"
+  ],
+  "readOnly": true,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "mqtt-stub"
+ },
+ "p1_deye_direct": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ },
+ "p1_fronius_sunspec": {
+  "ctrl": {
+   "forcedOff": false,
+   "negativePriceActive": false,
+   "discretionaryWritesPaused": false,
+   "_stopBlockLogged": {}
+  },
+  "victron": {
+   "soc": 60,
+   "batteryPowerW": 0,
+   "pvTotalW": 0
+  },
+  "staleFields": [],
+  "meter": {
+   "ok": true,
+   "grid_total_w": 0
+  },
+  "schedule": {
+   "rules": [],
+   "config": {}
+  },
+  "files": {},
+  "data": null,
+  "clock": null,
+  "readOnly": false,
+  "epex": null,
+  "gridConnection": null,
+  "transport": "modbus"
+ }
+}

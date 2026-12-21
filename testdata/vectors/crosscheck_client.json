@@ -1,0 +1,88 @@
+{
+ "portal": "p05test",
+ "topics": [
+  "N/p05test/system/0/Dc/Battery/Soc",
+  "N/p05test/system/0/Dc/Battery/Power"
+ ],
+ "connectTimeoutMs": 400,
+ "reconnectPeriodMs": 250,
+ "cases": [
+  {
+   "name": "tcp",
+   "events": [
+    "connect",
+    "message:N/p05test/system/0/Dc/Battery/Soc|{\"value\":55}|1",
+    "message:N/p05test/system/0/Dc/Battery/Power|{\"value\":-1200}|0"
+   ],
+   "keepalive": [
+    "R/p05test/keepalive"
+   ]
+  },
+  {
+   "name": "tls-beliebig",
+   "events": [
+    "connect",
+    "message:N/p05test/system/0/Dc/Battery/Soc|{\"value\":55}|1",
+    "message:N/p05test/system/0/Dc/Battery/Power|{\"value\":-1200}|0"
+   ],
+   "keepalive": [
+    "R/p05test/keepalive"
+   ]
+  },
+  {
+   "name": "tls-selbstsigniert",
+   "events": [
+    "error:self-signed certificate",
+    "error:self-signed certificate",
+    "error:self-signed certificate",
+    "error:self-signed certificate"
+   ],
+   "accepts": 0
+  },
+  {
+   "name": "tls-fremde-ca",
+   "events": [
+    "error:unable to verify the first certificate",
+    "error:unable to verify the first certificate",
+    "error:unable to verify the first certificate",
+    "error:unable to verify the first certificate"
+   ],
+   "accepts": 0
+  },
+  {
+   "name": "verweigert",
+   "events": [
+    "error:connect ECONNREFUSED 127.0.0.1:<port>",
+    "error:connect ECONNREFUSED 127.0.0.1:<port>"
+   ],
+   "accepts": 0
+  },
+  {
+   "name": "connack-abgelehnt",
+   "events": [
+    "error:Connection refused: Not authorized"
+   ],
+   "accepts": 1
+  },
+  {
+   "name": "connack-falsches-passwort",
+   "events": [
+    "error:Connection refused: Bad username or password"
+   ],
+   "accepts": 1
+  },
+  {
+   "name": "connack-zeit",
+   "events": [
+    "error:connack timeout",
+    "error:connack timeout"
+   ],
+   "accepts": 3
+  },
+  {
+   "name": "sofort-zu",
+   "events": [],
+   "accepts": 4
+  }
+ ]
+}

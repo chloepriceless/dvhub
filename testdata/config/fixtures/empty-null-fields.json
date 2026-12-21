@@ -1,0 +1,32 @@
+{
+  "feedInCap": {
+    "percent": "",
+    "watts": null
+  },
+  "victron": {
+    "acPvSource2": null,
+    "alarms": {
+      "vebusUnitId": "",
+      "batteryUnitId": "5"
+    }
+  },
+  "schedule": {
+    "defaultGridSetpointW": null,
+    "defaultChargeCurrentA": ""
+  },
+  "optimizer": {
+    "mispel": {
+      "startDate": "",
+      "pvKwp": null
+    }
+  },
+  "apiToken": "",
+  "telemetry": {
+    "database": {
+      "password": null
+    }
+  },
+  "userEnergyPricing": {
+    "applicableValueOverrideCtKwh": ""
+  }
+}

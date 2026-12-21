@@ -1,0 +1,3 @@
+# Lints für dvhub-rs (CI: cargo clippy -D warnings)
+too-many-arguments-threshold = 10
+type-complexity-threshold = 400

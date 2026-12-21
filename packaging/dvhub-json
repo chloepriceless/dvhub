@@ -1,0 +1,71 @@
+#!/bin/sh
+# dvhub-json — liest EINEN Wert aus einer JSON-Datei, nur mit awk (Boxen ohne Node, jq, python). Für post-update.sh,
+# install.sh und dvhub-release; prüft die ganze Datei, nicht nur die gesuchte Stelle.
+#   dvhub-json <datei> <schlüssel[.schlüssel|.index …]>
+# Ausgabe: „s:Text“, „n:Zahl“, „b:true|false“, „0:“ (null), „o:“ (Objekt), „a:“ (Liste); nichts, wenn der Wert fehlt.
+# Exit: 0 gut (auch „fehlt“), 1 kein gültiges JSON-Objekt, 2 nicht lesbar/Aufruf. Doppelte Schlüssel: der letzte gilt
+# (wie JSON.parse). \u-Folgen in Werten bleiben stehen.
+[ $# = 2 ] || { echo "Aufruf: dvhub-json <datei> <pfad>" >&2; exit 2; }
+[ -f "$1" ] && [ -r "$1" ] || exit 2
+LC_ALL=C DVJ_FILE=$1 DVJ_PATH=$2 exec awk '
+function bad() { failed = 1; exit 1 }
+function ws() {
+  while (1) {
+    sub(/^[ \t\r]+/, "", L); if (L != "") return 1
+    if ((getline L < F) <= 0) { L = ""; return 0 }
+  }
+}
+function str(  t) {
+  if (!match(L, /^"([^"\\\001-\037]|\\["\\\/bfnrtu])*"/)) bad()
+  t = substr(L, 2, RLENGTH - 2); L = substr(L, RLENGTH + 1)
+  if (index(t, "\\")) {
+    gsub(/\\\\/, "\001", t); gsub(/\\"/, "\"", t); gsub(/\\\//, "/", t); gsub(/\\[bfnrt]/, " ", t); gsub(/\001/, "\\", t)
+  }
+  return t
+}
+function lit(w) { if (substr(L, 1, length(w)) != w) bad(); L = substr(L, length(w) + 1) }
+function put(p, v) { if (p == T) { out = v } else if (index(T, p SUBSEP) == 1) { out = "" } }
+function value(p,  c, t) {
+  if (!ws()) bad()
+  c = substr(L, 1, 1)
+  if (c == "{") { put(p, "o:"); object(p) }
+  else if (c == "[") { put(p, "a:"); list(p) }
+  else if (c == "\"") { t = str(); put(p, "s:" t) }
+  else if (c == "t") { lit("true"); put(p, "b:true") }
+  else if (c == "f") { lit("false"); put(p, "b:false") }
+  else if (c == "n") { lit("null"); put(p, "0:") }
+  else if (match(L, /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?/)) { t = substr(L, 1, RLENGTH); L = substr(L, RLENGTH + 1); put(p, "n:" t) }
+  else bad()
+}
+function object(p,  k, c) {
+  L = substr(L, 2); if (!ws()) bad()
+  if (substr(L, 1, 1) == "}") { L = substr(L, 2); return }
+  while (1) {
+    if (!ws()) bad()
+    k = str(); if (!ws() || substr(L, 1, 1) != ":") bad()
+    L = substr(L, 2); value(p == "" ? k : p SUBSEP k)
+    if (!ws()) bad()
+    c = substr(L, 1, 1); L = substr(L, 2)
+    if (c == "}") return
+    if (c != ",") bad()
+  }
+}
+function list(p,  i, c) {
+  L = substr(L, 2); if (!ws()) bad()
+  if (substr(L, 1, 1) == "]") { L = substr(L, 2); return }
+  for (i = 0; ; i++) {
+    value(p SUBSEP i)
+    if (!ws()) bad()
+    c = substr(L, 1, 1); L = substr(L, 2)
+    if (c == "]") return
+    if (c != ",") bad()
+  }
+}
+BEGIN {
+  F = ENVIRON["DVJ_FILE"]; T = ENVIRON["DVJ_PATH"]; gsub(/\./, SUBSEP, T)
+  if (!ws() || substr(L, 1, 1) != "{") bad()
+  object(""); if (ws()) bad()
+  if (out != "") print out
+  exit 0
+}
+END { if (failed) exit 1 }'

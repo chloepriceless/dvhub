@@ -1,0 +1,144 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p4_arbiter_emergency_restores",
+ "wire": [
+  "R3 gx/u100 @2706 x1",
+  "W6 gx/u100 @2706=30",
+  "W6 gx/u100 @2706=46"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 1
+   },
+   "decision_id": "event-1-dvFeedInLimitW",
+   "op_id": "event-1-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 3000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 2
+   },
+   "decision_id": "event-2-dvFeedInLimitW",
+   "op_id": "event-2-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 4600,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "DV-Teilvorgabe 3000 W",
+   "value": null
+  },
+  {
+   "step": "Not-Halt",
+   "value": {
+    "ok": true,
+    "status": 200,
+    "paused": true,
+    "pausedAt": 1794996000000,
+    "neutralize": {
+     "ok": true,
+     "skipped": true,
+     "reason": "setpoint_unchanged"
+    },
+    "devices": {
+     "wallbox": null,
+     "heater": null,
+     "devices": null,
+     "eebus": null,
+     "feedInLimit": {
+      "ok": true,
+      "limitW": null
+     },
+     "batteryEms": null,
+     "batteryActuators": null
+    },
+    "persisted": true
+   }
+  },
+  {
+   "step": "zweiter Not-Halt-Aufruf",
+   "value": {
+    "ok": true,
+    "status": 200,
+    "alreadyStopped": true,
+    "pausedAt": 1794996000000
+   }
+  }
+ ],
+ "files": {
+  "saved": {},
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

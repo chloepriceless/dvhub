@@ -1,0 +1,44 @@
+[package]
+name = "dvhub-api"
+description = "DVhub 1.1 – P15 API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "process"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+hyper-util.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
+aes-gcm.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+getrandom.workspace = true
+rand_core.workspace = true
+regex-lite.workspace = true
+uuid.workspace = true
+dvhub-config.workspace = true
+dvhub-gate.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util", "io-util"] }
+
+[lints]
+workspace = true

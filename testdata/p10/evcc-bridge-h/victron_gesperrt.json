@@ -1,0 +1,453 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "victron_gesperrt",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "wallbox": {
+     "type": "victron",
+     "victron": {
+      "host": "127.0.0.1",
+      "url": "http://127.0.0.1:31051"
+     }
+    },
+    "optimizer": {
+     "eosOptimizeEv": true,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    },
+    "manufacturer": "sungrow",
+    "victron": {
+     "host": "127.0.0.1"
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": 0.5,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": 0,
+      "evSocPct": 41
+     },
+     {
+      "ts_utc": "2026-09-22T10:30:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 42
+     },
+     {
+      "ts_utc": "2026-09-22T10:45:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 43
+     }
+    ]
+   },
+   "loadpoints": [],
+   "boxes": {
+    "victron": {
+     "caps": [],
+     "state": {
+      "connected": true,
+      "charging": false,
+      "currentA": null,
+      "powerW": 0,
+      "limitA": null
+     }
+    }
+   }
+  },
+  "steps": [
+   {
+    "call": "setOverride",
+    "args": {
+     "powerW": 5000
+    }
+   },
+   {
+    "call": "setOverride",
+    "args": {
+     "kind": "stop"
+    }
+   },
+   {
+    "call": "tick"
+   },
+   {
+    "call": "emergencyStop"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": {
+    "ok": false,
+    "error": "Die Victron-Wallbox lässt sich mit diesem Wechselrichter nicht steuern – dafür muss als Hersteller Victron eingestellt sein. DVhub gibt ihr nichts vor, auch keine Leistungsgrenze. Die letzte Vorgabe kann dort noch gelten: Die Box lädt dann vielleicht weiter oder bleibt gedrosselt oder gestoppt. Bitte direkt an der Wallbox prüfen und umstellen."
+   },
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "victron",
+    "chargerBlocked": true,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": "DVhub kann die Victron-Wallbox mit diesem Wechselrichter nicht steuern und hat sie nicht angesprochen. Bitte direkt an der Wallbox prüfen und umstellen.",
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 1,
+   "result": {
+    "ok": true,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-09-22T10:01:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "target": {
+      "charger": "victron",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "sent": {
+      "key": "victron:1:override:stop",
+      "charger": "victron",
+      "action": "stop",
+      "currentA": null,
+      "chargePowerW": 0,
+      "loadpoint": 1,
+      "mode": "off",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-09-22T10:01:00.000Z"
+     },
+     "override": true
+    }
+   },
+   "trace": [
+    {
+     "save": "override",
+     "value": {
+      "kind": "stop",
+      "powerW": 0,
+      "requestedW": 0,
+      "startedAt": "2026-09-22T10:01:00.000Z",
+      "until": null,
+      "seenConnected": false
+     }
+    },
+    {
+     "log": "ev_override_start",
+     "data": {
+      "kind": "stop",
+      "powerW": 0,
+      "requestedW": 0,
+      "until": null
+     }
+    },
+    {
+     "t": "victron:1:off",
+     "m": "status",
+     "args": [],
+     "hooks": [],
+     "result": {
+      "ok": true,
+      "connected": true,
+      "charging": false,
+      "currentA": null,
+      "powerW": 0
+     },
+     "lps": []
+    },
+    {
+     "save": "override",
+     "value": {
+      "kind": "stop",
+      "powerW": 0,
+      "requestedW": 0,
+      "startedAt": "2026-09-22T10:01:00.000Z",
+      "until": null,
+      "seenConnected": true,
+      "target": {
+       "charger": "victron",
+       "loadpoint": 1
+      }
+     }
+    },
+    {
+     "t": "victron:1:off",
+     "m": "stop",
+     "args": [
+      {
+       "limited": false,
+       "resend": false
+      }
+     ],
+     "hooks": [],
+     "result": {
+      "ok": true
+     },
+     "lps": []
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "victron",
+       "loadpoint": 1,
+       "identity": "victron|127.0.0.1|",
+       "maxCurrentA": 16,
+       "cmd": "stop",
+       "confirmed": true,
+       "gridCap": false,
+       "restore": null,
+       "phases": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "log": "ev_override_command",
+     "data": {
+      "key": "victron:1:override:stop",
+      "charger": "victron",
+      "action": "stop",
+      "currentA": null,
+      "chargePowerW": 0,
+      "loadpoint": 1,
+      "mode": "off",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-09-22T10:01:00.000Z"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "victron",
+    "chargerBlocked": true,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-09-22T10:01:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "target": {
+      "charger": "victron",
+      "loadpoint": 1
+     },
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "victron:1:override:stop",
+     "charger": "victron",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": 0,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "override": true,
+     "slotTs": null,
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "DVhub kann die Victron-Wallbox mit diesem Wechselrichter nicht steuern und hat sie nicht angesprochen. Bitte direkt an der Wallbox prüfen und umstellen.",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 2,
+   "result": {
+    "ok": true,
+    "unchanged": true,
+    "override": true
+   },
+   "trace": [
+    {
+     "t": "victron:1:off",
+     "m": "status",
+     "args": [],
+     "hooks": [],
+     "result": {
+      "ok": true,
+      "connected": true,
+      "charging": false,
+      "currentA": null,
+      "powerW": 0
+     },
+     "lps": []
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "victron",
+    "chargerBlocked": true,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-09-22T10:01:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "target": {
+      "charger": "victron",
+      "loadpoint": 1
+     },
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "victron:1:override:stop",
+     "charger": "victron",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": 0,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "override": true,
+     "slotTs": null,
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "DVhub kann die Victron-Wallbox mit diesem Wechselrichter nicht steuern und hat sie nicht angesprochen. Bitte direkt an der Wallbox prüfen und umstellen.",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  },
+  {
+   "step": 3,
+   "result": {
+    "ok": false,
+    "skipped": "not_charging",
+    "error": "DVhub kann die Victron-Wallbox mit diesem Wechselrichter nicht steuern und hat sie nicht angesprochen. Bitte direkt an der Wallbox prüfen und umstellen."
+   },
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "victron",
+    "chargerBlocked": true,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-09-22T10:01:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "target": {
+      "charger": "victron",
+      "loadpoint": 1
+     },
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "victron:1:override:stop",
+     "charger": "victron",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": 0,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "override": true,
+     "slotTs": null,
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "DVhub kann die Victron-Wallbox mit diesem Wechselrichter nicht steuern und hat sie nicht angesprochen. Bitte direkt an der Wallbox prüfen und umstellen.",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": []
+   }
+  }
+ ]
+}

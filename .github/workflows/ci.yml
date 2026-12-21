@@ -1,4 +1,5 @@
-# DVhub CI — runs the test suite on every push/PR to main (and the legacy v1.0-dev).
+# DVhub CI (Node 1.0.x) — läuft seit DVhub 1.1 nur noch für die Node-Zweige 1.0 und v1.0-dev.
+# main ist ab 1.1 der Rust-Stand; dessen CI ist rust-ci.yml. Die Node-Suite lebt im Zweig 1.0 weiter.
 #
 # The npm project lives in dvhub/ (scripts use ../tests/... relative paths and the
 # lockfile is dvhub/package-lock.json), so every job sets working-directory: dvhub.
@@ -19,11 +20,11 @@ name: CI
 on:
   push:
     branches:
-      - main
+      - '1.0'
       - v1.0-dev
   pull_request:
     branches:
-      - main
+      - '1.0'
       - v1.0-dev
   # Release (container.yml) ruft die volle Suite für genau den Tag-Commit auf
   # (Codex-Review Q2, 2026-10-18) — kein Image ohne grüne Tests desselben SHA.

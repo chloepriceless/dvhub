@@ -1,0 +1,8 @@
+[
+  { "name": "neueste-1000", "kind": "raw" },
+  { "name": "netz-tag-10000", "kind": "raw", "signals": ["grid_total_w"], "from": "2026-11-14T23:00:00.000Z", "to": "2026-11-15T23:00:00.000Z", "limit": 10000 },
+  { "name": "victron-seite2", "kind": "raw", "sources": ["victron"], "cursor": "2026-11-20T12:00:00.000Z", "limit": 5000 },
+  { "name": "zwei-reihen-woche-500", "kind": "raw", "signals": ["pv_total_w", "grid_total_w"], "from": "2026-10-20T00:00:00.000Z", "to": "2026-10-27T00:00:00.000Z", "limit": 500 },
+  { "name": "export-netz-pv-woche", "kind": "export", "signals": ["grid_total_w", "pv_total_w"], "from": "2026-11-01T00:00:00.000Z", "to": "2026-11-08T00:00:00.000Z" },
+  { "name": "export-epex-alle", "kind": "export", "sources": ["epex"] }
+]

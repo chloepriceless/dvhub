@@ -1,0 +1,264 @@
+{
+ "T": 1800000000000,
+ "cfg": {
+  "gridPositiveMeans": "grid_import",
+  "manufacturer": "victron",
+  "optimizer": {
+   "eosOptimizeEv": true,
+   "evEvccControl": true,
+   "evMaxChargeW": 11000,
+   "maxChargeW": 10000
+  },
+  "wallbox": {
+   "type": "evcc"
+  },
+  "paragraph14a": {
+   "allocation": "proportional",
+   "demandFirst": false,
+   "autoDevices": true,
+   "relay": {
+    "enabled": true,
+    "topic": "box/relay"
+   }
+  }
+ },
+ "devices": [
+  {
+   "id": "eebus-1",
+   "ski": "abc",
+   "name": "WP EEBUS",
+   "kind": "waermepumpe",
+   "maxW": 9000,
+   "powerW": 4000,
+   "startW": null,
+   "available": true,
+   "failsafeW": 4200
+  }
+ ],
+ "lost": [
+  {
+   "id": "eebus-2",
+   "ski": "def",
+   "name": "Klima",
+   "kind": "klima",
+   "maxW": 3000,
+   "powerW": null,
+   "failsafeW": 1000
+  }
+ ],
+ "issues": [
+  {
+   "id": "eebus-2",
+   "text": "nicht erreichbar"
+  }
+ ],
+ "evcc": {
+  "lastPolledAt": 1799999999000,
+  "lastError": null,
+  "loadpoints": [
+   {
+    "connected": true,
+    "chargePowerW": 3000
+   }
+  ]
+ },
+ "ctrl": {
+  "eebusConsumptionLimitW": 8000,
+  "eebusConsumptionLimitUntil": 1800000600000,
+  "p14aBatteryWantW": {
+   "w": 2000,
+   "at": 1799999999500
+  }
+ },
+ "summary": {
+  "active": true,
+  "suspended": null,
+  "limitW": 8000,
+  "source": "eebus",
+  "belowPmin": true,
+  "pminW": 10500,
+  "n": 3,
+  "gzf": 0.75,
+  "formula": "standard",
+  "allocation": "proportional",
+  "demandFirst": false,
+  "budgetW": 12500,
+  "shares": {
+   "wallbox": 6300,
+   "eebus-1": 5100,
+   "speicher": 0
+  },
+  "reserved": {
+   "eebus-2": 1000
+  },
+  "wallboxHoldW": null,
+  "wallboxHoldReason": null,
+  "consumerHoldW": null,
+  "batteryAssist": {
+   "neededW": 10000,
+   "requestedW": 10000,
+   "acceptedW": 10000,
+   "reason": null
+  },
+  "issues": [
+   {
+    "id": "eebus-2",
+    "text": "nicht erreichbar"
+   }
+  ],
+  "devices": [
+   {
+    "id": "wallbox",
+    "name": "Wallbox",
+    "kind": "ladepunkt",
+    "powerW": 11000,
+    "control": "ems",
+    "controllable": true,
+    "source": "auto",
+    "unreachable": false,
+    "currentW": 3000,
+    "needW": null,
+    "reservedW": null
+   },
+   {
+    "id": "speicher",
+    "name": "Stromspeicher",
+    "kind": "speicher",
+    "powerW": 10000,
+    "control": "ems",
+    "controllable": true,
+    "source": "auto",
+    "unreachable": false,
+    "currentW": 0,
+    "needW": null,
+    "reservedW": null
+   },
+   {
+    "id": "eebus-1",
+    "name": "WP EEBUS",
+    "kind": "waermepumpe",
+    "powerW": 9000,
+    "control": "ems",
+    "controllable": true,
+    "source": "eebus",
+    "unreachable": false,
+    "currentW": 4000,
+    "needW": null,
+    "reservedW": null
+   },
+   {
+    "id": "eebus-2",
+    "name": "Klima",
+    "kind": "klima",
+    "powerW": 3000,
+    "control": "ems",
+    "controllable": false,
+    "source": "eebus",
+    "unreachable": true,
+    "currentW": null,
+    "needW": null,
+    "reservedW": 1000
+   }
+  ],
+  "relay": {
+   "enabled": true,
+   "topic": "box/relay",
+   "level": "high",
+   "at": 1800000000000,
+   "activeWhen": "high",
+   "restored": false,
+   "restoredExpired": false
+  }
+ },
+ "logs": [
+  [
+   "paragraph14a_limited",
+   {
+    "source": "eebus",
+    "limitW": 8000,
+    "pminW": 10500,
+    "budgetW": 12500,
+    "shares": {
+     "wallbox": 6300,
+     "eebus-1": 5100,
+     "speicher": 0
+    }
+   },
+   null
+  ],
+  [
+   "paragraph14a_below_minimum",
+   {
+    "source": "eebus",
+    "limitW": 8000,
+    "pminW": 10500
+   },
+   "warn"
+  ],
+  [
+   "paragraph14a_wallbox_error",
+   {
+    "error": "Box weg"
+   },
+   "warn"
+  ],
+  [
+   "paragraph14a_relay",
+   {
+    "topic": "box/relay",
+    "level": "high"
+   },
+   null
+  ],
+  [
+   "paragraph14a_wallbox_error",
+   {
+    "error": "Box weg"
+   },
+   "warn"
+  ]
+ ],
+ "calls": [
+  [
+   "subscribe",
+   "box/relay"
+  ],
+  [
+   "assist",
+   10000
+  ],
+  [
+   "apply",
+   {
+    "eebus-1": 5100
+   },
+   1800000600000,
+   {}
+  ],
+  [
+   "limits"
+  ],
+  [
+   "tick"
+  ],
+  [
+   "assist",
+   10000
+  ],
+  [
+   "apply",
+   {
+    "eebus-1": 5100
+   },
+   1800000600000,
+   {}
+  ],
+  [
+   "limits"
+  ]
+ ],
+ "out": {
+  "p14aBatteryGridW": 0,
+  "p14aWallboxCapW": 6300
+ }
+}

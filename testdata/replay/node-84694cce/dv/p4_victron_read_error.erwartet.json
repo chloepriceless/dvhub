@@ -1,0 +1,78 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p4_victron_read_error",
+ "wire": [
+  "R3 gx/u100 @2706 x1 !timeout",
+  "R3 gx/u100 @2706 x1",
+  "W6 gx/u100 @2706=30"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 2
+   },
+   "decision_id": "event-2-dvFeedInLimitW",
+   "op_id": "event-2-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 3000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Grenze 3000 W, Lesefehler",
+   "threw": {
+    "name": "Error",
+    "message": "timeout",
+    "code": null
+   }
+  },
+  {
+   "step": "Grenze 3000 W, nächster Takt",
+   "value": {
+    "saved": -1
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "dvFeedInLimitW": -1
+  },
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

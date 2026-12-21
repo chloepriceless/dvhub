@@ -1,0 +1,53 @@
+# Golden-Vektoren aus der Node-Testsuite (tools/node-vectors/hook, PLAN §2.6 Weg 2).
+# Neu ziehen: node tools/node-vectors/hook/run.mjs (Anleitung: tools/node-vectors/hook/README.md).
+# Gilt nur für die *.jsonl-Dateien in diesem Ordner (die *.json stammen aus den Einzel-Generatoren).
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=main
+node=v22.23.5
+n=200
+hook=d6e37b5b637d7ca7
+erzeugt=2026-12-08
+suite_dateien=13
+suite_mit_hook=tests=367 pass=367 fail=0 cancelled=0 skipped=0 todo=0
+suite_ohne_hook=nicht verglichen
+suite_vergleich=nicht verglichen
+suite_parallel=4
+modul services/optimizer/eos-ohmrakel.js datei=services.optimizer.eos-ohmrakel.jsonl vektoren=1663 rein=1663 unrein=0 sha256=a6e2e132972be6c77710e230f09fb9cad234402cf0df154714a12288258e72cc
+  fn services/optimizer/eos-ohmrakel.js#buildOhmDeviceTasks rein=25 unrein=0 verworfen=0 eindeutig=25 aufrufe=562 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#buildOhmExpectation rein=0 unrein=0 verworfen=26 eindeutig=26 aufrufe=563 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#buildOhmOptimizationTasks rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=561 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#curveValueAt rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=7731 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#eosHorizonPath rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#isOhmLikeState rein=14 unrein=0 verworfen=0 eindeutig=14 aufrufe=18 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#isOhmState rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=664 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#limitOhmSlot rein=54 unrein=0 verworfen=0 eindeutig=54 aufrufe=1087 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#needsOhmApproval rein=200 unrein=0 verworfen=0 eindeutig=245 aufrufe=1345 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmHomeAppliances rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=24 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmImportLimitW rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=285 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmLimitations rein=187 unrein=0 verworfen=0 eindeutig=187 aufrufe=561 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmNotice rein=48 unrein=0 verworfen=0 eindeutig=48 aufrufe=56 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmPlanRejection rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=660 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmProfileTasks rein=25 unrein=0 verworfen=0 eindeutig=25 aufrufe=562 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#ohmVehicleBody rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=10 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#summarizeOhmImportLimit rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=285 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#verifyOhmConfig rein=117 unrein=0 verworfen=7 eindeutig=124 aufrufe=550 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#verifyOhmProfile rein=9 unrein=0 verworfen=1 eindeutig=10 aufrufe=1307 zugross=0
+  fn services/optimizer/eos-ohmrakel.js#verifyOhmSolution rein=171 unrein=0 verworfen=0 eindeutig=171 aufrufe=171 zugross=0
+modul services/optimizer/schedule-builder.js datei=services.optimizer.schedule-builder.jsonl vektoren=179 rein=179 unrein=0 sha256=6b86a513c6bf1e634c2cdb0f1b625590dce6a12ed8f4cf2f04e7579b8a266486
+  fn services/optimizer/schedule-builder.js#buildScheduleRules rein=157 unrein=0 verworfen=0 eindeutig=157 aufrufe=165 zugross=0
+  fn services/optimizer/schedule-builder.js#insertOptimizerRules rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=13 zugross=0
+  fn services/optimizer/schedule-builder.js#isForecastOptimizerRule rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/schedule-builder.js#optimizerSlotsToGridSetpoints rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+modul services/optimizer/eos-horizon-hint.js datei=services.optimizer.eos-horizon-hint.jsonl vektoren=20 rein=20 unrein=0 sha256=421f4f05cc0e5b29ecba02d8d6189fa0a1b530bb24e6bc8200854876441b5c36
+  fn services/optimizer/eos-horizon-hint.js#eosHorizonHint rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=21 zugross=0
+modul services/optimizer/terminal-value.js datei=services.optimizer.terminal-value.jsonl vektoren=17 rein=17 unrein=0 sha256=4b018b50baa985ff15525b329a274a3d405f3c86bf757b13912afe81cf7ff650
+  fn services/optimizer/terminal-value.js#deriveTerminalValue rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=187 zugross=0
+  fn services/optimizer/terminal-value.js#marginalEurPerKwhAt rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=9 zugross=0
+modul services/optimizer/eos-replan-triggers.js datei=services.optimizer.eos-replan-triggers.jsonl vektoren=28 rein=28 unrein=0 sha256=5f573f157a10c343a5c9f179ac82abf97b7327a1f30f442d3d71009bb8f8c52e
+  fn services/optimizer/eos-replan-triggers.js#expectedSocPctAt rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/optimizer/eos-replan-triggers.js#socDriftReplan rein=18 unrein=0 verworfen=0 eindeutig=18 aufrufe=18 zugross=0
+  fn services/optimizer/eos-replan-triggers.js#sparseEosCadence rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+summe=1907
+# Nicht vom Hook: ohm-expectation.jsonl (buildOhmExpectation, der Hook verwarf diese Aufrufe) aus ../gen-expectation.mjs,
+#   node gen-expectation.mjs <node-84694cce-Worktree> vectors/ohm-expectation.jsonl vectors/services.optimizer.eos-ohmrakel.jsonl

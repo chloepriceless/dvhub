@@ -1,0 +1,170 @@
+# Golden-Vektoren aus der Node-Testsuite (tools/node-vectors/hook, PLAN §2.6 Weg 2).
+# Neu ziehen: node tools/node-vectors/hook/run.mjs (Anleitung: tools/node-vectors/hook/README.md).
+# Gilt nur für die *.jsonl-Dateien in diesem Ordner (die *.json stammen aus den Einzel-Generatoren).
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=origin/main
+node=v22.23.5
+n=200
+hook=cf620e98c870258b
+erzeugt=2026-12-08
+suite_dateien=767
+suite_mit_hook=tests=10895 pass=10832 fail=1 cancelled=0 skipped=62 todo=0
+suite_ohne_hook=tests=10895 pass=10832 fail=1 cancelled=0 skipped=62 todo=0
+suite_vergleich=gleich
+suite_parallel=vorgabe
+modul services/gate/index.js datei=services.gate.index.jsonl vektoren=313 rein=304 unrein=9 sha256=c5d95ad2959d2f69f0835d37129843456629624210822a26c269c577a287d2f7
+  fn services/gate/index.js#createGate rein=300 unrein=9 verworfen=0 eindeutig=1788 aufrufe=2353 zugross=2
+  fn services/gate/index.js#unwrapLegacy rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+modul services/gate/delivery.js datei=services.gate.delivery.jsonl vektoren=262 rein=262 unrein=0 sha256=a6b770099058afc00d3037bdd50c338f3602c18b35c24c5df74e599af6dbf541
+  fn services/gate/delivery.js#classifyModbusError rein=52 unrein=0 verworfen=0 eindeutig=52 aufrufe=324 zugross=0
+  fn services/gate/delivery.js#classifySinkError rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=15 zugross=0
+  fn services/gate/delivery.js#classifySinkResult rein=200 unrein=0 verworfen=0 eindeutig=276 aufrufe=8328 zugross=0
+  fn services/gate/delivery.js#defaultErrorClassifier rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=286 zugross=0
+  fn services/gate/delivery.js#modbusExceptionCode rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+modul services/gate/owner.js datei=services.gate.owner.jsonl vektoren=303 rein=300 unrein=3 sha256=b16f3c821c0a24a30cbbaf9d763250fdc8efe550d72ce39a5ff9cbe25611ca8b
+  fn services/gate/owner.js#createOwnerRegister rein=300 unrein=3 verworfen=0 eindeutig=1580 aufrufe=2360 zugross=0
+modul services/gate/legacy.js datei=services.gate.legacy.jsonl vektoren=765 rein=731 unrein=34 sha256=7bd2130cf2d968dc50d26a1d74a24ca00a4fe50f4ed4905c13f263c81125846e
+  fn services/gate/legacy.js#assertWireAddress rein=17 unrein=0 verworfen=0 eindeutig=17 aufrufe=17 zugross=0
+  fn services/gate/legacy.js#c2AllowsRelease rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=29 zugross=0
+  fn services/gate/legacy.js#createLegacyGate rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=2232 zugross=0
+  fn services/gate/legacy.js#inverterLegacyPolicy rein=38 unrein=0 verworfen=0 eindeutig=38 aufrufe=3450 zugross=0
+  fn services/gate/legacy.js#inverterLegacySink rein=200 unrein=34 verworfen=0 eindeutig=234 aufrufe=1325 zugross=0
+  fn services/gate/legacy.js#inverterReleaseState rein=200 unrein=0 verworfen=0 eindeutig=444 aufrufe=7834 zugross=0
+  fn services/gate/legacy.js#legacyModbusReadOnlyWhat rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/gate/legacy.js#legacyReadOnlyError rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/gate/legacy.js#modbusLegacySink rein=52 unrein=0 verworfen=0 eindeutig=52 aufrufe=3663 zugross=0
+  fn services/gate/legacy.js#multiGxLegacyPolicies rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=61 zugross=0
+  fn services/gate/legacy.js#sungrowLegacyPolicies rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=3 zugross=0
+  fn services/gate/legacy.js#unwrapLegacyWrite rein=200 unrein=0 verworfen=0 eindeutig=2273 aufrufe=4665 zugross=0
+modul services/emergency-stop/policy.js datei=services.emergency-stop.policy.jsonl vektoren=49 rein=47 unrein=2 sha256=d45d8f408936ff2d68b2f05fe9b90a111c5d15037c7b29ce048462382b56e1ff
+  fn services/emergency-stop/policy.js#notHaltActive rein=1 unrein=2 verworfen=0 eindeutig=3 aufrufe=2233 zugross=0
+  fn services/emergency-stop/policy.js#notHaltAllowsControlSource rein=28 unrein=0 verworfen=0 eindeutig=28 aufrufe=174 zugross=0
+  fn services/emergency-stop/policy.js#notHaltAllowsDvReason rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=478 zugross=0
+  fn services/emergency-stop/policy.js#notHaltAllowsFeedInSource rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=26 zugross=0
+  fn services/emergency-stop/policy.js#notHaltContinues rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=10 zugross=0
+  fn services/emergency-stop/policy.js#notHaltSuspendedLabels rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=2 zugross=0
+  fn services/emergency-stop/policy.js#setNotHaltProbe rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2748 zugross=0
+modul services/feed-in-limit-arbiter.js datei=services.feed-in-limit-arbiter.jsonl vektoren=21 rein=21 unrein=0 sha256=73b13816e56ff1db283ea367cb3eb299e288f5369b1e87cf8a157e4c0387725d
+  fn services/feed-in-limit-arbiter.js#createFeedInLimitArbiter rein=21 unrein=0 verworfen=1 eindeutig=22 aufrufe=27 zugross=0
+modul services/optimizer/grid-share.js datei=services.optimizer.grid-share.jsonl vektoren=227 rein=227 unrein=0 sha256=f77a7ce698de056f8944ca3af3bf8d020d7fc52db2e0cb5b69c3843b93c112bf
+  fn services/optimizer/grid-share.js#gridShareBatteryUncertain rein=3 unrein=0 verworfen=3 eindeutig=6 aufrufe=6 zugross=0
+  fn services/optimizer/grid-share.js#gridShareExportCapW rein=19 unrein=0 verworfen=0 eindeutig=19 aufrufe=29 zugross=0
+  fn services/optimizer/grid-share.js#gridShareLockApplies rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/grid-share.js#stepGridShare rein=200 unrein=0 verworfen=0 eindeutig=227 aufrufe=6390 zugross=0
+modul services/optimizer/ev-minmax.js datei=services.optimizer.ev-minmax.jsonl vektoren=298 rein=297 unrein=1 sha256=25526dafb0e0e24e4ff020a62bfe6698bc74ece7375002ed241d935780e72f1b
+  fn services/optimizer/ev-minmax.js#addLocalDays rein=17 unrein=0 verworfen=0 eindeutig=17 aufrufe=96 zugross=0
+  fn services/optimizer/ev-minmax.js#buildSurplusSeries rein=32 unrein=0 verworfen=0 eindeutig=32 aufrufe=86 zugross=0
+  fn services/optimizer/ev-minmax.js#deriveEvMinMax rein=157 unrein=0 verworfen=0 eindeutig=157 aufrufe=230 zugross=0
+  fn services/optimizer/ev-minmax.js#futureCostCurve rein=9 unrein=1 verworfen=0 eindeutig=10 aufrufe=10 zugross=0
+  fn services/optimizer/ev-minmax.js#medianSurplusProfile rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=96 zugross=0
+  fn services/optimizer/ev-minmax.js#propagateMin rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=12 zugross=0
+  fn services/optimizer/ev-minmax.js#todKey rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/optimizer/ev-minmax.js#valueSteps rein=58 unrein=0 verworfen=0 eindeutig=58 aufrufe=68 zugross=0
+modul battery-stages.js datei=battery-stages.jsonl vektoren=259 rein=259 unrein=0 sha256=5e3e536bb383308c2d23b687b3b1d1da0e18f20fe66f084c0b2f78e34b086ca6
+  fn battery-stages.js#localDateOf rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn battery-stages.js#resolveBatteryCapacityWhForDate rein=17 unrein=0 verworfen=0 eindeutig=17 aufrufe=20 zugross=0
+  fn battery-stages.js#resolveBatteryCapacityWhForTimestamp rein=200 unrein=0 verworfen=0 eindeutig=1258 aufrufe=128180 zugross=0
+  fn battery-stages.js#resolveCurrentBatteryCapacityWh rein=26 unrein=0 verworfen=0 eindeutig=26 aufrufe=29 zugross=0
+  fn battery-stages.js#sanitizeBatteryStages rein=15 unrein=0 verworfen=0 eindeutig=15 aufrufe=71 zugross=0
+modul services/power-limits.js datei=services.power-limits.jsonl vektoren=200 rein=200 unrein=0 sha256=c0ec9a03b947737033f7945b886cdd76659c5643d376e570792002df963f4474
+  fn services/power-limits.js#getPowerLimits rein=200 unrein=0 verworfen=0 eindeutig=440 aufrufe=4789 zugross=0
+modul services/import-limit/core.js datei=services.import-limit.core.jsonl vektoren=642 rein=631 unrein=11 sha256=bb19d97072f4e889870fb592d9c91631fabe778736a6ae5bd4751c09bd706d7c
+  fn services/import-limit/core.js#capPositiveSetpoint rein=51 unrein=0 verworfen=0 eindeutig=51 aufrufe=557 zugross=0
+  fn services/import-limit/core.js#mergeDeviceCaps rein=200 unrein=0 verworfen=0 eindeutig=261 aufrufe=22776 zugross=0
+  fn services/import-limit/core.js#meterImport rein=200 unrein=0 verworfen=1 eindeutig=3316 aufrufe=31434 zugross=0
+  fn services/import-limit/core.js#smallestLimit rein=180 unrein=11 verworfen=0 eindeutig=191 aufrufe=57567 zugross=0
+modul services/paragraph14a/rules.js datei=services.paragraph14a.rules.jsonl vektoren=1211 rein=1211 unrein=0 sha256=4002c81aba62d672693dc97089b61b4d29a4f689d3633bb7fc8d1ab7a795a5f4
+  fn services/paragraph14a/rules.js#allocateBudget rein=200 unrein=0 verworfen=0 eindeutig=619 aufrufe=35671 zugross=0
+  fn services/paragraph14a/rules.js#budgetW rein=200 unrein=0 verworfen=0 eindeutig=281 aufrufe=21839 zugross=0
+  fn services/paragraph14a/rules.js#computePmin14a rein=200 unrein=0 verworfen=0 eindeutig=261 aufrufe=23316 zugross=0
+  fn services/paragraph14a/rules.js#demandW rein=200 unrein=0 verworfen=0 eindeutig=235 aufrufe=46755 zugross=0
+  fn services/paragraph14a/rules.js#groupSteuve rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/paragraph14a/rules.js#ownShare rein=200 unrein=0 verworfen=0 eindeutig=606 aufrufe=597494 zugross=0
+  fn services/paragraph14a/rules.js#setShare rein=200 unrein=0 verworfen=0 eindeutig=492 aufrufe=265132 zugross=0
+  fn services/paragraph14a/rules.js#simultaneityFactor rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=10 zugross=0
+modul services/paragraph14a/index.js datei=services.paragraph14a.index.jsonl vektoren=27 rein=27 unrein=0 sha256=209261e88a064156547e782aa6dd8a5b91b8317d96cc2bd3890303ea482a2b8d
+  fn services/paragraph14a/index.js#parseRelayPayload rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=7 zugross=0
+  fn services/paragraph14a/index.js#resolveParagraph14aConfig rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=21 zugross=0
+modul services/peak-shaving/index.js datei=services.peak-shaving.index.jsonl vektoren=885 rein=885 unrein=0 sha256=f0bfd9cdbbdc1af167dacc1160b43237cc76a4358602174685221ab794588ef5
+  fn services/peak-shaving/index.js#budgetBatteryInput rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=9 zugross=0
+  fn services/peak-shaving/index.js#builtinSpecValid rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=29 zugross=0
+  fn services/peak-shaving/index.js#clampGridSetpoint rein=50 unrein=0 verworfen=0 eindeutig=50 aufrufe=218 zugross=0
+  fn services/peak-shaving/index.js#decodeMaxDischargeRaw rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=123 zugross=0
+  fn services/peak-shaving/index.js#dischargeStep rein=200 unrein=0 verworfen=0 eindeutig=381 aufrufe=453 zugross=0
+  fn services/peak-shaving/index.js#eosPeakShavingTargetW rein=200 unrein=0 verworfen=0 eindeutig=301 aufrufe=1593 zugross=0
+  fn services/peak-shaving/index.js#peakBillingReport rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/peak-shaving/index.js#peakPeriods rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=27 zugross=0
+  fn services/peak-shaving/index.js#peakShavingStatusText rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/peak-shaving/index.js#peakShavingTelemetry rein=200 unrein=0 verworfen=0 eindeutig=466 aufrufe=668 zugross=0
+  fn services/peak-shaving/index.js#resolvePeakShaving rein=200 unrein=0 verworfen=0 eindeutig=259 aufrufe=4288 zugross=0
+modul services/grid-connection/index.js datei=services.grid-connection.index.jsonl vektoren=948 rein=948 unrein=0 sha256=d38b4a88ff77ff45e9aa1112e4f28bef4b786bac14c6ca4766fa2dec082c420d
+  fn services/grid-connection/index.js#assistValueW rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/grid-connection/index.js#createGuardState rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=79 zugross=0
+  fn services/grid-connection/index.js#eosGridChargeCapW rein=48 unrein=0 verworfen=0 eindeutig=48 aufrufe=55 zugross=0
+  fn services/grid-connection/index.js#eosGridImportLimitW rein=200 unrein=0 verworfen=0 eindeutig=237 aufrufe=920 zugross=0
+  fn services/grid-connection/index.js#gridConnectionFromState rein=13 unrein=0 verworfen=6 eindeutig=19 aufrufe=52 zugross=0
+  fn services/grid-connection/index.js#guardStep rein=200 unrein=0 verworfen=0 eindeutig=915 aufrufe=22914 zugross=0
+  fn services/grid-connection/index.js#phaseVoltagesFromState rein=0 unrein=0 verworfen=2 eindeutig=2 aufrufe=2 zugross=0
+  fn services/grid-connection/index.js#resolveBatteryLever rein=200 unrein=0 verworfen=0 eindeutig=572 aufrufe=10605 zugross=0
+  fn services/grid-connection/index.js#resolveGridConnection rein=60 unrein=0 verworfen=0 eindeutig=60 aufrufe=101 zugross=0
+  fn services/grid-connection/index.js#victronLimitExtra rein=200 unrein=0 verworfen=0 eindeutig=350 aufrufe=1002 zugross=0
+  fn services/grid-connection/index.js#wallboxGridCapW rein=23 unrein=0 verworfen=0 eindeutig=23 aufrufe=9946 zugross=0
+modul co-export-setpoint.js datei=co-export-setpoint.jsonl vektoren=20 rein=20 unrein=0 sha256=84f10e9db360a79ed3e992e6da7d4abba0c62732d6b960ecdc9b0ced2e596202
+  fn co-export-setpoint.js#computeCoExportSetpointW rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=20 zugross=0
+modul eos-zeitplan-map.js datei=eos-zeitplan-map.jsonl vektoren=138 rein=138 unrein=0 sha256=8a30db9d5631eb9a3cb6166dd0b96227f27d2ffc39eb226067c571232807bd44
+  fn eos-zeitplan-map.js#classifyEosSlotAction rein=138 unrein=0 verworfen=0 eindeutig=138 aufrufe=1963 zugross=0
+modul schedule-eval.js datei=schedule-eval.jsonl vektoren=27 rein=27 unrein=0 sha256=ef51fbc4d598926135a5d3932e5d1dfbb75afe9bbedba0b9a05c59b0ab1b524b
+  fn schedule-eval.js#exportBufferFloorW rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=9 zugross=0
+  fn schedule-eval.js#isMandatoryControlSource rein=16 unrein=0 verworfen=0 eindeutig=16 aufrufe=16 zugross=0
+  fn schedule-eval.js#resolveControlWriteVerify rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+modul services/peak-shaving/billing.js datei=services.peak-shaving.billing.jsonl vektoren=22 rein=22 unrein=0 sha256=41251b75313f761f743c2090772b871e3be2e9c07a559fffcf82f36f0289082b
+  fn services/peak-shaving/billing.js#computeYearBilling rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=11 zugross=0
+  fn services/peak-shaving/billing.js#resolveTariff rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=9 zugross=0
+  fn services/peak-shaving/billing.js#tierFor rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/peak-shaving/billing.js#yearCharge rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+modul services/peak-shaving/budget.js datei=services.peak-shaving.budget.jsonl vektoren=601 rein=601 unrein=0 sha256=a8dc1de8c688da3592680263c83d7004bb4df152d108deef13a96ca13cd2e18f
+  fn services/peak-shaving/budget.js#createBudgetState rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=75 zugross=0
+  fn services/peak-shaving/budget.js#decideBudget rein=200 unrein=0 verworfen=0 eindeutig=582 aufrufe=7629 zugross=0
+  fn services/peak-shaving/budget.js#observeBudget rein=200 unrein=0 verworfen=0 eindeutig=526 aufrufe=7579 zugross=0
+  fn services/peak-shaving/budget.js#quarterHourSlot rein=200 unrein=0 verworfen=0 eindeutig=216 aufrufe=276 zugross=0
+modul services/peak-shaving/builtin.js datei=services.peak-shaving.builtin.jsonl vektoren=3 rein=3 unrein=0 sha256=1e7038b8dc0cc056c52310e7ba09efc560a67f3838081e5afed41d13df5a6ed5
+  fn services/peak-shaving/builtin.js#encodeLimit rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+modul services/inverter/actuators/battery-core.js datei=services.inverter.actuators.battery-core.jsonl vektoren=48 rein=27 unrein=21 sha256=435b1b420978a98d028df2886a4a074a5f451b8041a94c4f34b2d2a0536ba3b5
+  fn services/inverter/actuators/battery-core.js#createBatteryActuator rein=27 unrein=21 verworfen=38 eindeutig=86 aufrufe=158 zugross=72
+modul history-tariff.js datei=history-tariff.jsonl vektoren=760 rein=760 unrein=0 sha256=205824d56bbef047f69901e6e3439275fc08e98a97a087865f56db67e6b636f4
+  fn history-tariff.js#addSlotToTariffSums rein=200 unrein=0 verworfen=0 eindeutig=1649 aufrufe=276669 zugross=0
+  fn history-tariff.js#buildScatterBins rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=5 zugross=0
+  fn history-tariff.js#buildScatterPoints rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=4 zugross=2
+  fn history-tariff.js#computeTariffFit rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn history-tariff.js#createTariffSums rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=2978 zugross=0
+  fn history-tariff.js#finalizeSelfUse rein=69 unrein=0 verworfen=0 eindeutig=69 aufrufe=221 zugross=0
+  fn history-tariff.js#finalizeTariffFits rein=76 unrein=0 verworfen=0 eindeutig=76 aufrufe=199 zugross=0
+  fn history-tariff.js#finalizeTariffRow rein=200 unrein=0 verworfen=0 eindeutig=615 aufrufe=2160 zugross=0
+  fn history-tariff.js#scatterBinIndex rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn history-tariff.js#tariffFlowsOf rein=200 unrein=0 verworfen=0 eindeutig=1142 aufrufe=126358 zugross=0
+modul services/telemetry-tiers.js datei=services.telemetry-tiers.jsonl vektoren=75 rein=75 unrein=0 sha256=c6616cc44f167471824f26bf9a59e29c8b2e2ab4c0640b8a7a613e7ee0ff219a
+  fn services/telemetry-tiers.js#aggregatedUntil rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=38 zugross=0
+  fn services/telemetry-tiers.js#floorQuarterMs rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/telemetry-tiers.js#gapIntervals rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=7 zugross=0
+  fn services/telemetry-tiers.js#markTierDirty rein=18 unrein=0 verworfen=2 eindeutig=20 aufrufe=21 zugross=0
+  fn services/telemetry-tiers.js#pruneOneMinuteTier rein=2 unrein=0 verworfen=24 eindeutig=26 aufrufe=28 zugross=0
+  fn services/telemetry-tiers.js#readTierFallback rein=13 unrein=0 verworfen=0 eindeutig=13 aufrufe=14 zugross=0
+  fn services/telemetry-tiers.js#tierAggregateSql rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/telemetry-tiers.js#tierCoverage rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/telemetry-tiers.js#tierLastValueSql rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=288 zugross=0
+  fn services/telemetry-tiers.js#tierRowValue rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/telemetry-tiers.js#tierValueKind rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=12 zugross=0
+modul services/live-minutes.js datei=services.live-minutes.jsonl vektoren=430 rein=430 unrein=0 sha256=8e29b4127db4ff07faf501218f5695ae4e581421348ec9600c740d26d2350e87
+  fn services/live-minutes.js#aggregateMinutes rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/live-minutes.js#fineFrom rein=2 unrein=0 verworfen=1 eindeutig=3 aufrufe=152 zugross=0
+  fn services/live-minutes.js#finePlusPackedSql rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=259 zugross=0
+  fn services/live-minutes.js#isLivePollRow rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=1562 zugross=0
+  fn services/live-minutes.js#isMinuteRow rein=200 unrein=0 verworfen=0 eindeutig=200 aufrufe=2116 zugross=0
+  fn services/live-minutes.js#liveMinuteBoundSql rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=267 zugross=0
+  fn services/live-minutes.js#minuteStart rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=21 zugross=0
+  fn services/live-minutes.js#packRows rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/live-minutes.js#quarterStart rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=195 zugross=0
+  fn services/live-minutes.js#setLiveTablesReady rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/live-minutes.js#unpackRows rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+summe=8534

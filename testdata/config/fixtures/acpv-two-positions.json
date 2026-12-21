@@ -1,0 +1,6 @@
+{
+  "victron": {
+    "acPvSource": "output",
+    "acPvSource2": "genset"
+  }
+}

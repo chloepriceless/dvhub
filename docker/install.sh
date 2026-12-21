@@ -1,12 +1,13 @@
 #!/bin/sh
-# DVhub als Docker-Suite installieren (DVhub + TimescaleDB + EOS).
+# DVhub als Docker-Suite installieren (DVhub + TimescaleDB). Seit 1.1 ohne EOS-Container: der Planer (OHMRAKEL)
+# rechnet in DVhub; ein EOS-Container aus 1.0.x wird beim Update entfernt (--remove-orphans).
 #
 #   curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash
 #
 # Optionen (nach „bash -s --“):
 #   --dir <pfad>     Installationsordner (Standard: ./dvhub)
-#   --tag <tag>      DVhub-Image-Tag (Standard: latest; dev = Vorab-Stand)
-#   --no-eos         ohne EOS-Optimierer (kleine Boxen)
+#   --tag <tag>      DVhub-Image-Tag (Standard: latest; z. B. 1.1.0 fest). Rückweg auf 1.0.x: von Hand, README
+#   --no-eos         ohne Wirkung seit 1.1 (es gibt keinen EOS-Container mehr); bleibt für alte Aufrufe
 #   --port <port>    Webport von DVhub (Standard: 8080)
 #
 # Nach einem erfolgreichen Update entfernt der Installer die alten, nicht mehr
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="$2"; shift 2 ;;
     --no-eos) NO_EOS=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -49,12 +50,36 @@ if [ "${CMAJ:-0}" -lt 2 ] || { [ "${CMAJ:-0}" -eq 2 ] && [ "${CMIN:-0}" -lt 23 ]
   die "Docker Compose $CV ist zu alt — mindestens 2.23 nötig (Docker aktualisieren)"
 fi
 
+# Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
+# Ein ausdrückliches --tag gilt für alle compose-Aufrufe (exportiert, schlägt .env und eine alte Umgebung).
+[ -n "$TAG" ] && export DVHUB_TAG="$TAG"
+# Vor jeder Änderung: welches DVhub-Image würde compose starten? Geprüft in einer Wegwerf-Kopie des Ordners (seine
+# Dateien: .env, compose.override.yml …) mit der neuen compose.yml — compose wählt dort Dateien und Umgebung genau
+# wie später bei pull/up (kein eigenes -f; COMPOSE_FILE aus Umgebung oder .env gilt mit). Erst danach echt ersetzen.
+PRUEF="$(mktemp -d)"
+trap 'rm -rf "$PRUEF"' EXIT
+if [ -d "$DIR" ]; then find "$DIR" -maxdepth 1 \( -type f -o -type l \) -exec cp -pL {} "$PRUEF/" \; ; fi   # -L: verlinkte .env mit ihrem Inhalt
+say "Lade compose.yml"
+curl -fsSL -o "$PRUEF/compose.yml.neu" "$REPO_RAW/docker/compose.yml"
+cp "$PRUEF/compose.yml.neu" "$PRUEF/compose.yml"
+if [ ! -f "$PRUEF/.env" ]; then   # Erstinstallation: .env wie unten aus der Vorlage, Passwörter nur als Platzhalter
+  curl -fsSL -o "$PRUEF/.env" "$REPO_RAW/docker/.env.example"
+  printf 'DB_ADMIN_PASSWORD=pruefen\nDVHUB_DB_PASSWORD=pruefen\n' >> "$PRUEF/.env"
+fi
+DVHUB_IMG="$(cd "$PRUEF" && docker compose config --format json 2>/dev/null \
+  | awk '/^    "dvhub": \{/ {f=1} f && /^      "image": / {sub(/^      "image": "/, ""); sub(/",?$/, ""); print; exit}')" || true
+[ -n "$DVHUB_IMG" ] || die "DVhub-Image nicht ermittelbar (docker compose config) — nichts geändert"
+# Tag: ohne @digest-Anhang, nur nach dem letzten „/“ (ein Registry-Port ist kein Tag); ohne Tag gilt latest.
+IMG_NAME="${DVHUB_IMG%%@*}"; IMG_NAME="${IMG_NAME##*/}"
+case "$IMG_NAME" in *:*) IMG_TAG="${IMG_NAME##*:}" ;; *) IMG_TAG=latest ;; esac
+case "$IMG_TAG" in
+  1.0|1.0.*) die "DVhub $IMG_TAG (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
+esac
+
 mkdir -p "$DIR"
 cd "$DIR"
-say "Ordner: $(pwd)"
-
-say "Lade compose.yml"
-curl -fsSL -o compose.yml.new "$REPO_RAW/docker/compose.yml"
+say "Ordner: $(pwd), Image $DVHUB_IMG"
+cp "$PRUEF/compose.yml.neu" compose.yml.new
 mv compose.yml.new compose.yml
 
 rand() { (openssl rand -hex 24 2>/dev/null) || (head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); }
@@ -135,10 +160,12 @@ fi
 # Speicher-Konzept 23.11.2026 — auf Prod lagen 13,8 GB alte Images).
 OLD_IMAGES="$(docker compose images -q 2>/dev/null | sort -u || true)"
 
-say "Lade Images (DVhub, TimescaleDB$( [ "$NO_EOS" = 1 ] || echo ', EOS'))"
+say "Lade Images (DVhub, TimescaleDB)"
 docker compose pull
 say "Starte"
-docker compose up -d
+# --remove-orphans: Die compose.yml von 1.1 hat keinen EOS-Container mehr (OHMRAKEL rechnet in DVhub); ein alter
+# EOS-Container aus 1.0.x bliebe sonst ungenutzt stehen (Update-Test 17.12.2026, F3).
+docker compose up -d --remove-orphans
 
 HTTP_PORT="$(grep '^DVHUB_HTTP_PORT=' .env | cut -d= -f2)"
 say "Warte auf DVhub …"
@@ -169,4 +196,5 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Fertig. DVhub läuft: http://${IP:-<host>}:${HTTP_PORT:-8080}"
 say "Aktualisieren:  diesen Befehl erneut ausführen (holt compose.yml, Images und Versionen):"
 say "  curl -fsSL $REPO_RAW/docker/install.sh | bash -s -- --dir $(pwd)"
-say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'"
+say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub jq -r .apiToken /etc/dvhub/config.json   (1.1)"
+say "                docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'   (1.0.x)"

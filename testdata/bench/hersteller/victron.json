@@ -1,0 +1,256 @@
+{
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 100,
+    "timeoutMs": 1000,
+    "mqtt": {
+      "broker": "mqtt://192.168.1.10:1883",
+      "portalId": "",
+      "keepaliveIntervalMs": 30000,
+      "qos": 0
+    },
+    "_comment_alarms": "Der alarms-Block stand hier bis 29.07.2026 mit enabled:true, war aber WIRKUNGSLOS: applyManufacturerProfile ersetzt victron.alarms komplett durch den persistierten Wert, und der wird immer aus createDefaultConfig befuellt. Die Vorgabe steht deshalb dort (jetzt: AUS)."
+  },
+  "meter": {
+    "fc": 4,
+    "address": 820,
+    "quantity": 3,
+    "timeoutMs": 1200
+  },
+  "points": {
+    "soc": {
+      "enabled": true,
+      "fc": 4,
+      "address": 843,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "batteryPowerW": {
+      "enabled": true,
+      "fc": 4,
+      "address": 842,
+      "quantity": 1,
+      "signed": true,
+      "scale": 1,
+      "offset": 0
+    },
+    "pvPowerW": {
+      "enabled": true,
+      "fc": 4,
+      "address": 850,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPvL1W": {
+      "enabled": true,
+      "fc": 4,
+      "address": 808,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPvL2W": {
+      "enabled": true,
+      "fc": 4,
+      "address": 809,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPvL3W": {
+      "enabled": true,
+      "fc": 4,
+      "address": 810,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPv2L1W": {
+      "enabled": false,
+      "fc": 4,
+      "address": 811,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPv2L2W": {
+      "enabled": false,
+      "fc": 4,
+      "address": 812,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "acPv2L3W": {
+      "enabled": false,
+      "fc": 4,
+      "address": 813,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    },
+    "gridSetpointW": {
+      "enabled": true,
+      "fc": 3,
+      "address": 2716,
+      "quantity": 2,
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "readType": "int32",
+      "wordOrder": "be"
+    },
+    "minSocPct": {
+      "enabled": true,
+      "fc": 4,
+      "address": 2901,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0
+    },
+    "activeSocLimitPct": {
+      "enabled": true,
+      "fc": 4,
+      "address": 2903,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0
+    },
+    "acInputLimitA": {
+      "enabled": true,
+      "fc": 3,
+      "address": 2714,
+      "quantity": 1,
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "pollEveryMs": 60000,
+      "_comment": "Netzanschluss: /Settings/CGwacs/AcInputLimit (AC import limit when peakshaving), A je Phase, -1 = aus. Nur lesen."
+    },
+    "maxDischargeW": {
+      "_comment": "Rücklesen Venus /Settings/CGwacs/MaxDischargePower (2704), gleiche Skala wie controlWrite.maxDischargeW: 10-W-Schritte (scale 10), 0 = Entladung gesperrt, raw 0xFFFF und raw 32767 = unbegrenzt (-1), beide unskaliert. Über Modbus kann eine gelesene 0 auch die Werkseinstellung „unbegrenzt“ (−1 W) sein (Victron rundet −1 × 0,1 auf 0) — Peak Shaving, Entlade-Wächter und die Einspeisung aus Akku 2 prüfen sie mit 2720 gegen. Gebraucht von der Einspeisung aus Akku 2 am harten Boden (multi-gx/floor-handoff.js), Peak Shaving und dem Wächter „Speicher entlädt nicht“.",
+      "enabled": true,
+      "fc": 4,
+      "address": 2704,
+      "quantity": 1,
+      "signed": true,
+      "scale": 10,
+      "offset": 0,
+      "rawSentinels": [-1, 0],
+      "rawSentinelMap": { "-1": 32767 }
+    },
+    "selfConsumptionW": {
+      "enabled": true,
+      "fc": 4,
+      "address": 817,
+      "quantity": 3,
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sumRegisters": true
+    }
+  },
+  "controlWrite": {
+    "gridSetpointW": {
+      "enabled": true,
+      "fc": 16,
+      "address": 2716,
+      "writeType": "int32",
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "wordOrder": "be"
+    },
+    "chargeCurrentA": {
+      "enabled": true,
+      "fc": 6,
+      "address": 2705,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "wordOrder": "be"
+    },
+    "minSocPct": {
+      "enabled": true,
+      "fc": 6,
+      "address": 2901,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0,
+      "wordOrder": "be"
+    },
+    "maxDischargeW": {
+      "_comment": "Venus /Settings/CGwacs/MaxDischargePower: Register zählt in 10-W-Schritten (Victron-Scalefactor 0.1) → scale 10 (raw 2400 = 24 000 W). 0 = Entladung sperren geht UNskaliert (rawSentinels). -1 = unbegrenzt geht als raw 32767 raus (rawSentinelMap): Victron verwirft raw -1 still und behält den alten Wert — nach einer Sperre blieb der Akku gesperrt (gemessen 2026-09-23).",
+      "enabled": true,
+      "fc": 6,
+      "address": 2704,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 10,
+      "offset": 0,
+      "wordOrder": "be",
+      "rawSentinels": [
+        0
+      ],
+      "rawSentinelMap": {
+        "-1": 32767
+      }
+    },
+    "dvFeedInLimitW": {
+      "_comment": "Venus /Settings/CGwacs/MaxFeedInPower (Einspeisegrenze): Register zählt in 100-W-Schritten (Victron-Scalefactor 0.01) → scale 100. -1 = unbegrenzt (rawSentinels). Nur für die LUOX-Teilvorgabe des Direktvermarkters; DVhub sichert den Wert davor und schreibt ihn danach zurück.",
+      "enabled": true,
+      "fc": 6,
+      "address": 2706,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 100,
+      "offset": 0,
+      "wordOrder": "be",
+      "rawSentinels": [
+        -1
+      ]
+    }
+  },
+  "dvControl": {
+    "enabled": true,
+    "feedExcessDcPv": {
+      "enabled": true,
+      "fc": 6,
+      "address": 2707,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "wordOrder": "be"
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": true,
+      "fc": 6,
+      "address": 2708,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "wordOrder": "be"
+    },
+    "negativePriceProtection": {
+      "_comment": "gridSetpointW steht hier bewusst NICHT mehr (2026-07-29): der feste -40 überschrieb während der Abregelung den eingestellten Default Grid Setpoint. Ohne Eintrag folgt die Abregelung schedule.defaultGridSetpointW — ein Wert für beide Situationen.",
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "optimizer": {
+    "batteryCapacityWh": 43000,
+    "batteryStages": [
+      {
+        "id": "s2",
+        "label": "Ausbau",
+        "startDate": "2025-06-01",
+        "capacityWh": "60000"
+      },
+      {
+        "startDate": "2024-01-01",
+        "capacityWh": 43000
+      },
+      {
+        "id": "",
+        "startDate": "2025-06-01",
+        "capacityWh": 61000
+      },
+      {
+        "id": "future",
+        "startDate": "2099-01-01",
+        "capacityWh": 99000
+      },
+      {
+        "id": "bad-date",
+        "startDate": "2026-02-30",
+        "capacityWh": 1
+      },
+      {
+        "id": "bad-cap",
+        "startDate": "2026-03-01",
+        "capacityWh": 0
+      },
+      "kein Objekt",
+      null,
+      {
+        "id": 5,
+        "label": 7,
+        "startDate": "2026-10-01",
+        "capacityWh": 77000.5
+      }
+    ]
+  }
+}

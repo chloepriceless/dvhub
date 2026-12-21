@@ -1,0 +1,1674 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p5_zfi_soc_cycle",
+ "wire": [
+  "W6 gx/u1 @40198=10000",
+  "W6 gx/u1 @40244=300",
+  "W6 gx/u1 @40242=950",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=705",
+  "W6 gx/u1 @40246=1",
+  "R3 gx/u1 @40242 x1",
+  "W6 gx/u1 @40242=950",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=950",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=999",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=824",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=873",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=698",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=747",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=572",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=621",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=446",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=495",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=320",
+  "W6 gx/u1 @40246=1",
+  "R3 gx/u1 @40242 x1",
+  "W6 gx/u1 @40242=369",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40242=194",
+  "W6 gx/u1 @40246=1",
+  "W6 gx/u1 @40198=55536",
+  "W6 gx/u1 @40246=0"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-outWRte",
+   "op_id": "zfi-2-inverter-outWRte-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": 100
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimPctRvrtTms",
+   "op_id": "zfi-2-inverter-wMaxLimPctRvrtTms-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPctRvrtTms",
+   "value": {
+    "eng": 300,
+    "unit": "s"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimPct",
+   "op_id": "zfi-2-inverter-wMaxLimPct-2",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 9.5,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 2,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-wMaxLimEna",
+   "op_id": "zfi-2-inverter-wMaxLimEna-3",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 3,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996015000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 3
+   },
+   "decision_id": "zfi-3-wMaxLimPct",
+   "op_id": "zfi-3-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 7.05,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996015000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 3
+   },
+   "decision_id": "zfi-3-wMaxLimEna",
+   "op_id": "zfi-3-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996020000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 4
+   },
+   "decision_id": "zfi-4-wMaxLimPct",
+   "op_id": "zfi-4-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 9.5,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996020000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 4
+   },
+   "decision_id": "zfi-4-wMaxLimEna",
+   "op_id": "zfi-4-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996025000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 5
+   },
+   "decision_id": "zfi-5-wMaxLimPct",
+   "op_id": "zfi-5-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 9.5,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996025000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 5
+   },
+   "decision_id": "zfi-5-wMaxLimEna",
+   "op_id": "zfi-5-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996030000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 6
+   },
+   "decision_id": "zfi-6-wMaxLimPct",
+   "op_id": "zfi-6-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 9.99,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996030000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 6
+   },
+   "decision_id": "zfi-6-wMaxLimEna",
+   "op_id": "zfi-6-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996035000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 7
+   },
+   "decision_id": "zfi-7-wMaxLimPct",
+   "op_id": "zfi-7-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 8.24,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996035000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 7
+   },
+   "decision_id": "zfi-7-wMaxLimEna",
+   "op_id": "zfi-7-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996040000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 8
+   },
+   "decision_id": "zfi-8-wMaxLimPct",
+   "op_id": "zfi-8-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 8.73,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996040000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 8
+   },
+   "decision_id": "zfi-8-wMaxLimEna",
+   "op_id": "zfi-8-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996045000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 9
+   },
+   "decision_id": "zfi-9-wMaxLimPct",
+   "op_id": "zfi-9-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 6.98,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996045000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 9
+   },
+   "decision_id": "zfi-9-wMaxLimEna",
+   "op_id": "zfi-9-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996050000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 10
+   },
+   "decision_id": "zfi-10-wMaxLimPct",
+   "op_id": "zfi-10-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 7.470000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996050000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 10
+   },
+   "decision_id": "zfi-10-wMaxLimEna",
+   "op_id": "zfi-10-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996055000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 11
+   },
+   "decision_id": "zfi-11-wMaxLimPct",
+   "op_id": "zfi-11-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 5.720000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996055000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 11
+   },
+   "decision_id": "zfi-11-wMaxLimEna",
+   "op_id": "zfi-11-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996060000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 12
+   },
+   "decision_id": "zfi-12-wMaxLimPct",
+   "op_id": "zfi-12-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 6.210000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996060000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 12
+   },
+   "decision_id": "zfi-12-wMaxLimEna",
+   "op_id": "zfi-12-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996065000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 13
+   },
+   "decision_id": "zfi-13-wMaxLimPct",
+   "op_id": "zfi-13-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 4.460000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996065000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 13
+   },
+   "decision_id": "zfi-13-wMaxLimEna",
+   "op_id": "zfi-13-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996070000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 14
+   },
+   "decision_id": "zfi-14-wMaxLimPct",
+   "op_id": "zfi-14-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 4.950000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996070000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 14
+   },
+   "decision_id": "zfi-14-wMaxLimEna",
+   "op_id": "zfi-14-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996075000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 15
+   },
+   "decision_id": "zfi-15-wMaxLimPct",
+   "op_id": "zfi-15-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 3.200000000000001,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996075000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 15
+   },
+   "decision_id": "zfi-15-wMaxLimEna",
+   "op_id": "zfi-15-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996080000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 16
+   },
+   "decision_id": "zfi-16-wMaxLimPct",
+   "op_id": "zfi-16-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 3.6900000000000013,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996080000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 16
+   },
+   "decision_id": "zfi-16-wMaxLimEna",
+   "op_id": "zfi-16-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996085000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 17
+   },
+   "decision_id": "zfi-17-wMaxLimPct",
+   "op_id": "zfi-17-inverter-wMaxLimPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimPct",
+   "value": {
+    "eng": 1.9400000000000013,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996085000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 17
+   },
+   "decision_id": "zfi-17-wMaxLimEna",
+   "op_id": "zfi-17-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996090000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 18
+   },
+   "decision_id": "zfi-18-outWRte",
+   "op_id": "zfi-18-inverter-outWRte-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996090000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 18
+   },
+   "decision_id": "zfi-18-wMaxLimEna",
+   "op_id": "zfi-18-inverter-wMaxLimEna-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "wMaxLimEna",
+   "value": {
+    "eng": 0
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Takt 1 gesperrt, SoC 96 %",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  },
+  {
+   "step": "Takt 2 → Deckel an",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Export 300 W → Limit runter",
+   "value": {
+    "cap": true,
+    "pct": 7.05
+   }
+  },
+  {
+   "step": "Bezug 400 W → Limit hoch",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Zähler veraltet → gehalten",
+   "value": {
+    "cap": true,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Regeln 0",
+   "value": {
+    "cap": true,
+    "pct": 9.99
+   }
+  },
+  {
+   "step": "Regeln 1",
+   "value": {
+    "cap": true,
+    "pct": 8.24
+   }
+  },
+  {
+   "step": "Regeln 2",
+   "value": {
+    "cap": true,
+    "pct": 8.73
+   }
+  },
+  {
+   "step": "Regeln 3",
+   "value": {
+    "cap": true,
+    "pct": 6.98
+   }
+  },
+  {
+   "step": "Regeln 4",
+   "value": {
+    "cap": true,
+    "pct": 7.47
+   }
+  },
+  {
+   "step": "Regeln 5",
+   "value": {
+    "cap": true,
+    "pct": 5.72
+   }
+  },
+  {
+   "step": "Regeln 6",
+   "value": {
+    "cap": true,
+    "pct": 6.21
+   }
+  },
+  {
+   "step": "Regeln 7",
+   "value": {
+    "cap": true,
+    "pct": 4.46
+   }
+  },
+  {
+   "step": "Regeln 8",
+   "value": {
+    "cap": true,
+    "pct": 4.95
+   }
+  },
+  {
+   "step": "Regeln 9",
+   "value": {
+    "cap": true,
+    "pct": 3.2
+   }
+  },
+  {
+   "step": "Regeln 10",
+   "value": {
+    "cap": true,
+    "pct": 3.69
+   }
+  },
+  {
+   "step": "Regeln 11",
+   "value": {
+    "cap": true,
+    "pct": 1.94
+   }
+  },
+  {
+   "step": "SoC 89 % → Deckel aus",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

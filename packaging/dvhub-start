@@ -1,0 +1,26 @@
+#!/bin/sh
+# dvhub-start — startet DVhub passend zum installierten Stand (packaging/post-update.sh legt es als
+# /usr/local/libexec/dvhub-start an und stellt die Unit per Drop-in darauf um).
+#   1.1 (Rust):  current/bin/dvhub vorhanden → dvhub serve
+#   1.0.x (Node): sonst der ExecStart= aus der Unit-Datei selbst (Drop-ins ändern die Datei nicht)
+# Bleibt beim Rückweg auf 1.0.x liegen und startet dann wieder Node – der Rückweg braucht dafür nichts.
+# 1.1 steuert wie 1.0.x; nur lesend allein mit DVHUB_READ_ONLY=1 in der Unit (wie Node).
+set -u
+D=${INSTALL_DIR:-/opt/dvhub}
+S=${SERVICE_NAME:-dvhub}
+# Alle Installer setzen DV_DATA_DIR. Fehlt es in einer uralten Unit, läge der Zustand (u. a. der Not-Halt) im
+# Programmordner des jeweiligen Pakets, den jedes Update wechselt: dann für 1.1 und 1.0.x derselbe Standardordner.
+if [ -z "${DV_DATA_DIR:-}" ] && [ -w /var/lib/dvhub ]; then export DV_DATA_DIR=/var/lib/dvhub; fi
+if [ -x "$D/current/bin/dvhub" ]; then
+  export DVHUB_PUBLIC_DIR="$D/current/dvhub/public" DVHUB_PROFILES_DIR="$D/current/dvhub/hersteller" DVHUB_RUNTIME=native
+  exec "$D/current/bin/dvhub" serve
+fi
+for u in "/etc/systemd/system/$S.service" "/lib/systemd/system/$S.service" "/usr/lib/systemd/system/$S.service"; do
+  [ -f "$u" ] || continue
+  cmd=$(sed -n 's/^ExecStart=//p' "$u" | tail -n 1)
+  case "$cmd" in ""|*dvhub-start*) continue;; esac
+  # shellcheck disable=SC2086 # wie systemd: Wörter trennen, keine Shell-Sonderzeichen in der Unit
+  exec $cmd
+done
+echo "dvhub-start: weder 1.1 ($D/current/bin/dvhub) noch ein ExecStart in der Unit $S gefunden" >&2
+exit 1

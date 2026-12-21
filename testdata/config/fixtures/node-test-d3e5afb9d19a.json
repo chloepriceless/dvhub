@@ -1,0 +1,1 @@
+{"manufacturer":"victron","updateChannel":"dev","victron":{"host":"192.0.2.10"},"meterPollMs":60000,"monitoring":{"setpointWatchdog":{"holdMinutes":1}}}

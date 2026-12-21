@@ -1,0 +1,8 @@
+{
+  "schedule": {
+    "rules": {
+      "a": 1
+    },
+    "timezone": "Europe/Berlin"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "label": "Testgerät ohne Schreibblöcke",
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 1000
+  },
+  "points": {
+    "soc": {
+      "enabled": true,
+      "fc": 3,
+      "address": 100,
+      "quantity": 1,
+      "signed": false,
+      "scale": 1,
+      "offset": 0
+    }
+  }
+}

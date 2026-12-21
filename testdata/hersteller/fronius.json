@@ -1,0 +1,245 @@
+{
+  "label": "Fronius GEN24 (SunSpec)",
+  "_doc": [
+    "Fronius-Herstellerprofil (B-1112) — SunSpec Modbus TCP.",
+    "Zielgeräte: Primo/Symo GEN24 (Plus) mit Batterie, Smart Meter (Unit-ID 200).",
+    "Voraussetzungen am Wechselrichter (WebUI, Techniker-Login):",
+    "  Kommunikation → Modbus → Slave/TCP aktivieren +",
+    "  'Wechselrichter-Steuerung über Modbus zulassen'.",
+    "  WICHTIG: Der Energiekosten-Assistent (ECA) in Solar.web muss AUS sein —",
+    "  sonst regelt der WR-interne Optimierer gegen unsere Modbus-Schreibbefehle",
+    "  (gleiche Anforderung wie bei evcc, capabilities battery-control).",
+    "",
+    "Adress-Prinzip: Punkte deklarieren sunspec:{model, offset} statt fester",
+    "Register — DVhub scannt beim Start die SunSpec-Modellkette des Geräts",
+    "(services/inverter/sunspec.js) und löst die Adressen auf. Das macht das",
+    "Profil layout-sicher (float- vs. int+SF-Modus verschiebt die Modell-Basen).",
+    "Die INNEREN Offsets folgen den SunSpec-Standardmodellen 113/123/124.",
+    "",
+    "── ABREGELUNG (vorher/nachher) ──────────────────────────────────────────",
+    "VORHER (bis 2026-07-11, Vinzent82-Feldtest GH-PR #3): Wir kamen von Victron",
+    "und übersetzten dessen 'Nulleinspeisung' 1:1 auf Model 123 WMaxLimPct:=0 +",
+    "WMaxLim_Ena:=1. Das war FALSCH: WMaxLimPct begrenzt die GESAMTE Wirkleistung",
+    "des Wechselrichters, nicht nur die Netzeinspeisung. Bei einer Hybrid-Anlage",
+    "(GEN24 + Akku) heißt 0 %: der WR liefert gar nichts mehr, das Haus zieht",
+    "Netzstrom, PV lädt nur noch den Speicher. Victrons PreventFeedback versorgt",
+    "das Haus dagegen weiter aus PV+Akku — die beiden sind NICHT äquivalent.",
+    "",
+    "NACHHER (dieses Profil, Model-124-Batteriesteuerung wie evcc): Statt die",
+    "Leistung zu kappen, steuern wir den AKKU. 'Keine Einspeisung' = der Akku",
+    "wird gezwungen, den PV-Überschuss aufzunehmen (Force-Charge) statt ihn ins",
+    "Netz zu schicken; das Haus bleibt voll aus PV+Akku versorgt. Genau so macht",
+    "es evcc (batterymode 'charge'): StorCtl_Mod:=2 (Entlade-Control aktiv) +",
+    "OutWRte:=-100 % (negativ = Laden, Fronius-Quirk). Freigabe = zurück auf",
+    "Normalbetrieb: StorCtl_Mod:=0 + OutWRte:=100 %.",
+    "",
+    "STUFE 2 (2026-07-19, Christin): Ist der Akku VOLL (Schwelle einstellbar,",
+    "config.zeroFeedIn.socThresholdPct, Default 95 %), kann er keinen Überschuss",
+    "mehr aufnehmen — dann speiste der WR bisher wieder ein. Jetzt übernimmt der",
+    "Zero-Feed-in-Deckel (schedule-eval zeroFeedInTick, 5-s-Regelkreis):",
+    "Model 123 WMaxLimPct wird lastfolgend auf die HAUSLAST geführt (nie 0 —",
+    "WMaxLimPct=0 legt den ganzen WR lahm, das Haus zöge Netzstrom), der WR",
+    "drosselt die MPPTs selbst. Gleichzeitig wird OutWRte auf +100 % freigegeben,",
+    "damit der Akku bei PV-Defizit das Haus stützt (Export verhindert der Deckel",
+    "physikalisch). Die native Fronius-Exportbegrenzung ist NICHT fernschaltbar",
+    "(nur WebUI-Konfiguration) — deshalb der eigene Regelkreis. Failsafe:",
+    "WMaxLimPct_RvrtTms — stirbt DVhub, verfällt das Limit am Gerät von selbst.",
+    "VORAUSSETZUNG am WR: Steuerprioritäten so, dass Modbus über der dynamischen",
+    "Leistungsreduzierung steht — sonst werden die Kommandos still ignoriert",
+    "(der Loop erkennt das am Readback und loggt zero_feedin_readback_mismatch).",
+    "",
+    "STATUS: Kernannahmen am 2026-07-18 an einer Kunden-Anlage (GEN24 Symo +",
+    "BYD, Smart Meter, Float-Modus) VERIFIZIERT — Modellkette 1/113/120/121/122/",
+    "123/160/124, ChaState_SF −2, InOutWRte_SF −2, Meter M213 W@40097 (Bezug",
+    "positiv → gridPositiveMeans 'grid_import'), Block-Sequenz live am Gerät",
+    "bestätigt (inkl. Design-Grenze: voller Akku → WR speist trotz Force-Charge",
+    "ein). Hauslast kommt als Ableitung (points.selfConsumptionW.derive).",
+    "NOCH OFFEN: Freigabe-Sequenz durch DVhub selbst (T3-Zyklus), MinRsvPct-",
+    "Verhalten (gerätespezifisch: 0 vs. 0xFFFF), Model-160-Modulparsing für",
+    "batteryPowerW. Beta-Gate bleibt bis T3 bestanden ist."
+  ],
+
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 2000
+  },
+
+  "meter": {
+    "_comment": "Fronius Smart Meter @ Unit-ID 200 (SunSpec Float-Meter Model 213 @ 40071): 8 Register ab W_total = abs 40097 → [W, WphA, WphB, WphC] als Float32. Verifiziert am GEN24 Symo 2026-07-18 (Kundenanlage, gegen Solar API P_Grid auf ±1 W). Vorzeichen: Fronius meldet BEZUG positiv / Einspeisung NEGATIV (Lastsicht) → gridPositiveMeans MUSS 'grid_import' sein (Einstellungen → Meter; die alte Annahme 'feed_in' war falsch).",
+    "unitId": 200,
+    "fc": 3,
+    "address": 40097,
+    "quantity": 8,
+    "readType": "float32",
+    "timeoutMs": 2000
+  },
+
+  "points": {
+    "soc": {
+      "_comment": "Model 124 ChaState (Offset +6), uint16 mit SF −2 (0–10000 = 0,00–100,00 %) → scale 0.01. VERIFIZIERT am GEN24 Symo 2026-07-18: ChaState_SF (+20) = −2, Wert deckungsgleich mit Solar API SOC.",
+      "enabled": true,
+      "fc": 3,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 6 }
+    },
+    "minSocPct": {
+      "_comment": "Model 124 MinRsvPct (Offset +5). DEAKTIVIERT (2026-07-11): Vinzent82s GEN24 lieferte 0xFFFF = SunSpec-'not implemented'-Sentinel → mit scale 0.01 als 655,35 % angezeigt. Offset/Verfügbarkeit am Gerät nicht bestätigt; Read bleibt aus bis Model-124-Layout verifiziert ist (Schreiben ist ohnehin deaktiviert, controlWrite.minSocPct).",
+      "enabled": false,
+      "fc": 3,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 5 }
+    },
+    "pvPowerW": {
+      "_comment": "Model 113 W (Offset +20, Float32) = AC-Ausgangsleistung des WR. NÄHERUNG: bei Anlagen mit Batterie enthält sie den Akku-Anteil; exakte PV-Aufteilung kommt mit Model-160-Support. Bei GEN24 ohne Batterie ist der Wert exakt.",
+      "enabled": true,
+      "fc": 3,
+      "quantity": 2,
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "readType": "float32",
+      "sunspec": { "model": 113, "offset": 20 }
+    },
+    "batteryPowerW": {
+      "_comment": "Echte DC-Akku-Leistung via Model 160 (derive 'm160_battery' in polling.js, ein Block-Read/Zyklus, DCW_SF wird zur Laufzeit gelesen): MPPT-Eingang 3 = Laden, 4 = Entladen (evcc-bestätigt; Zuordnung hier konfigurierbar, am Gerät gegenprüfen). Vorzeichen wie Victron: positiv = Laden. enabled bleibt false (kein direkter Register-Punkt); fehlt Model 160 oder DCW not-implemented, bleibt der Wert leer — lieber keiner als ein falscher.",
+      "enabled": false,
+      "derive": "m160_battery",
+      "chargeModule": 3,
+      "dischargeModule": 4
+    },
+    "mppt": {
+      "_comment": "T-MPPT-TELEMETRY: Per-MPPT/String-Logging via SunSpec Model 160 (derive 'm160_mppt' in polling.js, KEIN Register-Punkt — wie batteryPowerW: enabled bleibt false, der generische Poller fasst es nicht an, gelesen wird im M160-Block-Derive). JEDER PV-String (DC-Eingang) wird als eigene Reihe pv_mppt_<n>_w (15-min-kWh in energy_slots_15m, Muster pv_total_w) geloggt — fuer pvnode-Kalibrierung je String und Verschattungs-/Degradations-Tracking im Leitstand. Die Modulzahl loest DVhub beim Scan aus M160 N auf; der M160-Block wird zur Laufzeit EINMAL/Zyklus gemeinsam mit batteryPowerW gelesen (state.ctrl._sunspecM160). excludeModules nennt die NICHT-PV-Kanaele: beim GEN24-Hybrid die Akku-Module 3/4 (= chargeModule/dischargeModule von batteryPowerW), die bleiben batteryPowerW vorbehalten und werden nie als String geloggt. GEN24 OHNE Akku: alle M160-Module sind PV-Strings (excludeModules []). Am Geraet noch zu verifizieren (DCW-Offset +11, Modulzuordnung). Dieselbe mppt-Deklaration gilt fuer Kostal/SolarEdge/SMA (alle M160).",
+      "enabled": false,
+      "derive": "m160_mppt",
+      "excludeModules": [3, 4],
+      "logExtras": false
+    },
+    "gridSetpointW": { "enabled": false },
+    "acPvL1W": { "enabled": false },
+    "acPvL2W": { "enabled": false },
+    "acPvL3W": { "enabled": false },
+    "selfConsumptionW": {
+      "_comment": "Kein direktes Hausverbrauchs-Register am GEN24 — stattdessen ABLEITUNG (derive 'pv_plus_grid' in polling.js): Last = M113-W (AC-Ausgang, netto nach Akku) + Netzbezug − Einspeisung. Verifiziert am GEN24 Symo 2026-07-18: abgeleitet 1332 W vs. Solar API P_Load 1332,9 W. enabled bleibt false (kein Modbus-Read-Punkt).",
+      "enabled": false,
+      "derive": "pv_plus_grid"
+    }
+  },
+
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Fronius kennt keinen AC-Netzpunkt-Sollwert (setpoint-Dialekt ist Victron-exklusiv). Abregelung läuft über die Model-124-Akkusteuerung (storCtlMod/outWRte), nicht über einen Setpoint.",
+      "enabled": false
+    },
+    "chargeCurrentA": { "enabled": false },
+    "maxDischargeW": { "enabled": false },
+    "minSocPct": {
+      "_comment": "Model 124 MinRsvPct — Schreiben DEAKTIVIERT bis der Scale am Gerät verifiziert ist (falscher Faktor würde den SoC-Boden am Gerät faktisch entfernen; der DVhub-interne T-0075-Floor gilt unabhängig davon).",
+      "enabled": false,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 5 }
+    },
+    "storCtlMod": {
+      "_comment": "Model 124 StorCtl_Mod (Offset +3): Bitfeld — Bit0 = Lade-Control aktiv (InWRte gilt), Bit1 = Entlade-Control aktiv (OutWRte gilt). 0 = alle Limits aus (Normalbetrieb), 2 = nur Entlade-Control an (Hold/Force-Charge über OutWRte). Genau wie evcc (fronius-gen24.yaml, batterymode).",
+      "enabled": true,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 3 }
+    },
+    "outWRte": {
+      "_comment": "Model 124 OutWRte (Offset +10): Entlade-/Lade-Rate in % von WChaMax, int16 mit SF InOutWRte_SF (typ. −2) → scale 0.01. POSITIV = Entladung erlaubt (100 = voll), 0 = Hold (keine Entladung), NEGATIV = Laden (Fronius-Quirk, −100 = Vollladung aus PV). VERIFIZIERT am GEN24 Symo 2026-07-18: InOutWRte_SF (+23) = −2; Block-Sequenz (StorCtl_Mod=2, OutWRte=−10000) stand am Gerät, Solar API zeigte Battery_Mode 'charge boost'; WChaMax = 10240 W.",
+      "enabled": true,
+      "fc": 6,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 0.01,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 10 }
+    },
+    "chaGriSet": {
+      "_comment": "Model 124 ChaGriSet (Offset +15): 0 = PV (Netz-Laden verboten), 1 = GRID (Netz-Laden erlaubt). BEWUSST DEAKTIVIERT: ChaGriSet-Writes können laut evcc-PR #18386 die Laderegeln in der Fronius-WebUI stören; evcc ist selbst davon weggegangen. Wir fassen es nicht an — das Netz-Lade-Verhalten während der Abregelung folgt der Geräteeinstellung. Definition bleibt für späteres opt-in (mit sauberem save/restore) erhalten.",
+      "enabled": false,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sunspec": { "model": 124, "offset": 15 }
+    },
+    "wMaxLimPct": {
+      "_comment": "Model 123 WMaxLimPct (Offset +3): Wirkleistungs-Limit des WR in % von WMax, uint16 mit WMaxLimPct_SF (typ. −2 → 0–10000 = 0,00–100,00 %; Community-bestätigt via HA 'Automate Fronius Soft Limit', SF am Gerät gegenprüfen). NUR vom Zero-Feed-in-Deckel benutzt (lastfolgend = Hauslast) — NIE statisch 0 schreiben (legt den ganzen Hybrid lahm, siehe _doc ABREGELUNG VORHER). Model 123 ist wie 124 immer int+SF; die float/int-Umschaltung verschiebt nur die Modell-Basis (Scan löst auf).",
+      "enabled": true,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 0.01,
+      "offset": 0,
+      "sunspec": { "model": 123, "offset": 3 }
+    },
+    "wMaxLimPctRvrtTms": {
+      "_comment": "Model 123 WMaxLimPct_RvrtTms (Offset +5): Verfallszeit des Limits in Sekunden (0–28800), uint16. Failsafe des Zero-Feed-in-Deckels: DVhub refresht das Fenster mit jedem WMaxLimPct-Write (5-s-Takt); stirbt DVhub, hebt der WR das Limit nach Ablauf selbst auf. Honorierung am GEN24 beim Feldtest messen (Limit setzen, nicht erneuern, Verfall beobachten).",
+      "enabled": true,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sunspec": { "model": 123, "offset": 5 }
+    },
+    "wMaxLimEna": {
+      "_comment": "Model 123 WMaxLim_Ena (Offset +7): 1 = Wirkleistungs-Limit aktiv, 0 = aus. Wird vom Zero-Feed-in-Deckel jeden Tick re-asserted (Geräte-Neustart/Revert fällt sonst still auf Normalbetrieb zurück) und bei Freigabe/SoC-Erholung auf 0 geschrieben.",
+      "enabled": true,
+      "fc": 6,
+      "writeType": "uint16",
+      "signed": false,
+      "scale": 1,
+      "offset": 0,
+      "sunspec": { "model": 123, "offset": 7 }
+    }
+  },
+
+  "dvControl": {
+    "_comment": "Abregelung über Model-124-Akkusteuerung (wie evcc). DVhub steuert NICHT die Wirkleistung (WMaxLimPct = ganzer WR, legt Hybrid lahm — der alte, falsche Weg), sondern den Akku: 'keine Einspeisung' zwingt den Überschuss in den Speicher (Force-Charge), das Haus bleibt aus PV+Akku versorgt. Wirksam über feedExcessDcPv (DC-gekoppelte GEN24-PV). Der Signalpfad ist binär: feedIn=true → Normalbetrieb (sequence '1'), feedIn=false → abregeln (sequence '0'). Ausgelöst durch DV-forcedOff, §51-Negativpreis (negativePriceProtection) oder Schedule-Regel. GRENZE: bei vollem Akku speist der WR wieder ein — garantierte Nulleinspeisung braucht zusätzlich das geräteseitige Fronius Export-Limit.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "save/restore (Feldtest 554bbdfd): Sperren sichert vorher die Kunden-Registerwerte (StorCtl_Mod-Bits, OutWRte aus WebUI/Solar.web), Freigeben stellt SIE wieder her statt pauschal 0/+100 zu schreiben. Die Sicherung liegt in dv_seq_saved.json und übersteht Neustarts; ohne Sicherung schreibt die automatische Freigabe nach dem Start nichts (Kundenwerte bleiben). restoreDefault gilt nur bei ausdrücklicher Freigabe per API/MQTT oder unlesbarer Sicherung.",
+      "enabled": true,
+      "sequence": {
+        "0": [
+          { "point": "storCtlMod", "value": 2, "saveBefore": true },
+          { "point": "outWRte", "value": -100, "saveBefore": true }
+        ],
+        "1": [
+          { "point": "storCtlMod", "restore": true, "restoreDefault": 0 },
+          { "point": "outWRte", "restore": true, "restoreDefault": 100 }
+        ]
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "_comment": "Nicht genutzt: die GEN24-PV ist DC-gekoppelt (Hybrid) → die Abregelung läuft über feedExcessDcPv (Model-124-Force-Charge). Ein separater AC-Pfad existiert bei Fronius nicht.",
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Stufe 2 der Abregelung (siehe _doc): schaltet den 5-s-Zero-Feed-in-Regelkreis frei (schedule-eval zeroFeedInTick). Greift NUR während einer aktiven Sperre (feedIn=false) und erst ab der SoC-Schwelle bzw. bei gemessenem Export trotz Force-Charge. Die einstellbaren Zahlen (SoC-Schwelle, Hysterese, Ziel-Netzbezug) liegen als config.zeroFeedIn beim Betreiber — dvControl ist manufacturer-managed und dafür bewusst NICHT der Ort.",
+      "enabled": true
+    },
+    "negativePriceProtection": {
+      "_comment": "Aktiv: bei EPEX-Negativpreis wird die Einspeisung gesperrt (feedIn=false → Force-Charge-Sequenz oben). Das Feld gridSetpointW war ein Victron-Rest und wird bei Fronius ohnehin IGNORIERT (kein Setpoint-Dialekt); es steht deshalb hier nicht mehr (2026-07-29). Die Wirkung kommt aus der Model-124-Sequenz.",
+      "enabled": true
+    }
+  }
+}

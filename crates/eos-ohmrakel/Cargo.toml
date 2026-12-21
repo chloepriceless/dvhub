@@ -1,0 +1,25 @@
+[package]
+name = "eos-ohmrakel"
+description = "Nativer Port des EOS-Optimierers OHMRAKEL42 (elektrisch und Wärmegeräte; Heizplan mit HiGHS aus dvhub-highs)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+# Port von Apache-2.0-Code (Akkudoktor-EOS): eigene Lizenz statt der Workspace-Lizenz.
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "eos_ohmrakel"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ohmrakel-bench"
+path = "src/bin/ohmrakel-bench.rs"
+
+[dependencies]
+dvhub-highs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove) systemctl disable --now dvhub.service >/dev/null 2>&1 || true ;;
+  upgrade)
+    # Merken, ob der Dienst lief: Nach einem abgebrochenen Update startet postinst ihn nur dann wieder.
+    if systemctl is-active --quiet dvhub.service; then : > /run/dvhub-lief; else rm -f /run/dvhub-lief; fi
+    systemctl stop dvhub.service || true ;;
+esac

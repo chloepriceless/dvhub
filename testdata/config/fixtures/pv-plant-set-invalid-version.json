@@ -1,0 +1,6 @@
+{
+  "userEnergyPricing": {
+    "pvPlants": [ { "kwp": 5, "commissionedAt": "2020-01-01" } ],
+    "pvPlantSet": { "v": 2, "legacy": [], "plants": [ { "commissionedAt": "2020-01-01", "kwp": 5 } ] }
+  }
+}

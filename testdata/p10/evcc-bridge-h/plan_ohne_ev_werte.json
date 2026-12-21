@@ -1,0 +1,766 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "plan_ohne_ev_werte",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "evcc": {
+     "url": "http://127.0.0.1:31050"
+    },
+    "optimizer": {
+     "eosOptimizeEv": true,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": null,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": null,
+      "evSocPct": 41
+     }
+    ]
+   },
+   "loadpoints": [
+    {
+     "id": 1,
+     "mode": "pv",
+     "connected": true,
+     "charging": false,
+     "phasesConfigured": 3,
+     "phasesActive": 3,
+     "phases1p3p": false,
+     "maxCurrentA": 16,
+     "minCurrentA": 6
+    }
+   ]
+  },
+  "steps": [
+   {
+    "call": "tick"
+   },
+   {
+    "set": {
+     "solution": {
+      "generatedAt": "2026-09-22T09:58:00Z",
+      "slotMinutes": 15,
+      "rows": [
+       {
+        "ts_utc": "2026-09-22T10:00:00.000Z",
+        "evChargeFactor": 0.5,
+        "evSocPct": 40
+       }
+      ]
+     }
+    }
+   },
+   {
+    "call": "tick"
+   },
+   {
+    "set": {
+     "solution": {
+      "generatedAt": "2026-09-22T09:58:00Z",
+      "slotMinutes": 15,
+      "rows": [
+       {
+        "ts_utc": "2026-09-22T10:00:00.000Z",
+        "evChargeFactor": null,
+        "evSocPct": 40
+       }
+      ]
+     }
+    }
+   },
+   {
+    "call": "tick"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": {
+    "ok": true,
+    "sent": {
+     "key": "evcc:1:stop:off",
+     "charger": "evcc",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": null,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "slotTs": "2026-09-22T10:01:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    }
+   },
+   "trace": [
+    {
+     "t": "evcc:1:off",
+     "m": "stop",
+     "args": [
+      {
+       "limited": false,
+       "resend": false
+      }
+     ],
+     "hooks": [
+      [
+       "beforeSetMode",
+       "off"
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "off",
+       "connected": true,
+       "charging": false,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 16,
+       "minCurrentA": 6
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "maxCurrentA": 16,
+       "cmd": "limit",
+       "confirmed": true,
+       "gridCap": false,
+       "dvhubModes": [
+        "off"
+       ]
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "maxCurrentA": 16,
+       "limitA": null,
+       "limitTried": false,
+       "limitOff": false,
+       "capOffTried": false,
+       "origMaxCurrentA": null,
+       "dvhubModes": [
+        "off"
+       ],
+       "cmd": "stop",
+       "confirmed": true,
+       "gridCap": false,
+       "restore": null,
+       "phases": null,
+       "phasesTried": null,
+       "phasesAt": null,
+       "phasesForeign": null,
+       "phasesPrev": null,
+       "phasesRestoring": false,
+       "phasesRestored": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "log": "eos_evcc_command",
+     "data": {
+      "key": "evcc:1:stop:off",
+      "charger": "evcc",
+      "action": "stop",
+      "currentA": null,
+      "chargePowerW": null,
+      "loadpoint": 1,
+      "mode": "off",
+      "released": false,
+      "slotTs": "2026-09-22T10:01:00.000Z",
+      "at": "2026-09-22T10:01:00.000Z"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": null,
+     "chargePowerW": null,
+     "currentA": null,
+     "action": null,
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "evcc:1:stop:off",
+     "charger": "evcc",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": null,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "slotTs": "2026-09-22T10:01:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "EOS-Plan ohne E-Auto-Werte (E-Auto in EOS angemeldet?)",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": null,
+      "chargePowerW": null,
+      "currentA": null,
+      "action": null,
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": null,
+      "chargePowerW": null,
+      "currentA": null,
+      "action": null,
+      "evSocPct": 41
+     }
+    ]
+   }
+  },
+  {
+   "step": 1,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": null,
+     "chargePowerW": null,
+     "currentA": null,
+     "action": null,
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "evcc:1:stop:off",
+     "charger": "evcc",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": null,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "slotTs": "2026-09-22T10:01:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "EOS-Plan ohne E-Auto-Werte (E-Auto in EOS angemeldet?)",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": null,
+      "chargePowerW": null,
+      "currentA": null,
+      "action": null,
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": null,
+      "chargePowerW": null,
+      "currentA": null,
+      "action": null,
+      "evSocPct": 41
+     }
+    ]
+   }
+  },
+  {
+   "step": 2,
+   "result": {
+    "ok": true,
+    "sent": {
+     "key": "evcc:1:charge:8",
+     "charger": "evcc",
+     "action": "charge",
+     "currentA": 8,
+     "chargePowerW": 5500,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    }
+   },
+   "trace": [
+    {
+     "t": "evcc:1:off",
+     "m": "charge",
+     "args": [
+      8,
+      {
+       "limited": false,
+       "resend": false,
+       "proceed": "$fn"
+      }
+     ],
+     "hooks": [
+      [
+       "proceed",
+       true
+      ],
+      [
+       "beforeSetMode",
+       "now"
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "now",
+       "connected": true,
+       "charging": true,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 8,
+       "minCurrentA": 6
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "maxCurrentA": 16,
+       "limitA": null,
+       "limitTried": false,
+       "limitOff": false,
+       "capOffTried": false,
+       "origMaxCurrentA": null,
+       "dvhubModes": [
+        "off",
+        "now"
+       ],
+       "cmd": "stop",
+       "confirmed": true,
+       "gridCap": false,
+       "restore": null,
+       "phases": null,
+       "phasesTried": null,
+       "phasesAt": null,
+       "phasesForeign": null,
+       "phasesPrev": null,
+       "phasesRestoring": false,
+       "phasesRestored": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "maxCurrentA": 16,
+       "limitA": null,
+       "limitTried": false,
+       "limitOff": false,
+       "capOffTried": false,
+       "origMaxCurrentA": null,
+       "dvhubModes": [
+        "off",
+        "now"
+       ],
+       "cmd": "charge",
+       "currentA": 8,
+       "confirmedCurrentA": 8,
+       "confirmed": true,
+       "gridCap": false,
+       "dvhubStarted": true,
+       "phases": null,
+       "phasesTried": null,
+       "phasesAt": null,
+       "phasesForeign": null,
+       "phasesPrev": null,
+       "phasesRestoring": false,
+       "phasesRestored": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "log": "eos_evcc_command",
+     "data": {
+      "key": "evcc:1:charge:8",
+      "charger": "evcc",
+      "action": "charge",
+      "currentA": 8,
+      "chargePowerW": 5500,
+      "loadpoint": 1,
+      "mode": "now",
+      "released": false,
+      "slotTs": "2026-09-22T10:00:00.000Z",
+      "at": "2026-09-22T10:01:00.000Z"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 0.5,
+     "chargePowerW": 5500,
+     "currentA": 8,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "evcc:1:charge:8",
+     "charger": "evcc",
+     "action": "charge",
+     "currentA": 8,
+     "chargePowerW": 5500,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 0.5,
+      "chargePowerW": 5500,
+      "currentA": 8,
+      "action": "charge",
+      "evSocPct": 40
+     }
+    ]
+   }
+  },
+  {
+   "step": 3,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 0.5,
+     "chargePowerW": 5500,
+     "currentA": 8,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "evcc:1:charge:8",
+     "charger": "evcc",
+     "action": "charge",
+     "currentA": 8,
+     "chargePowerW": 5500,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 0.5,
+      "chargePowerW": 5500,
+      "currentA": 8,
+      "action": "charge",
+      "evSocPct": 40
+     }
+    ]
+   }
+  },
+  {
+   "step": 4,
+   "result": {
+    "ok": true,
+    "sent": {
+     "key": "evcc:1:stop:off",
+     "charger": "evcc",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": null,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "slotTs": "2026-09-22T10:01:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    }
+   },
+   "trace": [
+    {
+     "log": "eos_evcc_plan_lost",
+     "data": {
+      "reason": "EOS-Plan ohne E-Auto-Werte (E-Auto in EOS angemeldet?)"
+     }
+    },
+    {
+     "t": "evcc:1:off",
+     "m": "stop",
+     "args": [
+      {
+       "limited": false,
+       "resend": false
+      }
+     ],
+     "hooks": [
+      [
+       "beforeSetMode",
+       "off"
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": [
+      {
+       "id": 1,
+       "mode": "off",
+       "connected": true,
+       "charging": false,
+       "phasesConfigured": 3,
+       "phasesActive": 3,
+       "phases1p3p": false,
+       "maxCurrentA": 8,
+       "minCurrentA": 6
+      }
+     ]
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "evcc",
+       "loadpoint": 1,
+       "identity": "evcc|http://127.0.0.1:31050",
+       "maxCurrentA": 16,
+       "limitA": null,
+       "limitTried": false,
+       "limitOff": false,
+       "capOffTried": false,
+       "origMaxCurrentA": null,
+       "dvhubModes": [
+        "off",
+        "now"
+       ],
+       "cmd": "stop",
+       "confirmed": true,
+       "gridCap": false,
+       "restore": null,
+       "phases": null,
+       "phasesTried": null,
+       "phasesAt": null,
+       "phasesForeign": null,
+       "phasesPrev": null,
+       "phasesRestoring": false,
+       "phasesRestored": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "log": "eos_evcc_command",
+     "data": {
+      "key": "evcc:1:stop:off",
+      "charger": "evcc",
+      "action": "stop",
+      "currentA": null,
+      "chargePowerW": null,
+      "loadpoint": 1,
+      "mode": "off",
+      "released": false,
+      "slotTs": "2026-09-22T10:01:00.000Z",
+      "at": "2026-09-22T10:01:00.000Z"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "evcc",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": true,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": null,
+     "chargePowerW": null,
+     "currentA": null,
+     "action": null,
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "evcc:1:stop:off",
+     "charger": "evcc",
+     "action": "stop",
+     "currentA": null,
+     "chargePowerW": null,
+     "loadpoint": 1,
+     "mode": "off",
+     "released": false,
+     "slotTs": "2026-09-22T10:01:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": "EOS-Plan ohne E-Auto-Werte (E-Auto in EOS angemeldet?)",
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": null,
+      "chargePowerW": null,
+      "currentA": null,
+      "action": null,
+      "evSocPct": 40
+     }
+    ]
+   }
+  }
+ ]
+}

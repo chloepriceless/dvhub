@@ -1,0 +1,3534 @@
+{
+ "sql": {
+  "OPEN_DAYS": "\nSELECT DISTINCT to_char(date_trunc('day', slot_start_utc AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day\nFROM energy_slots_15m\nWHERE source_kind = 'local_live'\n  AND (nullif(meta_json::text, '')::jsonb ->> 'coverageS') IS NULL\n  AND (nullif(meta_json::text, '')::jsonb ->> 'coverageBackfill') IS NULL\nORDER BY 1 DESC",
+  "META_TYPE": "\nSELECT data_type FROM information_schema.columns\nWHERE table_name = 'energy_slots_15m' AND column_name = 'meta_json'\nORDER BY (table_schema = current_schema()) DESC\nLIMIT 1",
+  "UPDATE_jsonb": "\nWITH raw AS (\n  SELECT series_key, ts_utc,\n         coalesce(meta_json::text, '') ~ '\"stale\"\\s*:\\s*true' AS stale,\n         resolution_seconds::float8 AS res,\n         extract(epoch FROM ts_utc - lag(ts_utc) OVER (PARTITION BY series_key ORDER BY ts_utc))::float8 AS dt\n  FROM timeseries_samples\n  WHERE scope = 'live' AND source = 'local_poll'\n    AND ts_utc >= $1::timestamptz - interval '120 seconds' AND ts_utc < $2::timestamptz\n    AND series_key = ANY($6::text[])\n),\ncov AS (\n  SELECT to_timestamp(floor(extract(epoch FROM ts_utc) / 900) * 900) AS slot,\n         series_key,\n         sum(CASE\n               WHEN stale OR dt IS NULL OR dt <= 0 THEN 0\n               WHEN dt <= coalesce(res, 0) + 1.5 AND dt <= 90 THEN dt\n               ELSE least(greatest(coalesce(res, 0), 0), dt, 90)\n             END)::float8 AS cov,\n         count(*)::int AS n,\n         coalesce(max(dt), 0)::float8 AS maxres\n  FROM raw\n  WHERE ts_utc >= $1::timestamptz\n  GROUP BY 1, 2\n),\nlraw AS (\n  -- Gemessene Last der Haupt-GX (load_measured_w, seit 25.10.2026 nur mit zweiter\n  -- GX geschrieben): polling.js kappt Last − Akku 2 bei 0, das lässt sich aus den\n  -- Viertelstunden nicht zurückrechnen (Codex 2cd5234d). Je Probe die gemessene,\n  -- sonst Last + Akku-2-Laden − Akku-2-Entladen (wie EFFICIENCY_SAMPLES_CTE).\n  SELECT ts_utc,\n         max(value_num) FILTER (WHERE series_key = 'load_measured_w') AS lm,\n         max(value_num) FILTER (WHERE series_key = 'load_power_w') AS lp,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_charge_w'), 0) AS c2,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_discharge_w'), 0) AS d2,\n         max(resolution_seconds) FILTER (WHERE series_key IN ('load_measured_w', 'load_power_w')) AS res\n  FROM timeseries_samples\n  WHERE scope = 'live' AND source = 'local_poll'\n    AND ts_utc >= $1::timestamptz AND ts_utc < $2::timestamptz\n    AND series_key IN ('load_measured_w', 'load_power_w', 'second_battery_charge_w', 'second_battery_discharge_w')\n  GROUP BY ts_utc\n),\nlmain AS (\n  SELECT to_timestamp(floor(extract(epoch FROM ts_utc) / 900) * 900) AS slot,\n         sum(coalesce(lm, lp + c2 - d2) * least(res, 900)) / 3600000.0 AS kwh\n  FROM lraw\n  WHERE res > 0 AND coalesce(lm, lp) IS NOT NULL\n  GROUP BY 1\n  HAVING count(lm) > 0\n),\nbal AS (\n  SELECT slot_start_utc AS slot,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'pv_total_w'), 0) AS pv,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'grid_import_w'), 0) AS gi,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'grid_export_w'), 0) AS ge,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'load_power_w'), 0) AS ld,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'battery_charge_w'), 0) AS ch,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'battery_discharge_w'), 0) AS dis,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_charge_w'), 0) AS ch2,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_discharge_w'), 0) AS dis2\n  FROM energy_slots_15m\n  WHERE source_kind = 'local_live'\n    AND slot_start_utc >= $1::timestamptz AND slot_start_utc < $2::timestamptz\n  GROUP BY 1\n),\nbal2 AS (\n  -- Last der Haupt-GX: aus load_measured_w, sonst aus dem Slot zurückgerechnet.\n  SELECT b.*, coalesce(m.kwh, b.ld + b.ch2 - b.dis2) AS ldm\n  FROM bal b LEFT JOIN lmain m ON m.slot = b.slot\n),\npairs AS (\n  -- Hausverbrauch: polling.js zieht Akku 2 (zweite GX) von der Last ab, der VRM-Import\n  -- der Haupt-GX nicht — verglichen wird die gemessene Last der Haupt-GX\n  -- (wie EFFICIENCY_SAMPLES_CTE: Last + Akku-2-Laden − Akku-2-Entladen).\n  SELECT l.slot_start_utc AS slot,\n         count(*)::int AS n,\n         bool_and(abs(lv.v - r.value_num) <= greatest($3::float8, $4::float8 * greatest(abs(lv.v), abs(r.value_num)))) AS within,\n         max(greatest(abs(lv.v), abs(r.value_num))) AS biggest\n  FROM energy_slots_15m l\n  JOIN energy_slots_15m r\n    ON r.slot_start_utc = l.slot_start_utc AND r.series_key = l.series_key AND r.source_kind = 'vrm_import'\n  JOIN bal2 b ON b.slot = l.slot_start_utc\n  CROSS JOIN LATERAL (SELECT CASE WHEN l.series_key = 'load_power_w' THEN b.ldm ELSE l.value_num END AS v) lv\n  WHERE l.source_kind = 'local_live'\n    AND l.slot_start_utc >= $1::timestamptz AND l.slot_start_utc < $2::timestamptz\n    AND l.series_key = ANY($5::text[])\n    AND l.value_num IS NOT NULL AND r.value_num IS NOT NULL\n  GROUP BY 1\n),\nchk AS (\n  -- Bilanz (Wandlerverlust der Haupt-GX); Spielraum wächst mit Akku-Durchsatz und PV\n  -- (DC-PV wird gewandelt) — Codex b7eefc4a; Prod: 99,9 % der vollständigen Slots.\n  -- Mit der Last der Haupt-GX (sie enthält Akku 2 schon, dessen AC-Seite).\n  SELECT p.slot,\n         p.within AND p.biggest >= $7::float8\n           AND (b.pv + b.gi - b.ge - b.ldm - b.ch + b.dis) >= $8::float8\n           AND (b.pv + b.gi - b.ge - b.ldm - b.ch + b.dis)\n               <= $9::float8 + $10::float8 * (b.ch + b.dis + b.pv) AS agrees\n  FROM pairs p JOIN bal2 b ON b.slot = p.slot\n),\nx AS (\n  SELECT e2.id, coalesce(c.cov, 0) AS cov, coalesce(c.n, 0) AS n, coalesce(c.maxres, 0) AS maxres,\n         coalesce(k.agrees, false) AS agrees, (k.slot IS NOT NULL) AS checked\n  FROM energy_slots_15m e2\n  LEFT JOIN cov c ON c.slot = e2.slot_start_utc AND c.series_key = e2.series_key\n  LEFT JOIN chk k ON k.slot = e2.slot_start_utc\n  WHERE e2.source_kind = 'local_live'\n    AND e2.slot_start_utc >= $1::timestamptz AND e2.slot_start_utc < $2::timestamptz\n    AND (nullif(e2.meta_json::text, '')::jsonb ->> 'coverageS') IS NULL\n    AND (nullif(e2.meta_json::text, '')::jsonb ->> 'coverageBackfill') IS NULL\n)\nUPDATE energy_slots_15m e\nSET meta_json = (coalesce(nullif(e.meta_json::text, ''), '{}')::jsonb\n      || CASE\n           WHEN x.agrees THEN jsonb_build_object('coverageS', x.cov, 'samples', x.n, 'maxResS', x.maxres, 'coverageBackfill', 'raw')\n           WHEN x.checked THEN jsonb_build_object('coverageBackfill', 'vrm-mismatch')\n           ELSE jsonb_build_object('coverageBackfill', 'unverified')\n         END), updated_at = now()\nFROM x\nWHERE e.id = x.id",
+  "UPDATE_text": "\nWITH raw AS (\n  SELECT series_key, ts_utc,\n         coalesce(meta_json::text, '') ~ '\"stale\"\\s*:\\s*true' AS stale,\n         resolution_seconds::float8 AS res,\n         extract(epoch FROM ts_utc - lag(ts_utc) OVER (PARTITION BY series_key ORDER BY ts_utc))::float8 AS dt\n  FROM timeseries_samples\n  WHERE scope = 'live' AND source = 'local_poll'\n    AND ts_utc >= $1::timestamptz - interval '120 seconds' AND ts_utc < $2::timestamptz\n    AND series_key = ANY($6::text[])\n),\ncov AS (\n  SELECT to_timestamp(floor(extract(epoch FROM ts_utc) / 900) * 900) AS slot,\n         series_key,\n         sum(CASE\n               WHEN stale OR dt IS NULL OR dt <= 0 THEN 0\n               WHEN dt <= coalesce(res, 0) + 1.5 AND dt <= 90 THEN dt\n               ELSE least(greatest(coalesce(res, 0), 0), dt, 90)\n             END)::float8 AS cov,\n         count(*)::int AS n,\n         coalesce(max(dt), 0)::float8 AS maxres\n  FROM raw\n  WHERE ts_utc >= $1::timestamptz\n  GROUP BY 1, 2\n),\nlraw AS (\n  -- Gemessene Last der Haupt-GX (load_measured_w, seit 25.10.2026 nur mit zweiter\n  -- GX geschrieben): polling.js kappt Last − Akku 2 bei 0, das lässt sich aus den\n  -- Viertelstunden nicht zurückrechnen (Codex 2cd5234d). Je Probe die gemessene,\n  -- sonst Last + Akku-2-Laden − Akku-2-Entladen (wie EFFICIENCY_SAMPLES_CTE).\n  SELECT ts_utc,\n         max(value_num) FILTER (WHERE series_key = 'load_measured_w') AS lm,\n         max(value_num) FILTER (WHERE series_key = 'load_power_w') AS lp,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_charge_w'), 0) AS c2,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_discharge_w'), 0) AS d2,\n         max(resolution_seconds) FILTER (WHERE series_key IN ('load_measured_w', 'load_power_w')) AS res\n  FROM timeseries_samples\n  WHERE scope = 'live' AND source = 'local_poll'\n    AND ts_utc >= $1::timestamptz AND ts_utc < $2::timestamptz\n    AND series_key IN ('load_measured_w', 'load_power_w', 'second_battery_charge_w', 'second_battery_discharge_w')\n  GROUP BY ts_utc\n),\nlmain AS (\n  SELECT to_timestamp(floor(extract(epoch FROM ts_utc) / 900) * 900) AS slot,\n         sum(coalesce(lm, lp + c2 - d2) * least(res, 900)) / 3600000.0 AS kwh\n  FROM lraw\n  WHERE res > 0 AND coalesce(lm, lp) IS NOT NULL\n  GROUP BY 1\n  HAVING count(lm) > 0\n),\nbal AS (\n  SELECT slot_start_utc AS slot,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'pv_total_w'), 0) AS pv,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'grid_import_w'), 0) AS gi,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'grid_export_w'), 0) AS ge,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'load_power_w'), 0) AS ld,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'battery_charge_w'), 0) AS ch,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'battery_discharge_w'), 0) AS dis,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_charge_w'), 0) AS ch2,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'second_battery_discharge_w'), 0) AS dis2\n  FROM energy_slots_15m\n  WHERE source_kind = 'local_live'\n    AND slot_start_utc >= $1::timestamptz AND slot_start_utc < $2::timestamptz\n  GROUP BY 1\n),\nbal2 AS (\n  -- Last der Haupt-GX: aus load_measured_w, sonst aus dem Slot zurückgerechnet.\n  SELECT b.*, coalesce(m.kwh, b.ld + b.ch2 - b.dis2) AS ldm\n  FROM bal b LEFT JOIN lmain m ON m.slot = b.slot\n),\npairs AS (\n  -- Hausverbrauch: polling.js zieht Akku 2 (zweite GX) von der Last ab, der VRM-Import\n  -- der Haupt-GX nicht — verglichen wird die gemessene Last der Haupt-GX\n  -- (wie EFFICIENCY_SAMPLES_CTE: Last + Akku-2-Laden − Akku-2-Entladen).\n  SELECT l.slot_start_utc AS slot,\n         count(*)::int AS n,\n         bool_and(abs(lv.v - r.value_num) <= greatest($3::float8, $4::float8 * greatest(abs(lv.v), abs(r.value_num)))) AS within,\n         max(greatest(abs(lv.v), abs(r.value_num))) AS biggest\n  FROM energy_slots_15m l\n  JOIN energy_slots_15m r\n    ON r.slot_start_utc = l.slot_start_utc AND r.series_key = l.series_key AND r.source_kind = 'vrm_import'\n  JOIN bal2 b ON b.slot = l.slot_start_utc\n  CROSS JOIN LATERAL (SELECT CASE WHEN l.series_key = 'load_power_w' THEN b.ldm ELSE l.value_num END AS v) lv\n  WHERE l.source_kind = 'local_live'\n    AND l.slot_start_utc >= $1::timestamptz AND l.slot_start_utc < $2::timestamptz\n    AND l.series_key = ANY($5::text[])\n    AND l.value_num IS NOT NULL AND r.value_num IS NOT NULL\n  GROUP BY 1\n),\nchk AS (\n  -- Bilanz (Wandlerverlust der Haupt-GX); Spielraum wächst mit Akku-Durchsatz und PV\n  -- (DC-PV wird gewandelt) — Codex b7eefc4a; Prod: 99,9 % der vollständigen Slots.\n  -- Mit der Last der Haupt-GX (sie enthält Akku 2 schon, dessen AC-Seite).\n  SELECT p.slot,\n         p.within AND p.biggest >= $7::float8\n           AND (b.pv + b.gi - b.ge - b.ldm - b.ch + b.dis) >= $8::float8\n           AND (b.pv + b.gi - b.ge - b.ldm - b.ch + b.dis)\n               <= $9::float8 + $10::float8 * (b.ch + b.dis + b.pv) AS agrees\n  FROM pairs p JOIN bal2 b ON b.slot = p.slot\n),\nx AS (\n  SELECT e2.id, coalesce(c.cov, 0) AS cov, coalesce(c.n, 0) AS n, coalesce(c.maxres, 0) AS maxres,\n         coalesce(k.agrees, false) AS agrees, (k.slot IS NOT NULL) AS checked\n  FROM energy_slots_15m e2\n  LEFT JOIN cov c ON c.slot = e2.slot_start_utc AND c.series_key = e2.series_key\n  LEFT JOIN chk k ON k.slot = e2.slot_start_utc\n  WHERE e2.source_kind = 'local_live'\n    AND e2.slot_start_utc >= $1::timestamptz AND e2.slot_start_utc < $2::timestamptz\n    AND (nullif(e2.meta_json::text, '')::jsonb ->> 'coverageS') IS NULL\n    AND (nullif(e2.meta_json::text, '')::jsonb ->> 'coverageBackfill') IS NULL\n)\nUPDATE energy_slots_15m e\nSET meta_json = (coalesce(nullif(e.meta_json::text, ''), '{}')::jsonb\n      || CASE\n           WHEN x.agrees THEN jsonb_build_object('coverageS', x.cov, 'samples', x.n, 'maxResS', x.maxres, 'coverageBackfill', 'raw')\n           WHEN x.checked THEN jsonb_build_object('coverageBackfill', 'vrm-mismatch')\n           ELSE jsonb_build_object('coverageBackfill', 'unverified')\n         END)::text, updated_at = now()\nFROM x\nWHERE e.id = x.id",
+  "FIRST": "\nSELECT to_char(min(ts_utc) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS first_day\nFROM timeseries_samples\nWHERE series_key = 'pv_total_w' AND scope = 'live' AND source = 'local_poll'",
+  "PVAC_OPEN": "\nSELECT day FROM (\n  SELECT to_char(date_trunc('day', t.slot_start_utc AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,\n         bool_and((m.j ->> 'coverageS') IS NOT NULL OR (m.j ->> 'coverageBackfill') IS NOT NULL) AS finalized,\n         bool_or(NOT EXISTS (\n           SELECT 1 FROM energy_slots_15m a\n           WHERE a.slot_start_utc = t.slot_start_utc AND a.series_key = 'pv_ac_w' AND a.source_kind = 'local_live')) AS open\n  FROM energy_slots_15m t\n  CROSS JOIN LATERAL (SELECT nullif(t.meta_json::text, '')::jsonb AS j) m\n  WHERE t.source_kind = 'local_live' AND t.series_key = 'pv_total_w'\n    AND t.slot_start_utc >= $1::timestamptz AND t.slot_start_utc < $2::timestamptz\n  GROUP BY 1\n) d\nWHERE finalized AND open\nORDER BY day DESC",
+  "PVAC_INSERT": "\nWITH s AS (\n  SELECT ts_utc,\n         max(value_num) FILTER (WHERE series_key = 'pv_total_w') AS ptot,\n         coalesce(max(value_num) FILTER (WHERE series_key = 'pv_dc_w'), 0) AS pdc,\n         max(resolution_seconds) FILTER (WHERE series_key = 'pv_total_w') AS res\n  FROM timeseries_samples\n  WHERE scope = 'live' AND source = 'local_poll'\n    AND ts_utc >= $1::timestamptz AND ts_utc < $2::timestamptz\n    AND series_key IN ('pv_total_w', 'pv_dc_w')\n  GROUP BY ts_utc\n),\ne AS (\n  SELECT to_timestamp(floor(extract(epoch FROM ts_utc) / 900) * 900) AS slot,\n         sum(greatest(ptot - pdc, 0) * least(res, 900)) / 3600000.0 AS kwh,\n         sum(ptot * least(res, 900)) / 3600000.0 AS ptot_kwh\n  FROM s\n  WHERE ptot IS NOT NULL AND res > 0\n  GROUP BY 1\n)\nINSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit, meta_json)\nSELECT e.slot, 'pv_ac_w', 'local_live', 'raw_derived', e.kwh, 'kWh', t.meta_json\nFROM e\nJOIN energy_slots_15m t\n  ON t.slot_start_utc = e.slot AND t.series_key = 'pv_total_w' AND t.source_kind = 'local_live'\nWHERE abs(e.ptot_kwh - coalesce(t.value_num, 0)) <= greatest(0.005, 0.02 * abs(coalesce(t.value_num, 0)))\n  AND ((nullif(t.meta_json::text, '')::jsonb ->> 'coverageS') IS NOT NULL\n    OR (nullif(t.meta_json::text, '')::jsonb ->> 'coverageBackfill') IS NOT NULL)\nON CONFLICT (slot_start_utc, series_key, source_kind) DO NOTHING"
+ },
+ "params": [
+  "A",
+  "B",
+  0.02,
+  0.05,
+  [
+   "grid_import_w",
+   "grid_export_w",
+   "pv_total_w",
+   "load_power_w"
+  ],
+  [
+   "grid_import_w",
+   "grid_export_w",
+   "grid_total_w",
+   "pv_total_w",
+   "pv_ac_w",
+   "battery_power_w",
+   "battery_charge_w",
+   "battery_discharge_w",
+   "load_power_w",
+   "load_power_w_ex_managed",
+   "vrm_solar_yield_w",
+   "vrm_site_consumption_w",
+   "vrm_grid_import_ref_w",
+   "vrm_grid_export_ref_w",
+   "vrm_consumption_input_w",
+   "vrm_consumption_output_w",
+   "self_consumption_w",
+   "solar_direct_use_w",
+   "solar_to_battery_w",
+   "solar_to_grid_w",
+   "grid_direct_use_w",
+   "grid_to_battery_w",
+   "battery_direct_use_w",
+   "battery_to_grid_w",
+   "second_battery_charge_w",
+   "second_battery_discharge_w",
+   "second_solar_to_battery_w",
+   "second_grid_to_battery_w",
+   "second_battery_to_grid_w",
+   "second_battery_direct_use_w",
+   "battery_to_second_battery_w",
+   "second_battery_to_battery_w"
+  ],
+  0.05,
+  -0.02,
+  0.06,
+  0.15
+ ],
+ "consts": {
+  "rescan": 86400000,
+  "factor": 10
+ },
+ "scenarios": [
+  {
+   "name": "cov: je Lauf ein Tag, Kontroll-Scan, 24 h Ruhe",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       },
+       {
+        "day": "2026-11-01"
+       }
+      ]
+     },
+     {
+      "rows": []
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 7
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {},
+    {
+     "advance": 86399999
+    },
+    {
+     "advance": 1
+    },
+    {
+     "advance": 86400000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "updated": 7,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 7,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-01",
+      "updated": 7,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-01",
+        "updated": 7,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 0
+    },
+    {
+     "step": {
+      "advance": 86399999
+     },
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 86399999
+    },
+    {
+     "step": {
+      "advance": 1
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 86400000
+    },
+    {
+     "step": {
+      "advance": 86400000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 172800000
+    }
+   ]
+  },
+  {
+   "name": "cov: Pause nach 20 s Laufzeit",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-03"
+       },
+       {
+        "day": "2026-11-02"
+       },
+       {
+        "day": "2026-11-01"
+       }
+      ]
+     },
+     {
+      "rows": []
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 1
+     }
+    ]
+   },
+   "slow": {
+    "UPDATE": 20000
+   },
+   "steps": [
+    {},
+    {
+     "advance": 199000
+    },
+    {
+     "advance": 1000
+    },
+    {},
+    {
+     "advance": 400000
+    },
+    {
+     "advance": 400000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-03",
+      "updated": 1,
+      "remaining": 2
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-03T00:00:00.000Z",
+        "2026-11-04T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-03",
+        "updated": 1,
+        "remaining": 2
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-03T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 20000
+    },
+    {
+     "step": {
+      "advance": 199000
+     },
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 1,
+     "t": 219000
+    },
+    {
+     "step": {
+      "advance": 1000
+     },
+     "result": {
+      "day": "2026-11-02",
+      "updated": 1,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 1,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 240000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 1,
+     "t": 240000
+    },
+    {
+     "step": {
+      "advance": 400000
+     },
+     "result": {
+      "day": "2026-11-01",
+      "updated": 1,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-01",
+        "updated": 1,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 660000
+    },
+    {
+     "step": {
+      "advance": 400000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 1060000
+    }
+   ]
+  },
+  {
+   "name": "cov: TEXT-Spalte, nichts geändert",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "text"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-05"
+       }
+      ]
+     },
+     {
+      "rows": []
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 0
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-05",
+      "updated": 0,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "text",
+       "params": [
+        "2026-11-05T00:00:00.000Z",
+        "2026-11-06T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-05",
+        "updated": 0,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Spaltentyp GROSS, leer, null",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "JSONB"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-01-31"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 2
+     }
+    ]
+   },
+   "steps": [
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-01-31",
+      "updated": 2,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-01-31T00:00:00.000Z",
+        "2026-02-01T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-01-31",
+        "updated": 2,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-01-31T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Spaltentyp fehlt",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": []
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-02-28"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 2
+     }
+    ]
+   },
+   "steps": [
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-02-28",
+      "updated": 2,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "text",
+       "params": [
+        "2026-02-28T00:00:00.000Z",
+        "2026-03-01T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-02-28",
+        "updated": 2,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-02-28T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Spaltentyp null",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": null
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-12-31"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 2
+     }
+    ]
+   },
+   "steps": [
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-12-31",
+      "updated": 2,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "text",
+       "params": [
+        "2026-12-31T00:00:00.000Z",
+        "2027-01-01T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-12-31",
+        "updated": 2,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-12-31T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Fehler beim Spaltentyp, dann klappt es",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "error": "boom meta"
+     },
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 3
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "error": "boom meta"
+     },
+     "calls": [
+      {
+       "name": "META"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_error",
+       "d": {
+        "error": "boom meta"
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 2,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "updated": 3,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 3,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "updated": 3,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 3,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Fehler beim Suchen",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "error": "boom open"
+     },
+     {
+      "rows": []
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "error": "boom open"
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_error",
+       "d": {
+        "error": "boom open"
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 2,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Fehler im UPDATE liest neu ein",
+   "kind": "cov",
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       },
+       {
+        "day": "2026-11-01"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "error": "boom update"
+     },
+     {
+      "rowCount": 4
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "error": "boom update"
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_error",
+       "d": {
+        "error": "boom update"
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 2,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "updated": 4,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 4,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-01",
+      "updated": 4,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-01",
+        "updated": 4,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "updated": 4,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "updated": 4,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: ohne Datenbank",
+   "kind": "cov",
+   "noDb": true,
+   "steps": [
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "skipped": "no database"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 0,
+     "t": 0
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "no database"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 0,
+     "t": 0
+    }
+   ]
+  },
+  {
+   "name": "cov: Uhr zählt je Aufruf (isDone)",
+   "kind": "cov",
+   "start": 0,
+   "tick": 1000,
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "text"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-10-01"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 3
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-10-01",
+      "updated": 3,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "text",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2026-10-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-10-01",
+        "updated": 3,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-10-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 4000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 5000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 6000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 7000
+    }
+   ]
+  },
+  {
+   "name": "cov: nichts offen, Uhr zählt",
+   "kind": "cov",
+   "start": 5,
+   "tick": 7,
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "text"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": []
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {
+     "advance": 86400000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 26
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 33
+    },
+    {
+     "step": {
+      "advance": 86400000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 86400061
+    }
+   ]
+  },
+  {
+   "name": "cov: mehrere Tage, Uhr zählt, Pause",
+   "kind": "cov",
+   "start": 1000,
+   "tick": 100,
+   "responses": {
+    "META": [
+     {
+      "rows": [
+       {
+        "data_type": "jsonb"
+       }
+      ]
+     }
+    ],
+    "OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-03-01"
+       },
+       {
+        "day": "2026-02-28"
+       },
+       {
+        "day": "2026-02-27"
+       }
+      ]
+     }
+    ],
+    "UPDATE": [
+     {
+      "rowCount": 9
+     }
+    ]
+   },
+   "slow": {
+    "UPDATE": 50
+   },
+   "steps": [
+    {},
+    {
+     "advance": 1
+    },
+    {
+     "advance": 5000
+    },
+    {
+     "advance": 5000
+    },
+    {
+     "advance": 5000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-03-01",
+      "updated": 9,
+      "remaining": 2
+     },
+     "calls": [
+      {
+       "name": "META"
+      },
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-03-01T00:00:00.000Z",
+        "2026-03-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-03-01",
+        "updated": 9,
+        "remaining": 2
+       }
+      }
+     ],
+     "changed": [
+      "2026-03-01T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 1450
+    },
+    {
+     "step": {
+      "advance": 1
+     },
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 1,
+     "t": 1551
+    },
+    {
+     "step": {
+      "advance": 5000
+     },
+     "result": {
+      "day": "2026-02-28",
+      "updated": 9,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-02-28T00:00:00.000Z",
+        "2026-03-01T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-02-28",
+        "updated": 9,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-02-28T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 7001
+    },
+    {
+     "step": {
+      "advance": 5000
+     },
+     "result": {
+      "day": "2026-02-27",
+      "updated": 9,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-02-27T00:00:00.000Z",
+        "2026-02-28T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-02-27",
+        "updated": 9,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-02-27T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 12451
+    },
+    {
+     "step": {
+      "advance": 5000
+     },
+     "result": {
+      "day": "2026-03-01",
+      "updated": 9,
+      "remaining": 2
+     },
+     "calls": [
+      {
+       "name": "OPEN"
+      },
+      {
+       "name": "UPDATE",
+       "sql": "jsonb",
+       "params": [
+        "2026-03-01T00:00:00.000Z",
+        "2026-03-02T00:00:00.000Z",
+        0.02,
+        0.05,
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "pv_total_w",
+         "load_power_w"
+        ],
+        [
+         "grid_import_w",
+         "grid_export_w",
+         "grid_total_w",
+         "pv_total_w",
+         "pv_ac_w",
+         "battery_power_w",
+         "battery_charge_w",
+         "battery_discharge_w",
+         "load_power_w",
+         "load_power_w_ex_managed",
+         "vrm_solar_yield_w",
+         "vrm_site_consumption_w",
+         "vrm_grid_import_ref_w",
+         "vrm_grid_export_ref_w",
+         "vrm_consumption_input_w",
+         "vrm_consumption_output_w",
+         "self_consumption_w",
+         "solar_direct_use_w",
+         "solar_to_battery_w",
+         "solar_to_grid_w",
+         "grid_direct_use_w",
+         "grid_to_battery_w",
+         "battery_direct_use_w",
+         "battery_to_grid_w",
+         "second_battery_charge_w",
+         "second_battery_discharge_w",
+         "second_solar_to_battery_w",
+         "second_grid_to_battery_w",
+         "second_battery_to_grid_w",
+         "second_battery_direct_use_w",
+         "battery_to_second_battery_w",
+         "second_battery_to_battery_w"
+        ],
+        0.05,
+        -0.02,
+        0.06,
+        0.15
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_coverage_backfill",
+       "d": {
+        "day": "2026-03-01",
+        "updated": 9,
+        "remaining": 2
+       }
+      }
+     ],
+     "changed": [
+      "2026-03-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 17901
+    }
+   ]
+  },
+  {
+   "name": "pvac: ohne Rohwerte → fertig, dann Ruhe",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "responses": {
+    "FIRST": [
+     {
+      "rows": [
+       {
+        "first_day": null
+       }
+      ]
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {
+     "advance": 86400000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      }
+     ],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    },
+    {
+     "step": {
+      "advance": 86400000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      }
+     ],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800086400000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Zeile ohne Zeilen",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "responses": {
+    "FIRST": [
+     {
+      "rows": []
+     }
+    ]
+   },
+   "steps": [
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      }
+     ],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 3,
+     "t": 1800000000000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Tage nacheinander, danach fertig",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "responses": {
+    "FIRST": [
+     {
+      "rows": [
+       {
+        "first_day": "2026-10-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       },
+       {
+        "day": "2026-11-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_INSERT": [
+     {
+      "rowCount": 96
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {},
+    {},
+    {
+     "advance": 86400000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "inserted": 96,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      },
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      },
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "inserted": 96,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 5,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-01",
+      "inserted": 96,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-02T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-01",
+        "inserted": 96,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    },
+    {
+     "step": {
+      "advance": 86400000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-15T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 5,
+     "t": 1800086400000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Vorstufe läuft noch",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "upstream": false,
+   "responses": {
+    "FIRST": [
+     {
+      "rows": [
+       {
+        "first_day": "2026-10-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       }
+      ]
+     },
+     {
+      "rows": []
+     }
+    ],
+    "PVAC_INSERT": [
+     {
+      "rowCount": 0
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {
+     "upstream": true
+    },
+    {
+     "upstream": true
+    },
+    {
+     "upstream": true
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "inserted": 0,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      },
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      },
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "inserted": 0,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 5,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "waiting": "coverage"
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 3,
+     "t": 1800000000000
+    },
+    {
+     "step": {
+      "upstream": true
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000000000
+    },
+    {
+     "step": {
+      "upstream": true
+     },
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    },
+    {
+     "step": {
+      "upstream": true
+     },
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Fehler im INSERT, Tag bleibt offen",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "responses": {
+    "FIRST": [
+     {
+      "rows": [
+       {
+        "first_day": "2026-10-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-02"
+       }
+      ]
+     }
+    ],
+    "PVAC_INSERT": [
+     {
+      "error": "boom insert"
+     },
+     {
+      "rowCount": 5
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "error": "boom insert"
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      },
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      },
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_error",
+       "d": {
+        "error": "boom insert"
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 3,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-02",
+      "inserted": 5,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      },
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "inserted": 5,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 5,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Fehler bei der ersten Abfrage",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "responses": {
+    "FIRST": [
+     {
+      "error": "boom first"
+     },
+     {
+      "rows": [
+       {
+        "first_day": "2026-10-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_OPEN": [
+     {
+      "rows": []
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "error": "boom first"
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_error",
+       "d": {
+        "error": "boom first"
+       }
+      }
+     ],
+     "changed": [],
+     "done": false,
+     "nowCalls": 2,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      },
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-10-01T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000000000
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "done"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": true,
+     "nowCalls": 1,
+     "t": 1800000000000
+    }
+   ]
+  },
+  {
+   "name": "pvac: Uhr zählt, Pause",
+   "kind": "pvac",
+   "start": 1800000000000,
+   "tick": 250,
+   "slow": {
+    "PVAC_INSERT": 400
+   },
+   "responses": {
+    "FIRST": [
+     {
+      "rows": [
+       {
+        "first_day": "2026-09-15"
+       }
+      ]
+     }
+    ],
+    "PVAC_OPEN": [
+     {
+      "rows": [
+       {
+        "day": "2026-11-03"
+       },
+       {
+        "day": "2026-11-02"
+       },
+       {
+        "day": "2026-11-01"
+       }
+      ]
+     }
+    ],
+    "PVAC_INSERT": [
+     {
+      "rowCount": 11
+     }
+    ]
+   },
+   "steps": [
+    {},
+    {},
+    {
+     "advance": 20000
+    },
+    {
+     "advance": 20000
+    },
+    {
+     "advance": 20000
+    }
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "day": "2026-11-03",
+      "inserted": 11,
+      "remaining": 2
+     },
+     "calls": [
+      {
+       "name": "FIRST"
+      },
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-09-15T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      },
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-03T00:00:00.000Z",
+        "2026-11-04T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-03",
+        "inserted": 11,
+        "remaining": 2
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-03T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 5,
+     "t": 1800000001650
+    },
+    {
+     "step": {},
+     "result": {
+      "skipped": "pause"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 1,
+     "t": 1800000001900
+    },
+    {
+     "step": {
+      "advance": 20000
+     },
+     "result": {
+      "day": "2026-11-02",
+      "inserted": 11,
+      "remaining": 1
+     },
+     "calls": [
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-02",
+        "inserted": 11,
+        "remaining": 1
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-02T00:00:00.000Z"
+     ],
+     "done": false,
+     "nowCalls": 4,
+     "t": 1800000023300
+    },
+    {
+     "step": {
+      "advance": 20000
+     },
+     "result": {
+      "day": "2026-11-01",
+      "inserted": 11,
+      "remaining": 0
+     },
+     "calls": [
+      {
+       "name": "PVAC_INSERT",
+       "params": [
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-02T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill",
+       "d": {
+        "day": "2026-11-01",
+        "inserted": 11,
+        "remaining": 0
+       }
+      }
+     ],
+     "changed": [
+      "2026-11-01T00:00:00.000Z"
+     ],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000044700
+    },
+    {
+     "step": {
+      "advance": 20000
+     },
+     "result": {
+      "done": true
+     },
+     "calls": [
+      {
+       "name": "PVAC_OPEN",
+       "params": [
+        "2026-09-15T00:00:00.000Z",
+        "2027-01-14T00:00:00.000Z"
+       ]
+      }
+     ],
+     "logs": [
+      {
+       "e": "history_pv_ac_backfill_done",
+       "d": {}
+      }
+     ],
+     "changed": [],
+     "done": true,
+     "nowCalls": 4,
+     "t": 1800000065700
+    }
+   ]
+  },
+  {
+   "name": "pvac: ohne Datenbank",
+   "kind": "pvac",
+   "noDb": true,
+   "steps": [
+    {}
+   ],
+   "trace": [
+    {
+     "step": {},
+     "result": {
+      "skipped": "no database"
+     },
+     "calls": [],
+     "logs": [],
+     "changed": [],
+     "done": false,
+     "nowCalls": 0,
+     "t": 0
+    }
+   ]
+  }
+ ]
+}

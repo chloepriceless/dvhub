@@ -1,0 +1,262 @@
+{"args":[{"$error":{"message":"modbus rtu: CRC falsch","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"GX weg","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/battery-assist-sources.test.js","v":1}
+{"args":[{"$error":{"message":"unsafe modbus write address blocked: null","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-wire-address.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 10","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":10},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":8}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":8},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 4","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":4},"src":"test/battery-actuator-huawei.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 1","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":1},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 12","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":12},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":4}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":4},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":10}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":10},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus rtu: Antwort von Unit-ID 0, erwartet 1","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":5}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":5},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 5","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":5},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":6}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":6},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus rtu: 1 Byte nach dem Ende der Antwort","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"ETIMEDOUT","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/alphaess-smile-profile.test.js","v":1}
+{"args":[{"$error":{"message":"unsafe modbus write address blocked: undefined","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-wire-address.test.js","v":1}
+{"args":[{"$error":{"message":"modbus queue full","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":[{"$error":{"message":"modbus write multiple: empty values","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 127","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":127},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"timeout","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/dv-boot-release.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 7","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":7},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"unsafe modbus write address blocked: \"abc\"","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-wire-address.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 255","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":255},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":1}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":1},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"invalid write ack","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus connect timeout","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 2","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":2},"src":"test/control-write-sequence-flag.test.js","v":1}
+{"args":[{"$error":{"code":"ECONNREFUSED","message":"connect ECONNREFUSED 127.0.0.1:502","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 6","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":6},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"exceptionCode":3}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":3},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"invalid write ack (address 1 ≠ 2)","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"code":"ERR_OUT_OF_RANGE","message":"The value of \"value\" is out of range. It must be >= 0 and <= 65535. Received 70000","name":"RangeError"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":[{"exceptionCode":11}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":11},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"code":"DVHUB_READ_ONLY","message":"Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)","name":"ReadOnlyViolation"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent","detail":"read_only"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"code":"ECONNRESET","message":"read ECONNRESET","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus rtu: Unit-ID 0 wäre am RS485-Bus ein Broadcast an jedes Gerät — nicht gesendet","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"pool cleanup","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus write multiple: too many values","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus write verworfen (Not-Halt seit dem Einreihen)","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/dv-teilsequenz-nothalt.test.js","v":1}
+{"args":[{"$error":{"message":"modbus rtu: Funktionscode 131 in der Antwort, erwartet 6","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus write verworfen (2708)","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/a11-feedin-teilblock-freigabe.test.js","v":1}
+{"args":[{"$error":{"message":"unsafe modbus write address blocked: 2707.5","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-wire-address.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 8","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":8},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus rtu: Bestätigung für Register 2717, erwartet 2716","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 9","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":9},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"connection closed","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 11","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown","exceptionCode":11},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus exception 3","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":3},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus timeout","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/battery-actuator-growatt-sph.test.js","v":1}
+{"args":[{"exceptionCode":2}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"rejected","exceptionCode":2},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"irgendwas","name":"Error"}}],"fn":"classifyModbusError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"timeout","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/nothalt-als-ob-aus.test.js","v":1}
+{"args":[{"$error":{"code":"DVHUB_READ_ONLY","message":"ro","name":"ReadOnlyViolation"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"notSent","detail":"read_only"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"modbus timeout","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/control-path-hardening.test.js","v":1}
+{"args":[{"$error":{"message":"MQTT nicht verbunden","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":[{"$error":{"delivery":"acked","message":"x","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"delivery":"notSent","message":"x","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"notSent"},"src":"test/gate-delivery.test.js","v":1}
+{"args":[{"$error":{"message":"broker weg","name":"Error"}}],"fn":"classifySinkError","modul":"services/gate/delivery.js","result":{"delivery":"unknown"},"src":"test/grid-connection-battery-native.test.js","v":1}
+{"args":["modbus",{"addr":2706,"value":65535}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":2705,"value":30}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":480}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":395}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-functions.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":650}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":2706,"value":46}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":900}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13079,"value":20}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":6330}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/x","value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-schema.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":560}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["modbus",{"addr":0,"echoMismatch":false,"value":6789}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-solax-g4.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/BatteryLife/MinimumSocLimit","value":5}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":380}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":753}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":243}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":710}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":824}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":783}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-golden-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":621}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":2708,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":5000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":2716,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":1034,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":800}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1580}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":320}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1740}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-nur-master-slave-altbefehl.test.js","v":1}
+{"args":["modbus",{"addr":47246,"echoMismatch":false,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-huawei.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":446}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":698}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/battery-assist-sources.test.js","v":1}
+{"args":["modbus",{"ok":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-schema.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40191,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/control-target-address-guard.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":530}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13050,"echoMismatch":false,"value":170}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["mqtt",{"ok":true,"pushOnly":true,"topic":null,"value":-500}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"pickupPending"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":990}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3610}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":2901,"value":200}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/c0619ab00000/settings/0/Settings/CGwacs/OvervoltageFeedIn","value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2215}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-release-retry.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":260}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":930}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":995}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":740}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":727}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":57357,"echoMismatch":false,"value":4}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-solaredge.test.js","v":1}
+{"args":["modbus",{"addr":40244,"value":300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1030}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":0,"value":20}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/control-target-address-guard.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":57357,"echoMismatch":false,"value":7}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2260}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":111}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-golden-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1403}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":57358,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":390}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":7440}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":142,"quantity":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/control-target-address-guard.test.js","v":1}
+{"args":["modbus",{"addr":47247,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":40246,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":400}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":2901,"value":50}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3130}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2600}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":7140}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/helpers/dv-parity-policy-flip.mjs","v":1}
+{"args":["modbus",{"addr":57348,"echoMismatch":false,"value":4}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":13049,"value":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":1109,"quantity":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-deye-hp3.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1920}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":865}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":10000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"$undefined":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/a11-dv-direct-verify.test.js","v":1}
+{"args":["modbus",{"ack":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-delivery.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":200}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":40191,"value":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/control-target-address-guard.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2130}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus","attached"],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-legacy-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1570}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-functions.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":417}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2889}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-golden-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":2630}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1630}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13087,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":2707,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":40246,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":999}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13079,"value":60}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2420}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13050,"echoMismatch":false,"value":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-legacy.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3140}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-golden-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":520}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-functions.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":100}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/helpers/dv-parity-policy-flip.mjs","v":1}
+{"args":["modbus",{"addr":13051,"value":273}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["modbus",{"addr":1100,"quantity":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-deye-hp3.test.js","v":1}
+{"args":["modbus",{"addr":13086,"value":85}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-profile.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower","value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":140}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["mqtt",{"$undefined":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/control-path-hardening.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":360}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1230}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":1090,"quantity":3}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-growatt-sph.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/monotone-sungrow-delivery-a27.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":4695}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13049,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":2708,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":250}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2380}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1010}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":369}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13050,"value":170}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/eos-netzladen-freigabe.test.js","v":1}
+{"args":["modbus",{"addr":1080,"quantity":3}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-growatt-sph.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":189}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":5200}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":715}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3800}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-nur-master-slave-altbefehl.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3700}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2240}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":850}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40198,"value":60536}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13073,"value":5000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":820}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":950}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13050,"value":30}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-legacy-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":2706,"value":25}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":410}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3600}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-functions.test.js","v":1}
+{"args":["modbus",{"addr":57348,"echoMismatch":false,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":40198,"value":10000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":194}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2940}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":892}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13050,"value":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-legacy.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/PreventFeedback","value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/MaxDischargePower","value":6000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":615}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":31221,"value":2420}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-profile.test.js","v":1}
+{"args":["modbus",{"addr":1101,"quantity":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-deye-hp3.test.js","v":1}
+{"args":["modbus",{"addr":1104,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-deye-hp3.test.js","v":1}
+{"args":["modbus",{"addr":2706,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"pushOnly":true,"topic":null,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"pickupPending"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13049,"value":3}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2700}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-functions.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":731}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":47249,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-huawei.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":430}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus","init"],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-legacy-sungrow.test.js","v":1}
+{"args":["modbus",{"addr":57357,"echoMismatch":false,"value":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-solaredge.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1110}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":7986}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1200}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13050,"value":187}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":4000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-write-safety-gate.test.js","v":1}
+{"args":["modbus",{"addr":2705,"value":65535}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":389}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":495}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"pushOnly":true,"topic":null,"value":-9880}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"pickupPending"},"src":"test/control-path-hardening.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1240}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":2704,"value":32767}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["pickup",{"$undefined":true}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"pickupPending"},"src":"test/gate-delivery.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":500}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-golden-sungrow.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/SystemSetup/MaxChargeCurrent","value":30}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":8825}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/c0619ab00000/settings/0/Settings/CGwacs/PreventFeedback","value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":47087,"echoMismatch":false,"value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-b-e2e.test.js","v":1}
+{"args":["modbus",{"addr":13079,"value":300}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":85}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-release-retry.test.js","v":1}
+{"args":["modbus",{"addr":2707,"value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint","value":-40}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/helpers/dv-parity-policy-flip.mjs","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/c0619ab00000/settings/0/Settings/CGwacs/OvervoltageFeedIn","value":1}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":3000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/c2-nothalt-release.test.js","v":1}
+{"args":["modbus",{"addr":13087,"value":700}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"dvhub/control/min_soc_pct/set","value":20}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":343}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/c0619ab00000/settings/0/Settings/CGwacs/PreventFeedback","value":0}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":1070,"quantity":2}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-growatt-sph.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint","value":-500}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":2706,"value":60}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":600}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/dvhub/settings/0/Settings/CGwacs/AcPowerSetPoint","value":-800}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":720}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-sungrow-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":750}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":2230}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13049,"echoMismatch":false,"value":3}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":770}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-second.test.js","v":1}
+{"args":["modbus",{"addr":124,"quantity":15}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-solax-g4.test.js","v":1}
+{"args":["modbus",{"addr":57357,"echoMismatch":false,"value":5}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/battery-actuator-solaredge.test.js","v":1}
+{"args":["mqtt",{"ok":true,"topic":"W/x"}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"unknown","detail":"no_ack"},"src":"test/gate-delivery.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":5000}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-control-target-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":747}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":40242,"value":565}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/gate-dv-parity.test.js","v":1}
+{"args":["modbus",{"addr":13051,"value":1253}],"fn":"classifySinkResult","modul":"services/gate/delivery.js","result":{"delivery":"acked"},"src":"test/sungrow-ems.test.js","v":1}
+{"args":["mqtt"],"fn":"defaultErrorClassifier","modul":"services/gate/delivery.js","result":{"$fn":"services/gate/delivery.js#classifySinkError"},"src":"test/control-path-hardening.test.js","v":1}
+{"args":["modbus"],"fn":"defaultErrorClassifier","modul":"services/gate/delivery.js","result":{"$fn":"services/gate/delivery.js#classifyModbusError"},"src":"test/a11-feedin-teilblock-freigabe.test.js","v":1}
+{"args":[{"$error":{"message":"modbus timeout","name":"Error"}}],"fn":"modbusExceptionCode","modul":"services/gate/delivery.js","result":null,"src":"test/gate-delivery.test.js","v":1}

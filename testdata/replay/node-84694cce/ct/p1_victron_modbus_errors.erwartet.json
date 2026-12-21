@@ -1,0 +1,386 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_modbus_errors",
+ "wire": [
+  "W16 gx/u100 @2716=[65535,64836] !modbus exception 2",
+  "W16 gx/u100 @2716=[65535,64836]",
+  "W6 gx/u100 @2705=25 !modbus exception 4",
+  "W6 gx/u100 @2705=25",
+  "W6 gx/u100 @2704=200 !modbus queue full",
+  "W6 gx/u100 @2901=200 !timeout",
+  "W6 gx/u100 @70000=250 !The value of \"value\" is out of range. It must be >= 0 and <= 65535. Received 70000"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -700,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "rejected",
+   "error": "modbus exception 2",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-gridSetpointW",
+   "op_id": "eval-2-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -700,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-chargeCurrentA",
+   "op_id": "eval-3-inverter-chargeCurrentA-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "chargeCurrentA",
+   "value": {
+    "eng": 25,
+    "unit": "A"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "unknown",
+   "error": "modbus exception 4",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-chargeCurrentA",
+   "op_id": "eval-4-inverter-chargeCurrentA-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "chargeCurrentA",
+   "value": {
+    "eng": 25,
+    "unit": "A"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 5
+   },
+   "decision_id": "eval-5-maxDischargeW",
+   "op_id": "eval-5-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 2000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "notSent",
+   "error": "modbus queue full",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 6
+   },
+   "decision_id": "eval-6-minSocPct",
+   "op_id": "eval-6-inverter-minSocPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "minSocPct",
+   "value": {
+    "eng": 20,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "unknown",
+   "error": "timeout",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 7
+   },
+   "decision_id": "eval-7-minSocPct",
+   "op_id": "eval-7-inverter-minSocPct-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "minSocPct",
+   "value": {
+    "eng": 25,
+    "unit": "%"
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "error",
+   "delivery": "unknown",
+   "error": "The value of \"value\" is out of range. It must be >= 0 and <= 65535. Received 70000",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "-700 Ausnahme 2",
+   "value": {
+    "ok": false,
+    "error": "modbus exception 2"
+   }
+  },
+  {
+   "step": "-700 erneut",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     64836
+    ],
+    "scaled": -700,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "chargeCurrentA 25 Ausnahme 4",
+   "value": {
+    "ok": false,
+    "error": "modbus exception 4"
+   }
+  },
+  {
+   "step": "chargeCurrentA 25 erneut",
+   "value": {
+    "ok": true,
+    "raw": 25,
+    "words": [
+     25
+    ],
+    "scaled": 25,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2705,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "maxDischargeW 2000 Warteschlange voll",
+   "value": {
+    "ok": false,
+    "error": "modbus queue full"
+   }
+  },
+  {
+   "step": "minSocPct 20 Zeitüberschreitung",
+   "value": {
+    "ok": false,
+    "error": "timeout"
+   }
+  },
+  {
+   "step": "minSocPct 25 Adresse außerhalb",
+   "value": {
+    "ok": false,
+    "error": "The value of \"value\" is out of range. It must be >= 0 and <= 65535. Received 70000"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

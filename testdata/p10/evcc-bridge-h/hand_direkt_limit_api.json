@@ -1,0 +1,437 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "hand_direkt_limit_api",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "wallbox": {
+     "type": "keba",
+     "keba": {
+      "host": "127.0.0.1",
+      "url": "http://127.0.0.1:31051"
+     }
+    },
+    "optimizer": {
+     "eosOptimizeEv": false,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": 0.5,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": 0,
+      "evSocPct": 41
+     },
+     {
+      "ts_utc": "2026-09-22T10:30:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 42
+     },
+     {
+      "ts_utc": "2026-09-22T10:45:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 43
+     }
+    ]
+   },
+   "loadpoints": [],
+   "boxes": {
+    "keba": {
+     "caps": [
+      "limit",
+      "unlimit",
+      "limitState"
+     ],
+     "state": {
+      "connected": true,
+      "charging": false,
+      "currentA": null,
+      "powerW": 0,
+      "limitA": null
+     }
+    }
+   }
+  },
+  "steps": [
+   {
+    "set": {
+     "gridCapW": 6900
+    }
+   },
+   {
+    "call": "manualMode",
+    "mode": "now"
+   },
+   {
+    "call": "manualMode",
+    "mode": "pv"
+   },
+   {
+    "set": {
+     "paused": true
+    }
+   },
+   {
+    "call": "manualMode",
+    "mode": "now"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "keba",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": null,
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 1,
+   "result": {
+    "ok": true,
+    "mode": "now",
+    "limited": true,
+    "currentA": 10,
+    "limitW": 6900
+   },
+   "trace": [
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "keba",
+       "loadpoint": 1,
+       "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "limit",
+       "limitOnly": true,
+       "origMaxCurrentA": 16,
+       "limitA": null,
+       "limitTriedA": 10,
+       "gridCap": true,
+       "confirmed": false,
+       "dvhubStarted": false,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "t": "keba:1:off",
+     "m": "charge",
+     "args": [
+      10,
+      {
+       "limited": true,
+       "resend": true,
+       "proceed": "$fn"
+      }
+     ],
+     "hooks": [
+      [
+       "proceed",
+       true
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": []
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "keba",
+       "loadpoint": 1,
+       "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "limit",
+       "limitOnly": true,
+       "origMaxCurrentA": 16,
+       "limitA": 10,
+       "limitTriedA": null,
+       "gridCap": true,
+       "confirmed": true,
+       "dvhubStarted": false,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "keba",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "keba:1:cap-limit:10",
+     "charger": "keba",
+     "action": "limit",
+     "currentA": 10,
+     "loadpoint": 1,
+     "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+     "at": "2026-09-22T10:01:00.000Z",
+     "gridCap": true
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 2,
+   "result": {
+    "ok": true,
+    "mode": "pv",
+    "limited": true,
+    "currentA": 10,
+    "limitW": 6900
+   },
+   "trace": [
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "keba",
+       "loadpoint": 1,
+       "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "limit",
+       "limitOnly": true,
+       "origMaxCurrentA": 16,
+       "limitA": 10,
+       "limitTriedA": 10,
+       "gridCap": true,
+       "confirmed": false,
+       "dvhubStarted": false,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "t": "keba:1:off",
+     "m": "limit",
+     "args": [
+      10,
+      {
+       "resume": true,
+       "stepwise": true,
+       "proceed": "$fn"
+      }
+     ],
+     "hooks": [
+      [
+       "proceed",
+       true
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": []
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "keba",
+       "loadpoint": 1,
+       "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "limit",
+       "limitOnly": true,
+       "origMaxCurrentA": 16,
+       "limitA": 10,
+       "limitTriedA": null,
+       "gridCap": true,
+       "confirmed": true,
+       "dvhubStarted": false,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    }
+   ],
+   "status": {
+    "enabled": false,
+    "charger": "keba",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "keba:1:cap-limit:10",
+     "charger": "keba",
+     "action": "limit",
+     "currentA": 10,
+     "loadpoint": 1,
+     "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+     "at": "2026-09-22T10:01:00.000Z",
+     "gridCap": true
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 3,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "keba",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "keba:1:cap-limit:10",
+     "charger": "keba",
+     "action": "limit",
+     "currentA": 10,
+     "loadpoint": 1,
+     "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+     "at": "2026-09-22T10:01:00.000Z",
+     "gridCap": true
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  },
+  {
+   "step": 4,
+   "result": {
+    "ok": false,
+    "error": "emergency_stop_active"
+   },
+   "trace": [],
+   "status": {
+    "enabled": false,
+    "charger": "keba",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": null,
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": null,
+    "lastSent": {
+     "key": "keba:1:cap-limit:10",
+     "charger": "keba",
+     "action": "limit",
+     "currentA": 10,
+     "loadpoint": 1,
+     "identity": "keba|url=http://127.0.0.1:31051|host=127.0.0.1",
+     "at": "2026-09-22T10:01:00.000Z",
+     "gridCap": true
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": null,
+    "plan": []
+   }
+  }
+ ]
+}

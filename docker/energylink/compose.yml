@@ -1,0 +1,40 @@
+# DVhub 1.1-dev EnergyLink — EIN Container (Rust-DVhub mit eingebautem Optimierer + Datenbank + EEBUS).
+# Vorlage wie 1.0.x (feat/energylink-container 104a1199), gleiche Plattform-Vorgaben und gleiches Volume:
+#   docker compose -f docker/energylink/compose.yml up -d
+# Keine Pflicht-Einstellungen; Passwörter erzeugt der Container selbst. Steuert die Anlage wie 1.0.x;
+# nur lesend allein mit DVHUB_READ_ONLY=1 in der Umgebung.
+# Rückweg: Image wieder auf 1.0.13 stellen, dasselbe Volume behalten (geprüft: test/rueckweg.sh).
+
+name: dvhub-energylink
+
+services:
+  dvhub:
+    image: ${DVHUB_ENERGYLINK_IMAGE:?DVHUB_ENERGYLINK_IMAGE setzen, z. B. dvhub-rs-p19-energylink:<commit>}
+    restart: unless-stopped          # Pflicht: DVhub-Neustart = Container-Neustart
+    stop_grace_period: 90s           # erst DVhub, dann die Datenbank
+    network_mode: host               # Modbus zur Anlage, DV-Port, Gerätesuche (mDNS)
+    cap_add: [NET_ADMIN]             # Pflicht: VPN zum Direktvermarkter (mit /dev/net/tun)
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      # 1 = nur lesend (Test-/Zweitinstanz mit kopierter Konfiguration); leer = steuert wie 1.0.x.
+      DVHUB_READ_ONLY: ${DVHUB_READ_ONLY:-}
+      # DVhub-Lizenzschlüssel, z. B. aus dem Kundenportal (optional; sonst in der Oberfläche eintragen).
+      DVHUB_LICENSE_KEY: ${DVHUB_LICENSE_KEY:-}
+      # Ports, falls auf dem Gerät belegt (EnergyLink: 8080 und 502 durch SPiNEs Modbus-App); gelten bei jedem Start.
+      DVHUB_HTTP_PORT: ${DVHUB_HTTP_PORT:-8080}
+      DVHUB_HTTPS_PORT: ${DVHUB_HTTPS_PORT:-}
+      DVHUB_MODBUS_PORT: ${DVHUB_MODBUS_PORT:-}
+    # --- Budget (gemessen: README.md): Spitze ohne Dateicache 133–175 MiB, Rest ist Luft und Dateicache ---
+    mem_limit: 476m
+    memswap_limit: 476m
+    mem_reservation: 256m
+    pids_limit: 256
+    cpus: 1.5                        # Optimierer höchstens 1 Kern, der Rest für Regelung und Oberfläche
+    volumes:
+      - data:/data                   # ALLE Daten, dasselbe Volume wie 1.0.x
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "2" }
+
+volumes:
+  data:

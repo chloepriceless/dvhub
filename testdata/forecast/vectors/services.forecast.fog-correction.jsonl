@@ -1,0 +1,13 @@
+{"args":[1000,null,50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,2000,85],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":500,"fogFactor":0.5},"src":"test/fog-correction.test.js","v":1}
+{"args":[333,2000,50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":167,"fogFactor":0.5},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,1000,50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":500,"fogFactor":0.5},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,{"$undefined":true},50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,{"$num":"NaN"},50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,500,95],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":200,"fogFactor":0.2},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,10000,50],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,4000,85],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}
+{"args":[0,500,95],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":0,"fogFactor":0.2},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,4000,95],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":750,"fogFactor":0.75},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,3000,95],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":750,"fogFactor":0.75},"src":"test/fog-correction.test.js","v":1}
+{"args":[1000,5000,95],"fn":"applyFogCorrection","modul":"services/forecast/fog-correction.js","result":{"correctedW":1000,"fogFactor":1},"src":"test/fog-correction.test.js","v":1}

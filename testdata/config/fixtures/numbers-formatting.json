@@ -1,0 +1,18 @@
+{
+  "optimizer": {
+    "batteryCapacityWh": 1e+21,
+    "minSellPriceCtKwh": 1.5e-07,
+    "inverterMaxPowerW": 12345.6789
+  },
+  "unknownNumbers": {
+    "big": 12345678901234567890,
+    "tiny": 5e-324,
+    "neg0": -0.0,
+    "exp": 1e+300,
+    "f": 0.1,
+    "g": 100.0,
+    "h": 1e-06,
+    "i": 1.2e-06,
+    "j": 123456789012345680000
+  }
+}

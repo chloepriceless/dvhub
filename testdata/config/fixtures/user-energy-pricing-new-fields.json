@@ -1,0 +1,14 @@
+{
+  "userEnergyPricing": {
+    "mode": "dynamic",
+    "comparisonFixedCtKwh": "31,5",
+    "validFrom": "2026-1-1",
+    "baseFeeEurMonth": "9.95",
+    "comparisonFixedBaseFeeEurMonth": -2,
+    "periods": [
+      { "id": "a", "startDate": "2025-01-01", "endDate": "2025-06-30", "mode": "fixed", "fixedGrossImportCtKwh": 30, "baseFeeEurMonth": "12" },
+      { "id": "b", "startDate": "2025-07-01", "endDate": "2025-12-31", "mode": "fixed", "fixedGrossImportCtKwh": 31, "baseFeeEurMonth": "x" },
+      { "id": "c", "startDate": "2026-01-01", "endDate": "2026-03-31", "mode": "fixed", "fixedGrossImportCtKwh": 32, "baseFeeEurMonth": "" }
+    ]
+  }
+}

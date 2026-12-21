@@ -1,0 +1,2073 @@
+[
+  {
+    "path": "httpPort",
+    "type": "number",
+    "min": 1,
+    "max": 65535
+  },
+  {
+    "path": "security.lanTrust",
+    "type": "select",
+    "options": [
+      "open",
+      "restricted",
+      "strict"
+    ]
+  },
+  {
+    "path": "security.lanCidrs",
+    "type": "stringList"
+  },
+  {
+    "path": "security.trustedClientIps",
+    "type": "stringList"
+  },
+  {
+    "path": "security.lanSafeGroups",
+    "type": "stringList"
+  },
+  {
+    "path": "allowedHosts",
+    "type": "stringList"
+  },
+  {
+    "path": "corsAllowedOrigins",
+    "type": "stringList"
+  },
+  {
+    "path": "trustProxy",
+    "type": "boolean"
+  },
+  {
+    "path": "trustedProxyIps",
+    "type": "stringList"
+  },
+  {
+    "path": "modbusAllowedClients",
+    "type": "stringList"
+  },
+  {
+    "path": "apiToken",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "apiTokenSessionTtlMs",
+    "type": "number",
+    "min": 0,
+    "empty": "blank"
+  },
+  {
+    "path": "modbusListenHost",
+    "type": "text"
+  },
+  {
+    "path": "modbusListenPort",
+    "type": "number",
+    "min": 1,
+    "max": 65535
+  },
+  {
+    "path": "eebus.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "eebus.port",
+    "type": "number",
+    "min": 1024,
+    "max": 65535
+  },
+  {
+    "path": "eebus.grid.consumptionNominalMaxW",
+    "type": "number",
+    "min": 0,
+    "max": 1000000
+  },
+  {
+    "path": "eebus.grid.failsafeConsumptionW",
+    "type": "number",
+    "min": 0,
+    "max": 1000000
+  },
+  {
+    "path": "eebus.grid.failsafeConsumptionDurationS",
+    "type": "number",
+    "min": 7200,
+    "max": 86400
+  },
+  {
+    "path": "eebus.grid.productionNominalMaxW",
+    "type": "number",
+    "min": 0,
+    "max": 1000000
+  },
+  {
+    "path": "eebus.grid.failsafeProductionW",
+    "type": "number",
+    "min": 0,
+    "max": 1000000
+  },
+  {
+    "path": "eebus.grid.failsafeProductionDurationS",
+    "type": "number",
+    "min": 7200,
+    "max": 86400
+  },
+  {
+    "path": "eebus.devices.defaultNominalW",
+    "type": "number",
+    "min": 1,
+    "max": 100000
+  },
+  {
+    "path": "eebus.devices.forwardGridLimit",
+    "type": "boolean"
+  },
+  {
+    "path": "eebus.ohpcf.mode",
+    "type": "select",
+    "options": [
+      "cheapest",
+      "immediate",
+      "off"
+    ]
+  },
+  {
+    "path": "paragraph14a.allocation",
+    "type": "select",
+    "options": [
+      "priority",
+      "proportional"
+    ]
+  },
+  {
+    "path": "paragraph14a.demandFirst",
+    "type": "boolean"
+  },
+  {
+    "path": "paragraph14a.priorityPreset",
+    "type": "select",
+    "options": [
+      "heat_first",
+      "ev_first",
+      "storage_first"
+    ]
+  },
+  {
+    "path": "paragraph14a.usePvSurplus",
+    "type": "boolean"
+  },
+  {
+    "path": "paragraph14a.batteryAssist",
+    "type": "boolean"
+  },
+  {
+    "path": "paragraph14a.autoDevices",
+    "type": "boolean"
+  },
+  {
+    "path": "paragraph14a.relay.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "paragraph14a.relay.topic",
+    "type": "text"
+  },
+  {
+    "path": "paragraph14a.relay.activeWhen",
+    "type": "select",
+    "options": [
+      "high",
+      "low"
+    ]
+  },
+  {
+    "path": "dvInterface.profile",
+    "type": "select",
+    "options": [
+      "plexlog",
+      "luox"
+    ]
+  },
+  {
+    "path": "dvInterface.luox.referencePowerW",
+    "type": "number",
+    "min": 0,
+    "max": 10000000
+  },
+  {
+    "path": "offLeaseMs",
+    "type": "number",
+    "min": 1000,
+    "max": 86400000
+  },
+  {
+    "path": "meterPollMs",
+    "type": "number",
+    "min": 500,
+    "max": 60000
+  },
+  {
+    "path": "keepalivePulseSec",
+    "type": "number",
+    "min": 5,
+    "max": 3600
+  },
+  {
+    "path": "gridPositiveMeans",
+    "type": "select",
+    "options": [
+      "feed_in",
+      "grid_import"
+    ]
+  },
+  {
+    "path": "monitoring.pushUrl",
+    "type": "text"
+  },
+  {
+    "path": "monitoring.pushIntervalSec",
+    "type": "number",
+    "min": 30,
+    "max": 600
+  },
+  {
+    "path": "dcExportMode.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "dcExportMode.bufferW",
+    "type": "number",
+    "min": 0,
+    "max": 1000
+  },
+  {
+    "path": "dcExportMode.subtractHouseLoad",
+    "type": "boolean"
+  },
+  {
+    "path": "dcExportMode.batteryEfficiencyPct",
+    "type": "number",
+    "min": 50,
+    "max": 100
+  },
+  {
+    "path": "dcExportMode.priceThresholdCtKwh",
+    "type": "number",
+    "min": -20,
+    "max": 50
+  },
+  {
+    "path": "dcExportMode.targetSocPct",
+    "type": "number",
+    "min": 20,
+    "max": 100
+  },
+  {
+    "path": "dcExportMode.chargeDeadlineHour",
+    "type": "number",
+    "min": 10,
+    "max": 22
+  },
+  {
+    "path": "dcExportMode.chargeGuardHours",
+    "type": "number",
+    "min": 1,
+    "max": 6
+  },
+  {
+    "path": "multiGx.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "multiGx.host",
+    "type": "text"
+  },
+  {
+    "path": "multiGx.port",
+    "type": "number",
+    "min": 1,
+    "max": 65535
+  },
+  {
+    "path": "multiGx.unitId",
+    "type": "number",
+    "min": 0,
+    "max": 247
+  },
+  {
+    "path": "multiGx.batteryCapacityWh",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "multiGx.maxChargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "multiGx.maxDischargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "multiGx.minSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "multiGx.rampWPerS",
+    "type": "number",
+    "min": 1,
+    "max": 5000
+  },
+  {
+    "path": "multiGx.deadbandW",
+    "type": "number",
+    "min": 0,
+    "max": 5000
+  },
+  {
+    "path": "multiGx.exportHandoffAtFloor",
+    "type": "boolean"
+  },
+  {
+    "path": "feedInCap.mode",
+    "type": "select",
+    "options": [
+      "",
+      "none",
+      "pct60",
+      "pct70",
+      "pct",
+      "watts"
+    ]
+  },
+  {
+    "path": "feedInCap.percent",
+    "type": "number",
+    "min": 1,
+    "max": 100,
+    "empty": "null"
+  },
+  {
+    "path": "feedInCap.watts",
+    "type": "number",
+    "min": 0,
+    "max": 10000000,
+    "empty": "null"
+  },
+  {
+    "path": "gridConnection.limitKw",
+    "type": "number",
+    "min": 2,
+    "max": 2000,
+    "empty": "null"
+  },
+  {
+    "path": "gridConnection.marginW",
+    "type": "number",
+    "min": 0,
+    "max": 100000,
+    "empty": "null"
+  },
+  {
+    "path": "gridConnection.phaseLimitA",
+    "type": "number",
+    "min": 6,
+    "max": 4000,
+    "empty": "null"
+  },
+  {
+    "path": "gridConnection.batteryPhases",
+    "type": "select",
+    "options": [
+      "",
+      "three",
+      "L1",
+      "L2",
+      "L3"
+    ]
+  },
+  {
+    "path": "gridConnection.order",
+    "type": "select",
+    "options": [
+      "wallbox_first",
+      "heater_first",
+      "eebus_first"
+    ]
+  },
+  {
+    "path": "gridConnection.releaseHysteresisW",
+    "type": "number",
+    "min": 0,
+    "max": 100000
+  },
+  {
+    "path": "gridConnection.baseLoadW",
+    "type": "number",
+    "min": 0,
+    "max": 100000
+  },
+  {
+    "path": "peakShaving.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "peakShaving.gridImportLimitW",
+    "type": "number",
+    "min": 1000,
+    "max": 10000000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.marginW",
+    "type": "number",
+    "min": 0,
+    "max": 5000
+  },
+  {
+    "path": "peakShaving.releaseHysteresisW",
+    "type": "number",
+    "min": 0,
+    "max": 10000
+  },
+  {
+    "path": "peakShaving.minSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.billing15min",
+    "type": "boolean"
+  },
+  {
+    "path": "peakShaving.adaptToReachedPeak",
+    "type": "boolean"
+  },
+  {
+    "path": "peakShaving.builtin.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "peakShaving.builtin.reserveSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.model",
+    "type": "select",
+    "options": [
+      "year",
+      "month"
+    ]
+  },
+  {
+    "path": "peakShaving.tariff.lpLowEurPerKwYear",
+    "type": "number",
+    "min": 0,
+    "max": 10000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.apLowCtPerKwh",
+    "type": "number",
+    "min": 0,
+    "max": 1000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.lpHighEurPerKwYear",
+    "type": "number",
+    "min": 0,
+    "max": 10000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.apHighCtPerKwh",
+    "type": "number",
+    "min": 0,
+    "max": 1000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.lpMonthEurPerKwMonth",
+    "type": "number",
+    "min": 0,
+    "max": 10000,
+    "empty": "null"
+  },
+  {
+    "path": "peakShaving.tariff.apMonthCtPerKwh",
+    "type": "number",
+    "min": 0,
+    "max": 1000,
+    "empty": "null"
+  },
+  {
+    "path": "sungrow.controlMode",
+    "type": "select",
+    "options": [
+      "auto",
+      "external",
+      "forced"
+    ]
+  },
+  {
+    "path": "sungrow.heartbeatTimeoutS",
+    "type": "number",
+    "min": 20,
+    "max": 300
+  },
+  {
+    "path": "sungrow.maxPowerW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "sungrow.socFloorBufferPct",
+    "type": "number",
+    "min": 0,
+    "max": 50
+  },
+  {
+    "path": "sungrow.regulateEveryMs",
+    "type": "select",
+    "options": [
+      0,
+      1000,
+      2000,
+      5000
+    ]
+  },
+  {
+    "path": "sungrow.secondInverter.regulateEveryMs",
+    "type": "select",
+    "options": [
+      0,
+      1000,
+      2000,
+      5000
+    ]
+  },
+  {
+    "path": "sungrow.heartbeatWriteFc",
+    "type": "select",
+    "options": [
+      "auto",
+      "6",
+      "16"
+    ]
+  },
+  {
+    "path": "sungrow.acceptDeviceHeartbeatS",
+    "type": "number",
+    "min": 0,
+    "max": 600
+  },
+  {
+    "path": "sungrow.secondInverter.host",
+    "type": "text"
+  },
+  {
+    "path": "sungrow.secondInverter.strategyCharge",
+    "type": "select",
+    "options": [
+      "soc-balance",
+      "by-capacity",
+      "by-power",
+      "ratio",
+      "priority-master",
+      "priority-slave",
+      "master-only"
+    ]
+  },
+  {
+    "path": "sungrow.secondInverter.strategyDischarge",
+    "type": "select",
+    "options": [
+      "soc-balance",
+      "by-capacity",
+      "by-power",
+      "ratio",
+      "priority-master",
+      "priority-slave",
+      "master-only"
+    ]
+  },
+  {
+    "path": "sungrow.secondInverter.ratioMasterPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "sungrow.secondInverter.slaveUnconfirmedMasterAloneAfterMin",
+    "type": "number",
+    "min": 0,
+    "max": 1440
+  },
+  {
+    "path": "sungrow.secondInverter.aggregateTelemetry",
+    "type": "boolean"
+  },
+  {
+    "path": "sungrow.secondInverter.batteryCapacityWh",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "sungrow.secondInverter.maxChargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "sungrow.secondInverter.maxDischargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "sungrow.secondInverter.pvKwp",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "zeroFeedIn.socThresholdPct",
+    "type": "number",
+    "min": 50,
+    "max": 100
+  },
+  {
+    "path": "zeroFeedIn.socHysteresisPct",
+    "type": "number",
+    "min": 1,
+    "max": 30
+  },
+  {
+    "path": "zeroFeedIn.targetGridImportW",
+    "type": "number",
+    "min": 0,
+    "max": 500
+  },
+  {
+    "path": "zeroFeedIn.deadbandW",
+    "type": "number",
+    "min": 10,
+    "max": 500
+  },
+  {
+    "path": "zeroFeedIn.revertTimeoutS",
+    "type": "number",
+    "min": 30,
+    "max": 3600
+  },
+  {
+    "path": "support.localUser.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "support.tunnel.autoCloseMin",
+    "type": "select",
+    "options": [
+      30,
+      60,
+      120,
+      240
+    ]
+  },
+  {
+    "path": "telemetry.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "telemetry.database.host",
+    "type": "text"
+  },
+  {
+    "path": "telemetry.database.port",
+    "type": "number",
+    "min": 1,
+    "max": 65535
+  },
+  {
+    "path": "telemetry.database.name",
+    "type": "text"
+  },
+  {
+    "path": "telemetry.database.user",
+    "type": "text"
+  },
+  {
+    "path": "telemetry.database.password",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "dbBackup.scope",
+    "type": "select",
+    "options": [
+      "full",
+      "energy15m"
+    ]
+  },
+  {
+    "path": "dbBackup.time",
+    "type": "time"
+  },
+  {
+    "path": "dbBackup.targetType",
+    "type": "select",
+    "options": [
+      "local",
+      "smb"
+    ]
+  },
+  {
+    "path": "dbBackup.destinationDir",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.host",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.share",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.path",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.username",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.password",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.smb.domain",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "dbBackup.retentionCount",
+    "type": "number",
+    "min": 1,
+    "max": 365
+  },
+  {
+    "path": "telemetry.logRetention.mode",
+    "type": "select",
+    "options": [
+      "standard",
+      "full"
+    ]
+  },
+  {
+    "path": "telemetry.historyImport.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "telemetry.historyImport.provider",
+    "type": "select",
+    "options": [
+      "vrm"
+    ]
+  },
+  {
+    "path": "telemetry.historyImport.vrmPortalId",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "telemetry.historyImport.vrmToken",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "manufacturer",
+    "type": "select",
+    "options": [
+      "victron",
+      "bridge-mqtt",
+      "dvhub-mqtt",
+      "fronius",
+      "deye-lv",
+      "sungrow"
+    ]
+  },
+  {
+    "path": "victron.host",
+    "type": "text"
+  },
+  {
+    "path": "pvCoupling",
+    "type": "select",
+    "options": [
+      "ac_dc",
+      "dc",
+      "ac"
+    ]
+  },
+  {
+    "path": "victron.acPvSource",
+    "type": "select",
+    "options": [
+      "output",
+      "grid",
+      "genset"
+    ]
+  },
+  {
+    "path": "victron.acPvSource2",
+    "type": "select",
+    "empty": "null",
+    "options": [
+      "",
+      "output",
+      "grid",
+      "genset"
+    ]
+  },
+  {
+    "path": "victron.mqtt.portalId",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqtt.broker",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqtt.topicPrefix",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.telemetryMaxAgeMs",
+    "type": "number",
+    "min": 15000,
+    "max": 600000
+  },
+  {
+    "path": "victron.modbusConnectTimeoutMs",
+    "type": "number",
+    "min": 1000,
+    "max": 30000
+  },
+  {
+    "path": "victron.alarms.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "victron.alarms.pollIntervalMs",
+    "type": "number",
+    "min": 5000,
+    "max": 900000
+  },
+  {
+    "path": "victron.alarms.timeoutMs",
+    "type": "number",
+    "min": 200,
+    "max": 10000
+  },
+  {
+    "path": "victron.alarms.vebusUnitId",
+    "type": "number",
+    "min": 1,
+    "max": 255,
+    "empty": "null"
+  },
+  {
+    "path": "victron.alarms.batteryUnitId",
+    "type": "number",
+    "min": 1,
+    "max": 255,
+    "empty": "null"
+  },
+  {
+    "path": "victron.freezeWatchdog.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "victron.freezeWatchdog.freezeMs",
+    "type": "number",
+    "min": 30000,
+    "max": 3600000
+  },
+  {
+    "path": "victron.freezeWatchdog.minSamples",
+    "type": "number",
+    "min": 2,
+    "max": 500
+  },
+  {
+    "path": "victron.freezeWatchdog.minPowerW",
+    "type": "number",
+    "min": 0,
+    "max": 5000
+  },
+  {
+    "path": "victron.freezeWatchdog.minJitterFields",
+    "type": "number",
+    "min": 1,
+    "max": 4
+  },
+  {
+    "path": "victron.freezeWatchdog.socStepPct",
+    "type": "number",
+    "min": 0,
+    "max": 25
+  },
+  {
+    "path": "victron.freezeWatchdog.socBandLowPct",
+    "type": "number",
+    "min": 0,
+    "max": 50
+  },
+  {
+    "path": "victron.freezeWatchdog.socBandHighPct",
+    "type": "number",
+    "min": 50,
+    "max": 100
+  },
+  {
+    "path": "victron.freezeWatchdog.reconnectMs",
+    "type": "number",
+    "min": 10000,
+    "max": 600000
+  },
+  {
+    "path": "victron.freezeWatchdog.maxReconnects",
+    "type": "number",
+    "min": 0,
+    "max": 20
+  },
+  {
+    "path": "victron.mqttCrossCheck.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "victron.mqttCrossCheck.broker",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqttCrossCheck.portalId",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqttCrossCheck.username",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqttCrossCheck.password",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "victron.mqttCrossCheck.rejectUnauthorized",
+    "type": "boolean"
+  },
+  {
+    "path": "victron.mqttCrossCheck.compareMs",
+    "type": "number",
+    "min": 5000,
+    "max": 300000
+  },
+  {
+    "path": "victron.mqttCrossCheck.sustainMs",
+    "type": "number",
+    "min": 30000,
+    "max": 3600000
+  },
+  {
+    "path": "victron.mqttCrossCheck.maxAgeMs",
+    "type": "number",
+    "min": 10000,
+    "max": 600000
+  },
+  {
+    "path": "victron.mqttCrossCheck.keepaliveMs",
+    "type": "number",
+    "min": 5000,
+    "max": 55000
+  },
+  {
+    "path": "schedule.controlWriteVerify.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "schedule.controlWriteVerify.delayMs",
+    "type": "number",
+    "min": 500,
+    "max": 60000
+  },
+  {
+    "path": "schedule.controlWriteVerify.minIntervalMs",
+    "type": "number",
+    "min": 5000,
+    "max": 600000
+  },
+  {
+    "path": "schedule.controlWriteVerify.toleranceAbs",
+    "type": "number",
+    "min": 0,
+    "max": 5000
+  },
+  {
+    "path": "schedule.timezone",
+    "type": "text"
+  },
+  {
+    "path": "schedule.evaluateMs",
+    "type": "number",
+    "min": 1000,
+    "max": 600000
+  },
+  {
+    "path": "schedule.manualOverrideTtlMs",
+    "type": "number"
+  },
+  {
+    "path": "schedule.controlKeepaliveMs",
+    "type": "number",
+    "min": 0,
+    "max": 600000
+  },
+  {
+    "path": "schedule.defaultGridSetpointW",
+    "type": "number",
+    "empty": "null"
+  },
+  {
+    "path": "schedule.defaultChargeCurrentA",
+    "type": "number",
+    "empty": "null"
+  },
+  {
+    "path": "schedule.defaultFeedExcessDcPv",
+    "type": "number"
+  },
+  {
+    "path": "optimizer.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.allowGridCharge",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.gridChargeWithoutMispel",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.mispel.mode",
+    "type": "select",
+    "options": [
+      "none",
+      "pauschal",
+      "abgrenzung"
+    ]
+  },
+  {
+    "path": "optimizer.mispel.startDate",
+    "type": "date",
+    "empty": "null"
+  },
+  {
+    "path": "optimizer.mispel.pvKwp",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "optimizer.mispel.storageKwh",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "optimizer.mispel.changes",
+    "type": "array"
+  },
+  {
+    "path": "optimizer.gridStorageOnly",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.gridStorageStandbyW",
+    "type": "number",
+    "min": 0,
+    "max": 2000
+  },
+  {
+    "path": "optimizer.allowGridDischarge",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.eosOptimizationIntervalSec",
+    "type": "select",
+    "options": [
+      900,
+      1800,
+      3600
+    ]
+  },
+  {
+    "path": "optimizer.eosProxy.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.eosProxy.url",
+    "type": "text",
+    "empty": "blank"
+  },
+  {
+    "path": "optimizer.eosProxy.timeoutMs",
+    "type": "number",
+    "min": 1000,
+    "max": 300000
+  },
+  {
+    "path": "optimizer.eosProxy.mode",
+    "type": "select",
+    "options": [
+      "local",
+      "local-native"
+    ]
+  },
+  {
+    "path": "optimizer.ruleHorizonHours",
+    "type": "number",
+    "min": 1,
+    "max": 48
+  },
+  {
+    "path": "optimizer.eosEmsIntervalSec",
+    "type": "select",
+    "options": [
+      0,
+      900,
+      1800,
+      3600,
+      7200
+    ]
+  },
+  {
+    "path": "optimizer.eosGeneticGenerations",
+    "type": "number",
+    "min": 0,
+    "max": 1000
+  },
+  {
+    "path": "optimizer.eosControlHorizonMaxHours",
+    "type": "select",
+    "options": [
+      0,
+      "auto",
+      6,
+      12,
+      24,
+      "forecast"
+    ]
+  },
+  {
+    "path": "optimizer.eosPredictionHours",
+    "type": "select",
+    "options": [
+      0,
+      48,
+      60,
+      72,
+      96,
+      120,
+      144
+    ]
+  },
+  {
+    "path": "optimizer.eosStartAfterPreviousRun",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.eosFitnessCacheMaxEntries",
+    "type": "number",
+    "min": 0,
+    "max": 500000
+  },
+  {
+    "path": "dvControl.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "dvControl.negativePriceProtection.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.minSellPriceCtKwh",
+    "type": "number",
+    "min": 0,
+    "max": 100,
+    "empty": "null"
+  },
+  {
+    "path": "optimizer.tariff.feedInMode",
+    "type": "select",
+    "options": [
+      "spot",
+      "fixed"
+    ]
+  },
+  {
+    "path": "optimizer.tariff.feedInIncludeMarketPremium",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.batteryCapacityWh",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "optimizer.batteryStages",
+    "type": "array"
+  },
+  {
+    "path": "optimizer.maxChargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "optimizer.maxDischargeW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "optimizer.inverterMaxPowerW",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "optimizer.maxSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "optimizer.hardFloorSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "schedule.manualOverrideMinSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "monitoring.setpointWatchdog.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "monitoring.setpointWatchdog.holdMinutes",
+    "type": "number",
+    "min": 1,
+    "max": 120
+  },
+  {
+    "path": "monitoring.setpointWatchdog.minImportW",
+    "type": "number",
+    "min": 0,
+    "max": 20000
+  },
+  {
+    "path": "monitoring.setpointWatchdog.minShortfallW",
+    "type": "number",
+    "min": 50,
+    "max": 20000
+  },
+  {
+    "path": "optimizer.eosFallbackSma",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.eosGridHoldEnabled",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.eosGridHoldMarginW",
+    "type": "number",
+    "min": 0,
+    "max": 3000
+  },
+  {
+    "path": "optimizer.eosGridHoldEvMarginW",
+    "type": "number",
+    "min": 0,
+    "max": 5000
+  },
+  {
+    "path": "optimizer.eosOptimizeEv",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.evCapacityWh",
+    "type": "number",
+    "min": 1000
+  },
+  {
+    "path": "optimizer.evMaxChargeW",
+    "type": "number",
+    "min": 1000
+  },
+  {
+    "path": "optimizer.evMinSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "optimizer.evEvccControl",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.evEvccLoadpoint",
+    "type": "number",
+    "min": 1,
+    "max": 64
+  },
+  {
+    "path": "optimizer.evPhases",
+    "type": "select",
+    "options": [
+      3,
+      1
+    ]
+  },
+  {
+    "path": "optimizer.evMinCurrentA",
+    "type": "number",
+    "min": 6,
+    "max": 32
+  },
+  {
+    "path": "optimizer.evPhaseSwitch",
+    "type": "boolean"
+  },
+  {
+    "path": "optimizer.evOnePhaseMaxCurrentA",
+    "type": "number",
+    "min": 6,
+    "max": 20
+  },
+  {
+    "path": "optimizer.evValueMarginCt",
+    "type": "number",
+    "min": 0,
+    "max": 50
+  },
+  {
+    "path": "optimizer.evStopMode",
+    "type": "select",
+    "options": [
+      "off",
+      "pv",
+      "minpv"
+    ]
+  },
+  {
+    "path": "optimizer.evSocSource",
+    "type": "select",
+    "options": [
+      "auto",
+      "evcc",
+      "mqtt",
+      "homeassistant",
+      "http",
+      "evccvehicle",
+      "teslamate"
+    ]
+  },
+  {
+    "path": "optimizer.evMqttSocTopic",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evMqttSocField",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evMqttPluggedTopic",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evMqttPluggedField",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evMqttMaxAgeH",
+    "type": "number",
+    "min": 1,
+    "max": 168
+  },
+  {
+    "path": "optimizer.evHttpUrl",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHttpToken",
+    "type": "password"
+  },
+  {
+    "path": "optimizer.evHttpSocPath",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHttpPluggedPath",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHttpTimePath",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHttpIntervalSec",
+    "type": "number",
+    "min": 15,
+    "max": 3600
+  },
+  {
+    "path": "optimizer.evHttpTimeoutMs",
+    "type": "number",
+    "min": 500,
+    "max": 30000
+  },
+  {
+    "path": "optimizer.evHaUrl",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHaToken",
+    "type": "password"
+  },
+  {
+    "path": "optimizer.evHaSocEntity",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHaPluggedEntity",
+    "type": "text"
+  },
+  {
+    "path": "optimizer.evHaIntervalSec",
+    "type": "number",
+    "min": 15,
+    "max": 3600
+  },
+  {
+    "path": "schedule.smallMarketAutomation.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.searchWindowStart",
+    "type": "time"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.searchWindowEnd",
+    "type": "time"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.minSocPct",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "schedule.smallMarketAutomation.forecastAware",
+    "type": "boolean"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.forecastSafetyMarginKwh",
+    "type": "number",
+    "min": 0,
+    "max": 100
+  },
+  {
+    "path": "schedule.smallMarketAutomation.batteryCapacityKwh",
+    "type": "number",
+    "empty": "null"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.inverterEfficiencyPct",
+    "type": "number"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.maxDischargeW",
+    "type": "number"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.targetSlotCount",
+    "type": "number",
+    "min": 0,
+    "max": 24
+  },
+  {
+    "path": "schedule.smallMarketAutomation.location.label",
+    "type": "text"
+  },
+  {
+    "path": "schedule.smallMarketAutomation.location.latitude",
+    "type": "number",
+    "min": -90,
+    "max": 90
+  },
+  {
+    "path": "schedule.smallMarketAutomation.location.longitude",
+    "type": "number",
+    "min": -180,
+    "max": 180
+  },
+  {
+    "path": "schedule.smallMarketAutomation.engine",
+    "type": "select",
+    "options": [
+      "greedy",
+      "milp"
+    ]
+  },
+  {
+    "path": "schedule.smallMarketAutomation.stages",
+    "type": "array"
+  },
+  {
+    "path": "scan.host",
+    "type": "text"
+  },
+  {
+    "path": "scan.port",
+    "type": "number",
+    "min": 1,
+    "max": 65535
+  },
+  {
+    "path": "scan.unitId",
+    "type": "number",
+    "min": 0,
+    "max": 255
+  },
+  {
+    "path": "scan.fc",
+    "type": "select",
+    "options": [
+      3,
+      4
+    ]
+  },
+  {
+    "path": "scan.start",
+    "type": "number",
+    "min": 0,
+    "max": 65535
+  },
+  {
+    "path": "scan.end",
+    "type": "number",
+    "min": 0,
+    "max": 65535
+  },
+  {
+    "path": "scan.step",
+    "type": "number",
+    "min": 1,
+    "max": 125
+  },
+  {
+    "path": "scan.quantity",
+    "type": "number",
+    "min": 1,
+    "max": 125
+  },
+  {
+    "path": "scan.timeoutMs",
+    "type": "number",
+    "min": 100,
+    "max": 60000
+  },
+  {
+    "path": "scan.onlyNonZero",
+    "type": "boolean"
+  },
+  {
+    "path": "userEnergyPricing.mode",
+    "type": "select",
+    "options": [
+      "fixed",
+      "dynamic",
+      "provider"
+    ]
+  },
+  {
+    "path": "userEnergyPricing.periods",
+    "type": "array"
+  },
+  {
+    "path": "userEnergyPricing.comparisonFixedCtKwh",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "userEnergyPricing.validFrom",
+    "type": "text",
+    "empty": "null"
+  },
+  {
+    "path": "userEnergyPricing.baseFeeEurMonth",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "userEnergyPricing.comparisonFixedBaseFeeEurMonth",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "userEnergyPricing.marketValueMode",
+    "type": "select",
+    "options": [
+      "annual",
+      "monthly"
+    ]
+  },
+  {
+    "path": "referenceData.applicableValueSource",
+    "type": "select",
+    "options": [
+      "dvhub",
+      "public"
+    ]
+  },
+  {
+    "path": "userEnergyPricing.applicableValueOverrideCtKwh",
+    "type": "number",
+    "min": 0,
+    "empty": "null"
+  },
+  {
+    "path": "userEnergyPricing.pvPlants",
+    "type": "array"
+  },
+  {
+    "path": "userEnergyPricing.dvCostMonthlyEur",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "userEnergyPricing.fixedGrossImportCtKwh",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "userEnergyPricing.provider.name",
+    "type": "select",
+    "options": [
+      "",
+      "tibber",
+      "lichtblick",
+      "luox"
+    ]
+  },
+  {
+    "path": "userEnergyPricing.provider.priceBasis",
+    "type": "select",
+    "options": [
+      "gross_total",
+      "net_energy"
+    ]
+  },
+  {
+    "path": "userEnergyPricing.provider.tibber.token",
+    "type": "password"
+  },
+  {
+    "path": "userEnergyPricing.provider.tibber.homeId",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.provider.lichtblick.email",
+    "type": "password"
+  },
+  {
+    "path": "userEnergyPricing.provider.lichtblick.password",
+    "type": "password"
+  },
+  {
+    "path": "userEnergyPricing.dynamicComponents.energyMarkupCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.dynamicComponents.gridChargesCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.dynamicComponents.leviesAndFeesCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.dynamicComponents.vatPct",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "userEnergyPricing.usesParagraph14aModule3",
+    "type": "boolean"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window1.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window1.label",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window1.start",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window1.end",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window1.priceCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window2.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window2.label",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window2.start",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window2.end",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window2.priceCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window3.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window3.label",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window3.start",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window3.end",
+    "type": "text"
+  },
+  {
+    "path": "userEnergyPricing.module3Windows.window3.priceCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.costs.pvCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.costs.batteryBaseCtKwh",
+    "type": "number"
+  },
+  {
+    "path": "userEnergyPricing.costs.batteryLossMarkupPct",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "forecast.location.latitude",
+    "type": "number"
+  },
+  {
+    "path": "forecast.location.longitude",
+    "type": "number"
+  },
+  {
+    "path": "forecast.ghiPrimarySource",
+    "type": "select",
+    "options": [
+      "measured",
+      "archive"
+    ]
+  },
+  {
+    "path": "forecast.pv.totalKwp",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "forecast.pv.model",
+    "type": "select",
+    "options": [
+      "both",
+      "auto",
+      "solcast",
+      "pvnode",
+      "pvlib"
+    ]
+  },
+  {
+    "path": "forecast.pv.strings",
+    "type": "array"
+  },
+  {
+    "path": "forecast.solcast.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "forecast.solcast.apiKey",
+    "type": "password"
+  },
+  {
+    "path": "forecast.solcast.siteId",
+    "type": "text"
+  },
+  {
+    "path": "forecast.pvnode.apiKey",
+    "type": "password"
+  },
+  {
+    "path": "forecast.pvnode.plan",
+    "type": "select",
+    "options": [
+      "free",
+      "light",
+      "plus",
+      "enterprise"
+    ]
+  },
+  {
+    "path": "forecast.pvnode.siteId",
+    "type": "text"
+  },
+  {
+    "path": "forecast.pvnode.forecastDays",
+    "type": "number",
+    "min": 1,
+    "max": 7
+  },
+  {
+    "path": "forecast.weather.provider",
+    "type": "select",
+    "options": [
+      "open_meteo",
+      "mqtt"
+    ]
+  },
+  {
+    "path": "forecast.weather.mqtt.preset",
+    "type": "select",
+    "options": [
+      "weather4lox",
+      "custom"
+    ]
+  },
+  {
+    "path": "forecast.weather.mqtt.brokerUrl",
+    "type": "text"
+  },
+  {
+    "path": "forecast.weather.mqtt.prefix",
+    "type": "text"
+  },
+  {
+    "path": "forecast.weather.mqtt.ghiTopic",
+    "type": "text"
+  },
+  {
+    "path": "forecast.weather.mqtt.tempTopic",
+    "type": "text"
+  },
+  {
+    "path": "forecast.weather.mqtt.cloudTopic",
+    "type": "text"
+  },
+  {
+    "path": "forecast.weather.fetchIntervalMs",
+    "type": "number",
+    "min": 300000
+  },
+  {
+    "path": "forecast.load.model",
+    "type": "select",
+    "options": [
+      "sql_weekday",
+      "statsforecast"
+    ]
+  },
+  {
+    "path": "forecast.load.defaultPowerW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "forecast.load.adaptiveNight.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "forecast.load.adaptiveNight.consecutiveNights",
+    "type": "number",
+    "min": 1,
+    "max": 14
+  },
+  {
+    "path": "forecast.load.adaptiveNight.nightStartHour",
+    "type": "number",
+    "min": 0,
+    "max": 23
+  },
+  {
+    "path": "forecast.load.adaptiveNight.nightEndHour",
+    "type": "number",
+    "min": 0,
+    "max": 23
+  },
+  {
+    "path": "forecast.load.adaptiveNight.alphaFast",
+    "type": "number",
+    "min": 0,
+    "max": 1
+  },
+  {
+    "path": "forecast.load.adaptiveNight.alphaSlow",
+    "type": "number",
+    "min": 0,
+    "max": 1
+  },
+  {
+    "path": "forecast.load.adaptiveNight.marginW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "forecast.load.adaptiveNight.maxNightLoadW",
+    "type": "number",
+    "min": 0
+  },
+  {
+    "path": "epex.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "epex.bzn",
+    "type": "dynamicSelect"
+  },
+  {
+    "path": "epex.priceSource",
+    "type": "select",
+    "options": [
+      "dvhub",
+      "public",
+      "luox"
+    ]
+  },
+  {
+    "path": "epex.priceApiUrl",
+    "type": "select",
+    "options": [
+      "https://dvhub.online"
+    ]
+  },
+  {
+    "path": "epex.priceOutlook",
+    "type": "select",
+    "options": [
+      "auto",
+      "on",
+      "off"
+    ]
+  },
+  {
+    "path": "luox.email",
+    "type": "password"
+  },
+  {
+    "path": "luox.password",
+    "type": "password"
+  },
+  {
+    "path": "luox.consumerContractId",
+    "type": "dynamicSelect"
+  },
+  {
+    "path": "luox.producerContractId",
+    "type": "dynamicSelect"
+  },
+  {
+    "path": "luox.endCustomerPrice.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "luox.dvSync.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "luox.partner.enabled",
+    "type": "boolean"
+  },
+  {
+    "path": "luox.partner.environment",
+    "type": "select",
+    "options": [
+      "prod",
+      "test"
+    ]
+  },
+  {
+    "path": "luox.partner.clientId",
+    "type": "password"
+  },
+  {
+    "path": "luox.partner.clientSecret",
+    "type": "password"
+  },
+  {
+    "path": "luox.partner.userId",
+    "type": "text"
+  }
+]

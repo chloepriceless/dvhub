@@ -1,0 +1,2986 @@
+{
+  "case": "root-number",
+  "now": "2026-11-10T12:00:00.000Z",
+  "nowMs": 1794312000000,
+  "node": "v22.23.5",
+  "refCommit": "84694ccea045cdf180c0d5c5947a74c4aa640a43",
+  "throws": null,
+  "load": {
+    "exists": true,
+    "valid": false,
+    "parseError": "config root must be an object",
+    "parseErrorKind": "root",
+    "needsSetup": true,
+    "broken": true,
+    "brokenCopyPath": "config.json.broken-2026-11-10T12-00-00",
+    "brokenFiles": [
+      {
+        "name": "config.json.broken-2026-11-10T12-00-00",
+        "mode": "600",
+        "sameAsOriginal": true
+      }
+    ],
+    "rawConfig": {
+      "schedule": {
+        "rules": []
+      }
+    },
+    "persistedConfig": {
+      "manufacturer": "victron",
+      "setupCompleted": true,
+      "updateChannel": "stable",
+      "httpPort": 8080,
+      "apiToken": "",
+      "apiTokenSessionTtlMs": null,
+      "modbusListenHost": "0.0.0.0",
+      "modbusListenPort": 502,
+      "modbusAllowedClients": [],
+      "offLeaseMs": 480000,
+      "dvInterface": {
+        "profile": "plexlog",
+        "luox": {
+          "referencePowerW": 0
+        }
+      },
+      "eebus": {
+        "enabled": false,
+        "port": 4712,
+        "trusted": [],
+        "grid": {
+          "consumptionNominalMaxW": 0,
+          "failsafeConsumptionW": 0,
+          "failsafeConsumptionDurationS": 7200,
+          "productionNominalMaxW": 0,
+          "failsafeProductionW": 0,
+          "failsafeProductionDurationS": 7200
+        },
+        "devices": {
+          "forwardGridLimit": true,
+          "defaultNominalW": 4200
+        },
+        "ohpcf": {
+          "mode": "cheapest"
+        }
+      },
+      "paragraph14a": {
+        "autoDevices": true,
+        "devices": [],
+        "allocation": "priority",
+        "demandFirst": true,
+        "batteryAssist": true,
+        "priorityPreset": "heat_first",
+        "usePvSurplus": true,
+        "relay": {
+          "enabled": false,
+          "topic": "",
+          "activeWhen": "high"
+        }
+      },
+      "meterPollMs": 2000,
+      "keepalivePulseSec": 60,
+      "gridPositiveMeans": "feed_in",
+      "pvCoupling": "ac_dc",
+      "meterSource": {
+        "mode": "profile",
+        "label": "",
+        "modbus": {
+          "host": "",
+          "port": 502,
+          "unitId": 1,
+          "fc": 3,
+          "address": 0,
+          "quantity": 3,
+          "timeoutMs": 1200
+        },
+        "mqtt": {
+          "topicL1": "",
+          "topicL2": "",
+          "topicL3": "",
+          "topicTotal": ""
+        },
+        "http": {
+          "url": "",
+          "jsonPath": ""
+        }
+      },
+      "monitoring": {
+        "pushUrl": "",
+        "pushIntervalSec": 240,
+        "signingKey": "",
+        "setpointWatchdog": {
+          "enabled": true
+        }
+      },
+      "dcExportMode": {
+        "enabled": false,
+        "bufferW": 100,
+        "subtractHouseLoad": true,
+        "batteryEfficiencyPct": 92,
+        "priceThresholdCtKwh": null,
+        "targetSocPct": 90,
+        "chargeDeadlineHour": 17,
+        "chargeGuardHours": 2
+      },
+      "sungrow": {
+        "controlMode": "auto",
+        "heartbeatTimeoutS": 30
+      },
+      "zeroFeedIn": {
+        "socThresholdPct": 95,
+        "socHysteresisPct": 5,
+        "targetGridImportW": 50,
+        "deadbandW": 50,
+        "revertTimeoutS": 300
+      },
+      "feedInCap": {
+        "mode": "",
+        "percent": null,
+        "watts": null
+      },
+      "gridConnection": {
+        "limitKw": null,
+        "marginW": null,
+        "phaseLimitA": null,
+        "releaseHysteresisW": 1000,
+        "baseLoadW": 1000,
+        "order": "wallbox_first",
+        "batteryPhases": ""
+      },
+      "peakShaving": {
+        "enabled": false,
+        "gridImportLimitW": null,
+        "marginW": 300,
+        "releaseHysteresisW": 500,
+        "minSocPct": null,
+        "billing15min": true,
+        "adaptToReachedPeak": false,
+        "tariff": {
+          "model": "year",
+          "lpLowEurPerKwYear": null,
+          "apLowCtPerKwh": null,
+          "lpHighEurPerKwYear": null,
+          "apHighCtPerKwh": null,
+          "lpMonthEurPerKwMonth": null,
+          "apMonthCtPerKwh": null
+        },
+        "builtin": {
+          "enabled": false,
+          "reserveSocPct": null
+        }
+      },
+      "multiGx": {
+        "enabled": false,
+        "host": "",
+        "port": 502,
+        "unitId": 100,
+        "batteryCapacityWh": 0,
+        "maxChargeW": 0,
+        "maxDischargeW": 0,
+        "minSocPct": 10,
+        "rampWPerS": 200,
+        "deadbandW": 300,
+        "exportHandoffAtFloor": false
+      },
+      "vehicleEvcc": {
+        "enabled": false,
+        "template": "",
+        "params": {},
+        "intervalMin": 15
+      },
+      "luox": {
+        "email": "",
+        "password": "",
+        "consumerContractId": "",
+        "producerContractId": "",
+        "endCustomerPrice": {
+          "enabled": false
+        },
+        "dvSync": {
+          "enabled": false
+        },
+        "partner": {
+          "enabled": false,
+          "environment": "prod",
+          "clientId": "",
+          "clientSecret": "",
+          "userId": ""
+        }
+      },
+      "victron": {
+        "transport": "modbus",
+        "host": "",
+        "port": 502,
+        "unitId": 100,
+        "acPvSource": "output",
+        "acPvSource2": null,
+        "timeoutMs": 1000,
+        "telemetryMaxAgeMs": 90000,
+        "modbusConnectTimeoutMs": 5000,
+        "freezeWatchdog": {
+          "enabled": false,
+          "freezeMs": 180000,
+          "minSamples": 20,
+          "minPowerW": 25,
+          "minJitterFields": 2,
+          "socStepPct": 3,
+          "socBandLowPct": 10,
+          "socBandHighPct": 95,
+          "reconnectMs": 60000,
+          "maxReconnects": 3
+        },
+        "mqttCrossCheck": {
+          "enabled": false,
+          "broker": "",
+          "portalId": "",
+          "username": "",
+          "password": "",
+          "rejectUnauthorized": false,
+          "compareMs": 15000,
+          "sustainMs": 180000,
+          "maxAgeMs": 60000,
+          "keepaliveMs": 25000
+        },
+        "mqtt": {
+          "broker": "",
+          "portalId": "",
+          "keepaliveIntervalMs": 30000,
+          "qos": 0
+        },
+        "alarms": {
+          "enabled": false,
+          "pollIntervalMs": 30000,
+          "timeoutMs": 1500,
+          "vebusUnitId": null,
+          "batteryUnitId": null
+        }
+      },
+      "meter": {
+        "fc": 4,
+        "address": 820,
+        "quantity": 3,
+        "timeoutMs": 1200
+      },
+      "points": {
+        "soc": {
+          "enabled": true,
+          "fc": 4,
+          "address": 843,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "batteryPowerW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 842,
+          "quantity": 1,
+          "signed": true,
+          "scale": 1,
+          "offset": 0
+        },
+        "pvPowerW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 850,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPvL1W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 808,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPvL2W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 809,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPvL3W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 810,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPv2L1W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 811,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPv2L2W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 812,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "acPv2L3W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 813,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0
+        },
+        "gridSetpointW": {
+          "enabled": true,
+          "fc": 3,
+          "address": 2716,
+          "quantity": 2,
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "readType": "int32",
+          "wordOrder": "be"
+        },
+        "minSocPct": {
+          "enabled": true,
+          "fc": 4,
+          "address": 2901,
+          "quantity": 1,
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0
+        },
+        "activeSocLimitPct": {
+          "enabled": true,
+          "fc": 4,
+          "address": 2903,
+          "quantity": 1,
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0
+        },
+        "maxDischargeW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 2704,
+          "quantity": 1,
+          "signed": true,
+          "scale": 10,
+          "offset": 0,
+          "rawSentinels": [
+            -1,
+            0
+          ],
+          "rawSentinelMap": {
+            "-1": 32767
+          }
+        },
+        "selfConsumptionW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 817,
+          "quantity": 3,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "sumRegisters": true
+        }
+      },
+      "controlWrite": {
+        "gridSetpointW": {
+          "enabled": true,
+          "fc": 16,
+          "address": 2716,
+          "writeType": "int32",
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be"
+        },
+        "chargeCurrentA": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2705,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be"
+        },
+        "minSocPct": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2901,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0,
+          "wordOrder": "be"
+        },
+        "maxDischargeW": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2704,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 10,
+          "offset": 0,
+          "wordOrder": "be",
+          "rawSentinels": [
+            0
+          ],
+          "rawSentinelMap": {
+            "-1": 32767
+          }
+        },
+        "dvFeedInLimitW": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2706,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 100,
+          "offset": 0,
+          "wordOrder": "be",
+          "rawSentinels": [
+            -1
+          ]
+        }
+      },
+      "dvControl": {
+        "enabled": true,
+        "feedExcessDcPv": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2707,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be"
+        },
+        "dontFeedExcessAcPv": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2708,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be"
+        },
+        "negativePriceProtection": {
+          "enabled": true
+        }
+      },
+      "schedule": {
+        "timezone": "Europe/Berlin",
+        "evaluateMs": 5000,
+        "controlKeepaliveMs": 5000,
+        "controlWriteVerify": {
+          "enabled": false,
+          "delayMs": 4000,
+          "minIntervalMs": 30000,
+          "toleranceAbs": 0
+        },
+        "manualOverrideMinSocPct": 10,
+        "defaultGridSetpointW": -40,
+        "defaultChargeCurrentA": null,
+        "defaultFeedExcessDcPv": 1,
+        "rules": [],
+        "smallMarketAutomation": {
+          "engine": "milp",
+          "enabled": false,
+          "forecastAware": false,
+          "forecastSafetyMarginKwh": 1.5,
+          "searchWindowStart": "14:00",
+          "searchWindowEnd": "09:00",
+          "targetSlotCount": null,
+          "maxDischargeW": -12000,
+          "batteryCapacityKwh": 30,
+          "inverterEfficiencyPct": 85,
+          "minSocPct": 30,
+          "aggressivePremiumPct": 20,
+          "location": {
+            "label": "Deutschland",
+            "latitude": 51.1657,
+            "longitude": 10.4515
+          },
+          "stages": []
+        }
+      },
+      "userEnergyPricing": {
+        "mode": "fixed",
+        "fixedGrossImportCtKwh": 30,
+        "comparisonFixedCtKwh": null,
+        "validFrom": null,
+        "baseFeeEurMonth": null,
+        "comparisonFixedBaseFeeEurMonth": null,
+        "periods": [],
+        "marketValueMode": "annual",
+        "pvPlants": [],
+        "pvPotentialKwhAnnual": null,
+        "pvMonthlyDistributionPct": [
+          2.5,
+          4.5,
+          7.5,
+          11,
+          14,
+          14.5,
+          14,
+          12,
+          9.5,
+          6,
+          3,
+          1.5
+        ],
+        "dvCostMonthlyEur": 8.5,
+        "dynamicComponents": {
+          "energyMarkupCtKwh": 0,
+          "gridChargesCtKwh": 8.5,
+          "leviesAndFeesCtKwh": 3,
+          "vatPct": 19
+        },
+        "provider": {
+          "name": "",
+          "priceBasis": "gross_total",
+          "tibber": {
+            "token": "",
+            "homeId": ""
+          },
+          "lichtblick": {
+            "email": "",
+            "password": "",
+            "contractId": null
+          }
+        },
+        "usesParagraph14aModule3": false,
+        "module3Windows": {
+          "window1": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          },
+          "window2": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          },
+          "window3": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          }
+        },
+        "costs": {
+          "pvCtKwh": 5,
+          "batteryBaseCtKwh": 4,
+          "batteryLossMarkupPct": 20
+        }
+      },
+      "scan": {
+        "host": "",
+        "port": 502,
+        "unitId": 0,
+        "fc": 4,
+        "start": 2500,
+        "end": 2700,
+        "step": 10,
+        "quantity": 10,
+        "timeoutMs": 700,
+        "onlyNonZero": true
+      },
+      "telemetry": {
+        "enabled": true,
+        "database": {
+          "host": "/var/run/postgresql",
+          "port": 5432,
+          "name": "dvhub",
+          "user": "dvhub",
+          "password": ""
+        },
+        "rawRetentionDays": 45,
+        "logRetention": {
+          "mode": "standard"
+        },
+        "historyImport": {
+          "enabled": false,
+          "provider": "vrm",
+          "vrmPortalId": "",
+          "vrmToken": ""
+        }
+      },
+      "loadSeparation": {
+        "freshnessSeconds": 120,
+        "homeGeofence": "Zuhause"
+      },
+      "dbBackup": {
+        "enabled": false,
+        "scope": "full",
+        "time": "03:30",
+        "targetType": "local",
+        "destinationDir": "",
+        "smb": {
+          "host": "",
+          "share": "",
+          "path": "",
+          "username": "",
+          "password": "",
+          "domain": ""
+        },
+        "retentionCount": 14
+      },
+      "epex": {
+        "enabled": true,
+        "bzn": "DE-LU",
+        "timezone": "Europe/Berlin",
+        "priceSource": "dvhub",
+        "priceOutlook": "auto",
+        "priceApiUrl": "https://dvhub.online"
+      },
+      "referenceData": {
+        "applicableValueSource": "dvhub"
+      },
+      "ml": {
+        "mlSlidingWindowMonths": 12,
+        "sfEnabled": true,
+        "sfUseMstl": true
+      },
+      "optimizer": {
+        "batteryStages": [],
+        "eosProxy": {
+          "enabled": false,
+          "url": "http://127.0.0.1:8503",
+          "timeoutMs": 30000,
+          "mode": "local",
+          "remote": {
+            "endpoint": "",
+            "token": "",
+            "tokenEndpoint": "",
+            "jobTimeoutMs": 1200000,
+            "localFallback": false,
+            "debugBundle": false
+          }
+        },
+        "liveSocChargeReserve": {
+          "enabled": false,
+          "logDeltaW": 1000
+        },
+        "eosOptimizeEv": false,
+        "evCapacityWh": 50000,
+        "evMaxChargeW": 5000,
+        "evMinSocPct": 70,
+        "evEvccControl": false,
+        "evEvccLoadpoint": 1,
+        "evPhases": 3,
+        "evMinCurrentA": 6,
+        "evStopMode": "off",
+        "evSocSource": "auto",
+        "evMqttSocTopic": "",
+        "evMqttSocField": "",
+        "evMqttPluggedTopic": "",
+        "evMqttPluggedField": "",
+        "evMqttMaxAgeH": 24,
+        "evHttpUrl": "",
+        "evHttpToken": "",
+        "evHttpSocPath": "soc",
+        "evHttpPluggedPath": "",
+        "evHttpTimePath": "",
+        "evHttpIntervalSec": 60,
+        "evHttpTimeoutMs": 5000,
+        "evHaUrl": "",
+        "evHaToken": "",
+        "evHaSocEntity": "",
+        "evHaPluggedEntity": "",
+        "evHaIntervalSec": 60,
+        "evPlanOnlyWhenPlugged": true,
+        "evDepartureEnabled": false,
+        "evWeeklyDepartures": null,
+        "evWeeklyPlan": null,
+        "evWeeklyPlanKey": null,
+        "evWeeklyMigration": null,
+        "evDepartureTime": "07:00",
+        "evDepartureDays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "evDepartureOnce": "",
+        "evDepartureOnceMinSocPct": null,
+        "evDepartureOnceTripSocPct": null,
+        "evDepartureOnceLeftAt": "",
+        "evArrivalOnce": "",
+        "evMaxSocPct": 80,
+        "evValueMarginCt": 1,
+        "evPhaseSwitch": true,
+        "evOnePhaseMaxCurrentA": 20,
+        "evCommuteKm": 0,
+        "evTargetMode": "percent",
+        "evTargetValue": 80,
+        "evConsumptionKwhPer100km": 18,
+        "hardFloorSocPct": 5,
+        "minSellPriceCtKwh": null,
+        "ruleHorizonHours": 12,
+        "eosGridHoldEnabled": false,
+        "eosFallbackSma": true,
+        "gridStorageOnly": false,
+        "gridStorageStandbyW": 0,
+        "eosGridHoldMarginW": 300,
+        "eosGridHoldEvMarginW": 1000,
+        "capLoadHeadroomW": 5000
+      },
+      "evcc": {
+        "url": "",
+        "pollIntervalMs": 15000,
+        "requestTimeoutMs": 5000,
+        "dashboardLoadpoint": null
+      },
+      "wallbox": {
+        "type": "evcc",
+        "openevse": {
+          "url": "",
+          "username": "",
+          "password": ""
+        },
+        "goe": {
+          "url": ""
+        },
+        "wattpilot": {
+          "host": "",
+          "password": ""
+        },
+        "victron": {
+          "unitId": 0
+        },
+        "openwb": {
+          "mode": "pro",
+          "host": "",
+          "chargepoint": 0
+        },
+        "eebus": {
+          "ski": "",
+          "phases": 3
+        },
+        "charx": {
+          "host": "",
+          "chargePoint": 1
+        },
+        "warp": {
+          "host": ""
+        },
+        "keba": {
+          "host": "",
+          "model": "p30"
+        },
+        "heidelberg": {
+          "host": "",
+          "unitId": 1
+        },
+        "bender": {
+          "host": "",
+          "unitId": 1,
+          "variant": "omcci"
+        },
+        "salia": {
+          "host": ""
+        },
+        "peblar": {
+          "host": ""
+        },
+        "nrgkick": {
+          "host": "",
+          "username": "",
+          "password": ""
+        },
+        "abl": {
+          "host": "",
+          "outlet": 1
+        },
+        "smartwb": {
+          "host": ""
+        },
+        "nexblue": {
+          "host": "",
+          "unitId": 200
+        },
+        "smartevse": {
+          "host": ""
+        },
+        "em2go": {
+          "host": "",
+          "unitId": 1
+        },
+        "daheimladen": {
+          "host": "",
+          "unitId": 255
+        },
+        "schneider": {
+          "host": "",
+          "unitId": 255
+        },
+        "phoenix": {
+          "host": ""
+        },
+        "ocpp": {
+          "chargePointId": "",
+          "connectorId": 1
+        }
+      },
+      "ocpp": {
+        "enabled": false,
+        "port": 8889,
+        "password": ""
+      },
+      "pvStrings": {
+        "enabled": false,
+        "sources": [],
+        "groups": [],
+        "backfillDays": 730,
+        "mppt": {
+          "labels": {},
+          "kwp": {}
+        }
+      },
+      "allowedHosts": [],
+      "corsAllowedOrigins": [],
+      "trustProxy": false,
+      "trustedProxyIps": [],
+      "security": {
+        "lanTrust": "open",
+        "lanCidrs": [],
+        "lanSafeGroups": [
+          "status",
+          "dashboard",
+          "history",
+          "forecast",
+          "integrations"
+        ],
+        "trustedClientIps": []
+      },
+      "datenspende": {
+        "enabled": false,
+        "intervalSec": 10,
+        "clientType": "victron",
+        "sources": {
+          "grid": true,
+          "gridVoltage": false,
+          "pv": true,
+          "load": true,
+          "battery": true,
+          "devices": true,
+          "mqttTiles": true,
+          "wallbox": true
+        }
+      },
+      "ortsnetz": {
+        "enabled": false,
+        "latitude": null,
+        "longitude": null,
+        "sendPvForecast": true
+      },
+      "installerPortal": {
+        "enabled": false,
+        "allowTunnel": false,
+        "allowUpdates": false,
+        "sessionTtlMin": 60
+      },
+      "mobileLink": {
+        "enabled": false,
+        "useRelay": true,
+        "relayUrl": "wss://relay.dvhub.de/v1/ws",
+        "name": "DVhub"
+      },
+      "licensing": {
+        "keygenAccount": "7458ae2d-50d2-469a-9174-8a7fcd9934a1",
+        "nodeLock": false,
+        "activationProxyUrl": "https://webhook.dvhub.de/v1/license/activate-machine",
+        "nodeLockedPolicyIds": []
+      }
+    },
+    "effectiveConfig": {
+      "manufacturer": "victron",
+      "setupCompleted": true,
+      "updateChannel": "stable",
+      "httpPort": 8080,
+      "apiToken": "",
+      "apiTokenSessionTtlMs": null,
+      "modbusListenHost": "0.0.0.0",
+      "modbusListenPort": 502,
+      "modbusAllowedClients": [],
+      "offLeaseMs": 480000,
+      "dvInterface": {
+        "profile": "plexlog",
+        "luox": {
+          "referencePowerW": 0
+        }
+      },
+      "eebus": {
+        "enabled": false,
+        "port": 4712,
+        "trusted": [],
+        "grid": {
+          "consumptionNominalMaxW": 0,
+          "failsafeConsumptionW": 0,
+          "failsafeConsumptionDurationS": 7200,
+          "productionNominalMaxW": 0,
+          "failsafeProductionW": 0,
+          "failsafeProductionDurationS": 7200
+        },
+        "devices": {
+          "forwardGridLimit": true,
+          "defaultNominalW": 4200
+        },
+        "ohpcf": {
+          "mode": "cheapest"
+        }
+      },
+      "paragraph14a": {
+        "autoDevices": true,
+        "devices": [],
+        "allocation": "priority",
+        "demandFirst": true,
+        "batteryAssist": true,
+        "priorityPreset": "heat_first",
+        "usePvSurplus": true,
+        "relay": {
+          "enabled": false,
+          "topic": "",
+          "activeWhen": "high"
+        }
+      },
+      "meterPollMs": 2000,
+      "keepalivePulseSec": 60,
+      "gridPositiveMeans": "feed_in",
+      "pvCoupling": "ac_dc",
+      "meterSource": {
+        "mode": "profile",
+        "label": "",
+        "modbus": {
+          "host": "",
+          "port": 502,
+          "unitId": 1,
+          "fc": 3,
+          "address": 0,
+          "quantity": 3,
+          "timeoutMs": 1200
+        },
+        "mqtt": {
+          "topicL1": "",
+          "topicL2": "",
+          "topicL3": "",
+          "topicTotal": ""
+        },
+        "http": {
+          "url": "",
+          "jsonPath": ""
+        }
+      },
+      "monitoring": {
+        "pushUrl": "",
+        "pushIntervalSec": 240,
+        "signingKey": "",
+        "setpointWatchdog": {
+          "enabled": true
+        }
+      },
+      "dcExportMode": {
+        "enabled": false,
+        "bufferW": 100,
+        "subtractHouseLoad": true,
+        "batteryEfficiencyPct": 92,
+        "priceThresholdCtKwh": null,
+        "targetSocPct": 90,
+        "chargeDeadlineHour": 17,
+        "chargeGuardHours": 2
+      },
+      "sungrow": {
+        "controlMode": "auto",
+        "heartbeatTimeoutS": 30
+      },
+      "zeroFeedIn": {
+        "socThresholdPct": 95,
+        "socHysteresisPct": 5,
+        "targetGridImportW": 50,
+        "deadbandW": 50,
+        "revertTimeoutS": 300
+      },
+      "feedInCap": {
+        "mode": "",
+        "percent": null,
+        "watts": null
+      },
+      "gridConnection": {
+        "limitKw": null,
+        "marginW": null,
+        "phaseLimitA": null,
+        "releaseHysteresisW": 1000,
+        "baseLoadW": 1000,
+        "order": "wallbox_first",
+        "batteryPhases": ""
+      },
+      "peakShaving": {
+        "enabled": false,
+        "gridImportLimitW": null,
+        "marginW": 300,
+        "releaseHysteresisW": 500,
+        "minSocPct": null,
+        "billing15min": true,
+        "adaptToReachedPeak": false,
+        "tariff": {
+          "model": "year",
+          "lpLowEurPerKwYear": null,
+          "apLowCtPerKwh": null,
+          "lpHighEurPerKwYear": null,
+          "apHighCtPerKwh": null,
+          "lpMonthEurPerKwMonth": null,
+          "apMonthCtPerKwh": null
+        },
+        "builtin": {
+          "enabled": false,
+          "reserveSocPct": null
+        }
+      },
+      "multiGx": {
+        "enabled": false,
+        "host": "",
+        "port": 502,
+        "unitId": 100,
+        "batteryCapacityWh": 0,
+        "maxChargeW": 0,
+        "maxDischargeW": 0,
+        "minSocPct": 10,
+        "rampWPerS": 200,
+        "deadbandW": 300,
+        "exportHandoffAtFloor": false
+      },
+      "vehicleEvcc": {
+        "enabled": false,
+        "template": "",
+        "params": {},
+        "intervalMin": 15
+      },
+      "luox": {
+        "email": "",
+        "password": "",
+        "consumerContractId": "",
+        "producerContractId": "",
+        "endCustomerPrice": {
+          "enabled": false
+        },
+        "dvSync": {
+          "enabled": false
+        },
+        "partner": {
+          "enabled": false,
+          "environment": "prod",
+          "clientId": "",
+          "clientSecret": "",
+          "userId": ""
+        }
+      },
+      "victron": {
+        "transport": "modbus",
+        "port": 502,
+        "unitId": 100,
+        "timeoutMs": 1000,
+        "mqtt": {
+          "broker": "mqtt://192.168.1.10:1883",
+          "portalId": "",
+          "keepaliveIntervalMs": 30000,
+          "qos": 0
+        },
+        "_comment_alarms": "Der alarms-Block stand hier bis 29.07.2026 mit enabled:true, war aber WIRKUNGSLOS: applyManufacturerProfile ersetzt victron.alarms komplett durch den persistierten Wert, und der wird immer aus createDefaultConfig befuellt. Die Vorgabe steht deshalb dort (jetzt: AUS).",
+        "host": "",
+        "alarms": {
+          "enabled": false,
+          "pollIntervalMs": 30000,
+          "timeoutMs": 1500,
+          "vebusUnitId": null,
+          "batteryUnitId": null
+        },
+        "freezeWatchdog": {
+          "enabled": false,
+          "freezeMs": 180000,
+          "minSamples": 20,
+          "minPowerW": 25,
+          "minJitterFields": 2,
+          "socStepPct": 3,
+          "socBandLowPct": 10,
+          "socBandHighPct": 95,
+          "reconnectMs": 60000,
+          "maxReconnects": 3
+        },
+        "mqttCrossCheck": {
+          "enabled": false,
+          "broker": "",
+          "portalId": "",
+          "username": "",
+          "password": "",
+          "rejectUnauthorized": false,
+          "compareMs": 15000,
+          "sustainMs": 180000,
+          "maxAgeMs": 60000,
+          "keepaliveMs": 25000
+        },
+        "telemetryMaxAgeMs": 90000,
+        "modbusConnectTimeoutMs": 5000,
+        "acPvSource": "output"
+      },
+      "meter": {
+        "fc": 4,
+        "address": 820,
+        "quantity": 3,
+        "timeoutMs": 1200,
+        "host": "",
+        "port": 502,
+        "unitId": 100
+      },
+      "points": {
+        "soc": {
+          "enabled": true,
+          "fc": 4,
+          "address": 843,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "batteryPowerW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 842,
+          "quantity": 1,
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "pvPowerW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 850,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPvL1W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 808,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPvL2W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 809,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPvL3W": {
+          "enabled": true,
+          "fc": 4,
+          "address": 810,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPv2L1W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 811,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPv2L2W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 812,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acPv2L3W": {
+          "enabled": false,
+          "fc": 4,
+          "address": 813,
+          "quantity": 1,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "gridSetpointW": {
+          "enabled": true,
+          "fc": 3,
+          "address": 2716,
+          "quantity": 2,
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "readType": "int32",
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "minSocPct": {
+          "enabled": true,
+          "fc": 4,
+          "address": 2901,
+          "quantity": 1,
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "activeSocLimitPct": {
+          "enabled": true,
+          "fc": 4,
+          "address": 2903,
+          "quantity": 1,
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "acInputLimitA": {
+          "enabled": true,
+          "fc": 3,
+          "address": 2714,
+          "quantity": 1,
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "pollEveryMs": 60000,
+          "_comment": "Netzanschluss: /Settings/CGwacs/AcInputLimit (AC import limit when peakshaving), A je Phase, -1 = aus. Nur lesen.",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "maxDischargeW": {
+          "_comment": "Rücklesen Venus /Settings/CGwacs/MaxDischargePower (2704), gleiche Skala wie controlWrite.maxDischargeW: 10-W-Schritte (scale 10), 0 = Entladung gesperrt, raw 0xFFFF und raw 32767 = unbegrenzt (-1), beide unskaliert. Über Modbus kann eine gelesene 0 auch die Werkseinstellung „unbegrenzt“ (−1 W) sein (Victron rundet −1 × 0,1 auf 0) — Peak Shaving, Entlade-Wächter und die Einspeisung aus Akku 2 prüfen sie mit 2720 gegen. Gebraucht von der Einspeisung aus Akku 2 am harten Boden (multi-gx/floor-handoff.js), Peak Shaving und dem Wächter „Speicher entlädt nicht“.",
+          "enabled": true,
+          "fc": 4,
+          "address": 2704,
+          "quantity": 1,
+          "signed": true,
+          "scale": 10,
+          "offset": 0,
+          "rawSentinels": [
+            -1,
+            0
+          ],
+          "rawSentinelMap": {
+            "-1": 32767
+          },
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "selfConsumptionW": {
+          "enabled": true,
+          "fc": 4,
+          "address": 817,
+          "quantity": 3,
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "sumRegisters": true,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        }
+      },
+      "controlWrite": {
+        "gridSetpointW": {
+          "enabled": true,
+          "fc": 16,
+          "address": 2716,
+          "writeType": "int32",
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "chargeCurrentA": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2705,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "minSocPct": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2901,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 0.1,
+          "offset": 0,
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "maxDischargeW": {
+          "_comment": "Venus /Settings/CGwacs/MaxDischargePower: Register zählt in 10-W-Schritten (Victron-Scalefactor 0.1) → scale 10 (raw 2400 = 24 000 W). 0 = Entladung sperren geht UNskaliert (rawSentinels). -1 = unbegrenzt geht als raw 32767 raus (rawSentinelMap): Victron verwirft raw -1 still und behält den alten Wert — nach einer Sperre blieb der Akku gesperrt (gemessen 2026-09-23).",
+          "enabled": true,
+          "fc": 6,
+          "address": 2704,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 10,
+          "offset": 0,
+          "wordOrder": "be",
+          "rawSentinels": [
+            0
+          ],
+          "rawSentinelMap": {
+            "-1": 32767
+          },
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "dvFeedInLimitW": {
+          "_comment": "Venus /Settings/CGwacs/MaxFeedInPower (Einspeisegrenze): Register zählt in 100-W-Schritten (Victron-Scalefactor 0.01) → scale 100. -1 = unbegrenzt (rawSentinels). Nur für die LUOX-Teilvorgabe des Direktvermarkters; DVhub sichert den Wert davor und schreibt ihn danach zurück.",
+          "enabled": true,
+          "fc": 6,
+          "address": 2706,
+          "writeType": "int16",
+          "signed": true,
+          "scale": 100,
+          "offset": 0,
+          "wordOrder": "be",
+          "rawSentinels": [
+            -1
+          ],
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        }
+      },
+      "dvControl": {
+        "enabled": true,
+        "feedExcessDcPv": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2707,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "dontFeedExcessAcPv": {
+          "enabled": true,
+          "fc": 6,
+          "address": 2708,
+          "writeType": "uint16",
+          "signed": false,
+          "scale": 1,
+          "offset": 0,
+          "wordOrder": "be",
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000
+        },
+        "negativePriceProtection": {
+          "_comment": "gridSetpointW steht hier bewusst NICHT mehr (2026-07-29): der feste -40 überschrieb während der Abregelung den eingestellten Default Grid Setpoint. Ohne Eintrag folgt die Abregelung schedule.defaultGridSetpointW — ein Wert für beide Situationen.",
+          "enabled": true
+        }
+      },
+      "schedule": {
+        "timezone": "Europe/Berlin",
+        "evaluateMs": 5000,
+        "controlKeepaliveMs": 5000,
+        "controlWriteVerify": {
+          "enabled": false,
+          "delayMs": 4000,
+          "minIntervalMs": 30000,
+          "toleranceAbs": 0
+        },
+        "manualOverrideMinSocPct": 10,
+        "defaultGridSetpointW": -40,
+        "defaultChargeCurrentA": null,
+        "defaultFeedExcessDcPv": 1,
+        "rules": [],
+        "smallMarketAutomation": {
+          "engine": "milp",
+          "enabled": false,
+          "forecastAware": false,
+          "forecastSafetyMarginKwh": 1.5,
+          "searchWindowStart": "14:00",
+          "searchWindowEnd": "09:00",
+          "targetSlotCount": null,
+          "maxDischargeW": -12000,
+          "batteryCapacityKwh": 30,
+          "inverterEfficiencyPct": 85,
+          "minSocPct": 30,
+          "aggressivePremiumPct": 20,
+          "location": {
+            "label": "Deutschland",
+            "latitude": 51.1657,
+            "longitude": 10.4515
+          },
+          "stages": []
+        }
+      },
+      "userEnergyPricing": {
+        "mode": "fixed",
+        "fixedGrossImportCtKwh": 30,
+        "comparisonFixedCtKwh": null,
+        "validFrom": null,
+        "baseFeeEurMonth": null,
+        "comparisonFixedBaseFeeEurMonth": null,
+        "periods": [],
+        "marketValueMode": "annual",
+        "pvPlants": [],
+        "pvPotentialKwhAnnual": null,
+        "pvMonthlyDistributionPct": [
+          2.5,
+          4.5,
+          7.5,
+          11,
+          14,
+          14.5,
+          14,
+          12,
+          9.5,
+          6,
+          3,
+          1.5
+        ],
+        "dvCostMonthlyEur": 8.5,
+        "dynamicComponents": {
+          "energyMarkupCtKwh": 0,
+          "gridChargesCtKwh": 8.5,
+          "leviesAndFeesCtKwh": 3,
+          "vatPct": 19
+        },
+        "provider": {
+          "name": "",
+          "priceBasis": "gross_total",
+          "tibber": {
+            "token": "",
+            "homeId": ""
+          },
+          "lichtblick": {
+            "email": "",
+            "password": "",
+            "contractId": null
+          }
+        },
+        "usesParagraph14aModule3": false,
+        "module3Windows": {
+          "window1": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          },
+          "window2": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          },
+          "window3": {
+            "enabled": false,
+            "label": "",
+            "start": "",
+            "end": "",
+            "priceCtKwh": null
+          }
+        },
+        "costs": {
+          "pvCtKwh": 5,
+          "batteryBaseCtKwh": 4,
+          "batteryLossMarkupPct": 20
+        }
+      },
+      "scan": {
+        "host": "",
+        "port": 502,
+        "unitId": 0,
+        "fc": 4,
+        "start": 2500,
+        "end": 2700,
+        "step": 10,
+        "quantity": 10,
+        "timeoutMs": 700,
+        "onlyNonZero": true
+      },
+      "telemetry": {
+        "enabled": true,
+        "database": {
+          "host": "/var/run/postgresql",
+          "port": 5432,
+          "name": "dvhub",
+          "user": "dvhub",
+          "password": ""
+        },
+        "rawRetentionDays": 45,
+        "logRetention": {
+          "mode": "standard"
+        },
+        "historyImport": {
+          "enabled": false,
+          "provider": "vrm",
+          "vrmPortalId": "",
+          "vrmToken": ""
+        }
+      },
+      "loadSeparation": {
+        "freshnessSeconds": 120,
+        "homeGeofence": "Zuhause"
+      },
+      "dbBackup": {
+        "enabled": false,
+        "scope": "full",
+        "time": "03:30",
+        "targetType": "local",
+        "destinationDir": "",
+        "smb": {
+          "host": "",
+          "share": "",
+          "path": "",
+          "username": "",
+          "password": "",
+          "domain": ""
+        },
+        "retentionCount": 14
+      },
+      "epex": {
+        "enabled": true,
+        "bzn": "DE-LU",
+        "timezone": "Europe/Berlin",
+        "priceSource": "dvhub",
+        "priceOutlook": "auto",
+        "priceApiUrl": "https://dvhub.online"
+      },
+      "referenceData": {
+        "applicableValueSource": "dvhub"
+      },
+      "ml": {
+        "mlSlidingWindowMonths": 12,
+        "sfEnabled": true,
+        "sfUseMstl": true
+      },
+      "optimizer": {
+        "batteryStages": [],
+        "eosProxy": {
+          "enabled": false,
+          "url": "http://127.0.0.1:8503",
+          "timeoutMs": 30000,
+          "mode": "local",
+          "remote": {
+            "endpoint": "",
+            "token": "",
+            "tokenEndpoint": "",
+            "jobTimeoutMs": 1200000,
+            "localFallback": false,
+            "debugBundle": false
+          }
+        },
+        "liveSocChargeReserve": {
+          "enabled": false,
+          "logDeltaW": 1000
+        },
+        "eosOptimizeEv": false,
+        "evCapacityWh": 50000,
+        "evMaxChargeW": 5000,
+        "evMinSocPct": 70,
+        "evEvccControl": false,
+        "evEvccLoadpoint": 1,
+        "evPhases": 3,
+        "evMinCurrentA": 6,
+        "evStopMode": "off",
+        "evSocSource": "auto",
+        "evMqttSocTopic": "",
+        "evMqttSocField": "",
+        "evMqttPluggedTopic": "",
+        "evMqttPluggedField": "",
+        "evMqttMaxAgeH": 24,
+        "evHttpUrl": "",
+        "evHttpToken": "",
+        "evHttpSocPath": "soc",
+        "evHttpPluggedPath": "",
+        "evHttpTimePath": "",
+        "evHttpIntervalSec": 60,
+        "evHttpTimeoutMs": 5000,
+        "evHaUrl": "",
+        "evHaToken": "",
+        "evHaSocEntity": "",
+        "evHaPluggedEntity": "",
+        "evHaIntervalSec": 60,
+        "evPlanOnlyWhenPlugged": true,
+        "evDepartureEnabled": false,
+        "evWeeklyDepartures": null,
+        "evWeeklyPlan": null,
+        "evWeeklyPlanKey": null,
+        "evWeeklyMigration": null,
+        "evDepartureTime": "07:00",
+        "evDepartureDays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "evDepartureOnce": "",
+        "evDepartureOnceMinSocPct": null,
+        "evDepartureOnceTripSocPct": null,
+        "evDepartureOnceLeftAt": "",
+        "evArrivalOnce": "",
+        "evMaxSocPct": 80,
+        "evValueMarginCt": 1,
+        "evPhaseSwitch": true,
+        "evOnePhaseMaxCurrentA": 20,
+        "evCommuteKm": 0,
+        "evTargetMode": "percent",
+        "evTargetValue": 80,
+        "evConsumptionKwhPer100km": 18,
+        "hardFloorSocPct": 5,
+        "minSellPriceCtKwh": null,
+        "ruleHorizonHours": 12,
+        "eosGridHoldEnabled": false,
+        "eosFallbackSma": true,
+        "gridStorageOnly": false,
+        "gridStorageStandbyW": 0,
+        "eosGridHoldMarginW": 300,
+        "eosGridHoldEvMarginW": 1000,
+        "capLoadHeadroomW": 5000
+      },
+      "evcc": {
+        "url": "",
+        "pollIntervalMs": 15000,
+        "requestTimeoutMs": 5000,
+        "dashboardLoadpoint": null
+      },
+      "wallbox": {
+        "type": "evcc",
+        "openevse": {
+          "url": "",
+          "username": "",
+          "password": ""
+        },
+        "goe": {
+          "url": ""
+        },
+        "wattpilot": {
+          "host": "",
+          "password": ""
+        },
+        "victron": {
+          "unitId": 0
+        },
+        "openwb": {
+          "mode": "pro",
+          "host": "",
+          "chargepoint": 0
+        },
+        "eebus": {
+          "ski": "",
+          "phases": 3
+        },
+        "charx": {
+          "host": "",
+          "chargePoint": 1
+        },
+        "warp": {
+          "host": ""
+        },
+        "keba": {
+          "host": "",
+          "model": "p30"
+        },
+        "heidelberg": {
+          "host": "",
+          "unitId": 1
+        },
+        "bender": {
+          "host": "",
+          "unitId": 1,
+          "variant": "omcci"
+        },
+        "salia": {
+          "host": ""
+        },
+        "peblar": {
+          "host": ""
+        },
+        "nrgkick": {
+          "host": "",
+          "username": "",
+          "password": ""
+        },
+        "abl": {
+          "host": "",
+          "outlet": 1
+        },
+        "smartwb": {
+          "host": ""
+        },
+        "nexblue": {
+          "host": "",
+          "unitId": 200
+        },
+        "smartevse": {
+          "host": ""
+        },
+        "em2go": {
+          "host": "",
+          "unitId": 1
+        },
+        "daheimladen": {
+          "host": "",
+          "unitId": 255
+        },
+        "schneider": {
+          "host": "",
+          "unitId": 255
+        },
+        "phoenix": {
+          "host": ""
+        },
+        "ocpp": {
+          "chargePointId": "",
+          "connectorId": 1
+        }
+      },
+      "ocpp": {
+        "enabled": false,
+        "port": 8889,
+        "password": ""
+      },
+      "pvStrings": {
+        "enabled": false,
+        "sources": [],
+        "groups": [],
+        "backfillDays": 730,
+        "mppt": {
+          "labels": {},
+          "kwp": {}
+        }
+      },
+      "allowedHosts": [],
+      "corsAllowedOrigins": [],
+      "trustProxy": false,
+      "trustedProxyIps": [],
+      "security": {
+        "lanTrust": "open",
+        "lanCidrs": [],
+        "lanSafeGroups": [
+          "status",
+          "dashboard",
+          "history",
+          "forecast",
+          "integrations"
+        ],
+        "trustedClientIps": []
+      },
+      "datenspende": {
+        "enabled": false,
+        "intervalSec": 10,
+        "clientType": "victron",
+        "sources": {
+          "grid": true,
+          "gridVoltage": false,
+          "pv": true,
+          "load": true,
+          "battery": true,
+          "devices": true,
+          "mqttTiles": true,
+          "wallbox": true
+        }
+      },
+      "ortsnetz": {
+        "enabled": false,
+        "latitude": null,
+        "longitude": null,
+        "sendPvForecast": true
+      },
+      "installerPortal": {
+        "enabled": false,
+        "allowTunnel": false,
+        "allowUpdates": false,
+        "sessionTtlMin": 60
+      },
+      "mobileLink": {
+        "enabled": false,
+        "useRelay": true,
+        "relayUrl": "wss://relay.dvhub.de/v1/ws",
+        "name": "DVhub"
+      },
+      "licensing": {
+        "keygenAccount": "7458ae2d-50d2-469a-9174-8a7fcd9934a1",
+        "nodeLock": false,
+        "activationProxyUrl": "https://webhook.dvhub.de/v1/license/activate-machine",
+        "nodeLockedPolicyIds": []
+      },
+      "writeSafety": {
+        "ok": false,
+        "reason": "config_broken",
+        "manufacturer": "victron"
+      }
+    },
+    "warnings": [],
+    "manufacturerProfilePath": "hersteller/victron.json",
+    "manufacturerProfileError": null,
+    "hasManufacturerProfile": true
+  },
+  "save": {
+    "throws": "config.json ist kaputt — nicht überschrieben (gesichert als config.json.broken-2026-11-10T12-00-00). Erst reparieren oder das Überschreiben ausdrücklich bestätigen.",
+    "code": "CONFIG_BROKEN",
+    "brokenCopyPath": "config.json.broken-2026-11-10T12-00-00",
+    "text": null,
+    "mode": null,
+    "backups": [],
+    "reload": null,
+    "brokenFiles": [
+      {
+        "name": "config.json.broken-2026-11-10T12-00-00",
+        "mode": "600",
+        "sameAsOriginal": true
+      }
+    ]
+  },
+  "saveOverwrite": {
+    "throws": null,
+    "code": null,
+    "brokenCopyPath": null,
+    "text": "{\n  \"schedule\": {\n    \"rules\": []\n  }\n}\n",
+    "mode": "600",
+    "backups": [
+      "config.backup-2026-11-10T12-00-00.json"
+    ],
+    "reload": {
+      "exists": true,
+      "valid": true,
+      "parseError": null,
+      "parseErrorKind": null,
+      "needsSetup": false,
+      "broken": false,
+      "brokenCopyPath": null,
+      "brokenFiles": [
+        {
+          "name": "config.json.broken-2026-11-10T12-00-00",
+          "mode": "600",
+          "sameAsOriginal": true
+        }
+      ],
+      "rawConfig": "=load",
+      "persistedConfig": "=load",
+      "effectiveConfig": {
+        "manufacturer": "victron",
+        "setupCompleted": true,
+        "updateChannel": "stable",
+        "httpPort": 8080,
+        "apiToken": "",
+        "apiTokenSessionTtlMs": null,
+        "modbusListenHost": "0.0.0.0",
+        "modbusListenPort": 502,
+        "modbusAllowedClients": [],
+        "offLeaseMs": 480000,
+        "dvInterface": {
+          "profile": "plexlog",
+          "luox": {
+            "referencePowerW": 0
+          }
+        },
+        "eebus": {
+          "enabled": false,
+          "port": 4712,
+          "trusted": [],
+          "grid": {
+            "consumptionNominalMaxW": 0,
+            "failsafeConsumptionW": 0,
+            "failsafeConsumptionDurationS": 7200,
+            "productionNominalMaxW": 0,
+            "failsafeProductionW": 0,
+            "failsafeProductionDurationS": 7200
+          },
+          "devices": {
+            "forwardGridLimit": true,
+            "defaultNominalW": 4200
+          },
+          "ohpcf": {
+            "mode": "cheapest"
+          }
+        },
+        "paragraph14a": {
+          "autoDevices": true,
+          "devices": [],
+          "allocation": "priority",
+          "demandFirst": true,
+          "batteryAssist": true,
+          "priorityPreset": "heat_first",
+          "usePvSurplus": true,
+          "relay": {
+            "enabled": false,
+            "topic": "",
+            "activeWhen": "high"
+          }
+        },
+        "meterPollMs": 2000,
+        "keepalivePulseSec": 60,
+        "gridPositiveMeans": "feed_in",
+        "pvCoupling": "ac_dc",
+        "meterSource": {
+          "mode": "profile",
+          "label": "",
+          "modbus": {
+            "host": "",
+            "port": 502,
+            "unitId": 1,
+            "fc": 3,
+            "address": 0,
+            "quantity": 3,
+            "timeoutMs": 1200
+          },
+          "mqtt": {
+            "topicL1": "",
+            "topicL2": "",
+            "topicL3": "",
+            "topicTotal": ""
+          },
+          "http": {
+            "url": "",
+            "jsonPath": ""
+          }
+        },
+        "monitoring": {
+          "pushUrl": "",
+          "pushIntervalSec": 240,
+          "signingKey": "",
+          "setpointWatchdog": {
+            "enabled": true
+          }
+        },
+        "dcExportMode": {
+          "enabled": false,
+          "bufferW": 100,
+          "subtractHouseLoad": true,
+          "batteryEfficiencyPct": 92,
+          "priceThresholdCtKwh": null,
+          "targetSocPct": 90,
+          "chargeDeadlineHour": 17,
+          "chargeGuardHours": 2
+        },
+        "sungrow": {
+          "controlMode": "auto",
+          "heartbeatTimeoutS": 30
+        },
+        "zeroFeedIn": {
+          "socThresholdPct": 95,
+          "socHysteresisPct": 5,
+          "targetGridImportW": 50,
+          "deadbandW": 50,
+          "revertTimeoutS": 300
+        },
+        "feedInCap": {
+          "mode": "",
+          "percent": null,
+          "watts": null
+        },
+        "gridConnection": {
+          "limitKw": null,
+          "marginW": null,
+          "phaseLimitA": null,
+          "releaseHysteresisW": 1000,
+          "baseLoadW": 1000,
+          "order": "wallbox_first",
+          "batteryPhases": ""
+        },
+        "peakShaving": {
+          "enabled": false,
+          "gridImportLimitW": null,
+          "marginW": 300,
+          "releaseHysteresisW": 500,
+          "minSocPct": null,
+          "billing15min": true,
+          "adaptToReachedPeak": false,
+          "tariff": {
+            "model": "year",
+            "lpLowEurPerKwYear": null,
+            "apLowCtPerKwh": null,
+            "lpHighEurPerKwYear": null,
+            "apHighCtPerKwh": null,
+            "lpMonthEurPerKwMonth": null,
+            "apMonthCtPerKwh": null
+          },
+          "builtin": {
+            "enabled": false,
+            "reserveSocPct": null
+          }
+        },
+        "multiGx": {
+          "enabled": false,
+          "host": "",
+          "port": 502,
+          "unitId": 100,
+          "batteryCapacityWh": 0,
+          "maxChargeW": 0,
+          "maxDischargeW": 0,
+          "minSocPct": 10,
+          "rampWPerS": 200,
+          "deadbandW": 300,
+          "exportHandoffAtFloor": false
+        },
+        "vehicleEvcc": {
+          "enabled": false,
+          "template": "",
+          "params": {},
+          "intervalMin": 15
+        },
+        "luox": {
+          "email": "",
+          "password": "",
+          "consumerContractId": "",
+          "producerContractId": "",
+          "endCustomerPrice": {
+            "enabled": false
+          },
+          "dvSync": {
+            "enabled": false
+          },
+          "partner": {
+            "enabled": false,
+            "environment": "prod",
+            "clientId": "",
+            "clientSecret": "",
+            "userId": ""
+          }
+        },
+        "victron": {
+          "transport": "modbus",
+          "port": 502,
+          "unitId": 100,
+          "timeoutMs": 1000,
+          "mqtt": {
+            "broker": "mqtt://192.168.1.10:1883",
+            "portalId": "",
+            "keepaliveIntervalMs": 30000,
+            "qos": 0
+          },
+          "_comment_alarms": "Der alarms-Block stand hier bis 29.07.2026 mit enabled:true, war aber WIRKUNGSLOS: applyManufacturerProfile ersetzt victron.alarms komplett durch den persistierten Wert, und der wird immer aus createDefaultConfig befuellt. Die Vorgabe steht deshalb dort (jetzt: AUS).",
+          "host": "",
+          "alarms": {
+            "enabled": false,
+            "pollIntervalMs": 30000,
+            "timeoutMs": 1500,
+            "vebusUnitId": null,
+            "batteryUnitId": null
+          },
+          "freezeWatchdog": {
+            "enabled": false,
+            "freezeMs": 180000,
+            "minSamples": 20,
+            "minPowerW": 25,
+            "minJitterFields": 2,
+            "socStepPct": 3,
+            "socBandLowPct": 10,
+            "socBandHighPct": 95,
+            "reconnectMs": 60000,
+            "maxReconnects": 3
+          },
+          "mqttCrossCheck": {
+            "enabled": false,
+            "broker": "",
+            "portalId": "",
+            "username": "",
+            "password": "",
+            "rejectUnauthorized": false,
+            "compareMs": 15000,
+            "sustainMs": 180000,
+            "maxAgeMs": 60000,
+            "keepaliveMs": 25000
+          },
+          "telemetryMaxAgeMs": 90000,
+          "modbusConnectTimeoutMs": 5000,
+          "acPvSource": "output"
+        },
+        "meter": {
+          "fc": 4,
+          "address": 820,
+          "quantity": 3,
+          "timeoutMs": 1200,
+          "host": "",
+          "port": 502,
+          "unitId": 100
+        },
+        "points": {
+          "soc": {
+            "enabled": true,
+            "fc": 4,
+            "address": 843,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "batteryPowerW": {
+            "enabled": true,
+            "fc": 4,
+            "address": 842,
+            "quantity": 1,
+            "signed": true,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "pvPowerW": {
+            "enabled": true,
+            "fc": 4,
+            "address": 850,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPvL1W": {
+            "enabled": true,
+            "fc": 4,
+            "address": 808,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPvL2W": {
+            "enabled": true,
+            "fc": 4,
+            "address": 809,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPvL3W": {
+            "enabled": true,
+            "fc": 4,
+            "address": 810,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPv2L1W": {
+            "enabled": false,
+            "fc": 4,
+            "address": 811,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPv2L2W": {
+            "enabled": false,
+            "fc": 4,
+            "address": 812,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acPv2L3W": {
+            "enabled": false,
+            "fc": 4,
+            "address": 813,
+            "quantity": 1,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "gridSetpointW": {
+            "enabled": true,
+            "fc": 3,
+            "address": 2716,
+            "quantity": 2,
+            "signed": true,
+            "scale": 1,
+            "offset": 0,
+            "readType": "int32",
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "minSocPct": {
+            "enabled": true,
+            "fc": 4,
+            "address": 2901,
+            "quantity": 1,
+            "signed": false,
+            "scale": 0.1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "activeSocLimitPct": {
+            "enabled": true,
+            "fc": 4,
+            "address": 2903,
+            "quantity": 1,
+            "signed": false,
+            "scale": 0.1,
+            "offset": 0,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "acInputLimitA": {
+            "enabled": true,
+            "fc": 3,
+            "address": 2714,
+            "quantity": 1,
+            "signed": true,
+            "scale": 1,
+            "offset": 0,
+            "pollEveryMs": 60000,
+            "_comment": "Netzanschluss: /Settings/CGwacs/AcInputLimit (AC import limit when peakshaving), A je Phase, -1 = aus. Nur lesen.",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "maxDischargeW": {
+            "_comment": "Rücklesen Venus /Settings/CGwacs/MaxDischargePower (2704), gleiche Skala wie controlWrite.maxDischargeW: 10-W-Schritte (scale 10), 0 = Entladung gesperrt, raw 0xFFFF und raw 32767 = unbegrenzt (-1), beide unskaliert. Über Modbus kann eine gelesene 0 auch die Werkseinstellung „unbegrenzt“ (−1 W) sein (Victron rundet −1 × 0,1 auf 0) — Peak Shaving, Entlade-Wächter und die Einspeisung aus Akku 2 prüfen sie mit 2720 gegen. Gebraucht von der Einspeisung aus Akku 2 am harten Boden (multi-gx/floor-handoff.js), Peak Shaving und dem Wächter „Speicher entlädt nicht“.",
+            "enabled": true,
+            "fc": 4,
+            "address": 2704,
+            "quantity": 1,
+            "signed": true,
+            "scale": 10,
+            "offset": 0,
+            "rawSentinels": [
+              -1,
+              0
+            ],
+            "rawSentinelMap": {
+              "-1": 32767
+            },
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "selfConsumptionW": {
+            "enabled": true,
+            "fc": 4,
+            "address": 817,
+            "quantity": 3,
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "sumRegisters": true,
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          }
+        },
+        "controlWrite": {
+          "gridSetpointW": {
+            "enabled": true,
+            "fc": 16,
+            "address": 2716,
+            "writeType": "int32",
+            "signed": true,
+            "scale": 1,
+            "offset": 0,
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "chargeCurrentA": {
+            "enabled": true,
+            "fc": 6,
+            "address": 2705,
+            "writeType": "int16",
+            "signed": true,
+            "scale": 1,
+            "offset": 0,
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "minSocPct": {
+            "enabled": true,
+            "fc": 6,
+            "address": 2901,
+            "writeType": "uint16",
+            "signed": false,
+            "scale": 0.1,
+            "offset": 0,
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "maxDischargeW": {
+            "_comment": "Venus /Settings/CGwacs/MaxDischargePower: Register zählt in 10-W-Schritten (Victron-Scalefactor 0.1) → scale 10 (raw 2400 = 24 000 W). 0 = Entladung sperren geht UNskaliert (rawSentinels). -1 = unbegrenzt geht als raw 32767 raus (rawSentinelMap): Victron verwirft raw -1 still und behält den alten Wert — nach einer Sperre blieb der Akku gesperrt (gemessen 2026-09-23).",
+            "enabled": true,
+            "fc": 6,
+            "address": 2704,
+            "writeType": "int16",
+            "signed": true,
+            "scale": 10,
+            "offset": 0,
+            "wordOrder": "be",
+            "rawSentinels": [
+              0
+            ],
+            "rawSentinelMap": {
+              "-1": 32767
+            },
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "dvFeedInLimitW": {
+            "_comment": "Venus /Settings/CGwacs/MaxFeedInPower (Einspeisegrenze): Register zählt in 100-W-Schritten (Victron-Scalefactor 0.01) → scale 100. -1 = unbegrenzt (rawSentinels). Nur für die LUOX-Teilvorgabe des Direktvermarkters; DVhub sichert den Wert davor und schreibt ihn danach zurück.",
+            "enabled": true,
+            "fc": 6,
+            "address": 2706,
+            "writeType": "int16",
+            "signed": true,
+            "scale": 100,
+            "offset": 0,
+            "wordOrder": "be",
+            "rawSentinels": [
+              -1
+            ],
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          }
+        },
+        "dvControl": {
+          "enabled": true,
+          "feedExcessDcPv": {
+            "enabled": true,
+            "fc": 6,
+            "address": 2707,
+            "writeType": "uint16",
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "dontFeedExcessAcPv": {
+            "enabled": true,
+            "fc": 6,
+            "address": 2708,
+            "writeType": "uint16",
+            "signed": false,
+            "scale": 1,
+            "offset": 0,
+            "wordOrder": "be",
+            "host": "",
+            "port": 502,
+            "unitId": 100,
+            "timeoutMs": 1000
+          },
+          "negativePriceProtection": {
+            "_comment": "gridSetpointW steht hier bewusst NICHT mehr (2026-07-29): der feste -40 überschrieb während der Abregelung den eingestellten Default Grid Setpoint. Ohne Eintrag folgt die Abregelung schedule.defaultGridSetpointW — ein Wert für beide Situationen.",
+            "enabled": true
+          }
+        },
+        "schedule": {
+          "timezone": "Europe/Berlin",
+          "evaluateMs": 5000,
+          "controlKeepaliveMs": 5000,
+          "controlWriteVerify": {
+            "enabled": false,
+            "delayMs": 4000,
+            "minIntervalMs": 30000,
+            "toleranceAbs": 0
+          },
+          "manualOverrideMinSocPct": 10,
+          "defaultGridSetpointW": -40,
+          "defaultChargeCurrentA": null,
+          "defaultFeedExcessDcPv": 1,
+          "rules": [],
+          "smallMarketAutomation": {
+            "engine": "milp",
+            "enabled": false,
+            "forecastAware": false,
+            "forecastSafetyMarginKwh": 1.5,
+            "searchWindowStart": "14:00",
+            "searchWindowEnd": "09:00",
+            "targetSlotCount": null,
+            "maxDischargeW": -12000,
+            "batteryCapacityKwh": 30,
+            "inverterEfficiencyPct": 85,
+            "minSocPct": 30,
+            "aggressivePremiumPct": 20,
+            "location": {
+              "label": "Deutschland",
+              "latitude": 51.1657,
+              "longitude": 10.4515
+            },
+            "stages": []
+          }
+        },
+        "userEnergyPricing": {
+          "mode": "fixed",
+          "fixedGrossImportCtKwh": 30,
+          "comparisonFixedCtKwh": null,
+          "validFrom": null,
+          "baseFeeEurMonth": null,
+          "comparisonFixedBaseFeeEurMonth": null,
+          "periods": [],
+          "marketValueMode": "annual",
+          "pvPlants": [],
+          "pvPotentialKwhAnnual": null,
+          "pvMonthlyDistributionPct": [
+            2.5,
+            4.5,
+            7.5,
+            11,
+            14,
+            14.5,
+            14,
+            12,
+            9.5,
+            6,
+            3,
+            1.5
+          ],
+          "dvCostMonthlyEur": 8.5,
+          "dynamicComponents": {
+            "energyMarkupCtKwh": 0,
+            "gridChargesCtKwh": 8.5,
+            "leviesAndFeesCtKwh": 3,
+            "vatPct": 19
+          },
+          "provider": {
+            "name": "",
+            "priceBasis": "gross_total",
+            "tibber": {
+              "token": "",
+              "homeId": ""
+            },
+            "lichtblick": {
+              "email": "",
+              "password": "",
+              "contractId": null
+            }
+          },
+          "usesParagraph14aModule3": false,
+          "module3Windows": {
+            "window1": {
+              "enabled": false,
+              "label": "",
+              "start": "",
+              "end": "",
+              "priceCtKwh": null
+            },
+            "window2": {
+              "enabled": false,
+              "label": "",
+              "start": "",
+              "end": "",
+              "priceCtKwh": null
+            },
+            "window3": {
+              "enabled": false,
+              "label": "",
+              "start": "",
+              "end": "",
+              "priceCtKwh": null
+            }
+          },
+          "costs": {
+            "pvCtKwh": 5,
+            "batteryBaseCtKwh": 4,
+            "batteryLossMarkupPct": 20
+          }
+        },
+        "scan": {
+          "host": "",
+          "port": 502,
+          "unitId": 0,
+          "fc": 4,
+          "start": 2500,
+          "end": 2700,
+          "step": 10,
+          "quantity": 10,
+          "timeoutMs": 700,
+          "onlyNonZero": true
+        },
+        "telemetry": {
+          "enabled": true,
+          "database": {
+            "host": "/var/run/postgresql",
+            "port": 5432,
+            "name": "dvhub",
+            "user": "dvhub",
+            "password": ""
+          },
+          "rawRetentionDays": 45,
+          "logRetention": {
+            "mode": "standard"
+          },
+          "historyImport": {
+            "enabled": false,
+            "provider": "vrm",
+            "vrmPortalId": "",
+            "vrmToken": ""
+          }
+        },
+        "loadSeparation": {
+          "freshnessSeconds": 120,
+          "homeGeofence": "Zuhause"
+        },
+        "dbBackup": {
+          "enabled": false,
+          "scope": "full",
+          "time": "03:30",
+          "targetType": "local",
+          "destinationDir": "",
+          "smb": {
+            "host": "",
+            "share": "",
+            "path": "",
+            "username": "",
+            "password": "",
+            "domain": ""
+          },
+          "retentionCount": 14
+        },
+        "epex": {
+          "enabled": true,
+          "bzn": "DE-LU",
+          "timezone": "Europe/Berlin",
+          "priceSource": "dvhub",
+          "priceOutlook": "auto",
+          "priceApiUrl": "https://dvhub.online"
+        },
+        "referenceData": {
+          "applicableValueSource": "dvhub"
+        },
+        "ml": {
+          "mlSlidingWindowMonths": 12,
+          "sfEnabled": true,
+          "sfUseMstl": true
+        },
+        "optimizer": {
+          "batteryStages": [],
+          "eosProxy": {
+            "enabled": false,
+            "url": "http://127.0.0.1:8503",
+            "timeoutMs": 30000,
+            "mode": "local",
+            "remote": {
+              "endpoint": "",
+              "token": "",
+              "tokenEndpoint": "",
+              "jobTimeoutMs": 1200000,
+              "localFallback": false,
+              "debugBundle": false
+            }
+          },
+          "liveSocChargeReserve": {
+            "enabled": false,
+            "logDeltaW": 1000
+          },
+          "eosOptimizeEv": false,
+          "evCapacityWh": 50000,
+          "evMaxChargeW": 5000,
+          "evMinSocPct": 70,
+          "evEvccControl": false,
+          "evEvccLoadpoint": 1,
+          "evPhases": 3,
+          "evMinCurrentA": 6,
+          "evStopMode": "off",
+          "evSocSource": "auto",
+          "evMqttSocTopic": "",
+          "evMqttSocField": "",
+          "evMqttPluggedTopic": "",
+          "evMqttPluggedField": "",
+          "evMqttMaxAgeH": 24,
+          "evHttpUrl": "",
+          "evHttpToken": "",
+          "evHttpSocPath": "soc",
+          "evHttpPluggedPath": "",
+          "evHttpTimePath": "",
+          "evHttpIntervalSec": 60,
+          "evHttpTimeoutMs": 5000,
+          "evHaUrl": "",
+          "evHaToken": "",
+          "evHaSocEntity": "",
+          "evHaPluggedEntity": "",
+          "evHaIntervalSec": 60,
+          "evPlanOnlyWhenPlugged": true,
+          "evDepartureEnabled": false,
+          "evWeeklyDepartures": null,
+          "evWeeklyPlan": null,
+          "evWeeklyPlanKey": null,
+          "evWeeklyMigration": null,
+          "evDepartureTime": "07:00",
+          "evDepartureDays": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "evDepartureOnce": "",
+          "evDepartureOnceMinSocPct": null,
+          "evDepartureOnceTripSocPct": null,
+          "evDepartureOnceLeftAt": "",
+          "evArrivalOnce": "",
+          "evMaxSocPct": 80,
+          "evValueMarginCt": 1,
+          "evPhaseSwitch": true,
+          "evOnePhaseMaxCurrentA": 20,
+          "evCommuteKm": 0,
+          "evTargetMode": "percent",
+          "evTargetValue": 80,
+          "evConsumptionKwhPer100km": 18,
+          "hardFloorSocPct": 5,
+          "minSellPriceCtKwh": null,
+          "ruleHorizonHours": 12,
+          "eosGridHoldEnabled": false,
+          "eosFallbackSma": true,
+          "gridStorageOnly": false,
+          "gridStorageStandbyW": 0,
+          "eosGridHoldMarginW": 300,
+          "eosGridHoldEvMarginW": 1000,
+          "capLoadHeadroomW": 5000
+        },
+        "evcc": {
+          "url": "",
+          "pollIntervalMs": 15000,
+          "requestTimeoutMs": 5000,
+          "dashboardLoadpoint": null
+        },
+        "wallbox": {
+          "type": "evcc",
+          "openevse": {
+            "url": "",
+            "username": "",
+            "password": ""
+          },
+          "goe": {
+            "url": ""
+          },
+          "wattpilot": {
+            "host": "",
+            "password": ""
+          },
+          "victron": {
+            "unitId": 0
+          },
+          "openwb": {
+            "mode": "pro",
+            "host": "",
+            "chargepoint": 0
+          },
+          "eebus": {
+            "ski": "",
+            "phases": 3
+          },
+          "charx": {
+            "host": "",
+            "chargePoint": 1
+          },
+          "warp": {
+            "host": ""
+          },
+          "keba": {
+            "host": "",
+            "model": "p30"
+          },
+          "heidelberg": {
+            "host": "",
+            "unitId": 1
+          },
+          "bender": {
+            "host": "",
+            "unitId": 1,
+            "variant": "omcci"
+          },
+          "salia": {
+            "host": ""
+          },
+          "peblar": {
+            "host": ""
+          },
+          "nrgkick": {
+            "host": "",
+            "username": "",
+            "password": ""
+          },
+          "abl": {
+            "host": "",
+            "outlet": 1
+          },
+          "smartwb": {
+            "host": ""
+          },
+          "nexblue": {
+            "host": "",
+            "unitId": 200
+          },
+          "smartevse": {
+            "host": ""
+          },
+          "em2go": {
+            "host": "",
+            "unitId": 1
+          },
+          "daheimladen": {
+            "host": "",
+            "unitId": 255
+          },
+          "schneider": {
+            "host": "",
+            "unitId": 255
+          },
+          "phoenix": {
+            "host": ""
+          },
+          "ocpp": {
+            "chargePointId": "",
+            "connectorId": 1
+          }
+        },
+        "ocpp": {
+          "enabled": false,
+          "port": 8889,
+          "password": ""
+        },
+        "pvStrings": {
+          "enabled": false,
+          "sources": [],
+          "groups": [],
+          "backfillDays": 730,
+          "mppt": {
+            "labels": {},
+            "kwp": {}
+          }
+        },
+        "allowedHosts": [],
+        "corsAllowedOrigins": [],
+        "trustProxy": false,
+        "trustedProxyIps": [],
+        "security": {
+          "lanTrust": "open",
+          "lanCidrs": [],
+          "lanSafeGroups": [
+            "status",
+            "dashboard",
+            "history",
+            "forecast",
+            "integrations"
+          ],
+          "trustedClientIps": []
+        },
+        "datenspende": {
+          "enabled": false,
+          "intervalSec": 10,
+          "clientType": "victron",
+          "sources": {
+            "grid": true,
+            "gridVoltage": false,
+            "pv": true,
+            "load": true,
+            "battery": true,
+            "devices": true,
+            "mqttTiles": true,
+            "wallbox": true
+          }
+        },
+        "ortsnetz": {
+          "enabled": false,
+          "latitude": null,
+          "longitude": null,
+          "sendPvForecast": true
+        },
+        "installerPortal": {
+          "enabled": false,
+          "allowTunnel": false,
+          "allowUpdates": false,
+          "sessionTtlMin": 60
+        },
+        "mobileLink": {
+          "enabled": false,
+          "useRelay": true,
+          "relayUrl": "wss://relay.dvhub.de/v1/ws",
+          "name": "DVhub"
+        },
+        "licensing": {
+          "keygenAccount": "7458ae2d-50d2-469a-9174-8a7fcd9934a1",
+          "nodeLock": false,
+          "activationProxyUrl": "https://webhook.dvhub.de/v1/license/activate-machine",
+          "nodeLockedPolicyIds": []
+        }
+      },
+      "warnings": "=load",
+      "manufacturerProfilePath": "hersteller/victron.json",
+      "manufacturerProfileError": null,
+      "hasManufacturerProfile": true
+    },
+    "brokenFiles": [
+      {
+        "name": "config.json.broken-2026-11-10T12-00-00",
+        "mode": "600",
+        "sameAsOriginal": true
+      }
+    ]
+  },
+  "spec": {
+    "config": "fixtures/root-number.json",
+    "dir": false,
+    "profiles": "all"
+  }
+}

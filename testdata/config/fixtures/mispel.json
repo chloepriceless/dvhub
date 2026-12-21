@@ -1,0 +1,39 @@
+{
+  "optimizer": {
+    "mispel": {
+      "startDate": "2026-02-30",
+      "pvKwp": "9.9",
+      "changes": [
+        {
+          "date": "2026-05-01",
+          "label": "Erweiterung",
+          "kwp": "12",
+          "storageKwh": ""
+        },
+        {
+          "date": "2026-01-01",
+          "kwp": -1,
+          "storageKwh": "abc"
+        },
+        {
+          "date": "2026-05-01",
+          "label": "doppelt",
+          "kwp": 13
+        },
+        {
+          "date": "2026-13-01"
+        },
+        {
+          "date": 20260101
+        },
+        null,
+        {
+          "date": "2026-02-31",
+          "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "kwp": null,
+          "storageKwh": 5
+        }
+      ]
+    }
+  }
+}

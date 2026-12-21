@@ -179,6 +179,8 @@ Stromzähler:
 
 - **Er ändert keine gespeicherten Einstellungen im Deye**, nur den Fernsteuer-Block (Register 1100–1115). Der liegt laut
   Nutzerberichten im flüchtigen Speicher (RAM).
+- **Er schreibt nur mit Funktionscode 16** (mehrere Register auf einmal). Einzelregister-Schreiben (FC 6) nehmen nicht
+  alle Deye-Firmwares an.
 - **Er steuert nur, wenn der Watchdog im Deye nachweislich läuft.** Fällt Node-RED oder die Verbindung aus, regelt der
   Deye nach etwa 30 Sekunden wieder selbst.
 - **Er frischt den Watchdog nur auf**, wenn alle Messwerte frisch sind und alle Befehle angekommen sind.

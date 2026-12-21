@@ -147,3 +147,15 @@ tests/node_modules
 # Preisprognose-Zwischenspeicher (1.0.11, price-outlook.js) ohne DV_DATA_DIR
 price_outlook_cache.json
 price_outlook_cache.json.tmp
+
+# --- DVhub 1.1 (Rust) ---
+/target/
+/target-*/
+/.cache/
+/bench-out/
+# Prod-Konfiguration und daraus erzeugte Daten nie einchecken (enthält Geheimnisse)
+/local/
+*.prod.json
+# Python-Bytecode (Paritäts-/Messwerkzeuge)
+__pycache__/
+*.pyc

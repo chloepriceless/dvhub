@@ -1,0 +1,10 @@
+{
+  "schedule": {
+    "smallMarketAutomation": {
+      "batteryCapacityKwh": "12.5",
+      "inverterEfficiencyPct": "0.5",
+      "location": "x",
+      "stages": "y"
+    }
+  }
+}

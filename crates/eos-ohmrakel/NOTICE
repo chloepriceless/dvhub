@@ -1,0 +1,11 @@
+eos-ohmrakel – nativer Port des Optimierers OHMRAKEL42 aus Akkudoktor-EOS (Energie Optimierungs System)
+
+Dieses Crate ist ein abgeleitetes Werk (Port nach Rust) von Akkudoktor-EOS,
+Copyright (c) 2024 Dr. Andreas Schmitz und die EOS-Mitwirkenden,
+lizenziert unter der Apache License, Version 2.0 (siehe LICENSE).
+Grundlage: Zweig ohmrakel42, Commit d3745ea01060615f614998a146c0140ee0ab9379.
+Änderung gegenüber dem Original: Umsetzung in Rust; die Wärmepumpe (thermal, heatplan, HiGHS) ist nicht enthalten.
+
+Der Nachbau der NumPy-Zufallszahlen (`numpy_rng.rs`: PCG64, Verteilungen und Ziggurat-Tabellen)
+ist aus NumPy 2.4.6 abgeleitet, Copyright (c) 2005-2025, NumPy Developers (BSD-3-Clause).
+NumPys eigene Lizenztexte und die seiner Zufallsmodule liegen unverändert in LICENSES/.

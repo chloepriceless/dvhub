@@ -1,0 +1,150 @@
+{
+  "source": "chloepriceless/dvhub feat/vcl-tor 8c0f34eaf4401abc744effaa0380f848711ad8d8 dvhub/services/gate/{constants,delivery,owner}.js",
+  "outcomes": [
+    "ok",
+    "error",
+    "skipped_unchanged",
+    "skipped_not_owned",
+    "blocked_readonly",
+    "blocked_nothalt",
+    "blocked_gate",
+    "shadow_suppressed"
+  ],
+  "deliveries": [
+    "acked",
+    "rejected",
+    "notSent",
+    "unknown"
+  ],
+  "kinds": [
+    "write",
+    "keepalive",
+    "restore",
+    "sequenceStep",
+    "neutralize",
+    "heartbeat"
+  ],
+  "actions": [
+    "command",
+    "keepalive",
+    "protectiveLimit",
+    "autoRestore",
+    "safetyRelease",
+    "haltNeutralize",
+    "manualForceRelease"
+  ],
+  "releaseStates": [
+    "open",
+    "profileInvalid",
+    "setupIncomplete",
+    "notIdentified",
+    "identityMismatch"
+  ],
+  "loops": [
+    "poll",
+    "eval",
+    "zfi",
+    "multigx",
+    "ev_bridge",
+    "device_bridge",
+    "eebus",
+    "mypv",
+    "event"
+  ],
+  "preChecks": [
+    "halt",
+    "deadline",
+    "readOnly",
+    "release",
+    "target",
+    "lease",
+    "constraint",
+    "unchanged"
+  ],
+  "gateOpKeys": [
+    "device",
+    "point",
+    "value",
+    "requested",
+    "source",
+    "kind",
+    "action",
+    "lease",
+    "constraints",
+    "validUntilMs",
+    "tick",
+    "step",
+    "ruleId",
+    "confirmedBy",
+    "legacy"
+  ],
+  "leaseRequired": [
+    "autoRestore",
+    "command",
+    "keepalive",
+    "protectiveLimit",
+    "safetyRelease"
+  ],
+  "blockedWhenProfileInvalid": [
+    "autoRestore",
+    "command",
+    "keepalive",
+    "protectiveLimit"
+  ],
+  "detail": {
+    "invalidOp": "invalid_op",
+    "notHalt": "not_halt",
+    "haltStateUnknown": "halt_state_unknown",
+    "fenced": "fenced",
+    "neverNeutralized": "never_neutralized",
+    "neutralizeNotNeutral": "neutralize_not_neutral",
+    "forceReleaseUnconfirmed": "force_release_unconfirmed",
+    "forceReleaseNotNeutral": "force_release_not_neutral",
+    "neutralizeOutsideHalt": "neutralize_outside_halt",
+    "expired": "expired",
+    "readOnly": "read_only",
+    "readOnlyStateUnknown": "read_only_state_unknown",
+    "profileInvalid": "profile_invalid",
+    "setupIncomplete": "setup_incomplete",
+    "notIdentified": "not_identified",
+    "identityMismatch": "identity_mismatch",
+    "releasePassDone": "release_pass_done",
+    "unknownTarget": "unknown_target",
+    "stageNotReleased": "stage_not_released",
+    "leaseMissing": "lease_missing",
+    "leaseResourceMismatch": "lease_resource_mismatch",
+    "leaseEpochStale": "lease_epoch_stale",
+    "epochStale": "epoch_stale",
+    "notControlled": "not_controlled",
+    "constraint": "constraint",
+    "noSink": "no_sink",
+    "gateError": "gate_error",
+    "pickupPending": "pickupPending",
+    "noAck": "no_ack"
+  },
+  "releaseDetail": {
+    "profileInvalid": "profile_invalid",
+    "setupIncomplete": "setup_incomplete",
+    "notIdentified": "not_identified",
+    "identityMismatch": "identity_mismatch"
+  },
+  "maxUncertain": 32,
+  "modbusExceptionDelivery": {
+    "0x01": "rejected",
+    "0x02": "rejected",
+    "0x03": "rejected",
+    "0x04": "unknown",
+    "0x05": "unknown",
+    "0x06": "unknown",
+    "0x08": "unknown",
+    "0x0a": "unknown",
+    "0x0b": "unknown"
+  },
+  "modbusExceptionUnlisted": {
+    "0x07": "unknown",
+    "0x09": "unknown",
+    "0x0c": "unknown",
+    "0x7f": "unknown",
+    "0xff": "unknown"
+  }
+}
