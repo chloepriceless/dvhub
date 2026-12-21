@@ -58,7 +58,8 @@ pub fn uniq() -> u128 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    t + u128::from(N.fetch_add(1, Ordering::SeqCst))
+    // Zähler in den oberen 64 Bit: eindeutig je Prozess, auch wenn die Uhr zurückspringt (CI-VM, Flake 21.12.).
+    (u128::from(N.fetch_add(1, Ordering::SeqCst)) << 64) | (t & u128::from(u64::MAX))
 }
 
 /// Erkanntes Gerät wie von polling.js (Node `sungrowDevice`).
