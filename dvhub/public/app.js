@@ -4346,28 +4346,15 @@ async function loadScheduleDash() {
   closeSlotEditor(); // fresh server state — an open editor would edit stale indices
   renderScheduleTable();
 
-  const defGrid = data?.config?.defaultGridSetpointW;
-  if (defGrid != null) {
-    const inp = document.getElementById('defaultGridSetpointInput');
-    if (inp) inp.value = defGrid;
-  }
-  const defCharge = data?.config?.defaultChargeCurrentA;
-  if (defCharge != null) {
-    const inp = document.getElementById('defaultChargeCurrentInput');
-    if (inp) inp.value = defCharge;
-  }
-  const defDcFeed = data?.config?.defaultFeedExcessDcPv;
-  if (defDcFeed != null) {
-    const inp = document.getElementById('defaultFeedExcessDcPvInput');
-    if (inp) inp.value = defDcFeed;
-  }
+  showScheduleDefaults(data?.config);
 
   setControlMsg(`Schedule geladen (${fmtTs(Date.now())})`);
   applyScheduleRowStates();
+  return true;
 }
 
-// Zahl aus einem optionalen Feld: leer (oder vom Browser verworfen, dann
-// value === '') → null = „nicht ändern“, wie im Slot-Editor. Number('') wäre 0.
+// Zahl aus einem optionalen Feld: leer (oder vom Browser verworfen, dann value === '') → null.
+// Number('') wäre 0.
 function readOptionalNumberInput(id) {
   const raw = document.getElementById(id)?.value;
   const text = raw == null ? '' : String(raw).trim();
@@ -4376,63 +4363,89 @@ function readOptionalNumberInput(id) {
   return Number.isFinite(value) ? value : null;
 }
 
-// Standard-Sollwerte des Zeitplans. Ein leeres Feld bleibt, wie es ist —
-// vorher wurde es als 0 gespeichert (Ladestrom 0 A, Netz 0 W, DC aus).
-function readScheduleDefaultsInputs({ includeDcFeed = false } = {}) {
-  const body = {};
-  const grid = readOptionalNumberInput('defaultGridSetpointInput');
-  if (grid !== null) body.defaultGridSetpointW = grid;
-  const charge = readOptionalNumberInput('defaultChargeCurrentInput');
-  if (charge !== null) body.defaultChargeCurrentA = charge;
-  if (includeDcFeed) {
-    const dcFeed = readOptionalNumberInput('defaultFeedExcessDcPvInput');
-    if (dcFeed === 0 || dcFeed === 1) body.defaultFeedExcessDcPv = dcFeed;
+// Standard-Sollwerte des Zeitplans: Feld und Name in /api/schedule/config. Leer = kein Standard.
+const SCHEDULE_DEFAULT_FIELDS = [
+  { id: 'defaultGridSetpointInput', key: 'defaultGridSetpointW', label: 'Grid', unit: 'W' },
+  { id: 'defaultChargeCurrentInput', key: 'defaultChargeCurrentA', label: 'Charge', unit: 'A' },
+  { id: 'defaultFeedExcessDcPvInput', key: 'defaultFeedExcessDcPv', label: 'DC', unit: '' }
+];
+// Zuletzt von der Box geladene Standards; null = nie geladen, dann wird keiner gespeichert.
+let scheduleDefaultsLoaded = null;
+
+function showScheduleDefaults(config) {
+  scheduleDefaultsLoaded = {};
+  for (const { id, key } of SCHEDULE_DEFAULT_FIELDS) {
+    const value = config?.[key] ?? null;
+    scheduleDefaultsLoaded[key] = value;
+    const input = document.getElementById(id);
+    if (input) input.value = value === null ? '' : value;
   }
-  return body;
 }
 
-// Knopf „Defaults speichern“.
+// Nur, was gegenüber dem geladenen Stand geändert wurde (T12-1): Das Speichern einer Regel schrieb sonst
+// jedes Mal alle Standards fest, auch eine bloße Vorbelegung. Ein geleertes Feld hebt den Standard auf (null).
+function changedScheduleDefaults() {
+  const body = {};
+  if (!scheduleDefaultsLoaded) return { body };
+  for (const { id, key, label } of SCHEDULE_DEFAULT_FIELDS) {
+    const input = document.getElementById(id);
+    if (!input) continue;
+    const text = String(input.value ?? '').trim();
+    // Der Browser liefert '' auch für unlesbare Eingaben: die heben nichts auf.
+    if (input.validity?.badInput || (text !== '' && !Number.isFinite(Number(text)))) return { error: `${label}: keine gültige Zahl.` };
+    const value = text === '' ? null : Number(text);
+    if (value === scheduleDefaultsLoaded[key]) continue;
+    if (key === 'defaultFeedExcessDcPv' && value !== 0 && value !== 1) return { error: 'DC: nur 0 oder 1.' };
+    body[key] = value;
+  }
+  return { body };
+}
+
+function describeScheduleDefaults(body) {
+  return SCHEDULE_DEFAULT_FIELDS.filter(({ key }) => key in body)
+    .map(({ key, label, unit }) => (body[key] === null ? `${label} aufgehoben` : `${label} ${body[key]} ${unit}`.trim())).join(', ');
+}
+
+async function postSchedule(path, body) {
+  const res = await apiFetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || !out.ok) throw new Error(out.error || String(res.status));
+  return out;
+}
+
+// Knopf „Defaults speichern“. Die Regeltabelle bleibt, wie sie ist (auch ungespeicherte Zeilen).
 async function saveScheduleDefaults() {
-  const configBody = readScheduleDefaultsInputs();
-  if (!Object.keys(configBody).length) { setControlMsg('Keine Werte zum Speichern.'); return; }
+  if (!scheduleDefaultsLoaded) { setControlMsg('Nicht gespeichert: Die Standards sind noch nicht geladen. Bitte „Laden“ drücken.', true); return; }
+  const { body, error } = changedScheduleDefaults();
+  if (error) { setControlMsg(`Nicht gespeichert: ${error}`, true); return; }
+  if (!Object.keys(body).length) { setControlMsg('Keine geänderten Standards.'); return; }
   try {
-    const r = await apiFetch('/api/schedule/config', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(configBody)
-    });
-    const out = await r.json();
-    if (!r.ok || !out.ok) { setControlMsg(`Fehler: ${out.error || r.status}`, true); return; }
-    const gridPart = configBody.defaultGridSetpointW !== undefined ? `Grid ${configBody.defaultGridSetpointW} W` : 'Grid unverändert';
-    const chargePart = configBody.defaultChargeCurrentA !== undefined ? `Charge ${configBody.defaultChargeCurrentA} A` : 'Charge unverändert';
-    setControlMsg(`Defaults gespeichert: ${gridPart}, ${chargePart}`);
-    await loadScheduleDash();
-  } catch (e) { setControlMsg(`Fehler: ${e.message}`, true); }
+    const out = await postSchedule('/api/schedule/config', body);
+    showScheduleDefaults(out.config || { ...scheduleDefaultsLoaded, ...body });
+    setControlMsg(`Standards gespeichert: ${describeScheduleDefaults(body)}`);
+  } catch (e) { setControlMsg(`Standards nicht gespeichert: ${e.message}`, true); }
 }
 
 async function saveScheduleDash() {
   const rules = collectScheduleRows();
+  const defaults = changedScheduleDefaults();
+  if (defaults.error) return setControlMsg(`Nicht gespeichert: ${defaults.error}`, true);
 
   // M20: der Leitstand schickt die vollständige DC-Einspeise-Liste — eine
   // gelöschte Zeile löscht ihre DC-Regel (auch die letzte).
-  const r1 = await apiFetch('/api/schedule/rules', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ rules, replaceDcFeedRules: true })
-  });
-  const out1 = await r1.json();
-  if (!r1.ok || !out1.ok) return setControlMsg(`Fehler Rules: ${out1.error || r1.status}`, true);
+  try {
+    await postSchedule('/api/schedule/rules', { rules, replaceDcFeedRules: true });
+  } catch (e) { return setControlMsg(`Regeln nicht gespeichert: ${e.message}`, true); }
 
-  const configBody = readScheduleDefaultsInputs({ includeDcFeed: true });
-
-  if (Object.keys(configBody).length) {
-    const r2 = await apiFetch('/api/schedule/config', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(configBody)
-    });
-    const out2 = await r2.json();
-    if (!r2.ok || !out2.ok) return setControlMsg(`Fehler Defaults: ${out2.error || r2.status}`, true);
+  const changed = Object.keys(defaults.body).length > 0;
+  if (changed) {
+    try {
+      await postSchedule('/api/schedule/config', defaults.body);
+    } catch (e) { return setControlMsg(`Regeln gespeichert, Standards nicht: ${e.message}`, true); }
   }
 
   const gridCount = rules.filter((r) => r.target === 'gridSetpointW').length;
@@ -4440,8 +4453,10 @@ async function saveScheduleDash() {
   const dcExportCount = rules.filter((r) => r.target === 'dcExportMode').length;
   const dcFeedCount = rules.filter((r) => r.target === 'feedExcessDcPv').length;
   const dcPart = `${dcExportCount ? ` + ${dcExportCount} DC-Export` : ''}${dcFeedCount ? ` + ${dcFeedCount} DC-Einspeisung` : ''}`;
-  setControlMsg(`Gespeichert: ${gridCount} Grid + ${chargeCount} Charge${dcPart} Regeln`);
-  await loadScheduleDash();
+  const saved = `Gespeichert: ${gridCount} Grid + ${chargeCount} Charge${dcPart} Regeln`
+    + (changed ? `; Standards: ${describeScheduleDefaults(defaults.body)}` : '');
+  if (await loadScheduleDash()) setControlMsg(saved);
+  else setControlMsg(`${saved}. Der neue Stand ließ sich nicht laden, bitte „Laden“ drücken.`, true);
 }
 
 function handleGlobalChartMouseUp() {

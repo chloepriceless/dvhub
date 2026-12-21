@@ -1,9 +1,9 @@
 // test/dashboard-schedule-defaults-empty.test.js — Zeitplan-Standards und
 // Börsenautomatik im Leitstand (Review 25.10.2026).
 //
-// 1. Ein leeres Standard-Feld (Grid/Charge/DC) speicherte 0 als Dauer-Standard
-//    (Number('') === 0): Ladestrom 0 A, Netz 0 W, DC-Einspeisung aus. Leer heißt
-//    wie im Slot-Editor „nicht ändern“.
+// 1. Standards (Grid/Charge/DC): Speichern schickt nur, was gegenüber dem Stand
+//    der Box geändert wurde; Leeren hebt den Standard auf (T12-1, 21.12.2026:
+//    vorher setzte jedes Speichern ungefragt 100 A Ladestrom).
 // 2. `Number(v) || -12000` / `|| 85` ersetzte eine eingetippte 0 durch den
 //    Ersatzwert. Nur ein leeres Feld fällt zurück (wie readAutomationMinSocPct).
 
@@ -56,43 +56,76 @@ function loadDashboard({ fields = {}, responses = {} } = {}) {
 }
 
 const RULES_OK = { '/api/schedule/rules': { ok: true, body: { ok: true } } };
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const FIELDS = { defaultGridSetpointInput: '', defaultChargeCurrentInput: '', defaultFeedExcessDcPvInput: '' };
 
-test('Zeitplan speichern: leere Standard-Felder bleiben unverändert (kein 0 als Standard)', async () => {
-  const { sandbox, posted } = loadDashboard({
-    fields: { defaultGridSetpointInput: '', defaultChargeCurrentInput: '  ', defaultFeedExcessDcPvInput: '' },
-    responses: RULES_OK,
+// Die Seite hat den Stand der Box geladen; `config` = Standards der Box.
+async function loadedDashboard(config, fields = FIELDS) {
+  const page = loadDashboard({
+    fields,
+    responses: { ...RULES_OK, '/api/schedule': { ok: true, body: { rules: [], config } }, '/api/schedule/config': { ok: true, body: { ok: true, config } } },
   });
+  await page.sandbox.loadScheduleDash();
+  return page;
+}
+const BOX = { defaultGridSetpointW: -40, defaultChargeCurrentA: null, defaultFeedExcessDcPv: 1 };
+
+test('T12-1: ohne Ladestrom-Standard bleibt das Feld leer, Speichern schickt keinen Standard', async () => {
+  // Vorbelegung wie früher im HTML: der geladene Stand gilt, nicht die Vorbelegung.
+  const { sandbox, els, posted } = await loadedDashboard(BOX, { ...FIELDS, defaultChargeCurrentInput: '100' });
+  assert.equal(els.defaultChargeCurrentInput.value, '');
   await sandbox.saveScheduleDash();
-  assert.deepEqual(posted('/api/schedule/config'), [], 'nichts zu ändern → kein Standard-Aufruf');
-});
-
-test('Zeitplan speichern: nur das ausgefüllte Standard-Feld geht mit, eine 0 ist gültig', async () => {
-  const { sandbox, posted } = loadDashboard({
-    fields: { defaultGridSetpointInput: '0', defaultChargeCurrentInput: '', defaultFeedExcessDcPvInput: '0' },
-    responses: RULES_OK,
-  });
-  await sandbox.saveScheduleDash();
-  assert.deepEqual(JSON.parse(JSON.stringify(posted('/api/schedule/config'))), [{ defaultGridSetpointW: 0, defaultFeedExcessDcPv: 0 }]);
-});
-
-test('Knopf „Defaults speichern“: leere Felder bleiben unverändert, mit Meldung', async () => {
-  const { sandbox, posted, els } = loadDashboard({
-    fields: { defaultGridSetpointInput: '', defaultChargeCurrentInput: '' },
-  });
-  await sandbox.saveScheduleDefaults();
+  assert.equal(posted('/api/schedule/rules').length, 1);
   assert.deepEqual(posted('/api/schedule/config'), []);
-  assert.equal(els.controlMsg.textContent, 'Keine Werte zum Speichern.');
 });
 
-test('Knopf „Defaults speichern“: nur Grid gesetzt → Charge bleibt, Meldung sagt es', async () => {
-  const { sandbox, posted, messages } = loadDashboard({
-    fields: { defaultGridSetpointInput: '-40', defaultChargeCurrentInput: '' },
-    responses: { '/api/schedule/config': { ok: true, body: { ok: true } } },
-  });
-  // loadScheduleDash danach: Antwort „nicht ok“ (Standard) → bricht ohne Fehler ab.
+test('T12-1: das HTML belegt keinen Standard vor', () => {
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const id of Object.keys(FIELDS)) {
+    const tag = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))[0];
+    assert.doesNotMatch(tag, /\svalue=/, id);
+  }
+});
+
+test('T12-1: nur geänderte Standards gehen mit, eine 0 ist gültig', async () => {
+  const { sandbox, els, posted } = await loadedDashboard(BOX);
+  els.defaultGridSetpointInput.value = '0';
+  await sandbox.saveScheduleDash();
+  assert.deepEqual(plain(posted('/api/schedule/config')), [{ defaultGridSetpointW: 0 }]);
+});
+
+test('T12-1: Leeren hebt den Standard auf und wird so gemeldet', async () => {
+  for (const save of ['saveScheduleDash', 'saveScheduleDefaults']) {
+    const { sandbox, els, posted, messages } = await loadedDashboard({ ...BOX, defaultChargeCurrentA: 100 });
+    assert.equal(String(els.defaultChargeCurrentInput.value), '100', 'ein vorhandener Wert bleibt stehen');
+    els.defaultChargeCurrentInput.value = '';
+    await sandbox[save]();
+    assert.deepEqual(plain(posted('/api/schedule/config')), [{ defaultChargeCurrentA: null }], save);
+    assert.match(messages.at(-1), /Charge aufgehoben/, save);
+  }
+});
+
+test('Standards: unlesbare Eingabe hebt nichts auf, DC nur 0 oder 1', async () => {
+  const { sandbox, els, posted, messages } = await loadedDashboard({ ...BOX, defaultChargeCurrentA: 100 });
+  els.defaultChargeCurrentInput.value = '';
+  els.defaultChargeCurrentInput.validity = { badInput: true };
+  await sandbox.saveScheduleDash();
+  els.defaultChargeCurrentInput.validity = undefined;
+  els.defaultChargeCurrentInput.value = '100';
+  els.defaultFeedExcessDcPvInput.value = '2';
   await sandbox.saveScheduleDefaults();
-  assert.deepEqual(JSON.parse(JSON.stringify(posted('/api/schedule/config'))), [{ defaultGridSetpointW: -40 }]);
-  assert.equal(messages[0], 'Defaults gespeichert: Grid -40 W, Charge unverändert');
+  assert.deepEqual([posted('/api/schedule/rules'), posted('/api/schedule/config')], [[], []]);
+  assert.equal(messages.filter((m) => m.startsWith('Nicht gespeichert')).length, 2);
+});
+
+test('Knopf „Defaults speichern“: ohne Änderung bzw. ohne geladenen Stand geht nichts raus', async () => {
+  const geladen = await loadedDashboard(BOX);
+  await geladen.sandbox.saveScheduleDefaults();
+  assert.equal(geladen.els.controlMsg.textContent, 'Keine geänderten Standards.');
+  const nie = loadDashboard({ fields: { ...FIELDS, defaultGridSetpointInput: '-40' } });
+  await nie.sandbox.saveScheduleDefaults();
+  assert.match(nie.els.controlMsg.textContent, /noch nicht geladen/);
+  assert.deepEqual([...geladen.posted('/api/schedule/config'), ...nie.posted('/api/schedule/config')], []);
 });
 
 test('Börsenautomatik: eine eingetippte 0 bei Max-Entladung bleibt 0', async () => {
