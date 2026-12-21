@@ -406,8 +406,9 @@ schritt_push() {
   gh pr checks "$PR" -R "$GH_REPO" --watch --fail-fast --interval 60 && return 0
   # Einmal neu versuchen (Zufallsfehler wie 21.12.), erst dann abbrechen — vor dem Merge, draußen unverändert.
   # Der Lauf der roten PR-Prüfung selbst (nicht irgendein Lauf zum Commit), nur ein pull_request-Lauf auf REL_SHA.
+  # gh pr checks endet mit 1, solange eine Prüfung rot ist — die Ausgabe zählt; leer (auch bei API-Fehler) → Abbruch.
   local lauf; lauf=$(gh pr checks "$PR" -R "$GH_REPO" --json state,link \
-    --jq '[.[] | select(.state == "FAILURE") | .link | capture("/runs/(?<id>[0-9]+)/").id] | unique | if length == 1 then .[0] else empty end')
+    --jq '[.[] | select(.state == "FAILURE") | .link | capture("/runs/(?<id>[0-9]+)/").id] | unique | if length == 1 then .[0] else empty end' || true)
   [ -n "$lauf" ] || die "Prüfungen am PR #$PR nicht grün (nicht genau ein roter Lauf zum Wiederholen)"
   [ "$(gh run view "$lauf" -R "$GH_REPO" --json headSha,event --jq '"\(.headSha) \(.event)"')" = "$REL_SHA pull_request" ] \
     || die "Prüfungen am PR #$PR nicht grün (roter Lauf $lauf gehört nicht zu diesem PR-Stand)"
