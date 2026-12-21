@@ -321,7 +321,7 @@ agent_schluessel() {
 }
 schritt_bauen() {
   local key a f; key=$(agent_schluessel)
-  say "Release-Pakete (1Password fragt je Paket nach)"
+  say "Release-Pakete (1Password fragt EINMAL für alle Pakete)"
   SSH_AUTH_SOCK=$OP_SOCK NODE_REPO=$REPO CARGO_BUILD_JOBS=$BUILD_JOBS \
     packaging/build-release.sh --channel stable --arch arm64,amd64,armhf --out "$OUT/pakete" --key "$key"
   for a in arm64 amd64 armhf; do
@@ -348,7 +348,7 @@ schritt_index() {
     || die "alter Index: Signatur ungültig — keine brauchbare Sicherung"
   say "alter Index gesichert: $v (latest $(jq -r .latest "$v/index-stable.json"))"
   cp "$v/index-stable.json" "$v/index-stable.json.sig" "$p/channels/"
-  say "neuer Index als Trockenlauf (1Password fragt einmal nach)"
+  say "neuer Index, vorab signiert (1Password fragt einmal; danach keine Rückfrage mehr)"
   pakete_veroeffentlichen --dry-run --dest "$p"
   ssh-keygen -Y verify -f "$ANKER" -I dvhub-release -n dvhub-release-index -s "$p/channels/index-stable.json.sig" < "$p/channels/index-stable.json" >/dev/null \
     || die "neuer Index (Probe): Signatur ungültig"
@@ -403,7 +403,16 @@ schritt_push() {
   [ "$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha)" = "$REL_SHA" ] || die "PR #$PR zeigt nicht auf $REL_SHA"
   sleep 30   # bis die Prüfungen angelegt sind
   say "Warte auf die Prüfungen am PR #$PR (rust-ci, rund 30–60 min)"
-  gh pr checks "$PR" -R "$GH_REPO" --watch --fail-fast --interval 60 || die "Prüfungen am PR #$PR nicht grün"
+  gh pr checks "$PR" -R "$GH_REPO" --watch --fail-fast --interval 60 && return 0
+  # Einmal neu versuchen (Zufallsfehler wie 21.12.), erst dann abbrechen — vor dem Merge, draußen unverändert.
+  local lauf; lauf=$(gh run list -R "$GH_REPO" --commit "$REL_SHA" --workflow rust-ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+  [ -n "$lauf" ] || die "Prüfungen am PR #$PR nicht grün (kein rust-ci-Lauf zum Wiederholen gefunden)"
+  say "Prüfungen rot — wiederhole die fehlgeschlagenen Jobs von Lauf $lauf einmal"
+  sleep 30   # laufende Jobs zu Ende kommen lassen (--fail-fast)
+  gh run watch "$lauf" -R "$GH_REPO" --interval 60 >/dev/null 2>&1 || true
+  gh run rerun "$lauf" -R "$GH_REPO" --failed || die "Prüfungen am PR #$PR nicht grün (Wiederholung nicht startbar)"
+  sleep 30
+  gh run watch "$lauf" -R "$GH_REPO" --exit-status --interval 60 >/dev/null || die "Prüfungen am PR #$PR auch in der Wiederholung nicht grün"
 }
 schritt_merge() {
   # Nur genau dieser Commit (sha), als Merge-Commit: der Release-Commit bleibt unverändert in der Geschichte von main.
@@ -418,8 +427,8 @@ schritt_tag() {
 }
 schritt_pakete() {
   index_unveraendert
-  say "GitHub-Release $TAG und index-stable.json (1Password fragt einmal nach)"
-  pakete_veroeffentlichen
+  say "GitHub-Release $TAG und index-stable.json (Signatur vom Anfang, keine Rückfrage)"
+  DVHUB_VORSIGNIERT=$OUT/index-probe/channels DVHUB_VORSIGNIERT_PFLICHT=1 pakete_veroeffentlichen
 }
 schritt_apt() {
   [ "$(apt_live)" = "$(cat "$OUT/apt-live.sha")" ] || die "apt.dvhub.de hat sich seit dem Staging geändert — nichts hochgeladen"
@@ -444,7 +453,11 @@ schritt_docker() {
   [ -n "$l" ] || die "kein Container-Lauf für $TAG gefunden"
   id=${l%% *}
   say "Warte auf den Container-Lauf $id (Tests, Bau amd64/arm64, Docker Hub + GHCR; rund 1–2 h)"
-  gh run watch "$id" -R "$GH_REPO" --exit-status --interval 60 >/dev/null || die "Container-Lauf $id rot: https://github.com/$GH_REPO/actions/runs/$id"
+  gh run watch "$id" -R "$GH_REPO" --exit-status --interval 60 >/dev/null && return 0
+  say "Container-Lauf $id rot — wiederhole die fehlgeschlagenen Jobs einmal"
+  gh run rerun "$id" -R "$GH_REPO" --failed || die "Container-Lauf $id rot, Wiederholung nicht startbar: https://github.com/$GH_REPO/actions/runs/$id"
+  sleep 30
+  gh run watch "$id" -R "$GH_REPO" --exit-status --interval 60 >/dev/null || die "Container-Lauf $id auch in der Wiederholung rot: https://github.com/$GH_REPO/actions/runs/$id"
 }
 schritt_forgejo() {
   git fetch -q origin main "$BRANCH"
@@ -608,17 +621,31 @@ esac
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/freigabe.log") 2>&1
 say "Freigabe DVhub $VERSION beginnt $(date '+%F %T'), Ordner $OUT"
+# Eine SSH-Verbindung zum apt-Server für den ganzen Lauf (ControlMaster, gleich hier geöffnet): 1Password fragt nur
+# jetzt, nicht nachts beim Hochladen. ssh/rsync nutzen sie über PATH; fehlt sie, verbinden sie sich wie bisher.
+# Kurzer Pfad (macOS: Socket-Pfade ≤ 104 Zeichen); der Master öffnet ohne Terminal-Kanäle (kein Hängen in $(…)).
+SSH_CTL=$(mktemp -d /tmp/dvf.XXXXXX)
+mkdir -p "$OUT/bin"
+printf '#!/bin/sh\nexec /usr/bin/ssh -o ControlMaster=no -o ControlPath=%q "$@"\n' "$SSH_CTL/%C" > "$OUT/bin/ssh"
+chmod 0755 "$OUT/bin/ssh"; export PATH="$OUT/bin:$PATH"
+/usr/bin/ssh -fNM -o BatchMode=yes -o ConnectTimeout=20 -o ControlPath="$SSH_CTL/%C" -o ControlPersist=12h "$APT_ZIEL" \
+  </dev/null >/dev/null 2>&1 || say "Hinweis: Dauerverbindung zu $APT_ZIEL nicht geöffnet (Vorprüfung zeigt, ob ssh geht)"
+trap 'rc=$?; set +e; /usr/bin/ssh -o ControlPath="$SSH_CTL/%C" -O exit "$APT_ZIEL" >/dev/null 2>&1; rm -rf "$SSH_CTL"; (exit $rc); bericht' EXIT
 schritt_pruefen
 VORHER=$(git rev-parse HEAD)
 PHASE=lokal
-for AKTUELL in version bauen; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
+# Alles, was 1Password braucht (Pakete, Index), gleich am Anfang; danach läuft der Lauf ohne Rückfrage durch.
+# Ändert sich der Live-Index bis zur Veröffentlichung, bricht schritt_pakete ab, bevor etwas hochgeht.
+for AKTUELL in version bauen index; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
+say "Ab hier keine Rückfrage mehr – der Lauf geht allein weiter (CI, Merge, Tag, Pakete, apt, Docker)."
 PHASE=vor_merge AKTUELL=push; say "=== push"; schritt_push
-# Unmittelbar vor der Veröffentlichung (nach der langen CI): Index sichern + Probe, apt-Staging, Ausgangszustand.
+# Unmittelbar vor der Veröffentlichung (nach der langen CI): apt-Staging, Ausgangszustand.
 PR_SOLL=$REL_SHA
-for AKTUELL in index apt_staging; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
+for AKTUELL in apt_staging; do say "=== $AKTUELL (lokal)"; "schritt_$AKTUELL"; done
 AKTUELL="Ausgangszustand erneut"; HINDERNISSE=0
 say "Draußen noch im Ausgangszustand?"; aussen_im_ausgangszustand
 [ "$HINDERNISSE" = 0 ] || die "draußen hat sich geändert"
+index_unveraendert   # die Index-Signatur vom Anfang passt nur zum selben Live-Index: sonst hier, vor dem Merge, stoppen
 PHASE=aussen
 for AKTUELL in merge tag pakete apt docker forgejo; do say "=== $AKTUELL"; "schritt_$AKTUELL"; done
 AKTUELL=nachpruefen; schritt_nachpruefen

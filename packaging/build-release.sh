@@ -45,6 +45,7 @@ BINS_ONLY=1 PLATFORMS=$PL docker/energylink/build.sh >"$OUT/programme.log" 2>&1 
 BINS=bench-out/p19/ctx-$SHA/bins
 echo "build-release: $VERSION ($SHA, Kanal $CHANNEL), Node-Dateien $NODE_REF, $ARCHS -> $OUT"
 ARTEFAKTE="$OUT/.artefakte.jsonl"; : > "$ARTEFAKTE"
+ZU_SIGNIEREN=()
 for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
@@ -103,9 +104,11 @@ with open(out, "wb") as fh:
     with gzip.GzipFile(filename="", mode="wb", fileobj=fh, compresslevel=9, mtime=0) as g: g.write(raw.getvalue())
 print(json.dumps({"arch": arch, "file": os.path.basename(out), "sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(), "size": os.path.getsize(out), "files": len(files)}))
 PY
-  [ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n "$NS" "$F" >/dev/null
+  ZU_SIGNIEREN+=("$F")
   rm -rf "$T"
 done
+# Alle Pakete in EINEM ssh-keygen-Aufruf: mit 1Password nur eine Freigabe statt einer je Paket.
+[ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n "$NS" "${ZU_SIGNIEREN[@]}" >/dev/null
 # release.json wie scripts/release/build-release.sh (Node): Grundlage für publish-release.sh (Index-Eintrag, Assets).
 # node_engine bleibt leer (kein Node); der 1.0.x-Helfer nimmt ein leeres node_engine an (satisfiesEngine).
 python3 -I - "$ARTEFAKTE" "$VERSION" "$CHANNEL" "$TAG" "$SHA" "$CT" > "$OUT/release.json" <<'PY'
