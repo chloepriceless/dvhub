@@ -5,12 +5,13 @@ Anleitung: docs/hersteller/e3dc-farm.md im DVhub-Repository."""
 import json, os, socket, struct, time, urllib.request
 
 # ---------- hier anpassen ----------
-MASTER = "192.168.1.50"          # IP des Master (misst am Netzanschluss), optional mit Port: "192.168.1.50:502"
-SLAVE = "192.168.1.51"           # IP des Slave
-MASTER_KWH = 13.0                # nutzbare Akkugröße Master, nur für den gemeinsamen Ladestand
-SLAVE_KWH = 13.0                 # nutzbare Akkugröße Slave
-DVHUB = "http://192.168.1.10"    # Adresse von DVhub
-PUSH_KEY = os.environ.get("DVHUB_PUSH_KEY", "")   # in DVhub: Einstellungen, Status, "Eingang für Home Assistant / Loxone"
+# Jeder Wert lässt sich auch über die Datei /etc/e3dc-farm.env setzen (siehe Anleitung); dann bleibt das Skript unverändert.
+MASTER = os.environ.get("E3DC_MASTER", "192.168.1.50")      # IP des Master (misst am Netzanschluss), optional mit Port: "192.168.1.50:502"
+SLAVE = os.environ.get("E3DC_SLAVE", "192.168.1.51")        # IP des Slave
+MASTER_KWH = float(os.environ.get("E3DC_MASTER_KWH", "13"))  # nutzbare Akkugröße Master, nur für den gemeinsamen Ladestand
+SLAVE_KWH = float(os.environ.get("E3DC_SLAVE_KWH", "13"))    # nutzbare Akkugröße Slave
+DVHUB = os.environ.get("DVHUB_URL", "http://192.168.1.10")   # Adresse von DVhub
+PUSH_KEY = os.environ.get("DVHUB_PUSH_KEY", "").strip()   # in DVhub: Einstellungen, Freigaben, "Eingang für Home Assistant / Loxone"
 INTERVAL_S = 10
 # -----------------------------------
 PORT = int(os.environ.get("E3DC_PORT", "502"))
@@ -66,6 +67,9 @@ def push(values):
 
 
 if __name__ == "__main__":
+    if not PUSH_KEY:
+        raise SystemExit("Kein Push-Schlüssel: DVHUB_PUSH_KEY fehlt. Er gehört in /etc/e3dc-farm.env (siehe Anleitung).")
+    print(f"Start: Master {MASTER}, Slave {SLAVE}, DVhub {DVHUB}", flush=True)
     while True:
         try:
             values = farm(read(MASTER), read(SLAVE))
