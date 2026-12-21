@@ -487,6 +487,22 @@ function removePricingPeriod(periods = [], periodId) {
   return periods.filter((period) => period.id !== periodId);
 }
 
+const DYNAMIC_COMPONENT_LABELS = {
+  energyMarkupCtKwh: 'Energie-Aufschlag',
+  gridChargesCtKwh: 'Netzentgelte',
+  leviesAndFeesCtKwh: 'Umlagen & Abgaben',
+  vatPct: 'MwSt'
+};
+
+function filledDynamicComponents(period) {
+  const dc = {};
+  for (const key of Object.keys(DYNAMIC_COMPONENT_LABELS)) {
+    const raw = period.dynamicComponents?.[key];
+    if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
+  }
+  return dc;
+}
+
 function serializePricingPeriods(periods = []) {
   return periods.map((period, index) => {
     const next = {
@@ -502,19 +518,11 @@ function serializePricingPeriods(periods = []) {
         : Number(period.fixedGrossImportCtKwh);
     } else if (next.mode === 'provider') {
       // Preis vom Stromanbieter: Bestandteile freiwillig, leere Felder weglassen.
-      const dc = {};
-      for (const key of ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct']) {
-        const raw = period.dynamicComponents?.[key];
-        if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
-      }
+      const dc = filledDynamicComponents(period);
       if (Object.keys(dc).length) next.dynamicComponents = dc;
     } else {
-      next.dynamicComponents = {
-        energyMarkupCtKwh: Number(period.dynamicComponents?.energyMarkupCtKwh || 0),
-        gridChargesCtKwh: Number(period.dynamicComponents?.gridChargesCtKwh || 0),
-        leviesAndFeesCtKwh: Number(period.dynamicComponents?.leviesAndFeesCtKwh || 0),
-        vatPct: Number(period.dynamicComponents?.vatPct || 0)
-      };
+      // Leer bleibt leer (T13-2): 0 ct rechnete vorher still mit; validatePricingPeriods meldet die Lücke.
+      next.dynamicComponents = filledDynamicComponents(period);
     }
     // Grundgebühr je Monat (23.11.2026, T5): leer fällt weg (= unbekannt).
     const fee = period.baseFeeEurMonth;
@@ -548,9 +556,10 @@ function validatePricingPeriods(periods = []) {
     }
     if (period.mode === 'dynamic') {
       const components = period.dynamicComponents || {};
-      const required = ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct'];
-      if (required.some((key) => !Number.isFinite(Number(components[key])))) {
-        messages.push(`Zeitraum ${period.id}: Dynamische Preisbestandteile sind unvollständig.`);
+      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS).filter((key) => components[key] === undefined);
+      if (missing.length) {
+        messages.push(`Zeitraum ${period.label || period.id}: Dynamische Preisbestandteile sind unvollständig, es fehlt: `
+          + `${missing.map((key) => DYNAMIC_COMPONENT_LABELS[key]).join(', ')}. Fällt nichts an, bitte 0 eintragen.`);
         continue;
       }
     }
