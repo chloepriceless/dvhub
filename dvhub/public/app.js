@@ -3475,6 +3475,9 @@ function collectScheduleRulesFromRowState(rows) {
       const enabled = keepOwnEnabled ? dcRule.enabled !== false : rowEnabled;
       rules.push({ ...dcRule, target: 'feedExcessDcPv', start, end, enabled });
     }
+    for (const other of Array.isArray(row?.otherRules) ? row.otherRules : []) {
+      rules.push({ ...other, start, end, enabled: keepOwnEnabled ? other.enabled !== false : rowEnabled });
+    }
 
     idx++;
   }
@@ -3620,6 +3623,10 @@ function coalesceScheduleSlots(slots, nowTs = Date.now()) {
   return [...manual, ...out];
 }
 
+// Ziele mit eigenem Feld in der Zeitplan-Tabelle. Regeln mit anderem Ziel (z. B. minSocPct aus App oder API) reisen
+// als `otherRules` mit ihrer Zeile, sonst löschte „Speichern“ sie still (UI-1).
+const SCHEDULE_TABLE_TARGETS = ['gridSetpointW', 'chargeCurrentA', 'dcExportMode', 'feedExcessDcPv'];
+
 function groupScheduleRulesForDashboard(rules) {
   if (!Array.isArray(rules)) return [];
 
@@ -3664,6 +3671,12 @@ function groupScheduleRulesForDashboard(rules) {
       const copy = { ...rule };
       delete copy._wasActive;
       slot.dcFeedRules.push(copy);
+    }
+    if (!SCHEDULE_TABLE_TARGETS.includes(rule.target)) {
+      if (!Array.isArray(slot.otherRules)) slot.otherRules = [];
+      const copy = { ...rule };
+      delete copy._wasActive;
+      slot.otherRules.push(copy);
     }
     if (rule.enabled === false) slot.enabled = false;
     if (!slot.ruleId && rule.id) slot.ruleId = rule.id;
@@ -3759,6 +3772,9 @@ function describeSlotControl(slot) {
   for (const r of Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : []) {
     const text = Number(r?.value) === 1 ? 'DC-Einspeisung erlaubt' : 'DC-Einspeisung aus';
     if (!parts.includes(text)) parts.push(text);
+  }
+  for (const r of Array.isArray(slot?.otherRules) ? slot.otherRules : []) {
+    parts.push(r.target === 'minSocPct' ? `Mindest-SoC ${Number(r.value)}%` : `${r.target}: ${r.value}`);
   }
   // dcExport (Voll-/Teileinspeisung) wird in renderScheduleTable als eigenes
   // Badge gerendert (sched-feedin-badge), nicht mehr als Inline-Text.
@@ -4229,6 +4245,7 @@ function openSlotEditor(idx = null) {
       dcExport: dcExportEn.checked,
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
+      otherRules: slot?.otherRules,
       enabledTouched: slot?.enabledTouched === true,
       enabled: slot ? slot.enabled !== false : true,
       ruleId: slot?.ruleId || '',
@@ -4315,6 +4332,7 @@ function collectScheduleRows() {
       stopSocVal: slot.stopSocPct,
       dcExportEnabled: slot.dcExport === true,
       dcFeedRules: Array.isArray(slot.dcFeedRules) ? slot.dcFeedRules : [],
+      otherRules: slot.otherRules,
       dcFeedRowToggled: slot.enabledTouched === true,
       source: slot.source || '',
       displayTone: slot.displayTone || '',
@@ -4324,11 +4342,55 @@ function collectScheduleRows() {
   return collectScheduleRulesFromRowState(rowState);
 }
 
-async function loadScheduleDash() {
+// Hand-Regeln der Box beim letzten erfolgreichen Laden; null = unbekannt. „Speichern“ ersetzt ALLE Hand-Regeln der
+// Box, ohne diesen Stand löschte es also Regeln, die die Seite nie gesehen hat (UI-1).
+let scheduleLoadedRules = null;
+
+/** Vergleichbare Hand-Regeln einer Antwort: ohne Automatik-/Plan-Regeln und Laufzeit-Merker (`_…`), Text je Regel. */
+function comparableManualRules(rules) {
+  return new Map(rules
+    .filter((rule) => rule && !isSmallMarketAutomationRule(rule) && !isOptimizerRule(rule))
+    .map((rule) => [JSON.stringify(Object.keys(rule).filter((key) => !key.startsWith('_')).sort().map((key) => [key, rule[key]])), rule]));
+}
+
+/** Regeln, die nur in einem der beiden Stände stehen (geändert = in beiden, je Fassung einmal; genannt wird die der Box). */
+function changedManualRules(before, now) {
+  const a = comparableManualRules(before);
+  const b = comparableManualRules(now);
+  const onBox = [...b].filter(([text]) => !a.has(text)).map(([, rule]) => rule);
+  const ids = new Set(onBox.map((rule) => rule.id));
+  const gone = [...a].filter(([text, rule]) => !b.has(text) && !ids.has(rule.id)).map(([, rule]) => rule);
+  return { onBox, gone };
+}
+
+function setScheduleLoaded(rules) {
+  scheduleLoadedRules = rules;
+  const button = document.getElementById('saveScheduleBtn');
+  if (!button) return;
+  button.disabled = rules === null;
+  button.title = rules === null ? 'Erst laden: Der Zeitplan der Box ist nicht bekannt.' : '';
+}
+
+async function fetchSchedule() {
   const res = await apiFetch('/api/schedule');
-  const data = await res.json();
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !Array.isArray(data?.rules)) throw new Error(data?.error || `Antwort ${res.status}`);
+  return data;
+}
+
+/** Zeitplan laden; false = gescheitert, dann ist „Speichern“ gesperrt und die Tabelle bleibt, wie sie ist. */
+async function loadScheduleDash() {
+  let data;
+  try {
+    data = await fetchSchedule();
+  } catch (e) {
+    setScheduleLoaded(null);
+    setControlMsg(`Zeitplan nicht geladen (${e.message}). „Speichern“ ist gesperrt, bitte „Laden“ drücken.`, true);
+    return false;
+  }
+  setScheduleLoaded(data.rules);
   clearScheduleRows();
-  const rules = Array.isArray(data.rules) ? data.rules : [];
+  const rules = data.rules;
 
   // Update Optimizer Schedule rule-count chip
   const chip = document.getElementById('schedRuleCountChip');
@@ -4430,7 +4492,28 @@ async function saveScheduleDefaults() {
   } catch (e) { setControlMsg(`Standards nicht gespeichert: ${e.message}`, true); }
 }
 
+/** Vor dem Ersetzen: Hat jemand anderes (App, zweiter Tab) den Zeitplan geändert? Grund zum Abbruch oder null. */
+async function scheduleReplaceBlocked() {
+  if (scheduleLoadedRules === null) return 'Der Zeitplan der Box ist nicht geladen. Bitte „Laden“ drücken.';
+  let now;
+  try {
+    now = await fetchSchedule();
+  } catch (e) { return `Der aktuelle Zeitplan ließ sich nicht prüfen (${e.message}).`; }
+  const { onBox, gone } = changedManualRules(scheduleLoadedRules, now.rules);
+  if (!onBox.length && !gone.length) return null;
+  const list = (rules) => rules.map((rule) => `${rule.start || '?'}–${rule.end || '?'}`).join(', ');
+  const parts = [];
+  if (onBox.length) parts.push(`neu oder geändert: ${list(onBox)}`);
+  if (gone.length) parts.push(`gelöscht: ${list(gone)}`);
+  const replace = typeof window.dvConfirm === 'function' && await window.dvConfirm(
+    `Der Zeitplan wurde inzwischen anderswo geändert (${parts.join('; ')}). Mit deinem Stand ersetzen? Die Änderungen von dort gehen dann verloren.`,
+    { title: 'Zeitplan geändert', okLabel: 'Ersetzen', cancelLabel: 'Abbrechen', variant: 'danger' });
+  return replace ? null : 'Der Zeitplan wurde inzwischen anderswo geändert. „Laden“ zeigt den neuen Stand, eigene ungespeicherte Zeilen gehen dabei verloren.';
+}
+
 async function saveScheduleDash() {
+  const blocked = await scheduleReplaceBlocked();
+  if (blocked) return setControlMsg(`Nicht gespeichert: ${blocked}`, true);
   const rules = collectScheduleRows();
   const defaults = changedScheduleDefaults();
   if (defaults.error) return setControlMsg(`Nicht gespeichert: ${defaults.error}`, true);
@@ -4453,7 +4536,8 @@ async function saveScheduleDash() {
   const dcExportCount = rules.filter((r) => r.target === 'dcExportMode').length;
   const dcFeedCount = rules.filter((r) => r.target === 'feedExcessDcPv').length;
   const dcPart = `${dcExportCount ? ` + ${dcExportCount} DC-Export` : ''}${dcFeedCount ? ` + ${dcFeedCount} DC-Einspeisung` : ''}`;
-  const saved = `Gespeichert: ${gridCount} Grid + ${chargeCount} Charge${dcPart} Regeln`
+  const otherCount = rules.filter((r) => !SCHEDULE_TABLE_TARGETS.includes(r.target)).length;
+  const saved = `Gespeichert: ${gridCount} Grid + ${chargeCount} Charge${dcPart}${otherCount ? ` + ${otherCount} weitere` : ''} Regeln`
     + (changed ? `; Standards: ${describeScheduleDefaults(defaults.body)}` : '');
   if (await loadScheduleDash()) setControlMsg(saved);
   else setControlMsg(`${saved}. Der neue Stand ließ sich nicht laden, bitte „Laden“ drücken.`, true);
@@ -4885,7 +4969,7 @@ function initDashboard() {
     } catch { /* ignore */ }
   });
   document.getElementById('refreshEpex')?.addEventListener('click', refreshEpex);
-  document.getElementById('loadScheduleBtn')?.addEventListener('click', loadScheduleDash);
+  document.getElementById('loadScheduleBtn')?.addEventListener('click', () => loadScheduleDash());
   document.getElementById('saveScheduleBtn')?.addEventListener('click', saveScheduleDash);
   document.getElementById('addScheduleRowBtn')?.addEventListener('click', () => { openSlotEditor(null); });
   document.getElementById('emergencyStopBtn')?.addEventListener('click', handleEmergencyStop);
