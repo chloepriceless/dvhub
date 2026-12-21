@@ -405,14 +405,20 @@ schritt_push() {
   say "Warte auf die Prüfungen am PR #$PR (rust-ci, rund 30–60 min)"
   gh pr checks "$PR" -R "$GH_REPO" --watch --fail-fast --interval 60 && return 0
   # Einmal neu versuchen (Zufallsfehler wie 21.12.), erst dann abbrechen — vor dem Merge, draußen unverändert.
-  local lauf; lauf=$(gh run list -R "$GH_REPO" --commit "$REL_SHA" --workflow rust-ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
-  [ -n "$lauf" ] || die "Prüfungen am PR #$PR nicht grün (kein rust-ci-Lauf zum Wiederholen gefunden)"
+  # Der Lauf der roten PR-Prüfung selbst (nicht irgendein Lauf zum Commit), nur ein pull_request-Lauf auf REL_SHA.
+  local lauf; lauf=$(gh pr checks "$PR" -R "$GH_REPO" --json state,link \
+    --jq '[.[] | select(.state == "FAILURE") | .link | capture("/runs/(?<id>[0-9]+)/").id] | unique | if length == 1 then .[0] else empty end')
+  [ -n "$lauf" ] || die "Prüfungen am PR #$PR nicht grün (nicht genau ein roter Lauf zum Wiederholen)"
+  [ "$(gh run view "$lauf" -R "$GH_REPO" --json headSha,event --jq '"\(.headSha) \(.event)"')" = "$REL_SHA pull_request" ] \
+    || die "Prüfungen am PR #$PR nicht grün (roter Lauf $lauf gehört nicht zu diesem PR-Stand)"
   say "Prüfungen rot — wiederhole die fehlgeschlagenen Jobs von Lauf $lauf einmal"
   sleep 30   # laufende Jobs zu Ende kommen lassen (--fail-fast)
   gh run watch "$lauf" -R "$GH_REPO" --interval 60 >/dev/null 2>&1 || true
   gh run rerun "$lauf" -R "$GH_REPO" --failed || die "Prüfungen am PR #$PR nicht grün (Wiederholung nicht startbar)"
   sleep 30
   gh run watch "$lauf" -R "$GH_REPO" --exit-status --interval 60 >/dev/null || die "Prüfungen am PR #$PR auch in der Wiederholung nicht grün"
+  # Danach noch einmal ALLE Prüfungen am PR, nicht nur den wiederholten Lauf.
+  gh pr checks "$PR" -R "$GH_REPO" --watch --fail-fast --interval 60 || die "Prüfungen am PR #$PR nach der Wiederholung nicht alle grün"
 }
 schritt_merge() {
   # Nur genau dieser Commit (sha), als Merge-Commit: der Release-Commit bleibt unverändert in der Geschichte von main.
@@ -454,6 +460,9 @@ schritt_docker() {
   id=${l%% *}
   say "Warte auf den Container-Lauf $id (Tests, Bau amd64/arm64, Docker Hub + GHCR; rund 1–2 h)"
   gh run watch "$id" -R "$GH_REPO" --exit-status --interval 60 >/dev/null && return 0
+  # Nur bei einem bestätigten Fehlschlag wiederholen (nicht bei Abbruch von Hand oder unklarer API-Antwort).
+  [ "$(gh run view "$id" -R "$GH_REPO" --json status,conclusion --jq '"\(.status) \(.conclusion)"')" = "completed failure" ] \
+    || die "Container-Lauf $id nicht grün und nicht eindeutig fehlgeschlagen: https://github.com/$GH_REPO/actions/runs/$id"
   say "Container-Lauf $id rot — wiederhole die fehlgeschlagenen Jobs einmal"
   gh run rerun "$id" -R "$GH_REPO" --failed || die "Container-Lauf $id rot, Wiederholung nicht startbar: https://github.com/$GH_REPO/actions/runs/$id"
   sleep 30
@@ -590,11 +599,12 @@ schritt_nachpruefen() {
 plan() {
   cat <<PLAN
 Plan mit --los (Ausgaben in einem neuen Ordner $HOME/Projects/dvhub-release-out/freigabe-$VERSION-<Zeit>):
-  lokal   version → bauen (1Password ×3)
-  außen   push + rust-ci abwarten
-  vorher  index (Sicherung + Probe, 1Password ×1) → apt-staging → Ausgangszustand erneut (direkt vor der Veröffentlichung)
-  außen   merge PR #$PR → tag $TAG (annotiert) → pakete (Live-Index unverändert?, 1Password ×1) → apt (live unverändert?)
-          → docker (container.yml) → forgejo → nachpruefen (Index, Pakete, apt inkl. Pool, Hub + GHCR, Lauf, Git, Forgejo)
+  lokal   version → bauen (1Password ×1 für alle Pakete) → index (Sicherung + Probe, vorab signiert, 1Password ×1)
+          → ab hier keine Rückfrage mehr
+  außen   push + rust-ci abwarten (bei Rot einmal wiederholt)
+  vorher  apt-staging → Ausgangszustand erneut + Live-Index unverändert (direkt vor der Veröffentlichung)
+  außen   merge PR #$PR → tag $TAG (annotiert) → pakete (Live-Index unverändert?, Signatur vom Anfang) → apt (live unverändert?)
+          → docker (container.yml, bei Rot einmal wiederholt) → forgejo → nachpruefen (Index, Pakete, apt inkl. Pool, Hub + GHCR, Lauf, Git, Forgejo)
   Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (die Docker-Aliase folgen dem höchsten Tag).
   Abbruch: Stopp; der Bericht nennt Schritt, Fehler und Messwerte, keine Befehle — Wiederherstellung von Hand.
 PLAN
@@ -628,8 +638,9 @@ SSH_CTL=$(mktemp -d /tmp/dvf.XXXXXX)
 mkdir -p "$OUT/bin"
 printf '#!/bin/sh\nexec /usr/bin/ssh -o ControlMaster=no -o ControlPath=%q "$@"\n' "$SSH_CTL/%C" > "$OUT/bin/ssh"
 chmod 0755 "$OUT/bin/ssh"; export PATH="$OUT/bin:$PATH"
-/usr/bin/ssh -fNM -o BatchMode=yes -o ConnectTimeout=20 -o ControlPath="$SSH_CTL/%C" -o ControlPersist=12h "$APT_ZIEL" \
-  </dev/null >/dev/null 2>&1 || say "Hinweis: Dauerverbindung zu $APT_ZIEL nicht geöffnet (Vorprüfung zeigt, ob ssh geht)"
+/usr/bin/ssh -fNM -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+  -o ControlPath="$SSH_CTL/%C" -o ControlPersist=12h "$APT_ZIEL" </dev/null >/dev/null 2>&1 \
+  || die "Dauerverbindung zu $APT_ZIEL nicht geöffnet — ohne sie bräuchte der nächtliche apt-Upload 1Password"
 trap 'rc=$?; set +e; /usr/bin/ssh -o ControlPath="$SSH_CTL/%C" -O exit "$APT_ZIEL" >/dev/null 2>&1; rm -rf "$SSH_CTL"; (exit $rc); bericht' EXIT
 schritt_pruefen
 VORHER=$(git rev-parse HEAD)
@@ -646,6 +657,8 @@ AKTUELL="Ausgangszustand erneut"; HINDERNISSE=0
 say "Draußen noch im Ausgangszustand?"; aussen_im_ausgangszustand
 [ "$HINDERNISSE" = 0 ] || die "draußen hat sich geändert"
 index_unveraendert   # die Index-Signatur vom Anfang passt nur zum selben Live-Index: sonst hier, vor dem Merge, stoppen
+/usr/bin/ssh -o ControlPath="$SSH_CTL/%C" -O check "$APT_ZIEL" >/dev/null 2>&1 \
+  || die "Dauerverbindung zu $APT_ZIEL ist weg — vor dem Merge gestoppt (der apt-Upload bräuchte sonst 1Password)"
 PHASE=aussen
 for AKTUELL in merge tag pakete apt docker forgejo; do say "=== $AKTUELL"; "schritt_$AKTUELL"; done
 AKTUELL=nachpruefen; schritt_nachpruefen
