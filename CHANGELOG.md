@@ -10,7 +10,7 @@ verweist hierher.
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-21
+## [1.1.0] - UNVERÖFFENTLICHT
 
 DVhub 1.1 ist DVhub in Rust: ein Programm statt Node mit Hilfsprozessen, gleicher Funktionsumfang wie 1.0.12 und der
 Stand danach (Node-Referenz `84694cce`). Gesteuert wird wie mit 1.0.x. Bewusste Abweichungen stehen mit Begründung in

@@ -12,7 +12,7 @@ members = ["crates/*"]
 
 [workspace.package]
 # DVhub 1.1-dev (WUNSCH-P15-3 Nr. 7); eos-* behalten ihre eigene 0.1.0.
-version = "1.1.0"
+version = "1.1.0-dev"
 edition = "2024"
 rust-version = "1.99"
 license = "LicenseRef-ECL-1.0"
