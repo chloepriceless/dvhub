@@ -292,6 +292,7 @@ body.has-changes .config-save-bar { transform: translateY(0); }
 .config-banner.ok { background: rgba(76,227,108,0.08); border: 1px solid rgba(76,227,108,0.2); color: #4CE36C; }
 .config-banner.warn { background: rgba(255,211,46,0.08); border: 1px solid rgba(255,211,46,0.2); color: #FFD32E; }
 .config-field-error { flex-basis: 100%; grid-column: 1 / -1; margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--red, #ff6c63); }
+.config-field-open .btn { margin-left: 6px; }
 [aria-invalid="true"] { border-color: var(--red, #ff6c63) !important; }
 .config-banner.error { background: rgba(255,108,99,0.08); border: 1px solid rgba(255,108,99,0.2); color: rgba(255,108,99,0.85); }
 

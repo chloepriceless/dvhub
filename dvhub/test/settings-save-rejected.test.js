@@ -70,3 +70,40 @@ test('bereinigte Werte beim Laden stehen im Klartext in der Kopfzeile', () => {
   const text = p.context.buildMetaText({ path: '/x', exists: true, valid: true, warnings: ['gridConnection.limitKw: out of range, protective value 2 is used'] });
   assert.match(text, /gridConnection\.limitKw/);
 });
+
+test('Ersatzwert einer Schutzgrenze: Hinweis am Feld, bestätigt wird nur ausdrücklich', async () => {
+  const note = 'Bezugsgrenze am Netzanschluss: 25 W ist nicht erlaubt. Zum Schutz gilt 1.000 W.';
+  const saved = { ok: true, config: { peakShaving: { gridImportLimitW: 1000 } }, effectiveConfig: {}, meta: {} };
+  const open = (p) => {
+    p.context.__meta = { review: [{ path: 'peakShaving.gridImportLimitW', message: note }] };
+    vm.runInContext('currentMeta = __meta; showOpenFields()', p.context);
+    return p.row.children.find((c) => c.className.includes('config-field-open'));
+  };
+  // Fremdes Speichern: nichts bestätigt.
+  let p = page(200, saved);
+  assert.match(open(p).textContent + open(p).children.map((c) => c.textContent).join(''), /Zum Schutz gilt 1\.000 W/);
+  await vm.runInContext('saveCurrentForm()', p.context);
+  assert.equal('confirmFields' in p.sent[0].body, false);
+  // Knopf „Wert übernehmen“.
+  p = page(200, saved);
+  const button = open(p).children.find((c) => c.tagName === 'BUTTON' || c.type === 'button');
+  button.listeners.click[0]();
+  await vm.runInContext('saveCurrentForm()', p.context);
+  assert.deepEqual(p.sent[0].body.confirmFields, ['peakShaving.gridImportLimitW']);
+  // Nach dem Speichern ist die Bestätigung verbraucht.
+  await vm.runInContext('saveCurrentForm()', p.context);
+  assert.equal('confirmFields' in p.sent[1].body, false);
+  // Feld angefasst, auch mit demselben Wert.
+  p = page(200, saved);
+  open(p);
+  p.input.listeners.input.forEach((f) => f());
+  await vm.runInContext('saveCurrentForm()', p.context);
+  assert.deepEqual(p.sent[0].body.confirmFields, ['peakShaving.gridImportLimitW']);
+});
+
+test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {
+  const p = page(200, { ok: true, persisted: false, notice: 'Die Regeln gelten nur bis zum Neustart.', config: {}, effectiveConfig: {}, meta: {} });
+  await vm.runInContext("saveConfig({}, 'import')", p.context);
+  assert.match(p.banner.textContent, /nur bis zum Neustart/);
+  assert.match(p.banner.className, /error|warn/);
+});

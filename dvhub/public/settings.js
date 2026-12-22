@@ -1255,6 +1255,8 @@ function buildConfigSaveBody(config, source, opts = {}, base = null) {
   if (opts.overwriteConflicts === true) body.overwriteConflicts = true;
   // Nach Rückfrage: eine kaputte config.json auf der Box ersetzen (HTTP 409 config_broken).
   if (opts.overwriteBroken === true) body.confirmOverwriteBrokenConfig = true;
+  // Ersatzwerte von Schutzgrenzen, die der Bediener an genau diesem Feld übernommen hat (showOpenFields).
+  if (source !== 'import' && confirmedFields.size) body.confirmFields = [...confirmedFields];
   return body;
 }
 
@@ -3955,6 +3957,38 @@ function renderSettingsShell() {
   for (const area of definition?.areas || []) renderAreaGrid(area);
   applySettingsSearch();
   updateSaveBar();
+  showOpenFields();
+}
+
+// In der config.json steht für eine Schutzgrenze ein ungültiger Wert, es gilt ein sicherer Ersatz (`meta.review`). Der
+// Hinweis bleibt über jedes andere Speichern hinweg stehen, bis der Bediener dieses Feld ändert oder den Wert übernimmt.
+const confirmedFields = new Set();
+function showOpenFields() {
+  for (const item of Array.isArray(currentMeta?.review) ? currentMeta.review : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error config-field-open';
+    const text = document.createElement('span');
+    text.textContent = `${item.message} `;
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'btn sm';
+    const confirmField = () => {
+      confirmedFields.add(item.path);
+      accept.disabled = true;
+      updateSaveBar();
+    };
+    const label = () => { accept.textContent = confirmedFields.has(item.path) ? 'Wird beim Speichern übernommen' : 'Wert übernehmen'; };
+    accept.addEventListener('click', () => { confirmField(); label(); });
+    input.addEventListener('input', () => { confirmField(); label(); });
+    accept.disabled = confirmedFields.has(item.path);
+    label();
+    note.appendChild(text);
+    note.appendChild(accept);
+    row.appendChild(note);
+  }
 }
 
 function syncRenderedFieldsToDraft() {
@@ -4009,7 +4043,7 @@ function activateSettingsDestination(sectionId) {
 function updateSaveBar() {
   if (!definition) return;
   // PV-Anlagen (M34) haben keinen Pfad in currentDraftConfig, sie zählen als eine Änderung (Codex b1352130).
-  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty();
+  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty() || confirmedFields.size > 0;
   document.body.classList.toggle('has-changes', changed);
   const text = document.getElementById('saveBarText');
   if (text) {
@@ -4265,6 +4299,8 @@ function showFieldErrors(fields) {
 
 // Fehlercode des letzten gescheiterten saveConfig (z. B. migrate_token_required).
 let lastSaveError = null;
+// Hinweis der Box zum letzten erfolgreichen saveConfig, wenn ein Teil nicht dauerhaft gespeichert ist (persisted: false).
+let lastSaveNotice = '';
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -4278,6 +4314,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   if (typeof opts.bearer === 'string' && opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
   if (typeof opts.bootstrapToken === 'string' && opts.bootstrapToken) headers['x-bootstrap-token'] = opts.bootstrapToken;
   lastSaveError = null;
+  lastSaveNotice = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
   const res = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
@@ -4305,6 +4342,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     return false;
   }
 
+  confirmedFields.clear();
   applyConfigPayload({
     ok: true,
     definition,
@@ -4319,6 +4357,11 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     showSettingsRestartButton();
   } else {
     setBanner('Konfiguration gespeichert.', 'success');
+  }
+  // Import: die Einstellungen sind gespeichert, die Zeitplan-Regeln gelten aber nur bis zum Neustart.
+  if (payload.persisted === false) {
+    lastSaveNotice = payload.notice || 'Ein Teil gilt nur bis zum Neustart.';
+    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}`, 'error');
   }
   await loadHistoryImportStatus();
   tariffProviderStatsCache = null;   // Anbieter oder Lesart evtl. geändert
@@ -4598,8 +4641,8 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
-      ok ? 'success' : 'error'
+        : 'Config importiert und angewendet — Werte oben aktualisiert.') + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+      ok && !lastSaveNotice ? 'success' : 'error'
     );
   } catch (error) {
     setImportBanner(`Import fehlgeschlagen: ${error.message}`, 'error');
