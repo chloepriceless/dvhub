@@ -4270,12 +4270,16 @@ function renderHealth(payload) {
 }
 
 async function loadConfig() {
-  const res = await apiFetch('/api/config');
+  const tokenBefore = common.getStoredApiToken?.();
+  const res = await tokenFetch('/api/config', {}, 'Einstellungen öffnen');
   const payload = await res.json();
   if (!res.ok || !payload.ok) {
-    setBanner(`Konfiguration konnte nicht geladen werden: ${payload.error || res.status}`, 'error');
+    const denied = res.status === 401 ? 'das API-Token fehlt oder stimmt nicht. Lade die Seite neu, dann fragt DVhub danach.' : null;
+    setBanner(`Konfiguration konnte nicht geladen werden: ${denied || payload.error || res.status}`, 'error');
     return;
   }
+  // Gerade eingegeben: Die übrigen Abfragen der Seite liefen noch ohne Token.
+  if (common.getStoredApiToken?.() !== tokenBefore) { window.location.reload(); return; }
   applyConfigPayload(payload);
   if (pendingCommissioningJump) {
     pendingCommissioningJump = false;
@@ -5519,7 +5523,7 @@ function initSettingsPage() {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setBanner('API-Zugriff abgelehnt. Falls ein API-Token gesetzt ist, die Seite mit ?token=DEIN_TOKEN oeffnen oder das Token neu speichern.', 'error');
+    setBanner('Zugriff abgelehnt: Diesem Browser fehlt das API-Token dieser DVhub-Box, oder es stimmt nicht mehr. Lade die Seite neu, dann fragt DVhub danach.', 'error');
   });
 
   // Connection status banner

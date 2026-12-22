@@ -5047,7 +5047,7 @@ function initDashboard() {
 
   window.addEventListener('mouseup', handleGlobalChartMouseUp);
   window.addEventListener('dvhub:unauthorized', () => {
-    setControlMsg('API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', true);
+    setControlMsg(window.DVhubCommon.ACCESS_DENIED, true);
   });
 
   document.getElementById('addAutomationStageBtn')?.addEventListener('click', addAutomationStage);

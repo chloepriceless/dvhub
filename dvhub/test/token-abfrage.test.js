@@ -15,7 +15,7 @@ const DETAIL = 'Dafür ist das API-Token dieser DVhub-Box nötig, auch im Heimne
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 /** common.js mit einer Box, die nur TOKEN annimmt. prompts: Eingaben der Reihe nach (null = abgebrochen). */
-function loadCommon({ stored = '', prompts = [], answer, noToken = false } = {}) {
+function loadCommon({ stored = '', prompts = [], answer, noToken = false, denied = false } = {}) {
   const store = new Map(stored ? [['dvhub.apiToken', stored]] : []);
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
   const asked = [];
@@ -36,6 +36,7 @@ function loadCommon({ stored = '', prompts = [], answer, noToken = false } = {})
       const auth = opts.headers.get('authorization');
       calls.push({ url, auth, body: opts.body });
       if (noToken) return json(503, { ok: false, error: 'api_token_not_configured', detail: 'Diese DVhub-Box hat noch kein API-Token.' });
+      if (denied && auth !== `Bearer ${TOKEN}`) return json(401, { error: 'unauthorized' });
       if (auth !== `Bearer ${TOKEN}`) {
         return json(401, { ok: false, error: 'token_required', reason: auth ? 'bearer_invalid' : 'bearer_missing', detail: auth ? `Das eingegebene API-Token stimmt nicht. ${DETAIL}` : DETAIL });
       }
@@ -223,4 +224,20 @@ test('Uptime Kuma: geschwärzte Adresse lässt sich unverändert speichern', () 
   assert.equal(err('https://kuma.example/api/push/x', ''), null);
   assert.ok(err('https://anders.example/***', 'https://kuma.example/***'));
   assert.ok(err('http://kuma.example/api/push/x', ''));
+});
+
+test('Zugriff ganz abgelehnt: Die Einstellungen fragen nach dem Token, keine Seite schickt mehr zu ?token=', async () => {
+  const p = loadCommon({ prompts: [TOKEN], denied: true });
+  const res = await p.c.tokenFetch('/api/config', {}, 'Einstellungen öffnen');
+  assert.equal(res.ok, true);
+  assert.equal(p.asked.length, 1);
+  assert.doesNotMatch(p.asked[0].msg, /stimmt nicht/);
+  assert.equal(p.store.get('dvhub.apiToken'), TOKEN);
+  const q = loadCommon({ stored: 'ATTRAPPE-alt', prompts: ['ATTRAPPE-falsch'], denied: true });
+  assert.equal((await q.c.tokenFetch('/api/config', {}, 'x')).status, 401);
+  assert.match(q.asked[0].msg, /stimmt nicht/);
+  assert.equal(q.store.get('dvhub.apiToken'), 'ATTRAPPE-alt', 'falsches nicht gespeichert');
+  assert.match(p.c.ACCESS_DENIED, /Einstellungen/);
+  assert.match(src('settings.js'), /tokenFetch\('\/api\/config', \{\}, 'Einstellungen öffnen'\)/);
+  for (const n of ['app.js', 'setup.js', 'settings.js', 'tools.js']) assert.doesNotMatch(src(n), /\?token=(DEIN_TOKEN|…)/, n);
 });

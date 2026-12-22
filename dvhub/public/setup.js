@@ -1088,7 +1088,7 @@ if (typeof document !== 'undefined') {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setBanner('API-Zugriff abgelehnt. Wenn ein Token aktiv ist, die Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
+    setBanner(common.ACCESS_DENIED, 'error');
   });
 
   // Plan 08-11 Task 2: wire EEG/§14a legal section once the DOM exists.

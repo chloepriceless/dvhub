@@ -53,8 +53,19 @@ test('die Einstellungen führen die vier Handlungen bei ihrer Gruppe', () => {
   assert.ok(SETTINGS_JS.includes('GROUP_ACTIONS'), 'Registrierung fehlt');
   // An die Gruppe gebunden, in der auch Zeitplan, Ziel und Aufbewahrung stehen.
   assert.match(SETTINGS_JS, /GROUP_ACTIONS\s*=\s*\{\s*\n\s*dbBackup:/, 'nicht an die dbBackup-Gruppe gebunden');
-  for (const endpoint of ['/api/db/backup?scope=', '/api/db/backup/run', '/api/db/restore']) {
+  for (const endpoint of ['/api/db/backup/ticket?scope=', '/api/db/backup/run', '/api/db/restore']) {
     assert.ok(SETTINGS_JS.includes(endpoint), `settings.js ruft ${endpoint} nicht`);
+  }
+});
+
+test('jeder Download-Knopf holt seinen Umfang, und zwar nur mit Schein', () => {
+  const block = SETTINGS_JS.slice(SETTINGS_JS.indexOf('GROUP_ACTIONS = {'));
+  const actions = block.slice(0, block.indexOf("id: 'dbRestore'"));
+  assert.deepEqual([...actions.matchAll(/downloadDbBackup\('([^']+)'/g)].map((m) => m[1]), ['full', 'energy15m']);
+  // Der alte Link /api/db/backup?… trägt kein Token und scheitert immer.
+  const dir = fileURLToPath(new URL('../public/', import.meta.url));
+  for (const f of fs.readdirSync(dir).filter((n) => /\.(js|html)$/.test(n))) {
+    assert.doesNotMatch(fs.readFileSync(dir + f, 'utf8'), /\/api\/db\/backup(?!\/)/, `${f}: direkter Download ohne Schein`);
   }
 });
 

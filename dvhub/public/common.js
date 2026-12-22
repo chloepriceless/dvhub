@@ -135,6 +135,10 @@
     return response;
   }
 
+  // Zugriff ganz abgelehnt: Die Einstellungen fragen beim Öffnen nach dem Token (tokenFetch).
+  const ACCESS_DENIED = 'Zugriff abgelehnt: Diesem Browser fehlt das API-Token dieser DVhub-Box, oder es stimmt nicht mehr. '
+    + 'Öffne die Einstellungen, dort fragt DVhub danach.';
+
   const TOKEN_WRONG = 'Das eingegebene API-Token stimmt nicht. Es wurde nichts ausgeführt.';
 
   /** Satz der Box, wenn das API-Token fehlt oder nicht stimmt, sonst null. */
@@ -156,14 +160,16 @@
     if (first.status !== 401) return first;
     const body = await first.json().catch(() => ({}));
     const answer = (b) => ({ ok: false, status: 401, headers: first.headers, json: async () => b });
-    if (body.error !== 'token_required') {
+    // „unauthorized“: Die Box verlangt das Token für jeden Zugriff (nicht im Heimnetz oder Zugriff eingeschränkt).
+    if (body.error !== 'token_required' && body.error !== 'unauthorized') {
       window.dispatchEvent(new CustomEvent('dvhub:unauthorized'));
       return answer(body);
     }
     if (typeof window.dvPrompt !== 'function') return answer(body);
     const what = typeof action === 'function' ? action(body) : action;
+    const storedWrong = body.reason === 'bearer_invalid' || (body.error === 'unauthorized' && getStoredApiToken());
     const entered = await window.dvPrompt(
-      (body.reason === 'bearer_invalid' ? 'Das in diesem Browser gespeicherte API-Token stimmt nicht (mehr). ' : '')
+      (storedWrong ? 'Das in diesem Browser gespeicherte API-Token stimmt nicht (mehr). ' : '')
       + `Für „${what}“ brauchst du das API-Token dieser DVhub-Box, auch im Heimnetz. `
       + 'Du findest es in dem Browser, mit dem DVhub eingerichtet wurde, unter Einstellungen → System → Zugang, '
       + 'oder auf der Box in der Datei /etc/dvhub/config.json unter „apiToken“ (Docker: /data/config/config.json). '
@@ -417,6 +423,7 @@
     tokenFetch,         // 1.1.1 — Aufrufe mit Tokenpflicht: fragt einmal nach dem API-Token
     configTokenAction,
     tokenErrorText,
+    ACCESS_DENIED,
     onApiResponse,      // T-0423 — build-watch.js: Build-Kennung + Speichern aus jeder Antwort
     buildApiUrl,
     escapeHtml,

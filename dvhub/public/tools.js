@@ -416,7 +416,7 @@ function loadAccessToken() {
     field.dataset.has = '';
     field.type = 'password';
     if (hint) {
-      hint.textContent = 'Kein Zugangstoken in diesem Browser gespeichert — vermutlich bist du über das LAN ohne Token verbunden. Wiederherstellung über ?token=… oder die Box (config.json).';
+      hint.textContent = 'In diesem Browser ist kein API-Token gespeichert. Im Heimnetz geht vieles auch ohne. Braucht eine Aktion das Token, fragt DVhub danach und merkt es sich hier. Du findest es in dem Browser, mit dem DVhub eingerichtet wurde, oder auf der Box in der Datei config.json unter „apiToken“.';
     }
   }
 }
@@ -2123,11 +2123,11 @@ function initToolsPage() {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setText('scanMeta', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.');
-    setText('scheduleMeta', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.');
-    setBanner('healthBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
-    setBanner('importBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
-    setBanner('historyBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
+    setText('scanMeta', common.ACCESS_DENIED);
+    setText('scheduleMeta', common.ACCESS_DENIED);
+    setBanner('healthBanner', common.ACCESS_DENIED, 'error');
+    setBanner('importBanner', common.ACCESS_DENIED, 'error');
+    setBanner('historyBanner', common.ACCESS_DENIED, 'error');
   });
 
   syncHistoryImportFormState();
