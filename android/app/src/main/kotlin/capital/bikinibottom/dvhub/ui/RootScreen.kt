@@ -12,18 +12,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,18 +39,24 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import capital.bikinibottom.dvhub.AppGraph
@@ -59,13 +65,17 @@ import capital.bikinibottom.dvhub.core.PairOffer
 import capital.bikinibottom.dvhub.core.PairState
 import capital.bikinibottom.dvhub.core.StorageState
 import capital.bikinibottom.dvhub.link.tr
+import capital.bikinibottom.dvhub.ui.dashboard.ConnectionLine
 import capital.bikinibottom.dvhub.ui.dashboard.DashboardScreen
+import capital.bikinibottom.dvhub.ui.dashboard.DetailScreen
 import capital.bikinibottom.dvhub.ui.design.Appearance
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
 import capital.bikinibottom.dvhub.ui.design.DvhubTheme
 import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.Symbols
+import capital.bikinibottom.dvhub.ui.history.HistoryScreen
+import capital.bikinibottom.dvhub.ui.history.HistorySelection
 import capital.bikinibottom.dvhub.ui.more.AppearanceScreen
 import capital.bikinibottom.dvhub.ui.more.ControlScreen
 import capital.bikinibottom.dvhub.ui.more.MoreScreen
@@ -73,7 +83,10 @@ import capital.bikinibottom.dvhub.ui.more.SystemsScreen
 import capital.bikinibottom.dvhub.ui.pair.PairActions
 import capital.bikinibottom.dvhub.ui.pair.PairScreen
 import capital.bikinibottom.dvhub.ui.pair.SecureWindow
+import capital.bikinibottom.dvhub.ui.plan.PlanScreen
+import java.time.ZoneId
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class RootActions(
     val pair: () -> Unit,
@@ -81,26 +94,6 @@ class RootActions(
     /** Bestätigung am Gerät (Fingerabdruck, Gesicht oder Gerätesperre). */
     val confirm: suspend (reason: String) -> Boolean,
 )
-
-/** Bereiche der App. `top`: eigener Eintrag in der Navigation, sonst unter „Mehr“. */
-enum class Area(val icon: ImageVector, val top: Boolean = false) {
-    DASHBOARD(Symbols.Dashboard, top = true),
-    MORE(Symbols.More, top = true),
-    CONTROL(Symbols.Stop),
-    SYSTEMS(Symbols.Plants),
-    APPEARANCE(Symbols.Palette),
-    PAIR(Symbols.Camera);
-
-    val title: String
-        get() = when (this) {
-            DASHBOARD -> tr("Leitstand")
-            MORE -> tr("Mehr")
-            CONTROL -> tr("Steuern")
-            SYSTEMS -> tr("Anlagen")
-            APPEARANCE -> tr("Darstellung")
-            PAIR -> tr("Anlage koppeln")
-        }
-}
 
 @Composable
 fun RootScreen(graph: AppGraph, actions: RootActions) {
@@ -190,31 +183,46 @@ private fun MainShell(
 ) {
     val controller = graph.model.selected ?: return
     val plant by controller.state.collectAsStateWithLifecycle()
-    var area by rememberSaveable { mutableStateOf(Area.DASHBOARD) }
-    val back = { area = if (area.top) Area.DASHBOARD else Area.MORE }
-    BackHandler(area != Area.DASHBOARD, back)
+    var trail by rememberSaveable(stateSaver = TrailSaver) { mutableStateOf(Trail()) }
+    val area = trail.current
+    val open = { to: Area -> trail = trail.open(to) }
+    val back = { trail = trail.back() }
+    BackHandler(trail.canGoBack, back)
+    val selection = rememberSaveable(saver = HistorySelection.Saver) { HistorySelection() }
+    var historyRefresh by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(app.pairRequested) {
         if (app.pairRequested) {
-            area = Area.PAIR
+            trail = trail.open(Area.PAIR)
             graph.model.requestPairing(false)
         }
     }
     LaunchedEffect(pairState) {
         if (area == Area.PAIR && pairState is PairState.Done) {
             delay(1_200)
-            area = Area.DASHBOARD
+            trail = Trail()
         }
     }
     val openPairing = {
         graph.pairing.discard()
-        area = Area.PAIR
+        open(Area.PAIR)
     }
+    val refresh: () -> Unit = {
+        if (area == Area.HISTORY) historyRefresh++
+        else scope.launch {
+            controller.refreshDetail(maxAgeSeconds = 0)
+            controller.refreshExtras(ZoneId.systemDefault(), force = true)
+        }
+    }
+
+    // Die Titelzeile hat eine feste Höhe: bei größerer Schrift steht die Verbindung darunter.
+    val tallText = LocalDensity.current.fontScale > 1.15f
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Brand.colors.bg0)) {
         val rail = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
-            if (rail) Rail(area) { area = it }
+            if (rail) Rail(trail, plant.canControl) { trail = trail.jump(it) }
             Scaffold(
                 Modifier.weight(1f),
                 containerColor = Color.Transparent,
@@ -222,30 +230,57 @@ private fun MainShell(
                     Column(Modifier.background(Brand.colors.bg1)) {
                         TopAppBar(
                             title = {
-                                Text(
-                                    if (area == Area.DASHBOARD) plant.credentials.boxName else area.title,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                if (area == Area.DASHBOARD) {
+                                    Column {
+                                        Text(
+                                            plant.credentials.boxName, fontWeight = FontWeight.Bold, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge,
+                                        )
+                                        if (!tallText) ConnectionLine(plant)
+                                    }
+                                } else {
+                                    Text(area.title, fontWeight = FontWeight.Bold)
+                                }
                             },
                             navigationIcon = {
-                                if (!area.top) IconButton(back) { Icon(Symbols.Back, tr("Zurück")) }
+                                if (trail.canGoBack && area !in Area.tabs && !(rail && area.kind == Area.Kind.MORE)) {
+                                    IconButton(back) { Icon(Symbols.Back, tr("Zurück")) }
+                                }
+                            },
+                            actions = {
+                                if (area in Area.tabs) {
+                                    IconButton(refresh, enabled = plant.isOnline) { Icon(Symbols.Refresh, tr("Aktualisieren")) }
+                                    if (!rail) {
+                                        IconButton({ open(Area.MORE) }, Modifier.testTag("more")) { Icon(Symbols.More, tr("Mehr")) }
+                                    }
+                                }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                         )
+                        if (tallText && area == Area.DASHBOARD) {
+                            ConnectionLine(plant, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                        }
                         if (app.demoSelected) DemoStrip(graph.model::endDemo, openPairing)
                     }
                 },
-                bottomBar = { if (!rail) Bar(area) { area = it } },
+                bottomBar = { if (!rail) Bar(trail) { trail = trail.jump(it) } },
             ) { padding ->
-                when (area) {
-                    Area.DASHBOARD -> DashboardScreen(plant, padding, onRepair = openPairing)
-                    Area.MORE -> MoreScreen(padding) { area = it }
-                    Area.CONTROL -> ControlScreen(controller, plant, padding, actions.confirm)
-                    Area.SYSTEMS -> SystemsScreen(app, plant, graph.model, padding, openPairing)
-                    Area.APPEARANCE -> AppearanceScreen(padding, appearance, onAppearance)
-                    Area.PAIR -> {
-                        SecureWindow()
-                        PairScreen(pairState, offer, padding, pairActions)
+                // Jede Seite beginnt oben, statt den Rollstand der vorigen zu übernehmen.
+                key(area) {
+                    when (area) {
+                        Area.DASHBOARD -> DashboardScreen(controller, plant, padding, open, onRepair = openPairing)
+                        Area.PLAN -> PlanScreen(controller, plant, padding)
+                        Area.HISTORY -> HistoryScreen(controller, plant, padding, selection, historyRefresh)
+                        Area.PV, Area.BATTERY, Area.GRID, Area.HOME, Area.MONEY, Area.STATE ->
+                            DetailScreen(area, controller, plant, padding) { trail = trail.jump(Area.HISTORY) }
+                        Area.MORE -> MoreScreen(plant.canControl, padding, open)
+                        Area.CONTROL -> ControlScreen(controller, plant, padding, actions.confirm)
+                        Area.SYSTEMS -> SystemsScreen(app, plant, graph.model, padding, openPairing)
+                        Area.APPEARANCE -> AppearanceScreen(padding, appearance, onAppearance)
+                        Area.PAIR -> {
+                            SecureWindow()
+                            PairScreen(pairState, offer, padding, pairActions)
+                        }
                     }
                 }
             }
@@ -256,41 +291,42 @@ private fun MainShell(
     LaunchedEffect(area) { if (area != Area.PAIR && !app.pairRequested) graph.pairing.leave() }
 }
 
-private val tabs = Area.entries.filter { it.top }
-
-private fun selected(tab: Area, area: Area) = tab == area || (tab == Area.MORE && !area.top)
-
 @Composable
-private fun Bar(area: Area, open: (Area) -> Unit) {
+private fun Bar(trail: Trail, open: (Area) -> Unit) {
     NavigationBar(containerColor = Brand.colors.bg1) {
-        for (tab in tabs) NavItem(tab, selected(tab, area)) { open(tab) }
+        for (tab in Area.tabs) {
+            NavigationBarItem(
+                tab == trail.highlighted(Area.tabs), { open(tab) }, { Icon(tab.icon, null) },
+                Modifier.testTag("tab.${tab.name.lowercase()}"), label = { Text(tab.title, maxLines = 1) },
+            )
+        }
     }
 }
 
+/** Breit ist Platz für alles: unter den Reitern steht, was schmal hinter „Mehr“ liegt. */
 @Composable
-private fun RowScope.NavItem(tab: Area, selected: Boolean, onClick: () -> Unit) {
-    NavigationBarItem(
-        selected, onClick, { Icon(tab.icon, null) },
-        Modifier.testTag("tab.${tab.name.lowercase()}"), label = { Text(tab.title) },
-    )
-}
-
-@Composable
-private fun Rail(area: Area, open: (Area) -> Unit) {
+private fun Rail(trail: Trail, canControl: Boolean, open: (Area) -> Unit) {
+    val more = Area.more(canControl)
     NavigationRail(containerColor = Brand.colors.bg1) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             Arrangement.spacedBy(8.dp),
         ) {
-            for (tab in tabs) {
+            for (entry in Area.tabs + more) {
+                if (entry == more.first()) HorizontalDivider(Modifier.width(56.dp).align(Alignment.CenterHorizontally), color = Brand.colors.border)
                 NavigationRailItem(
-                    selected(tab, area), { open(tab) }, { Icon(tab.icon, null) },
-                    Modifier.testTag("tab.${tab.name.lowercase()}"), label = { Text(tab.title) },
+                    entry == trail.highlighted(Area.tabs + more), { open(entry) }, { Icon(entry.icon, null) },
+                    Modifier.testTag("tab.${entry.name.lowercase()}"), label = { Text(entry.title) },
                 )
             }
         }
     }
 }
+
+private val TrailSaver = listSaver<Trail, String>(
+    save = { it.areas.map(Area::name) },
+    restore = { Trail(it.map(Area::valueOf)) },
+)
 
 /** Band auf jeder Seite, solange die Demo gewählt ist. Es bleibt beim Rollen stehen. */
 @Composable

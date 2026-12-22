@@ -94,6 +94,10 @@ class Demo(private val display: DisplayStore) : DemoPlantAccess {
             field = if (BuildConfig.DEBUG) value else Duration.ZERO
         }
 
+    /** Nur Debug-Build: Im Not-Halt bleiben Geräte offen. Das zeigt die Beispielanlage sonst nie. */
+    @Volatile
+    var openRelease = false
+
     private val lock = Any()
     private var box: DemoBox? = null
 
@@ -128,6 +132,9 @@ class Demo(private val display: DisplayStore) : DemoPlantAccess {
     override val dialer = object : PlantDialer {
         override val confirmsOnDevice = false
         override fun routes(credentials: LinkCredentials) = listOf(LinkRoute("demo://anlage", LinkRoute.Kind.DEMO))
-        override fun prepare(credentials: LinkCredentials) = Connect { DemoConnection(box(), credentials.boxName) }
+        override fun prepare(credentials: LinkCredentials) = Connect {
+            val demo = DemoConnection(box(), credentials.boxName)
+            if (BuildConfig.DEBUG && openRelease) OpenReleaseDemo(demo) else demo
+        }
     }
 }

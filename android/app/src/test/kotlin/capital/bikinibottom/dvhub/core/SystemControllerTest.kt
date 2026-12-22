@@ -1,5 +1,6 @@
 package capital.bikinibottom.dvhub.core
 
+import capital.bikinibottom.dvhub.ui.dashboard.plantSentence
 import capital.bikinibottom.dvhub.link.LinkCredentials
 import capital.bikinibottom.dvhub.link.LinkEvent
 import capital.bikinibottom.dvhub.link.LinkException
@@ -9,7 +10,12 @@ import capital.bikinibottom.dvhub.link.MailboxItem
 import capital.bikinibottom.dvhub.link.MailboxState
 import capital.bikinibottom.dvhub.link.PlantConnection
 import capital.bikinibottom.dvhub.link.SendGate
+import capital.bikinibottom.dvhub.link.array
+import capital.bikinibottom.dvhub.link.get
 import capital.bikinibottom.dvhub.link.jsonOf
+import capital.bikinibottom.dvhub.link.string
+import capital.bikinibottom.dvhub.plant.HistoryAnswer
+import capital.bikinibottom.dvhub.plant.HistoryPeriod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -26,6 +32,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SystemControllerTest {
@@ -46,6 +54,9 @@ class SystemControllerTest {
         var closed = false
         var answer: suspend () -> LinkResponse = { LinkResponse(200, jsonOf("ok" to true)) }
 
+        /** Antwort je Pfad (ohne Abfrageteil); sonst gilt `answer`. */
+        val answers = HashMap<String, suspend () -> LinkResponse>()
+
         fun emit(e: LinkEvent) = sink.trySend(e)
         override suspend fun isSessionReady() = ready && !closed
         override suspend fun subscribe(live: Boolean, intervalMs: Int) = Unit
@@ -57,7 +68,7 @@ class SystemControllerTest {
             if (closed) throw LinkException.BoxOffline()
             if (gate != null && !gate.pass()) throw LinkException.NotSent()
             sent += "$method $path"
-            return answer()
+            return (answers[path.substringBefore("?")] ?: answer)()
         }
         override suspend fun close() {
             closed = true
@@ -75,6 +86,7 @@ class SystemControllerTest {
         }
     }
 
+    private val start = Instant.parse("2026-12-22T09:00:00Z")
     private val storage = Storage()
     private val stored = ArrayList<LinkCredentials>()
 
@@ -86,6 +98,7 @@ class SystemControllerTest {
             override fun prepare(credentials: LinkCredentials) = Connect { connect(it) }
         },
         storage, backgroundScope, { testScheduler.currentTime }, renew = { _, new -> new.also { stored += it } },
+        now = { start.plusMillis(testScheduler.currentTime) },
     )
 
     private fun connected(vararg f: Pair<String, Any?>) = LinkEvent.Connected(jsonOf("t" to "welcome", *f))
@@ -318,5 +331,131 @@ class SystemControllerTest {
         assertEquals(55.0, c.state.value.displayStatus?.soc)
         assertEquals(Instant.parse("2026-11-29T10:00:00Z"), c.state.value.displayAt)
         assertNull(c.state.value.displayStatus?.loadW)
+    }
+
+    // ── Zusatzdaten für Überblick und Plan ──────────────────────────────────
+
+    private val zone = ZoneId.of("Europe/Berlin")
+
+    private fun status(source: String) = jsonOf(
+        "costs" to jsonOf(), "schedule" to jsonOf(
+            "rules" to emptyList<Any>(), "active" to jsonOf("gridSetpointW" to jsonOf("value" to -50, "source" to source)),
+        ),
+    )
+
+    private fun live(setpoint: Int, stop: Boolean = false) =
+        LinkEvent.Live(jsonOf("gridSetpointW" to setpoint, "emergencyStop" to stop), "")
+
+    @Test
+    fun aNewSetpointBringsItsReasonAtOnce() = runTest {
+        var source = "default"
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/status"] = { LinkResponse(200, status(source)) }
+            it.emit(connected())
+            it.emit(live(-50))
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        fun reason() = c.state.value.schedule(start.plusMillis(testScheduler.currentTime))["active"]["gridSetpointW"]["source"].string
+        assertEquals("default", reason())
+        advanceTimeBy(10_000)
+        source = "eos_plan"
+        conn.emit(live(-50))
+        runCurrent()
+        assertEquals("unverändert: keine Abfrage", 1, conn.sent.count { it == "GET /api/status" })
+        conn.emit(live(4000))
+        runCurrent()
+        assertEquals("eos_plan", reason())
+    }
+
+    @Test
+    fun anOldStatusNamesNoCurrentSetpoint() = runTest {
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/status"] = { LinkResponse(200, status("eos_plan")) }
+            it.emit(connected())
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        val later = c.state.value.schedule(start.plusSeconds(200))
+        assertEquals("die Regeln bleiben", 0, later["rules"].array?.size)
+        assertNull(later["active"]["gridSetpointW"]["source"].string)
+    }
+
+    @Test
+    fun theSentenceWaitsForThePlanBeforeItNamesAReason() = runTest {
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/status"] = { LinkResponse(200, status("eos_plan")) }
+            it.answers["/api/eos/plan"] = { LinkResponse(200, jsonOf("available" to false)) }
+            it.emit(connected())
+            it.emit(live(-50))
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        // Sonst stünde beim Öffnen kurz ein anderer Grund und ein anderer nächster Schritt da.
+        assertNull(plantSentence(c.state.value, start, zone).reason)
+        c.refreshExtras(zone)
+        assertEquals("EOS-Plan", plantSentence(c.state.value, start, zone).reason)
+    }
+
+    @Test
+    fun extrasAreFetchedByAgeAndSurviveAFailure() = runTest {
+        val plan = jsonOf("available" to true, "output" to jsonOf("rows" to listOf(jsonOf("ts_utc" to "2026-12-22T09:00:00Z", "socPct" to 50))))
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/eos/plan"] = { LinkResponse(200, plan) }
+            it.answers["/api/ev"] = { LinkResponse(200, jsonOf("vehicle" to jsonOf("socPct" to 61, "connected" to true))) }
+            it.answers["/api/history/summary"] =
+                { LinkResponse(200, jsonOf("kpis" to jsonOf("pvKwh" to 12.5, "loadKwh" to 8))) }
+            it.answers["/api/telemetry/series"] = {
+                LinkResponse(200, jsonOf("ok" to true, "data" to listOf(jsonOf("key" to "pv_total_w", "ts" to "2026-12-22T08:00:00Z", "value" to 900))))
+            }
+            it.emit(connected())
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        c.refreshExtras(zone)
+        val extras = c.state.value.extras
+        val today = LocalDate.of(2026, 12, 22)
+        assertEquals(50.0, extras.plan?.rows?.single()?.socPct)
+        assertEquals(61.0, extras.ev?.vehicle?.socPct)
+        assertEquals(12.5, extras.pvKwh(start))
+        assertNull("nie als Wert von morgen", extras.pvKwh(start.plusSeconds(86_400)))
+        assertEquals(900.0, extras.course("pv_total_w", today).single().value, 0.0)
+        assertEquals("keine Kurve von gestern", 0, extras.course("pv_total_w", today.plusDays(1)).size)
+
+        conn.sent.clear()
+        c.refreshExtras(zone)
+        assertEquals("alles noch jung", emptyList<String>(), conn.sent)
+
+        advanceTimeBy(61_000)
+        for (path in conn.answers.keys) conn.answers[path] = { throw LinkException.Timeout() }
+        c.refreshExtras(zone)
+        val kept = c.state.value.extras
+        assertEquals("der letzte Plan bleibt", extras.eosPlan, kept.eosPlan)
+        assertTrue("mit Hinweis", kept.eosPlanError != null)
+        assertEquals(61.0, kept.ev?.vehicle?.socPct)
+        advanceTimeBy(300_000)
+        c.refreshExtras(zone)
+        assertNull("nach fünf Minuten ohne Antwort", c.state.value.extras.ev)
+        assertEquals(12.5, c.state.value.extras.pvKwh(start))
+    }
+
+    @Test
+    fun historyNamesWhatIsMissing() = runTest {
+        val conn = FakeConnection(lan).also { it.emit(connected()) }
+        val c = controller { conn }
+        assertTrue("ohne Verbindung", c.history(HistoryPeriod.DAY, "2026-12-22", zone) is HistoryAnswer.Failed)
+        c.start()
+        runCurrent()
+        conn.answers["/api/history/summary"] = { LinkResponse(403, jsonOf("error" to "pro_required")) }
+        assertEquals(HistoryAnswer.ProRequired, c.history(HistoryPeriod.MONTH, "2026-12-22", zone))
+        assertTrue("GET /api/history/summary?view=month&date=2026-12-22&lean=1" in conn.sent)
+        conn.answers["/api/history/summary"] = { LinkResponse(503, jsonOf()) }
+        assertEquals(
+            HistoryAnswer.Failed("Die Anlage hat keine Messwert-Datenbank."), c.history(HistoryPeriod.DAY, "2026-12-22", zone),
+        )
     }
 }

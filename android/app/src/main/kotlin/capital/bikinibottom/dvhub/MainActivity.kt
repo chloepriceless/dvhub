@@ -60,11 +60,12 @@ class MainActivity : FragmentActivity() {
         if (BuildConfig.DEBUG && intent != null) debugExtras(intent)
     }
 
-    /** Nur Debug-Build, für Tests und Screenshots: Demo starten und ihre Uhr verstellen. */
+    /** Nur Debug-Build, für Tests und Screenshots: Demo starten, ihre Uhr verstellen, Geräte im Not-Halt offen lassen. */
     private fun debugExtras(intent: Intent) {
         if (intent.hasExtra("demoShiftHours")) {
             graph.demo.shift = Duration.ofHours(intent.getIntExtra("demoShiftHours", 0).toLong())
         }
+        graph.demo.openRelease = intent.getBooleanExtra("demoRelease", false)
         if (intent.getBooleanExtra("demo", false)) graph.model.startDemo()
     }
 

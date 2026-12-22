@@ -38,6 +38,8 @@ data class HistoryFigures(
     /** Bezahlter Netzbezug (positiv). */
     val importCostEur: Double? get() = importCostRaw?.let(::round2)
     val revenueEur: Double? get() = r("exportRevenueEur")
+    val exportPvRevenueEur: Double? get() = v("exportPvRevenueEur")
+    val exportBatteryRevenueEur: Double? get() = v("exportBatteryRevenueEur")
 
     /** „Netto Cashflow“: Einnahmen minus Netzbezug, ohne Gestehungskosten (`cashNetEur`). */
     val netEur: Double? get() = combine(v("exportRevenueEur"), importCostEur) { a, b -> round2(a - b) }
@@ -134,6 +136,10 @@ data class HistoryFigures(
 
     /** Viertelstunden mit negativem Preis. */
     val negativeSlots: Double? get() = v("negPriceQuarterHourCount")
+
+    val curtailedPerHourKwh: Double?
+        get() = combine(curtailedKwh, negativeSlots?.takeIf { it > 0 }) { kwh, slots -> kwh / (slots * 0.25) }
+    val fullLoadQuarterHours: Double? get() = v("volllastViertelstunden")
 
     /** Förderverlängerung nach §51a in Monaten (nur im Jahr). */
     val extensionMonths: Double? get() = v("eegExtensionMonthsVlv")

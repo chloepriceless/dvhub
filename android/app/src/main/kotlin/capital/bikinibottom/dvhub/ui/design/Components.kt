@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -30,10 +32,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -50,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import capital.bikinibottom.dvhub.plant.Shares
 import capital.bikinibottom.dvhub.shared.Format
 
 /** Karte mit farbigem Lichtschein. Mit `onClick` ist sie als Ganzes antippbar. */
@@ -59,6 +66,7 @@ fun GlassCard(
     tint: Color? = null,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
+    padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Brand.colors
@@ -72,7 +80,7 @@ fun GlassCard(
             click
                 .fillMaxWidth()
                 .drawBehind { if (tint != null) glow(tint.copy(alpha = glow), Offset.Zero, 180.dp.toPx()) }
-                .padding(16.dp),
+                .padding(padding),
             content = content,
         )
     }
@@ -134,18 +142,25 @@ fun MetricValue(
 }
 
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color = Brand.colors.cyan) {
+fun Pill(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    tint: Color = Brand.colors.cyan,
+    filled: Boolean = false,
+) {
     val shape = RoundedCornerShape(50)
     Row(
         modifier
-            .background(tint.copy(alpha = 0.14f), shape)
+            .background(if (filled) tint else tint.copy(alpha = 0.14f), shape)
             .border(1.dp, tint.copy(alpha = 0.35f), shape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         Arrangement.spacedBy(5.dp),
         Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint)
-        Text(text, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        val color = if (filled) (if (Brand.colors.isDark) Brand.colors.bg0 else Color.White) else tint
+        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -241,6 +256,91 @@ object Layout {
     const val LARGE_TEXT = 1.5f
 }
 
+/** Höhe der sichtbaren Seite ohne Leisten; von `AuroraPage` gesetzt. */
+val LocalViewportHeight = compositionLocalOf { 0.dp }
+
+/** Spalten für kleine Kennzahlen: vier, bei größerer Schrift zwei, bei großer eine. */
+@Composable
+fun figureColumns(): Int {
+    val scale = LocalDensity.current.fontScale
+    return if (scale >= Layout.LARGE_TEXT) 1 else if (scale > 1.15f) 2 else 4
+}
+
+/** Zellen gleicher Breite in Zeilen zu `columns`. */
+@Composable
+fun <T> EqualGrid(
+    items: List<T>,
+    columns: Int,
+    spacing: Dp = 6.dp,
+    cell: @Composable (T, Modifier) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+        for (row in items.chunked(columns)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(spacing)) {
+                for (item in row) cell(item, Modifier.weight(1f))
+                repeat(columns - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** „Führt weiter“ am rechten Rand einer Karte oder Zeile. */
+@Composable
+fun Chevron(modifier: Modifier = Modifier) = Icon(Symbols.Forward, null, modifier.size(16.dp), Brand.colors.dim)
+
+/** Balken, dessen Abschnitte genau so breit sind wie die Prozente daneben. */
+@Composable
+fun SegmentBar(parts: List<Pair<Int, Color>>, modifier: Modifier = Modifier, height: Dp = 8.dp) {
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val gap = 2.dp.toPx()
+        val widths = Shares.widths(parts.map { it.first }, size.width.toDouble(), gap.toDouble())
+        var x = 0f
+        parts.forEachIndexed { i, (percent, color) ->
+            if (percent <= 0) return@forEachIndexed
+            val w = widths[i].toFloat()
+            drawRoundRect(color, Offset(x, 0f), Size(w, size.height), CornerRadius(minOf(3.dp.toPx(), w / 2)))
+            x += w + gap
+        }
+    }
+}
+
+class SharePart(val name: String, val value: Double?, val color: Color)
+
+/** Anteile als gestapelter Balken mit Legende. Aus dem Netz ist rot (Bezug), ins Netz blau (Einspeisung). */
+@Composable
+fun ShareBar(parts: List<SharePart>, format: (Double?) -> String) {
+    val c = Brand.colors
+    // Fehlt ein Anteil, sind auch die Prozente der anderen unbekannt.
+    val shares = if (parts.any { it.value == null }) null else Shares.percent(parts.map { maxOf(0.0, it.value!!) })
+    Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        if (shares != null) SegmentBar(shares.zip(parts) { share, part -> share to part.color }, height = 12.dp)
+        else SegmentBar(listOf(100 to c.hairline), height = 12.dp)
+        parts.forEachIndexed { i, part ->
+            Row(
+                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                Dot(part.color)
+                Text(part.name, Modifier.weight(1f), color = c.text2, style = MaterialTheme.typography.bodyMedium)
+                if (shares != null) {
+                    Text(Format.percent(shares[i].toDouble()), color = c.dim, style = MaterialTheme.typography.bodySmall.tabular)
+                }
+                MetricValue(format(part.value), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+fun Dot(color: Color, size: Dp = 7.dp) = Box(Modifier.size(size).background(color, CircleShape))
+
+/** Zeilen einer Liste mit feinen Trennlinien. */
+@Composable
+fun Rows(rows: List<@Composable () -> Unit>) = rows.forEachIndexed { i, row ->
+    if (i > 0) Hairline()
+    row()
+}
+
 /** Große Schrift braucht mehr Breite: Dann stehen Karten einspaltig und Werte untereinander. */
 @Composable
 fun isLargeText(): Boolean = LocalDensity.current.fontScale >= Layout.LARGE_TEXT
@@ -266,13 +366,19 @@ fun AuroraPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(
-                    Modifier.widthIn(max = 1100.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.widthIn(max = 1100.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = PAGE_PADDING),
                     Arrangement.spacedBy(spacing),
-                ) { content(wide) }
+                ) {
+                    CompositionLocalProvider(LocalViewportHeight provides this@BoxWithConstraints.maxHeight - PAGE_PADDING * 2) {
+                        content(wide)
+                    }
+                }
             }
         }
     }
 }
+
+private val PAGE_PADDING = 12.dp
 
 /** Karten in einer oder zwei Spalten. */
 @Composable

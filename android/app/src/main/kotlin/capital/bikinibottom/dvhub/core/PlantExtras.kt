@@ -1,0 +1,101 @@
+// PlantExtras.kt: was Überblick und Plan über den Live-Stand hinaus zeigen (EOS-Plan, E-Auto,
+// Energie und Verlauf von heute). Geholt wird nur, solange eine dieser Seiten offen ist.
+
+package capital.bikinibottom.dvhub.core
+
+import capital.bikinibottom.dvhub.link.LinkException
+import capital.bikinibottom.dvhub.link.userMessage
+import capital.bikinibottom.dvhub.plant.DayCourse
+import capital.bikinibottom.dvhub.plant.EVState
+import capital.bikinibottom.dvhub.plant.EosPlan
+import capital.bikinibottom.dvhub.plant.EosPlanAnswer
+import capital.bikinibottom.dvhub.plant.HistoryAnswer
+import capital.bikinibottom.dvhub.plant.HistoryFigures
+import capital.bikinibottom.dvhub.plant.HistoryPeriod
+import capital.bikinibottom.dvhub.plant.MarketTime
+import capital.bikinibottom.dvhub.plant.SeriesPoint
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+data class PlantExtras(
+    val eosPlan: EosPlanAnswer? = null,
+    /** Letzter Abruf misslungen; `eosPlan` ist dann der letzte bekannte Stand. */
+    val eosPlanError: String? = null,
+    internal val eosPlanAt: Instant? = null,
+    val ev: EVState? = null,
+    internal val evAt: Instant? = null,
+    /** Deutscher Börsentag, zu dem `pvKwh` und `loadKwh` gehören. */
+    internal val energyDay: String? = null,
+    private val energyPvKwh: Double? = null,
+    private val energyLoadKwh: Double? = null,
+    internal val energyAt: Instant? = null,
+    /** Verlauf von `courseDay` in 5-Minuten-Mitteln. */
+    private val course: List<SeriesPoint> = emptyList(),
+    internal val courseDay: LocalDate? = null,
+    internal val courseAt: Instant? = null,
+) {
+    /** Vor der ersten Antwort ist offen, ob ein Plan führt: noch keinen Grund und keine Schritte nennen. */
+    val planAnswered: Boolean get() = eosPlan != null || eosPlanError != null
+    val plan: EosPlan? get() = (eosPlan as? EosPlanAnswer.Plan)?.plan
+
+    /** Erzeugt und verbraucht heute, dieselben Zahlen wie in der Historie. */
+    fun pvKwh(now: Instant): Double? = energyPvKwh.takeIf { energyDay == MarketTime.key(now) }
+    fun loadKwh(now: Instant): Double? = energyLoadKwh.takeIf { energyDay == MarketTime.key(now) }
+
+    /** Werte einer Reihe von heute. Nach Mitternacht nie die von gestern. */
+    fun course(key: String, today: LocalDate): List<SeriesPoint> =
+        if (courseDay == today) course.filter { it.key == key } else emptyList()
+
+    /** Reihe des Hausverbrauchs; ältere Stände schreiben nur die alte. */
+    fun loadKey(today: LocalDate): String =
+        if (course(DayCourse.LOAD, today).isEmpty()) DayCourse.LOAD_OLD else DayCourse.LOAD
+
+    /** Holt nacheinander, was älter ist als sein Höchstalter. Misslingt etwas, bleibt der letzte Stand. */
+    internal suspend fun refreshed(controller: SystemController, now: Instant, zone: ZoneId, force: Boolean): PlantExtras {
+        fun due(at: Instant?, seconds: Long) = force || at == null || at.plusSeconds(seconds) <= now
+        var next = this
+        if (due(eosPlanAt, 60)) {
+            next = try {
+                val answer = EosPlanAnswer.from(controller.get("/api/eos/plan?rows=192"))
+                next.copy(eosPlan = answer, eosPlanError = null, eosPlanAt = now)
+            } catch (e: LinkException) {
+                next.copy(eosPlanError = userMessage(e))
+            }
+        }
+        if (due(evAt, 50)) {
+            val answer = quietly { controller.get("/api/ev") }
+            val ev = answer?.takeIf { it.status == 200 }?.let { EVState.from(it.body) }
+            if (ev != null) next = next.copy(ev = ev, evAt = now)
+            // Ohne Antwort bleibt der letzte Stand nur kurz stehen.
+            else if (evAt != null && evAt.plusSeconds(300) < now) next = next.copy(ev = null)
+        }
+        val day = MarketTime.key(now)
+        if (energyDay != day || due(energyAt, 240)) {
+            val answer = controller.history(HistoryPeriod.DAY, day, MarketTime.zone)
+            if (answer is HistoryAnswer.Ok) {
+                val f = HistoryFigures(answer.summary)
+                next = next.copy(energyDay = day, energyPvKwh = f.pvKwh, energyLoadKwh = f.loadKwh, energyAt = now)
+            }
+        }
+        val today = now.atZone(zone).toLocalDate()
+        if (courseDay != today || due(courseAt, 600)) {
+            val points = quietly { loadCourse(controller, today, zone) }
+            if (points != null) next = next.copy(course = points, courseDay = today, courseAt = now)
+        }
+        return next
+    }
+
+    private suspend fun loadCourse(controller: SystemController, day: LocalDate, zone: ZoneId): List<SeriesPoint>? {
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        val fine = DayCourse.points(controller.get(DayCourse.path(start, end, 300))) ?: return null
+        return fine.ifEmpty { DayCourse.points(controller.get(DayCourse.path(start, end, 900))) }
+    }
+
+    private suspend fun <T> quietly(request: suspend () -> T): T? = try {
+        request()
+    } catch (_: LinkException) {
+        null
+    }
+}

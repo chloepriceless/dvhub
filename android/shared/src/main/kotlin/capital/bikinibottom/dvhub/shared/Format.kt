@@ -67,6 +67,9 @@ object Format {
 
     fun ct(c: Double?): String = ok(c)?.let { "${decimal(it, 1)}${NBSP}ct" } ?: NONE
 
+    /** Arbeitspreise auf den Hundertstel-Cent: 28,37 ct/kWh */
+    fun ctPerKwh(c: Double?): String = ok(c)?.let { "${decimal(it, 2)}${NBSP}ct/kWh" } ?: NONE
+
     /** 30 Min., 2 Std. 15 Min. */
     fun hours(h: Double?): String = ok(h)?.let {
         val minutes = Math.round(it * 60)

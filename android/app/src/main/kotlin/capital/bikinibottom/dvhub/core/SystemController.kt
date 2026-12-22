@@ -22,6 +22,8 @@ import capital.bikinibottom.dvhub.link.parseIsoInstant
 import capital.bikinibottom.dvhub.link.string
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.link.userMessage
+import capital.bikinibottom.dvhub.plant.HistoryAnswer
+import capital.bikinibottom.dvhub.plant.HistoryPeriod
 import capital.bikinibottom.dvhub.plant.StatusDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,8 +41,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 sealed interface Connection {
     data object Idle : Connection
@@ -68,7 +72,20 @@ data class PlantUiState(
      * Kompakt-Status fehlt der Tag, und ohne Zähler meldet die Box dort 0.
      */
     val detail: StatusDetail? = null,
+    val detailAt: Instant? = null,
+    /** `/api/status` → `schedule`: Regeln und die geltende Vorgabe samt Quelle. */
+    private val rawSchedule: JsonElement? = null,
+    val extras: PlantExtras = PlantExtras(),
 ) {
+    /** Der volle Status ist jung genug, um über „jetzt“ etwas zu sagen. */
+    fun detailIsFresh(now: Instant): Boolean = detailAt != null && Duration.between(detailAt, now).seconds < 180
+
+    /** Regeln des Zeitplans. Aus einem alten Status stammt keine geltende Vorgabe (`active`). */
+    fun schedule(now: Instant): JsonElement? {
+        val rules = rawSchedule as? JsonObject ?: return null
+        return if (detailIsFresh(now)) rules else JsonObject(rules - "active")
+    }
+
     val isOnline get() = connection is Connection.Online
     val canControl get() = "control" in (sessionPerms ?: credentials.perms)
 
@@ -261,8 +278,13 @@ class SystemController(
             }
             is LinkEvent.Live -> LiveStatus.from(event.status)?.let { status ->
                 val at = parseIsoInstant(event.ts) ?: now()
+                val before = current.live
                 mutable.update { it.copy(live = status, liveAt = at) }
                 onStatus(status, at)
+                // Neue Vorgabe oder Not-Halt: den Grund gleich mitlesen, sonst stünde der alte daneben.
+                val changed = before != null &&
+                    (before.gridSetpointW != status.gridSetpointW || before.emergencyStop != status.emergencyStop)
+                if (changed) scope.launch { refreshDetail(maxAgeSeconds = 5) }
             }
             LinkEvent.BoxOffline -> {
                 mutable.update { it.copy(connection = Connection.BoxOffline(kind)) }
@@ -347,17 +369,42 @@ class SystemController(
     /** Hält `detail` aktuell, solange diese Verbindung steht. Nur lesend, mit Abstand. */
     private suspend fun pollDetail(conn: PlantConnection) {
         while (true) {
-            if (connection === conn && current.isOnline) {
-                try {
-                    val answer = get("/api/status")
-                    val detail = StatusDetail.from(answer.body)
-                    if (answer.status == 200 && detail != null) mutable.update { it.copy(detail = detail) }
-                } catch (_: LinkException) {
-                    // Der letzte Stand bleibt. Ob er von heute ist, prüft `StatusDetail.today`.
-                }
-            }
+            if (connection === conn && current.isOnline) refreshDetail()
             delay(DETAIL_INTERVAL_MS)
         }
+    }
+
+    private val detailTurn = Mutex()
+
+    /** Vollen Status holen, wenn der letzte mindestens so alt ist. */
+    suspend fun refreshDetail(maxAgeSeconds: Long = 0) = detailTurn.withLock {
+        val last = current.detailAt
+        if (last != null && Duration.between(last, now()).seconds < maxAgeSeconds) return@withLock
+        try {
+            val answer = get("/api/status")
+            val detail = StatusDetail.from(answer.body)
+            if (answer.status == 200 && detail != null) {
+                mutable.update { it.copy(detail = detail, detailAt = now(), rawSchedule = answer.body["schedule"]) }
+            }
+        } catch (_: LinkException) {
+            // Der letzte Stand bleibt. Ob er von heute ist, prüft `StatusDetail.today`.
+        }
+    }
+
+    private val extrasTurn = Mutex()
+
+    /** EOS-Plan, E-Auto, Energie und Verlauf von heute, jedes nur, wenn es alt genug ist. */
+    suspend fun refreshExtras(zone: ZoneId, force: Boolean = false) = extrasTurn.withLock {
+        if (!current.isOnline) return@withLock
+        val next = current.extras.refreshed(this, now(), zone, force)
+        mutable.update { it.copy(extras = next) }
+    }
+
+    /** `date`: YYYY-MM-DD, irgendein Tag des Zeitraums. */
+    suspend fun history(view: HistoryPeriod, date: String, zone: ZoneId): HistoryAnswer = try {
+        HistoryAnswer.from(get(HistoryAnswer.path(view, date)), view, date, zone)
+    } catch (e: LinkException) {
+        HistoryAnswer.Failed(userMessage(e))
     }
 
     private var openRequests = 0

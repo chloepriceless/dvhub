@@ -4,22 +4,31 @@ Native App (Kotlin, Jetpack Compose, Material 3) mit dem Umfang der iPhone-App i
 Anlagendaten laufen Ende zu Ende verschlüsselt, im Heimnetz direkt zur Box und unterwegs über das Relay. Das
 Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOLL.md), Referenz ist der Node-Code.
 
-**Stand 29.11.2026:** Verbindungsbibliothek, Auswertung und Demo-Logik, Keystore, Kopplung, Not-Halt und ein erster
-Leitstand laufen. Der Rest ist im Bau. Status je Bereich:
-✔ fertig und getestet · ◐ im Bau · ○ geplant.
+**Stand 22.12.2026:** Die App folgt der neuen Struktur der iPhone-App (Vorlage: `ios/docs/ANSICHTEN.md`). Fertig sind
+Überblick mit Detailseiten, Historie, Plan (lesend) und Steuern. Die Reiter Markt und Nachrichten fehlen noch und
+werden bis dahin nicht angezeigt. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
 
 ## Aufbau
 
 | Modul | Inhalt | Android-Abhängigkeit | Status |
 |---|---|---|---|
 | `:link` | Protokoll, Verschlüsselung, QR-Code, Kopplung, Verbindung, Briefkasten, Einzelabruf | keine | ✔ |
-| `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo-Daten der neuen Ansichten vorläufig |
+| `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo gegen iOS verglichen (`demo-ios.json`) |
 | `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ✔ |
 | `:widgets` | Startbildschirm-Widgets | ja | ○ |
-| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Leitstand (ohne „Heute“- und Preiskarte), Not-Halt, Anlagen, Darstellung, Demo |
+| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Steuern, Anlagen, Darstellung, Demo |
 
 Ob hinter einer Ansicht eine Anlage oder die Demo steckt, entscheidet sich wie auf iOS nur dort, wo die Verbindung
 entsteht (`PlantConnection`). In den Ansichten gibt es keine Demo-Zweige.
+
+**Navigation** (`ui/Navigation.kt`): Reiter Überblick · Plan · Historie, später dazu Markt · Nachrichten. „Mehr“ ist ein
+Knopf oben auf jeder Reiterseite. Ab 600 dp steht links eine Leiste mit den Reitern und darunter direkt Steuern,
+Anlagen und Darstellung, dann entfällt „Mehr“. „Steuern“ gibt es nur mit der Freigabe dazu. Zurück führt immer
+dorthin, wo man herkam.
+
+**Zahlen** rechnet nur `:plant` nach den Formeln der Weboberfläche (`HistoryFigures`, `PlanSteps`, `PlantSentence`).
+Statussatz und Schrittliste nehmen den Grund aus derselben Funktion. Die Ansichten rechnen nichts selbst. Was fehlt,
+steht als „–“ da.
 
 **Texte:** Ausgangssprache ist Deutsch. `tr("Text %@", wert)` nutzt den deutschen Wortlaut als Schlüssel, wie die
 String-Kataloge der iPhone-App. Eine Übersetzung lässt sich so später aus diesen Katalogen übernehmen. Was Android
@@ -34,22 +43,24 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 | Ende-zu-Ende-Verschlüsselung, Ticket, Briefkasten | gleich, bitgenau | – | ✔ |
 | Geräteschlüssel in der Secure Enclave | Android Keystore, StrongBox wenn vorhanden | siehe Sicherheitsmodell | ✔, StrongBox ungeprüft |
 | Bestätigung mit Touch ID, Face ID oder Code | BiometricPrompt: Fingerabdruck, Gesicht oder Gerätesperre | Ohne eingerichtete Sperre wird nicht geschaltet | ✔ mit PIN, Biometrie ungeprüft |
-| Leitstand: Energiefluss mit Partikeln, Karten „heute“, Erlös und Kosten, Preis, Meldungen, Details | gleich mit Compose Canvas | Mit „Animationen entfernen“ stehen Pfeile | ○ |
+| Überblick: Statussatz, Energiefluss, Heute, Strompreis, E-Auto, Not-Halt; Detailseiten | gleich mit Compose Canvas | Der Strompreis kommt nur von der Anlage, nicht ersatzweise von dvhub.online. Mit „Animationen entfernen“ stehen Pfeile. | ✔ |
 | Markt: Tageskarten mit Ampel und Lage (Residuallast), Preise, Prognose | gleich | – | ○ |
-| Historie: Tag, Woche, Monat, Jahr; Pro-Hinweis | gleich | – | ○ |
+| Historie: Tag, Woche, Monat, Jahr mit Zahlenkarten, Vergleich, Arbeitspreis, Pro-Hinweis | gleich | Neu laden per Knopf statt Herunterziehen | ✔ |
 | Nachrichten mit Quellenfilter, Vorschau und Artikel im eingebauten Browser | gleich | Artikel öffnen sich im Browser (Custom Tab, wenn vorhanden) | ○ |
-| Fahrplan: EOS-Plan (lesend), Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | – | ○ |
+| Plan: nächste Schritte, EOS-Plan, Akku und Preis | gleich | – | ✔ |
+| Zeitplan bearbeiten: Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | – | ○ |
 | E-Auto: Zustand, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | – | ○ |
-| Integrationen (Sicht ohne Adressen), System, Not-Halt, Darstellung, Über | gleich | – | ○ |
+| Steuern: Not-Halt mit Zustand je Gerät (`emergencyStopRelease`) | gleich | – | ✔ in der Demo |
+| Integrationen (Sicht ohne Adressen), System, Über | gleich | – | ○ |
 | Mehrere Anlagen | gleich | – | ✔ in JVM-Tests, im Emulator noch nicht |
-| Demo mit Band, ohne Netz | gleich | Dieselbe Beispielanlage, auf Kotlin übertragen | ◐ Logik ✔, Ansichten fehlen noch |
+| Demo mit Band, ohne Netz | gleich | Dieselbe Beispielanlage, auf Kotlin übertragen | ✔ für die fertigen Ansichten |
 | Widgets „Anlage“ und „Heute“, auch auf dem Sperrbildschirm | Glance-Widgets auf dem Startbildschirm | **Keine Widgets auf dem Sperrbildschirm:** Auf Handys gibt es sie nicht auf allen Geräten. Wann Widgets neu laden, entscheidet Android mit. | ○ |
 | Aktualisierung im Hintergrund | WorkManager, frühestens alle 15 Minuten | Läuft nur bei entsperrtem Gerät, weil der Schlüssel sonst gesperrt ist | ○ |
 | Not-Halt im Kontrollzentrum | Kachel in den Schnelleinstellungen | Öffnet wie auf iOS nur die Rückfrage in der App und schaltet nie selbst | ○ |
 | Kurzbefehle und Siri | Kurzbefehle am App-Symbol (Überblick, Akkustand, Tagesverdienst, Not-Halt mit Rückfrage) | **Keine Sprachabfrage:** Für freie Sprachbefehle bräuchte es Google-Dienste (App Actions). Das ist eine Entscheidung für später. | ○ |
 | Live-Aktivität bei Not-Halt | Dauerhafte Benachrichtigung mit laufender Dauer, abschaltbar | Keine Push-Meldungen, wie auf iOS ohne eigenen Push-Server | ○ |
-| iPhone Duo, iPad, Falz | Navigation unten (schmal) oder als Seitenleiste (breit), zwei Spalten ab 540 dp, Rücksicht auf den Falz | Regel `FoldRule` aus der iPhone-App | Regel ✔, App ○ |
-| Dynamic Type, VoiceOver | Schriftvergrößerung, TalkBack, Textbeschreibung für jedes Diagramm | Kein Audiograph, den gibt es auf Android nicht | ○ |
+| iPhone Duo, iPad, Falz | Navigation unten (schmal) oder als Seitenleiste (breit), zwei Spalten ab 540 dp, Rücksicht auf den Falz | Regel `FoldRule` aus der iPhone-App | ✔ Leiste und Spalten, Falz-Regel in der App ○ |
+| Dynamic Type, VoiceOver | Schriftvergrößerung, TalkBack, Textbeschreibung für jedes Diagramm | Kein Audiograph, den gibt es auf Android nicht | ◐ 130 % und 200 % im Bild geprüft, TalkBack nicht |
 | Deutsch und Englisch | Deutsch | Englisch kann später aus den iOS-Katalogen kommen | ○ |
 | Ersatz-Seitenleiste fürs iPhone Duo | entfällt | Auf iOS nur ein Rückfall für ältere SDKs | – |
 
@@ -222,10 +233,16 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-**Stand 29.11.2026:** 220 JVM-Tests sind grün, keiner übersprungen: `:link` 62 (darunter 7 Interop und 3 gegen die echte
-Box), `:plant` 119, `:shared` 9, `:app` 30. Beim Lauf war das Internet gesperrt (`sandbox-exec`, ausgehend nur
-localhost). Absichtlich eingebaute Fehler in `CredentialRepository` fallen auf: kein Vergleich, keine Sperre, keine
-Ticketprüfung, Zurücksetzen bei gesperrtem Gerät.
+**Stand 22.12.2026:** 325 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
+`:shared` 9, `:app` 71. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
+waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0. Das Internet war dabei gesperrt
+(`sandbox-exec`, ausgehend nur localhost).
+
+**Ansichten im Emulator (22.12., Demo, Debug-Build):** Überblick, Detailseiten, Historie, Plan und Steuern auf einem
+Handy mit 1080 × 2400, Überblick und Historie dazu in Hell, mit 200 % Schrift, aufgeklappt und breit. Der Überblick passt bei
+normaler Schrift auf einen Bildschirm.
+
+Die Prüfungen der folgenden Liste stammen vom 29.11. und wurden nach dem Umbau nicht wiederholt.
 
 **Emulator (Android 15, ohne Internet, Debug-Build):**
 - `KeystoreTest` mit dem echten Keystore: 6 Tests. Ohne Bildschirmsperre läuft einer, mit PIN laufen fünf. Die jeweils
@@ -239,10 +256,9 @@ Ticketprüfung, Zurücksetzen bei gesperrtem Gerät.
   wenn die Anlage es bestätigt.
 - Ansichten auf Handy, kleinem Handy mit 200 % Schrift, Foldable und Tablet, hell und dunkel (nicht jede Kombination).
 
-**Noch nicht geprüft:** echte Geräte, Android 9 bis 14, StrongBox, Biometrie, Kamera-Scan, TalkBack, Compose-Tests,
-Android Lint, Akkuverbrauch und Geschwindigkeit. Im überlasteten Emulator dauerte der erste Start der Demo über
-10 Sekunden, auf dem Mac 0,4 bis 1 Sekunde. Das Beheben der abgeschnittenen Beschriftung bei 200 % Schrift habe ich
-noch nicht im Bild nachgesehen. R8 ist für Release-Builds eingestellt, die Größe damit ist aber noch nicht gemessen.
+**Noch nicht geprüft:** Android Lint (offline fehlen dafür die Bibliotheken der Compose-Tests), echte Geräte, Android 9 bis 14, StrongBox, Biometrie, Kamera-Scan, TalkBack, Compose-Tests,
+Akkuverbrauch und Geschwindigkeit. Im überlasteten Emulator dauerte der erste Start der Demo über
+10 Sekunden, auf dem Mac 0,4 bis 1 Sekunde. R8 ist für Release-Builds eingestellt, die Größe damit ist aber noch nicht gemessen.
 Das Debug-APK ist ohne R8 37,5 MB groß.
 
 ### Emulator und echte Geräte
@@ -250,7 +266,7 @@ Das Debug-APK ist ohne R8 37,5 MB groß.
 `avdmanager` scheitert hier mit „null“ (vermutlich wegen Java 25). Das AVD habe ich deshalb von Hand angelegt, im
 eigenen `ANDROID_AVD_HOME`. Tests laufen nur mit festem `adb -s emulator-5584` und eigenem adb-Server, nie mit
 `connectedAndroidTest`, das alle verbundenen Geräte verwendet. Im Debug-Build starten `--ez demo true` die Demo und
-`--ei demoShiftHours -2` verstellt ihre Uhr.
+`--ei demoShiftHours -2` verstellt ihre Uhr. Mit `--ez demoRelease true` bleiben im Not-Halt Geräte offen.
 
 Für einen Test auf einem echten Gerät braucht es Christins Ja, USB-Debugging und eine Bildschirmsperre. Der Debug-Schlüssel
 liegt nur auf diesem Mac, er und das APK werden nicht weitergegeben. Zum Koppeln braucht es eine Testbox im selben Netz
@@ -283,9 +299,9 @@ Laufzeit von Agenten und Builds. Geschätzt und wegen der hohen Last auf dem Mac
 |---|---|---|
 | Plan und Verbindungsbibliothek | 1–2 h | ✔ |
 | Auswertung und Demo (`:plant`, ein eigener Agent) | 2–3 h | ✔, Abgleich mit der iOS-Demo offen |
-| Keystore, Grundgerüst, Kopplung, Leitstand, Demo, erste Screenshots | 3–4 h | ✔, „Heute“- und Preiskarte kommen mit den neuen Punkten |
-| Markt, Historie, E-Auto, Steuerung, Nachrichten, Einstellungen | 4–6 h | ○ |
-| Sechs neue Punkte und Bezugspreis-Prognose (nach der Vorlage) | 2–3 h | ○ |
+| Keystore, Grundgerüst, Kopplung, Leitstand, Demo, erste Screenshots | 3–4 h | ✔ |
+| Neue Struktur: Überblick, Detailseiten, Historie, Plan, Steuern | – | ✔ 22.12. |
+| Markt, Nachrichten, E-Auto, Zeitplan bearbeiten, Integrationen, System | nicht neu geschätzt | ○ |
 | Widgets, Kachel, Kurzbefehle, Not-Halt-Benachrichtigung | 2 h | ○ |
 | UI-Tests, Screenshots, Barrierefreiheit, Lint, Codex-Befunde | 3–4 h | ○ |
 

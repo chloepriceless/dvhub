@@ -44,11 +44,12 @@ import capital.bikinibottom.dvhub.core.PlantUiState
 import capital.bikinibottom.dvhub.core.StopPhase
 import capital.bikinibottom.dvhub.core.StorageState
 import capital.bikinibottom.dvhub.core.SystemController
+import capital.bikinibottom.dvhub.link.HaltRelease
 import capital.bikinibottom.dvhub.link.LinkCredentials
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.ui.Area
 import capital.bikinibottom.dvhub.ui.ConfirmDialog
-import capital.bikinibottom.dvhub.ui.dashboard.ConnectionBadge
+import capital.bikinibottom.dvhub.ui.dashboard.ConnectionLine
 import capital.bikinibottom.dvhub.ui.design.Appearance
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
@@ -56,12 +57,13 @@ import capital.bikinibottom.dvhub.ui.design.Eyebrow
 import capital.bikinibottom.dvhub.ui.design.GlassCard
 import capital.bikinibottom.dvhub.ui.design.Hairline
 import capital.bikinibottom.dvhub.ui.design.NoticeBanner
+import capital.bikinibottom.dvhub.ui.design.Rows
 import capital.bikinibottom.dvhub.ui.design.Symbols
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(padding: PaddingValues, open: (Area) -> Unit) {
-    val areas = listOf(Area.CONTROL, Area.SYSTEMS, Area.APPEARANCE)
+fun MoreScreen(canControl: Boolean, padding: PaddingValues, open: (Area) -> Unit) {
+    val areas = Area.more(canControl)
     AuroraPage(padding) {
         GlassCard {
             areas.forEachIndexed { i, area ->
@@ -123,6 +125,10 @@ fun ControlScreen(
                     }
                 }
                 val enabled = plant.canControl && plant.isOnline && !busy
+                // Geräte, die trotz Not-Halt noch nicht zurückgesetzt sind.
+                plant.displayStatus?.haltRelease?.takeIf { stopped == true }?.let { release ->
+                    ReleaseSection(release, enabled) { asking = true }
+                }
                 if (stopped != true) {
                     Button(
                         { asking = true }, Modifier.fillMaxWidth().testTag("stopButton"), enabled = enabled,
@@ -210,6 +216,40 @@ fun ControlScreen(
     }
 }
 
+/** Was der Not-Halt an den Geräten schon bewirkt hat, und was zu tun ist. */
+@Composable
+private fun ReleaseSection(release: HaltRelease, enabled: Boolean, again: () -> Unit) {
+    val c = Brand.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Rows(
+            release.devices.map { d ->
+                {
+                    val (icon, tint) = when {
+                        d.isOpen -> Symbols.Warning to c.red
+                        d.state == HaltRelease.State.Running -> Symbols.Clock to c.orange
+                        else -> Symbols.Check to c.green
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("haltRelease.device"),
+                        Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(icon, null, Modifier.size(20.dp), tint)
+                        Column {
+                            Text(d.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(d.text, color = c.text2, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+        )
+        Text(release.advice, Modifier.testTag("haltRelease.advice"), style = MaterialTheme.typography.bodyMedium)
+        // Ein erneuter Druck beginnt die Versuche neu, mit derselben Rückfrage und Bestätigung.
+        if (release.open.isNotEmpty() && !release.isRetrying) {
+            TextButton(again, Modifier.testTag("haltRelease.again"), enabled = enabled) { Text(tr("Not-Halt noch einmal auslösen")) }
+        }
+    }
+}
+
 @Composable
 fun SystemsScreen(
     app: AppState,
@@ -287,7 +327,7 @@ private fun SystemCard(
                 },
                 color = c.text2, style = MaterialTheme.typography.bodyMedium,
             )
-            if (selected) ConnectionBadge(plant.connection)
+            if (selected) ConnectionLine(plant)
             TextButton(remove) { Text(if (isDemo) tr("Demo beenden") else tr("Entfernen"), color = c.red) }
         }
     }

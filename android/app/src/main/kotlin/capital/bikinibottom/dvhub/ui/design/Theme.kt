@@ -15,6 +15,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.core.view.WindowCompat
 
 @Immutable
@@ -83,7 +84,7 @@ fun DvhubTheme(appearance: Appearance = Appearance.SYSTEM, content: @Composable 
         primary = p.blue, onPrimary = if (dark) p.bg0 else Color.White,
         primaryContainer = p.bg2, onPrimaryContainer = p.text,
         secondary = p.cyan, onSecondary = if (dark) p.bg0 else Color.White,
-        secondaryContainer = p.bg2, onSecondaryContainer = p.text,
+        secondaryContainer = p.blue.copy(alpha = 0.28f).compositeOver(p.bg1), onSecondaryContainer = p.text,
         tertiary = p.violet, error = p.red, onError = if (dark) p.bg0 else Color.White,
         background = p.bg0, onBackground = p.text,
         surface = p.bg1, onSurface = p.text, surfaceVariant = p.bg2, onSurfaceVariant = p.text2,
