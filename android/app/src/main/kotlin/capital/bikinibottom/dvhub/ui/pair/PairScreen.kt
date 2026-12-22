@@ -4,6 +4,8 @@ package capital.bikinibottom.dvhub.ui.pair
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,13 +43,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
+import capital.bikinibottom.dvhub.core.PairOffer
 import capital.bikinibottom.dvhub.core.PairState
-import capital.bikinibottom.dvhub.link.LinkException
-import capital.bikinibottom.dvhub.link.PairPayload
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
@@ -55,12 +60,13 @@ import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.SectionTitle
 import capital.bikinibottom.dvhub.ui.design.Symbols
 import capital.bikinibottom.dvhub.ui.design.ValueRow
-import java.net.URI
-import java.net.URISyntaxException
 import java.time.Instant
 
-class PairActions(
-    val start: (String) -> Unit,
+data class PairActions(
+    /** Text übergeben. Bei true ist er als Code erkannt, und die Ansicht behält ihn nicht. */
+    val recognize: (String) -> Boolean,
+    val discard: () -> Unit,
+    val start: () -> Unit,
     val openLockSettings: () -> Unit,
     val acceptWeakKey: (Boolean) -> Unit,
     /** Nur ohne gekoppelte Anlage. */
@@ -68,31 +74,38 @@ class PairActions(
 )
 
 /**
- * `link`: Text aus einem dvhub://-Link. Er wird nur angezeigt; gekoppelt wird erst nach
- * „Koppeln“. Nur ein Treffer des eigenen Scanners startet sofort.
+ * Kein Screenshot, kein Teilen des Bildschirms und kein Vorschaubild in der App-Übersicht,
+ * solange die Ansicht zum Koppeln offen ist. Gilt auch für den Vergleichscode: Er ist kein
+ * Geheimnis, steht aber auf derselben Seite.
+ */
+@Composable
+fun SecureWindow() {
+    val window = LocalActivity.current?.window
+    DisposableEffect(window) {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+/**
+ * Gekoppelt wird erst nach „Koppeln“. Nur ein Treffer des eigenen Scanners startet sofort. Der
+ * Text eines erkannten Codes (mit dem Geheimnis) bleibt nie in der Ansicht.
  */
 @Composable
 fun PairScreen(
     state: PairState,
-    link: String?,
+    offer: PairOffer?,
     padding: PaddingValues,
     actions: PairActions,
     now: Instant = Instant.now(),
 ) {
-    // Bewusst nicht `rememberSaveable`: Das Kopplungsgeheimnis gehört nicht in den gespeicherten Zustand.
-    var text by remember(link) { mutableStateOf(link.orEmpty()) }
+    // Bewusst nicht `rememberSaveable`: Auch ein halb eingefügter Code gehört nicht in den gespeicherten Zustand.
+    var text by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var noCamera by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanning = true else noCamera = true
-    }
-    val payload = remember(text) {
-        try {
-            PairPayload.parse(text)
-        } catch (_: LinkException) {
-            null
-        }
     }
     val busy = state is PairState.Connecting || state is PairState.WaitingForApproval || state is PairState.WeakKey
 
@@ -118,26 +131,40 @@ fun PairScreen(
                     Modifier.fillMaxWidth(),
                     enabled = !busy,
                 ) { Text(tr("QR-Code scannen")) }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth().testTag("pairText"),
-                    enabled = !busy,
-                    label = { Text(tr("Oder Text des QR-Codes einfügen")) },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    maxLines = 4,
-                    // Das Geheimnis darf nicht in Wörterbuch oder Vorschläge der Tastatur geraten.
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Password,
-                    ),
-                )
-                if (payload != null) PairTarget(payload, now)
+                if (offer == null) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = if (actions.recognize(it)) "" else it },
+                        modifier = Modifier.fillMaxWidth().testTag("pairText"),
+                        enabled = !busy,
+                        label = { Text(tr("Oder Text des QR-Codes einfügen")) },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        singleLine = true,
+                        isError = text.isNotEmpty(),
+                        supportingText = {
+                            if (text.isNotEmpty()) Text(tr("Das ist kein vollständiger DVhub-Kopplungscode."))
+                        },
+                        // Immer verdeckt, auch für TalkBack. Und nichts für Wörterbuch oder
+                        // Vorschläge der Tastatur.
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Password,
+                        ),
+                    )
+                } else {
+                    // Ein erkannter Code enthält das Kopplungsgeheimnis: nicht anzeigen (Bildschirm
+                    // teilen, Screenshots, TalkBack). Zu sehen sind nur Name, Kennung und Wege.
+                    PairTarget(offer, now)
+                    TextButton(actions.discard, Modifier.testTag("pairOther"), enabled = !busy) {
+                        Text(tr("Anderen Code verwenden"))
+                    }
+                }
                 OutlinedButton(
-                    onClick = { actions.start(text) },
+                    onClick = actions.start,
                     Modifier.fillMaxWidth().testTag("pairButton"),
-                    enabled = text.isNotBlank() && !busy,
+                    enabled = offer != null && !busy,
                 ) { Text(tr("Koppeln")) }
                 Text(
                     tr("Der Code gilt 5 Minuten und nur für ein Gerät."),
@@ -149,13 +176,15 @@ fun PairScreen(
     }
 
     if (scanning) {
-        Dialog({ scanning = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(
+            { scanning = false },
+            DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
+        ) {
             Box(Modifier.fillMaxSize()) {
                 QrScanner(
                     onCode = { code ->
                         scanning = false
-                        text = code
-                        actions.start(code)
+                        if (actions.recognize(code)) actions.start()
                     },
                     onUnavailable = {
                         scanning = false
@@ -186,27 +215,20 @@ private fun Welcome(showDemo: () -> Unit) {
 }
 
 @Composable
-private fun PairTarget(payload: PairPayload, now: Instant) {
+private fun PairTarget(offer: PairOffer, now: Instant) {
     Column(Modifier.testTag("pairSummary")) {
         Text(tr("Diese Anlage wird gekoppelt"), fontWeight = FontWeight.SemiBold, color = Brand.colors.text)
-        ValueRow(tr("Anlage"), payload.name.ifEmpty { "DVhub" })
-        ValueRow(tr("Kennung"), payload.boxId)
-        if (payload.lan.isNotEmpty()) ValueRow(tr("Heimnetz"), payload.lan.mapNotNull(::hostOf).joinToString(", "))
-        ValueRow(tr("Relay"), payload.relay?.let(::hostOf) ?: "–")
-        if (payload.expires <= now) NoticeBanner(tr("Dieser Code ist abgelaufen."), icon = Symbols.Clock)
+        ValueRow(tr("Anlage"), offer.name.ifEmpty { "DVhub" })
+        ValueRow(tr("Kennung"), offer.boxId)
+        if (offer.lan.isNotEmpty()) ValueRow(tr("Heimnetz"), offer.lan.joinToString(", "))
+        ValueRow(tr("Relay"), offer.relay ?: "–")
+        if (offer.expires <= now) NoticeBanner(tr("Dieser Code ist abgelaufen."), icon = Symbols.Clock)
         Text(
             tr("Nur koppeln, wenn du den Code selbst in deiner DVhub-Oberfläche erzeugt hast."),
             color = Brand.colors.dim,
             style = MaterialTheme.typography.bodySmall,
         )
     }
-}
-
-internal fun hostOf(url: String): String? = try {
-    val uri = URI(url)
-    uri.host?.let { if (uri.port >= 0) "$it:${uri.port}" else it }
-} catch (_: URISyntaxException) {
-    null
 }
 
 @Composable
@@ -218,8 +240,8 @@ private fun PairStatus(state: PairState, actions: PairActions) {
             PairState.NeedsScreenLock -> NoticeBanner(
                 tr(
                     "Richte zuerst eine Bildschirmsperre ein (PIN, Muster oder Passwort). Sie schützt den " +
-                        "Schlüssel zu deiner Anlage. Danach koppelst du mit demselben QR-Code weiter oder " +
-                        "erzeugst in DVhub einen neuen.",
+                        "Schlüssel zu deiner Anlage. Komm danach hierher zurück und tippe auf „Koppeln“: Der " +
+                        "Code gilt noch, aber höchstens 5 Minuten. Danach brauchst du in DVhub einen neuen.",
                 ),
                 icon = Symbols.Lock,
             ) { Button(actions.openLockSettings) { Text(tr("Bildschirmsperre einrichten")) } }

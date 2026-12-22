@@ -49,6 +49,12 @@ class DeviceConnection private constructor(
     private var nextId = 1L
     private var isClosed = false
 
+    /** Kennungen übergebener Schaltbefehle ohne Antwort. Nur solange wird hart getrennt. */
+    private val unanswered = HashSet<String>()
+
+    /** Es geht nichts mehr hinaus, nur offene Antworten kommen noch an. */
+    private var quiet = false
+
     override val events: Flow<LinkEvent> = sink.receiveAsFlow()
 
     override suspend fun isSessionReady(): Boolean = withContext(confined) { sessionReady }
@@ -65,7 +71,7 @@ class DeviceConnection private constructor(
 
     suspend fun welcomeBoxName(): String? = withContext(confined) { welcome["box"]["name"].string }
 
-    private fun startLoops() {
+    private fun startLoops(pingMs: Long) {
         scope.launch {
             while (isActive) {
                 val text = try {
@@ -81,7 +87,8 @@ class DeviceConnection private constructor(
         }
         scope.launch {
             while (isActive) {
-                delay(25_000)
+                delay(pingMs)
+                if (quiet) return@launch
                 try {
                     enqueue(jsonOf("t" to "ping"))
                 } catch (e: LinkException) {
@@ -94,12 +101,12 @@ class DeviceConnection private constructor(
     // ── Nur auf `confined` aufrufen ─────────────────────────────────────────
 
     private fun enqueue(value: JsonElement) {
-        if (isClosed) throw LinkException.Closed(1000, "")
+        if (isClosed || quiet) throw LinkException.Closed(1000, "")
         channel.send(value)
     }
 
     private fun enqueueSealed(value: JsonElement) {
-        val s = session ?: throw LinkException.BoxOffline()
+        val s = session?.takeIf { !quiet } ?: throw LinkException.BoxOffline()
         enqueue(jsonOf("t" to "data", "d" to s.seal(value)))
     }
 
@@ -115,6 +122,8 @@ class DeviceConnection private constructor(
                 handshake = null
                 failWaiting(LinkException.BoxOffline())
                 sink.trySend(LinkEvent.BoxOffline)
+                // Ein offener Befehl kann noch unterwegs sein: hart trennen und neu verbinden.
+                if (unanswered.isNotEmpty()) finish(LinkException.BoxOffline())
             }
             "box_online" -> scope.launch {
                 try {
@@ -158,9 +167,12 @@ class DeviceConnection private constructor(
             return
         }
         when (msg["t"].string) {
-            "res" -> pending.remove(msg["id"].string.orEmpty())?.complete(
-                LinkResponse(msg["s"].long?.toInt() ?: 0, msg["b"] ?: json(null)),
-            )
+            "res" -> {
+                val id = msg["id"].string.orEmpty()
+                // Auch wenn der Aufrufer nicht mehr wartet: Der Befehl ist damit beantwortet.
+                if (unanswered.remove(id) && unanswered.isEmpty()) channel.socket.discardOnClose(false)
+                pending.remove(id)?.complete(LinkResponse(msg["s"].long?.toInt() ?: 0, msg["b"] ?: json(null)))
+            }
             "live" -> sink.trySend(LinkEvent.Live(msg["status"] ?: json(null), msg["ts"].string))
             else -> sink.trySend(LinkEvent.Message(msg))
         }
@@ -190,7 +202,7 @@ class DeviceConnection private constructor(
         sink.trySend(LinkEvent.Closed(error))
         sink.close()
         // Auch wenn die Gegenstelle geschlossen hat, die eigene Seite zumachen.
-        channel.close()
+        if (unanswered.isNotEmpty()) channel.socket.abort() else channel.close()
         scope.cancel()
     }
 
@@ -217,19 +229,34 @@ class DeviceConnection private constructor(
         path: String,
         body: JsonElement?,
         timeoutMs: Long,
+        gate: SendGate?,
     ): LinkResponse = withContext(confined) {
-        if (!sessionReady) throw LinkException.BoxOffline()
+        if (!sessionReady || quiet) throw LinkException.BoxOffline()
         val id = (nextId++).toString()
         val waiter = CompletableDeferred<LinkResponse>()
         pending[id] = waiter
         try {
             val fields = arrayOf("t" to "req", "id" to id, "m" to method, "p" to path)
-            enqueueSealed(if (body == null) jsonOf(*fields) else jsonOf(*fields, "b" to body))
+            val message = if (body == null) jsonOf(*fields) else jsonOf(*fields, "b" to body)
+            // Vor dem Versiegeln: Ein verworfener Befehl darf keinen Zähler verbrauchen.
+            if (gate != null) {
+                if (!gate.pass()) throw LinkException.NotSent()
+                unanswered += id
+                channel.socket.discardOnClose(true)
+            }
+            enqueueSealed(message)
             withLinkTimeout(timeoutMs) { waiter.await() }
+        } catch (e: LinkException.Timeout) {
+            // Ein Befehl ohne Antwort: trennen, damit nichts Gepuffertes nachkommt. Lesende
+            // Anfragen lassen die Verbindung bestehen.
+            if (gate != null) finish(e)
+            throw e
         } finally {
             pending.remove(id)
         }
     }
+
+    override suspend fun onlyAwaitAnswers() = withContext(confined) { quiet = true }
 
     override suspend fun subscribe(live: Boolean, intervalMs: Int) = withContext(confined) {
         enqueueSealed(jsonOf("t" to "sub", "live" to live, "intervalMs" to intervalMs))
@@ -281,6 +308,7 @@ class DeviceConnection private constructor(
             signer: LinkSigner,
             route: LinkRoute,
             connectTimeoutMs: Long = 5_000,
+            pingMs: Long = 25_000,
             socketFactory: SocketFactory = OkHttpLinkSocket.Factory,
         ): DeviceConnection {
             // Wird der Aufrufer abgebrochen, bevor er die fertige Verbindung bekommt, wirft
@@ -288,7 +316,7 @@ class DeviceConnection private constructor(
             var finished: DeviceConnection? = null
             try {
                 return withContext(Dispatchers.IO) {
-                    open(credentials, signer, route, connectTimeoutMs, socketFactory).also { finished = it }
+                    open(credentials, signer, route, connectTimeoutMs, pingMs, socketFactory).also { finished = it }
                 }
             } catch (e: Throwable) {
                 finished?.close()
@@ -301,6 +329,7 @@ class DeviceConnection private constructor(
             signer: LinkSigner,
             route: LinkRoute,
             connectTimeoutMs: Long,
+            pingMs: Long,
             socketFactory: SocketFactory,
         ): DeviceConnection {
             val channel = RelayChannel(socketFactory.open(route.url, connectTimeoutMs))
@@ -322,7 +351,7 @@ class DeviceConnection private constructor(
                 if (route.kind == LinkRoute.Kind.LAN && !boxOnline) throw LinkException.BoxOffline()
                 val c = DeviceConnection(channel, route, credentials, signer)
                 connection = c
-                c.startLoops()
+                c.startLoops(pingMs)
                 if (boxOnline) c.startHandshake()
                 done = true
                 return c

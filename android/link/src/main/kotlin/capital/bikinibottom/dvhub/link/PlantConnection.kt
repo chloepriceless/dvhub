@@ -10,6 +10,7 @@ package capital.bikinibottom.dvhub.link
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 data class LinkResponse(val status: Int, val body: JsonElement)
 
@@ -22,6 +23,29 @@ sealed interface LinkEvent {
     data object BoxOffline : LinkEvent
     data class Message(val message: JsonElement) : LinkEvent
     data class Closed(val error: LinkException?) : LinkEvent
+}
+
+/**
+ * Letzte Grenze vor dem Senden eines Schaltbefehls. Entweder verwirft ihn jemand (`close`), oder
+ * die Verbindung übergibt ihn an die Netzwerkbibliothek (`pass`), nie beides. Danach lässt er
+ * sich nicht mehr zurückholen. Gilt für genau einen Befehl.
+ */
+class SendGate(private val onPass: () -> Unit = {}) {
+    private val state = AtomicInteger(OPEN)
+
+    /** true: verworfen, der Befehl geht sicher nie hinaus. false: Er ist schon übergeben. */
+    fun close(): Boolean = state.compareAndSet(OPEN, CLOSED) || state.get() == CLOSED
+
+    val passed: Boolean get() = state.get() == PASSED
+
+    /** Unmittelbar vor der Übergabe aufrufen. Bei false darf nichts gesendet werden. */
+    fun pass(): Boolean = state.compareAndSet(OPEN, PASSED).also { if (it) onPass() }
+
+    private companion object {
+        const val OPEN = 0
+        const val CLOSED = 1
+        const val PASSED = 2
+    }
 }
 
 interface PlantConnection {
@@ -37,14 +61,23 @@ interface PlantConnection {
 
     /**
      * Genau eine Anfrage, nie automatisch wiederholt. Nach `Timeout` oder einem Abbruch ist
-     * offen, ob die Box einen Schaltbefehl noch ausgeführt hat.
+     * offen, ob die Box einen Schaltbefehl noch ausgeführt hat. Mit `gate` (Schaltbefehle) wird
+     * erst an dieser Grenze entschieden, ob gesendet wird; ist sie zu, kommt `NotSent`. Bleibt
+     * die Antwort aus, trennt die Verbindung sofort, damit nichts Gepuffertes nachkommt.
      */
     suspend fun request(
         method: String,
         path: String,
         body: JsonElement? = null,
         timeoutMs: Long = 20_000,
+        gate: SendGate? = null,
     ): LinkResponse
+
+    /**
+     * Ab jetzt geht auf dieser Verbindung nichts mehr hinaus, auch keine Pings des Protokolls. Sie
+     * wartet nur noch auf offene Antworten und lässt sich danach nur noch schließen.
+     */
+    suspend fun onlyAwaitAnswers() = Unit
 
     suspend fun close()
 }

@@ -550,11 +550,11 @@ class DemoPlantTest {
         // Sofort laden: Die Wallbox lädt, das Haus zieht entsprechend mehr.
         val idle = p.live(now)
         assertEquals(
-            "auf die Grenze der Wallbox begrenzt",
-            OverrideOutcome.Done(Action.CHARGE, 11_000.0),
+            OverrideOutcome.Done(Action.CHARGE),
             p.override(EVEdit.chargeNow(20_000.0, 60), Action.CHARGE, now),
         )
         ev = p.ev(now.plusSeconds(600))
+        assertClose(11_000.0, ev.activeOverride?.powerW, message = "auf die Grenze der Wallbox begrenzt")
         assertEquals(false, ev.activeOverride?.stop)
         assertEquals(now.plusSeconds(3600), ev.activeOverride?.until)
         assertEquals(true, ev.vehicle.charging)
@@ -566,9 +566,9 @@ class DemoPlantTest {
         assertNull("nach einer Stunde endet es von selbst", p.ev(now.plusSeconds(3601)).activeOverride)
 
         // Laden stoppen und beenden.
-        assertEquals(OverrideOutcome.Done(Action.STOP, null), p.override(EVEdit.stopCharging(null), Action.STOP, now))
+        assertEquals(OverrideOutcome.Done(Action.STOP), p.override(EVEdit.stopCharging(null), Action.STOP, now))
         assertEquals(true, p.ev(now).activeOverride?.stop)
-        assertEquals(OverrideOutcome.Done(Action.END, null), p.override(null, Action.END, now))
+        assertEquals(OverrideOutcome.Done(Action.END), p.override(null, Action.END, now))
         assertNull(p.ev(now).activeOverride)
         assertEquals(400, p.post("/api/ev/override", jsonOf("kind" to "charge", "powerW" to 0), now).status)
 
@@ -684,7 +684,7 @@ class DemoPlantTest {
         // Beendet: Was geladen ist, bleibt im Auto bis zur nächsten Fahrt.
         val nine = local(2026, 11, 25, 9, 0)
         val before = q.vehicle(nine).socPct
-        assertEquals(OverrideOutcome.Done(Action.END, null), q.override(null, Action.END, nine))
+        assertEquals(OverrideOutcome.Done(Action.END), q.override(null, Action.END, nine))
         val after = q.vehicle(nine.plusSeconds(60))
         assertClose(before, after.socPct, 0.01, "kein Rücksprung beim Beenden")
         assertFalse(after.charging)

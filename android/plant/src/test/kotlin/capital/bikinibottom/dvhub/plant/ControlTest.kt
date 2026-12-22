@@ -474,10 +474,10 @@ class ControlTest {
             OverrideOutcome.from(LinkResponse(status, parsed(body)), action, canControl = true)
 
         val ov = """"override":{"kind":"charge","powerW":11000,"requestedW":50000}"""
-        val done = outcome(Action.CHARGE, """{"ok":true,$ov,"result":{"ok":true}}""")
-        assertEquals(OverrideOutcome.Done(Action.CHARGE, 11000.0), done)
+        val done = outcome(Action.CHARGE, """{"ok":true,$ov,"result":{"ok":true,"override":true,"sent":{"action":"charge"}}}""")
+        assertEquals(OverrideOutcome.Done(Action.CHARGE), done)
         assertTrue(done.ok)
-        assertEquals("Lädt jetzt mit 11 kW.", done.message)
+        assertEquals("Die Wallbox hat den Ladebefehl angenommen.", done.message)
         // Not-Halt aktiv: gespeichert, aber die Box steuert nicht.
         val paused = outcome(Action.CHARGE, """{"ok":true,$ov,"result":{"ok":false,"skipped":"paused"}}""")
         assertEquals(OverrideOutcome.SavedButPaused(Action.CHARGE), paused)
@@ -490,14 +490,25 @@ class ControlTest {
         val dead = outcome(Action.CHARGE, """{"ok":true,$ov,"result":{"ok":false,"error":"timeout"}}""")
         assertEquals(OverrideOutcome.ChargerError(Action.CHARGE, "timeout"), dead)
         assertFalse(dead.ok)
-        // Ohne result (ältere Box) gilt es als geschehen.
+        // Ohne Beleg gilt nichts als gesendet: kein result, kein Befehl, ein anderer Befehl oder einer von EOS.
+        val unproven = listOf(
+            "null", "{}", """{"ok":true}""", """{"ok":true,"override":true}""",
+            """{"ok":true,"override":true,"sent":{"action":"pause"}}""", """{"ok":true,"sent":{"action":"charge"}}""",
+            """{"override":true,"sent":{"action":"charge"}}""",
+        )
+        for (result in unproven) {
+            assertEquals(result, OverrideOutcome.Unconfirmed(Action.CHARGE), outcome(Action.CHARGE, """{"ok":true,$ov,"result":$result}"""))
+        }
+        val wrong = """{"ok":true,$ov,"result":{"ok":true,"override":true,"sent":{"action":"charge"}}}"""
+        assertEquals(OverrideOutcome.Unconfirmed(Action.STOP), outcome(Action.STOP, wrong))
         assertEquals(
-            OverrideOutcome.Done(Action.STOP, null),
+            OverrideOutcome.Unconfirmed(Action.STOP),
             outcome(Action.STOP, """{"ok":true,"override":{"kind":"stop","powerW":0}}"""),
         )
+        assertFalse(OverrideOutcome.Unconfirmed(Action.STOP).ok)
         // Beenden.
         assertEquals(
-            OverrideOutcome.Done(Action.END, null),
+            OverrideOutcome.Done(Action.END),
             outcome(Action.END, """{"ok":true,"override":null,"result":{"ok":true},"error":null}"""),
         )
         assertEquals(
@@ -522,6 +533,73 @@ class ControlTest {
             OverrideOutcome.Failed(WriteOutcome.NotAllowed),
             outcome(Action.END, """{"error":"control_not_allowed"}""", 403),
         )
+    }
+
+    /** Echte Antworten von eos-evcc-bridge.js, aufgezeichnet mit einer simulierten Wallbox. */
+    private val recorded = parsed(javaClass.getResource("/override-antworten.json")!!.readText())["cases"].array!!
+
+    private fun recordedOutcome(case: JsonElement): OverrideOutcome {
+        val action = when (case["name"].string!!.substringBefore(' ').removeSuffix(",")) {
+            "laden" -> Action.CHARGE
+            "stoppen" -> Action.STOP
+            else -> Action.END
+        }
+        return OverrideOutcome.from(LinkResponse(200, case["body"]!!), action, canControl = true)
+    }
+
+    /** Auch ein angenommener Befehl belegt keine Ladung: Das Auto kann fehlen oder eine Teilgrenze gelten. */
+    @Test
+    fun chargingIsNeverClaimed() {
+        assertEquals(17, recorded.size)
+        val claims = recorded.map { "${it["name"].string}: ${recordedOutcome(it).message}" }
+            .filter { it.contains("Lädt jetzt") || it.contains("läuft") }
+        assertEquals("", claims.joinToString("\n"))
+    }
+
+    /** Erfolg heißt: Genau der gewünschte Befehl ging an die Wallbox. */
+    @Test
+    fun successNeedsTheRightCommandAtTheWallbox() {
+        val wrong = recorded.filter { case ->
+            val name = case["name"].string!!
+            val sent = case["calls"].array!!.mapNotNull { it.array?.first().string }
+            val expected = when {
+                name.startsWith("beenden") -> true
+                name.contains("abgesteckt") || name.contains("Fehler") -> false
+                name.startsWith("laden") -> "charge" in sent
+                else -> "stop" in sent
+            }
+            recordedOutcome(case).ok != expected
+        }
+        assertEquals("", wrong.joinToString("\n") { it["name"].string!! })
+    }
+
+    @Test
+    fun recordedAnswersKeepTheirReason() {
+        val held = { watts: Double? -> OverrideOutcome.ChargingHeld(watts) }
+        val expected = mapOf(
+            "laden, normal" to OverrideOutcome.Done(Action.CHARGE),
+            "laden, kein Auto angesteckt" to OverrideOutcome.Done(Action.CHARGE),
+            "laden, Grenze 3000 W (unter Mindeststrom)" to held(3000.0),
+            "laden, Grenze 0 W" to held(0.0),
+            "laden, Grenze 5000 W (Teilgrenze)" to OverrideOutcome.Done(Action.CHARGE),
+            "laden, einphasig unmoeglich" to held(null),
+            "laden, nicht eingerichtet" to OverrideOutcome.Skipped(Action.CHARGE, "evcc not configured"),
+            "stoppen, nicht eingerichtet" to OverrideOutcome.Skipped(Action.STOP, "evcc not configured"),
+            "laden, Not-Halt" to OverrideOutcome.SavedButPaused(Action.CHARGE),
+            "laden, ohne Pro" to OverrideOutcome.SavedButNoPro(Action.CHARGE),
+            "laden, Wallbox-Fehler" to OverrideOutcome.ChargerError(Action.CHARGE, "timeout"),
+            "stoppen, normal" to OverrideOutcome.Done(Action.STOP),
+            "laden, inzwischen abgesteckt" to OverrideOutcome.EndedAtOnce(Action.CHARGE),
+            "stoppen, inzwischen abgesteckt" to OverrideOutcome.EndedAtOnce(Action.STOP),
+            // Beendet ist beendet, auch wenn EOS die Wallbox danach nicht steuert.
+            "beenden, Weitergabe aus" to OverrideOutcome.Skipped(Action.END, "disabled"),
+            "beenden, Grenze 3000 W" to OverrideOutcome.Skipped(Action.END, "disabled"),
+            "beenden ohne laufende Vorgabe" to OverrideOutcome.Done(Action.END),
+        )
+        assertEquals(expected, recorded.associate { it["name"].string to recordedOutcome(it) })
+        assertTrue(OverrideOutcome.Skipped(Action.CHARGE, "evcc not configured").message.contains("evcc not configured"))
+        assertTrue(held(3000.0).message.contains("3 kW"))
+        assertFalse(held(null).message.contains("kW"))
     }
 
     // ── Tarif ───────────────────────────────────────────────────────────────

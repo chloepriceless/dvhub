@@ -104,11 +104,22 @@ Umrechnung der Signaturen (DER ↔ r‖s) und die Punktprüfung übernimmt Bounc
   zurück. Bisher läuft laut Manifest im APK alles in einem Prozess. Mit den Widgets prüfe ich das noch einmal.
 - **Nichts im Protokoll:** Fehlermeldungen und `toString` enthalten keine Schlüssel, Tickets, Adressen oder
   Nachrichteninhalte. Fremde Texte vom Relay zeigt die App nie an.
+- **Kopplungsgeheimnis:** Sobald ein Code erkannt ist, zeigt die App nur noch Name, Kennung und Wege der Anlage, nicht
+  mehr den Text. Er landet auch nicht im gespeicherten Zustand der Ansicht. Die Kopplungsseite und der Scanner
+  verbieten Bildschirmfotos und die Vorschau in der App-Übersicht (`FLAG_SECURE`). Die Zwischenablage leert die App
+  nicht ungefragt.
+- **Frist für den Code:** Nur ohne Bildschirmsperre bleibt der erkannte Code nach einer Meldung im Arbeitsspeicher, damit
+  man nach dem Einrichten weitermachen kann. Er wird spätestens 5 Minuten nach dem Erkennen überschrieben, auch im
+  Hintergrund und unabhängig von der Uhrzeit (`elapsedRealtime`). Sofort verfällt er bei Erfolg, Abbruch, Ablehnung,
+  beim Verlassen der Seite (auch während der Frage zum Schlüssel und beim Verbinden) und bei einem anderen Code. Sobald der Vergleichscode erscheint, wird das Geheimnis
+  überschrieben. **Grenze:** Solange das Gerät schläft oder Android den Prozess anhält, kann die App nichts
+  überschreiben. Sie holt es nach, bevor der Code noch einmal benutzt werden könnte.
 - **Kein Klartext außerhalb des Heimnetzes:** Im Heimnetz spricht die Box nur `ws://`, die Anlagendaten darin sind
   trotzdem Ende zu Ende verschlüsselt. Android kann Klartext nicht auf Adressbereiche begrenzen und muss ihn deshalb
   grundsätzlich zulassen. Darum prüft `:link` bei jeder `ws://`-Verbindung direkt am Socket die Adresse, zu der
   wirklich verbunden wird, egal wie das Ziel geschrieben ist (auch `134744072` statt `8.8.8.8`). Erlaubt sind nur
-  private, lokale und VPN-Adressen (100.64/10), ohne Proxy. Für `dvhub.online` und `dvhub.de` verbietet die Network
+  private, lokale und VPN-Adressen (100.64/10), ohne Proxy. Mehrdeutige Schreibweisen (hex, oktal, gekürzt) lehnt sie
+  schon vor dem Verbinden ab, auch bei privaten Adressen. Für `dvhub.online` und `dvhub.de` verbietet die Network
   Security Config Klartext zusätzlich. Während der Verbindung sieht jemand im selben Netz Kennungen und das Ticket.
   Ohne den Geräteschlüssel ist das Ticket nutzlos.
 - **Schlüssel nach Gebrauch löschen:** Sitzungsschlüssel, das gemeinsame Geheimnis und das Kopplungsgeheimnis werden
@@ -116,6 +127,32 @@ Umrechnung der Signaturen (DER ↔ r‖s) und die Punktprüfung übernimmt Bounc
 - **Steuern** nur mit der Freigabe „Steuern“, immer mit Rückfrage und Bestätigung am Gerät. Anfragen gehen genau einmal
   hinaus und werden nie automatisch wiederholt, auch nicht nach Abbruch oder neuem Verbinden (getestet). Nach einer
   Zeitüberschreitung ist offen, ob die Box geschaltet hat. Die App sagt das und liest den Zustand neu.
+- **Letzte Grenze beim Schalten:** Ein unteilbarer Riegel (`SendGate`) sitzt direkt vor der Übergabe an OkHttp. Bis
+  dahin lässt sich der Befehl sicher verwerfen („nicht gesendet“), danach nicht mehr („ohne Antwort“). Solange ein
+  übergebener Befehl unbeantwortet ist, trennt die App hart und verwirft Gepuffertes (`cancel` und `SO_LINGER 0`), auch
+  wenn die Verbindung von selbst endet. Sonst wird normal getrennt, auch nach Abfragen ohne Antwort. Danach liest die
+  App den Zustand auf einer neuen Verbindung, das Ergebnis bleibt „ohne Antwort“.
+- **Not-Halt:** Auslösen und Aufheben warten nach der Bestätigung höchstens 15 s auf die Verbindung und gehen genau
+  einmal an die bestätigte Anlage. So lange steht dort „noch nicht ausgelöst“ oder „noch nicht aufgehoben“. Frist,
+  „Abbrechen“, andere Anlage, App im Hintergrund, neu gekoppelt oder entfernt: Der Befehl wird verworfen und nie
+  nachgeholt. Gespeichert wird er nirgends. „Aktiv“ zeigt die App erst, wenn die Anlage es bestätigt.
+- **Schon übergeben und unbeantwortet, und man verlässt die Anlage oder die App:** Beim **Auslösen** wartet die App
+  höchstens 5 s ab der Übergabe auf die Antwort. Dabei geht auf der Verbindung sonst nichts mehr hinaus, auch keine
+  Pings des eigenen Protokolls (die WebSocket-Pings von OkHttp laufen weiter). Danach wird hart getrennt. **Aufheben** und
+  alle anderen Befehle trennen sofort hart, denn ein verspätetes Aufheben ist gefährlicher. Die Frist zählt mit
+  `elapsedRealtime`. Meldet das Relay die Anlage ab, wird immer sofort hart getrennt. Wird die Anlage währenddessen
+  entfernt oder neu gekoppelt, sind Zugangsdaten und Schlüssel trotzdem sofort gelöscht. Die neue Kopplung verbindet
+  sich erst, wenn die alte Verbindung zu ist, und übernimmt nie deren Ergebnis.
+- **Zustand nachlesen:** nur auf derselben Anlage, sonst beim nächsten Öffnen, nach dem Entfernen gar nicht. Jeder
+  Versuch ist ein eigenes Objekt. Eine späte Rückmeldung ändert nie einen anderen Versuch oder eine andere Anlage.
+- **Im Hintergrund** hält ein interner Empfänger (`ProcessHold`, `goAsync`) die App für diese Frist am Laufen, ohne
+  zusätzliche Berechtigung. **Grenzen:** Im Ruhezustand wird erst nach dem Aufwachen getrennt. Wird der Prozess
+  beendet, kann durch `SO_LINGER 0` auch ein übergebener Not-Halt verloren gehen. Die App zeigt dann nie „ausgelöst“,
+  sondern beim nächsten Öffnen den gelesenen Zustand. *Im Emulator noch nicht geprüft.*
+- **Was sich nicht zurückholen lässt:** Was das Handy verlassen hat, kann noch ankommen, auch wenn es beim Relay
+  liegt. Befehle haben im Protokoll keine Frist, die Box führt sie aus, sobald sie ankommen. Deshalb sagt die App nach
+  einem Befehl ohne Antwort, dass er noch verspätet ankommen kann. Umgekehrt kann das harte Trennen auch einen Befehl
+  verwerfen, der schon übergeben war. Auch dann bleibt es bei „ohne Antwort“.
 - **Bekannte Grenzen:** Das Kopplungs-Token geht an die Gegenstelle, bevor sie sich ausweist (Protokoll, Abschnitt
   „Kopplung“). Ein Relay könnte sehr große Rahmen schicken. Die App verwirft sie ab 2 MiB, OkHttp hat sie dann aber
   schon im Speicher.
@@ -145,11 +182,13 @@ Prüfsummen aller Bibliotheken kommen in `gradle/verification-metadata.xml`, sob
 | Kotlin, Coroutines, kotlinx.serialization (nur JSON-Baum) | Sprache, Nebenläufigkeit, JSON | Apache 2.0 |
 | OkHttp, Okio | WebSocket, HTTPS | Apache 2.0 |
 | Bouncy Castle (`bcprov-jdk18on`) | X25519, HKDF, ChaCha20-Poly1305 | Bouncy Castle Licence (MIT-Art) |
-| AndroidX (Compose, Material 3, Activity, Lifecycle, Biometric, WorkManager, Glance, CameraX) | Oberfläche und Android-Dienste | Apache 2.0 |
+| AndroidX (Compose, Material 3, Activity, Lifecycle, Biometric, WorkManager, Glance, CameraX) | Oberfläche und Android-Dienste | Apache 2.0; CameraX Core zusätzlich BSD |
 | ZXing Core | QR-Code lesen | Apache 2.0 |
 | Nur Tests: JUnit 4, AndroidX Test | Tests | EPL 1.0, Apache 2.0 |
 
-Die Lizenzen prüfe ich vor dem Abschluss noch einmal an den POM-Dateien (○). Symbole sind Material Symbols
+An den POM-Dateien geprüft sind Bouncy Castle 1.87, OkHttp, Okio, die Kotlin-Bibliotheken, JUnit und ausgewählte
+AndroidX-Pakete. ZXing nennt die Lizenz nur im Eltern-POM, der noch aussteht. Die vollständige Liste samt
+indirekter Abhängigkeiten kommt mit den Prüfsummen (○). Symbole sind Material Symbols
 (Apache 2.0) oder eigene Vektoren, nichts von Apple.
 
 ## Tests

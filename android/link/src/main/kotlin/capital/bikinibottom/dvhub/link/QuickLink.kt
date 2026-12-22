@@ -53,7 +53,7 @@ class QuickLink(
         for (route in credentials.routes) {
             try {
                 val timeout = if (route.kind == LinkRoute.Kind.LAN) lanTimeoutMs else relayTimeoutMs
-                return DeviceConnection.connect(credentials, signer, route, timeout, socketFactory)
+                return DeviceConnection.connect(credentials, signer, route, timeout, socketFactory = socketFactory)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

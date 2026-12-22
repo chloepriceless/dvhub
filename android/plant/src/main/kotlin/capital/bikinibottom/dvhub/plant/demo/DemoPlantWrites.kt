@@ -294,16 +294,21 @@ internal fun DemoPlant.setOverride(body: JsonElement?, now: Instant): JsonObject
     // Erst die gültige neue Vorgabe beendet eine laufende. Was die geladen hat, bleibt im Auto.
     finishOverride(now)
     state = state.copy(evOverride = next)
-    return jsonOf("ok" to true, "override" to overrideJson(now), "result" to wallboxResult())
+    return jsonOf("ok" to true, "override" to overrideJson(now), "result" to overrideResult(next))
 }
 
 internal fun DemoPlant.clearOverride(now: Instant): JsonObject {
     // Wie die Box: Im Not-Halt bleibt „Laden stoppen“ stehen.
     if (state.emergencyStop && state.evOverride?.kind == "stop") reject("emergency_stop_active", 409)
     finishOverride(now)
-    return jsonOf("ok" to true, "override" to null, "result" to wallboxResult(), "error" to null)
+    return jsonOf("ok" to true, "override" to null, "result" to (pausedResult() ?: jsonOf("ok" to true)), "error" to null)
 }
 
 /** Im Not-Halt steuert DVhub die Wallbox nicht: gespeichert, wirkt aber erst nach dem Aufheben. */
-private fun DemoPlant.wallboxResult(): JsonObject =
-    if (state.emergencyStop) jsonOf("ok" to false, "skipped" to "paused") else jsonOf("ok" to true)
+private fun DemoPlant.pausedResult(): JsonObject? =
+    if (state.emergencyStop) jsonOf("ok" to false, "skipped" to "paused") else null
+
+/** Wie eos-evcc-bridge.js overrideTick: welcher Befehl an die Wallbox ging. */
+private fun DemoPlant.overrideResult(o: DemoState.Override): JsonObject = pausedResult() ?: jsonOf(
+    "ok" to true, "override" to true, "sent" to jsonOf("action" to o.kind, "chargePowerW" to num(o.powerW)),
+)

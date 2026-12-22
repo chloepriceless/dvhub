@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import capital.bikinibottom.dvhub.AppGraph
 import capital.bikinibottom.dvhub.core.AppState
+import capital.bikinibottom.dvhub.core.PairOffer
 import capital.bikinibottom.dvhub.core.PairState
 import capital.bikinibottom.dvhub.core.StorageState
 import capital.bikinibottom.dvhub.link.tr
@@ -71,10 +72,11 @@ import capital.bikinibottom.dvhub.ui.more.MoreScreen
 import capital.bikinibottom.dvhub.ui.more.SystemsScreen
 import capital.bikinibottom.dvhub.ui.pair.PairActions
 import capital.bikinibottom.dvhub.ui.pair.PairScreen
+import capital.bikinibottom.dvhub.ui.pair.SecureWindow
 import kotlinx.coroutines.delay
 
 class RootActions(
-    val pair: (String) -> Unit,
+    val pair: () -> Unit,
     val openLockSettings: () -> Unit,
     /** Bestätigung am Gerät (Fingerabdruck, Gesicht oder Gerätesperre). */
     val confirm: suspend (reason: String) -> Boolean,
@@ -107,12 +109,19 @@ fun RootScreen(graph: AppGraph, actions: RootActions) {
     var appearance by rememberSaveable { mutableStateOf(graph.display.appearance) }
 
     DvhubTheme(Appearance.entries.firstOrNull { it.name.equals(appearance, true) } ?: Appearance.SYSTEM) {
-        val pairActions = PairActions(actions.pair, actions.openLockSettings, graph.pairing::acceptWeakKey)
+        val offer by graph.pairing.offer.collectAsStateWithLifecycle()
+        val pairActions = PairActions(
+            recognize = graph.pairing::recognize,
+            discard = graph.pairing::discard,
+            start = actions.pair,
+            openLockSettings = actions.openLockSettings,
+            acceptWeakKey = graph.pairing::acceptWeakKey,
+        )
         when {
             // Erst nach dem Lesen etwas zeigen, sonst blitzt der Startbildschirm auf.
             !app.loaded -> Box(Modifier.fillMaxSize().background(Brand.colors.bg0))
-            app.selectedId == null -> Onboarding(app, pairState, pairActions, graph)
-            else -> MainShell(graph, app, pairState, actions, pairActions, appearance) { choice ->
+            app.selectedId == null -> Onboarding(app, pairState, offer, pairActions, graph)
+            else -> MainShell(graph, app, pairState, offer, actions, pairActions, appearance) { choice ->
                 appearance = choice
                 graph.display.appearance = choice
             }
@@ -121,14 +130,20 @@ fun RootScreen(graph: AppGraph, actions: RootActions) {
 }
 
 @Composable
-private fun Onboarding(app: AppState, pairState: PairState, actions: PairActions, graph: AppGraph) {
+private fun Onboarding(
+    app: AppState,
+    pairState: PairState,
+    offer: PairOffer?,
+    actions: PairActions,
+    graph: AppGraph,
+) {
     var resetting by rememberSaveable { mutableStateOf(false) }
     Scaffold(containerColor = Brand.colors.bg0) { padding ->
         when (app.storage) {
-            StorageState.OK -> PairScreen(
-                pairState, app.pendingPairLink, padding,
-                PairActions(actions.start, actions.openLockSettings, actions.acceptWeakKey, graph.model::startDemo),
-            )
+            StorageState.OK -> {
+                SecureWindow()
+                PairScreen(pairState, offer, padding, actions.copy(showDemo = graph.model::startDemo))
+            }
             StorageState.LOCKED -> AuroraPage(padding) {
                 NoticeBanner(
                     tr(
@@ -167,6 +182,7 @@ private fun MainShell(
     graph: AppGraph,
     app: AppState,
     pairState: PairState,
+    offer: PairOffer?,
     actions: RootActions,
     pairActions: PairActions,
     appearance: String,
@@ -178,16 +194,20 @@ private fun MainShell(
     val back = { area = if (area.top) Area.DASHBOARD else Area.MORE }
     BackHandler(area != Area.DASHBOARD, back)
 
-    LaunchedEffect(app.pendingPairLink) { if (app.pendingPairLink != null) area = Area.PAIR }
+    LaunchedEffect(app.pairRequested) {
+        if (app.pairRequested) {
+            area = Area.PAIR
+            graph.model.requestPairing(false)
+        }
+    }
     LaunchedEffect(pairState) {
         if (area == Area.PAIR && pairState is PairState.Done) {
             delay(1_200)
-            graph.pairing.reset()
             area = Area.DASHBOARD
         }
     }
     val openPairing = {
-        graph.pairing.reset()
+        graph.pairing.discard()
         area = Area.PAIR
     }
 
@@ -223,12 +243,17 @@ private fun MainShell(
                     Area.CONTROL -> ControlScreen(controller, plant, padding, actions.confirm)
                     Area.SYSTEMS -> SystemsScreen(app, plant, graph.model, padding, openPairing)
                     Area.APPEARANCE -> AppearanceScreen(padding, appearance, onAppearance)
-                    Area.PAIR -> PairScreen(pairState, app.pendingPairLink, padding, pairActions)
+                    Area.PAIR -> {
+                        SecureWindow()
+                        PairScreen(pairState, offer, padding, pairActions)
+                    }
                 }
             }
         }
     }
-    LaunchedEffect(area) { if (area != Area.PAIR && app.pendingPairLink != null) graph.model.openPairLink(null) }
+    // Ansicht verlassen: Ein wartender Code wird samt Geheimnis verworfen. Ein Link ist davon
+    // ausgenommen, er öffnet die Ansicht gerade erst.
+    LaunchedEffect(area) { if (area != Area.PAIR && !app.pairRequested) graph.pairing.leave() }
 }
 
 private val tabs = Area.entries.filter { it.top }

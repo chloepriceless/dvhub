@@ -22,6 +22,9 @@ sealed class LinkException(private val text: () -> String) : Exception() {
     class BoxOffline : LinkException({ tr("Anlage nicht verbunden") })
     class PairingDenied : LinkException({ tr("Kopplung abgelehnt") })
 
+    /** Ein Schaltbefehl wurde vor der Übergabe verworfen und geht nie hinaus. */
+    class NotSent : LinkException({ tr("Nicht gesendet.") })
+
     /** Unverschlüsseltes ws:// zu einem Ziel außerhalb des Heimnetzes. */
     class CleartextBlocked : LinkException({ tr("Unverschlüsselte Verbindung außerhalb des Heimnetzes ist gesperrt") })
 

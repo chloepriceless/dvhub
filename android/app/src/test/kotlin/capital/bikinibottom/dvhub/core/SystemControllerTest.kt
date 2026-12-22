@@ -8,6 +8,7 @@ import capital.bikinibottom.dvhub.link.LinkRoute
 import capital.bikinibottom.dvhub.link.MailboxItem
 import capital.bikinibottom.dvhub.link.MailboxState
 import capital.bikinibottom.dvhub.link.PlantConnection
+import capital.bikinibottom.dvhub.link.SendGate
 import capital.bikinibottom.dvhub.link.jsonOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,7 +51,11 @@ class SystemControllerTest {
         override suspend fun subscribe(live: Boolean, intervalMs: Int) = Unit
         override suspend fun fetchMailbox(timeoutMs: Long) = items
         override suspend fun ackMailbox(ids: List<String>) { acked += ids }
-        override suspend fun request(method: String, path: String, body: JsonElement?, timeoutMs: Long): LinkResponse {
+        override suspend fun request(
+            method: String, path: String, body: JsonElement?, timeoutMs: Long, gate: SendGate?,
+        ): LinkResponse {
+            if (closed) throw LinkException.BoxOffline()
+            if (gate != null && !gate.pass()) throw LinkException.NotSent()
             sent += "$method $path"
             return answer()
         }
@@ -80,7 +85,7 @@ class SystemControllerTest {
             override fun routes(credentials: LinkCredentials) = listOf(lan, relay)
             override fun prepare(credentials: LinkCredentials) = Connect { connect(it) }
         },
-        storage, backgroundScope, renew = { _, new -> new.also { stored += it } },
+        storage, backgroundScope, { testScheduler.currentTime }, renew = { _, new -> new.also { stored += it } },
     )
 
     private fun connected(vararg f: Pair<String, Any?>) = LinkEvent.Connected(jsonOf("t" to "welcome", *f))
@@ -131,6 +136,46 @@ class SystemControllerTest {
         assertEquals(listOf("POST /api/control/stop"), opened.flatMap { it.sent }.filter { it.startsWith("POST") })
     }
 
+    /** Der ganze Ablauf: Befehl ohne Antwort, Verbindung getrennt, Zustand auf der neuen gelesen. */
+    @Test
+    fun silentCommandIsFollowedByAReadOnANewConnection() = runTest {
+        for (activate in listOf(true, false)) {
+            val opened = ArrayList<FakeConnection>()
+            val c = controller {
+                FakeConnection(lan).also { conn ->
+                    val first = opened.isEmpty()
+                    conn.answer = {
+                        when {
+                            !first -> LinkResponse(200, jsonOf("emergencyStop" to jsonOf("active" to activate)))
+                            conn.sent.last().startsWith("POST") -> {
+                                conn.emit(LinkEvent.Closed(LinkException.Timeout()))
+                                conn.close()
+                                throw LinkException.Timeout()
+                            }
+                            else -> throw LinkException.Timeout()
+                        }
+                    }
+                    conn.emit(connected())
+                    opened += conn
+                }
+            }
+            c.start()
+            runCurrent()
+            c.emergencyStop.start(activate)
+            advanceTimeBy(30_000)
+            runCurrent()
+            val result = c.emergencyStop.operation.value.result!!
+            assertEquals(Delivery.NO_ANSWER, result.delivery)
+            assertEquals(activate, result.confirmed)
+            assertEquals(2, opened.size)
+            assertEquals("genau ein Befehl", 1, opened.flatMap { it.sent }.count { it.startsWith("POST") })
+            assertTrue("auf der alten danach nichts mehr", opened[0].sent.last().startsWith("POST"))
+            assertTrue(opened[1].sent.contains("GET /api/status"))
+            c.stop()
+            runCurrent()
+        }
+    }
+
     @Test
     fun commandIsNotSentWhenTheBoxIsOffline() = runTest {
         val conn = FakeConnection(relay, ready = false)
@@ -158,6 +203,26 @@ class SystemControllerTest {
             c.stop()
             runCurrent()
         }
+    }
+
+    /** Codex db192c63: Nach einem misslungenen Speichern wurde beim zweiten Abholen trotzdem quittiert. */
+    @Test
+    fun eventsAreNotAcknowledgedOnASecondFetchWhileSavingStillFails() = runTest {
+        storage.works = false
+        val event = jsonOf("t" to "event", "ts" to "2026-11-29T10:00:00Z", "alarmsActive" to 1)
+        val conn = FakeConnection(relay, ready = false)
+        conn.items = listOf(MailboxItem("1", null, Instant.EPOCH, event))
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        conn.emit(LinkEvent.BoxOffline)
+        runCurrent()
+        assertTrue("nie gespeichert, also nie quittiert", conn.acked.isEmpty())
+        storage.works = true
+        conn.emit(LinkEvent.BoxOffline)
+        runCurrent()
+        assertEquals(listOf("1"), conn.acked)
+        assertEquals(1, storage.saved?.events?.size)
     }
 
     @Test

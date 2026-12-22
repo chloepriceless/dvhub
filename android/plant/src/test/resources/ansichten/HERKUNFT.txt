@@ -1,5 +1,5 @@
 Testdaten der gemeinsamen Ansichten, unverändert übernommen aus dem iOS-Zweig.
-Commit: 9e4d50dabb3a4e88a2cf5e1852bd673b77b80ab0
+Commit: 86cb9fab4dcec81c63229f9cd23a4de46e4d4675
 Pfad dort: ios/docs/testdaten/ (Beschreibung: ios/docs/ANSICHTEN.md)
 
 SHA-256:

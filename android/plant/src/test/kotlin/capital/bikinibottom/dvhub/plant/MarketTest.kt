@@ -263,6 +263,50 @@ class MarketTest {
         val slots = MarketDay.fallbackSlots(hours)
         assertEquals(8, slots.size)
         assertTrue(slots.all { it.seconds == 900.0 })
+        // Ein Abstand von 30 Minuten ist eine Lücke, ein einzelner oder stündlicher Wert eine Stunde.
+        fun lengths(vararg picked: Int) = MarketDay.fallbackSlots(picked.map(hours::get)).map { it.seconds }
+        assertEquals(listOf(900.0, 900.0), lengths(0, 2))
+        assertEquals(listOf(900.0, 900.0), lengths(0, 3))
+        assertEquals(listOf(3600.0, 3600.0), lengths(0, 4))
+        assertEquals(listOf(3600.0), lengths(0))
+    }
+
+    /** Ersatzpreise ab Tagesbeginn. `drop` sind die fehlenden Abschnitte. */
+    private fun fallbackDay(key: String, minutes: Long, drop: Set<Int> = emptySet()): MarketDay {
+        val start = MarketTime.day(key)!!
+        val count = (secondsBetween(start, MarketTime.dayEnd(start)) / (minutes * 60)).toInt()
+        val hours = (0 until count).filter { it !in drop }
+            .map { ResidualOutlook.Hour(start.plusSeconds(it * minutes * 60), knownCt = 1.0) }
+        return MarketDay(key, start, slots = MarketDay.fallbackSlots(hours), slotsAreFallback = true)
+    }
+
+    @Test
+    fun missingPricesAreMeasuredAgainstTheRealDay() {
+        val wrong = ArrayList<String>()
+        fun check(where: String, day: MarketDay, incomplete: Boolean) {
+            if (day.slotsIncomplete != incomplete) wrong += where
+        }
+        for ((key, hours) in listOf("2026-03-29" to 23, "2026-11-14" to 24, "2026-10-25" to 25)) {
+            for (minutes in listOf(60L, 15L)) {
+                val count = (hours * 60 / minutes).toInt()
+                val where = "$key, $hours h, $minutes min"
+                val full = fallbackDay(key, minutes)
+                assertEquals(where, count, full.slots.size)
+                check("$where: vollständig", full, false)
+                for (missing in listOf(0, 2, count / 2, count - 1)) {
+                    check("$where: Abschnitt $missing fehlt", fallbackDay(key, minutes, setOf(missing)), true)
+                }
+                check("$where: zwei fehlen", fallbackDay(key, minutes, setOf(1, count - 2)), true)
+                val everySecond = (0 until count).filter { it % 2 == 1 }.toSet()
+                check("$where: jeder zweite fehlt", fallbackDay(key, minutes, everySecond), true)
+                check("$where: nur Ersatzpreise zählen", full.copy(slots = full.slots.drop(1), slotsAreFallback = false), false)
+            }
+        }
+        // Ein letzter Abschnitt über Mitternacht hinaus gleicht keine Lücke aus.
+        val full = fallbackDay("2026-11-14", 60)
+        val late = full.slots.last().let { it.copy(end = it.end.plusSeconds(3600)) }
+        check("über Mitternacht hinaus", full.copy(slots = full.slots.drop(1).dropLast(1) + late), true)
+        assertEquals("", wrong.joinToString("\n"))
     }
 
     @Test

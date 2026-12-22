@@ -51,6 +51,10 @@ class FakeSocket(vararg initial: JsonElement) : LinkSocket {
     val sent = CopyOnWriteArrayList<JsonElement>()
     val closeCount get() = closes.get()
 
+    @Volatile
+    var aborted = false
+    val discards = CopyOnWriteArrayList<Boolean>()
+
     /** Antworten auf eine gesendete Nachricht. */
     var onSend: (JsonElement) -> List<JsonElement> = { emptyList() }
 
@@ -73,6 +77,15 @@ class FakeSocket(vararg initial: JsonElement) : LinkSocket {
     }
 
     override suspend fun receive(): String = inbox.receive()
+
+    override fun discardOnClose(discard: Boolean) {
+        discards += discard
+    }
+
+    override fun abort() {
+        aborted = true
+        close(1006, "")
+    }
 
     override fun close(code: Int, reason: String) {
         closes.incrementAndGet()

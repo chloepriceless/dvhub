@@ -15,6 +15,7 @@ import capital.bikinibottom.dvhub.link.LiveStatus
 import capital.bikinibottom.dvhub.link.MailboxState
 import capital.bikinibottom.dvhub.link.PlantConnection
 import capital.bikinibottom.dvhub.link.ReconnectBackoff
+import capital.bikinibottom.dvhub.link.SendGate
 import capital.bikinibottom.dvhub.link.get
 import capital.bikinibottom.dvhub.link.jsonOf
 import capital.bikinibottom.dvhub.link.parseIsoInstant
@@ -34,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import java.time.Duration
@@ -105,9 +108,16 @@ class SystemController(
     private val dialer: PlantDialer,
     private val storage: MailboxStorage,
     private val scope: CoroutineScope,
+    /** Millisekunden, die auch im Ruhezustand weiterlaufen und nicht von der Uhrzeit abhängen. */
+    private val elapsed: () -> Long,
     /** `expected` ist der Stand, mit dem verbunden wurde. Liefert den jetzt gespeicherten Stand. */
     private val renew: (expected: LinkCredentials, renewed: LinkCredentials) -> LinkCredentials = { _, new -> new },
     private val onStatus: (LiveStatus, Instant) -> Unit = { _, _ -> },
+    /**
+     * Eine Verbindung je Anlage: Ein neuer Durchlauf wartet, bis alle früheren ihre geschlossen
+     * haben, auch die der vorherigen Kopplung derselben Anlage.
+     */
+    private val turn: Mutex = Mutex(),
     private val now: () -> Instant = Instant::now,
 ) {
     private val mutable = MutableStateFlow(
@@ -116,6 +126,8 @@ class SystemController(
     val state: StateFlow<PlantUiState> = mutable.asStateFlow()
 
     val confirmsOnDevice get() = dialer.confirmsOnDevice
+
+    val emergencyStop = EmergencyStop(this, scope, elapsed)
 
     private val current get() = mutable.value
     private var connection: PlantConnection? = null
@@ -126,18 +138,18 @@ class SystemController(
 
     fun start() {
         if (loop?.isActive == true) return
-        val previous = loop
-        loop = scope.launch {
-            // Erst wenn der alte Durchlauf seine Verbindung geschlossen hat.
-            previous?.join()
-            run()
-        }
+        loop = scope.launch { turn.withLock { run() } }
     }
 
-    /** Trennt die Verbindung (Hintergrund, andere Anlage gewählt). */
-    fun stop() {
+    /**
+     * Trennt die Verbindung (Hintergrund, andere Anlage gewählt). Wartet sie noch auf die Antwort
+     * auf einen ausgelösten Not-Halt, kommt ihr Abbau zurück; er endet spätestens mit dessen Frist.
+     */
+    fun stop(): Job? {
+        val closing = loop?.takeIf { emergencyStop.awaitsAnswer }
         loop?.cancel()
         mutable.update { it.copy(connection = Connection.Idle) }
+        return closing
     }
 
     private suspend fun run() {
@@ -158,7 +170,13 @@ class SystemController(
                 } finally {
                     detailLoop?.cancel()
                     connection = null
-                    conn.close()
+                    withContext(NonCancellable) {
+                        if (emergencyStop.awaitsAnswer) {
+                            conn.onlyAwaitAnswers()
+                            emergencyStop.awaitAnswer()
+                        }
+                        conn.close()
+                    }
                 }
                 if (upgrade == null) {
                     val lasted = Duration.between(started, now()).toMillis() / 1000.0
@@ -301,13 +319,18 @@ class SystemController(
         }
     }
 
+    private var mailboxUnsaved = false
+
     private suspend fun loadMailbox(conn: PlantConnection) {
         try {
             val merged = current.mailbox.merge(conn.fetchMailbox())
             val changed = merged.state != current.mailbox
             if (changed) mutable.update { it.copy(mailbox = merged.state) }
-            // Erst quittieren, wenn übernommen und gespeichert ist.
-            val saved = !changed || storage.save(current.credentials.id, merged.state)
+            // Erst quittieren, wenn gespeichert ist. Ein misslungenes Speichern wird nachgeholt,
+            // auch wenn beim nächsten Abholen nichts Neues dabei ist.
+            mailboxUnsaved = mailboxUnsaved || changed
+            if (mailboxUnsaved) mailboxUnsaved = !storage.save(current.credentials.id, merged.state)
+            val saved = !mailboxUnsaved
             if (changed) {
                 val status = current.displayStatus
                 val at = current.displayAt
@@ -343,24 +366,31 @@ class SystemController(
     suspend fun get(path: String): LinkResponse = exchange("GET", path, null)
 
     /**
-     * Schaltbefehl, genau einmal gesendet. Wirft `LinkException.BoxOffline`, wenn er sicher nicht
-     * hinausging, und `OutcomeUnknownException`, wenn er gesendet wurde und keine Antwort kam.
+     * Schaltbefehl, genau einmal gesendet. Wirft `LinkException`, wenn er sicher nie hinausging
+     * (auch nicht später), und `OutcomeUnknownException`, wenn er übergeben wurde und keine
+     * Antwort kam. Dazwischen liegt allein `gate`.
      */
-    suspend fun send(method: String, path: String, body: JsonElement?): LinkResponse {
-        val ready = connection?.isSessionReady() == true
-        if (!ready || !current.isOnline) throw LinkException.BoxOffline()
-        return try {
-            exchange(method, path, body)
-        } catch (e: LinkException) {
-            throw OutcomeUnknownException(e)
-        }
+    suspend fun send(
+        method: String,
+        path: String,
+        body: JsonElement?,
+        gate: SendGate = SendGate(),
+    ): LinkResponse = try {
+        exchange(method, path, body, gate)
+    } catch (e: LinkException) {
+        throw if (gate.close()) e else OutcomeUnknownException(e)
     }
 
-    private suspend fun exchange(method: String, path: String, body: JsonElement?): LinkResponse {
+    private suspend fun exchange(
+        method: String,
+        path: String,
+        body: JsonElement?,
+        gate: SendGate? = null,
+    ): LinkResponse {
         val conn = connection?.takeIf { current.isOnline } ?: throw LinkException.BoxOffline()
         openRequests++
         try {
-            return conn.request(method, path, body)
+            return conn.request(method, path, body, gate = gate)
         } finally {
             openRequests--
         }

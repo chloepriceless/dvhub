@@ -2,6 +2,7 @@
 
 package capital.bikinibottom.dvhub.link
 
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,8 +30,10 @@ class ConnectionTest {
         socket: LinkSocket,
         route: LinkRoute = Fixtures.relayRoute,
         perms: List<String> = listOf("read"),
+        pingMs: Long = 25_000,
     ) = DeviceConnection.connect(
-        Fixtures.credentials(box, dev, perms = perms), dev, route, 1_000, socketFactory = { _, _ -> socket },
+        Fixtures.credentials(box, dev, perms = perms), dev, route, 1_000,
+        socketFactory = { _, _ -> socket }, pingMs = pingMs,
     )
 
     private fun online(fake: FakeBox): FakeSocket {
@@ -130,6 +134,180 @@ class ConnectionTest {
         assertFails<LinkException.BoxOffline> { conn.request("GET", "/api/status") }
         assertEquals(1, fake.requests.size)
         conn.close()
+    }
+
+    @Test
+    fun closedGateSendsNothingAndLeavesTheSessionIntact() = run {
+        val fake = FakeBox(box, dev)
+        val conn = connect(online(fake))
+        val gate = SendGate()
+        assertTrue(gate.close())
+        assertFails<LinkException.NotSent> { conn.request("POST", "/api/control/resume", jsonOf(), gate = gate) }
+        assertTrue(fake.requests.isEmpty())
+        // Der verworfene Befehl hat keinen Zähler verbraucht: Die Sitzung läuft weiter.
+        assertEquals(200, conn.request("GET", "/api/status").status)
+        assertFalse("verworfen bleibt verworfen", gate.pass())
+        conn.close()
+    }
+
+    /** Genau einer gewinnt, auch wenn im selben Moment verworfen und übergeben wird. */
+    @Test
+    fun gateIsDecidedExactlyOnceUnderContention() {
+        repeat(2_000) {
+            var passed = false
+            val gate = SendGate { passed = true }
+            val start = java.util.concurrent.CountDownLatch(1)
+            val sender = java.util.concurrent.CompletableFuture.supplyAsync { start.await(); gate.pass() }
+            val dropper = java.util.concurrent.CompletableFuture.supplyAsync { start.await(); gate.close() }
+            start.countDown()
+            assertTrue(sender.get() != dropper.get())
+            assertEquals(sender.get(), passed)
+        }
+    }
+
+    @Test
+    fun unansweredCommandAbortsButUnansweredReadDoesNot() = run {
+        val seen = listOf("GET" to null, "POST" to SendGate()).map { (method, gate) ->
+            val fake = FakeBox(box, dev)
+            fake.onRequest = { null }
+            val socket = online(fake)
+            val conn = connect(socket)
+            assertFails<LinkException.Timeout> { conn.request(method, "/api/status", null, 200, gate) }
+            val usable = conn.isSessionReady()
+            val atTimeout = socket.aborted
+            conn.close()
+            // Erst das Schließen zeigt, ob eine Abfrage ohne Antwort normal getrennt wird.
+            "$method: nutzbar=$usable, hart bei Frist=$atTimeout, hart beim Schließen=${socket.aborted}"
+        }
+        val expected = listOf(
+            "GET: nutzbar=true, hart bei Frist=false, hart beim Schließen=false",
+            "POST: nutzbar=false, hart bei Frist=true, hart beim Schließen=true",
+        )
+        assertEquals(expected, seen)
+    }
+
+    /** Eine offene Abfrage ist kein Grund zum Trennen, wenn das Relay die Anlage abmeldet. */
+    @Test
+    fun offlineBoxDuringAReadKeepsTheConnection() = run {
+        val fake = FakeBox(box, dev).also { it.onRequest = { null } }
+        val socket = online(fake)
+        val conn = connect(socket)
+        val pending = async { runCatching { conn.request("GET", "/api/status") } }
+        while (fake.requests.isEmpty()) delay(5)
+        socket.push(jsonOf("t" to "box_offline"))
+        assertTrue(pending.await().exceptionOrNull() is LinkException.BoxOffline)
+        delay(100)
+        assertEquals("Verbindung bleibt offen", 0, socket.closeCount)
+        conn.close()
+        assertFalse("normal getrennt", socket.aborted)
+    }
+
+    /** Hart getrennt wird nur, solange ein übergebener Befehl unbeantwortet ist. */
+    @Test
+    fun onlyAnUnansweredCommandMakesTheConnectionDiscardItsBuffer() = run {
+        val fake = FakeBox(box, dev)
+        val socket = online(fake)
+        val conn = connect(socket)
+        conn.request("GET", "/api/status")
+        assertTrue("Lesen ändert nichts", socket.discards.isEmpty())
+        conn.request("POST", "/api/control/stop", jsonOf(), gate = SendGate())
+        assertEquals("nach der Antwort wieder normal", listOf(true, false), socket.discards)
+        conn.close()
+        assertFalse("nach der Antwort normal getrennt", socket.aborted)
+
+        // Endet die Verbindung von selbst, während ein Befehl offen ist, gilt dasselbe wie bei der Frist.
+        val silent = FakeBox(box, dev).also { it.onRequest = { null } }
+        val broken = online(silent)
+        val second = connect(broken)
+        val pending = async { runCatching { second.request("POST", "/api/control/resume", jsonOf(), gate = SendGate()) } }
+        while (silent.requests.isEmpty()) delay(5)
+        assertEquals(listOf(true), broken.discards)
+        broken.remoteClose(1006, "")
+        assertTrue(pending.await().isFailure)
+        second.events.toList()
+        assertTrue("offener Befehl: hart getrennt", broken.aborted)
+    }
+
+    /** Beim Verlassen: Der offene Befehl bekommt noch seine Antwort, sonst geht nichts mehr hinaus. */
+    @Test
+    fun whileOnlyAwaitingAnswersNothingElseIsSent() = run {
+        val fake = FakeBox(box, dev).also { it.onRequest = { null } }
+        val socket = online(fake)
+        val conn = connect(socket, pingMs = 50)
+        val pending = async { runCatching { conn.request("POST", "/api/control/stop", jsonOf(), gate = SendGate()) } }
+        while (fake.requests.isEmpty() || socket.sent.none { it["t"].string == "ping" }) delay(5)
+        conn.onlyAwaitAnswers()
+        val before = socket.sent.size
+        val gate = SendGate()
+        assertFails<LinkException> { conn.request("GET", "/api/status", null, 300) }
+        assertFails<LinkException> { conn.request("POST", "/api/control/resume", jsonOf(), 300, gate) }
+        assertFalse("nie übergeben", gate.passed)
+        assertFails<LinkException> { conn.subscribe(true) }
+        assertFails<LinkException> { conn.ackMailbox(listOf("1")) }
+        delay(300)
+        assertEquals("auch kein Ping", before, socket.sent.size)
+        assertEquals("wartet noch, die Verbindung steht", 0, socket.closeCount)
+        val id = fake.requests.single()["id"]
+        socket.push(fake.data(jsonOf("t" to "res", "id" to id, "s" to 200, "b" to jsonOf("ok" to true))))
+        assertEquals("Antwort kommt noch an", 200, pending.await().getOrNull()?.status)
+        conn.close()
+        assertFalse("beantwortet: normal getrennt", socket.aborted)
+    }
+
+    /**
+     * Ohne Pings bemerkt die Verbindung ein totes Netz nicht selbst. Das Ende der Frist trennt
+     * trotzdem sofort und hart, und der wartende Befehl endet damit.
+     */
+    @Test
+    fun closingWhileOnlyAwaitingAnswersNeedsNoPingsAndIsHard() = run {
+        val fake = FakeBox(box, dev).also { it.onRequest = { null } }
+        val socket = online(fake)
+        val conn = connect(socket, pingMs = 50)
+        val pending = async { runCatching { conn.request("POST", "/api/control/stop", jsonOf(), gate = SendGate()) } }
+        while (fake.requests.isEmpty() || socket.sent.none { it["t"].string == "ping" }) delay(5)
+        conn.onlyAwaitAnswers()
+        val before = socket.sent.size
+        delay(500)
+        assertEquals("still", before, socket.sent.size)
+        assertTrue("wartet noch", pending.isActive)
+        withTimeout(1_000) {
+            conn.close()
+            assertTrue(pending.await().isFailure)
+        }
+        assertTrue(socket.aborted)
+        assertEquals(before, socket.sent.size)
+    }
+
+    /** Meldet das Relay die Box ab, kann der Befehl dort noch liegen: trennen statt weiterbenutzen. */
+    @Test
+    fun commandLostToAnOfflineBoxEndsTheConnection() = run {
+        val fake = FakeBox(box, dev).also { it.onRequest = { null } }
+        val socket = online(fake)
+        val conn = connect(socket)
+        val pending = async { runCatching { conn.request("POST", "/api/control/stop", jsonOf(), gate = SendGate()) } }
+        while (fake.requests.isEmpty()) delay(5)
+        socket.push(jsonOf("t" to "box_offline"))
+        assertTrue(pending.await().exceptionOrNull() is LinkException.BoxOffline)
+        val ended = withTimeoutOrNull(2_000) { conn.events.toList() } != null
+        assertTrue("Zeitgrenze: Verbindung nach „Anlage offline“ nicht beendet", ended)
+        assertTrue("hart getrennt", socket.aborted)
+    }
+
+    /** Bricht nur der Aufrufer ab, zählt die spätere Antwort trotzdem: Danach wird normal getrennt. */
+    @Test
+    fun answerAfterTheCallerGaveUpStillEndsTheDiscarding() = run {
+        val fake = FakeBox(box, dev).also { it.onRequest = { null } }
+        val socket = online(fake)
+        val conn = connect(socket)
+        val caller = launch { conn.request("POST", "/api/control/stop", jsonOf(), gate = SendGate()) }
+        while (fake.requests.isEmpty()) delay(5)
+        caller.cancelAndJoin()
+        val id = fake.requests.single()["id"]
+        socket.push(fake.data(jsonOf("t" to "res", "id" to id, "s" to 200, "b" to jsonOf("ok" to true))))
+        withTimeoutOrNull(2_000) { while (socket.discards.size < 2) delay(5) }
+        assertEquals("Zeitgrenze: Antwort beendet das harte Trennen", listOf(true, false), socket.discards)
+        conn.close()
+        assertFalse(socket.aborted)
     }
 
     @Test
@@ -270,8 +448,8 @@ class ConnectionTest {
             { it.connect(java.net.InetSocketAddress(public, 80), 500) },
             { it.connect(java.net.InetSocketAddress(public, 80)) },
             { it.connect(java.net.InetSocketAddress.createUnresolved("dvhub.local", 80), 500) },
-        )) LocalNetwork.Sockets.createSocket().use { socket -> assertFails<LocalNetwork.Blocked> { connect(socket) } }
-        assertFails<LocalNetwork.Blocked> { LocalNetwork.Sockets.createSocket("127.0.0.1", 80) }
+        )) LocalNetwork.LocalSockets().createSocket().use { socket -> assertFails<LocalNetwork.Blocked> { connect(socket) } }
+        assertFails<LocalNetwork.Blocked> { LocalNetwork.LocalSockets().createSocket("127.0.0.1", 80) }
         // Gemischte DNS-Antwort: Es bleibt nur die Adresse im Heimnetz.
         val dns = LocalNetwork.LocalFirstDns { listOf("8.8.8.8", "192.168.1.5").map(InetAddress::getByName) }
         assertEquals(listOf("192.168.1.5"), dns.lookup("x").map { it.hostAddress })
@@ -283,7 +461,14 @@ class ConnectionTest {
      */
     @Test
     fun cleartextToPublicAddressIsRefusedInEveryNotation() = run {
-        val hosts = listOf("8.8.8.8", "[2a01:4f8::1]", "134744072", "8.8.2056", "8.526344", "[::ffff:8.8.8.8]")
+        val hosts = listOf(
+            "8.8.8.8", "[2a01:4f8::1]", "134744072", "8.8.2056", "8.526344", "[::ffff:8.8.8.8]",
+            // hex, oktal, Punkt am Ende, Unicode-Ziffern, NAT64, %-kodiert
+            "0x08080808", "0x8.0x8.0x8.0x8", "010.010.010.010", "8.8.8.8.", "８.８.８.８", "[64:ff9b::808:808]",
+            "%38.8.8.8",
+            // Benutzerteil oder Rückstrich soll ein privates Ziel vortäuschen
+            "192.168.1.5@8.8.8.8", "8.8.8.8\\@192.168.1.5",
+        )
         for (host in hosts) {
             val error = runCatching {
                 val socket = OkHttpLinkSocket.Factory.open("ws://$host/v1/ws", 1_000)
@@ -295,7 +480,39 @@ class ConnectionTest {
             }.exceptionOrNull()
             assertTrue("$host: ${error?.javaClass?.simpleName}", error is LinkException.CleartextBlocked)
         }
-        assertFails<LinkException.NoRoute> { OkHttpLinkSocket.Factory.open("ws://a:b:c/x", 100) }
+        assertFails<LinkException.CleartextBlocked> { OkHttpLinkSocket.Factory.open("ws://a:b:c/x", 100) }
+        assertFails<LinkException.NoRoute> { OkHttpLinkSocket.Factory.open("wss://a:b:c/x", 100) }
+    }
+
+    /**
+     * Nur eindeutig geschriebene Adressen gelten als privat. Diese hier zeigen zwar auf localhost,
+     * aber Netzwerkbibliotheken lesen solche Schreibweisen nicht alle gleich.
+     */
+    @Test
+    fun ambiguousSpellingsOfPrivateAddressesAreRefusedToo() = run {
+        java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            for (host in listOf("127.1", "2130706433", "0x7f000001", "0177.0.0.1", "127.0.0.1.", "１２７.0.0.1", "u@127.0.0.1")) {
+                val error = runCatching {
+                    OkHttpLinkSocket.Factory.open("ws://$host:${server.localPort}/v1/ws", 500)
+                }.exceptionOrNull()
+                assertTrue("$host: ${error?.javaClass?.simpleName}", error is LinkException.CleartextBlocked)
+            }
+            // Keine Verbindung kam an; die eindeutige Schreibweise kommt durch.
+            server.soTimeout = 300
+            assertFails<java.net.SocketTimeoutException> { server.accept() }
+            val socket = OkHttpLinkSocket.Factory.open("ws://127.0.0.1:${server.localPort}/v1/ws", 500)
+            server.soTimeout = 5_000
+            server.accept().close()
+            socket.close()
+        }
+    }
+
+    @Test
+    fun ordinaryHomeNetworkUrlsStayAllowed() {
+        for (ok in listOf(
+            "ws://192.168.1.5:8080/api/mobile-link/ws", "ws://10.0.0.1/x", "ws://dvhub.local/x", "ws://dvhub/x",
+            "ws://dvhub.fritz.box:8080/x", "ws://[fd12::1]:8080/x", "ws://[fe80::1]/x", "ws://box-2.lan/x", "ws://100.64.0.1/x",
+        )) assertTrue(ok, SocketUrl.isUnambiguous(ok))
     }
 
     /**

@@ -10,11 +10,13 @@ import capital.bikinibottom.dvhub.link.LiveStatus
 import capital.bikinibottom.dvhub.shared.CredentialRepository
 import capital.bikinibottom.dvhub.shared.CredentialStore.Loaded
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.time.Instant
 
 /** In der App: DisplayStore. */
@@ -52,8 +54,8 @@ data class AppState(
     val systems: List<LinkCredentials> = emptyList(),
     val demo: LinkCredentials? = null,
     val selectedId: String? = null,
-    /** Text aus einem dvhub://-Link. Koppelt erst nach „Koppeln“. */
-    val pendingPairLink: String? = null,
+    /** Ein Link möchte koppeln: Die Wurzel öffnet die Ansicht. Den Code selbst hält `Pairing`. */
+    val pairRequested: Boolean = false,
 ) {
     val entries: List<LinkCredentials> get() = systems + listOfNotNull(demo)
     val demoSelected: Boolean get() = demo != null && demo.id == selectedId
@@ -66,12 +68,19 @@ class AppModel(
     private val deleteKey: (String) -> Unit,
     private val linkDialer: PlantDialer,
     private val scope: CoroutineScope,
+    /** Millisekunden, die auch im Ruhezustand weiterlaufen und nicht von der Uhrzeit abhängen. */
+    private val elapsed: () -> Long,
+    /** Hält die App am Laufen, bis der Auftrag fertig ist (höchstens 5 s). */
+    private val holdProcess: (Job) -> Unit = {},
 ) {
     private val mutable = MutableStateFlow(AppState(demo = demo.credentials.takeIf { demo.isActive }))
     val state: StateFlow<AppState> = mutable.asStateFlow()
 
     private val current get() = mutable.value
     private val controllers = HashMap<String, SystemController>()
+
+    /** Je Anlage, über neue Kopplungen hinweg (siehe `SystemController`). */
+    private val turns = HashMap<String, Mutex>()
     private var foreground = false
 
     val selected: SystemController? get() = current.selectedId?.let { controllers[it] }
@@ -86,7 +95,24 @@ class AppModel(
 
     fun deactivate() {
         foreground = false
-        controllers.values.forEach { it.stop() }
+        // Wartende Befehle enden mit: Nach der Rückkehr geht nichts verspätet hinaus.
+        controllers.values.forEach(::release)
+    }
+
+    /**
+     * Trennt und verwirft einen Befehl, der noch auf die Verbindung wartet. Ein schon übergebener
+     * Not-Halt behält seine kurze Frist, so lange muss die App weiterlaufen.
+     */
+    private fun release(controller: SystemController) {
+        controller.emergencyStop.drop()
+        controller.stop()?.let(holdProcess)
+    }
+
+    /** Wie `release`, aber endgültig: Diese Kopplung gibt es nicht mehr. */
+    private fun retire(id: String) {
+        val controller = controllers.remove(id) ?: return
+        controller.emergencyStop.retire()
+        release(controller)
     }
 
     init {
@@ -133,6 +159,7 @@ class AppModel(
             if (isDemo) demo.dialer else linkDialer,
             preferences,
             scope,
+            elapsed,
             // Von der Demo kommt nichts in den Schlüsselspeicher.
             renew = { expected, renewed -> if (isDemo) expected else renew(expected, renewed) },
             onStatus = { status, at ->
@@ -140,6 +167,7 @@ class AppModel(
                     preferences.saveStatus(credentials.id, nameOf(credentials.id), status, at)
                 }
             },
+            turn = turns.getOrPut(credentials.id) { Mutex() },
         )
     }
 
@@ -165,7 +193,7 @@ class AppModel(
 
     /** Erst die alte Verbindung trennen, dann wechseln. Ein alter Stand bleibt nirgends stehen. */
     private fun choose(id: String?) {
-        if (id != current.selectedId) selected?.stop()
+        if (id != current.selectedId) selected?.let(::release)
         val changed = preferences.selectedId != id
         preferences.selectedId = id
         if (changed) preferences.clearSnapshot()
@@ -185,7 +213,7 @@ class AppModel(
     fun endDemo() {
         val id = current.demo?.id ?: return
         val wasSelected = current.demoSelected
-        controllers.remove(id)?.stop()
+        retire(id)
         preferences.forget(id)
         demo.end()
         mutable.update { it.copy(demo = null) }
@@ -196,7 +224,7 @@ class AppModel(
 
     // ── Kopplung ────────────────────────────────────────────────────────────
 
-    fun openPairLink(link: String?) = mutable.update { it.copy(pendingPairLink = link) }
+    fun requestPairing(requested: Boolean) = mutable.update { it.copy(pairRequested = requested) }
 
     /**
      * Neue oder erneuerte Kopplung. Erst speichern, dann den alten Schlüssel löschen: Scheitert
@@ -205,9 +233,9 @@ class AppModel(
     fun adopt(new: LinkCredentials): Boolean {
         if (!current.loaded || current.storage != StorageState.OK) return false
         val adopted = repository.adopt(new) ?: return false
-        controllers.remove(new.id)?.stop()
+        retire(new.id)
         adopted.replaced?.keyRef?.takeIf { it != new.keyRef }?.let(deleteKey)
-        mutable.update { it.copy(systems = stored(), pendingPairLink = null) }
+        mutable.update { it.copy(systems = stored(), pairRequested = false) }
         attach(new)
         choose(new.id)
         // Mit der eigenen Anlage ist die Demo erledigt; sie lässt sich jederzeit neu starten.
@@ -223,7 +251,7 @@ class AppModel(
         }
         if (current.storage != StorageState.OK) return false
         val removed = repository.remove(id) ?: return false
-        controllers.remove(id)?.stop()
+        retire(id)
         removed.keyRef?.let(deleteKey)
         preferences.forget(id)
         mutable.update { it.copy(systems = stored()) }

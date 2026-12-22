@@ -344,7 +344,7 @@ class ViewModelTest {
         assertTrue(a.ctTicks.size <= 8)
     }
 
-    /** Werte der Swift-Fassung (ViewModels.swift, 9e4d50da), mit ihr ausgerechnet. */
+    /** Werte der Swift-Fassung (ViewModels.swift, 86cb9fab), mit ihr ausgerechnet. */
     @Test
     fun axisChoosesTheSameStepsAsOnTheIPhone() {
         val cases = listOf(

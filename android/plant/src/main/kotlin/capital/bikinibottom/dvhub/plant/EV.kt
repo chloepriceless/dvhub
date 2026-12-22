@@ -14,6 +14,7 @@ import capital.bikinibottom.dvhub.link.isNull
 import capital.bikinibottom.dvhub.link.json
 import capital.bikinibottom.dvhub.link.jsonOf
 import capital.bikinibottom.dvhub.link.parseIsoInstant
+import capital.bikinibottom.dvhub.link.present
 import capital.bikinibottom.dvhub.link.string
 import capital.bikinibottom.dvhub.link.tr
 import kotlinx.serialization.json.JsonElement
@@ -394,16 +395,34 @@ object EVEdit {
 }
 
 /**
- * Was die Box auf „Sofort laden“, „Laden stoppen“ und „Beenden“ antwortet. HTTP 200 mit `ok`
- * heißt nur: gespeichert. Ob die Wallbox es auch tut, steht in `result` bzw. `error`.
- * Ausgewertet wie in der Weboberfläche (dvhub/public/ev-tile.js; Form: eos-evcc-bridge.js
- * setOverride/clearOverride).
+ * Was die Box auf „Sofort laden“, „Laden stoppen“ und „Beenden“ antwortet (eos-evcc-bridge.js
+ * setOverride/clearOverride). HTTP 200 mit `ok` heißt nur: gespeichert. Ob der Befehl an die
+ * Wallbox ging, steht in `result` bzw. `error`.
+ *
+ * Keine Antwort belegt, dass das Auto lädt: Der Befehl geht auch ohne angestecktes Auto hinaus.
+ * Auch die Leistung ist nicht belegt. `override.powerW` und `result.sent.chargePowerW` sind die
+ * gewünschte, bei einer Teilgrenze fließt weniger. Beides zeigt erst `EVState.vehicle`.
  */
 sealed interface OverrideOutcome {
     enum class Action { CHARGE, STOP, END }
 
-    /** Wirkt. `powerW`: die Leistung, auf die die Box begrenzt hat (nur beim Laden). */
-    data class Done(val action: Action, val powerW: Double?) : OverrideOutcome
+    /** Beendet, oder die Wallbox hat genau diesen Befehl angenommen. */
+    data class Done(val action: Action) : OverrideOutcome
+
+    /**
+     * Gespeichert, aber die Box lässt die Wallbox noch nicht laden. `limitW` ist die
+     * Leistungsgrenze (§14a oder Netzanschluss), null bei einem anderen Grund.
+     */
+    data class ChargingHeld(val limitW: Double?) : OverrideOutcome
+
+    /** Es ging kein Befehl an die Wallbox. `reason` kommt von der Box. Beenden hat trotzdem geklappt. */
+    data class Skipped(val action: Action, val reason: String?) : OverrideOutcome
+
+    /** Die Box hat die Vorgabe sofort wieder beendet, z. B. weil das Auto abgesteckt wurde. */
+    data class EndedAtOnce(val action: Action) : OverrideOutcome
+
+    /** Gespeichert. Die Antwort belegt aber nicht, dass der Befehl an die Wallbox ging. */
+    data class Unconfirmed(val action: Action) : OverrideOutcome
 
     /** Gespeichert, aber im Not-Halt steuert die Box die Wallbox gerade nicht. */
     data class SavedButPaused(val action: Action) : OverrideOutcome
@@ -418,17 +437,34 @@ sealed interface OverrideOutcome {
     data object KeptByEmergencyStop : OverrideOutcome
     data class Failed(val outcome: WriteOutcome) : OverrideOutcome
 
-    /** Nur dann ist wirklich geschehen, was der Knopf sagt. */
-    val ok: Boolean get() = this is Done
+    /** Beendet, oder die Wallbox hat den Befehl angenommen. Eine Ladung belegt das nicht. */
+    val ok: Boolean get() = this is Done || (this is Skipped && action == Action.END)
 
     val message: String
         get() = when (this) {
             is Done -> when (action) {
-                Action.CHARGE ->
-                    if (powerW == null) tr("Sofort laden läuft.") else tr("Lädt jetzt mit %@ kW.", kilowatts(powerW))
+                Action.CHARGE -> tr("Die Wallbox hat den Ladebefehl angenommen.")
                 Action.STOP -> tr("Laden ist gestoppt.")
                 Action.END -> tr("Beendet. Es gilt wieder der Plan von EOS.")
             }
+            is ChargingHeld ->
+                if (limitW == null) {
+                    tr("Gespeichert – aber DVhub lässt die Wallbox gerade nicht laden.")
+                } else {
+                    tr(
+                        "Gespeichert – aber wegen der Leistungsgrenze von %@ kW lädt die Wallbox noch nicht.",
+                        kilowatts(limitW),
+                    )
+                }
+            is Skipped ->
+                if (action == Action.END) {
+                    tr("Beendet. DVhub steuert die Wallbox gerade nicht (%@).", reason ?: tr("unbekannt"))
+                } else {
+                    tr("Gespeichert, aber nicht an die Wallbox gesendet: %@.", reason ?: tr("unbekannt"))
+                }
+            is EndedAtOnce ->
+                tr("Nicht aktiv: DVhub hat die Vorgabe gleich wieder beendet, zum Beispiel weil das Auto abgesteckt ist.")
+            is Unconfirmed -> tr("Gespeichert – aber DVhub bestätigt nicht, dass der Befehl an die Wallbox ging.")
             is SavedButPaused ->
                 if (action == Action.END) {
                     tr("Beendet – der Not-Halt ist aktiv, DVhub steuert die Wallbox erst nach dem Aufheben wieder.")
@@ -455,19 +491,30 @@ sealed interface OverrideOutcome {
             val outcome = WriteOutcome.from(response, canControl)
             if (!outcome.ok) return Failed(outcome)
             val result = response.body["result"]
-            val skipped = result["skipped"]
+            val skipped = result["skipped"].takeIf { it.present && it.bool != false }
             return when {
                 skipped.string == "paused" -> SavedButPaused(action)
                 skipped.string == "pro required" -> SavedButNoPro(action)
                 // Beim Beenden nennt die Box einen Fehler der Wallbox oben in `error`.
                 action == Action.END && !error.isNullOrEmpty() -> ChargerError(action, error)
-                action != Action.END && result["ok"].bool == false && (skipped == null || skipped.isNull) ->
-                    ChargerError(action, result["error"].string)
-                else -> Done(
-                    action,
-                    if (action == Action.CHARGE) response.body["override"]["powerW"].number else null,
-                )
+                // Dann gehört `result` schon zum normalen Takt danach, nicht mehr zu dieser Vorgabe.
+                action != Action.END && response.body["override"].isNull -> EndedAtOnce(action)
+                skipped != null -> Skipped(action, skipped.string)
+                result["ok"].bool == false -> ChargerError(action, result["error"].string)
+                action == Action.END || wasSent(result, action) -> Done(action)
+                // Die Box hat die Wallbox gestoppt, statt zu laden. Ohne Grenze (einphasig nicht
+                // möglich) ist `gridCapW` null.
+                action == Action.CHARGE && result["override"].bool == true && result["gridCapW"] != null ->
+                    ChargingHeld(result["gridCapW"].number)
+                else -> Unconfirmed(action)
             }
+        }
+
+        /** Ohne `override` stammt der Befehl aus dem Plan von EOS. */
+        private fun wasSent(result: JsonElement?, action: Action): Boolean {
+            val command = if (action == Action.CHARGE) "charge" else "stop"
+            return result["ok"].bool == true && result["override"].bool == true &&
+                result["sent"]["action"].string == command
         }
 
         private fun kilowatts(watts: Double): String =

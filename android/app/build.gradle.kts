@@ -26,6 +26,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        // Verkleinert wie ein Release, aber mit dem Debug-Schlüssel signiert: nur zum Prüfen der
+        // R8-Ausgabe im Emulator, nie zum Weitergeben.
+        create("r8check") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,6 +49,17 @@ android {
         abortOnError = true
         checkDependencies = true
     }
+}
+
+// Nur für r8check: die Node-Prüfwerte als Asset, direkt aus der Fixture (keine zweite Fassung im Repo).
+val r8checkVectors by tasks.registering(Sync::class) {
+    from(rootProject.file("../dvhub/test/fixtures/mobile-link-vectors.json"))
+    into(layout.buildDirectory.dir("r8checkAssets"))
+}
+android.sourceSets.getByName("r8check").assets.srcDir(layout.buildDirectory.dir("r8checkAssets"))
+tasks.configureEach {
+    val needsAssets = name.contains("R8check") && (name.endsWith("Assets") || name.contains("Lint"))
+    if (needsAssets) dependsOn(r8checkVectors)
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }

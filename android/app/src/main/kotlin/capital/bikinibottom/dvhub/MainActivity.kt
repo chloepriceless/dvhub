@@ -25,7 +25,7 @@ class MainActivity : FragmentActivity() {
         // Nach dem Drehen nicht noch einmal auswerten: Der Link wäre sonst wieder da.
         if (savedInstanceState == null) handle(intent)
         val actions = RootActions(
-            pair = { text -> graph.scope.launch { graph.pairing.start(text) } },
+            pair = { graph.scope.launch { graph.pairing.start() } },
             openLockSettings = ::openLockSettings,
             confirm = { reason -> DeviceAuth.confirm(this, reason) is AuthResult.Confirmed },
         )
@@ -52,7 +52,8 @@ class MainActivity : FragmentActivity() {
     private fun handle(intent: Intent?) {
         val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
         if (link != null && link.startsWith(PAIR_PREFIX)) {
-            graph.model.openPairLink(link)
+            graph.pairing.recognizeLink(link)
+            graph.model.requestPairing(true)
             // Das Kopplungsgeheimnis nicht im gespeicherten Intent lassen.
             setIntent(Intent(this, MainActivity::class.java))
         }

@@ -2,6 +2,7 @@
 
 package capital.bikinibottom.dvhub.ui.design
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -10,9 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
 
 @Immutable
 data class Palette(
@@ -88,6 +91,16 @@ fun DvhubTheme(appearance: Appearance = Appearance.SYSTEM, content: @Composable 
         surfaceContainerHigh = p.card, surfaceContainerHighest = p.bg2,
         outline = p.dim, outlineVariant = p.border,
     )
+    // Uhr und Symbole des Systems richten sich nach der App, nicht nach dem Gerät.
+    val activity = LocalActivity.current
+    if (activity != null) {
+        SideEffect {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

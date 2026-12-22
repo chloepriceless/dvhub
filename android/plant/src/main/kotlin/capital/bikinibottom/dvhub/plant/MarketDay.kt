@@ -3,6 +3,7 @@
 package capital.bikinibottom.dvhub.plant
 
 import java.time.Instant
+import kotlin.math.max
 import kotlin.math.min
 
 /** Spanne in ct/kWh. */
@@ -62,9 +63,18 @@ data class MarketDay(
     /** Länge eines Preisabschnitts in Sekunden (900 = Viertelstunde, 3600 = Stunde). */
     val slotSeconds: Double? get() = slots.map { it.seconds }.filter { it > 0 }.minOrNull()
 
-    /** Die Preise decken den Tag nur teilweise ab (Ersatz-Stunden mit Lücken). */
+    /**
+     * Die Ersatzpreise decken den Börsentag nicht ganz ab. Gemessen wird an seiner echten Länge
+     * in deutscher Zeit (23, 24 oder 25 Stunden).
+     */
     val slotsIncomplete: Boolean
-        get() = slotsAreFallback && (slotSeconds?.let { slots.size * it < 23 * 3600 } ?: false)
+        get() {
+            if (!slotsAreFallback) return false
+            val start = MarketTime.startOfDay(date)
+            val end = MarketTime.dayEnd(date)
+            val covered = slots.sumOf { max(0.0, secondsBetween(maxOf(it.start, start), minOf(it.end, end))) }
+            return covered < secondsBetween(start, end) - 1
+        }
 
     companion object {
         /**
@@ -110,13 +120,14 @@ data class MarketDay(
         }
 
         /**
-         * Feste Preise der Prognose-Antwort als Abschnitte. Die Länge ist der kleinste Abstand
-         * der Zeitstempel, höchstens eine Stunde. So überlappen sich Viertelstunden nicht.
+         * Feste Preise der Prognose-Antwort als Abschnitte. Die Börse kennt Stunden und
+         * Viertelstunden. Liegen zwei Werte weniger als eine Stunde auseinander, sind es
+         * Viertelstunden. Ein Abstand von 30 oder 45 Minuten ist dann eine Lücke.
          */
         internal fun fallbackSlots(hours: List<ResidualOutlook.Hour>): List<PricePoint> {
             val known = hours.filter { it.knownCt != null }.sortedBy { it.start }
             val gap = known.zipWithNext { a, b -> secondsBetween(a.start, b.start) }.filter { it > 0 }.minOrNull()
-            val step = min(3600.0, gap ?: 3600.0)
+            val step = if (gap == null || gap >= 3600) 3600.0 else min(900.0, gap)
             return known.mapNotNull { hour ->
                 hour.knownCt?.let { PricePoint(hour.start, hour.start.plusSec(step), ctKwh = it) }
             }

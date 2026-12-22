@@ -2,6 +2,7 @@ package capital.bikinibottom.dvhub
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import capital.bikinibottom.dvhub.core.AppModel
 import capital.bikinibottom.dvhub.core.Connect
 import capital.bikinibottom.dvhub.core.DemoPlantAccess
@@ -10,6 +11,7 @@ import capital.bikinibottom.dvhub.core.Pairing
 import capital.bikinibottom.dvhub.core.PairingKeys
 import capital.bikinibottom.dvhub.core.PlantDialer
 import capital.bikinibottom.dvhub.core.Preferences
+import capital.bikinibottom.dvhub.core.ProcessHold
 import capital.bikinibottom.dvhub.link.LinkCredentials
 import capital.bikinibottom.dvhub.link.LinkRoute
 import capital.bikinibottom.dvhub.link.LiveStatus
@@ -48,6 +50,7 @@ class AppGraph(context: Context) {
 
     val model = AppModel(
         repository, StoredPreferences(display), demo, keys::delete, LinkDialer(keys::load), scope,
+        SystemClock::elapsedRealtime, holdProcess = { ProcessHold.until(context, it) },
     )
 
     val pairing = Pairing(
@@ -66,6 +69,8 @@ class AppGraph(context: Context) {
             pairDevice(payload, signer, android.os.Build.MODEL, android.os.Build.MODEL, onWait = onWait)
         },
         adopt = model::adopt,
+        scope = scope,
+        elapsed = SystemClock::elapsedRealtime,
     )
 }
 

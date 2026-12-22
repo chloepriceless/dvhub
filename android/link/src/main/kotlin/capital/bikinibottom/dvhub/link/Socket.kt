@@ -21,6 +21,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.SocketException
 import java.util.concurrent.TimeUnit
 
 interface LinkSocket {
@@ -31,6 +32,18 @@ interface LinkSocket {
     suspend fun receive(): String
 
     fun close(code: Int = 1000, reason: String = "")
+
+    /**
+     * Sofort trennen und Gepuffertes verwerfen, in der Bibliothek und im Betriebssystem. `close`
+     * schickt dagegen alles Eingereihte noch ab, bei gestörtem Netz auch Minuten später.
+     */
+    fun abort()
+
+    /**
+     * Solange ein Schaltbefehl unbeantwortet ist: Auch wenn die Verbindung von selbst endet (Netz
+     * weg, Ping ohne Antwort), wird Gepuffertes verworfen statt später zugestellt.
+     */
+    fun discardOnClose(discard: Boolean) = Unit
 }
 
 fun interface SocketFactory {
@@ -67,18 +80,54 @@ internal object LocalNetwork {
     }
 
     /** Sockets, die sich nur mit Adressen im Heimnetz verbinden. */
-    object Sockets : javax.net.SocketFactory() {
-        private class LocalSocket : Socket() {
+    class LocalSockets : DiscardingSockets() {
+        override fun mayConnect(endpoint: SocketAddress?): Boolean {
+            val address = (endpoint as? InetSocketAddress)?.address
+            return address != null && isLocal(address)
+        }
+    }
+
+    /**
+     * Sockets einer Verbindung, die auf Wunsch beim Schließen verwerfen, was noch nicht
+     * übertragen ist (SO_LINGER 0). Sonst schickt das Betriebssystem einen Befehl nach, wenn das
+     * Netz wiederkommt. Normalerweise ist das aus. Gilt auch unter TLS.
+     */
+    open class DiscardingSockets : javax.net.SocketFactory() {
+        private val sockets = ArrayList<Socket>()
+        private var discard = false
+
+        protected open fun mayConnect(endpoint: SocketAddress?) = true
+
+        @Synchronized
+        fun discardOnClose(discard: Boolean) {
+            this.discard = discard
+            sockets.removeAll { it.isClosed }
+            sockets.forEach(::apply)
+        }
+
+        private fun apply(socket: Socket) = try {
+            if (discard) socket.setSoLinger(true, 0) else socket.setSoLinger(false, 0)
+        } catch (_: SocketException) {
+            // Inzwischen geschlossen.
+        }
+
+        @Synchronized
+        private fun track(socket: Socket) {
+            sockets += socket
+            if (discard) apply(socket)
+        }
+
+        private inner class DiscardingSocket : Socket() {
             override fun connect(endpoint: SocketAddress?, timeout: Int) {
-                val address = (endpoint as? InetSocketAddress)?.address
-                if (address == null || !isLocal(address)) throw Blocked()
+                if (!mayConnect(endpoint)) throw Blocked()
                 super.connect(endpoint, timeout)
+                track(this)
             }
 
             override fun connect(endpoint: SocketAddress?) = connect(endpoint, 0)
         }
 
-        override fun createSocket(): Socket = LocalSocket()
+        override fun createSocket(): Socket = DiscardingSocket()
 
         // OkHttp nutzt nur `createSocket()`. Die übrigen Varianten verbinden sofort und bleiben zu.
         override fun createSocket(host: String?, port: Int) = throw Blocked()
@@ -88,20 +137,55 @@ internal object LocalNetwork {
     }
 }
 
-class OkHttpLinkSocket private constructor(url: String, connectTimeoutMs: Long) : LinkSocket {
+/**
+ * Lässt nur Adressen zu, die jede Netzwerkbibliothek gleich liest, geprüft am Text vor jeder
+ * Umwandlung. Das ergänzt die Sperre am Socket, sie entscheidet weiterhin.
+ */
+internal object SocketUrl {
+    private val url = Regex("""wss?://(?:\[([0-9A-Fa-f:.]+)]|([A-Za-z0-9._-]+))(?::\d{1,5})?(?:/[!-~]*)?""")
+    private val ipv4 = Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}""")
+    private val numberLike = Regex("""\d+|0[xX][0-9A-Fa-f]*""")
+
+    /** Kein Benutzerteil, Rückstrich, Prozent- oder Unicode-Zeichen im Host; Zahlen nur als a.b.c.d. */
+    fun isUnambiguous(text: String): Boolean {
+        val match = url.matchEntire(text) ?: return false
+        if ('\\' in text) return false
+        // IPv6 prüft OkHttp streng und der Socket die Adresse.
+        val host = match.groups[2]?.value ?: return true
+        if (host.endsWith(".")) return false
+        // Endet der Name auf eine Zahl, lesen ihn Bibliotheken als IPv4 (hex, oktal, gekürzt).
+        val labels = host.split(".")
+        if (!numberLike.matches(labels.last())) return labels.none { it.isEmpty() }
+        return ipv4.matches(host) && labels.all { it.toInt() <= 255 }
+    }
+}
+
+class OkHttpLinkSocket internal constructor(
+    url: String,
+    connectTimeoutMs: Long,
+    /** Nur für Tests (z. B. eigenes Zertifikat). */
+    configure: OkHttpClient.Builder.() -> Unit = {},
+) : LinkSocket {
+    private val sockets: LocalNetwork.DiscardingSockets
+
     /** Begrenzt: Ist die App langsam, bremst das den Empfang, statt Speicher zu füllen. */
     private val incoming = Channel<String>(64)
     private val socket: WebSocket
 
     init {
+        if (url.startsWith("ws:") && !SocketUrl.isUnambiguous(url)) throw LinkException.CleartextBlocked()
         val request = try {
             Request.Builder().url(url).build()
         } catch (_: IllegalArgumentException) {
             throw LinkException.NoRoute()
         }
-        val client = if (request.url.isHttps) shared else cleartext
+        val secure = request.url.isHttps
+        sockets = if (secure) LocalNetwork.DiscardingSockets() else LocalNetwork.LocalSockets()
+        val client = if (secure) shared else cleartext
         socket = client.newBuilder()
             .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .socketFactory(sockets)
+            .apply(configure)
             .build()
             .newWebSocket(request, Listener())
     }
@@ -145,6 +229,15 @@ class OkHttpLinkSocket private constructor(url: String, connectTimeoutMs: Long) 
         if (!socket.close(code, reason)) socket.cancel()
     }
 
+    override fun discardOnClose(discard: Boolean) = sockets.discardOnClose(discard)
+
+    override fun abort() {
+        sockets.discardOnClose(true)
+        incoming.close(LinkException.Closed(1006, ""))
+        while (incoming.tryReceive().isSuccess) Unit
+        socket.cancel()
+    }
+
     companion object {
         val Factory = SocketFactory { url, timeout -> OkHttpLinkSocket(url, timeout) }
 
@@ -167,7 +260,6 @@ class OkHttpLinkSocket private constructor(url: String, connectTimeoutMs: Long) 
             shared.newBuilder()
                 .proxy(Proxy.NO_PROXY)
                 .dns(LocalNetwork.LocalFirstDns())
-                .socketFactory(LocalNetwork.Sockets)
                 .build()
         }
     }

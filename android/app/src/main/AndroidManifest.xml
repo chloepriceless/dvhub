@@ -5,7 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Nur zum Scannen des Kopplungs-QR-Codes; der Text lässt sich auch einfügen. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Die Berechtigung allein setzt schon eine Rückkamera voraus, beides ausdrücklich freistellen. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <!-- Zugangsdaten sind nie Teil einer Sicherung oder eines Geräteumzugs. -->
     <application
@@ -37,5 +40,10 @@
                 <data android:scheme="dvhub" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <!-- Nur für die App selbst: hält sie im Hintergrund kurz am Laufen (siehe ProcessHold.kt). -->
+        <receiver
+            android:name=".core.ProcessHold"
+            android:exported="false" />
     </application>
 </manifest>

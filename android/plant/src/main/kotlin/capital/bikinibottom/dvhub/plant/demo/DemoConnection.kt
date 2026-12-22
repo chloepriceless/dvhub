@@ -14,6 +14,7 @@ import capital.bikinibottom.dvhub.link.LinkResponse
 import capital.bikinibottom.dvhub.link.LinkRoute
 import capital.bikinibottom.dvhub.link.MailboxItem
 import capital.bikinibottom.dvhub.link.PlantConnection
+import capital.bikinibottom.dvhub.link.SendGate
 import capital.bikinibottom.dvhub.link.get
 import capital.bikinibottom.dvhub.link.jsonOf
 import capital.bikinibottom.dvhub.link.string
@@ -151,6 +152,7 @@ class DemoConnection(
         path: String,
         body: JsonElement?,
         timeoutMs: Long,
+        gate: SendGate?,
     ): LinkResponse {
         if (isClosed) throw LinkException.BoxOffline()
         // Wie bei der echten Verbindung: Wer nicht mehr auf die Antwort wartet, hält eine
@@ -158,6 +160,7 @@ class DemoConnection(
         return withContext(NonCancellable) {
             delay(latencyMs)
             if (isClosed) throw LinkException.BoxOffline()
+            if (gate != null && !gate.pass()) throw LinkException.NotSent()
             box.request(method, path, body)
         }
     }

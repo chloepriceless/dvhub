@@ -37,11 +37,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import capital.bikinibottom.dvhub.core.AppModel
 import capital.bikinibottom.dvhub.core.AppState
-import capital.bikinibottom.dvhub.core.EmergencyStop
 import capital.bikinibottom.dvhub.core.PlantUiState
-import capital.bikinibottom.dvhub.core.StopResult
+import capital.bikinibottom.dvhub.core.StopPhase
 import capital.bikinibottom.dvhub.core.StorageState
 import capital.bikinibottom.dvhub.core.SystemController
 import capital.bikinibottom.dvhub.link.LinkCredentials
@@ -94,10 +94,12 @@ fun ControlScreen(
 ) {
     val c = Brand.colors
     val scope = rememberCoroutineScope()
-    val emergencyStop = remember(controller) { EmergencyStop(controller) }
+    val emergencyStop = controller.emergencyStop
+    val operation by emergencyStop.operation.collectAsStateWithLifecycle()
     var asking by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var busy by remember(controller) { mutableStateOf(false) }
-    var result by remember(controller) { mutableStateOf<StopResult?>(null) }
+    // Nur die Abfrage am Gerät gehört zur Ansicht: Wird sie abgebrochen, geht nichts hinaus.
+    var confirming by remember(controller) { mutableStateOf(false) }
+    val busy = confirming || operation.running
     val stopped = plant.displayStatus?.emergencyStop
     val current = plant.isOnline && plant.live != null
 
@@ -135,12 +137,24 @@ fun ControlScreen(
                 if (busy) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp))
-                        Text(tr("Befehl läuft, Zustand wird geprüft …"))
+                        Text(
+                            when (val phase = operation.phase) {
+                                is StopPhase.Waiting ->
+                                    if (phase.active) tr("Noch nicht ausgelöst. Warte auf die Verbindung …")
+                                    else tr("Noch nicht aufgehoben. Warte auf die Verbindung …")
+                                is StopPhase.Sending -> tr("Befehl gesendet, der Zustand wird geprüft …")
+                                StopPhase.Idle -> tr("Noch nichts gesendet. Bestätige am Gerät …")
+                            },
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("stopPhase"),
+                        )
+                    }
+                    if (operation.phase is StopPhase.Waiting) {
+                        TextButton(emergencyStop::drop, Modifier.testTag("stopDrop")) { Text(tr("Abbrechen")) }
                     }
                 }
             }
         }
-        result?.let {
+        operation.result?.let {
             NoticeBanner(
                 it.message,
                 Modifier.semantics { liveRegion = LiveRegionMode.Assertive }.testTag("stopResult"),
@@ -180,16 +194,14 @@ fun ControlScreen(
             onClose = { asking = null },
             onConfirm = {
                 if (!busy) {
-                    busy = true
-                    result = null
+                    confirming = true
                     scope.launch {
                         try {
                             val reason = tr("%@ an %@", action, plant.credentials.boxName)
                             val allowed = !controller.confirmsOnDevice || confirm(reason)
-                            result = if (allowed) emergencyStop.switch(activate)
-                            else StopResult(tr("Nicht bestätigt. Es wurde nichts gesendet."), false, null)
+                            if (allowed) emergencyStop.start(activate) else emergencyStop.notConfirmed()
                         } finally {
-                            busy = false
+                            confirming = false
                         }
                     }
                 }

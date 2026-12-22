@@ -1,0 +1,440 @@
+{
+ "source": "dvhub/services/optimizer/eos-evcc-bridge.js setOverride/clearOverride (Stand db192c63), echte Antworten mit simulierter Wallbox; calls = Befehle an die Wallbox",
+ "cases": [
+  {
+   "name": "laden, normal",
+   "calls": [
+    [
+     "charge",
+     16
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "sent": {
+      "key": "evcc:1:override:16",
+      "charger": "evcc",
+      "action": "charge",
+      "currentA": 16,
+      "chargePowerW": 11000,
+      "loadpoint": 1,
+      "mode": "now",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-11-29T12:00:00.000Z"
+     },
+     "override": true
+    }
+   }
+  },
+  {
+   "name": "laden, kein Auto angesteckt",
+   "calls": [
+    [
+     "charge",
+     16
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": false,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "sent": {
+      "key": "evcc:1:override:16",
+      "charger": "evcc",
+      "action": "charge",
+      "currentA": 16,
+      "chargePowerW": 11000,
+      "loadpoint": 1,
+      "mode": "now",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-11-29T12:00:00.000Z"
+     },
+     "override": true
+    }
+   }
+  },
+  {
+   "name": "laden, Grenze 3000 W (unter Mindeststrom)",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "override": true,
+     "gridCapW": 3000
+    }
+   }
+  },
+  {
+   "name": "laden, Grenze 0 W",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "override": true,
+     "gridCapW": 0
+    }
+   }
+  },
+  {
+   "name": "laden, Grenze 5000 W (Teilgrenze)",
+   "calls": [
+    [
+     "charge",
+     7.2
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "sent": {
+      "key": "evcc:1:override:7.2",
+      "charger": "evcc",
+      "action": "charge",
+      "currentA": 7.2,
+      "chargePowerW": 11000,
+      "loadpoint": 1,
+      "mode": "now",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-11-29T12:00:00.000Z"
+     },
+     "override": true
+    }
+   }
+  },
+  {
+   "name": "laden, einphasig unmoeglich",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 5750,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "override": true,
+     "gridCapW": null
+    }
+   }
+  },
+  {
+   "name": "laden, nicht eingerichtet",
+   "calls": [],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": false,
+     "prevMode": "pv"
+    },
+    "result": {
+     "ok": false,
+     "skipped": "evcc not configured"
+    }
+   }
+  },
+  {
+   "name": "stoppen, nicht eingerichtet",
+   "calls": [],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": false,
+     "prevMode": "pv"
+    },
+    "result": {
+     "ok": false,
+     "skipped": "evcc not configured"
+    }
+   }
+  },
+  {
+   "name": "laden, Not-Halt",
+   "calls": [],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": false,
+     "prevMode": "pv"
+    },
+    "result": {
+     "ok": false,
+     "skipped": "paused"
+    }
+   }
+  },
+  {
+   "name": "laden, ohne Pro",
+   "calls": [],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": {
+     "ok": false,
+     "skipped": "pro required"
+    }
+   }
+  },
+  {
+   "name": "laden, Wallbox-Fehler",
+   "calls": [
+    [
+     "charge",
+     16
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "charge",
+     "powerW": 11000,
+     "requestedW": 11000,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": false,
+     "error": "timeout",
+     "override": true
+    }
+   }
+  },
+  {
+   "name": "stoppen, normal",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": {
+     "kind": "stop",
+     "powerW": 0,
+     "requestedW": 0,
+     "startedAt": "2026-11-29T12:00:00.000Z",
+     "until": null,
+     "seenConnected": true,
+     "prevMode": "pv",
+     "target": {
+      "charger": "evcc",
+      "loadpoint": 1
+     }
+    },
+    "result": {
+     "ok": true,
+     "sent": {
+      "key": "evcc:1:override:stop",
+      "charger": "evcc",
+      "action": "stop",
+      "currentA": null,
+      "chargePowerW": 0,
+      "loadpoint": 1,
+      "mode": "off",
+      "released": false,
+      "override": true,
+      "slotTs": null,
+      "at": "2026-11-29T12:00:00.000Z"
+     },
+     "override": true
+    }
+   }
+  },
+  {
+   "name": "laden, inzwischen abgesteckt",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": {
+     "ok": false,
+     "skipped": "disabled"
+    }
+   }
+  },
+  {
+   "name": "stoppen, inzwischen abgesteckt",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": {
+     "ok": false,
+     "skipped": "disabled"
+    }
+   }
+  },
+  {
+   "name": "beenden, Weitergabe aus",
+   "calls": [
+    [
+     "stop"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": {
+     "ok": false,
+     "skipped": "disabled"
+    },
+    "error": null
+   }
+  },
+  {
+   "name": "beenden, Grenze 3000 W",
+   "calls": [
+    [
+     "stop"
+    ],
+    [
+     "release"
+    ]
+   ],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": {
+     "ok": false,
+     "skipped": "disabled"
+    },
+    "error": null
+   }
+  },
+  {
+   "name": "beenden ohne laufende Vorgabe",
+   "calls": [],
+   "body": {
+    "ok": true,
+    "override": null,
+    "result": null,
+    "error": null
+   }
+  }
+ ]
+}
