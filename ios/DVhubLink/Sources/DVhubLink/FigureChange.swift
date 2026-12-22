@@ -84,4 +84,11 @@ public enum Shares {
         for i in order.prefix(max(0, 100 - out.reduce(0, +))) { out[i] += 1 }
         return out
     }
+
+    /// Breiten der Abschnitte eines Balkens: genau die angezeigten Prozente der Breite, die nach den Lücken bleibt.
+    /// 0 % ist kein Abschnitt und braucht auch keine Lücke.
+    public static func widths(_ percents: [Int], total: Double, gap: Double) -> [Double] {
+        let room = max(0, total - gap * Double(max(0, percents.count { $0 > 0 } - 1)))
+        return percents.map { room * Double(max(0, $0)) / 100 }
+    }
 }

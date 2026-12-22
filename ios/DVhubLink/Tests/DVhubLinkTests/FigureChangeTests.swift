@@ -51,4 +51,13 @@ final class FigureChangeTests: XCTestCase {
         XCTAssertNil(Shares.percent([0, 0, 0]))
         XCTAssertNil(Shares.percent([5, -1]))
     }
+
+    /// Die Abschnitte des Balkens sind genau so breit wie die Prozente daneben.
+    func testBarWidthsMatchTheShownPercents() {
+        let w = Shares.widths([30, 44, 26], total: 104, gap: 2)
+        XCTAssertEqual(w, [30, 44, 26])
+        XCTAssertEqual(Shares.widths([70, 30, 0], total: 102, gap: 2), [70, 30, 0], "0 % ist kein Abschnitt")
+        XCTAssertEqual(Shares.widths([99, 1, 0], total: 302, gap: 2), [297, 3, 0])
+        XCTAssertEqual(Shares.widths([100, 0, 0], total: 50, gap: 2), [50, 0, 0])
+    }
 }

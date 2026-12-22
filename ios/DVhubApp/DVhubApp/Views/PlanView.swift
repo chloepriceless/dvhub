@@ -37,7 +37,14 @@ struct PlanView: View {
             ScreenAction(id: "plan.refresh", title: String(localized: "Aktualisieren"), icon: "arrow.clockwise") { Task { await load() } },
         ])
         .refreshable { await load() }
-        .task(id: controller.isOnline) { await load() }
+        .task(id: controller.isOnline) {
+            await load()
+            // Der laufende Schritt nennt, was die Box gerade vorgibt.
+            while !Task.isCancelled && controller.isOnline {
+                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
+                await controller.refreshDetail(maxAge: 50)
+            }
+        }
         .task(id: controller.isOnline) { await controller.refreshEV() }
     }
 
@@ -139,6 +146,7 @@ struct PlanView: View {
         guard controller.isOnline else { return }
         await loadSchedule()
         await controller.refreshEosPlan(maxAge: 0)
+        await controller.refreshDetail(maxAge: 0)
     }
 }
 

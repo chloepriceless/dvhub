@@ -133,7 +133,7 @@ struct DashboardView: View {
         var plan: EosPlan?
         if case .plan(let p) = controller.eosPlan { plan = p }
         // Ein alter voller Status nennt womöglich den Grund einer Vorgabe, die nicht mehr gilt.
-        let fresh = controller.detailAt.map { now.timeIntervalSince($0) < 180 } ?? false
+        let fresh = controller.detailIsFresh(now)
         return PlantSentence.make(.init(status: controller.displayStatus, statusAt: controller.displayAt, online: controller.isOnline,
                                         connecting: controller.state == .connecting || controller.state == .idle,
                                         detail: fresh ? controller.detail : nil, schedule: fresh ? controller.statusRaw?["schedule"] : nil, plan: plan),

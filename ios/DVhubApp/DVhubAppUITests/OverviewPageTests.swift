@@ -84,14 +84,17 @@ final class OverviewPageTests: XCTestCase {
         XCTAssertTrue(sentence.waitForExistence(timeout: 30))
         expectation(for: NSPredicate(format: "label CONTAINS ', ab '"), evaluatedWith: sentence)
         waitForExpectations(timeout: 30)
-        // „…, ab 18:15 Akku ins Netz“
-        let next = sentence.label.components(separatedBy: ", ab ").last ?? ""
+        // „…, ab 18:15 Akku ins Netz“ oder „…, ab morgen 11:30 Akku ins Netz“
+        let reason = sentence.label.components(separatedBy: ", ").dropFirst().first ?? ""
+        let next = sentence.label.components(separatedBy: ", ab ").last?.replacingOccurrences(of: "morgen ", with: "") ?? ""
         let time = String(next.prefix(5)), what = String(next.dropFirst(6))
         launch(["-DVHUB_TAB", "plan", "-DVHUB_DEMO_STOP", "off"])
         let steps = app.descendants(matching: .any).matching(identifier: "planStep")
         XCTAssertTrue(steps.firstMatch.waitForExistence(timeout: 30), "Liste der Schritte fehlt")
         let labels = steps.allElementsBoundByIndex.map(\.label)
-        XCTAssertTrue(labels.contains { $0.contains(time + "–") && $0.contains(what) }, "„\(next)“ fehlt in \(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(time + " bis ") && $0.contains(what) }, "„\(next)“ fehlt in \(labels)")
+        let current = labels.first { $0.hasPrefix("jetzt") } ?? ""
+        XCTAssertTrue(current.contains(reason), "Statussatz nennt „\(reason)“, der laufende Schritt: \(current)")
         XCTAssertTrue(labels.allSatisfy { $0.contains("EOS-Plan") }, "Schritt ohne Grund: \(labels)")
         let chart = any("eosPlanCard")
         XCTAssertTrue(chart.waitForExistence(timeout: 10))

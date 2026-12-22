@@ -8,12 +8,16 @@ import DVhubLink
 struct PlanStepsCard: View {
     let controller: SystemController
     /// `/api/schedule` bzw. `/api/status` → `schedule`; nil: noch nicht geladen.
-    let schedule: JSONValue?
+    let rules: JSONValue?
     var limit = 5
     /// Überblick: Die Karte führt zum Plan, statt sich selbst aufzuklappen.
     var openPlan: (() -> Void)? = nil
     @State private var showAll = false
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(controller: SystemController, schedule: JSONValue?, limit: Int = 5, openPlan: (() -> Void)? = nil) {
+        self.controller = controller; self.rules = schedule; self.limit = limit; self.openPlan = openPlan
+    }
 
     private var plan: EosPlan? {
         if case .plan(let p) = controller.eosPlan { return p }
@@ -24,6 +28,7 @@ struct PlanStepsCard: View {
         // Die Liste beginnt mit dem laufenden Schritt und rückt mit der Uhr vor.
         TimelineView(.everyMinute) { _ in
             let now = Date()
+            let schedule = controller.schedule(rules: rules, now: now)
             let steps = PlanSteps.list(schedule: schedule, plan: plan, now: now)
             GlassCard(tint: Brand.violet) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -37,7 +42,7 @@ struct PlanStepsCard: View {
                         Label("Not-Halt aktiv: Davon wird gerade nichts ausgeführt.", systemImage: "exclamationmark.octagon.fill")
                             .font(.footnote).foregroundStyle(Brand.text).accessibilityIdentifier("planSteps.stopped")
                     }
-                    if steps.isEmpty { empty } else { list(steps, now) }
+                    if steps.isEmpty { empty(schedule) } else { list(steps, now) }
                 }
             }
         }
@@ -70,7 +75,7 @@ struct PlanStepsCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.isNow(now) ? String(localized: "bis \(Format.time(s.end))") : "\(Format.time(s.start))–\(Format.time(s.end))")
                     .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
-                Text(s.isNow(now) ? String(localized: "jetzt") : Self.day(s.start, now) ?? " ").font(.caption).foregroundStyle(s.isNow(now) ? Brand.green : Brand.text2)
+                Text(s.dayText(now: now)).font(.caption).foregroundStyle(s.isNow(now) ? Brand.green : Brand.text2).minimumScaleFactor(0.85)
             }
             .lineLimit(1)
             .frame(width: typeSize.isAccessibilitySize ? nil : (typeSize > .xLarge ? 132 : 96), alignment: .leading)
@@ -82,13 +87,14 @@ struct PlanStepsCard: View {
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(s.spokenTime(now: now, time: Format.time)), \(s.text), \(Self.reason(s))")
         .accessibilityIdentifier("planStep")
     }
 
     /// Wer es vorgibt, dazu der mittlere Preis und der Ladestand am Ende, wenn der Plan sie nennt.
     private static func reason(_ s: PlanStep) -> String {
-        var parts = [s.origin.title]
+        var parts = [s.origin?.title].compactMap { $0 }
         if let ct = s.averageCt {
             parts.append(s.priceEstimated ? String(localized: "\(Format.ct(ct)) geschätzt") : Format.ct(ct))
         }
@@ -97,16 +103,8 @@ struct PlanStepsCard: View {
         return parts.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "\u{00A0}· ")
     }
 
-    /// nil heute, sonst „morgen“ oder der Wochentag.
-    private static func day(_ d: Date, _ now: Date) -> String? {
-        let cal = Calendar.current
-        if cal.isDate(d, inSameDayAs: now) { return String(localized: "heute") }
-        if cal.isDateInTomorrow(d) { return String(localized: "morgen") }
-        return d.formatted(.dateTime.weekday(.wide).locale(Format.locale))
-    }
-
     @ViewBuilder
-    private var empty: some View {
+    private func empty(_ schedule: JSONValue?) -> some View {
         Group {
             if schedule == nil {
                 if controller.isOnline { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
@@ -120,5 +118,18 @@ struct PlanStepsCard: View {
         .font(.footnote).foregroundStyle(Brand.text2)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("planSteps.empty")
+    }
+}
+
+extension SystemController {
+    /// Der volle Status ist jung genug, um über „jetzt“ etwas zu sagen.
+    func detailIsFresh(_ now: Date) -> Bool { detailAt.map { now.timeIntervalSince($0) < 180 } ?? false }
+
+    /// Regeln mit der geltenden Vorgabe aus dem letzten Status. Statussatz und Liste nennen so denselben Grund; aus einem
+    /// alten Status stammt keine Vorgabe.
+    func schedule(rules: JSONValue?, now: Date) -> JSONValue? {
+        guard var o = rules?.object else { return rules }
+        o["active"] = detailIsFresh(now) ? statusRaw?["schedule"]?["active"] : nil
+        return .object(o)
     }
 }

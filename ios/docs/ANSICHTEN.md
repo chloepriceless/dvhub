@@ -60,7 +60,8 @@ Entladen: „Akku versorgt das Haus“, bei Einspeisung ohne passenden Solarübe
 dazu „Haus am Netz“ oder „Überschuss ins Netz“. Ohne Akkuwert zählt nur das Netz.
 
 **Grund** (`SetpointOrigin`): EOS-Plan, Optimierer, Börsenautomatik, Zeitplan, von Hand gesetzt, Grundeinstellung. `rule:<id>` verweist auf eine
-Regel in `schedule.rules`. Eine unbekannte Quelle ergibt keinen Grund.
+Regel in `schedule.rules`. Eine unbekannte Quelle ergibt keinen Grund. **Satz und Liste nennen immer denselben Grund:** den des laufenden
+Schritts (`PlanSteps.currentOrigin`, siehe unten).
 
 ## Nächste Schritte (oben auf „Plan“, breit auch auf dem Überblick)
 
@@ -76,7 +77,12 @@ derselben Liste**, höchstens einen Tag voraus.
 - **Text** nach `zeitplanAction` (`PlantSentence.planText`), sonst das Etikett der Box; `unknown` ist kein Schritt. Regeln: ab 300 W „mit … kW aus dem
   Netz“ bzw. „mit … kW einspeisen“, sonst „Eigenverbrauch“.
 - **Zusammenfassen:** Gleiche Schritte hintereinander sind einer. Nach einer Pause (`unknown`) beginnt ein neuer.
-- **Zeit:** der laufende Schritt „bis 18:15 · jetzt“, die übrigen „18:15–19:00“ mit „heute“, „morgen“ oder Wochentag.
+- **Laufender Schritt = was die Box wirklich vorgibt** (`schedule.active.gridSetpointW`, höchstens drei Minuten alt). Meldet sie die Grundeinstellung und
+  der Plan sieht nur „Eigenverbrauch“, Solarladen oder Solareinspeisung vor, bleibt es beim EOS-Plan: Dafür schreibt DVhub keine Regel. Meldet sie sonst
+  etwas anderes (von Hand gesetzt, gesperrte Regel), stehen Text und Grund der Box da, ohne Preis und Ladestand des Plans. Ist die Meldung
+  älter als der Beginn des Schritts, zählt sie nicht.
+- **Zeit:** der laufende Schritt „bis 18:15 · jetzt“, die übrigen „18:15–19:00“ mit „heute“, „morgen“ oder Wochentag. Über Mitternacht stehen beide
+  Tage da: „heute bis morgen“, laufend „jetzt bis morgen“; VoiceOver sagt „heute 19:00 bis morgen 11:30“. Im Statussatz heißt es „ab morgen 09:00 …“.
 - **Grund:** wer es vorgibt, dazu aus dem Plan der mittlere Preis („geschätzt“, sobald eine Viertelstunde geschätzt ist; ohne Angabe, wenn einer fehlt) und der
   Ladestand am Ende („Akku bis 70 %“).
 
@@ -108,6 +114,8 @@ Gestehungskosten bleiben ohne Wertung, weil sie mit jeder erzeugten Kilowattstun
 
 - **Anteile ergeben 100 %** (`Shares.percent`): erst abrunden, dann die fehlenden Punkte an die größten Reste geben, bei Gleichstand an den größeren Anteil.
   42,5 / 28,5 / 29 wird 43 / 28 / 29. Gilt für jede Aufteilung in ganzen Prozent.
+- **Balken dazu** (`Shares.widths`): Jeder Abschnitt ist genau so breit wie sein angezeigter Anteil, 0 % ist kein Abschnitt. Strom **aus** dem Netz
+  hat die Farbe von „Bezug“ (rot), Strom **ins** Netz die von „Eingespeist“ (blau).
 
 ## Bezugspreis-Prognose (Markt, Karte „Preisprognose“)
 

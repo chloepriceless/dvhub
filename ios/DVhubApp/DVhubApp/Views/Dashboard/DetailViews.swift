@@ -154,7 +154,7 @@ struct DetailView: View {
                     if (w ?? 0) >= 0 {
                         Eyebrow(text: "Womit wird geladen?", icon: "arrow.down.to.line", tint: Brand.battery)
                         ShareBar(parts: [.init(name: String(localized: "Solar"), value: detail.solarToBatteryW, color: Brand.pv),
-                                         .init(name: String(localized: "Netz"), value: detail.gridToBatteryW, color: Brand.grid)], format: Format.power)
+                                         .init(name: String(localized: "Netz"), value: detail.gridToBatteryW, color: Brand.red)], format: Format.power)
                     } else {
                         Eyebrow(text: "Wohin entlädt der Akku?", icon: "arrow.up.to.line", tint: Brand.battery)
                         ShareBar(parts: [.init(name: String(localized: "Haus"), value: detail.batteryDirectUseW, color: Brand.home),
@@ -295,7 +295,7 @@ struct DetailView: View {
                 ShareBar(parts: [
                     .init(name: String(localized: "Solar"), value: detail.solarDirectUseW, color: Brand.pv),
                     .init(name: String(localized: "Akku"), value: detail.batteryDirectUseW, color: Brand.battery),
-                    .init(name: String(localized: "Netz"), value: detail.gridDirectUseW, color: Brand.grid),
+                    .init(name: String(localized: "Netz"), value: detail.gridDirectUseW, color: Brand.red),
                 ], format: Format.power)
             }
         }
@@ -310,7 +310,7 @@ struct DetailView: View {
                     ShareBar(parts: [
                         .init(name: String(localized: "Solar"), value: kpi("solarDirectUseKwh"), color: Brand.pv),
                         .init(name: String(localized: "Akku"), value: kpi("batteryDirectUseKwh"), color: Brand.battery),
-                        .init(name: String(localized: "Netz"), value: kpi("gridDirectUseKwh"), color: Brand.grid),
+                        .init(name: String(localized: "Netz"), value: kpi("gridDirectUseKwh"), color: Brand.red),
                     ], format: Format.energy)
                     RowStack {
                         ValueRow(label: "Verbraucht", value: Format.energy(kpi("loadKwh")), tint: Brand.home)
@@ -533,7 +533,26 @@ struct SocRing: View {
     }
 }
 
-/// Anteile als gestapelter Balken mit Legende.
+/// Balken, dessen Abschnitte genau so breit sind wie die Prozente daneben.
+struct SegmentBar: View {
+    let parts: [(percent: Int, color: Color)]
+    var height: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { g in
+            let widths = Shares.widths(parts.map(\.percent), total: g.size.width, gap: 2)
+            HStack(spacing: 2) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
+                    if p.percent > 0 { RoundedRectangle(cornerRadius: 3).fill(p.color).frame(width: widths[i]) }
+                }
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Anteile als gestapelter Balken mit Legende. Strom aus dem Netz ist rot (Bezug), Strom ins Netz blau (Einspeisung).
 struct ShareBar: View {
     struct Part: Identifiable { let name: String; let value: Double?; let color: Color; var id: String { name } }
     let parts: [Part]
@@ -545,22 +564,11 @@ struct ShareBar: View {
         let total = parts.contains { $0.value == nil } ? 0 : vals.reduce(0, +)
         let shares = Shares.percent(vals) ?? []
         VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { g in
-                HStack(spacing: 2) {
-                    if total <= 0 {
-                        Capsule().fill(Brand.hairline)
-                    } else {
-                        ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                            if vals[i] > 0 {
-                                RoundedRectangle(cornerRadius: 4).fill(p.color)
-                                    .frame(width: max(4, (g.size.width - CGFloat(parts.count) * 2) * CGFloat(vals[i] / total)))
-                            }
-                        }
-                    }
-                }
+            if total > 0, shares.count == parts.count {
+                SegmentBar(parts: zip(shares, parts).map { ($0, $1.color) }, height: 12)
+            } else {
+                Capsule().fill(Brand.hairline).frame(height: 12).accessibilityHidden(true)
             }
-            .frame(height: 12)
-            .accessibilityHidden(true)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
                 HStack {
                     Circle().fill(p.color).frame(width: 8, height: 8)

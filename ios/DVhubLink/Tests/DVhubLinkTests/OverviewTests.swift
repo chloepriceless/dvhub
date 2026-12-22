@@ -35,7 +35,10 @@ final class OverviewTests: XCTestCase {
         ])
     }
     private func make(_ s: LiveStatus?, online: Bool = true, connecting: Bool = false, source: String? = nil, schedule: JSONValue? = nil, plan: EosPlan? = nil) -> PlantSentence {
-        PlantSentence.make(.init(status: s, statusAt: at(9, 58), online: online, connecting: connecting, detail: detail(source: source), schedule: schedule, plan: plan),
+        // Regeln und Quelle stehen in der Antwort der Box nebeneinander.
+        var whole = schedule?.object ?? ["rules": []]
+        if let source, whole["active"] == nil { whole["active"] = ["gridSetpointW": ["value": -50, "source": .string(source)]] }
+        return PlantSentence.make(.init(status: s, statusAt: at(9, 58), online: online, connecting: connecting, detail: detail(source: source), schedule: .object(whole), plan: plan),
                            now: now, calendar: cal, time: hhmm)
     }
     private func plan(_ rows: [(Int, Int, String?, String?)]) throws -> EosPlan {
@@ -126,7 +129,7 @@ final class OverviewTests: XCTestCase {
     // MARK: Liste der nächsten Schritte
 
     private func steps(_ schedule: JSONValue?, _ plan: EosPlan? = nil, now: Date? = nil) -> [String] {
-        PlanSteps.list(schedule: schedule, plan: plan, now: now ?? self.now, calendar: cal).map { "\(hhmm($0.start))–\(hhmm($0.end)) \($0.text) (\($0.origin.title))" }
+        PlanSteps.list(schedule: schedule, plan: plan, now: now ?? self.now, calendar: cal).map { "\(hhmm($0.start))–\(hhmm($0.end)) \($0.text) (\($0.origin?.title ?? "–"))" }
     }
 
     func testStepsMergeEqualPlanRowsAndStartWithTheCurrentOne() throws {
@@ -179,6 +182,49 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(steps(["rules": .array(eos + [rule("hand", "10:15", "10:45", 2000)])], p).prefix(3), [
             "10:00–10:15 Eigenverbrauch (EOS-Plan)", "10:15–10:45 mit \(kw2) aus dem Netz (Zeitplan)", "10:45–11:00 Akku aus dem Netz laden (EOS-Plan)",
         ])
+    }
+
+    /// Statussatz und laufender Schritt der Liste nennen denselben Grund.
+    func testSentenceAndCurrentStepNameTheSameReason() throws {
+        let holding = try plan([(10, 0, "hold", nil), (10, 15, "grid_charge", nil)])
+        let charging = try plan([(10, 0, "grid_charge", nil), (10, 15, "hold", nil)])
+        func both(_ source: String, _ p: EosPlan, value: Double = -50, at when: Date? = nil) -> [String?] {
+            var o = eosRules.object ?? [:]
+            var active: [String: JSONValue] = ["value": .double(value), "source": .string(source)]
+            if let when { active["at"] = .double(when.timeIntervalSince1970 * 1000) }
+            o["active"] = ["gridSetpointW": .object(active)]
+            let step = PlanSteps.list(schedule: .object(o), plan: p, now: now, calendar: cal).first
+            return [make(status(), source: source, schedule: .object(o), plan: p).reason, step?.origin?.title, step?.text]
+        }
+        // „Eigenverbrauch“ braucht keine Regel: Die Box meldet die Grundeinstellung, vorgesehen hat es EOS.
+        XCTAssertEqual(both("default", holding), ["EOS-Plan", "EOS-Plan", "Eigenverbrauch"])
+        // Der Plan will laden, die Box schreibt aber nur den Grundwert: Der Schritt wird nicht ausgeführt.
+        XCTAssertEqual(both("default", charging), ["Grundeinstellung", "Grundeinstellung", "Eigenverbrauch"])
+        XCTAssertEqual(both("manual_override", holding, value: 3000), ["von Hand gesetzt", "von Hand gesetzt", "mit \(PlantSentence.kw(3000)) aus dem Netz"])
+        XCTAssertEqual(both("rule:opt-1", charging, value: 5000), ["EOS-Plan", "EOS-Plan", "Akku aus dem Netz laden"])
+        // Kurz nach dem Wechsel stammt die Meldung noch vom Schritt davor.
+        XCTAssertEqual(both("default", charging, at: at(9, 59)), ["EOS-Plan", "EOS-Plan", "Akku aus dem Netz laden"])
+        XCTAssertEqual(both("default", charging, at: at(10, 4)), ["Grundeinstellung", "Grundeinstellung", "Eigenverbrauch"])
+        XCTAssertEqual(both("peak_shaving_restore", holding, value: 4000), [nil, nil, "mit \(PlantSentence.kw(4000)) aus dem Netz"], "unbekannte Quelle: kein Grund")
+    }
+
+    func testStepsAcrossMidnightNameBothDays() {
+        func step(_ a: Date, _ b: Date) -> [String] {
+            let s = PlanStep(start: a, end: b, text: "x", origin: .eos)
+            return [s.dayText(now: now, calendar: cal), s.spokenTime(now: now, calendar: cal, time: hhmm)]
+        }
+        XCTAssertEqual(step(at(19), at(11, 30, day: 23)), ["heute bis morgen", "heute 19:00 bis morgen 11:30"])
+        XCTAssertEqual(step(at(18), at(19)), ["heute", "heute 18:00 bis 19:00"])
+        XCTAssertEqual(step(at(22), at(0, day: 23)), ["heute", "heute 22:00 bis 00:00"], "Mitternacht gehört zum alten Tag")
+        XCTAssertEqual(step(at(10), at(12)), ["jetzt", "jetzt, bis 12:00"])
+        XCTAssertEqual(step(at(10), at(6, day: 23)), ["jetzt bis morgen", "jetzt, bis morgen 06:00"])
+        XCTAssertEqual(step(at(9, day: 23), at(12, day: 23)), ["morgen", "morgen 09:00 bis 12:00"])
+        XCTAssertTrue(step(at(20, day: 23), at(6, day: 24))[0].hasPrefix("morgen bis "))
+    }
+
+    func testNextStepTomorrowSaysSo() {
+        let schedule: JSONValue = ["rules": [["id": "a", "enabled": true, "target": "gridSetpointW", "start": "09:00", "end": "09:30", "value": 3000]]]
+        XCTAssertEqual(make(status(), schedule: schedule).next, "ab morgen 09:00 mit \(PlantSentence.kw(3000)) aus dem Netz")
     }
 
     func testNextStepFromScheduleRules() {

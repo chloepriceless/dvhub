@@ -83,9 +83,9 @@ public struct PlantSentence: Equatable, Sendable {
         public var online: Bool
         /// Verbindung wird gerade aufgebaut (noch kein Fehler).
         public var connecting = false
-        /// Voller Status, sofern frisch genug: Alarmtexte und Quelle der Vorgabe.
+        /// Voller Status, sofern frisch genug: Alarmtexte.
         public var detail: StatusDetail?
-        /// `/api/status` → `schedule`.
+        /// `/api/status` → `schedule`: Regeln und geltende Vorgabe samt Quelle.
         public var schedule: JSONValue?
         public var plan: EosPlan?
 
@@ -134,7 +134,7 @@ public struct PlantSentence: Equatable, Sendable {
             return PlantSentence(level: .limited, headline: L("Einspeisung gesperrt"), reason: now_, next: next)
         }
         // 7. Normalbetrieb
-        let origin = SetpointOrigin.from(i.detail?.activeSetpointSource, rules: i.schedule?["rules"]?.array ?? [])
+        let origin = PlanSteps.currentOrigin(schedule: i.schedule, plan: i.plan, now: now, calendar: calendar)
         return PlantSentence(level: .normal, headline: now_ ?? L("Keine Leistungswerte"), reason: origin?.title, next: next)
     }
 
@@ -175,7 +175,10 @@ public struct PlantSentence: Equatable, Sendable {
     static func nextStep(_ i: Input, now: Date, calendar: Calendar, time: (Date) -> String) -> String? {
         PlanSteps.list(schedule: i.schedule, plan: i.plan, now: now, calendar: calendar)
             .first { $0.start > now && $0.start.timeIntervalSince(now) <= PlanSteps.horizon }
-            .map { L("ab \(time($0.start)) \($0.text)") }
+            .map { s in
+                // Ohne Zusatz ist heute gemeint.
+                calendar.isDate(s.start, inSameDayAs: now) ? L("ab \(time(s.start)) \(s.text)") : L("ab \(PlanStep.day(s.start, now, calendar)) \(time(s.start)) \(s.text)")
+            }
     }
 
     /// Vorgabe eines Abschnitts in Worten. Bekannte Arten haben einen festen Text, sonst gilt das Etikett der Box.
@@ -196,6 +199,10 @@ public struct PlantSentence: Equatable, Sendable {
 
     static func ruleText(_ r: ScheduleRule) -> String? {
         guard let w = r.value, w.isFinite else { return nil }
+        return setpointText(w)
+    }
+
+    static func setpointText(_ w: Double) -> String {
         if w >= 300 { return L("mit \(kw(w)) aus dem Netz") }
         if w <= -300 { return L("mit \(kw(w)) einspeisen") }
         return L("Eigenverbrauch")

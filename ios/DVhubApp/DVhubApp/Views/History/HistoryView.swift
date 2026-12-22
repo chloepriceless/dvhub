@@ -527,19 +527,11 @@ struct HistoryView: View {
     @ViewBuilder
     private func originBar(_ f: HistoryFigures) -> some View {
         if let pv = f.loadFromPvKwh, let battery = f.loadFromBatteryKwh, let grid = f.loadFromGridKwh, let shares = Shares.percent([pv, battery, grid]) {
-            let total = pv + battery + grid
-            let parts: [(String, Double, Color)] = [(String(localized: "Solar"), pv, Brand.pv), (String(localized: "Akku"), battery, Brand.battery), (String(localized: "Netz"), grid, Brand.grid)]
+            let names = [String(localized: "Solar"), String(localized: "Akku"), String(localized: "Netz")]
             VStack(alignment: .leading, spacing: 4) {
-                GeometryReader { g in
-                    HStack(spacing: 2) {
-                        ForEach(parts.filter { $0.1 > 0 }, id: \.0) { p in
-                            RoundedRectangle(cornerRadius: 3).fill(p.2).frame(width: max(3, (g.size.width - 4) * CGFloat(p.1 / total)))
-                        }
-                    }
-                }
-                .frame(height: 8)
-                .accessibilityHidden(true)
-                Text("Verbrauch aus \(zip(parts, shares).map { "\($0.0) \(Format.percent(Double($1)))" }.joined(separator: " · "))")
+                // Netz in der Farbe von „Bezug“, nicht im Blau von „Eingespeist“.
+                SegmentBar(parts: zip(shares, [Brand.pv, Brand.battery, Brand.red]).map { ($0, $1) })
+                Text("Verbrauch aus \(zip(names, shares).map { "\($0) \(Format.percent(Double($1)))" }.joined(separator: " · "))")
                     .font(.caption).monospacedDigit().foregroundStyle(Brand.text2).multilineTextAlignment(.leading)
             }
         }
