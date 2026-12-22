@@ -14,6 +14,8 @@ const HIST_RING_CAP: usize = 7;
 const ERRORS_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
 const RECENT_ERROR_WINDOW_MS: i64 = 15 * 60 * 1000;
 const SCHEMA_VERSION: i64 = 1;
+/// Börsenpreise holt DVhub nur wenige Male am Tag; nach gut einem Tag ohne Abruf stimmt etwas nicht.
+const EPEX_MAX_AGE_MS: i64 = 26 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Default)]
 struct SystemState {
@@ -40,8 +42,16 @@ pub struct Sample {
     pub firmware: Option<String>,
 }
 
-fn derive_status(s: &SystemState, now: i64) -> (&'static str, &'static str) {
+fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'static str) {
     let Some(last) = s.last_sample_at else { return ("err", "no_samples") };
+    // Abweichung von Node: dort galt die 5-min-Grenze der Dauerabfragen auch hier, die Karte war fast immer rot.
+    if system == "epex" {
+        return match () {
+            () if now - last > EPEX_MAX_AGE_MS => ("err", "stale"),
+            () if s.errors24h.back() == Some(&last) => ("warn", "errors"),
+            () => ("ok", "ok"),
+        };
+    }
     if s.errors24h.len() > 10
         && let Some(e) = s.errors24h.back()
         && now - e < RECENT_ERROR_WINDOW_MS
@@ -117,7 +127,7 @@ impl HealthTracker {
                 } else {
                     dvhub_config::js::num(js_round(s.latency_ms.iter().sum::<f64>() / s.latency_ms.len() as f64))
                 };
-                let (status, reason) = derive_status(s, now);
+                let (status, reason) = derive_status(system, s, now);
                 out.insert(
                     system.clone(),
                     json!({
@@ -188,6 +198,21 @@ impl HealthTracker {
             }
         });
     }
+}
+
+/// MQTT aus der lebenden Verbindung. Proben meldet dafür niemand; ein gesicherter Stand aus 1.0.x bliebe sonst für immer stehen.
+pub fn mqtt_entry(connected: bool, connected_at: Option<i64>, now: i64) -> Value {
+    let since = connected_at.filter(|_| connected).map(|t| ((now - t) / 1000).max(0));
+    json!({
+        "latencyMs": null,
+        "uptimeSec": since,
+        "errors24h": null,
+        "lastSampleAt": null,
+        "sampleIntervalHistogramMs": [],
+        "firmware": null,
+        "status": if connected { "ok" } else { "err" },
+        "statusReason": if connected { "ok" } else { "disconnected" }
+    })
 }
 
 fn js_round(x: f64) -> f64 {

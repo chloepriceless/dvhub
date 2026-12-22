@@ -50,6 +50,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   DVhub direkt auf dem System installiert ist. Die Verbindung kommt dann nicht mehr zustande. Bitte vorher ein Profil ohne diese Zeilen hochladen. Alle
   anderen Profile laufen weiter.
 - Große Nachrichten anderer Geräte am MQTT-Broker trennen DVhub nicht mehr.
+- Integrationen: MQTT zeigt die tatsächliche Verbindung. Nach dem Wechsel von 1.0.x stand dort dauerhaft „Offline“ oder „keine Werte“, obwohl MQTT lief. Auch die Börsenpreise werden nicht mehr kurz nach jedem Abruf rot.
 - Wallboxen an evcc zählen bei der Leistungsbegrenzung nach §14a mit. Ist eine Wallbox direkt und über evcc verbunden, fragt DVhub, ob es dieselbe
   ist. Bitte beantworte die Frage: ohne Antwort kann die Box während einer Begrenzung stehen bleiben.
 - Eine Vorgabe des Direktvermarkters über LUOX gilt auch kurz vor Ablauf mindestens eine Minute.

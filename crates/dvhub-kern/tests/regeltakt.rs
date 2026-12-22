@@ -491,7 +491,7 @@ async fn regeln_speichern_dc_regeln_und_datei() {
     assert_eq!(r["count"], 1);
     let (c, r) = l.kern.set_schedule_rules(&json!({"rules": [{"target": 5}]})).await;
     assert_eq!((c, r["error"].clone()), (400, json!("invalid rule structure")));
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(1));
     let (c, r) = l.kern.toggle_schedule_rules(&json!({"ids": ["b"], "enabled": false})).await;
     assert_eq!((c, r), (200, json!({"ok": true, "toggled": 1})));
@@ -550,7 +550,7 @@ async fn auto_abschaltung_ueberlebt_den_neustart() {
     l.clock.advance(3_600_000);
     l.kern.evaluate_schedule().await;
     assert_eq!(l.kern.ctx.state.get(Slice::Schedule)["rules"][0]["enabled"], false);
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"][0]["enabled"], false, "{saved}");
     // Neustart ohne Regeln in der Config: die Datei trägt sie.
     let l2 = lauf_in(l.dir.clone(), grund_cfg()).await;
@@ -566,10 +566,10 @@ async fn erster_start_uebernimmt_regeln_aus_der_config() {
     let mut cfg = grund_cfg();
     cfg["schedule"]["rules"] = json!([{"id": "alt", "target": "gridSetpointW", "value": 100, "start": "10:00", "end": "11:00"}]);
     let l = lauf("migration", cfg).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"][0]["id"], "alt", "{saved}");
     let leer = lauf("migration-leer", grund_cfg()).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(leer.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&leer.dir, "schedule-rules.json");
     assert_eq!(saved["rules"], json!([]));
 }
 
@@ -585,7 +585,7 @@ async fn plan_regeln_werden_fuer_den_neustart_abgelegt() {
          "start": "11:45", "end": "12:15", "planAt": 123, "_stored": {"ageMs": 0, "mono": 0}}
     ]}});
     l.kern.handle_command("plan_rules_replace", &body).await.expect("Antwort");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("optimizer-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "optimizer-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(1), "{saved}");
     assert_eq!(saved["rules"][0]["id"], "opt-1");
     assert_eq!(saved["rules"][0]["planAt"], 123);
@@ -670,7 +670,7 @@ async fn konfig_export_und_import_tragen_die_hand_regeln() {
     let s = l.kern.ctx.state.get(Slice::Schedule);
     let ids: Vec<&str> = s["rules"].as_array().expect("Regeln").iter().filter_map(|r| r["id"].as_str()).collect();
     assert_eq!(ids, vec!["opt-1", "neu", "neu2"], "Plan-Regeln bleiben vorn");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(2), "{saved}");
 }
 
@@ -2219,8 +2219,7 @@ async fn lade_vorrang_einer_handregel_bleibt_gespeichert() {
     let l = lauf("lade-vorrang", grund_cfg()).await;
     let r = json!({"id": "dc", "target": "dcExportMode", "value": 1, "start": "11:00", "end": "13:00", "chargeReserveW": 2500});
     l.kern.set_schedule_rules(&json!({"rules": [r]})).await;
-    let datei =
-        || -> Value { serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON") };
+    let datei = || -> Value { abgelegt(&l.dir, "schedule-rules.json") };
     assert!(datei().to_string().contains("\"chargeReserveW\":2500"), "{}", datei());
     let port = l.kern.ctx.ports.schedule_rules.get();
     let export = port.manual_rules().await.expect("Regeln");
@@ -2306,6 +2305,12 @@ async fn eigener_sollwert_hoechstens_jede_minute_auf_die_platte() {
     setze(4000.0).await;
     setze(0.0).await;
     assert_eq!(gemerkt().await, Value::Null, "das Ende sofort");
+}
+
+/// Datei lesen, nachdem alles Ausstehende geschrieben ist (geschrieben wird in einem eigenen Faden).
+fn abgelegt(dir: &std::path::Path, datei: &str) -> Value {
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)), "Schreiben hängt");
+    serde_json::from_str(&std::fs::read_to_string(dir.join(datei)).expect("Datei")).expect("JSON")
 }
 
 /// Merkstand auf der Platte (`da`: mit bzw. ohne eigenen Netz-Sollwert); geschrieben wird in einem eigenen Faden.
