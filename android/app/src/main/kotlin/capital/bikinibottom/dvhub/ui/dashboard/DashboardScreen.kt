@@ -131,8 +131,8 @@ fun DashboardScreen(
             }
             else -> FillLayout(
                 viewport, GAP,
-                // Größere Schrift braucht mehr Abstand zwischen den Beschriftungen.
-                middle = (if (LocalDensity.current.fontScale > 1.15f) 290.dp else 196.dp)..360.dp,
+                // Darunter stießen die Beschriftungen von Akku und Netz zusammen; dann rollt die Seite lieber.
+                middle = (if (LocalDensity.current.fontScale > 1.15f) 290.dp else 270.dp)..360.dp,
                 top = { StatusCard(state, now, zone) { open(Area.STATE) } },
                 flow = { FlowCard(status, Modifier.fillMaxHeight(), open) },
                 bottom = {
@@ -303,14 +303,15 @@ private fun TodayCard(state: PlantUiState, now: Instant, zone: ZoneId, open: (Ar
             Amount(Area.GRID, tr("Bezug"), c.red, money?.importKwh, "importToday"),
             Amount(Area.GRID, tr("Eingespeist"), c.grid, money?.exportKwh, "exportToday"),
         )
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+        // Schmale Ränder: Auch bei 320 dp Kartenbreite passt „Eingespeist“ ganz hin.
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             EqualGrid(amounts, figureColumns(), spacing = 0.dp) { a, modifier ->
                 Column(
                     modifier
                         .clickable(onClickLabel = tr("Detailwerte zeigen"), role = Role.Button) { open(a.area) }
                         .semantics(mergeDescendants = true) {}
                         .heightIn(min = 48.dp)
-                        .padding(6.dp)
+                        .padding(start = 4.dp, top = 6.dp, bottom = 6.dp)
                         .testTag(a.tag),
                     Arrangement.Center,
                 ) {

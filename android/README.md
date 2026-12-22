@@ -240,7 +240,7 @@ waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0
 
 **Ansichten im Emulator (22.12., Demo, Debug-Build):** Überblick, Detailseiten, Historie, Plan und Steuern auf einem
 Handy mit 1080 × 2400, Überblick und Historie dazu in Hell, mit 200 % Schrift, aufgeklappt und breit. Der Überblick passt bei
-normaler Schrift auf einen Bildschirm.
+normaler Schrift auf einen Bildschirm (411 × 914 dp). Bei 360 × 720 dp muss man etwas rollen.
 
 Die Prüfungen der folgenden Liste stammen vom 29.11. und wurden nach dem Umbau nicht wiederholt.
 
