@@ -12,6 +12,13 @@ import { spawnSync } from 'node:child_process';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 
+// Der Installer fragt vor jeder Änderung `docker compose config --format json`, welches DVhub-Image starten würde.
+// Ersatz in der Form der echten Ausgabe: Image aus Umgebung bzw. .env im Arbeitsordner (Umgebung gewinnt).
+const COMPOSE_CONFIG = `"compose config --format json")
+    img="\${DVHUB_IMAGE:-$(sed -n 's/^DVHUB_IMAGE=//p' .env)}"; tag="\${DVHUB_TAG:-$(sed -n 's/^DVHUB_TAG=//p' .env)}"
+    printf '{\\n  "name": "dvhub",\\n  "services": {\\n    "db": {\\n      "image": "timescale/timescaledb:x"\\n    },\\n    "dvhub": {\\n      "image": "%s:%s",\\n      "restart": "unless-stopped"\\n    }\\n  }\\n}\\n' \\
+      "\${img:-docker.io/bikinibottomcapital/dvhub}" "\${tag:-latest}" ;;`;
+
 function rig(envText, { raw = REPO } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-dinst-'));
   const bin = path.join(dir, 'bin');
@@ -19,11 +26,12 @@ function rig(envText, { raw = REPO } = {}) {
   fs.mkdirSync(bin); fs.mkdirSync(inst);
   if (envText != null) fs.writeFileSync(path.join(inst, '.env'), envText);
   const log = path.join(dir, 'docker.log');
-  // docker-Ersatz: compose version / pull / up / ps / inspect
+  // docker-Ersatz: compose version / config / pull / up / ps / inspect
   fs.writeFileSync(path.join(bin, 'docker'), `#!/usr/bin/env bash
 echo "docker $*" >> ${log}
 case "$*" in
   "compose version --short") echo "2.29.1" ;;
+  ${COMPOSE_CONFIG}
   "compose ps -q dvhub") echo "cid1" ;;
   inspect*) echo "healthy" ;;
 esac
@@ -35,7 +43,7 @@ exit 0
   });
   const env = () => Object.fromEntries(fs.readFileSync(path.join(inst, '.env'), 'utf8').split('\n')
     .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-  return { dir, run, env };
+  return { dir, run, env, calls: () => fs.readFileSync(log, 'utf8').split('\n') };
 }
 
 const example = Object.fromEntries(fs.readFileSync(path.join(REPO, 'docker', '.env.example'), 'utf8').split('\n')
@@ -48,7 +56,8 @@ describe('docker/install.sh als Update', () => {
       const out = r.run();
       assert.equal(out.status, 0, out.stderr + out.stdout);
       const e = r.env();
-      assert.equal(e.EOS_TAG, example.EOS_TAG);
+      assert.equal(e.EOS_TAG, 'v0.4.0rc1', 'seit 1.1 gibt es keine EOS-Vorgabe — die Zeile bleibt für den Rückweg');
+      assert.ok(example.TIMESCALE_TAG);
       assert.equal(e.TIMESCALE_TAG, example.TIMESCALE_TAG);
       assert.equal(e.DB_ADMIN_PASSWORD, 'geheim1');
       assert.equal(e.DVHUB_DB_PASSWORD, 'geheim2');
@@ -65,29 +74,37 @@ describe('docker/install.sh als Update', () => {
     }
   });
 
-  // T-0415 (1.0.10): Vanilla-EOS v0.4.0rc3 → DVhub-EOS. Git-Tag und Docker-Tag
-  // unterscheiden sich (Präfix dvhub-eos-), das Repo wechselt auf den Fork.
-  // Ohne EOS_IMAGE_TAG und EOS_REPO in .env zöge compose ein Image unter dem
-  // Git-Tag, das es nicht gibt.
-  it('Update von 1.0.9 (Vanilla rc3): EOS_REPO, EOS_TAG und EOS_IMAGE_TAG folgen der Vorgabe', () => {
-    const r = rig('DB_ADMIN_PASSWORD=a\nDVHUB_DB_PASSWORD=b\nCOMPOSE_PROFILES=eos\nEOS_REPO=https://github.com/Akkudoktor-EOS/EOS.git\nEOS_TAG=v0.4.0rc3\nEOS_MEM_LIMIT=320m\nTIMESCALE_TAG=2.30.2-pg17\n');
+  // 1.1 hat keinen EOS-Container: Der Wechsel von 1.0.x entfernt ihn (--remove-orphans), die EOS-Zeilen der .env
+  // bleiben stehen, damit der Rückweg auf 1.0.x sie wieder vorfindet.
+  it('Update von 1.0.x: EOS-Zeilen bleiben für den Rückweg, alter EOS-Container wird entfernt', () => {
+    const eos = 'COMPOSE_PROFILES=eos\nEOS_REPO=https://github.com/Akkudoktor-EOS/EOS.git\nEOS_TAG=v0.4.0rc3\nEOS_MEM_LIMIT=320m\n';
+    const r = rig(`DB_ADMIN_PASSWORD=a\nDVHUB_DB_PASSWORD=b\n${eos}TIMESCALE_TAG=${example.TIMESCALE_TAG}\n`);
     const envPath = path.join(r.dir, 'inst', '.env');
     fs.chmodSync(envPath, 0o600);
     try {
       const out = r.run();
-      assert.equal(fs.statSync(envPath).mode & 0o777, 0o600, '.env behält 600 (Passwörter)');
       assert.equal(out.status, 0, out.stderr + out.stdout);
-      const e = r.env();
-      assert.ok(example.EOS_IMAGE_TAG, 'Vorgabe hat EOS_IMAGE_TAG');
-      assert.equal(e.EOS_REPO, example.EOS_REPO);
-      assert.equal(e.EOS_TAG, example.EOS_TAG);
-      assert.equal(e.EOS_IMAGE_TAG, example.EOS_IMAGE_TAG);
-      assert.equal(e.EOS_MEM_LIMIT, '320m', 'übrige Einstellungen bleiben');
-      assert.match(out.stdout, /EOS: v0\.4\.0rc3 → dvhub-eos-/);
-      // zweiter Lauf: nichts mehr zu tun, keine doppelten Zeilen
+      assert.equal(fs.statSync(envPath).mode & 0o777, 0o600, '.env behält 600 (Passwörter)');
+      assert.ok(fs.readFileSync(envPath, 'utf8').includes(eos), 'EOS-Zeilen unverändert');
+      assert.equal(r.env().EOS_IMAGE_TAG, undefined);
+      assert.ok(r.calls().includes('docker compose up -d --remove-orphans'));
+      // zweiter Lauf: nichts mehr zu tun
+      const first = fs.readFileSync(envPath, 'utf8');
       assert.equal(r.run().status, 0);
-      const text = fs.readFileSync(path.join(r.dir, 'inst', '.env'), 'utf8');
-      for (const k of ['EOS_REPO', 'EOS_TAG', 'EOS_IMAGE_TAG']) assert.equal(text.split('\n').filter((l) => l.startsWith(`${k}=`)).length, 1, k);
+      assert.equal(fs.readFileSync(envPath, 'utf8'), first);
+    } finally { fs.rmSync(r.dir, { recursive: true, force: true }); }
+  });
+
+  it('1.0.x-Tag in .env: Abbruch vor jeder Änderung', () => {
+    const text = 'DB_ADMIN_PASSWORD=a\nDVHUB_DB_PASSWORD=b\nDVHUB_TAG=1.0.12\nTIMESCALE_TAG=2.25.2-pg17\n';
+    const r = rig(text);
+    try {
+      const out = r.run();
+      assert.notEqual(out.status, 0);
+      assert.match(out.stderr, /1\.0\.12 \(1\.0\.x\) installiert dieser Installer nicht/);
+      assert.equal(fs.readFileSync(path.join(r.dir, 'inst', '.env'), 'utf8'), text);
+      assert.equal(fs.existsSync(path.join(r.dir, 'inst', 'compose.yml')), false);
+      assert.deepEqual(r.calls().filter((l) => /compose (pull|up)/.test(l)), []);
     } finally { fs.rmSync(r.dir, { recursive: true, force: true }); }
   });
 
@@ -131,6 +148,7 @@ function imageRig({ keep = false, healthy = true } = {}) {
 echo "docker $*" >> ${log}
 case "$*" in
   "compose version --short") echo "2.29.1" ;;
+  ${COMPOSE_CONFIG}
   "compose pull") : > ${pulled} ;;
   "compose images -q") if [[ -f ${pulled} ]]; then printf 'neu1\\ndb1\\n'; else printf 'alt1\\nalt2\\ndb1\\n'; fi ;;
   "compose ps -q dvhub") echo "cid1" ;;

@@ -58,7 +58,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 ## Funktionen
 
-### Neu in 1.1
+### Neu in 1.1.0
 
 Der Funktionsumfang entspricht 1.0.12; die bewussten Abweichungen stehen in
 [`docs/ABWEICHUNGEN.md`](docs/ABWEICHUNGEN.md) und [`docs/abweichungen/`](docs/abweichungen/). Neu oder anders:
@@ -191,7 +191,7 @@ Alle Seiten passen sich an schmale Bildschirme an.
 
 ## Inhaltsverzeichnis
 
-- [Funktionen](#funktionen) · [Neu in 1.1](#neu-in-11)
+- [Funktionen](#funktionen) · [Neu in 1.1.0](#neu-in-110)
 - [Bilder](#bilder)
 - [Installation](#installation)
 - [Funktionsumfang](#funktionsumfang)
@@ -572,7 +572,7 @@ Die vollständige Versionshistorie steht in [`CHANGELOG.md`](CHANGELOG.md) (Keep
 Releases entstehen mit `scripts/release/freigabe-1.1.sh` (Trockenlauf, dann `--los`). Immer nur ein Release
 gleichzeitig, ältere Tags nicht neu anstoßen: die Docker-Aliase `:1.1` und `:latest` folgen dem höchsten Tag. Bricht
 ein Lauf ab, misst das Skript, was draußen ist, und hält an; nach dem Merge wird von Hand wiederhergestellt.
-Die Änderungen von 1.1 gegenüber 1.0.x stehen oben unter [Neu in 1.1](#neu-in-11) und, jeweils mit Begründung,
+Die Änderungen von 1.1 gegenüber 1.0.x stehen oben unter [Neu in 1.1.0](#neu-in-110) und, jeweils mit Begründung,
 in [`docs/abweichungen/`](docs/abweichungen/).
 
 ---
