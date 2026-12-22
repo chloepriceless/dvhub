@@ -36,7 +36,7 @@ function page(status, answer) {
   input.removeAttribute = (k) => { delete attrs[k]; };
   input.closest = () => row;
   inputs.set(input.id, input);
-  return { context, banner, row, input, attrs, sent };
+  return { context, inputs, banner, row, input, attrs, sent };
 }
 
 test('abgelehnter Wert: Meldung am Feld, Banner nennt den Bereich, nie „gespeichert“', async () => {
@@ -99,6 +99,27 @@ test('Ersatzwert einer Schutzgrenze: Hinweis am Feld, bestätigt wird nur ausdr�
   p.input.listeners.input.forEach((f) => f());
   await vm.runInContext('saveCurrentForm()', p.context);
   assert.deepEqual(p.sent[0].body.confirmFields, ['peakShaving.gridImportLimitW']);
+});
+
+test('„Verwerfen“ nimmt auch die Bestätigung eines Ersatzwerts zurück', async () => {
+  const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {} });
+  const discard = makeElement('button');
+  p.inputs.set('discardBtn', discard);
+  p.context.document.addEventListener = () => {};
+  p.context.__meta = { review: [{ path: 'peakShaving.gridImportLimitW', message: 'Zum Schutz gilt 1.000 W.' }] };
+  vm.runInContext('initSettingsPage(); currentMeta = __meta; showOpenFields()', p.context);
+  p.input.fire('input');
+  assert.equal(vm.runInContext('confirmedFields.size', p.context), 1);
+  // Beim Neuzeichnen muss die Bestätigung schon weg sein, sonst steht am Feld „Wird beim Speichern übernommen“.
+  vm.runInContext('renderSettingsShell = () => { globalThis.__beimZeichnen = confirmedFields.size; }', p.context);
+  discard.fire('click');
+  assert.equal(p.context.__beimZeichnen, 0);
+  await vm.runInContext('saveCurrentForm()', p.context);
+  assert.equal('confirmFields' in p.sent.at(-1).body, false);
+  // „Neu laden“ verwirft den Entwurf genauso.
+  p.input.fire('input');
+  vm.runInContext('loadConfigPayloadState(__payload)', p.context);
+  assert.equal(vm.runInContext('confirmedFields.size', p.context), 0);
 });
 
 test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {

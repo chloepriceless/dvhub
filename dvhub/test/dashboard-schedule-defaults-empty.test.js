@@ -122,7 +122,7 @@ test('Netz-Standard: leeren wird abgelehnt, ohne etwas zu senden; das HTML versp
 });
 
 test('Hinweise des Servers (Grenze bleibt am Gerät, gilt nur bis zum Neustart) stehen in der Meldung', async () => {
-  const notice = 'Die Grenze von 100 A bleibt am Gerät.';
+  const notice = 'Die Grenze von 100 A bleibt im Wechselrichter.';
   for (const save of ['saveScheduleDash', 'saveScheduleDefaults']) {
     const config = { ...BOX, defaultChargeCurrentA: 100 };
     const page = loadDashboard({ fields: FIELDS, responses: {
@@ -132,7 +132,7 @@ test('Hinweise des Servers (Grenze bleibt am Gerät, gilt nur bis zum Neustart) 
     await page.sandbox.loadScheduleDash();
     page.els.defaultChargeCurrentInput.value = '';
     await page.sandbox[save]();
-    assert.match(page.messages.at(-1), /bleibt am Gerät/, save);
+    assert.match(page.messages.at(-1), /bleibt im Wechselrichter/, save);
     if (save === 'saveScheduleDash') {
       assert.match(page.messages.at(-1), /nur bis zum Neustart/);
       assert.doesNotMatch(page.messages.at(-1), /^Gespeichert/);

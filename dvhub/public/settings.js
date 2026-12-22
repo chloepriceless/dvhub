@@ -4152,6 +4152,7 @@ function loadConfigPayloadState(payload) {
   definition = payload.definition || definition;
   currentRawConfig = payload.config || {};
   currentDraftConfig = clone(currentRawConfig);
+  confirmedFields.clear();
   currentEffectiveConfig = payload.effectiveConfig || {};
   currentMeta = payload.meta || {};
   // Nur ersetzen, wenn die Antwort den Stand mitbringt (GET /api/config und
@@ -5388,6 +5389,7 @@ function initSettingsPage() {
   // Discard button resets draft to saved config and re-renders
   document.getElementById('discardBtn')?.addEventListener('click', () => {
     currentDraftConfig = clone(currentRawConfig);
+    confirmedFields.clear();
     pricingPeriodsDraft = clone(currentRawConfig?.userEnergyPricing?.periods || []);
     pvPlantState = createPvPlantState(currentRawConfig, currentEffectiveConfig?.userEnergyPricing?.pvPlantsState || null);
     batteryStagesDraft = deserializeBatteryStages(currentRawConfig?.optimizer?.batteryStages);
