@@ -232,6 +232,11 @@ private fun MainShell(
         when (area) {
             Area.HISTORY -> historyRefresh++
             Area.EV -> scope.launch { controller.refreshEv() }
+            Area.PLAN -> scope.launch {
+                controller.refreshSchedule()
+                controller.refreshDetail()
+                controller.refreshExtras(ZoneId.systemDefault(), force = true)
+            }
             Area.NEWS -> scope.launch { graph.news.refresh(force = true) }
             Area.MARKET -> {
                 scope.launch { graph.market.refresh(force = true) }
@@ -312,7 +317,7 @@ private fun MainShell(
                 key(area) {
                     when (area) {
                         Area.DASHBOARD -> DashboardScreen(controller, plant, graph.market, market, padding, open, onRepair = openPairing)
-                        Area.PLAN -> PlanScreen(controller, plant, padding, open)
+                        Area.PLAN -> PlanScreen(controller, plant, padding, actions.confirm, open)
                         Area.HISTORY -> HistoryScreen(controller, plant, padding, selection, historyRefresh)
                         Area.MARKET -> MarketScreen(controller, plant, graph.market, market, padding, marketDay) { marketDay = it }
                         Area.NEWS -> NewsScreen(graph.news, news, padding) {

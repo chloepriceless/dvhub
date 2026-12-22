@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,20 @@ import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.plant.ScheduleEdit
 import capital.bikinibottom.dvhub.shared.Format
 import kotlin.math.roundToInt
+
+/** Überzeile und rechts der Zustand; bei großer Schrift darunter. */
+@Composable
+fun CardHead(title: String, icon: ImageVector, tint: Color, pill: String? = null, pillTint: Color = tint) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+        Eyebrow(title, icon = icon, tint = tint)
+        if (pill != null) Pill(pill, tint = pillTint)
+    }
+}
+
+@Composable
+fun Buttons(content: @Composable RowScope.() -> Unit) = FlowRow(
+    Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically,
+) { content() }
 
 /** Bezeichnung links, Bedienelement rechts; bei großer Schrift darunter. */
 @Composable
@@ -165,7 +180,7 @@ fun NumberField(title: String, unit: String, text: String, enabled: Boolean, tag
         OutlinedTextField(
             text, change, Modifier.width(150.dp).testTag(tag).semantics { contentDescription = title }, enabled,
             textStyle = MaterialTheme.typography.bodyLarge.tabular.copy(textAlign = TextAlign.End, color = Brand.colors.text),
-            suffix = { Text(unit) }, singleLine = true,
+            suffix = { Text(unit, Modifier.padding(start = 4.dp)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
     }

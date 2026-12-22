@@ -1,5 +1,5 @@
 // PlanScreen.kt: Plan. Oben die nächsten Schritte, darunter der EOS-Plan (Pro, nur lesend) mit
-// Leistung, Akku und Preis. Wie PlanView.swift und EosPlanCard.swift.
+// Leistung, Akku und Preis, dann E-Auto und Zeitplan. Wie PlanView.swift und EosPlanCard.swift.
 
 package capital.bikinibottom.dvhub.ui.plan
 
@@ -15,6 +15,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import capital.bikinibottom.dvhub.plant.EosPlanAnswer
 import capital.bikinibottom.dvhub.plant.glance
 import capital.bikinibottom.dvhub.shared.Format
 import capital.bikinibottom.dvhub.ui.Area
+import capital.bikinibottom.dvhub.ui.ControlHint
 import capital.bikinibottom.dvhub.ui.KeepExtras
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
@@ -53,12 +55,23 @@ import capital.bikinibottom.dvhub.ui.design.isLargeText
 import capital.bikinibottom.dvhub.ui.design.spokenChart
 import capital.bikinibottom.dvhub.ui.design.tabular
 import capital.bikinibottom.dvhub.ui.rememberNow
+import capital.bikinibottom.dvhub.ui.rememberWriteDesk
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun PlanScreen(controller: SystemController, state: PlantUiState, padding: PaddingValues, open: (Area) -> Unit) {
+fun PlanScreen(
+    controller: SystemController, state: PlantUiState, padding: PaddingValues, confirm: suspend (String) -> Boolean, open: (Area) -> Unit,
+) {
     KeepExtras(controller, state.isOnline)
+    val desk = rememberWriteDesk(controller, state, confirm)
+    LaunchedEffect(controller, state.isOnline) {
+        while (state.isOnline) {
+            controller.refreshSchedule()
+            delay(60_000)
+        }
+    }
     val now by rememberNow()
     val zone = ZoneId.systemDefault()
     val plan = state.extras.plan
@@ -83,6 +96,10 @@ fun PlanScreen(controller: SystemController, state: PlantUiState, padding: Paddi
                 )
                 Chevron()
             }
+        }
+        state.board?.let {
+            ControlHint(state)
+            ScheduleSection(controller, desk, it, wide)
         }
     }
 }

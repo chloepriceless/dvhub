@@ -47,6 +47,7 @@ class PlantWritesTest {
 
         /** Antwort auf den Befehl; null: 200 und übernommen. */
         var onWrite: (() -> LinkResponse)? = null
+        var onSchedule: suspend (String) -> LinkResponse = { LinkResponse(404, jsonOf()) }
         val log = ArrayList<String>()
         val bodies = ArrayList<JsonElement?>()
 
@@ -60,6 +61,7 @@ class PlantWritesTest {
         override suspend fun request(
             method: String, path: String, body: JsonElement?, timeoutMs: Long, gate: SendGate?,
         ): LinkResponse {
+            if (path.startsWith("/api/schedule")) return onSchedule(path)
             if (!path.startsWith("/api/ev")) return LinkResponse(404, jsonOf())
             if (method == "GET") {
                 val answer = LinkResponse(
@@ -243,5 +245,35 @@ class PlantWritesTest {
         box.week = listOf(row)
         assertTrue(run(c) { saveEvWeek(form::change, c::adoptEv) }.ok)
         assertEquals(1, box.bodies.size)
+    }
+
+    /** Ältere Stände geben die Börsenautomatik nicht frei. Der Zeitplan bleibt trotzdem bedienbar. */
+    @Test
+    fun theScheduleWorksWithoutTheAutomation() = runTest {
+        val box = Box()
+        val c = connect(box)
+        c.refreshSchedule()
+        assertNull("kein Zeitplan, keine Karte", c.state.value.board)
+        box.onSchedule = { if (it == SCHEDULE_PATH) LinkResponse(200, jsonOf("n" to 1)) else LinkResponse(403, jsonOf()) }
+        c.refreshSchedule()
+        assertEquals(ScheduleBoard(jsonOf("n" to 1), null), c.state.value.board)
+        box.onSchedule = { LinkResponse(503, jsonOf()) }
+        c.refreshSchedule()
+        assertEquals("der letzte Stand bleibt", jsonOf("n" to 1), c.state.value.board?.schedule)
+    }
+
+    @Test
+    fun anOlderScheduleReadDoesNotReplaceANewerOne() = runTest {
+        val box = Box()
+        val c = connect(box)
+        var reads = 0
+        box.onSchedule = {
+            if (it == SCHEDULE_PATH) { val n = ++reads; if (n == 1) delay(5_000); LinkResponse(200, jsonOf("n" to n)) } else LinkResponse(403, jsonOf())
+        }
+        val slow = launch { c.refreshSchedule() }
+        runCurrent()
+        c.refreshSchedule()
+        slow.join()
+        assertEquals(jsonOf("n" to 2), c.state.value.board?.schedule)
     }
 }

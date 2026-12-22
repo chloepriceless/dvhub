@@ -56,6 +56,7 @@ object Symbols {
     val Camera by line("Camera", "M4 8V4h4", "M16 4h4v4", "M20 16v4h-4", "M8 20H4v-4", "M8 8h3v3H8z", "M13 13h3v3h-3z")
     val Clock by line("Clock", circle(12f, 12f, 9f), "M12 7v5.5l3.5 2")
     val Delete by line("Delete", "M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13")
+    val Edit by line("Edit", "M4 20l1-4L16.5 4.5l3 3L8 19z", "M14 7l3 3")
     val Add by line("Add", "M12 5v14", "M5 12h14")
     val Down by line("Down", "M5 9l7 7 7-7")
     val Equal by line("Equal", "M5 9.5h14", "M5 14.5h14")

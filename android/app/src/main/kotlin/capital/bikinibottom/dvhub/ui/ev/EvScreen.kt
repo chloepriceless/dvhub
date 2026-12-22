@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -39,9 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +64,8 @@ import capital.bikinibottom.dvhub.ui.ControlHint
 import capital.bikinibottom.dvhub.ui.WriteDesk
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
+import capital.bikinibottom.dvhub.ui.design.Buttons
+import capital.bikinibottom.dvhub.ui.design.CardHead
 import capital.bikinibottom.dvhub.ui.design.ChoiceRow
 import capital.bikinibottom.dvhub.ui.design.EditorBox
 import capital.bikinibottom.dvhub.ui.design.Eyebrow
@@ -79,7 +78,6 @@ import capital.bikinibottom.dvhub.ui.design.MenuField
 import capital.bikinibottom.dvhub.ui.design.MetricValue
 import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.PercentField
-import capital.bikinibottom.dvhub.ui.design.Pill
 import capital.bikinibottom.dvhub.ui.design.Rows
 import capital.bikinibottom.dvhub.ui.design.SliderField
 import capital.bikinibottom.dvhub.ui.design.SwitchRow
@@ -148,20 +146,6 @@ fun EvScreen(controller: SystemController, plant: PlantUiState, padding: Padding
         FormNote(tr("Die E-Auto-Planung baut auf EOS auf und braucht DVhub Pro. Fahrzeug und Wallbox richtest du in DVhub ein."))
     }
 }
-
-/** Überzeile und rechts der Zustand; bei großer Schrift darunter. */
-@Composable
-private fun CardHead(title: String, icon: ImageVector, tint: Color, pill: String? = null, pillTint: Color = tint) {
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-        Eyebrow(title, icon = icon, tint = tint)
-        if (pill != null) Pill(pill, tint = pillTint)
-    }
-}
-
-@Composable
-private fun Buttons(content: @Composable RowScope.() -> Unit) = FlowRow(
-    Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically,
-) { content() }
 
 // ── Fahrzeug ────────────────────────────────────────────────────────────────
 

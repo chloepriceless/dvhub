@@ -77,6 +77,8 @@ data class PlantUiState(
     /** `/api/status` → `schedule`: Regeln und die geltende Vorgabe samt Quelle. */
     private val rawSchedule: JsonElement? = null,
     val extras: PlantExtras = PlantExtras(),
+    /** Zeitplan zum Bedienen (`/api/schedule`); null, solange er nie zu lesen war. */
+    val board: ScheduleBoard? = null,
 ) {
     /** Der volle Status ist jung genug, um über „jetzt“ etwas zu sagen. */
     fun detailIsFresh(now: Instant): Boolean = detailAt != null && Duration.between(detailAt, now).seconds < 180
@@ -412,6 +414,25 @@ class SystemController(
     fun adoptEv(ev: EVState) {
         evGeneration++
         mutable.update { it.copy(extras = it.extras.copy(ev = ev, evAt = now(), evError = null)) }
+    }
+
+    private var scheduleReads = 0
+    private var scheduleShown = 0
+
+    /** Ein früher begonnenes Lesen überschreibt kein späteres. */
+    suspend fun refreshSchedule() {
+        if (!current.isOnline) return
+        val ticket = ++scheduleReads
+        try {
+            val schedule = get(SCHEDULE_PATH).takeIf { it.status == 200 }?.body as? JsonObject ?: return
+            // Ältere Stände geben die Börsenautomatik der App nicht frei: Dann fehlt nur ihre Karte.
+            val automation = get(AUTOMATION_PATH).takeIf { it.status == 200 }?.body as? JsonObject
+            if (ticket < scheduleShown) return
+            scheduleShown = ticket
+            mutable.update { it.copy(board = ScheduleBoard(schedule, automation)) }
+        } catch (_: LinkException) {
+            // Der letzte Stand bleibt. Vor jedem Speichern wird ohnehin frisch gelesen.
+        }
     }
 
     /** Nur das Auto, für seine Seite. */
