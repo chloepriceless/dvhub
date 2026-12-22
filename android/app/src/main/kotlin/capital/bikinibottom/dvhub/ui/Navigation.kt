@@ -10,11 +10,14 @@ enum class Area(val icon: ImageVector, val kind: Kind) {
     DASHBOARD(Symbols.Dashboard, Kind.TAB),
     PLAN(Symbols.Plan, Kind.TAB),
     HISTORY(Symbols.History, Kind.TAB),
+    MARKET(Symbols.Market, Kind.TAB),
+    NEWS(Symbols.News, Kind.TAB),
     MORE(Symbols.More, Kind.PAGE),
     CONTROL(Symbols.Stop, Kind.MORE),
     SYSTEMS(Symbols.Plants, Kind.MORE),
     APPEARANCE(Symbols.Palette, Kind.MORE),
     PAIR(Symbols.Camera, Kind.PAGE),
+    ARTICLE(Symbols.News, Kind.PAGE),
     PV(Symbols.Solar, Kind.DETAIL),
     BATTERY(Symbols.Battery, Kind.DETAIL),
     GRID(Symbols.Grid, Kind.DETAIL),
@@ -39,6 +42,8 @@ enum class Area(val icon: ImageVector, val kind: Kind) {
             DASHBOARD -> tr("Überblick")
             PLAN -> tr("Plan")
             HISTORY -> tr("Historie")
+            MARKET -> tr("Markt")
+            NEWS, ARTICLE -> tr("Nachrichten")
             MORE -> tr("Mehr")
             CONTROL -> tr("Steuern")
             SYSTEMS -> tr("Anlagen")

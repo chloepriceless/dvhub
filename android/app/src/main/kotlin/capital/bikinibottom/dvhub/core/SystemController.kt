@@ -400,6 +400,13 @@ class SystemController(
         mutable.update { it.copy(extras = next) }
     }
 
+    /** Energie je Viertelstunde und Prognose des Bezugspreises für den Markt. */
+    suspend fun refreshMarketExtras(force: Boolean = false) = extrasTurn.withLock {
+        if (!current.isOnline) return@withLock
+        val next = current.extras.refreshedForMarket(this, now(), force)
+        mutable.update { it.copy(extras = next) }
+    }
+
     /** `date`: YYYY-MM-DD, irgendein Tag des Zeitraums. */
     suspend fun history(view: HistoryPeriod, date: String, zone: ZoneId): HistoryAnswer = try {
         HistoryAnswer.from(get(HistoryAnswer.path(view, date)), view, date, zone)

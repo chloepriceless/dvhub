@@ -83,6 +83,10 @@ class DisplayStore(context: Context) {
         get() = prefs.getString(DEMO, null)
         set(value) = put(DEMO, value)
 
+    /** Neueste gesehene Nachricht, je Quelle ein eigenes Lesezeichen. */
+    fun newsSeen(source: String): Instant? = parseIsoInstant(prefs.getString(NEWS_SEEN + source, null))
+    fun saveNewsSeen(source: String, at: Instant?) = put(NEWS_SEEN + source, at?.toString())
+
     fun mailbox(boxId: String): MailboxState =
         MailboxState.fromJson(prefs.getString(MAILBOX + boxId, null)?.let(::decodeJsonOrNull))
 
@@ -122,5 +126,6 @@ class DisplayStore(context: Context) {
         const val DEMO = "demo.state"
         const val SNAPSHOT = "snapshot"
         const val MAILBOX = "mailbox."
+        const val NEWS_SEEN = "news.lastSeen."
     }
 }

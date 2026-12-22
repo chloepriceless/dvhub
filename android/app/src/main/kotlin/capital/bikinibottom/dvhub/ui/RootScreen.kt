@@ -20,12 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,14 +56,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import capital.bikinibottom.dvhub.AppGraph
 import capital.bikinibottom.dvhub.core.AppState
@@ -76,10 +85,14 @@ import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.Symbols
 import capital.bikinibottom.dvhub.ui.history.HistoryScreen
 import capital.bikinibottom.dvhub.ui.history.HistorySelection
+import capital.bikinibottom.dvhub.ui.market.MarketScreen
 import capital.bikinibottom.dvhub.ui.more.AppearanceScreen
 import capital.bikinibottom.dvhub.ui.more.ControlScreen
 import capital.bikinibottom.dvhub.ui.more.MoreScreen
 import capital.bikinibottom.dvhub.ui.more.SystemsScreen
+import capital.bikinibottom.dvhub.ui.news.ArticleScreen
+import capital.bikinibottom.dvhub.ui.news.NewsScreen
+import capital.bikinibottom.dvhub.ui.news.shareLink
 import capital.bikinibottom.dvhub.ui.pair.PairActions
 import capital.bikinibottom.dvhub.ui.pair.PairScreen
 import capital.bikinibottom.dvhub.ui.pair.SecureWindow
@@ -183,6 +196,8 @@ private fun MainShell(
 ) {
     val controller = graph.model.selected ?: return
     val plant by controller.state.collectAsStateWithLifecycle()
+    val market by graph.market.state.collectAsStateWithLifecycle()
+    val news by graph.news.state.collectAsStateWithLifecycle()
     var trail by rememberSaveable(stateSaver = TrailSaver) { mutableStateOf(Trail()) }
     val area = trail.current
     val open = { to: Area -> trail = trail.open(to) }
@@ -190,7 +205,11 @@ private fun MainShell(
     BackHandler(trail.canGoBack, back)
     val selection = rememberSaveable(saver = HistorySelection.Saver) { HistorySelection() }
     var historyRefresh by remember { mutableIntStateOf(0) }
+    var marketDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var articleId by rememberSaveable { mutableStateOf<String?>(null) }
+    val article = news.items.firstOrNull { it.id == articleId }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(app.pairRequested) {
         if (app.pairRequested) {
@@ -209,10 +228,20 @@ private fun MainShell(
         open(Area.PAIR)
     }
     val refresh: () -> Unit = {
-        if (area == Area.HISTORY) historyRefresh++
-        else scope.launch {
-            controller.refreshDetail(maxAgeSeconds = 0)
-            controller.refreshExtras(ZoneId.systemDefault(), force = true)
+        when (area) {
+            Area.HISTORY -> historyRefresh++
+            Area.NEWS -> scope.launch { graph.news.refresh(force = true) }
+            Area.MARKET -> {
+                scope.launch { graph.market.refresh(force = true) }
+                scope.launch {
+                    controller.refreshDetail()
+                    controller.refreshMarketExtras(force = true)
+                }
+            }
+            else -> scope.launch {
+                controller.refreshDetail()
+                controller.refreshExtras(ZoneId.systemDefault(), force = true)
+            }
         }
     }
 
@@ -222,7 +251,7 @@ private fun MainShell(
     BoxWithConstraints(Modifier.fillMaxSize().background(Brand.colors.bg0)) {
         val rail = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
-            if (rail) Rail(trail, plant.canControl) { trail = trail.jump(it) }
+            if (rail) Rail(trail, plant.canControl, news.unseenCount) { trail = trail.jump(it) }
             Scaffold(
                 Modifier.weight(1f),
                 containerColor = Color.Transparent,
@@ -239,7 +268,10 @@ private fun MainShell(
                                         if (!tallText) ConnectionLine(plant)
                                     }
                                 } else {
-                                    Text(area.title, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        article?.source.takeIf { area == Area.ARTICLE } ?: area.title,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             },
                             navigationIcon = {
@@ -249,10 +281,19 @@ private fun MainShell(
                             },
                             actions = {
                                 if (area in Area.tabs) {
-                                    IconButton(refresh, enabled = plant.isOnline) { Icon(Symbols.Refresh, tr("Aktualisieren")) }
+                                    // Markt und Nachrichten kommen auch ohne die Anlage.
+                                    val canRefresh = when (area) {
+                                        Area.MARKET -> !market.loading
+                                        Area.NEWS -> !news.loading
+                                        else -> plant.isOnline
+                                    }
+                                    IconButton(refresh, enabled = canRefresh) { Icon(Symbols.Refresh, tr("Aktualisieren")) }
                                     if (!rail) {
                                         IconButton({ open(Area.MORE) }, Modifier.testTag("more")) { Icon(Symbols.More, tr("Mehr")) }
                                     }
+                                }
+                                if (area == Area.ARTICLE && article?.linkUrl != null && !news.isSample) {
+                                    IconButton({ shareLink(context, article) }) { Icon(Symbols.Share, tr("Teilen")) }
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -263,14 +304,21 @@ private fun MainShell(
                         if (app.demoSelected) DemoStrip(graph.model::endDemo, openPairing)
                     }
                 },
-                bottomBar = { if (!rail) Bar(trail) { trail = trail.jump(it) } },
+                bottomBar = { if (!rail) Bar(trail, news.unseenCount) { trail = trail.jump(it) } },
             ) { padding ->
                 // Jede Seite beginnt oben, statt den Rollstand der vorigen zu übernehmen.
                 key(area) {
                     when (area) {
-                        Area.DASHBOARD -> DashboardScreen(controller, plant, padding, open, onRepair = openPairing)
+                        Area.DASHBOARD -> DashboardScreen(controller, plant, graph.market, market, padding, open, onRepair = openPairing)
                         Area.PLAN -> PlanScreen(controller, plant, padding)
                         Area.HISTORY -> HistoryScreen(controller, plant, padding, selection, historyRefresh)
+                        Area.MARKET -> MarketScreen(controller, plant, graph.market, market, padding, marketDay) { marketDay = it }
+                        Area.NEWS -> NewsScreen(graph.news, news, padding) {
+                            articleId = it.id
+                            open(Area.ARTICLE)
+                        }
+                        // Die Meldung kann mit der Quelle verschwunden sein (Demo beendet, Neustart der App).
+                        Area.ARTICLE -> if (article != null) ArticleScreen(article, news.isSample, padding) else LaunchedEffect(Unit) { back() }
                         Area.PV, Area.BATTERY, Area.GRID, Area.HOME, Area.MONEY, Area.STATE ->
                             DetailScreen(area, controller, plant, padding) { trail = trail.jump(Area.HISTORY) }
                         Area.MORE -> MoreScreen(plant.canControl, padding, open)
@@ -286,26 +334,52 @@ private fun MainShell(
             }
         }
     }
+    // Nachrichten verlassen: Gesehenes gilt als gesehen.
+    val reading = area == Area.NEWS || area == Area.ARTICLE
+    var wasReading by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(reading) {
+        if (wasReading && !reading) graph.news.markSeen()
+        wasReading = reading
+    }
     // Ansicht verlassen: Ein wartender Code wird samt Geheimnis verworfen. Ein Link ist davon
     // ausgenommen, er öffnet die Ansicht gerade erst.
     LaunchedEffect(area) { if (area != Area.PAIR && !app.pairRequested) graph.pairing.leave() }
 }
 
 @Composable
-private fun Bar(trail: Trail, open: (Area) -> Unit) {
+private fun Bar(trail: Trail, unseen: Int, open: (Area) -> Unit) {
     NavigationBar(containerColor = Brand.colors.bg1) {
         for (tab in Area.tabs) {
             NavigationBarItem(
-                tab == trail.highlighted(Area.tabs), { open(tab) }, { Icon(tab.icon, null) },
-                Modifier.testTag("tab.${tab.name.lowercase()}"), label = { Text(tab.title, maxLines = 1) },
+                tab == trail.highlighted(Area.tabs), { open(tab) }, { TabIcon(tab, unseen) },
+                Modifier.testTag("tab.${tab.name.lowercase()}"), label = { TabLabel(tab.title) },
             )
         }
     }
 }
 
+/** Fünf Namen nebeneinander: Reicht der Platz nicht, wird die Schrift kleiner, statt das Wort abzuschneiden. */
+@Composable
+private fun TabLabel(text: String) {
+    val style = LocalTextStyle.current
+    val color = LocalContentColor.current
+    BasicText(
+        text, style = style.copy(textAlign = TextAlign.Center, letterSpacing = 0.sp), color = { color }, maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+    )
+}
+
+/** An „Nachrichten“ steht, wie viele Meldungen seit dem letzten Besuch dazukamen. */
+@Composable
+private fun TabIcon(area: Area, unseen: Int) {
+    if (area != Area.NEWS || unseen == 0) return Icon(area.icon, null)
+    val spoken = tr("%@ neue", unseen)
+    BadgedBox({ Badge { Text("$unseen", Modifier.semantics { contentDescription = spoken }) } }) { Icon(area.icon, null) }
+}
+
 /** Breit ist Platz für alles: unter den Reitern steht, was schmal hinter „Mehr“ liegt. */
 @Composable
-private fun Rail(trail: Trail, canControl: Boolean, open: (Area) -> Unit) {
+private fun Rail(trail: Trail, canControl: Boolean, unseen: Int, open: (Area) -> Unit) {
     val more = Area.more(canControl)
     NavigationRail(containerColor = Brand.colors.bg1) {
         Column(
@@ -315,7 +389,7 @@ private fun Rail(trail: Trail, canControl: Boolean, open: (Area) -> Unit) {
             for (entry in Area.tabs + more) {
                 if (entry == more.first()) HorizontalDivider(Modifier.width(56.dp).align(Alignment.CenterHorizontally), color = Brand.colors.border)
                 NavigationRailItem(
-                    entry == trail.highlighted(Area.tabs + more), { open(entry) }, { Icon(entry.icon, null) },
+                    entry == trail.highlighted(Area.tabs + more), { open(entry) }, { TabIcon(entry, unseen) },
                     Modifier.testTag("tab.${entry.name.lowercase()}"), label = { Text(entry.title) },
                 )
             }

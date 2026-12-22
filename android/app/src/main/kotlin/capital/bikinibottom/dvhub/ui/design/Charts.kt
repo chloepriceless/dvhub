@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,8 +76,30 @@ class ChartLine(
 /** Nächster Punkt zu einem Zeitpunkt. */
 fun List<ChartPoint>.nearest(at: Instant): ChartPoint? = minByOrNull { abs(Duration.between(it.at, at).toMillis()) }
 
-private const val AXIS_DP = 34
-private const val LABEL_DP = 18
+/** Spanne um eine Linie, blasser gefüllt. */
+class ChartBand(val color: Color, val runs: List<List<Step>>) {
+    class Step(val at: Instant, val low: Double, val high: Double)
+}
+
+internal const val AXIS_DP = 34
+internal const val LABEL_DP = 18
+
+/** Antippen oder waagerecht ziehen; senkrecht rollt weiter die Seite. */
+@Composable
+internal fun Modifier.chartTouch(
+    domain: ClosedRange<Instant>, rightDp: Int = 0, select: (at: Instant, tap: Boolean) -> Unit,
+): Modifier {
+    val current by rememberUpdatedState(select)
+    val span = Duration.between(domain.start, domain.endInclusive).toMillis().coerceAtLeast(1)
+    fun PointerInputScope.at(x: Float): Instant {
+        val left = AXIS_DP.dp.toPx()
+        val f = ((x - left) / (size.width - left - rightDp.dp.toPx())).coerceIn(0f, 1f)
+        // Der rechte Rand gehört noch zum letzten Abschnitt.
+        return domain.start.plusMillis((span * f.toDouble()).toLong().coerceAtMost(span - 1))
+    }
+    return pointerInput(domain, rightDp) { detectTapGestures { current(at(it.x), true) } }
+        .pointerInput(domain, rightDp) { detectHorizontalDragGestures { change, _ -> current(at(change.position.x), false) } }
+}
 
 /**
  * Verlauf über `domain`. `range`: feste Zahlenachse, sonst nach den Werten. `shadedFrom`: ab hier
@@ -95,6 +118,9 @@ fun TimeChart(
     shadedFrom: Instant? = null,
     now: Instant? = null,
     selection: Instant? = null,
+    band: ChartBand? = null,
+    /** Hinterlegter Abschnitt, etwa der gewählte Tag. */
+    highlight: ClosedRange<Instant>? = null,
     onSelect: (Instant?) -> Unit = {},
 ) {
     val c = Brand.colors
@@ -102,27 +128,12 @@ fun TimeChart(
     val measurer = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelSmall.tabular.copy(color = c.dim)
     val span = Duration.between(domain.start, domain.endInclusive).toMillis().coerceAtLeast(1)
-    val select by rememberUpdatedState(onSelect)
     Canvas(
         modifier
             .fillMaxWidth()
             .height(height)
             .semantics { contentDescription = description }
-            .pointerInput(domain) {
-                fun at(x: Float): Instant {
-                    val left = AXIS_DP.dp.toPx()
-                    val f = ((x - left) / (size.width - left)).coerceIn(0f, 1f)
-                    return domain.start.plusMillis((span * f.toDouble()).toLong())
-                }
-                detectTapGestures { select(at(it.x)) }
-            }
-            .pointerInput(domain) {
-                detectHorizontalDragGestures { change, _ ->
-                    val left = AXIS_DP.dp.toPx()
-                    val f = ((change.position.x - left) / (size.width - left)).coerceIn(0f, 1f)
-                    select(domain.start.plusMillis((span * f.toDouble()).toLong()))
-                }
-            },
+            .chartTouch(domain) { at, _ -> onSelect(at) },
     ) {
         val plot = Rect(AXIS_DP.dp.toPx(), 4.dp.toPx(), size.width, size.height - LABEL_DP.dp.toPx())
         fun x(at: Instant) = plot.left + plot.width * (Duration.between(domain.start, at).toMillis().toFloat() / span)
@@ -133,7 +144,18 @@ fun TimeChart(
             val from = x(maxOf(shadedFrom, domain.start))
             drawRect(c.text2.copy(alpha = 0.12f), Offset(from, plot.top), Size(plot.right - from, plot.height))
         }
+        if (highlight != null) {
+            val from = x(maxOf(highlight.start, domain.start))
+            drawRect(c.text.copy(alpha = 0.07f), Offset(from, plot.top), Size(x(minOf(highlight.endInclusive, domain.endInclusive)) - from, plot.height))
+        }
         clipRect(plot.left, 0f, plot.right, plot.bottom + 1.dp.toPx()) {
+            for (run in band?.runs.orEmpty()) {
+                val path = Path()
+                run.forEachIndexed { i, s -> if (i == 0) path.moveTo(x(s.at), y(s.high)) else path.lineTo(x(s.at), y(s.high)) }
+                run.asReversed().forEach { path.lineTo(x(it.at), y(it.low)) }
+                path.close()
+                drawPath(path, band!!.color)
+            }
             for (line in lines) for (run in line.runs) drawRun(line, run, ::x, ::y)
             if (threshold != null) guide(c.orange, Offset(plot.left, y(threshold)), Offset(plot.right, y(threshold)))
         }
@@ -146,12 +168,12 @@ fun TimeChart(
     }
 }
 
-private fun DrawScope.guide(color: Color, a: Offset, b: Offset) {
+internal fun DrawScope.guide(color: Color, a: Offset, b: Offset) {
     val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
     drawLine(color.copy(alpha = 0.8f), a, b, 1.dp.toPx(), pathEffect = dash)
 }
 
-private fun DrawScope.valueAxis(
+internal fun DrawScope.valueAxis(
     axis: AxisTicks, plot: Rect, measurer: TextMeasurer, style: TextStyle, c: Palette, y: (Double) -> Float,
 ) {
     for (v in axis.values) {
@@ -162,21 +184,22 @@ private fun DrawScope.valueAxis(
     }
 }
 
-/** Alle sechs Stunden eine Marke, über mehrere Tage um Mitternacht der Wochentag. */
-private fun DrawScope.timeAxis(
+/** Alle `everyHours` Stunden eine Marke, über mehrere Tage um Mitternacht der Wochentag, ab drei Tagen nur er. */
+internal fun DrawScope.timeAxis(
     domain: ClosedRange<Instant>, plot: Rect, measurer: TextMeasurer, style: TextStyle, c: Palette, zone: ZoneId,
-    x: (Instant) -> Float,
+    x: (Instant) -> Float, everyHours: Int = 6,
 ) {
-    val severalDays = Duration.between(domain.start, domain.endInclusive).toHours() > 26
+    val hours = Duration.between(domain.start, domain.endInclusive).toHours()
+    val severalDays = hours > 26
     var end = 0f
     var day = domain.start.atZone(zone).toLocalDate()
     while (day.atStartOfDay(zone).toInstant() <= domain.endInclusive) {
-        for (hour in 0..18 step 6) {
+        for (hour in if (hours > 72) 0..0 else 0..23 step everyHours) {
             val time = day.atTime(hour, 0).atZone(zone)
             val at = time.toInstant()
-            if (at !in domain) continue
+            if (at !in domain || (severalDays && at == domain.endInclusive)) continue
             drawLine(c.hairline, Offset(x(at), plot.top), Offset(x(at), plot.bottom), 1.dp.toPx())
-            val name = if (severalDays && hour == 0) day.dayOfWeek.getDisplayName(NameStyle.SHORT, Format.locale)
+            val name = if (severalDays && hour == 0) day.dayOfWeek.getDisplayName(NameStyle.SHORT, Format.locale).removeSuffix(".")
             else "%02d".format(hour)
             val text = measurer.measure(name, style)
             val left = (x(at) - text.size.width / 2f).coerceIn(plot.left - 6.dp.toPx(), size.width - text.size.width)

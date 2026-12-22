@@ -66,6 +66,8 @@ object Symbols {
     val NoLink by line("NoLink", "M3 3l18 18", "M5 12.5a10 10 0 0 1 4-2.4", "M13.5 9.7a10 10 0 0 1 5.5 2.8", "M9 16.2a4.5 4.5 0 0 1 5.5-.4", "M12 19.5v.01")
     val Frozen by line("Frozen", "M12 3v18", "M4.2 7.5l15.6 9", "M19.8 7.5l-15.6 9")
     val Bell by line("Bell", "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10.5 21h3")
+    val Share by line("Share", circle(6f, 12f, 2.2f), circle(17.5f, 5.5f, 2.2f), circle(17.5f, 18.5f, 2.2f), "M8 11l7.5-4.3", "M8 13l7.5 4.3")
+    val Wind by line("Wind", "M3 9h10a2.7 2.7 0 1 0-2.7-2.7", "M3 13h15a2.7 2.7 0 1 1-2.7 2.7", "M3 17h7a2 2 0 1 1-2 2")
     val ArrowUp by line("ArrowUp", "M12 20V5", "M6 11l6-6 6 6")
     val ArrowDown by line("ArrowDown", "M12 4v15", "M6 13l6 6 6-6")
 }

@@ -31,6 +31,6 @@ class TrailTest {
     fun controlOnlyWithTheRight() {
         assertTrue(Area.CONTROL in Area.more(canControl = true))
         assertFalse(Area.CONTROL in Area.more(canControl = false))
-        assertEquals(listOf(Area.DASHBOARD, Area.PLAN, Area.HISTORY), Area.tabs)
+        assertEquals(listOf(Area.DASHBOARD, Area.PLAN, Area.HISTORY, Area.MARKET, Area.NEWS), Area.tabs)
     }
 }

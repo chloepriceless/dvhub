@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import capital.bikinibottom.dvhub.core.Connection
+import capital.bikinibottom.dvhub.core.MarketState
+import capital.bikinibottom.dvhub.core.MarketStore
 import capital.bikinibottom.dvhub.core.PlantUiState
 import capital.bikinibottom.dvhub.core.SystemController
 import capital.bikinibottom.dvhub.link.LinkRoute
@@ -53,6 +56,7 @@ import capital.bikinibottom.dvhub.plant.DayCourse
 import capital.bikinibottom.dvhub.plant.DayEnergy
 import capital.bikinibottom.dvhub.plant.EVState
 import capital.bikinibottom.dvhub.plant.FlowEdge.Node
+import capital.bikinibottom.dvhub.plant.MarketTime
 import capital.bikinibottom.dvhub.plant.PlantSentence
 import capital.bikinibottom.dvhub.plant.PlantSentence.Level
 import capital.bikinibottom.dvhub.plant.PowerSample
@@ -88,12 +92,16 @@ private val GAP = 10.dp
 fun DashboardScreen(
     controller: SystemController,
     state: PlantUiState,
+    store: MarketStore,
+    market: MarketState,
     padding: PaddingValues,
     open: (Area) -> Unit,
     onRepair: () -> Unit,
 ) {
     KeepExtras(controller, state.isOnline)
     val now by rememberNow()
+    // Börsenpreise als Ersatz, wenn die Anlage keinen eigenen Tarif kennt.
+    LaunchedEffect(market.source, MarketTime.key(now)) { store.refresh() }
     val zone = ZoneId.systemDefault()
     AuroraPage(padding, spacing = GAP) { wide ->
         val connection = state.connection
@@ -124,7 +132,7 @@ fun DashboardScreen(
                     }
                     Column(Modifier.weight(1f), Arrangement.spacedBy(GAP)) {
                         TodayCard(state, now, zone, open)
-                        LinksCard(state, now, zone, open)
+                        LinksCard(state, market, now, zone, open)
                         PlanStepsCard(state, now, zone, limit = 4, openPlan = { open(Area.PLAN) })
                     }
                 }
@@ -138,7 +146,7 @@ fun DashboardScreen(
                 bottom = {
                     Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
                         TodayCard(state, now, zone, open)
-                        LinksCard(state, now, zone, open)
+                        LinksCard(state, market, now, zone, open)
                     }
                 },
             )
@@ -334,10 +342,9 @@ fun LegendText(text: String, tint: Color) {
 // ── Preis, E-Auto, Not-Halt ─────────────────────────────────────────────────
 
 @Composable
-private fun LinksCard(state: PlantUiState, now: Instant, zone: ZoneId, open: (Area) -> Unit) {
+private fun LinksCard(state: PlantUiState, market: MarketState, now: Instant, zone: ZoneId, open: (Area) -> Unit) {
     val c = Brand.colors
-    val prices = state.detail?.prices.orEmpty()
-    val glance = PriceGlance.make(prices, prices, now)
+    val glance = PriceGlance.make(state.detail?.prices.orEmpty(), market.upcoming(now), now)
     val ev = state.extras.ev?.takeIf(EVState::isPresent)
     val stop: @Composable (Modifier) -> Unit = { modifier ->
         LinkRow(
@@ -353,7 +360,7 @@ private fun LinksCard(state: PlantUiState, now: Instant, zone: ZoneId, open: (Ar
                 else -> tr("Börsenpreis %@", Format.ct(glance.nowCt))
             },
             glance?.let { cheapText(it, now, zone) }, Symbols.Bolt, c.blue, Modifier.testTag("priceRow"),
-        )
+        ) { open(Area.MARKET) }
         if (ev != null || state.canControl) Column(Modifier.padding(horizontal = 12.dp)) { Hairline() }
         // E-Auto und Not-Halt teilen sich eine Zeile; bei großer Schrift stehen sie untereinander.
         if (figureColumns() < 4) {

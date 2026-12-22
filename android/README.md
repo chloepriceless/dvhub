@@ -5,8 +5,7 @@ Anlagendaten laufen Ende zu Ende verschlüsselt, im Heimnetz direkt zur Box und 
 Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOLL.md), Referenz ist der Node-Code.
 
 **Stand 22.12.2026:** Die App folgt der neuen Struktur der iPhone-App (Vorlage: `ios/docs/ANSICHTEN.md`). Fertig sind
-Überblick mit Detailseiten, Historie, Plan (lesend) und Steuern. Die Reiter Markt und Nachrichten fehlen noch und
-werden bis dahin nicht angezeigt. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
+alle fünf Reiter (Überblick mit Detailseiten, Plan lesend, Historie, Markt, Nachrichten) und Steuern. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
 
 ## Aufbau
 
@@ -16,12 +15,16 @@ werden bis dahin nicht angezeigt. Status je Bereich: ✔ fertig und getestet · 
 | `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo gegen iOS verglichen (`demo-ios.json`) |
 | `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ✔ |
 | `:widgets` | Startbildschirm-Widgets | ja | ○ |
-| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Steuern, Anlagen, Darstellung, Demo |
+| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Markt, Nachrichten, Steuern, Anlagen, Darstellung, Demo |
 
 Ob hinter einer Ansicht eine Anlage oder die Demo steckt, entscheidet sich wie auf iOS nur dort, wo die Verbindung
 entsteht (`PlantConnection`). In den Ansichten gibt es keine Demo-Zweige.
 
-**Navigation** (`ui/Navigation.kt`): Reiter Überblick · Plan · Historie, später dazu Markt · Nachrichten. „Mehr“ ist ein
+**dvhub.online** (`core/Online.kt`): Börsenpreise, Prognose und Nachrichten holt die App direkt per HTTPS, ohne Cookies,
+Kennung oder Anlagendaten. In der Demo rechnet sie `DemoMarket` im Gerät, ohne Netz. Es braucht dafür kein Handy-Recht
+auf der Anlage. Bilder der Meldungen kommen wie auf iOS direkt von den Redaktionen, nur über HTTPS.
+
+**Navigation** (`ui/Navigation.kt`): Reiter Überblick · Plan · Historie · Markt · Nachrichten. „Mehr“ ist ein
 Knopf oben auf jeder Reiterseite. Ab 600 dp steht links eine Leiste mit den Reitern und darunter direkt Steuern,
 Anlagen und Darstellung, dann entfällt „Mehr“. „Steuern“ gibt es nur mit der Freigabe dazu. Zurück führt immer
 dorthin, wo man herkam.
@@ -43,10 +46,10 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 | Ende-zu-Ende-Verschlüsselung, Ticket, Briefkasten | gleich, bitgenau | – | ✔ |
 | Geräteschlüssel in der Secure Enclave | Android Keystore, StrongBox wenn vorhanden | siehe Sicherheitsmodell | ✔, StrongBox ungeprüft |
 | Bestätigung mit Touch ID, Face ID oder Code | BiometricPrompt: Fingerabdruck, Gesicht oder Gerätesperre | Ohne eingerichtete Sperre wird nicht geschaltet | ✔ mit PIN, Biometrie ungeprüft |
-| Überblick: Statussatz, Energiefluss, Heute, Strompreis, E-Auto, Not-Halt; Detailseiten | gleich mit Compose Canvas | Der Strompreis kommt nur von der Anlage, nicht ersatzweise von dvhub.online. Mit „Animationen entfernen“ stehen Pfeile. | ✔ |
-| Markt: Tageskarten mit Ampel und Lage (Residuallast), Preise, Prognose | gleich | – | ○ |
+| Überblick: Statussatz, Energiefluss, Heute, Strompreis, E-Auto, Not-Halt; Detailseiten | gleich mit Compose Canvas | Kennt die Anlage keinen eigenen Tarif, steht der Börsenpreis von dvhub.online da. Mit „Animationen entfernen“ stehen Pfeile. | ✔ |
+| Markt: Tageskarten mit Ampel und Lage (Residuallast), Preise, Prognose | gleich | – | ✔ in der Demo |
 | Historie: Tag, Woche, Monat, Jahr mit Zahlenkarten, Vergleich, Arbeitspreis, Pro-Hinweis | gleich | Neu laden per Knopf statt Herunterziehen | ✔ |
-| Nachrichten mit Quellenfilter, Vorschau und Artikel im eingebauten Browser | gleich | Artikel öffnen sich im Browser (Custom Tab, wenn vorhanden) | ○ |
+| Nachrichten mit Quellenfilter, Vorschau und Artikel im eingebauten Browser | gleich | Eine Meldung öffnet immer als Seite, der Artikel im Browser (Custom Tab, wenn vorhanden) | ✔ in der Demo, echte Bilder und Browser ungeprüft |
 | Plan: nächste Schritte, EOS-Plan, Akku und Preis | gleich | – | ✔ |
 | Zeitplan bearbeiten: Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | – | ○ |
 | E-Auto: Zustand, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | – | ○ |
@@ -233,8 +236,8 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-**Stand 22.12.2026:** 325 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
-`:shared` 9, `:app` 71. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
+**Stand 22.12.2026:** 340 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
+`:shared` 9, `:app` 86. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
 waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0. Das Internet war dabei gesperrt
 (`sandbox-exec`, ausgehend nur localhost).
 

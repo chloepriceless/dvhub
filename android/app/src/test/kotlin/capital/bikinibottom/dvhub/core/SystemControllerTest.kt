@@ -458,4 +458,38 @@ class SystemControllerTest {
             HistoryAnswer.Failed("Die Anlage hat keine Messwert-Datenbank."), c.history(HistoryPeriod.DAY, "2026-12-22", zone),
         )
     }
+
+    @Test
+    fun marketExtrasKeepTheDayOnErrorsAndDropAWithdrawnForecast() = runTest {
+        val conn = FakeConnection(lan).also { it.emit(connected()) }
+        val rows = listOf(jsonOf("ts" to "2026-12-22T08:00:00Z", "gridDirectUseKwh" to 0.5))
+        val history = LinkResponse(200, jsonOf("ok" to true, "view" to "day", "kpis" to jsonOf("pvKwh" to 1.0), "charts" to jsonOf("dayEnergyLines" to rows)))
+        val outlook = LinkResponse(200, jsonOf("ok" to true, "status" to "live", "importSlots" to emptyList<Any>()))
+        conn.answers["/api/history/summary"] = { history }
+        conn.answers["/api/price/outlook"] = { outlook }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        c.refreshMarketExtras()
+        val at = start
+        assertEquals(1, c.state.value.extras.energySlots(at).size)
+        assertTrue(c.state.value.extras.importOutlook != null)
+        val asked = conn.sent.size
+        c.refreshMarketExtras()
+        assertEquals("nicht jede Minute neu", asked, conn.sent.size)
+
+        conn.answers["/api/history/summary"] = { throw LinkException.Timeout() }
+        conn.answers["/api/price/outlook"] = { throw LinkException.Timeout() }
+        c.refreshMarketExtras(force = true)
+        assertEquals("ein Aussetzer lässt den Tag stehen", 1, c.state.value.extras.energySlots(at).size)
+        assertTrue(c.state.value.extras.energyError != null)
+        assertTrue(c.state.value.extras.importOutlook != null)
+
+        conn.answers["/api/history/summary"] = { history }
+        conn.answers["/api/price/outlook"] = { LinkResponse(403, jsonOf("ok" to false)) }
+        c.refreshMarketExtras(force = true)
+        assertNull(c.state.value.extras.energyError)
+        assertNull("ohne Freigabe keine Prognose", c.state.value.extras.importOutlook)
+        assertTrue("morgen nie die Werte von heute", c.state.value.extras.energySlots(at.plusSeconds(86_400)).isEmpty())
+    }
 }

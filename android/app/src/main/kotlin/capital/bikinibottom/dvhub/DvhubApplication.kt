@@ -6,7 +6,14 @@ import android.os.SystemClock
 import capital.bikinibottom.dvhub.core.AppModel
 import capital.bikinibottom.dvhub.core.Connect
 import capital.bikinibottom.dvhub.core.DemoPlantAccess
+import capital.bikinibottom.dvhub.core.DemoOnline
+import capital.bikinibottom.dvhub.core.FileOnlineCache
 import capital.bikinibottom.dvhub.core.LinkDialer
+import capital.bikinibottom.dvhub.core.LiveOnline
+import capital.bikinibottom.dvhub.core.MarketStore
+import capital.bikinibottom.dvhub.core.NewsBookmarks
+import capital.bikinibottom.dvhub.core.NewsStore
+import capital.bikinibottom.dvhub.core.OnlineSource
 import capital.bikinibottom.dvhub.core.Pairing
 import capital.bikinibottom.dvhub.core.PairingKeys
 import capital.bikinibottom.dvhub.core.PlantDialer
@@ -22,6 +29,7 @@ import capital.bikinibottom.dvhub.link.pairDevice
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.plant.demo.DemoBox
 import capital.bikinibottom.dvhub.plant.demo.DemoConnection
+import capital.bikinibottom.dvhub.plant.demo.DemoMarket
 import capital.bikinibottom.dvhub.plant.demo.DemoState
 import capital.bikinibottom.dvhub.plant.demo.demoCredentials
 import capital.bikinibottom.dvhub.shared.CredentialRepository
@@ -32,6 +40,9 @@ import capital.bikinibottom.dvhub.shared.PlantSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -52,6 +63,31 @@ class AppGraph(context: Context) {
         repository, StoredPreferences(display), demo, keys::delete, LinkDialer(keys::load), scope,
         SystemClock::elapsedRealtime, holdProcess = { ProcessHold.until(context, it) },
     )
+
+    private val onlineCache = FileOnlineCache(context.cacheDir)
+    val market = MarketStore(onlineCache)
+    val news = NewsStore(
+        onlineCache,
+        object : NewsBookmarks {
+            override fun load(source: String) = display.newsSeen(source)
+            override fun save(source: String, at: Instant) = display.saveNewsSeen(source, at)
+        },
+    )
+
+    init {
+        // Markt und Nachrichten folgen der Auswahl: in der Demo Beispielwerte ohne Netz, sonst dvhub.online.
+        scope.launch {
+            model.state.map { if (it.demoSelected) "demo" else it.selectedId?.let { "live" } }.distinctUntilChanged().collect {
+                val source = when (it) {
+                    "demo" -> demo.online()
+                    "live" -> LiveOnline()
+                    else -> null
+                }
+                market.use(source)
+                news.use(source)
+            }
+        }
+    }
 
     val pairing = Pairing(
         keys = object : PairingKeys {
@@ -115,7 +151,11 @@ class Demo(private val display: DisplayStore) : DemoPlantAccess {
     override fun end() = synchronized(lock) {
         box = null
         display.demoState = null
+        display.saveNewsSeen("demo", null)
     }
+
+    /** Preise und Beispielmeldungen, die zur Beispielanlage passen. */
+    fun online(): OnlineSource = DemoOnline(DemoMarket(box().world), ::now)
 
     private fun box(): DemoBox = synchronized(lock) {
         box ?: run {

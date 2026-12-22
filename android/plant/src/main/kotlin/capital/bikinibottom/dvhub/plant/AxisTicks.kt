@@ -14,7 +14,8 @@ data class AxisTicks(val min: Double, val max: Double, val step: Double) {
         get() = (Math.round(min / step)..Math.round(max / step)).map { it * step }
 
     /** Nachkommastellen, die eine Beschriftung braucht. */
-    val digits: Int get() = if (step >= 1) 0 else ceil(-log10(step) - 1e-9).toInt()
+    val digits: Int
+        get() = (0..6).firstOrNull { d -> (step * 10.0.pow(d)).let { abs(it - Math.round(it)) < 1e-6 } } ?: 6
 
     companion object {
         fun fit(values: Iterable<Double>, count: Int = 4): AxisTicks {
