@@ -74,8 +74,8 @@ data class PlantUiState(
      */
     val detail: StatusDetail? = null,
     val detailAt: Instant? = null,
-    /** `/api/status` → `schedule`: Regeln und die geltende Vorgabe samt Quelle. */
-    private val rawSchedule: JsonElement? = null,
+    /** `/api/status`, wie die Anlage ihn schickt. Ansichten lesen daraus nur benannte Felder. */
+    val rawStatus: JsonElement? = null,
     val extras: PlantExtras = PlantExtras(),
     /** Zeitplan zum Bedienen (`/api/schedule`); null, solange er nie zu lesen war. */
     val board: ScheduleBoard? = null,
@@ -85,7 +85,7 @@ data class PlantUiState(
 
     /** Regeln des Zeitplans. Aus einem alten Status stammt keine geltende Vorgabe (`active`). */
     fun schedule(now: Instant): JsonElement? {
-        val rules = rawSchedule as? JsonObject ?: return null
+        val rules = rawStatus["schedule"] as? JsonObject ?: return null
         return if (detailIsFresh(now)) rules else JsonObject(rules - "active")
     }
 
@@ -388,7 +388,7 @@ class SystemController(
             val answer = get("/api/status")
             val detail = StatusDetail.from(answer.body)
             if (answer.status == 200 && detail != null) {
-                mutable.update { it.copy(detail = detail, detailAt = now(), rawSchedule = answer.body["schedule"]) }
+                mutable.update { it.copy(detail = detail, detailAt = now(), rawStatus = answer.body) }
             }
         } catch (_: LinkException) {
             // Der letzte Stand bleibt. Ob er von heute ist, prüft `StatusDetail.today`.

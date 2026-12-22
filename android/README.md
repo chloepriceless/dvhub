@@ -5,7 +5,9 @@ Anlagendaten laufen Ende zu Ende verschlüsselt, im Heimnetz direkt zur Box und 
 Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOLL.md), Referenz ist der Node-Code.
 
 **Stand 22.12.2026:** Die App folgt der neuen Struktur der iPhone-App (Vorlage: `ios/docs/ANSICHTEN.md`). Fertig sind
-alle fünf Reiter (Überblick mit Detailseiten, Plan mit Zeitplan, Historie, Markt, Nachrichten), das E-Auto und Steuern. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
+alle fünf Reiter (Überblick mit Detailseiten, Plan mit Zeitplan, Historie, Markt, Nachrichten),
+das E-Auto, Steuern, Integrationen, System und Über. Es fehlen Widgets, Kurzbefehle und die Aktualisierung im
+Hintergrund. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
 
 ## Aufbau
 
@@ -15,7 +17,7 @@ alle fünf Reiter (Überblick mit Detailseiten, Plan mit Zeitplan, Historie, Mar
 | `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo gegen iOS verglichen (`demo-ios.json`) |
 | `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ✔ |
 | `:widgets` | Startbildschirm-Widgets | ja | ○ |
-| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Markt, Nachrichten, E-Auto, Steuern, Anlagen, Darstellung, Demo |
+| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Markt, Nachrichten, E-Auto, Steuern, Integrationen, System, Anlagen, Darstellung, Über, Demo |
 
 Ob hinter einer Ansicht eine Anlage oder die Demo steckt, entscheidet sich wie auf iOS nur dort, wo die Verbindung
 entsteht (`PlantConnection`). In den Ansichten gibt es keine Demo-Zweige.
@@ -59,7 +61,7 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 | Zeitplan bearbeiten: Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | Wechselt eine Regel zwischen Netz-Sollwert (W) und Ladestrom (A), fängt der Betrag leer an. | ✔ in der Demo |
 | E-Auto: Zustand, Ladeplan, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | Ergebnisse stehen in der Karte, in der man getippt hat. Ändert sich der Stand der Anlage bei offenem Entwurf, folgt alles außer den eigenen Änderungen. | ✔ in der Demo |
 | Steuern: Not-Halt mit Zustand je Gerät (`emergencyStopRelease`) | gleich | – | ✔ in der Demo |
-| Integrationen (Sicht ohne Adressen), System, Über | gleich | – | ○ |
+| Integrationen (Sicht ohne Adressen), System, Über | gleich | Nur zum Ansehen. Zustände, die die App nicht kennt, heißen „unbekannt“. | ✔ in der Demo |
 | Mehrere Anlagen | gleich | – | ✔ in JVM-Tests, im Emulator noch nicht |
 | Demo mit Band, ohne Netz | gleich | Dieselbe Beispielanlage, auf Kotlin übertragen | ✔ für die fertigen Ansichten |
 | Widgets „Anlage“ und „Heute“, auch auf dem Sperrbildschirm | Glance-Widgets auf dem Startbildschirm | **Keine Widgets auf dem Sperrbildschirm:** Auf Handys gibt es sie nicht auf allen Geräten. Wann Widgets neu laden, entscheidet Android mit. | ○ |
@@ -241,12 +243,12 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-**Stand 22.12.2026:** 369 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
-`:shared` 9, `:app` 115. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
+**Stand 22.12.2026:** 382 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 164,
+`:shared` 9, `:app` 127. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
 waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0. Das Internet war dabei gesperrt
 (`sandbox-exec`, ausgehend nur localhost).
 
-**Ansichten im Emulator (22.12., Demo, Debug-Build):** Überblick, Detailseiten, Historie, Plan mit Zeitplan, Markt, Nachrichten, E-Auto und Steuern auf einem
+**Ansichten im Emulator (22.12., Demo, Debug-Build):** Überblick, Detailseiten, Historie, Plan mit Zeitplan, Markt, Nachrichten, E-Auto, Steuern, Integrationen, System und Über auf einem
 Handy mit 1080 × 2400, Überblick und Historie dazu in Hell, mit 200 % Schrift, aufgeklappt und breit. Der Überblick passt bei
 normaler Schrift auf einen Bildschirm (411 × 914 dp). Bei 360 × 720 dp muss man etwas rollen.
 
@@ -309,8 +311,7 @@ Laufzeit von Agenten und Builds. Geschätzt und wegen der hohen Last auf dem Mac
 | Auswertung und Demo (`:plant`, ein eigener Agent) | 2–3 h | ✔, Abgleich mit der iOS-Demo offen |
 | Keystore, Grundgerüst, Kopplung, Leitstand, Demo, erste Screenshots | 3–4 h | ✔ |
 | Neue Struktur: Überblick, Detailseiten, Historie, Plan, Steuern | – | ✔ 22.12. |
-| Markt, Nachrichten, E-Auto, Zeitplan bearbeiten | – | ✔ 22.12. |
-| Integrationen, System, Über | nicht neu geschätzt | ○ |
+| Markt, Nachrichten, E-Auto, Zeitplan bearbeiten, Integrationen, System, Über | – | ✔ 22.12. |
 | Widgets, Kachel, Kurzbefehle, Not-Halt-Benachrichtigung | 2 h | ○ |
 | UI-Tests, Screenshots, Barrierefreiheit, Lint, Codex-Befunde | 3–4 h | ○ |
 

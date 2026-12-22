@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -53,37 +54,64 @@ import capital.bikinibottom.dvhub.ui.dashboard.ConnectionLine
 import capital.bikinibottom.dvhub.ui.design.Appearance
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
+import capital.bikinibottom.dvhub.ui.design.Chevron
 import capital.bikinibottom.dvhub.ui.design.Eyebrow
 import capital.bikinibottom.dvhub.ui.design.GlassCard
-import capital.bikinibottom.dvhub.ui.design.Hairline
 import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.Rows
 import capital.bikinibottom.dvhub.ui.design.Symbols
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(canControl: Boolean, padding: PaddingValues, open: (Area) -> Unit) {
-    val areas = Area.more(canControl)
+fun MoreScreen(app: AppState, plant: PlantUiState, padding: PaddingValues, open: (Area) -> Unit) {
+    val c = Brand.colors
+    val ofApp = listOf(Area.SYSTEMS, Area.APPEARANCE, Area.ABOUT)
+    val (forApp, forPlant) = Area.more(plant.canControl).partition { it in ofApp }
     AuroraPage(padding) {
-        GlassCard {
-            areas.forEachIndexed { i, area ->
-                if (i > 0) Hairline()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) { open(area) }
-                        .heightIn(min = 56.dp)
-                        .testTag("more.${area.name.lowercase()}"),
-                    Arrangement.spacedBy(14.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Icon(area.icon, null, Modifier.size(24.dp), Brand.colors.cyan)
-                    Text(area.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Icon(Symbols.Forward, null, Modifier.size(18.dp), Brand.colors.dim)
-                }
+        Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
+            Text(plant.credentials.boxName, color = c.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            ConnectionLine(plant)
+        }
+        for ((title, icon, areas) in listOf(Triple(tr("Anlage"), Symbols.Bolt, forPlant), Triple(tr("App"), Symbols.Info, forApp))) {
+            GlassCard {
+                Eyebrow(title, icon = icon, tint = c.cyan)
+                Rows(areas.map { area ->
+                    {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { open(area) }
+                                .heightIn(min = 60.dp)
+                                .testTag("more.${area.name.lowercase()}"),
+                            Arrangement.spacedBy(14.dp),
+                            Alignment.CenterVertically,
+                        ) {
+                            // Rot gehört dem Not-Halt.
+                            Icon(area.icon, null, Modifier.size(24.dp), if (area == Area.CONTROL) c.red else c.cyan)
+                            Column(Modifier.weight(1f)) {
+                                Text(area.title, style = MaterialTheme.typography.bodyLarge)
+                                Text(subtitle(area, app), color = c.text2, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Chevron()
+                        }
+                    }
+                })
             }
         }
     }
+}
+
+private fun subtitle(area: Area, app: AppState): String = when (area) {
+    Area.CONTROL -> tr("Not-Halt")
+    Area.INTEGRATIONS -> tr("Zustand und Einrichtung")
+    Area.SYSTEM -> tr("Einstellungen ansehen")
+    Area.SYSTEMS -> {
+        val paired = tr("%@ gekoppelt", app.entries.count { it.id != app.demo?.id })
+        if (app.demo != null) tr("%@ · Demo aktiv", paired) else paired
+    }
+    Area.APPEARANCE -> tr("Hell oder dunkel")
+    Area.ABOUT -> tr("Version, Datenschutz")
+    else -> ""
 }
 
 /** Not-Halt. Den Zustand zeigt allein die Anlage, nie eine Vermutung nach dem Tippen. */

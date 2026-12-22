@@ -178,6 +178,11 @@ internal fun DrawScope.valueAxis(
 ) {
     for (v in axis.values) {
         drawLine(if (v == 0.0) c.border else c.hairline, Offset(plot.left, y(v)), Offset(plot.right, y(v)), 1.dp.toPx())
+    }
+    val tall = measurer.measure("0", style).size.height.toFloat()
+    // Die oberste Zahl rutscht nach unten, wenn sie sonst aus dem Bild ragte. Die Lücke darunter muss das hergeben.
+    val room = (plot.height / (tall + maxOf(0f, tall / 2 - plot.top))).toInt() + 1
+    for (v in axis.labelled(room)) {
         val text = measurer.measure(Format.number(v, axis.digits), style)
         val top = (y(v) - text.size.height / 2f).coerceIn(0f, size.height - text.size.height)
         drawText(text, topLeft = Offset(plot.left - text.size.width - 5.dp.toPx(), top))

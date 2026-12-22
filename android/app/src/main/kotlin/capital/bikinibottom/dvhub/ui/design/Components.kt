@@ -164,6 +164,8 @@ fun Pill(
     }
 }
 
+private const val LONG_VALUE = 32
+
 /** Zeile „Bezeichnung … Wert“, für TalkBack ein Element. Bei großer Schrift untereinander. */
 @Composable
 fun ValueRow(label: String, value: String, modifier: Modifier = Modifier, tint: Color? = null, hint: String? = null) {
@@ -173,7 +175,8 @@ fun ValueRow(label: String, value: String, modifier: Modifier = Modifier, tint: 
         if (hint != null) Text(hint, color = c.dim, style = MaterialTheme.typography.bodySmall)
     }
     val row = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 7.dp)
-    if (isLargeText()) {
+    // Ein langer Wert (Versionen) ließe der Bezeichnung keinen Platz.
+    if (isLargeText() || value.length > LONG_VALUE) {
         Column(row) {
             labels()
             MetricValue(value, style = MaterialTheme.typography.bodyLarge, color = tint ?: c.text)

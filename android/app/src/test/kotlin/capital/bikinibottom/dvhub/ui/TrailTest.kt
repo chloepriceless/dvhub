@@ -31,6 +31,10 @@ class TrailTest {
     fun controlOnlyWithTheRight() {
         assertTrue(Area.CONTROL in Area.more(canControl = true))
         assertFalse(Area.CONTROL in Area.more(canControl = false))
+        assertEquals(
+            "Reihenfolge wie auf dem iPhone",
+            listOf(Area.CONTROL, Area.INTEGRATIONS, Area.SYSTEM, Area.SYSTEMS, Area.APPEARANCE, Area.ABOUT), Area.more(canControl = true),
+        )
         assertEquals(listOf(Area.DASHBOARD, Area.PLAN, Area.HISTORY, Area.MARKET, Area.NEWS), Area.tabs)
     }
 }

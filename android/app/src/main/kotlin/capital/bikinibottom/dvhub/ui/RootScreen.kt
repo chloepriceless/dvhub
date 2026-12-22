@@ -87,9 +87,12 @@ import capital.bikinibottom.dvhub.ui.ev.EvScreen
 import capital.bikinibottom.dvhub.ui.history.HistoryScreen
 import capital.bikinibottom.dvhub.ui.history.HistorySelection
 import capital.bikinibottom.dvhub.ui.market.MarketScreen
+import capital.bikinibottom.dvhub.ui.more.AboutScreen
 import capital.bikinibottom.dvhub.ui.more.AppearanceScreen
 import capital.bikinibottom.dvhub.ui.more.ControlScreen
+import capital.bikinibottom.dvhub.ui.more.IntegrationsScreen
 import capital.bikinibottom.dvhub.ui.more.MoreScreen
+import capital.bikinibottom.dvhub.ui.more.SystemScreen
 import capital.bikinibottom.dvhub.ui.more.SystemsScreen
 import capital.bikinibottom.dvhub.ui.news.ArticleScreen
 import capital.bikinibottom.dvhub.ui.news.NewsScreen
@@ -206,6 +209,7 @@ private fun MainShell(
     BackHandler(trail.canGoBack, back)
     val selection = rememberSaveable(saver = HistorySelection.Saver) { HistorySelection() }
     var historyRefresh by remember { mutableIntStateOf(0) }
+    var integrationsRefresh by remember { mutableIntStateOf(0) }
     var marketDay by rememberSaveable { mutableStateOf<String?>(null) }
     var articleId by rememberSaveable { mutableStateOf<String?>(null) }
     val article = news.items.firstOrNull { it.id == articleId }
@@ -231,6 +235,7 @@ private fun MainShell(
     val refresh: () -> Unit = {
         when (area) {
             Area.HISTORY -> historyRefresh++
+            Area.INTEGRATIONS -> integrationsRefresh++
             Area.EV -> scope.launch { controller.refreshEv() }
             Area.PLAN -> scope.launch {
                 controller.refreshSchedule()
@@ -287,7 +292,7 @@ private fun MainShell(
                                 }
                             },
                             actions = {
-                                if (area in Area.tabs || area == Area.EV) {
+                                if (area in Area.tabs || area == Area.EV || area == Area.INTEGRATIONS || area == Area.SYSTEM) {
                                     // Markt und Nachrichten kommen auch ohne die Anlage.
                                     val canRefresh = when (area) {
                                         Area.MARKET -> !market.loading
@@ -329,8 +334,11 @@ private fun MainShell(
                         Area.EV -> EvScreen(controller, plant, padding, actions.confirm)
                         Area.PV, Area.BATTERY, Area.GRID, Area.HOME, Area.MONEY, Area.STATE ->
                             DetailScreen(area, controller, plant, padding) { trail = trail.jump(Area.HISTORY) }
-                        Area.MORE -> MoreScreen(plant.canControl, padding, open)
+                        Area.MORE -> MoreScreen(app, plant, padding, open)
                         Area.CONTROL -> ControlScreen(controller, plant, padding, actions.confirm)
+                        Area.INTEGRATIONS -> IntegrationsScreen(controller, plant, padding, integrationsRefresh)
+                        Area.SYSTEM -> SystemScreen(controller, plant, padding)
+                        Area.ABOUT -> AboutScreen(padding)
                         Area.SYSTEMS -> SystemsScreen(app, plant, graph.model, padding, openPairing)
                         Area.APPEARANCE -> AppearanceScreen(padding, appearance, onAppearance)
                         Area.PAIR -> {
@@ -398,7 +406,7 @@ private fun Rail(trail: Trail, canControl: Boolean, unseen: Int, open: (Area) ->
                 if (entry == more.first()) HorizontalDivider(Modifier.width(56.dp).align(Alignment.CenterHorizontally), color = Brand.colors.border)
                 NavigationRailItem(
                     entry == trail.highlighted(Area.tabs + more), { open(entry) }, { TabIcon(entry, unseen) },
-                    Modifier.testTag("tab.${entry.name.lowercase()}"), label = { Text(entry.title) },
+                    Modifier.testTag("tab.${entry.name.lowercase()}"), label = { TabLabel(entry.title) },
                 )
             }
         }

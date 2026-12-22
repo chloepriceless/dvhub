@@ -265,7 +265,7 @@ fun ArticleScreen(item: NewsItem, isSample: Boolean, padding: PaddingValues) {
 }
 
 /** Zeigt die Website in der App (Custom Tab), wenn der Browser das kann, sonst im Browser selbst. */
-private fun openInBrowser(context: Context, url: String): Boolean = start(
+fun openInBrowser(context: Context, url: String): Boolean = start(
     context,
     Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
         .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }),

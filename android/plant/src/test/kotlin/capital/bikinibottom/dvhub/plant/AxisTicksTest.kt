@@ -19,4 +19,14 @@ class AxisTicksTest {
         assertEquals(1.0, AxisTicks.fit(emptyList()).max, 1e-9)
         assertEquals(100.0, AxisTicks.fit(listOf(100.0)).max, 1e-9)
     }
+
+    /** Große Schrift auf niedrigem Diagramm: Zahlen überdecken sich nicht. */
+    @Test
+    fun onlyAsManyLabelsAsFit() {
+        val price = AxisTicks(0.0, 60.0, 20.0)
+        assertEquals(listOf(0.0, 20.0, 40.0, 60.0), price.labelled(4))
+        assertEquals(listOf(0.0, 40.0), price.labelled(3))
+        assertEquals(listOf(0.0), price.labelled(0))
+        assertEquals("die Nulllinie bleibt beschriftet", listOf(-30.0, 0.0, 30.0), AxisTicks(-30.0, 30.0, 10.0).labelled(3))
+    }
 }
