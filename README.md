@@ -19,8 +19,8 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 > [!NOTE]
 > **Du hast schon eine Anlage mit 1.0.x?** Das Update von 1.0.x auf 1.1 wird gerade für alle Einbauwege
 > geprüft. Bis dahin gibt es keinen automatischen Wechsel: Bestandsanlagen bleiben auf 1.0.x und
-> aktualisieren sich dort wie bisher. Der Node-Stand 1.0.x bleibt als Zweig
-> `1.0` erhalten.
+> aktualisieren sich dort wie bisher. Der letzte veröffentlichte Stand von 1.0.x ist der Tag
+> [`v1.0.12`](https://github.com/chloepriceless/dvhub/tree/v1.0.12).
 
 > [!IMPORTANT]
 > **Free & Pro — DVhub ist Source Available unter der [Energy Community License (ECL-1.0)](LICENSE.md).**

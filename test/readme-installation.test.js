@@ -47,3 +47,29 @@ test('README: Dateien, Befehle und Dienstpfade der 1.1-Installation gibt es wirk
   // Kein Node-Startweg aus 1.0.x als Installationsanleitung.
   assert.doesNotMatch(install, /\/usr\/bin\/node|server\.js|dv-control-webapp/);
 });
+
+test('Docker-Doku beschreibt 1.1: kein EOS-Container, Umstieg von 1.0.x, nur vorhandene Befehle', () => {
+  const docker = read('docker/README.md');
+  const localnative = read('docker/eos-localnative/README.md');
+  for (const [name, text] of [['docker/README.md', docker], ['docker/eos-localnative/README.md', localnative]]) {
+    assert.match(text, /[Ss]eit DVhub 1\.1 gibt es keinen EOS-Container/, name);
+    // Befehle, die einen EOS-Dienst der heutigen compose.yml voraussetzen.
+    assert.doesNotMatch(text, /--profile eos|up -d eos|-f docker\/compose\.eos-localnative\.yml|exec dvhub node /, name);
+    // Relative Verweise zeigen auf vorhandene Dateien.
+    const dir = path.join(repoRoot, name, '..');
+    for (const m of text.matchAll(/\]\((?!https?:|#)([^)#]+)/g)) assert.ok(fs.existsSync(path.join(dir, m[1])), `${name}: ${m[1]}`);
+  }
+  for (const word of ['compose.override.yml', 'services.eos', 'compose.eos-localnative.yml', 'COMPOSE_FILE', 'scripts/release/freigabe-1.1.sh']) {
+    assert.ok(docker.includes(word), `docker/README.md: ${word}`);
+  }
+  const compose = read('docker/compose.yml');
+  for (const key of ['DVHUB_MEM_LIMIT', 'DB_MEM_LIMIT']) {
+    const value = new RegExp(`\\$\\{${key}:-(\\d+)m\\}`).exec(compose)?.[1];
+    assert.ok(docker.includes(`${value} MB`), `docker/README.md: ${key} ${value} MB`);
+  }
+});
+
+test('README: 1.0.x liegt im Tag v1.0.12, nicht in einem Zweig 1.0', () => {
+  assert.doesNotMatch(source, /Zweig\s+(?:>\s+)?`1\.0`/);
+  assert.match(source, /github\.com\/chloepriceless\/dvhub\/tree\/v1\.0\.12/);
+});
