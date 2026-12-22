@@ -3457,7 +3457,9 @@ function collectScheduleRulesFromRowState(rows) {
         target: 'dcExportMode',
         start,
         end,
-        value: 1
+        value: 1,
+        // Lade-Vorrang (Teileinspeisung) hat keine eigene Spalte, gehört aber zur Regel.
+        ...(Number(row.chargeReserveW) > 0 ? { chargeReserveW: Number(row.chargeReserveW) } : {})
       });
     }
 
@@ -3917,7 +3919,7 @@ async function handleRowEnabledToggle(slot, cb, tr) {
     slot.enabled = desired;
     updateScheduleRowVisualState(tr);
     updateScheduleEconomicsCells();
-    setControlMsg(`Optimizer-Slot ${slot.start}–${slot.end} ${desired ? 'aktiviert' : 'deaktiviert'} (überlebt Neuplanung)`);
+    setControlMsg(`Optimizer-Slot ${slot.start}–${slot.end} ${desired ? 'aktiviert' : 'deaktiviert'} (überlebt Neuplanung)${out.notice ? `. ${out.notice}` : ''}`, out.persisted === false);
   } catch (e) {
     cb.checked = !desired;
     setControlMsg(`Fehler beim Umschalten: ${e.message}`, true);
@@ -4331,6 +4333,7 @@ function collectScheduleRows() {
       stopSocEnabled: slot.stopSocPct != null,
       stopSocVal: slot.stopSocPct,
       dcExportEnabled: slot.dcExport === true,
+      chargeReserveW: slot.chargeReserveW,
       dcFeedRules: Array.isArray(slot.dcFeedRules) ? slot.dcFeedRules : [],
       otherRules: slot.otherRules,
       dcFeedRowToggled: slot.enabledTouched === true,
@@ -4350,7 +4353,30 @@ let scheduleLoadedRules = null;
 function comparableManualRules(rules) {
   return new Map(rules
     .filter((rule) => rule && !isSmallMarketAutomationRule(rule) && !isOptimizerRule(rule))
-    .map((rule) => [JSON.stringify(Object.keys(rule).filter((key) => !key.startsWith('_')).sort().map((key) => [key, rule[key]])), rule]));
+    .map((rule) => [manualRuleText(rule), rule]));
+}
+
+function manualRuleText(rule) {
+  const full = { ...rule, enabled: rule.enabled !== false };
+  return JSON.stringify(Object.keys(full).filter((key) => !key.startsWith('_')).sort().map((key) => [key, full[key]]));
+}
+
+/** Regeln, die die Box seit dem Laden nur ausgeschaltet hat (abgelaufenes Fenster): das übernimmt die Seite still. */
+function rulesSwitchedOffOnBox(before, now) {
+  const known = comparableManualRules(before);
+  return [...comparableManualRules(now).values()]
+    .filter((rule) => rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
+}
+
+// Nicht, wenn der Bediener die Zeile selbst umgeschaltet oder auf ein anderes Fenster gelegt hat: das ist seine Entscheidung.
+function adoptSwitchedOffRules(rules) {
+  for (const rule of rules) {
+    const slot = scheduleRowsState.find((s) => Array.isArray(s.ruleIds) && s.ruleIds.includes(rule.id)
+      && s.start === rule.start && s.end === rule.end && s.enabledTouched !== true);
+    if (!slot) continue;
+    slot.enabled = false;
+    for (const own of [...(slot.dcFeedRules || []), ...(slot.otherRules || [])]) if (own.id === rule.id) own.enabled = false;
+  }
 }
 
 /** Regeln, die nur in einem der beiden Stände stehen (geändert = in beiden, je Fassung einmal; genannt wird die der Box). */
@@ -4425,7 +4451,8 @@ function readOptionalNumberInput(id) {
   return Number.isFinite(value) ? value : null;
 }
 
-// Standard-Sollwerte des Zeitplans: Feld und Name in /api/schedule/config. Leer = kein Standard.
+// Standard-Sollwerte des Zeitplans: Feld und Name in /api/schedule/config. Leer = kein Standard,
+// außer beim Netz-Sollwert: ohne ihn bliebe nach einer Regel deren Sollwert am Gerät stehen.
 const SCHEDULE_DEFAULT_FIELDS = [
   { id: 'defaultGridSetpointInput', key: 'defaultGridSetpointW', label: 'Grid', unit: 'W' },
   { id: 'defaultChargeCurrentInput', key: 'defaultChargeCurrentA', label: 'Charge', unit: 'A' },
@@ -4445,7 +4472,7 @@ function showScheduleDefaults(config) {
 }
 
 // Nur, was gegenüber dem geladenen Stand geändert wurde (T12-1): Das Speichern einer Regel schrieb sonst
-// jedes Mal alle Standards fest, auch eine bloße Vorbelegung. Ein geleertes Feld hebt den Standard auf (null).
+// jedes Mal alle Standards fest, auch eine bloße Vorbelegung. Ein geleertes Ladestromfeld hebt den Standard auf (null).
 function changedScheduleDefaults() {
   const body = {};
   if (!scheduleDefaultsLoaded) return { body };
@@ -4457,6 +4484,7 @@ function changedScheduleDefaults() {
     if (input.validity?.badInput || (text !== '' && !Number.isFinite(Number(text)))) return { error: `${label}: keine gültige Zahl.` };
     const value = text === '' ? null : Number(text);
     if (value === scheduleDefaultsLoaded[key]) continue;
+    if (key === 'defaultGridSetpointW' && value === null) return { error: 'Grid darf nicht leer sein, der Wert gilt ohne aktive Regel. Für „weder beziehen noch einspeisen“ 0 eintragen.' };
     if (key === 'defaultFeedExcessDcPv' && value !== 0 && value !== 1) return { error: 'DC: nur 0 oder 1.' };
     body[key] = value;
   }
@@ -4475,7 +4503,7 @@ async function postSchedule(path, body) {
     body: JSON.stringify(body)
   });
   const out = await res.json().catch(() => ({}));
-  if (!res.ok || !out.ok) throw new Error(out.error || String(res.status));
+  if (!res.ok || !out.ok) throw new Error(out.detail || out.error || String(res.status));
   return out;
 }
 
@@ -4488,7 +4516,8 @@ async function saveScheduleDefaults() {
   try {
     const out = await postSchedule('/api/schedule/config', body);
     showScheduleDefaults(out.config || { ...scheduleDefaultsLoaded, ...body });
-    setControlMsg(`Standards gespeichert: ${describeScheduleDefaults(body)}`);
+    const done = out.persisted === false ? 'Standards übernommen' : 'Standards gespeichert';
+    setControlMsg([`${done}: ${describeScheduleDefaults(body)}`, out.notice].filter(Boolean).join('. '), out.persisted === false);
   } catch (e) { setControlMsg(`Standards nicht gespeichert: ${e.message}`, true); }
 }
 
@@ -4499,7 +4528,11 @@ async function scheduleReplaceBlocked() {
   try {
     now = await fetchSchedule();
   } catch (e) { return `Der aktuelle Zeitplan ließ sich nicht prüfen (${e.message}).`; }
-  const { onBox, gone } = changedManualRules(scheduleLoadedRules, now.rules);
+  const off = rulesSwitchedOffOnBox(scheduleLoadedRules, now.rules);
+  adoptSwitchedOffRules(off);
+  const offIds = new Set(off.map((rule) => manualRuleText({ ...rule, enabled: true })));
+  const loaded = scheduleLoadedRules.map((rule) => (offIds.has(manualRuleText(rule)) ? { ...rule, enabled: false } : rule));
+  const { onBox, gone } = changedManualRules(loaded, now.rules);
   if (!onBox.length && !gone.length) return null;
   const list = (rules) => rules.map((rule) => `${rule.start || '?'}–${rule.end || '?'}`).join(', ');
   const parts = [];
@@ -4520,14 +4553,15 @@ async function saveScheduleDash() {
 
   // M20: der Leitstand schickt die vollständige DC-Einspeise-Liste — eine
   // gelöschte Zeile löscht ihre DC-Regel (auch die letzte).
+  const answers = [];
   try {
-    await postSchedule('/api/schedule/rules', { rules, replaceDcFeedRules: true });
+    answers.push(await postSchedule('/api/schedule/rules', { rules, replaceDcFeedRules: true }));
   } catch (e) { return setControlMsg(`Regeln nicht gespeichert: ${e.message}`, true); }
 
   const changed = Object.keys(defaults.body).length > 0;
   if (changed) {
     try {
-      await postSchedule('/api/schedule/config', defaults.body);
+      answers.push(await postSchedule('/api/schedule/config', defaults.body));
     } catch (e) { return setControlMsg(`Regeln gespeichert, Standards nicht: ${e.message}`, true); }
   }
 
@@ -4537,9 +4571,13 @@ async function saveScheduleDash() {
   const dcFeedCount = rules.filter((r) => r.target === 'feedExcessDcPv').length;
   const dcPart = `${dcExportCount ? ` + ${dcExportCount} DC-Export` : ''}${dcFeedCount ? ` + ${dcFeedCount} DC-Einspeisung` : ''}`;
   const otherCount = rules.filter((r) => !SCHEDULE_TABLE_TARGETS.includes(r.target)).length;
-  const saved = `Gespeichert: ${gridCount} Grid + ${chargeCount} Charge${dcPart}${otherCount ? ` + ${otherCount} weitere` : ''} Regeln`
-    + (changed ? `; Standards: ${describeScheduleDefaults(defaults.body)}` : '');
-  if (await loadScheduleDash()) setControlMsg(saved);
+  // Hinweise der Box, z. B. „gilt nur bis zum Neustart“ (persisted: false).
+  const unsaved = answers.some((out) => out.persisted === false);
+  const notices = [...new Set(answers.map((out) => out.notice).filter(Boolean))].join(' ');
+  const saved = `${unsaved ? 'Übernommen' : 'Gespeichert'}: ${gridCount} Grid + ${chargeCount} Charge${dcPart}${otherCount ? ` + ${otherCount} weitere` : ''} Regeln`
+    + (changed ? `; Standards: ${describeScheduleDefaults(defaults.body)}` : '')
+    + (notices ? `. ${notices}` : '');
+  if (await loadScheduleDash()) setControlMsg(saved, unsaved);
   else setControlMsg(`${saved}. Der neue Stand ließ sich nicht laden, bitte „Laden“ drücken.`, true);
 }
 

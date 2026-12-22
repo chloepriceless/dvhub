@@ -105,6 +105,41 @@ test('T12-1: Leeren hebt den Standard auf und wird so gemeldet', async () => {
   }
 });
 
+test('Netz-Standard: leeren wird abgelehnt, ohne etwas zu senden; das HTML verspricht kein „kein Standard“', async () => {
+  for (const save of ['saveScheduleDash', 'saveScheduleDefaults']) {
+    const { sandbox, els, posted, messages } = await loadedDashboard(BOX);
+    els.defaultGridSetpointInput.value = '';
+    await sandbox[save]();
+    assert.deepEqual([posted('/api/schedule/rules'), posted('/api/schedule/config')], [[], []], save);
+    assert.match(messages.at(-1), /^Nicht gespeichert: Grid.*nicht leer.*0/, save);
+  }
+  // Bestand ohne Standard: die Regeln lassen sich weiter speichern.
+  const { sandbox, posted } = await loadedDashboard({ ...BOX, defaultGridSetpointW: null });
+  await sandbox.saveScheduleDash();
+  assert.equal(posted('/api/schedule/rules').length, 1);
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html.match(/<input[^>]*id="defaultGridSetpointInput"[^>]*>/)[0], /kein Standard/);
+});
+
+test('Hinweise des Servers (Grenze bleibt am Gerät, gilt nur bis zum Neustart) stehen in der Meldung', async () => {
+  const notice = 'Die Grenze von 100 A bleibt am Gerät.';
+  for (const save of ['saveScheduleDash', 'saveScheduleDefaults']) {
+    const config = { ...BOX, defaultChargeCurrentA: 100 };
+    const page = loadDashboard({ fields: FIELDS, responses: {
+      '/api/schedule': { ok: true, body: { rules: [], config } },
+      '/api/schedule/rules': { ok: true, body: { ok: true, persisted: false, notice: 'gilt nur bis zum Neustart' } },
+      '/api/schedule/config': { ok: true, body: { ok: true, config: { ...config, defaultChargeCurrentA: null }, notice } } } });
+    await page.sandbox.loadScheduleDash();
+    page.els.defaultChargeCurrentInput.value = '';
+    await page.sandbox[save]();
+    assert.match(page.messages.at(-1), /bleibt am Gerät/, save);
+    if (save === 'saveScheduleDash') {
+      assert.match(page.messages.at(-1), /nur bis zum Neustart/);
+      assert.doesNotMatch(page.messages.at(-1), /^Gespeichert/);
+    }
+  }
+});
+
 test('Standards: unlesbare Eingabe hebt nichts auf, DC nur 0 oder 1', async () => {
   const { sandbox, els, posted, messages } = await loadedDashboard({ ...BOX, defaultChargeCurrentA: 100 });
   els.defaultChargeCurrentInput.value = '';

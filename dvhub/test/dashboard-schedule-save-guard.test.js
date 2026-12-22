@@ -101,3 +101,46 @@ test('Regeln mit Zielen ohne eigene Spalte (Mindest-SoC) überstehen das Speiche
   await p.sandbox.saveScheduleDash();
   assert.deepEqual(sent().map((r) => r.id), ['soc']);
 });
+
+test('auf der Box abgelaufene Regel: keine Rückfrage, sie bleibt aus und wird nicht wieder eingeschaltet', async () => {
+  const soc = { id: 'soc', enabled: true, target: 'minSocPct', start: '18:00', end: '20:00', value: 40 };
+  const load = async () => {
+    const server = [rule('a', '18:00', '20:00', -8000), soc, rule('b', '21:00', '22:00', -3000)].map((r) => ({ ...r }));
+    delete server[0].enabled; // fehlt = an
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+    await p.sandbox.loadScheduleDash();
+    server[0].enabled = false;
+    server[1].enabled = false;
+    return { p, server };
+  };
+  const state = (p) => Object.fromEntries(rulePosts(p)[0].body.rules.map((r) => [`${r.start} ${r.target}`, r.enabled]));
+  let { p } = await load();
+  await p.sandbox.saveScheduleDash();
+  assert.equal(p.questions.length, 0);
+  assert.deepEqual(state(p), { '18:00 gridSetpointW': false, '18:00 minSocPct': false, '21:00 gridSetpointW': true });
+  // Selbst umgeschaltet oder auf ein anderes Fenster gelegt: der Bediener entscheidet.
+  ({ p } = await load());
+  vm.runInContext('scheduleRowsState[0].enabledTouched = true', p.sandbox);
+  await p.sandbox.saveScheduleDash();
+  assert.equal(state(p)['18:00 gridSetpointW'], true);
+  ({ p } = await load());
+  vm.runInContext("scheduleRowsState[0].start = '19:00'", p.sandbox);
+  await p.sandbox.saveScheduleDash();
+  assert.equal(state(p)['19:00 gridSetpointW'], true);
+  // Auf der Box eingeschaltet oder zusätzlich geändert: weiter eine Rückfrage, sie nennt nur das.
+  let server;
+  ({ p, server } = await load());
+  server[2].value = -100;
+  await p.sandbox.saveScheduleDash();
+  assert.equal(rulePosts(p).length, 0);
+  assert.match(p.questions[0], /21:00–22:00/);
+  assert.doesNotMatch(p.questions[0], /18:00/);
+});
+
+test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => {
+  const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 2500 };
+  const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  await p.sandbox.saveScheduleDash();
+  assert.equal(rulePosts(p)[0].body.rules[0].chargeReserveW, 2500);
+});
