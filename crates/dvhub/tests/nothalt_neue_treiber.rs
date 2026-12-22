@@ -488,9 +488,13 @@ fn datei_haengt(tmp: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
     let (frei, warten) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = warten.recv_timeout(Duration::from_secs(20));
-        // Beide Enden öffnen (und offen lassen): der hängende Schreiber kommt durch, der nächste Versuch schreibt eine echte Datei.
-        std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&tmp).unwrap());
-        std::fs::remove_file(&tmp).unwrap();
+        // Erst den Namen wegnehmen, dann beide Enden öffnen (und offen lassen): Der hängende Schreiber kommt durch, findet seine
+        // Datei nicht mehr und schreibt beim nächsten Versuch eine echte. Sonst könnte er die Hänge-Datei an den Platz der echten
+        // umbenennen, und der Test läse ewig daraus.
+        let weg = tmp.with_extension("haengt");
+        std::fs::rename(&tmp, &weg).unwrap();
+        std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&weg).unwrap());
+        std::fs::remove_file(&weg).unwrap();
     });
     frei
 }
