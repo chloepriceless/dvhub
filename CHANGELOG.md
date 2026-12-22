@@ -41,10 +41,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
   Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
-  `docker exec <Name des Containers> grep '"apiToken"' /data/config/config.json`. (Befehle noch auf keinem Gerät ausprobiert.)
+  `docker exec <Name des Containers> grep '"apiToken"' /data/config/config.json`, beim Debian-Paket (`apt`)
+  `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
+- **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn
+  DVhub direkt auf dem System installiert ist. Die Verbindung kommt dann nicht mehr zustande. Bitte vorher ein Profil ohne diese Zeilen hochladen. Alle
+  anderen Profile laufen weiter.
 - Große Nachrichten anderer Geräte am MQTT-Broker trennen DVhub nicht mehr.
 - Wallboxen an evcc zählen bei der Leistungsbegrenzung nach §14a mit. Ist eine Wallbox direkt und über evcc verbunden, fragt DVhub, ob es dieselbe
   ist. Bitte beantworte die Frage: ohne Antwort kann die Box während einer Begrenzung stehen bleiben.
