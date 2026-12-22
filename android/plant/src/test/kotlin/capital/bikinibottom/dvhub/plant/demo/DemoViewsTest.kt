@@ -1,5 +1,5 @@
 // Die Demo liefert Daten für die neuen Ansichten, gelesen mit denselben Modellen wie von der
-// Box. Sie passen zu Leitstand, Historie, Fahrplan und Markt. Vorläufig wie DemoViews.kt.
+// Box. Sie passen zu Leitstand, Historie, Fahrplan und Markt.
 
 package capital.bikinibottom.dvhub.plant.demo
 
@@ -109,10 +109,10 @@ class DemoViewsTest {
         assertEquals("preplan", ev.vehicle.registrationMode)
         assertEquals(back, ev.vehicle.chargeStartAt)
         val p = chargePlan(now)
-        assertEquals(back, p.slots.first().start)
-        assertFalse("vor der Ankunft war nichts geplant", p.droppedBeforeArrival)
-        assertClose(4.2, p.energyKwh)
-        assertNull(ev(back).arrivalAt)
+        assertTrue("vor der Ankunft ist nichts geplant", p.slots.none { it.start < back && it.powerW!! > 0 })
+        assertClose(1.4, p.energyKwh, message = "wie auf dem iPhone: bis zum Ziel vom jetzigen Stand aus")
+        assertTrue("die Ankunft ist vorbei, der Plan gilt", ev(back).arrivalAt!! <= back)
+        assertTrue(ev(back).chargePlanState(back) is ChargePlanState.Plan)
         plant.respond("POST", "/api/ev", jsonOf("optimizeEv" to false), now)
         assertEquals(ChargePlanState.NotPlanned, ev(now).chargePlanState(now))
     }
@@ -143,7 +143,8 @@ class DemoViewsTest {
             val compare = t.comparison!!
             assertClose(compare.fixedEur!! - compare.actualEur!!, compare.savingsEur, 0.001)
             assertClose(compare.importKwh!! * compare.fixedCt / 100, compare.fixedEur, 0.02)
-            assertNull("die Demo hat keine Marktprämie", t.marketPremiumEur)
+            // Die Marktprämie kennt die Box nur für Monat und Jahr.
+            assertEquals("$view", view != HistoryPeriod.WEEK, t.marketPremiumEur != null)
         }
     }
 

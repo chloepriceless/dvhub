@@ -240,6 +240,17 @@ class EmergencyStopTest {
         assertTrue(r.message.contains("modbus timeout"))
     }
 
+    /** DVhub 1.1 antwortet nach höchstens 0,7 s, die Geräte werden dann noch zurückgesetzt. */
+    @Test
+    fun devicesStillBeingResetAreNotAFailure() = runTest {
+        val answer = ok("releasePending" to true, "neutralize" to jsonOf("ok" to false, "pending" to true))
+        val r = stop(Box(onCommand = { answer }, state = { true })).runTo(this, true)
+        assertTrue(r.message, r.ok)
+        assertEquals("Die Anlage bestätigt: Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück.", r.message)
+        val unconfirmed = stop(Box(onCommand = { answer }, state = { null })).runTo(this, true)
+        assertFalse("ohne Bestätigung der Anlage kein Erfolg", unconfirmed.ok)
+    }
+
     @Test
     fun withoutSessionNothingIsSentAndTheMessageSaysSo() = runTest {
         val r = stop(Box(ready = false, onCommand = { ok() }, state = { null })).runTo(this, true)

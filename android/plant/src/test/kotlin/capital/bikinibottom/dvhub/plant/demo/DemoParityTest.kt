@@ -1,7 +1,7 @@
 // Die Demo rechnet wie auf dem iPhone: Aufgezeichnete Antworten der Swift-Beispielanlage werden
 // hier Schritt für Schritt wiederholt (Live-Werte, Antworten, Bedienen).
 //
-// `demo-ios.json` stammt aus ios/DVhubLink (Stand dc4bc4b1). `min` sind Minuten seit dem Start
+// `demo-ios.json` stammt aus ios/DVhubLink (Stand 8f4337f2b). `min` sind Minuten seit dem Start
 // der Demo, dazu kommen je sieben Sekunden.
 
 package capital.bikinibottom.dvhub.plant.demo
@@ -60,8 +60,7 @@ class DemoParityTest {
         when {
             expected is JsonObject && actual is JsonObject ->
                 // Zusätzliche Felder sind erlaubt: Android liefert z. B. auch `range.start` und `range.end`.
-                // Den Ladeplan leitet Android aus dem Fahrplan ab. Seine Summen folgen deshalb nicht Swift.
-                for (key in expected.keys - PLAN_SUMS) compare("$where.$key", expected[key], actual[key], out)
+                for (key in expected.keys) compare("$where.$key", expected[key], actual[key], out)
             expected is JsonArray && actual is JsonArray && expected.size == actual.size ->
                 expected.indices.forEach { compare("$where[$it]", expected[it], actual[it], out) }
             a != null && b != null -> if (!sameValue(a, b)) out += "$where: $a ≠ $b"
@@ -77,9 +76,5 @@ class DemoParityTest {
         val whole = a == floor(a) && b == floor(b)
         val step = if (!whole) 0.011 else if (abs(a) < 1e6) 1.0 else 0.0
         return abs(a - b) <= step
-    }
-
-    private companion object {
-        val PLAN_SUMS = setOf("energyKwh", "socAtDeparture")
     }
 }

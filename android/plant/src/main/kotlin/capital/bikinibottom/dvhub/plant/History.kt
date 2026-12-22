@@ -46,6 +46,8 @@ data class HistorySummary(
     val rangeEnd: Instant? = null,
     /** Arbeitspreis des Netzbezugs. Wie im Web nur für Woche, Monat und Jahr. */
     val tariff: TariffReport? = null,
+    /** Viertelstunden mit Messwerten. null: Ältere DVhub-Versionen nennen die Zahl nicht. */
+    val slotCount: Int? = null,
 ) {
     /**
      * Grenzen eines Tagesdiagramms, wie die Box den Tag rechnet (23 bis 25 Stunden). Nicht
@@ -91,6 +93,7 @@ data class HistorySummary(
                 rangeStart = parseIsoInstant(v["range"]["start"].string),
                 rangeEnd = parseIsoInstant(v["range"]["end"].string),
                 tariff = if (day) null else TariffReport.from(kpis),
+                slotCount = v["meta"]["unresolved"]["slotCount"].number?.toInt(),
             )
         }
 

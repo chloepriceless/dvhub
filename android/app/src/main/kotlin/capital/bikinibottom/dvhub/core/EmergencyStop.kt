@@ -215,9 +215,14 @@ class EmergencyStop(
     /** Ohne Antwort bleibt es „ohne Antwort“, auch wenn der neu gelesene Zustand passt. */
     private fun evaluate(active: Boolean, reply: Reply, confirmed: Boolean?): StopResult = when (reply) {
         is Reply.Answer -> when {
-            reply.outcome != ControlOutcome.Done ->
+            reply.outcome is ControlOutcome.StoppedButNotNeutralized ->
                 StopResult(reply.outcome.message, ok = false, confirmed, Delivery.ANSWERED)
-            confirmed == active -> StopResult(describe(active), ok = true, confirmed, Delivery.ANSWERED)
+            // Die Rücknahme läuft noch: kein Fehlschlag. Was offen bleibt, zeigt der Kurzstatus.
+            confirmed == active -> StopResult(
+                if (reply.outcome == ControlOutcome.StoppedStillReleasing) "${describe(active)} ${tr("DVhub setzt die Geräte gerade zurück.")}"
+                else describe(active),
+                ok = true, confirmed, Delivery.ANSWERED,
+            )
             else -> StopResult(
                 tr("Die Anlage hat den Befehl angenommen, den neuen Zustand aber noch nicht bestätigt. Bitte prüfen."),
                 ok = false, confirmed, Delivery.ANSWERED,

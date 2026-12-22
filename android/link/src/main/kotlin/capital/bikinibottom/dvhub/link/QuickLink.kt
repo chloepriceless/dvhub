@@ -132,6 +132,9 @@ sealed interface ControlOutcome {
 
     /** Not-Halt greift, aber der Wechselrichter ließ sich nicht auf 0 W setzen. */
     data class StoppedButNotNeutralized(val reason: String?) : ControlOutcome
+
+    /** Not-Halt greift, DVhub setzt die Geräte noch zurück (ab 1.1). Was offen bleibt, meldet der Kurzstatus. */
+    data object StoppedStillReleasing : ControlOutcome
     data class BoxError(val error: String?) : ControlOutcome
     data object NotAllowed : ControlOutcome
 
@@ -141,11 +144,12 @@ sealed interface ControlOutcome {
     data class Rejected(val status: Int) : ControlOutcome
 
     /** Die Schaltung hat gegriffen (auch wenn eine Warnung dabei ist). */
-    val applied: Boolean get() = this is Done || this is StoppedButNotNeutralized
+    val applied: Boolean get() = this is Done || this is StoppedButNotNeutralized || this is StoppedStillReleasing
 
     val message: String
         get() = when (this) {
             Done -> tr("Erledigt.")
+            StoppedStillReleasing -> tr("Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück.")
             is StoppedButNotNeutralized -> tr(
                 "Not-Halt ist aktiv, aber der Wechselrichter konnte nicht auf 0 W gesetzt werden%@. " +
                     "Der letzte Sollwert kann noch wirken — bitte an der Anlage prüfen.",
@@ -171,6 +175,7 @@ sealed interface ControlOutcome {
             return when (r.status) {
                 200 -> when {
                     r.body["ok"].bool == false -> BoxError(r.body["error"].string)
+                    r.body["releasePending"].bool == true -> StoppedStillReleasing
                     n.present && n["ok"].bool != true && n["skipped"].bool != true ->
                         StoppedButNotNeutralized(n["error"].string)
                     else -> Done

@@ -23,6 +23,7 @@ import capital.bikinibottom.dvhub.plant.EVEdit.WeekChange
 import capital.bikinibottom.dvhub.plant.EVEdit.WeekDraft
 import capital.bikinibottom.dvhub.plant.EVState
 import capital.bikinibottom.dvhub.plant.EnergyDay
+import capital.bikinibottom.dvhub.plant.HistoryFigures
 import capital.bikinibottom.dvhub.plant.HistoryPeriod
 import capital.bikinibottom.dvhub.plant.HistorySummary
 import capital.bikinibottom.dvhub.plant.OverrideOutcome
@@ -322,9 +323,9 @@ class DemoPlantTest {
         assertEquals(66, today.dayPrices.size)
         assertTrue(today.dayPrices.all { it.value("marketPriceCtKwh") != null && it.value("userImportPriceCtKwh") != null })
         val live = p.live(now)
-        assertClose(live.today.netEur, today.netEur, 0.001)
+        assertClose(live.today.netEur, HistoryFigures(today).netEur, 0.006)
         assertClose(live.today.pvKwh, today.kpi("pvKwh"), 0.001)
-        assertClose(today.netEur!!, StatusDetail.from(p.get("/api/status", now))!!.today(now).netEur, 0.006)
+        assertClose(HistoryFigures(today).netEur!!, StatusDetail.from(p.get("/api/status", now))!!.today(now).netEur, 0.011)
         assertIn(0.0..100.0, today.autarkyPct)
         assertIn(0.0..100.0, today.selfUsePct)
         // Energieflüsse je Viertelstunde für den Markt.

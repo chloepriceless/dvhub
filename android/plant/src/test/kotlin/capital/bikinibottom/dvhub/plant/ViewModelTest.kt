@@ -175,57 +175,23 @@ class ViewModelTest {
                 ChargePlan.Step(millis(it["start"]), millis(it["end"]), it["powerW"].number!!)
             }
             assertEquals(name, steps, p.steps)
-            assertFalse(name, p.droppedBeforeArrival)
         }
     }
 
-    /** Der erste Testfall, aber das Auto ist unterwegs und kommt erst um `arrival`. */
-    private fun planWithArrival(arrival: String, now: String, vararg vehicle: Pair<String, Any?>): ChargePlan {
-        val input = cases("eauto-ladeplan.json")[0]["input"] as JsonObject
-        val away = jsonOf(
-            "connected" to false, "plugged" to false, "registered" to true, "registrationMode" to "always", *vehicle,
-        )
-        val departure = jsonOf(
-            "enabled" to true,
-            "resolved" to jsonOf(
-                "enabled" to true, "arrivalAt" to arrival,
-                "departureAt" to "2026-11-30T06:00:00.000Z", "targetSocPct" to 60,
-            ),
-        )
-        val ev = EVState.from(JsonObject(input + ("vehicle" to away) + ("departure" to departure)))!!
-        return (ev.chargePlanState(iso(now)) as ChargePlanState.Plan).plan
-    }
-
+    /** Regel der Apps: Beginnt Ladung vor der Ankunft, ist der ganze Plan nicht verlässlich. Umgerechnet wird nichts. */
     @Test
-    fun noChargingBeforeArrival() {
-        // Zwei Ladefenster sind geplant, eines davon vor der Ankunft.
-        val arrival = iso("2026-11-29T20:15:00Z")
-        val p = planWithArrival("2026-11-29T20:15:00.000Z", now = "2026-11-29T19:01:00Z")
-        assertEquals(listOf(iso("2026-11-29T20:45:00Z")), p.windows.map { it.start })
-        assertTrue(p.slots.all { it.start >= arrival })
-        assertTrue(p.steps.isNotEmpty() && p.steps.all { it.start >= arrival })
-        assertTrue(p.droppedBeforeArrival)
-        assertNull("die Summe der Box enthält Ladung, die nicht stattfinden kann", p.energyKwh)
-        assertNull(p.socAtDeparture)
-        assertNull(p.targetReachedAt)
-    }
-
-    @Test
-    fun sumsStayWhenNoChargingIsLost() {
-        // Vor 19:30 ist nichts geplant: Die Abschnitte entfallen trotzdem, die Summen gelten.
-        val arrival = iso("2026-11-29T19:30:00Z")
-        val p = planWithArrival("2026-11-29T19:30:00.000Z", now = "2026-11-29T19:01:00Z")
-        assertEquals(arrival, p.slots.first().start)
-        assertEquals(2, p.windows.size)
-        assertFalse(p.droppedBeforeArrival)
-        assertClose(9.1, p.energyKwh)
-        // Ist die Ankunft vorbei oder das Auto da, gilt der ganze Plan.
-        val arrived = planWithArrival("2026-11-29T20:15:00.000Z", now = "2026-11-29T20:15:00Z")
-        val plugged = planWithArrival("2026-11-29T20:15:00.000Z", "2026-11-29T19:01:00Z", "plugged" to true)
-        val connected = planWithArrival("2026-11-29T20:15:00.000Z", "2026-11-29T19:01:00Z", "connected" to true)
-        for (whole in listOf(arrived, plugged, connected)) {
-            assertEquals(9, whole.slots.size)
-            assertClose(9.1, whole.energyKwh)
+    fun chargingBeforeArrivalMakesThePlanUnreliable() {
+        val cases = cases("eauto-ankunft.json")
+        assertEquals(6, cases.size)
+        for (c in cases) {
+            val name = c["name"].string
+            val ev = EVState.from(c["input"])!!
+            val state = ev.chargePlanState(iso(c["now"].string!!))
+            assertEquals(name, c["expected"].string, state::class.simpleName!!.lowercase())
+            if (state is ChargePlanState.Plan) {
+                assertEquals("genau das, was der Server geliefert hat: $name", ev.chargePlan, state.plan)
+                assertTrue(name, state.plan.windows.isNotEmpty())
+            }
         }
     }
 

@@ -219,12 +219,22 @@ private fun onceOf(v: JsonElement, now: Instant): Instant? {
 }
 
 /** Eine Abfahrt des Wochenplans. `minute` zählt seit Mitternacht. */
-internal class WeekDeparture(val day: Int, val minute: Int, val minSocPct: Double?)
+internal class WeekDeparture(
+    val day: Int,
+    val minute: Int,
+    val minSocPct: Double?,
+    /** „Zuhause ab“ vor dieser Abfahrt, am selben Tag oder am Vortag. */
+    val homeFromMinute: Int?,
+    val homeFromPrevDay: Boolean,
+)
 
 internal fun weekDepartures(week: List<JsonElement>): List<WeekDeparture> = week.mapNotNull { row ->
     val day = row["day"].long ?: return@mapNotNull null
     val minute = ScheduleEdit.minuteOfDay(row["departure"].string) ?: return@mapNotNull null
-    WeekDeparture(day.toInt(), minute, row["minSocPct"].number)
+    WeekDeparture(
+        day.toInt(), minute, row["minSocPct"].number,
+        ScheduleEdit.minuteOfDay(row["homeFrom"].string), row["homeFromPrevDay"].bool == true,
+    )
 }
 
 /**

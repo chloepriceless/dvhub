@@ -58,6 +58,18 @@ class DemoPlant(state: DemoState, zone: ZoneId) {
         /** Einspeisegrenze: 60 % der Anlagenleistung. */
         const val FEED_IN_LIMIT_W = 12_000.0
 
+        /** Festpreis (ct/kWh), mit dem die Historie vergleicht, und Grundgebühr des Tarifs (€ im Monat). */
+        internal const val COMPARE_FIXED_CT = 29.9
+        internal const val BASE_FEE_EUR_MONTH = 11.9
+
+        /** Gestehungskosten je kWh. Dieselben Werte nennt die Demo unter /api/status → costs. */
+        internal const val PV_COST_CT = 6.4
+        internal const val BATTERY_COST_CT = 10.1
+
+        /** Direktvermarktung: anzulegender Wert und die feste Vergütung zum Vergleich. */
+        internal const val APPLICABLE_VALUE_CT = 7.8
+        internal const val FIXED_FEED_IN_CT = 6.9
+
         /** Spannung des Akkus (48-V-System). Sie rechnet den Ladestrom in Leistung um. */
         private const val BATTERY_VOLTS = 52.0
 

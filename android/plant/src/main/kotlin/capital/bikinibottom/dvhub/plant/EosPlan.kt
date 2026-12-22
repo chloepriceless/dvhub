@@ -65,6 +65,8 @@ data class EosPlan(
         val priceCt: Double?,
         val priceEstimated: Boolean,
         val label: String?,
+        /** Art der Vorgabe (`zeitplanAction`), z. B. „grid_charge“. */
+        val action: String? = null,
     ) {
         operator fun contains(at: Instant): Boolean = at >= start && at < end
 
@@ -98,6 +100,7 @@ data class EosPlan(
                     priceEstimated = row["priceEstimated"].bool == true ||
                         (estimatedFrom != null && start >= estimatedFrom),
                     label = row["zeitplanLabel"].string,
+                    action = row["zeitplanAction"].string,
                 )
             }.sortedBy { it.start }
             if (rows.isEmpty()) return null

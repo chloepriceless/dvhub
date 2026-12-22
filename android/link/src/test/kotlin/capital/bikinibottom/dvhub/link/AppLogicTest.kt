@@ -189,6 +189,15 @@ class AppLogicTest {
         assertFalse(of(500, "{}").applied)
     }
 
+    /** Die Antwort kommt nach höchstens 0,7 s, die Rücknahme läuft dann noch: kein Fehlschlag. */
+    @Test
+    fun stopAnswerWhileDevicesAreStillBeingReset() {
+        val body = """{"ok":true,"paused":true,"releasePending":true,"neutralize":{"ok":false,"pending":true,"error":"Rücknahme läuft noch"}}"""
+        val o = ControlOutcome.from(LinkResponse(200, decodeJson(body)))
+        assertTrue(o.applied)
+        assertEquals("Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück.", o.message)
+    }
+
     @Test
     fun foldInsetsCentreContentOnlyWhenTwoColumnsRemain() {
         assertEquals(0.0 to 0.0, FoldRule.insets(951.0, 471.0, 480.0))

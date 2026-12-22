@@ -46,7 +46,7 @@ data class EVState(
     /** Nächste Ankunft vor dieser Abfahrt, falls bekannt. */
     val arrivalAt: Instant? = null,
     val maxChargeW: Double? = null,
-    /** Ladeplan, wie ihn die Box liefert. Nur über `chargePlanState` lesen: Er kann Ladung vor der Ankunft enthalten. */
+    /** Ladeplan, wie ihn die Box liefert. Nur über `chargePlanState` lesen: Er kann unpassend sein. */
     internal val chargePlan: ChargePlan? = null,
     val planError: String? = null,
     /** „Sofort laden“ oder „Laden stoppen“, solange es gilt. */
@@ -84,7 +84,8 @@ data class EVState(
             vehicle.registered == false -> ChargePlanState.NotRegistered(vehicle.registrationReason)
             chargePlan == null -> ChargePlanState.NoPlan(planError)
             // Vor der Ankunft kann das Auto nicht laden.
-            !here && arrivalAt != null && arrivalAt > now -> ChargePlanState.Plan(chargePlan.startingAt(arrivalAt))
+            !here && arrivalAt != null && arrivalAt > now && chargePlan.chargesBefore(arrivalAt) ->
+                ChargePlanState.Unreliable
             else -> ChargePlanState.Plan(chargePlan)
         }
     }

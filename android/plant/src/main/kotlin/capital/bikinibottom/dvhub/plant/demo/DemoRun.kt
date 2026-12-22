@@ -4,7 +4,6 @@
 package capital.bikinibottom.dvhub.plant.demo
 
 import java.time.Instant
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -232,14 +231,26 @@ data class DemoTotals(
     val negativeSlots: Double = 0.0,
     /** Summe aus Börsenpreis mal Stunden, für das zeitgewichtete Mittel. */
     private val spotHours: Double = 0.0,
-    private val hours: Double = 0.0,
+    internal val hours: Double = 0.0,
+    /** Um so viel ist der Akku am Ende voller als am Anfang. */
+    val storedDeltaKwh: Double = 0.0,
+    /** Vermiedener Bezug: Anteil des Solarstroms (der Rest kam aus dem Akku). */
+    val avoidedPvEur: Double = 0.0,
+    /** Bezugspreis mal Stunden (Mittel je Viertelstunde) und Börsenpreis mal Bezug. */
+    internal val importPriceHours: Double = 0.0,
+    internal val spotImportCt: Double = 0.0,
+    /** Grundgebühr für die angefangenen Tage. */
+    internal val feeEur: Double = 0.0,
+    internal val feeDays: Int = 0,
 ) {
+    /** Gestehungskosten des selbst verbrauchten Stroms, wie die Box sie ansetzt. */
+    internal val pvCostEur: Double get() = solarToHomeKwh * DemoPlant.PV_COST_CT / 100
+    internal val batteryCostEur: Double get() = batteryToHomeKwh * DemoPlant.BATTERY_COST_CT / 100
+
     val netEur: Double get() = revenueEur - costEur
     val batteryChargeKwh: Double get() = solarToBatteryKwh + gridToBatteryKwh
     val batteryDischargeKwh: Double get() = batteryToHomeKwh + batteryToGridKwh
 
-    /** Begonnene Viertelstunden. */
-    internal val slotCount: Int get() = ceil(hours * 4 - 1e-9).toInt()
     val meanSpotCt: Double? get() = if (hours > 0) spotHours / hours else null
 
     operator fun plus(t: DemoTotals) = DemoTotals(
@@ -262,6 +273,12 @@ data class DemoTotals(
         negativeSlots = negativeSlots + t.negativeSlots,
         spotHours = spotHours + t.spotHours,
         hours = hours + t.hours,
+        storedDeltaKwh = storedDeltaKwh + t.storedDeltaKwh,
+        avoidedPvEur = avoidedPvEur + t.avoidedPvEur,
+        importPriceHours = importPriceHours + t.importPriceHours,
+        spotImportCt = spotImportCt + t.spotImportCt,
+        feeEur = feeEur + t.feeEur,
+        feeDays = feeDays + t.feeDays,
     )
 
     companion object {
@@ -286,6 +303,10 @@ data class DemoTotals(
             negativeSlots = if (s.spotCt < 0) share else 0.0,
             spotHours = s.spotCt * s.hours * share,
             hours = s.hours * share,
+            storedDeltaKwh = (s.socEnd - s.socStart) / 100 * DemoPlant.BATTERY_KWH * share,
+            avoidedPvEur = s.solarToHomeKwh * s.importCt / 100 * share,
+            importPriceHours = s.importCt * s.hours * share,
+            spotImportCt = s.spotCt * s.importKwh * share,
         )
     }
 }

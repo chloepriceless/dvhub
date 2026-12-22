@@ -203,7 +203,8 @@ private fun DemoPlant.statusJson(now: Instant): JsonObject {
                 "leviesAndFeesCtKwh" to DemoWorld.LEVIES_CT, "vatPct" to DemoWorld.VAT_PCT,
             ),
             "costs" to jsonOf(
-                "pvCtKwh" to 6.4, "batteryBaseCtKwh" to 2, "batteryLossMarkupPct" to 20, "batteryEffectiveCtKwh" to 10.1,
+                "pvCtKwh" to DemoPlant.PV_COST_CT, "batteryBaseCtKwh" to 2, "batteryLossMarkupPct" to 20,
+                "batteryEffectiveCtKwh" to DemoPlant.BATTERY_COST_CT,
             ),
             "current" to slots.lastOrNull { it.start <= now }?.let(::comparison),
             "slots" to slots.map(::comparison),
@@ -298,7 +299,18 @@ private fun kpis(t: DemoTotals): Map<String, Any?> = buildMap {
     put("exportRevenueEur", num(t.revenueEur, 4))
     put("gridCostEur", num(t.costEur, 4))
     put("avoidedImportGrossEur", num(t.avoidedEur, 4))
-    put("netEur", num(t.netEur, 4))
+    // `netEur` der Box zieht auch die Gestehungskosten ab (selfConsumptionCostEur).
+    val afterCosts = t.netEur - t.pvCostEur - t.batteryCostEur
+    put("netEur", num(afterCosts, 4))
+    put("pvCostEur", num(t.pvCostEur, 4))
+    put("batteryCostEur", num(t.batteryCostEur, 4))
+    put("selfConsumptionCostEur", num(t.costEur + t.pvCostEur + t.batteryCostEur, 4))
+    put("avoidedImportPvGrossEur", num(t.avoidedPvEur, 4))
+    put("avoidedImportBatteryGrossEur", num(t.avoidedEur - t.avoidedPvEur, 4))
+    put("grossReturnEur", num(afterCosts + t.avoidedEur, 4))
+    put("pvShareKwh", num(t.solarToHomeKwh, 3))
+    put("batteryShareKwh", num(t.batteryToHomeKwh, 3))
+    putAll(tariffKpis(t))
     put("exportPvRevenueEur", num(t.revenueEur - t.batteryRevenueEur, 4))
     put("exportBatteryRevenueEur", num(t.batteryRevenueEur, 4))
     put("curtailedPvKwh", num(t.curtailedKwh, 3))
@@ -324,7 +336,12 @@ private fun DemoPlant.historyJson(query: Map<String, String>, now: Instant): Jso
     }
     val days = generateSequence(first) { it.plusDays(1) }
         .takeWhile { it < end && it.startIn(world.zone) <= now }
-        .map { date -> date to totals(dayRun(world.dayOf(date)), now) }
+        // Wie die Box: Monatsgebühr durch die Tage des Monats, je angefangenem Tag einmal.
+        .map { date ->
+            val fee = DemoPlant.BASE_FEE_EUR_MONTH / date.lengthOfMonth()
+            date to totals(dayRun(world.dayOf(date)), now)
+                .let { if (view == "day") it else it.copy(feeEur = fee, feeDays = 1) }
+        }
         .toList()
 
     fun sum(part: List<Pair<LocalDate, DemoTotals>>) = part.fold(DemoTotals()) { total, (_, t) -> total + t }
@@ -335,20 +352,35 @@ private fun DemoPlant.historyJson(query: Map<String, String>, now: Instant): Jso
             row(date.toString(), "${twoDigits(date.dayOfMonth)}.${twoDigits(date.monthValue)}.", t)
         }
         "year" -> days.groupBy { (date, _) -> date.monthValue }.map { (month, part) ->
-            row("${anchor.year}-${twoDigits(month)}", "${twoDigits(month)}/${anchor.year}", sum(part))
+            val total = sum(part)
+            json(
+                row("${anchor.year}-${twoDigits(month)}", "${twoDigits(month)}/${anchor.year}", total) as JsonObject +
+                    ("marketPremiumEur" to num(premiumEur(total), 4)),
+            )
         }
         else -> emptyList()
     }
+    val total = sum(days)
+    // Die Marktprämie kennt die Box nur für Monat und Jahr.
+    val premium = when (view) {
+        "month" -> premiumEur(total)
+        "year" -> days.groupBy { (date, _) -> date.monthValue }.values.sumOf { premiumEur(sum(it)) }
+        else -> null
+    }
+    // Den Speicherunterschied nennt sie nur für den ganzen Zeitraum, nicht je Zeile.
+    val summary = kpis(total) + ("batteryStoredDeltaKwh" to num(total.storedDeltaKwh, 3)) +
+        premium?.let { marketingKpis(total, it) }.orEmpty()
     return jsonOf(
         "view" to view, "date" to anchor.toString(),
         "range" to jsonOf(
             "startDate" to first.toString(), "endDateExclusive" to end.toString(),
             "start" to isoMillis(first.startIn(world.zone)), "end" to isoMillis(end.startIn(world.zone)),
         ),
-        "kpis" to sum(days).let { kpis(it) + tariffKpis(it) },
+        "kpis" to summary,
         "series" to jsonOf("financial" to emptyList<Any>(), "energy" to emptyList<Any>(), "prices" to emptyList<Any>()),
         "charts" to (if (view == "day") dayCharts(dayRun(world.dayOf(anchor)), now) else emptyMap<String, Any>()),
-        "rows" to rows, "slots" to emptyList<Any>(), "meta" to jsonOf("demo" to true),
+        "rows" to rows, "slots" to emptyList<Any>(),
+        "meta" to jsonOf("demo" to true, "unresolved" to jsonOf("slotCount" to num(total.hours * 4))),
     )
 }
 
@@ -372,10 +404,17 @@ private fun DemoPlant.dayCharts(run: DemoDayRun, now: Instant): JsonObject {
             )
         },
         "dayFinancialLines" to past.map { (s, share) ->
+            val pvCost = s.solarToHomeKwh * DemoPlant.PV_COST_CT / 100
+            val batteryCost = s.batteryToHomeKwh * DemoPlant.BATTERY_COST_CT / 100
+            val avoidedPv = s.solarToHomeKwh * s.importCt / 100
             jsonOf(
                 "ts" to isoMillis(s.start), "gridCostEur" to num(s.costEur * share, 4),
                 "exportRevenueEur" to num(s.revenueEur * share, 4),
-                "netEur" to num((s.revenueEur - s.costEur) * share, 4),
+                "pvCostEur" to num(pvCost * share, 4), "batteryCostEur" to num(batteryCost * share, 4),
+                "avoidedImportGrossEur" to num(s.avoidedEur * share, 4),
+                "avoidedImportPvGrossEur" to num(avoidedPv * share, 4),
+                "avoidedImportBatteryGrossEur" to num((s.avoidedEur - avoidedPv) * share, 4),
+                "netEur" to num((s.revenueEur - s.costEur - pvCost - batteryCost) * share, 4),
             )
         },
         "dayPriceLines" to past.map { (s, _) ->
@@ -399,18 +438,28 @@ private fun planLabel(s: DemoSlot): String? = when (s.mode) {
     }
 }
 
+/** Art der Vorgabe wie auf der Box (`zeitplanAction`). */
+private fun planAction(s: DemoSlot): String? = when (s.mode) {
+    is DemoMode.GridCharge -> "grid_charge"
+    is DemoMode.FeedIn -> "battery_export"
+    DemoMode.Own, DemoMode.Sell -> if (planLabel(s) == null) "hold" else null
+}
+
 private fun DemoPlant.eosPlanJson(query: Map<String, String>, now: Instant): JsonObject {
     val limit = (query["rows"]?.toIntOrNull() ?: 192).coerceIn(1, 384)
-    val rows = dayRuns(world.dayContaining(now), 4).flatMap { it.slots }.filter { it.end > now }.take(limit).map { s ->
+    val estimatedFrom = realPricesUntil(now)
+    val slots = dayRuns(world.dayContaining(now), 4).flatMap { it.slots }.filter { it.end > now }.take(limit)
+    val rows = slots.map { s ->
         jsonOf(
             "ts_utc" to isoMillis(s.start), "socPct" to num(s.socStart),
             "pvWh" to num(s.pvKwh * 1000), "loadWh" to num(s.loadKwh * 1000),
             "gridFeedinWh" to num(s.exportKwh * 1000), "gridConsumptionWh" to num(s.importKwh * 1000),
-            "priceCtKwh" to num(s.spotCt, 2), "priceEstimated" to (s.start >= realPricesUntil(now)),
-            "zeitplanLabel" to planLabel(s),
-        )
+            // Der Preis im Plan ist der Bezugspreis.
+            "priceCtKwh" to num(s.importCt, 2), "zeitplanLabel" to planLabel(s), "zeitplanAction" to planAction(s),
+        ) + if (s.start >= estimatedFrom) mapOf("priceEstimated" to json(true), "priceSource" to json("residual_load")) else emptyMap()
     }
     val computedAt = isoMillis(lastPlanRun(now))
+    val reachesForecast = slots.lastOrNull()?.let { it.start >= estimatedFrom } == true
     return jsonOf(
         "ok" to true, "available" to true, "reason" to null,
         "output" to jsonOf(
@@ -418,12 +467,12 @@ private fun DemoPlant.eosPlanJson(query: Map<String, String>, now: Instant): Jso
             "truncated" to false, "totalCount" to rows.size,
         ),
         "plan" to jsonOf("fetchedAt" to computedAt, "current" to true),
-        "control" to jsonOf("reason" to "price_forecast", "estimatedFrom" to isoMillis(realPricesUntil(now))),
+        "control" to if (!reachesForecast) null else jsonOf("reason" to "price_forecast", "estimatedFrom" to isoMillis(estimatedFrom)),
     )
 }
 
 /** EOS rechnet alle zwei Stunden. Das ist der letzte Lauf vor `now`. */
-private fun lastPlanRun(now: Instant): Instant =
+internal fun lastPlanRun(now: Instant): Instant =
     Instant.ofEpochSecond(floor((now.epochSeconds - 420) / 7200).toLong() * 7200 + 420)
 
 // ── Zeitplan und Börsenautomatik ────────────────────────────────────────────
@@ -432,6 +481,7 @@ private fun DemoPlant.planRules(now: Instant): List<JsonObject> = dayRunAt(now).
     jsonOf(
         "id" to it.id, "enabled" to (it.id !in state.disabledPlanRules), "target" to ScheduleEdit.GRID_SETPOINT,
         "start" to it.start, "end" to it.end, "value" to num(it.gridSetpointW), "source" to "forecast_optimizer",
+        "optimizer" to "eos",
     )
 }
 
@@ -492,7 +542,7 @@ internal fun DemoPlant.overrideJson(now: Instant): JsonElement {
     )
 }
 
-internal class Departure(val at: Instant, val targetPct: Double, val source: String)
+internal class Departure(val at: Instant, val targetPct: Double, val source: String, val arrival: Instant? = null)
 
 /** Nächste Abfahrt: das Einmal-Ziel, sonst der Wochenplan (wenn er eingeschaltet ist). */
 internal fun DemoPlant.nextDeparture(now: Instant): Departure? {
@@ -502,7 +552,13 @@ internal fun DemoPlant.nextDeparture(now: Instant): Departure? {
         weekDepartures(state.evWeek)
             .filter { it.day == day.weekday }
             // Uhrzeit an der Wand, auch an Tagen mit Zeitumstellung.
-            .map { Departure(day.atHour(it.minute / 60.0), it.minSocPct ?: state.evMinSocPct, "weekly") }
+            .map { row ->
+                val home = if (row.homeFromPrevDay) world.dayAfter(day, -1) else day
+                Departure(
+                    day.atHour(row.minute / 60.0), row.minSocPct ?: state.evMinSocPct, "weekly",
+                    arrival = row.homeFromMinute?.let { home.atHour(it / 60.0) },
+                )
+            }
             .filter { it.at > now }
             .minByOrNull { it.at }
     }
@@ -512,7 +568,6 @@ private fun DemoPlant.evJson(now: Instant): JsonObject {
     val car = vehicle(now)
     val once = state.evOnce?.takeIf { it > now }
     val next = nextDeparture(now)
-    val arrival = nextArrival(now)
     return jsonOf(
         "ok" to true, "optimizeEv" to state.evOptimize, "onlyWhenPlugged" to state.evOnlyWhenPlugged,
         "chargerConfigured" to true, "maxChargeW" to EV_MAX_POWER_W,
@@ -522,7 +577,7 @@ private fun DemoPlant.evJson(now: Instant): JsonObject {
             "maxSocPct" to state.evMaxSocPct?.let { num(it) }, "defaultMinSocPct" to num(state.evMinSocPct),
             "weeklyDepartures" to state.evWeek, "targetMode" to "percent", "targetValue" to num(state.evMinSocPct),
             "resolved" to jsonOf(
-                "enabled" to (next != null), "arrivalAt" to arrival?.let(::isoMillis), "departureAt" to next?.let { isoMillis(it.at) },
+                "enabled" to (next != null), "arrivalAt" to next?.arrival?.let(::isoMillis), "departureAt" to next?.let { isoMillis(it.at) },
                 "source" to next?.source, "targetSocPct" to next?.let { num(it.targetPct) },
             ),
         ),
@@ -531,7 +586,7 @@ private fun DemoPlant.evJson(now: Instant): JsonObject {
             "chargePowerW" to num(car.chargePowerW), "socPct" to num(car.socPct),
             "rangeKm" to num(car.socPct * 4.1), "plugged" to car.plugged,
         ) + registrationFields(now),
-        "plan" to if (state.evOptimize) chargePlanJson(next, now) else null,
+        "plan" to if (state.evOptimize) chargePlanJson(next, car.socPct, now) else null,
         "planError" to null,
         "override" to overrideJson(now),
         "overrideLimits" to jsonOf("minPowerW" to EV_MIN_POWER_W, "maxPowerW" to EV_MAX_POWER_W),

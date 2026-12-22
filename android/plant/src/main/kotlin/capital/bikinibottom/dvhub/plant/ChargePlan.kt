@@ -25,6 +25,12 @@ sealed interface ChargePlanState {
     /** Nicht bei EOS angemeldet. */
     data class NotRegistered(val reason: String?) : ChargePlanState
     data class NoPlan(val error: String?) : ChargePlanState
+
+    /**
+     * Der Plan passt nicht zur Wirklichkeit (Ladung vor der Ankunft). Dann zeigt die App nichts
+     * davon und rechnet nichts um.
+     */
+    data object Unreliable : ChargePlanState
     data class Plan(val plan: ChargePlan) : ChargePlanState
 }
 
@@ -33,15 +39,10 @@ data class ChargePlan(
     val slotMinutes: Double,
     /** Ladefenster bis zur Abfahrt. */
     val windows: List<Window>,
-    /** Energie bis zur Abfahrt. Null wie die beiden folgenden Werte, wenn `droppedBeforeArrival` gilt. */
+    /** Energie bis zur Abfahrt. */
     val energyKwh: Double?,
     val socAtDeparture: Double?,
     val targetReachedAt: Instant?,
-    /**
-     * EOS hatte Ladung vor der Ankunft geplant. Sie kann nicht stattfinden und fehlt hier. In den
-     * Summen der Box steckt sie noch, deshalb entfallen diese.
-     */
-    val droppedBeforeArrival: Boolean = false,
 ) {
     data class Slot(
         val start: Instant,
@@ -73,18 +74,12 @@ data class ChargePlan(
             return steps
         }
 
-    /** Der Plan ohne alles, was vor der Ankunft beginnt. */
-    internal fun startingAt(arrival: Instant): ChargePlan {
-        val kept = copy(
-            slots = slots.filter { it.start >= arrival },
-            windows = windows.filter { it.start >= arrival },
-        )
-        val lostCharging = kept.windows.size < windows.size ||
-            slots.any { it.start < arrival && it.powerW != null && it.powerW > 0 }
-        return if (!lostCharging) kept else kept.copy(
-            energyKwh = null, socAtDeparture = null, targetReachedAt = null, droppedBeforeArrival = true,
-        )
-    }
+    /**
+     * Plant EOS Ladung, die vor der Ankunft beginnt? EOS rundet den frühesten Ladestart auf, bei
+     * richtiger Vorplanung kommt das also nicht vor.
+     */
+    internal fun chargesBefore(arrival: Instant): Boolean =
+        slots.any { it.start < arrival && (it.powerW ?: 0.0) > 0 } || windows.any { it.start < arrival }
 
     companion object {
         internal fun from(plan: JsonElement?): ChargePlan? {

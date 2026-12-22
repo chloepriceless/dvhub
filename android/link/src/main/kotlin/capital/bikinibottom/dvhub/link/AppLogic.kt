@@ -102,6 +102,8 @@ data class LiveStatus(
     val todayCostEur: Double? = null,
     val version: String? = null,
     val controls: Controls? = null,
+    /** Not-Halt: Geräte, die DVhub noch nicht zurückgesetzt hat. null: Die Box meldet nichts Offenes. */
+    val haltRelease: HaltRelease? = null,
 ) {
     data class Controls(
         val dv: Dv? = null,
@@ -138,6 +140,7 @@ data class LiveStatus(
                 todayCostEur = Loose.num(v["todayCostEur"]),
                 version = v["version"].string,
                 controls = (v["controls"] as? JsonObject)?.let(::controls),
+                haltRelease = HaltRelease.from(v["emergencyStopRelease"]),
             )
         }
 
