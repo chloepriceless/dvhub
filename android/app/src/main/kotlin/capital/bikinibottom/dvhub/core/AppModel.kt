@@ -105,6 +105,7 @@ class AppModel(
      */
     private fun release(controller: SystemController) {
         controller.emergencyStop.drop()
+        controller.writes.drop()
         controller.stop()?.let(holdProcess)
     }
 

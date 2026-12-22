@@ -5,7 +5,7 @@ Anlagendaten laufen Ende zu Ende verschlüsselt, im Heimnetz direkt zur Box und 
 Protokoll steht in [`../docs/HANDY-APP-PROTOKOLL.md`](../docs/HANDY-APP-PROTOKOLL.md), Referenz ist der Node-Code.
 
 **Stand 22.12.2026:** Die App folgt der neuen Struktur der iPhone-App (Vorlage: `ios/docs/ANSICHTEN.md`). Fertig sind
-alle fünf Reiter (Überblick mit Detailseiten, Plan lesend, Historie, Markt, Nachrichten) und Steuern. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
+alle fünf Reiter (Überblick mit Detailseiten, Plan lesend, Historie, Markt, Nachrichten), das E-Auto und Steuern. Status je Bereich: ✔ fertig und getestet · ◐ im Bau · ○ geplant.
 
 ## Aufbau
 
@@ -15,7 +15,7 @@ alle fünf Reiter (Überblick mit Detailseiten, Plan lesend, Historie, Markt, Na
 | `:plant` | Auswertung (Leitstand, Historie, Markt, Steuerung, E-Auto) und Beispielanlage der Demo | keine | ✔, Demo gegen iOS verglichen (`demo-ios.json`) |
 | `:shared` | Android Keystore, Zugangsdaten, Einstellungen, letzter Stand; für App und Widgets | ja | ✔ |
 | `:widgets` | Startbildschirm-Widgets | ja | ○ |
-| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Markt, Nachrichten, Steuern, Anlagen, Darstellung, Demo |
+| `:app` | Oberfläche, Kurzbefehle, Schnelleinstellungs-Kachel, Hintergrundabruf | ja | ◐ Kopplung, Überblick, Historie, Plan, Markt, Nachrichten, E-Auto, Steuern, Anlagen, Darstellung, Demo |
 
 Ob hinter einer Ansicht eine Anlage oder die Demo steckt, entscheidet sich wie auf iOS nur dort, wo die Verbindung
 entsteht (`PlantConnection`). In den Ansichten gibt es keine Demo-Zweige.
@@ -28,6 +28,11 @@ auf der Anlage. Bilder der Meldungen kommen wie auf iOS direkt von den Redaktion
 Knopf oben auf jeder Reiterseite. Ab 600 dp steht links eine Leiste mit den Reitern und darunter direkt Steuern,
 Anlagen und Darstellung, dann entfällt „Mehr“. „Steuern“ gibt es nur mit der Freigabe dazu. Zurück führt immer
 dorthin, wo man herkam.
+
+**Ändern** (`core/PlantWrites.kt`, `ui/WriteDesk.kt`): Jede Änderung am E-Auto wird am Gerät bestätigt und geht höchstens
+einmal hinaus. Was noch nicht übergeben ist, verfällt beim Wechsel der Anlage, beim Verlassen der App und nach 15 s.
+Danach liest die App den Stand der Anlage neu, nur der wird angezeigt. Für den Not-Halt gelten eigene Fristen
+(`core/EmergencyStop.kt`).
 
 **Zahlen** rechnet nur `:plant` nach den Formeln der Weboberfläche (`HistoryFigures`, `PlanSteps`, `PlantSentence`).
 Statussatz und Schrittliste nehmen den Grund aus derselben Funktion. Die Ansichten rechnen nichts selbst. Was fehlt,
@@ -52,7 +57,7 @@ selbst anzeigt (App-Name, Widget- und Kurzbefehl-Namen), steht in `strings.xml`.
 | Nachrichten mit Quellenfilter, Vorschau und Artikel im eingebauten Browser | gleich | Eine Meldung öffnet immer als Seite, der Artikel im Browser (Custom Tab, wenn vorhanden) | ✔ in der Demo, echte Bilder und Browser ungeprüft |
 | Plan: nächste Schritte, EOS-Plan, Akku und Preis | gleich | – | ✔ |
 | Zeitplan bearbeiten: Regeln, Grundwerte, Börsenautomatik, „Neu planen“ | gleich | – | ○ |
-| E-Auto: Zustand, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | – | ○ |
+| E-Auto: Zustand, Ladeplan, Sofort laden/stoppen, Planung, Einmal-Ziel, Wochenplan | gleich | Ergebnisse stehen in der Karte, in der man getippt hat. Ändert sich der Stand der Anlage bei offenem Entwurf, folgt alles außer den eigenen Änderungen. | ✔ in der Demo |
 | Steuern: Not-Halt mit Zustand je Gerät (`emergencyStopRelease`) | gleich | – | ✔ in der Demo |
 | Integrationen (Sicht ohne Adressen), System, Über | gleich | – | ○ |
 | Mehrere Anlagen | gleich | – | ✔ in JVM-Tests, im Emulator noch nicht |
@@ -236,8 +241,8 @@ sonst nimmt sie `relay.dvhub.de`. DVhub lauscht auf allen Schnittstellen. Deshal
 127.0.0.1 für jeden Listener. Eine `sandbox-exec`-Regel für eingehende Verbindungen reicht dafür nicht: Die Box war
 trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokale Ports, und es wird keine Lizenz kopiert.
 
-**Stand 22.12.2026:** 340 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
-`:shared` 9, `:app` 86. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
+**Stand 22.12.2026:** 354 JVM-Tests, keiner rot: `:link` 82 (darunter 7 Interop und 3 gegen die echte Box), `:plant` 163,
+`:shared` 9, `:app` 100. Die 7 Interop-Tests liefen gegen die Gegenstelle auf 127.0.0.1. Die 3 Tests gegen die echte Box
 waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0. Das Internet war dabei gesperrt
 (`sandbox-exec`, ausgehend nur localhost).
 

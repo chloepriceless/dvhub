@@ -29,6 +29,8 @@ data class PlantExtras(
     internal val eosPlanAt: Instant? = null,
     val ev: EVState? = null,
     internal val evAt: Instant? = null,
+    /** Letzter Abruf auf der Seite des Autos misslungen. */
+    val evError: String? = null,
     /** Deutscher Börsentag, zu dem `pvKwh` und `loadKwh` gehören. */
     internal val energyDay: String? = null,
     private val energyPvKwh: Double? = null,
@@ -65,6 +67,8 @@ data class PlantExtras(
     fun loadKey(today: LocalDate): String =
         if (course(DayCourse.LOAD, today).isEmpty()) DayCourse.LOAD_OLD else DayCourse.LOAD
 
+    internal fun withEvOf(other: PlantExtras) = copy(ev = other.ev, evAt = other.evAt, evError = other.evError)
+
     /** Holt nacheinander, was älter ist als sein Höchstalter. Misslingt etwas, bleibt der letzte Stand. */
     internal suspend fun refreshed(controller: SystemController, now: Instant, zone: ZoneId, force: Boolean): PlantExtras {
         var next = this
@@ -77,9 +81,8 @@ data class PlantExtras(
             }
         }
         if (due(evAt, 50, now, force)) {
-            val answer = quietly { controller.get("/api/ev") }
-            val ev = answer?.takeIf { it.status == 200 }?.let { EVState.from(it.body) }
-            if (ev != null) next = next.copy(ev = ev, evAt = now)
+            val ev = quietly { controller.get(EV_PATH) }?.let(::evOf)
+            if (ev != null) next = next.copy(ev = ev, evAt = now, evError = null)
             // Ohne Antwort bleibt der letzte Stand nur kurz stehen.
             else if (evAt != null && evAt.plusSeconds(300) < now) next = next.copy(ev = null)
         }

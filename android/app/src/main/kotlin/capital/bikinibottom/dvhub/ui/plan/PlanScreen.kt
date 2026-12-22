@@ -30,18 +30,18 @@ import capital.bikinibottom.dvhub.core.PlantUiState
 import capital.bikinibottom.dvhub.core.SystemController
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.plant.AxisTicks
-import capital.bikinibottom.dvhub.plant.EVState
 import capital.bikinibottom.dvhub.plant.EosPlan
 import capital.bikinibottom.dvhub.plant.EosPlanAnswer
 import capital.bikinibottom.dvhub.plant.glance
-import capital.bikinibottom.dvhub.plant.isPresent
 import capital.bikinibottom.dvhub.shared.Format
+import capital.bikinibottom.dvhub.ui.Area
 import capital.bikinibottom.dvhub.ui.KeepExtras
 import capital.bikinibottom.dvhub.ui.design.AuroraPage
 import capital.bikinibottom.dvhub.ui.design.Brand
 import capital.bikinibottom.dvhub.ui.design.CardGrid
 import capital.bikinibottom.dvhub.ui.design.ChartLine
 import capital.bikinibottom.dvhub.ui.design.ChartPoint
+import capital.bikinibottom.dvhub.ui.design.Chevron
 import capital.bikinibottom.dvhub.ui.design.EqualGrid
 import capital.bikinibottom.dvhub.ui.design.Eyebrow
 import capital.bikinibottom.dvhub.ui.design.GlassCard
@@ -57,7 +57,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun PlanScreen(controller: SystemController, state: PlantUiState, padding: PaddingValues) {
+fun PlanScreen(controller: SystemController, state: PlantUiState, padding: PaddingValues, open: (Area) -> Unit) {
     KeepExtras(controller, state.isOnline)
     val now by rememberNow()
     val zone = ZoneId.systemDefault()
@@ -72,12 +72,16 @@ fun PlanScreen(controller: SystemController, state: PlantUiState, padding: Paddi
                 if (plan != null) add { m -> BatteryCard(plan, now, zone, selection, m) { selection = it } }
             },
         )
-        state.extras.ev?.takeIf(EVState::isPresent)?.let { ev ->
-            GlassCard(Modifier.testTag("plan.ev"), tint = Brand.colors.green, padding = 12.dp) {
+        // Immer da: Auch ohne Fahrzeug sagt die Seite, was dafür fehlt.
+        val ev = state.extras.ev
+        GlassCard(Modifier.testTag("plan.ev"), tint = Brand.colors.green, onClick = { open(Area.EV) }, padding = 12.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ValueRow(
-                    ev.vehicle.title?.takeIf { it.isNotEmpty() } ?: tr("E-Auto"),
-                    Format.percent(ev.vehicle.socPct), hint = ev.glance,
+                    ev?.vehicle?.title?.takeIf { it.isNotEmpty() } ?: tr("E-Auto"),
+                    ev?.vehicle?.socPct?.let(Format::percent).orEmpty(), Modifier.weight(1f),
+                    hint = ev?.glance ?: tr("Laden planen, Ziele setzen"),
                 )
+                Chevron()
             }
         }
     }

@@ -83,6 +83,7 @@ import capital.bikinibottom.dvhub.ui.design.Brand
 import capital.bikinibottom.dvhub.ui.design.DvhubTheme
 import capital.bikinibottom.dvhub.ui.design.NoticeBanner
 import capital.bikinibottom.dvhub.ui.design.Symbols
+import capital.bikinibottom.dvhub.ui.ev.EvScreen
 import capital.bikinibottom.dvhub.ui.history.HistoryScreen
 import capital.bikinibottom.dvhub.ui.history.HistorySelection
 import capital.bikinibottom.dvhub.ui.market.MarketScreen
@@ -230,6 +231,7 @@ private fun MainShell(
     val refresh: () -> Unit = {
         when (area) {
             Area.HISTORY -> historyRefresh++
+            Area.EV -> scope.launch { controller.refreshEv() }
             Area.NEWS -> scope.launch { graph.news.refresh(force = true) }
             Area.MARKET -> {
                 scope.launch { graph.market.refresh(force = true) }
@@ -280,7 +282,7 @@ private fun MainShell(
                                 }
                             },
                             actions = {
-                                if (area in Area.tabs) {
+                                if (area in Area.tabs || area == Area.EV) {
                                     // Markt und Nachrichten kommen auch ohne die Anlage.
                                     val canRefresh = when (area) {
                                         Area.MARKET -> !market.loading
@@ -288,7 +290,7 @@ private fun MainShell(
                                         else -> plant.isOnline
                                     }
                                     IconButton(refresh, enabled = canRefresh) { Icon(Symbols.Refresh, tr("Aktualisieren")) }
-                                    if (!rail) {
+                                    if (!rail && area in Area.tabs) {
                                         IconButton({ open(Area.MORE) }, Modifier.testTag("more")) { Icon(Symbols.More, tr("Mehr")) }
                                     }
                                 }
@@ -310,7 +312,7 @@ private fun MainShell(
                 key(area) {
                     when (area) {
                         Area.DASHBOARD -> DashboardScreen(controller, plant, graph.market, market, padding, open, onRepair = openPairing)
-                        Area.PLAN -> PlanScreen(controller, plant, padding)
+                        Area.PLAN -> PlanScreen(controller, plant, padding, open)
                         Area.HISTORY -> HistoryScreen(controller, plant, padding, selection, historyRefresh)
                         Area.MARKET -> MarketScreen(controller, plant, graph.market, market, padding, marketDay) { marketDay = it }
                         Area.NEWS -> NewsScreen(graph.news, news, padding) {
@@ -319,6 +321,7 @@ private fun MainShell(
                         }
                         // Die Meldung kann mit der Quelle verschwunden sein (Demo beendet, Neustart der App).
                         Area.ARTICLE -> if (article != null) ArticleScreen(article, news.isSample, padding) else LaunchedEffect(Unit) { back() }
+                        Area.EV -> EvScreen(controller, plant, padding, actions.confirm)
                         Area.PV, Area.BATTERY, Area.GRID, Area.HOME, Area.MONEY, Area.STATE ->
                             DetailScreen(area, controller, plant, padding) { trail = trail.jump(Area.HISTORY) }
                         Area.MORE -> MoreScreen(plant.canControl, padding, open)

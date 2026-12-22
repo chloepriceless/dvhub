@@ -18,6 +18,7 @@ enum class Area(val icon: ImageVector, val kind: Kind) {
     APPEARANCE(Symbols.Palette, Kind.MORE),
     PAIR(Symbols.Camera, Kind.PAGE),
     ARTICLE(Symbols.News, Kind.PAGE),
+    EV(Symbols.Car, Kind.PAGE),
     PV(Symbols.Solar, Kind.DETAIL),
     BATTERY(Symbols.Battery, Kind.DETAIL),
     GRID(Symbols.Grid, Kind.DETAIL),
@@ -49,6 +50,7 @@ enum class Area(val icon: ImageVector, val kind: Kind) {
             SYSTEMS -> tr("Anlagen")
             APPEARANCE -> tr("Darstellung")
             PAIR -> tr("Anlage koppeln")
+            EV -> tr("E-Auto")
             PV -> tr("PV")
             BATTERY -> tr("Akku")
             GRID -> tr("Netz")

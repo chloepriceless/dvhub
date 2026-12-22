@@ -364,11 +364,11 @@ private fun LinksCard(state: PlantUiState, market: MarketState, now: Instant, zo
         if (ev != null || state.canControl) Column(Modifier.padding(horizontal = 12.dp)) { Hairline() }
         // E-Auto und Not-Halt teilen sich eine Zeile; bei großer Schrift stehen sie untereinander.
         if (figureColumns() < 4) {
-            if (ev != null) EvRow(ev, Modifier)
+            if (ev != null) EvRow(ev, Modifier) { open(Area.EV) }
             if (state.canControl) stop(Modifier)
         } else {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                if (ev != null) EvRow(ev, Modifier.weight(1f))
+                if (ev != null) EvRow(ev, Modifier.weight(1f)) { open(Area.EV) }
                 if (ev != null && state.canControl) {
                     Box(Modifier.padding(vertical = 8.dp).width(1.dp).fillMaxHeight().background(c.hairline))
                 }
@@ -388,9 +388,9 @@ fun cheapText(p: PriceGlance, now: Instant, zone: ZoneId): String? {
 }
 
 @Composable
-private fun EvRow(ev: EVState, modifier: Modifier) {
+private fun EvRow(ev: EVState, modifier: Modifier, onClick: () -> Unit) {
     val name = ev.vehicle.title?.takeIf { it.isNotEmpty() } ?: tr("E-Auto")
-    LinkRow("$name ${Format.percent(ev.vehicle.socPct)}", ev.glance, Symbols.Car, Brand.colors.green, modifier.testTag("evRow"))
+    LinkRow("$name ${Format.percent(ev.vehicle.socPct)}", ev.glance, Symbols.Car, Brand.colors.green, modifier.testTag("evRow"), onClick)
 }
 
 /** Eine Zeile mit Symbol; mit `onClick` führt sie zu ihrer Seite. */

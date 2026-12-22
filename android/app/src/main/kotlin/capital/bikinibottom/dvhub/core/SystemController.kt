@@ -22,6 +22,7 @@ import capital.bikinibottom.dvhub.link.parseIsoInstant
 import capital.bikinibottom.dvhub.link.string
 import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.link.userMessage
+import capital.bikinibottom.dvhub.plant.EVState
 import capital.bikinibottom.dvhub.plant.HistoryAnswer
 import capital.bikinibottom.dvhub.plant.HistoryPeriod
 import capital.bikinibottom.dvhub.plant.StatusDetail
@@ -145,6 +146,7 @@ class SystemController(
     val confirmsOnDevice get() = dialer.confirmsOnDevice
 
     val emergencyStop = EmergencyStop(this, scope, elapsed)
+    val writes = PlantWrites(this, scope)
 
     private val current get() = mutable.value
     private var connection: PlantConnection? = null
@@ -396,8 +398,34 @@ class SystemController(
     /** EOS-Plan, E-Auto, Energie und Verlauf von heute, jedes nur, wenn es alt genug ist. */
     suspend fun refreshExtras(zone: ZoneId, force: Boolean = false) = extrasTurn.withLock {
         if (!current.isOnline) return@withLock
+        val before = evGeneration
         val next = current.extras.refreshed(this, now(), zone, force)
-        mutable.update { it.copy(extras = next) }
+        mutable.update { it.copy(extras = if (before == evGeneration) next else next.withEvOf(it.extras)) }
+    }
+
+    /**
+     * Zählt jeden übernommenen Stand des Autos. Ein Lesen, das vorher begonnen hat, überschreibt
+     * ihn nicht mehr, sonst stünde nach dem Speichern kurz der alte Schalter da.
+     */
+    private var evGeneration = 0
+
+    fun adoptEv(ev: EVState) {
+        evGeneration++
+        mutable.update { it.copy(extras = it.extras.copy(ev = ev, evAt = now(), evError = null)) }
+    }
+
+    /** Nur das Auto, für seine Seite. */
+    suspend fun refreshEv() {
+        if (!current.isOnline) return
+        val before = evGeneration
+        val (ev, error) = try {
+            val answer = get(EV_PATH)
+            evOf(answer).let { it to if (it == null) evUnavailable(answer) else null }
+        } catch (e: LinkException) {
+            null to userMessage(e)
+        }
+        if (before != evGeneration) return
+        if (ev != null) adoptEv(ev) else mutable.update { it.copy(extras = it.extras.copy(evError = error)) }
     }
 
     /** Energie je Viertelstunde und Prognose des Bezugspreises für den Markt. */

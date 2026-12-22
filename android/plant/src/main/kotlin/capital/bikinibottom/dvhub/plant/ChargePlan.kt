@@ -43,6 +43,7 @@ data class ChargePlan(
     val energyKwh: Double?,
     val socAtDeparture: Double?,
     val targetReachedAt: Instant?,
+    val generatedAt: Instant?,
 ) {
     data class Slot(
         val start: Instant,
@@ -93,6 +94,7 @@ data class ChargePlan(
                 energyKwh = plan["energyKwh"].number,
                 socAtDeparture = plan["socAtDeparture"].number,
                 targetReachedAt = parseIsoInstant(plan["targetReachedAt"].string),
+                generatedAt = parseIsoInstant(plan["generatedAt"].string),
             )
         }
 
