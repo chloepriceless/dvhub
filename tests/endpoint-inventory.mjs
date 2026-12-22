@@ -41,7 +41,8 @@ const BASELINE = join(repoRoot, 'tests', 'endpoint-baseline.json');
 // invocations use template literals with `${params.toString()}` interpolation,
 // so the captured path includes the trailing `?` (matches the existing baseline
 // pattern for /api/history/export?view= etc.).
-const FETCH_RE = /(?:[Ff]etch|downloadServerExport)\s*\(\s*['"`](\/(?:api|auth)\/[^'"`${}\s]+)/g;
+// `postSchedule('/api/schedule/…')` (app.js) ist derselbe Aufruf mit Fehlerprüfung (22.12.2026).
+const FETCH_RE = /(?:[Ff]etch|downloadServerExport|postSchedule)\s*\(\s*['"`](\/(?:api|auth)\/[^'"`${}\s]+)/g;
 
 // Phase 09.3 extension: the 14 history-viz cards all fetch through a single
 // helper — `fetchCardData(slug, view, date)` in history-viz.js — whose URL is

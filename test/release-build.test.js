@@ -393,14 +393,14 @@ test('publish-release.sh --dry-run: Schlüssel mit Passphrase im ssh-agent reich
 });
 
 // ── Version auf main (Christin 05.11.2026: dev-Pakete aus main) ─────────────
-// Ein dev-Paket heißt <package.json>-dev.<Zeit>.<sha8>. Steht package.json nach
-// dem Release noch auf der Release-Nummer, sortiert jedes dev-Paket VOR dem
+// Ein dev-Paket heißt <Cargo-Version>-dev.<Zeit>.<sha8> (packaging/version.sh).
+// Steht Cargo nach dem Release noch auf der Release-Nummer, sortiert jedes dev-Paket VOR dem
 // Release (Semver: 1.0.9-dev.x < 1.0.9) — Boxen auf 1.0.9 meldeten den Wechsel
 // als Rückschritt und sähen nie ein Update. Darum: hat [Unreleased] Einträge,
-// muss package.json über dem neuesten Release stehen. Vierstellige Nummern
+// muss die Cargo-Version über dem neuesten Release stehen. Vierstellige Nummern
 // (1.0.9.1) kennt der Box-Helfer nicht (VERSION_RE) — sie machten den ganzen
 // Index auf allen Boxen ungültig.
-test('Version auf main: dev-Pakete sortieren nach dem neuesten Release (package.json, Lockfile, CHANGELOG)', async () => {
+test('Version auf main: dev-Pakete sortieren nach dem neuesten Release (Cargo, CHANGELOG; package.json = Lockfile)', async () => {
   const { createRequire } = await import('node:module');
   const H = createRequire(import.meta.url)(path.join(repoRoot, 'dvhub-release.cjs'));
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'dvhub/package.json'), 'utf8')).version;
@@ -408,19 +408,26 @@ test('Version auf main: dev-Pakete sortieren nach dem neuesten Release (package.
   assert.equal(lock.version, pkg, 'package-lock.json passt zu package.json');
   assert.equal(lock.packages[''].version, pkg, 'package-lock.json packages[""] passt zu package.json');
   assert.match(pkg, /^\d+\.\d+\.\d+$/, 'dreistellig, ohne Vorabteil');
+  // Seit 1.1 kommt die Paketversion aus Cargo.toml, nicht aus package.json (stehengebliebener Node-Stand).
+  const cargo = /^version = "(.+)"$/m.exec(fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf8'))?.[1];
+  assert.match(cargo, /^\d+\.\d+\.\d+(-dev)?$/, 'Cargo-Version X.Y.Z oder X.Y.Z-dev');
+  const base = cargo.replace(/-dev$/, '');
   const text = fs.readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8');
   const released = [...text.matchAll(/^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}/gm)].map((m) => m[1]);
   assert.ok(released.length, 'CHANGELOG nennt Releases');
   const newest = released.sort((a, b) => compareVersions(b, a))[0];
   const unreleased = (/^## \[Unreleased\][^\n]*\n([\s\S]*?)^## \[/m.exec(text) || [])[1] || '';
-  const dev = computeReleaseVersion({ tag: '', pkgVersion: pkg, commitTime: 1793880000, sha: 'a'.repeat(40) }).version;
+  const sh = spawnSync('bash', ['-c', '. "$1"; release_versions "$2" dev 1793880000 "$3" && printf %s "$VERSION"', '_',
+    path.join(repoRoot, 'packaging/version.sh'), cargo, 'a'.repeat(40)], { encoding: 'utf8' });
+  assert.equal(sh.status, 0, sh.stderr);
+  const dev = sh.stdout;
   assert.ok(H.VERSION_RE.test(dev), `Box-Helfer nimmt ${dev} an`);
   if (/^\s*- /m.test(unreleased)) {
-    assert.equal(compareVersions(pkg, newest), 1, `package.json ${pkg} muss über dem Release ${newest} stehen ([Unreleased] hat Einträge)`);
+    assert.equal(compareVersions(base, newest), 1, `Cargo ${cargo} muss über dem Release ${newest} stehen ([Unreleased] hat Einträge)`);
     assert.equal(compareVersions(dev, newest), 1, `${dev} sortiert nach ${newest}`);
     assert.equal(H.compareVersions(dev, newest), 1, `Box-Helfer: ${dev} nach ${newest}`);
   } else {
-    assert.ok(compareVersions(pkg, newest) >= 0, `package.json ${pkg} nicht unter dem Release ${newest}`);
+    assert.ok(compareVersions(base, newest) >= 0, `Cargo ${cargo} nicht unter dem Release ${newest}`);
   }
 });
 

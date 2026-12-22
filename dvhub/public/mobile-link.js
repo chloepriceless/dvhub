@@ -41,6 +41,22 @@
   };
   const errText = (e) => ERRORS[e?.message] || e?.message || 'Fehler';
 
+  // Entkoppelt ist sofort; `saved: false` heißt, die Box konnte es noch nicht
+  // speichern (z. B. Datenträger voll) und versucht es weiter.
+  function removeResult(r) {
+    if (!r || r.saved !== false) return { text: '✓ Entkoppelt.', warn: false };
+    return { text: r.detail || 'Das Handy ist getrennt, die Box konnte das aber noch nicht speichern. Sie versucht es weiter.', warn: true };
+  }
+
+  function pendingText(list) {
+    const n = Array.isArray(list) ? list.length : 0;
+    if (!n) return null;
+    return `${n === 1 ? '1 Handy ist' : `${n} Handys sind`} getrennt, aber die Box konnte das noch nicht speichern. `
+      + 'Sie versucht es weiter. Bleibt der Hinweis stehen, prüfe bitte den freien Speicherplatz.';
+  }
+
+  let pendingRemovals = [];
+
   function linkText(l, label) {
     if (!l) return null;
     if (l.online) return `${label}: verbunden`;
@@ -50,8 +66,10 @@
   function renderDevices(list) {
     const box = $('mobileLinkDevices');
     if (!box) return;
-    if (!list.length) { box.innerHTML = '<div class="installer-portal-meta">Noch kein Handy gekoppelt.</div>'; return; }
-    box.innerHTML = list.map((d) => {
+    const pending = pendingText(pendingRemovals);
+    const note = pending ? `<div class="config-banner warn" role="alert">${esc(pending)}</div>` : '';
+    if (!list.length) { box.innerHTML = `${note}<div class="installer-portal-meta">Noch kein Handy gekoppelt.</div>`; return; }
+    box.innerHTML = note + list.map((d) => {
       const seen = d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('de-DE') : 'noch nie';
       const perms = d.perms.includes('control') ? 'anzeigen und steuern' : 'nur anzeigen';
       return `<div class="installer-portal-meta">`
@@ -140,6 +158,7 @@
       $('mobileLinkState').textContent = parts.filter(Boolean).join(' · ');
       $('mobileLinkPairBtn').disabled = !j.enabled;
       renderPairing(j.pairing);
+      pendingRemovals = j.pendingRemovals || [];
       renderDevices(j.devices || []);
       schedule(j.pairing ? 2000 : 15000);
     } catch { schedule(15000); }
@@ -197,7 +216,7 @@
     const msg = 'Dieses Handy entkoppeln? Es verliert sofort den Zugriff.';
     const ok = typeof window.dvConfirm === 'function' ? await window.dvConfirm(msg) : window.confirm(msg);
     if (!ok) return;
-    try { await post('/api/mobile-link/devices/remove', { id }); setResult('✓ Entkoppelt.'); } catch (e) { setResult('Fehler: ' + errText(e)); }
+    try { setResult(removeResult(await post('/api/mobile-link/devices/remove', { id })).text); } catch (e) { setResult('Fehler: ' + errText(e)); }
     refresh();
   }
 
@@ -214,6 +233,8 @@
     });
     refresh();
   }
+
+  window.DVhubMobileLinkUi = { removeResult, pendingText };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

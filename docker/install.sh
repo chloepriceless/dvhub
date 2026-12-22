@@ -53,6 +53,61 @@ fi
 # Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
 # Ein ausdrückliches --tag gilt für alle compose-Aufrufe (exportiert, schlägt .env und eine alte Umgebung).
 [ -n "$TAG" ] && export DVHUB_TAG="$TAG"
+# Reste des EOS-Containers aus 1.0.x (eigene Überlagerung oder compose.eos-localnative.yml): compose bräche ohne
+# erkennbaren Grund ab oder startete einen EOS-Container ohne sein Wächter-Skript. Darum vorher prüfen und sagen, was
+# weg muss. Gelöscht oder umgeschrieben wird nichts.
+eos_rest() { # eos_rest DATEI — wahr, wenn sie den alten Dienst eos anpasst (ohne eigenes Image) oder den Wächter startet
+  awk '
+    /^[[:space:]]*(#.*)?$/ { next }
+    /dvhub-eos-watch\.py/ { watch = 1 }
+    { match($0, /^[[:space:]]*/); ind = RLENGTH }
+    ind == 0 { svc = ($0 ~ /^services:[[:space:]]*(#.*)?$/); si = 0; in_eos = 0; next }
+    !svc { next }
+    si == 0 { si = ind }
+    ind == si {
+      in_eos = ($0 ~ /^[[:space:]]*["\047]?eos["\047]?[[:space:]]*:/)
+      if (in_eos) { eos = 1; ki = 0; if ($0 ~ /(image|build|extends)[[:space:]]*:/) own = 1 }
+      next
+    }
+    in_eos { if (ki == 0) ki = ind; if (ind == ki && $0 ~ /^[[:space:]]*(image|build|extends)[[:space:]]*:/) own = 1 }
+    END { exit !(eos && (!own || watch)) }
+  ' "$1"
+}
+envwert() { # envwert KEY — letzter Wert aus der .env im Ordner, ohne Anführungszeichen und Kommentar
+  [ -f "$DIR/.env" ] || return 0
+  sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" "$DIR/.env" | tail -n 1 \
+    | tr -d '\r' | sed 's/[[:space:]]\{1,\}#.*$//; s/[[:space:]]*$//; s/^"\(.*\)"$/\1/; s/^'\''\(.*\)'\''$/\1/'
+}
+eos_reste_pruefen() {
+  quelle="Umgebungsvariable COMPOSE_FILE"; liste="${COMPOSE_FILE:-}"
+  if [ -z "$liste" ]; then liste="$(envwert COMPOSE_FILE)"; quelle="$DIR/.env (Zeile COMPOSE_FILE)"; fi
+  if [ -n "$liste" ]; then
+    sep="${COMPOSE_PATH_SEPARATOR:-$(envwert COMPOSE_PATH_SEPARATOR)}"
+    dateien="$(printf '%s' "$liste" | tr "${sep:-:}" '\n')"
+  else   # ohne COMPOSE_FILE lädt compose neben compose.yml die erste vorhandene Überlagerung
+    dateien=""
+    for f in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+      if [ -f "$DIR/$f" ]; then dateien="$f"; break; fi
+    done
+  fi
+  funde=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in /*) p="$f" ;; *) p="$DIR/${f#./}" ;; esac
+    if [ "${f##*/}" = compose.eos-localnative.yml ]; then
+      funde="$funde
+  - $quelle bindet $f ein: diesen Eintrag dort streichen (bleibt nur compose.yml, kann COMPOSE_FILE ganz weg)."
+    elif [ -f "$p" ] && ! [ "$p" -ef "$DIR/compose.yml" ] && eos_rest "$p"; then
+      funde="$funde
+  - $p: den Block services.eos entfernen. Steht sonst nichts darin, die Datei umbenennen (mv $p $p.1.0)${liste:+ und ihren Eintrag aus $quelle streichen}."
+    fi
+  done <<EOF
+$dateien
+EOF
+  [ -z "$funde" ] || die "EOS rechnet seit 1.1 in DVhub mit, einen EOS-Container gibt es nicht mehr. Nichts geändert. Bitte zuerst:$funde
+Für den Rückweg auf 1.0.x vorher eine Kopie der Dateien aufheben. Danach den Installer erneut ausführen."
+}
+eos_reste_pruefen
 # Vor jeder Änderung: welches DVhub-Image würde compose starten? Geprüft in einer Wegwerf-Kopie des Ordners (seine
 # Dateien: .env, compose.override.yml …) mit der neuen compose.yml — compose wählt dort Dateien und Umgebung genau
 # wie später bei pull/up (kein eigenes -f; COMPOSE_FILE aus Umgebung oder .env gilt mit). Erst danach echt ersetzen.
