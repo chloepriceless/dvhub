@@ -198,8 +198,9 @@ test('neue Lesung beim Laden: der Inhalt startet bei der Messung, das Laden des 
 
 test('stepGridShare: der mitgeführte Inhalt gilt nur bei unveränderter Lesung, Laden erhöht ihn', () => {
   const p = { dtMs: HOUR, batteryToGridW: 1_000, socPct: 50, capacityWh: 10_000 };
-  // Lesung 5 kWh, G 4 kWh, mitgeführter Inhalt 4 kWh (PV schon ausgeführt): 1 kWh ins Netz ist Netzstrom.
-  const same = stepGridShare(4_000, { ...p, contentCarry: { storedWh: 5_000, contentWh: 4_000 } });
+  // Lesung 5 kWh, G 4 kWh, mitgeführter Inhalt 4 kWh (PV schon ausgeführt, die Lesung blieb dabei gleich — seit der
+  // letzten Änderung 1 kWh bewegt): 1 kWh ins Netz ist Netzstrom.
+  const same = stepGridShare(4_000, { ...p, contentCarry: { storedWh: 5_000, contentWh: 4_000, movedSinceChangeWh: 1_000 } });
   near(same.toGridWh, 1_000);
   near(same.contentWh, 3_000);
   // Neue Lesung (anderer Inhalt): Inhalt wieder aus der Messung (5 kWh nach dem Schritt, vorher 6 kWh) → 2 kWh PV,

@@ -425,7 +425,7 @@ export async function discoverVrmTrackers({ creds, fetchImpl = fetch }) {
 export function createPvStringsService(ctx) {
   const { getCfg, pushLog = () => {}, fetchImpl = (...a) => fetch(...a), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = ctx;
   const store = () => ctx.telemetryStore;
-  const status = { lastSyncAt: null, lastError: null, lastFinalizedDay: null, backfill: { running: false, doneDays: 0, totalDays: 0, startedAt: null, finishedAt: null, error: null } };
+  const status = { lastSyncAt: null, lastError: null, lastFinalizedDay: null, finalizing: { day: null, done: new Set() }, backfill: { running: false, doneDays: 0, totalDays: 0, startedAt: null, finishedAt: null, error: null } };
   let timer = null;
   const tzOf = (cfg) => cfg?.schedule?.timezone || 'Europe/Berlin';
 
@@ -581,7 +581,12 @@ export function createPvStringsService(ctx) {
     const endS = Math.floor(nowS / SLOT_S) * SLOT_S;
     const yesterday = shiftDate(localDate(nowS, tz), -1);
     if (status.lastFinalizedDay !== yesterday) {
-      const r = await syncWindow(localMidnightS(yesterday, tz), localMidnightS(shiftDate(yesterday, 1), tz));
+      // Welche Quelle den Vortag schon geliefert hat, merken: Nachts schläft der Fronius. Ohne das holte jeder Takt
+      // bis zum Morgen den ganzen Vortag auch bei VRM neu und schrieb ihn noch einmal (.60: alle 15 min).
+      if (status.finalizing.day !== yesterday) status.finalizing = { day: yesterday, done: new Set() };
+      const { done } = status.finalizing;
+      const r = await syncWindow(localMidnightS(yesterday, tz), localMidnightS(shiftDate(yesterday, 1), tz), { skip: done });
+      for (const [kind, res] of Object.entries(r.bySource || {})) if (res.ok) done.add(kind);
       if (r.ok) status.lastFinalizedDay = yesterday;
     }
     const r = await syncWindow(endS - 3 * 3600, endS);

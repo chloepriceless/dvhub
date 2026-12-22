@@ -1,0 +1,6 @@
+{
+  "datenspende": {
+    "enabled": true,
+    "clientType": "dvhub"
+  }
+}

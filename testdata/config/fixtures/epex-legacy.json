@@ -1,0 +1,8 @@
+{
+  "epex": {
+    "enabled": true,
+    "bzn": "",
+    "priceSource": "",
+    "priceApiUrl": "https://api.dvhub.de/"
+  }
+}

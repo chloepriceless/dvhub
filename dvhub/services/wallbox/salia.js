@@ -9,17 +9,17 @@
 //       207 Lebenszeichen (beliebiger Wert, spätestens alle Timeout/2)
 // Ob „bereit“ (1) ein angestecktes Auto meint, ist nicht dokumentiert — dann „unbekannt“.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 import { notHaltActive } from '../emergency-stop/policy.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const FAILSAFE_S = 300;
 const FAILSAFE_A = 6;
 
 export function createSaliaAdapter(getSettings, deps = {}) {
   const now = deps.now || (() => Date.now());
   const s = () => getSettings() || {};
-  const written = new Map();
+  const memo = createWriteMemo(now); // je Register, 5 min
   let controlling = false;
   function target() {
     const t = deps.getTransport?.();
@@ -35,12 +35,7 @@ export function createSaliaAdapter(getSettings, deps = {}) {
     return w.map(Number);
   }
   const f32 = (hi, lo) => { const b = Buffer.alloc(4); b.writeUInt16BE(hi & 0xffff, 0); b.writeUInt16BE(lo & 0xffff, 2); const v = b.readFloatBE(0); return Number.isFinite(v) ? v : null; };
-  async function write(x, address, value, { force = false } = {}) {
-    const last = written.get(address);
-    if (!force && last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await x.t.mbWriteSingle({ ...x.conn, address, value });
-    written.set(address, { value, at: now() });
-  }
+  const write = (x, address, value, o) => memo.write(address, value, () => x.t.mbWriteSingle({ ...x.conn, address, value }), o);
   async function guarded(fn) {
     if (isReadOnlyMode()) return READ_ONLY;
     const x = target();
@@ -51,16 +46,23 @@ export function createSaliaAdapter(getSettings, deps = {}) {
   return {
     type: 'salia',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       await write(x, 203, FAILSAFE_S);
+      checkStep(opts);
       await write(x, 205, FAILSAFE_A);
-      const modeChanged = written.get(106)?.value !== 2;
-      await write(x, 106, 2);
-      await write(x, 201, Math.max(6, Math.floor(Number(currentA))), { force: modeChanged });
+      const modeChanged = memo.value(106) !== 2;
+      checkStep(opts);
+      // Der Moduswechsel setzt die Grenze der Box zurück: mit Leistungsgrenze
+      // vorher stoppen, erst nach dem neuen Strom wieder starten.
+      if (opts.limited && modeChanged) { await write(x, 202, 0); checkStep(opts); }
+      const modeSent = await write(x, 106, 2);
+      if (!(opts.limited && modeSent)) checkStep(opts);
+      await write(x, 201, Math.max(6, Math.floor(Number(currentA))), { force: modeChanged || (opts.limited && modeSent), resend: opts.resend });
+      checkStep(opts);
       await write(x, 202, 1);
       controlling = true;
     }),
-    stop: () => guarded(async (x) => { await write(x, 202, 0); controlling = true; }),
+    stop: (opts = {}) => guarded(async (x) => { await write(x, 202, 0, { resend: opts.resend }); controlling = true; }),
     release: () => guarded(async (x) => {
       await write(x, 203, 0);
       await write(x, 106, 1);

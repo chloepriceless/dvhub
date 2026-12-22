@@ -185,6 +185,11 @@ export function createEosRunTrigger({
   // Re-Trigger, verdrahtet in index.js. Mit Cooldown gegen eine Schleife, falls
   // der Fehler NICHT vom Neustart kommt. Fehlt die dep, bleibt alles beim Alten.
   recoverEosState,
+  // Optional (OHMRAKEL42, eos-config-sync.js): vor dem Lauf zurücklesen und
+  // ablehnen, nach dem Lauf den Plan freigeben. Für andere EOS-Fassungen
+  // meldet verifyBeforeRun `applies: false`, dann läuft alles wie bisher.
+  verifyBeforeRun,
+  verifyAfterRun,
   now = () => Date.now(),
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
   clearTimer = (t) => clearTimeout(t),
@@ -250,6 +255,19 @@ export function createEosRunTrigger({
     // stop() während der Vorbereitung bzw. des Ladestand-Lesens: keinen Lauf
     // mehr an EOS schicken (Gegenprüfung 63c034af, P3).
     if (stopped) return { ok: false, skipped: 'stopped' };
+    // Vor dem Lesen der Ladestände: Räumt die Prüfung ein abgemeldetes Auto auf,
+    // darf sein Ladestand nicht mehr mitgehen — EOS bräche den Lauf ab.
+    let verified = null;
+    if (typeof verifyBeforeRun === 'function') {
+      try { verified = await verifyBeforeRun(); } catch (err) { verified = { ok: false, applies: true, error: err?.message || String(err) }; }
+      if (stopped) return { ok: false, skipped: 'stopped' };
+      if (!verified || verified.ok !== true) {
+        const error = verified?.error || 'Prüfung vor dem Lauf fehlgeschlagen';
+        log('eos_run_skipped', { reason, error });
+        publish({ lastError: error, lastErrorAt: now() });
+        return { ok: false, skipped: error };
+      }
+    }
     // Beginn erst nach der Vorbereitung: ein Neu-Push gehört nicht zur
     // Rechenzeit, die Startlösung richtet sich nach dem echten Beginn.
     const at = now();
@@ -298,6 +316,20 @@ export function createEosRunTrigger({
         }
       }
       return { ok: false, error };
+    }
+    if (verified?.applies === true) {
+      let confirmed;
+      try {
+        confirmed = typeof verifyAfterRun === 'function'
+          ? await verifyAfterRun({ token: verified.token, soc, startedAt: at, doneAt: now() })
+          : { ok: false, error: 'Prüfung nach dem Lauf fehlt' };
+      } catch (err) { confirmed = { ok: false, error: err?.message || String(err) }; }
+      if (confirmed?.ok !== true) {
+        const error = confirmed?.error || 'Prüfung nach dem Lauf fehlgeschlagen';
+        log('eos_run_failed', { reason, error, durationS });
+        publish({ inFlight: false, lastError: error, lastErrorAt: now() });
+        return { ok: false, error };
+      }
     }
     const startMs = Date.parse(sol.start_solution_datetime);
     lastStart = Array.isArray(sol.start_solution) && Number.isFinite(startMs) && currentSlots

@@ -1,0 +1,27 @@
+{
+  "manufacturer": "victron",
+  "setupCompleted": true,
+  "updateChannel": "dev",
+  "httpPort": 0,
+  "httpsPort": 0,
+  "modbusListenHost": "127.0.0.1",
+  "modbusListenPort": 0,
+  "apiToken": "parity-bank-token-0123456789abcdef0123456789abcdef",
+  "meterPollMs": 2000,
+  "gridPositiveMeans": "feed_in",
+  "victron": { "host": "127.0.0.1", "port": 0, "unitId": 100, "timeoutMs": 1000 },
+  "schedule": { "timezone": "Europe/Berlin", "evaluateMs": 15000, "defaultGridSetpointW": -40, "rules": [] },
+  "epex": { "enabled": false, "bzn": "DE-LU", "timezone": "Europe/Berlin" },
+  "telemetry": {
+    "enabled": true,
+    "database": { "host": "127.0.0.1", "port": 19432, "name": "parity_x", "user": "parity", "password": "", "timescaledb": true },
+    "rawRetentionDays": 45,
+    "historyImport": { "enabled": false, "provider": "vrm", "vrmPortalId": "", "vrmToken": "" }
+  },
+  "vpn": { "enabled": false },
+  "datenspende": { "enabled": false },
+  "ortsnetz": { "enabled": false },
+  "mobileLink": { "enabled": false, "useRelay": false, "relayUrl": "ws://127.0.0.1:9/v1/ws", "name": "DVhub-Parität" },
+  "installerPortal": { "enabled": false },
+  "eebus": { "enabled": false }
+}

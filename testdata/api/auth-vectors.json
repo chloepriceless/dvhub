@@ -1,0 +1,2386 @@
+{
+  "ref": "84694ccea045cdf180c0d5c5947a74c4aa640a43",
+  "node": "v22.23.5",
+  "cfgs": [
+    {},
+    {
+      "allowedHosts": [
+        "evil.example.com:8080"
+      ]
+    },
+    {
+      "allowedHosts": [
+        " Evil.Example.Com "
+      ]
+    },
+    {
+      "allowedHosts": "x"
+    }
+  ],
+  "dcfgs": [
+    {},
+    {
+      "trustProxy": true
+    },
+    {
+      "trustProxy": true,
+      "trustedProxyIps": [
+        "127.0.0.1"
+      ]
+    },
+    {
+      "trustProxy": true,
+      "trustedProxyIps": [
+        "127.0.0.1",
+        "10.0.0.2"
+      ]
+    }
+  ],
+  "trusted": [
+    {
+      "host": "",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5:8080",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5:8080",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5:8080",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "192.168.1.5:8080",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub:8080",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub:8080",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub:8080",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub:8080",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local.",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local.",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local.",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.local.",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "box.fritz.box:80",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "box.fritz.box:80",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "box.fritz.box:80",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "box.fritz.box:80",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.example.com",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "evil.example.com",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "evil.example.com",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.example.com",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "evil.example.com:8080",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "evil.example.com:8080",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.example.com:8080",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.example.com:8080",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "[::1]:8080",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[::1]:8080",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[::1]:8080",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[::1]:8080",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[fe80::1%eth0]",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[fe80::1%eth0]",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[fe80::1%eth0]",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[fe80::1%eth0]",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[::1]x",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "[::1]x",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "[::1]x",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "[::1]x",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "::1",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "::1",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "::1",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "::1",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "fe80::1",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "fe80::1",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "fe80::1",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "fe80::1",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "a..local",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "a..local",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "a..local",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "a..local",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "mybox",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox.example.org",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox.example.org",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox.example.org",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "mybox.example.org",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "MyBox.Example.Org",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "MyBox.Example.Org",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "MyBox.Example.Org",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "MyBox.Example.Org",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "speedport.ip",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "speedport.ip",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "speedport.ip",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "speedport.ip",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "x.home.arpa",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "x.home.arpa",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "x.home.arpa",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "x.home.arpa",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "host:99999x",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "host:99999x",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "host:99999x",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "host:99999x",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "127.0.0.1:",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "127.0.0.1:",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "127.0.0.1:",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "127.0.0.1:",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "10.0.0.1:65535",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "10.0.0.1:65535",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "10.0.0.1:65535",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "10.0.0.1:65535",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "010.0.0.1",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "010.0.0.1",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "010.0.0.1",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "010.0.0.1",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "1.2.3",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "1.2.3",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "1.2.3",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "1.2.3",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": "localhost",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "localhost",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "localhost",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "localhost",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.localhost",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.localhost",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.localhost",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "evil.localhost",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[2001:db8::1]:443",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[2001:db8::1]:443",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[2001:db8::1]:443",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "[2001:db8::1]:443",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.lan",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.lan",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.lan",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": "dvhub.lan",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": true
+    },
+    {
+      "host": ".",
+      "cfg": 0,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": ".",
+      "cfg": 1,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": ".",
+      "cfg": 2,
+      "hostname": "mybox.example.org",
+      "out": false
+    },
+    {
+      "host": ".",
+      "cfg": 3,
+      "hostname": "mybox.example.org",
+      "out": false
+    }
+  ],
+  "cidr": [
+    {
+      "ip": "192.168.1.5",
+      "cidr": "192.168.0.0/16",
+      "out": true
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "192.168.1.5",
+      "out": true
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "0.0.0.0/0",
+      "out": true
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "192.168.1.5",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "192.168.0.0/16",
+      "out": true
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "192.168.1.5",
+      "out": true
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "0.0.0.0/0",
+      "out": true
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "::ffff:192.168.1.5",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "10.0.0.0/8",
+      "out": true
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "0.0.0.0/0",
+      "out": true
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "  10.0.0.0/8  ",
+      "out": true
+    },
+    {
+      "ip": "10.1.2.3",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "0.0.0.0/0",
+      "out": true
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "8.8.8.8",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "fe80::1",
+      "out": true
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "fe80::1",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "2001:db8:1:2::/64",
+      "out": true
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "2001:db8::/32",
+      "out": true
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:2::5",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "2001:db8::/32",
+      "out": true
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "2001:db8:1:3::5",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "1.2.3",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "192.168.0.0/16",
+      "out": true
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "192.168.1.5",
+      "out": true
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "0.0.0.0/0",
+      "out": true
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "192.168.001.5",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "192.168.0.0/16",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "192.168.1.5",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "10.0.0.0/8",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "0.0.0.0/0",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "192.168.1.0/33",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "192.168.1.0/x",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "2001:db8:1:2::/64",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "2001:db8::/32",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "fe80::1",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "fe80::/10",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "  10.0.0.0/8  ",
+      "out": false
+    },
+    {
+      "ip": "256.1.1.1",
+      "cidr": "192.168.1.0/24.5",
+      "out": false
+    }
+  ],
+  "hextets": [
+    {
+      "ip": "::1",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "ip": "fe80::1%eth0",
+      "out": [
+        65152,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "ip": "2001:db8::",
+      "out": [
+        8193,
+        3512,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "ip": "::",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "ip": "1:2:3:4:5:6:7:8",
+      "out": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "ip": "1:2:3:4:5:6:7:8:9",
+      "out": null
+    },
+    {
+      "ip": "1::2::3",
+      "out": null
+    },
+    {
+      "ip": "::ffff:1.2.3.4",
+      "out": null
+    },
+    {
+      "ip": "g::1",
+      "out": null
+    },
+    {
+      "ip": "12345::",
+      "out": null
+    },
+    {
+      "ip": "FE80::A",
+      "out": [
+        65152,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        10
+      ]
+    },
+    {
+      "ip": "1:2:3:4:5:6:7::",
+      "out": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        0
+      ]
+    }
+  ],
+  "own": [
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5:8080",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://192.168.1.5",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": true
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": true
+    },
+    {
+      "origin": "https://dvhub.local",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://dvhub.local:80",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": true
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "null",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "garbage",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": true
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "http://user:pass@dvhub.local:8080/x?y",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": false
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": true
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": false
+    },
+    {
+      "origin": "HTTP://DVHUB.LOCAL:8080",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "192.168.1.5:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "192.168.1.5"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "dvhub.local:80"
+      },
+      "out": true
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "dvhub.local:8080"
+      },
+      "out": false
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "other",
+        "x-forwarded-host": "dvhub.local:443, x"
+      },
+      "out": true
+    },
+    {
+      "origin": "https://dvhub.local:443",
+      "headers": {
+        "host": "dvhub.local"
+      },
+      "out": true
+    }
+  ],
+  "derive": [
+    {
+      "cfg": 0,
+      "remote": "127.0.0.1",
+      "xff": "8.8.8.8",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 0,
+      "remote": "127.0.0.1",
+      "xff": " ::ffff:8.8.8.8 , 10.0.0.2",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 0,
+      "remote": "127.0.0.1",
+      "xff": "",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 0,
+      "remote": "::ffff:127.0.0.1",
+      "xff": "1.1.1.1",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 0,
+      "remote": "9.9.9.9",
+      "xff": "1.1.1.1",
+      "out": "9.9.9.9"
+    },
+    {
+      "cfg": 0,
+      "remote": "127.0.0.1",
+      "xff": "10.0.0.2,127.0.0.1",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 0,
+      "remote": "127.0.0.1",
+      "xff": ",,",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "127.0.0.1",
+      "xff": "8.8.8.8",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "127.0.0.1",
+      "xff": " ::ffff:8.8.8.8 , 10.0.0.2",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "127.0.0.1",
+      "xff": "",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "::ffff:127.0.0.1",
+      "xff": "1.1.1.1",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "9.9.9.9",
+      "xff": "1.1.1.1",
+      "out": "9.9.9.9"
+    },
+    {
+      "cfg": 1,
+      "remote": "127.0.0.1",
+      "xff": "10.0.0.2,127.0.0.1",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 1,
+      "remote": "127.0.0.1",
+      "xff": ",,",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 2,
+      "remote": "127.0.0.1",
+      "xff": "8.8.8.8",
+      "out": "8.8.8.8"
+    },
+    {
+      "cfg": 2,
+      "remote": "127.0.0.1",
+      "xff": " ::ffff:8.8.8.8 , 10.0.0.2",
+      "out": "10.0.0.2"
+    },
+    {
+      "cfg": 2,
+      "remote": "127.0.0.1",
+      "xff": "",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 2,
+      "remote": "::ffff:127.0.0.1",
+      "xff": "1.1.1.1",
+      "out": "1.1.1.1"
+    },
+    {
+      "cfg": 2,
+      "remote": "9.9.9.9",
+      "xff": "1.1.1.1",
+      "out": "9.9.9.9"
+    },
+    {
+      "cfg": 2,
+      "remote": "127.0.0.1",
+      "xff": "10.0.0.2,127.0.0.1",
+      "out": "10.0.0.2"
+    },
+    {
+      "cfg": 2,
+      "remote": "127.0.0.1",
+      "xff": ",,",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 3,
+      "remote": "127.0.0.1",
+      "xff": "8.8.8.8",
+      "out": "8.8.8.8"
+    },
+    {
+      "cfg": 3,
+      "remote": "127.0.0.1",
+      "xff": " ::ffff:8.8.8.8 , 10.0.0.2",
+      "out": "8.8.8.8"
+    },
+    {
+      "cfg": 3,
+      "remote": "127.0.0.1",
+      "xff": "",
+      "out": "127.0.0.1"
+    },
+    {
+      "cfg": 3,
+      "remote": "::ffff:127.0.0.1",
+      "xff": "1.1.1.1",
+      "out": "1.1.1.1"
+    },
+    {
+      "cfg": 3,
+      "remote": "9.9.9.9",
+      "xff": "1.1.1.1",
+      "out": "9.9.9.9"
+    },
+    {
+      "cfg": 3,
+      "remote": "127.0.0.1",
+      "xff": "10.0.0.2,127.0.0.1",
+      "out": "10.0.0.2"
+    },
+    {
+      "cfg": 3,
+      "remote": "127.0.0.1",
+      "xff": ",,",
+      "out": "127.0.0.1"
+    }
+  ],
+  "hostAllowed": [
+    {
+      "host": "dvhub.local",
+      "cfg": 0,
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 1,
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 2,
+      "out": true
+    },
+    {
+      "host": "dvhub.local",
+      "cfg": 3,
+      "out": true
+    },
+    {
+      "host": "DVHUB.LOCAL",
+      "cfg": 0,
+      "out": true
+    },
+    {
+      "host": "DVHUB.LOCAL",
+      "cfg": 1,
+      "out": true
+    },
+    {
+      "host": "DVHUB.LOCAL",
+      "cfg": 2,
+      "out": true
+    },
+    {
+      "host": "DVHUB.LOCAL",
+      "cfg": 3,
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 0,
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 1,
+      "out": true
+    },
+    {
+      "host": "",
+      "cfg": 2,
+      "out": false
+    },
+    {
+      "host": "",
+      "cfg": 3,
+      "out": true
+    },
+    {
+      "host": "x",
+      "cfg": 0,
+      "out": true
+    },
+    {
+      "host": "x",
+      "cfg": 1,
+      "out": true
+    },
+    {
+      "host": "x",
+      "cfg": 2,
+      "out": false
+    },
+    {
+      "host": "x",
+      "cfg": 3,
+      "out": true
+    }
+  ],
+  "cors": [
+    {
+      "origin": "",
+      "cfg": 0,
+      "out": null
+    },
+    {
+      "origin": "",
+      "cfg": 1,
+      "out": null
+    },
+    {
+      "origin": "",
+      "cfg": 2,
+      "out": null
+    },
+    {
+      "origin": "https://a.example",
+      "cfg": 0,
+      "out": null
+    },
+    {
+      "origin": "https://a.example",
+      "cfg": 1,
+      "out": "https://a.example"
+    },
+    {
+      "origin": "https://a.example",
+      "cfg": 2,
+      "out": null
+    },
+    {
+      "origin": "https://b.example",
+      "cfg": 0,
+      "out": null
+    },
+    {
+      "origin": "https://b.example",
+      "cfg": 1,
+      "out": null
+    },
+    {
+      "origin": "https://b.example",
+      "cfg": 2,
+      "out": null
+    }
+  ],
+  "reqHost": [
+    {
+      "cfg": 0,
+      "headers": {
+        "host": "Box:8080"
+      },
+      "host": "box:8080",
+      "names": [
+        "box:8080"
+      ]
+    },
+    {
+      "cfg": 0,
+      "headers": {
+        "host": "box",
+        "x-forwarded-host": "Proxy.Example, other"
+      },
+      "host": "box",
+      "names": [
+        "box"
+      ]
+    },
+    {
+      "cfg": 0,
+      "headers": {},
+      "host": "",
+      "names": [
+        ""
+      ]
+    },
+    {
+      "cfg": 0,
+      "headers": {
+        "x-forwarded-host": "p"
+      },
+      "host": "",
+      "names": [
+        ""
+      ]
+    },
+    {
+      "cfg": 1,
+      "headers": {
+        "host": "Box:8080"
+      },
+      "host": "box:8080",
+      "names": [
+        "box:8080"
+      ]
+    },
+    {
+      "cfg": 1,
+      "headers": {
+        "host": "box",
+        "x-forwarded-host": "Proxy.Example, other"
+      },
+      "host": "proxy.example, other",
+      "names": [
+        "box",
+        "proxy.example",
+        "other"
+      ]
+    },
+    {
+      "cfg": 1,
+      "headers": {},
+      "host": "",
+      "names": [
+        ""
+      ]
+    },
+    {
+      "cfg": 1,
+      "headers": {
+        "x-forwarded-host": "p"
+      },
+      "host": "p",
+      "names": [
+        "",
+        "p"
+      ]
+    }
+  ]
+}

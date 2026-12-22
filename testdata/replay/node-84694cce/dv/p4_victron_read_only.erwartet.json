@@ -1,0 +1,122 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p4_victron_read_only",
+ "wire": [
+  "R3 gx/u100 @2706 x1"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 1
+   },
+   "decision_id": "event-1-dvFeedInLimitW",
+   "op_id": "event-1-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": 3000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "event",
+    "seq": 2
+   },
+   "decision_id": "event-2-dvFeedInLimitW",
+   "op_id": "event-2-inverter-dvFeedInLimitW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "dvFeedInLimitW",
+   "value": {
+    "eng": -1,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "feed_in_limit",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "autoRestore",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Grenze 3000 W im Lese-Modus",
+   "threw": {
+    "name": "ReadOnlyViolation",
+    "message": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)",
+    "code": "DVHUB_READ_ONLY"
+   }
+  },
+  {
+   "step": "Rücknahme im Lese-Modus",
+   "threw": {
+    "name": "ReadOnlyViolation",
+    "message": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)",
+    "code": "DVHUB_READ_ONLY"
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "dvFeedInLimitW": -1
+  },
+  "writeday": null
+ },
+ "readOnly": true,
+ "readOnlyBlocked": 2
+}

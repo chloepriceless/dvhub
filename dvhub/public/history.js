@@ -76,7 +76,10 @@ function byId(id) {
 
 function setText(id, value) {
   const element = byId(id);
-  if (element) element.textContent = value;
+  if (!element) return;
+  element.textContent = value;
+  // „—“ (kein Wert) immer in normaler Textfarbe, nie grün/rot wie ein Betrag (M34).
+  element.classList?.toggle('is-empty', value === NO_VALUE);
 }
 
 function setHtml(id, value) {
@@ -136,6 +139,21 @@ function fmtEur(value) {
   return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
+// Netzbezug = Hauslast-Anteil + Netz→Akku + übriger Bezug. Ohne Werte (z. B. alte Zeiträume) keine
+// Aufschlüsselung. Der übrige Bezug ist nicht nur Eigenverbrauch/Verluste: Die Hauslast ist anteilig je
+// Viertelstunde verteilt — lädt PV gleichzeitig den Akku, landet ein Teil des Netzstroms rechnerisch dort
+// (Codex 8f89b1a2 P2). Daher „übriger Netzbezug“ mit Erklärung, nicht „Verluste“. Reste unter 0 zählen als 0.
+function importBreakdown(kpis) {
+  if (!hasFiniteNumber(kpis?.importKwh) || !hasFiniteNumber(kpis?.gridShareKwh)) return null;
+  const importKwh = Number(kpis.importKwh);
+  const homeKwh = Math.min(Number(kpis.gridShareKwh), importKwh);
+  // Beide Akkus (zweite GX-Anlage: secondGridToBatteryKwh, Codex 8f89b1a2 P2).
+  const toBatteries = (hasFiniteNumber(kpis?.gridToBatteryKwh) ? Number(kpis.gridToBatteryKwh) : 0) + Number(kpis?.secondGridToBatteryKwh || 0);
+  const batteryKwh = Math.max(0, Math.min(toBatteries, importKwh - homeKwh));
+  const lossKwh = Math.max(0, round2(importKwh - homeKwh - batteryKwh));
+  return { homeKwh: round2(homeKwh), batteryKwh: round2(batteryKwh), lossKwh };
+}
+
 function fmtKwh(value) {
   if (!Number.isFinite(Number(value))) return '-';
   return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`;
@@ -186,6 +204,13 @@ function renderKpis(summary) {
   setText('historyKpiTotalCost', fmtEur(-Math.abs(cost)));
   setText('historyKpiCost', fmtEur(-Math.abs(cost)));
   setText('historyKpiImportKwh', fmtKwh(kpis?.importKwh || 0));
+  // Netzbezug aufgeschlüsselt (Christin 05.12.2026): Hauslast + in den Akku + Rest (Eigenverbrauch der
+  // Geräte, Verluste) ergeben genau den Netzbezug am Zähler. Die Hauslast ist derselbe Wert wie
+  // „Verbrauch → davon aus Netz“, damit beide Karten zusammenpassen.
+  const importSplit = importBreakdown(kpis);
+  setText('historyKpiImportHome', importSplit ? fmtKwh(importSplit.homeKwh) : '-');
+  setText('historyKpiImportBattery', importSplit ? fmtKwh(importSplit.batteryKwh) : '-');
+  setText('historyKpiImportLoss', importSplit ? fmtKwh(importSplit.lossKwh) : '-');
   setText('historyKpiGestehungTotal', fmtEur(-Math.abs(pvCost + batCost)));
   setText('historyKpiAvoidedPvCost', fmtEur(-Math.abs(pvCost)));
   setText('historyKpiAvoidedBatteryCost', fmtEur(-Math.abs(batCost)));
@@ -324,62 +349,9 @@ function renderKpis(summary) {
   const showMarketRow = summaryView === 'month' || summaryView === 'year' || summaryView === 'all';
   const marketRow = document.getElementById('historyKpiBilanzMarketRow');
   if (marketRow) marketRow.hidden = !showMarketRow;
-  // Fallback-Kaskade für den Marktwert (ct/kWh) auf der Bilanz-Karte.
-  // User-Vorgabe (2026-05-28): NUR offizielle Werte oder daraus abgeleitet.
-  // KEINE eigene Berechnung aus eigenen Börsenerlösen, weil das deine
-  // PV-Glockenkurve enthält statt der bundesweiten.
-  // Reihenfolge:
-  //   1. yearAnnualMv (cached) — annualMarketValueCtKwh aus Year-View-Fetch,
-  //      vom Backend abgeleitet als gewichteter Schnitt der bisher
-  //      veröffentlichten Monatsmarktwerte (source 'derived_monthly_weighted')
-  //   2. periodMarketValueCtKwh — offizieller Monatswert / Jahreswert
-  //   3. annualMarketValueCtKwh — offizieller JMW oder aus Monatswerten abgeleitet
-  //   sonst → "noch nicht verfügbar"
-  const selfYearCached = window._historySelfYearMvCache?.[String(summary?.range?.startDate || '').slice(0,4)];
-  // A4 (Improvements 2026-07-02): die vom User gesetzte Marktwert-Basis
-  // (userEnergyPricing.marketValueMode, Backend reicht sie in
-  // meta.marketPremium durch). 'annual' (Default) ⇒ Monatsview rechnet
-  // JMW-basiert (Gesamteinnahmen UND DV-Karte); 'monthly' ⇒ beide bleiben
-  // beim offiziellen Monatsmarktwert des Backends — der JMW-Override unten
-  // darf dann NICHT greifen (er würde die korrekte Backend-Zahl verfälschen).
-  const marketValueModeAnnual = (summary?.meta?.marketPremium?.marketValueMode || 'annual') === 'annual';
-  // NB: only mvSource (Herkunft) wird unten noch gebraucht — der Marktwert selbst
-  // (mvCtKwh) war früher hier zwischengespeichert, die Prämienrechnung unten leitet
-  // ihn aber direkt aus selfYearCached ab (JMW-basiert), daher entfernt.
-  let mvSource = 'none';
-  if (hasFiniteNumber(selfYearCached)) {
-    mvSource = 'year_derived';
-  } else if (hasFiniteNumber(kpis?.periodMarketValueCtKwh)) {
-    mvSource = 'period_official';
-  } else if (hasFiniteNumber(kpis?.annualMarketValueCtKwh)) {
-    mvSource = 'annual_official';
-  }
-  // Gesamteinnahmen zeigt die BERECHNETE Marktprämie (EEG-Marktprämie AW − Marktwert,
-  // × förderfähige kWh), NICHT Marktwert×kWh — letzteres wäre Doppelzählung mit dem
-  // Börsenerlös; die Prämie (AW − Marktwert) ist die echte Zusatz-Einnahme.
-  //
-  // Christin-Spec (2026-06-30): Im MONATSVIEW basiert die Marktprämie auf dem
-  // JAHRESMARKTWERT, nicht auf dem offiziellen Monatsmarktwert. Im laufenden Jahr ist
-  // das unser eigens berechneter laufender JMW (selfYearCached = year_derived,
-  // gewichteter Schnitt der bisher veröffentlichten Monatsmarktwerte); in
-  // abgeschlossenen Jahren liefert derselbe selfYearCached den offiziellen JMW.
-  // → marketPremiumEur = premiumEligibleExportKwh × (AW − JMW) / 100.
-  // Das Backend (kpis.marketPremiumEur) fällt im laufenden Jahr auf den
-  // Monatsmarktwert zurück — den überschreiben wir hier bewusst. Solange der
-  // Year-Cache noch nicht da ist, gilt der Backend-Wert; der unten getriggerte
-  // Year-Fetch füllt selfYearCached und re-rendert. year/all bleiben Backend-basiert
-  // (dort rechnet applyAnnualMarketPremium bereits JMW-basiert).
-  let marketPremiumEur = kpis?.marketPremiumEur;
-  if (summaryView === 'month'
-      && marketValueModeAnnual
-      && hasFiniteNumber(selfYearCached)
-      && hasFiniteNumber(kpis?.weightedApplicableValueCtKwh)
-      && hasFiniteNumber(kpis?.premiumEligibleExportKwh)) {
-    const jmw = Number(selfYearCached);
-    const aw = Number(kpis.weightedApplicableValueCtKwh);
-    const eligibleKwh = Number(kpis.premiumEligibleExportKwh);
-    marketPremiumEur = round2((eligibleKwh * (aw - jmw)) / 100);
-  }
+  // Marktprämie (M34): eine Rechnung auf dem Server für linke Karte, „Tatsächlich (DV)“ und
+  // „Gesamteinnahmen“. Der Browser rechnet nichts nach und holt keine Jahresansicht mehr.
+  const marketPremiumEur = kpis?.marketPremiumEur;
   let marketRevenueEur = 0;
   let marketRevenueAvailable = false;
   if (showMarketRow) {
@@ -388,40 +360,9 @@ function renderKpis(summary) {
       marketRevenueAvailable = true;
       setText('historyKpiBilanzMarketRevenue', fmtEur(marketRevenueEur));
     } else {
-      setText('historyKpiBilanzMarketRevenue', 'noch nicht verfügbar');
+      setText('historyKpiBilanzMarketRevenue', NO_VALUE);
     }
     setText('historyKpiBilanzMarketLabel', 'Marktprämie');
-
-    // Wenn wir im Monatsview sind und der year-derived-Cache noch nicht da ist,
-    // fire-and-forget einen Year-View-Fetch — wir lesen daraus `annualMarketValueCtKwh`,
-    // das vom Backend als gewichteter Schnitt der bisher veröffentlichten
-    // Monatsmarktwerte berechnet wird (source `derived_monthly_weighted`).
-    if (summaryView === 'month' && mvSource !== 'year_derived') {
-      const yr = String(summary?.range?.startDate || '').slice(0,4);
-      if (yr && /^\d{4}$/.test(yr)) {
-        if (!window._historySelfYearMvCache) window._historySelfYearMvCache = {};
-        if (!window._historySelfYearMvInflight) window._historySelfYearMvInflight = {};
-        if (window._historySelfYearMvCache[yr] === undefined && !window._historySelfYearMvInflight[yr]) {
-          window._historySelfYearMvInflight[yr] = true;
-          fetch(`/api/history/summary?view=year&date=${yr}-06-15`)
-            .then(r => r.ok ? r.json() : null)
-            .then(d => {
-              const yk = d?.kpis;
-              // Nur den vom Backend abgeleiteten Wert übernehmen — kein hypFullFeedIn,
-              // keine eigene Spot-Integration.
-              const v = hasFiniteNumber(yk?.annualMarketValueCtKwh)
-                ? Number(yk.annualMarketValueCtKwh)
-                : null;
-              window._historySelfYearMvCache[yr] = v;
-              window._historySelfYearMvInflight[yr] = false;
-              if (historyState.lastSummary) {
-                try { renderKpis(historyState.lastSummary); } catch { /* re-render best-effort */ }
-              }
-            })
-            .catch(() => { window._historySelfYearMvInflight[yr] = false; });
-        }
-      }
-    }
   }
 
   const incomeBase = round2(exportRevenueEur + avoided);
@@ -512,7 +453,7 @@ function renderKpis(summary) {
       setText('historyKpiCurtailedRevenueLabel',
         avgSpotCtKwh != null ? `Pot. Erlös (Börse Ø ${spotBasisLabel} ${fmtCt(avgSpotCtKwh)})` : 'Pot. Erlös (Börsen-Ø)');
       setText('historyKpiCurtailedRevenue',
-        curtailedRevenueEur != null ? fmtEur(curtailedRevenueEur) : 'noch nicht verfügbar');
+        curtailedRevenueEur != null ? fmtEur(curtailedRevenueEur) : NO_VALUE);
       // Akzent: orange wenn im Zeitraum §51-Viertelstunden auftraten.
       const isHigh = (vlv || 0) > 0;
       curtailCard.dataset.accent = isHigh ? 'orange' : 'green';
@@ -559,94 +500,30 @@ function renderKpis(summary) {
   if (!cardVisible) return;
 
   // --- Column 1: Marktprämie (Berechnungs-Komponenten) ---
-  const displaySource = String(summary?.meta?.marketPremium?.displaySource || summary?.meta?.marketPremium?.source || '');
-  let premiumScopeLabel = 'Marktprämie';
-  let marketValueLabel = 'Jahresmarktwert';
-  if (view === 'month') {
-    premiumScopeLabel = 'Marktprämie · Monat';
-    marketValueLabel = displaySource === 'official_annual' ? 'Jahresmarktwert' : 'Monatsmarktwert';
-  } else if (view === 'week') {
-    premiumScopeLabel = 'Marktprämie · Woche';
-    marketValueLabel = 'Monatsmarktwert';
-  } else if (view === 'year') {
-    premiumScopeLabel = 'Marktprämie · Jahr';
-    if (displaySource === 'configured_monthly') marketValueLabel = 'Monatsmarktwert (gewichtet)';
-  } else if (view === 'all') {
-    premiumScopeLabel = 'Marktprämie · Gesamt';
-    marketValueLabel = 'Jahresmarktwert (Ø)';
-  }
+  // Alle Werte kommen aus kpis/meta.marketPremium (eine Rechnung auf dem Server, M34).
+  const premiumMeta = summary?.meta?.marketPremium || {};
+  const premiumScopeLabel = { week: 'Marktprämie · Woche', month: 'Marktprämie · Monat', year: 'Marktprämie · Jahr', all: 'Marktprämie · Gesamt' }[view] || 'Marktprämie';
   setText('historyPremiumScopeLabel', premiumScopeLabel);
-  setText('historyPremiumMarketValueLabel', marketValueLabel);
+  setText('historyPremiumMarketValueLabel', marketValueLabelFor(premiumMeta));
   setText('historyPremiumRateLabel', 'Marktprämie ct/kWh');
-
-  // DV-Karte Spalte 1 ("Monatsmarktwert"-Feld):
-  //
-  // KEINE eigene Berechnung aus eigenen Slots — der offizielle Marktwert wird
-  // mit bundesweiter PV-Glockenkurve gewichtet. Quellen:
-  //
-  // Monatsansicht: nur offizieller Monatsmarktwert; sonst "noch nicht
-  // verfügbar" (wird typischerweise um den 10. des Folgemonats veröffentlicht).
-  //
-  // Jahres-/Alles-Ansicht: offizieller JMW oder vom Backend aus veröffentlichten
-  // Monatsmarktwerten gewichtet abgeleitet (`derived_monthly_weighted`).
-  let dvCardMv = null;
-  let dvCardMvSource = 'none';
-  if (view === 'month') {
-    if (hasFiniteNumber(summary?.kpis?.periodMarketValueCtKwh)) {
-      dvCardMv = Number(summary.kpis.periodMarketValueCtKwh);
-      dvCardMvSource = 'official_period';
-    }
-  } else {
-    if (hasFiniteNumber(selfYearCached)) {
-      dvCardMv = Number(selfYearCached);
-      dvCardMvSource = 'year_derived';
-    } else if (hasFiniteNumber(summary?.kpis?.periodMarketValueCtKwh)) {
-      dvCardMv = Number(summary.kpis.periodMarketValueCtKwh);
-      dvCardMvSource = 'official_period';
-    } else if (hasFiniteNumber(summary?.kpis?.annualMarketValueCtKwh)) {
-      dvCardMv = Number(summary.kpis.annualMarketValueCtKwh);
-      dvCardMvSource = 'official_annual';
-    }
-  }
-  if (dvCardMvSource === 'year_derived') {
-    setText('historyPremiumMarketValueLabel', 'JMW (laufend, deutschlandweit)');
-  }
+  // Ohne Wert: neutrales „—“; der Grund steht einmal im Hinweis darunter (M34, Bilder 02.12.).
   setText('historyKpiAnnualMarketValue',
-    hasFiniteNumber(dvCardMv) ? fmtCt(dvCardMv) : 'noch nicht verfügbar');
-  // Anzulegender Wert = Rechnungsgrundlage der Marktprämie (Spalte 1). Wird ebenfalls
-  // in der Spalte "Tatsächlich DV" angezeigt — doppelt, aber kontextuell sinnvoll.
+    hasFiniteNumber(summary?.kpis?.periodMarketValueCtKwh) ? fmtCt(summary.kpis.periodMarketValueCtKwh) : NO_VALUE);
   setText('historyKpiPremiumApplicableValue',
     hasFiniteNumber(summary?.kpis?.weightedApplicableValueCtKwh)
-      ? fmtCt(summary.kpis.weightedApplicableValueCtKwh) : 'noch nicht verfügbar');
+      ? fmtCt(summary.kpis.weightedApplicableValueCtKwh) : NO_VALUE);
   setText('historyKpiPremiumEligibleExport',
     hasFiniteNumber(summary?.kpis?.premiumEligibleExportKwh)
-      ? fmtKwh(summary.kpis.premiumEligibleExportKwh) : 'noch nicht verfügbar');
+      ? fmtKwh(summary.kpis.premiumEligibleExportKwh) : '-');
   setText('historyKpiMarketPremium',
-    hasFiniteNumber(summary?.kpis?.marketPremiumEur)
-      ? fmtEur(summary.kpis.marketPremiumEur) : 'noch nicht verfügbar');
+    hasFiniteNumber(summary?.kpis?.marketPremiumEur) ? fmtEur(summary.kpis.marketPremiumEur) : NO_VALUE);
   setText('historyKpiMarketPremiumRate',
-    hasFiniteNumber(summary?.kpis?.marketPremiumCtKwh)
-      ? fmtCt(summary.kpis.marketPremiumCtKwh) : 'noch nicht verfügbar');
-
-  setHidden('historyPremiumHint', true);
-  setText('historyPremiumHint', '');
-  const premiumMeta = summary?.meta?.marketPremium || {};
-  if (view === 'year' && premiumMeta?.source === 'derived_monthly_running') {
-    const availableMonths = Number(premiumMeta?.availableMarketValueMonths || 0);
-    const monthLabel = `${availableMonths} Monatswert${availableMonths === 1 ? '' : 'e'}`;
-    setText('historyPremiumHint',
-      `Vorläufig aus verfügbaren Monatsmarktwerten berechnet. Monatswerte werden nachlaufend zu Beginn des Folgemonats veröffentlicht. Aktuell ${monthLabel} verfügbar.`);
-    setHidden('historyPremiumHint', false);
-  } else if ((premiumMeta?.marketValueMode || 'annual') === 'annual'
-             && (view === 'week' || view === 'month')) {
-    // Jahresmarktwert-Modus: in Woche/Monat ist die Marktprämie nur eine
-    // Annahme aus dem Monatsmarktwert — der endgültige Wert steht erst mit
-    // dem Jahresmarktwert (nach Jahresende) fest. Scope-Label + Hinweis.
-    setText('historyPremiumScopeLabel', `${premiumScopeLabel} · Annahme`);
-    setText('historyPremiumHint',
-      'Annahme: Bei Jahresmarktwert-Anlagen ist die Marktprämie aus dem Monatsmarktwert geschätzt — der endgültige Wert steht erst mit dem Jahresmarktwert nach Jahresende fest.');
-    setHidden('historyPremiumHint', false);
-  }
+    hasFiniteNumber(summary?.kpis?.marketPremiumCtKwh) ? fmtCt(summary.kpis.marketPremiumCtKwh) : NO_VALUE);
+  const hint = premiumHintText(premiumMeta, summary);
+  setText('historyPremiumHint', hint);
+  setHidden('historyPremiumHint', !hint);
+  const premiumLink = document.getElementById('historyPremiumPlantLink');
+  if (premiumLink) premiumLink.hidden = !['commissioning_missing', 'size_missing'].includes(premiumMeta.reason);
 
   // --- Columns 2-4: DV-Vergleich (week/month/year) ---
   if (dvVisible) {
@@ -659,43 +536,13 @@ function renderKpis(summary) {
     const spotRevenueEur = Number(kpis?.exportRevenueEur || 0);
     const spotRateCtKwh = dvExportKwh > 0 ? (spotRevenueEur / dvExportKwh) * 100 : null;
 
-    // Effektive DV-Zahlen — bevorzugt Backend-Werte, fallback auf laufenden
-    // JMW (selfYearCached vom Year-View-Fetch, abgeleitet aus den
-    // veröffentlichten Monatsmarktwerten) wenn der offizielle Monatsmarktwert
-    // für den aktuellen Monat noch nicht da ist (typisch vor dem 10. des
-    // Folgemonats).
-    let effDvRevenueEur = hasFiniteNumber(kpis?.dvRevenueEur) ? Number(kpis.dvRevenueEur) : null;
-    let effDvRevenueCtKwh = hasFiniteNumber(kpis?.dvRevenueCtKwh) ? Number(kpis.dvRevenueCtKwh) : null;
-    let effMarketPremiumEur = hasFiniteNumber(kpis?.marketPremiumEur) ? Number(kpis.marketPremiumEur) : null;
-    let effMarketPremiumCtKwh = hasFiniteNumber(kpis?.marketPremiumCtKwh) ? Number(kpis.marketPremiumCtKwh) : null;
-    let effMarketValueCt = hasFiniteNumber(kpis?.periodMarketValueCtKwh)
-      ? Number(kpis.periodMarketValueCtKwh)
-      : (hasFiniteNumber(kpis?.annualMarketValueCtKwh) ? Number(kpis.annualMarketValueCtKwh) : null);
-    let effMarketValueLabel = view === 'year' ? 'Tatsächlicher Jahresmarktwert' : 'Tatsächlicher Monatsmarktwert';
-    let usedYearFallback = false;
-
-    // A4: Bei marketValueMode='annual' ist die JMW-Basis im Monatsview die
-    // REGEL (Gleichlauf mit den Gesamteinnahmen oben — vorher zeigte die
-    // DV-Karte für vergangene Monate die Monatsmarktwert-Prämie, die Bilanz
-    // aber die JMW-Prämie: zwei Zahlen für dieselbe Sache). Bei 'monthly'
-    // bleibt die JMW-Rechnung ein reiner Fallback für den noch nicht
-    // veröffentlichten aktuellen Monatsmarktwert (bisheriges Verhalten).
-    if (view === 'month'
-        && (marketValueModeAnnual || !hasFiniteNumber(effMarketValueCt))
-        && hasFiniteNumber(selfYearCached)
-        && hasFiniteNumber(kpis?.weightedApplicableValueCtKwh)
-        && hasFiniteNumber(kpis?.premiumEligibleExportKwh)) {
-      const mv = Number(selfYearCached);
-      const aw = Number(kpis.weightedApplicableValueCtKwh);
-      const eligibleKwh = Number(kpis.premiumEligibleExportKwh);
-      effMarketValueCt = mv;
-      effMarketValueLabel = 'Marktwert (JMW laufend, aus Monatsmarktwerten)';
-      effMarketPremiumCtKwh = aw - mv;
-      effMarketPremiumEur = (effMarketPremiumCtKwh * eligibleKwh) / 100;
-      effDvRevenueEur = spotRevenueEur + effMarketPremiumEur;
-      effDvRevenueCtKwh = dvExportKwh > 0 ? (effDvRevenueEur / dvExportKwh) * 100 : null;
-      usedYearFallback = true;
-    }
+    // Effektive DV-Zahlen: genau die Werte des Servers (M34, eine Rechnung für alle Anzeigen).
+    const effDvRevenueEur = hasFiniteNumber(kpis?.dvRevenueEur) ? Number(kpis.dvRevenueEur) : null;
+    const effDvRevenueCtKwh = hasFiniteNumber(kpis?.dvRevenueCtKwh) ? Number(kpis.dvRevenueCtKwh) : null;
+    const effMarketPremiumEur = hasFiniteNumber(kpis?.marketPremiumEur) ? Number(kpis.marketPremiumEur) : null;
+    const effMarketPremiumCtKwh = hasFiniteNumber(kpis?.marketPremiumCtKwh) ? Number(kpis.marketPremiumCtKwh) : null;
+    const effMarketValueCt = hasFiniteNumber(kpis?.periodMarketValueCtKwh) ? Number(kpis.periodMarketValueCtKwh) : null;
+    const effMarketValueLabel = `Tatsächlicher ${marketValueLabelFor(summary?.meta?.marketPremium || {})}`;
 
     setText('historyKpiDvRevenue', hasFiniteNumber(effDvRevenueEur) ? fmtEur(effDvRevenueEur) : '-');
     setText('historyKpiDvSpotRevenue', fmtEur(spotRevenueEur));
@@ -708,13 +555,11 @@ function renderKpis(summary) {
     setText('historyKpiDvSpotBattery', spotSplit(kpis?.exportBatteryRevenueEur, kpis?.exportBatteryCtKwh));
     setText('historyKpiDvSpotPv', spotSplit(kpis?.exportPvRevenueEur, kpis?.exportPvCtKwh));
     setText('historyKpiDvRevenueRate', hasFiniteNumber(effDvRevenueCtKwh) ? fmtCt(effDvRevenueCtKwh) : '-');
-    setText('historyKpiDvMarketPremiumEur',
-      hasFiniteNumber(effMarketPremiumEur) ? fmtEur(effMarketPremiumEur) : 'noch nicht verfügbar');
-    setText('historyKpiDvMarketPremiumRate',
-      hasFiniteNumber(effMarketPremiumCtKwh) ? fmtCt(effMarketPremiumCtKwh) : 'noch nicht verfügbar');
+    setText('historyKpiDvMarketPremiumEur', hasFiniteNumber(effMarketPremiumEur) ? fmtEur(effMarketPremiumEur) : NO_VALUE);
+    setText('historyKpiDvMarketPremiumRate', hasFiniteNumber(effMarketPremiumCtKwh) ? fmtCt(effMarketPremiumCtKwh) : NO_VALUE);
     setText('historyKpiDvMarketValueLabel', effMarketValueLabel);
-    setText('historyKpiDvMarketValue', hasFiniteNumber(effMarketValueCt) ? fmtCt(effMarketValueCt) : 'noch nicht verfügbar');
-    setText('historyKpiDvApplicableValue', hasFiniteNumber(kpis?.weightedApplicableValueCtKwh) ? fmtCt(kpis.weightedApplicableValueCtKwh) : '-');
+    setText('historyKpiDvMarketValue', hasFiniteNumber(effMarketValueCt) ? fmtCt(effMarketValueCt) : NO_VALUE);
+    setText('historyKpiDvApplicableValue', hasFiniteNumber(kpis?.weightedApplicableValueCtKwh) ? fmtCt(kpis.weightedApplicableValueCtKwh) : NO_VALUE);
 
     // Volleinspeisung: per Definition kein Eigenverbrauch -> jede PV-kWh waere
     // grundsaetzlich verguetet. ABER §51 EEG gilt auch hier: in zusammenhaengenden
@@ -726,7 +571,10 @@ function renderKpis(summary) {
     // gerechnet (negPriceEligiblePvKwh × evFullCtKwh), passt 1:1 zur Anzeige.
     const fullRate = kpis?.hypFullFeedInCtKwh;
     const fullKwh = kpis?.negPriceEligiblePvKwh;
-    setText('historyKpiHypFullFeedIn', fmtEur(kpis.hypFullFeedInEur));
+    // Ohne Satz: „—“ statt „0,00 €“ (fmtEur(null) wäre 0,00 €, M34). Hat die Volleinspeisung einen eigenen
+    // Grund (z. B. kein Wert für einen Monat, während die Überschuss-Einspeisung einen hat), steht er klein darunter.
+    setText('historyKpiHypFullFeedIn', hasFiniteNumber(kpis?.hypFullFeedInEur) ? fmtEur(kpis.hypFullFeedInEur) : NO_VALUE);
+    const fullFeedOwnReason = !hasFiniteNumber(kpis?.hypFullFeedInEur) && fullFeedReasonDiffers(summary) ? fullFeedReasonText(summary) : null;
     // Foerderfaehig-Badge an die kWh-Anzeige: macht klar dass die kWh-Basis
     // bereits §51-bereinigt ist (PV-kWh ohne Negativpreis-Bloecke), nicht die
     // volle pvKwh. setHtml statt setText weil wir hier eine span einbetten —
@@ -735,7 +583,7 @@ function renderKpis(summary) {
     setHtml('historyKpiHypFullDetail',
       hasFiniteNumber(fullRate) && hasFiniteNumber(fullKwh)
         ? `${fmtCt(fullRate)} × ${fmtKwh(fullKwh)} <span class="dv-detail-badge" title="PV-Erzeugung ohne §51-Negativpreis-Blöcke">Förderfähig</span>`
-        : ' ');
+        : (fullFeedOwnReason ? escapeHtml(fullFeedOwnReason) : ' '));
     const surplusRate = kpis?.hypSurplusFeedInCtKwh;
     const surplusKwh = kpis?.negPriceEligibleExportKwh;
     setText('historyKpiHypSurplusDetail',
@@ -750,32 +598,24 @@ function renderKpis(summary) {
     // Bugfix (Christin 2026-06-14): der Überschuss-Einspeisung-WERT wurde nie
     // gesetzt (nur die Detail-Formel oben) → Karte zeigte „—" trotz Formel.
     // Analog zur Voll-Einspeisung (historyKpiHypFullFeedIn) jetzt befüllt.
-    setText('historyKpiHypSurplusFeedIn', hypSurplusEur != null ? fmtEur(hypSurplusEur) : '-');
+    setText('historyKpiHypSurplusFeedIn', hypSurplusEur != null ? fmtEur(hypSurplusEur) : NO_VALUE);
     const dvCostEur = hasFiniteNumber(kpis?.dvCostEur) ? Number(kpis.dvCostEur) : null;
-    let effDvExcessEur;
-    let effDvNetAdvantageEur;
-    if (usedYearFallback) {
-      effDvExcessEur = hasFiniteNumber(effDvRevenueEur) && hasFiniteNumber(hypSurplusEur)
-        ? effDvRevenueEur - hypSurplusEur
-        : null;
-      effDvNetAdvantageEur = hasFiniteNumber(effDvExcessEur) && hasFiniteNumber(dvCostEur)
-        ? effDvExcessEur - dvCostEur
-        : null;
-    } else {
-      effDvExcessEur = hasFiniteNumber(kpis?.dvExcessEur) ? Number(kpis.dvExcessEur) : null;
-      effDvNetAdvantageEur = hasFiniteNumber(kpis?.dvNetAdvantageEur) ? Number(kpis.dvNetAdvantageEur) : null;
-    }
+    const effDvExcessEur = hasFiniteNumber(kpis?.dvExcessEur) ? Number(kpis.dvExcessEur) : null;
+    const effDvNetAdvantageEur = hasFiniteNumber(kpis?.dvNetAdvantageEur) ? Number(kpis.dvNetAdvantageEur) : null;
 
     const dvExcessEl = document.getElementById('historyKpiDvExcess');
     if (dvExcessEl) {
-      dvExcessEl.textContent = hasFiniteNumber(effDvExcessEur) ? fmtEur(effDvExcessEur) : '-';
-      dvExcessEl.style.color = (effDvExcessEur ?? 0) >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)';
+      // Ohne Wert „—“ in normaler Textfarbe (nicht grün wie ein Gewinn, M34).
+      dvExcessEl.textContent = hasFiniteNumber(effDvExcessEur) ? fmtEur(effDvExcessEur) : NO_VALUE;
+      dvExcessEl.classList.toggle('is-empty', effDvExcessEur == null);
+      dvExcessEl.style.color = effDvExcessEur == null ? '' : (effDvExcessEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
-    setText('historyKpiDvCost', hasFiniteNumber(dvCostEur) ? fmtEur(dvCostEur) : '-');
+    setText('historyKpiDvCost', hasFiniteNumber(dvCostEur) ? fmtEur(dvCostEur) : NO_VALUE);
     const dvNetEl = document.getElementById('historyKpiDvNetAdvantage');
     if (dvNetEl) {
-      dvNetEl.textContent = hasFiniteNumber(effDvNetAdvantageEur) ? fmtEur(effDvNetAdvantageEur) : '-';
-      dvNetEl.style.color = (effDvNetAdvantageEur ?? 0) >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)';
+      dvNetEl.textContent = hasFiniteNumber(effDvNetAdvantageEur) ? fmtEur(effDvNetAdvantageEur) : NO_VALUE;
+      dvNetEl.classList.toggle('is-empty', effDvNetAdvantageEur == null);
+      dvNetEl.style.color = effDvNetAdvantageEur == null ? '' : (effDvNetAdvantageEur >= 0 ? 'var(--flow-green)' : 'var(--flow-orange)');
     }
   } else {
     // Reset DV-only columns to placeholders when DV data is unavailable
@@ -783,11 +623,72 @@ function renderKpis(summary) {
     for (const id of ['historyKpiDvRevenue', 'historyKpiDvSpotRevenue', 'historyKpiDvSpotRate', 'historyKpiDvSpotBattery', 'historyKpiDvSpotPv', 'historyKpiDvRevenueRate', 'historyKpiDvMarketValue', 'historyKpiDvApplicableValue',
                        'historyKpiDvMarketPremiumEur', 'historyKpiDvMarketPremiumRate',
                        'historyKpiHypFullFeedIn', 'historyKpiHypSurplusFeedIn', 'historyKpiDvExcess', 'historyKpiDvCost', 'historyKpiDvNetAdvantage']) {
-      setText(id, '-');
+      setText(id, NO_VALUE);
     }
     setText('historyKpiHypFullDetail', ' ');
     setText('historyKpiHypSurplusDetail', ' ');
   }
+}
+
+// ── Marktprämie: Bezeichnungen und Gründe (M34) ─────────────────────────────
+function marketValueLabelFor(meta) {
+  // Kurz halten: „vorläufig, laufend (N Monate)“ steht einmal im Hinweis darunter (premiumHintText),
+  // sonst bricht die Bezeichnung in der schmalen Spalte über mehrere Zeilen.
+  const source = String(meta?.source || '');
+  if (source === 'official_monthly') return 'Monatsmarktwert';
+  if (source === 'mixed') return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwerte' : 'Jahresmarktwerte';
+  if (source) return 'Jahresmarktwert';
+  return meta?.marketValueMode === 'monthly' ? 'Monatsmarktwert' : 'Jahresmarktwert';
+}
+
+function monthLabelDe(key) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(key || ''));
+  return m ? `${m[2]}/${m[1]}` : String(key || '');
+}
+
+
+function fullFeedReasonText(summary) {
+  const av = summary?.meta?.applicableValue || {};
+  if (av.fullFeedStatus === 'commissioning_missing') return 'Inbetriebnahme fehlt';
+  if (av.fullFeedStatus === 'aw_month_missing') return `kein Wert für ${(av.fullFeedMissingMonths || []).map(monthLabelDe).join(', ')}`;
+  if (av.fullFeedStatus === 'size_missing') return 'Anlagengröße fehlt';
+  if (av.fullFeedStatus === 'aw_data_missing') return 'Werte werden geladen';
+  return '-';
+}
+
+
+const NO_VALUE = '—';
+
+// Hat die Volleinspeisung einen anderen Grund als die Marktprämie? Nur dann steht er eigens unter ihr.
+function fullFeedReasonDiffers(summary) {
+  const av = summary?.meta?.applicableValue || {};
+  if (!av.fullFeedStatus || av.fullFeedStatus === 'ok') return false;
+  if (av.fullFeedStatus !== summary?.meta?.marketPremium?.reason) return true;
+  return av.fullFeedStatus === 'aw_month_missing'
+    && (av.fullFeedMissingMonths || []).join() !== (av.missingMonths || []).join();
+}
+
+// Der Grund ohne Wert steht genau einmal hier; die Wertzellen zeigen „—“ (M34, Bilder 02.12.).
+function premiumHintText(meta, summary) {
+  const parts = [];
+  const av = summary?.meta?.applicableValue || {};
+  const months = (av.missingMonths || []).map(monthLabelDe).join(', ');
+  if (meta?.reason === 'commissioning_missing') parts.push('Für den anzulegenden Wert fehlt nur noch die Inbetriebnahme.');
+  else if (meta?.reason === 'size_missing') parts.push('Für den anzulegenden Wert fehlt die Anlagengröße.');
+  else if (meta?.reason === 'aw_month_missing') parts.push(`Für ${months || 'diesen Zeitraum'} gibt es noch keinen anzulegenden Wert der Bundesnetzagentur.`);
+  else if (meta?.reason === 'aw_data_missing') parts.push('Die anzulegenden Werte werden gerade geladen.');
+  else if (meta?.reason === 'aw_missing') parts.push('Der anzulegende Wert fehlt.');
+  else if (meta?.reason === 'market_value_missing') parts.push('Der Marktwert für diesen Zeitraum ist noch nicht veröffentlicht.');
+  if (meta?.provisional) {
+    if (meta.source === 'running_annual') parts.push(`Vorläufig: laufender Jahresmarktwert${Number(meta.runningMonths) > 0 ? ` (${meta.runningMonths} Monate)` : ''}. Der amtliche Wert erscheint Anfang des Folgejahres.`);
+    else if (meta.source === 'derived_annual') parts.push('Vorläufig: aus den veröffentlichten Monatsmarktwerten geschätzt, bis der Jahresmarktwert vorliegt.');
+    else if (meta.source === 'mixed' && meta.marketValueMode !== 'monthly') parts.push('Vorläufig: Für einen Teil des Zeitraums gilt noch ein laufender oder geschätzter Jahresmarktwert.');
+    else if (meta.source === 'mixed') parts.push('Vorläufig: Für einen Teil des Zeitraums fehlt der Monatsmarktwert noch, dort gilt der Jahresmarktwert.');
+    else parts.push('Vorläufig: Der Monatsmarktwert fehlt noch, bis dahin gilt der Jahresmarktwert.');
+  }
+  if (meta?.unchecked) parts.push('Für diesen Zeitraum ist die Rechtslage nicht geprüft. DVhub rechnet wie bisher, auch ohne Untergrenze 0.');
+  if (!summary?.meta?.marketPremium) return '';
+  return parts.join(' ');
 }
 
 function chartBadge(item) {
@@ -802,12 +703,13 @@ function sourceStatusLabel(item) {
   const sourceKinds = Array.isArray(item?.sourceKinds)
     ? item.sourceKinds.map((entry) => String(entry || '').trim()).filter(Boolean)
     : [];
-  if (explicit === 'local_live') return 'lokal vorlaeufig';
-  if (explicit === 'vrm_import') return 'durch VRM bestaetigt';
-  if (explicit === 'mixed') return 'teils lokal, teils VRM bestaetigt';
-  if (sourceKinds.includes('local_live') && sourceKinds.includes('vrm_import')) return 'teils lokal, teils VRM bestaetigt';
-  if (sourceKinds.includes('vrm_import')) return 'durch VRM bestaetigt';
-  if (sourceKinds.includes('local_live')) return 'lokal vorlaeufig';
+  // Eigene Messwerte gehen vor, VRM füllt nur Lücken (05.11.2026) — „vorläufig/bestätigt“ passte nicht mehr.
+  if (explicit === 'local_live') return 'eigene Messwerte';
+  if (explicit === 'vrm_import') return 'aus VRM';
+  if (explicit === 'mixed') return 'teils eigene Messwerte, teils VRM';
+  if (sourceKinds.includes('local_live') && sourceKinds.includes('vrm_import')) return 'teils eigene Messwerte, teils VRM';
+  if (sourceKinds.includes('vrm_import')) return 'aus VRM';
+  if (sourceKinds.includes('local_live')) return 'eigene Messwerte';
   return '';
 }
 
@@ -2383,8 +2285,8 @@ function renderDetailsSection() {
   if (content) content.hidden = !historyState.detailsExpanded;
 }
 
-function slotLabel(count, singular) {
-  return `${count} ${singular}${count === 1 ? '' : 's'}`;
+function slotLabel(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 // ─── Arbeitspreis-Karte (Christin 13.11.2026, Ziel 1.0.11) ─────────────────
@@ -3142,18 +3044,23 @@ function renderSummaryStatus(summary) {
   const estimatedCount = Number(unresolved.estimatedSlots || 0);
   const sources = sourceSummary(summary);
   const summaryParts = [];
-  if (warningCount > 0) summaryParts.push(`${slotLabel(warningCount, 'Slot')} unvollständig`);
-  if (estimatedCount > 0) summaryParts.push(`${slotLabel(estimatedCount, 'Slot')} geschätzt`);
+  // „geschätzt“ = ein Grundwert fehlte und wurde aus der Energiebilanz aufgefüllt; exakt berechnete Werte
+  // (Akku-Leistung = Entladen − Laden) zählen nicht (Christin 05.12.2026).
+  if (warningCount > 0) summaryParts.push(`${slotLabel(warningCount, 'Viertelstunde', 'Viertelstunden')} unvollständig`);
+  if (estimatedCount > 0) summaryParts.push(`${slotLabel(estimatedCount, 'Viertelstunde', 'Viertelstunden')} geschätzt (Lücke aus der Energiebilanz aufgefüllt)`);
   setBanner(summaryParts.length ? `${summaryParts.join(', ')}.` : 'Historie geladen.', warningCount ? 'warn' : 'success');
 
+  // Zahlen sind Viertelstunden. Erklärungen als Hinweis beim Darüberfahren (Christin 05.12.2026).
   const infoParts = [];
-  if (sources.localLiveSlots > 0) infoParts.push(`<span>${sources.localLiveSlots} lokal vorlaeufig</span>`);
-  if (sources.vrmImportSlots > 0) infoParts.push(`<span>${sources.vrmImportSlots} durch VRM bestaetigt</span>`);
+  const info = (text, title) => infoParts.push(`<span title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
+  // Gezählt wird, wofür eine Quelle VORLIEGT (beide möglich) — nicht, welche genutzt wurde (Codex 1a99e33d P2).
+  if (sources.localLiveSlots > 0) info(`${sources.localLiveSlots} mit eigenen Messwerten`, 'Viertelstunden, für die DVhub eigene Messwerte hat. Eigene Messwerte gehen vor.');
+  if (sources.vrmImportSlots > 0) info(`${sources.vrmImportSlots} mit VRM-Daten`, 'Viertelstunden, für die Daten aus dem VRM-Import (Victron-Portal) vorliegen. Genutzt werden sie dort, wo eigene Messwerte fehlen oder unvollständig sind.');
   if (Number(unresolved.missingImportPriceSlots || 0) > 0) {
-    infoParts.push(`<span>${unresolved.missingImportPriceSlots} ohne Bezugspreis</span>`);
+    info(`${unresolved.missingImportPriceSlots} ohne Bezugspreis`, 'Für diese Viertelstunden ist kein Strompreis für den Bezug hinterlegt; ihre Kosten fehlen in der Summe.');
   }
   if (Number(unresolved.missingMarketPriceSlots || 0) > 0) {
-    infoParts.push(`<span>${unresolved.missingMarketPriceSlots} ohne Marktpreis</span>`);
+    info(`${unresolved.missingMarketPriceSlots} ohne Marktpreis`, 'Für diese Viertelstunden fehlt der Börsenpreis; ihr Einspeiseerlös fehlt in der Summe.');
   }
   historyState.statusInfoExpanded = false;
   setStatusInfo(infoParts.join(''));
@@ -3577,11 +3484,12 @@ async function loadMispelOverview(force = false) {
 // im Akku steckt bzw. das Protokoll Einträge hat.
 let gridShareGeneration = 0;
 // Protokoll ausklappbar (23.11.2026): Bei einem Wechsel der Ansicht gilt der
-// Standard (Tag offen, Woche/Monat/Jahr zu); innerhalb derselben Ansicht
-// bleibt, was man selbst auf- oder zugeklappt hat (Blättern lädt neu).
+// Standard — seit 05.12.2026 in jeder Ansicht zu, auch am Tag (Christin);
+// innerhalb derselben Ansicht bleibt, was man selbst auf- oder zugeklappt hat
+// (Blättern lädt neu).
 let gridShareDetailsView = null;
-function gridShareDetailsDefaultOpen(view) {
-  return view === 'day';
+function gridShareDetailsDefaultOpen() {
+  return false;
 }
 function applyGridShareDetailsDefault(view) {
   const details = byId('historyGridShareDetails');
@@ -3655,16 +3563,44 @@ async function loadPeakBillingCard() {
   }
 }
 
+// Netz → Akku → Haus im gewählten Zeitraum (Christin 05.12.2026). Die Summe rechnet der Server über das ganze
+// Protokoll (?from=&to=, Codex 7b7de795 P2). Beginnt der Zeitraum vor dem ersten aufgezeichneten Tag →
+// sinceDate für „seit …“. Ohne Tage im Zeitraum: null (Zeile ausblenden).
+// Das Protokoll misst am Akku (vor Wandlungsverlusten), „davon aus Akku“ ist anteilige Hauslast: als
+// Unterzeile höchstens so viel wie die Oberzeile (Codex 7b7de795 P2).
+function gridShareHomeInRange(range, rangeSum, parentKwh = null) {
+  const start = range?.startDate;
+  if (!start || !rangeSum || !(Number(rangeSum.days) > 0) || !hasFiniteNumber(rangeSum.batteryToHomeFromGridKwh)) return null;
+  let kwh = Number(rangeSum.batteryToHomeFromGridKwh);
+  if (hasFiniteNumber(parentKwh)) kwh = Math.min(kwh, Math.max(0, Number(parentKwh)));
+  const firstDate = typeof rangeSum.firstDate === 'string' ? rangeSum.firstDate : null;
+  return { kwh: round2(kwh), sinceDate: firstDate && start < firstDate ? firstDate : null };
+}
+
+function renderConsBatteryGrid(result) {
+  setHidden('historyKpiConsBatteryGridRow', !result);
+  if (!result) return;
+  setText('historyKpiConsBatteryGrid', fmtKwh(result.kwh));
+  const since = result.sinceDate ? ` (seit ${result.sinceDate.slice(8, 10)}.${result.sinceDate.slice(5, 7)}.${result.sinceDate.slice(0, 4)})` : '';
+  setText('historyKpiConsBatteryGridLabel', `davon Netzstrom${since}`);
+}
+
 async function loadGridShareCard() {
   const card = byId('historyGridShareCard');
   if (!card) return;
   const generation = ++gridShareGeneration;
   const date = byId('historyDate')?.value || currentDateValue();
   try {
-    const r = await apiFetch('/api/battery/grid-share?limit=400');
+    const range = historyState.lastSummary?.range;
+    const rangeQs = range?.startDate && range?.endDateExclusive
+      ? `&from=${encodeURIComponent(range.startDate)}&to=${encodeURIComponent(range.endDateExclusive)}` : '';
+    const r = await apiFetch(`/api/battery/grid-share?limit=400${rangeQs}`);
     const data = r.ok ? await r.json() : null;
     if (generation !== gridShareGeneration) return;
     const protocol = Array.isArray(data?.protocol) ? data.protocol : [];
+    const kpis = historyState.lastSummary?.kpis;
+    const parentKwh = hasFiniteNumber(kpis?.batteryShareKwh) ? Number(kpis.batteryShareKwh) + Number(kpis?.secondBatteryShareKwh || 0) : null;
+    renderConsBatteryGrid(data?.ok ? gridShareHomeInRange(range, data.range, parentKwh) : null);
     if (!data?.ok || !(data.gridChargeEnabled || Number(data.gridKwh) > 0 || protocol.length)) {
       card.hidden = true;
       return;
@@ -3679,8 +3615,17 @@ async function loadGridShareCard() {
         + ` · Schwelle ${fmtGs(data.thresholdKwh, 1)} kWh`
         + (data.capacityMissing ? ' · Akkukapazität fehlt: Entladen wird nicht abgebucht, die Sperre bleibt, bis sie unter Einstellungen → Meine Anlage eingetragen ist' : '');
     }
-    const days = protocol.filter((e) => e.event === 'day').slice(-31).reverse();
+    // Nur Tage im gewählten Zeitraum (Christin 06.12.: im Dezember standen November und Dezember in der Tabelle).
+    const view = byId('historyView')?.value || 'day';
+    const inRange = range?.startDate && range?.endDateExclusive
+      ? (d) => typeof d === 'string' && d >= range.startDate && d < range.endDateExclusive
+      : () => true;
+    const closedDays = Array.isArray(data.range?.dayRows)
+      ? data.range.dayRows
+      : protocol.filter((e) => e.event === 'day' && inRange(e.date));
+    const days = closedDays.slice().reverse();
     const t = data.today || {};
+    const todayInRange = inRange(t.date) && !closedDays.some((d) => d.date === t.date);
     const row = (d) => `<tr><td>${escapeHtml(d.date || '')}</td><td>${fmtGs(d.gridToBatteryKwh)}</td><td>${fmtGs(d.batteryToHomeFromGridKwh)}</td>`
       + `<td>${fmtGs(d.batteryToGridFromGridKwh)}</td><td>${fmtGs(d.lossFromGridKwh)}</td><td>${fmtGs(d.endGridKwh ?? d.gridKwh)}</td><td>${Number(d.lockedMinutes) || 0}</td><td>${Number(d.uncertainMinutes) || 0}</td></tr>`;
     const todayRow = row({ ...t, endGridKwh: data.gridKwh, date: `${t.date || ''} (läuft)` });
@@ -3688,7 +3633,8 @@ async function loadGridShareCard() {
     if (body) {
       body.innerHTML = '<table class="history-summary-table"><thead><tr><th>Tag</th><th>Netz→Akku kWh</th><th>Akku→Haus aus Netzstrom kWh</th>'
         + '<th>Akku→Netz aus Netzstrom kWh</th><th>Verlust kWh</th><th>Netzstrom Tagesende kWh</th><th>Sperre min</th><th title="Akkuwerte unsicher (Lesefehler, veraltet, eingefroren): in dieser Zeit wurde nichts abgebucht">Unsicher min</th></tr></thead>'
-        + `<tbody>${todayRow}${days.map(row).join('')}</tbody></table>`
+        + `<tbody>${todayInRange ? todayRow : ''}${days.map(row).join('')}</tbody></table>`
+        + (days.length || todayInRange ? '' : '<p class="card-sub">Im gewählten Zeitraum gibt es keine Protokolltage.</p>')
         + '<p class="card-sub">Netz→Akku erhöht den Netzstrom-Anteil. Entladen ins Haus senkt ihn 1:1 (Netzstrom zuerst ins Haus); '
         + 'Einspeisung aus dem Akku nimmt zuerst den PV-Anteil und zählt erst als Netzstrom, wenn kein PV mehr im Akku ist. '
         + 'Mehr Netzstrom als der Akku-Inhalt über der Entlade-Grenze ist Verlust. '
@@ -3696,10 +3642,81 @@ async function loadGridShareCard() {
         + 'Solange mehr als die Schwelle im Akku ist, speist der Akku nicht ins Netz ein; PV-Einspeisung bleibt. „Akku→Netz aus Netzstrom“ soll 0 sein '
         + '(Rest: Regelpuffer des Standard-Sollwerts, wenn kein PV mehr im Akku ist).</p>';
     }
-    await renderGridShareChart(date, generation);
+    if (view === 'day') {
+      await renderGridShareChart(date, generation);
+    } else {
+      const series = closedDays.slice();
+      if (todayInRange) series.push({ ...t, endGridKwh: data.gridKwh });
+      renderGridSharePeriodChart(series, view);
+    }
   } catch (_) {
-    if (generation === gridShareGeneration) card.hidden = true;
+    if (generation === gridShareGeneration) { card.hidden = true; renderConsBatteryGrid(null); }
   }
+}
+// Monat/Jahr/Alle (06.12.): Tages- bzw. Monatswerte aus dem Protokoll statt des Tagesverlaufs eines einzelnen Tags.
+function gridSharePeriodBuckets(dayRows, view) {
+  const byMonth = view === 'year' || view === 'all';
+  const buckets = new Map();
+  for (const d of dayRows) {
+    if (typeof d?.date !== 'string') continue;
+    const key = byMonth ? d.date.slice(0, 7) : d.date;
+    const b = buckets.get(key) || { key, gridToBatteryKwh: 0, batteryToHomeFromGridKwh: 0, batteryToGridFromGridKwh: 0, endGridKwh: null };
+    b.gridToBatteryKwh += Number(d.gridToBatteryKwh) || 0;
+    b.batteryToHomeFromGridKwh += Number(d.batteryToHomeFromGridKwh) || 0;
+    b.batteryToGridFromGridKwh += Number(d.batteryToGridFromGridKwh) || 0;
+    const end = Number(d.endGridKwh ?? d.gridKwh);
+    if (Number.isFinite(end)) b.endGridKwh = end; // Tage aufsteigend: der letzte Tag des Monats gewinnt
+    buckets.set(key, b);
+  }
+  const rnd = (v) => (v == null ? null : Math.round(v * 1000) / 1000);
+  return [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).map((b) => ({
+    label: byMonth ? `${b.key.slice(5, 7)}.${b.key.slice(0, 4)}` : `${b.key.slice(8, 10)}.${b.key.slice(5, 7)}.`,
+    gridToBatteryKwh: rnd(b.gridToBatteryKwh),
+    batteryToHomeFromGridKwh: rnd(b.batteryToHomeFromGridKwh),
+    batteryToGridFromGridKwh: rnd(b.batteryToGridFromGridKwh),
+    endGridKwh: rnd(b.endGridKwh)
+  }));
+}
+function renderGridSharePeriodChart(dayRows, view) {
+  const mount = byId('historyGridShareChart');
+  if (!mount || typeof Chart !== 'function') return;
+  if (historyChartInstances.historyGridShareChart) {
+    historyChartInstances.historyGridShareChart.destroy();
+    delete historyChartInstances.historyGridShareChart;
+  }
+  const buckets = gridSharePeriodBuckets(dayRows, view);
+  if (!buckets.length) {
+    mount.innerHTML = '<p class="card-sub">Für diesen Zeitraum gibt es noch keine Protokolltage.</p>';
+    return;
+  }
+  mount.innerHTML = '<div class="history-chart-mount-container"><canvas id="historyGridShareChartCanvas"></canvas></div>';
+  mount.firstElementChild.style.height = '260px';
+  const canvas = document.getElementById('historyGridShareChartCanvas');
+  if (!canvas) return;
+  // Gleiche Gruppierung wie gridSharePeriodBuckets: nur Jahr/Alle fassen Monate zusammen (Codex 1fd65d41 P3).
+  const endLabel = (view === 'year' || view === 'all') ? 'Netzstrom Monatsende (kWh)' : 'Netzstrom Tagesende (kWh)';
+  historyChartInstances.historyGridShareChart = new Chart(canvas, {
+    data: {
+      labels: buckets.map((b) => b.label),
+      datasets: [
+        { type: 'bar', label: 'Netz→Akku (kWh)', data: buckets.map((b) => b.gridToBatteryKwh), backgroundColor: '#ff6b6b', borderRadius: 3 },
+        { type: 'bar', label: 'Akku→Haus aus Netzstrom (kWh)', data: buckets.map((b) => b.batteryToHomeFromGridKwh), backgroundColor: '#67a5ff', borderRadius: 3 },
+        { type: 'bar', label: 'Akku→Netz aus Netzstrom (kWh)', data: buckets.map((b) => b.batteryToGridFromGridKwh), backgroundColor: '#d946ef', borderRadius: 3 },
+        { type: 'line', label: endLabel, data: buckets.map((b) => b.endGridKwh), borderColor: '#f5c451', backgroundColor: '#f5c451', pointRadius: 2, borderWidth: 2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: true, position: 'bottom', labels: { color: '#9ca3af', font: { size: 10 }, usePointStyle: true, boxWidth: 10, boxHeight: 10 } } },
+      scales: {
+        x: { ticks: { color: '#9ca3af', font: { size: 9 }, maxRotation: 0, autoSkip: true }, grid: { color: '#e5e7eb20' } },
+        y: { beginAtZero: true, title: { display: true, text: 'kWh', color: '#9ca3af', font: { size: 10 } }, ticks: { color: '#9ca3af', font: { size: 9 } }, grid: { color: '#e5e7eb20' } }
+      }
+    }
+  });
 }
 async function renderGridShareChart(date, generation) {
   const mount = byId('historyGridShareChart');
@@ -3913,6 +3930,9 @@ const historyHelpers = {
   tariffValidFromText,
   renderTariffScatter,
   applyGridShareDetailsDefault, // Netzstrom im Akku: Protokoll auf/zu je Ansicht (testbar)
+  gridSharePeriodBuckets, // Netzstrom im Akku: Monat/Jahr als Tages-/Monatswerte (testbar)
+  gridShareHomeInRange,         // Netz → Akku → Haus im Zeitraum (testbar)
+  renderConsBatteryGrid,
   historyState
 };
 

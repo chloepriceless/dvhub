@@ -1,0 +1,37 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p3_dvhub_mqtt_no_flags",
+ "wire": [],
+ "events": [],
+ "steps": [
+  {
+   "step": "Sperre ohne Sperr-Ziel",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe ohne Sperr-Ziel",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

@@ -79,8 +79,8 @@ export function buildPvlibInput(cfg) {
     };
   }
 
-  // Punkt 5: PV am zweiten Sungrow-WR zur Gesamtgröße dazuzählen (simple/standard nutzen totalKwp).
-  const effKwp = effectivePvKwp(cfg, pv.totalKwp) ?? pv.totalKwp;
+  // simple/standard: Größe der ganzen Anlage, beide Sungrow-WR genau einmal (effective-pv.js).
+  const effKwp = effectivePvKwp(cfg) ?? pv.totalKwp;
   if (level === 'standard') {
     // Standard mode: use configured tilt and azimuth
     return {
@@ -523,6 +523,24 @@ export function createPvForecast(ctx, { store, pythonBridge, solcastClient, fore
             confidence: 0.5
           }))
         );
+        // Issue #36 (16.12.2026): pvlib schreibt seine Zeilen nicht selbst (anders als VRM,
+        // Open-Meteo, Forecast.Solar, Solcast und pvnode in ihren Clients). Ohne sie fehlen im
+        // Leitstand Tages-Peak, kWh, Zeit und Einzelkurve von pvlib, sobald das Ensemble läuft.
+        // Ein Fehler hier darf die schon gespeicherte Mischung nicht unveröffentlicht lassen.
+        if (pvlibResult.length > 0) {
+          try {
+            await store.insertPvForecastBatch(
+              pvlibResult.map((row) => ({
+                model: 'pvlib',
+                ts_utc: row.ts ?? row.ts_utc,
+                power_w: row.power_w,
+                confidence: 0.4
+              }))
+            );
+          } catch (err) {
+            pushLog('pv_pvlib_rows_error', { error: err?.message ?? String(err) });
+          }
+        }
         state.forecast.pv = {
           lastFetchAt: new Date().toISOString(),
           model: 'combined',

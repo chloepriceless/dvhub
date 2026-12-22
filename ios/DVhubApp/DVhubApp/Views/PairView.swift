@@ -82,7 +82,7 @@ struct PairView: View {
             SwiftUI.Section { status }
         }
         .navigationTitle(onboarding ? String(localized: "Willkommen") : String(localized: "Anlage koppeln"))
-        .auroraList()
+        .auroraList(demoStrip: false)
         .toolbar {
             if !onboarding {
                 // Symbol und Titel: So kann das System den Knopf auch in eine senkrechte Leiste legen.

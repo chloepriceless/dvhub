@@ -124,7 +124,7 @@ function pvlibSetup(cfg, pvlibAvailable) {
   if (!pvlibAvailable) return missing('pvlib', 'no_python');
   const loc = cfg?.forecast?.location;
   if (!finiteCoord(loc?.latitude) || !finiteCoord(loc?.longitude)) return missing('pvlib', 'missing_location');
-  if (!effectivePvKwp(cfg, cfg?.forecast?.pv?.totalKwp)) return missing('pvlib', 'no_kwp');
+  if (!effectivePvKwp(cfg)) return missing('pvlib', 'no_kwp');
   return ok();
 }
 

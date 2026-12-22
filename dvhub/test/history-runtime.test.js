@@ -1469,11 +1469,15 @@ test('history runtime derives current-year market premium from available monthly
 
   const year = await runtime.getSummary({ view: 'year', date: '2027-06-01' });
 
-  assert.equal(year.kpis.annualMarketValueCtKwh, 5.17);
+  // M34: Ersatz-Jahreswert mit der § 51a-Monatstabelle gewichtet (87 × 5,5 + 189 × 4,5) / 276 = 4,815,
+  // vorher mit der eigenen Einspeisung (5,17). In jeder Ansicht gleich.
+  assert.equal(year.kpis.annualMarketValueCtKwh, 4.82);
   assert.equal(year.kpis.weightedApplicableValueCtKwh, 8.2);
   assert.equal(year.kpis.premiumEligibleExportKwh, 1.5);
   assert.equal(year.kpis.marketPremiumEur, 0.05);
-  assert.equal(year.meta.marketPremium.source, 'derived_monthly_running');
+  // M34: Ersatz-Jahreswert heißt jetzt derived_annual und ist als vorläufig gekennzeichnet.
+  assert.equal(year.meta.marketPremium.source, 'derived_annual');
+  assert.equal(year.meta.marketPremium.provisional, true);
   assert.equal(year.meta.marketPremium.availableMarketValueMonths, 2);
 });
 
@@ -1561,24 +1565,26 @@ test('history runtime exposes monthly and cross-month weekly market premium rate
 
   const januaryWeekRow = week.rows.find((row) => row.label === '2026-01-31');
   const februaryWeekRow = week.rows.find((row) => row.label === '2026-02-01');
+  // M34 (Übergabe 02.12.): Im Jahresmodus rechnen Zeilen und Karten mit demselben Jahreswert (8,2 − 5,17 = 3,03),
+  // nicht mehr jede Zeile mit ihrem Monatswert.
   assert.equal(januaryWeekRow?.premiumEligibleExportKwh, 1);
   assert.equal(januaryWeekRow?.marketPremiumEur, 0.03);
-  assert.equal(januaryWeekRow?.marketPremiumCtKwh, 2.7);
+  assert.equal(januaryWeekRow?.marketPremiumCtKwh, 3.03);
   assert.equal(februaryWeekRow?.premiumEligibleExportKwh, 0.5);
   assert.equal(februaryWeekRow?.marketPremiumEur, 0.02);
-  assert.equal(februaryWeekRow?.marketPremiumCtKwh, 3.7);
+  assert.equal(februaryWeekRow?.marketPremiumCtKwh, 3.03);
   assert.equal(week.kpis.premiumEligibleExportKwh, 1.5);
   assert.equal(week.kpis.periodMarketValueCtKwh, 5.17);
   assert.equal(week.kpis.marketPremiumEur, 0.05);
   assert.equal(week.kpis.marketPremiumCtKwh, 3.03);
-  assert.equal(week.meta.marketPremium.displaySource, 'weighted_monthly');
+  assert.equal(week.meta.marketPremium.displaySource, 'official_annual');
 
   assert.equal(month.rows[0].label, '2026-02-01');
   assert.equal(month.rows[0].marketPremiumEur, 0.02);
-  assert.equal(month.rows[0].marketPremiumCtKwh, 3.7);
+  assert.equal(month.rows[0].marketPremiumCtKwh, 3.03);
   assert.equal(month.rows[1].label, '2026-02-15');
-  assert.equal(month.rows[1].marketPremiumEur, 0.07);
-  assert.equal(month.rows[1].marketPremiumCtKwh, 3.7);
+  assert.equal(month.rows[1].marketPremiumEur, 0.06);
+  assert.equal(month.rows[1].marketPremiumCtKwh, 3.03);
   assert.equal(month.kpis.periodMarketValueCtKwh, 5.17);
   assert.equal(month.kpis.marketPremiumEur, 0.08);
   assert.equal(month.kpis.marketPremiumCtKwh, 3.03);
@@ -1586,10 +1592,10 @@ test('history runtime exposes monthly and cross-month weekly market premium rate
 
   assert.equal(year.rows[0].label, '2026-01');
   assert.equal(year.rows[0].marketPremiumEur, 0.03);
-  assert.equal(year.rows[0].marketPremiumCtKwh, 2.7);
+  assert.equal(year.rows[0].marketPremiumCtKwh, 3.03);
   assert.equal(year.rows[1].label, '2026-02');
-  assert.equal(year.rows[1].marketPremiumEur, 0.09);
-  assert.equal(year.rows[1].marketPremiumCtKwh, 3.7);
+  assert.equal(year.rows[1].marketPremiumEur, 0.08);
+  assert.equal(year.rows[1].marketPremiumCtKwh, 3.03);
   assert.equal(year.kpis.periodMarketValueCtKwh, 5.17);
   assert.equal(year.kpis.marketPremiumEur, 0.11);
   assert.equal(year.kpis.marketPremiumCtKwh, 3.03);
@@ -1647,7 +1653,9 @@ test('history runtime uses monthly market value for month view when no annual va
   assert.equal(month.kpis.periodMarketValueCtKwh, 4.5);
   assert.equal(month.kpis.marketPremiumCtKwh, 3.7);
   assert.equal(month.kpis.marketPremiumEur, 0.02);
-  assert.equal(month.meta.marketPremium.displaySource, 'official_monthly');
+  // M34: Jahresmodus ohne amtlichen/laufenden Jahreswert → Ersatz-Jahreswert (hier nur Februar), vorläufig.
+  assert.equal(month.meta.marketPremium.displaySource, 'derived_annual');
+  assert.equal(month.meta.marketPremium.provisional, true);
 });
 
 test('history runtime keeps month premium on monthly market values when configured globally', async () => {
@@ -1719,7 +1727,8 @@ test('history runtime keeps month premium on monthly market values when configur
   assert.equal(month.kpis.periodMarketValueCtKwh, 4.5);
   assert.equal(month.kpis.marketPremiumCtKwh, 3.7);
   assert.equal(month.kpis.marketPremiumEur, 0.09);
-  assert.equal(month.meta.marketPremium.displaySource, 'official_monthly_configured');
+  // M34: eine gemeinsame Bezeichnung je Marktwert-Art.
+  assert.equal(month.meta.marketPremium.displaySource, 'official_monthly');
 });
 
 test('history runtime sums yearly premium from monthly market values when configured globally', async () => {
@@ -1808,8 +1817,10 @@ test('history runtime sums yearly premium from monthly market values when config
   assert.equal(year.kpis.periodMarketValueCtKwh, 4.79);
   assert.equal(year.kpis.marketPremiumEur, 0.12);
   assert.equal(year.kpis.marketPremiumCtKwh, 3.41);
-  assert.equal(year.meta.marketPremium.source, 'configured_monthly');
-  assert.equal(year.meta.marketPremium.displaySource, 'configured_monthly');
+  // M34: mehrere Monatswerte im Zeitraum → 'mixed' (Beträge unverändert).
+  assert.equal(year.meta.marketPremium.source, 'mixed');
+  assert.equal(year.meta.marketPremium.displaySource, 'mixed');
+  assert.equal(year.meta.marketPremium.marketValueMode, 'monthly');
 });
 
 test('history runtime counts current-year premium-eligible export for all non-negative price slots even when later months lack market values', async () => {
@@ -1891,7 +1902,8 @@ test('history runtime counts current-year premium-eligible export for all non-ne
   const year = await runtime.getSummary({ view: 'year', date: '2027-06-01' });
 
   assert.equal(year.kpis.premiumEligibleExportKwh, 1.75);
-  assert.equal(year.kpis.marketPremiumEur, 0.05);
+  // M34: Ersatz-Jahreswert 4,815 (§ 51a-Tabelle) → 1,75 × (8,2 − 4,815) = 5,92 ct (vorher mit 5,17: 0,05 €).
+  assert.equal(year.kpis.marketPremiumEur, 0.06);
 });
 
 test('history runtime derives annual premium eur from the displayed annual premium rate for all eligible export in running annual mode', async () => {
@@ -1957,13 +1969,14 @@ test('history runtime derives annual premium eur from the displayed annual premi
 
   const year = await runtime.getSummary({ view: 'year', date: '2027-06-01' });
 
-  assert.equal(year.meta.marketPremium.source, 'derived_monthly_running');
+  // M34: Null-Grenze (EEG Anlage 1 Nr. 3.1.2 Satz 2): AW 7,2 unter dem Marktwert 11,02 → 0 statt −0,38 €.
+  assert.equal(year.meta.marketPremium.source, 'derived_annual');
   assert.equal(year.kpis.premiumEligibleExportKwh, 10);
-  assert.equal(year.kpis.marketPremiumCtKwh, -3.82);
-  assert.equal(year.kpis.marketPremiumEur, -0.38);
+  assert.equal(year.kpis.marketPremiumCtKwh, 0);
+  assert.equal(year.kpis.marketPremiumEur, 0);
 });
 
-test('history runtime does not produce market premium for past years when the official annual market value is missing', async () => {
+test('history runtime uses a provisional annual value for past years until the official annual market value exists (M34)', async () => {
   const runtime = createHistoryRuntime({
     store: {
       listAggregatedEnergySlots() {
@@ -2011,10 +2024,13 @@ test('history runtime does not produce market premium for past years when the of
 
   const year = await runtime.getSummary({ view: 'year', date: '2026-06-01' });
 
-  assert.equal(year.kpis.annualMarketValueCtKwh, null);
+  // M34: Bis der amtliche Jahreswert da ist, gilt ein vorläufiger (hier aus dem einzigen Monatswert),
+  // statt gar keiner Prämie. Ein Wert eines anderen Jahres wird nie verwendet.
+  assert.equal(year.kpis.annualMarketValueCtKwh, 5.5);
   assert.equal(year.kpis.weightedApplicableValueCtKwh, 8.2);
   assert.equal(year.kpis.premiumEligibleExportKwh, 1);
-  assert.equal(year.kpis.marketPremiumEur, null);
+  assert.equal(year.kpis.marketPremiumEur, 0.03);
+  assert.equal(year.meta.marketPremium.provisional, true);
 });
 
 test('history runtime exposes pv full-load hours from configured plant capacity', async () => {
@@ -2099,7 +2115,12 @@ test('history summary API validates views and delegates to the runtime', async (
   assert.equal(invalid.status, 400);
   assert.match(invalid.body.error, /view/i);
   assert.equal(valid.status, 200);
-  assert.deepEqual(valid.body.echo, {
+  // M34: der Lader für Marktwerte weiterer Jahre wird mitgegeben (Woche über Neujahr, „Alle“).
+  const { loadSolarMarketValues: validLoader, ...validEcho } = valid.body.echo;
+  const { loadSolarMarketValues: weekLoader, ...weekEcho } = week.body.echo;
+  assert.equal(typeof validLoader, 'function');
+  assert.equal(typeof weekLoader, 'function');
+  assert.deepEqual(validEcho, {
     view: 'month',
     date: '2026-03-09',
     includeSlots: false,
@@ -2110,7 +2131,7 @@ test('history summary API validates views and delegates to the runtime', async (
       annualCtKwhByYear: {}
     }
   });
-  assert.deepEqual(week.body.echo, {
+  assert.deepEqual(weekEcho, {
     view: 'week',
     date: '2026-03-09',
     includeSlots: false,
@@ -2124,6 +2145,8 @@ test('history summary API validates views and delegates to the runtime', async (
   assert.equal(backfill.status, 200);
   assert.equal(backfill.body.requestedDays, 1);
   assert.deepEqual(solarCalls, [2026, 2026]);
+  assert.deepEqual(await validLoader(2025), { monthlyCtKwhByMonth: { '2025-03': 4.5 }, annualCtKwhByYear: {} });
+  assert.deepEqual(solarCalls, [2026, 2026, 2025]);
   assert.deepEqual(backfillInput, {
     bzn: 'DE-LU',
     start: '2026-03-08T23:00:00.000Z',

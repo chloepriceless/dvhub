@@ -24,6 +24,7 @@ const NOW = Date.parse('2026-10-14T17:00:00Z');
 const hold = (i) => ({
   id: `opt-${i}`, enabled: true, autoManaged: true, source: 'forecast_optimizer', optimizer: 'eos',
   target: 'gridSetpointW', value: 120, closedLoopHold: true, start: '19:00', end: '19:15',
+  planAt: NOW, // seit 29.11.2026: ohne nachweisbares Planalter gilt eine EOS-Regel nach dem Neustart nicht (plan-age.js)
   slotTs: NOW + i * 900_000, slotEndTs: NOW + (i + 1) * 900_000,
 });
 const exportRule = { ...hold(9), id: 'opt-exp', value: -3000, closedLoopHold: undefined, closedLoopExport: true, batteryShareW: 2500, chargeReserveW: 400, targetSocPct: 40 };

@@ -1,0 +1,2737 @@
+{
+  "pem": {
+    "pkcs8": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgKV3lK00U/3gNpjRF\n60QttJ/Eo73KmZD88c9dCGIJB3qhRANCAAR//JhS4/5NFgmliumO5hPMZfocl/qa\nSdhnLmcsGvmpI0T35z78jpKmLDcngXtJVw0s0S+0wsSNsPBJHAGRDlgY\n-----END PRIVATE KEY-----\n",
+    "sec1": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEICld5StNFP94DaY0RetELbSfxKO9ypmQ/PHPXQhiCQd6oAoGCCqGSM49\nAwEHoUQDQgAEf/yYUuP+TRYJpYrpjuYTzGX6HJf6mknYZy5nLBr5qSNE9+c+/I6S\npiw3J4F7SVcNLNEvtMLEjbDwSRwBkQ5YGA==\n-----END EC PRIVATE KEY-----\n",
+    "id": "gO8UshCyzmwPYhXcGhaYNw"
+  },
+  "qr": [
+    {
+      "args": {
+        "name": "DVhub",
+        "lan": [],
+        "relay": null,
+        "expSec": 1
+      },
+      "text": "dvhub://pair?v=1&b=BH_8mFLj_k0WCaWK6Y7mE8xl-hyX-ppJ2GcuZywa-akjRPfnPvyOkqYsNyeBe0lXDSzRL7TCxI2w8EkcAZEOWBg&s=WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo&e=1&n=DVhub"
+    },
+    {
+      "args": {
+        "name": "Haus \"Süd\" & Co / ä€😀 und noch viel mehr Text bis über vierzig Zeichen",
+        "lan": [
+          "a b",
+          "192.168.1.60:8080",
+          "x.local",
+          "drei"
+        ],
+        "relay": "wss://r.example/v1/ws?x=1",
+        "expSec": 4102444800
+      },
+      "text": "dvhub://pair?v=1&b=BH_8mFLj_k0WCaWK6Y7mE8xl-hyX-ppJ2GcuZywa-akjRPfnPvyOkqYsNyeBe0lXDSzRL7TCxI2w8EkcAZEOWBg&s=WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo&e=4102444800&n=Haus+%22S%C3%BCd%22+%26+Co+%2F+%C3%A4%E2%82%AC%F0%9F%98%80+und+noch+viel+meh&l=192.168.1.60%3A8080%2Cx.local&r=wss%3A%2F%2Fr.example%2Fv1%2Fws%3Fx%3D1"
+    }
+  ],
+  "pairCode": [
+    {
+      "th": "0000000000000000000000000000000000000000000000000000000000000000",
+      "code": "062267"
+    },
+    {
+      "th": "0101010101010101010101010101010101010101010101010101010101010101",
+      "code": "180279"
+    },
+    {
+      "th": "0202020202020202020202020202020202020202020202020202020202020202",
+      "code": "170901"
+    },
+    {
+      "th": "0303030303030303030303030303030303030303030303030303030303030303",
+      "code": "853997"
+    }
+  ],
+  "mailbox": {
+    "key": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+    "devId": "äöü",
+    "obj": {
+      "t": "event",
+      "text": "Grüße 😀",
+      "n": 1.5,
+      "big": 1e+21
+    },
+    "d": "hJk-plUc3tVY8t1dF4wtqnUVt7ahTu-cwqz-XKDl47SGUYC77LWdJYtdstT7lNaYxRGrPbiQKR9n7KWcpRW-vDRrPGPSex8xIKMbL27aPWkAHWo"
+  },
+  "relayUrls": [
+    {
+      "raw": "",
+      "out": null
+    },
+    {
+      "raw": " relay.dvhub.de ",
+      "out": "wss://relay.dvhub.de/v1/ws"
+    },
+    {
+      "raw": "wss://relay.example.org",
+      "out": "wss://relay.example.org/v1/ws"
+    },
+    {
+      "raw": "https://r.example/x?y=1#z",
+      "out": null
+    },
+    {
+      "raw": "http://192.168.1.5:9000",
+      "out": "ws://192.168.1.5:9000/v1/ws"
+    },
+    {
+      "raw": "ws://192.168.1.5",
+      "out": "ws://192.168.1.5/v1/ws"
+    },
+    {
+      "raw": "ws://example.org",
+      "out": null
+    },
+    {
+      "raw": "ws://10.0.0.1/",
+      "out": "ws://10.0.0.1/v1/ws"
+    },
+    {
+      "raw": "ws://[::1]:8080",
+      "out": "ws://[::1]:8080/v1/ws"
+    },
+    {
+      "raw": "ws://[fd12::1]",
+      "out": "ws://[fd12::1]/v1/ws"
+    },
+    {
+      "raw": "ws://box.local",
+      "out": "ws://box.local/v1/ws"
+    },
+    {
+      "raw": "ftp://x",
+      "out": null
+    },
+    {
+      "raw": "wss://user:pass@x",
+      "out": null
+    },
+    {
+      "raw": "ws://172.20.1.1",
+      "out": "ws://172.20.1.1/v1/ws"
+    },
+    {
+      "raw": "ws://172.32.1.1",
+      "out": null
+    },
+    {
+      "raw": "wss://Relay.DVHUB.de:443/v1/ws",
+      "out": "wss://relay.dvhub.de/v1/ws"
+    },
+    {
+      "raw": "wss://relay.dvhub.de/",
+      "out": "wss://relay.dvhub.de/v1/ws"
+    },
+    {
+      "raw": "://",
+      "out": null
+    },
+    {
+      "raw": "wss://a b",
+      "out": null
+    }
+  ],
+  "lanHosts": [
+    {
+      "raw": "",
+      "out": null
+    },
+    {
+      "raw": "192.168.1.60:8080",
+      "out": "192.168.1.60:8080"
+    },
+    {
+      "raw": "dvhub.local",
+      "out": "dvhub.local"
+    },
+    {
+      "raw": "[fe80::1]:80",
+      "out": "[fe80::1]"
+    },
+    {
+      "raw": "a/b",
+      "out": null
+    },
+    {
+      "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "out": null
+    },
+    {
+      "raw": "Host:80",
+      "out": "host"
+    },
+    {
+      "raw": "h:99999",
+      "out": null
+    },
+    {
+      "raw": "h:0080",
+      "out": "h"
+    },
+    {
+      "raw": " x ",
+      "out": "x"
+    }
+  ],
+  "perms": [
+    {
+      "m": "GET",
+      "p": "/api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?x=1"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?x=1"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/a",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/a",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/ev/override",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/ev/override",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/ev",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/ev",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/../api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/../api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api//status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api//status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/config",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/config",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status#x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status#x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/a b",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/a b",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?q=%20"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?q=%20"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/mobile-link/integrations",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/mobile-link/integrations",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/",
+        "search": ""
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/xä",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "GET",
+      "p": "/api/xä",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/ev/override",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "control_not_allowed"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/ev/override",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev/override",
+        "search": ""
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/ev",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "control_not_allowed"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/ev",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev",
+        "search": ""
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/../api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/../api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api//status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api//status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/config",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/config",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "control_not_allowed"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/schedule/rules",
+        "search": ""
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status#x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status#x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/a b",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/a b",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "control_not_allowed"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/control/write",
+        "search": "?x=y"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/xä",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "POST",
+      "p": "/api/xä",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/ev/override",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "control_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/ev/override",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev/override",
+        "search": ""
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/ev",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/ev",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/../api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/../api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api//status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api//status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/config",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/config",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status#x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status#x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/a b",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/a b",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/xä",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "DELETE",
+      "p": "/api/xä",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/ev/override",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/ev/override",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/ev",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/ev",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/../api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/../api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api//status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api//status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/config",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/config",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status#x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status#x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/a b",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/a b",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 405,
+        "error": "method_not_allowed"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/xä",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "PUT",
+      "p": "/api/xä",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?x=1"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status?x=1",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?x=1"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/a",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/history/viz/a",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/a",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/ev/override",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/ev/override",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/ev",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/ev",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/ev",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/../api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/../api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/%2e%2e/x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api//status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api//status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/config",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/config",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "api/status",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "api/status",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/schedule/rules",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status#x",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status#x",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/st%61tus",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/a b",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/a b",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?q=%20"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/status?q=%20",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/status",
+        "search": "?q=%20"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/mobile-link/integrations",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/mobile-link/integrations",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/mobile-link/integrations",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/control/write?x=y",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 403,
+        "error": "forbidden"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/history/viz/",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": true,
+        "path": "/api/history/viz/",
+        "search": ""
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/xä",
+      "perms": [
+        "read"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    },
+    {
+      "m": "get",
+      "p": "/api/xä",
+      "perms": [
+        "read",
+        "control"
+      ],
+      "out": {
+        "ok": false,
+        "status": 400,
+        "error": "bad_path"
+      }
+    }
+  ],
+  "normalizePerms": [
+    {
+      "in": [],
+      "out": [
+        "read"
+      ]
+    },
+    {
+      "in": [
+        "control"
+      ],
+      "out": [
+        "read",
+        "control"
+      ]
+    },
+    {
+      "in": [
+        "x",
+        "control",
+        "read",
+        "read"
+      ],
+      "out": [
+        "read",
+        "control"
+      ]
+    },
+    {
+      "in": "read",
+      "out": [
+        "read"
+      ]
+    },
+    {
+      "in": null,
+      "out": [
+        "read"
+      ]
+    }
+  ],
+  "qrSvg": [
+    {
+      "text": "dvhub://pair?v=1&b=BH_8mFLj_k0WCaWK6Y7mE8xl-hyX-ppJ2GcuZywa-akjRPfnPvyOkqYsNyeBe0lXDSzRL7TCxI2w8EkcAZEOWBg&s=WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo&e=1&n=DVhub",
+      "n": 53,
+      "rows": [
+        "11111110110111110000110101111111000110011110001111111",
+        "10000010111000010101100110010111000011011111001000001",
+        "10111010011011011101011110101011011010011001001011101",
+        "10111010101000001111100000010011000110100110101011101",
+        "10111010001010010011010011111001110000110010001011101",
+        "10000010010100011100011010001000111100101010001000001",
+        "11111110101010101010101010101010101010101010101111111",
+        "00000000100011011011001110001101100110111101100000000",
+        "10110111001010000100111011111001010101011001101001011",
+        "11100001001110011000001010100111000101001111010000101",
+        "01100110111011011100000101010110111000100110111101110",
+        "00010000101010011011100101011110110001110011000101001",
+        "10001010111011110100000101110001010110100011110111100",
+        "01111000001101100100101000110010110101100000110000110",
+        "11011010010011100101001111011000110100001110010000011",
+        "01100100101100000010000111011111110101001011011001000",
+        "01011011100100101001110100000110101001010100010001100",
+        "10010101000001100100011001100100101110010100011000110",
+        "00110010011110101000110000100011010010101001011011010",
+        "01111001110111101110010001111100000011001101000011111",
+        "01000010001001111110001111010101000000011100111100001",
+        "10011101101001111001000010000111000001011111000001001",
+        "10100110110000000010010001100110100100110001010011010",
+        "00010000000001001110110000011101100110100100111110010",
+        "00111111101110101100100111111111011111000110111110111",
+        "00101000100011101001000110001000110100100101100011110",
+        "10011010101011001001000010101011110010101111101011111",
+        "00101000110101000001100010001010011110100010100011011",
+        "00011111110110000110010011111001000000010001111110010",
+        "11100000000010000110001110001101111101001100110000000",
+        "11001011011011000010100010001111110011100001100111100",
+        "00010001110111010010111111110100000000111111001001100",
+        "10011010010100111011101111001100001101111101000011111",
+        "00010100000001010101011001001011100101000110111110111",
+        "01111010011010111000110110100001101000111001100001110",
+        "11111000100011001100110111011110110010110110100100001",
+        "10010110001100111101100101001011011110010010011001110",
+        "00100001001110101111101111100000011011101001100001111",
+        "01001010011011111001110000011011001100101101011000111",
+        "00010000101010010110011100100000111001011111011011011",
+        "00010011001110111001011001101011100000100010110010010",
+        "01101001111111101011101011100100111010011101111100100",
+        "11011111110001111110001001000001000111010001000010000",
+        "01100000111101011110000011110111001110111011100011111",
+        "00010010010100000011111011111111011100011101111110110",
+        "00000000111010101011001010001111100000010011100010101",
+        "11111110110101010101000110101111011000011011101010100",
+        "10000010100001001111111110001100000011001010100010010",
+        "10111010011101101111110111111100000110100111111111111",
+        "10111010111011100111010111101001100101100000010101001",
+        "10111010111011101000001111000011010001000110010100000",
+        "10000010000001001010110001010101010101111000000101010",
+        "11111110110100011111101001011111110100100101001100110"
+      ],
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 61 61\" shape-rendering=\"crispEdges\"><rect width=\"61\" height=\"61\" fill=\"#fff\"/><path fill=\"#000\" d=\"M4 4h7v1h-7zM12 4h2v1h-2zM15 4h5v1h-5zM24 4h2v1h-2zM27 4h1v1h-1zM29 4h7v1h-7zM39 4h2v1h-2zM43 4h4v1h-4zM50 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h3v1h-3zM19 5h1v1h-1zM21 5h1v1h-1zM23 5h2v1h-2zM27 5h2v1h-2zM31 5h1v1h-1zM33 5h3v1h-3zM40 5h2v1h-2zM43 5h5v1h-5zM50 5h1v1h-1zM56 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM13 6h2v1h-2zM16 6h2v1h-2zM19 6h3v1h-3zM23 6h1v1h-1zM25 6h4v1h-4zM30 6h1v1h-1zM32 6h1v1h-1zM34 6h2v1h-2zM37 6h2v1h-2zM40 6h1v1h-1zM43 6h2v1h-2zM47 6h1v1h-1zM50 6h1v1h-1zM52 6h3v1h-3zM56 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h1v1h-1zM14 7h1v1h-1zM20 7h5v1h-5zM31 7h1v1h-1zM34 7h2v1h-2zM39 7h2v1h-2zM42 7h1v1h-1zM45 7h2v1h-2zM48 7h1v1h-1zM50 7h1v1h-1zM52 7h3v1h-3zM56 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM19 8h1v1h-1zM22 8h2v1h-2zM25 8h1v1h-1zM28 8h5v1h-5zM35 8h3v1h-3zM42 8h2v1h-2zM46 8h1v1h-1zM50 8h1v1h-1zM52 8h3v1h-3zM56 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM19 9h3v1h-3zM25 9h2v1h-2zM28 9h1v1h-1zM32 9h1v1h-1zM36 9h4v1h-4zM42 9h1v1h-1zM44 9h1v1h-1zM46 9h1v1h-1zM50 9h1v1h-1zM56 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h1v1h-1zM36 10h1v1h-1zM38 10h1v1h-1zM40 10h1v1h-1zM42 10h1v1h-1zM44 10h1v1h-1zM46 10h1v1h-1zM48 10h1v1h-1zM50 10h7v1h-7zM12 11h1v1h-1zM16 11h2v1h-2zM19 11h2v1h-2zM22 11h2v1h-2zM26 11h3v1h-3zM32 11h2v1h-2zM35 11h2v1h-2zM39 11h2v1h-2zM42 11h4v1h-4zM47 11h2v1h-2zM4 12h1v1h-1zM6 12h2v1h-2zM9 12h3v1h-3zM14 12h1v1h-1zM16 12h1v1h-1zM21 12h1v1h-1zM24 12h3v1h-3zM28 12h5v1h-5zM35 12h1v1h-1zM37 12h1v1h-1zM39 12h1v1h-1zM41 12h1v1h-1zM43 12h2v1h-2zM47 12h2v1h-2zM50 12h1v1h-1zM53 12h1v1h-1zM55 12h2v1h-2zM4 13h3v1h-3zM11 13h1v1h-1zM14 13h3v1h-3zM19 13h2v1h-2zM26 13h1v1h-1zM28 13h1v1h-1zM30 13h1v1h-1zM33 13h3v1h-3zM39 13h1v1h-1zM41 13h1v1h-1zM44 13h4v1h-4zM49 13h1v1h-1zM54 13h1v1h-1zM56 13h1v1h-1zM5 14h2v1h-2zM9 14h2v1h-2zM12 14h3v1h-3zM16 14h2v1h-2zM19 14h3v1h-3zM27 14h1v1h-1zM29 14h1v1h-1zM31 14h1v1h-1zM33 14h2v1h-2zM36 14h3v1h-3zM42 14h1v1h-1zM45 14h2v1h-2zM48 14h4v1h-4zM53 14h3v1h-3zM7 15h1v1h-1zM12 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM19 15h2v1h-2zM22 15h3v1h-3zM27 15h1v1h-1zM29 15h1v1h-1zM31 15h4v1h-4zM36 15h2v1h-2zM41 15h3v1h-3zM46 15h2v1h-2zM51 15h1v1h-1zM53 15h1v1h-1zM56 15h1v1h-1zM4 16h1v1h-1zM8 16h1v1h-1zM10 16h1v1h-1zM12 16h3v1h-3zM16 16h4v1h-4zM21 16h1v1h-1zM27 16h1v1h-1zM29 16h3v1h-3zM35 16h1v1h-1zM37 16h1v1h-1zM39 16h2v1h-2zM42 16h1v1h-1zM46 16h4v1h-4zM51 16h4v1h-4zM5 17h4v1h-4zM14 17h2v1h-2zM17 17h2v1h-2zM21 17h1v1h-1zM24 17h1v1h-1zM26 17h1v1h-1zM30 17h2v1h-2zM34 17h1v1h-1zM36 17h2v1h-2zM39 17h1v1h-1zM41 17h2v1h-2zM48 17h2v1h-2zM54 17h2v1h-2zM4 18h2v1h-2zM7 18h2v1h-2zM10 18h1v1h-1zM13 18h1v1h-1zM16 18h3v1h-3zM21 18h1v1h-1zM23 18h1v1h-1zM26 18h4v1h-4zM31 18h2v1h-2zM36 18h2v1h-2zM39 18h1v1h-1zM44 18h3v1h-3zM49 18h1v1h-1zM55 18h2v1h-2zM5 19h2v1h-2zM9 19h1v1h-1zM12 19h1v1h-1zM14 19h2v1h-2zM22 19h1v1h-1zM27 19h3v1h-3zM31 19h7v1h-7zM39 19h1v1h-1zM41 19h1v1h-1zM44 19h1v1h-1zM46 19h2v1h-2zM49 19h2v1h-2zM53 19h1v1h-1zM5 20h1v1h-1zM7 20h2v1h-2zM10 20h3v1h-3zM15 20h1v1h-1zM18 20h1v1h-1zM20 20h1v1h-1zM23 20h3v1h-3zM27 20h1v1h-1zM33 20h2v1h-2zM36 20h1v1h-1zM38 20h1v1h-1zM41 20h1v1h-1zM43 20h1v1h-1zM45 20h1v1h-1zM49 20h1v1h-1zM53 20h2v1h-2zM4 21h1v1h-1zM7 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM17 21h2v1h-2zM21 21h1v1h-1zM25 21h2v1h-2zM29 21h2v1h-2zM33 21h1v1h-1zM36 21h1v1h-1zM38 21h3v1h-3zM43 21h1v1h-1zM45 21h1v1h-1zM49 21h2v1h-2zM54 21h2v1h-2zM6 22h2v1h-2zM10 22h1v1h-1zM13 22h4v1h-4zM18 22h1v1h-1zM20 22h1v1h-1zM24 22h2v1h-2zM30 22h1v1h-1zM34 22h2v1h-2zM37 22h1v1h-1zM40 22h1v1h-1zM42 22h1v1h-1zM44 22h1v1h-1zM47 22h1v1h-1zM49 22h2v1h-2zM52 22h2v1h-2zM55 22h1v1h-1zM5 23h4v1h-4zM11 23h3v1h-3zM15 23h4v1h-4zM20 23h3v1h-3zM25 23h1v1h-1zM29 23h5v1h-5zM40 23h2v1h-2zM44 23h2v1h-2zM47 23h1v1h-1zM52 23h5v1h-5zM5 24h1v1h-1zM10 24h1v1h-1zM14 24h1v1h-1zM17 24h6v1h-6zM26 24h4v1h-4zM31 24h1v1h-1zM33 24h1v1h-1zM35 24h1v1h-1zM43 24h3v1h-3zM48 24h4v1h-4zM56 24h1v1h-1zM4 25h1v1h-1zM7 25h3v1h-3zM11 25h2v1h-2zM14 25h1v1h-1zM17 25h4v1h-4zM23 25h1v1h-1zM28 25h1v1h-1zM33 25h3v1h-3zM41 25h1v1h-1zM43 25h5v1h-5zM53 25h1v1h-1zM56 25h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM9 26h2v1h-2zM12 26h2v1h-2zM22 26h1v1h-1zM25 26h1v1h-1zM29 26h2v1h-2zM33 26h2v1h-2zM36 26h1v1h-1zM39 26h1v1h-1zM42 26h2v1h-2zM47 26h1v1h-1zM49 26h1v1h-1zM52 26h2v1h-2zM55 26h1v1h-1zM7 27h1v1h-1zM17 27h1v1h-1zM20 27h3v1h-3zM24 27h2v1h-2zM31 27h3v1h-3zM35 27h2v1h-2zM39 27h2v1h-2zM42 27h1v1h-1zM45 27h1v1h-1zM48 27h5v1h-5zM55 27h1v1h-1zM6 28h7v1h-7zM14 28h3v1h-3zM18 28h1v1h-1zM20 28h2v1h-2zM24 28h1v1h-1zM27 28h9v1h-9zM37 28h5v1h-5zM45 28h2v1h-2zM48 28h5v1h-5zM54 28h3v1h-3zM6 29h1v1h-1zM8 29h1v1h-1zM12 29h1v1h-1zM16 29h3v1h-3zM20 29h1v1h-1zM23 29h1v1h-1zM27 29h2v1h-2zM32 29h1v1h-1zM36 29h2v1h-2zM39 29h1v1h-1zM42 29h1v1h-1zM45 29h1v1h-1zM47 29h2v1h-2zM52 29h4v1h-4zM4 30h1v1h-1zM7 30h2v1h-2zM10 30h1v1h-1zM12 30h1v1h-1zM14 30h1v1h-1zM16 30h2v1h-2zM20 30h1v1h-1zM23 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h4v1h-4zM40 30h1v1h-1zM42 30h1v1h-1zM44 30h5v1h-5zM50 30h1v1h-1zM52 30h5v1h-5zM6 31h1v1h-1zM8 31h1v1h-1zM12 31h2v1h-2zM15 31h1v1h-1zM17 31h1v1h-1zM23 31h2v1h-2zM28 31h1v1h-1zM32 31h1v1h-1zM34 31h1v1h-1zM37 31h4v1h-4zM42 31h1v1h-1zM46 31h1v1h-1zM48 31h1v1h-1zM52 31h2v1h-2zM55 31h2v1h-2zM7 32h7v1h-7zM15 32h2v1h-2zM21 32h2v1h-2zM25 32h1v1h-1zM28 32h5v1h-5zM35 32h1v1h-1zM43 32h1v1h-1zM47 32h6v1h-6zM55 32h1v1h-1zM4 33h3v1h-3zM16 33h1v1h-1zM21 33h2v1h-2zM26 33h3v1h-3zM32 33h2v1h-2zM35 33h5v1h-5zM41 33h1v1h-1zM44 33h2v1h-2zM48 33h2v1h-2zM4 34h2v1h-2zM8 34h1v1h-1zM10 34h2v1h-2zM13 34h2v1h-2zM16 34h2v1h-2zM22 34h1v1h-1zM24 34h1v1h-1zM28 34h1v1h-1zM32 34h6v1h-6zM40 34h3v1h-3zM47 34h2v1h-2zM51 34h4v1h-4zM7 35h1v1h-1zM11 35h3v1h-3zM15 35h3v1h-3zM19 35h1v1h-1zM22 35h1v1h-1zM24 35h8v1h-8zM33 35h1v1h-1zM42 35h6v1h-6zM50 35h1v1h-1zM53 35h2v1h-2zM4 36h1v1h-1zM7 36h2v1h-2zM10 36h1v1h-1zM13 36h1v1h-1zM15 36h1v1h-1zM18 36h3v1h-3zM22 36h3v1h-3zM26 36h4v1h-4zM32 36h2v1h-2zM38 36h2v1h-2zM41 36h5v1h-5zM47 36h1v1h-1zM52 36h5v1h-5zM7 37h1v1h-1zM9 37h1v1h-1zM17 37h1v1h-1zM19 37h1v1h-1zM21 37h1v1h-1zM23 37h1v1h-1zM25 37h2v1h-2zM29 37h1v1h-1zM32 37h1v1h-1zM34 37h3v1h-3zM39 37h1v1h-1zM41 37h1v1h-1zM45 37h2v1h-2zM48 37h5v1h-5zM54 37h3v1h-3zM5 38h4v1h-4zM10 38h1v1h-1zM13 38h2v1h-2zM16 38h1v1h-1zM18 38h3v1h-3zM24 38h2v1h-2zM27 38h2v1h-2zM30 38h1v1h-1zM35 38h2v1h-2zM38 38h1v1h-1zM42 38h3v1h-3zM47 38h2v1h-2zM53 38h3v1h-3zM4 39h5v1h-5zM12 39h1v1h-1zM16 39h2v1h-2zM20 39h2v1h-2zM24 39h2v1h-2zM27 39h3v1h-3zM31 39h4v1h-4zM36 39h2v1h-2zM40 39h1v1h-1zM42 39h2v1h-2zM45 39h2v1h-2zM48 39h1v1h-1zM51 39h1v1h-1zM56 39h1v1h-1zM4 40h1v1h-1zM7 40h1v1h-1zM9 40h2v1h-2zM14 40h2v1h-2zM18 40h4v1h-4zM23 40h2v1h-2zM27 40h1v1h-1zM29 40h1v1h-1zM32 40h1v1h-1zM34 40h2v1h-2zM37 40h4v1h-4zM43 40h1v1h-1zM46 40h1v1h-1zM49 40h2v1h-2zM53 40h3v1h-3zM6 41h1v1h-1zM11 41h1v1h-1zM14 41h3v1h-3zM18 41h1v1h-1zM20 41h5v1h-5zM26 41h5v1h-5zM37 41h2v1h-2zM40 41h3v1h-3zM44 41h1v1h-1zM47 41h2v1h-2zM53 41h4v1h-4zM5 42h1v1h-1zM8 42h1v1h-1zM10 42h1v1h-1zM13 42h2v1h-2zM16 42h5v1h-5zM23 42h3v1h-3zM31 42h2v1h-2zM34 42h2v1h-2zM38 42h2v1h-2zM42 42h1v1h-1zM44 42h2v1h-2zM47 42h1v1h-1zM49 42h2v1h-2zM54 42h3v1h-3zM7 43h1v1h-1zM12 43h1v1h-1zM14 43h1v1h-1zM16 43h1v1h-1zM19 43h1v1h-1zM21 43h2v1h-2zM25 43h3v1h-3zM30 43h1v1h-1zM36 43h3v1h-3zM41 43h1v1h-1zM43 43h5v1h-5zM49 43h2v1h-2zM52 43h2v1h-2zM55 43h2v1h-2zM7 44h1v1h-1zM10 44h2v1h-2zM14 44h3v1h-3zM18 44h3v1h-3zM23 44h1v1h-1zM25 44h2v1h-2zM29 44h2v1h-2zM32 44h1v1h-1zM34 44h3v1h-3zM42 44h1v1h-1zM46 44h1v1h-1zM48 44h2v1h-2zM52 44h1v1h-1zM55 44h1v1h-1zM5 45h2v1h-2zM8 45h1v1h-1zM11 45h8v1h-8zM20 45h1v1h-1zM22 45h3v1h-3zM26 45h1v1h-1zM28 45h3v1h-3zM33 45h1v1h-1zM36 45h3v1h-3zM40 45h1v1h-1zM43 45h3v1h-3zM47 45h5v1h-5zM54 45h1v1h-1zM4 46h2v1h-2zM7 46h7v1h-7zM17 46h6v1h-6zM26 46h1v1h-1zM29 46h1v1h-1zM35 46h1v1h-1zM39 46h3v1h-3zM43 46h1v1h-1zM47 46h1v1h-1zM52 46h1v1h-1zM5 47h2v1h-2zM12 47h4v1h-4zM17 47h1v1h-1zM19 47h4v1h-4zM28 47h4v1h-4zM33 47h3v1h-3zM38 47h3v1h-3zM42 47h3v1h-3zM46 47h3v1h-3zM52 47h5v1h-5zM7 48h1v1h-1zM10 48h1v1h-1zM13 48h1v1h-1zM15 48h1v1h-1zM22 48h5v1h-5zM28 48h8v1h-8zM37 48h3v1h-3zM43 48h3v1h-3zM47 48h6v1h-6zM54 48h2v1h-2zM12 49h3v1h-3zM16 49h1v1h-1zM18 49h1v1h-1zM20 49h1v1h-1zM22 49h2v1h-2zM26 49h1v1h-1zM28 49h1v1h-1zM32 49h5v1h-5zM43 49h1v1h-1zM46 49h3v1h-3zM52 49h1v1h-1zM54 49h1v1h-1zM56 49h1v1h-1zM4 50h7v1h-7zM12 50h2v1h-2zM15 50h1v1h-1zM17 50h1v1h-1zM19 50h1v1h-1zM21 50h1v1h-1zM23 50h1v1h-1zM27 50h2v1h-2zM30 50h1v1h-1zM32 50h4v1h-4zM37 50h2v1h-2zM43 50h2v1h-2zM46 50h3v1h-3zM50 50h1v1h-1zM52 50h1v1h-1zM54 50h1v1h-1zM4 51h1v1h-1zM10 51h1v1h-1zM12 51h1v1h-1zM17 51h1v1h-1zM20 51h9v1h-9zM32 51h2v1h-2zM40 51h2v1h-2zM44 51h1v1h-1zM46 51h1v1h-1zM48 51h1v1h-1zM52 51h1v1h-1zM55 51h1v1h-1zM4 52h1v1h-1zM6 52h3v1h-3zM10 52h1v1h-1zM13 52h3v1h-3zM17 52h2v1h-2zM20 52h6v1h-6zM27 52h7v1h-7zM39 52h2v1h-2zM42 52h1v1h-1zM45 52h12v1h-12zM4 53h1v1h-1zM6 53h3v1h-3zM10 53h1v1h-1zM12 53h3v1h-3zM16 53h3v1h-3zM21 53h3v1h-3zM25 53h1v1h-1zM27 53h4v1h-4zM32 53h1v1h-1zM35 53h2v1h-2zM39 53h1v1h-1zM41 53h2v1h-2zM49 53h1v1h-1zM51 53h1v1h-1zM53 53h1v1h-1zM56 53h1v1h-1zM4 54h1v1h-1zM6 54h3v1h-3zM10 54h1v1h-1zM12 54h3v1h-3zM16 54h3v1h-3zM20 54h1v1h-1zM26 54h4v1h-4zM34 54h2v1h-2zM37 54h1v1h-1zM41 54h1v1h-1zM45 54h2v1h-2zM49 54h1v1h-1zM51 54h1v1h-1zM4 55h1v1h-1zM10 55h1v1h-1zM17 55h1v1h-1zM20 55h1v1h-1zM22 55h1v1h-1zM24 55h2v1h-2zM29 55h1v1h-1zM31 55h1v1h-1zM33 55h1v1h-1zM35 55h1v1h-1zM37 55h1v1h-1zM39 55h1v1h-1zM41 55h4v1h-4zM51 55h1v1h-1zM53 55h1v1h-1zM55 55h1v1h-1zM4 56h7v1h-7zM12 56h2v1h-2zM15 56h1v1h-1zM19 56h6v1h-6zM26 56h1v1h-1zM29 56h1v1h-1zM31 56h7v1h-7zM39 56h1v1h-1zM42 56h1v1h-1zM45 56h1v1h-1zM47 56h1v1h-1zM50 56h2v1h-2zM54 56h2v1h-2z\"/></svg>"
+    },
+    {
+      "text": "dvhub://pair?v=1&b=BH_8mFLj_k0WCaWK6Y7mE8xl-hyX-ppJ2GcuZywa-akjRPfnPvyOkqYsNyeBe0lXDSzRL7TCxI2w8EkcAZEOWBg&s=WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo&e=4102444800&n=Haus+%22S%C3%BCd%22+%26+Co+%2F+%C3%A4%E2%82%AC%F0%9F%98%80+und+noch+viel+meh&l=192.168.1.60%3A8080%2Cx.local&r=wss%3A%2F%2Fr.example%2Fv1%2Fws%3Fx%3D1",
+      "n": 69,
+      "rows": [
+        "111111100101111010101111101000110011000011110001010101100011101111111",
+        "100000100010100000111010100110111110101100011100100100000000001000001",
+        "101110101000101011011010110010110011110011001000000010100110001011101",
+        "101110101111001100001001100111110101110001100111101001110000101011101",
+        "101110101100100010001001010101001111100101100001110010100010101011101",
+        "100000101000110001000101011000101000111011010110100011001010001000001",
+        "111111101010101010101010101010101010101010101010101010101010101111111",
+        "000000001000110000000011101100011000111110100100000011010100000000000",
+        "101111100010001011100000111101101111100001010011100001010101001111100",
+        "000011010000100000111111100000000011000011110001110110110100100001101",
+        "010101111011010100010001010001111010111110111010001000001010011001100",
+        "000011011101001111100100001111000001110110011101010110001000100110100",
+        "110100110100110111011110001101110110010000110010100001010000011101010",
+        "111111001101100011110110010000010100100001100001000111100101110111111",
+        "111000110100111110110001001110111101111101111010111010000010000100010",
+        "100010000001111001110111001101000001100101111101010110111111100110100",
+        "000111100011001010111001000000110111110001010100101000000110000001011",
+        "001101001110000010000101010001000001000001101000100011101101110010001",
+        "010111101010101101101101001001100000110010000110101100110110101000110",
+        "011010010011011010010011100100010000010101111101001100111010101001111",
+        "101100111100001000110110101010110100101011010101100001100100000000010",
+        "110111001000000111110000110101010010010110110100100110110101110001010",
+        "110000111000000111001110011011100101100011001111001100010110011100010",
+        "000101000010000000101111110100010001001110100100111010101000110011110",
+        "010101100000011010100101101110110011111100110011100101100000010000000",
+        "010011010010011001111000000001010100110011101100110101100101100110010",
+        "001111100101111111000010111010110111101100000111101000010010111011110",
+        "101011001001001001110101000010010000000110011000010010001100001100101",
+        "011001101110101100010010000101110000011000100001111000110001010001010",
+        "110111000010001010001111110000100101110111110001010100111000110000011",
+        "001101111010100100000011001011000001100000010111111010000000001011100",
+        "011100001110110011100101010000010000000111111010010001111000110111110",
+        "111111111110000011110010001101011111100101100100101000100000111111000",
+        "110110001111101100001000001010111000110111101101100111100101100011011",
+        "000010101110100110000110001110111010101100100110111111110010101010110",
+        "100110001111011100110000010011001000101011101001001010111000100011110",
+        "101011111011000110110010000111111111111001110110101001110111111111010",
+        "100001011111100101011111001100001100100001111001100101100100011000111",
+        "100100111000001010101111011111100101101000001011111101111110010110100",
+        "111111011000111110011011110100011111101111111100011010110001101001101",
+        "010101100101011010110111100011111100000001000111100100110000111010011",
+        "010100000010111101110001010101001110000011110101000110100000100001101",
+        "000010101100101111100000010111100101111001000010111101011111110001100",
+        "011000001010011111100010110011000110111111111000000100011111101010101",
+        "110010101101010000101110110010100001110000100001110001010100101011010",
+        "110111011001100101101111100100001100100000101000010110100100111100001",
+        "010000101010100100110001101001010100011001011001110100001010000001110",
+        "101100001011001101100001100000111000100111001110110111011101101000111",
+        "011001110111000010011001111101110101111001010101100100010110001111000",
+        "100011010110110111001110000001010000110000111001100101111000000100101",
+        "001110110001011111110000011000100111000011010101111110011100100100110",
+        "010100001111000111111000110001011010111110111101001110111011111110111",
+        "010011101001001000100111101110101101101001100000111001010010000010010",
+        "000101010011111100100110010000010010111100110000100011101101010100110",
+        "011111100001010100111000101100100000000110001000001011010111000111110",
+        "011110010111101100111000011100111110111100011000001011101011011101110",
+        "000010101011101110011001100010110000000100110111111101100000111000011",
+        "001100000100001010011000100000010110110001101001010000100000000001111",
+        "101011111101111001010101000110001011001100101111111001000111110000110",
+        "100000001001101110100000111000110010101010100001111010001100001101111",
+        "100110111010110100010001001100101111101001110001111101110100111111001",
+        "000000001010010101011110110000001000110011110001010111101001100011111",
+        "111111100001111011010001110001111010110101111101101101011110101011000",
+        "100000101110011010110100011110001000100110101010100111000001100011111",
+        "101110101101111101110000110001101111110101100101111001110010111110001",
+        "101110101100011011100111101001011001110101100100000011111001010110100",
+        "101110101110001010111011100000100001110111001110101001001111110001000",
+        "100000100100000010111101011101101101100011111001011010111010110101100",
+        "111111101010010010101010000000110101110101110110110001000000001100110"
+      ],
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 77 77\" shape-rendering=\"crispEdges\"><rect width=\"77\" height=\"77\" fill=\"#fff\"/><path fill=\"#000\" d=\"M4 4h7v1h-7zM13 4h1v1h-1zM15 4h4v1h-4zM20 4h1v1h-1zM22 4h1v1h-1zM24 4h5v1h-5zM30 4h1v1h-1zM34 4h2v1h-2zM38 4h2v1h-2zM44 4h4v1h-4zM51 4h1v1h-1zM53 4h1v1h-1zM55 4h1v1h-1zM57 4h2v1h-2zM62 4h3v1h-3zM66 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM22 5h3v1h-3zM26 5h1v1h-1zM28 5h1v1h-1zM31 5h2v1h-2zM34 5h5v1h-5zM40 5h1v1h-1zM42 5h2v1h-2zM47 5h3v1h-3zM52 5h1v1h-1zM55 5h1v1h-1zM66 5h1v1h-1zM72 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h2v1h-2zM23 6h2v1h-2zM26 6h1v1h-1zM28 6h2v1h-2zM32 6h1v1h-1zM34 6h2v1h-2zM38 6h4v1h-4zM44 6h2v1h-2zM48 6h1v1h-1zM56 6h1v1h-1zM58 6h1v1h-1zM61 6h2v1h-2zM66 6h1v1h-1zM68 6h3v1h-3zM72 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h4v1h-4zM18 7h2v1h-2zM24 7h1v1h-1zM27 7h2v1h-2zM31 7h5v1h-5zM37 7h1v1h-1zM39 7h3v1h-3zM45 7h2v1h-2zM49 7h4v1h-4zM54 7h1v1h-1zM57 7h3v1h-3zM64 7h1v1h-1zM66 7h1v1h-1zM68 7h3v1h-3zM72 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h2v1h-2zM16 8h1v1h-1zM20 8h1v1h-1zM24 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM31 8h1v1h-1zM33 8h1v1h-1zM36 8h5v1h-5zM43 8h1v1h-1zM45 8h2v1h-2zM51 8h3v1h-3zM56 8h1v1h-1zM58 8h1v1h-1zM62 8h1v1h-1zM64 8h1v1h-1zM66 8h1v1h-1zM68 8h3v1h-3zM72 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM16 9h2v1h-2zM21 9h1v1h-1zM25 9h1v1h-1zM27 9h1v1h-1zM29 9h2v1h-2zM34 9h1v1h-1zM36 9h1v1h-1zM40 9h3v1h-3zM44 9h2v1h-2zM47 9h1v1h-1zM49 9h2v1h-2zM52 9h1v1h-1zM56 9h2v1h-2zM60 9h1v1h-1zM62 9h1v1h-1zM66 9h1v1h-1zM72 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h1v1h-1zM36 10h1v1h-1zM38 10h1v1h-1zM40 10h1v1h-1zM42 10h1v1h-1zM44 10h1v1h-1zM46 10h1v1h-1zM48 10h1v1h-1zM50 10h1v1h-1zM52 10h1v1h-1zM54 10h1v1h-1zM56 10h1v1h-1zM58 10h1v1h-1zM60 10h1v1h-1zM62 10h1v1h-1zM64 10h1v1h-1zM66 10h7v1h-7zM12 11h1v1h-1zM16 11h2v1h-2zM26 11h3v1h-3zM30 11h2v1h-2zM35 11h2v1h-2zM40 11h5v1h-5zM46 11h1v1h-1zM49 11h1v1h-1zM56 11h2v1h-2zM59 11h1v1h-1zM61 11h1v1h-1zM4 12h1v1h-1zM6 12h5v1h-5zM14 12h1v1h-1zM18 12h1v1h-1zM20 12h3v1h-3zM28 12h4v1h-4zM33 12h2v1h-2zM36 12h5v1h-5zM45 12h1v1h-1zM47 12h1v1h-1zM50 12h3v1h-3zM57 12h1v1h-1zM59 12h1v1h-1zM61 12h1v1h-1zM63 12h1v1h-1zM66 12h5v1h-5zM8 13h2v1h-2zM11 13h1v1h-1zM16 13h1v1h-1zM22 13h7v1h-7zM38 13h2v1h-2zM44 13h4v1h-4zM51 13h3v1h-3zM55 13h2v1h-2zM58 13h2v1h-2zM61 13h1v1h-1zM64 13h1v1h-1zM69 13h2v1h-2zM72 13h1v1h-1zM5 14h1v1h-1zM7 14h1v1h-1zM9 14h4v1h-4zM14 14h2v1h-2zM17 14h1v1h-1zM19 14h1v1h-1zM23 14h1v1h-1zM27 14h1v1h-1zM29 14h1v1h-1zM33 14h4v1h-4zM38 14h1v1h-1zM40 14h5v1h-5zM46 14h3v1h-3zM50 14h1v1h-1zM54 14h1v1h-1zM60 14h1v1h-1zM62 14h1v1h-1zM65 14h2v1h-2zM69 14h2v1h-2zM8 15h2v1h-2zM11 15h3v1h-3zM15 15h1v1h-1zM18 15h5v1h-5zM25 15h1v1h-1zM30 15h4v1h-4zM39 15h3v1h-3zM43 15h2v1h-2zM47 15h3v1h-3zM51 15h1v1h-1zM53 15h1v1h-1zM55 15h2v1h-2zM60 15h1v1h-1zM64 15h1v1h-1zM67 15h2v1h-2zM70 15h1v1h-1zM4 16h2v1h-2zM7 16h1v1h-1zM10 16h2v1h-2zM13 16h1v1h-1zM16 16h2v1h-2zM19 16h3v1h-3zM23 16h4v1h-4zM30 16h2v1h-2zM33 16h3v1h-3zM37 16h2v1h-2zM41 16h1v1h-1zM46 16h2v1h-2zM50 16h1v1h-1zM52 16h1v1h-1zM57 16h1v1h-1zM59 16h1v1h-1zM65 16h3v1h-3zM69 16h1v1h-1zM71 16h1v1h-1zM4 17h6v1h-6zM12 17h2v1h-2zM15 17h2v1h-2zM20 17h4v1h-4zM25 17h2v1h-2zM29 17h1v1h-1zM35 17h1v1h-1zM37 17h1v1h-1zM40 17h1v1h-1zM45 17h2v1h-2zM51 17h1v1h-1zM55 17h4v1h-4zM61 17h1v1h-1zM63 17h3v1h-3zM67 17h6v1h-6zM4 18h3v1h-3zM10 18h2v1h-2zM13 18h1v1h-1zM16 18h5v1h-5zM22 18h2v1h-2zM27 18h1v1h-1zM30 18h3v1h-3zM34 18h4v1h-4zM39 18h5v1h-5zM45 18h4v1h-4zM50 18h1v1h-1zM52 18h3v1h-3zM56 18h1v1h-1zM62 18h1v1h-1zM67 18h1v1h-1zM71 18h1v1h-1zM4 19h1v1h-1zM8 19h1v1h-1zM15 19h4v1h-4zM21 19h3v1h-3zM25 19h3v1h-3zM30 19h2v1h-2zM33 19h1v1h-1zM39 19h2v1h-2zM43 19h1v1h-1zM45 19h5v1h-5zM51 19h1v1h-1zM53 19h1v1h-1zM55 19h2v1h-2zM58 19h7v1h-7zM67 19h2v1h-2zM70 19h1v1h-1zM7 20h4v1h-4zM14 20h2v1h-2zM18 20h1v1h-1zM20 20h1v1h-1zM22 20h3v1h-3zM27 20h1v1h-1zM34 20h2v1h-2zM37 20h5v1h-5zM45 20h1v1h-1zM47 20h1v1h-1zM49 20h1v1h-1zM52 20h1v1h-1zM54 20h1v1h-1zM61 20h2v1h-2zM69 20h1v1h-1zM71 20h2v1h-2zM6 21h2v1h-2zM9 21h1v1h-1zM12 21h3v1h-3zM20 21h1v1h-1zM25 21h1v1h-1zM27 21h1v1h-1zM29 21h1v1h-1zM33 21h1v1h-1zM39 21h1v1h-1zM45 21h2v1h-2zM48 21h1v1h-1zM52 21h1v1h-1zM56 21h3v1h-3zM60 21h2v1h-2zM63 21h3v1h-3zM68 21h1v1h-1zM72 21h1v1h-1zM5 22h1v1h-1zM7 22h4v1h-4zM12 22h1v1h-1zM14 22h1v1h-1zM16 22h1v1h-1zM18 22h2v1h-2zM21 22h2v1h-2zM24 22h2v1h-2zM27 22h1v1h-1zM30 22h1v1h-1zM33 22h2v1h-2zM40 22h2v1h-2zM44 22h1v1h-1zM49 22h2v1h-2zM52 22h1v1h-1zM54 22h2v1h-2zM58 22h2v1h-2zM61 22h2v1h-2zM64 22h1v1h-1zM66 22h1v1h-1zM70 22h2v1h-2zM5 23h2v1h-2zM8 23h1v1h-1zM11 23h1v1h-1zM14 23h2v1h-2zM17 23h2v1h-2zM20 23h1v1h-1zM23 23h1v1h-1zM26 23h3v1h-3zM31 23h1v1h-1zM35 23h1v1h-1zM41 23h1v1h-1zM43 23h1v1h-1zM45 23h5v1h-5zM51 23h1v1h-1zM54 23h2v1h-2zM58 23h3v1h-3zM62 23h1v1h-1zM64 23h1v1h-1zM66 23h1v1h-1zM69 23h4v1h-4zM4 24h1v1h-1zM6 24h2v1h-2zM10 24h4v1h-4zM18 24h1v1h-1zM22 24h2v1h-2zM25 24h2v1h-2zM28 24h1v1h-1zM30 24h1v1h-1zM32 24h1v1h-1zM34 24h2v1h-2zM37 24h1v1h-1zM40 24h1v1h-1zM42 24h1v1h-1zM44 24h2v1h-2zM47 24h1v1h-1zM49 24h1v1h-1zM51 24h2v1h-2zM57 24h2v1h-2zM61 24h1v1h-1zM71 24h1v1h-1zM4 25h2v1h-2zM7 25h3v1h-3zM12 25h1v1h-1zM19 25h5v1h-5zM28 25h2v1h-2zM31 25h1v1h-1zM33 25h1v1h-1zM35 25h1v1h-1zM38 25h1v1h-1zM41 25h1v1h-1zM43 25h2v1h-2zM46 25h2v1h-2zM49 25h1v1h-1zM52 25h1v1h-1zM55 25h2v1h-2zM58 25h2v1h-2zM61 25h1v1h-1zM63 25h3v1h-3zM69 25h1v1h-1zM71 25h1v1h-1zM4 26h2v1h-2zM10 26h3v1h-3zM19 26h3v1h-3zM24 26h3v1h-3zM29 26h2v1h-2zM32 26h3v1h-3zM37 26h1v1h-1zM39 26h2v1h-2zM44 26h2v1h-2zM48 26h4v1h-4zM54 26h2v1h-2zM59 26h1v1h-1zM61 26h2v1h-2zM65 26h3v1h-3zM71 26h1v1h-1zM7 27h1v1h-1zM9 27h1v1h-1zM14 27h1v1h-1zM22 27h1v1h-1zM24 27h6v1h-6zM31 27h1v1h-1zM35 27h1v1h-1zM39 27h1v1h-1zM42 27h3v1h-3zM46 27h1v1h-1zM49 27h1v1h-1zM52 27h3v1h-3zM56 27h1v1h-1zM58 27h1v1h-1zM60 27h1v1h-1zM64 27h2v1h-2zM68 27h4v1h-4zM5 28h1v1h-1zM7 28h1v1h-1zM9 28h2v1h-2zM17 28h2v1h-2zM20 28h1v1h-1zM22 28h1v1h-1zM25 28h1v1h-1zM27 28h2v1h-2zM30 28h3v1h-3zM34 28h2v1h-2zM38 28h6v1h-6zM46 28h2v1h-2zM50 28h3v1h-3zM55 28h1v1h-1zM57 28h2v1h-2zM65 28h1v1h-1zM5 29h1v1h-1zM8 29h2v1h-2zM11 29h1v1h-1zM14 29h1v1h-1zM17 29h2v1h-2zM21 29h4v1h-4zM33 29h1v1h-1zM35 29h1v1h-1zM37 29h1v1h-1zM40 29h2v1h-2zM44 29h3v1h-3zM48 29h2v1h-2zM52 29h2v1h-2zM55 29h1v1h-1zM57 29h2v1h-2zM61 29h1v1h-1zM63 29h2v1h-2zM67 29h2v1h-2zM71 29h1v1h-1zM6 30h5v1h-5zM13 30h1v1h-1zM15 30h7v1h-7zM26 30h1v1h-1zM28 30h3v1h-3zM32 30h1v1h-1zM34 30h2v1h-2zM37 30h4v1h-4zM42 30h2v1h-2zM49 30h4v1h-4zM54 30h1v1h-1zM59 30h1v1h-1zM62 30h1v1h-1zM64 30h3v1h-3zM68 30h4v1h-4zM4 31h1v1h-1zM6 31h1v1h-1zM8 31h2v1h-2zM12 31h1v1h-1zM15 31h1v1h-1zM18 31h1v1h-1zM21 31h3v1h-3zM25 31h1v1h-1zM27 31h1v1h-1zM32 31h1v1h-1zM35 31h1v1h-1zM43 31h2v1h-2zM47 31h2v1h-2zM53 31h1v1h-1zM56 31h1v1h-1zM60 31h2v1h-2zM66 31h2v1h-2zM70 31h1v1h-1zM72 31h1v1h-1zM5 32h2v1h-2zM9 32h2v1h-2zM12 32h3v1h-3zM16 32h1v1h-1zM18 32h2v1h-2zM23 32h1v1h-1zM26 32h1v1h-1zM31 32h1v1h-1zM33 32h3v1h-3zM41 32h2v1h-2zM46 32h1v1h-1zM51 32h4v1h-4zM58 32h2v1h-2zM63 32h1v1h-1zM65 32h1v1h-1zM69 32h1v1h-1zM71 32h1v1h-1zM4 33h2v1h-2zM7 33h3v1h-3zM14 33h1v1h-1zM18 33h1v1h-1zM20 33h1v1h-1zM24 33h6v1h-6zM34 33h1v1h-1zM37 33h1v1h-1zM39 33h3v1h-3zM43 33h5v1h-5zM51 33h1v1h-1zM53 33h1v1h-1zM55 33h1v1h-1zM58 33h3v1h-3zM64 33h2v1h-2zM71 33h2v1h-2zM6 34h2v1h-2zM9 34h4v1h-4zM14 34h1v1h-1zM16 34h1v1h-1zM19 34h1v1h-1zM26 34h2v1h-2zM30 34h1v1h-1zM32 34h2v1h-2zM39 34h2v1h-2zM47 34h1v1h-1zM49 34h6v1h-6zM56 34h1v1h-1zM66 34h1v1h-1zM68 34h3v1h-3zM5 35h3v1h-3zM12 35h3v1h-3zM16 35h2v1h-2zM20 35h3v1h-3zM25 35h1v1h-1zM27 35h1v1h-1zM29 35h1v1h-1zM35 35h1v1h-1zM43 35h6v1h-6zM50 35h1v1h-1zM53 35h1v1h-1zM57 35h4v1h-4zM64 35h2v1h-2zM67 35h5v1h-5zM4 36h11v1h-11zM20 36h4v1h-4zM26 36h1v1h-1zM30 36h2v1h-2zM33 36h1v1h-1zM35 36h6v1h-6zM43 36h1v1h-1zM45 36h2v1h-2zM49 36h1v1h-1zM52 36h1v1h-1zM54 36h1v1h-1zM58 36h1v1h-1zM64 36h6v1h-6zM4 37h2v1h-2zM7 37h2v1h-2zM12 37h5v1h-5zM18 37h2v1h-2zM24 37h1v1h-1zM30 37h1v1h-1zM32 37h1v1h-1zM34 37h3v1h-3zM40 37h2v1h-2zM43 37h4v1h-4zM48 37h2v1h-2zM51 37h2v1h-2zM55 37h4v1h-4zM61 37h1v1h-1zM63 37h2v1h-2zM68 37h2v1h-2zM71 37h2v1h-2zM8 38h1v1h-1zM10 38h1v1h-1zM12 38h3v1h-3zM16 38h1v1h-1zM19 38h2v1h-2zM25 38h2v1h-2zM30 38h3v1h-3zM34 38h3v1h-3zM38 38h1v1h-1zM40 38h1v1h-1zM42 38h2v1h-2zM46 38h1v1h-1zM49 38h2v1h-2zM52 38h8v1h-8zM62 38h1v1h-1zM64 38h1v1h-1zM66 38h1v1h-1zM68 38h1v1h-1zM70 38h2v1h-2zM4 39h1v1h-1zM7 39h2v1h-2zM12 39h4v1h-4zM17 39h3v1h-3zM22 39h2v1h-2zM29 39h1v1h-1zM32 39h2v1h-2zM36 39h1v1h-1zM40 39h1v1h-1zM42 39h1v1h-1zM44 39h3v1h-3zM48 39h1v1h-1zM51 39h1v1h-1zM54 39h1v1h-1zM56 39h1v1h-1zM58 39h3v1h-3zM64 39h1v1h-1zM68 39h4v1h-4zM4 40h1v1h-1zM6 40h1v1h-1zM8 40h5v1h-5zM14 40h2v1h-2zM19 40h2v1h-2zM22 40h2v1h-2zM26 40h1v1h-1zM31 40h12v1h-12zM45 40h3v1h-3zM49 40h2v1h-2zM52 40h1v1h-1zM54 40h1v1h-1zM57 40h3v1h-3zM61 40h9v1h-9zM71 40h1v1h-1zM4 41h1v1h-1zM9 41h1v1h-1zM11 41h6v1h-6zM19 41h1v1h-1zM21 41h1v1h-1zM23 41h5v1h-5zM30 41h2v1h-2zM36 41h2v1h-2zM40 41h1v1h-1zM45 41h4v1h-4zM51 41h2v1h-2zM55 41h1v1h-1zM57 41h2v1h-2zM61 41h1v1h-1zM65 41h2v1h-2zM70 41h3v1h-3zM4 42h1v1h-1zM7 42h1v1h-1zM10 42h3v1h-3zM18 42h1v1h-1zM20 42h1v1h-1zM22 42h1v1h-1zM24 42h4v1h-4zM29 42h6v1h-6zM37 42h1v1h-1zM39 42h2v1h-2zM42 42h1v1h-1zM48 42h1v1h-1zM50 42h6v1h-6zM57 42h6v1h-6zM65 42h1v1h-1zM67 42h2v1h-2zM70 42h1v1h-1zM4 43h6v1h-6zM11 43h2v1h-2zM16 43h5v1h-5zM23 43h2v1h-2zM26 43h4v1h-4zM31 43h1v1h-1zM35 43h6v1h-6zM42 43h8v1h-8zM53 43h2v1h-2zM56 43h1v1h-1zM58 43h2v1h-2zM63 43h2v1h-2zM66 43h1v1h-1zM69 43h2v1h-2zM72 43h1v1h-1zM5 44h1v1h-1zM7 44h1v1h-1zM9 44h2v1h-2zM13 44h1v1h-1zM15 44h1v1h-1zM17 44h2v1h-2zM20 44h1v1h-1zM22 44h2v1h-2zM25 44h4v1h-4zM32 44h6v1h-6zM45 44h1v1h-1zM49 44h4v1h-4zM55 44h1v1h-1zM58 44h2v1h-2zM64 44h3v1h-3zM68 44h1v1h-1zM71 44h2v1h-2zM5 45h1v1h-1zM7 45h1v1h-1zM14 45h1v1h-1zM16 45h4v1h-4zM21 45h3v1h-3zM27 45h1v1h-1zM29 45h1v1h-1zM31 45h1v1h-1zM33 45h1v1h-1zM36 45h3v1h-3zM44 45h4v1h-4zM49 45h1v1h-1zM51 45h1v1h-1zM55 45h2v1h-2zM58 45h1v1h-1zM64 45h1v1h-1zM69 45h2v1h-2zM72 45h1v1h-1zM8 46h1v1h-1zM10 46h1v1h-1zM12 46h2v1h-2zM16 46h1v1h-1zM18 46h5v1h-5zM29 46h1v1h-1zM31 46h4v1h-4zM37 46h1v1h-1zM39 46h4v1h-4zM45 46h1v1h-1zM50 46h1v1h-1zM52 46h4v1h-4zM57 46h1v1h-1zM59 46h7v1h-7zM69 46h2v1h-2zM5 47h2v1h-2zM12 47h1v1h-1zM14 47h1v1h-1zM17 47h6v1h-6zM26 47h1v1h-1zM28 47h2v1h-2zM32 47h2v1h-2zM37 47h2v1h-2zM40 47h9v1h-9zM55 47h1v1h-1zM59 47h6v1h-6zM66 47h1v1h-1zM68 47h1v1h-1zM70 47h1v1h-1zM72 47h1v1h-1zM4 48h2v1h-2zM8 48h1v1h-1zM10 48h1v1h-1zM12 48h2v1h-2zM15 48h1v1h-1zM17 48h1v1h-1zM22 48h1v1h-1zM24 48h3v1h-3zM28 48h2v1h-2zM32 48h1v1h-1zM34 48h1v1h-1zM39 48h3v1h-3zM46 48h1v1h-1zM51 48h3v1h-3zM57 48h1v1h-1zM59 48h1v1h-1zM61 48h1v1h-1zM64 48h1v1h-1zM66 48h1v1h-1zM68 48h2v1h-2zM71 48h1v1h-1zM4 49h2v1h-2zM7 49h3v1h-3zM11 49h2v1h-2zM15 49h2v1h-2zM19 49h1v1h-1zM21 49h2v1h-2zM24 49h5v1h-5zM31 49h1v1h-1zM36 49h2v1h-2zM40 49h1v1h-1zM46 49h1v1h-1zM48 49h1v1h-1zM53 49h1v1h-1zM55 49h2v1h-2zM58 49h1v1h-1zM61 49h1v1h-1zM64 49h4v1h-4zM72 49h1v1h-1zM5 50h1v1h-1zM10 50h1v1h-1zM12 50h1v1h-1zM14 50h1v1h-1zM16 50h1v1h-1zM19 50h1v1h-1zM22 50h2v1h-2zM27 50h2v1h-2zM30 50h1v1h-1zM33 50h1v1h-1zM35 50h1v1h-1zM37 50h1v1h-1zM41 50h2v1h-2zM45 50h1v1h-1zM47 50h2v1h-2zM51 50h3v1h-3zM55 50h1v1h-1zM60 50h1v1h-1zM62 50h1v1h-1zM69 50h3v1h-3zM4 51h1v1h-1zM6 51h2v1h-2zM12 51h1v1h-1zM14 51h2v1h-2zM18 51h2v1h-2zM21 51h2v1h-2zM27 51h2v1h-2zM34 51h3v1h-3zM40 51h1v1h-1zM43 51h3v1h-3zM48 51h3v1h-3zM52 51h2v1h-2zM55 51h3v1h-3zM59 51h3v1h-3zM63 51h2v1h-2zM66 51h1v1h-1zM70 51h3v1h-3zM5 52h2v1h-2zM9 52h3v1h-3zM13 52h3v1h-3zM20 52h1v1h-1zM23 52h2v1h-2zM27 52h5v1h-5zM33 52h3v1h-3zM37 52h1v1h-1zM39 52h4v1h-4zM45 52h1v1h-1zM47 52h1v1h-1zM49 52h1v1h-1zM51 52h2v1h-2zM55 52h1v1h-1zM59 52h1v1h-1zM61 52h2v1h-2zM66 52h4v1h-4zM4 53h1v1h-1zM8 53h2v1h-2zM11 53h1v1h-1zM13 53h2v1h-2zM16 53h2v1h-2zM19 53h3v1h-3zM24 53h3v1h-3zM33 53h1v1h-1zM35 53h1v1h-1zM40 53h2v1h-2zM46 53h3v1h-3zM51 53h2v1h-2zM55 53h1v1h-1zM57 53h4v1h-4zM67 53h1v1h-1zM70 53h1v1h-1zM72 53h1v1h-1zM6 54h3v1h-3zM10 54h2v1h-2zM15 54h1v1h-1zM17 54h7v1h-7zM29 54h2v1h-2zM34 54h1v1h-1zM37 54h3v1h-3zM44 54h2v1h-2zM47 54h1v1h-1zM49 54h1v1h-1zM51 54h6v1h-6zM59 54h3v1h-3zM64 54h1v1h-1zM67 54h1v1h-1zM70 54h2v1h-2zM5 55h1v1h-1zM7 55h1v1h-1zM12 55h4v1h-4zM19 55h6v1h-6zM28 55h2v1h-2zM33 55h1v1h-1zM35 55h2v1h-2zM38 55h1v1h-1zM40 55h5v1h-5zM46 55h4v1h-4zM51 55h1v1h-1zM54 55h3v1h-3zM58 55h3v1h-3zM62 55h7v1h-7zM70 55h3v1h-3zM5 56h1v1h-1zM8 56h3v1h-3zM12 56h1v1h-1zM15 56h1v1h-1zM18 56h1v1h-1zM22 56h1v1h-1zM25 56h4v1h-4zM30 56h3v1h-3zM34 56h1v1h-1zM36 56h2v1h-2zM39 56h2v1h-2zM42 56h1v1h-1zM45 56h2v1h-2zM52 56h3v1h-3zM57 56h1v1h-1zM59 56h1v1h-1zM62 56h1v1h-1zM68 56h1v1h-1zM71 56h1v1h-1zM7 57h1v1h-1zM9 57h1v1h-1zM11 57h1v1h-1zM14 57h6v1h-6zM22 57h1v1h-1zM25 57h2v1h-2zM29 57h1v1h-1zM35 57h1v1h-1zM38 57h1v1h-1zM40 57h4v1h-4zM46 57h2v1h-2zM52 57h1v1h-1zM56 57h3v1h-3zM60 57h2v1h-2zM63 57h1v1h-1zM65 57h1v1h-1zM67 57h1v1h-1zM70 57h2v1h-2zM5 58h6v1h-6zM15 58h1v1h-1zM17 58h1v1h-1zM19 58h1v1h-1zM22 58h3v1h-3zM28 58h1v1h-1zM30 58h2v1h-2zM34 58h1v1h-1zM43 58h2v1h-2zM48 58h1v1h-1zM54 58h1v1h-1zM56 58h2v1h-2zM59 58h1v1h-1zM61 58h3v1h-3zM67 58h5v1h-5zM5 59h4v1h-4zM11 59h1v1h-1zM13 59h4v1h-4zM18 59h2v1h-2zM22 59h3v1h-3zM29 59h3v1h-3zM34 59h5v1h-5zM40 59h4v1h-4zM47 59h2v1h-2zM54 59h1v1h-1zM56 59h3v1h-3zM60 59h1v1h-1zM62 59h2v1h-2zM65 59h3v1h-3zM69 59h3v1h-3zM8 60h1v1h-1zM10 60h1v1h-1zM12 60h1v1h-1zM14 60h3v1h-3zM18 60h3v1h-3zM23 60h2v1h-2zM27 60h2v1h-2zM32 60h1v1h-1zM34 60h2v1h-2zM43 60h1v1h-1zM46 60h2v1h-2zM49 60h7v1h-7zM57 60h2v1h-2zM64 60h3v1h-3zM71 60h2v1h-2zM6 61h2v1h-2zM13 61h1v1h-1zM18 61h1v1h-1zM20 61h1v1h-1zM23 61h2v1h-2zM28 61h1v1h-1zM35 61h1v1h-1zM37 61h2v1h-2zM40 61h2v1h-2zM45 61h2v1h-2zM48 61h1v1h-1zM51 61h1v1h-1zM53 61h1v1h-1zM58 61h1v1h-1zM69 61h4v1h-4zM4 62h1v1h-1zM6 62h1v1h-1zM8 62h6v1h-6zM15 62h4v1h-4zM21 62h1v1h-1zM23 62h1v1h-1zM25 62h1v1h-1zM27 62h1v1h-1zM31 62h2v1h-2zM36 62h1v1h-1zM38 62h2v1h-2zM42 62h2v1h-2zM46 62h1v1h-1zM48 62h7v1h-7zM57 62h1v1h-1zM61 62h5v1h-5zM70 62h2v1h-2zM4 63h1v1h-1zM12 63h1v1h-1zM15 63h2v1h-2zM18 63h3v1h-3zM22 63h1v1h-1zM28 63h3v1h-3zM34 63h2v1h-2zM38 63h1v1h-1zM40 63h1v1h-1zM42 63h1v1h-1zM44 63h1v1h-1zM46 63h1v1h-1zM51 63h4v1h-4zM56 63h1v1h-1zM60 63h2v1h-2zM66 63h2v1h-2zM69 63h4v1h-4zM4 64h1v1h-1zM7 64h2v1h-2zM10 64h3v1h-3zM14 64h1v1h-1zM16 64h2v1h-2zM19 64h1v1h-1zM23 64h1v1h-1zM27 64h1v1h-1zM30 64h2v1h-2zM34 64h1v1h-1zM36 64h5v1h-5zM42 64h1v1h-1zM45 64h3v1h-3zM51 64h5v1h-5zM57 64h3v1h-3zM61 64h1v1h-1zM64 64h6v1h-6zM72 64h1v1h-1zM12 65h1v1h-1zM14 65h1v1h-1zM17 65h1v1h-1zM19 65h1v1h-1zM21 65h1v1h-1zM23 65h4v1h-4zM28 65h2v1h-2zM36 65h1v1h-1zM40 65h2v1h-2zM44 65h4v1h-4zM51 65h1v1h-1zM53 65h1v1h-1zM55 65h4v1h-4zM60 65h1v1h-1zM63 65h2v1h-2zM68 65h5v1h-5zM4 66h7v1h-7zM15 66h4v1h-4zM20 66h2v1h-2zM23 66h1v1h-1zM27 66h3v1h-3zM33 66h4v1h-4zM38 66h1v1h-1zM40 66h2v1h-2zM43 66h1v1h-1zM45 66h5v1h-5zM51 66h2v1h-2zM54 66h2v1h-2zM57 66h1v1h-1zM59 66h4v1h-4zM64 66h1v1h-1zM66 66h1v1h-1zM68 66h2v1h-2zM4 67h1v1h-1zM10 67h1v1h-1zM12 67h3v1h-3zM17 67h2v1h-2zM20 67h1v1h-1zM22 67h2v1h-2zM25 67h1v1h-1zM29 67h4v1h-4zM36 67h1v1h-1zM40 67h1v1h-1zM43 67h2v1h-2zM46 67h1v1h-1zM48 67h1v1h-1zM50 67h1v1h-1zM52 67h1v1h-1zM55 67h3v1h-3zM63 67h2v1h-2zM68 67h5v1h-5zM4 68h1v1h-1zM6 68h3v1h-3zM10 68h1v1h-1zM12 68h2v1h-2zM15 68h5v1h-5zM21 68h3v1h-3zM28 68h2v1h-2zM33 68h2v1h-2zM36 68h6v1h-6zM43 68h1v1h-1zM45 68h2v1h-2zM49 68h1v1h-1zM51 68h4v1h-4zM57 68h3v1h-3zM62 68h1v1h-1zM64 68h5v1h-5zM72 68h1v1h-1zM4 69h1v1h-1zM6 69h3v1h-3zM10 69h1v1h-1zM12 69h2v1h-2zM17 69h2v1h-2zM20 69h3v1h-3zM25 69h4v1h-4zM30 69h1v1h-1zM33 69h1v1h-1zM35 69h2v1h-2zM39 69h3v1h-3zM43 69h1v1h-1zM45 69h2v1h-2zM49 69h1v1h-1zM56 69h5v1h-5zM63 69h1v1h-1zM65 69h1v1h-1zM67 69h2v1h-2zM70 69h1v1h-1zM4 70h1v1h-1zM6 70h3v1h-3zM10 70h1v1h-1zM12 70h3v1h-3zM18 70h1v1h-1zM20 70h1v1h-1zM22 70h3v1h-3zM26 70h3v1h-3zM34 70h1v1h-1zM39 70h3v1h-3zM43 70h3v1h-3zM48 70h3v1h-3zM52 70h1v1h-1zM54 70h1v1h-1zM57 70h1v1h-1zM60 70h6v1h-6zM69 70h1v1h-1zM4 71h1v1h-1zM10 71h1v1h-1zM13 71h1v1h-1zM20 71h1v1h-1zM22 71h4v1h-4zM27 71h1v1h-1zM29 71h3v1h-3zM33 71h2v1h-2zM36 71h2v1h-2zM39 71h2v1h-2zM44 71h5v1h-5zM51 71h1v1h-1zM53 71h2v1h-2zM56 71h1v1h-1zM58 71h3v1h-3zM62 71h1v1h-1zM64 71h2v1h-2zM67 71h1v1h-1zM69 71h2v1h-2zM4 72h7v1h-7zM12 72h1v1h-1zM14 72h1v1h-1zM17 72h1v1h-1zM20 72h1v1h-1zM22 72h1v1h-1zM24 72h1v1h-1zM26 72h1v1h-1zM34 72h2v1h-2zM37 72h1v1h-1zM39 72h3v1h-3zM43 72h1v1h-1zM45 72h3v1h-3zM49 72h2v1h-2zM52 72h2v1h-2zM57 72h1v1h-1zM66 72h2v1h-2zM70 72h2v1h-2z\"/></svg>"
+    }
+  ]
+}

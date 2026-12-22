@@ -91,10 +91,11 @@ enum LinkAccess {
 }
 
 extension WidgetSnapshot {
-    init(_ s: LiveStatus, at: Date, boxName: String, boxId: String?) {
+    /// `money`: Erlös und Kosten, schon geprüft (eine reine 0 kann „nicht gezählt“ heißen).
+    init(_ s: LiveStatus, money: TodayMoney, at: Date, boxName: String, boxId: String?) {
         self.init(boxName: boxName, boxId: boxId, at: at, soc: s.soc, pvW: s.pvTotalW, loadW: s.loadW, gridImportW: s.gridImportW,
-                  gridExportW: s.gridExportW, batteryW: s.batteryPowerW, todayNetEur: s.todayNetEur,
-                  todayRevenueEur: s.todayRevenueEur, todayCostEur: s.todayCostEur, emergencyStop: s.emergencyStop,
+                  gridExportW: s.gridExportW, batteryW: s.batteryPowerW, todayNetEur: money.net,
+                  todayRevenueEur: money.revenue, todayCostEur: money.cost, emergencyStop: s.emergencyStop,
                   alarmsActive: s.alarmsActive)
     }
 }
@@ -172,7 +173,8 @@ enum SnapshotRefresher {
                 if first { cont.resume(returning: value) }
             }
             let work = Task {
-                finish(try? await QuickLink.snapshot(credentials: creds, signer: signer.value, lanTimeout: 2, relayTimeout: 6, liveTimeout: 4))
+                finish(try? await QuickLink.snapshot(credentials: creds, signer: signer.value, lanTimeout: 2, relayTimeout: 6, liveTimeout: 4,
+                                                     meterCheck: SharedStore.meterCheck))
             }
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -181,10 +183,11 @@ enum SnapshotRefresher {
             }
         }
         guard let result else { return .unchanged(SharedStore.read(), reason: .unreachable) }
+        if let check = result.meterCheck { SharedStore.meterCheck = check }
         // Auswahl inzwischen gewechselt oder Anlage entfernt: Ergebnis verwerfen, sonst zeigten Widgets und der
         // Not-Halt-Knopf den Stand der alten Anlage, während Aktionen die neue treffen (Codex Integration 24.11., P2).
         guard LinkAccess.isSelected(creds.id) else { return .unchanged(SharedStore.read(), reason: .superseded) }
-        let snap = WidgetSnapshot(result.status, at: result.at, boxName: result.boxName ?? creds.boxName, boxId: creds.id)
+        let snap = WidgetSnapshot(result.status, money: result.money, at: result.at, boxName: result.boxName ?? creds.boxName, boxId: creds.id)
         SharedStore.write(snap, onlyIfNewer: true)
         return .fresh(SharedStore.read().flatMap { $0.boxId == snap.boxId ? $0 : nil } ?? snap)
     }

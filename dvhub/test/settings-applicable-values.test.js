@@ -70,9 +70,43 @@ test('Hinweis bleibt nach dem Speichern stehen; die Speicher-Antwort bringt den 
 
 test('Ohne Stand: ohne PV-Anlage kein Abruf; mit Anlage und Fehlschlag eine Warnung', () => {
   const empty = { first: null, last: null, count: 0, fullFeedCount: 0 };
-  assert.match(applicableValueStatusText({ needed: false, source: 'dvhub', months: empty }).text, /sobald unten eine PV-Anlage/);
+  // N8 (M34): Grund zuerst, Verweis auf „Meine Anlage“.
+  assert.match(applicableValueStatusText({ needed: false, source: 'dvhub', months: empty }).text, /nicht gebraucht, weil die Inbetriebnahme fehlt/);
   const failed = applicableValueStatusText({ needed: true, source: 'dvhub', months: empty, lastAttemptOk: false, lastAttemptAt: '2026-11-19T10:00:00.000Z' });
   assert.match(failed.text, /noch keine geladen — der letzte Abruf am 19\.11\.2026 ist fehlgeschlagen/);
   assert.equal(failed.warn, true);
   assert.equal(applicableValueStatusText(null), null);
+});
+
+test('N8: nicht gebraucht steht zuerst, auch mit gespeicherten Werten; kein „nicht erreichbar“ dahinter', () => {
+  const months = { first: '2012-04', last: '2026-12', count: 177 };
+  const r = applicableValueStatusText({ needed: false, source: 'dvhub', via: 'bundesnetzagentur', updatedAt: '2026-11-19T08:00:00.000Z', months, lastAttemptOk: false, lastAttemptAt: '2026-11-19T10:00:00.000Z' });
+  assert.match(r.text, /^Anzulegende Werte: Wird noch nicht gebraucht, weil die Inbetriebnahme fehlt/);
+  assert.match(r.text, /Vorhanden: Stand 19\.11\.2026 · Inbetriebnahme 04\/2012 bis 12\/2026/);
+  assert.doesNotMatch(r.text, /nicht erreichbar|fehlgeschlagen/);
+  assert.equal(r.warn, false);
+  const size = applicableValueStatusText({ needed: false, source: 'dvhub', months: { count: 0 } }, 'size');
+  assert.match(size.text, /weil die Anlagengröße fehlt/);
+});
+
+test('Quelle ohne eigene Wahl: die Seite zeigt den wirksamen Wert und speichert ihn nicht; eine eigene Wahl geht vor', async () => {
+  const { loadSettingsPage } = await import('./helpers/settings-page.js');
+  const { normalizeConfigInput, getConfigDefinition } = await import('../config-model.js');
+  for (const [raw, shown] of [
+    [{ epex: { priceSource: 'public' } }, 'public'],
+    [{ epex: { priceSource: 'dvhub' } }, 'dvhub'],
+    [{ epex: { priceSource: 'public' }, referenceData: { applicableValueSource: 'dvhub' } }, 'dvhub']]) {
+    const { context } = loadSettingsPage();
+    const n = normalizeConfigInput(raw);
+    context.__load = { config: n.rawConfig, effectiveConfig: n.effectiveConfig, definition: getConfigDefinition(), meta: {} };
+    vm.runInContext('loadConfigPayloadState(__load)', context);
+    const r = vm.runInContext(`(() => {
+      const field = definition.fields.find((f) => f.path === 'referenceData.applicableValueSource');
+      const m = renderFieldValueFromConfigs(field);
+      const input = createConfigInput(field, m.value, m.inherited);
+      return { shown: (input.querySelector ? input.querySelector('select') : null)?.value ?? input.value };
+    })()`, context);
+    assert.equal(r.shown, shown, JSON.stringify(raw));
+    assert.equal(n.rawConfig.referenceData?.applicableValueSource, raw.referenceData?.applicableValueSource);
+  }
 });

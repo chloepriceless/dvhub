@@ -1,0 +1,22 @@
+{
+  "optimizer": {
+    "evTargetMode": "km",
+    "evTargetValue": 120,
+    "evCapacityWh": 60000,
+    "evConsumptionKwhPer100km": 20,
+    "evWeeklyPlan": [
+      {
+        "day": 1,
+        "arrival": "18:00",
+        "departure": "07:30",
+        "targetValue": 80
+      },
+      {
+        "day": 3,
+        "arrival": "17:15",
+        "departure": "",
+        "targetValue": 40
+      }
+    ]
+  }
+}

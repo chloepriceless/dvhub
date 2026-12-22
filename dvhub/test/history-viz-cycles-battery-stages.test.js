@@ -34,7 +34,15 @@ function aggregatorWith(optimizer) {
     db: {
       // Die Zyklen-Karte stellt genau eine Abfrage; der SQL-Text interessiert
       // hier nicht, nur die zurückgegebenen Buckets.
-      async query() { return { rows: DISCHARGE_BUCKETS }; }
+      // Jahr (05.12.2026): Stundensummen je Monat — nur die Buckets des abgefragten Abschnitts.
+      async query(sql, params) {
+        if (!/history-viz hourly energy/.test(String(sql))) return { rows: DISCHARGE_BUCKETS };
+        const [s, e] = params.map((p) => Date.parse(p));
+        return {
+          rows: DISCHARGE_BUCKETS.filter((b) => Date.parse(b.bucket_ts) >= s && Date.parse(b.bucket_ts) < e)
+            .map((b) => ({ key: b.key, hour_ms: String(Date.parse(b.bucket_ts)), kwh: b.kwh }))
+        };
+      }
     },
     telemetryStore: null
   });

@@ -1,0 +1,43 @@
+{
+  "httpPort": "8080",
+  "meterPollMs": " 2500 ",
+  "keepalivePulseSec": "0x10",
+  "offLeaseMs": "1e5",
+  "modbusListenPort": "502.0",
+  "apiTokenSessionTtlMs": "",
+  "victron": {
+    "telemetryMaxAgeMs": "abc",
+    "modbusConnectTimeoutMs": null,
+    "freezeWatchdog": {
+      "freezeMs": "  ",
+      "minSamples": true,
+      "minPowerW": [
+        7
+      ],
+      "socStepPct": [
+        "1",
+        "2"
+      ],
+      "reconnectMs": {}
+    }
+  },
+  "schedule": {
+    "evaluateMs": "+15000",
+    "defaultGridSetpointW": "",
+    "defaultChargeCurrentA": "-0",
+    "manualOverrideMinSocPct": ".5e1"
+  },
+  "feedInCap": {
+    "percent": "",
+    "watts": null
+  },
+  "gridConnection": {
+    "limitKw": "12,5",
+    "marginW": "Infinity",
+    "phaseLimitA": "-Infinity"
+  },
+  "peakShaving": {
+    "gridImportLimitW": false,
+    "minSocPct": "1_0"
+  }
+}

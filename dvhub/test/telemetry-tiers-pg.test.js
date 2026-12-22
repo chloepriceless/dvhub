@@ -114,6 +114,69 @@ describe('Datenstufen 1 min / 15 min (PostgreSQL ohne TimescaleDB)', { skip: !UR
     assert.equal(await aggregatedUntil(pool), null, 'nichts verdichtet → nichts löschen');
   });
 
+  it('Schreiblast: gleiche Werte noch einmal geliefert ändert keine einzige Zeile, eine Änderung nur die betroffenen', async () => {
+    const pool = await freshDb();
+    const store = createTelemetryStorePg(pool);
+    const samples = makeSamples(BASE, BASE + 2 * H).filter((r) => r.source !== 'vrm_import' || r.value != null)
+      .concat([{ seriesKey: 'pv_string_x_w', scope: 'history', source: 'vrm_import', quality: 'backfilled', ts: at(BASE), resolutionSeconds: 300, value: 1, unit: 'W', meta: { b: 2, a: { c: [1, 'x'] } } },
+        { seriesKey: 'pv_total_w', scope: 'history', source: 'vrm_import', quality: 'backfilled', ts: at(BASE), resolutionSeconds: 900, value: 4000, unit: 'W', meta: { k: 'v' } }]);
+    await store.writeSamples(samples);
+    const t = tiers(pool);
+    await runAll(t);
+    // xmin/xmax/ctid ändern sich bei jedem Schreiben, xmax auch bei einer bloßen Zeilensperre.
+    const spuren = async () => {
+      const out = {};
+      for (const [tab, key] of [['timeseries_samples', 'series_key, scope, source, quality, ts_utc, resolution_seconds'],
+        ['timeseries_samples_1m', 'series_key, scope, source, bucket_ts'], ['timeseries_samples_15m', 'series_key, scope, source, bucket_ts'],
+        ['energy_slots_15m', 'slot_start_utc, series_key, source_kind']]) {
+        out[tab] = (await pool.query(`SELECT ${key}, xmin::text, xmax::text, ctid::text FROM ${tab} ORDER BY ${key}`)).rows;
+      }
+      return JSON.parse(JSON.stringify(out));
+    };
+    const dirty = async () => Number((await one(pool, 'SELECT count(*) AS n FROM telemetry_tier_dirty')).n);
+    const vorher = await spuren();
+    assert.ok(vorher.energy_slots_15m.some((r) => r.source_kind === 'vrm_import'));
+    await store.writeSamples(samples);
+    assert.equal(await dirty(), 0, 'nichts geändert → kein Nachzügler');
+    // Auch eine als Nachzügler markierte, aber unveränderte Viertelstunde schreibt nichts neu.
+    await pool.query('INSERT INTO telemetry_tier_dirty (bucket_ts) VALUES ($1), ($2)', [at(BASE), at(BASE + Q)]);
+    await runAll(t);
+    assert.equal(await dirty(), 0);
+    assert.deepEqual(await spuren(), vorher, 'keine Zeile geschrieben oder gesperrt');
+
+    // Ein geänderter 5-min-Wert: genau diese Rohzeile, ihr 1-min- und ihr 15-min-Eimer.
+    await store.writeSamples([{ ...samples.find((r) => r.seriesKey === 'pv_string_sued_w' && r.ts === at(BASE + 20 * MIN)), value: 3100 }]);
+    assert.equal(await dirty(), 1);
+    await runAll(t);
+    const nachher = await spuren();
+    const geaendert = Object.fromEntries(Object.keys(vorher).map((k) => {
+      const alt = new Set(vorher[k].map((r) => JSON.stringify(r)));
+      return [k, nachher[k].filter((r) => !alt.has(JSON.stringify(r))).map((r) => r.series_key)];
+    }));
+    assert.deepEqual(geaendert, { timeseries_samples: ['pv_string_sued_w'], timeseries_samples_1m: ['pv_string_sued_w'], timeseries_samples_15m: ['pv_string_sued_w'], energy_slots_15m: [] });
+    assert.equal((await one(pool, "SELECT value_avg FROM timeseries_samples_1m WHERE series_key = 'pv_string_sued_w' AND bucket_ts = $1", [at(BASE + 20 * MIN)])).value_avg, 3100);
+
+    // Gleicher Wert, andere Angaben (Einheit, Zusatz): zählt als Änderung.
+    const x = samples.find((r) => r.seriesKey === 'pv_string_x_w');
+    await store.writeSamples([{ ...x, meta: { a: { c: [1, 'x'] }, b: 2 } }]);
+    assert.equal(await dirty(), 0, 'gleicher Zusatz in anderer Reihenfolge ist unverändert');
+    await store.writeSamples([{ ...x, meta: { a: { c: [1, 'y'] }, b: 2 } }]);
+    assert.equal(await dirty(), 1);
+    await store.writeSamples([{ ...x, unit: 'kW' }]);
+    assert.equal((await one(pool, "SELECT unit FROM timeseries_samples WHERE series_key = 'pv_string_x_w'")).unit, 'kW');
+  });
+
+  it('Gesammelte Steuerbefehle: gleicher Inhalt wie einzeln gespeichert', async () => {
+    const pool = await freshDb();
+    const store = createTelemetryStorePg(pool);
+    const events = [0, 1, 2].map((i) => ({ eventType: 'control_write', target: 'gridSetpointW', valueNum: i ? -40.5 * i : null, valueText: i === 2 ? 'x' : null, reason: 'r', ts: at(BASE + i * 5000), meta: i ? { i, n: { a: [i] } } : null }));
+    for (const e of events) await store.writeControlEvent(e);
+    await store.writeControlEvents(events);
+    const rows = (await pool.query('SELECT event_type, target, value_num, value_text, reason, source, ts_utc, meta_json::jsonb AS m FROM control_events ORDER BY id')).rows;
+    assert.equal(rows.length, 6);
+    assert.deepEqual(rows.slice(3), rows.slice(0, 3));
+  });
+
   it('Aggregation je Art: Leistung Mittel/Min/Max, Zähler letzter Wert, Text letzter, 5-min-Import mit, VRM/Preise/ungültig nicht', async () => {
     const pool = await freshDb();
     const store = createTelemetryStorePg(pool);

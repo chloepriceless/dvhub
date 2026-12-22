@@ -1,0 +1,463 @@
+{
+ "entities": [
+  {
+   "id": "grid_power_w",
+   "name": "DVhub Netzleistung",
+   "suffix": "energy/grid_power_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement",
+   "icon": "mdi:transmission-tower"
+  },
+  {
+   "id": "grid_l1_w",
+   "name": "DVhub Netz L1",
+   "suffix": "energy/grid_l1_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement"
+  },
+  {
+   "id": "grid_l2_w",
+   "name": "DVhub Netz L2",
+   "suffix": "energy/grid_l2_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement"
+  },
+  {
+   "id": "grid_l3_w",
+   "name": "DVhub Netz L3",
+   "suffix": "energy/grid_l3_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement"
+  },
+  {
+   "id": "battery_power_w",
+   "name": "DVhub Batterieleistung",
+   "suffix": "battery/power_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement",
+   "icon": "mdi:home-battery"
+  },
+  {
+   "id": "pv_total_w",
+   "name": "DVhub PV gesamt",
+   "suffix": "solar/pv_total_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement",
+   "icon": "mdi:solar-power"
+  },
+  {
+   "id": "pv_dc_w",
+   "name": "DVhub PV DC",
+   "suffix": "solar/pv_dc_w",
+   "unit": "W",
+   "device_class": "power",
+   "state_class": "measurement",
+   "icon": "mdi:solar-power"
+  },
+  {
+   "id": "battery_soc_pct",
+   "name": "DVhub Batterie SoC",
+   "suffix": "battery/soc_pct",
+   "unit": "%",
+   "device_class": "battery",
+   "state_class": "measurement"
+  },
+  {
+   "id": "battery_min_soc_pct",
+   "name": "DVhub Batterie Min-SoC",
+   "suffix": "battery/min_soc_pct",
+   "unit": "%",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:battery-arrow-down-outline"
+  },
+  {
+   "id": "epex_price_ct_kwh",
+   "name": "DVhub Strompreis",
+   "suffix": "price/epex_current_ct_kwh",
+   "unit": "ct/kWh",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:cash"
+  },
+  {
+   "id": "import_wh",
+   "name": "DVhub Netzbezug (heute)",
+   "suffix": "energy/import_wh",
+   "unit": "Wh",
+   "device_class": "energy",
+   "state_class": "total_increasing",
+   "icon": "mdi:transmission-tower-import"
+  },
+  {
+   "id": "export_wh",
+   "name": "DVhub Einspeisung (heute)",
+   "suffix": "energy/export_wh",
+   "unit": "Wh",
+   "device_class": "energy",
+   "state_class": "total_increasing",
+   "icon": "mdi:transmission-tower-export"
+  },
+  {
+   "id": "cost_eur",
+   "name": "DVhub Stromkosten (heute)",
+   "suffix": "energy/cost_eur",
+   "unit": "EUR",
+   "device_class": "monetary",
+   "state_class": null,
+   "icon": "mdi:cash-minus"
+  },
+  {
+   "id": "revenue_eur",
+   "name": "DVhub Erlös (heute)",
+   "suffix": "energy/revenue_eur",
+   "unit": "EUR",
+   "device_class": "monetary",
+   "state_class": null,
+   "icon": "mdi:cash-plus"
+  },
+  {
+   "id": "optimizer_status",
+   "name": "DVhub Optimizer",
+   "suffix": "optimizer/status",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:robot"
+  },
+  {
+   "id": "optimizer_source",
+   "name": "DVhub Optimizer-Quelle",
+   "suffix": "optimizer/source",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:source-branch"
+  },
+  {
+   "id": "optimizer_last_run",
+   "name": "DVhub Optimizer letzter Lauf",
+   "suffix": "optimizer/last_run_at",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:clock-outline"
+  },
+  {
+   "id": "optimizer_plan",
+   "name": "DVhub Optimizer-Plan",
+   "suffix": "optimizer/plan/slot_count",
+   "unit": "Slots",
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:calendar-clock",
+   "json_attributes_suffix": "optimizer/plan/ranges",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "optimizer_plan_next",
+   "name": "DVhub Optimizer nächster Slot",
+   "suffix": "optimizer/plan/next_start",
+   "unit": null,
+   "device_class": "timestamp",
+   "state_class": null,
+   "icon": "mdi:skip-next",
+   "json_attributes_suffix": "optimizer/plan/next",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_grid_setpoint_w",
+   "name": "DVhub Sollwert Netz",
+   "suffix": "control/grid_setpoint_w",
+   "unit": "W",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:transmission-tower",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_charge_current_a",
+   "name": "DVhub Sollwert Ladestrom",
+   "suffix": "control/charge_current_a",
+   "unit": "A",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:current-dc",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_min_soc_pct",
+   "name": "DVhub Sollwert Min-SoC",
+   "suffix": "control/min_soc_pct",
+   "unit": "%",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:battery-arrow-down-outline",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_max_discharge_w",
+   "name": "DVhub Sollwert Entladegrenze",
+   "suffix": "control/max_discharge_w",
+   "unit": "W",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:battery-arrow-up-outline",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_source",
+   "name": "DVhub Steuerquelle",
+   "suffix": "control/source",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:source-branch"
+  },
+  {
+   "id": "control_rule",
+   "name": "DVhub Steuerregel",
+   "suffix": "control/rule",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:calendar-clock",
+   "entity_category": "diagnostic",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_updated_at",
+   "name": "DVhub Sollwert geändert",
+   "suffix": "control/updated_at",
+   "unit": null,
+   "device_class": "timestamp",
+   "state_class": null,
+   "entity_category": "diagnostic",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "uptime_sec",
+   "name": "DVhub Uptime",
+   "suffix": "system/uptime_sec",
+   "unit": "s",
+   "device_class": "duration",
+   "state_class": "measurement",
+   "icon": "mdi:timer-outline",
+   "entity_category": "diagnostic"
+  },
+  {
+   "id": "victron_updated_at",
+   "name": "DVhub Victron letztes Update",
+   "suffix": "system/victron_updated_at",
+   "unit": null,
+   "device_class": "timestamp",
+   "state_class": null,
+   "entity_category": "diagnostic",
+   "value_template": "{{ none if (value|int) == 0 else ((value|int / 1000) | timestamp_utc) }}"
+  },
+  {
+   "component": "binary_sensor",
+   "id": "control_grid_limit_active",
+   "name": "DVhub Netzbetreiber-Grenze aktiv",
+   "suffix": "control/grid_limit/active",
+   "device_class": null,
+   "payload_on": "true",
+   "payload_off": "false",
+   "icon": "mdi:transmission-tower-off"
+  },
+  {
+   "id": "control_grid_limit_consumption_w",
+   "name": "DVhub Bezugsgrenze (§14a)",
+   "suffix": "control/grid_limit/consumption_w",
+   "unit": "W",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:transmission-tower-import",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_grid_limit_production_w",
+   "name": "DVhub Einspeisegrenze",
+   "suffix": "control/grid_limit/production_w",
+   "unit": "W",
+   "device_class": null,
+   "state_class": "measurement",
+   "icon": "mdi:transmission-tower-export",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "id": "control_grid_limit_source",
+   "name": "DVhub Netzbetreiber-Grenze Quelle",
+   "suffix": "control/grid_limit/source",
+   "unit": null,
+   "device_class": null,
+   "state_class": null,
+   "icon": "mdi:source-branch",
+   "entity_category": "diagnostic"
+  },
+  {
+   "component": "binary_sensor",
+   "id": "meter_ok",
+   "name": "DVhub Zähler",
+   "suffix": "system/meter_ok",
+   "device_class": "connectivity",
+   "payload_on": "true",
+   "payload_off": "false",
+   "entity_category": "diagnostic"
+  }
+ ],
+ "controlEntities": [
+  {
+   "component": "number",
+   "id": "set_grid_setpoint_w",
+   "name": "DVhub Netz-Sollwert setzen",
+   "suffix": "control/grid_setpoint_w",
+   "command_suffix": "cmd/grid_setpoint_w",
+   "unit": "W",
+   "min": -100000,
+   "max": 100000,
+   "step": 100,
+   "mode": "box",
+   "icon": "mdi:transmission-tower",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "component": "number",
+   "id": "set_charge_current_a",
+   "name": "DVhub Ladestrom setzen",
+   "suffix": "control/charge_current_a",
+   "command_suffix": "cmd/charge_current_a",
+   "unit": "A",
+   "min": 0,
+   "max": 1000,
+   "step": 1,
+   "mode": "box",
+   "icon": "mdi:current-dc",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "component": "number",
+   "id": "set_min_soc_pct",
+   "name": "DVhub Min-SoC setzen",
+   "suffix": "control/min_soc_pct",
+   "command_suffix": "cmd/min_soc_pct",
+   "unit": "%",
+   "min": 0,
+   "max": 100,
+   "step": 5,
+   "mode": "box",
+   "icon": "mdi:battery-arrow-down-outline",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "component": "number",
+   "id": "set_max_discharge_w",
+   "name": "DVhub Entladegrenze setzen",
+   "suffix": "control/max_discharge_w",
+   "command_suffix": "cmd/max_discharge_w",
+   "unit": "W",
+   "min": -1,
+   "max": 30000,
+   "step": 100,
+   "mode": "box",
+   "icon": "mdi:battery-arrow-up-outline",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "component": "switch",
+   "id": "emergency_stop",
+   "name": "DVhub Not-Halt",
+   "suffix": "control/paused",
+   "command_suffix": "cmd/emergency_stop",
+   "payload_on": "ON",
+   "payload_off": "OFF",
+   "state_on": "true",
+   "state_off": "false",
+   "icon": "mdi:hand-back-right-off",
+   "entity_category": "config"
+  },
+  {
+   "component": "switch",
+   "id": "ev_optimize",
+   "name": "DVhub E-Auto mitplanen",
+   "suffix": "ev/optimize",
+   "command_suffix": "cmd/ev/optimize",
+   "payload_on": "ON",
+   "payload_off": "OFF",
+   "state_on": "true",
+   "state_off": "false",
+   "icon": "mdi:ev-station"
+  },
+  {
+   "component": "switch",
+   "id": "ev_only_when_plugged",
+   "name": "DVhub E-Auto nur wenn angesteckt",
+   "suffix": "ev/only_when_plugged",
+   "command_suffix": "cmd/ev/only_when_plugged",
+   "payload_on": "ON",
+   "payload_off": "OFF",
+   "state_on": "true",
+   "state_off": "false",
+   "icon": "mdi:power-plug",
+   "entity_category": "config"
+  },
+  {
+   "component": "number",
+   "id": "ev_target_soc_pct",
+   "name": "DVhub E-Auto Ziel-SoC",
+   "suffix": "ev/target_soc_pct",
+   "command_suffix": "cmd/ev/target_soc_pct",
+   "unit": "%",
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "mode": "box",
+   "icon": "mdi:battery-charging-high",
+   "value_template": "{{ none if value in (\"null\", \"\") else value }}"
+  },
+  {
+   "component": "select",
+   "id": "ev_mode",
+   "name": "DVhub Wallbox-Modus",
+   "suffix": "ev/mode",
+   "command_suffix": "cmd/ev/mode",
+   "options": [
+    "off",
+    "pv",
+    "minpv",
+    "now"
+   ],
+   "icon": "mdi:ev-plug-type2"
+  },
+  {
+   "component": "switch",
+   "id": "ev_stop",
+   "name": "DVhub E-Auto Laden stoppen",
+   "suffix": "ev/stop",
+   "command_suffix": "cmd/ev/stop",
+   "payload_on": "ON",
+   "payload_off": "OFF",
+   "state_on": "true",
+   "state_off": "false",
+   "icon": "mdi:ev-plug-type2"
+  }
+ ],
+ "device": {
+  "identifiers": [
+   "dvhub"
+  ],
+  "name": "DVhub",
+  "manufacturer": "DVhub",
+  "model": "HEMS"
+ },
+ "origin": {
+  "name": "DVhub",
+  "support_url": "https://dvhub.de"
+ }
+}

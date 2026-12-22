@@ -96,6 +96,16 @@ Betreiber die Frist, gilt für die Erkennung eines Hängers die im Gerät zuletz
 
 **Moduswechsel zur Laufzeit:** erst Befehl Stopp + Modus 0 (bestätigt), der neue Modus folgt im nächsten Takt.
 
+**Kein Box-Watchdog mehr (SG-1, Entscheidung Christin 06.12.2026):** Forced mode hat keinen geräteeigenen Rückfall.
+Bis zur Version mit diesem Eintrag nahmen ein systemd-Timer (Box-Watchdog) und ein `ExecStopPost`-Skript den Forced
+mode ohne DVhub-Prozess per Modbus zurück — außerhalb des Schreibtors. Beides entfällt: Es gilt dasselbe wie bei allen
+Herstellern. Freigabe, Not-Halt und Beenden stellen zurück; nach einem Absturz oder Neustart liest DVhub beim Start den
+Besitz-Merker (`sungrow_ems_state.json`) und stellt als Erstes zurück. Das Update entfernt Timer und Drop-in
+(`sungrow-provision.sh`); die beiden Skripte bleiben als wirkungslose Platzhalter. **Restrisiko:** Bleibt DVhub dauerhaft
+aus (Box aus, Prozess hängt), bleibt der letzte Befehl stehen, bis der Wechselrichter ihn selbst beendet (voll geladen
+oder Entlade-Untergrenze erreicht). BMS und Gerätegrenzen greifen weiter. Das Lebenszeichen, die Rücknahme-Liste in `/run`
+und die Portal-Zeile „Sungrow Forced-Schutz“ entfallen mit dem Watchdog.
+
 **Fremdes EMS:** Modus 4 (VPP) ist immer fremd. Modus 3 ist nur dann DVhubs eigener, wenn DVhub ihn gesetzt hat;
 das merkt sich DVhub in `sungrow_ems_state.json` im Datenordner (übersteht Neustarts). Fremdes Modus 3/4 wird nie
 überschrieben, auch nicht im Not-Halt.
@@ -118,7 +128,7 @@ Modus 2 wie bisher mit bekannten Writes (Rückgabe in Modus 0 bzw. Eintritt in M
 **Knopf „Sungrow freigeben“** (WR-Kachel, `POST /api/sungrow/release`, auch im Not-Halt): Stopp (0xCC) erst an den
 Slave, dann an den Master, danach Master in Modus 0, zurücklesen. Die Steuerung gibt DVhub erst ab, wenn es Stopp und
 Modus 0 zurückliest. Scheitert das (Zeitüberschreitung, nur halb angekommen), bleibt die Freigabe als Auftrag stehen:
-der Betrieb bleibt DVhubs (Merker, Not-Halt, Beenden, Stopp-Skript und Box-Watchdog greifen weiter), DVhub regelt bis
+der Betrieb bleibt DVhubs (Merker, Not-Halt und Beenden greifen weiter), DVhub regelt bis
 zur Bestätigung nicht und wiederholt dieselbe Abfolge im Regeltakt — nach drei Fehlschlägen in Folge alle 5 Minuten,
 wie die Freigabe nach einer Abregelung; ein erneuter Knopfdruck versucht es sofort. Antwortet der Wechselrichter mit
 einer Modbus-Ausnahme, steht der Wert aber, zählt der Schritt als erledigt. Kachel und Protokoll

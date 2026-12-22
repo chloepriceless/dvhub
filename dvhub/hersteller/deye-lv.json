@@ -1,5 +1,6 @@
 {
-  "label": "Deye SUN-…SG04LP3 (LV, 3-phasig)",
+  "label": "Deye SUN-…SG04LP3 (LV, 3-phasig) — Anzeige, Abregelung, Akku",
+  "help": "Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta). DVhub liest Netz (622–624), PV, Akku-Leistung, SoC und Hauslast über ein RS485-Ethernet-Gateway (Modbus TCP, Slave-ID 1). Zum Abregeln (Direktvermarktung, Negativpreise) stellt DVhub den Work Mode (Register 142) auf Zero-Export-to-CT und danach genau den vorher gesicherten Modus wieder her; dafür braucht der Wechselrichter einen funktionierenden CT/Zähler am Netzpunkt. Akku-Steuerung: DVhub bildet den Netz-Sollwert über den Remote mode der Deye-Doku V105 nach (1100–1109: Akku-Leistung in % der Nennleistung mit Watchdog, gleiche Register wie beim HP3) und regelt am Deye-Zähler nach. Übernahme nur bei Gerätetyp 0x0500 (LP3) und wenn keine andere Fernsteuerung aktiv ist; Freigabe schaltet den Remote mode aus (1100 = 0), der Wechselrichter regelt dann wieder selbst. Fällt DVhub aus, beendet der Watchdog (60 s) den Remote mode von selbst. Vorzeichen von 1109 und 590 sind in der Doku nicht beschrieben und am Gerät zu prüfen. Anleitung: docs/DEYE-NUR-ANZEIGE.md.",
   "_doc": [
     "Deye-Herstellerprofil Stufe 1 (B-1118) — NUR Niedervolt-Serie (LV),",
     "3-phasig: SUN-5K…12K-SG04LP3 (baugleich Sunsynk/Sol-Ark-OEM).",
@@ -17,10 +18,17 @@
     "Grid-CT-Meter, Hauslast) + DV-Abregelung über das Work-Mode-Register 142",
     "(Sperren: Zero-Export-to-CT; Freigeben: vorher gesicherten Modus",
     "zurückschreiben — Kunden, die regulär Zero-Export fahren, behalten ihre",
-    "Betriebsart). KEINE TOU-/Batterie-Steuerung in Stufe 1 (schedule-Dialekt",
-    "kommt mit dem Plan-Compiler, B-1103/M2). Register 142 ist EEPROM —",
+    "Betriebsart). Register 142 ist EEPROM —",
     "geschrieben wird nur bei Zustandswechsel (Change-Detection), das sind",
     "wenige Writes pro Tag (Negativpreis-Phasen).",
+    "",
+    "Akku-Steuerung (06.12.2026, Beta, am Gerät ungeprüft): Remote mode 1100–1109",
+    "nach Deye V105 (gilt für alle 3-phasigen Hybride, LP3 = Gerätetyp 0x0500),",
+    "Aktuator services/inverter/actuators/deye-lv.js = HP3-Treiber mit LP3-Typ.",
+    "Netz seit 06.12. über 622–624 statt 616–618 (616 = „Out-of-grid power“, nur",
+    "externer CT; 622 folgt der Einstellung intern/extern, so lesen evcc, kellerza",
+    "und der WR selbst). Akku 590 mit scale -1 (V105: „Battery output power“,",
+    "+ = Entladen; evcc liest es ebenso). Beides wie im Profil deye-hp3.",
     "",
     "STATUS BETA: Registerkarte nach Deye-Protokoll V1.18 / kellerza-sunsynk",
     "(inoffiziell) — Skalen/Vorzeichen sind @sim-assumption bis zum Test am",
@@ -37,9 +45,9 @@
   },
 
   "meter": {
-    "_comment": "Netz über die Grid-CT-Phasenregister 616–618 (S16, W je Phase) — der Standard-Summenpfad (3×s16) passt direkt. Vorzeichenrichtung am Gerät prüfen und gridPositiveMeans entsprechend stellen.",
+    "_comment": "Netz 622–624 (S16, 1 W je Phase) [V105 S. 34: „The following three registers vary according to the built-in and external Settings“] — der Satz, mit dem der WR selbst regelt; evcc (625) und kellerza („Grid power“ 622–625) lesen ihn ebenso. NICHT 616–618: laut V105 „Out-of-grid power“ (nur externer CT/Zähler), ohne externen CT 0 W (bis 06.12.2026 hier gelesen). Vorzeichen + = Bezug [evcc-Netzkonvention], am Gerät prüfen und gridPositiveMeans entsprechend stellen.",
     "fc": 3,
-    "address": 616,
+    "address": 622,
     "quantity": 3,
     "timeoutMs": 2000
   },
@@ -56,13 +64,13 @@
       "offset": 0
     },
     "batteryPowerW": {
-      "_comment": "Batterie-Leistung, Register 590 (S16, W, LV = ×1). @sim-assumption Vorzeichen: DVhub erwartet positiv = Laden — falls das Gerät positiv = Entladen meldet, scale auf -1 stellen.",
+      "_comment": "Batterie-Leistung, Register 590 (S16, V105: „Battery output power“, LV 1 W, HV 10 W). Ausgabe = + Entladen (evcc liest es so), DVhub erwartet + = Laden → scale -1 (bis 06.12.2026 scale 1, wie im Profil deye-hp3 korrigiert). Am Gerät prüfen.",
       "enabled": true,
       "fc": 3,
       "address": 590,
       "quantity": 1,
       "signed": true,
-      "scale": 1,
+      "scale": -1,
       "offset": 0
     },
     "pvPowerW": {
@@ -95,16 +103,28 @@
 
   "controlWrite": {
     "gridSetpointW": {
-      "_comment": "Deye kennt keinen AC-Netzpunkt-Sollwert; Batterie-Steuerung läuft über TOU-Slots (Stufe 2, Plan-Compiler).",
-      "enabled": false
+      "_comment": "Netz-Sollwert (+ = Bezug) über den Remote mode nachgebildet (emulate 'deye-lv', services/inverter/actuators/deye-lv.js = HP3-Treiber für Gerätetyp 0x0500): Deye V105 S. 40–41: 1100 Remote-Lock (1 = DVhub führt), 1101 Watchdog in s, 1104 Ausgabe auf Akku-Seite (1), 1105 Akku-Modus Leistung (2), 1109 Akku-Leistung in 0,1 % der Nennleistung (Register 20/21, 0,1 W). FC 16, jeder Write zurückgelesen. Watchdog 60 s, Lebenszeichen alle 20 s, 1109 höchstens alle 10 s und erst ab 100 W Änderung (Schreiblast). Ohne Auffrischung des Sollwerts 2 min → Freigabe (1100 = 0).",
+      "enabled": true,
+      "emulate": "deye-lv",
+      "batteryActuator": {
+        "bandW": 300,
+        "gain": 0.7,
+        "stepW": 100,
+        "regulateEveryMs": 10000,
+        "powerMinIntervalMs": 10000,
+        "targetMaxAgeMs": 120000,
+        "watchdogS": 60,
+        "keepaliveMs": 20000,
+        "batteryPowerSign": 1
+      }
     },
     "chargeCurrentA": { "enabled": false },
     "minSocPct": { "enabled": false },
     "maxDischargeW": { "enabled": false },
     "workMode": {
-      "_comment": "Register 142 (uint16, EEPROM!): 0 = Selling first, 1 = Zero-Export-to-Load, 2 = Zero-Export-to-CT. Nur über die dvControl-Sequenz beschrieben (Change-Detection begrenzt die Writes), kein direktes API-Target.",
+      "_comment": "Register 142 (uint16, EEPROM!): 0 = Selling first, 1 = Zero-Export-to-Load, 2 = Zero-Export-to-CT. Nur über die dvControl-Sequenz beschrieben (Change-Detection begrenzt die Writes), kein direktes API-Target. FC 16 seit 06.12.2026 (V105 Abschn. 3: „currently only 03H and 10H opened“; vorher FC 6).",
       "enabled": true,
-      "fc": 6,
+      "fc": 16,
       "address": 142,
       "writeType": "uint16",
       "signed": false,

@@ -23,6 +23,9 @@ public struct DemoPlant: Sendable {
     public static let minSocPct = 10.0
     /// Einspeisegrenze: 60 % der Anlagenleistung.
     public static let feedInLimitW = 12_000.0
+    /// Festpreis (ct/kWh), mit dem die Historie vergleicht, und Grundgebühr des Tarifs (€ im Monat).
+    static let compareFixedCt = 29.9
+    static let baseFeeEurMonth = 11.9
     static let batteryMaxKw = 9.0
     /// Spannung des Akkus (48-V-System): rechnet den Ladestrom in Leistung um.
     static let batteryVolts = 52.0
@@ -444,6 +447,10 @@ public struct DemoPlant: Sendable {
         public var negativeSlots = 0.0
         /// Summe aus Börsenpreis mal Stunden — für das zeitgewichtete Mittel.
         var spotHours = 0.0, hours = 0.0
+        /// Summe aus Bezugspreis mal Stunden (Mittel je Viertelstunde) und Börsenpreis mal Bezug.
+        var importPriceHours = 0.0, spotImportCt = 0.0
+        /// Grundgebühr für die angefangenen Tage.
+        var feeEur = 0.0, feeDays = 0
 
         public var netEur: Double { revenueEur - costEur }
         public var batteryChargeKwh: Double { solarToBatteryKwh + gridToBatteryKwh }
@@ -461,6 +468,8 @@ public struct DemoPlant: Sendable {
             batteryRevenueEur += s.batteryToGridKwh * s.spotCt / 100 * share
             if s.spotCt < 0 { negativeSlots += share }
             spotHours += s.spotCt * s.hours * share
+            importPriceHours += s.importCt * s.hours * share
+            spotImportCt += s.spotCt * s.importKwh * share
             hours += s.hours * share
         }
 
@@ -474,6 +483,8 @@ public struct DemoPlant: Sendable {
             batteryRevenueEur += t.batteryRevenueEur
             negativeSlots += t.negativeSlots
             spotHours += t.spotHours; hours += t.hours
+            importPriceHours += t.importPriceHours; spotImportCt += t.spotImportCt
+            feeEur += t.feeEur; feeDays += t.feeDays
         }
     }
 

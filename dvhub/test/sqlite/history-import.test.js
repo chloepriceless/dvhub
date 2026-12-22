@@ -837,6 +837,9 @@ test('configured VRM import stores VRM reference blocks and normalizes slot flow
     assert.equal(slot.gridDirectUseKwh, 0.1);
     assert.equal(slot.batteryDirectUseKwh, 0);
     assert.equal(slot.batteryDischargeKwh, 0);
+    // Laden und Entladen aus VRM-Flüssen da → Akku-Leistung exakt, nicht „geschätzt“ (Christin 05.12.2026).
+    assert.equal(store.countRows('timeseries_samples', `series_key = 'battery_power_w' AND meta_json LIKE '%"provenance":"derived_from_vrm_flows"%'`), 1);
+    assert.equal(slot.estimated, false);
   } finally {
     store.close();
   }

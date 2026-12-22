@@ -156,6 +156,6 @@ test('Deye Work-Mode 1 (Zero-Export-to-Load): sichern und unverändert zurücksc
   await ev.applyDvVictronControl(false);   // sperren → Zero-Export-to-CT (2)
   await ev.applyDvVictronControl(true);    // freigeben → Kundenmodus 1
   const vals = writes.filter(([a]) => a === addr).map(([, v]) => v);
-  assert.deepEqual(vals, [2, 1], `Work-Mode-Writes ${JSON.stringify(writes)}`);
+  assert.deepEqual(vals, [[2], [1]], `Work-Mode-Writes (FC 16) ${JSON.stringify(writes)}`);
   assert.equal(state.ctrl._dvSeqSaved.workMode, undefined);
 });

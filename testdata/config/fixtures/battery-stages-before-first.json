@@ -1,0 +1,11 @@
+{
+  "optimizer": {
+    "batteryCapacityWh": "abc",
+    "batteryStages": [
+      {
+        "startDate": "2099-05-01",
+        "capacityWh": 5000
+      }
+    ]
+  }
+}

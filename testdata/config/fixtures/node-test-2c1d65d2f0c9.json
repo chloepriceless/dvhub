@@ -1,0 +1,1 @@
+{"manufacturer":"bridge-mqtt","victron":{"host":"127.0.0.1","mqtt":{"broker":"mqtt://127.0.0.1:53437"}}}

@@ -17,6 +17,7 @@
 // battery_charge_w − battery_discharge_w.
 
 import { isCompleteLocalSlotRow } from '../../energy-source-rule.js';
+import { fineFrom, liveMinuteBoundSql } from '../live-minutes.js';
 
 const KWH15_TO_W = 4000;
 const SLOT_SOURCES = ['vrm_import', 'local_live'];
@@ -139,8 +140,11 @@ export async function findHistoryBounds(db, sources) {
     `SELECT min(slot_start_utc) AS t FROM energy_slots_15m WHERE series_key = ANY($1) AND source_kind = ANY($2)`,
     [slotKeys, SLOT_SOURCES],
   )).rows[0]?.t : null;
+  // Seit den Minutenwerten (services/live-minutes.js) stehen die eigenen Live-Werte auch in der Minutenstufe.
   const liveStart = (await db.query(
-    `SELECT ts_utc AS t FROM timeseries_samples WHERE series_key = 'grid_import_w' AND scope = 'live' ORDER BY ts_utc ASC LIMIT 1`,
+    `SELECT LEAST(
+       (SELECT ts_utc FROM timeseries_samples WHERE series_key = 'grid_import_w' AND scope = 'live' ORDER BY ts_utc ASC LIMIT 1),
+       ${liveMinuteBoundSql('MIN', 'grid_import_w')}) AS t`,
   )).rows[0]?.t || null;
   return {
     firstSlot: first ? new Date(first).toISOString() : null,
@@ -163,7 +167,8 @@ export async function readLiveWindow(db, fromIso, toIso, sources, tileIds) {
   const keys = liveSeriesFor(sources, tileIds);
   if (!keys.length) return [];
   const { rows } = await db.query(
-    `SELECT ts_utc, series_key, value_num, unit FROM timeseries_samples
+    // Seit dem Wechsel auf Minutenwerte (services/live-minutes.js) stehen die eigenen Live-Werte als Minutenwerte da.
+    `SELECT ts_utc, series_key, value_num, unit FROM ${fineFrom()}
       WHERE scope = 'live' AND series_key = ANY($1) AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc`,
     [keys, fromIso, toIso],
   );

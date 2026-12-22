@@ -35,7 +35,7 @@ test('Anwenden: nur Abweichendes, Kommandozeile bleibt, Neustart-Bedarf gemeldet
   const pg = fakePg([
     { name: 'synchronous_commit', setting: 'on', unit: null, source: 'default' },
     { name: 'wal_compression', setting: 'pglz', unit: null, source: 'configuration file' },
-    { name: 'checkpoint_timeout', setting: '900', unit: 's', source: 'configuration file' },
+    { name: 'checkpoint_timeout', setting: '1800', unit: 's', source: 'configuration file' },
     { name: 'wal_writer_delay', setting: '1000', unit: 'ms', source: 'configuration file' },
     { name: 'shared_buffers', setting: '16384', unit: '8kB', source: 'configuration file' },
     { name: 'work_mem', setting: '2048', unit: 'kB', source: 'command line' },
@@ -93,7 +93,7 @@ test('DB-Verbindungen nach Profil begrenzt', () => {
 
 // 2026-10-18: timescaledb-tune setzt min_wal_size = 512MB — der Schreibpuffer
 // belegte damit auf jeder Box dauerhaft 512 MB (A7S: pg_wal 512 MB). 64 MB
-// reichen bei schreibarmem Betrieb (checkpoint_timeout 15 min).
+// reichen bei schreibarmem Betrieb (checkpoint_timeout 30 min).
 test('Schreibpuffer: min_wal_size 512MB aus timescaledb-tune wird auf 64MB gesetzt', async () => {
   const pg = fakePg([
     { name: 'min_wal_size', setting: '512', unit: 'MB', source: 'configuration file' },
@@ -293,4 +293,48 @@ test('max_wal_size: ALTER scheitert → voriger Merker; Wert wieder Standard →
     ? { rows: [{ setting: '1024', unit: 'MB', source: 'default', sourcefile: null }] } : { rows: [] });
   await applyDbTuning(def, { includeMemory: false, storageProfile: PROFILES.gross, walOwner: own });
   assert.equal(v, null);
+});
+
+// 01.12.2026 (Christin: Platz und Schreibmenge auf Embedded-Geräten): keine automatischen Bloom-Filter.
+import { disableAutoSparseIndexes } from '../services/db-tuning.js';
+
+test('Bloom-Filter: je Datenbank abschalten, nur einmal, Name sicher eingesetzt', async () => {
+  let wert = 'on'; const calls = [];
+  const q = async (sql) => {
+    calls.push(sql);
+    if (sql.includes('auto_sparse_indexes\', true)')) return { rows: [{ v: wert, db: 'dv"hub' }] };
+    if (sql.startsWith('ALTER DATABASE')) wert = 'off';
+    return { rows: [] };
+  };
+  assert.equal(await disableAutoSparseIndexes(q), 'off');
+  assert.ok(calls.includes('ALTER DATABASE "dv""hub" SET timescaledb.auto_sparse_indexes = off'));
+  assert.equal(await disableAutoSparseIndexes(q), 'unchanged');
+  assert.equal(calls.filter((c) => c.startsWith('ALTER')).length, 1);
+  // Verbindung von vor der Änderung: Sie sieht noch „on“, gespeichert ist schon „off“.
+  const altVerbindung = async (sql) => { assert.ok(!sql.startsWith('ALTER')); return { rows: [{ v: 'on', db: 'dvhub', stored: true }] }; };
+  assert.equal(await disableAutoSparseIndexes(altVerbindung), 'unchanged');
+});
+
+test('Bloom-Filter: alte TimescaleDB oder fehlende Rechte halten nichts auf', async () => {
+  assert.equal(await disableAutoSparseIndexes(async () => ({ rows: [{ v: null, db: 'dvhub' }] })), 'unsupported');
+  const ohneRecht = async (sql) => {
+    if (sql.startsWith('ALTER')) { const e = new Error('must be owner of database'); e.code = '42501'; throw e; }
+    return { rows: [{ v: 'on', db: 'dvhub' }] };
+  };
+  assert.equal(await disableAutoSparseIndexes(ohneRecht), 'denied');
+  // Auch ein anderer Fehler darf Kompression und Regel nicht verhindern.
+  const st = fakeTs();
+  const r = await tuneTimescale(async (sql) => {
+    if (sql.includes('auto_sparse_indexes')) throw new Error('kaputt');
+    return st.q(sql);
+  });
+  assert.match(r.autoSparseIndexes, /^error: kaputt/);
+  assert.equal(st.compression, true);
+  assert.equal(st.after, '2 days');
+});
+
+test('Bloom-Filter: unter Apache (keine Kompression) bleibt die Einstellung unberührt', async () => {
+  const st = fakeTs({ lic: 'apache' });
+  await tuneTimescale(st.q);
+  assert.ok(!st.calls.some((c) => c.includes('auto_sparse_indexes')));
 });

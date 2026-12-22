@@ -18,6 +18,7 @@
  * gilt wieder „nur angesteckt“. Sobald es steckt, gewinnt der echte
  * Ladestand; nach der Abfahrt rollt alles aufs naechste Fenster.
  */
+import { EOS_FLAVOR } from './eos-capabilities.js';
 import { resolveEvDeparture } from './ev-departure.js';
 import { resolveEvArrival } from './ev-arrival.js';
 import { resolveEvSocPct, resolveEvPlugged } from './ev-soc.js';
@@ -79,6 +80,13 @@ export function computeEvRegistration(ctx, cfg, { chargeStartSupported = false, 
 
   if (onlyWhenPlugged && isPlugged !== true) {
     return { ...out, reason: isPlugged === false ? 'nicht angesteckt' : 'Steckzustand unbekannt (Wallbox/evcc nicht erreichbar)' };
+  }
+  // OHMRAKEL42 hält ein angemeldetes Auto für ständig angesteckt und kennt
+  // keinen Ladestart: Ohne sicher angestecktes Auto plante es Laden vor der
+  // Ankunft. Auch ein unbekannter Steckzustand reicht nicht, ebenso wenig eine
+  // verstrichene Ankunftszeit. Andere EOS-Fassungen: wie bisher.
+  if (!chargeStartSupported && isPlugged !== true && ctx?.state?.optimizer?.eos?.flavor === EOS_FLAVOR.OHMRAKEL42) {
+    return { ...out, reason: PREPLAN_NEEDS_CHARGE_START, preplanBlocked: PREPLAN_NEEDS_CHARGE_START };
   }
   if (!soc) {
     return { ...out, reason: 'keine Quelle meldet den Ladestand des Autos — EOS 0.4 wuerde sonst gar nicht rechnen' };

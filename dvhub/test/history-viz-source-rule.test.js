@@ -82,8 +82,10 @@ test('Jahr-Buendelung: VRM-Slot nur ueber die Hauptreihen', async () => {
   const calls = [];
   const db = { async query(sql, params) { calls.push({ sql: String(sql), params }); return { rows: [] }; } };
   await api(db).getCycles({ view: 'year', date: '2026-06-15' });
+  // Seit 05.12.2026 Stundenablage je Monat ($4 = Hauptreihen, $3 = Akku-2-Reihen).
   const call = calls.find((c) => /vrm_slots AS/.test(c.sql));
   assert.ok(call, 'Jahr-Abfrage');
-  assert.match(call.sql, /vrm_slots AS \([^)]*series_key = ANY\(\$5\)/s);
-  assert.ok(call.params[4].includes('battery_discharge_w') && !call.params[4].includes('vrm_solar_yield_w'));
+  assert.match(call.sql, /vrm_slots AS \([^)]*series_key = ANY\(\$4\)/s);
+  assert.ok(call.params[3].includes('battery_discharge_w') && !call.params[3].includes('vrm_solar_yield_w'));
+  assert.ok(call.params[2].includes('second_battery_discharge_w'));
 });

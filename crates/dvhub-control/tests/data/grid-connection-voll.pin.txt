@@ -1,0 +1,15 @@
+# Volle Aufzeichnung services/grid-connection/index.js @84694cce (Node v22.23.5), erzeugt 2026-12-08 mit crates/dvhub-control/tools/gc-voll.mjs
+# 127 Node-Testdateien (Muster grid-connection|gridConnection|schedule-eval|peak-shaving|paragraph14a|batteryAssist), Suite 3051/3051 grün mit Hook
+vektoren=24713
+sha256_jsonl=be97d53db08e0e4c6717e261819627a1cf021d2b97d24e1d624d2398b384c863
+fn services/grid-connection/index.js#assistValueW rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+fn services/grid-connection/index.js#createGuardState rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=79 zugross=0
+fn services/grid-connection/index.js#eosGridChargeCapW rein=40 unrein=0 verworfen=0 eindeutig=40 aufrufe=47 zugross=0
+fn services/grid-connection/index.js#eosGridImportLimitW rein=343 unrein=0 verworfen=0 eindeutig=343 aufrufe=912 zugross=0
+fn services/grid-connection/index.js#gridConnectionFromState rein=13 unrein=0 verworfen=6 eindeutig=19 aufrufe=52 zugross=0
+fn services/grid-connection/index.js#guardStep rein=22827 unrein=0 verworfen=0 eindeutig=22827 aufrufe=22914 zugross=0
+fn services/grid-connection/index.js#phaseVoltagesFromState rein=0 unrein=0 verworfen=2 eindeutig=2 aufrufe=2 zugross=0
+fn services/grid-connection/index.js#resolveBatteryLever rein=463 unrein=20 verworfen=0 eindeutig=483 aufrufe=10431 zugross=0
+fn services/grid-connection/index.js#resolveGridConnection rein=60 unrein=0 verworfen=0 eindeutig=60 aufrufe=101 zugross=0
+fn services/grid-connection/index.js#victronLimitExtra rein=920 unrein=0 verworfen=2 eindeutig=922 aufrufe=923 zugross=0
+fn services/grid-connection/index.js#wallboxGridCapW rein=23 unrein=0 verworfen=0 eindeutig=23 aufrufe=9946 zugross=0

@@ -31,8 +31,8 @@ struct MarketView: View {
     /// „Aktualisieren“ der alten Ansicht) kann die der neuen nicht überschreiben.
     /// Bezugstarif je Viertelstunde; ein Eintrag heißt: geladen.
     @State private var boxPricesBySystem: [String: [PricePoint]] = [:]
-    /// Energiemengen je Viertelstunde von heute (Tages-Historie der Box).
-    @State private var energyBySystem: [String: MarketEnergy] = [:]
+    /// Prognose des Bezugspreises (nur DVhub-Versionen, die sie freigeben).
+    @State private var outlookBySystem: [String: ImportOutlook] = [:]
     @State private var debugDayApplied = false
 
     /// Der gewählte Tag beginnt dort, wo man zuletzt war (`Chrome`) — auch wenn
@@ -51,7 +51,8 @@ struct MarketView: View {
                 ExchangeCard(days: days.filter { !$0.slots.isEmpty }, box: boxPrices, now: currentPoint, tariffState: tariffState,
                              energy: energy, energyState: energyState, selectedKey: $selectedKey)
                 if let o = market.outlook, days.contains(where: { !$0.isFixed }) {
-                    ForecastCard(days: days.filter { !$0.isFixed }, hours: o.hours, selectedKey: $selectedKey, wide: Layout.isWide(width))
+                    ForecastCard(days: days.filter { !$0.isFixed }, hours: o.hours, importOutlook: outlookBySystem[systemKey], fixedPrices: boxPrices,
+                                 selectedKey: $selectedKey, wide: Layout.isWide(width))
                 }
             } else if market.loading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -83,7 +84,8 @@ struct MarketView: View {
         .task(id: BoxKey(system: systemID, online: controller?.isOnline)) {
             // Die Historie wächst alle Viertelstunde um einen Slot — solange die Seite offen ist, nachladen.
             while !Task.isCancelled {
-                await loadEnergy()
+                await controller?.refreshEnergy()
+                await loadImportOutlook()
                 try? await Task.sleep(for: .seconds(300))
             }
         }
@@ -111,12 +113,14 @@ struct MarketView: View {
     private var systemKey: String { systemID ?? "" }
     private var boxPrices: [PricePoint] { boxPricesBySystem[systemKey] ?? [] }
     private var boxLoaded: Bool { boxPricesBySystem[systemKey] != nil }
-    private var energy: MarketEnergy { energyBySystem[systemKey] ?? MarketEnergy() }
+    private var energy: MarketEnergy { controller?.energy ?? MarketEnergy() }
 
     /// Beide Wege zum Aktualisieren (Knopf und Herunterziehen) laden alles neu.
     private func refreshAll() async {
         await market.refresh(force: true)
-        await loadEnergy()
+        await controller?.refreshEnergy(maxAge: 0)
+        await loadBoxPrices()
+        await loadImportOutlook()
     }
 
     /// Heute, morgen (sobald fest) und die Prognosetage (Aufbau im Paket, dort getestet).
@@ -143,24 +147,14 @@ struct MarketView: View {
         return energy.key == MarketTime.key(Date()) ? String(localized: "Für heute liegen noch keine Energiemengen vor.") : nil
     }
 
-    /// Energiemengen von heute (deutscher Börsentag) aus der Tages-Historie der Box.
-    private func loadEnergy() async {
+    /// Bezugspreis-Prognose der Box. Ältere DVhub-Versionen antworten mit 403:
+    /// Dann bleibt die Prognosekarte, wie sie ist — ohne Fehlermeldung.
+    private func loadImportOutlook() async {
         guard let controller, controller.isOnline else { return }
         let system = controller.credentials.id
-        let key = MarketTime.key(Date())
-        guard let from = MarketTime.day(key) else { return }
-        let result = await BoxData.history(controller, view: .day, date: from, day: key)
-        guard !Task.isCancelled else { return }
-        switch result {
-        case .ok(let s):
-            energyBySystem[system] = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil)
-        case .proRequired:
-            energyBySystem[system] = MarketEnergy(key: nil, slots: [], error: String(localized: "Die Energiemengen des Tages gibt diese Anlage nicht frei."))
-        case .failed(let m):
-            // Werte desselben Tages bleiben stehen; ein alter Tag nicht.
-            let old = energyBySystem[system]
-            energyBySystem[system] = old?.key == key ? MarketEnergy(key: key, slots: old?.slots ?? [], error: m) : MarketEnergy(key: nil, slots: [], error: m)
-        }
+        guard let r = try? await controller.request("GET", "/api/price/outlook"), !Task.isCancelled else { return }
+        // Eine kurze Störung lässt die letzte Prognose stehen; ein 403 entfernt sie.
+        if r.status == 200 || r.status == 403 { outlookBySystem[system] = ImportOutlook.from(status: r.status, body: r.body) }
     }
 
     /// Eigener Bezugspreis je Viertelstunde aus der Box (Tarif aus DVhub).
@@ -196,7 +190,7 @@ enum MarketStyle {
     static func color(zone z: PriceBandZone?) -> Color {
         switch z {
         case .below: return Brand.green
-        case .low: return Color(hex: 0x9be36a)
+        case .low: return Brand.lime
         case .middle: return Brand.yellow
         case .high: return Brand.orange
         case .above: return Brand.red
@@ -280,15 +274,6 @@ enum MarketStyle {
         return abs(v) < 0.05 ? "0" : abs(v).formatted(.number.precision(.fractionLength(1)).locale(Format.locale))
     }
 
-    static func color(_ p: EnergyParty) -> Color {
-        switch p {
-        case .solar: return Brand.pv
-        case .battery: return Brand.battery
-        case .grid: return Brand.grid
-        case .home: return Brand.home
-        }
-    }
-
     static func pct(_ v: Double?) -> String {
         guard let v, v.isFinite else { return "–" }
         return v.formatted(.percent.precision(.fractionLength(0)).locale(Format.locale))
@@ -303,7 +288,7 @@ func MarketHourAxis(everyHours: Int = 6) -> some AxisContent {
             AxisValueLabel {
                 Text(String(format: "%02d", MarketTime.calendar.component(.hour, from: d)))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(Brand.dim)
+                    .foregroundStyle(Brand.text2)
             }
         }
     }
@@ -551,10 +536,7 @@ private struct ExchangeCard: View {
     let energyState: String?
     @Binding var selectedKey: String
     @State private var shownKey: String?
-    /// Eine Auswahl für beide Diagramme (Preis und Energie).
     @State private var selection: Date?
-    /// Feste Breite der Achsenbeschriftung: beide Diagramme zeichnen deckungsgleich.
-    @ScaledMetric(relativeTo: .caption2) private var axisWidth: CGFloat = 24
 
     private var day: MarketDay? { days.first { $0.key == shownKey } ?? days.first }
 
@@ -568,9 +550,15 @@ private struct ExchangeCard: View {
                 if let d = day {
                     let points = Tariff.points(market: d.slots, box: box)
                     nowLine(points)
-                    readout(d, points)
-                    chart(d, points).frame(height: 220)
-                    legend(points)
+                    let slots = slots(d)
+                    PriceEnergyReadout(points: points, energy: slots, selection: selection)
+                    VStack(spacing: 2) {
+                        AxisUnits(showsEnergy: !slots.isEmpty)
+                        PriceEnergyChart(points: points, energy: slots, domain: d.date...MarketTime.dayEnd(d.date), selection: $selection)
+                            .frame(height: 260)
+                            .accessibilityIdentifier("priceChart")
+                    }
+                    legend(points, hasEnergy: !slots.isEmpty)
                     energySection(d)
                     stats(d, points)
                 } else {
@@ -616,250 +604,43 @@ private struct ExchangeCard: View {
         }
     }
 
-    private func selected(_ points: [TariffPoint]) -> TariffPoint? {
-        if let selection { return points.first { $0.contains(selection) } }
-        return points.first { $0.contains(Date()) }
-    }
-
-    private func readout(_ d: MarketDay, _ points: [TariffPoint]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let p = selected(points) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(MarketStyle.range(p.start, p.end)).foregroundStyle(Brand.text2)
-                    Spacer()
-                    if let spread = p.spreadCt {
-                        Text("Spanne \(Format.ct(spread))").font(.system(.headline, design: .rounded).weight(.bold)).foregroundStyle(Brand.text)
-                    } else {
-                        Text(Format.ct(p.exportCt)).font(.system(.headline, design: .rounded).weight(.bold)).foregroundStyle(p.exportCt < 0 ? Brand.red : Brand.text)
-                    }
-                }
-                if let imp = p.importCt {
-                    HStack {
-                        Label("Einspeisung \(Format.ct(p.exportCt))", systemImage: "arrow.up.right").foregroundStyle(p.exportCt < 0 ? Brand.red : Brand.priceUp)
-                        Spacer(minLength: 8)
-                        Label("Bezug \(Format.ct(imp))", systemImage: "arrow.down.right").foregroundStyle(Brand.orange)
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                }
-            } else {
-                Text((d.slotSeconds ?? 900) >= 3600 ? String(localized: "Halten und ziehen zeigt die Stunde.") : String(localized: "Halten und ziehen zeigt die Viertelstunde."))
-                    .foregroundStyle(Brand.dim)
-            }
-        }
-        .font(.subheadline.monospacedDigit())
-        .frame(minHeight: 44, alignment: .top)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("tariffReadout")
-    }
-
-    private func chart(_ d: MarketDay, _ points: [TariffPoint]) -> some View {
-        let now = Date()
-        // Treppe: je Slot ein Punkt am Beginn, am Ende des letzten noch einer.
-        let importSteps: [(Date, Double)] = points.compactMap { p in p.importCt.map { (p.start, $0) } }
-            + (points.last.flatMap { p in p.importCt.map { [(p.end, $0)] } } ?? [])
-        return Chart {
-            ForEach(points) { p in
-                RectangleMark(xStart: .value("Beginn", p.start), xEnd: .value("Ende", p.end), yStart: .value("Null", 0.0), yEnd: .value("ct/kWh", p.exportCt))
-                    .foregroundStyle(barStyle(p, now: now))
-                    .accessibilityLabel(MarketStyle.range(p.start, p.end))
-                    .accessibilityValue(p.importCt.map { String(localized: "Einspeisung \(Format.ct(p.exportCt)), Bezug \(Format.ct($0))") } ?? Format.ct(p.exportCt))
-            }
-            ForEach(Array(importSteps.enumerated()), id: \.offset) { _, step in
-                LineMark(x: .value("Zeit", step.0), y: .value("Bezug", step.1), series: .value("Reihe", "Bezug"))
-                    .interpolationMethod(.stepEnd)
-                    .foregroundStyle(Brand.orange)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .accessibilityHidden(true)
-            }
-            if points.contains(where: { $0.contains(now) }) {
-                RuleMark(x: .value("Jetzt", now))
-                    .foregroundStyle(Brand.now)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-                    .annotation(position: .topTrailing, spacing: 2) { Text("jetzt").font(.caption2.weight(.bold)).foregroundStyle(Brand.now) }
-            }
-            if let selection {
-                RuleMark(x: .value("Auswahl", selection)).foregroundStyle(Brand.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            }
-        }
-        .chartXSelection(value: $selection)
-        .chartXScale(domain: d.date...MarketTime.dayEnd(d.date))
-        .chartXAxis { MarketHourAxis(everyHours: 3) }
-        .chartYAxis { CtAxis(labelWidth: axisWidth) }
-        .accessibilityLabel(importSteps.isEmpty ? Text("Börsenpreise im Tagesverlauf") : Text("Einspeisung und Bezug im Tagesverlauf"))
-        .accessibilityChartDescriptor(TimeSeriesDescriptor(
-            title: String(localized: "Einspeisung und Bezug \(MarketStyle.longDay(d.date))"),
-            summary: ChartSummary.lowHigh(points.map { ($0.start, $0.exportCt) }, format: Format.ct),
-            yTitle: String(localized: "Cent je Kilowattstunde"),
-            series: [.init(name: String(localized: "Einspeisung"), points: points.map { ($0.start, $0.exportCt) })]
-                + (importSteps.isEmpty ? [] : [.init(name: String(localized: "Bezug"), points: points.compactMap { p in p.importCt.map { (p.start, $0) } })]),
-            format: Format.ct))
-        .accessibilityIdentifier("priceChart")
-    }
-
-    private func barStyle(_ p: TariffPoint, now: Date) -> Color {
-        let base = p.exportCt < 0 ? Brand.priceDown : Brand.priceUp
-        if p.contains(now) { return Brand.now }
-        return p.end <= now ? base.opacity(0.4) : base
-    }
-
     @ViewBuilder
-    private func legend(_ points: [TariffPoint]) -> some View {
-        let hasImport = points.contains { $0.importCt != nil }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
-                HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(Brand.priceUp).frame(width: 10, height: 10); Text("Einspeisung (Börsenpreis)") }
-                if hasImport {
-                    HStack(spacing: 5) { Capsule().fill(Brand.orange).frame(width: 14, height: 3); Text("Bezug (dein Tarif, brutto)") }
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            if !hasImport, let tariffState { Text(tariffState).foregroundStyle(Brand.dim) }
+    private func legend(_ points: [TariffPoint], hasEnergy: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Börse: so viel bringt die Einspeisung. Bezug: dein Tarif, brutto.")
+            if hasEnergy { Text("Balken über der Nulllinie: woher der Strom kam. Darunter: wohin er ging.") }
+            if !points.contains(where: { $0.importCt != nil }), let tariffState { Text(tariffState) }
         }
         .font(.caption2)
         .foregroundStyle(Brand.text2)
         .accessibilityIdentifier("tariffLegend")
     }
 
-    // MARK: Energiemengen im Tagesverlauf
+    // MARK: Energie des Tages
 
-    /// Unter dem Preis, auf derselben Zeitachse: woher der Strom kam und wohin er ging.
+    /// Energie gibt es nur für heute; sie wird gemessen, nicht vorhergesagt.
+    private func slots(_ d: MarketDay) -> [EnergySlot] {
+        d.key == MarketTime.key(Date()) && energy.key == d.key && EnergyDay.hasFlows(energy.slots) ? energy.slots : []
+    }
+
     @ViewBuilder
     private func energySection(_ d: MarketDay) -> some View {
-        let isToday = d.key == MarketTime.key(Date())
-        let slots = isToday && energy.key == d.key ? energy.slots : []
-        Hairline()
-        HStack(alignment: .firstTextBaseline) {
-            Text("Energie im Tagesverlauf").font(.caption.weight(.bold)).foregroundStyle(Brand.text)
-            Spacer(minLength: 8)
-            Text("kW je Viertelstunde").font(.caption2).foregroundStyle(Brand.dim)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        if EnergyDay.hasFlows(slots) {
-            energyReadout(slots)
-            energyChart(d, slots).frame(height: 170)
-            energyLegend(slots)
-        } else if !isToday {
-            Text("Energiemengen werden gemessen, nicht vorhergesagt – für diesen Tag gibt es noch keine.")
-                .font(.caption2).foregroundStyle(Brand.dim)
-                .accessibilityIdentifier("energyState")
-        } else if let energyState {
-            Text(energyState).font(.caption2).foregroundStyle(Brand.dim)
-                .accessibilityIdentifier("energyState")
-        } else {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 60)
-        }
-    }
-
-    /// Slot zur Auswahl; ohne Auswahl der laufende, sonst der letzte gemessene.
-    private func selectedEnergy(_ slots: [EnergySlot]) -> EnergySlot? {
-        if let selection { return slots.first { $0.contains(selection) } }
-        return slots.first { $0.contains(Date()) } ?? slots.last
-    }
-
-    private func energyReadout(_ slots: [EnergySlot]) -> some View {
-        let s = selectedEnergy(slots)
-        let battery = s?.batteryNetKw, grid = s?.gridNetKw
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 6) {
-                energyValue(.solar, String(localized: "Solar"), s.map { $0.kw($0.sourceKwh(.solar)) })
-                energyValue(.home, String(localized: "Haus"), s.map { $0.kw($0.sinkKwh(.home)) })
-                energyValue(.battery, (battery ?? 0) < -0.05 ? String(localized: "Akku entlädt") : ((battery ?? 0) > 0.05 ? String(localized: "Akku lädt") : String(localized: "Akku")), battery)
-                energyValue(.grid, (grid ?? 0) < -0.05 ? String(localized: "Einspeisung") : ((grid ?? 0) > 0.05 ? String(localized: "Bezug") : String(localized: "Netz")), grid)
-            }
-            Text(s.map { MarketStyle.range($0.start, $0.end) } ?? String(localized: "Für diese Zeit gibt es noch keine Messwerte."))
-                .font(.caption2.monospacedDigit()).foregroundStyle(Brand.dim)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("energyReadout")
-    }
-
-    private func energyValue(_ p: EnergyParty, _ label: String, _ kw: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                Circle().fill(MarketStyle.color(p)).frame(width: 7, height: 7)
-                Text(label).font(.caption2).foregroundStyle(Brand.text2)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(MarketStyle.kw1(kw)).font(.system(.subheadline, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(Brand.text)
-                Text("kW").font(.caption2).foregroundStyle(Brand.dim)
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(label) \(MarketStyle.kw1(kw)) kW"))
-    }
-
-    private func energyChart(_ d: MarketDay, _ slots: [EnergySlot]) -> some View {
-        let now = Date()
-        let extent = EnergyDay.extentKw(slots)
-        // Etwas Luft, und nie eine Achse ohne Ausschlag.
-        let up = max(0.5, extent.up * 1.08), down = max(0.5, extent.down * 1.08)
-        func series(_ name: String, _ f: (EnergySlot) -> Double) -> TimeSeriesDescriptor.Series {
-            .init(name: name, points: slots.map { ($0.start, f($0)) })
-        }
-        return Chart {
-            ForEach(slots) { s in
-                // Schmale Fuge zwischen den Slots, damit die Stapel lesbar bleiben.
-                let gap = s.end.timeIntervalSince(s.start) * 0.08
-                ForEach(s.bars) { b in
-                    RectangleMark(xStart: .value("Beginn", b.start.addingTimeInterval(gap)), xEnd: .value("Ende", b.end.addingTimeInterval(-gap)),
-                                  yStart: .value("von", b.fromKw), yEnd: .value("kW", b.toKw))
-                        .foregroundStyle(MarketStyle.color(b.party))
-                        .accessibilityHidden(true)
-                }
-            }
-            RuleMark(y: .value("Null", 0.0)).foregroundStyle(Brand.text2.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1))
-                .accessibilityHidden(true)
-            if now >= d.date, now < MarketTime.dayEnd(d.date) {
-                RuleMark(x: .value("Jetzt", now)).foregroundStyle(Brand.now).lineStyle(StrokeStyle(lineWidth: 1.5))
-                    .accessibilityHidden(true)
-            }
-            if let selection {
-                RuleMark(x: .value("Auswahl", selection)).foregroundStyle(Brand.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .accessibilityHidden(true)
-            }
-        }
-        .chartXSelection(value: $selection)
-        .chartXScale(domain: d.date...MarketTime.dayEnd(d.date))
-        .chartYScale(domain: -down...up)
-        .chartXAxis { MarketHourAxis(everyHours: 3) }
-        .chartYAxis { CtAxis(labelWidth: axisWidth, magnitude: true) }
-        .accessibilityLabel(Text("Energie im Tagesverlauf"))
-        .accessibilityChartDescriptor(TimeSeriesDescriptor(
-            title: String(localized: "Energie im Tagesverlauf \(MarketStyle.longDay(d.date))"),
-            yTitle: String(localized: "Kilowatt im Mittel der Viertelstunde"),
-            series: [
-                series(String(localized: "Solar")) { $0.kw($0.sourceKwh(.solar)) },
-                series(String(localized: "Haus")) { $0.kw($0.sinkKwh(.home)) },
-                series(String(localized: "Akku (plus lädt, minus entlädt)")) { $0.batteryNetKw },
-                series(String(localized: "Netz (plus Bezug, minus Einspeisung)")) { $0.gridNetKw },
-            ],
-            format: { "\(Format.number($0, digits: 1)) kW" }))
-        .accessibilityIdentifier("energyChart")
-    }
-
-    private func energyLegend(_ slots: [EnergySlot]) -> some View {
-        let t = EnergyDay.totals(slots)
-        return VStack(alignment: .leading, spacing: 6) {
-            // Die Farben erklärt die Ablesezeile über dem Diagramm (Punkt + Name).
-            Text("Über der Nulllinie: woher der Strom kam. Darunter: wohin er ging.").foregroundStyle(Brand.dim)
+        let slots = slots(d)
+        if !slots.isEmpty {
+            let t = EnergyDay.totals(slots)
             RowStack {
-                ValueRow(label: "Solar erzeugt", value: Format.energy(t.solarKwh), tint: Brand.pv)
-                ValueRow(label: "Haus verbraucht", value: Format.energy(t.homeKwh), tint: Brand.home)
-                ValueRow(label: "Aus dem Netz bezogen", value: Format.energy(t.importKwh), tint: Brand.grid)
-                ValueRow(label: "Ins Netz eingespeist", value: Format.energy(t.exportKwh), tint: Brand.grid)
+                ValueRow(label: "Solar erzeugt", value: Format.energy(t.solarKwh))
+                ValueRow(label: "Haus verbraucht", value: Format.energy(t.homeKwh))
+                ValueRow(label: "Aus dem Netz bezogen", value: Format.energy(t.importKwh))
+                ValueRow(label: "Ins Netz eingespeist", value: Format.energy(t.exportKwh))
             }
             .accessibilityIdentifier("energyTotals")
+        } else if d.key != MarketTime.key(Date()) {
+            Text("Energiemengen werden gemessen, nicht vorhergesagt – für diesen Tag gibt es noch keine.")
+                .font(.caption2).foregroundStyle(Brand.text2).accessibilityIdentifier("energyState")
+        } else if let energyState {
+            Text(energyState).font(.caption2).foregroundStyle(Brand.text2).accessibilityIdentifier("energyState")
         }
-        .font(.caption2)
-        .foregroundStyle(Brand.text2)
-        .accessibilityIdentifier("energyLegend")
     }
 
     /// Einstufung des Börsentags: Tagesmittel gegen den üblichen Bereich der letzten vier Wochen.
@@ -922,9 +703,20 @@ private struct ExchangeCard: View {
 private struct ForecastCard: View {
     let days: [MarketDay]
     let hours: [ResidualOutlook.Hour]
+    /// Prognose des eigenen Bezugspreises; nil = diese Anlage liefert keine.
+    let importOutlook: ImportOutlook?
+    /// Feste Preise haben Vorrang vor der Prognose.
+    let fixedPrices: [PricePoint]
     @Binding var selectedKey: String
     let wide: Bool
     @State private var selection: Date?
+
+    /// Nur der Zeitraum, den die Karte zeigt.
+    private var importRuns: [[ImportOutlook.Slot]] {
+        guard let from = days.first?.date, let last = days.last?.date else { return [] }
+        let end = MarketTime.dayEnd(last)
+        return (importOutlook?.runs(excluding: fixedPrices) ?? []).map { $0.filter { $0.start >= from && $0.start < end } }.filter { !$0.isEmpty }
+    }
 
     private var forecast: [ResidualOutlook.Hour] {
         guard let from = days.first?.date else { return [] }
@@ -936,18 +728,16 @@ private struct ForecastCard: View {
     var body: some View {
         GlassCard(tint: Brand.cyan) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Eyebrow(text: "Preisprognose · nächste Tage", icon: "scope", tint: Brand.cyan)
-                    Spacer()
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 2).fill(Brand.cyan.opacity(0.35)).frame(width: 12, height: 8)
-                            .overlay { Rectangle().fill(Brand.cyan).frame(height: 2) }
-                        Text("Mitte und Band 10–90 %").font(.caption2).foregroundStyle(Brand.text2).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .accessibilityHidden(true)
+                Eyebrow(text: "Preisprognose · nächste Tage", icon: "scope", tint: Brand.cyan)
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(Brand.cyan.opacity(0.35)).frame(width: 12, height: 8)
+                        .overlay { Rectangle().fill(Brand.cyan).frame(height: 2) }
+                    Text("Börse: Mitte und Band 10–90 %").font(.caption2).foregroundStyle(Brand.text2)
                 }
+                .accessibilityHidden(true)
                 readout
                 chart.frame(height: wide ? 240 : 200)
+                importState
                 if let d = selectedDay, let f = d.forecast {
                     Hairline()
                     Text(MarketStyle.longDay(d.date)).font(.caption.weight(.bold)).foregroundStyle(Brand.text)
@@ -968,6 +758,42 @@ private struct ForecastCard: View {
         }
     }
 
+    /// Achse wie im Diagramm darüber, passend zu Börse und Bezugspreis samt Spanne.
+    private var priceAxis: DualAxis? {
+        let own = importRuns.joined().flatMap { [$0.ct, $0.band?.low, $0.band?.high].compactMap { $0 } }
+        let all = forecast.flatMap { h in h.band.map { [$0.p10, $0.p90] } ?? [] } + own
+        guard let low = all.min(), let high = all.max() else { return nil }
+        return DualAxis.fit(ct: min(0, low)...max(0, high), kw: nil, maxSteps: 7)
+    }
+
+    /// Stand und Zustand der Bezugspreis-Prognose; ohne Freigabe (403) nichts.
+    @ViewBuilder private var importState: some View {
+        if let o = importOutlook {
+            VStack(alignment: .leading, spacing: 4) {
+                if !importRuns.isEmpty {
+                    HStack(spacing: 6) {
+                        LineSample(color: Brand.pink, dash: [5, 3])
+                        Text("Bezugspreis-Prognose (dein Tarif, brutto), blass: Spanne 10–90 %")
+                    }
+                    if let at = selection, let s = importRuns.joined().first(where: { at >= $0.start && at < $0.end }) {
+                        Text("Prognose Bezug \(MarketStyle.range(s.start, s.end)): \(Format.ct(s.ct))\(s.band.map { String(localized: " (Spanne \(MarketStyle.ct1($0.low))–\(MarketStyle.ct1($0.high)) ct)") } ?? "")")
+                            .foregroundStyle(Brand.text).monospacedDigit()
+                    }
+                    if let at = o.issuedAt { Text("Prognose, Stand \(Format.dateTime(at))") }
+                    if o.status == .cached { Text("Gespeicherte Prognose, eine neue ist gerade nicht abrufbar.") }
+                } else if let since = o.unavailableSince {
+                    Text("Bezugspreis-Prognose nicht verfügbar seit \(Format.dateTime(since)).")
+                } else {
+                    Text("Bezugspreis-Prognose nicht verfügbar.")
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(Brand.text2)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("importOutlookState")
+        }
+    }
+
     private var readout: some View {
         HStack(alignment: .firstTextBaseline) {
             if let selection, let h = forecast.last(where: { $0.start <= selection }), let b = h.band {
@@ -976,7 +802,7 @@ private struct ForecastCard: View {
                 Text("\(MarketStyle.ct1(b.p10))–\(MarketStyle.ct1(b.p90))").font(.caption).foregroundStyle(Brand.dim)
                 Text(Format.ct(b.p50)).font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Brand.cyan)
             } else {
-                Text("Halten und ziehen zeigt die Stunde.").foregroundStyle(Brand.dim)
+                Text("Antippen zeigt die Stunde.").foregroundStyle(Brand.text2)
                 Spacer()
             }
         }
@@ -1006,12 +832,28 @@ private struct ForecastCard: View {
                         .lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
+            ForEach(Array(importRuns.enumerated()), id: \.offset) { i, run in
+                ForEach(run) { s in
+                    if let ct = s.ct {
+                        LineMark(x: .value("Zeit", s.start), y: .value("ct/kWh", ct), series: .value("Reihe", "Bezug-\(i)"))
+                            .interpolationMethod(.stepEnd).foregroundStyle(Brand.pink).lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                    }
+                }
+                // Spanne als zwei blasse Linien, wie im Web.
+                ForEach(run.filter { $0.band != nil }) { s in
+                    LineMark(x: .value("Zeit", s.start), y: .value("ct/kWh", s.band?.low ?? 0), series: .value("Reihe", "Bezug-unten-\(i)"))
+                        .interpolationMethod(.stepEnd).foregroundStyle(Brand.pink.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
+                    LineMark(x: .value("Zeit", s.start), y: .value("ct/kWh", s.band?.high ?? 0), series: .value("Reihe", "Bezug-oben-\(i)"))
+                        .interpolationMethod(.stepEnd).foregroundStyle(Brand.pink.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
+                }
+            }
             if let selection {
                 RuleMark(x: .value("Auswahl", selection)).foregroundStyle(Brand.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
-        .chartXSelection(value: $selection)
+        .chartTouchSelection($selection, slots: forecast.map(\.start))
         .chartXScale(domain: start...end)
+        .chartYScale(domain: priceAxis?.ctDomain ?? 0...10)
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, calendar: MarketTime.calendar)) { value in
                 AxisGridLine().foregroundStyle(Brand.border)
@@ -1020,7 +862,14 @@ private struct ForecastCard: View {
                 }
             }
         }
-        .chartYAxis { CtAxis() }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: priceAxis?.ctTicks ?? []) { value in
+                AxisGridLine().foregroundStyle(Brand.hairline)
+                AxisValueLabel {
+                    if let v = value.as(Double.self) { Text(Format.number(v, digits: v == v.rounded() ? 0 : 1)).font(.caption2.monospacedDigit()).foregroundStyle(Brand.text2) }
+                }
+            }
+        }
         .accessibilityLabel("Preisprognose je Stunde mit Bandbreite")
         .accessibilityChartDescriptor(TimeSeriesDescriptor(
             title: String(localized: "Preisprognose der nächsten Tage"),

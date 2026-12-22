@@ -24,7 +24,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/dvhub-app.css" />
   <link rel="stylesheet" href="/pro-modal.css" />
-  <link rel="stylesheet" href="/history.css?v=20261123-dyntarif" />
+  <link rel="stylesheet" href="/history.css?v=20261202-m34-d" />
   <link rel="stylesheet" href="/history-viz.css?v=20260701-cachefmt" />
   <script src="/theme.js"></script>
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20260508">
@@ -138,6 +138,10 @@
           <div class="calc-rows">
             <div class="calc-row-line"><span>Strombezug</span><strong id="historyKpiCost" class="acc">-</strong></div>
             <div class="calc-row-line"><span>Netzbezug</span><strong id="historyKpiImportKwh" class="acc">-</strong></div>
+            <!-- Aufschlüsselung (Christin 05.12.2026): die drei Zeilen ergeben zusammen den Netzbezug am Zähler. -->
+            <div class="calc-row-line is-sub" title="Im Haus verbraucht (Hauslast) ohne Eigenverbrauch und Verluste der Geräte — dieselbe Zahl wie Energiebilanz → Verbrauch → davon aus Netz."><span>davon Hauslast</span><strong id="historyKpiImportHome">-</strong></div>
+            <div class="calc-row-line is-sub" title="Netzladen: aus dem Netz direkt in den Akku (beide Akkus). Beim Ausspeichern entstehen später noch Akku-Verluste."><span>davon in den Akku</span><strong id="historyKpiImportBattery">-</strong></div>
+            <div class="calc-row-line is-sub" title="Rest des Netzbezugs: Eigenverbrauch der Wechselrichter und Geräte und Wandlungsverluste — bezogen und bezahlt, aber nicht bei den Verbrauchern angekommen. Dazu kommt ein Teil aus der Aufteilung je Viertelstunde: Lädt die PV gleichzeitig den Akku, wird ein Teil des Netzstroms rechnerisch dorthin verteilt."><span>davon übriger Netzbezug</span><strong id="historyKpiImportLoss">-</strong></div>
           </div>
         </article>
 
@@ -201,7 +205,9 @@
             <div class="calc-row-line is-sub"><span>davon aus Akku</span><strong id="historyKpiConsBattery">-</strong></div>
             <!-- Akku der zweiten GX-Anlage (21.10.2026): nur sichtbar, wenn er Werte hat. -->
             <div class="calc-row-line is-sub is-sub-deep" id="historyKpiConsBattery2Row" hidden><span>davon Akku 2</span><strong id="historyKpiConsBattery2">-</strong></div>
-            <div class="calc-row-line is-sub"><span>davon aus Netz</span><strong id="historyKpiConsGrid">-</strong></div>
+            <!-- Netz → Akku → Haus (Christin 05.12.2026): Netzstrom, der über den Akku ins Haus ging, aus dem Netzstrom-Protokoll. -->
+            <div class="calc-row-line is-sub is-sub-deep" id="historyKpiConsBatteryGridRow" hidden title="Netzstrom, der zuerst in den Akku geladen und später ins Haus entladen wurde (Netzstrom im Akku, Tagesprotokoll). Am Akku gemessen, vor Wandlungsverlusten; höchstens so viel wie „davon aus Akku“. Gezählt erst ab Beginn der Aufzeichnung."><span id="historyKpiConsBatteryGridLabel">davon Netzstrom</span><strong id="historyKpiConsBatteryGrid">-</strong></div>
+            <div class="calc-row-line is-sub" title="Anteil des Netzes an der Hauslast, ohne Eigenverbrauch und Verluste der Geräte. Den ganzen Netzbezug schlüsselt die Karte Netzbezug auf."><span>davon aus Netz</span><strong id="historyKpiConsGrid">-</strong></div>
             <div class="calc-row-line"><span>Einspeisung</span><strong id="historyKpiExport">-</strong></div>
             <div class="calc-row-line is-sub"><span>davon PV</span><strong id="historyKpiExportPv">-</strong></div>
             <div class="calc-row-line is-sub" title="Akku→Netz: Arbitrage-Entladung der Batterie ins Netz (DV-Vermarktung / EOS)."><span>davon Akku</span><strong id="historyKpiExportBattery">-</strong></div>
@@ -263,10 +269,91 @@
         </article>
       </section>
 
+      <!-- DV-Einspeisevergütung (nur Monat/Jahr). Christin 05.12.2026: direkt unter den 8 Berechnungskarten,
+           damit alles beisammen ist. -->
+      <section data-accent="green" id="historyDvCard" class="card chart-panel hist-group history-dv-card-hidden">
+        <div class="card-head">
+          <div>
+            <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
+            <p class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
+          </div>
+        </div>
+        <div class="dv-grid">
+          <!-- 1: Marktprämie (Berechnungs-Komponenten — gehört konzeptionell vor "Tatsächlich") -->
+          <div class="dv-section" id="historyDvPremiumSection">
+            <div class="dv-label" id="historyPremiumScopeLabel">Marktpr&auml;mie</div>
+            <div id="historyKpiMarketPremium" class="dv-value">-</div>
+            <div class="calc-row-line"><span id="historyPremiumMarketValueLabel">Monatsmarktwert</span><strong id="historyKpiAnnualMarketValue">-</strong></div>
+            <!-- Anzulegender Wert ist Rechnungsgrundlage der Marktprämie (AW − Marktwert × eligible kWh). -->
+            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiPremiumApplicableValue">-</strong></div>
+            <div class="calc-row-line"><span>f&ouml;rderf&auml;hige Einspeisung</span><strong id="historyKpiPremiumEligibleExport">-</strong></div>
+            <div class="calc-row-line"><span id="historyPremiumRateLabel">Marktpr&auml;mie ct/kWh</span><strong id="historyKpiMarketPremiumRate">-</strong></div>
+            <p id="historyPremiumHint" class="dv-hint" hidden></p>
+            <p id="historyPremiumPlantLink" class="dv-hint" hidden><a href="/settings.html#plant/inbetriebnahme">In Meine Anlage eintragen</a></p>
+          </div>
+          <!-- 2: Tatsächlich (DV).
+               Reihenfolge so dass die Rechnung selbsterklärend wird:
+                 Börsenerlös € + Marktprämie € = Tatsächlich €
+                 ∅ Börse ct/kWh + Marktprämie ct/kWh ≈ ∅ kombiniert ct/kWh
+                 (Rundungs-Differenzen weil unterschiedliche kWh-Basen). -->
+          <div class="dv-section">
+            <div class="dv-label">Tats&auml;chlich (DV)</div>
+            <div id="historyKpiDvRevenue" class="dv-value">-</div>
+            <div class="calc-row-line"><span>B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
+            <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
+            <div class="calc-row-line"><span>&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
+            <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
+                 teure Stunden, die PV speist in die billigen — der gemeinsame
+                 Schnitt verdeckt genau diesen Unterschied. Betrag · ct/kWh je
+                 Quelle, Nenner sind nur die bepreisten kWh. -->
+            <div class="calc-row-line is-sub" title="Einspeisung aus dem Speicher (Akku→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon Speicher</span><strong id="historyKpiDvSpotBattery">-</strong></div>
+            <div class="calc-row-line is-sub" title="Einspeisung direkt aus der PV (PV→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon PV direkt</span><strong id="historyKpiDvSpotPv">-</strong></div>
+            <div class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
+            <div class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
+            <div class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
+            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
+          </div>
+          <!-- 3: Hypothetisch (EEG-Festvergütung) — zeigt was du bekommen würdest
+               wenn du in EEG-Festvergütung wärst statt in der Direktvermarktung.
+               Pro Szenario: Euro-Summe + Rate × kWh-Basis als Sub-Info. -->
+          <div class="dv-section">
+            <div class="dv-label">Hypothetisch (EEG-Festverg&uuml;tung)</div>
+            <div class="calc-row-line"><span>Volleinspeisung</span><strong id="historyKpiHypFullFeedIn">-</strong></div>
+            <div class="calc-row-line dv-detail">
+              <span id="historyKpiHypFullDetail" class="dv-detail-text">&nbsp;</span>
+            </div>
+            <div class="calc-row-line"><span>&Uuml;berschuss-Einspeisung</span><strong id="historyKpiHypSurplusFeedIn">-</strong></div>
+            <div class="calc-row-line dv-detail">
+              <span id="historyKpiHypSurplusDetail" class="dv-detail-text">&nbsp;</span>
+            </div>
+          </div>
+          <!-- 4: Vergleich -->
+          <div class="dv-section">
+            <div class="dv-label">Vergleich</div>
+            <div class="calc-row-line"><span>DV-Mehrerl&ouml;s</span><strong id="historyKpiDvExcess">-</strong></div>
+            <div class="calc-row-line"><span>DV-Kosten</span><strong id="historyKpiDvCost" class="warn">-</strong></div>
+            <div class="calc-row-line sep"><span>Netto DV-Vorteil</span><strong id="historyKpiDvNetAdvantage" class="ok">-</strong></div>
+          </div>
+        </div>
+        <!-- Nur Jahresansicht: Monatsverlauf der erzielten Börsensätze gegen den
+             Monatsmarktwert Solar und das Zeitmittel der Börse. -->
+        <div class="dv-price-chart" data-show-view="year">
+          <div class="dv-price-chart-head">
+            <div class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
+            <div class="chart-mode" role="group" aria-label="Darstellung">
+              <button id="historyDvPriceChartBtn" type="button" class="is-active">Chart</button>
+              <button id="historyDvPriceTableBtn" type="button">Tabelle</button>
+            </div>
+          </div>
+          <div id="historyDvPriceChart" class="history-chart-mount"></div>
+          <div id="historyDvPriceTable" class="dv-price-table" hidden></div>
+        </div>
+      </section>
+
       <!-- Arbeitspreis (13.11.2026, 1.0.11): Ø Arbeitspreis des Zeitraums und
            Vergleich mit einem Festpreis. Woche/Monat/Jahr/Alle; Werte je Slot
            vom Backend (history-runtime.js), nur Arbeitspreis ohne Grundgebühr. -->
-      <section id="historyTariffCard" class="card chart-panel" hidden>
+      <section data-accent="cyan" id="historyTariffCard" class="card chart-panel hist-group" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-cyan"></span>Arbeitspreis</span>
@@ -306,7 +393,7 @@
             <div class="dv-label">Börse und Aufschlag</div>
             <div class="calc-row-line" title="Börsenpreis, gewichtet mit dem Netzbezug je Viertelstunde."><span>&Oslash; B&ouml;rse (mengengewichtet)</span><strong id="historyTariffSpotAvg">-</strong></div>
             <div class="calc-row-line" title="Ø Bezugspreis minus Ø Börse, beide mengengewichtet (brutto)."><span>&Oslash; Aufschlag</span><strong id="historyTariffMarkup">-</strong></div>
-            <div class="calc-row-line"><span>Netz f&uuml;rs Haus / in den Akku</span><strong id="historyTariffHouseBatt">-</strong></div>
+            <div class="calc-row-line is-stack"><span>Netz f&uuml;rs Haus / in den Akku</span><strong id="historyTariffHouseBatt">-</strong></div>
           </div>
           <div class="dv-section">
             <div class="dv-label">Grundgeb&uuml;hr und Monatskosten</div>
@@ -317,9 +404,9 @@
           </div>
           <div class="dv-section">
             <div class="dv-label">Vergleich: Grundgeb&uuml;hr und &sect;14a</div>
-            <div class="calc-row-line"><span>Festpreis-Tarif inkl. Grundgeb&uuml;hr</span><strong id="historyTariffCompareFee">-</strong></div>
-            <div id="historyTariffP14aRow" class="calc-row-line" hidden title="Was die §14a-Zeitfenster gegenüber dem normalen Netzentgelt gespart haben (gleiche Mengen)."><span>&sect;14a hat gespart</span><strong id="historyTariffP14aSaved">-</strong></div>
-            <div id="historyTariffP14aWithoutRow" class="calc-row-line" hidden title="Ohne §14a-Zeitfenster: dynamisch und Festpreis mit dem normalen Netzentgelt."><span>ohne &sect;14a</span><strong id="historyTariffP14aWithout">-</strong></div>
+            <div class="calc-row-line is-stack"><span>Festpreis-Tarif inkl. Grundgeb&uuml;hr</span><strong id="historyTariffCompareFee">-</strong></div>
+            <div id="historyTariffP14aRow" class="calc-row-line is-stack" hidden title="Was die §14a-Zeitfenster gegenüber dem normalen Netzentgelt gespart haben (gleiche Mengen)."><span>&sect;14a hat gespart</span><strong id="historyTariffP14aSaved">-</strong></div>
+            <div id="historyTariffP14aWithoutRow" class="calc-row-line is-stack" hidden title="Ohne §14a-Zeitfenster: dynamisch und Festpreis mit dem normalen Netzentgelt."><span>ohne &sect;14a</span><strong id="historyTariffP14aWithout">-</strong></div>
             <p id="historyTariffP14aHint" class="dv-hint" hidden></p>
             <p class="dv-hint">Gleiche Mengen wie bezogen. Mit Festpreis h&auml;ttest du zu anderen Zeiten verbraucht und nicht aus dem Netz in den Akku geladen. Wo &sect;14a galt, hat der Festpreis-Tarif dieselben Zeitfenster (Festpreis &plusmn; Netzentgelt-Abweichung).</p>
           </div>
@@ -358,7 +445,7 @@
       <!-- Eigenverbrauch bewertet (23.11.2026, T4/T7): zusätzlich zum Schalter
            „Marktwert“. Je Viertelstunde: Bezug zum Endpreis des Slots,
            Einspeisung zur Börse, Marktprämie getrennt. Zahlen aus kpis.tariff.selfUse. -->
-      <section id="historySelfUseCard" class="card chart-panel" hidden>
+      <section data-accent="green" id="historySelfUseCard" class="card chart-panel hist-group" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-green"></span>Eigenverbrauch bewertet</span>
@@ -425,7 +512,7 @@
       </section>
 
       <!-- MiSpeL (2026-10-18): nur sichtbar, wenn unter Einstellungen → Netz eine Option gewählt ist -->
-      <section id="historyMispelCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyMispelCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>MiSpeL</span>
@@ -436,7 +523,7 @@
       </section>
 
       <!-- Peak Shaving P4 (Christin 24.11.2026): Leistungsentgelt in € für Monat/Jahr — nur sichtbar mit Peak Shaving -->
-      <section id="historyPeakBillingCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyPeakBillingCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>Leistungsentgelt (RLM)</span>
@@ -447,7 +534,7 @@
       </section>
 
       <!-- Netzstrom im Akku (grid-share.js, 02.11.2026): nur sichtbar, wenn Netzladen erlaubt ist oder Netzstrom im Akku steckt -->
-      <section id="historyGridShareCard" class="card chart-panel" hidden>
+      <section data-accent="yellow" id="historyGridShareCard" class="card chart-panel" hidden>
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>Netzstrom im Akku</span>
@@ -464,88 +551,9 @@
         </details>
       </section>
 
-      <!-- DV-Einspeisevergütung (nur Monat/Jahr) -->
-      <section id="historyDvCard" class="card chart-panel history-dv-card-hidden">
-        <div class="card-head">
-          <div>
-            <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
-            <p class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
-          </div>
-        </div>
-        <div class="dv-grid">
-          <!-- 1: Marktprämie (Berechnungs-Komponenten — gehört konzeptionell vor "Tatsächlich") -->
-          <div class="dv-section" id="historyDvPremiumSection">
-            <div class="dv-label" id="historyPremiumScopeLabel">Marktpr&auml;mie</div>
-            <div id="historyKpiMarketPremium" class="dv-value">-</div>
-            <div class="calc-row-line"><span id="historyPremiumMarketValueLabel">Monatsmarktwert</span><strong id="historyKpiAnnualMarketValue">-</strong></div>
-            <!-- Anzulegender Wert ist Rechnungsgrundlage der Marktprämie (AW − Marktwert × eligible kWh). -->
-            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiPremiumApplicableValue">-</strong></div>
-            <div class="calc-row-line"><span>f&ouml;rderf&auml;hige Einspeisung</span><strong id="historyKpiPremiumEligibleExport">-</strong></div>
-            <div class="calc-row-line"><span id="historyPremiumRateLabel">Marktpr&auml;mie ct/kWh</span><strong id="historyKpiMarketPremiumRate">-</strong></div>
-            <p id="historyPremiumHint" class="dv-hint" hidden></p>
-          </div>
-          <!-- 2: Tatsächlich (DV).
-               Reihenfolge so dass die Rechnung selbsterklärend wird:
-                 Börsenerlös € + Marktprämie € = Tatsächlich €
-                 ∅ Börse ct/kWh + Marktprämie ct/kWh ≈ ∅ kombiniert ct/kWh
-                 (Rundungs-Differenzen weil unterschiedliche kWh-Basen). -->
-          <div class="dv-section">
-            <div class="dv-label">Tats&auml;chlich (DV)</div>
-            <div id="historyKpiDvRevenue" class="dv-value">-</div>
-            <div class="calc-row-line"><span>B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
-            <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
-                 teure Stunden, die PV speist in die billigen — der gemeinsame
-                 Schnitt verdeckt genau diesen Unterschied. Betrag · ct/kWh je
-                 Quelle, Nenner sind nur die bepreisten kWh. -->
-            <div class="calc-row-line is-sub" title="Einspeisung aus dem Speicher (Akku→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon Speicher</span><strong id="historyKpiDvSpotBattery">-</strong></div>
-            <div class="calc-row-line is-sub" title="Einspeisung direkt aus der PV (PV→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon PV direkt</span><strong id="historyKpiDvSpotPv">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
-            <div class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
-            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
-          </div>
-          <!-- 3: Hypothetisch (EEG-Festvergütung) — zeigt was du bekommen würdest
-               wenn du in EEG-Festvergütung wärst statt in der Direktvermarktung.
-               Pro Szenario: Euro-Summe + Rate × kWh-Basis als Sub-Info. -->
-          <div class="dv-section">
-            <div class="dv-label">Hypothetisch (EEG-Festverg&uuml;tung)</div>
-            <div class="calc-row-line"><span>Volleinspeisung</span><strong id="historyKpiHypFullFeedIn">-</strong></div>
-            <div class="calc-row-line dv-detail">
-              <span id="historyKpiHypFullDetail" class="dv-detail-text">&nbsp;</span>
-            </div>
-            <div class="calc-row-line"><span>&Uuml;berschuss-Einspeisung</span><strong id="historyKpiHypSurplusFeedIn">-</strong></div>
-            <div class="calc-row-line dv-detail">
-              <span id="historyKpiHypSurplusDetail" class="dv-detail-text">&nbsp;</span>
-            </div>
-          </div>
-          <!-- 4: Vergleich -->
-          <div class="dv-section">
-            <div class="dv-label">Vergleich</div>
-            <div class="calc-row-line"><span>DV-Mehrerl&ouml;s</span><strong id="historyKpiDvExcess">-</strong></div>
-            <div class="calc-row-line"><span>DV-Kosten</span><strong id="historyKpiDvCost" class="warn">-</strong></div>
-            <div class="calc-row-line sep"><span>Netto DV-Vorteil</span><strong id="historyKpiDvNetAdvantage" class="ok">-</strong></div>
-          </div>
-        </div>
-        <!-- Nur Jahresansicht: Monatsverlauf der erzielten Börsensätze gegen den
-             Monatsmarktwert Solar und das Zeitmittel der Börse. -->
-        <div class="dv-price-chart" data-show-view="year">
-          <div class="dv-price-chart-head">
-            <div class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
-            <div class="chart-mode" role="group" aria-label="Darstellung">
-              <button id="historyDvPriceChartBtn" type="button" class="is-active">Chart</button>
-              <button id="historyDvPriceTableBtn" type="button">Tabelle</button>
-            </div>
-          </div>
-          <div id="historyDvPriceChart" class="history-chart-mount"></div>
-          <div id="historyDvPriceTable" class="dv-price-table" hidden></div>
-        </div>
-      </section>
-
       <!-- Full-width chart area -->
       <section id="historyChartGrid" class="history-chart-grid">
-        <article id="historyFinancialPanel" class="card chart-panel history-chart-panel">
+        <article data-accent="cyan" id="historyFinancialPanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-cyan"></span>Netto-Analyse</span>
@@ -560,7 +568,7 @@
           <div id="historySolarSummary"></div>
         </article>
 
-        <article id="historyMonthDailyPanel" class="card chart-panel history-chart-panel" hidden>
+        <article data-accent="violet" id="historyMonthDailyPanel" class="card chart-panel history-chart-panel" hidden>
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-violet"></span>Monats&uuml;bersicht</span>
@@ -570,7 +578,7 @@
           <div id="historyMonthDailyChart" class="history-chart-shell"></div>
         </article>
 
-        <article id="historyEnergyPanel" class="card chart-panel history-chart-panel">
+        <article data-accent="yellow" id="historyEnergyPanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-yellow"></span>Energie</span>
@@ -585,7 +593,7 @@
           <div id="historyEnergyChart" class="history-chart-shell"></div>
         </article>
 
-        <article id="historyPricePanel" class="card chart-panel history-chart-panel">
+        <article data-accent="cyan" id="historyPricePanel" class="card chart-panel history-chart-panel">
           <div class="card-head">
             <div>
               <span class="card-title"><span class="dot dot-cyan"></span>Preise</span>
@@ -614,7 +622,7 @@
            anywhere — all geometry/color is class-driven (D-22). -->
 
       <!-- Sankey · Energiefluss (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="sankey">
+      <section data-accent="violet" class="card chart-panel" data-show-view="day week month year all" data-viz-card="sankey">
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-violet"></span>Energiefluss · Sankey</span>
@@ -639,7 +647,7 @@
 
       <!-- Tag-Stunden-Profil (day only). The Spot-Ledger card was removed by
            design — Stunden-Profil is now a single full-width card. -->
-      <section class="card chart-panel" data-show-view="day" data-viz-card="day-profile">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="day" data-viz-card="day-profile">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Stunden-Profil</span>
           <p class="card-sub">PV · Verbrauch · 24 h</p>
@@ -652,7 +660,7 @@
       </section>
 
       <!-- Stundenprofil-Stack (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="stack">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="day week month year all" data-viz-card="stack">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Stundenprofil · Stack</span>
           <p class="card-sub">PV-Direkt + Akku + Netz · Last als Linie</p>
@@ -667,7 +675,7 @@
       </section>
 
       <!-- PV-Heatmap (week/month/year only) -->
-      <section class="card chart-panel" data-show-view="week month year" data-viz-card="heatmap">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="week month year" data-viz-card="heatmap">
         <div class="card-head">
           <div>
             <span class="card-title"><span class="dot dot-yellow"></span>PV-Heatmap · Stunde × Tag</span>
@@ -697,7 +705,7 @@
 
       <!-- Autarkie-Kalender + 24h-Ring (grid-2; ring is day-only) -->
       <section class="grid grid-2" data-show-view="day week month year">
-        <article class="card chart-panel" data-show-view="day week month year" data-viz-card="autarky-calendar">
+        <article data-accent="green" class="card chart-panel" data-show-view="day week month year" data-viz-card="autarky-calendar">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>Autarkie-Map</span>
             <p class="card-sub" id="autarkSub">Eigenversorgungsquote pro Tag</p>
@@ -707,7 +715,7 @@
             <span>0 %</span><div class="autark-grad"></div><span>100 %</span>
           </div>
         </article>
-        <article class="card chart-panel" data-show-view="day" data-viz-card="ring">
+        <article data-accent="cyan" class="card chart-panel" data-show-view="day" data-viz-card="ring">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-cyan"></span>Tages-Klock · 24 h</span>
             <p class="card-sub">PV · Verbrauch · Spotpreis im Rundlauf</p>
@@ -729,7 +737,7 @@
       </section>
 
       <!-- Preis-Duration-Curve (alle Views) -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="duration">
+      <section data-accent="cyan" class="card chart-panel" data-show-view="day week month year all" data-viz-card="duration">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-cyan"></span>Preis-Duration · sortierte Slots</span>
           <p class="card-sub">Spot-Preise sortiert teuer → billig · mit Schwellen</p>
@@ -750,7 +758,7 @@
            slug (D-14). NO inline style attrs (D-22) — all .dot/.sw classes. -->
 
       <section class="viz-grid-2" data-show-view="week month year all">
-        <article class="card chart-panel" data-show-view="week month year all" data-viz-card="pheat">
+        <article data-accent="violet" class="card chart-panel" data-show-view="week month year all" data-viz-card="pheat">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-violet"></span>Preis-Muster · Stunde × Wochentag</span>
             <p class="card-sub">Ø Spot-Preis je Wochentag · ct/kWh</p>
@@ -762,7 +770,7 @@
             <span>teuer</span>
           </div>
         </article>
-        <article class="card chart-panel" data-show-view="week month year" data-viz-card="spaghetti">
+        <article data-accent="green" class="card chart-panel" data-show-view="week month year" data-viz-card="spaghetti">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>SOC-Spaghetti · 30 Tage</span>
             <p class="card-sub">SOC-Verlauf 24 h · eine Linie pro Tag</p>
@@ -780,12 +788,12 @@
            (grid pays you to consume). month|year only (data-show-view, D-15).
            data-viz-card pairs it with the buildDispatch slug 'neg-price'
            (D-14). NO inline style attrs (D-22) — geometry in history-viz.css. -->
-      <section class="card chart-panel" data-show-view="month year" data-viz-card="neg-price">
+      <section data-accent="red" class="card chart-panel" data-show-view="month year" data-viz-card="neg-price">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-red"></span>Negativpreis-Heatmap</span>
           <p class="card-sub">Stunden mit negativem Spotpreis · ct/kWh</p>
         </div></div>
-        <div id="vNegPrice" class="heatmap viz-chart-shell"></div>
+        <div id="vNegPrice" class="heatmap neg-heat viz-chart-shell"></div>
         <div class="viz-foot">
           <span>negativ</span>
           <span class="sw-grad-neg-price" aria-hidden="true"></span>
@@ -793,7 +801,7 @@
         </div>
       </section>
 
-      <section class="card chart-panel" data-show-view="week month year all" data-viz-card="cycles">
+      <section data-accent="green" class="card chart-panel" data-show-view="week month year all" data-viz-card="cycles">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-green"></span>Akku-Zyklen · Wochentage</span>
           <p class="card-sub">Lade-/Entladeenergie + Cycle-Count</p>
@@ -809,7 +817,7 @@
       <!-- Wechselrichter-Wirkungsgrad (Christin 2026-09-27): Akku-DC → AC bei
            Grundlast und Volllast, aus dem Tagesaggregat inverter_efficiency_daily.
            Kennzahlen immer; Verlauf nur ab Woche (Tag hat keinen Verlauf). -->
-      <section class="card chart-panel" data-show-view="day week month year all" data-viz-card="inverter-efficiency">
+      <section data-accent="violet" class="card chart-panel" data-show-view="day week month year all" data-viz-card="inverter-efficiency">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-violet"></span>Wechselrichter-Wirkungsgrad</span>
           <p class="card-sub">Akku → Haus/Netz (DC→AC), energiegewichtet aus den 5-s-Messwerten</p>
@@ -835,14 +843,14 @@
            layout lives in history-viz.css. -->
 
       <section class="viz-grid-2" data-show-view="week month year all">
-        <article class="card chart-panel" data-show-view="week month year all" data-viz-card="top10">
+        <article data-accent="green" class="card chart-panel" data-show-view="week month year all" data-viz-card="top10">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-green"></span>Top-10-Slots</span>
             <p class="card-sub">Beste Verkaufs-Slots der Periode</p>
           </div></div>
           <div id="vTop10" class="top10 viz-chart-shell"></div>
         </article>
-        <article class="card chart-panel" data-show-view="year" data-viz-card="cal-year">
+        <article data-accent="cyan" class="card chart-panel" data-show-view="year" data-viz-card="cal-year">
           <div class="card-head"><div>
             <span class="card-title"><span class="dot dot-cyan"></span>Netto-Kalender · 12 Monate</span>
             <p class="card-sub">Eine Kachel pro Tag · Farbe = Netto-€</p>
@@ -856,7 +864,7 @@
         </article>
       </section>
 
-      <section class="card chart-panel" data-show-view="week month year all" data-viz-card="scatter">
+      <section data-accent="yellow" class="card chart-panel" data-show-view="week month year all" data-viz-card="scatter">
         <div class="card-head"><div>
           <span class="card-title"><span class="dot dot-yellow"></span>Wetter × Erlös</span>
           <p class="card-sub">Globalstrahlung vs Tages-Netto · Farbe = Autarkie</p>
@@ -880,7 +888,7 @@
   <script src="/build-watch.js?v=20261111-t0423"></script>
   <script src="/dv-modal.js"></script>
   <script src="/pro-modal.js" defer></script>
-  <script src="/history.js?v=20261123-dyntarif-p14a"></script>
+  <script src="/history.js?v=20261202-m34-e"></script>
   <script src="/history-viz.js?v=20261021-akku2"></script>
 </body>
 </html>

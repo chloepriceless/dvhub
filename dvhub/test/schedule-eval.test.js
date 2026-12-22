@@ -1359,7 +1359,8 @@ function eosChargeCtx(gridKwh = 1.875) {
     st.victron.soc = 6; st.victron.selfConsumptionW = 1000; st.victron.pvTotalW = 0;
     st.victron.fieldUpdatedAt = { ...(st.victron.fieldUpdatedAt || {}), selfConsumptionW: Date.now(), pvTotalW: Date.now() };
     st.schedule.rules = [{ id: 'eos-charge', enabled: true, target: 'gridSetpointW', ...activeWindow(), value: 3000, optimizer: 'eos', source: 'forecast_optimizer', autoManaged: true }];
-    cfg.optimizer = { enabled: true, allowGridCharge: true, allowGridDischarge: true };
+    // EOS-Netzladen braucht an der Ausführung dieselbe Freigabe wie beim Planen (29.11.2026).
+    cfg.optimizer = { enabled: true, allowGridCharge: true, gridChargeWithoutMispel: true, allowGridDischarge: true };
     c.gridShare = { isLocked: () => true, summary: () => ({ gridKwh }) };
   } });
 }

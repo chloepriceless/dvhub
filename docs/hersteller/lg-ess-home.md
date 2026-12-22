@@ -6,6 +6,9 @@ Stand 19.11.2026. Profil `lg-ess-home` (`dvhub/hersteller/lg-ess-home.json`).
 das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`
 und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
 
+**Warum keine Abregelung (Stand 04.12.2026):** Die lokale Schnittstelle der LG ESS Home liefert nur Messwerte; ein lokaler Schreibweg für die Einspeisung ist nicht
+belegt.
+
 **Netz, PV, Akku-Leistung und Ladestand, dazu die Hauslast aus der Energiebilanz.** Die Akku-Werte stammen nur aus
 einer Referenzimplementierung, nicht aus einer Herstellerdoku. Adresse, Skala und Vorzeichen des Akkus sind am Gerät
 noch nicht bestätigt (siehe „Am Gerät prüfen“, Schritte 5 und 6).

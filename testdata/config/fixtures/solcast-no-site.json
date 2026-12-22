@@ -1,0 +1,8 @@
+{
+  "forecast": {
+    "solcast": {
+      "enabled": "false",
+      "apiKey": "synthetic-api-key"
+    }
+  }
+}

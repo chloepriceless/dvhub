@@ -1,0 +1,8 @@
+{
+  "manufacturer": "deye-lv",
+  "victron": {
+    "host": "192.0.2.16",
+    "acPvSource": "grid",
+    "acPvSource2": "genset"
+  }
+}

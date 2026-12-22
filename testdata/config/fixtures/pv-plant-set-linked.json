@@ -1,0 +1,13 @@
+{
+  "forecast": { "pv": { "totalKwp": 29.7 } },
+  "userEnergyPricing": {
+    "pvPlants": [ { "kwp": 30, "commissionedAt": "2020-01-01" } ],
+    "pvPlantSet": {
+      "v": 1,
+      "legacy": [ { "kwp": 30, "commissionedAt": "2020-01-01" } ],
+      "plants": [ { "commissionedAt": "2020-01-01", "kwpSource": "plant", "confirmedKwp": 30, "tiltDeg": "35", "shadingConfig": "x" } ],
+      "lastSizeKwp": 28,
+      "lastBaseKwp": "27"
+    }
+  }
+}

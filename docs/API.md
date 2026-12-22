@@ -129,7 +129,7 @@ Spalte **Zugang** in den Tabellen:
 
 | Methode | Pfad | Zugang | Beschreibung |
 |---|---|---|---|
-| GET | `/api/history/summary` | LAN·history, *Pro* für Woche/Monat/Jahr | Zusammenfassung (`?view=day&date=YYYY-MM-DD`). 15-min-Daten (`slots`, `series`) nur in der Tagesansicht; für Woche/Monat mit `&slots=1`. `&lean=1` (Handy-App): ohne `slots`/`series`, in der Tagesansicht auch ohne `rows` – Kennzahlen und `charts` bleiben |
+| GET | `/api/history/summary` | LAN·history, *Pro* für Woche/Monat/Jahr | Zusammenfassung (`?view=day&date=YYYY-MM-DD`). 15-min-Daten (`slots`, `series`) nur in der Tagesansicht; für Woche/Monat mit `&slots=1`. `&lean=1` (Handy-App): ohne `slots`/`series`, in der Tagesansicht auch ohne `rows` – Kennzahlen und `charts` bleiben. Marktprämie (M34): eine Rechnung für alle Anzeigen in `kpis.marketPremium` (u. a. `premiumCtKwhExact`, `marketValueKind`, `provisional`, `runningMonths`, `reason`, `unchecked`); die bisherigen Felder `marketPremiumEur`/`marketPremiumCtKwh`/`periodMarketValueCtKwh` tragen dieselben Werte, `meta.marketPremium.source` nennt die Art des Marktwerts (`official_annual`, `running_annual`, `derived_annual`, `official_monthly`, `*_fallback`, `mixed`) |
 | GET | `/api/history/mispel` | LAN·history | MiSpeL-Übersicht eines Jahres (`?year=YYYY`): Pauschaloption je (Rumpf-)Jahr (P1–P15 aus den Messwerten), bei Abgrenzungsoption zusätzlich Formelsatz A1 je Monat. Leer, solange keine Option gewählt ist |
 | GET | `/api/history/export` | Token, *Pro* für Mehrperioden | Aggregierter Export |
 | GET | `/api/history/viz/<karte>` | LAN·history, *Pro* für Mehrperioden | Analyse-Karten: `sankey`, `heatmap`, `ledger`, `day-profile`, `stack`, `autarky-calendar`, `ring`, `duration`, `pheat`, `neg-price`, `spaghetti`, `cycles`, `top10`, `cal-year`, `scatter`, `inverter-efficiency` (`?view=&date=&granularity=`) |
@@ -354,7 +354,7 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/family/presence` | LAN·dashboard, *Pro* | Anwesenheit (Bildschirmschoner wecken) |
 | POST | `/api/family/presence` | Token, *Pro* | Anwesenheit melden (Webhook aus HA/Loxone) |
 | POST | `/api/family/settings` | Token, *Pro* | Bildschirmschoner-Einstellungen |
-| POST | `/api/family/evcc/mode` | Token, *Pro* | evcc-Lademodus `{ loadpoint, mode: off \| pv \| minpv \| now }` |
+| POST | `/api/family/evcc/mode` | Token, *Pro* | Lademodus `{ loadpoint, mode: off \| pv \| minpv \| now }`. Mit Leistungsgrenze: `limited`/`limitW` (begrenzt), `deferred` (gilt nach der Grenze) oder 409 `power_limit_active`; kurz nach dem Start 409 `limits_unknown` (jeweils mit `message`) |
 | POST | `/api/family/device-output` | Token, *Pro* | Shelly-Relais schalten |
 | GET / POST | `/api/family/mqtt-tiles` | Token, *Pro* | MQTT-Kacheln lesen / setzen |
 | GET | `/api/family/tile-history` | LAN·dashboard, *Pro* | Verlauf einer Kachel (`?id=`) |
@@ -423,7 +423,9 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/installer/settings` | Token | Freigaben (Tunnel, Updates), liefert `uiToken` |
 | POST | `/api/installer/settings` | Token+Nonce | Freigaben setzen (Einschränken geht ohne Nonce) |
 
-**Portalseite** (vom Portal aufgerufen, auch über das Internet, durch Kopplung und Signaturen gesichert):
+**Portalseite** (vom Portal aufgerufen, auch über das Internet, durch Kopplung und Signaturen gesichert).
+Status und Historie brauchen aktives Pro. Für Updates und Support-Tunnel reicht eine gültige Lizenz, auch wenn
+die Anlage größer ist als die Lizenz. Sonst antwortet DVhub mit 403 `license_required`:
 
 | Methode | Pfad | Zugang | Beschreibung |
 |---|---|---|---|

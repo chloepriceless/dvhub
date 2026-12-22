@@ -140,6 +140,13 @@ echo "Veröffentliche $VERSION (Kanal $CHANNEL$([[ $BRIDGE -eq 1 ]] && echo ', B
 # Signieren: der dev-Schlüssel ist eine Datei — nie über einen Agenten (kein
 # 1Password-Dialog); der Release-Schlüssel wie bisher (Agent oder Passphrase).
 sign_with() {  # <schlüssel> <namensraum> <datei>
+  # Vorab signiert (freigabe-1.1.sh, Trockenlauf mit demselben Inhalt): Signatur übernehmen, kein 1Password-Dialog.
+  # DVHUB_VORSIGNIERT_PFLICHT=1: ohne passende Vorab-Signatur abbrechen statt nachzufragen (unbeaufsichtigter Lauf).
+  local vor="${DVHUB_VORSIGNIERT:-}/$(basename "$3")"
+  if [[ -n "${DVHUB_VORSIGNIERT:-}" && -f "$vor" && -f "$vor.sig" ]] && cmp -s "$vor" "$3"; then
+    cp "$vor.sig" "$3.sig"; return 0
+  fi
+  [[ "${DVHUB_VORSIGNIERT_PFLICHT:-0}" != 1 ]] || die "keine passende Vorab-Signatur für $(basename "$3") — nichts veröffentlicht"
   if [[ "$1" == "$DEV_KEY" || "$SCOPE" == dev ]]; then
     env -u SSH_AUTH_SOCK ssh-keygen -Y sign -q -f "$1" -n "$2" "$3" </dev/null
   else

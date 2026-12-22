@@ -1,0 +1,91 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_deye_direct",
+ "wire": [
+  "R3 gx/u1 @0 x1",
+  "W16 gx/u1 @142=[2]"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-workMode",
+   "op_id": "eval-2-inverter-workMode-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "workMode",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "gridSetpointW nicht freigegeben",
+   "value": {
+    "ok": false,
+    "error": "device_not_supported",
+    "emsFailure": true
+   }
+  },
+  {
+   "step": "workMode 2 direkt",
+   "value": {
+    "ok": true,
+    "raw": 2,
+    "words": [
+     2
+    ],
+    "scaled": 2,
+    "writeType": "uint16",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 142,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "dontFeedExcessAcPv 1 direkt",
+   "value": {
+    "ok": false,
+    "error": "no valid register address for dontFeedExcessAcPv (address=undefined), write blocked"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

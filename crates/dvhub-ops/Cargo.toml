@@ -1,0 +1,50 @@
+[package]
+name = "dvhub-ops"
+description = "DVhub 1.1 – P16 BETRIEB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "process"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+reqwest.workspace = true
+ed25519-dalek.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+base64.workspace = true
+hex.workspace = true
+dvhub-config.workspace = true
+flate2.workspace = true
+rustix = { workspace = true, features = ["process"] }
+getrandom.workspace = true
+# SQL-Bausteine der Live-Minuten (A-P16-21): `datenspende_history` baut daraus wortgleich.
+dvhub-sql.workspace = true
+
+# Installateur-Portal: Zertifikate mit der Bibliothek lesen statt eigenem DER-Parser (Koordinator 09.12.).
+# Volle Default-Features (u. a. `std`): PEM-/DER-Dekodierung ohne no_std-Einschränkungen (Runden-5-Verdacht).
+x509-cert = { version = "0.3.1", features = ["pem"] }
+# Signaturen von RSA- und ECDSA-Zertifikaten prüfen (Node `crypto.verify`): schon im Cargo.lock (rustls/ring), keine eigene Krypto.
+ring = "0.17"
+
+[dev-dependencies]
+# Früher nur für die Schwärzungs-Vektoren (P15-Schärzer über `support_bundle::set_redactor`, WUNSCH-P16-7);
+# seit der Aufräumung ruft `support_bundle` die Schwärzung direkt aus `dvhub_core::config_redaction` – das
+# Dev-Dependency `dvhub-api` ist damit entfallen.
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util", "io-util"] }
+# Wegwerf-DB-Test der Datenspende (Schema + Migrationen, A-P16-21).
+dvhub-store.workspace = true
+
+[lints]
+workspace = true

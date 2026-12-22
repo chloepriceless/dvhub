@@ -1,70 +1,76 @@
-# DVhub Container-Images → Docker Hub (öffentlich) + GitHub Container Registry
+# DVhub 1.1 Container-Image → Docker Hub (öffentlich) + GitHub Container Registry
 #
 #   docker.io/bikinibottomcapital/dvhub      ghcr.io/chloepriceless/dvhub
-#   docker.io/bikinibottomcapital/dvhub-eos  ghcr.io/chloepriceless/dvhub-eos
 #
-# NUR bei einem Release: Tag vX.Y.Z pushen → :X.Y.Z, :X.Y, :latest.
-# Pushes auf main bauen KEIN Image (dort laufen nur die Tests, ci.yml).
+# NUR bei einem Release: Tag vX.Y.Z pushen → :X.Y.Z, :X.Y, :latest (amd64 + arm64).
+# Pushes auf main bauen KEIN Image (dort läuft nur rust-ci.yml).
 #
-#   Release: Version in dvhub/package.json anheben, CHANGELOG, dann
-#     git tag v1.0.7 && git push origin v1.0.7
-#   Der Tag muss zur package.json-Version passen, sonst bricht der Lauf ab.
+#   Release: scripts/release/freigabe-1.1.sh --los (setzt Cargo.toml auf X.Y.Z, taggt, wartet auf diesen Lauf).
+#   Der Tag muss zur Cargo-Version ([workspace.package] version in Cargo.toml) passen, sonst bricht der Lauf ab.
+#   Wiederholen: Actions → Container → „Run workflow“ mit dem Tag als Ref (nicht mit einem Zweig).
+#   Immer nur ein Release gleichzeitig; ältere Tags nicht neu anstoßen (die Aliase folgen dem höchsten Tag).
 #
-# EOS: scripts/eos-image-plan.sh entscheidet anhand von docker/.env.example.
-# Seit 1.0.10 das DVhub-EOS: dvhub-eos wird aus dem unveränderten Dockerfile
-# des Forks chloepriceless/EOS am Git-Tag EOS_TAG (dvhub-eos-<version>-dvhub.N)
-# für amd64 + arm64 gebaut und unter EOS_IMAGE_TAG (<version>-dvhub.N)
-# veröffentlicht, plus :latest. Der Git-Tag muss dafür im Fork liegen.
-# Zeigt der Pin auf ein offizielles Image (akkudoktor/eos), wird nichts gebaut;
-# gibt es zu einem Akkudoktor-Pin ein offizielles Image, das noch nicht
-# eingetragen ist, bricht das Release ab.
+# Seit 1.1 (20.12.2026): Rust-Image statt Node. Gebaut wird genau wie lokal mit docker/energylink/build.sh (DB=extern,
+# das Image für docker/compose.yml mit getrenntem TimescaleDB-Container), je Architektur nativ auf einem eigenen
+# Läufer (amd64: ubuntu-24.04, arm64: ubuntu-24.04-arm), ohne QEMU. Es gibt keinen EOS-Container mehr (OHMRAKEL rechnet
+# in DVhub); dvhub-eos wird nicht mehr veröffentlicht. Die Node-Dateien der Oberfläche kommen per git archive vom
+# Node-Pin (testdata/vectors/PIN.txt, ref=), der in diesem Repo liegt.
 #
-# Docker Hub: Benutzer bikinibottomcapital (kein Geheimnis, steht hier fest).
-# Token als Repo-Secret (Settings → Secrets and variables → Actions), Name
-# BIKINIBOTTOMCAPITAL (oder DOCKERHUB_TOKEN), Wert = Docker-Hub-Access-Token
-# (Read & Write). Fehlt es, bricht der Release-Lauf ab (kein halbes Release).
-# GHCR braucht nichts weiter (GITHUB_TOKEN, packages: write).
+# Ablauf: volle schnelle CI (rust-ci.yml) → Tag = Cargo-Version, Docker-Hub-Token da → je Architektur bauen, mit
+# docker/compose.yml (TimescaleDB) starten und prüfen (Gesundheit, Version, Telemetrie/Migrationen, Container-Sperre
+# für Update, Nicht-root) → je Architektur nach GHCR (:X.Y.Z-amd64/-arm64) → daraus EIN Multi-Arch-Index unter
+# :X.Y.Z auf Docker Hub und GHCR, danach :X.Y und :latest auf beiden — nur wenn dieser Tag der höchste vX.Y.Z-Tag
+# (bzw. der höchste seiner Reihe X.Y) im Repo ist → Gegenprobe (beide Plattformen, Aliase = :X.Y.Z).
+# Scheitert ein Schritt vor dem letzten Job, liegt auf Docker Hub nichts Neues (kein halbes Release).
 #
-# Ablauf: erst ein amd64-Image bauen und mit docker/compose.yml (TimescaleDB)
-# durchstarten — Healthcheck, Migrationen, DB-Backup-Download und Update-Sperre
-# prüfen. Nur wenn das grün ist, wird für amd64 + arm64 gebaut und gepusht.
+# Die Fassung für 1.0.x lebt im Zweig 1.0 weiter: Tag-Läufe nehmen die Datei aus dem getaggten Commit.
 #
-# SECURITY: nur GITHUB_TOKEN (packages: write fürs Pushen). Die DB-Passwörter
-# des Smoke-Tests sind Wegwerfwerte der ephemeren Runner-Instanz.
+# Docker Hub: Benutzer bikinibottomcapital (kein Geheimnis). Token als Repo-Secret BIKINIBOTTOMCAPITAL (oder
+# DOCKERHUB_TOKEN), Wert = Docker-Hub-Access-Token (Read & Write). GHCR: GITHUB_TOKEN (packages: write).
+# Die DB-Passwörter des Rauchtests sind Wegwerfwerte der Läufer-Instanz.
 
 name: Container
 
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 concurrency:
   group: container-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  # Volle Testsuite (ci.yml) für genau diesen Tag-Commit — vorher prüfte der
-  # Release nur seinen eigenen Smoke-Test (Codex-Review Q2, 2026-10-18).
+  # Volle schnelle CI (rust-ci.yml) für genau diesen Tag-Commit.
   tests:
-    name: volle Tests (ci.yml)
-    uses: ./.github/workflows/ci.yml
+    name: rust-ci (Tag-Commit)
+    if: ${{ github.ref_type == 'tag' }}
+    uses: ./.github/workflows/rust-ci.yml
 
-  smoke:
-    name: smoke (amd64 + TimescaleDB)
-    needs: tests
+  pruefen:
+    name: Tag, Version, Token
+    if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      minor: ${{ steps.v.outputs.minor }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
 
-      - name: Release-Tag passt zur package.json-Version
+      - name: Tag passt zur Cargo-Version
+        id: v
         run: |
-          want="v$(node -p 'require("./dvhub/package.json").version')"
-          echo "Tag ${GITHUB_REF_NAME}, package.json ${want}"
-          test "${GITHUB_REF_NAME}" = "${want}" || { echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu dvhub/package.json (${want})"; exit 1; }
+          set -euo pipefail
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          echo "Tag ${GITHUB_REF_NAME}, Cargo.toml ${v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo-Version ${v} ist kein Release (X.Y.Z)"; exit 1; }
+          test "${GITHUB_REF_NAME}" = "v${v}" || { echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu Cargo.toml (v${v})"; exit 1; }
+          { echo "version=${v}"; echo "minor=${v%.*}"; } >> "$GITHUB_OUTPUT"
 
       - name: Docker-Hub-Token vorhanden
         env:
@@ -72,74 +78,169 @@ jobs:
         run: |
           test -n "$HUB_TOKEN" || { echo "::error::Docker-Hub-Token fehlt (Secret BIKINIBOTTOMCAPITAL oder DOCKERHUB_TOKEN)"; exit 1; }
 
-      # Vor jedem Veröffentlichen: passt das EOS-Image zum Pin?
-      - name: EOS-Image zum Pin
-        run: scripts/eos-image-plan.sh --release
+  bauen:
+    name: bauen + Rauchtest (${{ matrix.arch }})
+    needs: [tests, pruefen]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.pruefen.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
 
-      - name: Compose-Umgebung
+      - name: Platz schaffen
         run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # Node-Dateien der Oberfläche (dvhub/public, Herstellerprofile, eebus/go) liegen im Node-Pin dieses Repos.
+      # Die Go-Module für den Offline-Bau von dvhub-eebus (GOPROXY=off in build.sh) einmal mit Netz holen.
+      - name: Node-Pin und Go-Module
+        run: |
+          set -euo pipefail
+          ref="$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::PIN.txt ohne gültige ref: '$ref'"; exit 1; }
+          git fetch -q --depth 1 origin "$ref"
+          gov="$(git show "$ref:Dockerfile" | sed -n 's/^ARG GO_VERSION=//p' | head -n 1)"
+          [ -n "$gov" ] || { echo "::error::GO_VERSION im Node-Pin nicht gefunden"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/eebus" "$RUNNER_TEMP/gomod"
+          git archive "$ref" dvhub/eebus/go | tar -x -C "$RUNNER_TEMP/eebus"
+          docker run --rm -v "$RUNNER_TEMP/eebus/dvhub/eebus/go:/src" -v "$RUNNER_TEMP/gomod:/gopath" \
+            -e GOPATH=/gopath -e GOFLAGS=-modcacherw -e GOTOOLCHAIN=local -w /src "golang:${gov}-alpine" go mod download
+          test -d "$RUNNER_TEMP/gomod/pkg/mod"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Bau-Container
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/builder.Dockerfile
+          tags: dvhub-rs-builder:m1
+          load: true
+          push: false
+          cache-from: type=gha,scope=rust-ci-builder-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=rust-ci-builder-${{ matrix.arch }}
+
+      - name: Image bauen (docker/energylink/build.sh, DB=extern)
+        env:
+          DB: extern
+          PLATFORMS: linux/${{ matrix.arch }}
+          TAG: dvhub-release:${{ matrix.arch }}
+          NODE_REPO: ${{ github.workspace }}
+          GOMODCACHE_HOST: ${{ runner.temp }}/gomod
+          DVHUB_RS_WEGWERF: '0'
+          CARGO_BUILD_JOBS: '4'
+        run: docker/energylink/build.sh
+
+      - name: Image gehört zu Tag und Commit
+        run: |
+          set -euo pipefail
+          got="$(docker image inspect dvhub-release:${{ matrix.arch }} --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}} {{.Architecture}} {{index .Config.Labels "net.dvhub.db"}}')"
+          echo "$got"
+          test "$got" = "${GITHUB_SHA} ${VERSION} ${{ matrix.arch }} extern" || { echo "::error::Image ist '$got'"; exit 1; }
+
+      - name: Rauchtest mit docker/compose.yml (TimescaleDB)
+        run: |
+          set -euo pipefail
           {
             echo "DB_ADMIN_PASSWORD=$(openssl rand -hex 16)"
             echo "DVHUB_DB_PASSWORD=$(openssl rand -hex 16)"
-            echo "DVHUB_TAG=ci"
+            echo "DVHUB_IMAGE=dvhub-release"
+            echo "DVHUB_TAG=${{ matrix.arch }}"
           } > docker/.env
-
-      - name: Bauen und starten
-        run: docker compose -f docker/compose.yml --env-file docker/.env up -d --build
-
-      - name: Warten bis healthy
-        run: |
-          for i in $(seq 1 60); do
-            s=$(docker inspect --format '{{.State.Health.Status}}' dvhub-dvhub-1 2>/dev/null || true)
-            echo "dvhub: $s"
-            [ "$s" = healthy ] && exit 0
+          docker compose -f docker/compose.yml --env-file docker/.env up -d --pull missing
+          cid="$(docker compose -f docker/compose.yml --env-file docker/.env ps -q dvhub)"
+          for _ in $(seq 1 60); do
+            s="$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)"
+            echo "dvhub: $s"; [ "$s" = healthy ] && break; sleep 5
+          done
+          test "$s" = healthy
+          B=http://127.0.0.1:8080
+          for _ in $(seq 1 36); do
+            curl -fsS "$B/health" -o /tmp/health.json && jq -e '.telemetry.ok == true and .telemetry.migrationsOk != false' /tmp/health.json >/dev/null && break
             sleep 5
           done
-          docker compose -f docker/compose.yml --env-file docker/.env logs --tail=200
-          exit 1
-
-      - name: Prüfen
-        run: |
-          set -e
-          B=http://127.0.0.1:8080
-          curl -fsS $B/api/status > /dev/null
-          # Migrationen gegen TimescaleDB gelaufen, Telemetrie verbunden
-          curl -fsS $B/health | tee /tmp/health.json
-          node -e 'const h=require("/tmp/health.json");if(!h.telemetry||h.telemetry.ok!==true){console.error("Telemetrie nicht bereit");process.exit(1)}'
-          # DB-Backup-Download aus der Oberfläche (pg_dump im Image, als DB-Admin)
-          curl -fsS "$B/api/db/backup?scope=energy15m" -o /tmp/b.dump
-          head -c 5 /tmp/b.dump | grep -q PGDMP
-          # Update/Reboot antworten im Container mit Hinweis statt git/apt
-          code=$(curl -s -o /tmp/u.json -w '%{http_code}' $B/api/admin/update/check)
-          test "$code" = 409 && grep -q container_runtime /tmp/u.json
-          # die Anwendung (PID 1 nach su-exec) läuft nicht als root — `docker exec
-          # id -u` wäre die UID der exec-Shell (root), nicht die der App
-          uid=$(docker exec dvhub-dvhub-1 awk '/^Uid:/{print $2}' /proc/1/status)
-          echo "PID 1 uid=$uid"; test -n "$uid" && test "$uid" != 0
-          # … behält aber CAP_NET_BIND_SERVICE (Bit 10) für Modbus 502 aus der Oberfläche
-          amb=$(docker exec dvhub-dvhub-1 awk '/^CapAmb:/{print $2}' /proc/1/status)
-          echo "PID 1 CapAmb=$amb"; test $(( 0x$amb & 0x400 )) -ne 0
+          cat /tmp/health.json; echo
+          # telemetry.ok ist auch bei unfertigen Migrationen true (dvhub-store service.rs) → migrationsOk eigens verlangen.
+          jq -e --arg v "v${VERSION}" '.ok == true and .ready == true and .telemetry.ok == true and .telemetry.migrationsOk == true and ((.version // "") | startswith($v))' /tmp/health.json >/dev/null \
+            || { echo "::error::/health: nicht bereit, Migrationen unfertig oder falsche Version (erwartet v${VERSION})"; exit 1; }
+          curl -fsS -o /dev/null "$B/"
+          # Update/Neustart aus der Oberfläche antworten im Container mit 409 und Hinweis auf den Installer
+          # (CONTAINER_REFUSED_ENDPOINTS; von 127.0.0.1 ohne Token, wie im 1.0.x-Rauchtest).
+          code="$(curl -s -o /tmp/u.json -w '%{http_code}' "$B/api/admin/update/check")"
+          echo "update/check: $code $(head -c 300 /tmp/u.json)"
+          test "$code" = 409 && grep -q container_runtime /tmp/u.json || { echo "::error::Update-Prüfung im Container nicht gesperrt"; exit 1; }
+          # DVhub läuft nicht als root (PID 1 ist tini, die App per setpriv/su-exec als eigener Benutzer).
+          # Muster mit [e], damit die Suche ihre eigene Befehlszeile nicht trifft.
+          uids="$(docker exec "$cid" sh -c 'for d in /proc/[0-9]*; do if tr "\0" " " < "$d/cmdline" 2>/dev/null | grep -q "bin/dvhub serv[e]"; then awk "/^Uid:/{print \$2}" "$d/status"; fi; done')"
+          echo "dvhub serve uid: ${uids:-?}"
+          [ -n "$uids" ] && ! printf '%s\n' "$uids" | grep -qx 0 || { echo "::error::dvhub serve nicht gefunden oder als root"; exit 1; }
 
       - name: Logs bei Fehler
         if: failure()
-        run: docker compose -f docker/compose.yml --env-file docker/.env logs --tail=300
+        run: docker compose -f docker/compose.yml --env-file docker/.env logs --tail=300 || true
 
-  publish:
-    name: publish (amd64 + arm64)
-    needs: smoke
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Nur GHCR, je Architektur: Docker Hub bekommt erst im letzten Job den fertigen Multi-Arch-Index.
+      - name: Nach GHCR (je Architektur)
+        run: |
+          set -euo pipefail
+          t="ghcr.io/${{ github.repository_owner }}/dvhub:${VERSION}-${{ matrix.arch }}"
+          docker tag "dvhub-release:${{ matrix.arch }}" "$t"
+          docker push "$t"
+
+  veroeffentlichen:
+    name: Multi-Arch-Tags (Docker Hub + GHCR)
+    needs: [pruefen, bauen]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    env:
+      VERSION: ${{ needs.pruefen.outputs.version }}
+      MINOR: ${{ needs.pruefen.outputs.minor }}
+      GHCR: ghcr.io/${{ github.repository_owner }}/dvhub
+      HUB: docker.io/bikinibottomcapital/dvhub
     steps:
+      # Alle Tags des Repos: die Aliase rücken nur für den höchsten vX.Y.Z-Tag (bzw. den höchsten seiner Reihe) vor.
+      # Kein Abgleich zwischen gleichzeitigen Läufen: immer nur ein Release gleichzeitig, ältere Tags nicht neu anstoßen.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
 
-      - name: Version aus package.json
-        id: v
-        run: echo "version=$(node -p 'require("./dvhub/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Höchster Tag
+        id: hoechst
+        run: |
+          set -euo pipefail
+          git fetch -q --tags --force origin
+          alle="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
+          latest="$(tail -n 1 <<<"$alle")"
+          reihe="$(grep -F "v${MINOR}." <<<"$alle" | tail -n 1 || true)"
+          [ -n "$latest" ] && [ -n "$reihe" ] || { echo "::error::höchster Tag nicht ermittelbar (Tags: '$alle')"; exit 1; }
+          echo "höchster Tag: $latest, höchster der Reihe ${MINOR}: $reihe, dieser: v$VERSION"
+          { echo "latest=$([ "$latest" = "v$VERSION" ] && echo ja || echo nein)"
+            echo "minor=$([ "$reihe" = "v$VERSION" ] && echo ja || echo nein)"; } >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -153,97 +254,38 @@ jobs:
           username: bikinibottomcapital
           password: ${{ secrets.DOCKERHUB_TOKEN || secrets.BIKINIBOTTOMCAPITAL }}
 
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: |
-            docker.io/bikinibottomcapital/dvhub
-            ghcr.io/${{ github.repository_owner }}/dvhub
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VCS_REF=${{ github.sha }}
-            APP_VERSION=${{ steps.v.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  publish-eos:
-    name: publish EOS (nur ohne offizielles Image)
-    needs: smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: EOS-Image zum Pin (offiziell oder bauen)
-        id: eos
-        run: scripts/eos-image-plan.sh --release
-
-      - uses: docker/setup-qemu-action@v4
-        if: steps.eos.outputs.build == 'true'
-      - uses: docker/setup-buildx-action@v4
-        if: steps.eos.outputs.build == 'true'
-
-      - uses: docker/login-action@v4
-        if: steps.eos.outputs.build == 'true'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/login-action@v4
-        if: steps.eos.outputs.build == 'true'
-        with:
-          username: bikinibottomcapital
-          password: ${{ secrets.DOCKERHUB_TOKEN || secrets.BIKINIBOTTOMCAPITAL }}
-
-      # DVhub-EOS immer mit Rust-Kern (T-0415, Christin 11.11.2026). Die Wheels
-      # sind Release-Assets des Fork-Tags; eos-version.env pinnt Datei + sha256.
-      # Ein Pin, dessen Wheels nicht zu genau diesem Git-Tag gehören, bricht ab.
-      # Ablage im Checkout (.eos-wheels): Bake liest benannte Kontexte außerhalb
-      # des Arbeitsordners nur mit Freigabe (fs-Entitlement, Codex c0af4b31).
-      - name: Rust-Kern-Wheels zum Pin holen und prüfen
-        if: steps.eos.outputs.build == 'true'
-        env:
-          EOS_TAG: ${{ steps.eos.outputs.tag }}
-          EOS_REPO: ${{ steps.eos.outputs.repo }}
+      # Erst :X.Y.Z auf beiden Registries, dann die Aliase auf beiden (nur für den höchsten Tag).
+      - name: Index :X.Y.Z (Docker Hub + GHCR)
         run: |
           set -euo pipefail
-          url="$(grep -E '^EOS_NATIVE_URL=' eos-version.env | tail -n 1 | cut -d= -f2-)"
-          want="${EOS_REPO%.git}/releases/download/${EOS_TAG}"
-          test "$url" = "$want" || { echo "::error::EOS_NATIVE_URL=$url gehört nicht zum Pin ($want)"; exit 1; }
-          scripts/eos-native-wheels.sh fetch .eos-wheels X86_64 AARCH64
+          docker buildx imagetools create -t "$HUB:$VERSION" -t "$GHCR:$VERSION" "$GHCR:$VERSION-amd64" "$GHCR:$VERSION-arm64"
 
-      # Wie tools/dvhub-eos/build-image.sh im Fork: Stufe 1 das unveränderte
-      # Root-Dockerfile am Git-Tag (BUILD_VERSION = Docker-Tag), Stufe 2
-      # docker/eos-native (Wheel, EOS_OPTIMIZATION__GENETIC__BACKEND=native) mit
-      # Bau-Stufe "smoke": für amd64 UND arm64 muss ein kurzer Lauf nativ und ohne
-      # Python-Rückfall rechnen (scripts/eos-native-smoke.py), sonst ist der Job
-      # rot und nichts wird veröffentlicht.
-      - name: DVhub-EOS mit Rust-Kern bauen, Rauchtest, veröffentlichen
-        if: steps.eos.outputs.build == 'true'
+      - name: Aliase :X.Y und :latest
         env:
-          EOS_REPO: ${{ steps.eos.outputs.repo }}
-          EOS_TAG: ${{ steps.eos.outputs.tag }}
-          EOS_IMAGE_TAG: ${{ steps.eos.outputs.image_tag }}
-          WHEELS_DIR: .eos-wheels
-          PLATFORMS: linux/amd64,linux/arm64
-          TAGS: docker.io/bikinibottomcapital/dvhub-eos:${{ steps.eos.outputs.image_tag }},docker.io/bikinibottomcapital/dvhub-eos:latest,ghcr.io/${{ github.repository_owner }}/dvhub-eos:${{ steps.eos.outputs.image_tag }}
+          LATEST: ${{ steps.hoechst.outputs.latest }}
+          REIHE: ${{ steps.hoechst.outputs.minor }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2046
-          export $(grep -E '^EOS_NATIVE_[A-Z0-9_]+=' eos-version.env)
-          docker buildx bake -f docker/eos-native/docker-bake.hcl --push dvhub-eos
+          tags=()
+          [ "$REIHE" = ja ] && tags+=(-t "$HUB:$MINOR" -t "$GHCR:$MINOR") || echo "::notice:::$MINOR bleibt (es gibt einen höheren ${MINOR}.x-Tag)"
+          [ "$LATEST" = ja ] && tags+=(-t "$HUB:latest" -t "$GHCR:latest") || echo "::notice:::latest bleibt (es gibt einen höheren Tag)"
+          [ "${#tags[@]}" = 0 ] || docker buildx imagetools create "${tags[@]}" "$GHCR:$VERSION"
+
+      - name: Gegenprobe (beide Plattformen, Aliase = :X.Y.Z)
+        env:
+          LATEST: ${{ steps.hoechst.outputs.latest }}
+          REIHE: ${{ steps.hoechst.outputs.minor }}
+        run: |
+          set -euo pipefail
+          refs=("$HUB:$VERSION" "$GHCR:$VERSION")
+          [ "$REIHE" = ja ] && refs+=("$HUB:$MINOR" "$GHCR:$MINOR")
+          [ "$LATEST" = ja ] && refs+=("$HUB:latest" "$GHCR:latest")
+          a="$(docker buildx imagetools inspect "$HUB:$VERSION" --format '{{.Manifest.Digest}}')"
+          for ref in "${refs[@]}"; do
+            plats="$(docker buildx imagetools inspect "$ref" --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')"
+            d="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+            echo "$ref: $plats $d"
+            case " $plats " in *" linux/amd64 "*) ;; *) echo "::error::$ref ohne linux/amd64"; exit 1;; esac
+            case " $plats " in *" linux/arm64 "*) ;; *) echo "::error::$ref ohne linux/arm64"; exit 1;; esac
+            test "$d" = "$a" || { echo "::error::$ref ($d) ist nicht derselbe Index wie $HUB:$VERSION ($a)"; exit 1; }
+          done

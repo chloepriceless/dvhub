@@ -1262,3 +1262,300 @@ test('Not-Halt aufheben: Aufteilung neu, Gerät wie beim Anmelden aufgenommen (H
   assert.deepEqual(limits().slice(n).map((x) => [x.w, x.active]), [[1500, true]], 'Grenze sofort wieder am Gerät');
   assert.equal(s.svc.summary().notHalt, null);
 });
+
+// ── Verknüpfte PV-Anlage und laufende Grenzen (M34, C3) ──────────────────────
+const { pvConfig, ZWEITER_WR } = await import('./helpers/pv-plant-config.js');
+const nurPlants = (o) => ({ userEnergyPricing: pvConfig(o).userEnergyPricing });
+const lpp = (c, w, extra = {}) => {
+  c.emitEvent({ ev: 'grid_write', uc: 'lpp', kind: 'limit', ski: SKI_BOX, w, duration_s: 0, active: true, approved: true, ...extra });
+  c.emitEvent({ ev: 'grid_limit', uc: 'lpp', w, duration_s: 0, active: true, ...extra });
+};
+async function mitGroesse(o, opts = {}) {
+  const s = setup({ ...opts, extraCfg: { ...nurPlants(o), ...(opts.extraCfg || {}) } });
+  if (opts.feedInSet) s.ctx.feedInLimit = { set: opts.feedInSet };
+  await s.svc.start();
+  const c = s.child();
+  c.emitEvent({ ev: 'ready', ski: 'd'.repeat(40) });
+  c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: true, lpp_ok: true });
+  await settle();
+  return { ...s, c, speichern: async (next) => { s.setCfg((cfg) => ({ ...cfg, ...nurPlants(next) })); s.svc._apply(); await settle(); } };
+}
+const nennwerte = (c) => c.commands.filter((x) => x.cmd === 'grid_config' && x.uc === 'lpp').map((x) => x.nominal_max_w);
+
+test('LPP: gemeldete Nennleistung ist die aktuelle Größe, ohne Verknüpfung 30 kW, ein eigener Wert hat Vorrang', async () => {
+  assert.deepEqual(nennwerte((await mitGroesse({})).c), [30_000]);
+  assert.deepEqual(nennwerte((await mitGroesse({ confirmedKwp: 24.2 })).c), [24_200]);
+  assert.deepEqual(nennwerte((await mitGroesse({ totalKwp: 12.32, confirmedKwp: 24.2, extra: ZWEITER_WR })).c), [24_200]);
+  assert.deepEqual(nennwerte((await mitGroesse({ totalKwp: null, confirmedKwp: 12, last: { lastSizeKwp: 30, lastBaseKwp: 30 } })).c), [30_000]);
+  assert.deepEqual(nennwerte((await mitGroesse({ confirmedKwp: 24.2 }, { eebus: { grid: { productionNominalMaxW: 40_000 } } })).c), [40_000]);
+});
+
+test('LPP ohne Begrenzer: offene Zubau-Frage 24,2 → 30 kWp, Grenze 27 kW → gesperrt', async () => {
+  const s = await mitGroesse({ totalKwp: 30, confirmedKwp: 24.2 });
+  lpp(s.c, -27_000);
+  await settle();
+  assert.equal(s.state.ctrl.eebusProductionBlock, true);
+  const klein = await mitGroesse({ confirmedKwp: 24.2 });
+  lpp(klein.c, -27_000);
+  await settle();
+  assert.equal(klein.state.ctrl.eebusProductionBlock, false, '24,2 kWp passen unter 27 kW');
+});
+
+test('LPP: eine laufende Sperre bleibt beim Speichern, auch wenn die Größe gelöscht wird', async () => {
+  const s = await mitGroesse({ totalKwp: 30, confirmedKwp: 24.2 });
+  lpp(s.c, -20_000);
+  await settle();
+  for (const next of [{ totalKwp: 12, confirmedKwp: 24.2 }, { totalKwp: null, confirmedKwp: 12, last: { lastSizeKwp: 12, lastBaseKwp: 12 } }, {}]) {
+    await s.speichern(next);
+    assert.equal(s.state.ctrl.eebusProductionBlock, true, JSON.stringify(next));
+  }
+});
+
+test('LPP: während einer aktiven Grenze ändert Speichern den Failsafe nicht, ein Ausfall danach wird nicht lockerer', async () => {
+  const limiter = { controlWrite: { dvFeedInLimitW: { enabled: true } } };
+  const s = await mitGroesse({ confirmedKwp: 24.2 }, { extraCfg: limiter });
+  lpp(s.c, -10_000);
+  await settle();
+  await s.speichern({ totalKwp: 30, confirmedKwp: 24.2 });
+  assert.equal(s.svc.status().grid.lpp.state, 'limited');
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 24_200, 'aktive Grenze: Failsafe bleibt');
+  assert.deepEqual(nennwerte(s.c), [24_200], 'keine neue Meldung während der Grenze');
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  await settle();
+  assert.equal(s.svc.status().grid.lpp.state, 'failsafe');
+  assert.equal(s.svc.status().grid.lpp.limitW, 24_200);
+});
+
+for (const [name, groesser] of [['größere', 30], ['kleinere', 12]]) {
+  test(`LPP mit Begrenzer: ${name} Anlage beim Speichern schreibt keine neue Grenze`, async () => {
+    const s = await mitGroesse({ confirmedKwp: 24.2 }, { extraCfg: { controlWrite: { dvFeedInLimitW: { enabled: true } } } });
+    lpp(s.c, -20_000);
+    await settle();
+    const vorher = JSON.stringify(s.feedIn);
+    assert.ok(s.feedIn.length > 0, 'die Grenze wurde geschrieben');
+    await s.speichern({ totalKwp: groesser, confirmedKwp: 24.2 });
+    assert.equal(JSON.stringify(s.feedIn), vorher);
+  });
+
+  test(`LPP mit Schreibfehler: ${name} Anlage beim Speichern hebt die Sperre nicht auf`, async () => {
+    const s = await mitGroesse({ confirmedKwp: 24.2 }, { extraCfg: { controlWrite: { dvFeedInLimitW: { enabled: true } } }, feedInSet: async () => { throw new Error('modbus timeout'); } });
+    lpp(s.c, -20_000);
+    await settle();
+    assert.equal(s.state.ctrl.eebusProductionBlock, true);
+    await s.speichern({ totalKwp: groesser, confirmedKwp: 24.2 });
+    assert.equal(s.state.ctrl.eebusProductionBlock, true);
+  });
+}
+
+// ── Laufende Grenze: größere Anlage sofort sperren, kleinere nie lockern (M34, C3) ──
+const LIMITER = { controlWrite: { dvFeedInLimitW: { enabled: true } } };
+const gesperrt = (s) => s.state.ctrl.eebusProductionBlock === true;
+const verknuepft = (totalKwp) => ({ totalKwp, confirmedKwp: 24.2 });
+const festeAnlage = (kwp) => ({ pvPlants: [{ kwp, commissionedAt: '2023-03-01' }] });
+const grenzen = { verknüpft: verknuepft, 'feste Anlage ohne M34': festeAnlage };
+
+for (const [name, anlage] of Object.entries(grenzen)) {
+  test(`LPP ohne Begrenzer (${name}): größere Anlage sperrt sofort, kleinere und gleiche Grenze lockern nicht`, async () => {
+    const s = await mitGroesse(anlage(24.2));
+    lpp(s.c, -27_000);
+    await settle();
+    assert.equal(gesperrt(s), false, '24,2 kWp passen unter 27 kW');
+    const verbrauch = s.state.ctrl.eebusConsumptionLimitW;
+    const befehle = s.c.commands.length;
+    await s.speichern(anlage(30));
+    assert.equal(gesperrt(s), true);
+    assert.equal(s.logs.filter(([e]) => e === 'eebus_production_block_tightened').length, 1);
+    assert.equal(s.c.commands.length, befehle, 'keine Meldung an Steuerbox oder Geräte');
+    assert.equal(s.state.ctrl.eebusConsumptionLimitW, verbrauch, 'Verbrauchsgrenze unverändert');
+    await s.speichern(anlage(12));
+    assert.equal(gesperrt(s), true);
+    lpp(s.c, -27_000);
+    await settle();
+    assert.equal(gesperrt(s), true, 'gleiche Grenze erneut');
+    lpp(s.c, -20_000);
+    await settle();
+    assert.equal(gesperrt(s), false, 'eine andere Grenze gilt mit der aktuellen Größe');
+  });
+}
+
+test('LPP ohne Begrenzer: dieselbe Grenze kommt erneut, während die Anlage gewachsen ist → gesperrt', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  lpp(s.c, -27_000);
+  await settle();
+  s.setCfg((cfg) => ({ ...cfg, ...nurPlants(verknuepft(30)) }));
+  lpp(s.c, -27_000);
+  await settle();
+  assert.equal(gesperrt(s), true);
+});
+
+test('LPP ohne Begrenzer: mehrere Änderungen kurz nacheinander lockern nie', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  lpp(s.c, -27_000);
+  await settle();
+  for (const kwp of [12, 26, 24.2]) { await s.speichern(verknuepft(kwp)); assert.equal(gesperrt(s), false, `${kwp} kWp passen`); }
+  for (const kwp of [30, 12, 40, 24.2]) { await s.speichern(verknuepft(kwp)); assert.equal(gesperrt(s), true, `nach 30 kWp: ${kwp}`); }
+  assert.equal(s.logs.filter(([e]) => e === 'eebus_production_block_tightened').length, 1);
+});
+
+test('LPP mit Begrenzer: gesperrt wird bei größerer Anlage nur nach einem Schreibfehler', async () => {
+  const gut = await mitGroesse(verknuepft(24.2), { extraCfg: LIMITER });
+  lpp(gut.c, -27_000);
+  await settle();
+  await gut.speichern(verknuepft(30));
+  assert.equal(gesperrt(gut), false);
+  const kaputt = await mitGroesse(verknuepft(24.2), { extraCfg: LIMITER, feedInSet: async () => { throw new Error('modbus timeout'); } });
+  lpp(kaputt.c, -27_000);
+  await settle();
+  assert.equal(gesperrt(kaputt), false);
+  await kaputt.speichern(verknuepft(30));
+  assert.equal(gesperrt(kaputt), true);
+  await kaputt.speichern(verknuepft(12));
+  assert.equal(gesperrt(kaputt), true);
+});
+
+test('LPP mit Begrenzer: Anlage wächst, während das Schreiben noch läuft und dann scheitert → gesperrt', async () => {
+  const offen = [];
+  const s = await mitGroesse(verknuepft(24.2), { extraCfg: LIMITER, feedInSet: () => new Promise((_, reject) => offen.push(reject)) });
+  lpp(s.c, -27_000);
+  await settle();
+  await s.speichern(verknuepft(30));
+  assert.equal(gesperrt(s), false, 'Schreiben läuft noch');
+  offen.at(-1)(new Error('modbus timeout'));
+  await settle();
+  s.svc._apply();
+  assert.equal(gesperrt(s), true);
+});
+
+test('LPP mit Begrenzer: ein veralteter Schreibfehler sperrt eine neuere, geschriebene Grenze nicht', async () => {
+  const offen = [];
+  const s = await mitGroesse(verknuepft(24.2), { extraCfg: LIMITER, feedInSet: () => new Promise((resolve, reject) => offen.push({ resolve, reject })) });
+  lpp(s.c, -27_000);
+  await settle();
+  const alt = offen.at(-1);
+  lpp(s.c, -26_000);
+  await settle();
+  lpp(s.c, -27_000);
+  await settle();
+  offen.at(-1).resolve();
+  alt.reject(new Error('modbus timeout'));
+  await settle();
+  await s.speichern(verknuepft(30));
+  assert.equal(gesperrt(s), false);
+});
+
+test('LPP: ein während der Grenze eingeschalteter Begrenzer hat sie nie geschrieben → größere Anlage sperrt', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  lpp(s.c, -27_000);
+  await settle();
+  s.setCfg((cfg) => ({ ...cfg, ...LIMITER }));
+  await s.speichern(verknuepft(30));
+  assert.equal(gesperrt(s), true);
+});
+
+test('LPP-Neustart während der Grenze: größere Anlage sperrt, kleinere lockert nicht, eine andere Grenze schon', async () => {
+  const gewachsen = await mitGroesse(verknuepft(24.2));
+  lpp(gewachsen.c, -27_000);
+  await settle();
+  assert.equal(gesperrt(await mitGroesse(verknuepft(30), { dir: gewachsen.dir })), true);
+
+  for (const ende of ['Stromausfall', 'sauber beendet']) {
+    const s = await mitGroesse(verknuepft(24.2));
+    lpp(s.c, -27_000);
+    await settle();
+    await s.speichern(verknuepft(30));
+    if (ende === 'sauber beendet') { const p = s.svc.stop(); s.c.emit('exit', 0); await p; }
+    const neu = await mitGroesse(verknuepft(12), { dir: s.dir });
+    assert.equal(gesperrt(neu), true, ende);
+    const nochmal = await mitGroesse(verknuepft(12), { dir: neu.dir });
+    assert.equal(gesperrt(nochmal), true, `${ende}, zweiter Neustart`);
+    lpp(nochmal.c, -20_000);
+    await settle();
+    assert.equal(gesperrt(nochmal), false);
+  }
+});
+
+test('LPP-Neustart nach Stromausfall: gilt für die zuletzt gesperrte Grenze, nach ihrem Ende bleibt nichts gesperrt', async () => {
+  const s = await mitGroesse(verknuepft(30));
+  lpp(s.c, -27_000);
+  await settle();
+  lpp(s.c, -26_000);
+  await settle();
+  const neu = await mitGroesse(verknuepft(12), { dir: s.dir });
+  assert.equal(gesperrt(neu), true, 'Grenze wechselte, beide gesperrt');
+  lpp(neu.c, -26_000, { active: false });
+  await settle();
+  assert.equal(gesperrt(neu), false);
+  const danach = await mitGroesse(verknuepft(12), { dir: neu.dir });
+  lpp(danach.c, -26_000);
+  await settle();
+  assert.equal(gesperrt(danach), false, 'frühere Sperre gilt nicht für einen neuen Befehl');
+});
+
+test('LPP-Neustart: die gemerkte Sperre endet mit der nächsten anderen Grenze', async () => {
+  const s = await mitGroesse(verknuepft(30));
+  lpp(s.c, -27_000);
+  await settle();
+  const neu = await mitGroesse(verknuepft(12), { dir: s.dir });
+  assert.equal(gesperrt(neu), true);
+  lpp(neu.c, -20_000);
+  await settle();
+  lpp(neu.c, -27_000);
+  await settle();
+  assert.equal(gesperrt(neu), false, '27 kW ist jetzt ein neuer Befehl, 12 kWp passen darunter');
+});
+
+test('LPP: der eigene Failsafe sperrt bei größerer Anlage nicht zusätzlich und ändert sich nicht', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  await s.speichern(verknuepft(30));
+  assert.equal(s.svc.status().grid.lpp.state, 'failsafe');
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 24_200);
+  assert.equal(gesperrt(s), false);
+  assert.deepEqual(nennwerte(s.c), [24_200]);
+});
+
+for (const quelle of ['Steuerbox', 'Einstellung']) {
+  test(`LPP: Failsafe von 27 kW (${quelle}) ist eine echte Grenze, größere Anlage sperrt`, async () => {
+    const s = await mitGroesse(verknuepft(24.2), quelle === 'Einstellung' ? { eebus: { grid: { failsafeProductionW: 27_000 } } } : {});
+    if (quelle === 'Steuerbox') s.c.emitEvent({ ev: 'grid_write', uc: 'lpp', kind: 'failsafe_limit', ski: SKI_BOX, w: 27_000, approved: true });
+    s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+    await settle();
+    s.advance(121_000);
+    s.svc._apply();
+    assert.equal(s.svc.status().grid.lpp.limitW, 27_000);
+    assert.equal(gesperrt(s), false);
+    await s.speichern(verknuepft(30));
+    assert.equal(gesperrt(s), true);
+  });
+}
+
+test('LPP: ein laufender eigener Failsafe bleibt der eigene, auch wenn danach einer eingestellt wird (Codex e483de3e)', async () => {
+  const s = await mitGroesse(verknuepft(24.2));
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  s.setCfg((cfg) => ({ ...cfg, eebus: { ...cfg.eebus, grid: { failsafeProductionW: 40_000 } } }));
+  await s.svc.reload();
+  await s.speichern(verknuepft(30));
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 24_200);
+  assert.equal(gesperrt(s), false);
+});
+
+test('LPP: ein laufender eingestellter Failsafe bleibt eine echte Grenze, auch wenn er danach gelöscht wird', async () => {
+  const s = await mitGroesse(verknuepft(24.2), { eebus: { grid: { failsafeProductionW: 27_000 } } });
+  s.c.emitEvent({ ev: 'grid_heartbeat_state', lpc_ok: false, lpp_ok: false });
+  await settle();
+  s.advance(121_000);
+  s.svc._apply();
+  s.setCfg((cfg) => ({ ...cfg, eebus: { ...cfg.eebus, grid: {} } }));
+  await s.speichern(verknuepft(30));
+  assert.equal(s.svc.status().grid.lpp.failsafeW, 27_000);
+  assert.equal(gesperrt(s), true);
+});

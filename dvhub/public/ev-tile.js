@@ -509,7 +509,7 @@
     if (!boostTouched && document.activeElement !== kw) kw.value = String(lim.maxPowerW / 1000);
     if (!ov) return;
     const isStop = ov.kind === 'stop';
-    const parts = [isStop ? 'Laden gestoppt' : 'Sofort laden · ' + fmtKw(ov.powerW)];
+    const parts = [isStop ? (data.chargerBlocked ? 'Laden stoppen gespeichert' : 'Laden gestoppt') : 'Sofort laden · ' + fmtKw(ov.powerW)];
     parts.push(ov.until ? 'bis ' + fmtTime(ov.until) : 'bis Abstecken');
     if (!ov.seenConnected && data.vehicle && data.vehicle.connected === false) parts.push('wartet aufs Anstecken');
     if (data.lastCommandError) parts.push('Fehler: ' + data.lastCommandError);
@@ -538,6 +538,8 @@
       const r = body.result || {};
       if (r.skipped === 'paused') msg('Gespeichert — Not-Halt ist aktiv, geladen wird erst nach dem Aufheben.', true);
       else if (r.skipped === 'pro required') msg('Gespeichert, aber ohne Pro-Lizenz steuert DVhub die Wallbox nicht.', true);
+      else if (r.skipped === 'limits_unknown') msg('Gespeichert. DVhub ist gerade gestartet und lädt, sobald die Leistungsgrenzen bekannt sind.', true);
+      else if (r.gridCapW != null) msg('Gespeichert. Leistungsgrenze aktiv (' + fmtKw(r.gridCapW) + ') – Laden ist gerade nicht möglich und beginnt, sobald sie es zulässt.', true);
       else msg(r.ok === false && r.error ? 'Gespeichert, Wallbox meldet: ' + r.error : 'Lädt jetzt mit ' + fmtKw(body.override.powerW) + '.', r.ok === false && !!r.error);
       setTimeout(function () { msg(''); }, 5000);
     } catch (e) {

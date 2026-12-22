@@ -1,0 +1,22 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_volatile_guard",
+ "wire": [],
+ "events": [],
+ "steps": [
+  {
+   "step": "-500 ohne Keepalive",
+   "value": {
+    "ok": false,
+    "error": "reg 2716 (volatile ESS setpoint) requires schedule.controlKeepaliveMs in (0,60000]; refusing write to avoid Multi Passthru (keepaliveMs=0)"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

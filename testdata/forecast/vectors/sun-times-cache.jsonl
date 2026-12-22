@@ -1,0 +1,7 @@
+{"args":[{"latitude":52.52,"longitude":13.405,"year":2026}],"fn":"buildSunTimesCacheKey","modul":"sun-times-cache.js","result":"52.52:13.405:2026","src":"test/sun-times-cache.test.js","v":1}
+{"args":[{"cachedLocation":{"latitude":52.52,"longitude":13.405},"cachedYear":2026,"requestedLocation":{"latitude":48.14,"longitude":11.58},"requestedYear":2026}],"fn":"isSunTimesCacheStale","modul":"sun-times-cache.js","result":true,"src":"test/sun-times-cache.test.js","v":1}
+{"args":[{"cache":{},"dateKey":"2026-01-16"}],"fn":"readSunTimesForDate","modul":"sun-times-cache.js","result":null,"src":"test/market-automation-regelverlust.test.js","v":1}
+{"args":[{"cache":{},"dateKey":"2026-01-15"}],"fn":"readSunTimesForDate","modul":"sun-times-cache.js","result":null,"src":"test/market-automation-regelverlust.test.js","v":1}
+{"args":[{"cache":{"2026-06-02":{"sunriseTs":"2026-06-02T04:45:00.000Z","sunsetTs":"2026-06-02T19:21:00.000Z"}},"dateKey":"2026-06-02"}],"fn":"readSunTimesForDate","modul":"sun-times-cache.js","result":{"sunriseTs":"2026-06-02T04:45:00.000Z","sunsetTs":"2026-06-02T19:21:00.000Z"},"src":"test/sun-times-cache.test.js","v":1}
+{"args":[{"cache":{},"dateKey":"2026-01-17"}],"fn":"readSunTimesForDate","modul":"sun-times-cache.js","result":null,"src":"test/market-automation-regelverlust.test.js","v":1}
+{"args":[{"cache":{},"dateKey":"2026-01-14"}],"fn":"readSunTimesForDate","modul":"sun-times-cache.js","result":null,"src":"test/market-automation-regelverlust.test.js","v":1}

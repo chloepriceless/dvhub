@@ -1,4 +1,5 @@
 // services/history-viz/aggregator.js
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { resolveBatteryCapacityWhForTimestamp } from '../../battery-stages.js';
 import { bucketBoundsW, summarizeEfficiencyRows } from '../inverter-efficiency/daily.js';
 import { hourlyPriceExpansionCteSql } from '../../telemetry-runtime.js';
@@ -440,6 +441,283 @@ export function createHistoryVizAggregator(ctx) {
     return promise;
   }
 
+  // ── Stundenablage für Jahr/Alle (Christin 05.12.2026) ────────────────────
+  // Vorher las jede Jahreskarte (Sankey, Stapel, Heatmap, Autarkie, Zyklen, …)
+  // das ganze Jahr Viertelstunden selbst — auf .60 je 3–11 s, zusammen ~1 min
+  // SD-Last bei jedem Öffnen. Jetzt: je Berliner Monat EINMAL Stundensummen
+  // aller kWh-Reihen (dieselbe Quellen- und Akku-2-Regel wie Woche/Monat);
+  // abgeschlossene Monate liegen in history_summary_cache (Prüfwert wie die
+  // Zusammenfassung: Zeilen + letzte Änderung je Monat, auch Preise), frisch
+  // gelesen wird nur der laufende Monat. Alle Karten bucketen daraus (1 h / Tag).
+  const HOURLY_CACHE_VERSION = 1;
+  const HOURLY_LIVE_TTL_MS = 45_000;
+  // Speicher (512-MB-Boxen): je Monat ~30 Reihen × 744 Stunden. Im Speicher
+  // bleiben ein Jahr plus laufender Monat; ältere kommen gepackt aus der Ablage.
+  const HOURLY_MEMO_MAX = 14;
+  const hourlyMemo = new Map(); // `${startMs}|${endMs}` → { fp, at, promise }
+  // Die Karten laufen parallel: EIN zusammengesetzter Zeitraum für alle.
+  const hourlyRangeMemo = new Map(); // `${start}|${end}` → { at, promise }
+
+  function hourlyChunks(startIso, endIso) {
+    const out = [];
+    const endMs = Date.parse(endIso);
+    let cur = Date.parse(startIso);
+    const b = berlinParts(new Date(cur));
+    let y = b.year;
+    let m = b.month;
+    while (cur < endMs) {
+      const monthStart = berlinMidnightUtcMs(y, m, 1);
+      const next = berlinMidnightUtcMs(y, m + 1, 1);
+      const chunkEnd = Math.min(next, endMs);
+      out.push({ startMs: cur, endMs: chunkEnd, fullMonth: cur === monthStart && chunkEnd === next });
+      cur = chunkEnd;
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+    return out;
+  }
+
+  async function queryHourlyChunk(startMs, endMs) {
+    const result = await db.query(`
+      /* history-viz hourly energy */
+      WITH dedup AS (
+        SELECT DISTINCT ON (slot_start_utc, series_key)
+          slot_start_utc, series_key, value_num, source_kind
+        FROM energy_slots_15m
+        WHERE unit = 'kWh'
+          AND value_num IS NOT NULL
+          AND slot_start_utc >= $1::timestamptz
+          AND slot_start_utc <  $2::timestamptz
+        ORDER BY slot_start_utc, series_key,
+          ${SLOT_SOURCE_RANK_SQL}
+      ),
+      vrm_slots AS (
+        SELECT DISTINCT slot_start_utc FROM dedup
+        WHERE source_kind = 'vrm_import' AND series_key = ANY($4)
+      )
+      SELECT series_key AS key,
+             (EXTRACT(EPOCH FROM date_trunc('hour', slot_start_utc AT TIME ZONE 'UTC')) * 1000)::bigint AS hour_ms,
+             SUM(value_num) AS kwh
+      FROM dedup d
+      WHERE NOT (d.series_key = ANY($3)
+        AND EXISTS (SELECT 1 FROM vrm_slots v WHERE v.slot_start_utc = d.slot_start_utc))
+      GROUP BY 1, 2
+      ORDER BY 2
+    `, [new Date(startMs).toISOString(), new Date(endMs).toISOString(), SECOND_BATTERY_SERIES, PRIMARY_FLOW_SERIES]);
+    // Kompakt: je Reihe Stunden-Index (ab Abschnittsbeginn) und kWh — nur
+    // Stunden mit Daten, damit „keine Daten“ ≠ „0 kWh“ bleibt wie im SQL-Pfad.
+    const series = {};
+    for (const r of (result && Array.isArray(result.rows)) ? result.rows : []) {
+      const e = series[r.key] || (series[r.key] = [[], []]);
+      e[0].push(Math.round((Number(r.hour_ms) - startMs) / 3_600_000));
+      e[1].push(Number(r.kwh) || 0);
+    }
+    return series;
+  }
+
+  // Ladestand (Mittel je Stunde) für die Ladestand-Kurven im Jahr — aus den
+  // Messwert-Stufen wie Woche/Monat (queryBucketedSeries), je Monat abgelegt.
+  async function querySocHourlyChunk(startMs, endMs) {
+    const rows = await telemetryStore.queryBucketedSeries({
+      seriesKeys: ['battery_soc_pct'],
+      start: new Date(startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      bucketInterval: '1 hour',
+    });
+    const idx = [];
+    const val = [];
+    for (const r of rows || []) {
+      if (r.key !== 'battery_soc_pct') continue;
+      const v = Number(r.value_avg == null ? r.value : r.value_avg);
+      if (!Number.isFinite(v)) continue;
+      idx.push(Math.round((Date.parse(r.ts) - startMs) / 3_600_000));
+      val.push(v);
+    }
+    return idx.length ? { battery_soc_pct: [idx, val] } : {};
+  }
+  // Prüfwert je Monat für den Ladestand aus SEINEN Quellen (Codex 7ece5526 P2): 15-min-Stufe (wird bei
+  // nachgereichten Rohwerten neu verdichtet → Anzahl/Proben/Summe ändern sich) und 15-min-Rohwerte (Import).
+  // .60: Tier-Teil 0,6 s, Import-Teil über scope='history' 0,9 s (über resolution allein 4,4 s: alle 5-s-Werte
+  // des Jahres). 10 min gemerkt — die Zusammenfassung merkt ihre Prüfwerte sogar 6 h.
+  const SOC_FP_MEMO_MS = 10 * 60_000;
+  const socFpMemo = new Map();
+  async function socSectionFingerprints({ boundaries }) {
+    const memoKey = boundaries.join(',');
+    const memo = socFpMemo.get(memoKey);
+    if (memo && Date.now() - memo.at < SOC_FP_MEMO_MS) return memo.value;
+    const value = await querySocSectionFingerprints(boundaries);
+    if (socFpMemo.size >= 8) socFpMemo.clear();
+    socFpMemo.set(memoKey, { at: Date.now(), value });
+    return value;
+  }
+  async function querySocSectionFingerprints(boundaries) {
+    const sections = boundaries.length - 1;
+    const out = Array.from({ length: sections }, () => ({ slotRows: 0, fp: '0|0|0|0|0' }));
+    const first = boundaries[0];
+    const last = boundaries[sections];
+    const [tier, roll] = await Promise.all([
+      db.query(`
+        SELECT width_bucket(bucket_ts, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+               SUM(n_num)::bigint AS samples, SUM(value_sum::numeric)::text AS total,
+               -- zeitgewichtet: getauschte Stunden ändern den Wert (Codex abc514b7 P2); numeric = exakt,
+               -- unabhängig von der Summierreihenfolge (Codex bcddca6a P3)
+               SUM((value_sum * EXTRACT(EPOCH FROM bucket_ts))::numeric)::text AS weighted
+        FROM timeseries_samples_15m
+        WHERE series_key = 'battery_soc_pct' AND bucket_ts >= $2 AND bucket_ts < $3
+        GROUP BY 1
+      `, [boundaries, first, last]),
+      db.query(`
+        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+               SUM(value_num::numeric)::text AS total,
+               SUM((value_num * EXTRACT(EPOCH FROM ts_utc))::numeric)::text AS weighted
+        FROM timeseries_samples
+        WHERE series_key = 'battery_soc_pct' AND scope = 'history' AND ts_utc >= $2 AND ts_utc < $3
+          AND COALESCE(resolution_seconds, 0) >= 900
+        GROUP BY 1
+      `, [boundaries, first, last]),
+    ]);
+    const parts = out.map(() => ({ t: '0|0|0', r: '0|0', n: 0 }));
+    for (const row of tier?.rows || []) {
+      const i = Number(row.section) - 1;
+      if (i < 0 || i >= sections) continue;
+      parts[i].t = `${row.n}|${row.samples}|${row.total}|${row.weighted}`;
+      parts[i].n += Number(row.n);
+    }
+    for (const row of roll?.rows || []) {
+      const i = Number(row.section) - 1;
+      if (i < 0 || i >= sections) continue;
+      parts[i].r = `${row.n}|${row.total}|${row.weighted}`;
+      parts[i].n += Number(row.n);
+    }
+    return out.map((_, i) => ({ slotRows: parts[i].n, fp: `${parts[i].t}|${parts[i].r}` }));
+  }
+  const HOURLY_KINDS = {
+    energy: {
+      prefix: 'viz-hourly',
+      skipEmpty: true, // Prüfwert zählt genau die gelesenen Zeilen
+      query: (a, b) => queryHourlyChunk(a, b),
+      fingerprints: typeof telemetryStore?.historySectionFingerprints === 'function'
+        ? ({ boundaries }) => telemetryStore.historySectionFingerprints({ boundaries, sourceKinds: ['vrm_import', 'local_live'] })
+        : null,
+    },
+    soc: {
+      prefix: 'viz-soc-hourly',
+      // Ohne 15-min-Stufe (frisch, Verdichtung aus) gibt es evtl. nur Rohwerte: „leer“ heißt hier nur
+      // „nicht ablegen“, nie „überspringen“.
+      skipEmpty: false,
+      query: (a, b) => querySocHourlyChunk(a, b),
+      fingerprints: db && typeof db.query === 'function' ? socSectionFingerprints : null,
+    },
+  };
+
+  async function loadHourlyChunk(chunk, fp, cacheEntries, kind = HOURLY_KINDS.energy) {
+    const memoKey = `${kind.prefix}|${chunk.startMs}|${chunk.endMs}`;
+    const now = Date.now();
+    const hit = hourlyMemo.get(memoKey);
+    if (hit && (fp ? hit.fp === fp : now - hit.at < HOURLY_LIVE_TTL_MS)) return hit.promise;
+    const cacheKey = `${kind.prefix}|v${HOURLY_CACHE_VERSION}|${new Date(chunk.startMs).toISOString()}`;
+    const promise = (async () => {
+      const stored = fp && cacheEntries ? cacheEntries.get(cacheKey) : null;
+      if (stored && stored.fingerprint === fp) {
+        try { return JSON.parse(gunzipSync(stored.payload).toString('utf8')); } catch { /* neu rechnen */ }
+      }
+      const series = await kind.query(chunk.startMs, chunk.endMs);
+      if (fp && typeof telemetryStore?.putHistoryCacheEntry === 'function') {
+        try {
+          await telemetryStore.putHistoryCacheEntry(cacheKey, fp, gzipSync(Buffer.from(JSON.stringify(series), 'utf8')));
+        } catch { /* Ablage ist nur eine Beschleunigung */ }
+      }
+      return series;
+    })();
+    hourlyMemo.delete(memoKey);
+    hourlyMemo.set(memoKey, { fp, at: now, promise });
+    while (hourlyMemo.size > HOURLY_MEMO_MAX) hourlyMemo.delete(hourlyMemo.keys().next().value);
+    promise.catch(() => { if (hourlyMemo.get(memoKey)?.promise === promise) hourlyMemo.delete(memoKey); });
+    return promise;
+  }
+
+  // Geteilt wird nur bis ~1 Jahr (Codex 8ea9424a P2): „Alle“ über viele Jahre bliebe sonst als Ganzes im
+  // Speicher (11 Jahre ~58 MB). Abgelaufene Einträge werden aktiv freigegeben.
+  const HOURLY_RANGE_SHARE_MAX_CHUNKS = 14;
+  function loadHourlyEnergy(startIso, endIso, kind = HOURLY_KINDS.energy) {
+    const key = `${kind.prefix}|${startIso}|${endIso}`;
+    const now = Date.now();
+    const drop = (k) => {
+      const entry = hourlyRangeMemo.get(k);
+      if (!entry) return;
+      if (entry.timer) clearTimeout(entry.timer); // sonst hielte der Zeitgeber die Daten fest (Codex abc514b7 P2)
+      hourlyRangeMemo.delete(k);
+    };
+    for (const [k, v] of hourlyRangeMemo) if (!v.pending && now - v.at >= HOURLY_LIVE_TTL_MS) drop(k);
+    const hit = hourlyRangeMemo.get(key);
+    if (hit) return hit.promise;
+    const promise = assembleHourlyEnergy(startIso, endIso, kind);
+    const entry = { at: now, promise, timer: null, pending: false };
+    if (hourlyChunks(startIso, endIso).length > HOURLY_RANGE_SHARE_MAX_CHUNKS) {
+      // Lange Zeiträume: nur WÄHREND des Ladens teilen (parallele Karten), danach sofort freigeben
+      // (Codex abc514b7 P1 — sonst doppelte Prüfwert-/Monatsabfragen auf dem kleinen Pool).
+      entry.pending = true;
+      hourlyRangeMemo.set(key, entry);
+      promise.then(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); }, () => { if (hourlyRangeMemo.get(key) === entry) drop(key); });
+      return promise;
+    }
+    hourlyRangeMemo.set(key, entry);
+    // Laufende lange Ladungen zählen nicht und werden nie verdrängt (Codex bcddca6a P3).
+    const finished = () => [...hourlyRangeMemo].filter(([, v]) => !v.pending);
+    while (finished().length > 3) drop(finished()[0][0]);
+    entry.timer = setTimeout(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); }, HOURLY_LIVE_TTL_MS);
+    entry.timer.unref?.();
+    promise.catch(() => { if (hourlyRangeMemo.get(key) === entry) drop(key); });
+    return promise;
+  }
+
+  async function assembleHourlyEnergy(startIso, endIso, kind) {
+    const nowParts = berlinParts(new Date());
+    const currentMonthStart = berlinMidnightUtcMs(nowParts.year, nowParts.month, 1);
+    // Monate nach dem laufenden haben keine Daten — nicht abfragen (Codex 8ea9424a P2).
+    const nextMonthStart = berlinMidnightUtcMs(nowParts.year, nowParts.month + 1, 1);
+    const chunks = hourlyChunks(startIso, endIso).filter((c) => c.startMs < nextMonthStart);
+    let done = 0;
+    while (done < chunks.length && chunks[done].fullMonth && chunks[done].endMs <= currentMonthStart) done += 1;
+    let fps = null;
+    let cacheEntries = null;
+    if (done > 0 && kind.fingerprints) {
+      try {
+        const boundaries = [...chunks.slice(0, done).map((c) => new Date(c.startMs).toISOString()), new Date(chunks[done - 1].endMs).toISOString()];
+        fps = await kind.fingerprints({ boundaries });
+        if (typeof telemetryStore.getHistoryCacheEntries === 'function') {
+          cacheEntries = await telemetryStore.getHistoryCacheEntries(`${kind.prefix}|v${HOURLY_CACHE_VERSION}|`);
+        }
+      } catch {
+        fps = null;
+        cacheEntries = null;
+      }
+    }
+    // Monat für Monat NACHEINANDER (Codex 8ea9424a P1): parallel belegten die Monatsabfragen alle
+    // Verbindungen des Pools (3–5), weitere Abfragen liefen nach 5 s in den Zeitablauf.
+    const parts = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const fpEntry = fps && i < done ? fps[i] : null;
+      if (fpEntry && fpEntry.slotRows === 0 && kind.skipEmpty) { parts.push(null); continue; } // leerer Monat (z. B. „Alle“ ab 2015)
+      const fp = fpEntry && fpEntry.slotRows > 0 ? `v${HOURLY_CACHE_VERSION}|${fpEntry.fp}` : null;
+      parts.push(await loadHourlyChunk(chunks[i], fp, cacheEntries, kind));
+    }
+    const bySeries = new Map();
+    chunks.forEach((chunk, i) => {
+      const series = parts[i];
+      if (!series) return;
+      for (const [key, [idx, kwh]] of Object.entries(series)) {
+        let e = bySeries.get(key);
+        if (!e) { e = { ts: [], kwh: [] }; bySeries.set(key, e); }
+        for (let j = 0; j < idx.length; j += 1) {
+          e.ts.push(chunk.startMs + idx[j] * 3_600_000);
+          e.kwh.push(kwh[j]);
+        }
+      }
+    });
+    return bySeries;
+  }
+
   async function fetchBucketedEnergySlots({ seriesKeys, start: rangeStart, end: rangeEnd, view, intervalOverride = null }) {
     const bucket = intervalOverride || bucketIntervalForView(view);
     const bucketSeconds = BUCKET_SECONDS[bucket] || 900;
@@ -456,8 +734,10 @@ export function createHistoryVizAggregator(ctx) {
     const berlinWindow = berlinDays || view === 'year' || view === 'all';
     const start = berlinWindow ? berlinDayStartIso(rangeStart) : rangeStart;
     const end = berlinWindow ? berlinDayStartIso(rangeEnd) : rangeEnd;
-    if (view !== 'year' && view !== 'all' && db && typeof db.query === 'function') {
-      const bySeries = await loadSharedEnergySlots(start, end);
+    const longView = view === 'year' || view === 'all';
+    // Jahr/Alle aus der Stundenablage — außer bei feiner als 1 h (Heatmap 15 min).
+    if (db && typeof db.query === 'function' && (!longView || bucketSeconds >= 3600)) {
+      const bySeries = longView ? await loadHourlyEnergy(start, end) : await loadSharedEnergySlots(start, end);
       const bucketMs = bucketSeconds * 1000;
       const dayLabelByHour = new Map(); // UTC-Stunde → Berliner Tag (Intl ist teuer)
       const floorBucket = berlinDays
@@ -1983,11 +2263,28 @@ export function createHistoryVizAggregator(ctx) {
       // JS by date. battery_soc_pct is a percentage series, so it is fetched as
       // the per-bucket MEAN (meanSeries) — an energy integral is meaningless
       // for a ratio. SQL-side time_bucket caps the row count (RC-1).
-      const rows = await fetchBucketed({
-        seriesKeys: ['battery_soc_pct'],
-        start, end, view,
-        meanSeries: ['battery_soc_pct'],
-      });
+      // Jahr (05.12.2026): vorher Tageswerte (bucketIntervalForView) nach Stunde
+      // einsortiert → nur 0 Uhr belegt, 23 Stunden 0 %; dazu 22 s je Öffnen.
+      // Jetzt Stundenmittel je Berliner Monat aus der Ablage.
+      let rows;
+      if (view === 'year' && typeof telemetryStore?.queryBucketedSeries === 'function') {
+        const bySeries = await loadHourlyEnergy(berlinDayStartIso(start), berlinDayStartIso(end), HOURLY_KINDS.soc);
+        const e = bySeries.get('battery_soc_pct') || { ts: [], kwh: [] };
+        rows = e.ts.map((t, i) => ({ key: 'battery_soc_pct', ts: new Date(t).toISOString(), value: e.kwh[i] }));
+      } else {
+        // Berliner Tagesgrenzen, damit Woche/Monat genau ihre Tage zeigen.
+        rows = await fetchBucketed({
+          seriesKeys: ['battery_soc_pct'],
+          start: berlinDayStartIso(start), end: berlinDayStartIso(end), view,
+          meanSeries: ['battery_soc_pct'],
+          intervalOverride: '1 hour',
+        });
+      }
+      // Stunde und Tag nach BERLINER Zeit (vorher UTC: Kurven 1–2 h verschoben).
+      const berlinHourDay = (ts) => {
+        const b = berlinParts(new Date(ts));
+        return { h: b.hour, day: new Date(Date.UTC(b.year, b.month - 1, b.day)) };
+      };
       // todayDate: the anchor `date` (the day the user is "viewing now").
       const todayDate = date;
       let series;
@@ -2001,10 +2298,9 @@ export function createHistoryVizAggregator(ctx) {
           if (r.key !== 'battery_soc_pct') continue;
           const v = Number(r.value);
           if (!Number.isFinite(v)) continue;
-          const d = new Date(r.ts);
-          const { year, week } = isoWeek(d);
+          const { h, day } = berlinHourDay(r.ts);
+          const { year, week } = isoWeek(day);
           const isoKey = `${year}-W${String(week).padStart(2, '0')}`;
-          const h = d.getUTCHours();
           if (!byWeek.has(isoKey)) {
             byWeek.set(isoKey, { week, sums: new Array(24).fill(0), counts: new Array(24).fill(0) });
           }
@@ -2029,9 +2325,8 @@ export function createHistoryVizAggregator(ctx) {
           if (r.key !== 'battery_soc_pct') continue;
           const v = Number(r.value);
           if (!Number.isFinite(v)) continue;
-          const d = new Date(r.ts);
-          const dateKey = d.toISOString().slice(0, 10);
-          const h = d.getUTCHours();
+          const { h, day } = berlinHourDay(r.ts);
+          const dateKey = day.toISOString().slice(0, 10);
           if (!byDate.has(dateKey)) {
             byDate.set(dateKey, { sums: new Array(24).fill(0), counts: new Array(24).fill(0) });
           }

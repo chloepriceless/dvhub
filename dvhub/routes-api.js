@@ -28,6 +28,8 @@ import { resolveEosProxy } from './services/optimizer/eos-adapter.js';
 import { resolveEosMinSocPct } from './services/optimizer/eos-config-sync.js';
 import { eosPlanFeedInBasis, controlHorizonMode } from './services/optimizer/eos-forecast-bridge.js';
 import { eosSlowRunHint } from './services/optimizer/eos-run-hint.js';
+import { EOS_FLAVOR, EOS_OHM_UNCLEAR_REASON, isOhmrakel42Answer } from './services/optimizer/eos-capabilities.js';
+import { isOhmState, ohmNotice } from './services/optimizer/eos-ohmrakel.js';
 import { eosHorizonHint } from './services/optimizer/eos-horizon-hint.js';
 import { planControlFor } from './services/optimizer/eos-run-trigger.js';
 import { requestEosReplanAfterSave } from './services/optimizer/eos-replan-after-save.js';
@@ -36,6 +38,7 @@ import { getEegNegativePriceRule } from './eeg-rules.js';
 import { haDiscoveryEntityCount } from './services/mqtt/ha-discovery.js';
 import { createPickupSink } from './services/gate/pickup.js';
 import { buildDataflow } from './services/dataflow.js';
+import { forecastPlants, premiumPlantsKwp } from './services/forecast/effective-pv.js';
 import { applyManualControlWrite, setEmergencyStop, applyEvConfigPatch, controlFailureStatus } from './services/control-commands.js';
 import { validateSchedulableDevice, loadSchedulableDevices, isSchedulableDevice, allowedEndpointsForKind, DEVICE_KINDS, ENDPOINT_TYPES } from './services/devices/schedulable.js';
 import { resolveEvDeparture, parseEvDeparturePatch, summarizeEvPlan, effectiveWeeklyPlan, effectiveLegacyWeeklyPlan, weeklyMigrationNotice, previewEvDeparture, targetSocPct, describeEvOnce } from './services/optimizer/ev-departure.js';
@@ -67,6 +70,7 @@ import { resolveEvSocPct, resolveEvPlugged } from './services/optimizer/ev-soc.j
 import { resolveEvArrival } from './services/optimizer/ev-arrival.js';
 import { createOpenEvseAdapter, createGoeAdapter, createWattpilotAdapter } from './services/wallbox/adapters.js';
 import { WALLBOX_TYPES } from './services/wallbox/types.js';
+import { victronWallboxBlocked, VICTRON_WALLBOX_BLOCKED_TEXT } from './services/wallbox/victron-host.js';
 import { loadCatalog as loadEvccVehicleCatalog, maskVehicleSettings, mergeVehicleSettings, validateVehicleSettings } from './services/vehicle-evcc/index.js';
 import { mobileIntegrationsView } from './services/mobile-link/integrations-view.js';
 import { mobileAutomationConfigView, parseMobileAutomationPatch } from './services/mobile-link/automation-view.js';
@@ -137,18 +141,25 @@ import parquet from '@dsnp/parquetjs';
 import { notHaltSuspendedLabels } from './services/emergency-stop/policy.js';
 import { peakBillingReport } from './services/peak-shaving/index.js';
 import { buildPriceOutlookPayload, publicPriceTail, outlookContiguousEndMs, realPriceCoverage, MIN_REAL_AHEAD_MS } from './services/optimizer/price-outlook.js';
+import { fineFrom } from './services/live-minutes.js';
 
 // Plan 09.2-08 (D-13/D-24 revised): single module-scope schema instance for the
 // streaming Parquet export. Schema is locked to four columns: ts_utc UTF8,
 // series_key UTF8, value DOUBLE optional, unit UTF8 optional. Future column
 // additions need a schema bump + version-aware reader; readers must tolerate
 // missing optional columns (e.g. `unit`).
+//
+// Speicher (Autarq 512 MB, 04.12.2026): Der Schreiber behält je Block (row group) Metadaten bis zum Dateiende — mit
+// Min/Max-Statistik und Seitenindex wuchs der Speicher um ~25 Byte je Zeile, ein Jahres-Export ließ Node auf der Box
+// abschießen. Darum ohne Statistik, ohne Seitenindex und mit großen Blöcken (PARQUET_WRITER_OPTS): gemessen
+// 0,5 → 8 Mio. Zeilen nur +3 MB JS-Speicher. Leser (pandas, DuckDB, Polars) brauchen beides nicht.
 const PARQUET_SCHEMA = new parquet.ParquetSchema({
-  ts_utc:     { type: 'UTF8' },
-  series_key: { type: 'UTF8' },
-  value:      { type: 'DOUBLE', optional: true },
-  unit:       { type: 'UTF8', optional: true },
+  ts_utc:     { type: 'UTF8', statistics: false },
+  series_key: { type: 'UTF8', statistics: false },
+  value:      { type: 'DOUBLE', optional: true, statistics: false },
+  unit:       { type: 'UTF8', optional: true, statistics: false },
 });
+const PARQUET_WRITER_OPTS = { rowGroupSize: 32768, pageIndex: false };
 
 // Phase 09.2 D-12 — minimal CSV-cell escape. Quotes the cell when it contains
 // the separator (`;`), a double-quote, or a newline; embedded quotes are
@@ -1043,7 +1054,7 @@ export function createApiRoutes(ctx) {
   // a full-history query — cache it; negative-price slots only accrue every
   // 15 min anyway.
   const EEG_EXTENSION_CACHE_MS = 15 * 60 * 1000;
-  const eegExtensionCache = { payload: null, at: 0 };
+  const eegExtensionCache = { payload: null, at: 0, key: null };
 
   // ── Admin health payload builder ────────────────────────────────────
   // Plan 09-06 Task 3: every checks[] entry carries additive
@@ -2780,6 +2791,8 @@ export function createApiRoutes(ctx) {
     // Befehl/Leistung, Besitz, Herzschlag (Soll/erkannte FC). Nur In-Memory; im Runtime-Worker-Betrieb hier null.
     payload.sungrowEms = state.ctrl?.sungrowEms ?? null;
     payload.sungrowEmsSlave = state.ctrl?.sungrowEmsSlave ?? null;
+    // Akku-Aktuatoren weiterer Hersteller (services/inverter/battery-actuator-host.js), je emulate-Name.
+    payload.batteryActuators = state.ctrl?.batteryActuators ?? null;
     // M14b: Tagesbudget des dvControl-Einspeise-Sequenzpfads (13074/13087/13088/
     // 31222) — getrennt vom 13050-EMS-Budget. Für die WR-Kachel neben „Writes heute".
     payload.dvSeqBudget = state.ctrl?.dvSeqBudget ?? null;
@@ -2989,6 +3002,20 @@ export function createApiRoutes(ctx) {
     // Lizenz für den Kunden einspielen — geht auch OHNE aktive Pro-Lizenz.
     'POST /api/installer/license/activate': '/api/license/activate',
   };
+  // Mit gültiger Lizenz auch dann erlaubt, wenn Pro nur wegen der Anlagengröße
+  // gesperrt ist (Christin 29.11.2026). „Update einspielen“ gehört dazu:
+  // Updates sind keine Pro-Funktion (auf der Box gehen sie ohne Lizenz), und
+  // ohne sie bliebe die Suche für Kunden folgenlos, die selbst nicht
+  // aktualisieren können. Die eigenen Freigaben (allowTunnel, allowUpdates)
+  // und die Sperre gegen ältere Versionen gelten unverändert. Status und
+  // Historie fehlen hier absichtlich: sie brauchen aktives Pro.
+  const INSTALLER_SUPPORT_ROUTES = new Set([
+    'GET /api/installer/updates/check',
+    'POST /api/installer/updates/apply',
+    'GET /api/installer/support-tunnel/status',
+    'POST /api/installer/support-tunnel/open',
+    'POST /api/installer/support-tunnel/close',
+  ]);
 
   // CSRF-Nonce für die Einstellungs-Kacheln Datenspende + Eingang HA/Loxone
   // (gleiches Prinzip wie der Installateurs-Portal-Nonce): nur per GET lesbar, cross-origin nicht,
@@ -3293,10 +3320,14 @@ export function createApiRoutes(ctx) {
 
     const delegateKey = `${method} ${p}`;
     const target = INSTALLER_DELEGATE[delegateKey];
-    // Ohne aktive Pro-Lizenz darf das Portal nur eine Lizenz einspielen —
-    // Status, Historie, Updates und Support-Tunnel erst mit Lizenz.
-    if (target && target !== '/api/license/activate' && !ctx.licenseService?.isProActive?.()) {
-      return json(res, 403, { ok: false, error: 'license_required' });
+    // Ohne gültige Lizenz darf das Portal nur eine Lizenz einspielen. Status
+    // und Historie brauchen aktives Pro; Updates und Support-Tunnel gehen auch
+    // mit gültiger Lizenz, deren Anlage zu groß ist.
+    if (target && target !== '/api/license/activate') {
+      const licensed = INSTALLER_SUPPORT_ROUTES.has(delegateKey)
+        ? ctx.licenseService?.isSupportEligible?.()
+        : ctx.licenseService?.isProActive?.();
+      if (!licensed) return json(res, 403, { ok: false, error: 'license_required' });
     }
     // Eingreifende Aktionen brauchen eine eigene Kunden-Freigabe zusätzlich
     // zur Kopplung (Tunnel schließen bleibt immer erlaubt).
@@ -3840,6 +3871,8 @@ export function createApiRoutes(ctx) {
       if (mode === 'off' && bridge?.setOverride) {
         const out = await bridge.setOverride({ kind: 'stop' });
         if (!out?.ok) return json(res, 400, out || { ok: false, error: 'stop failed' });
+        // Gespeichert, aber die Wallbox wurde nicht angesprochen: kein Erfolg.
+        if (out.error) return json(res, 400, { ...out, ok: false });
         pushLog('family_evcc_mode', { loadpoint, mode, via: 'ev_stop' }, actorContext(req));
         return json(res, 200, { ok: true, mode: 'off', stop: true, override: out.override || null, result: out.result || null });
       }
@@ -3853,7 +3886,9 @@ export function createApiRoutes(ctx) {
       else if (ctx.evccIntegration && typeof ctx.evccIntegration.setMode === 'function') result = await ctx.evccIntegration.setMode(loadpoint, mode);
       else return json(res, 503, { ok: false, error: 'wallbox not available' });
       if (!result || result.ok !== true) {
-        return json(res, result?.error === 'emergency_stop_active' ? 409 : 400, result || { ok: false, error: 'mode set failed' });
+        // 409: gerade nicht möglich (Not-Halt, Leistungsgrenze, kurz nach dem Start)
+        const conflict = ['emergency_stop_active', 'power_limit_active', 'limits_unknown'].includes(result?.error);
+        return json(res, conflict ? 409 : 400, result || { ok: false, error: 'mode set failed' });
       }
       pushLog('family_evcc_mode', { loadpoint, mode }, actorContext(req));
       return json(res, 200, result);
@@ -6440,6 +6475,7 @@ export function createApiRoutes(ctx) {
         override: bridge?.override || null,
         overrideLimits: bridge?.overrideLimits || null,
         chargerConfigured: bridge?.chargerConfigured === true,
+        chargerBlocked: bridge?.chargerBlocked === true,
         lastCommand: bridge?.lastSent || null,
         lastCommandError: bridge?.lastError || null
       });
@@ -6497,7 +6533,7 @@ export function createApiRoutes(ctx) {
       // kind 'stop' = „Laden stoppen“ (2026-10-15), sonst „Sofort laden“ mit powerW.
       const kind = body.kind === 'stop' ? 'stop' : 'charge';
       const out = await ctx.eosEvccBridge.setOverride({ kind, powerW: body.powerW, untilMs });
-      pushLog('ev_override_set', { ok: out.ok === true, kind, powerW: out.override?.powerW ?? null, until: out.override?.until ?? null, error: out.error || null }, actorContext(req));
+      pushLog('ev_override_set', { ok: out.ok === true && !out.error, kind, powerW: out.override?.powerW ?? null, until: out.override?.until ?? null, error: out.error || null }, actorContext(req));
       return json(res, out.ok ? 200 : 400, out);
     }
 
@@ -6585,7 +6621,8 @@ export function createApiRoutes(ctx) {
             openevse: { url: w.openevse?.url || '', usernameSet: Boolean(w.openevse?.username), passwordSet: Boolean(w.openevse?.password) },
             goe: { url: w.goe?.url || '' },
             wattpilot: { host: w.wattpilot?.host || '', passwordSet: Boolean(w.wattpilot?.password) },
-            victron: { unitId: Number(w.victron?.unitId) || 0, gxHost: raw.victron?.host || '', foundUnitId: ctx.victronGx?.findUnit?.('evcharger') ?? null },
+            victron: { unitId: Number(w.victron?.unitId) || 0, gxHost: raw.victron?.host || '', foundUnitId: ctx.victronGx?.findUnit?.('evcharger') ?? null,
+              blocked: victronWallboxBlocked(raw) ? VICTRON_WALLBOX_BLOCKED_TEXT : null },
             openwb: { mode: w.openwb?.mode === 'secondary' ? 'secondary' : 'pro', host: w.openwb?.host || '', chargepoint: Number(w.openwb?.chargepoint) === 1 ? 1 : 0 },
             eebus: { ski: w.eebus?.ski || '', phases: Number(w.eebus?.phases) === 1 ? 1 : 3 },
             charx: { host: w.charx?.host || '', chargePoint: Number(w.charx?.chargePoint) || 1 },
@@ -7019,7 +7056,8 @@ export function createApiRoutes(ctx) {
       let slope = 30;
       let orientation = 180;
       let kwp = 1;
-      const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
+      // Wirksame Anlagen: Eine verknüpfte hat ihre kWp nur dort.
+      const plants = forecastPlants(getCfg());
       // Largest configured plane wins for a representative probe.
       const biggest = plants
         .filter(p => Number(p?.kwp) > 0
@@ -7240,7 +7278,7 @@ export function createApiRoutes(ctx) {
         // Eingeschaltet, aber gerade keine Antwort (rechnet, überlastet, startet
         // neu) ist etwas anderes als „aus“ — die Anzeige sagte bisher „EOS
         // deaktiviert“, obwohl EOS lief (eHive 2026-10-06, gedrosselter Prozessor).
-        return json(res, 200, { ok: true, available: status.reachable, reason: status.reachable ? null : 'eos_not_answering', output: null, eos: { status: status.status }, remote: eosRemoteSummary() });
+        return json(res, 200, { ok: true, available: status.reachable, reason: status.reachable ? null : 'eos_not_answering', output: null, eos: { status: status.status }, remote: eosRemoteSummary(), ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}) });
       }
       const maxRows = Math.min(Math.max(Number(url.searchParams.get('rows')) || 300, 1), 8 * 24 * 4);
       const rows = Array.isArray(plan.data.rows) ? plan.data.rows : [];
@@ -7278,6 +7316,8 @@ export function createApiRoutes(ctx) {
         // Mit der Preisprognose Tage im Voraus planen (1.0.11): nur Hinweis
         // mit Laufzeit-Schätzung, nichts wird umgestellt.
         horizonHint: horizonHintFor({ state, cfg: getCfg(), priceOutlook: ctx.priceOutlook }),
+        // OHMRAKEL42 (Beta): gesperrte Läufe mit Feldnamen und nicht abbildbare Werte.
+        ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}),
         eos: { status: status.status, push: status.push },
         remote: eosRemoteSummary(),
       });
@@ -7313,6 +7353,30 @@ export function createApiRoutes(ctx) {
       // Fernbetrieb: es gibt kein EOS zum Beschreiben; der Abgleich
       // (eos-config-sync) geht ohnehin mit jedem Auftrag mit.
       if (resolveEosProxy(cfg).mode === 'remote') return json(res, 409, { ok: false, error: 'eos_remote_mode' });
+      // OHMRAKEL42: Die Schreibweise unten verwirft OHM still oder lehnt sie ab,
+      // und mode=OPTIMIZATION startete ungeprüfte Läufe. Dort gilt allein der
+      // normale Abgleich mit der Übersetzung (eos-ohmrakel.js). Direkt nach dem
+      // Start ist die Fassung noch unbekannt: erst feststellen. Ist EOS dann
+      // nicht lesbar, nichts schreiben — es könnte OHMRAKEL42 sein.
+      const flavor = typeof ctx.eosConfigSync?.detectFlavor === 'function' ? await ctx.eosConfigSync.detectFlavor() : undefined;
+      if (flavor === null) return json(res, 503, { ok: false, error: 'eos_not_readable', detail: 'EOS antwortet nicht. Fassung unbekannt, nichts geschrieben.' });
+      const syncOhm = async () => {
+        if (typeof ctx.eosConfigSync?.sync !== 'function') return json(res, 503, { ok: false, error: 'eos_sync_unavailable' });
+        ctx.eosConfigSync.invalidateSentConfig?.();
+        const r = await ctx.eosConfigSync.sync();
+        const results = {};
+        for (const section of r.applied || []) results[section] = { ok: true };
+        for (const [section, error] of Object.entries(r.errors || {})) results[section] = { ok: false, error };
+        return json(res, r.ok ? 200 : 207, { ok: r.ok, results, ohmrakel42: true });
+      };
+      // Nur ein Teil der OHM-Merkmale: in keiner Form schreiben.
+      const unclear = () => json(res, 409, { ok: false, error: 'eos_ohmrakel42_unclear', detail: EOS_OHM_UNCLEAR_REASON });
+      if (flavor === EOS_FLAVOR.OHMRAKEL42_UNCLEAR) return unclear();
+      if (isOhmState(state) || flavor === EOS_FLAVOR.OHMRAKEL42) return syncOhm();
+      // Steht hinter der Adresse eines erkannten anderen EOS jetzt OHMRAKEL42,
+      // verrät es schon die erste Antwort (EOS schickt seine ganze Config
+      // zurück): dann nichts weiter in alter Form schreiben.
+      let ohmAnswered = false;
       const sma = cfg.schedule?.smallMarketAutomation || {};
       const battCapKwh = resolvePlantBattery(cfg).capacityKwh ?? (Number(sma.batteryCapacityKwh) || null);
       // NB: sma.minSocPct is deliberately NOT used here — EOS min_soc uses the
@@ -7325,6 +7389,7 @@ export function createApiRoutes(ctx) {
       const eosBase = cfg.optimizer?.eosProxy?.url || 'http://localhost:8503';
 
       async function putEos(path, value) {
+        if (ohmAnswered) return { ok: false, error: 'eos_ohmrakel42' };
         try {
           const resp = await fetch(`${eosBase}/v1/config${path}`, {
             method: 'PUT',
@@ -7335,6 +7400,7 @@ export function createApiRoutes(ctx) {
             const body = await resp.text().catch(() => '');
             return { ok: false, status: resp.status, body: body.slice(0, 200) };
           }
+          if (isOhmrakel42Answer(await resp.json().catch(() => null))) ohmAnswered = true;
           return { ok: true };
         } catch (e) {
           return { ok: false, error: e.message };
@@ -7397,6 +7463,10 @@ export function createApiRoutes(ctx) {
 
       // EMS Mode: schalte automatische Optimierung scharf.
       results.ems_mode = await putEos('/ems/mode', 'OPTIMIZATION');
+      if (ohmAnswered) {
+        const now = await ctx.eosConfigSync?.detectFlavor?.({ fresh: true });
+        return now === EOS_FLAVOR.OHMRAKEL42_UNCLEAR ? unclear() : syncOhm();
+      }
 
       const allOk = Object.values(results).every((r) => r && r.ok);
       pushLog('eos_sync_from_dvhub', { ok: allOk, fields: Object.keys(results) });
@@ -7682,29 +7752,32 @@ export function createApiRoutes(ctx) {
     // has the exchanges report the count centrally for all affected plants.
     if (url.pathname === '/api/eeg/extension' && req.method === 'GET') {
       if (!ctx.telemetryStore?.querySeries) return json(res, 503, { ok: false, error: 'telemetry store not available' });
+      const cfg = getCfg();
+      const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
+      const commissioned = plants
+        .map((p) => (typeof p?.commissionedAt === 'string' ? p.commissionedAt : ''))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d))
+        .sort();
+      const earliest = commissioned[0] || null;
+      const totalKwp = premiumPlantsKwp(plants);
+      // Datum oder (bestätigte) Größe geändert → neu rechnen, nicht bis zu 15 min alt anzeigen.
+      const cacheKey = `${earliest}|${totalKwp}`;
       const cached = eegExtensionCache.payload;
-      if (cached && (Date.now() - eegExtensionCache.at) < EEG_EXTENSION_CACHE_MS) {
+      if (cached && eegExtensionCache.key === cacheKey && (Date.now() - eegExtensionCache.at) < EEG_EXTENSION_CACHE_MS) {
         return json(res, 200, { ...cached, cached: true });
       }
       try {
-        const cfg = getCfg();
-        const plants = Array.isArray(cfg.userEnergyPricing?.pvPlants) ? cfg.userEnergyPricing.pvPlants : [];
-        const commissioned = plants
-          .map((p) => (typeof p?.commissionedAt === 'string' ? p.commissionedAt : ''))
-          .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d))
-          .sort();
-        const earliest = commissioned[0] || null;
-        const totalKwp = plants.reduce((a, p) => a + (Number(p?.kwp) > 0 ? Number(p.kwp) : 0), 0);
         const rule = getEegNegativePriceRule({ commissionedAt: earliest, kwp: totalKwp });
 
         if (!earliest || rule.rule === 'none') {
           const payload = {
             ok: true, applicable: false, rule: rule.rule,
-            reason: earliest ? (rule.description || 'Anlage nicht §51-betroffen') : 'Kein Inbetriebnahmedatum konfiguriert (Einstellungen → Strompreise → PV-Anlagen)',
+            reason: earliest ? (rule.description || 'Anlage nicht §51-betroffen') : 'Kein Inbetriebnahmedatum konfiguriert (Einstellungen → Meine Anlage → PV-Anlage → Inbetriebnahme)',
             commissionedAt: earliest
           };
           eegExtensionCache.payload = payload;
           eegExtensionCache.at = Date.now();
+          eegExtensionCache.key = cacheKey;
           return json(res, 200, payload);
         }
 
@@ -7720,6 +7793,7 @@ export function createApiRoutes(ctx) {
           };
           eegExtensionCache.payload = payload;
           eegExtensionCache.at = Date.now();
+          eegExtensionCache.key = cacheKey;
           return json(res, 200, payload);
         }
 
@@ -7757,6 +7831,7 @@ export function createApiRoutes(ctx) {
         };
         eegExtensionCache.payload = payload;
         eegExtensionCache.at = Date.now();
+        eegExtensionCache.key = cacheKey;
         return json(res, 200, payload);
       } catch (e) {
         return json(res, 500, { ok: false, error: e.message });
@@ -7820,7 +7895,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);
@@ -7927,7 +8002,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);
@@ -8098,7 +8173,7 @@ export function createApiRoutes(ctx) {
       const params = [];
       let p = 0;
       const parts = [];
-      parts.push('SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM timeseries_samples s');
+      parts.push(`SELECT s.ts_utc, s.series_key, s.value_num, s.unit FROM ${fineFrom('s')}`);
       if (sources.length) {
         parts.push('JOIN series_metadata m ON s.series_key = m.series_key');
         parts.push(`WHERE m.source = ANY($${++p}::text[])`);
@@ -8178,7 +8253,7 @@ export function createApiRoutes(ctx) {
 
       try {
         pgCursor = dbClient.query(new Cursor(sql, params));
-        writer = await parquet.ParquetWriter.openStream(PARQUET_SCHEMA, res);
+        writer = await parquet.ParquetWriter.openStream(PARQUET_SCHEMA, res, PARQUET_WRITER_OPTS);
 
         // Drain the cursor in 500-row pages. We use an awaited promise per page
         // (vs the CSV handler's setImmediate-callback style) because each
@@ -8438,7 +8513,16 @@ export function createApiRoutes(ctx) {
       const calTo = url.searchParams.get('to') || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
       if (isNaN(Date.parse(calFrom)) || isNaN(Date.parse(calTo))) return json(res, 400, { ok: false, error: 'invalid_window' });
       try {
-        const result = await ctx.curtailmentService.recalibrate({ calFrom, calTo });
+        // M34: rechnet nur im Laufzeitprozess und nie zweimal gleichzeitig. Anders als bisher: 202 „läuft
+        // noch“ (nach 9 s, im getrennten Betrieb sofort), 409 bei einem anderen vorgemerkten Fenster, 503 wenn
+        // der Laufzeitprozess nicht antwortet.
+        const strict = url.searchParams.has('from') || url.searchParams.has('to');
+        const result = ctx.requestCurtailmentRecalibration
+          ? await ctx.requestCurtailmentRecalibration({ calFrom, calTo }, { strict })
+          : await ctx.curtailmentService.recalibrate({ calFrom, calTo });
+        if (result?.running) return json(res, 202, result);
+        if (result?.error === 'recalibration_busy') return json(res, 409, result);
+        if (result?.runtimeUnavailable) return json(res, 503, { ok: false, error: result.error });
         return json(res, result.ok ? 200 : 422, result);
       } catch (e) {
         pushLog('curtail_recalibrate_error', { error: e.message });
@@ -8586,7 +8670,11 @@ export function createApiRoutes(ctx) {
     if (url.pathname === '/api/battery/grid-share' && req.method === 'GET') {
       if (!ctx.gridShare) return json(res, 503, { ok: false, error: 'grid share tracker not available' });
       const limit = Math.min(2000, Math.max(1, Number(url.searchParams.get('limit')) || 400));
-      return json(res, 200, { ok: true, ...ctx.gridShare.summary(), protocol: ctx.gridShare.protocol(limit) });
+      // ?from=&to= (YYYY-MM-DD, Ende exklusiv): Summe Netz → Akku → Haus über das ganze Protokoll (Historie).
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const range = from && to && typeof ctx.gridShare.homeFromGridInRange === 'function' ? ctx.gridShare.homeFromGridInRange(from, to) : undefined;
+      return json(res, 200, { ok: true, ...ctx.gridShare.summary(), protocol: ctx.gridShare.protocol(limit), ...(range !== undefined ? { range } : {}) });
     }
     // Zähler auf 0 — nur ausdrücklich (Header wie bei den rechtlichen Schaltern),
     // protokolliert mit Absender. Gibt die Akku-Einspeisung frei.

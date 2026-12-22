@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerCurtailmentTests } from './helpers/curtailment-profile-rig.js';
 
 const ID = 'goodwe-et';
 const UNIT = 247;
@@ -31,17 +32,8 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('goodwe-et.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /GoodWe ET\/EH\/BT\/BH/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /docs\/hersteller\/goodwe-et\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:247:35011x5';
 
 test('Laden: gültig, Modbus TCP 502, Slave-ID 247, Zähler als int32-Punkt 36025 ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
@@ -65,26 +57,10 @@ test('Laden: gültig, Modbus TCP 502, Slave-ID 247, Zähler als int32-Punkt 3602
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 35011, quantity: 5, asciiContains: 'GW' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -108,10 +84,10 @@ test('Poller (Tag): Einspeisung (36025 positiv) → Netz negativ, 35182 negativ 
   assert.equal(state.victron.selfConsumptionW, 2000);
   assert.equal(state.victron.selfConsumptionDerived, true);
 
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     `3:${UNIT}:35105x2`, `3:${UNIT}:35109x2`, `3:${UNIT}:35113x2`, `3:${UNIT}:35117x2`,
     `3:${UNIT}:35182x2`, `3:${UNIT}:36025x2`, `3:${UNIT}:37007x1`,
-  ]);
+  ].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });
@@ -172,6 +148,14 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /GoodWe.*nur Anzeige/);
+  assert.match(dev.label, /GoodWe.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026): sichern → sperren → genau zurückstellen; Akku-Steuerung eigener Test -----------------
+registerCurtailmentTests({
+  id: ID, flag: 'feedExcessDcPv', fc: 6, labelVendor: /GoodWe/,
+  actuator: { name: 'goodwe-et', registers: [47511, 47512] },
+  customer: { feedPowerLimitW: 3000, feedPowerEnable: 0 },
+  block: { feedPowerLimitW: 0, feedPowerEnable: 1 },
 });

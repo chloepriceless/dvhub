@@ -1,30 +1,22 @@
-# DVhub + TimescaleDB — Docker Compose
+# DVhub 1.1 (Rust) + TimescaleDB — Docker Compose mit getrennten Containern (wie docker/compose.yml von 1.0.x)
 #
-#   cp docker/.env.example docker/.env      # Passwörter setzen!
+#   cp docker/.env.example docker/.env      # Passwörter setzen (DVHUB_TAG optional, sonst „latest“)
 #   docker compose -f docker/compose.yml --env-file docker/.env up -d
 #
-# Danach: http://<host>:8080  (Port über DVHUB_HTTP_PORT, nur beim ersten Start)
-#
-# Aufbau wie die native Installation:
-#   * Rolle `postgres` = DB-Admin (nur für Backup/Restore aus der Oberfläche),
-#     Rolle `dvhub`    = die App, KEIN Superuser, Eigentümer der DB `dvhub`.
-#     Die Trennung ist nötig: der Restore sperrt die App per CONNECTION LIMIT 0
-#     aus — das wirkt nur auf Nicht-Superuser.
-#   * TimescaleDB-Version wie auf den Appliances (PostgreSQL 17, TimescaleDB
-#     2.30.x) — damit lässt sich ein Backup einer bestehenden Anlage 1:1
-#     einspielen (docker/README.md → „Bestandsdaten übernehmen“).
-#   * Der pg-Client im DVhub-Image ist Version 17 — pg_dump muss mindestens so
-#     neu sein wie der Server. Bei einem Wechsel auf PostgreSQL 18 beides anheben.
+# Abgeleitet aus docker/compose.yml @84694cce (1.0.13). Gleich geblieben, damit Update und Rückweg nur ein Image-Tausch
+# sind: Projektname „dvhub“, Volumes (dvhub-config, dvhub-data, dvhub-db, dvhub-shared), Datenbank-Container
+# (TimescaleDB 2.30.2 auf PostgreSQL 17, Rollen postgres/dvhub, Ersteinrichtung dvhub-db-init), Host-Netz, Umgebung.
+# Anders als 1.0.x:
+#   * kein EOS-Container: der Optimierer (OHMRAKEL) rechnet in dvhub selbst;
+#   * das DVhub-Image enthält kein Node; gesteuert wird wie mit 1.0.x (nur lesend allein mit DVHUB_READ_ONLY=1);
+#   * Rückweg auf 1.0.x: DVHUB_IMAGE=docker.io/bikinibottomcapital/dvhub, DVHUB_TAG=<1.0.x-Tag> (oder die
+#     docker/compose.yml von 1.0.x mit derselben .env) — Daten, Config und Geräte-ID bleiben.
 #
 # DVhub läuft im Host-Netz: Modbus-TCP zur Anlage, der DV-Modbus-Server (:502)
 # und mDNS-Discovery (Victron, Shelly) brauchen das echte LAN; im Bridge-Netz
 # funktioniert Multicast nicht. Die DB ist nur auf 127.0.0.1 veröffentlicht.
 #
-# EOS (Pro-Optimierer) läuft als dritter Container im Profil „eos“ — in
-# .env.example per COMPOSE_PROFILES=eos eingeschaltet (komplette Suite). Auf
-# kleinen Boxen weglassen; DVhub plant dann mit der eigenen Börsenautomatik.
-#
-# NICHT enthalten: Python-Prognose/ML, VPN, Support-Tunnel.
+# NICHT enthalten: Python-Prognose/ML, Support-Tunnel.
 
 name: dvhub
 
@@ -73,7 +65,7 @@ services:
               # Schreibarm (SD-Karte/eMMC, wie pg-write-tuning.sh nativ).
               "-c", "synchronous_commit=off",
               "-c", "wal_writer_delay=1s",
-              "-c", "checkpoint_timeout=15min",
+              "-c", "checkpoint_timeout=30min",
               "-c", "wal_compression=on"]
     volumes:
       - dvhub-db:/var/lib/postgresql/data
@@ -86,8 +78,7 @@ services:
     ports:
       - "127.0.0.1:${DB_PORT:-5433}:5432"
     shm_size: 256m
-    # Speicherbudget der Suite: die OBERGRENZEN aller drei Container ergeben
-    # zusammen 704 MB (DB 160 + DVhub 192 + EOS 352). Page-Cache zählt mit,
+    # Speicherbudget: Obergrenzen DB 224 + DVhub 192 MB (1.0.x zusätzlich EOS 352). Page-Cache zählt mit,
     # wird bei Druck aber freigegeben.
     mem_limit: ${DB_MEM_LIMIT:-224m}
     healthcheck:
@@ -98,13 +89,14 @@ services:
       start_period: 30s
 
   dvhub:
+    # DVhub von Docker Hub (Christin 17.12.2026), wie 1.0.x; 1.1 ist das Image ohne Datenbank (docker/energylink/build.sh
+    # mit DB=extern). Ein lokal gebautes Image: DVHUB_IMAGE=dvhub-rs-p19-app, DVHUB_TAG=<sha9>. Rückweg: DVHUB_TAG auf
+    # das 1.0.x-Image zurückstellen (gleiche Volumes, gleiche Ordner /etc/dvhub und /var/lib/dvhub, Benutzer 10001).
     image: ${DVHUB_IMAGE:-docker.io/bikinibottomcapital/dvhub}:${DVHUB_TAG:-latest}
-    # Zum lokalen Bauen statt Ziehen: docker compose ... up -d --build
-    build:
-      context: ..
-      dockerfile: Dockerfile
     restart: unless-stopped
     logging: *dvhub-logging
+    # Docker bricht sonst nach 10 s ab: Geräte zurücknehmen, dann die Puffer in die Datenbank leeren.
+    stop_grace_period: 45s
     network_mode: host
     depends_on:
       db:
@@ -130,15 +122,13 @@ services:
       # Nur für DB-Backup/-Restore aus der Oberfläche (Einstellungen → Status).
       DVHUB_DB_ADMIN_USER: postgres
       DVHUB_DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD}
-      # EOS-Container (Profil eos). Einschalten in DVhub: Einstellungen → EOS.
-      DVHUB_EOS_URL: http://127.0.0.1:${EOS_PORT:-8503}
       DVHUB_SHARED_DIR: /run/dvhub-shared
     volumes:
       # Beide Pflicht: Config + Datenverzeichnis (appliance-id = Lizenzbindung,
       # Push-Schlüssel, Datenspende-Zugang, Sitzungsschlüssel …).
       - dvhub-config:/etc/dvhub
       - dvhub-data:/var/lib/dvhub
-      # Tatsächliche Adresse von DVhub für den EOS-Wächter (dvhub-url).
+      # 1.0.x: Adresse von DVhub für den EOS-Wächter (1.1 rechnet den Optimierer selbst; bleibt für den Rückweg).
       - dvhub-shared:/run/dvhub-shared
       # Platte der Datenbank messen (Platz-Wache, Speicher-Konzept S6 b): nur
       # lesend und nur für statfs. Die Dateien darin gehören postgres (0700),
@@ -147,133 +137,10 @@ services:
       # Optional: Ziel für das geplante DB-Backup (Einstellungen → DB-Backup →
       # Zielverzeichnis /backups), z. B. ein ins Host-OS gemounteter NAS-Share.
       # - /srv/dvhub-backups:/backups
-    # Der Entrypoint leitet daraus den Node-Heap ab (70 % → ~134 MB). Gemessen:
-    # Leerlauf ~50 MB, Parquet-Export 365 Tage ~136 MB.
+    # 1.1 braucht keinen Heap-Wert; gemessen (Kombi, P19): dvhub RSS ~10 MB, mit OHMRAKEL-Lauf unter 60 MB.
     mem_limit: ${DVHUB_MEM_LIMIT:-192m}
 
-  eos:
-    # DVhub-EOS (seit 1.0.10: Akkudoktor-EOS main + offene PRs, Fork
-    # chloepriceless/EOS), im selben Stand wie auf den Appliances.
-    # Das Image dvhub-eos:<EOS_IMAGE_TAG> (Git-Tag ohne „dvhub-eos-“) baut die CI:
-    # unverändertes Dockerfile des Forks am Git-Tag (EOS_TAG) plus Rust-Kern
-    # (docker/eos-native: Wheel, EOS_OPTIMIZATION__GENETIC__BACKEND=native,
-    # nativer Probelauf im Bau). `build:` unten ist nur die Grundstufe ohne Kern
-    # (lokaler Notbau; EOS meldet dann den Python-Rückfall im Log). Ohne
-    # EOS_IMAGE_TAG gilt EOS_TAG (eigene Pins wie v0.4.0rc3). Für ein
-    # EOS-Release das offizielle:
-    # EOS_IMAGE=docker.io/akkudoktor/eos, EOS_IMAGE_TAG=<Version ohne „v“>.
-    image: ${EOS_IMAGE:-docker.io/bikinibottomcapital/dvhub-eos}:${EOS_IMAGE_TAG:-${EOS_TAG:-0.3.0.dev2611110839161148-dvhub.2}}
-    build:
-      context: ${EOS_REPO:-https://github.com/chloepriceless/EOS.git}#${EOS_TAG:-dvhub-eos-0.3.0.dev2611110839161148-dvhub.2}
-      args:
-        BUILD_VERSION: ${EOS_IMAGE_TAG:-${EOS_TAG:-0.3.0.dev2611110839161148-dvhub.2}}
-    profiles: [eos]
-    restart: unless-stopped
-    logging: *dvhub-logging
-    # Host-Netz wie DVhub; EOS lauscht nur auf 127.0.0.1 (nicht im LAN).
-    network_mode: host
-    # Wächter (configs: dvhub-eos-watch, unten) startet EOS als Kindprozess und
-    # beendet es, wenn DVhub einen Neustart anfordert (hängender Lauf oder Knopf
-    # „EOS neu starten“) — dann startet Docker den Container neu (restart:).
-    configs:
-      - source: dvhub-eos-watch
-        target: /dvhub-eos-watch.py
-    command: ["python", "/dvhub-eos-watch.py", "--",
-              "python", "-m", "akkudoktoreos.server.eos",
-              "--host", "127.0.0.1", "--port", "${EOS_PORT:-8503}", "--run_as_user", "eos"]
-    environment:
-      TZ: ${TZ:-Europe/Berlin}
-      # DVhub im selben Host-Netz. Maßgeblich ist die Adresse, die DVhub beim
-      # Start nach /run/dvhub-shared/dvhub-url schreibt (Port aus der Oberfläche);
-      # DVHUB_URL gilt nur, solange die Datei fehlt.
-      DVHUB_URL: http://127.0.0.1:${DVHUB_HTTP_PORT:-8080}
-      DVHUB_URL_FILE: /run/dvhub-shared/dvhub-url
-      # EOSdash aus: DVhub hat eine eigene Oberfläche, spart ~190 MB.
-      EOS_SERVER__STARTUP_EOSDASH: "false"
-      MALLOC_ARENA_MAX: "2"
-      # Speicher eines Planungslaufs danach zurückgeben (eos-provision.sh nativ gleich).
-      PYTHONMALLOC: malloc
-      MALLOC_TRIM_THRESHOLD_: "131072"
-      MALLOC_MMAP_THRESHOLD_: "131072"
-      OPENBLAS_NUM_THREADS: "1"
-      OMP_NUM_THREADS: "1"
-      # Feste Zeitzone statt Nachschlagen (spart ~25 MB; EOS ab rc1.5).
-      EOS_GENERAL__TIMEZONE_OVERRIDE: ${TZ:-Europe/Berlin}
-    # Optionale anlagenspezifische EOS-Einstellungen (z. B. EOS_INVERTER_EFF_CURVE).
-    env_file:
-      - path: ./eos.env
-        required: false
-    volumes:
-      - dvhub-eos:/data
-      # Adresse von DVhub für den Wächter (nur lesen).
-      - dvhub-shared:/run/dvhub-shared:ro
-    # Eigener Speicher frisch ~205 MB, nach Tagen Dauerbetrieb ~290 MB
-    # (Appliance, 15-min-Optimierung); Spitze dort 352 MB inkl. Page-Cache.
-    # rc1.8 mit 2 Rechenprozessen (eHive, 300×200): Spitze 224 MB, danach 128 MB
-    # — die Prozesse teilen sich den Speicher per fork.
-    mem_limit: ${EOS_MEM_LIMIT:-320m}
-    # Kein CPU-Kontingent: EOS (ab rc1.10) rechnet mit höchstens 2 Prozessen,
-    # lässt immer einen Kern frei (2 Kerne -> 1, ab 3 Kernen -> 2) und pinnt
-    # sie auf die letzten Kerne. DVhub, PostgreSQL, weitere Container (z. B.
-    # MQTT) und der EOS-Server selbst behalten die übrigen.
-    # Niedrigere Gewichtung wie nativ (Nice=10/CPUWeight=20).
-    cpus: ${EOS_CPUS:-0}
-    cpu_shares: 256
-
-# Erststart der DB (läuft nur bei leerem Datenverzeichnis, als postgres):
-# App-Rolle + DB + TimescaleDB anlegen — wie install.sh/timescale-provision.sh
-# auf der nativen Appliance. dvhub ist bewusst KEIN Superuser (der DB-Restore
-# sperrt die App per CONNECTION LIMIT 0 aus; das wirkt nur auf Nicht-Superuser).
-# $$ = ein wörtliches $ (Compose ersetzt sonst Variablen im Inhalt).
 configs:
-  # EOS-Wächter (2026-10-18): Docker hat kein systemd, DVhub kann EOS nicht selbst
-  # neu starten. Der Wächter fragt DVhub jede Minute (GET /api/eos/restart-request,
-  # nur Loopback). Liegt eine Anforderung vor, die jünger ist als sein eigener
-  # Start, beendet er EOS (SIGTERM, nach 30 s SIGKILL) und endet selbst — Docker
-  # startet den Container neu, der neue Wächter meldet DVhub den Neustart.
-  # DVhub nicht erreichbar: nichts passiert, EOS läuft weiter.
-  dvhub-eos-watch:
-    content: |
-      import json, os, signal, subprocess, sys, time, urllib.request
-      boot = int(time.time() * 1000)
-      def dvhub_url():
-          try:
-              with open(os.environ.get("DVHUB_URL_FILE", "/run/dvhub-shared/dvhub-url")) as f:
-                  url = f.read().strip()
-              if url.startswith("http://127.0.0.1:"):
-                  return url
-          except Exception:
-              pass
-          return os.environ.get("DVHUB_URL", "http://127.0.0.1:8080").rstrip("/")
-      every = max(1, int(os.environ.get("DVHUB_EOS_WATCH_SEC", "60")))
-      cmd = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-      child = subprocess.Popen(cmd)
-      def forward(sig, _frame):
-          try:
-              child.send_signal(sig)
-          except Exception:
-              pass
-      for s in (signal.SIGTERM, signal.SIGINT):
-          signal.signal(s, forward)
-      while True:
-          try:
-              sys.exit(child.wait(timeout=every))
-          except subprocess.TimeoutExpired:
-              pass
-          try:
-              with urllib.request.urlopen(dvhub_url() + "/api/eos/restart-request?boot=" + str(boot), timeout=5) as r:
-                  at = json.load(r).get("requestedAt")
-          except Exception:
-              continue
-          if isinstance(at, (int, float)) and at > boot:
-              print("dvhub-eos-watch: DVhub fordert einen Neustart an - EOS wird beendet", flush=True)
-              child.terminate()
-              try:
-                  child.wait(timeout=30)
-              except subprocess.TimeoutExpired:
-                  child.kill()
-                  child.wait()
-              sys.exit(75)
   dvhub-db-init:
     content: |
       #!/bin/sh
@@ -294,5 +161,4 @@ volumes:
   dvhub-config:
   dvhub-data:
   dvhub-db:
-  dvhub-eos:
   dvhub-shared:

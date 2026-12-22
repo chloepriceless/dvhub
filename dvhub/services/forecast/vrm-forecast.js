@@ -42,6 +42,11 @@ export function createVrmForecast(ctx, { store } = {}) {
   // some setups) and rotates real diagnostics out of the 1000-entry log ring
   // (Fronius field test 554bbdfd, 2026-07-18).
   const EMPTY_LOG_THROTTLE_MS = 15 * 60 * 1000;
+  // Zuletzt gespiegelte Werte (ts → W). readPvForecast() läuft bei jedem Abruf von /api/forecast, also alle paar
+  // Sekunden. Ohne diesen Vergleich schrieb jede Lesung die ganze Prognose neu (.60: rund 90 Mio. Zeilen-Änderungen).
+  // Unverändertes wird höchstens einmal je Stunde aufgefrischt, damit fetched_at nicht veraltet.
+  const MIRROR_REFRESH_MS = 60 * 60 * 1000;
+  let mirrored = new Map(); // ts → { w, at }
   let lastEmptyLogAt = 0;
 
   /**
@@ -92,14 +97,26 @@ export function createVrmForecast(ctx, { store } = {}) {
       // spätere Lesung (Prognose-Lauf, /api/forecast) spiegelt erneut. Speicher ohne isReady gelten als bereit.
       const storeReady = typeof store?.isReady !== 'function' || store.isReady();
       if (store && typeof store.writePvForecasts === 'function' && slots.length > 0 && storeReady) {
-        const mirrorRows = slots.map(s => ({
+        const nowMs = Date.now();
+        const fresh = (s) => {
+          const m = mirrored.get(s.ts_utc);
+          const age = m ? nowMs - m.at : Infinity;
+          return m && m.w === s.power_w && age >= 0 && age < MIRROR_REFRESH_MS;
+        };
+        const mirrorRows = slots.filter((s) => !fresh(s)).map(s => ({
           model: 'vrm',
           ts_utc: s.ts_utc,
           power_w: s.power_w,
           confidence: 0.6 // VRM forecasts are operator-tuned; mid confidence vs solcast/forecast_solar 0.7
         }));
         try {
-          await store.writePvForecasts(mirrorRows);
+          if (mirrorRows.length) {
+            await store.writePvForecasts(mirrorRows);
+            // Erst nach dem Schreiben merken (Fehler → nächste Lesung versucht es wieder), Vergangenes vergessen.
+            const next = new Map();
+            for (const s of slots) next.set(s.ts_utc, fresh(s) ? mirrored.get(s.ts_utc) : { w: s.power_w, at: nowMs });
+            mirrored = next;
+          }
         } catch (e) {
           pushLog('vrm_forecast_persist_error', { error: e?.message || String(e), rows: mirrorRows.length });
         }

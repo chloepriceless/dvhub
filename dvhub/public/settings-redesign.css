@@ -852,3 +852,19 @@
 }
 .settings-aurora .sa-group-link:hover { text-decoration: underline; }
 .settings-aurora .sa-group-link::after { content: '\2192'; }
+
+/* M34: „Gesamt kWp“ und „Inbetriebnahme“ nebeneinander, schmal untereinander. */
+.sa-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 24px;
+}
+.sa-pair > .config-row,
+.sa-pair > .sa-pv-commissioning > .config-row { border-top: none; }
+.sa-pair + .config-row { border-top: 1px solid var(--hairline); }
+.sa-pv-more { display: block; width: fit-content; margin-top: 8px; color: var(--accent, var(--text)); text-decoration: underline; cursor: pointer; }
+#pvPlantSizeQuestion .sa-pad-tight { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+@media (max-width: 640px) {
+  .sa-pair { grid-template-columns: minmax(0, 1fr); }
+  .sa-pair > .sa-pv-commissioning > .config-row { border-top: 1px solid var(--hairline); }
+}

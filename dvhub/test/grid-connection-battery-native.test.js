@@ -40,7 +40,7 @@ const GC_20 = { gridConnection: { limitKw: 20, marginW: 1000 } }; // Ziel 19 000
 
 // --- Welche Profile können „Akku zuerst“? -------------------------------------
 
-test('Profile: Victron unverändert, MQTT-Profile nativ, Fronius/Deye nicht steuerbar', () => {
+test('Profile: Victron unverändert, MQTT-Profile nativ, Fronius/Deye LP1 nicht steuerbar', () => {
   const v = resolveGridConnection(loadProfileConfig('victron', GC_20));
   assert.equal(v.battery.kind, 'victron');
   assert.equal(v.batterySupported, true);
@@ -55,7 +55,7 @@ test('Profile: Victron unverändert, MQTT-Profile nativ, Fronius/Deye nicht steu
     assert.equal(r.batteryNative, true, m);
     assert.match(r.battery.text, /Akku zuerst/);
   }
-  for (const m of ['fronius', 'deye-lv']) {
+  for (const m of ['fronius', 'deye-lp1']) {
     const r = resolveGridConnection(loadProfileConfig(m, GC_20));
     assert.equal(r.battery.kind, 'none', m);
     assert.equal(r.batterySupported, false, m);
@@ -401,8 +401,8 @@ test('Neustart während der Akku-Hilfe: der Merker schreibt die alte Grenze zur�
   assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).valueW, 3200);
 });
 
-test('Fronius und Deye: keine Akku-Writes, Kachel sagt „Akku nicht steuerbar“', async () => {
-  for (const m of ['fronius', 'deye-lv']) {
+test('Fronius und Deye LP1: keine Akku-Writes, Kachel sagt „Akku nicht steuerbar“', async () => {
+  for (const m of ['fronius', 'deye-lp1']) {
     const h = rig(m);
     h.measure({ importW: 22000 });
     h.guard.tick();

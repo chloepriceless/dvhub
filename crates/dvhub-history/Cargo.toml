@@ -1,0 +1,42 @@
+[package]
+name = "dvhub-history"
+description = "DVhub 1.1 – P12 HISTORIE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+dvhub-config.workspace = true
+dvhub-control.workspace = true
+dvhub-sql.workspace = true
+hex.workspace = true
+brotli.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+parquet.workspace = true
+tokio-postgres.workspace = true
+deadpool-postgres.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+dvhub-store.workspace = true
+dvhub-vectors.workspace = true
+dvhub-prices.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

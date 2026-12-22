@@ -114,6 +114,8 @@ Die bisherigen Felder (`gridSetpointW`, `minSocPct`, `soc`, …) bleiben unverä
 
 Für Anlagen, deren Speicher, PV oder Zähler nur in Home Assistant oder Loxone erreichbar sind. Einstellungen → Verbindung → Hersteller: **Universal (DVhub-MQTT-Schema: HA/Loxone) — Beta**; Broker-URL und Topic-Prefix unter „MQTT-Bridge (Universal)". Das Profil ist die herstellerneutrale Alternative zur Venus-Bridge (`docs/DEYE-NODERED-BRIDGE.md`), gleicher Funktionsumfang.
 
+> **Deye LP3:** Dafür gibt es einen fertigen Node-RED-Flow (Beta, noch an keinem echten Gerät getestet). Er nutzt **nicht** dieses Profil und nicht die Topics von dieser Seite, sondern „Universal (MQTT-Bridge)“: [DEYE-NODERED-BRIDGE.md](DEYE-NODERED-BRIDGE.md). Dort steht auch, wie du einen MQTT-Broker einrichtest.
+
 ### 2.1 Lesewerte, die der Lieferant publiziert (`dvhub/input/…`)
 
 | Topic | Einheit | Pflicht | Bedeutung |
@@ -193,7 +195,7 @@ Loxone: ein **Virtual Output** mit MQTT-Gateway (z. B. Loxberry MQTT-Plugin) auf
 
 Dieselben Werte können statt per MQTT per HTTP an DVhub geschickt werden — ohne MQTT-Broker. Sie landen im selben Zwischenspeicher wie die MQTT-Eingänge (gleiche Frische-Regeln, gleiche Ableitungen).
 
-1. Einstellungen → Status → Kachel **„Eingang für Home Assistant / Loxone“** → **Push-Schlüssel erzeugen** (wird nur einmal angezeigt).
+1. Einstellungen → Freigaben → Kachel **„Eingang für Home Assistant / Loxone“** → **Push-Schlüssel erzeugen** (wird nur einmal angezeigt).
 2. Senden an `http://<dvhub>/api/input/push` — `GET` mit Parametern (Loxone) oder `POST` mit JSON.
 3. **Header `X-DVhub-Push-Key: <Schlüssel>`** ist Pflicht (alternativ `Authorization: Bearer <apiToken>`). Es gibt bewusst keinen LAN-Freibrief: gefälschte SoC-/Netzwerte würden die Batteriesteuerung beeinflussen.
 

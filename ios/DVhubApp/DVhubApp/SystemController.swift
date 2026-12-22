@@ -52,6 +52,9 @@ struct DemoDialer: PlantDialer {
 
     func prepare(_ credentials: LinkCredentials) throws -> (LinkRoute) async throws -> any PlantConnection {
         let box = box, name = credentials.boxName
+        #if DEBUG
+        if EmptyDemoConnection.isWanted { return { _ in EmptyDemoConnection(DemoConnection(box: box, name: name)) } }
+        #endif
         return { _ in DemoConnection(box: box, name: name) }
     }
 }
@@ -96,6 +99,17 @@ final class SystemController {
     private(set) var today: [SeriesPoint] = []
     private(set) var todayAt: Date?
     private var todayLoading = false
+
+    /// Energie des heutigen Börsentags je Viertelstunde (Leitstand und Markt).
+    private(set) var energy = MarketEnergy()
+    private var energyAt: Date?
+    private var energyLoading = false
+    /// Letzte Antwort auf den EOS-Plan (Leitstand und Fahrplan); nil = noch nicht geladen.
+    private(set) var eosPlan: EosPlan.Answer?
+    /// Warum der letzte Abruf des Plans scheiterte; ein schon geladener Plan bleibt stehen.
+    private(set) var eosPlanError: String?
+    private var eosPlanAt: Date?
+    private var eosPlanLoading = false
 
     private let dialer: any PlantDialer
     private var connection: (any PlantConnection)?
@@ -348,6 +362,54 @@ final class SystemController {
             today = pts
             todayAt = Date()
         }
+    }
+
+    /// Energie des deutschen Börsentags aus der Tages-Historie der Box.
+    func refreshEnergy(maxAge: TimeInterval = 240) async {
+        guard isOnline, !energyLoading else { return }
+        let key = MarketTime.key(Date())
+        if energy.key == key, energy.error == nil, let energyAt, Date().timeIntervalSince(energyAt) < maxAge { return }
+        guard let from = MarketTime.day(key) else { return }
+        energyLoading = true
+        defer { energyLoading = false }
+        let result = await BoxData.history(self, view: .day, date: from, day: key)
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .ok(let s):
+            energy = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil)
+            energyAt = Date()
+        case .proRequired:
+            energy = MarketEnergy(key: nil, slots: [], error: String(localized: "Die Energiemengen des Tages gibt diese Anlage nicht frei."))
+        case .failed(let message):
+            // Werte desselben Tages bleiben stehen, die eines alten Tages nicht.
+            energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message) : MarketEnergy(key: nil, slots: [], error: message)
+        }
+    }
+
+    /// EOS-Plan holen (höchstens alle `maxAge` Sekunden).
+    func refreshEosPlan(maxAge: TimeInterval = 60) async {
+        guard isOnline, !eosPlanLoading else { return }
+        if eosPlanError == nil, let eosPlanAt, Date().timeIntervalSince(eosPlanAt) < maxAge { return }
+        eosPlanLoading = true
+        defer { eosPlanLoading = false }
+        do {
+            let r = try await request("GET", "/api/eos/plan?rows=192")
+            guard !Task.isCancelled else { return }
+            eosPlan = EosPlan.answer(status: r.status, body: r.body)
+            eosPlanError = nil
+            eosPlanAt = Date()
+        } catch {
+            if !Task.isCancelled { eosPlanError = userMessage(for: error) }
+        }
+    }
+
+    /// Erlös, Kosten und Netto von heute. Ohne Zählerwerte meldet die Box 0 — das ist kein Messwert.
+    /// Ob gezählt wird, sagt der volle Status; solange er fehlt, bleibt eine reine 0 unbekannt.
+    var todayMoney: TodayMoney { displayStatus.map(money(for:)) ?? .unknown }
+
+    /// Beträge eines bestimmten Stands (auch für die Widgets).
+    func money(for status: LiveStatus) -> TodayMoney {
+        TodayMoney(status: status, meterCounted: detail?.costsDay != nil)
     }
 
     func todayValues(_ key: String) -> [SeriesPoint] { today.filter { $0.key == key } }

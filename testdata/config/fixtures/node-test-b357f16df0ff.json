@@ -1,0 +1,1 @@
+{"notifications":{"enabled":true,"providers":{"pushover":{"enabled":true,"appToken":"***","userKey":"***"},"telegram":{"enabled":false,"botToken":"echtes-token","chatId":"***"}}}}

@@ -1,0 +1,136 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p2_fronius_read_only",
+ "wire": [
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-storCtlMod",
+   "op_id": "eval-1-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-storCtlMod",
+   "op_id": "eval-2-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Sperre im Lese-Modus",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": false,
+      "error": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)"
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": null,
+    "partial": null
+   }
+  },
+  {
+   "step": "Freigabe ausdrücklich im Lese-Modus",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": false,
+      "error": "Schreibzugriff im Lese-Modus abgelehnt (Modbus fc=6)"
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": null,
+    "partial": null
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "storCtlMod": 1,
+   "outWRte": -50
+  },
+  "writeday": null
+ },
+ "readOnly": true,
+ "readOnlyBlocked": 2
+}

@@ -10,9 +10,9 @@
 //   Holding 528 Vorgabe Ladestrom (A) · Coil 400 Ladevorgang freigeben (nur bei DIP 10 = 1)
 // Kein Watchdog: fällt DVhub aus, bleiben Vorgabe und Freigabe stehen.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const DIP10 = 1 << 9;
 
 const u32 = (lo, hi) => (Number(lo) & 0xffff) + (Number(hi) & 0xffff) * 0x10000;
@@ -26,7 +26,7 @@ function stateLetter(word) {
 export function createPhoenixAdapter(getSettings, deps = {}) {
   const now = deps.now || (() => Date.now());
   const s = () => getSettings() || {};
-  const written = new Map();
+  const memo = createWriteMemo(now); // je Register, 5 min
   function target() {
     const t = deps.getTransport?.();
     const host = String(s().host || '').trim();
@@ -41,14 +41,8 @@ export function createPhoenixAdapter(getSettings, deps = {}) {
     if (!Array.isArray(w)) throw new Error('keine Antwort');
     return w.map(Number);
   }
-  async function once(key, value, fn) {
-    const last = written.get(key);
-    if (last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await fn();
-    written.set(key, { value, at: now() });
-  }
-  const setCurrent = (x, a) => once('hr528', a, () => x.t.mbWriteSingle({ ...x.conn, address: 528, value: a }));
-  const enable = (x, on) => once('coil400', on, () => x.t.mbWriteCoil({ ...x.conn, address: 400, value: on }));
+  const setCurrent = (x, a, o) => memo.write('hr528', a, () => x.t.mbWriteSingle({ ...x.conn, address: 528, value: a }), o);
+  const enable = (x, on, o) => memo.write('coil400', on, () => x.t.mbWriteCoil({ ...x.conn, address: 400, value: on }), o);
   async function guarded(fn) {
     if (isReadOnlyMode()) return READ_ONLY;
     const x = target();
@@ -65,11 +59,12 @@ export function createPhoenixAdapter(getSettings, deps = {}) {
   return {
     type: 'phoenix',
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
-      await setCurrent(x, Math.min(80, Math.max(6, Math.floor(Number(currentA)))));
+    charge: (currentA, opts = {}) => guarded(async (x) => {
+      await setCurrent(x, Math.min(80, Math.max(6, Math.floor(Number(currentA)))), { resend: opts.resend });
+      checkStep(opts);
       await enable(x, true);
     }),
-    stop: () => guarded(async (x) => { await enable(x, false); }),
+    stop: (opts = {}) => guarded(async (x) => { await enable(x, false, { resend: opts.resend }); }),
     release: () => guarded(async (x) => {
       const [pp] = await read(x, 4, 101);
       await setCurrent(x, pp >= 13 && pp <= 32 ? pp : pp > 32 ? 32 : 16);

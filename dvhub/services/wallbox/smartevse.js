@@ -14,6 +14,7 @@
 // Kein Watchdog: fällt DVhub aus, bleibt die letzte Vorgabe bis zum Neustart der Box.
 import http from 'node:http';
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { BELOW_MIN } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 
@@ -56,6 +57,7 @@ export function createSmartevseAdapter(getSettings) {
     const g = await read();
     if (!g.ok) return g;
     const query = fn(g.data || {});
+    if (query && typeof query === 'object') return query;
     return query ? post(query) : { ok: true };
   }
   const remember = (m) => { if (prevMode == null && Number.isInteger(m)) prevMode = m; };
@@ -63,8 +65,10 @@ export function createSmartevseAdapter(getSettings) {
   return {
     type: 'smartevse',
     isConfigured: () => Boolean(host()),
-    charge: (currentA) => guarded((d) => {
+    charge: (currentA, opts = {}) => guarded((d) => {
       const lo = Number(d.settings?.current_min) || 6;
+      // Mit Leistungsgrenze nie auf den Mindeststrom der Box anheben.
+      if (opts.limited && Math.floor(Number(currentA)) < lo) return BELOW_MIN;
       const hi = Number(d.settings?.current_max) || 16;
       const dA = Math.min(hi, Math.max(lo, Math.floor(Number(currentA)))) * 10;
       const m = Number(d.mode_id);

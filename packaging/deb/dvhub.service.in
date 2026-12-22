@@ -1,0 +1,35 @@
+[Unit]
+Description=DVhub - Energiemanagement und Direktvermarktung
+After=network-online.target dvhub-netzdateien.service
+Wants=network-online.target dvhub-netzdateien.service
+
+[Service]
+Type=simple
+RootDirectory=/usr/lib/dvhub
+MountAPIVFS=yes
+BindPaths=/var/lib/dvhub:/data
+# Nachgefuehrte Kopien (dvhub-netzdateien): eine eingebundene Datei bliebe sonst auf dem Stand des Dienststarts.
+BindReadOnlyPaths=-/run/dvhub-netz/resolv.conf:/etc/resolv.conf -/run/dvhub-netz/hosts:/etc/hosts
+PrivateTmp=yes
+WorkingDirectory=/opt/dvhub/dvhub
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=Europe/Berlin
+Environment=DVHUB_VERSION=@APP_VERSION@ DVHUB_REVISION=@REV@ DVHUB_HTTP_PORT=8080 DV_SERVICE_USE_SUDO=0
+Environment=DVHUB_SPINE_API=
+Environment=DVHUB_RUNTIME=container DVHUB_UPDATE_VIA=image DVHUB_PG_BIN_DIR=/usr/local/bin
+# Weniger freier Platz als dieser Wert (MB) und keine Datenplatte: keine neue interne Datenbank (dvhub-datenplatte).
+Environment=DVHUB_DB_MIN_FREE_MB=600
+Environment=DV_APP_CONFIG=/data/config/config.json DV_DATA_DIR=/data/app
+Environment=DVHUB_PUBLIC_DIR=/opt/dvhub/dvhub/public DVHUB_PROFILES_DIR=/opt/dvhub/dvhub/hersteller
+EnvironmentFile=-/etc/default/dvhub
+ExecStart=/sbin/tini -s -- /usr/local/bin/dvhub-energylink
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_SETFCAP CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_CHROOT CAP_AUDIT_WRITE
+MemoryMax=476M
+MemorySwapMax=0
+TasksMax=256
+KillMode=mixed
+TimeoutStopSec=90
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

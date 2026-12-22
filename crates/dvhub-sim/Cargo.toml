@@ -1,0 +1,18 @@
+[package]
+name = "dvhub-sim"
+description = "Modbus-TCP-Simulator mit Victron-GX-Registerbild (Messbetrieb, CI, später Profil-Simulator)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dvhub-sim"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "net", "time", "io-util", "macros", "sync"] }
+
+[lints]
+workspace = true

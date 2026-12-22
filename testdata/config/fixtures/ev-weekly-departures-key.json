@@ -1,0 +1,144 @@
+{
+  "optimizer": {
+    "evWeeklyDepartures": [
+      {
+        "day": 1,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "07:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "10:00",
+        "minSocPct": 70,
+        "tripSocPct": null,
+        "homeFrom": "09:00",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "11:00",
+        "minSocPct": 60,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 3,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 4,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 5,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 6,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 7,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      }
+    ],
+    "evWeeklyPlan": [
+      {
+        "day": 1,
+        "arrival": "10:00",
+        "departure": "10:00",
+        "minSocPct": 70,
+        "tripSocPct": null,
+        "targetValue": 70,
+        "commuteKm": null
+      },
+      {
+        "day": 2,
+        "arrival": "",
+        "departure": "07:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      },
+      {
+        "day": 3,
+        "arrival": "",
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      },
+      {
+        "day": 4,
+        "arrival": "",
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      },
+      {
+        "day": 5,
+        "arrival": "",
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      },
+      {
+        "day": 6,
+        "arrival": "",
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      },
+      {
+        "day": 7,
+        "arrival": "",
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "targetValue": null,
+        "commuteKm": null
+      }
+    ],
+    "evWeeklyPlanKey": "620eb34d"
+  }
+}

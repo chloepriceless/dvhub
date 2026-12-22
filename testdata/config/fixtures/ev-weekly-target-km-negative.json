@@ -1,0 +1,7 @@
+{
+  "optimizer": {
+    "evTargetMode": "km",
+    "evTargetValue": -5,
+    "evWeeklyDepartures": "nein"
+  }
+}

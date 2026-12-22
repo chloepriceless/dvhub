@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawnDvhub } from './helpers/dvhub-server.js';
 
 const DVHUB_DIR = path.resolve(import.meta.dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,8 +49,7 @@ test('Zeitplan-Regeln: eigene Ablage statt config.json', { timeout: 120_000 }, a
   let proc = null;
   const start = async () => {
     const out = fs.openSync(path.join(rig, 'dvhub.log'), 'a');
-    proc = spawn(process.execPath, ['server.js'], {
-      cwd: DVHUB_DIR,
+    proc = spawnDvhub({
       env: { ...process.env, DV_APP_CONFIG: configPath, DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test' },
       stdio: ['ignore', out, out],
     });

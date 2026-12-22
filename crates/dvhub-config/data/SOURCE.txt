@@ -1,0 +1,11 @@
+Erzeugt von tools/node-oracle/export-data.mjs – NICHT von Hand ändern.
+Quelle: chloepriceless/dvhub, Ordner dvhub/ (Ordner selbst unerheblich, maßgeblich ist der Commit)
+Commit: 84694ccea045cdf180c0d5c5947a74c4aa640a43 (fix/p14a-offene-p3, detached)
+Node: v22.23.5
+Felder: 368, Wurzelschlüssel Vorgaben: 57, Zeitzonen: 610
+
+SHA-256:
+adcf6e0669cc9d9e090ff46ef8dde84b1f69392cbab8085271a7eb30c4f6fbe1  defaults.json
+8b3ad7de73bb2ce03cdbada29c67b51990790fcac48fa2a10c75dfad018f7543  fields.json
+5f7ad91e507b7e2220b1089db280d010196450e5593d5bd8d141926f9b63c467  constants.json
+5dfe2a8d6400ebb8567c6c69855b12f91215319db837567206e8ce311b91c4a4  timezones.json

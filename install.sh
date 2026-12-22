@@ -1057,7 +1057,7 @@ fi
 # never abort the core install.
 if [[ -f "$INSTALL_DIR/support-provision.sh" ]]; then
   echo "[6b/7] Support-Provisioning (T-0113)"
-  ( SERVICE_USER="$SERVICE_USER" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" SUPPORT_LOCAL_USER="$SUPPORT_LOCAL_USER" \
+  ( SERVICE_USER="$SERVICE_USER" SERVICE_NAME="$SERVICE_NAME" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" SUPPORT_LOCAL_USER="$SUPPORT_LOCAL_USER" \
       bash "$INSTALL_DIR/support-provision.sh" ) \
     || echo "  Support: Provisioning fehlgeschlagen (non-fatal) — Fern-Support ggf. erst nach dem nächsten Neustart bereit." >&2
 fi
@@ -1337,9 +1337,8 @@ PKGTIMER
 systemctl daemon-reload
 systemctl enable --now dvhub-pkg-maintain.timer >/dev/null 2>&1 || true
 
-# Sungrow-Absicherung C2/C4 (M3): ExecStopPost-Rückgabe (scripts/sungrow-forced-release.mjs) + unabhängiger
-# Watchdog-Timer (scripts/sungrow-forced-watchdog.mjs) als Drop-in/Unit einhängen. Nur für Sungrow-Anlagen; auf
-# anderen Boxen räumt das Skript ein früheres Drop-in wieder weg. Geteilt mit post-update.sh. NON-FATAL.
+# Frühere Sungrow-Absicherung außerhalb des Schreibtors (ExecStopPost-Drop-in, Box-Watchdog-Timer) entfernen, falls
+# eine ältere Installation sie hinterlassen hat (SG-1 a, 06.12.2026). Geteilt mit post-update.sh. NON-FATAL.
 if [[ -f "$INSTALL_DIR/sungrow-provision.sh" ]]; then
   INSTALL_DIR="$INSTALL_DIR" APP_DIR="$APP_DIR" SERVICE_NAME="$SERVICE_NAME" \
     DATA_DIR="$DATA_DIR" DV_APP_CONFIG="$CONFIG_PATH" \

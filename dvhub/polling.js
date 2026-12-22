@@ -16,12 +16,14 @@ import {
   resolveSecondInverter, secondInverterTelemetry, sungrowSecondView, sungrowSystemTelemetry,
   runningStateText, isSungrowEmergencyCharge
 } from './services/inverter/sungrow.js';
+import { registerIdentifyKey, evaluateIdentify, identifyQuantity } from './services/inverter/register-identify.js';
 import { resolveUserImportPriceCtKwhForSlot } from './config-model.js';
 import { VEBUS_BLOCK, BATTERY_BLOCK, buildActiveAlarms, buildActiveAlarmsFromDbus } from './victron-alarms.js';
 // T-FREEZE (2026-07-24): Einfrier-Wächter. Erkennt eingefrorene Live-Werte trotz
 // ERFOLGREICHER Reads (halb-tote GX-Modbus-Session) — die eine Lücke, die weder die
 // T-0075-Frische noch die T-VERIFY-Rücklesung schließt.
 import { createFreezeWatchdog } from './services/telemetry-freeze-watchdog.js';
+import { createSungrowSocGuard } from './services/inverter/sungrow-soc-guard.js';
 import { createSetpointFollowWatchdog } from './services/setpoint-follow-watchdog.js';
 // Plan 09-06 (D-08): wrapper around console.* for the polling heavy-hitter module.
 import { info as logInfo, error as logError } from './services/log.js';
@@ -97,6 +99,15 @@ export function createPoller(ctx) {
   // onPollComplete) und datiert bei erkanntem Einfrierer die Frische-Stempel zurück
   // → der bestehende T-0075-Entlade-Boden-Schutz greift. Auf MQTT ein No-op.
   const freezeWatchdog = createFreezeWatchdog(ctx);
+  // M37 (Feld 02.12.): Plausibilität des Master-Ladestands im Zwei-WR-Betrieb (der Slave prüft im Begleitdienst).
+  const sungrowSocGuard = ctx.sungrowSocGuard || createSungrowSocGuard();
+  let sungrowMasterSocImplausibleLogged = false;
+  // Codex 54257b03 P2: nur eine NEUE Lesung prüfen. Ohne neue Lesung (pollEveryMs) steht in victron.soc noch das
+  // System-Mittel des letzten Takts — dann gilt der zuletzt geprüfte Master-Wert.
+  let sungrowMasterSocLast = null; // { socPct, unc, raw }
+  // Codex 56679598: Master ohne Wert bleibt „unsicher“, bis wieder ein Wert gelesen ist — auch über ausgelassene Takte.
+  // So nimmt der Split ihn heraus und der Netzstrom-Zähler kappt nicht mit dem halben System.
+  let sungrowMasterSocUnknown = false;
   // Meldet, wenn der Speicher trotz Sollwert nicht entlädt (nur Meldung, kein Eingriff).
   const setpointFollowWatchdog = createSetpointFollowWatchdog(ctx);
   // Netzspannung/-frequenz (services/grid-voltage.js): Ortsnetz und Datenspende
@@ -716,6 +727,53 @@ export function createPoller(ctx) {
   // Tageswerte/Zustand (ein FC-4-Block) alle identify.infoEveryMs (Standard 5 min).
   // Schreiben (Sequenzen, EMS) geht erst, wenn das Gerät als Sungrow-Hybrid
   // erkannt ist — ein String-WR (SG) oder ein fremdes Gerät bekommt keinen Write.
+  // --- Geräteerkennung über ein Kennungsregister (04.12.2026, Beta-Hersteller mit Abregelung) ---------------------
+  // identify: { kind: 'register', requiredForWrites, fc, address, quantity?, accept?: [Zahlen], asciiPrefix?: Text }.
+  // Ein Wert aus `accept` (erstes Register) bzw. ein ASCII-Text, der mit `asciiPrefix` beginnt (High-Byte zuerst),
+  // heißt „richtiges Gerät“. Sonst schreibt DVhub nichts (deviceWriteGate, schedule-eval.js) — z. B. ein Deye LP1
+  // hinter dem HP3-Profil, wo dieselbe Adresse etwas anderes bedeutet. Fehlschlag: alle 60 s neu.
+  let regIdentifyRetryAt = 0;
+  async function ensureRegisterIdentified(cfg) {
+    const v = cfg.victron || {};
+    const idc = cfg.identify || {};
+    const endpointKey = endpointKeyOf(v);
+    const identifyKey = registerIdentifyKey(cfg);
+    const dev = state.victron.device;
+    const same = dev && dev.endpointKey === endpointKey && dev.kind === 'register' && dev.identifyKey === identifyKey;
+    // Gleiche Kennung: fertig — außer die Plausibilitätsprüfung war noch nicht erfüllt (retry), dann neu lesen.
+    if (same && !(dev.supported === false && dev.retry === true)) return;
+    if (dev && !same) { delete state.victron.device; regIdentifyRetryAt = 0; }
+    const nowMono = monoNow();
+    if (nowMono < regIdentifyRetryAt) return;
+    regIdentifyRetryAt = nowMono + 60000;
+    const quantity = identifyQuantity(idc);
+    try {
+      const regs = await transport.mbRequest({
+        fc: Number(idc.fc) === 4 ? 4 : 3, host: v.host, port: v.port, unitId: v.unitId, timeoutMs: v.timeoutMs,
+        address: Number(idc.address), quantity,
+      });
+      const r = evaluateIdentify(idc, regs);
+      const shown = r.idText != null ? JSON.stringify(r.idText) : `0x${r.idRaw != null ? r.idRaw.toString(16) : '?'}`;
+      // „Noch nicht plausibel“ nur einmal melden, nicht bei jedem Neulesen.
+      const warnedBefore = same && dev.retry === true;
+      state.victron.device = {
+        vendor: cfg.manufacturer || 'unknown', kind: 'register', supported: r.supported, retry: r.supported ? false : r.retry,
+        endpointKey, identifyKey, identifiedAt: Date.now(), idRaw: r.idRaw, idText: r.idText,
+      };
+      if (!r.supported && warnedBefore) return;
+      pushLog(r.supported ? 'inverter_identified' : 'inverter_not_supported', {
+        vendor: cfg.manufacturer || null, address: idc.address, raw: r.idRaw, retry: r.supported ? undefined : r.retry,
+        text: r.supported
+          ? `${cfg.manufacturer}: Gerät erkannt (Kennung ${shown}) — Abregelung freigegeben`
+          : r.retry
+            ? `${cfg.manufacturer}: Prüfwert noch nicht plausibel (${shown}) — DVhub liest, schreibt aber nichts und prüft jede Minute neu`
+            : `${cfg.manufacturer}: Kennung passt nicht zum Profil (${shown}) — DVhub liest, schreibt aber nichts`,
+      }, r.supported ? undefined : 'warn');
+    } catch (e) {
+      pushLog('inverter_identify_error', { vendor: cfg.manufacturer || null, error: e.message }, 'warn');
+    }
+  }
+
   let identifyRetryAt = 0;
   let identifyInfoAt = null;
   let bdcRetryAt = 0;
@@ -724,6 +782,7 @@ export function createPoller(ctx) {
   const blockCaps = { limits: true, soc: true };
   async function ensureDeviceIdentified(cfg) {
     const kind = cfg?.identify?.kind;
+    if (kind === 'register' && transport.type === 'modbus') return ensureRegisterIdentified(cfg);
     if (kind !== 'sungrow' || transport.type !== 'modbus') {
       if (state.victron.device) delete state.victron.device;
       return;
@@ -736,6 +795,8 @@ export function createPoller(ctx) {
     const now = Date.now();
     const nowMono = monoNow(); // A26: Wiederholtakte (Kennung, BDC, Info) monoton; identifiedAt/infoAt bleiben Systemzeit
     let dev = state.victron.device;
+    // Erkennung eines Kennungsregister-Profils gilt nicht für Sungrow (Profilwechsel bei gleicher Adresse).
+    if (dev && dev.kind === 'register') { delete state.victron.device; dev = null; }
     if (dev && dev.endpointKey !== endpointKey) {
       delete state.victron.device;
       dev = null;
@@ -1256,8 +1317,9 @@ export function createPoller(ctx) {
     }
 
     let loadPolled;
+    let socPolled; // M37: true = Wert gelesen, false = kein Wert in diesem Takt, undefined = pollEveryMs ausgelassen
     await Promise.all([
-      pollPoint('soc', cfg.points.soc),
+      pollPoint('soc', cfg.points.soc).then((r) => { socPolled = r; }),
       pollPoint('batteryPowerW', cfg.points.batteryPowerW),
       pollPoint('pvPowerW', cfg.points.pvPowerW),
       pollPoint('acPvL1W', cfg.points.acPvL1W),
@@ -1405,8 +1467,45 @@ export function createPoller(ctx) {
     // werden unten für Hauslast-Korrektur und Anzeige wiederverwendet.
     const sungrowSecondCfg = resolveSecondInverter(cfg);
     let sungrowSecond = null;
+    if (!sungrowSecondCfg.enabled) delete state.victron.sungrowSocUncertain;
     if (sungrowSecondCfg.enabled) {
       sungrowSecond = secondInverterTelemetry(state, cfg, {});
+      // M37: Master-Ladestand prüfen, bevor er ins System-Mittel geht — nur einen frisch gelesenen Wert (bei einem
+      // Lesefehler steht in victron.soc noch der Wert des letzten Takts, ggf. schon das System-Mittel).
+      let masterSocUnc = null;
+      // Codex e182c44f: Ob neu gelesen wurde, sagt das Ergebnis von pollPoint, nicht ein Zeitstempel (zwei Takte in
+      // derselben Millisekunde). Kein Wert in diesem Takt (Lesefehler, 0xffff) → Master unbekannt: Zwischenspeicher
+      // UND veröffentlichter Master-Wert fallen weg, nichts wird wiederhergestellt.
+      const freshMasterSoc = socPolled === true && !state.victron.errors?.soc
+        && state.victron.soc != null && Number.isFinite(Number(state.victron.soc));
+      if (socPolled === false || (socPolled === true && !freshMasterSoc)) {
+        sungrowMasterSocLast = null;
+        sungrowMasterSocUnknown = true;
+        state.victron.soc = null;
+        delete state.victron.sungrowMasterSocPct;
+      }
+      if (freshMasterSoc) {
+        sungrowMasterSocUnknown = false;
+        const chk = sungrowSocGuard.check('master', Number(state.victron.soc), { monoMs: monoNow() });
+        sungrowMasterSocLast = { socPct: chk.socPct, unc: chk.uncertain ? chk.reason : null, raw: chk.raw };
+        if (chk.uncertain && !sungrowMasterSocImplausibleLogged) {
+          sungrowMasterSocImplausibleLogged = true;
+          pushLog('sungrow_soc_implausible', { wr: 'master', rawPct: chk.raw, usedPct: chk.socPct, reason: chk.reason }, 'warn');
+        } else if (!chk.uncertain && sungrowMasterSocImplausibleLogged) {
+          sungrowMasterSocImplausibleLogged = false;
+          pushLog('sungrow_soc_plausible', { wr: 'master', socPct: chk.socPct });
+        }
+      }
+      if (sungrowMasterSocLast) {
+        state.victron.soc = sungrowMasterSocLast.socPct;
+        masterSocUnc = sungrowMasterSocLast.unc;
+      }
+      if (masterSocUnc && sungrowMasterSocLast) state.victron.sungrowMasterSocRawPct = sungrowMasterSocLast.raw;
+      else delete state.victron.sungrowMasterSocRawPct;
+      if (sungrowMasterSocUnknown) masterSocUnc = 'soc_unknown';
+      const slaveSocUnc = sungrowSecond?.socUncertain === true ? (state.sungrowSecond?.socUncertainReason || 'soc_implausible') : null;
+      if (masterSocUnc || slaveSocUnc) state.victron.sungrowSocUncertain = { master: masterSocUnc, slave: slaveSocUnc };
+      else delete state.victron.sungrowSocUncertain;
       const sysT = sungrowSystemTelemetry(state.victron, sungrowSecond, {
         masterCapacityWh: Number(cfg.optimizer?.batteryCapacityWh) || 0,
         secondCapacityWh: Number(cfg.sungrow?.secondInverter?.batteryCapacityWh) || 0,

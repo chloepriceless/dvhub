@@ -292,3 +292,102 @@ test(`E2E echter DVhub ↔ echtes Portal (${apiToken ? 'mit' : 'OHNE'} apiToken)
   assert.deepEqual([sEnd.j.enabled, sEnd.j.allowTunnel, sEnd.j.allowUpdates], [false, false, false]);
 });
 }
+
+// Christin 29.11.2026: gültige Lizenz bis 24 kWp, eingetragen sind 25,2 kWp.
+// Pro ist gesperrt, Fern-Support und Update-Suche gehen trotzdem; ohne gültige
+// Lizenz geht beides nicht. Das Rig hat kein Relay und keine Dienst-Aktionen:
+// Der Tunnel scheitert mit 409, die Update-Suche mit „service actions
+// disabled“. Beides kommt von den echten Routen hinter der Lizenzprüfung.
+for (const licensed of [true, false]) {
+test(`E2E Anlage größer als die Lizenz (${licensed ? 'Lizenz gültig' : 'Lizenz gesperrt'})`, { timeout: 120_000 }, async (t) => {
+  const rig = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-e2e-size-'));
+  for (const d of ['etc/hersteller', 'data', 'portal']) fs.mkdirSync(path.join(rig, d), { recursive: true });
+  fs.writeFileSync(path.join(rig, 'data', 'appliance-id'), APPLIANCE_ID);
+  fs.writeFileSync(path.join(rig, 'data', 'license_state.json'), JSON.stringify({
+    status: licensed ? 'active' : 'suspended', license_key: 'e2e-dev-bypass', last_check_ok_at: new Date().toISOString(), online_max_kwp: 24,
+  }));
+  fs.copyFileSync(path.join(ROOT, 'dvhub', 'hersteller', 'victron.json'), path.join(rig, 'etc', 'hersteller', 'victron.json'));
+  const dvPort = await freePort();
+  const portalPort = await freePort();
+  fs.writeFileSync(path.join(rig, 'etc', 'config.json'), JSON.stringify({
+    manufacturer: 'victron', httpPort: dvPort, httpsPort: 0, apiToken: 'e2e-api-token-0123456789abcdef',
+    victron: { host: '127.0.0.1' }, licensing: { keygenAccount: '' },
+    userEnergyPricing: { pvPlants: [{ kwp: 25.2, commissionedAt: '2025-01-01' }] },
+  }));
+  const dvProc = startProc([path.join(ROOT, 'dvhub', 'server.js')], {
+    DV_APP_CONFIG: path.join(rig, 'etc', 'config.json'), DV_DATA_DIR: path.join(rig, 'data'),
+    DV_INSTALLER_POLL_MS: '400', NODE_ENV: 'test', DV_ENABLE_SERVICE_ACTIONS: '0',
+  }, path.join(rig, 'dvhub.log'));
+  const portalProc = startProc([path.join(ROOT, 'installer-portal', 'server.js')], {
+    PORT: String(portalPort), DATA_DIR: path.join(rig, 'portal'), ALLOW_SELF_REGISTER: '1', APPLIANCE_RATE_PER_MIN: '1000',
+  }, path.join(rig, 'portal.log'));
+  t.after(() => {
+    dvProc.kill('SIGKILL');
+    portalProc.kill('SIGKILL');
+    fs.rmSync(rig, { recursive: true, force: true });
+  });
+  const dv = (p) => `http://127.0.0.1:${dvPort}${p}`;
+  const pv = (p) => `http://127.0.0.1:${portalPort}${p}`;
+  await waitFor(async () => { try { return (await fetch(dv('/healthz'))).ok; } catch { return false; } }, { timeoutMs: 30000, what: 'DVhub bootet' });
+  await waitFor(async () => { try { return (await fetch(pv('/'))).ok; } catch { return false; } }, { what: 'Portal bootet' });
+  const custPost = async (p, body) => {
+    const n = await call(dv('/api/installer/settings'));
+    return call(dv(p), { method: 'POST', body: { ...body, uiToken: n.j.uiToken } });
+  };
+
+  // ── Pull: koppeln, freigeben, Kommandos ───────────────────────────────────
+  const { cookie } = await call(pv('/api/account'), { method: 'POST', body: { name: 'Solar Meier', password: 'test1234ab' } });
+  const pr = await call(pv('/api/pairings'), { method: 'POST', cookie, body: { applianceId: APPLIANCE_ID } });
+  const claim = await custPost('/api/installer/client/pair', { portalUrl: pv(''), pairingCode: pr.j.pairing.code });
+  assert.equal(claim.status, 200, claim.text);
+  await call(pv(`/api/pairings/${APPLIANCE_ID}/accept`), { method: 'POST', cookie });
+  const view = async () => (await call(pv(`/api/pairings/${APPLIANCE_ID}`), { cookie })).j.pairing;
+  const seen = await waitFor(async () => { const v = await view(); return v.seenAt && v.support ? v : null; }, { what: 'erster Poll' });
+  assert.deepEqual([seen.license.proActive, seen.license.supportEligible, seen.license.capacityOk, seen.license.systemKwp, seen.license.maxKwp],
+    [false, licensed, false, 25.2, 24]);
+  assert.equal(seen.lastStatus, null, 'keine Live-Werte ohne Pro');
+  assert.equal(seen.remoteBlocked, licensed ? null : 'lizenz_erforderlich');
+  const command = async (type) => {
+    const q = await call(pv(`/api/pairings/${APPLIANCE_ID}/command`), { method: 'POST', cookie, body: { type } });
+    if (q.status !== 200) return { status: q.status, error: q.j.error };
+    const r = await waitFor(async () => (await view()).results[q.j.commandId], { what: `Ergebnis ${type}` });
+    return { status: r.status, error: r.result?.error };
+  };
+  if (licensed) {
+    assert.deepEqual(await command('open_tunnel'), { status: 403, error: 'tunnel_not_permitted' });
+    await custPost('/api/installer/settings', { allowTunnel: true });
+    const open = await command('open_tunnel');
+    assert.equal(open.status, 409, JSON.stringify(open));
+    assert.notEqual(open.error, 'license_required');
+    assert.deepEqual(await command('updates_check'), { status: 403, error: 'service actions disabled' });
+  } else {
+    await custPost('/api/installer/settings', { allowTunnel: true });
+    for (const type of ['open_tunnel', 'updates_check']) {
+      assert.deepEqual(await command(type), { status: 409, error: 'lizenz_erforderlich' });
+    }
+  }
+  assert.notEqual((await command('close_tunnel')).error, 'license_required');
+  await call(dv('/api/installer/settings'), { method: 'POST', body: { allowTunnel: false } });
+
+  // ── Push (WAN-Schnittstelle) ──────────────────────────────────────────────
+  const ap = (await call(pv('/api/appliances'), { method: 'POST', cookie, body: { url: dv('') } })).j.appliance;
+  await custPost('/api/installer/confirm', { installerId: ap.installerId, pairingCode: ap.pairingCode });
+  assert.equal((await call(pv(`/api/appliances/${ap.id}/try-pair`), { method: 'POST', cookie })).j.paired, true);
+  const push = async (method, p) => {
+    const r = await call(pv(`/api/appliances/${ap.id}${p}`), { method, cookie, ...(method === 'POST' ? { body: {} } : {}) });
+    return [r.status, r.j?.error ?? null];
+  };
+  const denied = [403, 'license_required'];
+  assert.deepEqual(await push('GET', '/status'), denied);
+  assert.deepEqual(await push('GET', '/history?view=day'), denied);
+  assert.deepEqual(await push('POST', '/tunnel/open'), licensed ? [403, 'tunnel_not_permitted'] : denied);
+  assert.deepEqual(await push('POST', '/updates/apply'), licensed ? [403, 'updates_not_permitted'] : denied);
+  assert.deepEqual(await push('GET', '/updates'), licensed ? [403, 'service actions disabled'] : denied);
+  assert.equal((await push('GET', '/tunnel/status'))[0], licensed ? 200 : 403);
+
+  // Pro-Funktionen bleiben auf der Box in beiden Fällen gesperrt.
+  const month = await call(dv('/api/history/summary?view=month&date=2026-08-01'));
+  assert.deepEqual([month.status, month.j.error], [403, 'pro_required']);
+  assert.equal(month.j.reason, licensed ? 'capacity_exceeded' : undefined);
+});
+}

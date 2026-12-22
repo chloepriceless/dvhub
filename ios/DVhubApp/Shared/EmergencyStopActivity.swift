@@ -10,6 +10,7 @@
 import ActivityKit
 import SwiftUI
 import WidgetKit
+import DVhubLink
 
 struct EmergencyStopAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
@@ -33,8 +34,14 @@ extension EmergencyStopAttributes.ContentState {
         self.init(since: since, updatedAt: s.at, soc: s.soc, pvW: s.pvW, loadW: s.loadW, gridImportW: s.gridImportW, gridExportW: s.gridExportW)
     }
 
-    var exporting: Bool { (gridExportW ?? 0) > (gridImportW ?? 0) }
-    var gridW: Double { max(gridImportW ?? 0, gridExportW ?? 0) }
+    var gridNet: Double? { GridNet.watts(importW: gridImportW, exportW: gridExportW) }
+    var exporting: Bool { (gridNet ?? 0) < 0 }
+    /// nil = unbekannt (nie 0).
+    var gridW: Double? { gridNet.map(abs) }
+    var gridTitle: String {
+        guard gridNet != nil else { return String(localized: "Netz") }
+        return exporting ? String(localized: "Einspeisung") : String(localized: "Bezug")
+    }
 }
 
 /// Link in die App: `dvhub://open/<Bereich>` (siehe RootView).
@@ -85,7 +92,7 @@ struct EmergencyStopLockScreenView: View {
                 value("battery.75percent", "Akku", Format.percent(state.soc), Brand.battery)
                 value("sun.max.fill", "PV", Format.power(state.pvW), Brand.pv)
                 value(state.exporting ? "arrow.up.to.line" : "arrow.down.to.line",
-                      state.exporting ? String(localized: "Einspeisung") : String(localized: "Bezug"), Format.power(state.gridW),
+                      state.gridTitle, Format.power(state.gridW),
                       state.exporting ? Brand.cyan : Brand.grid)
             }
             Text(isStale ? "DVhub schreibt keine Sollwerte. Werte von \(Format.time(state.updatedAt)) – zum Aktualisieren DVhub öffnen."

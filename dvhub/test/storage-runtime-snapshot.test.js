@@ -45,3 +45,18 @@ test('Worker-Befehl storage_profile_choose: nur bekannte Wahl', () => {
   assert.equal(validateRuntimeCommand({ type: 'storage_profile_choose', payload: { choice: 'winzig' } }).ok, true);
   assert.equal(validateRuntimeCommand({ type: 'storage_profile_choose', payload: { choice: 'rm -rf' } }).ok, false);
 });
+
+import { applyRuntimeSungrowWarnings, SUNGROW_WARNING_IDS } from '../runtime-state.js';
+test('M30: Sungrow-Hinweise kommen aus dem Runtime-Prozess im Web-Prozess an (ersetzt nur diese)', () => {
+  const snap = buildRuntimeSnapshot({ sungrowWarnings: [{ id: 'sungrow_heartbeat', message: 'rot', severity: 'error' }, { id: 'tls', message: 'x' }, { id: 'storage', message: 'y' }] });
+  assert.deepEqual(snap.sungrowWarnings, [{ id: 'sungrow_heartbeat', message: 'rot', severity: 'error' }], 'nur Sungrow-Hinweise');
+  const state = { systemWarnings: [{ id: 'tls', message: 'x' }, { id: 'sungrow_watchdog_release', message: 'alt' }] };
+  applyRuntimeSungrowWarnings(state, snap);
+  assert.deepEqual(state.systemWarnings.map((w) => w.id), ['tls', 'sungrow_heartbeat']);
+  applyRuntimeSungrowWarnings(state, buildRuntimeSnapshot({ sungrowWarnings: [] }));
+  assert.deepEqual(state.systemWarnings.map((w) => w.id), ['tls'], 'Hinweis verschwindet auch im Web-Prozess');
+  applyRuntimeSungrowWarnings(state, buildRuntimeSnapshot({}));
+  assert.deepEqual(state.systemWarnings.map((w) => w.id), ['tls'], 'Schnappschuss ohne Feld ändert nichts');
+  assert.ok(!('sungrowWarnings' in buildRuntimeSnapshot({})));
+  assert.deepEqual([...SUNGROW_WARNING_IDS], ['sungrow_heartbeat', 'sungrow_watchdog_release']);
+});

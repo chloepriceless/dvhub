@@ -1,0 +1,13 @@
+{
+  "forecast": { "pv": { "totalKwp": 15 } },
+  "userEnergyPricing": {
+    "pvPlantSet": {
+      "v": 1,
+      "legacy": [],
+      "plants": [
+        { "commissionedAt": "2020-01-01", "kwpSource": "plant", "confirmedKwp": 12 },
+        { "commissionedAt": "2021-01-01", "kwp": 3 }
+      ]
+    }
+  }
+}

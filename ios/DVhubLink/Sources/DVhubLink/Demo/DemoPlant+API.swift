@@ -59,6 +59,7 @@ extension DemoPlant {
         case ("GET", "/api/telemetry/series"): return Self.ok(series(q, now: now))
         case ("GET", "/api/history/summary"): return history(q, now: now)
         case ("GET", "/api/eos/plan"): return Self.ok(eosPlan(q, now: now))
+        case ("GET", "/api/price/outlook"): return Self.ok(priceOutlook(at: now))
         case ("GET", "/api/costs"): return Self.ok(["ok": true, "netEur": Self.num(live(at: now).today.netEur, 2)])
         case ("GET", "/api/schedule"): return Self.ok(schedule(at: now))
         case ("GET", "/api/schedule/automation/config"): return Self.ok(automationView())
@@ -242,12 +243,40 @@ extension DemoPlant {
             "exportPvRevenueEur": num(t.revenueEur - t.batteryRevenueEur, 4), "exportBatteryRevenueEur": num(t.batteryRevenueEur, 4),
             "curtailedPvKwh": num(t.curtailedKwh, 3), "negPriceQuarterHourCount": num(t.negativeSlots, 2),
         ]
+        k.merge(tariffKpis(t)) { _, new in new }
         k["gridShareKwh"] = k["gridDirectUseKwh"]
         k["cycles"] = num(t.batteryDischargeKwh / batteryKwh, 2)
         k["pvFullLoadHours"] = num(t.pvKwh / kwp, 1)
         if let mean = t.meanSpotCt { k["avgSpotPriceCtKwh"] = num(mean, 2) }
         if t.solarToGridKwh > 0.01 { k["exportPvCtKwh"] = num((t.revenueEur - t.batteryRevenueEur) / t.solarToGridKwh * 100, 2) }
         return k
+    }
+
+    /// Arbeitspreis in der Form der Box (history-tariff.js finalizeTariffRow). Die
+    /// Demo hat durchgehend den dynamischen Tarif, ohne geschätzte Preise.
+    static func tariffKpis(_ t: Totals) -> [String: JSONValue] {
+        func cents(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+        func ct(_ sumCt: Double) -> JSONValue { t.importKwh > 0 ? num(sumCt / t.importKwh, 2) : .null }
+        let slots = (t.hours * 4).rounded()
+        let actual = cents(t.costEur), fixed = cents(t.importKwh * compareFixedCt / 100)
+        let average = ct(t.costEur * 100)
+        let compare: JSONValue = slots > 0 ? [
+            "slots": num(slots), "importKwh": num(t.importKwh, 2), "ctKwh": t.importKwh > 0 ? .double(compareFixedCt) : .null,
+            "actualEur": num(actual, 2), "fixedEur": num(fixed, 2), "savingsEur": num(fixed - actual, 2), "withoutP14a": .null,
+        ] : .null
+        return [
+            "userImportPriceWeightedCtKwh": average, "userImportPriceWeightKwh": num(t.importKwh, 2), "importPricedCostEur": num(actual, 2),
+            "variableTariffSlotCount": num(slots), "variablePriceSlotCount": num(slots), "fixedCompareSources": [],
+            "tariff": [
+                "excludeEstimated": false, "variableSlots": num(slots), "pricedSlots": num(slots), "unpricedSlots": 0,
+                "estimatedSlots": 0, "estimatedImportKwh": 0, "estimatedSharePct": t.importKwh > 0 ? 0 : .null,
+                "importKwh": num(t.importKwh, 2), "importCostEur": num(actual, 2), "avgImportCtKwh": average,
+                "avgSlotCtKwh": t.hours > 0 ? num(t.importPriceHours / t.hours, 2) : .null,
+                "avgSpotWeightedCtKwh": ct(t.spotImportCt), "fixedCompare": compare, "p14a": .null,
+                "baseFee": ["eur": num(t.feeEur, 2), "days": .int(Int64(t.feeDays)), "missingDays": 0],
+                "allCostWithFeeEur": t.feeDays > 0 ? num(t.costEur + t.feeEur, 2) : .null,
+            ],
+        ]
     }
 
     func history(_ q: [String: String], now: Date) -> LinkResponse {
@@ -261,7 +290,11 @@ extension DemoPlant {
 
         func dayRow(_ d: DemoWorld.Day) -> Totals? {
             guard d.start <= now else { return nil }
-            return totals(run(d), until: now)
+            var t = totals(run(d), until: now)
+            // Wie die Box: Monatsgebühr durch die Tage des Monats, je angefangenem Tag einmal.
+            t.feeEur = Self.baseFeeEurMonth / Double(cal.range(of: .day, in: .month, for: d.start)?.count ?? 30)
+            t.feeDays = 1
+            return t
         }
         func row(key: String, label: String, _ t: Totals) -> JSONValue {
             var o = Self.kpis(t)
@@ -359,14 +392,42 @@ extension DemoPlant {
         let limit = max(1, min(384, Int(q["rows"] ?? "") ?? 192))
         let today = world.day(containing: now)
         let slots = runs(from: today, count: 4).flatMap(\.slots).filter { $0.end > now }.prefix(limit)
+        let estimatedFrom = fixedPricesEnd(now)
+        let made = Self.iso(lastPlanRun(before: now))
         let rows: [JSONValue] = slots.map { s in
-            ["ts_utc": .string(Self.iso(s.start)), "socPct": Self.num(s.socStart), "pvWh": Self.num(s.pvKwh * 1000), "loadWh": Self.num(s.loadKwh * 1000),
-             "gridFeedinWh": Self.num(s.exportKwh * 1000), "gridConsumptionWh": Self.num(s.importKwh * 1000), "priceCtKwh": Self.num(s.spotCt, 2),
+            // Der Preis im Plan ist der Bezugspreis; ab `estimatedFrom` ist er geschätzt (wie auf der Box).
+            let estimated: [String: JSONValue] = s.start >= estimatedFrom ? ["priceEstimated": true, "priceSource": "residual_load"] : [:]
+            let row: [String: JSONValue] = ["ts_utc": .string(Self.iso(s.start)), "socPct": Self.num(s.socStart), "pvWh": Self.num(s.pvKwh * 1000), "loadWh": Self.num(s.loadKwh * 1000),
+             "gridFeedinWh": Self.num(s.exportKwh * 1000), "gridConsumptionWh": Self.num(s.importKwh * 1000), "priceCtKwh": Self.num(s.importCt, 2),
              "zeitplanLabel": Self.planLabel(s)]
+            return .object(row.merging(estimated) { a, _ in a })
         }
+        let reachesForecast = slots.last.map { $0.start >= estimatedFrom } ?? false
         return ["ok": true, "available": true, "reason": .null,
-                "output": ["slotMinutes": 15, "rows": .array(rows), "truncated": false, "totalCount": .int(Int64(rows.count))],
-                "plan": ["fetchedAt": .string(Self.iso(lastPlanRun(before: now)))]]
+                "output": ["slotMinutes": 15, "generatedAt": .string(made), "rows": .array(rows), "truncated": false, "totalCount": .int(Int64(rows.count))],
+                "control": reachesForecast ? ["reason": "price_forecast", "estimatedFrom": .string(Self.iso(estimatedFrom))] : .null,
+                "plan": ["fetchedAt": .string(made), "current": true]]
+    }
+
+    /// Ende der festen Börsenpreise: Die Demo kennt immer heute und morgen.
+    func fixedPricesEnd(_ now: Date) -> Date { MarketTime.dayEnd(MarketTime.dayEnd(now)) }
+
+    /// Bezugspreis-Prognose wie `GET /api/price/outlook`: Börsen-Prognose des Markts mit dem Tarif der Demo.
+    func priceOutlook(at now: Date) -> JSONValue {
+        let market = DemoMarket(world: world).outlook(now: now)
+        let end = fixedPricesEnd(now)
+        var hours: [JSONValue] = [], slots: [JSONValue] = []
+        for h in market["hours"]?.array ?? [] {
+            guard let start = parseISODate(h["ts"]?.string), start >= end, let price = h["price_eur_mwh"],
+                  let p10 = price["p10"]?.number, let p50 = price["p50"]?.number, let p90 = price["p90"]?.number else { continue }
+            hours.append(["ts": Self.ms(start), "p10": Self.num(p10 / 10, 2), "p50": Self.num(p50 / 10, 2), "p90": Self.num(p90 / 10, 2)])
+            for i in 0..<4 {
+                slots.append(["ts": Self.ms(start.addingTimeInterval(Double(i) * 900)), "p10": Self.num(DemoWorld.importCt(spot: p10 / 10), 2),
+                              "p50": Self.num(DemoWorld.importCt(spot: p50 / 10), 2), "p90": Self.num(DemoWorld.importCt(spot: p90 / 10), 2)])
+            }
+        }
+        return ["ok": true, "status": "live", "reason": .null, "unit": "ct/kWh", "issuedAt": market["issued_at"] ?? .null, "fetchedAt": market["issued_at"] ?? .null,
+                "unavailableSince": .null, "realUntil": .string(Self.iso(end)), "hours": .array(hours), "importSlots": .array(slots)]
     }
 
     /// EOS rechnet alle zwei Stunden — der letzte Lauf vor `now`.
@@ -562,14 +623,19 @@ extension DemoPlant {
 
     /// Nächste Abfahrt aus dem Wochenplan (Zeile = Abfahrtstag, 1 = Montag) — zur Uhrzeit an der Wand,
     /// auch an Tagen mit Zeitumstellung.
-    func nextWeekly(after now: Date) -> (at: Date, minSocPct: Double?)? {
-        var best: (at: Date, minSocPct: Double?)?
+    func nextWeekly(after now: Date) -> (at: Date, minSocPct: Double?, arrival: Date?)? {
+        var best: (at: Date, minSocPct: Double?, arrival: Date?)?
         var day = world.day(containing: now)
         for _ in 0..<8 {
             for row in state.evWeek where row["day"]?.int == Int64(day.weekday) {
                 guard let m = Self.minutes(row["departure"]?.string) else { continue }
                 let at = day.date(atHour: Double(m) / 60)
-                if at > now, best.map({ at < $0.at }) ?? true { best = (at, row["minSocPct"]?.number) }
+                if at > now, best.map({ at < $0.at }) ?? true {
+                    // „Zuhause ab“ vor dieser Abfahrt, am selben Tag oder am Vortag.
+                    let home = row["homeFromPrevDay"]?.bool == true ? world.day(after: day, by: -1) : day
+                    let arrival = Self.minutes(row["homeFrom"]?.string).map { home.date(atHour: Double($0) / 60) }
+                    best = (at, row["minSocPct"]?.number, arrival)
+                }
             }
             if best != nil { break }
             day = world.day(after: day)
@@ -587,10 +653,11 @@ extension DemoPlant {
                         "targetSocPct": Self.num(state.evOnceMinSocPct ?? state.evMinSocPct)]
         } else if let weekly {
             resolved = ["enabled": true, "departureAt": .string(Self.iso(weekly.at)), "source": "weekly",
-                        "targetSocPct": Self.num(weekly.minSocPct ?? state.evMinSocPct)]
+                        "targetSocPct": Self.num(weekly.minSocPct ?? state.evMinSocPct),
+                        "arrivalAt": weekly.arrival.map { .string(Self.iso($0)) } ?? .null]
         }
         let target = resolved["targetSocPct"]?.number ?? state.evMinSocPct
-        let energy = max(0, target - car.socPct) / 100 * DemoWorld.evBatteryKwh
+        let departure = once ?? weekly?.at
         return [
             "ok": true, "optimizeEv": .bool(state.evOptimize), "onlyWhenPlugged": .bool(state.evOnlyWhenPlugged), "chargerConfigured": true,
             "departure": [
@@ -603,10 +670,67 @@ extension DemoPlant {
             "vehicle": [
                 "title": .string(L("E-Auto")), "connected": .bool(car.plugged), "charging": .bool(car.charging), "chargePowerW": Self.num(car.chargePowerW),
                 "socPct": Self.num(car.socPct), "rangeKm": Self.num(car.socPct * 4.1), "plugged": .bool(car.plugged),
+                "registered": .bool(state.evOptimize), "registrationMode": state.evOptimize ? .string(car.plugged ? "plugged" : "preplan") : .null,
             ],
-            "plan": state.evOptimize ? ["hasEv": true, "energyKwh": Self.num(energy, 1), "socAtDeparture": Self.num(max(car.socPct, target))] : .null,
+            "maxChargeW": 11_000,
+            "plan": state.evOptimize ? chargePlan(at: now, soc: car.socPct, departure: departure, target: target) : .null,
             "planError": .null,
             "override": overrideJSON(at: now), "overrideLimits": Self.overrideLimits, "lastCommandError": .null,
+        ]
+    }
+
+    /// Ladeplan in der Form der Box (ev-departure.js summarizeEvPlan). Geladen wird, bis das Ziel
+    /// erreicht ist: erst in den Zeiten, die der Tageslauf vorsieht, dann zum günstigsten
+    /// Bezugspreis — nie, während das Auto unterwegs ist.
+    func chargePlan(at now: Date, soc: Double, departure: Date?, target: Double) -> JSONValue {
+        let horizon = max(now.addingTimeInterval(86_400), departure.map { $0.addingTimeInterval(3600) } ?? .distantPast)
+        let count = max(2, Int((horizon.timeIntervalSince(now) / 86_400).rounded(.up)) + 1)
+        let slots = runs(from: world.day(containing: now), count: count).flatMap { run in run.slots.map { (run.day, $0) } }
+            .filter { $0.1.end > now && $0.1.start < horizon }
+        func away(_ i: Int) -> Bool { world.evAway(slots[i].0, hour: slots[i].0.hour(of: slots[i].1.start.addingTimeInterval(1))) }
+        let maxKw = 11.0
+        var need = max(0, target - soc) / 100 * DemoWorld.evBatteryKwh
+        var power = [Double](repeating: 0, count: slots.count)
+        let usable = slots.indices.filter { i in !away(i) && departure.map { slots[i].1.end <= $0 } ?? true }
+        func add(_ i: Int, upTo kw: Double) {
+            // Die laufende Viertelstunde zählt ganz, wie auf der Box.
+            let extra = min(max(0, kw - power[i]), need * 4)
+            power[i] += extra
+            need -= extra / 4
+        }
+        for i in usable where need > 0.01 && slots[i].1.evKw > 0 { add(i, upTo: slots[i].1.evKw) }
+        for i in usable.sorted(by: { slots[$0].1.importCt < slots[$1].1.importCt }) where need > 0.01 { add(i, upTo: maxKw) }
+
+        var level = soc
+        var rows: [JSONValue] = [], windows: [(start: Date, end: Date, maxW: Double, wh: Double)] = []
+        var wh = 0.0
+        var atDeparture: Double?, reached: Date?
+        for (i, item) in slots.enumerated() {
+            let s = item.1, w = (power[i] * 1000).rounded()
+            let shown = (level * 10).rounded() / 10
+            let before = departure.map { s.start < $0 } ?? true
+            rows.append(["ts": .string(Self.iso(s.start)), "powerW": Self.num(w), "socPct": Self.num(level, 1)])
+            if let departure, s.start <= departure, departure < s.end { atDeparture = shown }
+            if before {
+                wh += w / 4
+                if reached == nil, shown >= target { reached = s.start }
+                if w > 0 {
+                    if let last = windows.last, abs(last.end.timeIntervalSince(s.start)) < 1 {
+                        windows[windows.count - 1] = (last.start, s.end, max(last.maxW, w), last.wh + w / 4)
+                    } else {
+                        windows.append((s.start, s.end, w, w / 4))
+                    }
+                }
+            }
+            level = min(100, level + w / 4000 / DemoWorld.evBatteryKwh * 100)
+            if away(i) { level = max(0, level - DemoWorld.evTripPct / ((DemoWorld.evAwayUntil - DemoWorld.evAwayFrom) * 4)) }
+        }
+        return [
+            "hasEv": true, "slotMinutes": 15, "generatedAt": .string(Self.iso(lastPlanRun(before: now))), "slots": .array(rows),
+            "energyKwh": Self.num(wh / 1000, 1), "socAtDeparture": atDeparture.map { Self.num($0, 1) } ?? .null,
+            "targetReachedAt": reached.map { .string(Self.iso($0)) } ?? .null,
+            "windows": .array(windows.map { ["start": .string(Self.iso($0.start)), "end": .string(Self.iso($0.end)),
+                                             "maxW": Self.num($0.maxW), "kwh": Self.num($0.wh / 1000, 1)] }),
         ]
     }
 

@@ -1,0 +1,62 @@
+[package]
+name = "dvhub"
+description = "DVhub 1.1 – ein Binary mit Unterbefehlen (serve; Werkzeuge poll-bench, config-check, replay, shadow-compare)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dvhub"
+path = "src/main.rs"
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-config.workspace = true
+dvhub-io.workspace = true
+dvhub-drivers.workspace = true
+dvhub-record.workspace = true
+dvhub-gate.workspace = true
+dvhub-replay.workspace = true
+dvhub-shadow.workspace = true
+dvhub-core.workspace = true
+dvhub-api.workspace = true
+dvhub-kern.workspace = true
+dvhub-watch.workspace = true
+dvhub-grid.workspace = true
+dvhub-read.workspace = true
+dvhub-actuators.workspace = true
+dvhub-sungrow.workspace = true
+dvhub-devices.workspace = true
+dvhub-optimizer.workspace = true
+dvhub-ev.workspace = true
+dvhub-store.workspace = true
+dvhub-history.workspace = true
+dvhub-forecast.workspace = true
+dvhub-prices.workspace = true
+dvhub-ops.workspace = true
+dvhub-mobile.workspace = true
+dvhub-iface.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+http.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "signal", "net", "sync", "fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+reqwest.workspace = true
+# Nur Test: haken_mqtt_tests fährt die echten Routen mit tower::oneshot + http_body_util (wie
+# dvhub-api/tests/integrations_routes.rs); das Programm selbst bleibt ohne diese Abhängigkeiten.
+tower.workspace = true
+http-body-util.workspace = true
+# Fake-`DbPort` im serve-Test zu WUNSCH-P19-2: der Port liefert `deadpool_postgres::Object`, der Typ muss also
+# naambar sein (schon in [workspace.dependencies], keine neue Quelle; nur für den Test, das Programm bleibt frei).
+deadpool-postgres.workspace = true
+
+[lints]
+workspace = true

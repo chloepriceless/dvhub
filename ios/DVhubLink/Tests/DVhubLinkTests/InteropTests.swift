@@ -11,6 +11,36 @@ final class InteropTests: XCTestCase {
     /// Zuletzt verbrauchter QR-Code (der Harness gibt danach einen neuen aus).
     nonisolated(unsafe) static var lastUsedQR: String?
 
+    /// Preisprognose: Erst neuere DVhub-Versionen geben den Pfad frei, und nur zum Lesen. Mit
+    /// DVHUB_INTEROP_OLD_PERMISSIONS=1 läuft die Gegenstelle auf einem älteren Stand: Dann fehlt
+    /// die Prognose einfach.
+    func testPriceOutlookFollowsThePermissionListOfTheBox() async throws {
+        let (_, _, conn, _) = try await pairAndConnect(via: .relay)
+        let r = try await conn.request("GET", "/api/price/outlook")
+        let outlook = ImportOutlook.from(status: r.status, body: r.body)
+        if ProcessInfo.processInfo.environment["DVHUB_INTEROP_OLD_PERMISSIONS"] == "1" {
+            XCTAssertEqual(r.status, 403)
+            XCTAssertEqual(r.body["error"]?.string, "forbidden")
+            XCTAssertNil(outlook)
+        } else {
+            XCTAssertEqual(r.status, 200)
+            let o = try XCTUnwrap(outlook)
+            XCTAssertEqual(o.status, .live)
+            XCTAssertTrue(o.hasPrices)
+            XCTAssertNotNil(o.issuedAt)
+            let realUntil = try XCTUnwrap(o.realUntil)
+            // Nur die Zeit nach den festen Preisen, mit Spanne und ohne Lücken.
+            XCTAssertTrue(o.slots.allSatisfy { $0.start >= realUntil && $0.ct != nil && $0.band != nil })
+            XCTAssertEqual(o.runs(excluding: []).count, 1)
+            // Aufschläge und Umsatzsteuer sind drin: nie der nackte Börsenpreis.
+            XCTAssertGreaterThan(o.slots.compactMap(\.ct).min() ?? 0, 10)
+        }
+        let write = try await conn.request("POST", "/api/price/outlook", body: [:])
+        XCTAssertEqual(write.status, 403, "nur lesen")
+        XCTAssertEqual(write.body["error"]?.string, "forbidden")
+        await conn.close()
+    }
+
     func currentQR() throws -> String {
         let env = ProcessInfo.processInfo.environment
         if let file = env["DVHUB_INTEROP_QR_FILE"], let text = try? String(contentsOfFile: file, encoding: .utf8) {

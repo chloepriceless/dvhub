@@ -1,0 +1,1 @@
+{"args":[{"fetchImpl":{"$cb":"0.fetchImpl"},"token":""}],"async":true,"fn":"fetchTibberPrices","modul":"services/tariff-provider/tibber-client.js","src":"test/tariff-provider-clients.test.js","throws":{"$error":{"code":"auth","message":"Kein Tibber-Zugangsschlüssel eingetragen.","name":"TariffProviderError"}},"v":1}

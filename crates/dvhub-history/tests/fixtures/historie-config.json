@@ -1,0 +1,177 @@
+{
+ "today": "2026-12-01",
+ "userEnergyPricing": {
+  "mode": "dynamic",
+  "validFrom": "2025-06-01",
+  "fixedGrossImportCtKwh": 32,
+  "comparisonFixedCtKwh": 32,
+  "baseFeeEurMonth": 15,
+  "dynamicComponents": {
+   "energyMarkupCtKwh": 2.5,
+   "gridChargesCtKwh": 9.5,
+   "leviesAndFeesCtKwh": 3.2,
+   "vatPct": 19
+  },
+  "periods": [
+   {
+    "id": "alt",
+    "label": "Fest",
+    "startDate": "2025-01-01",
+    "endDate": "2025-05-31",
+    "mode": "fixed",
+    "fixedGrossImportCtKwh": 31,
+    "baseFeeEurMonth": 12
+   }
+  ],
+  "pvPlants": [
+   {
+    "kwp": 18,
+    "commissionedAt": "2024-03-01"
+   },
+   {
+    "kwp": 11.7,
+    "commissionedAt": "2025-02-01"
+   }
+  ],
+  "costs": {
+   "pvCtKwh": 6,
+   "batteryBaseCtKwh": 2,
+   "batteryLossMarkupPct": 20
+  }
+ },
+ "optimizer": {
+  "batteryCapacityWh": 77000,
+  "batteryStages": [
+   {
+    "startDate": "2025-01-01",
+    "capacityWh": 64000
+   },
+   {
+    "startDate": "2026-04-01",
+    "capacityWh": 77000
+   }
+  ]
+ },
+ "applicableValueSummary": {
+  "applicableValueCtKwhByMonth": {}
+ },
+ "anfragen": [
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "day",
+    "date": "2026-11-15"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "day",
+    "date": "2026-10-25"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "day",
+    "date": "2026-03-29"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "day",
+    "date": "2025-10-26",
+    "slots": "1"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "week",
+    "date": "2026-11-18"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "month",
+    "date": "2026-11-01"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "month",
+    "date": "2026-03-01",
+    "estimated": "exclude"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "year",
+    "date": "2025-01-01"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "year",
+    "date": "2026-01-01"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "all",
+    "date": "2026-12-01"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "month",
+    "date": "2026-11-01",
+    "lean": "1"
+   }
+  },
+  {
+   "fn": "getTariffScatter",
+   "args": {
+    "view": "month",
+    "date": "2026-11-01"
+   }
+  },
+  {
+   "fn": "getTariffScatter",
+   "args": {
+    "view": "year",
+    "date": "2026-01-01"
+   }
+  },
+  {
+   "fn": "getMispel",
+   "args": {
+    "year": "2026"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "bogus",
+    "date": "2026-11-01"
+   }
+  },
+  {
+   "fn": "getSummary",
+   "args": {
+    "view": "day",
+    "date": "11.11.2026"
+   }
+  }
+ ],
+ "multiGx": {
+  "batteryCapacityWh": 10000
+ }
+}

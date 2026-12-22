@@ -1,12 +1,13 @@
 #!/bin/sh
-# DVhub als Docker-Suite installieren (DVhub + TimescaleDB + EOS).
+# DVhub als Docker-Suite installieren (DVhub + TimescaleDB). Seit 1.1 ohne EOS-Container: der Planer (OHMRAKEL)
+# rechnet in DVhub; ein EOS-Container aus 1.0.x wird beim Update entfernt (--remove-orphans).
 #
 #   curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash
 #
 # Optionen (nach „bash -s --“):
 #   --dir <pfad>     Installationsordner (Standard: ./dvhub)
-#   --tag <tag>      DVhub-Image-Tag (Standard: latest; dev = Vorab-Stand)
-#   --no-eos         ohne EOS-Optimierer (kleine Boxen)
+#   --tag <tag>      DVhub-Image-Tag (Standard: latest; z. B. 1.1.0 fest). Rückweg auf 1.0.x: von Hand, README
+#   --no-eos         ohne Wirkung seit 1.1 (es gibt keinen EOS-Container mehr); bleibt für alte Aufrufe
 #   --port <port>    Webport von DVhub (Standard: 8080)
 #
 # Nach einem erfolgreichen Update entfernt der Installer die alten, nicht mehr
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="$2"; shift 2 ;;
     --no-eos) NO_EOS=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -49,12 +50,91 @@ if [ "${CMAJ:-0}" -lt 2 ] || { [ "${CMAJ:-0}" -eq 2 ] && [ "${CMIN:-0}" -lt 23 ]
   die "Docker Compose $CV ist zu alt — mindestens 2.23 nötig (Docker aktualisieren)"
 fi
 
+# Rückweg auf 1.0.x geht nur von Hand (README, „Docker“): 1.0.x braucht seine eigene compose.yml mit EOS-Container.
+# Ein ausdrückliches --tag gilt für alle compose-Aufrufe (exportiert, schlägt .env und eine alte Umgebung).
+[ -n "$TAG" ] && export DVHUB_TAG="$TAG"
+# Reste des EOS-Containers aus 1.0.x (eigene Überlagerung oder compose.eos-localnative.yml): compose bräche ohne
+# erkennbaren Grund ab oder startete einen EOS-Container ohne sein Wächter-Skript. Darum vorher prüfen und sagen, was
+# weg muss. Gelöscht oder umgeschrieben wird nichts.
+eos_rest() { # eos_rest DATEI — wahr, wenn sie den alten Dienst eos anpasst (ohne eigenes Image) oder den Wächter startet
+  awk '
+    /^[[:space:]]*(#.*)?$/ { next }
+    /dvhub-eos-watch\.py/ { watch = 1 }
+    { match($0, /^[[:space:]]*/); ind = RLENGTH }
+    ind == 0 { svc = ($0 ~ /^services:[[:space:]]*(#.*)?$/); si = 0; in_eos = 0; next }
+    !svc { next }
+    si == 0 { si = ind }
+    ind == si {
+      in_eos = ($0 ~ /^[[:space:]]*["\047]?eos["\047]?[[:space:]]*:/)
+      if (in_eos) { eos = 1; ki = 0; if ($0 ~ /(image|build|extends)[[:space:]]*:/) own = 1 }
+      next
+    }
+    in_eos { if (ki == 0) ki = ind; if (ind == ki && $0 ~ /^[[:space:]]*(image|build|extends)[[:space:]]*:/) own = 1 }
+    END { exit !(eos && (!own || watch)) }
+  ' "$1"
+}
+envwert() { # envwert KEY — letzter Wert aus der .env im Ordner, ohne Anführungszeichen und Kommentar
+  [ -f "$DIR/.env" ] || return 0
+  sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" "$DIR/.env" | tail -n 1 \
+    | tr -d '\r' | sed 's/[[:space:]]\{1,\}#.*$//; s/[[:space:]]*$//; s/^"\(.*\)"$/\1/; s/^'\''\(.*\)'\''$/\1/'
+}
+eos_reste_pruefen() {
+  quelle="Umgebungsvariable COMPOSE_FILE"; liste="${COMPOSE_FILE:-}"
+  if [ -z "$liste" ]; then liste="$(envwert COMPOSE_FILE)"; quelle="$DIR/.env (Zeile COMPOSE_FILE)"; fi
+  if [ -n "$liste" ]; then
+    sep="${COMPOSE_PATH_SEPARATOR:-$(envwert COMPOSE_PATH_SEPARATOR)}"
+    dateien="$(printf '%s' "$liste" | tr "${sep:-:}" '\n')"
+  else   # ohne COMPOSE_FILE lädt compose neben compose.yml die erste vorhandene Überlagerung
+    dateien=""
+    for f in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+      if [ -f "$DIR/$f" ]; then dateien="$f"; break; fi
+    done
+  fi
+  funde=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in /*) p="$f" ;; *) p="$DIR/${f#./}" ;; esac
+    if [ "${f##*/}" = compose.eos-localnative.yml ]; then
+      funde="$funde
+  - $quelle bindet $f ein: diesen Eintrag dort streichen (bleibt nur compose.yml, kann COMPOSE_FILE ganz weg)."
+    elif [ -f "$p" ] && ! [ "$p" -ef "$DIR/compose.yml" ] && eos_rest "$p"; then
+      funde="$funde
+  - $p: den Block services.eos entfernen. Steht sonst nichts darin, die Datei umbenennen (mv $p $p.1.0)${liste:+ und ihren Eintrag aus $quelle streichen}."
+    fi
+  done <<EOF
+$dateien
+EOF
+  [ -z "$funde" ] || die "EOS rechnet seit 1.1 in DVhub mit, einen EOS-Container gibt es nicht mehr. Nichts geändert. Bitte zuerst:$funde
+Für den Rückweg auf 1.0.x vorher eine Kopie der Dateien aufheben. Danach den Installer erneut ausführen."
+}
+eos_reste_pruefen
+# Vor jeder Änderung: welches DVhub-Image würde compose starten? Geprüft in einer Wegwerf-Kopie des Ordners (seine
+# Dateien: .env, compose.override.yml …) mit der neuen compose.yml — compose wählt dort Dateien und Umgebung genau
+# wie später bei pull/up (kein eigenes -f; COMPOSE_FILE aus Umgebung oder .env gilt mit). Erst danach echt ersetzen.
+PRUEF="$(mktemp -d)"
+trap 'rm -rf "$PRUEF"' EXIT
+if [ -d "$DIR" ]; then find "$DIR" -maxdepth 1 \( -type f -o -type l \) -exec cp -pL {} "$PRUEF/" \; ; fi   # -L: verlinkte .env mit ihrem Inhalt
+say "Lade compose.yml"
+curl -fsSL -o "$PRUEF/compose.yml.neu" "$REPO_RAW/docker/compose.yml"
+cp "$PRUEF/compose.yml.neu" "$PRUEF/compose.yml"
+if [ ! -f "$PRUEF/.env" ]; then   # Erstinstallation: .env wie unten aus der Vorlage, Passwörter nur als Platzhalter
+  curl -fsSL -o "$PRUEF/.env" "$REPO_RAW/docker/.env.example"
+  printf 'DB_ADMIN_PASSWORD=pruefen\nDVHUB_DB_PASSWORD=pruefen\n' >> "$PRUEF/.env"
+fi
+DVHUB_IMG="$(cd "$PRUEF" && docker compose config --format json 2>/dev/null \
+  | awk '/^    "dvhub": \{/ {f=1} f && /^      "image": / {sub(/^      "image": "/, ""); sub(/",?$/, ""); print; exit}')" || true
+[ -n "$DVHUB_IMG" ] || die "DVhub-Image nicht ermittelbar (docker compose config) — nichts geändert"
+# Tag: ohne @digest-Anhang, nur nach dem letzten „/“ (ein Registry-Port ist kein Tag); ohne Tag gilt latest.
+IMG_NAME="${DVHUB_IMG%%@*}"; IMG_NAME="${IMG_NAME##*/}"
+case "$IMG_NAME" in *:*) IMG_TAG="${IMG_NAME##*:}" ;; *) IMG_TAG=latest ;; esac
+case "$IMG_TAG" in
+  1.0|1.0.*) die "DVhub $IMG_TAG (1.0.x) installiert dieser Installer nicht — Rückweg auf 1.0.x von Hand (README, Abschnitt Docker); auf 1.1 wechseln: --tag latest" ;;
+esac
+
 mkdir -p "$DIR"
 cd "$DIR"
-say "Ordner: $(pwd)"
-
-say "Lade compose.yml"
-curl -fsSL -o compose.yml.new "$REPO_RAW/docker/compose.yml"
+say "Ordner: $(pwd), Image $DVHUB_IMG"
+cp "$PRUEF/compose.yml.neu" compose.yml.new
 mv compose.yml.new compose.yml
 
 rand() { (openssl rand -hex 24 2>/dev/null) || (head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'); }
@@ -135,10 +215,12 @@ fi
 # Speicher-Konzept 23.11.2026 — auf Prod lagen 13,8 GB alte Images).
 OLD_IMAGES="$(docker compose images -q 2>/dev/null | sort -u || true)"
 
-say "Lade Images (DVhub, TimescaleDB$( [ "$NO_EOS" = 1 ] || echo ', EOS'))"
+say "Lade Images (DVhub, TimescaleDB)"
 docker compose pull
 say "Starte"
-docker compose up -d
+# --remove-orphans: Die compose.yml von 1.1 hat keinen EOS-Container mehr (OHMRAKEL rechnet in DVhub); ein alter
+# EOS-Container aus 1.0.x bliebe sonst ungenutzt stehen (Update-Test 17.12.2026, F3).
+docker compose up -d --remove-orphans
 
 HTTP_PORT="$(grep '^DVHUB_HTTP_PORT=' .env | cut -d= -f2)"
 say "Warte auf DVhub …"
@@ -169,4 +251,5 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Fertig. DVhub läuft: http://${IP:-<host>}:${HTTP_PORT:-8080}"
 say "Aktualisieren:  diesen Befehl erneut ausführen (holt compose.yml, Images und Versionen):"
 say "  curl -fsSL $REPO_RAW/docker/install.sh | bash -s -- --dir $(pwd)"
-say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'"
+say "API-Token:      docker compose -f $(pwd)/compose.yml exec dvhub jq -r .apiToken /etc/dvhub/config.json   (1.1)"
+say "                docker compose -f $(pwd)/compose.yml exec dvhub node -p 'require(\"/etc/dvhub/config.json\").apiToken'   (1.0.x)"

@@ -13,6 +13,10 @@ import Foundation
 /// Ein Stand der Anlage aus einem einzelnen Abruf.
 public struct QuickSnapshot: Sendable, Equatable {
     public let status: LiveStatus
+    /// Erlös und Kosten heute; unbekannt, wenn die Box keinen Zählertag nennt.
+    public let money: TodayMoney
+    /// Zum Merken für den nächsten Abruf (MeterCheck).
+    public let meterCheck: MeterCheck?
     public let at: Date
     /// true: frisch von der Box; false: letzter Stand aus dem Briefkasten am Relay.
     public let live: Bool
@@ -48,13 +52,13 @@ public enum QuickLink {
     /// Aktueller Stand: live von der Box, sonst der letzte aus dem Briefkasten.
     public static func snapshot(
         credentials: LinkCredentials, signer: LinkSigner,
-        lanTimeout: TimeInterval = 2.5, relayTimeout: TimeInterval = 8, liveTimeout: TimeInterval = 6,
+        lanTimeout: TimeInterval = 2.5, relayTimeout: TimeInterval = 8, liveTimeout: TimeInterval = 6, meterCheck: MeterCheck? = nil,
         socketFactory: (URL) -> LinkSocket = { URLSessionLinkSocket(url: $0) }
     ) async throws -> QuickSnapshot {
         let conn = try await connect(credentials: credentials, signer: signer, lanTimeout: lanTimeout, relayTimeout: relayTimeout,
                                      socketFactory: socketFactory)
         do {
-            let snap = try await snapshot(on: conn, credentials: credentials, liveTimeout: liveTimeout)
+            let snap = try await snapshot(on: conn, credentials: credentials, liveTimeout: liveTimeout, meterCheck: meterCheck)
             await conn.close()
             return snap
         } catch {
@@ -64,7 +68,7 @@ public enum QuickLink {
     }
 
     /// Stand über eine bestehende Verbindung (schließt sie nicht).
-    public static func snapshot(on conn: DeviceConnection, credentials: LinkCredentials, liveTimeout: TimeInterval = 6) async throws -> QuickSnapshot {
+    public static func snapshot(on conn: DeviceConnection, credentials: LinkCredentials, liveTimeout: TimeInterval = 6, meterCheck: MeterCheck? = nil) async throws -> QuickSnapshot {
         if await conn.isSessionReady {
             let perms = await conn.welcomePerms
             let name = await conn.welcomeBoxName
@@ -72,21 +76,27 @@ public enum QuickLink {
             let first = await firstLive(conn, timeout: liveTimeout)
             try? await conn.subscribe(live: false)
             if let first {
-                return QuickSnapshot(status: first.0, at: first.1, live: true, route: conn.route.kind, perms: perms, boxName: name)
+                // Dreimal 0 € kann „nichts gezählt“ heißen — nur dann kurz nachfragen.
+                let (money, check) = await MeterCheck.resolve(status: first.0, boxId: credentials.id, cached: meterCheck, now: Date()) {
+                    guard let r = try? await conn.request("GET", "/api/costs", body: nil, timeout: 2), r.status == 200 else { return nil }
+                    return r.body
+                }
+                return QuickSnapshot(status: first.0, money: money, meterCheck: check, at: first.1, live: true, route: conn.route.kind, perms: perms, boxName: name)
             }
         }
         // Box nicht verbunden (oder kein Live-Wert in der Zeit): letzter Stand aus dem Briefkasten.
         var state = MailboxState()
         _ = state.merge(try await conn.fetchMailbox(timeout: 6))
         guard let status = state.latest.flatMap(LiveStatus.from), let at = state.latestAt else { throw LinkError.boxOffline }
-        return QuickSnapshot(status: status, at: at, live: false, route: conn.route.kind, perms: nil, boxName: nil)
+        let known = meterCheck?.answer(for: credentials.id, now: at) ?? false
+        return QuickSnapshot(status: status, money: TodayMoney(status: status, meterCounted: known), meterCheck: meterCheck, at: at, live: false, route: conn.route.kind, perms: nil, boxName: nil)
     }
 
     /// Eine Anfrage an die Box; danach der frische Stand über dieselbe Verbindung
     /// (nil, wenn er nicht mehr kam). Wirft `boxOffline`, wenn die Box nicht verbunden ist.
     public static func request(
         credentials: LinkCredentials, signer: LinkSigner, method: String, path: String, body: JSONValue? = nil,
-        lanTimeout: TimeInterval = 2.5, relayTimeout: TimeInterval = 8, timeout: TimeInterval = 15,
+        lanTimeout: TimeInterval = 2.5, relayTimeout: TimeInterval = 8, timeout: TimeInterval = 15, meterCheck: MeterCheck? = nil,
         socketFactory: (URL) -> LinkSocket = { URLSessionLinkSocket(url: $0) }
     ) async throws -> (response: LinkResponse, after: QuickSnapshot?) {
         let conn = try await connect(credentials: credentials, signer: signer, lanTimeout: lanTimeout, relayTimeout: relayTimeout,
@@ -94,7 +104,7 @@ public enum QuickLink {
         do {
             guard await conn.isSessionReady else { throw LinkError.boxOffline }
             let response = try await conn.request(method, path, body: body, timeout: timeout)
-            let after = try? await snapshot(on: conn, credentials: credentials, liveTimeout: 4)
+            let after = try? await snapshot(on: conn, credentials: credentials, liveTimeout: 4, meterCheck: meterCheck)
             await conn.close()
             return (response, after)
         } catch {

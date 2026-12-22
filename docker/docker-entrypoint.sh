@@ -170,35 +170,87 @@ RELAY_HOSTKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMCBb6vi0LTevujdKl0Vz9y8YvE2u
 SUPPORT_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAsaBYifIY6dFAGzDtF28qVa75IHaMRzEx5buoGDhWBN dvhub-support"
 SUPPORT_SSH_PORT="${DVHUB_SUPPORT_SSH_PORT:-2222}"
 SUP_DIR="$DATA_DIR/support"
-if command -v ssh-keygen >/dev/null 2>&1; then
-  mkdir -p "$SUP_DIR"
-  APPLIANCE_ID="$(tr -d '[:space:]' < "$APPLIANCE_ID_FILE")"
-  [ -f "$SUP_DIR/relay_id_ed25519" ] \
-    || ssh-keygen -q -t ed25519 -N "" -f "$SUP_DIR/relay_id_ed25519" -C "dvhub-appliance-${APPLIANCE_ID}"
-  grep -qF "$RELAY_HOSTKEY" "$SUP_DIR/known_hosts" 2>/dev/null \
-    || printf '[%s]:%s %s\n' "$RELAY_HOST" "$RELAY_PORT" "$RELAY_HOSTKEY" > "$SUP_DIR/known_hosts"
-  [ -f "$SUP_DIR/sshd_host_ed25519" ] \
-    || ssh-keygen -q -t ed25519 -N "" -f "$SUP_DIR/sshd_host_ed25519" -C "dvhub-container-sshd"
-  node -e '
-    const fs = require("fs");
-    const [p, host, port, user] = process.argv.slice(1);
-    let o = {};
-    try { o = JSON.parse(fs.readFileSync(p, "utf8")) || {}; } catch { o = {}; }
-    o.host = host; o.port = Number(port); o.user = user;
-    if (o.shellPort == null) o.shellPort = 0;
-    if (o.webPort == null) o.webPort = 0;
-    fs.writeFileSync(p, JSON.stringify(o, null, 2) + "\n");
-  ' "$SUP_DIR/relay.json" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER"
+SUP_HELPER="$APP_DIR/scripts/relay-sidecar.mjs"
+# M31a (29.11.2026): Schlägt hier etwas fehl (z. B. Platte voll), startet DVhub
+# trotzdem — vorher brach `set -e` den Start ab, und der Container startete
+# endlos neu. Den sshd für den Support-Login gibt NUR ein Lauf frei, in dem jede
+# Prüfung geklappt hat. Die Freigabe steht nur in der Umgebung des Prozesses
+# (nie auf der Platte); ein von außen gesetzter Wert zählt nicht.
+# Hinweis: In Funktionen hinter `if`/`||` wirkt `set -e` nicht. Deshalb wird
+# jeder Schritt einzeln geprüft (sup_fail), kein Schritt darf still scheitern.
+unset DVHUB_SUPPORT_SSHD_READY
+SUP_OK=1
+sup_fail() { SUP_OK=0; log "Fern-Support: $1"; }
+# sup_helper <inhalt für stdin> <befehl …>: schreibt nur bei Änderung, atomar und
+# unter der Sperre auf support/. BusyBox-flock kennt kein -w: bei belegter
+# Sperre (Exit 1) begrenzt wiederholen.
+sup_helper() {
+  sup_input="$1"; shift
+  sup_try=0
+  while :; do
+    sup_rc=0
+    printf '%s' "$sup_input" | flock -n "$SUP_DIR" node "$SUP_HELPER" "$@" >/dev/null || sup_rc=$?
+    [ "$sup_rc" -eq 1 ] || return "$sup_rc"
+    sup_try=$((sup_try + 1))
+    [ "$sup_try" -lt 8 ] || return 1
+    sleep 1
+  done
+}
+# sup_mode <rechte> <datei …>: chmod folgt Verweisen — die nie anfassen.
+sup_mode() {
+  sup_m="$1"; shift
+  for sup_f in "$@"; do
+    if [ -L "$sup_f" ] || ! chmod "$sup_m" "$sup_f"; then sup_fail "Rechte nicht gesetzt: ${sup_f##*/}"; fi
+  done
+}
+# Normale, nicht leere Datei und kein Verweis?
+sup_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ -s "$1" ]; }
+
+# Wunsch des Kunden: 1 = Login an, 0 = abgeschaltet (Schlüssel entfernen),
+# ? = Config unlesbar (Wunsch unbekannt, nichts anlegen).
+sup_login() {
   LOCAL_LOGIN="$(node -e '
-    try { const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(c?.support?.localUser?.enabled === false ? "0" : "1"); }
-    catch { process.stdout.write("1"); }
-  ' "$CONFIG_PATH")"
-  if [ "$LOCAL_LOGIN" = "1" ]; then
-    printf '%s\n' "$SUPPORT_PUBKEY" > "$SUP_DIR/support_authorized_keys"
-  else
-    rm -f "$SUP_DIR/support_authorized_keys"
+    try { const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(!c || typeof c !== "object" || Array.isArray(c) ? "?" : c.support?.localUser?.enabled === false ? "0" : "1"); }
+    catch (e) { process.stdout.write(e && e.code === "ENOENT" ? "1" : "?"); }
+  ' "$CONFIG_PATH")" || LOCAL_LOGIN="?"
+  case "$LOCAL_LOGIN" in
+    1) ;;
+    0) rm -f "$SUP_DIR/support_authorized_keys" || sup_fail "abgeschalteter Support-Login nicht entfernt" ;;
+    *) sup_fail "Config nicht lesbar — kein Support-Login" ;;
+  esac
+}
+
+setup_support() {
+  if [ -L "$SUP_DIR" ] || ! mkdir -p "$SUP_DIR"; then sup_fail "Ordner support/ nicht nutzbar"; return 0; fi
+  # Hier schreibt root: durch Verweise nie anlegen oder ändern. Dann endet die
+  # Einrichtung vor dem ersten Schreiben (nur ein abgeschalteter Login wird noch
+  # entfernt) — DVhub startet, der sshd bleibt aus.
+  for sup_f in relay_id_ed25519 relay_id_ed25519.pub sshd_host_ed25519 sshd_host_ed25519.pub known_hosts; do
+    if [ -L "$SUP_DIR/$sup_f" ]; then
+      sup_fail "$sup_f ist ein Verweis"
+      sup_login
+      return 0
+    fi
+  done
+  sup_id="$(tr -d '[:space:]' < "$APPLIANCE_ID_FILE")" || sup_fail "appliance-id nicht lesbar"
+  [ -f "$SUP_DIR/relay_id_ed25519" ] \
+    || ssh-keygen -q -t ed25519 -N "" -f "$SUP_DIR/relay_id_ed25519" -C "dvhub-appliance-${sup_id}" \
+    || sup_fail "Relay-Schlüssel nicht angelegt"
+  grep -qF "$RELAY_HOSTKEY" "$SUP_DIR/known_hosts" 2>/dev/null \
+    || printf '[%s]:%s %s\n' "$RELAY_HOST" "$RELAY_PORT" "$RELAY_HOSTKEY" > "$SUP_DIR/known_hosts" \
+    || sup_fail "known_hosts nicht geschrieben"
+  [ -f "$SUP_DIR/sshd_host_ed25519" ] \
+    || ssh-keygen -q -t ed25519 -N "" -f "$SUP_DIR/sshd_host_ed25519" -C "dvhub-container-sshd" \
+    || sup_fail "sshd-Hostschlüssel nicht angelegt"
+  # Fehlt oder leer/kaputt: vollständig neu (Ports 0). Nicht lesbar: nie anfassen.
+  sup_helper "" ensure "$SUP_DIR/relay.json" "$RELAY_HOST" "$RELAY_PORT" "$RELAY_USER" \
+    || sup_fail "relay.json nicht aktualisiert — die vorhandene Datei bleibt unverändert"
+  sup_login
+  if [ "$LOCAL_LOGIN" = 1 ]; then
+    sup_helper "${SUPPORT_PUBKEY}
+" put "$SUP_DIR/support_authorized_keys" 600 || sup_fail "Support-Schlüssel nicht geschrieben"
   fi
-  cat > "$SUP_DIR/sshd_config" <<SSHD
+  SUP_SSHD_CONFIG="$(cat <<SSHD
 # Angelegt von docker-entrypoint.sh bei jedem Start — nicht von Hand ändern.
 ListenAddress 127.0.0.1:${SUPPORT_SSH_PORT}
 HostKey ${SUP_DIR}/sshd_host_ed25519
@@ -218,13 +270,40 @@ GatewayPorts no
 PermitUserEnvironment no
 LogLevel INFO
 SSHD
+)" || sup_fail "sshd_config nicht erzeugt"
+  sup_helper "${SUP_SSHD_CONFIG}
+" put "$SUP_DIR/sshd_config" 644 || sup_fail "sshd_config nicht geschrieben"
   # Läuft der Container ohne root, gehört das Verzeichnis schon dem Benutzer.
-  chown -R "$RUN_USER:$RUN_USER" "$SUP_DIR" 2>/dev/null || true
-  chmod 700 "$SUP_DIR"
-  chmod 600 "$SUP_DIR/relay_id_ed25519" "$SUP_DIR/sshd_host_ed25519"
-  chmod 644 "$SUP_DIR/relay_id_ed25519.pub" "$SUP_DIR/sshd_host_ed25519.pub" "$SUP_DIR/known_hosts" "$SUP_DIR/relay.json" "$SUP_DIR/sshd_config"
-  [ -f "$SUP_DIR/support_authorized_keys" ] && chmod 600 "$SUP_DIR/support_authorized_keys"
-  log "Fern-Support bereit (Relay ${RELAY_USER}@${RELAY_HOST}:${RELAY_PORT}, Support-Login $([ "$LOCAL_LOGIN" = 1 ] && echo an || echo aus))"
+  if ! chown -R "$RUN_USER:$RUN_USER" "$SUP_DIR" 2>/dev/null && [ "$(id -u)" = "0" ]; then sup_fail "Besitz von support/ nicht gesetzt"; fi
+  chmod 700 "$SUP_DIR" || sup_fail "Rechte von support/ nicht gesetzt"
+  sup_mode 600 "$SUP_DIR/relay_id_ed25519" "$SUP_DIR/sshd_host_ed25519"
+  sup_mode 644 "$SUP_DIR/relay_id_ed25519.pub" "$SUP_DIR/sshd_host_ed25519.pub" "$SUP_DIR/known_hosts" "$SUP_DIR/sshd_config"
+  if sup_file "$SUP_DIR/relay.json"; then sup_mode 644 "$SUP_DIR/relay.json"; else sup_fail "relay.json ist keine gültige Datei"; fi
+  if [ "$LOCAL_LOGIN" = 1 ]; then sup_mode 600 "$SUP_DIR/support_authorized_keys"; fi
+
+  # Freigabe für den sshd: Login gewünscht, kein Schritt gescheitert, und jede
+  # Datei ist genau die erwartete (kein Verweis, nicht leer, richtiger Inhalt).
+  [ "$LOCAL_LOGIN" = 1 ] && [ "$SUP_OK" = 1 ] || return 0
+  for sup_f in relay_id_ed25519 relay_id_ed25519.pub sshd_host_ed25519 sshd_host_ed25519.pub known_hosts sshd_config support_authorized_keys relay.json; do
+    sup_file "$SUP_DIR/$sup_f" || sup_fail "$sup_f fehlt, ist leer oder ein Verweis"
+  done
+  grep -qF "$RELAY_HOSTKEY" "$SUP_DIR/known_hosts" 2>/dev/null || sup_fail "known_hosts ohne gepinnten Schlüssel"
+  [ "$(cat "$SUP_DIR/support_authorized_keys" 2>/dev/null)" = "$SUPPORT_PUBKEY" ] || sup_fail "Support-Schlüssel passt nicht"
+  [ "$(cat "$SUP_DIR/sshd_config" 2>/dev/null)" = "$SUP_SSHD_CONFIG" ] || sup_fail "sshd_config passt nicht"
+  return 0
+}
+if command -v ssh-keygen >/dev/null 2>&1; then
+  LOCAL_LOGIN="?"
+  setup_support || sup_fail "Einrichtung abgebrochen"
+  if [ "$SUP_OK" = 1 ]; then
+    if [ "$LOCAL_LOGIN" = 1 ]; then
+      DVHUB_SUPPORT_SSHD_READY=1
+      export DVHUB_SUPPORT_SSHD_READY
+    fi
+    log "Fern-Support bereit (Relay ${RELAY_USER}@${RELAY_HOST}:${RELAY_PORT}, Support-Login $([ "$LOCAL_LOGIN" = 1 ] && echo an || echo aus))"
+  else
+    log "Fern-Support nicht vollständig eingerichtet — DVhub startet trotzdem, der Support-Login (sshd) bleibt aus"
+  fi
 fi
 
 # ---------------------------------------------------------------------------

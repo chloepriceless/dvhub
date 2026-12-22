@@ -1,0 +1,136 @@
+Golden-Vektoren P14 (Node 84694cce), aufgenommen 08.12.2026 mit tools/node-vectors/hook (Kopie mit eigener modules.json,
+node_modules per Symlink statt npm ci), --nur 35 Preis-Testdateien, Suite mit/ohne Hook gleich (559 Tests, 558 pass, 1 skip).
+Gekürzt: fillPriceSlotsFromOutlook auf 40, realPriceCoverage auf 20 (die kleinsten).
+
+bundesnetzagentur-applicable-values.jsonl: 57 Vektoren, sha256 c66b3f0f0e63e876
+config-model.jsonl: 1038 Vektoren, sha256 9bfe9565424cbd5e
+energy-charts-market-values.jsonl: 1 Vektoren, sha256 96b1f007c54b5a0f
+epex-fetch.jsonl: 19 Vektoren, sha256 b761d636b6139350
+services.optimizer.price-outlook.jsonl: 136 Vektoren, sha256 199357f46253dcba
+services.pricing-period-warning.jsonl: 11 Vektoren, sha256 b2eea2a8231eb510
+services.tariff-provider.common.jsonl: 256 Vektoren, sha256 43609e71f81cf844
+services.tariff-provider.index.jsonl: 15 Vektoren, sha256 8b677c6bbf41308f
+services.tariff-provider.luox-client.jsonl: 42 Vektoren, sha256 c00aae3e7204f9a6
+services.tariff-provider.luox-data.jsonl: 32 Vektoren, sha256 ad5e699b442b2591
+services.tariff-provider.luox-pricing.jsonl: 105 Vektoren, sha256 c6d81049fd118d84
+services.tariff-provider.luox-service.jsonl: 9 Vektoren, sha256 ba3b34f953932a76
+services.tariff-provider.price-stats.jsonl: 17 Vektoren, sha256 6c395144b9d16f8d
+services.tariff-provider.price-store.jsonl: 242 Vektoren, sha256 d71ec1cb8cb31e2b
+services.tariff-provider.provider-pricing.jsonl: 236 Vektoren, sha256 a0d281c8e26373c3
+services.tariff-provider.tibber-client.jsonl: 1 Vektoren, sha256 8dc2221b07b4928a
+services.tariff-provider.xlsx-lite.jsonl: 7 Vektoren, sha256 a03fb24ec57010e8
+user-energy-pricing.jsonl: 9 Vektoren, sha256 4b67d2899569e203
+
+--- PIN der Aufnahme ---
+# Golden-Vektoren aus der Node-Testsuite (tools/node-vectors/hook, PLAN §2.6 Weg 2).
+# Neu ziehen: node tools/node-vectors/hook/run.mjs (Anleitung: tools/node-vectors/hook/README.md).
+# Gilt nur für die *.jsonl-Dateien in diesem Ordner (die *.json stammen aus den Einzel-Generatoren).
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=main
+node=v22.23.5
+n=200
+hook=6bc5731132d60db4
+erzeugt=2026-12-08
+suite_dateien=35
+suite_mit_hook=tests=559 pass=558 fail=0 cancelled=0 skipped=1 todo=0
+suite_ohne_hook=tests=559 pass=558 fail=0 cancelled=0 skipped=1 todo=0
+suite_vergleich=gleich
+suite_parallel=4
+modul services/tariff-provider/common.js datei=services.tariff-provider.common.jsonl vektoren=256 rein=256 unrein=0 sha256=43609e71f81cf8447bff4a95b0641ba0c242ead6f316276bbb6ccb632c7f387b
+  fn services/tariff-provider/common.js#addDaysToDate rein=17 unrein=0 verworfen=0 eindeutig=17 aufrufe=175 zugross=0
+  fn services/tariff-provider/common.js#localDateOf rein=200 unrein=0 verworfen=0 eindeutig=493 aufrufe=11952 zugross=0
+  fn services/tariff-provider/common.js#localMidnight rein=22 unrein=0 verworfen=0 eindeutig=22 aufrufe=235 zugross=0
+  fn services/tariff-provider/common.js#localMinuteOfDay rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=15 zugross=0
+  fn services/tariff-provider/common.js#pointsToSlots rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=12 zugross=0
+modul services/tariff-provider/price-stats.js datei=services.tariff-provider.price-stats.jsonl vektoren=17 rein=17 unrein=0 sha256=6c395144b9d16f8dd6a407602255ded08ba69003df1b64d9b7016a174d9b75ef
+  fn services/tariff-provider/price-stats.js#clampStatsDays rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=7 zugross=0
+  fn services/tariff-provider/price-stats.js#computeProviderPriceStats rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=8 zugross=0
+  fn services/tariff-provider/price-stats.js#pairProviderWithMarket rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+modul services/tariff-provider/price-store.js datei=services.tariff-provider.price-store.jsonl vektoren=242 rein=242 unrein=0 sha256=d71ec1cb8cb31e2b5c40908be134a96a92649ab5cbcddc6828dcc8486d82470d
+  fn services/tariff-provider/price-store.js#clearProviderPrices rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=63 zugross=0
+  fn services/tariff-provider/price-store.js#dropProviderSlotsFrom rein=0 unrein=0 verworfen=1 eindeutig=1 aufrufe=1 zugross=0
+  fn services/tariff-provider/price-store.js#firstProviderSlotMs rein=1 unrein=0 verworfen=2 eindeutig=3 aufrufe=4 zugross=0
+  fn services/tariff-provider/price-store.js#fitProviderEstimate rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=47 zugross=0
+  fn services/tariff-provider/price-store.js#getProviderEstimate rein=1 unrein=0 verworfen=5 eindeutig=6 aufrufe=8514 zugross=0
+  fn services/tariff-provider/price-store.js#providerSlotAt rein=200 unrein=0 verworfen=64 eindeutig=689 aufrufe=12587 zugross=0
+  fn services/tariff-provider/price-store.js#providerSlotsBetween rein=5 unrein=0 verworfen=4 eindeutig=9 aufrufe=108 zugross=0
+  fn services/tariff-provider/price-store.js#putProviderSlots rein=24 unrein=0 verworfen=7 eindeutig=31 aufrufe=54 zugross=0
+  fn services/tariff-provider/price-store.js#setProviderEstimate rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=50 zugross=0
+modul services/tariff-provider/provider-pricing.js datei=services.tariff-provider.provider-pricing.jsonl vektoren=236 rein=236 unrein=0 sha256=a0d281c8e26373c37e3444834982d728de378e39cc0bd71d3777c3a39a5eb7f6
+  fn services/tariff-provider/provider-pricing.js#providerImportPriceCtKwh rein=200 unrein=0 verworfen=361 eindeutig=679 aufrufe=8151 zugross=0
+  fn services/tariff-provider/provider-pricing.js#providerModeInUse rein=36 unrein=0 verworfen=0 eindeutig=36 aufrufe=103 zugross=0
+modul services/tariff-provider/luox-data.js datei=services.tariff-provider.luox-data.jsonl vektoren=32 rein=32 unrein=0 sha256=ad5e699b442b259109af042e4819ced9085b6b2bc1308e9cc5fd8e7a0983f501
+  fn services/tariff-provider/luox-data.js#luoxDayAheadRows rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=16 zugross=0
+  fn services/tariff-provider/luox-data.js#parseEnergyData rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=4 zugross=0
+  fn services/tariff-provider/luox-data.js#parseLuoxLocalTimes rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/tariff-provider/luox-data.js#parseSettlementRows rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/tariff-provider/luox-data.js#parseSettlementXlsx rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=3 zugross=0
+  fn services/tariff-provider/luox-data.js#pickContract rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=9 zugross=0
+  fn services/tariff-provider/luox-data.js#summarizeContracts rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=11 zugross=0
+modul services/tariff-provider/luox-pricing.js datei=services.tariff-provider.luox-pricing.jsonl vektoren=105 rein=105 unrein=0 sha256=c6d81049fd118d84053bee86ba9cbb4e7a2644a6170cc1c9a93607c0f2cb89f6
+  fn services/tariff-provider/luox-pricing.js#extractLuoxTariff rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=8 zugross=0
+  fn services/tariff-provider/luox-pricing.js#luoxEndCustomerGrossCtKwh rein=99 unrein=0 verworfen=0 eindeutig=99 aufrufe=196 zugross=0
+modul services/tariff-provider/xlsx-lite.js datei=services.tariff-provider.xlsx-lite.jsonl vektoren=7 rein=7 unrein=0 sha256=a03fb24ec57010e8ec5150d51f88c35e3ae20f5df801e72ef6399c097d46fcf0
+  fn services/tariff-provider/xlsx-lite.js#readXlsxRows rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=4 zugross=0
+  fn services/tariff-provider/xlsx-lite.js#readZipEntries rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+modul services/tariff-provider/luox-client.js datei=services.tariff-provider.luox-client.jsonl vektoren=42 rein=42 unrein=0 sha256=c00aae3e7204f9a6745736dc0b691edc7cd368ff179c39ee7bce71e61c6ced21
+  fn services/tariff-provider/luox-client.js#assertReadOnlyPath rein=24 unrein=0 verworfen=0 eindeutig=24 aufrufe=24 zugross=0
+  fn services/tariff-provider/luox-client.js#extractCsrf rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/tariff-provider/luox-client.js#jwtExp rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=22 zugross=0
+  fn services/tariff-provider/luox-client.js#parseSetCookies rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+modul services/tariff-provider/index.js datei=services.tariff-provider.index.jsonl vektoren=15 rein=15 unrein=0 sha256=8b677c6bbf41308f13b6340eef759ea901252cbdef5513a7628898fcbd84e192
+  fn services/tariff-provider/index.js#fetchDue rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=10 zugross=0
+  fn services/tariff-provider/index.js#mergeTestSettings rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/tariff-provider/index.js#providerCredentialsComplete rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+modul services/tariff-provider/luox-service.js datei=services.tariff-provider.luox-service.jsonl vektoren=9 rein=9 unrein=0 sha256=ba3b34f953932a769a05dfd39022da54cea6a77ce5cf43c9d1b56a6e564541db
+  fn services/tariff-provider/luox-service.js#energyDataCategory rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/tariff-provider/luox-service.js#settlementDue rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+modul services/tariff-provider/tibber-client.js datei=services.tariff-provider.tibber-client.jsonl vektoren=1 rein=1 unrein=0 sha256=8dc2221b07b4928a3d5501d4cf48b3cf4bb85ac9e4d8d8f066011e0f54cebe56
+  fn services/tariff-provider/tibber-client.js#fetchTibberPrices rein=1 unrein=0 verworfen=10 eindeutig=11 aufrufe=11 zugross=0
+modul user-energy-pricing.js datei=user-energy-pricing.jsonl vektoren=9 rein=9 unrein=0 sha256=4b67d2899569e203b2e5886ee2f0121e03ab371efeb924757640911e0a6f0932
+  fn user-energy-pricing.js#configuredModule3Windows rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=2 zugross=0
+  fn user-energy-pricing.js#effectiveBatteryCostCtKwh rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=2 zugross=0
+  fn user-energy-pricing.js#mixedCostCtKwh rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=2 zugross=0
+  fn user-energy-pricing.js#resolveImportPriceCtKwhForSlot rein=4 unrein=0 verworfen=1 eindeutig=5 aufrufe=5 zugross=0
+  fn user-energy-pricing.js#slotComparison rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=4 zugross=0
+modul services/pricing-period-warning.js datei=services.pricing-period-warning.jsonl vektoren=11 rein=11 unrein=0 sha256=b2eea2a8231eb510cc268bff1cdd3f4bacbe64805e3d235a682d72e3aefeaf13
+  fn services/pricing-period-warning.js#pricingPeriodEndWarning rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=12 zugross=0
+modul services/optimizer/price-outlook.js datei=services.optimizer.price-outlook.jsonl vektoren=244 rein=244 unrein=0 sha256=d1428da9f6be669e835a216e3a58d3bd21b852ae6443e40a0fcd426308ad69ce
+  fn services/optimizer/price-outlook.js#buildPriceOutlookPayload rein=20 unrein=0 verworfen=5 eindeutig=25 aufrufe=27 zugross=0
+  fn services/optimizer/price-outlook.js#fillPriceSlotsFromOutlook rein=119 unrein=0 verworfen=0 eindeutig=119 aufrufe=121 zugross=0
+  fn services/optimizer/price-outlook.js#nextScheduledFetchMs rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/optimizer/price-outlook.js#outlookContiguousEndMs rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/optimizer/price-outlook.js#outlookDisabledReason rein=23 unrein=0 verworfen=0 eindeutig=23 aufrufe=35 zugross=0
+  fn services/optimizer/price-outlook.js#outlookFetchDue rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/optimizer/price-outlook.js#outlookUsable rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=7 zugross=0
+  fn services/optimizer/price-outlook.js#parseOutlook rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=35 zugross=0
+  fn services/optimizer/price-outlook.js#publicPriceTail rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/optimizer/price-outlook.js#realPriceCoverage rein=49 unrein=0 verworfen=0 eindeutig=49 aufrufe=600 zugross=0
+modul epex-fetch.js datei=epex-fetch.jsonl vektoren=19 rein=19 unrein=0 sha256=b761d636b61393506f411d648750502a901458e8d3cbf954225142db1d3acbf5
+  fn epex-fetch.js#dayComplete rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=8 zugross=0
+  fn epex-fetch.js#epexRefreshDue rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=11 zugross=0
+modul bundesnetzagentur-applicable-values.js datei=bundesnetzagentur-applicable-values.jsonl vektoren=57 rein=56 unrein=1 sha256=c66b3f0f0e63e876ad3ebc415adc773cd2c8b2a9d63f8e801898e6370efb25f4
+  fn bundesnetzagentur-applicable-values.js#applicableValueChecksum rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=4 zugross=0
+  fn bundesnetzagentur-applicable-values.js#applicableValuesNeeded rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=104 zugross=0
+  fn bundesnetzagentur-applicable-values.js#extractBundesnetzagenturApplicableValuePublicationLinks rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=3 zugross=0
+  fn bundesnetzagentur-applicable-values.js#isEvaluatedPublication rein=14 unrein=0 verworfen=0 eindeutig=14 aufrufe=14 zugross=0
+  fn bundesnetzagentur-applicable-values.js#isRoundedFullFeedLabel rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn bundesnetzagentur-applicable-values.js#parseBundesnetzagenturApplicableValueSheet rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn bundesnetzagentur-applicable-values.js#parseBundesnetzagenturApplicableValueWorkbook rein=0 unrein=1 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn bundesnetzagentur-applicable-values.js#publicationPeriodEnd rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=11 zugross=0
+  fn bundesnetzagentur-applicable-values.js#selectApplicableValueCtKwh rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=21 zugross=0
+modul energy-charts-market-values.js datei=energy-charts-market-values.jsonl vektoren=1 rein=1 unrein=0 sha256=96b1f007c54b5a0f892de4d807e290149e9290c451c8a929e8f49404916dff82
+  fn energy-charts-market-values.js#fetchCentralSolarMarketValues rein=0 unrein=0 verworfen=2 eindeutig=2 aufrufe=2 zugross=0
+  fn energy-charts-market-values.js#fetchEnergyChartsSolarMarketValues rein=0 unrein=0 verworfen=1 eindeutig=1 aufrufe=1 zugross=0
+  fn energy-charts-market-values.js#fetchNetztransparenzSolarMarketValues rein=0 unrein=0 verworfen=1 eindeutig=1 aufrufe=1 zugross=0
+  fn energy-charts-market-values.js#fetchSolarMarketValues rein=1 unrein=0 verworfen=6 eindeutig=7 aufrufe=7 zugross=0
+modul config-model.js datei=config-model.jsonl vektoren=1038 rein=1038 unrein=0 sha256=9bfe9565424cbd5eab02d18b9d60fc1118efaa9c34b298ffaf1c0b3d903a09ce
+  fn config-model.js#describeUserImportTariffForSlot rein=200 unrein=0 verworfen=0 eindeutig=416 aufrufe=88292 zugross=0
+  fn config-model.js#resolveActiveUserEnergyPricingForTimestamp rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=9 zugross=0
+  fn config-model.js#resolveBaseTariffValidFrom rein=31 unrein=0 verworfen=0 eindeutig=31 aufrufe=48 zugross=0
+  fn config-model.js#resolveComparisonBaseFeeForDate rein=200 unrein=0 verworfen=0 eindeutig=223 aufrufe=499 zugross=0
+  fn config-model.js#resolveComparisonFixedPriceForDate rein=200 unrein=0 verworfen=0 eindeutig=239 aufrufe=529 zugross=0
+  fn config-model.js#resolveUserImportPriceCtKwhForSlot rein=200 unrein=0 verworfen=26 eindeutig=1387 aufrufe=138373 zugross=0
+  fn config-model.js#resolveUserImportTariffModeForTimestamp rein=200 unrein=0 verworfen=0 eindeutig=372 aufrufe=938 zugross=0
+summe=2341

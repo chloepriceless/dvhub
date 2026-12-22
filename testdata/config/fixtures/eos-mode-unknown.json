@@ -1,0 +1,7 @@
+{
+  "optimizer": {
+    "eosProxy": {
+      "mode": "cloud"
+    }
+  }
+}

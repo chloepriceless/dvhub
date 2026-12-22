@@ -1,0 +1,21 @@
+#!/bin/sh
+# remove behaelt die Daten (Neuinstallation macht weiter), purge loescht sie.
+set -e
+case "$1" in
+  remove) systemctl daemon-reload || true ;;
+  purge)
+    # Nach dem Entfernen kann install.sh denselben Ordner uebernommen haben: dessen Daten bleiben.
+    if [ -e /opt/dvhub/current ] || [ -e /etc/systemd/system/dvhub.service ]; then
+      echo "DVhub: /var/lib/dvhub gehoert jetzt zu dem DVhub aus install.sh und bleibt stehen."
+    else
+      # Datenplatte: nur aushaengen und die Einrichtung vergessen. Auf dem Stick wird nie etwas geloescht
+      # (rm bleibt auf der Systemplatte, auch wenn das Aushaengen scheitert).
+      U='var-lib-dvhub-datenplatte.mount'
+      systemctl disable --now "$U" >/dev/null 2>&1 || true
+      mountpoint -q /var/lib/dvhub/datenplatte && umount /var/lib/dvhub/datenplatte 2>/dev/null || true
+      rm -f "/etc/systemd/system/$U"
+      rm -rf --one-file-system /var/lib/dvhub
+      [ ! -e /var/lib/dvhub/datenplatte ] || echo "DVhub: Der USB-Speicher ist noch eingehaengt; seine Daten bleiben unberuehrt."
+    fi
+    rm -f /etc/default/dvhub; systemctl daemon-reload || true ;;
+esac

@@ -1,0 +1,6 @@
+{
+  "setupCompleted": false,
+  "victron": {
+    "host": "10.1.1.1"
+  }
+}

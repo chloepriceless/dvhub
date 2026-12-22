@@ -166,6 +166,90 @@ function cleanRuntime(r) {
     label: shortStr(r.label), os: shortStr(r.os), arch: shortStr(r.arch, 16), version: shortStr(r.version, 40),
   };
 }
+// ── Feste Codes für Tunnel-Meldungen (M31a, 29.11.2026) ─────────────────────
+// Antworten und Fehler des Fern-Supports werden nur mit diesen Codes gespeichert
+// und angezeigt, nie mit freiem Text (Pfade, Adressen, ssh-Ausgaben). Gleiche
+// Listen wie dvhub/services/support-tunnel-codes.js (Test: tunnel-codes.test.js).
+// Bewusst hier und nicht in einer eigenen Datei: das Portal wird einzeln ausgerollt.
+const TUNNEL_DETAIL_CODES = [
+  'disk_full', 'quota_full', 'read_only', 'permission_denied', 'io_error', 'runtime_full',
+  'relay_unreadable', 'relay_changed', 'lock_busy', 'lock_unavailable',
+  'local_web_unreachable', 'local_shell_unreachable',
+  'host_key_failed', 'key_rejected', 'relay_unreachable', 'port_rejected',
+  'unknown',
+];
+const TUNNEL_ERROR_CODES = [
+  'license_required', 'tunnel_not_permitted', 'invalid_ports', 'ports_not_saved',
+  'write_failed', 'relay_unreadable', 'relay_changed', 'lock_busy', 'lock_unavailable', 'helper_failed',
+  'not_provisioned', 'misconfigured', 'spawn_failed', 'tunnel_failed', 'close_failed',
+  'support_web_port_conflict', 'support_tunnel_unavailable', 'ui_token_required', 'unauthorized',
+  'unknown',
+];
+const TUNNEL_COMMANDS = new Set(['open_tunnel', 'close_tunnel']);
+// Ältere DVhub schicken nur den Text: übernommen wird er nur als sicher erkannter
+// Code, sonst „unknown“ (null = kein Fehler).
+function tunnelErrorFromText(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  if (TUNNEL_DETAIL_CODES.includes(s)) return s;
+  // Eigene Meldungen der Box enden mit dem festen Code (M31b).
+  const own = /:\s*([a-z_]+)$/.exec(s)?.[1];
+  const found = new Set(own && own !== 'unknown' && TUNNEL_DETAIL_CODES.includes(own) ? [own] : []);
+  for (const code of [
+    ['disk_full', /\bENOSPC\b|No space left on device/i],
+    ['host_key_failed', /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|host key is known for/i],
+    ['key_rejected', /Permission denied \(publickey/i],
+    ['port_rejected', /remote port forwarding failed/i],
+    ['relay_unreachable', /Could not resolve hostname|ssh: connect to host \S+ port \d+:|kex_exchange_identification/i],
+  ].filter(([, re]) => re.test(s)).map(([c]) => c)) found.add(code);
+  for (const m of s.matchAll(/connect_to \S+ port (\d{1,5}): failed/g)) {
+    found.add(m[1] === '47822' ? 'local_web_unreachable' : (m[1] === '22' || m[1] === '2222' ? 'local_shell_unreachable' : 'unknown'));
+  }
+  return found.size === 1 ? [...found][0] : 'unknown';
+}
+function cleanTunnelResult(value) {
+  const r = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const ok = r.ok === true;
+  const out = { ok };
+  if (!ok) {
+    out.error = TUNNEL_ERROR_CODES.includes(r.error) ? r.error : 'unknown';
+    if (r.detail !== undefined && r.detail !== null) out.detail = TUNNEL_DETAIL_CODES.includes(r.detail) ? r.detail : 'unknown';
+  }
+  for (const k of ['alreadyOpen', 'alreadyClosed', 'refreshed']) if (r[k] === true) out[k] = true;
+  // M31b: offen, aber Ports nur bis zum Neustart (z. B. Speicher der Box voll).
+  if (ok && r.portsSaved === false) {
+    out.portsSaved = false;
+    if (r.detail !== undefined && r.detail !== null) out.detail = TUNNEL_DETAIL_CODES.includes(r.detail) ? r.detail : 'unknown';
+  }
+  // Neue DVhub schicken open/expiresAt direkt, ältere den ganzen Tunnel-Status.
+  const st = r.status && typeof r.status === 'object' ? r.status : r;
+  if (typeof st.open === 'boolean') out.open = st.open;
+  const exp = Number(st.expiresAt);
+  if (st.open === true && Number.isFinite(exp) && exp > 0) out.expiresAt = exp;
+  return out;
+}
+// Ein gespeichertes Ergebnis. Ohne bekannten Befehl (vor M31a ausgegeben) lässt
+// sich nicht sagen, ob es ein Tunnel-Befehl war — dann gelten dieselben Regeln.
+function cleanStoredResult(r) {
+  if (!r || typeof r !== 'object') return null;
+  const type = typeof r.type === 'string' ? r.type : null;
+  return {
+    ...(type ? { type } : {}), ...(typeof r.issuedAt === 'string' ? { issuedAt: r.issuedAt } : {}),
+    ok: !!r.ok, status: Number.isInteger(r.status) ? r.status : null,
+    result: !type || TUNNEL_COMMANDS.has(type) ? cleanTunnelResult(r.result) : (r.result ?? null),
+    at: typeof r.at === 'string' ? r.at : null,
+  };
+}
+function cleanStoredResults(results) {
+  const out = {};
+  for (const [id, r] of Object.entries(results && typeof results === 'object' ? results : {})) {
+    const c = cleanStoredResult(r);
+    if (c) out[id] = c;
+  }
+  return out;
+}
+const supportErrorCode = (sp) => (TUNNEL_DETAIL_CODES.includes(sp?.lastErrorCode) ? sp.lastErrorCode : tunnelErrorFromText(sp?.lastError));
+
 function cleanSupport(sp) {
   if (!sp || typeof sp !== 'object') return null;
   const pub = PUBKEY_RE.test(String(sp.pubkey || '')) ? String(sp.pubkey) : null;
@@ -183,8 +267,16 @@ function cleanSupport(sp) {
     open: sp.open === true,
     expiresAt: Number.isFinite(Number(sp.expiresAt)) && Number(sp.expiresAt) > 0 ? Number(sp.expiresAt) : null,
     mode: sp.mode === 'service' || sp.mode === 'process' ? sp.mode : null,
-    lastError: shortStr(sp.lastError, 300),
+    lastErrorCode: supportErrorCode(sp),
+    // Beginn des Versuchs, zu dem der Fehler gehört (M31b); ältere DVhub schicken ihn nicht.
+    lastErrorAt: supportErrorCode(sp) && plausibleMs(sp.lastErrorAt) ? Number(sp.lastErrorAt) : null,
+    portsSaved: sp.portsSaved !== false,
   };
+}
+// Zeitstempel in ms: nach 2020 und höchstens einen Tag in der Zukunft.
+function plausibleMs(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 1577836800000 && n < Date.now() + 86_400_000;
 }
 // Kopplungs-Codes: 30 min gültig, nach 5 Fehlversuchen gesperrt (6 Ziffern
 // sind sonst in Minuten durchprobiert — /api/pair/claim ist unauthentisiert).
@@ -232,6 +324,30 @@ const APPLIANCE_RATE_PER_MIN = Number(process.env.APPLIANCE_RATE_PER_MIN) || 30;
 // Gespeicherter Anlagen-Status und einzelne Befehlsergebnisse: Größengrenze.
 // Der echte Kompakt-Status liegt bei wenigen KB.
 const STATUS_MAX_BYTES = 64 * 1024;
+// M30 E8: Schutz des Sungrow Forced mode im Status. Nur bekannte Fassung (v 1) und geprüfte Felder; sonst entfernt —
+// das Portal blendet die Zeile dann aus und zeigt nie „OK“.
+const FG_CAUSES = new Set(['watchdog', 'probable', 'unknown']);
+const fgIso = (v) => (typeof v === 'string' && v.length <= 30 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const fgBool = (v) => (v === true ? true : v === false ? false : null);
+function cleanForcedGuard(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g) || g.v !== 1) return null;
+  const hb = g.heartbeat && typeof g.heartbeat === 'object' ? g.heartbeat : {};
+  const rel = g.lastRelease && typeof g.lastRelease === 'object' ? g.lastRelease : null;
+  const fb = g.lastFallback && typeof g.lastFallback === 'object' ? g.lastFallback : null;
+  const ageS = rel?.ageS == null ? Number.NaN : Number(rel.ageS); // unbekannt bleibt unbekannt
+  return {
+    v: 1,
+    at: fgIso(g.at),
+    heartbeat: { dataOk: fgBool(hb.dataOk), runOk: fgBool(hb.runOk), failingSince: fgIso(hb.failingSince), alarm: hb.alarm === true },
+    lastRelease: rel && fgIso(rel.at) ? { at: fgIso(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
+    lastFallback: fb && FG_CAUSES.has(fb.cause) && fgIso(fb.at) ? { cause: fb.cause, at: fgIso(fb.at) } : null,
+  };
+}
+function cleanForcedGuardIn(st) {
+  if (!st || typeof st !== 'object' || st.truncated || !('sungrowForcedGuard' in st)) return;
+  const g = cleanForcedGuard(st.sungrowForcedGuard);
+  if (g) st.sungrowForcedGuard = g; else delete st.sungrowForcedGuard;
+}
 const RESULT_MAX_BYTES = 16 * 1024;
 const RESULTS_KEEP = 50;
 function capJson(v, max) {
@@ -594,6 +710,9 @@ async function handleApi(req, res, url) {
   const eurOrNull = (v) => (isNum(v) && Math.abs(Number(v)) < 1e7 ? Math.round(Number(v) * 100) / 100 : null);
   const cleanLicense = (l) => (l && typeof l === 'object' ? {
     proActive: l.proActive === true,
+    // Seit 29.11.2026: Lizenz gültig, auch wenn die Anlage zu groß ist.
+    // null = ältere DVhub-Version, die es nicht meldet (nicht dasselbe wie false).
+    supportEligible: typeof l.supportEligible === 'boolean' ? l.supportEligible : null,
     status: String(l.status || 'none').slice(0, 24),
     kind: l.kind ? String(l.kind).slice(0, 24) : null,
     maxKwp: kwpOrNull(l.maxKwp),
@@ -742,6 +861,7 @@ async function handleApi(req, res, url) {
       pr.lastSeenAt = nowIso();
       // Ohne Pro-Lizenz schickt die Anlage keinen Status; zu groß → nur ein Vermerk.
       pr.lastStatus = capJson(b.status || null, STATUS_MAX_BYTES);
+      cleanForcedGuardIn(pr.lastStatus);
       if (b.license) pr.license = cleanLicense(b.license);
       if (b.runtime) pr.runtime = cleanRuntime(b.runtime);
       if (b.support) pr.support = cleanSupport(b.support);
@@ -751,7 +871,21 @@ async function handleApi(req, res, url) {
     }
     const commands = approved ? (pr.commands || []).splice(0, 5) : [];
     // Ausgegebene Befehls-IDs merken: nur dafür nimmt /api/command-result Ergebnisse an.
-    if (commands.length) pr.issued = [...(Array.isArray(pr.issued) ? pr.issued : []), ...commands.map((c) => c.id)].slice(-RESULTS_KEEP);
+    if (commands.length) {
+      pr.issued = [...(Array.isArray(pr.issued) ? pr.issued : []), ...commands.map((c) => c.id)].slice(-RESULTS_KEEP);
+      // Welcher Befehl zu welcher Antwort gehört: nur Typ und Zeit, nie `args`
+      // (dort steht beim Einspielen einer Lizenz der Schlüssel).
+      const at = nowIso();
+      const meta = { ...(pr.issuedMeta && typeof pr.issuedMeta === 'object' ? pr.issuedMeta : {}) };
+      for (const c of commands) meta[c.id] = { type: String(c.type), at };
+      const keep = new Set(pr.issued);
+      pr.issuedMeta = Object.fromEntries(Object.entries(meta).filter(([id]) => keep.has(id)));
+    }
+    if (pr.results) pr.results = cleanStoredResults(pr.results);   // alte freie Texte entfernen
+    if (pr.support && 'lastError' in pr.support) {
+      pr.support.lastErrorCode = supportErrorCode(pr.support);
+      delete pr.support.lastError;
+    }
     writeJsonFile(PAIRINGS_FILE, pairings);
     return jsonRes(res, 200, { ok: true, approved, commands, ...(approved ? { errorsAck: Number(pr.errorAckId) || 0 } : {}) });
   }
@@ -787,9 +921,14 @@ async function handleApi(req, res, url) {
       const idx = results.findIndex(([k]) => k === r.id);
       if (idx >= 0) results.splice(idx, 1);
       const status = Number.isInteger(r.status) ? r.status : null;
-      results.push([r.id, { ok: !!r.ok, status, result: capJson(r.result ?? null, RESULT_MAX_BYTES), at: nowIso() }]);
+      // Der Befehl kommt aus dem eigenen Merker, nie aus der Antwort der Anlage.
+      const meta = pr.issuedMeta && Object.hasOwn(pr.issuedMeta, r.id) ? pr.issuedMeta[r.id] : null;
+      results.push([r.id, {
+        ...(meta ? { type: meta.type, issuedAt: meta.at } : {}),
+        ok: !!r.ok, status, result: capJson(r.result ?? null, RESULT_MAX_BYTES), at: nowIso(),
+      }]);
     }
-    pr.results = Object.fromEntries(results.slice(-RESULTS_KEEP));
+    pr.results = cleanStoredResults(Object.fromEntries(results.slice(-RESULTS_KEEP)));
     writeJsonFile(PAIRINGS_FILE, pairings);
     return jsonRes(res, 200, { ok: true });
   }
@@ -1280,8 +1419,11 @@ async function handleApi(req, res, url) {
     createdAt: pr.createdAt, requestedAt: pr.requestedAt || null,
     seenAt: pr.lastSeenAt || null, lastStatus: pr.lastStatus || null,
     pendingCommands: (pr.commands || []).length,
-    results: pr.results || {},
+    results: cleanStoredResults(pr.results),
     license: pr.license || null,
+    // null = Fern-Support und Update-Suche sind von der Lizenz her möglich,
+    // sonst der Grund (gleiche Prüfung wie bei den Kommandos).
+    remoteBlocked: remoteLicenseError(pr.license),
     // Passt die angegebene Anlagengröße zur Lizenz? (nur wenn beides bekannt)
     sizeCheck: sizeCheck(pr),
     // Tagesertrag: letzter gemeldeter Tag + Monatsstände (DV-Erlös), vom Portal gespeichert.
@@ -1297,11 +1439,27 @@ async function handleApi(req, res, url) {
       allowTunnel: pr.support.allowTunnel, fingerprint: pr.support.fingerprint, keyKnown: !!pr.support.pubkey,
       provisioned: pr.support.provisioned, capable: pr.support.capable !== false, open: pr.support.open, expiresAt: pr.support.expiresAt,
       loginUser: pr.support.loginUser || null, shellAvailable: pr.support.shellAvailable !== false,
-      mode: pr.support.mode, lastError: pr.support.lastError,
+      mode: pr.support.mode, lastErrorCode: supportErrorCode(pr.support),
+      lastErrorAt: supportErrorCode(pr.support) && plausibleMs(pr.support.lastErrorAt) ? Number(pr.support.lastErrorAt) : null,
+      portsSaved: pr.support.portsSaved !== false,
     } : null,
     relay: pr.relay ? { shellPort: pr.relay.shellPort, webPort: pr.relay.webPort, enrolledAt: pr.relay.enrolledAt || null } : null,
     relayEnrollAvailable: !!(RELAY_REQUEST_DIR && RELAY_RESULT_DIR),
   });
+  // Fern-Support und Update-Suche: mit aktivem Pro oder mit gültiger Lizenz,
+  // deren Anlage nur zu groß ist (meldet die Anlage als supportEligible; DVhub
+  // prüft es beim Ausführen selbst noch einmal). Ganz alte Anlagen melden keine
+  // Lizenz → nicht blockieren. Fehlt nur supportEligible und Pro ist aus, lehnt
+  // die Anlage beides selbst ab: verboten, aber mit einer Lizenz, die sie als
+  // aktiv meldet, hilft ein DVhub-Update. grace/expired_offline gehören dazu
+  // (Grundstatus aktiv, DVhub sperrt Pro deswegen nicht).
+  function remoteLicenseError(lic) {
+    if (!lic || lic.proActive !== false || lic.supportEligible === true) return null;
+    if (typeof lic.supportEligible !== 'boolean' && ['active', 'grace', 'expired_offline'].includes(lic.status)) {
+      return 'dvhub_update_erforderlich';
+    }
+    return 'lizenz_erforderlich';
+  }
   // Lizenz vorhanden (auch wenn Pro gerade gesperrt ist — „Anlage größer als
   // Lizenz“ sperrt Pro in DVhub selbst, genau dann braucht es den Hinweis).
   function sizeCheck(pr) {
@@ -1423,7 +1581,8 @@ async function handleApi(req, res, url) {
       const check = (cur) => {
         if (!cur || cur.acct !== sess.acct) return [404, 'pairing_nicht_gefunden'];
         if (cur.status !== 'approved') return [409, 'anlage_nicht_freigegeben'];
-        if (cur.license && cur.license.proActive === false) return [409, 'lizenz_erforderlich'];
+        const licErr = remoteLicenseError(cur.license);
+        if (licErr) return [409, licErr];
         if (!cur.support) return [409, 'anlage_meldet_keinen_fernsupport'];
         if (cur.support.capable === false) return [409, 'fernsupport_hier_nicht_moeglich'];
         if (!cur.support.allowTunnel) return [409, 'kunde_hat_fernsupport_nicht_erlaubt'];
@@ -1486,12 +1645,11 @@ async function handleApi(req, res, url) {
       if (!['open_tunnel', 'close_tunnel', 'updates_check', 'license_activate'].includes(type)) {
         return jsonRes(res, 400, { ok: false, error: 'unbekanntes_kommando' });
       }
-      // Ohne aktive Pro-Lizenz nur „Lizenz einspielen“ (DVhub prüft es selbst
-      // noch einmal). Ältere Anlagen melden keine Lizenz → nicht blockieren.
-      // Tunnel schließen geht immer — der Kill-Switch hängt nie an der Lizenz.
-      if (type !== 'license_activate' && type !== 'close_tunnel' && cur.license && cur.license.proActive === false) {
-        return jsonRes(res, 409, { ok: false, error: 'lizenz_erforderlich' });
-      }
+      // Ohne gültige Lizenz nur „Lizenz einspielen“ (DVhub prüft es selbst
+      // noch einmal, siehe remoteLicenseError). Tunnel schließen geht immer —
+      // der Kill-Switch hängt nie an der Lizenz.
+      const licErr = type === 'license_activate' || type === 'close_tunnel' ? null : remoteLicenseError(cur.license);
+      if (licErr) return jsonRes(res, 409, { ok: false, error: licErr });
       let args = {};
       if (type === 'open_tunnel') {
         const ttlMin = Number(b.args?.ttlMin);

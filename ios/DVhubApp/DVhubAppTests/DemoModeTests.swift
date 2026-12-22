@@ -16,9 +16,15 @@ final class DemoModeTests: XCTestCase {
         selectedBefore = SharedStore.selectedSystemId
         localBefore = UserDefaults.standard.string(forKey: AppModel.selectedKey)
         DemoStore.end()
+        // Uhr der Demo auf Mittag: Werktags von 07:00 bis 08:30 ist das Auto unterwegs, dann lädt es
+        // nicht — die Tests dürfen nicht davon abhängen, wann sie laufen.
+        let now = Date()
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
+        UserDefaults.standard.set(noon.timeIntervalSince(now) / 3600, forKey: "DVHUB_DEMO_SHIFT")
     }
 
     override func tearDown() async throws {
+        UserDefaults.standard.removeObject(forKey: "DVHUB_DEMO_SHIFT")
         DemoStore.end()
         SystemController.forgetMailbox(DemoPlant.boxId)
         SharedStore.selectedSystemId = selectedBefore
@@ -196,6 +202,35 @@ final class DemoModeTests: XCTestCase {
             XCTFail("andere Anlage als bestätigt")
         } catch IntentFailure.targetChanged {} catch { XCTFail("unerwartet: \(error)") }
         model.deactivate()
+    }
+
+    /// Eine Regel mit Stopp-Stand schaltet sich ab und bleibt aus, auch wenn der Akku wieder steigt.
+    /// Das gilt auch für die Stände, die Widgets im Voraus zeichnen.
+    func testWidgetStatesKeepARuleOffOnceItStopped() throws {
+        let cal = Calendar.current
+        let rule: JSONValue = ["id": "t", "enabled": true, "target": "gridSetpointW", "start": "00:00", "end": "23:59",
+                               "value": -3000, "stopSocPct": 60, "source": "manual"]
+        var compared = 0
+        for day in 0..<10 {
+            let from = cal.date(byAdding: .day, value: day, to: cal.startOfDay(for: Date()))!.addingTimeInterval(7 * 3600)
+            var without = DemoPlant.State(startedAt: cal.startOfDay(for: Date()))
+            without.manualRules = []
+            var with = without
+            with.manualRules = [rule]
+            let plain = DemoPlant(state: without), ruled = DemoPlant(state: with)
+            // Erst unter dem Stopp-Stand (die Regel schaltet sich ab), später wieder darüber.
+            guard plain.live(at: from.addingTimeInterval(900)).soc < 60 else { continue }
+            DemoStore.save(with)
+            for (i, snap) in DemoStore.ahead(from: from, count: 40).enumerated() {
+                let at = from.addingTimeInterval(Double(i + 1) * 900)
+                let off = plain.live(at: at), on = ruled.live(at: at)
+                guard off.soc > 61, abs(off.gridExportW - on.gridExportW) > 200 else { continue }
+                compared += 1
+                XCTAssertEqual(snap.gridExportW ?? -1, off.gridExportW, accuracy: 1, "\(at): die abgeschaltete Regel wirkt wieder")
+            }
+            if compared > 0 { break }
+        }
+        XCTAssertGreaterThan(compared, 0, "kein Zeitpunkt, an dem die Regel einen Unterschied machte")
     }
 
     func testAnEndedDemoIsNotRevivedByALateAnswer() async {

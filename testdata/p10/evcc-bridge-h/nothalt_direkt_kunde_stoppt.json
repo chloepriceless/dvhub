@@ -1,0 +1,483 @@
+{
+ "format": "dvhub.p10-bridge-h/1",
+ "node": "84694cce",
+ "scenario": {
+  "name": "nothalt_direkt_kunde_stoppt",
+  "init": {
+   "clock": 1790071260000,
+   "cfg": {
+    "wallbox": {
+     "type": "goe",
+     "goe": {
+      "host": "127.0.0.1",
+      "url": "http://127.0.0.1:31051"
+     }
+    },
+    "optimizer": {
+     "eosOptimizeEv": true,
+     "evEvccControl": true,
+     "evEvccLoadpoint": 1,
+     "evMaxChargeW": 11000,
+     "evPhases": 3
+    }
+   },
+   "solution": {
+    "generatedAt": "2026-09-22T09:58:00Z",
+    "slotMinutes": 15,
+    "rows": [
+     {
+      "ts_utc": "2026-09-22T10:00:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 40
+     },
+     {
+      "ts_utc": "2026-09-22T10:15:00.000Z",
+      "evChargeFactor": 1,
+      "evSocPct": 41
+     }
+    ]
+   },
+   "loadpoints": [],
+   "boxes": {
+    "goe": {
+     "caps": [
+      "dvhubState"
+     ],
+     "state": {
+      "connected": true,
+      "charging": false,
+      "currentA": null,
+      "powerW": 0,
+      "limitA": null
+     }
+    }
+   }
+  },
+  "steps": [
+   {
+    "call": "tick"
+   },
+   {
+    "set": {
+     "boxes": {
+      "goe": {
+       "caps": [
+        "dvhubState"
+       ],
+       "state": {
+        "connected": true,
+        "charging": false,
+        "currentA": null,
+        "powerW": 0,
+        "limitA": null
+       }
+      }
+     }
+    }
+   },
+   {
+    "set": {
+     "paused": true
+    }
+   },
+   {
+    "call": "emergencyStop"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 0,
+   "result": {
+    "ok": true,
+    "sent": {
+     "key": "goe:1:charge:16",
+     "charger": "goe",
+     "action": "charge",
+     "currentA": 16,
+     "chargePowerW": 11000,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    }
+   },
+   "trace": [
+    {
+     "t": "goe:1:off",
+     "m": "charge",
+     "args": [
+      16,
+      {
+       "limited": false,
+       "resend": false,
+       "proceed": "$fn"
+      }
+     ],
+     "hooks": [
+      [
+       "proceed",
+       true
+      ]
+     ],
+     "result": {
+      "ok": true
+     },
+     "lps": []
+    },
+    {
+     "save": "owned",
+     "value": [
+      {
+       "charger": "goe",
+       "loadpoint": 1,
+       "identity": "goe|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "charge",
+       "currentA": 16,
+       "confirmedCurrentA": 16,
+       "confirmed": true,
+       "gridCap": false,
+       "dvhubStarted": true,
+       "phases": null,
+       "at": "2026-09-22T10:01:00.000Z"
+      }
+     ]
+    },
+    {
+     "log": "eos_evcc_command",
+     "data": {
+      "key": "goe:1:charge:16",
+      "charger": "goe",
+      "action": "charge",
+      "currentA": 16,
+      "chargePowerW": 11000,
+      "loadpoint": 1,
+      "mode": "now",
+      "released": false,
+      "slotTs": "2026-09-22T10:00:00.000Z",
+      "at": "2026-09-22T10:01:00.000Z"
+     }
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 1,
+     "chargePowerW": 11000,
+     "currentA": 16,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "goe:1:charge:16",
+     "charger": "goe",
+     "action": "charge",
+     "currentA": 16,
+     "chargePowerW": 11000,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 41
+     }
+    ]
+   }
+  },
+  {
+   "step": 1,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 1,
+     "chargePowerW": 11000,
+     "currentA": 16,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "goe:1:charge:16",
+     "charger": "goe",
+     "action": "charge",
+     "currentA": 16,
+     "chargePowerW": 11000,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 41
+     }
+    ]
+   }
+  },
+  {
+   "step": 2,
+   "result": null,
+   "trace": [],
+   "status": {
+    "enabled": true,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 1,
+     "chargePowerW": 11000,
+     "currentA": 16,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "goe:1:charge:16",
+     "charger": "goe",
+     "action": "charge",
+     "currentA": 16,
+     "chargePowerW": 11000,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 41
+     }
+    ]
+   }
+  },
+  {
+   "step": 3,
+   "result": {
+    "ok": true,
+    "skipped": "not_dvhub_state"
+   },
+   "trace": [
+    {
+     "t": "goe:1:off",
+     "m": "dvhubState",
+     "args": [
+      {
+       "charger": "goe",
+       "loadpoint": 1,
+       "identity": "goe|url=http://127.0.0.1:31051|host=127.0.0.1",
+       "maxCurrentA": 16,
+       "cmd": "charge",
+       "currentA": 16,
+       "confirmedCurrentA": 16,
+       "confirmed": true,
+       "gridCap": false,
+       "dvhubStarted": true,
+       "phases": null,
+       "at": "2026-09-22T10:01:00.000Z",
+       "currentAs": [
+        16,
+        16
+       ]
+      }
+     ],
+     "hooks": [],
+     "result": {
+      "known": true,
+      "active": false
+     },
+     "lps": []
+    },
+    {
+     "save": "owned",
+     "value": null
+    }
+   ],
+   "status": {
+    "enabled": true,
+    "charger": "goe",
+    "chargerBlocked": false,
+    "chargerConfigured": true,
+    "evccUrlSet": false,
+    "loadpoint": 1,
+    "phases": 3,
+    "minCurrentA": 6,
+    "maxCurrentA": 16,
+    "stopMode": "off",
+    "onePhaseCharging": false,
+    "phasesByCustomer": null,
+    "phasesRestoreTo": null,
+    "maxStop": null,
+    "solutionGeneratedAt": "2026-09-22T09:58:00Z",
+    "override": null,
+    "overrideLimits": {
+     "minPowerW": 4140,
+     "maxPowerW": 11000
+    },
+    "current": {
+     "ts": "2026-09-22T10:00:00.000Z",
+     "endTs": "2026-09-22T10:15:00.000Z",
+     "chargeFactor": 1,
+     "chargePowerW": 11000,
+     "currentA": 16,
+     "action": "charge",
+     "evSocPct": 40
+    },
+    "lastSent": {
+     "key": "goe:1:charge:16",
+     "charger": "goe",
+     "action": "charge",
+     "currentA": 16,
+     "chargePowerW": 11000,
+     "loadpoint": 1,
+     "mode": "now",
+     "released": false,
+     "slotTs": "2026-09-22T10:00:00.000Z",
+     "at": "2026-09-22T10:01:00.000Z"
+    },
+    "lastError": null,
+    "restoreHint": null,
+    "lastTickAt": "2026-09-22T10:01:00.000Z",
+    "plan": [
+     {
+      "ts": "2026-09-22T10:00:00.000Z",
+      "endTs": "2026-09-22T10:15:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 40
+     },
+     {
+      "ts": "2026-09-22T10:15:00.000Z",
+      "endTs": "2026-09-22T10:30:00.000Z",
+      "chargeFactor": 1,
+      "chargePowerW": 11000,
+      "currentA": 16,
+      "action": "charge",
+      "evSocPct": 41
+     }
+    ]
+   }
+  }
+ ]
+}

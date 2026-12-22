@@ -1,0 +1,8 @@
+# Orakel-Image eos-main:3f332dda (Nachzug EOS 3f332dda): Python-Umgebung von eos-main:d461b80d, Quellen von 3f332dda.
+FROM eos-main:d461b80d
+USER 0
+RUN rm -rf /work/src
+ADD src.tar /work/
+RUN chown -R tester: /work/src && find /work/src -name __pycache__ -prune -exec rm -rf {} +
+LABEL eos.commit=3f332ddae474a13312332f719e4a2aeccdc5cc0b eos.tag=v0.4.2
+COPY zeroconf-attrappe/zeroconf /work/.venv/lib/python3.13/site-packages/zeroconf

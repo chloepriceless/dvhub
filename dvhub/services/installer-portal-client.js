@@ -24,10 +24,14 @@
 
 import fs from 'node:fs';
 import { AUDIT_ERROR_SQL } from './log-retention.js';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
-import { readApplianceId, validateRelayPorts } from './support-tunnel.js';
+import { readApplianceId, supportWebPort, validateRelayPorts } from './support-tunnel.js';
+import { classifyTunnelError, portalTunnelResult, tunnelErrorCode, tunnelDetailCode, tunnelLastErrorText, tunnelLogCode } from './support-tunnel-codes.js';
+import { storageErrorCode } from './relay-sidecar.js';
+import { monoNow } from './mono-clock.js';
 import { runtimeInfo } from '../runtime-info.js';
 import { buildVictronAlarmsPayload } from '../victron-alarms.js';
 import { isPrivateOrLoopbackHost } from './host-address.js';
@@ -44,6 +48,12 @@ export const PAIRING_CODE_RE = /^\d{6}$/;
 export const COMMAND_TYPES = ['open_tunnel', 'close_tunnel', 'updates_check', 'license_activate'];
 // Ohne Pro-Lizenz erlaubt: Lizenz einspielen und Tunnel schließen.
 const LICENSE_FREE_COMMANDS = new Set(['license_activate', 'close_tunnel']);
+// Mit gültiger Lizenz auch dann erlaubt, wenn Pro nur wegen der Anlagengröße
+// gesperrt ist (Christin 29.11.2026). Die Freigaben des Kunden gelten weiter.
+const SUPPORT_COMMANDS = new Set(['open_tunnel', 'updates_check']);
+// Ihre Antworten gehen nur mit festen Codes ans Portal (support-tunnel-codes.js).
+const TUNNEL_COMMANDS = new Set(['open_tunnel', 'close_tunnel']);
+const SAVE_WARN_GAP_MS = 15 * 60_000;
 
 // URL-Validierung für die Portal-Adresse (SSRF-Bremse beim Pairing):
 //   https:// ist überall erlaubt (Portal ist online),
@@ -70,8 +80,11 @@ function roundEur(v) {
 }
 
 // Lizenz der Anlage fürs Portal (Pro aktiv? lizenzierte kWp? eingetragene
-// Anlagengröße?). Ohne Pro darf das Portal nur eine Lizenz einspielen — Status,
-// Support-Tunnel und Updates erst mit aktiver Pro-Lizenz. Kein Schlüssel,
+// Anlagengröße?). Ohne gültige Lizenz darf das Portal nur eine Lizenz
+// einspielen. Status und Tagesberichte brauchen aktives Pro (proActive).
+// Fernsupport und Update-Suche gehen schon mit gültiger Lizenz, auch wenn die
+// Anlage größer ist als die Lizenz (supportEligible). Fehlt supportEligible,
+// ist es eine ältere Box, die beides ohne Pro selbst ablehnt. Kein Schlüssel,
 // keine Maschinendatei (getState schwärzt beides).
 export function buildLicenseInfo(ctx) {
   const ls = ctx.licenseService;
@@ -81,6 +94,7 @@ export function buildLicenseInfo(ctx) {
   const kwp = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * 100) / 100 : null);
   return {
     proActive: typeof ls.isProActive === 'function' ? ls.isProActive() === true : false,
+    supportEligible: supportEligible(ctx),
     status: String(s.effective_status || s.status || 'none'),
     kind: s.license_kind || null,
     maxKwp: kwp(s.max_kwp),
@@ -107,6 +121,8 @@ export function buildSupportInfo(ctx) {
   let st;
   try { st = tun.status(); } catch { return null; }
   const key = typeof tun.publicKey === 'function' ? tun.publicKey() : null;
+  // Nie die Ausgabe von ssh selbst (Pfade, Adressen): Code und fester Text (M31a).
+  const errorCode = st.open ? null : classifyTunnelError(st.lastError, { webPort: supportWebPort() });
   return {
     allowTunnel: (ctx.getCfg?.() || {}).installerPortal?.allowTunnel === true,
     pubkey: key?.pubkey || null,
@@ -122,7 +138,12 @@ export function buildSupportInfo(ctx) {
     open: st.open === true,
     expiresAt: st.expiresAt || null,
     mode: st.mode || null,
-    lastError: st.open ? null : (st.lastError ? String(st.lastError).slice(0, 300) : null),
+    lastError: tunnelLastErrorText(errorCode, st.lastErrorAt),
+    lastErrorCode: errorCode,
+    // Beginn des Versuchs, zu dem der Fehler gehört (ms); null = unbekannt (M31b).
+    lastErrorAt: errorCode && Number.isFinite(Number(st.lastErrorAt)) && Number(st.lastErrorAt) > 0 ? Number(st.lastErrorAt) : null,
+    // Ports nur bis zum Neustart (relay.json ließ sich nicht schreiben).
+    portsSaved: st.portsVolatile !== true,
   };
 }
 
@@ -194,6 +215,15 @@ function proActive(ctx) {
   try { return ctx.licenseService?.isProActive?.() === true; } catch { return false; }
 }
 
+function supportEligible(ctx) {
+  try { return ctx.licenseService?.isSupportEligible?.() === true; } catch { return false; }
+}
+
+function commandLicensed(ctx, type) {
+  if (LICENSE_FREE_COMMANDS.has(type)) return true;
+  return SUPPORT_COMMANDS.has(type) ? supportEligible(ctx) : proActive(ctx);
+}
+
 // Menschenlesbare Namen der Herstellerprofile fürs Portal. Unbekannte (neu im
 // hersteller/-Ordner abgelegte) Profile fallen auf die ID zurück — die ID ist
 // kein Geheimnis. Ohne Auswahl gilt der config-model-Default (victron).
@@ -204,21 +234,21 @@ const MANUFACTURER_LABELS = {
   fronius: 'Fronius GEN24',
   'deye-lv': 'Deye SUN-…SG04LP3 (LV, 3-phasig)',
   sungrow: 'Sungrow SH Hybrid',
-  // Nur-Lese-Profile (Beta, nur Bleeding Edge, 18.11.2026): Anzeige ohne Steuerung, am Gerät ungeprüft.
-  'deye-hp3': 'Deye SUN-…SG01HP3 (HV, 3-phasig) — nur Anzeige',
-  'deye-lp1': 'Deye SUN-…LP1 (LV, 1-phasig) — nur Anzeige',
+  // Beta-Profile (nur Bleeding Edge, am Gerät ungeprüft): seit 04.12.2026 elf mit Abregelung, vier nur Anzeige.
+  'deye-hp3': 'Deye SUN-…SG01HP3 (HV, 3-phasig) — Anzeige + Abregelung',
+  'deye-lp1': 'Deye SUN-…LP1 (LV, 1-phasig) — Anzeige + Abregelung',
   e3dc: 'E3/DC S10 — nur Anzeige',
-  solis: 'Solis Hybrid — nur Anzeige',
-  sofar: 'SOFAR HYD — nur Anzeige',
+  solis: 'Solis Hybrid — Anzeige + Abregelung',
+  sofar: 'SOFAR HYD — Anzeige + Abregelung',
   'foxess-h1': 'FoxESS H1/AC1 — nur Anzeige',
-  'huawei-sun2000': 'Huawei SUN2000 + LUNA2000 — nur Anzeige',
-  'goodwe-et': 'GoodWe ET/EH/BT/BH — nur Anzeige',
-  'kostal-plenticore': 'Kostal PLENTICORE / PIKO IQ — nur Anzeige',
-  'solax-g4': 'SolaX X1/X3-Hybrid G4 — nur Anzeige',
+  'huawei-sun2000': 'Huawei SUN2000 + LUNA2000 — Anzeige, Abregelung, Akku',
+  'goodwe-et': 'GoodWe ET/EH/BT/BH — Anzeige + Abregelung',
+  'kostal-plenticore': 'Kostal PLENTICORE / PIKO IQ — Anzeige, Abregelung, Akku',
+  'solax-g4': 'SolaX X1/X3-Hybrid G4 — Anzeige + Abregelung',
   'lg-ess-home': 'LG ESS Home 8/10 — nur Anzeige',
-  'solaredge-storedge': 'SolarEdge StorEdge — nur Anzeige',
-  'alphaess-smile': 'AlphaESS SMILE — nur Anzeige',
-  'growatt-sph': 'Growatt SPH — nur Anzeige',
+  'solaredge-storedge': 'SolarEdge StorEdge — Anzeige, Abregelung, Akku',
+  'alphaess-smile': 'AlphaESS SMILE — Anzeige + Abregelung',
+  'growatt-sph': 'Growatt SPH — Anzeige + Abregelung',
   'sma-speedwire': 'SMA Speedwire (STP Smart Energy, SBS, SB/STP) — nur Anzeige',
 };
 
@@ -253,6 +283,7 @@ function buildGridMeterInfo(cfg, payload) {
 // WIE DVhub die Anlage fährt — herstellerneutral aus Config (controlWrite/
 // dvControl) und Runtime abgeleitet:
 //   'sungrow-ems'        — External EMS (Modus 3) / Forced (Modus 2)
+//   'battery-actuator'   — Akku-Aktuator eines weiteren Herstellers (controlWrite.gridSetpointW.emulate, Registry)
 //   'battery-regulation' — Akku-/Work-Mode-Abregelung (Fronius Zero-Feed-in, Deye)
 //   'ess-setpoint'       — Victron/generischer ESS-Netzsollwert
 //   'read-only'          — keine schreibende Steuerung konfiguriert
@@ -263,6 +294,10 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
   const dvc = isObj(cfg.dvControl) ? cfg.dvControl : {};
   const setpointWritable = cw.gridSetpointW?.enabled === true;
   const sungrowEmu = cw.gridSetpointW?.emulate === 'sungrow-ems';
+  const actEmu = cw.gridSetpointW?.enabled === true && typeof cw.gridSetpointW?.emulate === 'string' && !sungrowEmu
+    ? cw.gridSetpointW.emulate : null;
+  const actSt = actEmu && isObj(ctrl.batteryActuators) && isObj(ctrl.batteryActuators[actEmu]) ? ctrl.batteryActuators[actEmu] : null;
+  const actErr = typeof actSt?.error === 'string' ? actSt.error : '';
   const zeroFeedIn = dvc.zeroFeedIn?.enabled === true;
   // Steuermodus an der Config festmachen (Quelle der Wahrheit), nicht am
   // Runtime-ems — sonst bliebe nach einem Profilwechsel ein stehengebliebener
@@ -288,6 +323,13 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
       foreign: ems ? emsErr.includes('foreign_ems_mode') : null,  // fremdes EMS aktiv (Fehlermeldung, nicht .code)
       heartbeatSupported: ems ? (ems.heartbeatSupported ?? null) : null,
       heartbeatTimeoutS: num0(ems?.heartbeatTimeoutS ?? cfg.sungrow?.heartbeatTimeoutS),
+    };
+  } else if (actEmu) {
+    kind = 'battery-actuator';
+    detail = {
+      actuator: actEmu,
+      owns: actSt ? actSt.owns === true : null,             // hält DVhub die Akku-Steuerung am Gerät?
+      foreign: actSt ? actErr.includes('foreign_control') : null,
     };
   } else if (zeroFeedIn || cfg.manufacturer === 'fronius' || cfg.manufacturer === 'deye-lv') {
     kind = 'battery-regulation';
@@ -320,6 +362,7 @@ function buildControlModeInfo(cfg, ctrl, payload, v) {
   if (kind === 'read-only' || readOnly) writes = false;
   else if (paused) writes = false;
   else if (kind === 'sungrow-ems') writes = !emsErr;
+  else if (kind === 'battery-actuator') writes = !actErr;
   else if (kind === 'battery-regulation') writes = dvControlEnabled;
   else writes = true;   // ess-setpoint
   return { kind, writes, paused, readOnly, dvControl: dvControlEnabled, detail };
@@ -587,6 +630,33 @@ export function buildCompactStatus(ctx, now = Date.now()) {
     todayCostEur: roundEur(payload.costs?.costEur),
     version: (ctx.getAppVersion && ctx.getAppVersion().versionLabel) || null,
     controls: buildControlsSummary(ctx, payload),
+    // M30 E8: Schutz des Sungrow Forced mode (Lebenszeichen, letzte Rücknahme des Box-Watchdogs, Ursache des letzten
+    // Rückfalls). Optional, nur Sungrow; ohne Adressen und endpointKey, < 1 KB. Fehlt es, blendet das Portal die
+    // Zeile aus (zeigt nie „OK“).
+    ...(cfgManufacturerIsSungrow(ctx) ? compactForcedGuard(payload.ctrl?.sungrowEms ?? ctx.state?.ctrl?.sungrowEms) : {}),
+  };
+}
+
+const cfgManufacturerIsSungrow = (ctx) => { try { return ctx.getCfg?.()?.manufacturer === 'sungrow'; } catch { return false; } };
+const isoOrNull = (v) => (typeof v === 'string' && v.length <= 30 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const boolOrNull = (v) => (v === true ? true : v === false ? false : null);
+const FALLBACK_CAUSES = new Set(['watchdog', 'probable', 'unknown']);
+/** Nur bekannte, geprüfte Felder übernehmen; unbekannte v-Nummer oder fehlendes Feld → nichts senden. */
+export function compactForcedGuard(ems) {
+  const g = isObj(ems) && isObj(ems.forcedGuard) ? ems.forcedGuard : null;
+  if (!g || g.v !== 1) return {};
+  const hb = isObj(g.heartbeat) ? g.heartbeat : {};
+  const rel = isObj(g.lastRelease) ? g.lastRelease : null;
+  const fb = isObj(g.lastFallback) ? g.lastFallback : null;
+  const ageS = rel?.ageS == null ? Number.NaN : Number(rel.ageS); // unbekannt bleibt unbekannt (Number(null) wäre 0)
+  return {
+    sungrowForcedGuard: {
+      v: 1,
+      at: isoOrNull(g.at), // wann DVhub den Stand gebildet hat; das Portal markiert alten Stand
+      heartbeat: { dataOk: boolOrNull(hb.dataOk), runOk: boolOrNull(hb.runOk), failingSince: isoOrNull(hb.failingSince), alarm: hb.alarm === true },
+      lastRelease: rel && isoOrNull(rel.at) ? { at: isoOrNull(rel.at), ageS: Number.isFinite(ageS) && ageS >= 0 && ageS < 1e7 ? Math.round(ageS) : null, modeWritten: rel.modeWritten === true, delivered: rel.delivered === true } : null,
+      lastFallback: fb && FALLBACK_CAUSES.has(fb.cause) && isoOrNull(fb.at) ? { cause: fb.cause, at: isoOrNull(fb.at) } : null,
+    },
   };
 }
 
@@ -648,10 +718,53 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
   function saveSidecar(o) {
     const p = sidecarPath();
     const tmp = `${p}.tmp`;
-    fsImpl.writeFileSync(tmp, JSON.stringify(o, null, 2), { mode: 0o600 });
-    try { fsImpl.chmodSync?.(tmp, 0o600); } catch { /* best effort */ }
-    fsImpl.renameSync(tmp, p);
+    try {
+      fsImpl.writeFileSync(tmp, JSON.stringify(o, null, 2), { mode: 0o600 });
+      try { fsImpl.chmodSync?.(tmp, 0o600); } catch { /* best effort */ }
+      fsImpl.renameSync(tmp, p);
+    } catch (e) {
+      try { fsImpl.unlinkSync(tmp); } catch { /* war nicht da */ }
+      throw e;
+    }
   }
+  // Im Poll darf ein Schreibfehler (z. B. Platte voll) nichts abbrechen: die
+  // bisherige Datei bleibt, Wichtiges merkt sich `mem`. Der Eintrag endet bewusst
+  // nicht auf _error/_failed — sonst ginge er selbst wieder als Fehler ans Portal.
+  let saveWarnedAt = null;
+  function trySaveSidecar(o) {
+    try {
+      saveSidecar(o);
+      saveWarnedAt = null;
+      return true;
+    } catch (e) {
+      const t = monoNow();
+      if (saveWarnedAt == null || t - saveWarnedAt >= SAVE_WARN_GAP_MS) {
+        saveWarnedAt = t;
+        pushLog('installer_portal_state_not_saved', { code: storageErrorCode(e) }, 'warn');
+      }
+      return false;
+    }
+  }
+
+  // Nur im Speicher, nur für genau diese Kopplung (M31a). Lässt sich die
+  // Kopplungsdatei nicht schreiben, schickte DVhub sonst immer wieder dieselben
+  // höchstens 300 Fehler, neuere kamen nie an.
+  //   ack          höchste vom Portal bestätigte Fehler-id
+  //   override     nach einem Reset (neue Datenbank) gilt nur ack — der höhere
+  //                alte Wert in der Datei nicht mehr, bis sie neu geschrieben ist
+  //   resetPending Datenbank ist neu: Portal-Cursor zurücksetzen, ab id 0 senden
+  //   revoked      Kopplung vom Portal abgelehnt
+  let mem = null;
+  function memFor(sc, applianceId) {
+    const tokenFp = crypto.createHash('sha256').update(String(sc.applianceToken || '')).digest('hex');
+    const key = JSON.stringify([generation, sc.portalUrl, tokenFp, applianceId]);
+    if (!mem || mem.key !== key) mem = { key, ack: 0, override: false, resetPending: false, revoked: false };
+    return mem;
+  }
+  const ackValue = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+  const fileAck = (sc) => ackValue(Number(sc.errorAckId));
+  const effectiveAck = (sc, m) => (m.override ? m.ack : Math.max(fileAck(sc), m.ack));
+
   function clearSidecar() {
     try { fsImpl.unlinkSync(sidecarPath()); } catch { /* war nicht da */ }
   }
@@ -771,32 +884,82 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
   // höchstens 300 je Poll. Wiederholt, bis das Portal quittiert (errorsAck);
   // erst dann kürzt log-retention.js lokal auf 24 h / 7 Tage.
   const ERRORS_PER_POLL = 300;
-  async function takeErrors(sc) {
-    const db = ctx.db;
-    if (!db || typeof db.query !== 'function') return { errors: [], reset: false };
-    const from = Number(sc.errorAckId) || 0;
+  /** Höchste vorhandene audit_log-id; null = gerade nicht feststellbar. */
+  async function maxAuditId() {
     try {
-      const res = await db.query(
-        `SELECT id, ts_utc, event_type, severity, payload FROM audit_log
-          WHERE ${AUDIT_ERROR_SQL} AND id > $1 ORDER BY id LIMIT ${ERRORS_PER_POLL}`, [from]);
-      const errors = (res.rows || []).map((row) => ({
+      const n = Number((await ctx.db.query('SELECT coalesce(max(id), 0) AS m FROM audit_log')).rows?.[0]?.m);
+      return Number.isSafeInteger(n) && n >= 0 ? n : null;
+    } catch {
+      return null;
+    }
+  }
+  async function readErrorsAfter(from) {
+    const res = await ctx.db.query(
+      `SELECT id, ts_utc, event_type, severity, payload FROM audit_log
+        WHERE ${AUDIT_ERROR_SQL} AND id > $1 ORDER BY id LIMIT ${ERRORS_PER_POLL}`, [from]);
+    return (res.rows || []).map((row) => {
+      const type = String(row.event_type || '').slice(0, 200);
+      // Tunnel-Meldungen enthalten Ausgaben von ssh und dem Dateisystem: nur der Code.
+      const payload = type.startsWith('support_tunnel_') ? { error: tunnelLogCode(row.payload) } : row.payload;
+      return {
         id: Number(row.id),
         ts: new Date(row.ts_utc).toISOString(),
-        type: String(row.event_type || '').slice(0, 200),
+        type,
         sev: String(row.severity || 'error'),
-        msg: (row.payload == null ? '' : JSON.stringify(row.payload)).slice(0, 1000),
-      }));
-      // Datenbank neu (Geräte-Tausch ohne DB-Übernahme): lokale ids liegen unter
-      // dem Portal-Cursor — einmal zurücksetzen, sonst verwirft das Portal alles.
-      let reset = false;
-      if (!errors.length && from > 0) {
-        const mx = await db.query('SELECT coalesce(max(id), 0) AS m FROM audit_log');
-        reset = Number(mx.rows?.[0]?.m) < from;
+        msg: (payload == null ? '' : JSON.stringify(payload)).slice(0, 1000),
+      };
+    });
+  }
+  async function takeErrors(sc, m) {
+    const db = ctx.db;
+    if (!db || typeof db.query !== 'function') return { errors: [], reset: false };
+    try {
+      if (!m.resetPending) {
+        const from = effectiveAck(sc, m);
+        const errors = await readErrorsAfter(from);
+        if (errors.length || from === 0) return { errors, reset: false };
+        // Datenbank neu (Geräte-Tausch ohne DB-Übernahme): lokale ids liegen unter
+        // dem Portal-Cursor — zurücksetzen, sonst verwirft das Portal alles.
+        const max = await maxAuditId();
+        if (max === null || max >= from) return { errors, reset: false };
+        m.resetPending = true;
       }
-      return { errors, reset };
+      return { errors: await readErrorsAfter(0), reset: true };
     } catch {
       return { errors: [], reset: false };
     }
+  }
+
+  /**
+   * Bestätigung des Portals auswerten. Der Cursor rückt nur vor, wenn das Portal
+   * bestätigt, und nie über die höchste gesendete id hinaus.
+   *
+   * Liegt die Bestätigung DARÜBER, hat das Portal die gesendeten Einträge nicht
+   * gespeichert, sondern als längst bekannt verworfen. Das stimmt nur bei
+   * derselben Datenbank (nach einem Neustart zählt die Datei, Wiederholungen
+   * sind normal). Kennt die Datenbank so hohe ids gar nicht, ist sie neu: nichts
+   * gilt als bestätigt, der nächste Poll setzt das Portal zurück und sendet ab 0.
+   * Grenze: Hat eine neue Datenbank den alten Stand schon überholt, lässt sich
+   * das an den ids nicht erkennen (braucht eine Kennung je Datenbank).
+   */
+  async function applyErrorsAck(sc, m, batch, answer) {
+    if (typeof answer !== 'number' || !Number.isSafeInteger(answer) || answer < 0) return;
+    const sentMax = batch.errors.length ? batch.errors[batch.errors.length - 1].id : null;
+    if (batch.reset) {
+      // Zurückgesetzt ist das Portal nur, wenn sein Stand zum Gesendeten passt.
+      if (answer > (sentMax ?? 0)) return;
+      m.resetPending = false;
+      m.override = true;
+      m.ack = answer;
+      return;
+    }
+    if (sentMax == null) return;
+    if (answer > sentMax) {
+      const max = await maxAuditId();
+      if (max === null) return;
+      if (answer > max) { m.resetPending = true; return; }
+    }
+    m.ack = Math.max(effectiveAck(sc, m), Math.min(answer, sentMax));
   }
 
   async function doPoll() {
@@ -807,15 +970,18 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
     const applianceId = readApplianceId(dataDir(), fsImpl);
     if (!applianceId) return { skipped: true, reason: 'no_appliance_id' };
     const gen = generation;
+    const m = memFor(sc, applianceId);
+    if (m.revoked) return { skipped: true, reason: 'revoked' };
     // Tagesbericht: fertig gerechneten beilegen, sonst im Hintergrund anstoßen.
     const pro = proActive(ctx);
     const dayReport = pro ? takeDayReport(sc) : null;
-    const errBatch = sc.approved ? await takeErrors(sc) : { errors: [], reset: false };
+    const errBatch = sc.approved ? await takeErrors(sc, m) : { errors: [], reset: false };
     try {
       const r = await fetchImpl(`${sc.portalUrl}/api/poll`, {
         method: 'POST',
         headers: { 'x-appliance-token': sc.applianceToken },
-        // Ohne Pro-Lizenz nur die Lizenz-Info, keine Live-Werte.
+        // Ohne aktives Pro nur die Lizenz-Info, keine Live-Werte (auch nicht,
+        // wenn supportEligible den Fernsupport erlaubt).
         body: {
           applianceId,
           license: buildLicenseInfo(ctx),
@@ -834,7 +1000,8 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
         sc.lastPollAt = new Date(now()).toISOString();
         sc.lastError = r.status === 410 ? 'pairing_declined' : 'token_invalid';
         sc.revoked = true;
-        saveSidecar(sc);
+        m.revoked = true;   // gilt auch, wenn sich die Datei nicht schreiben lässt
+        trySaveSidecar(sc);
         pushLog('installer_portal_poll_revoked', { portalUrl: sc.portalUrl });
         return { ok: false, revoked: true };
       }
@@ -846,12 +1013,14 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
       for (const cmd of commands) {
         if (!cmd || !COMMAND_TYPES.includes(cmd.type)) { results.push({ id: cmd?.id, ok: false, error: 'unknown_command' }); continue; }
         if (!stillCurrent(gen, sc)) return { ok: false, aborted: true };
-        // Ohne aktive Pro-Lizenz ist das Portal auf „Lizenz einspielen“
+        // Ohne gültige Lizenz ist das Portal auf „Lizenz einspielen“
         // beschränkt (je Kommando neu geprüft — ein vorheriges license_activate
         // im selben Durchlauf kann die Lizenz gerade aktiviert haben).
+        // Fernsupport und Update-Suche gehen auch, wenn die Anlage größer ist
+        // als die Lizenz (SUPPORT_COMMANDS).
         // Tunnel schließen geht immer: der Kill-Switch hängt nie an der Lizenz
         // (2026-10-15), wie die lokale Route /api/support/tunnel/close.
-        if (!LICENSE_FREE_COMMANDS.has(cmd.type) && !proActive(ctx)) {
+        if (!commandLicensed(ctx, cmd.type)) {
           results.push({ id: cmd.id, ok: false, status: 403, result: { ok: false, error: 'license_required' } });
           pushLog('installer_portal_command_denied', { type: cmd.type, reason: 'license_required' });
           continue;
@@ -864,15 +1033,28 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
         // Portal hat die Box beim Relay eingetragen und schickt die Ports mit:
         // erst übernehmen (nur gültige Relay-Ports), dann öffnen. Ohne Ports
         // bleibt es beim bisherigen Weg.
+        let portsNote = null;
         if (cmd.type === 'open_tunnel' && (cmd.args?.shellPort !== undefined || cmd.args?.webPort !== undefined)) {
           const ports = validateRelayPorts(cmd.args);
-          const saved = ports ? ctx.supportTunnel?.assignRelayPorts?.(ports, { via: 'installer_portal' }) : null;
+          const saved = ports ? await ctx.supportTunnel?.assignRelayPorts?.(ports, { via: 'installer_portal' }) : null;
           if (!ports || !saved || !saved.ok) {
-            const error = !ports ? 'invalid_ports' : (saved?.error || 'ports_not_saved');
-            results.push({ id: cmd.id, ok: false, status: 400, result: { ok: false, error } });
-            pushLog('installer_portal_command_denied', { type: cmd.type, reason: error });
+            const error = !ports ? 'invalid_ports' : tunnelErrorCode(saved?.error || 'ports_not_saved');
+            const detail = saved?.detail == null ? {} : { detail: tunnelDetailCode(saved.detail) };
+            results.push({ id: cmd.id, ok: false, status: 400, result: { ok: false, error, ...detail } });
+            pushLog('installer_portal_command_denied', { type: cmd.type, reason: error, ...detail });
             continue;
           }
+          // Das Übernehmen kann auf die Sperre warten: Kopplung, Freigabe und
+          // Lizenz müssen danach immer noch gelten.
+          if (!stillCurrent(gen, sc)) return { ok: false, aborted: true };
+          const denied = !commandLicensed(ctx, cmd.type) ? 'license_required' : (!tunnelAllowed() ? 'tunnel_not_permitted' : null);
+          if (denied) {
+            results.push({ id: cmd.id, ok: false, status: 403, result: { ok: false, error: denied } });
+            pushLog('installer_portal_command_denied', { type: cmd.type, reason: denied });
+            continue;
+          }
+          // M31b: nur flüchtig übernommen (z. B. Platte voll) — das Portal soll den Grund sehen.
+          if (saved.persisted === false) portsNote = { portsSaved: false, detail: tunnelDetailCode(saved.detail) };
         }
         let out;
         try { out = await execCommandImpl(cmd); }
@@ -881,8 +1063,9 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
           id: cmd.id,
           ok: !!(out.json && out.json.ok),
           status: out.status,
-          result: redactPortalResult(out.json ?? null),
+          result: TUNNEL_COMMANDS.has(cmd.type) ? portalTunnelResult(out.json) : redactPortalResult(out.json ?? null),
         };
+        if (portsNote && result.ok && result.result) Object.assign(result.result, portsNote);
         results.push(result);
         pushLog('installer_portal_command_executed', { type: cmd.type, ok: result.ok });
       }
@@ -901,19 +1084,22 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
       sc.approved = approved;
       // Nur nach Freigabe speichert das Portal den Bericht — dann gilt er als gemeldet.
       if (dayReport && approved) { sc.lastDayReported = dayReport.day; pendingReport = null; }
-      // Quittung: nie über das hinaus, was wir in DIESEM Poll geschickt haben.
-      if (approved && Number.isFinite(Number(r.json.errorsAck))) {
-        const sentMax = errBatch.errors.length ? errBatch.errors[errBatch.errors.length - 1].id : null;
-        if (errBatch.reset) sc.errorAckId = 0;
-        else if (sentMax != null) sc.errorAckId = Math.max(Number(sc.errorAckId) || 0, Math.min(Number(r.json.errorsAck), sentMax));
+      if (approved) {
+        await applyErrorsAck(sc, m, errBatch, r.json.errorsAck);
+        if (!stillCurrent(gen, sc)) return { ok: false, aborted: true };
       }
-      saveSidecar(sc);
+      const ack = effectiveAck(sc, m);
+      const before = sc.errorAckId;
+      if (ack > 0 || m.override || before !== undefined) sc.errorAckId = ack;
+      // Erst wenn die Datei den neuen Stand trägt, zählt sie nach einem Reset wieder.
+      if (trySaveSidecar(sc)) { m.ack = ack; m.override = false; }
+      else { m.ack = ack; }
       return { ok: true, approved: sc.approved, executed: results.length };
     } catch (e) {
       if (!stillCurrent(gen, sc)) return { ok: false, aborted: true };
       sc.lastError = String(e.message || e).slice(0, 200);
       sc.lastPollAt = new Date(now()).toISOString();
-      saveSidecar(sc);
+      trySaveSidecar(sc);
       return { ok: false, error: sc.lastError };
     }
   }
@@ -1016,7 +1202,7 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
       pairedAt: sc.pairedAt || null,
       lastPollAt: sc.lastPollAt || null,
       lastError: sc.lastError || null,
-      revoked: !!sc.revoked,
+      revoked: !!sc.revoked || (mem != null && !!readApplianceId(dataDir(), fsImpl) && memFor(sc, readApplianceId(dataDir(), fsImpl)).revoked),
       applianceId: readApplianceId(dataDir(), fsImpl),
     };
   }
@@ -1056,8 +1242,14 @@ export function createInstallerPortalClient(ctx = {}, deps = {}) {
     if (!isEnabled()) return null;
     const sc = loadSidecar();
     if (!sc || !sc.approved || sc.revoked) return null;
-    const v = Number(sc.errorAckId);
-    return Number.isFinite(v) && v > 0 ? v : null;
+    // Immer nur der GESPEICHERTE Wert — der höhere Stand im Speicher löst nie ein
+    // Löschen aus. Steht nach einer neuen Datenbank ein Reset aus oder ist er noch
+    // nicht gespeichert, gilt auch der gespeicherte Wert nicht.
+    const applianceId = readApplianceId(dataDir(), fsImpl);
+    if (!applianceId) return null;
+    const m = memFor(sc, applianceId);
+    if (m.revoked || m.resetPending || m.override) return null;
+    return fileAck(sc) || null;
   }
 
   return { claim, status, disconnect, cancelPending, pollOnce, startPolling, retryPendingRelease, errorAckId, buildCompactStatus: (n) => buildCompactStatus(ctx, n) };

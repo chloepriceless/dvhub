@@ -1,0 +1,4 @@
+{
+  "epex": { "enabled": true, "priceSource": "public" },
+  "referenceData": null
+}

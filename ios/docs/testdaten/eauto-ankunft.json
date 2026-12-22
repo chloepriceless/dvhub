@@ -1,0 +1,623 @@
+{
+ "source": "Regel der Apps (ios/docs/ANSICHTEN.md); Eingaben: summarizeEvPlan, erwarteter Zustand von Hand",
+ "cases": [
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "Ladung 08:00–08:45, Ankunft 08:15: der ganze Plan ist nicht verlässlich",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 11000,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 8.3,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:00:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 8.3
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": "2026-11-30T08:15:00.000Z",
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": false,
+     "plugged": false,
+     "registrationMode": "always"
+    }
+   },
+   "expected": "unreliable"
+  },
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "Ladung beginnt genau mit der Ankunft",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 0,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 5.5,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:15:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 5.5
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": "2026-11-30T08:15:00.000Z",
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": false,
+     "plugged": false,
+     "registrationMode": "always"
+    }
+   },
+   "expected": "plan"
+  },
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "Ankunft mitten im ersten Ladeabschnitt (EOS rundet den Ladestart auf)",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 0,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 5.5,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:15:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 5.5
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": "2026-11-30T08:20:00.000Z",
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": false,
+     "plugged": false,
+     "registrationMode": "always"
+    }
+   },
+   "expected": "unreliable"
+  },
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "Auto ist schon da: die Ankunft spielt keine Rolle",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 11000,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 8.3,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:00:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 8.3
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": "2026-11-30T08:15:00.000Z",
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": true,
+     "plugged": true,
+     "registrationMode": "plugged"
+    }
+   },
+   "expected": "plan"
+  },
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "keine Ankunft bekannt: nie „nicht verlässlich“",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 11000,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 8.3,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:00:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 8.3
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": null,
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": false,
+     "plugged": false,
+     "registrationMode": "always"
+    }
+   },
+   "expected": "plan"
+  },
+  {
+   "now": "2026-11-30T07:00:00.000Z",
+   "name": "Ankunft ist vorbei (verspätet)",
+   "input": {
+    "ok": true,
+    "optimizeEv": true,
+    "maxChargeW": 11000,
+    "planError": null,
+    "plan": {
+     "hasEv": true,
+     "slotMinutes": 15,
+     "slots": [
+      {
+       "ts": "2026-11-30T08:00:00.000Z",
+       "powerW": 11000,
+       "socPct": 50
+      },
+      {
+       "ts": "2026-11-30T08:15:00.000Z",
+       "powerW": 11000,
+       "socPct": 51
+      },
+      {
+       "ts": "2026-11-30T08:30:00.000Z",
+       "powerW": 11000,
+       "socPct": 52
+      },
+      {
+       "ts": "2026-11-30T08:45:00.000Z",
+       "powerW": 0,
+       "socPct": 53
+      },
+      {
+       "ts": "2026-11-30T09:00:00.000Z",
+       "powerW": 0,
+       "socPct": 54
+      },
+      {
+       "ts": "2026-11-30T09:15:00.000Z",
+       "powerW": 0,
+       "socPct": 55
+      },
+      {
+       "ts": "2026-11-30T09:30:00.000Z",
+       "powerW": 0,
+       "socPct": 56
+      },
+      {
+       "ts": "2026-11-30T09:45:00.000Z",
+       "powerW": 0,
+       "socPct": 57
+      },
+      {
+       "ts": "2026-11-30T10:00:00.000Z",
+       "powerW": 0,
+       "socPct": 58
+      },
+      {
+       "ts": "2026-11-30T10:15:00.000Z",
+       "powerW": 0,
+       "socPct": 59
+      },
+      {
+       "ts": "2026-11-30T10:30:00.000Z",
+       "powerW": 0,
+       "socPct": 60
+      },
+      {
+       "ts": "2026-11-30T10:45:00.000Z",
+       "powerW": 0,
+       "socPct": 61
+      }
+     ],
+     "energyKwh": 8.3,
+     "socAtDeparture": null,
+     "targetReachedAt": "2026-11-30T10:30:00.000Z",
+     "windows": [
+      {
+       "start": "2026-11-30T08:00:00.000Z",
+       "end": "2026-11-30T08:45:00.000Z",
+       "maxW": 11000,
+       "kwh": 8.3
+      }
+     ]
+    },
+    "departure": {
+     "enabled": true,
+     "resolved": {
+      "enabled": true,
+      "arrivalAt": "2026-11-30T06:45:00.000Z",
+      "departureAt": "2026-11-30T18:00:00.000Z",
+      "targetSocPct": 60
+     }
+    },
+    "vehicle": {
+     "registered": true,
+     "connected": false,
+     "plugged": false,
+     "registrationMode": "always"
+    }
+   },
+   "expected": "plan"
+  }
+ ]
+}

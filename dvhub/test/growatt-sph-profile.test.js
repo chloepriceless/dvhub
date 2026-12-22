@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
 
 const ID = 'growatt-sph';
 const FC4 = { fc: 4 };
@@ -33,18 +34,8 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('growatt-sph.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /Growatt SPH/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /Community-Quellen/, 'Hilfetext nennt die schwache Beleglage');
-  assert.match(raw.help, /docs\/hersteller\/growatt-sph\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräte-/Familienerkennung (E10 fehlt) — nichts vortäuschen');
-});
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '4:1:37x1';
 
 test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler = Differenz zweier U32 (FC 4), alle Punkte Input-Register', () => {
   const loaded = loadProfile(ID);
@@ -69,26 +60,10 @@ test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler = Differenz zweier U32 (FC
   assert.deepEqual(cfg.points.batteryPowerW.combine, [{ address: 1011 }, { address: 1009, sign: -1 }]);
   assert.equal(cfg.points.selfConsumptionW.address, 1037);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance', 'Rückfall, wenn 1037 keinen Wert liefert');
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 4, address: 37, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -113,9 +88,9 @@ test('Poller (Tag): Einspeisung 1029 → Netz negativ, Laden 1011 → Akku posit
   assert.notEqual(state.victron.selfConsumptionDerived, true);
 
   // Gelesen werden genau die Profilregister per FC 04 — kein Holding-Register (FC 03 1037 = CT-Modus), kein Victron.
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     '4:1:1009x2', '4:1:1011x2', '4:1:1014x1', '4:1:1021x2', '4:1:1029x2', '4:1:1037x2', '4:1:1x2',
-  ]);
+  ].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });
@@ -186,6 +161,12 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Growatt SPH.*nur Anzeige/);
+  assert.match(dev.label, /Growatt SPH.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerZeroFeedInTests({
+  id: ID, labelVendor: /Growatt/, pctAddress: 3, customerPctRaw: 255, batteryActuator: 'growatt-sph',
+  customerLimit: { pctRaw: 70, upperPct: 70 },
 });

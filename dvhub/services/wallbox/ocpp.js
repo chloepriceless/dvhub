@@ -6,6 +6,7 @@
 //   Freigeben  → ClearChargingProfile (die Box lädt nach eigener Einstellung)
 // Ladepunkt-ID leer = der erste verbundene Ladepunkt.
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { mayProceed, STEP_ABORTED } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 const PROFILE_ID = 4711;
@@ -51,11 +52,12 @@ export function createOcppAdapter(getSettings, deps = {}) {
     type: 'ocpp',
     identity,
     isConfigured: () => Boolean(server() && cpId()),
-    async charge(currentA) {
+    async charge(currentA, opts) {
       if (isReadOnlyMode()) return READ_ONLY;
       const amps = Math.max(6, Math.floor(Number(currentA)));
       const r = await send('SetChargingProfile', profile(amps));
       if (!r.ok) return r;
+      if (!mayProceed(opts)) return STEP_ABORTED;
       const c = server()?.chargePoint?.(cpId())?.connectors?.[connectorId()];
       if (c && PLUGGED.has(c.status) && c.transactionId == null) {
         const start = await send('RemoteStartTransaction', { connectorId: connectorId(), idTag: 'DVhub' });

@@ -1,0 +1,22 @@
+# Messwerkzeug (kein Workspace-Mitglied): baut nur über parity/mem/build.sh mit ws-Cargo.toml.
+# count: zählt lebende Heap-Bytes je Plan; mimalloc: Vergleichs-Allokator.
+[package]
+name = "membridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "membridge"
+path = "src/main.rs"
+
+[features]
+count = []
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+eos-genetic = { path = "../eos-genetic" }
+serde_json = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+mimalloc = { version = "0.1", optional = true, default-features = false }

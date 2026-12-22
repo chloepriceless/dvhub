@@ -1,0 +1,12 @@
+{
+  "httpPort": 70000,
+  "keepalivePulseSec": 1,
+  "modbusListenPort": 0,
+  "meterPollMs": -5,
+  "victron": {
+    "freezeWatchdog": {
+      "socBandHighPct": 101,
+      "socBandLowPct": -1
+    }
+  }
+}

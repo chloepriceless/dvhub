@@ -341,6 +341,62 @@ const fmtAge = (iso) => {
   return `vor ${Math.round(s / 3600)} h`;
 };
 
+// M30 E8: Schutz des Sungrow Forced mode (nur wenn die Anlage ihn in bekannter Fassung meldet). Nie „OK“: es wird nur
+// beschrieben, was die Anlage weiß. Alter Status (> 5 min) wird als veraltet markiert.
+const FG_CAUSE_TEXT = { watchdog: 'vom Box-Watchdog zurückgenommen', probable: 'vermutlich vom Box-Watchdog', unknown: 'Ursache unbekannt' };
+const fmtWhen = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '?'; };
+function renderForcedGuard(el, s) {
+  const g = s && s.sungrowForcedGuard;
+  if (!el) return;
+  if (!g || g.v !== 1) { el.hidden = true; el.textContent = ''; return; }
+  const hb = g.heartbeat || {};
+  const parts = [];
+  if (hb.alarm) parts.push(`⚠ Lebenszeichen für den Box-Watchdog wird nicht geschrieben${hb.failingSince ? ` (seit ${fmtWhen(hb.failingSince)})` : ''}`);
+  else if (hb.dataOk === true) parts.push('Lebenszeichen wird geschrieben');
+  else if (hb.runOk === true) parts.push('Lebenszeichen wird nur nach /run geschrieben (Datenordner nicht beschreibbar)');
+  else parts.push('Lebenszeichen: unbekannt');
+  const r = g.lastRelease;
+  if (r && r.at) {
+    parts.push(`⚠ Rücknahme durch den Box-Watchdog ${fmtWhen(r.at)}${r.ageS != null ? ` (Lebenszeichen ${r.ageS} s alt)` : ''}${r.modeWritten ? '' : ', Modus-Write nicht bestätigt'}`);
+  } else parts.push('keine Rücknahme durch den Box-Watchdog bekannt (seit Systemstart der Box)');
+  const f = g.lastFallback;
+  if (f && FG_CAUSE_TEXT[f.cause]) parts.push(`letzter Rückfall ${fmtWhen(f.at)}: ${FG_CAUSE_TEXT[f.cause]}`);
+  // Alter: wann DVhub den Stand gebildet hat (g.at); ältere DVhub ohne g.at → Zeit der Statusmeldung.
+  const stand = g.at || s.ts;
+  const ts = Date.parse(stand);
+  if (!Number.isFinite(ts) || Date.now() - ts > 5 * 60_000) parts.push(`Stand ${Number.isFinite(ts) ? fmtWhen(stand) : 'unbekannt'}, veraltet`);
+  el.hidden = false;
+  el.textContent = `Sungrow Forced-Schutz: ${parts.join(' · ')}`;
+}
+
+// Fernzugriff fehlt der Lizenz wegen (Fehlercodes aus server.js, remoteLicenseError).
+const REMOTE_LICENSE_HINT = {
+  lizenz_erforderlich: 'Ohne gültige Pro-Lizenz sind Fern-Support und Update-Suche nicht möglich.',
+  dvhub_update_erforderlich: 'Diese DVhub-Version lehnt Fern-Support und Update-Suche ab, solange Pro gesperrt ist. '
+    + 'Bitte DVhub zuerst direkt auf der Box auf die neueste Version aktualisieren, das geht im Browser: '
+    + 'Einstellungen → System → Updates (Docker: neues Image). '
+    + 'Ist die Lizenz gültig und nur die Anlage zu groß, geht danach beides.',
+};
+// Lizenzzeile der Karte. Drei Fälle ohne Pro: gültige Lizenz bei zu großer
+// Anlage (Support geht), ältere DVhub-Version (erst aktualisieren), keine gültige Lizenz.
+function licenseText(lic, blocked) {
+  const upTo = lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : '';
+  if (lic.proActive) {
+    return `Lizenz: Pro${upTo}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 2)} kWp` : ''}`;
+  }
+  if (!blocked) {
+    return `Lizenz gültig${upTo}, aber ${lic.capacityOk === false
+      ? 'die Anlage ist größer als die Lizenz' : 'die gemessene PV-Leistung ist höher, als die Lizenz abdeckt, und die Frist ist abgelaufen'}. `
+      + 'Fern-Support und Update-Suche sind möglich, Pro-Funktionen und Live-Werte sind gesperrt. Für Pro eine größere Lizenz einspielen.';
+  }
+  if (blocked === 'dvhub_update_erforderlich') {
+    return `${lic.capacityOk === false
+      ? 'Lizenz vorhanden, aber die Anlage ist größer als die Lizenz: Pro-Funktionen sind gesperrt.'
+      : 'Lizenz vorhanden, aber Pro-Funktionen sind gesperrt.'} ${REMOTE_LICENSE_HINT.dvhub_update_erforderlich}`;
+  }
+  return 'Keine gültige Pro-Lizenz — Status, Support-Tunnel und Updates erst mit Lizenz. Du kannst sie hier einspielen.';
+}
+
 const STATUS = {
   waiting:   ['wartet auf Anlage', 'warn'],
   requested: ['Anfrage eingetroffen', 'teal'],
@@ -445,11 +501,7 @@ function renderCard(list, tpl, pr, openErrors) {
     if (lic) {
       licEl.hidden = false;
       licEl.className = `ap-license ${lic.proActive ? 'lic-ok' : 'lic-none'}`;
-      licEl.textContent = lic.proActive
-        ? `Lizenz: Pro${lic.maxKwp ? ` · bis ${fmtNum(lic.maxKwp, 1)} kWp` : ''}${lic.systemKwp ? ` · in DVhub eingetragen ${fmtNum(lic.systemKwp, 2)} kWp` : ''}`
-        : (lic.capacityOk === false
-          ? 'Lizenz vorhanden, aber die Anlage ist größer als die Lizenz — Pro-Funktionen gesperrt. Größere Lizenz einspielen.'
-          : 'Keine Pro-Lizenz — Status, Support-Tunnel und Updates erst mit Lizenz. Du kannst sie hier einspielen.');
+      licEl.textContent = licenseText(lic, pr.remoteBlocked);
     }
     const sc = pr.sizeCheck;
     const warnEl = $('.ap-sizewarn', card);
@@ -494,6 +546,8 @@ function renderCard(list, tpl, pr, openErrors) {
       const s = pr.lastStatus || {};
       const pro = !lic || lic.proActive;   // ältere DVhub ohne Lizenz-Meldung: wie bisher
       for (const el of card.querySelectorAll('.ap-pro')) el.hidden = !pro;
+      // Fern-Support und Update-Suche auch bei gültiger, aber zu kleiner Lizenz.
+      for (const el of card.querySelectorAll('.ap-remote')) el.hidden = !!pr.remoteBlocked;
       $('.licenseSet', card).classList.toggle('primary', !pro);
       $('.today', card).textContent = fmtEur(s.todayNetEur, true);
       $('.today', card).title = s.todayNetEur == null ? '' : `Einspeisung ${fmtEur(s.todayRevenueEur)} · Bezug ${fmtEur(s.todayCostEur)}`;
@@ -531,6 +585,7 @@ function renderCard(list, tpl, pr, openErrors) {
       if (s.alarmsStale) parts.push('⚠ Alarm-Überwachung liefert keine aktuellen Daten');
       alarmP.hidden = parts.length === 0;
       alarmP.textContent = parts.join(' · ');
+      renderForcedGuard($('.ap-forced-guard', card), s);
       const flags = [];
       if (s.emergencyStop) flags.push('🛑 Not-Halt aktiv');
       if (s.telemetryFrozen) flags.push('❄ Telemetrie eingefroren');
@@ -544,7 +599,7 @@ function renderCard(list, tpl, pr, openErrors) {
 
       const queueCmd = async (type, args) => {
         const r = await api(`/api/pairings/${pr.applianceId}/command`, { method: 'POST', body: { type, args } });
-        if (!r.j.ok) return msg(`Kommando-Fehler: ${r.j.error || r.status}`);
+        if (!r.j.ok) return msg(REMOTE_LICENSE_HINT[r.j.error] || `Kommando-Fehler: ${r.j.error || r.status}`);
         msg(r.j.alreadyQueued
           ? 'Ist schon eingereiht — die Anlage holt es beim nächsten Melden ab (≤ 30 s).'
           : `Kommando eingereiht — die Anlage holt es beim nächsten Melden ab (≤ 30 s)${pr.online === false ? ', sie meldet sich aber gerade nicht' : ''}…`);
@@ -559,7 +614,7 @@ function renderCard(list, tpl, pr, openErrors) {
         const user = sp.loginUser || 'dvhub-support';
         spEl.textContent = `🔓 Fern-Support offen${sp.expiresAt ? ` bis ${new Date(sp.expiresAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`
           + (pr.relay
-            ? (sp.shellAvailable === false ? ' · Shell vom Kunden abgeschaltet' : ` · Shell: ssh -J root@support.dvhub.de -p ${pr.relay.shellPort} ${user}@127.0.0.1`)
+            ? (sp.shellAvailable === false ? ' · keine Shell (vom Kunden abgeschaltet oder auf der Box nicht bereit)' : ` · Shell: ssh -J root@support.dvhub.de -p ${pr.relay.shellPort} ${user}@127.0.0.1`)
               + ` · Web: ssh -N -L 8080:127.0.0.1:${pr.relay.webPort} root@support.dvhub.de → http://localhost:8080`
             : '');
       } else if (sp.capable === false) {
@@ -571,7 +626,8 @@ function renderCard(list, tpl, pr, openErrors) {
       } else {
         spEl.textContent = 'Fern-Support: erlaubt, geschlossen'
           + (pr.relay ? ` · beim Relay eingetragen (Ports ${pr.relay.shellPort}/${pr.relay.webPort})` : ' · wird beim ersten Öffnen beim Relay eingetragen')
-          + (sp.lastError ? ` · letzter Fehler: ${sp.lastError}` : '');
+          + (sp.portsSaved === false ? ' · Ports nur bis zum Neustart der Box gespeichert' : '')
+          + (sp.lastErrorCode ? ` · älterer Fehler (${sp.lastErrorAt ? `Versuch vom ${fmtStand(new Date(sp.lastErrorAt).toISOString())}` : 'Zeitpunkt unbekannt'}): ${tunnelCodeText(sp.lastErrorCode)}` : '');
       }
       $('.tunnelOpen', card).disabled = !!sp && (sp.capable === false || !sp.allowTunnel || !sp.keyKnown);
       $('.tunnelOpen', card).addEventListener('click', async () => {
@@ -587,7 +643,7 @@ function renderCard(list, tpl, pr, openErrors) {
             relay_freischaltung_nicht_eingerichtet: 'Die Relay-Freischaltung ist auf dem Server nicht eingerichtet.',
             relay_antwortet_nicht: 'Das Relay hat nicht rechtzeitig geantwortet — bitte erneut versuchen.',
             relay_key_mismatch: 'Beim Relay ist für diese Anlage ein anderer Schlüssel eingetragen (Neuinstallation?). Bitte von Hand prüfen.',
-            lizenz_erforderlich: 'Ohne Pro-Lizenz ist kein Fern-Support möglich.',
+            ...REMOTE_LICENSE_HINT,
           };
           return msg(`Fern-Support: ${hints[r.j.error] || r.j.error || r.status}${r.j.detail ? ` (${r.j.detail})` : ''}`);
         }
@@ -623,7 +679,7 @@ function renderCard(list, tpl, pr, openErrors) {
         const head = $('.ap-detail-head', card);
         if (head) head.hidden = false;
         pre.hidden = false;
-        pre.textContent = done.map((r) => `${r.at} · ${r.ok ? 'OK' : 'FEHLER'}:\n${JSON.stringify(r.result, null, 2)}`).join('\n\n');
+        pre.textContent = done.map(commandResultText).join('\n\n');
       }
     }
     const keep = openErrors.get(pr.applianceId);
@@ -631,6 +687,61 @@ function renderCard(list, tpl, pr, openErrors) {
     if (keep && fresh) fresh.replaceWith(keep);
     list.appendChild(node);
   }
+}
+
+// Feste Codes des Fern-Supports (server.js) als verständlicher Text.
+const TUNNEL_CODE_TEXT = {
+  disk_full: 'Speicher der Box voll',
+  runtime_full: 'Arbeitsspeicher-Bereich der Box voll',
+  quota_full: 'Speicherlimit der Box erreicht',
+  read_only: 'Speicher der Box ist schreibgeschützt',
+  permission_denied: 'DVhub darf die Datei auf der Box nicht schreiben',
+  io_error: 'Speicherfehler auf der Box',
+  relay_unreadable: 'Fern-Support-Einstellungen auf der Box sind nicht lesbar (Rechte oder Dateityp prüfen)',
+  relay_changed: 'Fern-Support-Einstellungen wurden gerade geändert — bitte noch einmal versuchen',
+  lock_busy: 'Die Box richtet den Fern-Support gerade ein — bitte noch einmal versuchen',
+  lock_unavailable: 'Auf der Box fehlt das Programm „flock“',
+  local_web_unreachable: 'Web-Zugang von DVhub war auf der Box nicht erreichbar (der Tunnel selbst stand)',
+  local_shell_unreachable: 'SSH war auf der Box nicht erreichbar (der Tunnel selbst stand)',
+  host_key_failed: 'Schlüssel des Relays passt nicht',
+  key_rejected: 'Relay hat den Schlüssel der Box abgelehnt',
+  relay_unreachable: 'Relay nicht erreichbar',
+  port_rejected: 'Relay hat die Ports abgelehnt',
+  unknown: 'Grund nicht gemeldet',
+};
+const TUNNEL_ERROR_TEXT = {
+  license_required: 'Lizenz fehlt',
+  tunnel_not_permitted: 'Der Kunde erlaubt den Fern-Support nicht',
+  invalid_ports: 'Ungültige Relay-Ports',
+  ports_not_saved: 'Relay-Ports nicht gespeichert',
+  write_failed: 'Box konnte nicht schreiben',
+  helper_failed: 'Box konnte nicht schreiben',
+  not_provisioned: 'Fern-Support ist auf der Box noch nicht eingerichtet',
+  misconfigured: 'Fern-Support ist auf der Box falsch eingerichtet',
+  spawn_failed: 'Tunnel ließ sich nicht starten',
+  tunnel_failed: 'Tunnel wurde gleich wieder beendet',
+  close_failed: 'Tunnel ließ sich nicht schließen',
+  support_web_port_conflict: 'Port für den Fern-Support ist schon belegt',
+};
+const COMMAND_TEXT = {
+  open_tunnel: 'Fern-Support öffnen', close_tunnel: 'Fern-Support schließen',
+  updates_check: 'Nach Updates suchen', license_activate: 'Lizenz einspielen',
+};
+const codeText = (map, code) => (Object.hasOwn(map, code) ? map[code] : null);
+const tunnelCodeText = (code) => codeText(TUNNEL_CODE_TEXT, code) || TUNNEL_CODE_TEXT.unknown;
+// Eine Zeile je Antwort: Zeit, Befehl, Ergebnis. Nur bei Updates und Lizenz steht
+// darunter die Antwort der Box.
+function commandResultText(r) {
+  const cmd = codeText(COMMAND_TEXT, r.type) || 'Befehl unbekannt';
+  const head = `${r.at} · ${cmd} · ${r.ok ? 'OK' : 'FEHLER'}`;
+  if (r.type && r.type !== 'open_tunnel' && r.type !== 'close_tunnel') return `${head}:\n${JSON.stringify(r.result, null, 2)}`;
+  const x = r.result || {};
+  if (r.ok) {
+    return head + (x.open && x.expiresAt ? ` · offen bis ${new Date(x.expiresAt).toLocaleString('de-DE')}` : '')
+      + (x.portsSaved === false ? ` · ${x.detail ? `${tunnelCodeText(x.detail)}, ` : ''}Ports nur bis zum Neustart der Box gespeichert` : '');
+  }
+  const why = codeText(TUNNEL_ERROR_TEXT, x.error) || codeText(TUNNEL_CODE_TEXT, x.error) || 'Fehler unbekannt';
+  return `${head} · ${why}${x.detail && x.detail !== x.error ? `: ${tunnelCodeText(x.detail)}` : (x.error === 'write_failed' && !x.detail ? ', Grund nicht gemeldet' : '')}`;
 }
 
 function renderEmptyAndAdd(list) {

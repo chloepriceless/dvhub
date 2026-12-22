@@ -1,6 +1,6 @@
 // Schlanke Images (SPiNE EnergyLink, 2026-10-19): docker/timescaledb-slim und
 // docker/eos-slim. Ihre Vorgaben müssen zu den Pins in docker/.env.example
-// passen — sonst entstünde ein schlankes Image zu einer anderen Version als
+// bzw. (EOS, seit 1.1 nicht mehr in .env.example) zu eos-version.env passen — sonst entstünde ein schlankes Image zu einer anderen Version als
 // das offizielle, das die Suite sonst zieht. Die CI baut sie mit den Pins
 // (container-dev.yml, publish-slim).
 import test from 'node:test';
@@ -30,7 +30,9 @@ test('TimescaleDB-schlank: Update-Weg von der vorher ausgelieferten Version', ()
 test('EOS-schlank: Grundlage zum EOS-Pin, EOSdash fest aus', () => {
   const df = read('docker/eos-slim/Dockerfile');
   // DVhub-EOS (1.0.10): das Image trägt den Docker-Tag (EOS_IMAGE_TAG), nicht den Git-Tag.
-  assert.equal(arg('docker/eos-slim/Dockerfile', 'EOS_IMAGE_TAG'), env('EOS_IMAGE_TAG'));
+  const tag = /^EOS_PIN=dvhub-eos-(\S+)$/m.exec(read('eos-version.env'))?.[1];
+  assert.ok(tag, 'EOS_PIN in eos-version.env');
+  assert.equal(arg('docker/eos-slim/Dockerfile', 'EOS_IMAGE_TAG'), tag);
   assert.match(df, /EOS_SERVER__STARTUP_EOSDASH=false/);
   assert.match(df, /^FROM scratch$/m, 'eine Schicht — sonst wird nichts kleiner');
   assert.match(read('docker/timescaledb-slim/Dockerfile'), /^FROM scratch$/m);

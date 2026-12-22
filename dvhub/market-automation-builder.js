@@ -20,8 +20,9 @@ import {
   pickMultiBlockPlan,
   SLOT_DURATION_HOURS
 } from './small-market-automation.js';
-import { pickMilpPlan } from './milp-optimizer.js';
+import { loadedMilpSolver, loadMilpSolver, MILP_NEEDS_SOLVER, pickMilpPlanSync } from './milp-optimizer.js';
 import { readSunTimesForDate } from './sun-times-cache.js';
+import { modbusWriteFenceGeneration } from './transport-modbus.js';
 
 // --- Named exports (shared constants + helper) ---
 
@@ -211,13 +212,19 @@ export function createMarketAutomationBuilder(ctx) {
 
   // --- Public methods ---
 
-  async function buildSmallMarketAutomationRules({
+  async function buildSmallMarketAutomationRules(input) {
+    const rules = buildRulesSync(input, loadedMilpSolver() ?? undefined);
+    return rules === MILP_NEEDS_SOLVER ? buildRulesSync(input, await loadMilpSolver()) : rules;
+  }
+
+  // Ohne Warten. milpSolver wie bei pickMilpPlanSync; fehlt ein gebrauchter Löser → MILP_NEEDS_SOLVER.
+  function buildRulesSync({
     now = Date.now(),
     automationConfig,
     priceSlots,
     occupiedRules,
     sunTimesCache
-  } = {}) {
+  } = {}, milpSolver) {
     const cfg = getCfg();
     automationConfig = withPlantBattery(automationConfig, cfg, measuredCurve(cfg));
     if (!automationConfig?.enabled || !sunTimesCache) return [];
@@ -470,7 +477,7 @@ export function createMarketAutomationBuilder(ctx) {
         ? automationConfig.stages
         : [{ dischargeW: automationConfig?.maxDischargeW, dischargeSlots: 1, cooldownSlots: 0 }];
       try {
-        plan = await pickMilpPlan({
+        plan = pickMilpPlanSync({
           slots: freeSlots,
           stages: milpStages,
           maxDischargeW: automationConfig?.maxDischargeW,
@@ -478,7 +485,8 @@ export function createMarketAutomationBuilder(ctx) {
           perSlotBudgets: perSlotBudgets || null,
           slotDurationMs: SLOT_DURATION_MS,
           slotDurationH: SLOT_DURATION_HOURS
-        });
+        }, milpSolver);
+        if (plan === MILP_NEEDS_SOLVER) return plan;
         if (plan.totalRevenueCt <= 0 || !plan.selectedSlotTimestamps.length) {
           plan = null; // Fallback to greedy
         }
@@ -658,7 +666,36 @@ export function createMarketAutomationBuilder(ctx) {
     return rules;
   }
 
+  // Ein Not-Halt hat einen Aufruf mit force verworfen: nachholen, sobald er vorbei ist.
+  let pendingForce = false;
+
+  /**
+   * Regelverlust (29.11.2026): Zwischen dem Lesen der Regelliste und dem Speichern darf nichts warten, sonst schreibt
+   * ein altes Ergebnis neuere Pläne und Regeln von Hand zurück. Gewartet wird nur auf das Laden des MILP-Lösers,
+   * bevor sich etwas ändert. Danach beginnt replanNow von vorn, mit aktuellem Stand und aktueller Uhrzeit.
+   */
   async function regenerateSmallMarketAutomationRules({ now = Date.now(), force = false } = {}) {
+    if (pendingForce && state.ctrl?.discretionaryWritesPaused !== true) {
+      pendingForce = false;
+      force = true;
+    }
+    if (replanNow({ now, force }, loadedMilpSolver() ?? undefined) !== MILP_NEEDS_SOLVER) return;
+
+    const fenceBefore = modbusWriteFenceGeneration(); // steigt bei jedem Beginn eines Not-Halts
+    // Unterschied der Wanduhr, nicht monoton: Stellt sich die Uhr in der Wartezeit, zählt die neue Zeit.
+    const clockBefore = Date.now();
+    const solver = await loadMilpSolver();
+    // Not-Halt hat in der Wartezeit begonnen (auch wenn er schon vorbei ist): Dieser Aufruf setzt keine Regeln mehr.
+    if (modbusWriteFenceGeneration() !== fenceBefore) {
+      pendingForce ||= force;
+      return;
+    }
+    replanNow({ now: now + (Date.now() - clockBefore), force }, solver);
+  }
+
+  // Sperre prüfen, rechnen, eigene Regeln tauschen und speichern, alles ohne Warten (kein await, kein Promise).
+  // Fehlt der Löser noch (milpSolver undefined), endet es vor jeder Änderung mit MILP_NEEDS_SOLVER.
+  function replanNow({ now, force }, milpSolver) {
     const cfg = getCfg();
     let automationConfig = withPlantBattery(cfg.schedule?.smallMarketAutomation, cfg, measuredCurve(cfg));
     // Rückfallebene (Christin 2026-10-06): Betriebsart EOS, aber kein gültiger
@@ -774,7 +811,8 @@ export function createMarketAutomationBuilder(ctx) {
       return;
     }
 
-    const generatedRules = await buildSmallMarketAutomationRules(planInput);
+    const generatedRules = buildRulesSync(planInput, milpSolver);
+    if (generatedRules === MILP_NEEDS_SOLVER) return MILP_NEEDS_SOLVER;
     const planMeta = generatedRules._planMeta || {};
     delete generatedRules._planMeta;
     const effectiveAvailableEnergyKwh = planMeta.availableEnergyKwh ?? availableEnergyKwh;

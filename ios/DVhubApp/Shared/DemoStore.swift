@@ -111,14 +111,25 @@ enum DemoStore {
 
     /// Stand der Demo-Anlage zum Zeitpunkt `date`.
     static func snapshot(at date: Date = now) -> WidgetSnapshot? {
-        plant().map { WidgetSnapshot(demo: $0, at: date) }
+        plant().map { stored in
+            // Wie vor jeder Antwort der Box: Was die Zeit erledigt, zählt (nur für die Anzeige, gespeichert wird nichts).
+            var plant = stored
+            plant.settle(at: date)
+            return WidgetSnapshot(demo: plant, at: date)
+        }
     }
 
     /// Die nächsten Stände im Abstand `step` — die Widgets zeichnen sie im Voraus,
     /// so läuft die Demo dort auch weiter, wenn die App zu ist.
     static func ahead(from date: Date = now, count: Int = 8, step: TimeInterval = 900) -> [WidgetSnapshot] {
-        guard let plant = plant() else { return [] }
-        return (1...max(1, count)).map { WidgetSnapshot(demo: plant, at: date.addingTimeInterval(Double($0) * step)) }
+        guard var plant = plant() else { return [] }
+        // Der Reihe nach: Eine Regel, die sich unterwegs abschaltet, bleibt in den späteren Ständen aus.
+        plant.settle(at: date)
+        return (1...max(1, count)).map { i in
+            let at = date.addingTimeInterval(Double(i) * step)
+            plant.settle(at: at)
+            return WidgetSnapshot(demo: plant, at: at)
+        }
     }
 
     /// Not-Halt der Demo auslösen bzw. aufheben (Kurzbefehle) — über die Box der App, damit alle

@@ -1,0 +1,762 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p2_fronius_cycle",
+ "wire": [
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1",
+  "W6 gx/u1 @40191=2",
+  "W6 gx/u1 @40198=55536",
+  "W6 gx/u1 @40191=1",
+  "W6 gx/u1 @40198=60536",
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1",
+  "W6 gx/u1 @40191=2",
+  "W6 gx/u1 @40198=55536",
+  "W6 gx/u1 @40191=1",
+  "W6 gx/u1 @40198=60536",
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1",
+  "W6 gx/u1 @40191=2",
+  "W6 gx/u1 @40198=55536",
+  "W6 gx/u1 @40191=1",
+  "W6 gx/u1 @40198=60536",
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1",
+  "W6 gx/u1 @40191=2",
+  "W6 gx/u1 @40198=55536"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-storCtlMod",
+   "op_id": "eval-1-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-outWRte",
+   "op_id": "eval-1-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "negative_price_protection",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-storCtlMod",
+   "op_id": "eval-2-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "price_recovered",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "autoRestore",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-outWRte",
+   "op_id": "eval-2-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -50
+   },
+   "cause": {
+    "source": "price_recovered",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "autoRestore",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-storCtlMod",
+   "op_id": "eval-3-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "dv_forced_off",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-outWRte",
+   "op_id": "eval-3-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "dv_forced_off",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "protectiveLimit",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 5
+   },
+   "decision_id": "eval-5-storCtlMod",
+   "op_id": "eval-5-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 5
+   },
+   "decision_id": "eval-5-outWRte",
+   "op_id": "eval-5-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -50
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "command",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 6
+   },
+   "decision_id": "eval-6-storCtlMod",
+   "op_id": "eval-6-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 6
+   },
+   "decision_id": "eval-6-outWRte",
+   "op_id": "eval-6-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 7
+   },
+   "decision_id": "eval-7-storCtlMod",
+   "op_id": "eval-7-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 1
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 7
+   },
+   "decision_id": "eval-7-outWRte",
+   "op_id": "eval-7-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -50
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "restore",
+   "action": "command",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 9
+   },
+   "decision_id": "eval-9-storCtlMod",
+   "op_id": "eval-9-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 9
+   },
+   "decision_id": "eval-9-outWRte",
+   "op_id": "eval-9-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Sperre (§51)",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre gleich",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe automatisch",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe gleich",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre DV (forcedOff)",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe per API",
+   "value": {
+    "res": {
+     "ok": true,
+     "writeType": "sequence"
+    },
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre per Regel",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  },
+  {
+   "step": "Freigabe ausdrücklich am DV-Aktuator",
+   "value": {
+    "dv": {
+     "feedIn": true,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 1
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": true,
+    "partial": false
+   }
+  },
+  {
+   "step": "Sperre per API",
+   "value": {
+    "res": {
+     "ok": true,
+     "writeType": "sequence"
+    },
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "storCtlMod": 1,
+   "outWRte": -50
+  },
+  "writeday": {
+   "key": "Wed Nov 18 2026",
+   "count": 7
+  }
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

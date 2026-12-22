@@ -80,6 +80,18 @@ publish-release.sh (gh)
    Auftrag angenommen hat. Scheitert der Auftrag danach oder startet er gar nicht, setzt DVhub ihn zurück (siehe
    „Kanal-Rückfall“ unter 4.).
 
+**Herstellerprofil beim Wechsel der Version:** Wechsle nur auf eine Version, die das eingestellte Herstellerprofil
+kennt. Über die Oberfläche und mit `dvhub-release` lehnt DVhub den Wechsel sonst ab. Ist das nicht sicher zu
+prüfen (eigenes Profil oder unlesbare Config), geht nur eine sicher neuere Version. Nach einem gescheiterten
+Update geht DVhub weiter von selbst zurück. Nur wenn eine unterbrochene Aktualisierung später fortgesetzt wird,
+bleibt bei einem Nur-Lese-Profil, das die vorige Version nicht kennt, die neue Version. Bei Docker und einem
+git-Checkout von Hand prüft DVhub das nicht: Dort vorher selbst darauf achten. Sungrow gibt es zum Beispiel erst
+ab 1.0.10.
+
+**Vergleich mit der letzten Version:** Nach jedem Release `scripts/release/letzte-version.mjs` mit dem neuen Tag
+laufen lassen (Aufruf steht im Skript). Solange das fehlt, ist `dvhub/test/rueckweg-profile.test.js` rot, sobald
+`package.json` auf der nächsten Nummer steht.
+
 ## 2. Signatur: `ssh-keygen -Y`
 
 - **Warum ssh-keygen:** liegt auf jeder Box (openssh-client installieren `install.sh` und `post-update.sh` ohnehin

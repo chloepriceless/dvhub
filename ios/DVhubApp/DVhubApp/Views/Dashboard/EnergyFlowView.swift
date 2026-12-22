@@ -398,8 +398,7 @@ enum StatusText {
 
     /// Netto am Netzpunkt: + = Bezug, − = Einspeisung (Web-Leitstand: grid = gridImportW − gridExportW).
     static func gridNet(_ s: LiveStatus) -> Double? {
-        if s.gridImportW == nil && s.gridExportW == nil { return nil }
-        return (s.gridImportW ?? 0) - (s.gridExportW ?? 0)
+        GridNet.watts(importW: s.gridImportW, exportW: s.gridExportW)
     }
 
     /// „+1,2 kW“ bei Bezug, „−3,4 kW“ bei Einspeisung; in Ruhe ohne Vorzeichen.
@@ -409,8 +408,7 @@ enum StatusText {
     }
 
     static func gridCaption(_ s: LiveStatus) -> String {
-        guard s.gridImportW != nil || s.gridExportW != nil else { return String(localized: "kein Zähler") }
-        let net = gridNet(s) ?? 0
+        guard let net = gridNet(s) else { return String(localized: "kein Zähler") }
         if abs(net) < FlowEdge.idleW { return String(localized: "ausgeglichen") }
         return net > 0 ? String(localized: "Bezug") : String(localized: "Einspeisung")
     }

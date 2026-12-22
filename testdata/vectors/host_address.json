@@ -1,0 +1,340 @@
+{
+ "refCommit": "84694ccea045cdf180c0d5c5947a74c4aa640a43",
+ "cases": [
+  {
+   "host": "127.0.0.1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "127.8.9.1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "localhost",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "LOCALHOST",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "a.localhost",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "gx.localhost.",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "10.0.0.1",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "172.16.0.1",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "172.31.255.255",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "172.32.0.1",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "192.168.1.60",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "192.169.0.1",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "169.254.169.254",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "0.0.0.0",
+   "kind": "unspecified",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "8.8.8.8",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "256.1.1.1",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1.2.3",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1.2.3.4.5",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "01.2.3.4",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": " 192.168.1.1 ",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "192.168.1.1.",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "   ",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "gx.local",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "example.com",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "::1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "[::1]",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "::",
+   "kind": "unspecified",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "[::]",
+   "kind": "unspecified",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "::ffff:127.0.0.1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "[::ffff:7f00:1]",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "::ffff:192.168.0.5",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "::ffff:8.8.8.8",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "fe80::1",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "fe80::1%eth0",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "[fe80::1%25eth0]",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "fd00::5",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "fc00::1",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "2001:db8::1",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1:2:3:4:5:6:7:8",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1:2:3:4:5:6:7:8:9",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1::2::3",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "gggg::1",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "12345::1",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "::1.2.3.4",
+   "kind": "public",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "0:0:0:0:0:0:0:1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "FE80::ABCD",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "[::1",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1.2.3.4:502",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "%eth0",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "fe80::1%",
+   "kind": "linklocal",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "10.0.0.1%x",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "::ffff:1.2.3",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "::0:1",
+   "kind": "loopback",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "0::0",
+   "kind": "unspecified",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "192.168.001.010",
+   "kind": "private",
+   "privateOrLoopback": true
+  },
+  {
+   "host": "999.0.0.1",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "1e3.0.0.1",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "0x7f.0.0.1",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "host_name",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": "-",
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "host": ".",
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "hostValue": null,
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "hostValue": 0,
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "hostValue": 5,
+   "kind": "invalid",
+   "privateOrLoopback": false
+  },
+  {
+   "hostValue": true,
+   "kind": "name",
+   "privateOrLoopback": false
+  },
+  {
+   "hostValue": false,
+   "kind": "invalid",
+   "privateOrLoopback": false
+  }
+ ]
+}

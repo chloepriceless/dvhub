@@ -1,0 +1,24 @@
+[package]
+name = "dvhub-sql"
+description = "DVhub 1.1 – Abfrage-Schicht wie node-pg (ohne Fachlogik; P11, P12, P06 teilen sie, WUNSCH-P12-1 Nr. 2)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+dvhub-types.workspace = true
+async-trait.workspace = true
+tokio-postgres.workspace = true
+deadpool-postgres.workspace = true
+postgres-types.workspace = true
+bytes.workspace = true
+hex.workspace = true
+# Lese-Seite der 15-min-Pakete (P12-7 Nebenpunkt, `live_packs`)
+brotli.workspace = true
+
+[lints]
+workspace = true

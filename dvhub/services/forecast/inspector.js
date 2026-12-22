@@ -21,6 +21,7 @@
 // damit die Einstellungen zeigen, WAS aktiv ist (price-aware, Marge, Puffer,
 // Wasserfall). Statischer Import ok — reines fs-Lesen, keine DI nötig.
 import { readEosReserveStatus } from '../optimizer/eos-reserve-status.js';
+import { isOhmState, ohmNotice } from '../optimizer/eos-ohmrakel.js';
 import { PV_PROVIDERS, PV_PROVIDER_LABELS, planPvProviders } from './pv-provider-setup.js';
 
 /**
@@ -441,7 +442,7 @@ export function createInspector(ctx, deps = {}) {
       const enabled = monitorStatus?.enabled === true;
       if (!enabled) return { available: false, reason: 'eos_off', window: { from, to } };
       if (!storedPlan && !shownSolution) {
-        return { available: false, reason: 'eos_not_answering', window: { from, to }, restart: eosRestartSummary() };
+        return { available: false, reason: 'eos_not_answering', window: { from, to }, restart: eosRestartSummary(), ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}) };
       }
     }
 
@@ -614,6 +615,8 @@ export function createInspector(ctx, deps = {}) {
       // EOS antwortet — ob es noch rechnet, zeigt erst der letzte fertige Lauf.
       run: eosRunSummary(optState.eosRun),
       restart: eosRestartSummary(),
+      // OHMRAKEL42 (Beta): gesperrte Läufe mit Feldnamen und nicht abbildbare Werte.
+      ...(isOhmState(state) ? { ohmNotice: ohmNotice(state) } : {}),
       // EOS OUTPUT — the optimizer's predicted trajectory (SoC/grid/costs per
       // 15-min slot) + KPI totals. null when EOS hasn't produced a solution yet.
       output: solutionResult || null,

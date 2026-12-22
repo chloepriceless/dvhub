@@ -17,9 +17,9 @@
 // www.daheimladen.de/post/modbus-api): Unit-ID 255; 87/89 „nicht für PRO“ — dort lehnt
 // die Box das Schreiben ab, DVhub lädt dann ohne Rückfall weiter (raw.fallback = false).
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { checkStep, createWriteMemo } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
-const REWRITE_MS = 5 * 60_000;
 const TIMEOUT_S = 600;
 const FALLBACK_DA = 60;
 
@@ -27,7 +27,7 @@ export function createEm2goAdapter(getSettings, deps = {}, variant = {}) {
   const { type = 'em2go', name = 'EM2GO', defaultUnit = 1, fallbackOptional = false } = variant;
   const now = deps.now || (() => Date.now());
   const s = () => getSettings() || {};
-  const written = new Map();
+  const memo = createWriteMemo(now); // je Register, 5 min
   let switchedMode = false; // DVhub hat Plug & Charge → Befehlsmodus umgestellt
   let stopped = false;
   let fallback = true; // Box nimmt Rückfallstrom/Timeout (87/89) an
@@ -45,12 +45,7 @@ export function createEm2goAdapter(getSettings, deps = {}, variant = {}) {
     if (!Array.isArray(w)) throw new Error('keine Antwort');
     return w.map(Number);
   }
-  async function put(x, address, value, { force = false } = {}) {
-    const last = written.get(address);
-    if (!force && last && last.value === value && now() - last.at < REWRITE_MS) return;
-    await x.t.mbWriteMultiple({ ...x.conn, address, values: [value] });
-    written.set(address, { value, at: now() });
-  }
+  const put = (x, address, value, o) => memo.write(address, value, () => x.t.mbWriteMultiple({ ...x.conn, address, values: [value] }), o);
   async function maxDa(x) {
     try { const v = (await read(x, 32))[0]; return v >= 60 && v <= 320 ? v : 160; } catch { return 160; }
   }
@@ -78,15 +73,17 @@ export function createEm2goAdapter(getSettings, deps = {}, variant = {}) {
   return {
     type,
     isConfigured: () => Boolean(target()),
-    charge: (currentA) => guarded(async (x) => {
+    charge: (currentA, opts = {}) => guarded(async (x) => {
       const da = Math.min(Math.max(6, Math.floor(Number(currentA))) * 10, await maxDa(x));
       await putFallback(x, FALLBACK_DA);
-      await put(x, 91, da);
+      checkStep(opts);
+      await put(x, 91, da, { resend: opts.resend });
       const [mode] = await read(x, 93);
       const [state] = await read(x, 0);
       // Im Befehlsmodus startet die Box erst auf Befehl: Auto verbunden ohne Vorgang oder
       // nach DVhubs eigenem Stopp. „Laden beendet“ (6, z. B. Auto voll) bleibt in Ruhe —
       // sonst ginge alle 15 s ein neuer Startbefehl raus.
+      checkStep(opts);
       if (mode === 1 && (stopped || state === 2)) await put(x, 95, 1, { force: true });
       stopped = false;
     }),

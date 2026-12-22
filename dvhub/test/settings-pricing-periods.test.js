@@ -189,3 +189,17 @@ test('Zeitraum-Grundgebühr übersteht das Speichern; leer fällt weg', () => {
   const [empty] = serializePricingPeriods([{ id: 'p3', startDate: '2026-01-01', endDate: '2026-01-31', mode: 'fixed', fixedGrossImportCtKwh: 30, baseFeeEurMonth: '' }]);
   assert.equal('baseFeeEurMonth' in empty, false);
 });
+
+test('Dynamischer Zeitraum: leere Preisfelder bleiben leer und sperren das Speichern, eine 0 bleibt 0 (T13-2)', () => {
+  const period = { ...createEmptyPricingPeriod(0), startDate: '2027-01-01', endDate: '2027-12-31', mode: 'dynamic' };
+  const leer = validatePricingPeriods([period]);
+  assert.equal(leer.valid, false);
+  assert.match(leer.messages[0], /unvollständig/);
+  assert.match(leer.messages[0], /Energie-Aufschlag, Netzentgelte, Umlagen & Abgaben/);
+  assert.match(leer.messages[0], /0 eintragen/);
+  assert.deepEqual({ ...leer.periods[0].dynamicComponents }, { vatPct: 19 }, 'leer wird nicht zu 0 ct');
+
+  const nullen = validatePricingPeriods([{ ...period, dynamicComponents: { energyMarkupCtKwh: '0', gridChargesCtKwh: 0, leviesAndFeesCtKwh: '0', vatPct: 0 } }]);
+  assert.equal(nullen.valid, true);
+  assert.deepEqual({ ...nullen.periods[0].dynamicComponents }, { energyMarkupCtKwh: 0, gridChargesCtKwh: 0, leviesAndFeesCtKwh: 0, vatPct: 0 });
+});

@@ -512,8 +512,14 @@ describe('mobile-link Codex R2', () => {
 
 describe('mobile-link Relay-Prozess', () => {
   test('kaputter WebSocket-Rahmen beendet den Relay-Prozess nicht', async () => {
+    // RELAY_PORT=0 wählt keinen freien Port: relay-server.js liest es als „nicht gesetzt“ und nimmt 8787.
+    // Darum vorab einen freien Port erfragen — sonst hängt der Test davon ab, dass 8787 auf dem Rechner frei ist.
+    const probe = net.createServer();
+    await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve); });
+    const freePort = probe.address().port;
+    await new Promise((resolve) => probe.close(resolve));
     const child = spawn(process.execPath, [path.join(here, '..', 'services', 'mobile-link', 'relay-server.js')], {
-      env: { ...process.env, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, RELAY_PORT: String(freePort), RELAY_HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     try {
       const port = await new Promise((resolve, reject) => {
@@ -521,6 +527,7 @@ describe('mobile-link Relay-Prozess', () => {
         child.stdout.on('data', (b) => { out += b; const m = /:(\d+)\/v1\/ws/.exec(out); if (m) resolve(Number(m[1])); });
         child.on('exit', (c) => reject(new Error(`exit ${c}`)));
       });
+      assert.equal(port, freePort, 'Relay lauscht auf dem vorgegebenen Port');
       // Handshake von Hand, dann ein unmaskierter Rahmen (Client→Server muss maskiert sein).
       await new Promise((resolve) => {
         const sock = net.connect(port, '127.0.0.1', () => {

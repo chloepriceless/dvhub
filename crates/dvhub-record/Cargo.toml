@@ -1,0 +1,24 @@
+[package]
+name = "dvhub-record"
+description = "Aufzeichnungsformate dvhub.write/2 (Schreibereignis, Schema gemeinsam mit Node) und dvhub.input/1 (Eingang, Entwurf)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
+
+[[example]]
+name = "gen-record-schema"
+path = "examples/gen-schema.rs"

@@ -125,8 +125,8 @@ struct GridIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<Double> {
         let r = try await IntentReading.load()
         let s = r.snapshot
-        guard s.gridImportW != nil || s.gridExportW != nil else { throw IntentFailure.noValue }
-        let imp = s.gridImportW ?? 0, exp = s.gridExportW ?? 0
+        guard let net = GridNet.watts(importW: s.gridImportW, exportW: s.gridExportW) else { throw IntentFailure.noValue }
+        let imp = max(0, net), exp = max(0, -net)
         let text: String
         if max(imp, exp) < 20 {
             text = r.current ? String(localized: "Am Netz ist es gerade ausgeglichen.") : String(localized: "Am Netz war es \(r.time) ausgeglichen.")
@@ -135,7 +135,7 @@ struct GridIntent: AppIntent {
         } else {
             text = r.current ? String(localized: "Du beziehst gerade \(Format.power(imp)) aus dem Netz.") : String(localized: "\(r.time) wurden \(Format.power(imp)) aus dem Netz bezogen.")
         }
-        return .result(value: imp - exp, dialog: r.say(text))
+        return .result(value: net, dialog: r.say(text))
     }
 }
 
@@ -177,18 +177,16 @@ struct PlantOverviewIntent: AppIntent {
     static let title: LocalizedStringResource = "Überblick über die Anlage"
     static let description = IntentDescription("Akkustand, Erzeugung, Hausverbrauch und Netz in einem Satz.", categoryName: "Anlage")
 
+    static func gridText(_ s: WidgetSnapshot) -> String {
+        guard let net = GridNet.watts(importW: s.gridImportW, exportW: s.gridExportW) else { return String(localized: "Netz unbekannt") }
+        if abs(net) < 20 { return String(localized: "Netz ausgeglichen") }
+        return net < 0 ? String(localized: "Einspeisung \(Format.power(-net))") : String(localized: "Bezug \(Format.power(net))")
+    }
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let r = try await IntentReading.load()
         let s = r.snapshot
-        let imp = s.gridImportW ?? 0, exp = s.gridExportW ?? 0
-        let grid: String
-        if max(imp, exp) < 20 {
-            grid = String(localized: "Netz ausgeglichen")
-        } else if exp > imp {
-            grid = String(localized: "Einspeisung \(Format.power(exp))")
-        } else {
-            grid = String(localized: "Bezug \(Format.power(imp))")
-        }
+        let grid = Self.gridText(s)
         let stop = s.emergencyStop == true ? String(localized: " Der Not-Halt ist aktiv.") : ""
         let text = r.current
             ? String(localized: "Akku \(Format.percent(s.soc)), Erzeugung \(Format.power(s.pvW)), Verbrauch \(Format.power(s.loadW)), \(grid).\(stop)")
@@ -239,7 +237,8 @@ enum EmergencyStopAction {
         let result: (response: LinkResponse, after: QuickSnapshot?)
         do {
             result = try await QuickLink.request(credentials: creds, signer: signer.value, method: "POST",
-                                                 path: stop ? "/api/control/stop" : "/api/control/resume", body: [:])
+                                                 path: stop ? "/api/control/stop" : "/api/control/resume", body: [:],
+                                                 meterCheck: SharedStore.meterCheck)
         } catch LinkError.boxOffline {
             throw IntentFailure.unreachable
         } catch {
@@ -250,7 +249,7 @@ enum EmergencyStopAction {
         // haben — sonst zeigten Widgets und Kontrollzentrum ihren Stand, und der Abgleich der Live-Aktivität beendete
         // die der neuen Anlage (Codex Integration 24.11.). Ein älterer Stand überschreibt keinen jüngeren.
         if let after = result.after, LinkAccess.isSelected(creds.id) {
-            let snapshot = WidgetSnapshot(after.status, at: after.at, boxName: after.boxName ?? creds.boxName, boxId: creds.id)
+            let snapshot = WidgetSnapshot(after.status, money: after.money, at: after.at, boxName: after.boxName ?? creds.boxName, boxId: creds.id)
             SharedStore.write(snapshot, onlyIfNewer: true)
             WidgetCenter.shared.reloadAllTimelines()
             ControlCenter.shared.reloadControls(ofKind: SharedStore.controlKindStop)

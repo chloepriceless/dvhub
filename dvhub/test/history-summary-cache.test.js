@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHistoryRuntime, SUMMARY_CACHE_VERSION } from '../history-runtime.js';
+import { createHistoryApiHandlers, createHistoryRuntime, SUMMARY_CACHE_VERSION } from '../history-runtime.js';
 import { getEegNegativePriceRule } from '../eeg-rules.js';
 
 // Vorberechnete Historie (Jahr/Alle): der Rechenstand nach jedem abgeschlossenen
@@ -276,4 +276,37 @@ test('Jahr: Akku-2-Ladestand nur lokal, kalt = warm = ohne Ablage', async () => 
   assert.deepStrictEqual(cold, expected);
   const warm = await runtime.getSummary({ view: 'year', date: TODAY, solarMarketValues: MARKET });
   assert.deepStrictEqual(warm, expected);
+});
+
+// .60 05.12.2026: Tarif-Streuung (Jahr) rief getSummary ohne Marktwerte auf — andere Prüfwerte als die
+// Zusammenfassung, beide rechneten immer alle Monate neu und überschrieben sich die Ablage (Streuung 7 s warm,
+// Jahresansicht danach 67 s). Jetzt teilen sich Zusammenfassung, Streuung und Export eine Ablage.
+test('Jahr: Zusammenfassung, Tarif-Streuung und Export teilen sich die Monatsablage', async () => {
+  const store = createStore({ withCache: true });
+  const api = createHistoryApiHandlers({
+    historyRuntime: makeRuntime(store), telemetryEnabled: true, appVersion: 'test',
+    getSolarMarketValueSummary: async () => MARKET
+  });
+  const first = await api.getSummary({ view: 'year', date: TODAY });
+  assert.equal(first.status, 200);
+  assert.equal(store.puts, 8, 'Jan–Aug abgelegt');
+  const fingerprints = new Map([...store.cache].map(([k, v]) => [k, v.fingerprint]));
+
+  store.slotRequests.length = 0;
+  const scatter = await api.getTariffScatter({ view: 'year', date: TODAY });
+  assert.equal(scatter.status, 200);
+  assert.ok(Array.isArray(scatter.body.bins));
+  assert.equal(store.slotRequests.length, 4, 'Streuung liest nur den laufenden Monat und die leeren danach');
+  assert.equal(store.puts, 8, 'Streuung überschreibt die Ablage nicht');
+  assert.deepEqual(new Map([...store.cache].map(([k, v]) => [k, v.fingerprint])), fingerprints);
+
+  store.slotRequests.length = 0;
+  const csv = await api.getExportCsv({ view: 'year', date: TODAY });
+  assert.equal(csv.status, 200);
+  assert.equal(store.slotRequests.length, 4, 'Export ebenso');
+
+  store.slotRequests.length = 0;
+  const again = await api.getSummary({ view: 'year', date: TODAY });
+  assert.deepStrictEqual(again.body, first.body, 'Zusammenfassung danach unverändert und warm');
+  assert.equal(store.slotRequests.length, 4);
 });

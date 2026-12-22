@@ -31,9 +31,10 @@ function formatHHMM(tsMs, timezone) {
  * @param {string} [params.source='forecast_optimizer'] - Rule source identifier
  * @param {string} [params.optimizer='internal'] - Optimizer type ('internal' or 'eos')
  * @param {function} params.getCfg - Config getter for timezone lookup
+ * @param {number|null} [params.planAt] - nur EOS: wann der Plan zuletzt gültig war (plan-age.js), für den Neustart
  * @returns {Array<object>} Schedule rules compatible with schedule-eval.js
  */
-export function buildScheduleRules({ slots, source = 'forecast_optimizer', optimizer = 'internal', getCfg }) {
+export function buildScheduleRules({ slots, source = 'forecast_optimizer', optimizer = 'internal', getCfg, planAt = null }) {
   const tz = getCfg().schedule.timezone || 'Europe/Berlin';
 
   return slots.map((slot, index) => {
@@ -49,6 +50,7 @@ export function buildScheduleRules({ slots, source = 'forecast_optimizer', optim
       displayTone: 'blue',
       confidence: slot.confidence,
       optimizer,
+      ...(optimizer === 'eos' && Number.isFinite(planAt) ? { planAt } : {}),
     };
     // T-0124b: a pure PV-surplus feed-in slot is actuated via the dcExportMode
     // lever (the "100 % Einspeisung" Zeitplan checkbox): schedule-eval drives

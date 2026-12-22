@@ -53,3 +53,21 @@ describe('Einheit: Betrag je gespeicherter kWh', () => {
     for (const [, v] of r.steps) assert.equal(v, expected, JSON.stringify(r.steps));
   });
 });
+
+describe('Obergrenzen der Wertstufen wie in EOS (FUNKTIONEN e58b9262, 0245dc60)', () => {
+  test('genau 10.000 €/kWh ist erlaubt, darüber geht keine Wertung an EOS', () => {
+    assert.deepEqual(validSocValueSteps([[60, 10_000], [90, 0.2]], { capacityWh: 75_000 }), [[60, 10_000], [90, 0.2]]);
+    for (const amount of [10_000.001, 1e6, 1e300]) {
+      assert.equal(validSocValueSteps([[60, amount], [90, 0.2]], { capacityWh: 75_000 }), null, String(amount));
+    }
+  });
+  test('Kapazität × höchster Betrag über 10 Mio. € ließe den ganzen Lauf scheitern: keine Wertung', () => {
+    assert.deepEqual(validSocValueSteps([[60, 10_000]], { capacityWh: 1_000_000 }), [[60, 10_000]]);
+    assert.equal(validSocValueSteps([[60, 10_000]], { capacityWh: 1_000_001 }), null);
+  });
+  test('übliche Werte bleiben unverändert', () => {
+    for (const steps of [[[55, 0.43806], [60, 0.43497], [90, 0.22189]], [[90, 0.5]], [[5, 0], [100, 0]]]) {
+      assert.deepEqual(validSocValueSteps(steps, { capacityWh: 75_000 }), steps);
+    }
+  });
+});

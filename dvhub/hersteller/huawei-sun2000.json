@@ -1,13 +1,15 @@
 {
-  "label": "Huawei SUN2000 + LUNA2000 (direkt) — nur Anzeige",
+  "label": "Huawei SUN2000 + LUNA2000 (direkt) — Anzeige, Abregelung, Akku",
   "beta": true,
-  "readOnly": true,
-  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (Huawei-Smart-Meter am Wechselrichter), PV, Akku-Leistung und SoC direkt am SUN2000 (Modbus TCP, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. DVhub schreibt nichts an den Wechselrichter. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Anleitung: docs/hersteller/huawei-sun2000.md.",
+  "help": "Anzeige, Akku-Steuerung und Abregelung; Akku-Steuerung am Gerät ungeprüft (Beta). Für die Akku-Steuerung (EOS-Pläne, Netzladen, Halten, Entladesperre, Peak Shaving über den Netz-Sollwert) regelt DVhub alle 10 s auf den Netzpunkt und schreibt Zwangsladen/-entladen (47100/47247/47249) für jeweils 5 min — bleibt DVhub weg, fährt der Wechselrichter danach wieder seinen eigenen Arbeitsmodus. DVhub liest Netz (Huawei-Smart-Meter am Wechselrichter), PV, Akku-Leistung und SoC direkt am SUN2000 (Modbus TCP, Port 502, Unit-ID 1) und rechnet die Hauslast aus der Energiebilanz. Vorzeichen von Netz und Akku stammen aus Community-Quellen und sind am Gerät noch nicht bestätigt. Zum Abregeln (Direktvermarktung, Negativpreise) regelt DVhub die Wechselrichterleistung über die Leistungsbegrenzung 40125 so, dass am Netzpunkt nichts eingespeist wird (das Haus bleibt versorgt), und stellt danach genau den vorher gesicherten Wert wieder her. Verlangt die Firmware eine Installateur-Anmeldung, lehnt das Gerät ab und DVhub meldet es. Anleitung: docs/hersteller/huawei-sun2000.md.",
   "_doc": [
     "Huawei SUN2000 direkt am Wechselrichter (Residential L1/M1, C&I MB0/MAP0) mit LUNA2000-S0/-S1 und Huawei-Smart-Meter",
     "(DTSU666-H/DDSU666-H). NICHT für SmartLogger3000 (eigene Registerwelt) und nicht über EMMA (eigene Karte).",
-    "NUR LESEN: readOnly erzwingt leere Schreibziele und schaltet die DV-Abregelung ab, auch mit dvControl.enabled in der",
-    "config.json. Beta: erscheint nur im Bleeding-Edge-Kanal, weil es an keinem Gerät getestet ist.",
+    "SCHREIBEN (06.12.2026): Abregelung in dvControl (40125, Sicherung und Rückstellung) und Akku-Steuerung über den",
+    "nachgebildeten Netz-Sollwert (controlWrite.gridSetpointW, emulate huawei-sun2000: Zwangsladen/-entladen 47100,",
+    "47246, 47247, 47249, 47083 nach Huawei „Solar Inverter Modbus Interface Definitions“ Issue 05, 2023-02-16, S. 61–67).",
+    "Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht (Konfiguration/Kundenwerte, H-8). Beta: erscheint nur im",
+    "Bleeding-Edge-Kanal, Akku-Steuerung am Gerät ungeprüft. Anleitung: docs/hersteller/huawei-sun2000.md.",
     "",
     "Quellen (abgerufen 18.11.2026): [SPEC] Huawei „Solar Inverter Modbus Interface Definitions“ über die daraus",
     "abgeleitete Registerkarte wlcrs/huawei-solar-lib · [COMM] evcc templates/definition/meter/huawei-sun2000-hybrid.yaml",
@@ -29,9 +31,17 @@
     "- Phasen 37132/37134/37136: nur bei dreiphasigem Zähler belegt und je eine Anfrage mehr am Ein-Client-Gerät;",
     "  bleiben leer, bis der Gerätetest die Grundwerte bestätigt (ließen sich als meter.phases nachtragen).",
     "- Hauslast: kein Lastregister in der Spec → Energiebilanz (Last = PV + Bezug − Einspeisung − Akku).",
-    "- Gerätekennung 30000 (Modellname): DVhub prüft nicht, ob ein SUN2000 antwortet (E10)."
+    "- Gerätekennung 30000 (Modellname): vor dem ersten Write, siehe identify."
   ],
 
+  "identify": {
+    "_comment": "Modell-String 30000 [DECOMP] beginnt mit „SUN2000“. Ohne passende Kennung schreibt DVhub nichts.",
+    "kind": "register",
+    "requiredForWrites": true,
+    "fc": 3,
+    "address": 30000,
+    "asciiPrefix": "SUN2000"
+  },
   "victron": {
     "transport": "modbus",
     "port": 502,
@@ -44,7 +54,7 @@
   },
 
   "meter": {
-    "_comment": "Netz gesamt, Register 37113 „Active power“ des Huawei-Smart-Meters (I32, 1 W) [SPEC]. UNSICHER (am Gerät prüfen): Vorzeichen. Annahme Rohwert + = Einspeisung — evcc liest 37113 mit scale −1 bei evcc-Konvention + = Bezug [COMM], Plexlog invertiert ebenso [DECOMP]; die Spec nennt die Richtung nur „je Konvention“ [GERÄT]. DVhub erwartet + = Bezug, daher sign −1. Zeigt DVhub bei Netzbezug Einspeisung, gehört sign weg. Ohne Smart-Meter (37100 = 0) ist der Wert 0 W.",
+    "_comment": "Netz gesamt, Register 37113 „Active power“ des Huawei-Smart-Meters (I32, 1 W) [SPEC]. Vorzeichen laut Huawei „Solar Inverter Modbus Interface Definitions“ Issue 05 S. 23/72: „> 0: feeding power to the power grid“. Rohwert + = Einspeisung — evcc liest 37113 mit scale −1 bei evcc-Konvention + = Bezug [COMM], Plexlog invertiert ebenso [DECOMP]; die Spec nennt die Richtung nur „je Konvention“ [GERÄT]. DVhub erwartet + = Bezug, daher sign −1. Zeigt DVhub bei Netzbezug Einspeisung, gehört sign weg. Ohne Smart-Meter (37100 = 0) ist der Wert 0 W.",
     "layout": "point",
     "fc": 3,
     "address": 37113,
@@ -119,10 +129,66 @@
     }
   },
 
-  "controlWrite": {},
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Akku-Steuerung (Beta, am Gerät ungeprüft): Netz-Sollwert nachgebildet wie der Sungrow-EMS (services/inverter/actuators/huawei-sun2000.js). DVhub regelt im 10-s-Takt auf den Netzpunkt (Zähler 37113) und schreibt Zwangsladen/-entladen: 47247 bzw. 47249 Leistung (U32, W), 47083 Dauer 5 min (\"The value is not stored\"), 47100 Befehl 1 Laden / 2 Entladen / 0 Stop [SPEC Huawei Solar Inverter Modbus Interface Definitions Issue 05, 2023-02-16, S. 61/64/67]. Jeder Write wird zurückgelesen. Band ±300 W und Freigabe: 47100 = 0, der Wechselrichter fährt seinen eigenen Arbeitsmodus. Bleibt DVhub weg, endet das Zwangsladen nach höchstens 5 min. Akku halten = Zwangsladen mit 0 W. 47246 (Einstellmodus) muss 0 = Dauer sein; sonst setzt DVhub 0 und stellt den gesicherten Wert bei der Freigabe zurück. Arbeitsmodus 47086, Netzladen 47087 und die Grenzen 47075/47077 schreibt DVhub nie.",
+      "enabled": true,
+      "emulate": "huawei-sun2000",
+      "keepaliveMs": 30000,
+      "batteryLoop": {
+        "_comment": "Regler: bandW = Eigenverbrauch des Geräts bis ±300 W Sollwert; gain wie Sungrow; stepW = Leistung erst ab dieser Änderung neu schreiben; renewEveryMs = Dauer 47083 und Befehl 47100 so oft erneuern; forcibleMinutes = Dauer 47083; targetMaxAgeMs = ohne frischen Sollwert zurück an das Gerät; configWritesPerDay = höchstens so viele Writes auf 47246 je Tag.",
+        "bandW": 300,
+        "gain": 0.7,
+        "stepW": 100,
+        "regulateEveryMs": 10000,
+        "renewEveryMs": 60000,
+        "forcibleMinutes": 5,
+        "targetMaxAgeMs": 120000,
+        "configWritesPerDay": 20
+      }
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    },
+    "wMaxLimPct": {
+      "_comment": "40125 Active Power Percentage Derating, I16, Gain 10 (50,0 % → 500), RW, kein Enable [SPEC]/[DECOMP]. Ob der Wert im Flash landet, ist offen; DVhub schreibt ihn deshalb nur bei Änderung ab 1 % oder alle 5 min. Manche Firmware verlangt für Writes eine Installateur-Anmeldung — dann lehnt das Gerät ab und DVhub meldet den Fehler.",
+      "enabled": true,
+      "fc": 6,
+      "address": 40125,
+      "writeType": "int16",
+      "signed": true,
+      "scale": 0.1,
+      "offset": 0
+    }
+  },
 
   "dvControl": {
-    "_comment": "Keine Abregel-Ziele. readOnly schaltet die Abregelung ohnehin ab; der leere Block bleibt als zweite Sicherung.",
-    "enabled": false
+    "_comment": "Abregelung über den Nulleinspeise-Regler (wie Fronius-Stufe 2, schedule-eval zeroFeedInTick): Die Sperre selbst schreibt nichts (leere Sequenz). Speist die Anlage trotz Sperre ein (Akku voll oder kein Akku) oder steht der SoC an der Schwelle, begrenzt DVhub die Wechselrichterleistung über 40125 (Active Power Percentage Derating) so, dass am Netzpunkt leicht bezogen wird (Ziel +50 W) — das Haus bleibt versorgt. saveRestore: vorher Kundenwerte lesen und sichern (dv_seq_saved.json), danach genau sie zurückschreiben, auch nach Neustart und im Not-Halt; eine Kundengrenze bleibt die Obergrenze. Ohne Rückfallzeit im Gerät schreibt DVhub nur bei Änderung ab 1 % oder alle 5 min.",
+    "enabled": true,
+    "feedExcessDcPv": {
+      "_comment": "Sperr-Signal für den Regler; die Sequenzen schreiben selbst nichts.",
+      "enabled": true,
+      "sequence": {
+        "0": [],
+        "1": []
+      }
+    },
+    "dontFeedExcessAcPv": {
+      "enabled": false
+    },
+    "zeroFeedIn": {
+      "_comment": "Gesicherter Prozent-Deckel (saveRestore), siehe dvControl._comment.",
+      "enabled": true,
+      "saveRestore": true
+    },
+    "negativePriceProtection": {
+      "enabled": true
+    }
   }
 }

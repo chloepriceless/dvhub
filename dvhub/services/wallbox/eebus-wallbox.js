@@ -14,6 +14,7 @@
 // Ungeprüft an einer echten EEBUS-Wallbox (Stand 20.10.2026).
 
 import { isReadOnlyMode } from '../../read-only-guard.js';
+import { BELOW_MIN, mayProceed, STEP_ABORTED } from './steps.js';
 
 const READ_ONLY = Object.freeze({ ok: false, error: 'read_only' });
 const VOLTAGE_V = 230;
@@ -35,13 +36,22 @@ export function createEebusWallboxAdapter(getSettings, deps = {}) {
     if (r?.ok !== false) lpcSet = w != null;
     return r;
   }
-  async function control(amps, lpcW, { stop = false } = {}) {
+  async function control(amps, lpcW, { stop = false, opts = {} } = {}) {
     if (isReadOnlyMode()) return READ_ONLY;
     const e = eebus();
     if (!e?.setEmsLimit || !ski()) return missing();
     const ev = opevEv(e);
     // Stopp per OPEV nur, wenn 0 A wirklich ankommt (Standardwert 0) — sonst LPC 0 W.
     if (ev && (!stop || ev.opevStop)) {
+      if (opts.limited) {
+        // Mit Leistungsgrenze: nie unter das Minimum des Autos (dort gilt sonst
+        // der Standardwert), und erst der neue Strom, dann die eigene LPC-Grenze.
+        const minA = e.evMinCurrentA?.(ski()) ?? null;
+        if (!stop && minA != null && amps[0] < minA) return BELOW_MIN;
+        const r = await e.setEvCurrentLimits(ski(), amps);
+        if (r?.ok === false || !lpcSet) return r;
+        return mayProceed(opts) ? lpc(e, null) : STEP_ABORTED;
+      }
       if (lpcSet) { const r = await lpc(e, null); if (r?.ok === false) return r; }
       return e.setEvCurrentLimits(ski(), amps);
     }
@@ -51,12 +61,12 @@ export function createEebusWallboxAdapter(getSettings, deps = {}) {
   return {
     type: 'eebus',
     isConfigured: () => Boolean(ski() && (eebus()?.deviceInfo?.(ski())?.hasLpc || opevEv(eebus()))),
-    charge: (currentA) => {
+    charge: (currentA, opts = {}) => {
       const a = Math.max(6, Math.floor(Number(currentA)));
       const max = opevEv(eebus())?.maxA;
-      return control([Number.isFinite(max) && max >= 6 ? Math.min(a, max) : a], a * VOLTAGE_V * phases());
+      return control([Number.isFinite(max) && max >= 6 ? Math.min(a, max) : a], a * VOLTAGE_V * phases(), { opts });
     },
-    stop: () => control([0], 0, { stop: true }),
+    stop: (opts = {}) => control([0], 0, { stop: true, opts }),
     async release() {
       if (isReadOnlyMode()) return READ_ONLY;
       const e = eebus();

@@ -25,6 +25,9 @@ struct DashboardView: View {
     let controller: SystemController
     var open: (DetailKind) -> Void
     var openMarket: () -> Void
+    var openPlan: () -> Void = {}
+    @State private var priceSelection: Date?
+    @State private var planSelection: Date?
     @Environment(MarketStore.self) private var market
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -47,19 +50,21 @@ struct DashboardView: View {
                         flowCard(s, height: max(320, min(440, (pageWidth - max(300, pageWidth * 0.44)) * 1.12)))
                         VStack(alignment: .leading, spacing: 14) {
                             todayGrid
-                            moneyCard(s)
+                            moneyCard()
                         }
                         .frame(width: max(300, pageWidth * 0.44))
                     }
                     HStack(alignment: .top, spacing: 14) {
                         marketCard
-                        stateCard(s)
+                        eosCard
                     }
+                    stateCard(s)
                 } else {
                     flowCard(s, height: min(380, max(290, pageWidth * 0.84)))
                     todayGrid
-                    moneyCard(s)
+                    moneyCard()
                     marketCard
+                    eosCard
                     stateCard(s)
                 }
                 if !controller.events.isEmpty { eventsCard }
@@ -78,6 +83,8 @@ struct DashboardView: View {
             while !Task.isCancelled && controller.isOnline {
                 await controller.refreshDetail(maxAge: 600)
                 await controller.refreshToday()
+                await controller.refreshEnergy()
+                await controller.refreshEosPlan()
                 try? await Task.sleep(nanoseconds: 600 * 1_000_000_000)
             }
         }
@@ -128,9 +135,10 @@ struct DashboardView: View {
     private var todayGrid: some View {
         let loadKey = controller.todayValues("load_power_w").isEmpty ? "self_consumption_w" : "load_power_w"
         let pv = energy("pv_total_w"), load = energy(loadKey)
-        let exported = energy("grid_export_w"), imported = energy("grid_import_w")
         // DVhub: Akku + = Laden, − = Entladen.
         let charged = energy("battery_power_w") { max(0, $0) }, discharged = energy("battery_power_w") { max(0, -$0) }
+        // Bezug und Einspeisung zählt die Box, jede Richtung für sich.
+        let grid = controller.detail?.gridToday()
         // In den Bedienungshilfen-Größen eine Karte je Zeile.
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2)
         return VStack(alignment: .leading, spacing: 8) {
@@ -140,26 +148,29 @@ struct DashboardView: View {
                            spark: controller.todayValues("pv_total_w"), valueId: "pvToday") { open(.pv) }
                 MetricCard(cardId: "Haus", title: String(localized: "Verbraucht"), tint: Brand.home, value: Format.energy(load?.kwh), caption: Self.peak(load),
                            spark: controller.todayValues(loadKey), valueId: "loadToday") { open(.home) }
-                MetricCard(cardId: "Akku", title: String(localized: "Akku geladen"), tint: Brand.battery, value: Format.energy(charged?.kwh),
-                           caption: String(localized: "entladen \(Format.energy(discharged?.kwh))"),
-                           spark: controller.todayValues(BoxData.socKey), sparkRange: 0...100, sparkLabel: String(localized: "Ladestand")) { open(.battery) }
-                MetricCard(cardId: "Netz", title: String(localized: "Eingespeist"), tint: Brand.grid, value: Format.energy(exported?.kwh),
-                           caption: String(localized: "bezogen \(Format.energy(imported?.kwh))"),
-                           spark: gridSpark, sparkLabel: String(localized: "oben Einspeisung, unten Bezug")) { open(.grid) }
+                gridCard("Netzbezug", String(localized: "Netzbezug"), Brand.red, grid?.importKwh, "grid_import_w", valueId: "importToday")
+                gridCard("Einspeisung", String(localized: "Eingespeist"), Brand.grid, grid?.exportKwh, "grid_export_w", valueId: "exportToday")
             }
+            MetricCard(cardId: "Akku", title: String(localized: "Akku geladen"), tint: Brand.battery, value: Format.energy(charged?.kwh),
+                       caption: String(localized: "entladen \(Format.energy(discharged?.kwh))"),
+                       spark: controller.todayValues(BoxData.socKey), sparkRange: 0...100, sparkLabel: String(localized: "Ladestand")) { open(.battery) }
+                .padding(.top, 4)
         }
     }
 
-    /// Netz als eine Linie: Einspeisung nach oben, Bezug nach unten.
-    private var gridSpark: [SeriesPoint] {
-        let imp = Dictionary(controller.todayValues("grid_import_w").map { ($0.date, $0.value) }, uniquingKeysWith: { a, _ in a })
-        let exp = controller.todayValues("grid_export_w")
-        if exp.isEmpty { return controller.todayValues("grid_import_w").map { SeriesPoint(key: "grid", date: $0.date, value: -$0.value) } }
-        return exp.map { SeriesPoint(key: "grid", date: $0.date, value: $0.value - (imp[$0.date] ?? 0)) }
+    /// Netzbezug bzw. Einspeisung: Zählerwert der Box. Verlauf und Spitze nur, wenn sie dazu passen.
+    private func gridCard(_ id: String, _ title: String, _ tint: Color, _ kwh: Double?, _ key: String, valueId: String) -> some View {
+        let points = controller.todayValues(key)
+        let course = GridToday.course(points.map { (date: $0.date, watts: $0.value) }, matching: kwh)
+        let caption = kwh == nil ? String(localized: "kein Zählerwert") : (course == nil ? String(localized: "Zählerwert")
+            : (course?.peakW == 0 ? String(localized: "heute noch nichts") : Self.peak(course)))
+        return MetricCard(cardId: id, title: title, tint: tint, value: Format.energy(kwh), caption: caption,
+                          spark: course == nil ? [] : points, valueId: valueId) { open(.grid) }
     }
 
-    private func moneyCard(_ s: LiveStatus) -> some View {
-        let net = s.todayNetEur
+    private func moneyCard() -> some View {
+        let money = controller.todayMoney
+        let net = money.net, revenue = money.revenue, cost = money.cost
         let tint = (net ?? 0) >= 0 ? Brand.money : Brand.red
         return Button { open(.money) } label: {
             GlassCard(tint: tint) {
@@ -171,13 +182,13 @@ struct DashboardView: View {
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         MetricValue(value: Format.signedEuro(net), style: .largeTitle, color: tint)
-                        Text((net ?? 0) >= 0 ? String(localized: "verdient") : String(localized: "gekostet")).font(.subheadline).foregroundStyle(Brand.text2)
+                        Text(net.map { $0 >= 0 ? String(localized: "verdient") : String(localized: "gekostet") } ?? String(localized: "kein Zählerwert")).font(.subheadline).foregroundStyle(Brand.text2)
                     }
-                    MoneyBar(revenue: s.todayRevenueEur ?? 0, cost: s.todayCostEur ?? 0)
+                    if let revenue, let cost { MoneyBar(revenue: revenue, cost: cost) }
                     HStack {
-                        Label("Erlös \(Format.euro(s.todayRevenueEur))", systemImage: "arrow.up.right").foregroundStyle(Brand.money)
+                        Label("Erlös \(Format.euro(revenue))", systemImage: "arrow.up.right").foregroundStyle(Brand.money)
                         Spacer(minLength: 8)
-                        Label("Kosten \(Format.euro(s.todayCostEur))", systemImage: "arrow.down.right").foregroundStyle(Brand.red)
+                        Label("Kosten \(Format.euro(cost))", systemImage: "arrow.down.right").foregroundStyle(Brand.red)
                     }
                     .font(.footnote.weight(.semibold))
                     .lineLimit(1)
@@ -187,56 +198,68 @@ struct DashboardView: View {
         }
         .buttonStyle(CardButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Heute \(Format.euro(net)) netto, Erlös \(Format.euro(s.todayRevenueEur)), Kosten \(Format.euro(s.todayCostEur))")
+        .accessibilityLabel("Heute \(Format.euro(net)) netto, Erlös \(Format.euro(revenue)), Kosten \(Format.euro(cost))")
+        .accessibilityAddTraits(.isButton)
         .accessibilityHint("Zeigt Erlöse und Kosten im Detail")
         .accessibilityIdentifier("moneyCard")
     }
 
-    /// Preise: der Tagesverlauf und was vorausliegt. Der Preis der laufenden
-    /// Viertelstunde steht klein dabei — er allein sagt wenig.
+    /// Börsenpreis, Bezugspreis und Energie des Tages in einem Diagramm, darüber, was vorausliegt.
     private var marketCard: some View {
         let today = market.prices(on: market.today)
-        let now = market.currentPrice
-        // Bezugspreis der laufenden Viertelstunde aus der Preisreihe der Box — nicht der Wert „jetzt“ vom
-        // letzten Abruf: Der wäre nach einem Slotwechsel der alte (Gegenprüfung 37f6e34f).
-        let importNow = PriceSeries.current(controller.detail?.prices ?? [])?.importCtKwh
         // Die kommenden Tage wie im Markt: morgen aus Börsenpreisen eingestuft, danach die Prognose.
         let ahead = MarketDay.build(today: market.today, tomorrow: market.tomorrow, prices: { market.prices(on: $0) }, outlook: market.outlook)
             .filter { $0.date > market.today }
         let warn = ahead.first { $0.priceClass == .expensive }
-        return Button(action: openMarket) {
-            GlassCard(tint: Brand.blue) {
-                VStack(alignment: .leading, spacing: 8) {
+        let points = Tariff.points(market: today, box: controller.detail?.prices ?? [])
+        let slots = controller.energy.key == MarketTime.key(Date()) ? controller.energy.slots : []
+        let hasEnergy = EnergyDay.hasFlows(slots)
+        // Nur die Kopfzeile öffnet den Markt — im Diagramm liest man Werte ab.
+        return GlassCard(tint: Brand.blue) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button(action: openMarket) {
                     HStack {
-                        Eyebrow(text: "Preise", icon: "chart.bar.fill", tint: Brand.blue)
+                        Eyebrow(text: "Preise und Energie", icon: "chart.bar.xaxis", tint: Brand.blue)
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Brand.dim)
                     }
-                    if let warn {
-                        Label("Teurer Tag voraus: \(MarketStyle.weekday(warn.date)) ⌀ \(Format.ct(warn.meanCt))", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.red)
-                    } else if let cheap = ahead.first(where: { $0.priceClass == .cheap }) {
-                        Label("Günstiger Tag voraus: \(MarketStyle.weekday(cheap.date)) ⌀ \(Format.ct(cheap.meanCt))", systemImage: "arrow.down.circle.fill")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.green)
-                    } else if market.outlook != nil {
-                        Label("Keine teuren Tage in Sicht", systemImage: "checkmark.seal").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Öffnet den Markt")
+                .accessibilityIdentifier("marketCard")
+                if let warn {
+                    Label("Teurer Tag voraus: \(MarketStyle.weekday(warn.date)) ⌀ \(Format.ct(warn.meanCt))", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.red)
+                } else if let cheap = ahead.first(where: { $0.priceClass == .cheap }) {
+                    Label("Günstiger Tag voraus: \(MarketStyle.weekday(cheap.date)) ⌀ \(Format.ct(cheap.meanCt))", systemImage: "arrow.down.circle.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Brand.green)
+                } else if market.outlook != nil {
+                    Label("Keine teuren Tage in Sicht", systemImage: "checkmark.seal").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                }
+                if points.isEmpty && !hasEnergy {
+                    Text(market.priceError ?? String(localized: "Noch keine Börsenpreise geladen.")).font(.footnote).foregroundStyle(Brand.text2)
+                } else {
+                    PriceEnergyReadout(points: points, energy: hasEnergy ? slots : [], selection: priceSelection)
+                    VStack(spacing: 2) {
+                        AxisUnits(showsEnergy: hasEnergy)
+                        PriceEnergyChart(points: points, energy: hasEnergy ? slots : [], domain: market.today...MarketTime.dayEnd(market.today),
+                                         selection: $priceSelection, compact: true)
+                            .frame(height: 190)
+                            .accessibilityIdentifier("dashboardPriceChart")
                     }
-                    if !today.isEmpty {
-                        MiniPriceBars(slots: today).frame(height: 40)
-                    }
-                    if let now {
-                        Text(importNow.map { String(localized: "Gerade: Einspeisung \(Format.ct(now.ctKwh)) · Bezug \(Format.ct($0))") }
-                             ?? String(localized: "Gerade: Börse \(Format.ct(now.ctKwh))"))
-                            .font(.caption.monospacedDigit()).foregroundStyle(Brand.text2)
+                    if hasEnergy {
+                        Text("Balken über der Nulllinie: woher der Strom kam. Darunter: wohin er ging.").font(.caption2).foregroundStyle(Brand.text2)
+                    } else {
+                        Text(controller.energy.error ?? String(localized: "Für heute liegen noch keine Energiemengen vor.")).font(.caption2).foregroundStyle(Brand.text2)
                     }
                 }
             }
         }
-        .buttonStyle(CardButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Öffnet den Markt")
-        .accessibilityIdentifier("marketCard")
     }
+
+    private var eosCard: some View { EosPlanCard(controller: controller, openPlan: openPlan, selection: $planSelection) }
 
     private func stateCard(_ s: LiveStatus) -> some View {
         let tint = StateLines.color(s)
@@ -377,28 +400,6 @@ struct MoneyBar: View {
             }
         }
         .frame(height: 6)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Viertelstunden des Tages als kleine Balken, die laufende hervorgehoben.
-struct MiniPriceBars: View {
-    let slots: [PricePoint]
-
-    var body: some View {
-        Canvas { ctx, size in
-            guard let lo = slots.map(\.ctKwh).min(), let hi = slots.map(\.ctKwh).max(), !slots.isEmpty else { return }
-            let now = Date()
-            let minV = min(0, lo), maxV = max(hi, minV + 1)
-            let zero = size.height * CGFloat(maxV / (maxV - minV))
-            let w = size.width / CGFloat(slots.count)
-            for (i, p) in slots.enumerated() {
-                let h = CGFloat(abs(p.ctKwh) / (maxV - minV)) * size.height
-                let rect = CGRect(x: CGFloat(i) * w, y: p.ctKwh >= 0 ? zero - h : zero, width: max(1, w - 0.6), height: max(1, h))
-                let c: Color = p.contains(now) ? Brand.now : (p.ctKwh < 0 ? Brand.priceDown : Brand.priceUp).opacity(p.end <= now ? 0.35 : 0.85)
-                ctx.fill(Path(rect), with: .color(c))
-            }
-        }
         .accessibilityHidden(true)
     }
 }

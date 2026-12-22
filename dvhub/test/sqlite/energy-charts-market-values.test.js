@@ -414,3 +414,88 @@ test('market value service does not retry again on the same day after a failed f
     store.close();
   }
 });
+
+// M34 C4: Bis dahin speicherte DVhub fehlende Werte als 0. Eine echte amtliche 0 darf trotzdem nicht
+// dauerhaft fehlen und nicht bei jedem Start neu abgefragt werden.
+function jahrMitNull({ juni }) {
+  const abrufe = [];
+  return {
+    abrufe,
+    fetchImpl: async () => { throw new Error('direkte Quelle im Test nicht erlaubt'); },
+    getCentralBaseUrl: () => 'http://127.0.0.1:9',
+    centralFetchImpl: async (url) => {
+      abrufe.push(String(url));
+      const monthlyCtKwhByMonth = {};
+      for (let m = 1; m <= 12; m++) monthlyCtKwhByMonth[`2024-${String(m).padStart(2, '0')}`] = m === 6 ? juni : 4 + m / 10;
+      return { ok: true, json: async () => ({ monthlyCtKwhByMonth, annualCtKwhByYear: { 2024: 4.624 }, runningAnnualCtKwh: null }) };
+    }
+  };
+}
+
+// Jeder Aufruf ist ein Neustart: Datenbank neu öffnen, neuer Dienst.
+async function nachNeustart(dbPath, quelle, tag, aktion) {
+  const store = createTelemetryStore({ dbPath, rawRetentionDays: 45 });
+  try {
+    const service = createEnergyChartsMarketValueService({ ...quelle, marketValueStore: store, nowIso: () => `${tag}T10:00:00.000Z` });
+    return await aktion(service, store);
+  } finally { store.close(); }
+}
+const lesen = (service) => service.getSolarMarketValueSummary({ year: 2024 });
+
+function alteNullSpeichern(store) {
+  for (let m = 1; m <= 12; m++) {
+    store.upsertSolarMarketValue({ scope: 'monthly', key: `2024-${String(m).padStart(2, '0')}`, ctKwh: m === 6 ? 0 : 4 + m / 10, source: 'netztransparenz' });
+  }
+  store.upsertSolarMarketValue({ scope: 'annual', key: '2024', ctKwh: 4.624, source: 'energy_charts' });
+  store.markSolarMarketValueAttempt({ year: 2024, attemptedAt: '2026-11-01T10:00:00.000Z', status: 'official', error: null, cooldownUntil: null });
+}
+
+test('alte 0 in einem vollständigen Jahr: einmal nachfragen; ist sie amtlich, gilt sie und wird nie wieder abgefragt', async () => {
+  const dbPath = createTempDbPath();
+  const quelle = jahrMitNull({ juni: 0 });
+  await nachNeustart(dbPath, quelle, '2026-11-28', (_service, store) => {
+    alteNullSpeichern(store);
+    const alt = store.listSolarMarketValuesForYear({ year: 2024 });
+    assert.equal('2024-06' in alt.summary.monthlyCtKwhByMonth, false);
+    assert.equal(alt.hasComplete, false);
+  });
+  const erster = await nachNeustart(dbPath, quelle, '2026-11-29', lesen);
+  assert.equal(quelle.abrufe.length, 1);
+  assert.equal(erster.monthlyCtKwhByMonth['2024-06'], 0);
+  for (const tag of ['2026-11-29', '2026-11-30', '2027-01-15']) {
+    const s = await nachNeustart(dbPath, quelle, tag, lesen);
+    assert.equal(s.monthlyCtKwhByMonth['2024-06'], 0, tag);
+    await nachNeustart(dbPath, quelle, tag, (service) => service.backfillMissingSolarMarketValues({ years: [2024], waitImpl: async () => {} }));
+  }
+  assert.equal(quelle.abrufe.length, 1, 'nach der Bestätigung kein weiterer Abruf, auch nach Neustarts und beim Nachholen');
+  await nachNeustart(dbPath, quelle, '2027-01-16', (_service, store) => {
+    assert.equal(store.getSolarMarketValue({ scope: 'monthly', key: '2024-06' }).source, 'netztransparenz:confirmed-zero');
+    assert.equal(store.listSolarMarketValuesForYear({ year: 2024 }).hasComplete, true);
+  });
+});
+
+test('alte 0, und die Quelle hat den Wert noch nicht: er fehlt, höchstens ein Abruf am Tag trotz Neustarts', async () => {
+  const dbPath = createTempDbPath();
+  const quelle = jahrMitNull({ juni: null });
+  await nachNeustart(dbPath, quelle, '2026-11-28', (_service, store) => alteNullSpeichern(store));
+  for (let start = 0; start < 4; start++) {
+    const s = await nachNeustart(dbPath, quelle, '2026-11-29', lesen);
+    assert.equal('2024-06' in s.monthlyCtKwhByMonth, false);
+    await nachNeustart(dbPath, quelle, '2026-11-29', (service) => service.backfillMissingSolarMarketValues({ years: [2024], waitImpl: async () => {} }));
+  }
+  assert.equal(quelle.abrufe.length, 1);
+  await nachNeustart(dbPath, quelle, '2026-11-30', lesen);
+  assert.equal(quelle.abrufe.length, 2);
+});
+
+test('alte 0 wird durch den echten Wert ersetzt, die Herkunft bleibt ohne Zusatz', async () => {
+  const dbPath = createTempDbPath();
+  const quelle = jahrMitNull({ juni: 4.6 });
+  await nachNeustart(dbPath, quelle, '2026-11-28', (_service, store) => alteNullSpeichern(store));
+  assert.equal((await nachNeustart(dbPath, quelle, '2026-11-29', lesen)).monthlyCtKwhByMonth['2024-06'], 4.6);
+  await nachNeustart(dbPath, quelle, '2026-11-30', (_service, store) => {
+    const row = store.getSolarMarketValue({ scope: 'monthly', key: '2024-06' });
+    assert.equal(row.ctKwh, 4.6);
+    assert.equal(row.source, 'netztransparenz');
+  });
+});

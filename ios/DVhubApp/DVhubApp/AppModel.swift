@@ -133,7 +133,7 @@ final class AppModel {
         c.onCredentialsChanged = { [weak self] updated in self?.store(updated) }
         c.onStatus = { [weak self, weak c] status, at in
             guard let self, let c, c.credentials.id == self.selectedId else { return }
-            self.widgets.update(status, at: at, boxName: c.credentials.boxName, boxId: c.credentials.id)
+            self.widgets.update(status, money: c.money(for: status), at: at, boxName: c.credentials.boxName, boxId: c.credentials.id)
         }
         controllers[creds.id] = c
     }
@@ -169,7 +169,7 @@ final class AppModel {
         for c in controllers.values { c.stop() }
         // Beim Verlassen den letzten Stand sicher an die Widgets geben.
         if let c = selected, let s = c.displayStatus, let at = c.displayAt {
-            widgets.update(s, at: at, boxName: c.credentials.boxName, boxId: c.credentials.id, force: true)
+            widgets.update(s, money: c.money(for: s), at: at, boxName: c.credentials.boxName, boxId: c.credentials.id, force: true)
         }
         BackgroundRefresh.schedule()
     }
@@ -342,9 +342,9 @@ final class WidgetBridge {
     static let writeEvery: TimeInterval = 30
     static let reloadEvery: TimeInterval = 300
 
-    func update(_ s: LiveStatus, at: Date, boxName: String, boxId: String, force: Bool = false) {
+    func update(_ s: LiveStatus, money: TodayMoney, at: Date, boxName: String, boxId: String, force: Bool = false) {
         let now = Date()
-        let snap = WidgetSnapshot(s, at: at, boxName: boxName, boxId: boxId)
+        let snap = WidgetSnapshot(s, money: money, at: at, boxName: boxName, boxId: boxId)
         // Wichtiges (Not-Halt, Alarm) wartet nicht auf die Drosselung.
         let urgent = lastSnapshot.map { $0.emergencyStop != snap.emergencyStop || $0.alarmsActive != snap.alarmsActive } ?? true
         if !force, !urgent, let lastWrite, now.timeIntervalSince(lastWrite) < Self.writeEvery { return }

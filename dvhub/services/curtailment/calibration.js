@@ -142,6 +142,14 @@ export function binKeyFor(arrayId, month, elevBand) {
  * @returns {{bins: Map<string,{arrayId,month,elevBand,slope,n,trusted,pAcRated}>, pAcRatedByArray: Map<string,number>}}
  */
 export function calibrate(samples, opts = {}) {
+  return runSteps(calibrateSteps(samples, opts));
+}
+
+/**
+ * Generator-Fassung von calibrate() mit Haltepunkten (M34): runSteps() läuft sie in einem Zug,
+ * runStepsYielding() gibt zwischendurch den Event-Loop frei. Gleiche Rechnung, gleiches Ergebnis.
+ */
+export function* calibrateSteps(samples, opts = {}) {
   const minSlots = opts.minSlotsPerBin ?? MIN_SLOTS_PER_BIN;
   const ghiMin = opts.ghiMinFit ?? GHI_MIN_FIT;
   const clipFrac = opts.clipFraction ?? CLIP_FRACTION;
@@ -150,13 +158,16 @@ export function calibrate(samples, opts = {}) {
 
   // 1) P_ac_rated per array = high percentile of clean actualW (empirical AC cap).
   const byArray = new Map();
+  let i = 0;
   for (const s of samples) {
     if (!byArray.has(s.arrayId)) byArray.set(s.arrayId, []);
     byArray.get(s.arrayId).push(s);
+    if ((++i & 255) === 0) yield;
   }
   const pAcRatedByArray = new Map();
   for (const [arrayId, arr] of byArray) {
     pAcRatedByArray.set(arrayId, percentile(arr.map(s => s.actualW), clipPct));
+    yield;
   }
 
   // 2) bucket normalised points per bin, excluding clipped + near-dark.
@@ -172,6 +183,7 @@ export function calibrate(samples, opts = {}) {
     const key = binKeyFor(s.arrayId, s.month, s.elevBand);
     if (!buckets.has(key)) buckets.set(key, { arrayId: s.arrayId, month: s.month, elevBand: s.elevBand, pts: [] });
     buckets.get(key).pts.push({ ts: s.ts, x: s.ghi, y: yNorm });
+    if ((++i & 255) === 0) yield;
   }
 
   // 3) fit each bin to the upper envelope (demonstrated capability, robust to
@@ -188,8 +200,33 @@ export function calibrate(samples, opts = {}) {
       trusted: fit.slope != null && fit.n >= minSlots,
       pAcRated: pAcRatedByArray.get(b.arrayId) ?? null,
     });
+    yield;
   }
   return { bins, pAcRatedByArray };
+}
+
+/** Generator ohne Pausen zu Ende laufen lassen. */
+export function runSteps(it) {
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * Generator mit Pausen laufen lassen: spätestens nach budgetMs am Stück (gemessen an den Haltepunkten)
+ * kommt der Event-Loop dran. Die Haltepunkte müssen dafür dicht genug liegen.
+ */
+export async function runStepsYielding(it, { budgetMs = 4, now = () => performance.now(), pause = () => new Promise((r) => setImmediate(r)) } = {}) {
+  let start = now();
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+    if (now() - start >= budgetMs) {
+      await pause();
+      start = now();
+    }
+  }
 }
 
 /**

@@ -20,13 +20,15 @@ import fs from 'node:fs';
 
 import { meterImport } from '../import-limit/core.js';
 import { atomicWriteControlState } from '../../control-state-io.js';
-import { ReadOnlyViolation } from '../../read-only-guard.js';
+import { isReadOnlyMode, ReadOnlyViolation } from '../../read-only-guard.js';
 import { GateBlockedError } from '../gate/index.js';
 import { c2AllowsRelease, createLegacyGate, inverterReleaseState, modbusLegacySink, SUNGROW_GATE_DEVICES } from '../gate/legacy.js';
 import { createModbusHealth, classifyModbusError, modbusRequestInfo } from './modbus-health.js';
+import { createForcedHeartbeat, sungrowWatchdogInstalled } from './sungrow-forced-guard.js';
 import { releaseBackoffNextAt } from '../release-backoff.js';
 import { bootStamp, monoNow as sharedMonoNow, monoStampAge, monoStampOf } from '../mono-clock.js';
 import { curtailmentTestRunning } from '../curtailment-test.js';
+import { isGridChargeLicensed } from '../optimizer/grid-storage.js';
 
 /** Doku-Adresse → Draht-Adresse. */
 export const wire = (docAddress) => Number(docAddress) - 1;
@@ -438,6 +440,26 @@ const MODE_WRITES_PER_DAY = 20;
 // tritt DVhub einmal neu ein. Mehr als so viele Wiedereintritte je Stunde → nicht mehr eintreten (13050-Budget
 // schonen), Modus 0 lassen, Warnung.
 const FORCED_REENTRY_MAX_PER_HOUR = 6;
+// M30 T14: Ursache eines Rückfalls auf Modus 0 (Entwurf 3.6 Punkt 4). Nie mehr „fällt von selbst zurück“.
+const REENTRY_CAUSE_TEXT = {
+  watchdog: 'vom Box-Watchdog zurückgenommen',
+  probable: 'vermutlich vom Box-Watchdog zurückgenommen (Ergebnis der Rücknahme unbekannt)',
+  unknown: 'Modus 0 erkannt, Ursache unbekannt (z. B. Neustart oder Firmware des Wechselrichters)',
+};
+function reentryText(p) {
+  const age = p.cause === 'watchdog' && Number.isFinite(p.ageMs) ? ` (DVhub-Lebenszeichen ${Math.round(p.ageMs / 1000)} s alt)` : '';
+  return `Sungrow-Master stand in Modus 0, obwohl DVhub den Forced mode führte: ${REENTRY_CAUSE_TEXT[p.cause] || REENTRY_CAUSE_TEXT.unknown}${age}. DVhub tritt wieder ein.`;
+}
+function countCauses(list) {
+  const c = { watchdog: 0, probable: 0, unknown: 0, blocked: 0 };
+  for (const x of list || []) c[x.cause in c ? x.cause : 'unknown'] += 1;
+  return c;
+}
+function reentryRateText(n, c) {
+  const parts = [c.watchdog && `${c.watchdog} vom Box-Watchdog`, c.probable && `${c.probable} vermutlich vom Box-Watchdog`, c.unknown && `${c.unknown} Ursache unbekannt`, c.blocked && `${c.blocked} gesperrte Takte`].filter(Boolean).join(', ');
+  const check = [c.watchdog || c.probable ? 'Speicherplatz der Box und DVhub-Protokoll prüfen' : null, c.unknown ? 'Firmware und Verkabelung prüfen' : null].filter(Boolean).join('; ');
+  return `Sungrow-Master stand in der letzten Stunde ${n}-mal in Modus 0, obwohl DVhub den Forced mode führte (${parts}). DVhub tritt vorerst nicht wieder ein (13050-Budget), der Akku bleibt im Eigenverbrauch (Modus 0).${check ? ` ${check}.` : ''}`;
+}
 // Adaptiver Regeltakt (Punkt 2): Grenzen 1–5 s, gemessen aus der Antwortzeit (gleitender Mittelwert).
 const REGULATE_MIN_MS = 1000;
 const REGULATE_MAX_MS = 5000;
@@ -683,6 +705,9 @@ export function secondInverterTelemetry(state, cfg, { nowMs = Date.now(), maxAge
     minSocPctDevice: fin(s.minSocPctDevice) ? Number(s.minSocPctDevice) : null,
     maxSocPctDevice: fin(s.maxSocPctDevice) ? Number(s.maxSocPctDevice) : null,
     emergencyCharge,
+    // M37: Ladestand des Slave unsicher (Plausibilität im Begleitdienst) — der Netzstrom-Zähler kappt dann nicht.
+    socUncertain: s.socUncertain === true,
+    socRawPct: s.socUncertain === true && fin(s.socRawPct) ? Number(s.socRawPct) : null,
   };
 }
 
@@ -833,7 +858,7 @@ export function sungrowSecondView(state, cfg) {
  * übergibt das eine Tor des Prozesses (server.js `ctx.gate` → schedule-eval.js), Master und Slave schließen ihren
  * Transport daran an. Ohne `gate` (Tests, Einzelaufbau) legt der Aktuator ein eigenes mit denselben Richtlinien an.
  */
-export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, modbusHealth = null, gate: injectedGate = null }) {
+export function createSungrowEms({ state, getCfg, transport: baseTransport, pushLog = () => {}, now: nowArg = null, monoNow: monoNowArg = null, statePath = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), connOverride = null, statusKey = 'sungrowEms', slaveActuator = null, isSlave = false, forcedHeartbeatPath = null, resolveForcedRunHeartbeatPath = null, writeDayMirror = null, forcedOwner = null, watchdogReleases = null, setWarning = null, watchdogInstalled = sungrowWatchdogInstalled, modbusHealth = null, gate: injectedGate = null }) {
   // Modbus-Gesundheit dieser Verbindung (N5/M7b): zählt jede Anfrage/jeden Fehler transparent. wrap() legt sich vor
   // den Transport; der Rest des Aktuators nutzt nur noch `transport` (gezählt). snapshot() geht in publish() an die
   // Kachel. Ein von außen übergebener Zähler (Master: ctx.sungrowMasterHealth) wird GETEILT — dann zählen Poll UND
@@ -920,6 +945,20 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     st.logKeys[event] = key;
     pushLog(event, data, level);
   }
+  // M30 E8: Wiedereintritte gehen ins Installateursportal — die erste Meldung sofort, danach höchstens alle 15 min je
+  // Ereignis, mit der Zahl der dazwischen nur lokal protokollierten. Nur diese Zeilen tragen payload.portal = 1
+  // (log-retention.js AUDIT_ERROR_SQL); alte Zeilen ohne das Feld bleiben unberührt. Monoton; ändert weder Zählung
+  // noch Sperre.
+  const portalMarks = {};
+  function logReentry(key, event, data) {
+    if (st.logKeys[event] === key) return;
+    const m = monoNow();
+    const pm = portalMarks[event] || (portalMarks[event] = { lastMono: null, suppressed: 0 });
+    let portal = {};
+    if (pm.lastMono == null || m - pm.lastMono >= 15 * 60000) { portal = { portal: 1, suppressedBefore: pm.suppressed }; pm.lastMono = m; pm.suppressed = 0; }
+    else pm.suppressed += 1;
+    logOnce(key, event, { ...data, ...portal }, 'warn');
+  }
 
   // Besitz-Merker auf der Platte (wie dv_seq_saved.json): nach einem Neustart erkennt DVhub sein eigenes
   // External EMS wieder — sonst hielte es den eigenen Modus 3 für ein fremdes EMS.
@@ -941,9 +980,12 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // A2 (Christin 16.11.2026): Tages-Schreibzähler (13050-Budget) auf die Platte, sonst setzt ein Neustart das
   // Budget zurück und der WR könnte an einem Tag deutlich mehr als 20 Moduswechsel sehen (Flash-Verschleiß). EIGENE
   // Datei neben dem Besitz-Merker (sungrow_ems_writeday.json) — der Watchdog-Schlüssel (ownMode/endpointKey im
-  // sungrow_ems_state.json) bleibt exakt unberührt. Nur der Master persistiert (statePath gesetzt); der Slave hat
-  // kein Mode-Budget. Geschrieben wird NUR beim Moduswechsel (≤20/Tag) — kein Datei-I/O im 1-s-Regeltakt.
-  const writeDayPath = statePath ? String(statePath).replace(/[^/\\]*$/, 'sungrow_ems_writeday.json') : null;
+  // sungrow_ems_state.json) bleibt exakt unberührt. Geschrieben wird NUR beim Moduswechsel (≤20/Tag) — kein Datei-I/O
+  // im 1-s-Regeltakt. Nur der Master persistiert: Auch der Slave hat einen statePath (sungrow_ems_slave_state.json),
+  // im selben Ordner. Ohne !isSlave las er die Datei des Masters (Feld 02.12.: Slave mode13050 29, Budget −9, M37
+  // Punkt 3) und hätte sie bei einem eigenen 13050-Write überschrieben. Dasselbe gilt für den Spiegel in /run (E4 b).
+  const writeDayPath = statePath && !isSlave ? String(statePath).replace(/[^/\\]*$/, 'sungrow_ems_writeday.json') : null;
+  if (isSlave) writeDayMirror = null;
   if (writeDayPath) {
     try {
       const w = JSON.parse(fs.readFileSync(writeDayPath, 'utf8'));
@@ -953,6 +995,10 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       }
     } catch { /* keine/ungültige Datei → frischer Zähler */ }
   }
+  // E4 b (M30): Passt der Zähler nicht auf die Platte, hält ihn /run über einen Dienst-Neustart. Beim ersten Zugriff mit
+  // bekannter Verbindung gilt je Register der höhere Stand. Das Speichern auf der Platte wird alle 60 s wiederholt.
+  let writeDayMerged = !(writeDayPath && writeDayMirror);
+  let writeDayUnsavedMono = null; // letzter gescheiterter Versuch auf der Platte; null = gespeichert
 
   // Herzschlag geschrieben/übernommen: Wanduhr für Status und Protokoll, monoton für die Lücke (A22).
   function markHeartbeat() {
@@ -971,14 +1017,50 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     if (st.owns === owns && st.ownMode === (owns ? mode : null)) return;
     st.owns = owns;
     st.ownMode = owns ? mode : null;
-    if (!owns) { st.lastHeartbeatAt = 0; st.lastHeartbeatMono = 0; st.sentTimeoutS = null; }
+    if (!owns) { st.lastHeartbeatAt = 0; st.lastHeartbeatMono = 0; st.sentTimeoutS = null; resetHeartbeatAlarm(); }
+    // M30 E3 a: Besitz neu oder abgegeben → eine frühere Bestätigung und der eigene Eintrag in /run gelten nicht mehr.
+    forcedConfirmed = false;
+    if (forcedOwner) ownerStale = !forcedOwner.clear();
+    persistOwnMarker();
+  }
+
+  // Besitz-Merker auf die Platte (wie vor M30). M30 E3 a: Scheitert das bei eigenem Besitz, merkt DVhub es sich.
+  // Nach einem bestätigten Modus 2 hält dann ein Eintrag in /run (sungrow-forced-owner.js) den Besitz für den
+  // Box-Watchdog, nur für genau diesen Prozess, und retryOwnMarker() versucht die Platte alle 60 s erneut.
+  let markerMissing = false;    // Besitz gilt, der Merker steht aber nicht auf der Platte
+  let markerRetryMono = null;
+  let forcedConfirmed = false;  // Modus 2 nach eigenem Write am Gerät zurückgelesen (seit dem letzten Besitzwechsel)
+  let ownerStale = false;       // eigener Eintrag in /run ließ sich nicht entfernen → im nächsten Takt erneut
+  function persistOwnMarker() {
     if (!statePath) return;
     try {
-      if (owns) atomicWriteControlState(statePath, { ownMode: mode, endpointKey: st.endpointKey, at: now() });
+      if (st.owns) atomicWriteControlState(statePath, { ownMode: st.ownMode, endpointKey: st.endpointKey, at: now() });
       else fs.rmSync(statePath, { force: true });
+      markerMissing = false;
     } catch (e) {
+      markerMissing = st.owns === true;
+      markerRetryMono = monoNow();
       logOnce(e?.message || 'x', 'sungrow_ems_state_persist_error', { error: e?.message || String(e) }, 'warn');
     }
+  }
+  // Nur nach der Rücklesung eines eigenen Writes (writeDecision). Ein bloßer Anspruch vor dem Write zählt nie.
+  function confirmForcedOwner() {
+    if (isSlave || !st.owns || st.ownMode !== EMS_MODE.FORCED) return;
+    forcedConfirmed = true;
+    st.forcedConfirmedBootMs = bootStamp().bootMs ?? null; // T14: Rückfälle danach können vom Watchdog sein
+    watchdogReleases?.forcedConfirmed(); // E7: roter Hinweis wird gelb
+    if (markerMissing && forcedOwner) forcedOwner.record({ endpointKey: st.endpointKey });
+  }
+  // Aus dem Regeltakt; nur Dateien, nie ein Write ans Gerät. Neuer Versuch nur, solange der bestätigte Besitz gilt und
+  // DVhub regulär schreiben darf (wie /run beim Lebenszeichen: kein Lese-Modus, kein Not-Halt, Freigabe offen).
+  function retryOwnMarker(cfg) {
+    if (ownerStale) ownerStale = !forcedOwner.clear();
+    if (!markerMissing || !forcedConfirmed || !st.owns || st.ownMode !== EMS_MODE.FORCED || !regularWritesAllowed(cfg)) return;
+    if (markerRetryMono != null && monoNow() - markerRetryMono < 60000) return;
+    persistOwnMarker();
+    if (!forcedOwner) return;
+    if (!markerMissing) ownerStale = !forcedOwner.clear();
+    else forcedOwner.record({ endpointKey: st.endpointKey });
   }
 
   // Lebenszeichen-Zeitstempel für den unabhängigen Box-Watchdog (Absicherung C4): solange DVhub den Forced mode
@@ -987,15 +1069,71 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // auf ≥ 5 s (Datei-I/O nicht in jedem 1-s-Takt). Nur der Master schreibt sie (der Slave folgt).
   // Drossel monoton (A21, Christin 23.11.2026): mit der Wanduhr blieb die Datei nach einem Rücksprung der Uhr um die
   // Sprungweite alt (der Watchdog hielte DVhub für hängend); in der Datei steht weiter die Wanduhrzeit.
+  // M30: zusätzlich nach /run (sungrow-forced-guard.js), damit ein voller Datenträger das Lebenszeichen nicht altern
+  // lässt. Nur, solange DVhub regulär schreiben darf: Eine Instanz im Lese-Modus darf dort keinen Hänger verdecken.
+  const forcedHeartbeat = forcedHeartbeatPath && !isSlave
+    ? createForcedHeartbeat({ dataPath: forcedHeartbeatPath, runPath: resolveForcedRunHeartbeatPath }) : null;
+  // Dieselben Sperren wie Tor und Transport: Lese-Modus, Not-Halt, Freigabezustand.
+  const regularWritesAllowed = (cfg) => !isReadOnlyMode() && state.ctrl?.discretionaryWritesPaused !== true && inverterReleaseState(cfg) === 'open';
   function touchForcedHeartbeat() {
-    if (!forcedHeartbeatPath || isSlave) return;
-    const t = now();
+    const r = forcedHeartbeat?.touch({ at: now(), mono: monoNow(), endpointKey: st.endpointKey, stamp: bootStamp, runAllowed: regularWritesAllowed(getCfg()) }); // A23 b: bootMs/bootId für den Watchdog
+    if (r && !r.data.ok) logOnce(r.data.error || 'x', 'sungrow_ems_heartbeat_file_error', { error: r.data.error }, 'warn');
+    if (r) heartbeatAlarm(r);
+  }
+
+  // M30 T5b (Entwurf 3.6): Ist KEIN vom Watchdog gelesener Pfad beschreibbar, nimmt der Watchdog nach 120 s auch ein
+  // laufendes DVhub zurück. Ab 60 s roter Systemhinweis und Fehlerereignis, alle 15 min wiederholt; sobald es wieder
+  // klappt, Hinweis weg und einmal …_recovered. Scheitert nur /run, ein gedrosseltes …_run_error (Schutz vor voller
+  // Platte weg, Lebenszeichen lebt). Ohne eingerichteten Watchdog liest niemand die Datei: dann kein Hinweis.
+  // Alles monoton gemessen; nur Meldungen, kein Write ans Gerät.
+  const HB_ALARM_AFTER_MS = 60000;
+  const HB_REPEAT_MS = 15 * 60000;
+  const hbAlarm = { sinceMono: null, sinceAt: null, alarmMono: null, runErrMono: null, dataOk: null, runOk: null };
+  function resetHeartbeatAlarm() {
+    if (hbAlarm.alarmMono != null) setWarning?.('sungrow_heartbeat', null);
+    Object.assign(hbAlarm, { sinceMono: null, sinceAt: null, alarmMono: null, dataOk: null, runOk: null });
+  }
+  function heartbeatAlarm(r) {
     const m = monoNow();
-    const last = st.lastForcedHeartbeatFileMono;
-    if (last != null && m - last >= 0 && m - last < 5000) return;
-    st.lastForcedHeartbeatFileMono = m;
-    try { atomicWriteControlState(forcedHeartbeatPath, { at: t, endpointKey: st.endpointKey, ...bootStamp() }); } // A23 b: bootMs/bootId für den Watchdog
-    catch (e) { logOnce(e?.message || 'x', 'sungrow_ems_heartbeat_file_error', { error: e?.message || String(e) }, 'warn'); }
+    hbAlarm.dataOk = r.data.ok;
+    hbAlarm.runOk = r.run ? r.run.ok : null;
+    // Ohne eingerichteten Watchdog (Docker, LXC, Opt-out) gibt es den Ordner in /run gar nicht: keine Meldung (Codex
+    // f8660806 P2). Geprüft wird höchstens alle 15 min.
+    if (r.data.ok && r.run && !r.run.ok && (hbAlarm.runErrMono == null || m - hbAlarm.runErrMono >= HB_REPEAT_MS)) {
+      hbAlarm.runErrMono = m;
+      if (watchdogInstalled?.()) pushLog('sungrow_ems_heartbeat_run_error', { error: r.run.error || null, text: 'Lebenszeichen in /run nicht beschreibbar — bei voller Platte nimmt der Box-Watchdog dann auch ein laufendes DVhub zurück. Der Watchdog legt den Ordner jede Minute neu an.' }, 'warn');
+    }
+    if (r.data.ok || r.run?.ok === true) {
+      if (hbAlarm.alarmMono != null) pushLog('sungrow_ems_heartbeat_write_recovered', { failedS: Math.round((m - hbAlarm.sinceMono) / 1000) }, 'info');
+      resetHeartbeatAlarm();
+      hbAlarm.dataOk = r.data.ok; hbAlarm.runOk = r.run ? r.run.ok : null;
+      return;
+    }
+    if (hbAlarm.sinceMono == null) { hbAlarm.sinceMono = m; hbAlarm.sinceAt = now(); }
+    if (m - hbAlarm.sinceMono < HB_ALARM_AFTER_MS) return;
+    if (hbAlarm.alarmMono != null && m - hbAlarm.alarmMono < HB_REPEAT_MS) return;
+    if (!watchdogInstalled?.()) return;
+    hbAlarm.alarmMono = m;
+    const since = clockText(hbAlarm.sinceAt);
+    setWarning?.('sungrow_heartbeat', `Sungrow: Das Lebenszeichen für den Box-Watchdog lässt sich seit ${since} Uhr nicht schreiben (Datenordner und /run, z. B. Platte voll). Der Watchdog nimmt den Forced-Betrieb deshalb nach 120 s zurück, der Akku geht dann in den Eigenverbrauch. Bitte Speicherplatz der Box prüfen.`, 'error');
+    pushLog('sungrow_ems_heartbeat_write_failed', { sinceS: Math.round((m - hbAlarm.sinceMono) / 1000), dataError: r.data.error || null, runError: r.run?.error || (r.run ? null : 'run_not_used') }, 'error');
+  }
+  function forcedGuardStatus() {
+    // SG-1 a (06.12.2026): Ohne Lebenszeichen (kein Box-Watchdog mehr) gibt es keinen Forced-Schutz-Block; das Portal
+    // blendet die Zeile dann aus, statt „Lebenszeichen: unbekannt“ zu zeigen.
+    if (!forcedHeartbeat) return null;
+    let lastRelease = null;
+    try { lastRelease = watchdogReleases?.status() ?? null; } catch { /* nur Anzeige */ }
+    return {
+      v: 1,
+      at: new Date(now()).toISOString(),
+      heartbeat: { dataOk: hbAlarm.dataOk, runOk: hbAlarm.runOk, failingSince: hbAlarm.sinceAt != null ? new Date(hbAlarm.sinceAt).toISOString() : null, alarm: hbAlarm.alarmMono != null },
+      lastRelease,
+      lastFallback: st.lastFallbackCause ? { cause: st.lastFallbackCause.cause, at: new Date(st.lastFallbackCause.at).toISOString() } : null,
+    };
+  }
+  function clockText(at) {
+    try { return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: getCfg()?.schedule?.timezone || 'Europe/Berlin' }); } catch { return '?'; }
   }
 
   // Modus 4 (VPP) ist immer fremd; Modus 3 (External EMS) nur dann nicht, wenn DVhub ihn selbst gesetzt hat
@@ -1255,7 +1393,12 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     // Der Wiedereintritts-Zähler (B3, stepForced) zählt den Takt vor dem Write. Ein zurückgestellter Eintritt schreibt
     // 13050 nicht — er darf nicht zählen, sonst sperrte eine längere Wartezeit (Notladung) den Wiedereintritt eine Stunde.
     const re = st.forcedReentryTimes;
-    if (Array.isArray(re) && re.length > 0 && st.forcedReentryTick === t) { st.forcedReentryTimes = re.slice(0, -1); st.forcedReentryTick = null; }
+    if (Array.isArray(re) && re.length > 0 && st.forcedReentryTick === t) {
+      st.forcedReentryTimes = re.slice(0, -1); st.forcedReentryTick = null;
+      // M30 T14: die Ursache gehört zum nächsten, wirklich geschriebenen Wiedereintritt (sie ist schon zugeordnet).
+      const c = (st.forcedReentryCauses || []).at(-1);
+      if (c) { st.forcedReentryCauses = st.forcedReentryCauses.slice(0, -1); if (c.cause !== 'blocked') st.reentryCauseCarry = c; }
+    }
     st.reentryLogPending = null;
     st.error = e?.message || String(e);
     const w = st.entryDeferred;
@@ -1336,6 +1479,8 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       heartbeatSentS: st.sentTimeoutS ?? null,         // zuletzt wirksame Frist (unser Wert oder Gerätewert)
       keepaliveRegister: ctl.keepaliveRegister,        // Lebenszeichen-Register (13080/13052/both)
       deviceFallbackAfterS: st.lastFallbackAfterS || null, // gemessene Zeit, nach der der WR von selbst zurückfiel
+      // M30 (T5b, T14, E7): Lebenszeichen, letzte Rücknahme des Box-Watchdogs und Ursache des letzten Rückfalls.
+      ...(isSlave ? {} : { forcedGuard: forcedGuardStatus() }),
       deviceFallbackCount60s: (st.fallbackTimes || []).filter((x) => monoNow() - x < 60000).length, // Rückfälle letzte 60 s (monoton)
       lastHeartbeatAt: st.lastHeartbeatAt || null,
       // Punkt 2: adaptiver Regeltakt + gemessene Antwortzeit + Tages-Schreibzähler je Register (13050 mit Budget).
@@ -1622,8 +1767,33 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   // Tages-Schreibzähler je Register, Reset zur lokalen Mitternacht (Verschleißschutz/Transparenz, Punkt 2).
   function writeDayBucket() {
     const key = new Date(now()).toDateString(); // lokaler Tag → Reset um Mitternacht
-    if (st.writeDay.key !== key) st.writeDay = { key, regs: {} };
+    if (st.writeDay.key !== key) { st.writeDay = { key, regs: {} }; writeDayUnsavedMono = null; }
+    if (!writeDayMerged) {
+      const cfg = getCfg();
+      if (cfg?.victron?.host) {
+        writeDayMerged = true;
+        for (const [a, n] of Object.entries(writeDayMirror.load({ endpointKey: endpointKeyOf(cfg.victron), key }))) {
+          if (n <= (st.writeDay.regs[a] || 0)) continue;
+          st.writeDay.regs[a] = n;
+          writeDayUnsavedMono = monoNow(); // auch ohne weiteren Moduswechsel auf die Platte bringen (Codex d1cda43f)
+        }
+      }
+    }
     return st.writeDay;
+  }
+  function saveWriteDay() {
+    const b = st.writeDay;
+    try { atomicWriteControlState(writeDayPath, { key: b.key, regs: b.regs }); writeDayUnsavedMono = null; }
+    catch (e) {
+      writeDayUnsavedMono = monoNow();
+      logOnce(e?.message || 'x', 'sungrow_ems_writeday_persist_error', { error: e?.message || String(e) }, 'warn');
+    }
+  }
+  // Nur die Datei, kein Write ans Gerät.
+  function retryWriteDay() {
+    if (isReadOnlyMode() || writeDayUnsavedMono == null || monoNow() - writeDayUnsavedMono < 60000) return;
+    writeDayBucket(); // an einem neuen Tag ist der alte Stand hinfällig
+    if (writeDayUnsavedMono != null) saveWriteDay();
   }
   function countWrite(address) {
     const b = writeDayBucket();
@@ -1631,8 +1801,8 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     // A2: nur den budgetrelevanten Moduswechsel (13050) persistieren — hält das 13050-Budget restart-fest und
     // begrenzt das Datei-I/O auf ≤20/Tag (die häufigen 13052/13080-Writes brauchen keine Persistenz).
     if (writeDayPath && address === EMS_MODE_ADDR) {
-      try { atomicWriteControlState(writeDayPath, { key: b.key, regs: b.regs }); }
-      catch (e) { logOnce(e?.message || 'x', 'sungrow_ems_writeday_persist_error', { error: e?.message || String(e) }, 'warn'); }
+      saveWriteDay();
+      writeDayMirror?.save({ endpointKey: st.endpointKey, key: b.key, regs: b.regs });
     }
   }
   // Verbleibendes 13050-Tagesbudget (Moduswechsel). ≤ 0 → nicht mehr wechseln (im Modus bleiben, Punkt 2).
@@ -1803,12 +1973,14 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     // Zuletzt am Master bestätigter Zustand (M2): erkennt den eigenen Modus wieder, falls der Besitz-Merker verloren
     // geht. Auch ein bestätigtes Self (Modus 0) wird gemerkt — danach gilt Modus 2 nicht mehr als „eigener".
     if (!isSlave) st.lastMasterWrite = { mode: back.mode, cmd: back.cmd, powerW: back.powerW, at: now() };
+    if (decision.mode === 'forced' && back.mode === EMS_MODE.FORCED) confirmForcedOwner(); // M30 E3 a: erst nach der Rücklesung
     // Master: ein bestätigter Befehl im Steuermodus beendet das Warten vor dem Eintritt; ein gezählter Wiedereintritt
     // (B3) ist jetzt wirklich geschrieben und wird erst jetzt gemeldet (Fable P3-3).
     if (!isSlave && decision.mode === 'forced') {
       st.entryDeferred = { since: 0, sinceMono: null, lastAt: 0, logKey: null, logAt: 0 };
       if (st.reentryLogPending != null) {
-        logOnce(`reentry-${st.reentryLogPending}`, 'sungrow_ems_reentry', { count1h: st.reentryLogPending }, 'warn');
+        const p = st.reentryLogPending;
+        logReentry(`reentry-${p.count}`, 'sungrow_ems_reentry', { count1h: p.count, cause: p.cause, watchdogAgeMs: p.ageMs ?? null, text: reentryText(p) });
         st.reentryLogPending = null;
       }
     }
@@ -2104,11 +2276,16 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     const slaveFloorPct = sungrowDischargeFloorPct(floor, slaveDev.minSocPctDevice, socFloorBuffer);
     const masterCeilPct = sungrowChargeCeilPct(maxSoc, masterDev.maxSocPctDevice);
     const slaveCeilPct = sungrowChargeCeilPct(maxSoc, slaveDev.maxSocPctDevice);
-    const masterMax = perWrMax(charge ? optMaster.maxChargeW : optMaster.maxDischargeW, charge ? masterDev.maxChargeWDevice : masterDev.maxDischargeWDevice, masterBdc);
+    // M37 (Codex 54257b03 P1): Ist der Ladestand eines WR gerade unsicher (unplausibler Sprung, gehaltener Wert), bekommt
+    // dieser WR keinen Anteil — der gehaltene Wert darf weder Entlade-Boden noch Lade-Decke umgehen. Sein Anteil geht
+    // an den anderen; sind beide unsicher, stoppen beide (Haus aus dem Netz), bis der Wert wieder sicher ist.
+    const masterSocUncertain = !!state.victron?.sungrowSocUncertain?.master;
+    const slaveSocUncertain = second.socUncertain === true;
+    const masterMax = masterSocUncertain ? 0 : perWrMax(charge ? optMaster.maxChargeW : optMaster.maxDischargeW, charge ? masterDev.maxChargeWDevice : masterDev.maxDischargeWDevice, masterBdc);
     // Notladung (Aufgabe 2): ein Slave in Notladung ist NICHT steuerbar → aus dem Split nehmen (Grenze 0, nicht
     // kommandieren), sein Anteil geht an den Master. second.emergencyCharge kommt aus secondInverterTelemetry.
     const slaveEmergency = second.emergencyCharge === true;
-    const slaveMax = slaveEmergency ? 0 : perWrMax(charge ? si.maxChargeW : si.maxDischargeW, charge ? slaveDev.maxChargeWDevice : slaveDev.maxDischargeWDevice, second.bdcRatedW);
+    const slaveMax = slaveEmergency || slaveSocUncertain ? 0 : perWrMax(charge ? si.maxChargeW : si.maxDischargeW, charge ? slaveDev.maxChargeWDevice : slaveDev.maxDischargeWDevice, second.bdcRatedW);
     const strategy = charge ? secondCfg.strategyCharge : secondCfg.strategyDischarge;
     // M28: gemessene Akku-Leistung je WR (+ = Laden) gegen den zuletzt kommandierten Anteil prüfen. Master-Rohwert
     // (sungrowMasterBatteryW, vom Poller bei aggregateTelemetry) nur frisch; Slave aus der frischen Slave-Telemetrie
@@ -2367,6 +2544,8 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
   function noGridChargeForce() {
     const cfg = getCfg();
     return cfg?.optimizer?.allowGridCharge !== true
+      // Gemerkter EOS-Netzlade-Sollwert: je Takt dieselbe Freigabe wie beim Planen (MiSpeL), nicht nur beim Annehmen.
+      || (st.target?.eosGridCharge === true && !isGridChargeLicensed(cfg))
       || st.target?.noGridCharge === true || NO_GRID_CHARGE_SOURCES.has(String(st.target?.source));
   }
 
@@ -2499,17 +2678,32 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       // lassen, Warnung — sonst würde DVhub 13050 immer wieder hin- und herschreiben, wenn der WR es nicht hält.
       if (ownsForced && decision.mode === 'forced' && dev.mode === EMS_MODE.SELF) {
         const rm = monoNow();
+        // M30 T14: Ursache nennen (nur Meldungen; Grenze, Zählung und Wiedereintritt bleiben unverändert). Ein Takt
+        // während der Sperre ist kein neuer Rückfall („gesperrter Takt“); er zählt wie bisher mit (E6, eigenes Paket).
+        const wasBlocked = (st.forcedReentryTimes || []).filter((x) => rm - x < 3600000).length > FORCED_REENTRY_MAX_PER_HOUR;
+        let cause = { cause: 'blocked' };
+        if (!wasBlocked) {
+          if (st.reentryCauseCarry) cause = st.reentryCauseCarry;
+          else {
+            try { cause = watchdogReleases ? watchdogReleases.classify({ endpointKey: st.endpointKey, sinceBootMs: st.forcedConfirmedBootMs ?? null }) : { cause: 'unknown' }; } catch { cause = { cause: 'unknown' }; }
+            try { watchdogReleases?.poll({ force: true })?.catch?.(() => {}); } catch { /* nur Meldung */ }
+          }
+          st.reentryCauseCarry = null;
+          st.lastFallbackCause = { cause: cause.cause, at: t };
+        }
         st.forcedReentryTimes = [...(st.forcedReentryTimes || []), rm].filter((x) => rm - x < 3600000);
+        st.forcedReentryCauses = [...(st.forcedReentryCauses || []), { at: rm, cause: cause.cause, ageMs: cause.ageMs ?? null }].filter((x) => rm - x.at < 3600000);
         st.forcedReentryTick = t; // Takt, der zuletzt gezählt hat (entryDeferred nimmt ihn zurück)
         if (st.forcedReentryTimes.length > FORCED_REENTRY_MAX_PER_HOUR) {
           st.decision = { mode: 'self', reason: 'reentry_rate', at: t };
-          logOnce('reentry-rate', 'sungrow_ems_reentry_rate', { count1h: st.forcedReentryTimes.length, text: 'Sungrow fällt wiederholt von selbst aus dem Forced mode in Modus 0 zurück (>6/Stunde) — DVhub tritt vorerst nicht wieder ein (13050-Budget), der Akku bleibt im Eigenverbrauch (Modus 0). Firmware/Verkabelung prüfen.' }, 'warn');
+          const causes = countCauses(st.forcedReentryCauses);
+          logReentry('reentry-rate', 'sungrow_ems_reentry_rate', { count1h: st.forcedReentryTimes.length, causes, text: reentryRateText(st.forcedReentryTimes.length, causes) });
           publish();
           return { ok: false, error: 'reentry_rate' };
         }
         // Gemeldet wird der Wiedereintritt erst, wenn er wirklich geschrieben ist (writeDecision) — ein zurückgestellter
         // Takt ist keiner (Fable P3-3).
-        st.reentryLogPending = st.forcedReentryTimes.length;
+        st.reentryLogPending = { count: st.forcedReentryTimes.length, cause: cause.cause, ageMs: cause.ageMs ?? null };
       }
       // Lebenszeichen für den Box-Watchdog (C4): DVhub fährt den Forced mode aktiv (Befehl, nicht Rückfall) → die
       // Zeitstempel-Datei auffrischen, auch wenn in diesem Takt nichts geschrieben wird (ausgeregelt).
@@ -2862,7 +3056,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
    * Neuer bzw. bestätigter Netz-Sollwert aus applyControlTarget (alle Tore davor sind durchlaufen).
    * Ein geänderter Wert regelt sofort, ein gleicher frischt nur den Sollwert auf (Nachführen im Takt).
    */
-  function applySetpoint(setpointW, source, { noGridCharge = false, releaseForFloor = false } = {}) {
+  function applySetpoint(setpointW, source, { noGridCharge = false, releaseForFloor = false, eosGridCharge = false } = {}) {
     st.acceptSeq += 1;
     return serial(async () => {
       syncEndpoint(getCfg());
@@ -2881,7 +3075,7 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
       // Absicherung C); der WR deckt die Last/lädt PV mit seinem eigenen SoC-Wissen.
       // at = Empfangszeit in Wanduhr (Status), monoAt = dieselbe monoton (Alter des Sollwerts, A22). Der Sollwert
       // kommt ohne eigenen Zeitstempel (schedule-eval → applySetpoint) — maßgeblich ist die Empfangszeit hier.
-      st.target = { setpointW: Number(setpointW), source, at: now(), monoAt: monoNow(), noGridCharge: noGridCharge === true, releaseForFloor: releaseForFloor === true };
+      st.target = { setpointW: Number(setpointW), source, at: now(), monoAt: monoNow(), noGridCharge: noGridCharge === true, releaseForFloor: releaseForFloor === true, eosGridCharge: eosGridCharge === true };
       st.revokedReason = null;
       const cfg = getCfg();
       const opts = resolveSungrowEmsOptions(sungrowEmsConf(cfg) || {});
@@ -2921,6 +3115,13 @@ export function createSungrowEms({ state, getCfg, transport: baseTransport, push
     return serial(async () => {
       const cfg = getCfg();
       const conf = sungrowEmsConf(cfg);
+      retryWriteDay();
+      retryOwnMarker(cfg); // M30 E3 a: nur Dateien, kein Write ans Gerät
+      // M30 T13: Rücknahmen des Box-Watchdogs lesen und melden (höchstens alle 15 s; nur Dateien und Protokoll).
+      if (watchdogReleases) { try { watchdogReleases.poll().catch(() => {}); } catch { /* nur Meldung */ } }
+      // M30 E8: Schutzstatus in jedem Takt auffrischen (publish() läuft nicht in jedem Takt); sein Zeitstempel zeigt dem
+      // Portal, ob Regler oder Runtime-Worker stehen (Codex 3266bad8 P2).
+      if (!isSlave && state.ctrl?.[statusKey]) { try { state.ctrl[statusKey] = { ...state.ctrl[statusKey], forcedGuard: forcedGuardStatus() }; } catch { /* nur Anzeige */ } }
       // Option A: ausstehende Freigabe wiederholen — im selben Takt wie das Regeln, auch im Not-Halt (H-7). Sonst nichts.
       if (conf && releasePendingAny()) return await retryPendingRelease();
       // Codex 6f356cb8: ohne Schreibweg steht die Freigabe weiter aus — Status auffrischen (Master und Slave), damit

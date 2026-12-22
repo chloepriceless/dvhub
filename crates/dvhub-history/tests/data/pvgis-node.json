@@ -1,0 +1,2393 @@
+{
+ "aspect": [
+  {
+   "a": 0,
+   "r": -180
+  },
+  {
+   "a": 90,
+   "r": -90
+  },
+  {
+   "a": 180,
+   "r": 0
+  },
+  {
+   "a": 270,
+   "r": 90
+  },
+  {
+   "a": 359,
+   "r": 179
+  },
+  {
+   "a": 360,
+   "r": 180
+  },
+  {
+   "a": 450,
+   "r": -90
+  },
+  {
+   "a": -90,
+   "r": 90
+  },
+  {
+   "a": -180,
+   "r": 0
+  },
+  {
+   "a": -200,
+   "r": -20
+  },
+  {
+   "a": 45.5,
+   "r": -134.5
+  },
+  {
+   "a": 225,
+   "r": 45
+  },
+  {
+   "a": 181,
+   "r": 1
+  },
+  {
+   "a": 539,
+   "r": -1
+  }
+ ],
+ "hash": [
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "f8b2a4cde4220596"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "c30e895482003928"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 10,
+   "h": "ae59592023543c6a"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "5f6b425135322e0d"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "b06aa2e61467bca2"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 0.5,
+   "h": "6055936c608ce38d"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 14,
+   "h": "f8b2a4cde4220596"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 14,
+   "h": "c30e895482003928"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 10,
+   "h": "ae59592023543c6a"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 14,
+   "h": "5f6b425135322e0d"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 14,
+   "h": "b06aa2e61467bca2"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "loss": 0.5,
+   "h": "6055936c608ce38d"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "810cc5821a520f86"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "b574ef9eb8542429"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 10,
+   "h": "d2cf55ffcd2c5472"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "f68b4134c9228153"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 14,
+   "h": "12659ccfbfc564ae"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 10,
+     "tiltDeg": 5,
+     "azimuthDeg": 180
+    }
+   ],
+   "loss": 0.5,
+   "h": "4fe565fed6431bc0"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 14,
+   "h": "cbfb5655ef110269"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 14,
+   "h": "4ca81443f23b93f0"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 10,
+   "h": "365ed68fde1742f0"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 14,
+   "h": "2dd8dbfce12e5342"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 14,
+   "h": "70db0a1649f05ec5"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": "9.5",
+     "tiltDeg": "30",
+     "azimuthDeg": "170"
+    }
+   ],
+   "loss": 0.5,
+   "h": "5c123cb8ebe31cfe"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 14,
+   "h": "07858770d51e6525"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 14,
+   "h": "3e7e46f2efe493ac"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 10,
+   "h": "1b017562b674724f"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 14,
+   "h": "92e0af1b6b11dbee"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 14,
+   "h": "109e46196a4ca941"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 0.001,
+     "tiltDeg": 0,
+     "azimuthDeg": -45
+    },
+    {
+     "kwp": 1e-7,
+     "tiltDeg": 60,
+     "azimuthDeg": 90
+    }
+   ],
+   "loss": 0.5,
+   "h": "c5f7895234555998"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 14,
+   "h": "615fa1dda8768078"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 14,
+   "h": "88a0f5e06cd8984f"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 10,
+   "h": "ab00d83117027514"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 14,
+   "h": "e2f58ff968cb5fde"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 14,
+   "h": "eb87ff7b8947b2a6"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181.5
+    },
+    {
+     "kwp": 12.34567,
+     "tiltDeg": 33.3333,
+     "azimuthDeg": 181
+    }
+   ],
+   "loss": 0.5,
+   "h": "4e24f3bb0552beb1"
+  },
+  {
+   "lat": 48.12345,
+   "lon": 11.5,
+   "planes": [],
+   "loss": 14,
+   "h": "784fa1056aa65d16"
+  },
+  {
+   "lat": 52.5,
+   "lon": 13.4049999,
+   "planes": [],
+   "loss": 14,
+   "h": "781175eccb44dfae"
+  },
+  {
+   "lat": -33.9,
+   "lon": 151.2,
+   "planes": [],
+   "loss": 10,
+   "h": "5d4b662d3a91a3a3"
+  },
+  {
+   "lat": "48.1",
+   "lon": "11.2",
+   "planes": [],
+   "loss": 14,
+   "h": "f72bf55b907a8af3"
+  },
+  {
+   "lat": "__undefined__",
+   "lon": 1,
+   "planes": [],
+   "loss": 14,
+   "h": "17a712803a4cc3be"
+  },
+  {
+   "lat": 48,
+   "lon": 11,
+   "planes": [],
+   "loss": 0.5,
+   "h": "e0dacf98af9864b9"
+  }
+ ],
+ "geometry": [
+  {
+   "in": [
+    {
+     "kwp": 5,
+     "tiltDeg": 30,
+     "azimuthDeg": 180
+    },
+    null,
+    {},
+    {
+     "kwp": 0,
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    },
+    {
+     "kwp": -1,
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    },
+    {
+     "kwp": 3
+    },
+    {
+     "kwp": 3,
+     "tiltDeg": null,
+     "azimuthDeg": 90
+    },
+    {
+     "kwp": "4",
+     "tiltDeg": "10",
+     "azimuthDeg": ""
+    },
+    {
+     "kwp": 2,
+     "tiltDeg": "x",
+     "azimuthDeg": 90
+    },
+    {
+     "kwp": true,
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    },
+    {
+     "kwp": [
+      7
+     ],
+     "tiltDeg": [
+      1
+     ],
+     "azimuthDeg": 1
+    },
+    0,
+    "text",
+    {
+     "kwp": "__num:Infinity",
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    }
+   ],
+   "r": [
+    {
+     "kwp": 5,
+     "tiltDeg": 30,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 3,
+     "tiltDeg": null,
+     "azimuthDeg": 90
+    },
+    {
+     "kwp": "4",
+     "tiltDeg": "10",
+     "azimuthDeg": ""
+    },
+    {
+     "kwp": true,
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    },
+    {
+     "kwp": [
+      7
+     ],
+     "tiltDeg": [
+      1
+     ],
+     "azimuthDeg": 1
+    }
+   ]
+  },
+  {
+   "in": "kein Array",
+   "r": []
+  },
+  {
+   "in": null,
+   "r": []
+  },
+  {
+   "in": "__undefined__",
+   "r": []
+  },
+  {
+   "in": {},
+   "r": []
+  }
+ ],
+ "resolve": [
+  {
+   "cfg": {
+    "forecast": {
+     "pv": {
+      "strings": [
+       {
+        "kwp": 9,
+        "tiltDeg": 25,
+        "azimuthDeg": 0
+       },
+       {
+        "kwp": 18,
+        "tiltDeg": 40,
+        "azimuthDeg": 180
+       }
+      ]
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 99,
+       "tiltDeg": 1,
+       "azimuthDeg": 1
+      }
+     ]
+    }
+   },
+   "r": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ]
+  },
+  {
+   "cfg": {
+    "forecast": {
+     "pv": {
+      "strings": [
+       {
+        "kwp": 5
+       }
+      ]
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 7,
+       "tiltDeg": 20,
+       "azimuthDeg": 170
+      },
+      {
+       "kwp": 8,
+       "tiltDeg": 20,
+       "azimuthDeg": 170,
+       "sizeMissing": true
+      },
+      {
+       "kwp": 6,
+       "tiltDeg": 20,
+       "azimuthDeg": 170,
+       "sizeMissing": false
+      }
+     ]
+    }
+   },
+   "r": [
+    {
+     "kwp": 7,
+     "tiltDeg": 20,
+     "azimuthDeg": 170
+    },
+    {
+     "kwp": 6,
+     "tiltDeg": 20,
+     "azimuthDeg": 170,
+     "sizeMissing": false
+    }
+   ]
+  },
+  {
+   "cfg": {
+    "forecast": {
+     "pv": {
+      "strings": []
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      {
+       "kwp": 8,
+       "tiltDeg": 20,
+       "azimuthDeg": 170,
+       "sizeMissing": true
+      }
+     ]
+    }
+   },
+   "r": []
+  },
+  {
+   "cfg": {
+    "forecast": {
+     "pv": {}
+    }
+   },
+   "r": []
+  },
+  {
+   "cfg": {
+    "userEnergyPricing": {
+     "pvPlants": "x"
+    }
+   },
+   "r": []
+  },
+  {
+   "cfg": {},
+   "r": []
+  },
+  {
+   "cfg": null,
+   "r": []
+  },
+  {
+   "cfg": "__undefined__",
+   "r": []
+  },
+  {
+   "cfg": {
+    "forecast": {
+     "pv": {
+      "strings": "x"
+     }
+    },
+    "userEnergyPricing": {
+     "pvPlants": [
+      null,
+      {
+       "kwp": 2,
+       "tiltDeg": 3,
+       "azimuthDeg": 4
+      },
+      5
+     ]
+    }
+   },
+   "r": [
+    {
+     "kwp": 2,
+     "tiltDeg": 3,
+     "azimuthDeg": 4
+    }
+   ]
+  }
+ ],
+ "compute": [
+  {
+   "name": "zwei Flächen",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":500},{\"month\":2,\"E_m\":507.58},{\"month\":3,\"E_m\":515.16},{\"month\":4,\"E_m\":521.37},{\"month\":5,\"E_m\":528.95},{\"month\":6,\"E_m\":536.53},{\"month\":7,\"E_m\":542.74},{\"month\":8,\"E_m\":550.32},{\"month\":9,\"E_m\":557.9},{\"month\":10,\"E_m\":564.11},{\"month\":11,\"E_m\":571.69},{\"month\":12,\"E_m\":579.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":800},{\"month\":2,\"E_m\":807.58},{\"month\":3,\"E_m\":815.16},{\"month\":4,\"E_m\":821.37},{\"month\":5,\"E_m\":828.95},{\"month\":6,\"E_m\":836.53},{\"month\":7,\"E_m\":842.74},{\"month\":8,\"E_m\":850.32},{\"month\":9,\"E_m\":857.9},{\"month\":10,\"E_m\":864.11},{\"month\":11,\"E_m\":871.69},{\"month\":12,\"E_m\":879.27}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     1300,
+     1315.16,
+     1330.32,
+     1342.74,
+     1357.9,
+     1373.06,
+     1385.48,
+     1400.64,
+     1415.8,
+     1428.22,
+     1443.38,
+     1458.54
+    ],
+    "annualKwh": 16551.2,
+    "perPlane": [
+     {
+      "kwp": 9,
+      "tiltDeg": 25,
+      "azimuthDeg": 0,
+      "annualKwh": 6475.6
+     },
+     {
+      "kwp": 18,
+      "tiltDeg": 40,
+      "azimuthDeg": 180,
+      "annualKwh": 10075.6
+     }
+    ],
+    "lat": 48.1,
+    "lon": 11.5,
+    "lossPct": 14,
+    "inputsHash": "edcd66b8d817d84a",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=18&loss=14&angle=40&aspect=0&outputformat=json"
+   ]
+  },
+  {
+   "name": "Verlust 10",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9.5,
+     "tiltDeg": 25,
+     "azimuthDeg": 270
+    }
+   ],
+   "lossPct": 10,
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":100},{\"month\":2,\"E_m\":107.58},{\"month\":3,\"E_m\":115.16},{\"month\":4,\"E_m\":121.37},{\"month\":5,\"E_m\":128.95},{\"month\":6,\"E_m\":136.53},{\"month\":7,\"E_m\":142.74},{\"month\":8,\"E_m\":150.32},{\"month\":9,\"E_m\":157.9},{\"month\":10,\"E_m\":164.11},{\"month\":11,\"E_m\":171.69},{\"month\":12,\"E_m\":179.27}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     100,
+     107.58,
+     115.16,
+     121.37,
+     128.95,
+     136.53,
+     142.74,
+     150.32,
+     157.9,
+     164.11,
+     171.69,
+     179.27
+    ],
+    "annualKwh": 1675.6,
+    "perPlane": [
+     {
+      "kwp": 9.5,
+      "tiltDeg": 25,
+      "azimuthDeg": 270,
+      "annualKwh": 1675.6
+     }
+    ],
+    "lat": 48.1,
+    "lon": 11.5,
+    "lossPct": 10,
+    "inputsHash": "11186d499a53437f",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9.5&loss=10&angle=25&aspect=90&outputformat=json"
+   ]
+  },
+  {
+   "name": "HTTP 500 bei der zweiten",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 1,
+     "tiltDeg": 1,
+     "azimuthDeg": 1
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":500},{\"month\":2,\"E_m\":507.58},{\"month\":3,\"E_m\":515.16},{\"month\":4,\"E_m\":521.37},{\"month\":5,\"E_m\":528.95},{\"month\":6,\"E_m\":536.53},{\"month\":7,\"E_m\":542.74},{\"month\":8,\"E_m\":550.32},{\"month\":9,\"E_m\":557.9},{\"month\":10,\"E_m\":564.11},{\"month\":11,\"E_m\":571.69},{\"month\":12,\"E_m\":579.27}]}}}"
+    },
+    {
+     "status": 500,
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":1},{\"month\":2,\"E_m\":8.58},{\"month\":3,\"E_m\":16.16},{\"month\":4,\"E_m\":22.37},{\"month\":5,\"E_m\":29.95},{\"month\":6,\"E_m\":37.53},{\"month\":7,\"E_m\":43.74},{\"month\":8,\"E_m\":51.32},{\"month\":9,\"E_m\":58.9},{\"month\":10,\"E_m\":65.11},{\"month\":11,\"E_m\":72.69},{\"month\":12,\"E_m\":80.27}]}}}"
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=18&loss=14&angle=40&aspect=0&outputformat=json"
+   ]
+  },
+  {
+   "name": "kaputtes JSON",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "<html>"
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "Netzfehler",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "throw": true
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "elf Monate",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":1},{\"month\":2,\"E_m\":1},{\"month\":3,\"E_m\":1},{\"month\":4,\"E_m\":1},{\"month\":5,\"E_m\":1},{\"month\":6,\"E_m\":1},{\"month\":7,\"E_m\":1},{\"month\":8,\"E_m\":1},{\"month\":9,\"E_m\":1},{\"month\":10,\"E_m\":1},{\"month\":11,\"E_m\":1}]}}}"
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "ohne outputs",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{}"
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "Monate als Text, Lücken, Bruch",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":\"1\",\"E_m\":\"10.5\"},{\"month\":2,\"E_m\":\"x\"},{\"month\":3,\"E_m\":null},{\"month\":4},{\"month\":5.5,\"E_m\":9},{\"month\":13,\"E_m\":9},{\"month\":0,\"E_m\":9},{\"month\":12,\"E_m\":1000.005},{\"month\":12,\"E_m\":3},null,{\"month\":7,\"E_m\":1e+21},{\"month\":8,\"E_m\":-4.5}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     10.5,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1e+21,
+     -4.5,
+     0,
+     0,
+     0,
+     3
+    ],
+    "annualKwh": 1e+21,
+    "perPlane": [
+     {
+      "kwp": 9,
+      "tiltDeg": 25,
+      "azimuthDeg": 0,
+      "annualKwh": 1e+21
+     }
+    ],
+    "lat": 48.1,
+    "lon": 11.5,
+    "lossPct": 14,
+    "inputsHash": "510c11f6e97520ec",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "Status 204 leer",
+   "lat": 48.1,
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 204,
+     "body": "{}"
+    }
+   ],
+   "r": null,
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "lat NaN",
+   "lat": "x",
+   "lon": 11.5,
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [],
+   "r": null,
+   "urls": []
+  },
+  {
+   "name": "lat Text",
+   "lat": "48.25",
+   "lon": "11.75",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":300},{\"month\":2,\"E_m\":307.58},{\"month\":3,\"E_m\":315.16},{\"month\":4,\"E_m\":321.37},{\"month\":5,\"E_m\":328.95},{\"month\":6,\"E_m\":336.53},{\"month\":7,\"E_m\":342.74},{\"month\":8,\"E_m\":350.32},{\"month\":9,\"E_m\":357.9},{\"month\":10,\"E_m\":364.11},{\"month\":11,\"E_m\":371.69},{\"month\":12,\"E_m\":379.27}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     300,
+     307.58,
+     315.16,
+     321.37,
+     328.95,
+     336.53,
+     342.74,
+     350.32,
+     357.9,
+     364.11,
+     371.69,
+     379.27
+    ],
+    "annualKwh": 4075.6,
+    "perPlane": [
+     {
+      "kwp": 9,
+      "tiltDeg": 25,
+      "azimuthDeg": 0,
+      "annualKwh": 4075.6
+     }
+    ],
+    "lat": 48.25,
+    "lon": 11.75,
+    "lossPct": 14,
+    "inputsHash": "456c6078a3c076b1",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.25&lon=11.75&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "keine Geometrie",
+   "lat": 48,
+   "lon": 11,
+   "planes": [
+    {
+     "kwp": 1
+    }
+   ],
+   "script": [],
+   "r": null,
+   "urls": []
+  },
+  {
+   "name": "negative Lage",
+   "lat": -33.865,
+   "lon": -70.5,
+   "planes": [
+    {
+     "kwp": 4,
+     "tiltDeg": 15,
+     "azimuthDeg": 0
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":50},{\"month\":2,\"E_m\":57.58},{\"month\":3,\"E_m\":65.16},{\"month\":4,\"E_m\":71.37},{\"month\":5,\"E_m\":78.95},{\"month\":6,\"E_m\":86.53},{\"month\":7,\"E_m\":92.74},{\"month\":8,\"E_m\":100.32},{\"month\":9,\"E_m\":107.9},{\"month\":10,\"E_m\":114.11},{\"month\":11,\"E_m\":121.69},{\"month\":12,\"E_m\":129.27}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     50,
+     57.58,
+     65.16,
+     71.37,
+     78.95,
+     86.53,
+     92.74,
+     100.32,
+     107.9,
+     114.11,
+     121.69,
+     129.27
+    ],
+    "annualKwh": 1075.6,
+    "perPlane": [
+     {
+      "kwp": 4,
+      "tiltDeg": 15,
+      "azimuthDeg": 0,
+      "annualKwh": 1075.6
+     }
+    ],
+    "lat": -33.865,
+    "lon": -70.5,
+    "lossPct": 14,
+    "inputsHash": "a3c2962bcc2d434f",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=-33.865&lon=-70.5&peakpower=4&loss=14&angle=15&aspect=-180&outputformat=json"
+   ]
+  },
+  {
+   "name": "Nord 315 Grad",
+   "lat": 50,
+   "lon": 8,
+   "planes": [
+    {
+     "kwp": 4,
+     "tiltDeg": 15,
+     "azimuthDeg": 315
+    },
+    {
+     "kwp": 3,
+     "tiltDeg": 15,
+     "azimuthDeg": 45
+    },
+    {
+     "kwp": 2,
+     "tiltDeg": 15,
+     "azimuthDeg": 540
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":10},{\"month\":2,\"E_m\":17.58},{\"month\":3,\"E_m\":25.16},{\"month\":4,\"E_m\":31.37},{\"month\":5,\"E_m\":38.95},{\"month\":6,\"E_m\":46.53},{\"month\":7,\"E_m\":52.74},{\"month\":8,\"E_m\":60.32},{\"month\":9,\"E_m\":67.9},{\"month\":10,\"E_m\":74.11},{\"month\":11,\"E_m\":81.69},{\"month\":12,\"E_m\":89.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":20},{\"month\":2,\"E_m\":27.58},{\"month\":3,\"E_m\":35.16},{\"month\":4,\"E_m\":41.37},{\"month\":5,\"E_m\":48.95},{\"month\":6,\"E_m\":56.53},{\"month\":7,\"E_m\":62.74},{\"month\":8,\"E_m\":70.32},{\"month\":9,\"E_m\":77.9},{\"month\":10,\"E_m\":84.11},{\"month\":11,\"E_m\":91.69},{\"month\":12,\"E_m\":99.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":30},{\"month\":2,\"E_m\":37.58},{\"month\":3,\"E_m\":45.16},{\"month\":4,\"E_m\":51.37},{\"month\":5,\"E_m\":58.95},{\"month\":6,\"E_m\":66.53},{\"month\":7,\"E_m\":72.74},{\"month\":8,\"E_m\":80.32},{\"month\":9,\"E_m\":87.9},{\"month\":10,\"E_m\":94.11},{\"month\":11,\"E_m\":101.69},{\"month\":12,\"E_m\":109.27}]}}}"
+    }
+   ],
+   "r": {
+    "monthly": [
+     60,
+     82.74,
+     105.48,
+     124.11,
+     146.85,
+     169.59,
+     188.22,
+     210.96,
+     233.7,
+     252.33,
+     275.07,
+     297.81
+    ],
+    "annualKwh": 2146.9,
+    "perPlane": [
+     {
+      "kwp": 4,
+      "tiltDeg": 15,
+      "azimuthDeg": 315,
+      "annualKwh": 595.6
+     },
+     {
+      "kwp": 3,
+      "tiltDeg": 15,
+      "azimuthDeg": 45,
+      "annualKwh": 715.6
+     },
+     {
+      "kwp": 2,
+      "tiltDeg": 15,
+      "azimuthDeg": 540,
+      "annualKwh": 835.6
+     }
+    ],
+    "lat": 50,
+    "lon": 8,
+    "lossPct": 14,
+    "inputsHash": "6e36e8abb7812a55",
+    "fetchedAt": "string"
+   },
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=50&lon=8&peakpower=4&loss=14&angle=15&aspect=135&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=50&lon=8&peakpower=3&loss=14&angle=15&aspect=-135&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=50&lon=8&peakpower=2&loss=14&angle=15&aspect=0&outputformat=json"
+   ]
+  }
+ ],
+ "cached": [
+  {
+   "name": "fehlt",
+   "file": null,
+   "r": null
+  },
+  {
+   "name": "kaputt",
+   "file": "{",
+   "r": null
+  },
+  {
+   "name": "ohne monthly",
+   "file": "{}",
+   "r": null
+  },
+  {
+   "name": "11 Werte",
+   "file": "{\"monthly\":[1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5]}",
+   "r": null
+  },
+  {
+   "name": "ok ohne Flächen",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5]}",
+   "r": [
+    0.5,
+    1.5,
+    2.5,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "ok, Hash passt",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":14,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "r": [
+    0.5,
+    1.5,
+    2.5,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "ok, Hash passt, Reihenfolge anders",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":14,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    },
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    }
+   ],
+   "r": [
+    0.5,
+    1.5,
+    2.5,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "Hash passt nicht",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":14,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 1
+    }
+   ],
+   "r": null
+  },
+  {
+   "name": "ohne lossPct (14)",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "r": [
+    0.5,
+    1.5,
+    2.5,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "lossPct null (14)",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":null,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "r": [
+    0.5,
+    1.5,
+    2.5,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "lossPct 10",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":10,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 9,
+     "tiltDeg": 25,
+     "azimuthDeg": 0
+    },
+    {
+     "kwp": 18,
+     "tiltDeg": 40,
+     "azimuthDeg": 180
+    }
+   ],
+   "r": null
+  },
+  {
+   "name": "Flächen ohne Geometrie",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":14,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [
+    {
+     "kwp": 1
+    }
+   ],
+   "r": null
+  },
+  {
+   "name": "Flächen leer",
+   "file": "{\"monthly\":[0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5],\"lat\":48.1,\"lon\":11.5,\"lossPct\":14,\"inputsHash\":\"edcd66b8d817d84a\"}",
+   "planes": [],
+   "r": null
+  },
+  {
+   "name": "monthly mit Text",
+   "file": "{\"monthly\":[\"1\",\"x\",null,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5]}",
+   "r": [
+    "1",
+    "x",
+    null,
+    3.5,
+    4.5,
+    5.5,
+    6.5,
+    7.5,
+    8.5,
+    9.5,
+    10.5,
+    11.5
+   ]
+  },
+  {
+   "name": "monthly ist Objekt",
+   "file": "{\"monthly\":{\"length\":12}}",
+   "r": null
+  }
+ ],
+ "refresh": [
+  {
+   "name": "Erstlauf, dann Treffer, dann andere Geometrie",
+   "cfgs": [
+    {
+     "forecast": {
+      "location": {
+       "latitude": 48.1,
+       "longitude": 11.5
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        },
+        {
+         "kwp": 18,
+         "tiltDeg": 40,
+         "azimuthDeg": 180
+        }
+       ]
+      }
+     }
+    },
+    {
+     "forecast": {
+      "location": {
+       "latitude": 48.1,
+       "longitude": 11.5
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 18,
+         "tiltDeg": 40,
+         "azimuthDeg": 180
+        },
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "forecast": {
+      "location": {
+       "latitude": 48.1,
+       "longitude": 11.5
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        },
+        {
+         "kwp": 18,
+         "tiltDeg": 40,
+         "azimuthDeg": 175
+        }
+       ]
+      }
+     }
+    },
+    {
+     "forecast": {
+      "location": {
+       "latitude": 48.2,
+       "longitude": 11.5
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        },
+        {
+         "kwp": 18,
+         "tiltDeg": 40,
+         "azimuthDeg": 175
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":500},{\"month\":2,\"E_m\":507.58},{\"month\":3,\"E_m\":515.16},{\"month\":4,\"E_m\":521.37},{\"month\":5,\"E_m\":528.95},{\"month\":6,\"E_m\":536.53},{\"month\":7,\"E_m\":542.74},{\"month\":8,\"E_m\":550.32},{\"month\":9,\"E_m\":557.9},{\"month\":10,\"E_m\":564.11},{\"month\":11,\"E_m\":571.69},{\"month\":12,\"E_m\":579.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":800},{\"month\":2,\"E_m\":807.58},{\"month\":3,\"E_m\":815.16},{\"month\":4,\"E_m\":821.37},{\"month\":5,\"E_m\":828.95},{\"month\":6,\"E_m\":836.53},{\"month\":7,\"E_m\":842.74},{\"month\":8,\"E_m\":850.32},{\"month\":9,\"E_m\":857.9},{\"month\":10,\"E_m\":864.11},{\"month\":11,\"E_m\":871.69},{\"month\":12,\"E_m\":879.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":500},{\"month\":2,\"E_m\":507.58},{\"month\":3,\"E_m\":515.16},{\"month\":4,\"E_m\":521.37},{\"month\":5,\"E_m\":528.95},{\"month\":6,\"E_m\":536.53},{\"month\":7,\"E_m\":542.74},{\"month\":8,\"E_m\":550.32},{\"month\":9,\"E_m\":557.9},{\"month\":10,\"E_m\":564.11},{\"month\":11,\"E_m\":571.69},{\"month\":12,\"E_m\":579.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":790},{\"month\":2,\"E_m\":797.58},{\"month\":3,\"E_m\":805.16},{\"month\":4,\"E_m\":811.37},{\"month\":5,\"E_m\":818.95},{\"month\":6,\"E_m\":826.53},{\"month\":7,\"E_m\":832.74},{\"month\":8,\"E_m\":840.32},{\"month\":9,\"E_m\":847.9},{\"month\":10,\"E_m\":854.11},{\"month\":11,\"E_m\":861.69},{\"month\":12,\"E_m\":869.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":520},{\"month\":2,\"E_m\":527.58},{\"month\":3,\"E_m\":535.16},{\"month\":4,\"E_m\":541.37},{\"month\":5,\"E_m\":548.95},{\"month\":6,\"E_m\":556.53},{\"month\":7,\"E_m\":562.74},{\"month\":8,\"E_m\":570.32},{\"month\":9,\"E_m\":577.9},{\"month\":10,\"E_m\":584.11},{\"month\":11,\"E_m\":591.69},{\"month\":12,\"E_m\":599.27}]}}}"
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":810},{\"month\":2,\"E_m\":817.58},{\"month\":3,\"E_m\":825.16},{\"month\":4,\"E_m\":831.37},{\"month\":5,\"E_m\":838.95},{\"month\":6,\"E_m\":846.53},{\"month\":7,\"E_m\":852.74},{\"month\":8,\"E_m\":860.32},{\"month\":9,\"E_m\":867.9},{\"month\":10,\"E_m\":874.11},{\"month\":11,\"E_m\":881.69},{\"month\":12,\"E_m\":889.27}]}}}"
+    }
+   ],
+   "steps": [
+    {
+     "r": {
+      "ok": true,
+      "cached": false,
+      "annualKwh": 16551.2
+     },
+     "calls": 2,
+     "file": {
+      "monthly": [
+       1300,
+       1315.16,
+       1330.32,
+       1342.74,
+       1357.9,
+       1373.06,
+       1385.48,
+       1400.64,
+       1415.8,
+       1428.22,
+       1443.38,
+       1458.54
+      ],
+      "annualKwh": 16551.2,
+      "perPlane": [
+       {
+        "kwp": 9,
+        "tiltDeg": 25,
+        "azimuthDeg": 0,
+        "annualKwh": 6475.6
+       },
+       {
+        "kwp": 18,
+        "tiltDeg": 40,
+        "azimuthDeg": 180,
+        "annualKwh": 10075.6
+       }
+      ],
+      "lat": 48.1,
+      "lon": 11.5,
+      "lossPct": 14,
+      "inputsHash": "edcd66b8d817d84a",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    1300,\n    1315.16,\n    1330.32,\n    1342.74,\n    1357.9,\n    1373.06,\n    1385.48,\n    1400.64,\n    1415.8,\n    1428.22,\n    1443.38,\n    1458.54\n  ],\n  \"annualKwh\": 16551.2,\n  \"perPlane\": [\n    {\n      \"kwp\": 9,\n      \"tiltDeg\": 25,\n      \"azimuthDeg\": 0,\n      \"annualKwh\": 6475.6\n    },\n    {\n      \"kwp\": 18,\n      \"tiltDeg\": 40,\n      \"azimuthDeg\": 180,\n      \"annualKwh\": 10075.6\n    }\n  ],\n  \"lat\": 48.1,\n  \"lon\": 11.5,\n  \"lossPct\": 14,\n  \"inputsHash\": \"edcd66b8d817d84a\",\n  \"fetchedAt\": \"T\"\n}"
+    },
+    {
+     "r": {
+      "ok": true,
+      "cached": true
+     },
+     "calls": 0,
+     "file": {
+      "monthly": [
+       1300,
+       1315.16,
+       1330.32,
+       1342.74,
+       1357.9,
+       1373.06,
+       1385.48,
+       1400.64,
+       1415.8,
+       1428.22,
+       1443.38,
+       1458.54
+      ],
+      "annualKwh": 16551.2,
+      "perPlane": [
+       {
+        "kwp": 9,
+        "tiltDeg": 25,
+        "azimuthDeg": 0,
+        "annualKwh": 6475.6
+       },
+       {
+        "kwp": 18,
+        "tiltDeg": 40,
+        "azimuthDeg": 180,
+        "annualKwh": 10075.6
+       }
+      ],
+      "lat": 48.1,
+      "lon": 11.5,
+      "lossPct": 14,
+      "inputsHash": "edcd66b8d817d84a",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    1300,\n    1315.16,\n    1330.32,\n    1342.74,\n    1357.9,\n    1373.06,\n    1385.48,\n    1400.64,\n    1415.8,\n    1428.22,\n    1443.38,\n    1458.54\n  ],\n  \"annualKwh\": 16551.2,\n  \"perPlane\": [\n    {\n      \"kwp\": 9,\n      \"tiltDeg\": 25,\n      \"azimuthDeg\": 0,\n      \"annualKwh\": 6475.6\n    },\n    {\n      \"kwp\": 18,\n      \"tiltDeg\": 40,\n      \"azimuthDeg\": 180,\n      \"annualKwh\": 10075.6\n    }\n  ],\n  \"lat\": 48.1,\n  \"lon\": 11.5,\n  \"lossPct\": 14,\n  \"inputsHash\": \"edcd66b8d817d84a\",\n  \"fetchedAt\": \"T\"\n}"
+    },
+    {
+     "r": {
+      "ok": true,
+      "cached": false,
+      "annualKwh": 16431.2
+     },
+     "calls": 2,
+     "file": {
+      "monthly": [
+       1290,
+       1305.16,
+       1320.32,
+       1332.74,
+       1347.9,
+       1363.06,
+       1375.48,
+       1390.64,
+       1405.8,
+       1418.22,
+       1433.38,
+       1448.54
+      ],
+      "annualKwh": 16431.2,
+      "perPlane": [
+       {
+        "kwp": 9,
+        "tiltDeg": 25,
+        "azimuthDeg": 0,
+        "annualKwh": 6475.6
+       },
+       {
+        "kwp": 18,
+        "tiltDeg": 40,
+        "azimuthDeg": 175,
+        "annualKwh": 9955.6
+       }
+      ],
+      "lat": 48.1,
+      "lon": 11.5,
+      "lossPct": 14,
+      "inputsHash": "87851ba2c272aeaa",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    1290,\n    1305.16,\n    1320.32,\n    1332.74,\n    1347.9,\n    1363.06,\n    1375.48,\n    1390.64,\n    1405.8,\n    1418.22,\n    1433.38,\n    1448.54\n  ],\n  \"annualKwh\": 16431.2,\n  \"perPlane\": [\n    {\n      \"kwp\": 9,\n      \"tiltDeg\": 25,\n      \"azimuthDeg\": 0,\n      \"annualKwh\": 6475.6\n    },\n    {\n      \"kwp\": 18,\n      \"tiltDeg\": 40,\n      \"azimuthDeg\": 175,\n      \"annualKwh\": 9955.6\n    }\n  ],\n  \"lat\": 48.1,\n  \"lon\": 11.5,\n  \"lossPct\": 14,\n  \"inputsHash\": \"87851ba2c272aeaa\",\n  \"fetchedAt\": \"T\"\n}"
+    },
+    {
+     "r": {
+      "ok": true,
+      "cached": true
+     },
+     "calls": 0,
+     "file": {
+      "monthly": [
+       1290,
+       1305.16,
+       1320.32,
+       1332.74,
+       1347.9,
+       1363.06,
+       1375.48,
+       1390.64,
+       1405.8,
+       1418.22,
+       1433.38,
+       1448.54
+      ],
+      "annualKwh": 16431.2,
+      "perPlane": [
+       {
+        "kwp": 9,
+        "tiltDeg": 25,
+        "azimuthDeg": 0,
+        "annualKwh": 6475.6
+       },
+       {
+        "kwp": 18,
+        "tiltDeg": 40,
+        "azimuthDeg": 175,
+        "annualKwh": 9955.6
+       }
+      ],
+      "lat": 48.1,
+      "lon": 11.5,
+      "lossPct": 14,
+      "inputsHash": "87851ba2c272aeaa",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    1290,\n    1305.16,\n    1320.32,\n    1332.74,\n    1347.9,\n    1363.06,\n    1375.48,\n    1390.64,\n    1405.8,\n    1418.22,\n    1433.38,\n    1448.54\n  ],\n  \"annualKwh\": 16431.2,\n  \"perPlane\": [\n    {\n      \"kwp\": 9,\n      \"tiltDeg\": 25,\n      \"azimuthDeg\": 0,\n      \"annualKwh\": 6475.6\n    },\n    {\n      \"kwp\": 18,\n      \"tiltDeg\": 40,\n      \"azimuthDeg\": 175,\n      \"annualKwh\": 9955.6\n    }\n  ],\n  \"lat\": 48.1,\n  \"lon\": 11.5,\n  \"lossPct\": 14,\n  \"inputsHash\": \"87851ba2c272aeaa\",\n  \"fetchedAt\": \"T\"\n}"
+    }
+   ],
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=18&loss=14&angle=40&aspect=0&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=9&loss=14&angle=25&aspect=-180&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.1&lon=11.5&peakpower=18&loss=14&angle=40&aspect=-5&outputformat=json"
+   ]
+  },
+  {
+   "name": "ohne Lage",
+   "cfgs": [
+    {
+     "forecast": {
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "forecast": {
+      "location": {},
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "forecast": {
+      "location": {
+       "latitude": "x",
+       "longitude": 1
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 9,
+         "tiltDeg": 25,
+         "azimuthDeg": 0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "script": [],
+   "steps": [
+    {
+     "r": {
+      "ok": false,
+      "skipped": "no location or no geometried pvPlants"
+     },
+     "calls": 0,
+     "file": null,
+     "raw": null
+    },
+    {
+     "r": {
+      "ok": false,
+      "skipped": "no location or no geometried pvPlants"
+     },
+     "calls": 0,
+     "file": null,
+     "raw": null
+    },
+    {
+     "r": {
+      "ok": false,
+      "skipped": "no location or no geometried pvPlants"
+     },
+     "calls": 0,
+     "file": null,
+     "raw": null
+    }
+   ],
+   "urls": []
+  },
+  {
+   "name": "ohne Flächen",
+   "cfgs": [
+    {
+     "forecast": {
+      "location": {
+       "latitude": 48,
+       "longitude": 11
+      }
+     }
+    },
+    {}
+   ],
+   "script": [],
+   "steps": [
+    {
+     "r": {
+      "ok": false,
+      "skipped": "no location or no geometried pvPlants"
+     },
+     "calls": 0,
+     "file": null,
+     "raw": null
+    },
+    {
+     "r": {
+      "ok": false,
+      "skipped": "no location or no geometried pvPlants"
+     },
+     "calls": 0,
+     "file": null,
+     "raw": null
+    }
+   ],
+   "urls": []
+  },
+  {
+   "name": "Abruf scheitert, danach klappt es",
+   "cfgs": [
+    {
+     "userEnergyPricing": {
+      "pvPlants": [
+       {
+        "kwp": 7,
+        "tiltDeg": 20,
+        "azimuthDeg": 170
+       }
+      ]
+     },
+     "forecast": {
+      "location": {
+       "latitude": 48,
+       "longitude": 11
+      }
+     }
+    },
+    {
+     "userEnergyPricing": {
+      "pvPlants": [
+       {
+        "kwp": 7,
+        "tiltDeg": 20,
+        "azimuthDeg": 170
+       }
+      ]
+     },
+     "forecast": {
+      "location": {
+       "latitude": 48,
+       "longitude": 11
+      }
+     }
+    }
+   ],
+   "script": [
+    {
+     "status": 503,
+     "body": ""
+    },
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":100},{\"month\":2,\"E_m\":107.58},{\"month\":3,\"E_m\":115.16},{\"month\":4,\"E_m\":121.37},{\"month\":5,\"E_m\":128.95},{\"month\":6,\"E_m\":136.53},{\"month\":7,\"E_m\":142.74},{\"month\":8,\"E_m\":150.32},{\"month\":9,\"E_m\":157.9},{\"month\":10,\"E_m\":164.11},{\"month\":11,\"E_m\":171.69},{\"month\":12,\"E_m\":179.27}]}}}"
+    }
+   ],
+   "steps": [
+    {
+     "r": {
+      "ok": false,
+      "error": "pvgis fetch failed"
+     },
+     "calls": 1,
+     "file": null,
+     "raw": null
+    },
+    {
+     "r": {
+      "ok": true,
+      "cached": false,
+      "annualKwh": 1675.6
+     },
+     "calls": 1,
+     "file": {
+      "monthly": [
+       100,
+       107.58,
+       115.16,
+       121.37,
+       128.95,
+       136.53,
+       142.74,
+       150.32,
+       157.9,
+       164.11,
+       171.69,
+       179.27
+      ],
+      "annualKwh": 1675.6,
+      "perPlane": [
+       {
+        "kwp": 7,
+        "tiltDeg": 20,
+        "azimuthDeg": 170,
+        "annualKwh": 1675.6
+       }
+      ],
+      "lat": 48,
+      "lon": 11,
+      "lossPct": 14,
+      "inputsHash": "5087f203786ae0a2",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    100,\n    107.58,\n    115.16,\n    121.37,\n    128.95,\n    136.53,\n    142.74,\n    150.32,\n    157.9,\n    164.11,\n    171.69,\n    179.27\n  ],\n  \"annualKwh\": 1675.6,\n  \"perPlane\": [\n    {\n      \"kwp\": 7,\n      \"tiltDeg\": 20,\n      \"azimuthDeg\": 170,\n      \"annualKwh\": 1675.6\n    }\n  ],\n  \"lat\": 48,\n  \"lon\": 11,\n  \"lossPct\": 14,\n  \"inputsHash\": \"5087f203786ae0a2\",\n  \"fetchedAt\": \"T\"\n}"
+    }
+   ],
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48&lon=11&peakpower=7&loss=14&angle=20&aspect=-10&outputformat=json",
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48&lon=11&peakpower=7&loss=14&angle=20&aspect=-10&outputformat=json"
+   ]
+  },
+  {
+   "name": "Koordinaten als Text",
+   "cfgs": [
+    {
+     "forecast": {
+      "location": {
+       "latitude": "48.5",
+       "longitude": "9"
+      },
+      "pv": {
+       "strings": [
+        {
+         "kwp": 3,
+         "tiltDeg": 30,
+         "azimuthDeg": 200
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "script": [
+    {
+     "status": 200,
+     "body": "{\"outputs\":{\"monthly\":{\"fixed\":[{\"month\":1,\"E_m\":70},{\"month\":2,\"E_m\":77.58},{\"month\":3,\"E_m\":85.16},{\"month\":4,\"E_m\":91.37},{\"month\":5,\"E_m\":98.95},{\"month\":6,\"E_m\":106.53},{\"month\":7,\"E_m\":112.74},{\"month\":8,\"E_m\":120.32},{\"month\":9,\"E_m\":127.9},{\"month\":10,\"E_m\":134.11},{\"month\":11,\"E_m\":141.69},{\"month\":12,\"E_m\":149.27}]}}}"
+    }
+   ],
+   "steps": [
+    {
+     "r": {
+      "ok": true,
+      "cached": false,
+      "annualKwh": 1315.6
+     },
+     "calls": 1,
+     "file": {
+      "monthly": [
+       70,
+       77.58,
+       85.16,
+       91.37,
+       98.95,
+       106.53,
+       112.74,
+       120.32,
+       127.9,
+       134.11,
+       141.69,
+       149.27
+      ],
+      "annualKwh": 1315.6,
+      "perPlane": [
+       {
+        "kwp": 3,
+        "tiltDeg": 30,
+        "azimuthDeg": 200,
+        "annualKwh": 1315.6
+       }
+      ],
+      "lat": 48.5,
+      "lon": 9,
+      "lossPct": 14,
+      "inputsHash": "615401f18ccc00f7",
+      "fetchedAt": "string"
+     },
+     "raw": "{\n  \"monthly\": [\n    70,\n    77.58,\n    85.16,\n    91.37,\n    98.95,\n    106.53,\n    112.74,\n    120.32,\n    127.9,\n    134.11,\n    141.69,\n    149.27\n  ],\n  \"annualKwh\": 1315.6,\n  \"perPlane\": [\n    {\n      \"kwp\": 3,\n      \"tiltDeg\": 30,\n      \"azimuthDeg\": 200,\n      \"annualKwh\": 1315.6\n    }\n  ],\n  \"lat\": 48.5,\n  \"lon\": 9,\n  \"lossPct\": 14,\n  \"inputsHash\": \"615401f18ccc00f7\",\n  \"fetchedAt\": \"T\"\n}"
+    }
+   ],
+   "urls": [
+    "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=48.5&lon=9&peakpower=3&loss=14&angle=30&aspect=20&outputformat=json"
+   ]
+  }
+ ],
+ "writeError": {
+  "r": {
+   "ok": false,
+   "error": "cache write failed:"
+  }
+ }
+}

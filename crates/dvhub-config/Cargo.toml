@@ -1,0 +1,26 @@
+[package]
+name = "dvhub-config"
+description = "config.json (sparse) lesen/normalisieren/schreiben und Herstellerprofile hersteller/*.json"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+dvhub-types.workspace = true
+
+# Netzwerk-Auskunft des Kernels (Netlink) für den Zugriffsschutz, `unsafe` nur in der Bibliothek
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+jsonschema.workspace = true
+
+[lints]
+workspace = true

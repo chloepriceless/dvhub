@@ -195,7 +195,7 @@ public struct DemoMarket: Sendable {
                    excerpt: L("Tag, Woche, Monat und Jahr zeigen, woher der Strom kam, wohin der Solarstrom ging und was die Anlage verdient oder gekostet hat."),
                    hour: 14.5, daysAgo: 4),
             Sample(source: market, symbol: "arrow.up.arrow.down", title: L("Dynamischer Tarif: Einspeisung und Bezug in einem Bild"),
-                   excerpt: L("Balken zeigen, was die Einspeisung bringt, die Linie, was der Bezug kostet. Der Abstand ist die Spanne, mit der ein Akku arbeiten kann."),
+                   excerpt: L("Zwei Linien zeigen Börse und Bezugspreis, die Balken dahinter die Energie des Tages. Der Abstand der Linien ist die Spanne, mit der ein Akku arbeiten kann."),
                    hour: 10.2, daysAgo: 5),
         ]
     }

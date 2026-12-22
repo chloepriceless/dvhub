@@ -1,0 +1,79 @@
+/* mehrere-autos.css -- Weitere Autos (mehrere-autos.js). Nur Variablen und Klassen der vorhandenen Oberflaeche
+   (dvhub-app.css), damit hell/dunkel stimmen; alles unter .ma-* , nichts am Node-Stand geaendert. */
+.ma-section[hidden], .ma-field[hidden], .ma-leit[hidden] { display: none; }
+.ma-section { margin-top: 14px; padding: 14px 16px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 10px; }
+.ma-title { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--text-2); }
+.ma-intro { margin: 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
+.ma-note { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--text-2); }
+.ma-note.is-warn { border-color: var(--yellow); color: var(--yellow); }
+.ma-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-brd); }
+.ma-row.is-on { border-color: var(--violet); }
+.ma-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.ma-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ma-name { color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+.ma-sub { color: var(--text-dim); font-size: 12px; overflow-wrap: anywhere; }
+.ma-switch-wrap { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex: 0 0 auto; }
+.ma-switch-l { font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.ma-more { align-self: flex-start; appearance: none; background: transparent; border: 0; padding: 2px 0; cursor: pointer; font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.ma-more:hover { text-decoration: underline; }
+.ma-detail { display: flex; flex-wrap: wrap; gap: 10px 16px; padding-top: 6px; border-top: 1px solid var(--hairline); }
+.ma-field { display: flex; flex-direction: column; gap: 4px; min-width: 130px; flex: 1 1 130px; }
+.ma-section > .ma-field { flex: none; }
+.ma-field-l { font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.ma-hint { font-size: 11.5px; color: var(--text-dim); }
+.ma-num, .ma-time { width: 100%; box-sizing: border-box; }
+.ma-status { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.ma-status.is-ok { color: var(--green); }
+.ma-status.is-error { color: var(--red); }
+
+/* Leitstand: Karten unter der E-Auto-Kachel (Form wie .rail-card) */
+.ma-leit { display: flex; flex-direction: column; gap: 8px; }
+.ma-leit-title { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--text-2); padding: 2px 4px; }
+.ma-car { padding: 14px; display: flex; flex-direction: column; gap: 6px; border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-brd); }
+.ma-car-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ma-car-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--text-2); }
+.ma-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 6px var(--violet); }
+.ma-chip { flex: 0 0 auto; white-space: nowrap; font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--glass-brd); color: var(--text-dim); }
+.ma-chip.is-on { color: var(--green); border-color: var(--green); }
+.ma-soc { font-family: var(--f-brand); font-weight: 600; font-size: 26px; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--violet); padding: 4px 0 6px; }
+.ma-car-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0; border-top: 1px solid var(--hairline); font-size: 11.5px; }
+.ma-car-l { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.ma-car-v { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--text); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.ma-car-err { font-size: 11.5px; color: var(--red); }
+@media (max-width: 600px) { .ma-row-head { flex-wrap: wrap; } .ma-section { padding: 12px; } }
+
+/* Einmal-Ziel je Auto (dvhub#34) */
+.ma-once { display: flex; flex-direction: column; gap: 4px; }
+.ma-once-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ma-once-sep { color: var(--text-2, #8b95a8); font-size: .85rem; }
+
+/* Ladeleistung je Auto unter dem EOS-Fahrplan (dvhub#34) */
+.ma-plan { margin-top: 12px; }
+.ma-plan[hidden] { display: none; }
+.ma-plan-sum { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 6px; font-size: .85rem; color: var(--text-2, #8b95a8); }
+.ma-plan-item { display: inline-flex; align-items: center; gap: 6px; }
+.ma-plan-canvas { position: relative; height: 160px; }
+
+/* Zeitfenster der Reserve (reserve.js) */
+.ma-rw, .ma-rw-quick { display: flex; flex-direction: column; gap: 6px; }
+.ma-rw[hidden] { display: none; }
+.ma-rw-quick { padding-top: 8px; border-top: 1px solid var(--hairline); }
+/* Die Tabelle scrollt in sich, statt die Karte (und das Raster der Seite) breiter zu machen. */
+.ma-rw, #reserveSettings { min-width: 0; max-width: 100%; }
+.ma-rw-wrap { overflow-x: auto; max-width: 100%; contain: inline-size; }
+.ma-rw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ma-rw-table th { text-align: left; font-family: var(--f-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--hairline); }
+.ma-rw-table td { padding: 4px 6px; vertical-align: middle; }
+.ma-rw-table tr.is-error > td { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.ma-rw-table .ma-time { min-width: 92px; }
+.ma-rw-table .ma-num { width: 84px; }
+.ma-rw-sel { min-width: 96px; }
+.ma-rw-date { min-width: 130px; }
+.ma-rw-act { white-space: nowrap; width: 1%; }
+.ma-rw-btn { min-width: 28px; padding: 2px 6px; margin-left: 2px; }
+.ma-rw-acts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ma-rw-q { display: flex; flex-direction: column; gap: 4px; }
+.ma-rw-chips { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ma-rw-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.ma-rw-error { color: var(--red); }
+.ma-rw-ok { color: var(--green); }

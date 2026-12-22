@@ -9,10 +9,13 @@
 /* Begin PBXBuildFile section */
 		00B9EE70515270300E38D346 /* SystemsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 991F9D5F0708F9B5C486C79A /* SystemsView.swift */; };
 		0DDED568CEF203860C04F7A5 /* MarketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE5CFE180AB041476ABB709 /* MarketView.swift */; };
+		0E1814B66A0B4D5532E11BED /* ChartColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19F73EE3DD58CF7DC2F092B3 /* ChartColorTests.swift */; };
 		0F54D3532DC04EC75018AB61 /* DVhubWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2A5F593C4C1925961F2C5564 /* DVhubWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1802728E272900089BF866BA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86462ABB30E73D9594F14F13 /* AppModel.swift */; };
+		1E6FC92DF0EC45C3C7F8BBEA /* TariffCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FD177FFBF7BE12C1633609 /* TariffCard.swift */; };
 		2500CF8199185E2B5FB3F8A7 /* ChartAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5248DAF28E89EACFF79A2454 /* ChartAccessibility.swift */; };
 		257F89170B64FA018863425D /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1B999E6833677D04CEB6C2 /* PairView.swift */; };
+		258FF7BE59B3F7480904BF42 /* EosPlanCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E4EC06B57D64066DB97C3A /* EosPlanCard.swift */; };
 		2C438DEF5EC581EC8B56CD02 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 19DE8A490A17E431BBCE61E0 /* Localizable.xcstrings */; };
 		2FDD236D0AE8E0938420372C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 904B1EDD47978A058C8E7D1D /* PrivacyInfo.xcprivacy */; };
 		31F4E58E474E776AC1077772 /* SystemInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300A0166D732DBCC96CC77C8 /* SystemInfoView.swift */; };
@@ -38,10 +41,13 @@
 		7D52F6A11B80D4D8F32CE560 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0D29DE48BAED14F6A6732 /* WidgetViews.swift */; };
 		7EB7F4EBEADFC880B0FC0905 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D69B2CD79AD93582D1160BD /* Brand.swift */; };
 		84E13E2E779647520305EE39 /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E59AD14D725021C77A6C2B /* NavigationTests.swift */; };
+		85BC80B21F1A86D44C1DE817 /* PriceEnergyChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1620F41CAD4EB237613AD127 /* PriceEnergyChart.swift */; };
 		8B85DB65A16904E879A31C19 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FE10E70F51CB32DA22D7507 /* WidgetSnapshot.swift */; };
 		8E157C74A84041EF63288910 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F1DD0B712AEA313D509E08A7 /* InfoPlist.xcstrings */; };
 		8F883119B3D261BBFE9A5DE3 /* SystemController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B56FC4DBCADF84E70A5F80AA /* SystemController.swift */; };
+		9498660922C5DA93DAC5A388 /* EmptyDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9E3199C33CDAF55B241920 /* EmptyDemo.swift */; };
 		964E1CB27EB364E17DB0576D /* DuoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 255AB1A59DE047F683EAF54D /* DuoTests.swift */; };
+		9B6715B4AAC67738123DDE65 /* ChargePlanCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA898D0B6973A1059E8ECB5 /* ChargePlanCard.swift */; };
 		A0C292BD863AC82AF94E6E2A /* DVhubLink in Frameworks */ = {isa = PBXBuildFile; productRef = 2AD0FCAA6B45D0E5FE1C45A3 /* DVhubLink */; };
 		A231FD845FCF56AFFA243E92 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FE10E70F51CB32DA22D7507 /* WidgetSnapshot.swift */; };
 		A3C171711096CFF0BFF8BAD9 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7594ACFDDAEB82F2CEF6AC /* Models.swift */; };
@@ -54,6 +60,7 @@
 		BE2E7C1DF44AD7E29CD2030B /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 3C9B855E8EAC7665FF365CF9 /* AppShortcuts.xcstrings */; };
 		BEF1190AC9955C44EB0EC2CF /* RotationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9006D35AD69BBA8CA87C109E /* RotationTests.swift */; };
 		C67E035ABCF3F5E8C39A7771 /* PlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B202121B0C31FA6AFEDD76 /* PlanView.swift */; };
+		CC29EB52845829D8CEE5229D /* UnknownValuesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06D37F9845E088F090CDD346 /* UnknownValuesTests.swift */; };
 		CC5FED77E660F27B94BFF60D /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FF2EB65A9B693ED74FA3AD4 /* HistoryView.swift */; };
 		CF41084E7748C419AA2210A0 /* EmergencyStopActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84402CAC202527A82C6FD3F /* EmergencyStopActivity.swift */; };
 		D3D869C4545632844E2C5EAB /* EmergencyStopActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84402CAC202527A82C6FD3F /* EmergencyStopActivity.swift */; };
@@ -71,6 +78,7 @@
 		F35C0CEA9089387AFDD0F9F0 /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748A282D30493583589F4A8D /* Format.swift */; };
 		F38E1B3ADFF1579AAE95F80D /* DemoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81853244102152F3BB38FA01 /* DemoStore.swift */; };
 		F45BDA634031C4E454C831A5 /* LinkAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4888EF76EADCC1243945752 /* LinkAccess.swift */; };
+		FB28531089EF298717F2416D /* OverlayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD236C41568990321F82DC3 /* OverlayTests.swift */; };
 		FBCCB3A2B6E166FD36D1417D /* MoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 863DD7DCD40BFB45710BAF98 /* MoreView.swift */; };
 		FC61F6A8867C81F62E0CB0B5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C712DE8551A06A4E3B93087A /* Assets.xcassets */; };
 		FC7A54A30DF0888958E99A53 /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE271BDBADBC7DAB30CA8468 /* TestSupport.swift */; };
@@ -117,10 +125,14 @@
 
 /* Begin PBXFileReference section */
 		0631E27105127F3366A9E441 /* DVhubAppUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DVhubAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		06D37F9845E088F090CDD346 /* UnknownValuesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnknownValuesTests.swift; sourceTree = "<group>"; };
 		09274663579EDFCA0CC0089F /* DVhubAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DVhubAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A6E61A89AC5B4018E2EAFAC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0C3F13B9D71337F03DD67786 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		0FD236C41568990321F82DC3 /* OverlayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayTests.swift; sourceTree = "<group>"; };
+		1620F41CAD4EB237613AD127 /* PriceEnergyChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceEnergyChart.swift; sourceTree = "<group>"; };
 		19DE8A490A17E431BBCE61E0 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		19F73EE3DD58CF7DC2F092B3 /* ChartColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartColorTests.swift; sourceTree = "<group>"; };
 		1FF2EB65A9B693ED74FA3AD4 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		223D590A0111D62B6BD6EC5C /* IntegrationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrationsView.swift; sourceTree = "<group>"; };
 		255AB1A59DE047F683EAF54D /* DuoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoTests.swift; sourceTree = "<group>"; };
@@ -129,6 +141,7 @@
 		2F7594ACFDDAEB82F2CEF6AC /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		300A0166D732DBCC96CC77C8 /* SystemInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemInfoView.swift; sourceTree = "<group>"; };
 		3188EDED0D71651934E7ABC2 /* BackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefresh.swift; sourceTree = "<group>"; };
+		34FD177FFBF7BE12C1633609 /* TariffCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TariffCard.swift; sourceTree = "<group>"; };
 		3A7327E6372C17061033D671 /* DemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoTests.swift; sourceTree = "<group>"; };
 		3C9B855E8EAC7665FF365CF9 /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
 		4AD10C4835C6B83E88ABEE7B /* NewsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsView.swift; sourceTree = "<group>"; };
@@ -137,8 +150,10 @@
 		5855F51188B72A9DC56765CF /* DemoModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeTests.swift; sourceTree = "<group>"; };
 		5C1447A1B3BAF774CFB0FD97 /* DVhubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DVhubApp.swift; sourceTree = "<group>"; };
 		5DF0D29DE48BAED14F6A6732 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
+		5FA898D0B6973A1059E8ECB5 /* ChargePlanCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChargePlanCard.swift; sourceTree = "<group>"; };
 		6A550B0EB4E28046A4531E62 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		6C556938C1D9991CA7985DE2 /* DVhubLink */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DVhubLink; path = ../DVhubLink; sourceTree = SOURCE_ROOT; };
+		6C9E3199C33CDAF55B241920 /* EmptyDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyDemo.swift; sourceTree = "<group>"; };
 		748A282D30493583589F4A8D /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		7FE10E70F51CB32DA22D7507 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
 		81853244102152F3BB38FA01 /* DemoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoStore.swift; sourceTree = "<group>"; };
@@ -168,6 +183,7 @@
 		C789D0E2693D9CD580477D57 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
 		D2C4E8785E9F8CA555E0BD85 /* SharedIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedIntents.swift; sourceTree = "<group>"; };
 		D4888EF76EADCC1243945752 /* LinkAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkAccess.swift; sourceTree = "<group>"; };
+		D4E4EC06B57D64066DB97C3A /* EosPlanCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EosPlanCard.swift; sourceTree = "<group>"; };
 		D84402CAC202527A82C6FD3F /* EmergencyStopActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyStopActivity.swift; sourceTree = "<group>"; };
 		DF808B9006DF7EE5F4117BF8 /* ControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlTests.swift; sourceTree = "<group>"; };
 		E1CF7FADFACEF58A30B904B4 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
@@ -220,7 +236,9 @@
 		0C636766B8AC2DD284353382 /* DVhubAppTests */ = {
 			isa = PBXGroup;
 			children = (
+				19F73EE3DD58CF7DC2F092B3 /* ChartColorTests.swift */,
 				5855F51188B72A9DC56765CF /* DemoModeTests.swift */,
+				06D37F9845E088F090CDD346 /* UnknownValuesTests.swift */,
 			);
 			path = DVhubAppTests;
 			sourceTree = "<group>";
@@ -244,6 +262,7 @@
 				3A7327E6372C17061033D671 /* DemoTests.swift */,
 				255AB1A59DE047F683EAF54D /* DuoTests.swift */,
 				83E59AD14D725021C77A6C2B /* NavigationTests.swift */,
+				0FD236C41568990321F82DC3 /* OverlayTests.swift */,
 				F9FA19FB543D2093BB13EF32 /* PairLinkTests.swift */,
 				9006D35AD69BBA8CA87C109E /* RotationTests.swift */,
 				BE271BDBADBC7DAB30CA8468 /* TestSupport.swift */,
@@ -325,6 +344,7 @@
 				C712DE8551A06A4E3B93087A /* Assets.xcassets */,
 				3188EDED0D71651934E7ABC2 /* BackgroundRefresh.swift */,
 				5C1447A1B3BAF774CFB0FD97 /* DVhubApp.swift */,
+				6C9E3199C33CDAF55B241920 /* EmptyDemo.swift */,
 				F52D1434DB04842E1760E446 /* Info.plist */,
 				F1DD0B712AEA313D509E08A7 /* InfoPlist.xcstrings */,
 				506EB691D2CF31ADC5E0B41B /* LiveActivityManager.swift */,
@@ -358,6 +378,7 @@
 		C8AC5581904AE765CA7E70B8 /* Control */ = {
 			isa = PBXGroup;
 			children = (
+				5FA898D0B6973A1059E8ECB5 /* ChargePlanCard.swift */,
 				FBD42DCDADC3EF5DA1179DE7 /* EVView.swift */,
 				C789D0E2693D9CD580477D57 /* ScheduleView.swift */,
 				A099CED7E84E86C5832820EF /* WriteSupport.swift */,
@@ -369,6 +390,7 @@
 			isa = PBXGroup;
 			children = (
 				5248DAF28E89EACFF79A2454 /* ChartAccessibility.swift */,
+				1620F41CAD4EB237613AD127 /* PriceEnergyChart.swift */,
 				6A550B0EB4E28046A4531E62 /* Theme.swift */,
 			);
 			path = Design;
@@ -386,6 +408,7 @@
 			isa = PBXGroup;
 			children = (
 				1FF2EB65A9B693ED74FA3AD4 /* HistoryView.swift */,
+				34FD177FFBF7BE12C1633609 /* TariffCard.swift */,
 			);
 			path = History;
 			sourceTree = "<group>";
@@ -405,6 +428,7 @@
 			children = (
 				8318441977710D0BD4E72103 /* Components.swift */,
 				F6EBBC678DB61E25C7776D48 /* ControlView.swift */,
+				D4E4EC06B57D64066DB97C3A /* EosPlanCard.swift */,
 				AB1B999E6833677D04CEB6C2 /* PairView.swift */,
 				C3B202121B0C31FA6AFEDD76 /* PlanView.swift */,
 				E94A3B1225D71FC32B44975E /* RootView.swift */,
@@ -602,6 +626,7 @@
 				DB215C0EC0F6C102D6194E55 /* DemoTests.swift in Sources */,
 				964E1CB27EB364E17DB0576D /* DuoTests.swift in Sources */,
 				84E13E2E779647520305EE39 /* NavigationTests.swift in Sources */,
+				FB28531089EF298717F2416D /* OverlayTests.swift in Sources */,
 				B1CCB733D799109353CCCCB5 /* PairLinkTests.swift in Sources */,
 				BEF1190AC9955C44EB0EC2CF /* RotationTests.swift in Sources */,
 				FC7A54A30DF0888958E99A53 /* TestSupport.swift in Sources */,
@@ -613,7 +638,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0E1814B66A0B4D5532E11BED /* ChartColorTests.swift in Sources */,
 				B569064189C265CE107DFA2F /* DemoModeTests.swift in Sources */,
+				CC29EB52845829D8CEE5229D /* UnknownValuesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -625,6 +652,7 @@
 				1802728E272900089BF866BA /* AppModel.swift in Sources */,
 				3D2C2AA3B04482514A8969CC /* BackgroundRefresh.swift in Sources */,
 				79F25E903549A416821D34EB /* Brand.swift in Sources */,
+				9B6715B4AAC67738123DDE65 /* ChargePlanCard.swift in Sources */,
 				2500CF8199185E2B5FB3F8A7 /* ChartAccessibility.swift in Sources */,
 				DC3EE19ADAD061130A1E3743 /* Components.swift in Sources */,
 				5D89A2107742FE610DC5601E /* ControlView.swift in Sources */,
@@ -635,7 +663,9 @@
 				50412C3269BE61760C77A305 /* DetailViews.swift in Sources */,
 				63709082BA9E1C928682D777 /* EVView.swift in Sources */,
 				CF41084E7748C419AA2210A0 /* EmergencyStopActivity.swift in Sources */,
+				9498660922C5DA93DAC5A388 /* EmptyDemo.swift in Sources */,
 				3ED7BD1872716A033184B340 /* EnergyFlowView.swift in Sources */,
+				258FF7BE59B3F7480904BF42 /* EosPlanCard.swift in Sources */,
 				6AC5B818740FE9316E8EFBA9 /* Format.swift in Sources */,
 				CC5FED77E660F27B94BFF60D /* HistoryView.swift in Sources */,
 				7496936D1A5941D2F32F3364 /* IntegrationsView.swift in Sources */,
@@ -648,12 +678,14 @@
 				E3E9CEA136081AEC5BC94579 /* OnlineService.swift in Sources */,
 				257F89170B64FA018863425D /* PairView.swift in Sources */,
 				C67E035ABCF3F5E8C39A7771 /* PlanView.swift in Sources */,
+				85BC80B21F1A86D44C1DE817 /* PriceEnergyChart.swift in Sources */,
 				5D1066386219E953F283BC9E /* RootView.swift in Sources */,
 				41ED7F3A5D6F901DD8AE9AFA /* ScheduleView.swift in Sources */,
 				78377BF40F089DB0DC2483DE /* SharedIntents.swift in Sources */,
 				8F883119B3D261BBFE9A5DE3 /* SystemController.swift in Sources */,
 				31F4E58E474E776AC1077772 /* SystemInfoView.swift in Sources */,
 				00B9EE70515270300E38D346 /* SystemsView.swift in Sources */,
+				1E6FC92DF0EC45C3C7F8BBEA /* TariffCard.swift in Sources */,
 				F1BC2CE2FED5143D7EFDB502 /* Theme.swift in Sources */,
 				A231FD845FCF56AFFA243E92 /* WidgetSnapshot.swift in Sources */,
 				7D52F6A11B80D4D8F32CE560 /* WidgetViews.swift in Sources */,

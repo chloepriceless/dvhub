@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawnDvhub } from './helpers/dvhub-server.js';
 
 const DVHUB_DIR = path.resolve(import.meta.dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,8 +40,7 @@ test('Worker-Betrieb (echter server.js): Reset über IPC, sofort sichtbar; vor d
   }));
 
   const out = fs.openSync(path.join(rig, 'dvhub.log'), 'a');
-  const proc = spawn(process.execPath, ['server.js'], {
-    cwd: DVHUB_DIR,
+  const proc = spawnDvhub({
     env: { ...process.env, DV_APP_CONFIG: configPath, DV_DATA_DIR: path.join(rig, 'data'), NODE_ENV: 'test', DVHUB_ENABLE_RUNTIME_WORKER: '1', DVHUB_SUPPORT_WEB_PORT: String(await freePort()) },
     stdio: ['ignore', out, out],
   });

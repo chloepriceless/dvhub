@@ -1,0 +1,10 @@
+{
+  "manufacturer": "sungrow",
+  "victron": {
+    "host": "192.0.2.14"
+  },
+  "identify": {
+    "kind": "x",
+    "requiredForWrites": false
+  }
+}

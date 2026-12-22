@@ -1,0 +1,15 @@
+{
+  "luox": {
+    "email": " a@example.invalid ",
+    "password": " pw ",
+    "consumerContractId": "bad contract!",
+    "producerContractId": "P-123",
+    "endCustomerPrice": {
+      "enabled": "true"
+    },
+    "partner": {
+      "environment": "staging",
+      "clientId": 7
+    }
+  }
+}

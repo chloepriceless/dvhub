@@ -25,7 +25,8 @@ import time
 import urllib.error
 import urllib.request
 
-WORKFLOW = "CI"
+# main prüft seit 1.1 rust-ci, die 1.0.x-Zweige weiter CI.
+WORKFLOWS = ("rust-ci", "CI")
 
 
 def git(*args):
@@ -63,7 +64,7 @@ def find_run(slug, sha, tok):
     # denselben Commit (am 02.11. 24 Stück) und schob den CI-Lauf aus den
     # ersten 20 Ergebnissen.
     runs = api(f"/repos/{slug}/actions/runs?head_sha={sha}&event=push&per_page=50", tok).get("workflow_runs", [])
-    runs = [r for r in runs if r.get("name") == WORKFLOW]
+    runs = [r for r in runs if r.get("name") in WORKFLOWS]
     return runs[0] if runs else None
 
 

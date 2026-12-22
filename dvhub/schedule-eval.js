@@ -19,7 +19,7 @@ import { isSmallMarketAutomationRule, SLOT_DURATION_MS } from './market-automati
 import { safeInterval } from './services/safe-async.js';
 // A24 (Christin 23.11.2026): Schreib- und Lesezeitpunkte zusätzlich monoton stempeln (unsichtbar, nie gespeichert) —
 // Reihenfolge „Messwert nach dem Schreiben“ und Frische des Zählers überstehen so einen Sprung der Systemzeit.
-import { monoNow, stampMono, monoStampAge } from './services/mono-clock.js';
+import { monoNow, stampAfter, stampMono, monoStampAge, monoStampOf } from './services/mono-clock.js';
 import { encodeSunspecFloat32, decodeSunspecFloat32 } from './services/inverter/sunspec.js';
 import { getPowerLimits } from './services/power-limits.js';
 // Zweite GX am selben Anschluss: EOS-Ziele gelten fuer beide Akkus zusammen.
@@ -31,6 +31,10 @@ import {
   resolvePeakShaving, peakShavingTelemetry, clampGridSetpoint, knownMaxDischargeW, dischargeStep,
   decodeMaxDischargeRaw, DISCHARGE_RELEASE_TICKS, MAX_DISCHARGE_INT32_ADDR, MAX_DISCHARGE_INT16_ADDR
 } from './services/peak-shaving/index.js';
+// EOS-Regeln aus der Ablage gelten nie länger als ihr Plan.
+import { eosPlanKeepMs, planRuleAgeState } from './services/optimizer/plan-age.js';
+// Netzlade-Freigabe: an der Ausführung dieselbe wie beim Planen.
+import { isEosGridChargeRule, isGridChargeLicensed, mayExecuteGridCharge } from './services/optimizer/grid-storage.js';
 // Netzstrom im Akku (Christin 01./02.11.2026): solange der Zähler sperrt, darf
 // der Akku nicht ins Netz entladen — nur der PV-Überschuss geht hinaus.
 import { gridShareExportCapW, GRID_SHARE_FIELD_MAX_AGE_MS } from './services/optimizer/grid-share.js';
@@ -39,6 +43,8 @@ import { capPositiveSetpoint } from './services/import-limit/core.js';
 import { createEosThresholdAssist } from './services/optimizer/eos-threshold-assist.js';
 import { createBuiltinPeakShaving } from './services/peak-shaving/builtin.js';
 import { createSungrowEms, endpointKeyOf, sungrowEmsConf, resolveSecondInverter } from './services/inverter/sungrow.js';
+import { createBatteryActuatorHost } from './services/inverter/battery-actuator-host.js';
+import { deviceMatchesIdentify } from './services/inverter/register-identify.js';
 import { RELEASE_BACKOFF_AFTER, RELEASE_BACKOFF_MS } from './services/release-backoff.js';
 import { c2AllowsRelease, createLegacyGate, INVERTER_GATE_DEVICE, inverterLegacyPolicy, inverterLegacySink, inverterReleaseState, unwrapLegacyWrite } from './services/gate/legacy.js';
 
@@ -208,6 +214,16 @@ export function isEosGridHoldRule(rule) {
   return rule?.source === 'forecast_optimizer' && rule?.optimizer === 'eos' && rule?.closedLoopHold === true;
 }
 
+/**
+ * Netzlade-Freigabe für eine Plan-Regel (beim Aufräumen je Takt und bei der Auswahl der aktiven Regel). true = die Regel
+ * darf bleiben: kein Netzladen, „Akku halten“, freigegeben — oder Sungrow, wo das Netzlade-Tor (applyControlTarget)
+ * den Sollwert auf die Hauslast deckelt und das Laden aus dem Netz sperrt (Punkt 1).
+ */
+function planRuleGridChargeOk(rule, cfg) {
+  if (rule.target !== 'gridSetpointW' || !(Number(rule.value) > 0) || isEosGridHoldRule(rule)) return true;
+  return mayExecuteGridCharge(cfg, { eos: isEosGridChargeRule(rule) }) || Boolean(sungrowEmsConf(cfg));
+}
+
 export function createScheduleEvaluator(ctx) {
   const { state, getCfg, transport, pushLog, telemetrySafeWrite, persistConfig } = ctx;
   // Einspeisung aus Akku 2, wenn Akku 1 am harten Boden steht (Schalter
@@ -283,7 +299,19 @@ export function createScheduleEvaluator(ctx) {
       return c.enabled ? { host: c.host, port: c.port, unitId: c.unitId, timeoutMs: c.timeoutMs } : null;
     },
   });
-  const sungrowEms = ctx.sungrowEms || createSungrowEms({ state, getCfg, transport, pushLog, gate: writeGate, statePath: ctx.sungrowEmsStatePath || null, slaveActuator: sungrowSlaveEms, forcedHeartbeatPath: ctx.sungrowForcedHeartbeatPath || null, modbusHealth: ctx.sungrowMasterHealth || null });
+  const sungrowEms = ctx.sungrowEms || createSungrowEms({ state, getCfg, transport, pushLog, gate: writeGate, statePath: ctx.sungrowEmsStatePath || null, slaveActuator: sungrowSlaveEms, forcedHeartbeatPath: ctx.sungrowForcedHeartbeatPath || null, resolveForcedRunHeartbeatPath: ctx.resolveSungrowForcedRunHeartbeatPath || null, writeDayMirror: ctx.sungrowWriteDayMirror || null, forcedOwner: ctx.sungrowForcedOwner || null, watchdogReleases: ctx.sungrowWatchdogReleases || null, setWarning: ctx.setSystemWarning || null, modbusHealth: ctx.sungrowMasterHealth || null });
+
+  // Akku-Aktuatoren weiterer Hersteller (Rahmen 06.12.2026, services/inverter/battery-actuators.js): ein Profil mit
+  // controlWrite.<ziel>.emulate '<name>' (nicht 'sungrow-ems') fährt den Aktuator aus der Registry — eine Instanz je
+  // Name, Schreibtor am Gerät `battery-<name>`, Takt wie der Sungrow-EMS, Freigabe bei Not-Halt/Abweisung/Beenden.
+  // Ohne solches Profil ruht der Host (kein Aktuator, kein Write).
+  const batteryActuators = ctx.batteryActuatorHost || createBatteryActuatorHost({
+    state, getCfg, transport, gate: writeGate, pushLog,
+    deviceGate: () => deviceWriteGate(getCfg()),
+    statePathFor: typeof ctx.batteryActuatorStatePath === 'function' ? ctx.batteryActuatorStatePath : null,
+  });
+  // Läuft der Sollwert über einen Registry-Aktuator? (emulate gesetzt, aber nicht der eingebaute Sungrow-EMS)
+  const registryEmulate = (conf) => (conf?.emulate != null && conf.emulate !== 'sungrow-ems' ? String(conf.emulate) : null);
 
   // === Schreibtor für die Abregel-Pfade (VCL-Vertrag v6 D.1 #2–#5, H-1 Phase 3, Legacy-Modus) ====================
   // Die Abregel-Sequenzen (runDvControlSequence), die Einspeisegrenze 2706 (applyDvFeedInLimit), die Nulleinspeisung/
@@ -365,7 +393,7 @@ export function createScheduleEvaluator(ctx) {
     const d = state.victron?.device;
     // Erkannt gilt nur für die Verbindung, an der erkannt wurde — nach einem
     // Adresswechsel erst wieder schreiben, wenn polling.js neu erkannt hat.
-    if (!d || d.endpointKey !== endpointKeyOf(cfg.victron)) return 'device_not_identified';
+    if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || !deviceMatchesIdentify(cfg, d)) return 'device_not_identified';
     if (d.supported !== true) return 'device_not_supported';
     return null;
   }
@@ -449,6 +477,16 @@ export function createScheduleEvaluator(ctx) {
   function writeConfFor(name, conf) {
     if (!conf || conf.roundMode != null || !UPPER_LIMIT_POINTS.has(name)) return conf;
     return { ...conf, roundMode: 'floor' };
+  }
+
+  // Wo ein Sequenzpunkt gelesen wird (Sichern, Rücklesen): Standard FC 3 auf der Schreibadresse. Manche Geräte lesen
+  // einen Schreibwert an anderer Stelle zurück (SolaX: Export-Limit schreibt Holding 0x42, liest Input 0xB6) — dann
+  // trägt der Punkt `read: { fc, address }` (04.12.2026).
+  function seqReadReq(pconf, quantity) {
+    const r = pconf.read && typeof pconf.read === 'object' ? pconf.read : {};
+    const fc = Number(r.fc) === 4 ? 4 : 3;
+    const address = Number.isInteger(Number(r.address)) && r.address != null ? Number(r.address) : pconf.address;
+    return { fc, host: pconf.host, port: pconf.port, unitId: pconf.unitId, address, quantity, timeoutMs: pconf.timeoutMs };
   }
 
   function toRawForWrite(value, conf) {
@@ -557,6 +595,7 @@ export function createScheduleEvaluator(ctx) {
     if (r.target !== 'dcExportMode' || r.enabled === false || !scheduleMatch(r, mod)) return false;
     if (r.source === 'forecast_optimizer') {
       if (!(cfg.optimizer?.enabled ?? false) || isProGateClosed()) return false;
+      if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
     }
     return ruleSlotOpen(r, now);
   }
@@ -632,7 +671,6 @@ export function createScheduleEvaluator(ctx) {
   function effectiveTargetValue(target) {
     const cfg = getCfg();
     const optimizerEnabled = cfg.optimizer?.enabled ?? false;
-    const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
     const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
     // Pro-Gating (Task #11): forecast_optimizer rules (EOS/optimizer dispatch) are
     // a Pro feature. Without an active licence they NEVER actuate — even stale rules
@@ -649,7 +687,8 @@ export function createScheduleEvaluator(ctx) {
       // ── Optimizer rule enforcement (EEG-relevant) ───────────────────
       // Skip ALL optimizer rules when optimizer is disabled.
       // When optimizer IS enabled, enforce grid-permission flags:
-      //   - Positive gridSetpointW (>0) = grid import (Netzladen) → needs allowGridCharge
+      //   - Positive gridSetpointW (>0) = grid import (Netzladen) → EOS: dieselbe Freigabe wie beim Planen
+      //     (isGridChargeLicensed), eingebauter Planer: allowGridCharge (planRuleGridChargeOk)
       //   - Negative gridSetpointW (<0) = grid export (Netzentladung) → needs allowGridDischarge
       // User rules and SMA (Börsenautomatik) are never blocked by these flags.
       // Defence-in-depth: the canonical EEG/§14a gate now lives in applyControlTarget
@@ -657,11 +696,13 @@ export function createScheduleEvaluator(ctx) {
       // short-circuits optimizer rules earlier so they never reach the hardware-write path.
       if (r.source === 'forecast_optimizer') {
         if (!optimizerEnabled || proGateClosed) return false;
+        // Nach einem Neustart wiederhergestellt: nur, solange der Plan dahinter nachweisbar noch gilt (plan-age.js).
+        if (planRuleAgeState(r, eosPlanKeepMs(cfg), now) !== 'ok') return false;
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow NICHT pauschal verwerfen — sie laufen durchs
           // Netzlade-Tor (applyControlTarget), das sie auf die Hauslast deckelt. Nur Victron verwirft weiter.
-          if (val > 0 && !allowGridCharge && !isEosGridHoldRule(r) && !sungrowEmsConf(cfg)) return false;   // Netzladen blocked
+          if (!planRuleGridChargeOk(r, cfg)) return false;   // Netzladen blocked
           if (val < 0 && !allowGridDischarge) return false; // Netzentladung blocked
         }
       }
@@ -879,10 +920,7 @@ export function createScheduleEvaluator(ctx) {
   // (FC 3) und Wort für Wort vergleichen. Abweichung = Fehler der Sequenz
   // (T-0076: Cache bleibt, nächster Takt schreibt erneut).
   async function verifySequenceWrite(point, pconf, words) {
-    const read = () => transport.mbRequest({
-      fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-      address: pconf.address, quantity: words.length, timeoutMs: pconf.timeoutMs
-    });
+    const read = () => transport.mbRequest(seqReadReq(pconf, words.length));
     let regs;
     try {
       regs = await read();
@@ -908,7 +946,9 @@ export function createScheduleEvaluator(ctx) {
     const ok = Array.isArray(regs) && words.every((w, i) => (Number(regs[i]) & 0xffff) === (Number(w) & 0xffff));
     if (!ok) {
       pushLog('dv_seq_readback_mismatch', { point, address: pconf.address, expected: words, actual: regs }, 'warn');
-      throw new Error(`Rücklesung ${point} weicht ab (Soll ${words.join(',')}, Ist ${Array.isArray(regs) ? regs.join(',') : regs})`);
+      const err = new Error(`Rücklesung ${point} weicht ab (Soll ${words.join(',')}, Ist ${Array.isArray(regs) ? regs.join(',') : regs})`);
+      err.dvReadbackMismatch = true; // Gerät hat geantwortet und den Wert abgelehnt (dvLockRefusedHold)
+      throw err;
     }
   }
 
@@ -961,10 +1001,7 @@ export function createScheduleEvaluator(ctx) {
       const words = ['int32', 'uint32', 'float32'].includes(normWriteType(pconf)) ? 2 : 1;
       let regs;
       try {
-        regs = await transport.mbRequest({
-          fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-          address: pconf.address, quantity: words, timeoutMs: pconf.timeoutMs
-        });
+        regs = await transport.mbRequest(seqReadReq(pconf, words));
       } catch (e) {
         // Register wirklich nicht vorhanden (Exception 1/2 = illegal function/
         // address, alte Firmware): sichern UND schreiben überspringen.
@@ -1060,10 +1097,7 @@ export function createScheduleEvaluator(ctx) {
         if (step.restore === true && isModbusException(e)) {
           let regs = null;
           try {
-            regs = await transport.mbRequest({
-              fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-              address: pconf.address, quantity: words.length, timeoutMs: pconf.timeoutMs
-            });
+            regs = await transport.mbRequest(seqReadReq(pconf, words.length));
           } catch { regs = null; }
           const alreadySet = Array.isArray(regs)
             && words.every((w, i) => (Number(regs[i]) & 0xffff) === (Number(w) & 0xffff));
@@ -1185,7 +1219,7 @@ export function createScheduleEvaluator(ctx) {
   function dvOwnBlockStanding() {
     if (state.ctrl._lastDvFeedIn === false || state.ctrl._dvPartialBlock === true) return true;
     if (state.ctrl._lastDvFeedIn !== undefined) return false;
-    return Object.keys(state.ctrl._dvSeqSaved || {}).some((k) => k !== 'dvFeedInLimitW');
+    return Object.keys(state.ctrl._dvSeqSaved || {}).some((k) => k !== 'dvFeedInLimitW' && !k.startsWith('zfi:'));
   }
 
   /**
@@ -1222,6 +1256,46 @@ export function createScheduleEvaluator(ctx) {
   // Werte gemeinsam mit der manuellen Sungrow-Freigabe (services/release-backoff.js, Option A 19.11.2026).
   const DV_RELEASE_BACKOFF_AFTER = RELEASE_BACKOFF_AFTER;
   const DV_RELEASE_BACKOFF_MS = RELEASE_BACKOFF_MS;
+  // Gegenprüfung cb4ae2fc P2 (04.12.2026): lehnt das Gerät einen SPERRWERT ab (Rücklesung weicht ab — das Gerät hat
+  // geantwortet, der Wert steht trotzdem nicht), hilft das Wiederholen alle 15 s nicht, kostet aber jedes Mal einen
+  // Flash-/EEPROM-Write. Nach DV_LOCK_REFUSED_AFTER solchen Absagen in Folge nur noch alle DV_LOCK_REFUSED_MS neu
+  // versuchen. Ein Verbindungsfehler/Timeout bleibt scharf (Regel oben: eine Sperre wird bei echtem Fehler nie
+  // gedrosselt) — nur die Absage des Geräts wird gedrosselt. Gilt nur für Sequenz-Sperren (Herstellerprofile).
+  const DV_LOCK_REFUSED_AFTER = 3;
+  const DV_LOCK_REFUSED_MS = 10 * 60_000;
+  function dvLockRefusedState(flag) {
+    const m = (state.ctrl._dvLockRefused ??= {});
+    return (m[flag] ??= { fails: 0, nextAt: 0, lastError: null });
+  }
+  function dvLockRefusedHold(flag) {
+    const r = dvLockRefusedState(flag);
+    if (r.fails < DV_LOCK_REFUSED_AFTER) return null;
+    const since = monoStampAge(r, 'nextAt');
+    const inHold = since != null ? since < DV_LOCK_REFUSED_MS : Date.now() < r.nextAt;
+    return inHold ? { ok: false, error: r.lastError, refusedHold: true, retryAt: r.nextAt, fails: r.fails } : null;
+  }
+  function dvLockRefusedNote(flag, feedIn, e) {
+    const r = dvLockRefusedState(flag);
+    if (feedIn !== false) return;
+    if (e?.dvReadbackMismatch !== true) { r.fails = 0; r.nextAt = 0; r.lastError = null; return; }
+    r.fails += 1;
+    r.lastError = e.message;
+    if (r.fails >= DV_LOCK_REFUSED_AFTER) {
+      r.nextAt = Date.now() + DV_LOCK_REFUSED_MS;
+      stampMono(r, 'nextAt');
+      if (r.fails === DV_LOCK_REFUSED_AFTER) {
+        pushLog('dv_lock_refused_hold', {
+          register: flag, fails: r.fails, error: e.message,
+          text: `DVhub: Das Gerät lehnt die Abregelung ${r.fails}× ab (${e.message}) — neuer Versuch alle ${DV_LOCK_REFUSED_MS / 60000} min statt alle paar Sekunden, um den Gerätespeicher zu schonen. Bitte Profil und Gerät prüfen.`,
+        }, 'error');
+      }
+    }
+  }
+  function dvLockRefusedClear(flag) {
+    const m = state.ctrl._dvLockRefused;
+    if (m?.[flag]) { m[flag].fails = 0; m[flag].nextAt = 0; m[flag].lastError = null; }
+  }
+
   function dvReleaseBackoffState(flag) {
     const m = (state.ctrl._dvReleaseBackoff ??= {});
     return (m[flag] ??= { fails: 0, nextAt: 0, lastError: null });
@@ -1335,8 +1409,13 @@ export function createScheduleEvaluator(ctx) {
       // (retryAt in der Anzeige); ohne Marke (nach Neustart) Wanduhr wie bisher.
       const sinceFailMs = monoStampAge(bk, 'nextAt');
       const inBackoff = sinceFailMs != null ? sinceFailMs < DV_RELEASE_BACKOFF_MS : nowMs < bk.nextAt;
+      const refusedHold = feedIn === false && Array.isArray(dc.feedExcessDcPv.sequence?.[String(val)])
+        ? dvLockRefusedHold('feedExcessDcPv') : null;
       if (feedIn === true && !explicit && bk.fails >= DV_RELEASE_BACKOFF_AFTER && inBackoff) {
         results.feedExcessDcPv = { ok: false, error: bk.lastError, backoff: true, retryAt: bk.nextAt, fails: bk.fails };
+        allOk = false;
+      } else if (refusedHold) {
+        results.feedExcessDcPv = refusedHold;
         allOk = false;
       } else {
       try {
@@ -1363,6 +1442,7 @@ export function createScheduleEvaluator(ctx) {
         }
         // Erfolg (auch no_own_block): Backoff zurücksetzen.
         bk.fails = 0; bk.nextAt = 0; bk.lastError = null;
+        dvLockRefusedClear('feedExcessDcPv');
       } catch (e) {
         allOk = false;
         if (e?.dvBudgetHold === true) {
@@ -1380,6 +1460,7 @@ export function createScheduleEvaluator(ctx) {
           }
         } else {
           results.feedExcessDcPv = { ok: false, error: e.message, ...(e?.dvStepsWritten > 0 ? { stepsWritten: e.dvStepsWritten } : {}) };
+          if (Array.isArray(dc.feedExcessDcPv.sequence?.[String(val)])) dvLockRefusedNote('feedExcessDcPv', feedIn, e);
           if (feedIn === true) {
             bk.fails += 1;
             bk.lastError = e.message;
@@ -1405,7 +1486,12 @@ export function createScheduleEvaluator(ctx) {
     // Don't feed excess AC-coupled PV into grid: 1 = block, 0 = allow
     if (dc.dontFeedExcessAcPv?.enabled) {
       const val = feedIn ? 0 : 1;
-      try {
+      const acSeq = Array.isArray(dc.dontFeedExcessAcPv.sequence?.[String(val)]);
+      const refusedHold = feedIn === false && acSeq ? dvLockRefusedHold('dontFeedExcessAcPv') : null;
+      if (refusedHold) {
+        results.dontFeedExcessAcPv = refusedHold;
+        allOk = false;
+      } else try {
         let skipped = false;
         if (Array.isArray(dc.dontFeedExcessAcPv.sequence?.[String(val)])) {
           skipped = await runFlagSequence('dontFeedExcessAcPv', dc.dontFeedExcessAcPv.sequence[String(val)], bootRelease, false, dvGate);
@@ -1425,8 +1511,10 @@ export function createScheduleEvaluator(ctx) {
           results.dontFeedExcessAcPv = { ok: true, value: val };
           pushLog('dv_victron_write', { register: 'dontFeedExcessAcPv', address: dc.dontFeedExcessAcPv.address, value: val, feedIn });
         }
+        dvLockRefusedClear('dontFeedExcessAcPv');
       } catch (e) {
         results.dontFeedExcessAcPv = { ok: false, error: e.message, ...(e?.dvStepsWritten > 0 ? { stepsWritten: e.dvStepsWritten } : {}) };
+        if (acSeq) dvLockRefusedNote('dontFeedExcessAcPv', feedIn, e);
         allOk = false;
         pushLog('dv_victron_write_error', { register: 'dontFeedExcessAcPv', error: e.message });
       }
@@ -1611,6 +1699,18 @@ export function createScheduleEvaluator(ctx) {
     // den Soll erneut (voll durch Not-Halt-/EEG-/Floor-Gates) und wird
     // wieder verifiziert.
     delete state.schedule.lastWrite[target];
+    // Rücknahme eines Plan-Sollwerts nicht angekommen: ohne Standard-Sollwert kommt kein „nächster Assert“. Steht am
+    // Gerät noch genau der alte Wert, gilt er wieder als stehend — der nächste Takt versucht es mit derselben Bremse.
+    const returned = planReturnOf.get(lw);
+    const old = returned?.lastWrite;
+    const stillOld = old != null && (transport.type === 'mqtt'
+      ? Math.abs(actual - Number(old.value)) <= toleranceAbs
+      : Array.isArray(actual) && Array.isArray(old.words) && old.words.every((w, i) => (Number(actual[i]) & 0xFFFF) === (Number(w) & 0xFFFF)));
+    if (stillOld && state.schedule.active?.[target]?.source === lw.source) {
+      notePlanReturnFailed(returned.held);
+      state.schedule.active[target] = returned.held;
+      state.schedule.lastWrite[target] = old;
+    }
     if (v.mismatches >= VERIFY_FAIL_ESCALATE) {
       pushLog('control_write_verify_failed', {
         target, expected, actual, mismatches: v.mismatches
@@ -1659,18 +1759,148 @@ export function createScheduleEvaluator(ctx) {
   // Codex 28317bd5: nur widerrufen, wenn seit Beginn dieses Aufrufs kein neuerer
   // Sollwert angenommen wurde; nach dem Widerruf den Schreib-Cache verwerfen, sonst
   // hielte das „unchanged“-Kürzel denselben Wert später fest, ohne den Aktuator zu fragen.
-  async function applyControlTarget(target, value, source) {
+  // origin (planOrigin): woher der Netz-Sollwert stammt, wenn er aus dem Plan kommt — auch wenn eine andere Quelle ihn
+  // weitergibt (§14a-Deckel, erneutes Senden durch den Netzanschluss-Wächter).
+  //   eosGridCharge  EOS-Netzladen: am Tor dieselbe Freigabe wie beim Planen
+  //   storedPlan     Regel aus der Ablage: am Tor nur, solange ihr Plan noch gilt (plan-age.js)
+  // Fällt die Freigabe weg oder läuft der Plan ab, während der Sollwert steht, nimmt DVhub ihn zurück
+  // (endInvalidPlanSetpoint).
+  async function applyControlTarget(target, value, source, origin = {}) {
     const seqAtStart = target === 'gridSetpointW' ? sungrowEms.acceptSeq() : null;
-    const res = await applyControlTargetCore(target, value, source);
+    // Registry-Aktuator (Rahmen 06.12.2026): dieselbe Regel wie beim Sungrow-EMS — lehnt ein Tor den Sollwert ab,
+    // gilt auch der im Aktuator gemerkte nicht mehr; er gibt frei (zurück in den Eigenverbrauch des Herstellers),
+    // außer ein neuerer Sollwert kam inzwischen an.
+    const actName = registryEmulate(getCfg()?.controlWrite?.[target]);
+    const actSeqAtStart = actName ? batteryActuators.acceptSeq(actName) : null;
+    const res = await applyControlTargetCore(target, value, source, origin);
     if (target === 'gridSetpointW' && res?.ok === false && res.emsFailure !== true && sungrowEmsConf(getCfg())) {
       const r = await sungrowEms.revoke(res.error || 'rejected', { unlessAcceptedAfter: seqAtStart });
       if (r?.revoked) delete state.schedule.lastWrite.gridSetpointW;
+    } else if (target === 'gridSetpointW' && (res?.error === 'grid_charge_not_allowed' || res?.error === 'eos_plan_expired')) {
+      await endInvalidPlanSetpoint();
+    }
+    if (actName && res?.ok === false && res.emsFailure !== true && registryEmulate(getCfg()?.controlWrite?.[target]) === actName) {
+      const r = await batteryActuators.revoke(actName, res.error || 'rejected', { unlessAcceptedAfter: actSeqAtStart });
+      if (r?.revoked) delete state.schedule.lastWrite[target];
     }
     return res;
   }
 
-  async function applyControlTargetCore(target, value, source) {
+  function planOrigin(rule) {
+    return {
+      ...(isEosGridChargeRule(rule) ? { eosGridCharge: true } : {}),
+      ...(rule?._stored ? { storedPlan: { planAt: rule.planAt, _stored: rule._stored } } : {}),
+    };
+  }
+
+  // Der stehende Netz-Sollwert kommt aus dem Plan und darf nicht mehr gelten (Netzladen nicht mehr freigegeben, oder
+  // der Plan einer wiederhergestellten Regel ist abgelaufen — Codex d6bc28a6 P1), und niemand schreibt einen neuen
+  // (Standard-Sollwert leer, oder das Tor hat gerade abgelehnt): DVhub nimmt den EIGENEN Sollwert zurück, sonst
+  // bliebe er auf einem dauerhaften Ziel (2700, MQTT, Abholung per HTTP) stehen. Nur dieser eine Wert, sonst wird nichts
+  // zurückgesetzt (H-8: nie Min-SoC oder Ladestrom); läuft durch dieselben Tore.
+  //   Wie         Netz-Sollwert 0 W („Null am Zähler“, MQTT-SCHEMA.md). Sungrow kennt keinen Netz-Sollwert und nimmt
+  //               seinen eigenen Rückweg: der Aktuator vergisst den gemerkten (revoke, wie nach einer Ablehnung).
+  //   Nur Eigenes planSetpointOwned(): von diesem Plan selbst geschrieben und am Gerät nicht inzwischen geändert.
+  //   Vorrang     Not-Halt: kein Write. Ist gerade ein anderer Netz-Sollwert unterwegs (z. B. eine Vorgabe von Hand),
+  //               beschreibt `active` noch den alten Wert — die 0 W käme NACH dem neuen an, also nichts schreiben
+  //               (Codex cda7061f P2). Kommt eine Vorgabe während der Rücknahme, wird sie danach immer geschrieben,
+  //               auch wenn sie dem alten Wert gleicht (planReturnInFlight, kein „unverändert“).
+  //   Fehler      Höchstens ein Versuch je Takt, nach PLAN_RETURN_FAST_TRIES Fehlern nur noch jede Minute. Aufgegeben
+  //               wird nie. Gelungen → kein zweites Mal, außer die Schreibprüfung findet noch den alten Wert.
+  const PLAN_RETURN_FAST_TRIES = 3;
+  const PLAN_RETURN_RETRY_MS = 60_000;
+  let gridSetpointInFlight = 0;
+  let planReturnInFlight = false;
+  const planReturnFails = new WeakMap(); // stehender Plan-Sollwert (active) → { fails, mono }
+  const planReturnOf = new WeakMap();    // lastWrite der Rücknahme → { held, lastWrite } davor (Schreibprüfung)
+
+  function notePlanReturnFailed(held) {
+    planReturnFails.set(held, { fails: (planReturnFails.get(held)?.fails || 0) + 1, mono: monoNow() });
+  }
+
+  /**
+   * Gehört der stehende Netz-Sollwert noch diesem Plan? Ja, wenn DVhub ihn selbst mit dieser Herkunft geschrieben hat
+   * (lastWrite) und keine neuere Rücklesung desselben Registers etwas anderes zeigt. Ohne lastWrite (nach dem
+   * Fortsetzen aus dem Not-Halt) nur, wenn eine frische Rücklesung genau diesen Wert zeigt. Rücklesung nur bei Modbus
+   * und wenn Lese- und Schreibregister gleich sind — bei MQTT kommt sie von außen und kann alt sein.
+   * @returns {'own'|'foreign'|'unknown'}
+   */
+  function planSetpointOwned(held, cfg) {
+    const v = state.victron || {};
+    const lw = state.schedule.lastWrite?.gridSetpointW;
+    const wrote = lw != null && Number(lw.value) === Number(held.value)
+      && (lw.eosGridCharge === true) === (held.eosGridCharge === true)
+      && (lw.storedPlan?.planAt ?? null) === (held.storedPlan?.planAt ?? null);
+    const readable = transport?.type !== 'mqtt' && !sungrowEmsConf(cfg) && v.gridSetpointW != null
+      && Number.isFinite(Number(v.gridSetpointW)) && !v.errors?.gridSetpointW
+      && Number(cfg.points?.gridSetpointW?.address) === Number(cfg.controlWrite?.gridSetpointW?.address)
+      && !victronFieldStale(state, 'gridSetpointW', Number(cfg.victron?.telemetryMaxAgeMs ?? 90000));
+    const same = readable && Math.abs(Number(v.gridSetpointW) - Number(held.value)) <= 1;
+    if (lw != null && !wrote) return 'foreign';
+    if (!wrote) return same ? 'own' : 'unknown';
+    const newer = readable && stampAfter(
+      { wall: v.fieldUpdatedAt?.gridSetpointW, mono: monoStampOf(v.fieldUpdatedAt, 'gridSetpointW') },
+      { wall: lw.at, mono: monoStampOf(lw, 'at') });
+    return newer && !same ? 'foreign' : 'own';
+  }
+
+  async function endInvalidPlanSetpoint() {
     const cfg = getCfg();
+    const held = state.schedule.active?.gridSetpointW;
+    if (!held || gridSetpointInFlight > 0 || planReturnInFlight || state.ctrl.discretionaryWritesPaused) return;
+    const reason = held.eosGridCharge === true && !isGridChargeLicensed(cfg) ? 'eos_grid_charge_revoked'
+      : held.storedPlan && planRuleAgeState(held.storedPlan, eosPlanKeepMs(cfg)) !== 'ok' ? 'eos_plan_expired' : null;
+    if (!reason) return;
+    const failed = planReturnFails.get(held);
+    if (failed && failed.fails >= PLAN_RETURN_FAST_TRIES && monoNow() - failed.mono < PLAN_RETURN_RETRY_MS) return;
+    const owned = planSetpointOwned(held, cfg);
+    if (owned === 'unknown') return;
+    if (owned === 'foreign') {
+      // Steht nachweislich ein anderer Wert im Gerät, gilt auch der Schreib-Merker nicht mehr: sonst bliebe derselbe,
+      // später wieder erlaubte Wert als „unverändert“ ungeschrieben (Codex 87106ed3 P2). Ein neuerer eigener Write bleibt.
+      const lw = state.schedule.lastWrite?.gridSetpointW;
+      if (lw && Number(lw.value) === Number(held.value)) delete state.schedule.lastWrite.gridSetpointW;
+      delete held.eosGridCharge;
+      delete held.storedPlan;
+      pushLog('eos_setpoint_superseded', { reason, value: held.value, readback: state.victron?.gridSetpointW ?? null });
+      return;
+    }
+    planReturnInFlight = true;
+    try {
+      if (sungrowEmsConf(cfg)) {
+        const r = await sungrowEms.revoke(reason, { unlessAcceptedAfter: sungrowEms.acceptSeq() });
+        // Ab hier führt der Aktuator die Rückgabe selbst zu Ende (sein Takt wiederholt einen gescheiterten Write).
+        if (!r?.revoked && !r?.idle) return;
+        if (state.schedule.active?.gridSetpointW === held) delete state.schedule.lastWrite.gridSetpointW;
+        delete held.eosGridCharge;
+        delete held.storedPlan;
+      } else {
+        const lastWrite = state.schedule.lastWrite?.gridSetpointW;
+        const res = await applyControlTargetCore('gridSetpointW', 0, reason);
+        if (!res?.ok) { if (!res?.blocked) notePlanReturnFailed(held); return; }
+        const now0 = state.schedule.lastWrite?.gridSetpointW;
+        if (now0 && now0.source === reason) planReturnOf.set(now0, { held, lastWrite });
+      }
+    } finally {
+      planReturnInFlight = false;
+    }
+    pushLog('eos_setpoint_ended', {
+      reason,
+      text: reason === 'eos_grid_charge_revoked'
+        ? 'Netzladen ist nicht mehr freigegeben — laufendes EOS-Netzladen beendet.'
+        : 'Der Plan hinter der wiederhergestellten Regel ist abgelaufen — ihr Netz-Sollwert ist beendet.'
+    });
+  }
+
+  // Codex cda7061f P2: Merkmale des zuletzt an den Sungrow-Aktuator gegebenen Sollwerts (EOS-Netzladen, nur Hauslast).
+  // Wechseln sie bei gleichem Wert (EOS 5 kW → von Hand 5 kW), darf der Write nicht als „unverändert“ entfallen: Der
+  // Aktuator prüft sonst bis zum nächsten Keepalive die Freigabe der falschen Quelle.
+  let lastEmsFlags = null;
+
+  async function applyControlTargetCore(target, value, source, { eosGridCharge = false, storedPlan = null } = {}) {
+    const cfg = getCfg();
+    // EOS-Netzladen: aus einer Plan-Regel oder direkt über POST /api/integration/eos/apply.
+    const eosCharge = target === 'gridSetpointW' && (eosGridCharge === true || source === 'eos_optimization');
     // Punkt 1 (Netzlade-Tor): ein positiver Sollwert, der nur die Hauslast aus dem Netz deckt (nicht den Akku
     // lädt), ist bei allowGridCharge=false erlaubt — der Aktuator muss aber „nicht aus dem Netz laden" (noGridCharge)
     // sicher umsetzen. Das Tor setzt die Flagge, der Sungrow-EMS-Write unten gibt sie weiter.
@@ -1756,6 +1986,11 @@ export function createScheduleEvaluator(ctx) {
     const ctlPaused = state.ctrl.discretionaryWritesPaused === true;
     const ctlRun = admitInverterRun('eval', ctlPaused ? String(source || 'control_target') : null);
     // === end T-0099 NOT-HALT gate =============================================
+    // Sollwert einer Regel aus der Ablage: nur, solange ihr Plan gilt — auch beim erneuten Senden eines gemerkten.
+    if (storedPlan && planRuleAgeState(storedPlan, eosPlanKeepMs(cfg)) !== 'ok') {
+      pushLog('control_write_rejected', { target, value, source, reason: 'eos_plan_expired' });
+      return { ok: false, error: 'eos_plan_expired' };
+    }
 
     // === T-0080 write-layer bounds (defense-in-depth at the chokepoint) =======
     // The /api/control/write route bounds values, but EOS/EMHASS (routes-api.js
@@ -1907,7 +2142,8 @@ export function createScheduleEvaluator(ctx) {
 
     // === EEG/§14a legal gate — applies to ALL callers (schedule rules, manual control,
     // dc-export, eos/emhass optimizer, negative-price triggers). Source of truth:
-    // cfg.optimizer.allowGridCharge / allowGridDischarge.
+    // cfg.optimizer.allowGridCharge / allowGridDischarge; EOS-Netzladen zusätzlich die MiSpeL-Freigabe wie beim
+    // Planen (mayExecuteGridCharge → isGridChargeLicensed).
     // User memory: these flags are legally relevant — never auto-flip, never flip for demos.
     // Runs BEFORE the prev-value short-circuit so a flag flip between identical writes
     // cannot produce a silently-skipped illegal write.
@@ -1931,13 +2167,13 @@ export function createScheduleEvaluator(ctx) {
     // (:306) ist getrennt und unverändert. Schwelle -1000 = checkpoint:human-verify.
     if (target === 'gridSetpointW') {
       const numericValue = Number(value);
-      const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
+      const gridChargeOk = mayExecuteGridCharge(cfg, { eos: eosCharge });
       const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
       // Ausnahme 'eos_grid_hold': Netzbezug fuer die LAST, nicht fuer den Akku.
       // Der Wert wird jeden Takt als Live-Last − Live-PV − Puffer gerechnet und
       // liegt damit immer unter der Netto-Last — der Akku laedt dabei nie aus
       // dem Netz, das Netzlade-Verbot (EEG/MiSpeL) bleibt gewahrt.
-      if (numericValue > 0 && !allowGridCharge && source !== 'eos_grid_hold') {
+      if (numericValue > 0 && !gridChargeOk && source !== 'eos_grid_hold') {
         // Punkt 1: Netzbezug bis zur Hauslast ist KEIN Netzladen. Statt pauschal abzulehnen, den positiven
         // Sollwert auf die Live-Netto-Last (Last − PV − Puffer) deckeln und dem Aktuator noGridCharge=true
         // mitgeben — so deckt der Bezug nur die Last, der Akku lädt nie aus dem Netz. NUR für Aktuatoren, die das
@@ -2069,7 +2305,10 @@ export function createScheduleEvaluator(ctx) {
       } else {
         const requested = Number(requestedBeforeImportLimits);
         if (Number.isFinite(requested) && requested > 0) {
-          gcState.request = { requestedW: Math.round(requested), source, at: Date.now() };
+          gcState.request = {
+            requestedW: Math.round(requested), source, at: Date.now(),
+            ...(eosCharge ? { eosGridCharge: true } : {}), ...(storedPlan ? { storedPlan } : {})
+          };
         }
         const res = capPositiveSetpoint(value, ceilingW);
         if (res.clamped) {
@@ -2230,16 +2469,30 @@ export function createScheduleEvaluator(ctx) {
     }
     // === end T-0107 volatile-setpoint guard =================================
 
+    const originMark = { ...(eosCharge && Number(value) > 0 ? { eosGridCharge: true } : {}), ...(storedPlan ? { storedPlan } : {}) };
     const prev = state.schedule.lastWrite[target];
+    const emsFlags = conf.emulate != null ? `${eosCharge && Number(value) > 0}|${noGridChargeForActuator}` : null;
     let isKeepalive = false;
-    if (prev != null && Number(prev.value) === Number(value)) {
+    // Gleicher Wert, andere Herkunft aus dem Plan (z. B. von Hand 12 kW → EOS 12 kW): einmal schreiben. Nur ein Wert,
+    // den der Plan selbst geschrieben hat, darf mit ihm enden (planSetpointOwned). Ebenso, solange eine Rücknahme
+    // unterwegs ist: „unverändert“ meinte dann noch den Wert davor, und die 0 W käme danach an.
+    const originChanged = target === 'gridSetpointW' && prev != null && (planReturnInFlight && source !== 'eos_grid_charge_revoked' && source !== 'eos_plan_expired'
+      || (prev.eosGridCharge === true) !== (originMark.eosGridCharge === true)
+      || (prev.storedPlan?.planAt ?? null) !== (originMark.storedPlan?.planAt ?? null));
+    if (prev != null && Number(prev.value) === Number(value)
+        && (originChanged || (emsFlags !== null && lastEmsFlags !== null && lastEmsFlags !== emsFlags))) {
+      isKeepalive = true; // gleicher Wert, andere Merkmale: auffrischen
+    } else if (prev != null && Number(prev.value) === Number(value)) {
       // A26: Keepalive-Abstand monoton (Marke des Schreibpfads, A24); ohne Marke (Neustart) Wanduhr wie bisher.
       const sinceLastWriteMs = Math.round(monoStampAge(prev, 'at') ?? (Date.now() - (Number(prev.at) || 0)));
-      if (!(keepaliveMs > 0 && sinceLastWriteMs >= keepaliveMs)) {
+      // Registry-Aktuator ohne Keepalive (Codex f375e314 P2): nie festhalten — der Aktuator braucht die Auffrischung
+      // (sonst läuft sein Sollwert nach 2 min ab, während lastWrite „gilt“ meldet); doppelte Writes filtert er selbst.
+      const actNoKeepalive = registryEmulate(conf) != null && !(keepaliveMs > 0);
+      if (!actNoKeepalive && !(keepaliveMs > 0 && sinceLastWriteMs >= keepaliveMs)) {
         // Unchanged and no keepalive due → HOLD (skip the hardware write).
         state.schedule.active[target] = {
           value, source, at: Date.now(), skipped: true,
-          reason: 'unchanged', heldSinceMs: sinceLastWriteMs
+          reason: 'unchanged', heldSinceMs: sinceLastWriteMs, ...originMark
         };
         stampMono(state.schedule.active[target], 'at');
         // Transparency (T-0002): surface a held write once per (target,value)
@@ -2269,14 +2522,23 @@ export function createScheduleEvaluator(ctx) {
     let emsReleasePending = false;
     let emsDeferred = false;
     const writeSentMono = monoNow(); // A24: Absendezeit monoton (Rücklese-Prüfung MQTT, readPointSince)
+    if (target === 'gridSetpointW') gridSetpointInFlight += 1;
     try {
       let encoded, words, fc;
       if (conf.emulate != null) {
         // Nachgebildeter Sollwert (Sungrow-EMS, T-0422): alle Tore oben sind
         // durchlaufen; der Aktuator setzt Modus/Befehl/Leistung mit Rücklesen
         // und führt im 5-s-Takt nach (tick).
-        if (conf.emulate !== 'sungrow-ems' || target !== 'gridSetpointW') throw new Error(`unsupported emulate: ${conf.emulate}`);
-        const r = await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator });
+        const actName = registryEmulate(conf);
+        if (actName && !batteryActuators.supports(actName)) throw new Error(`unsupported emulate: ${conf.emulate}`);
+        if (!actName && target !== 'gridSetpointW') throw new Error(`unsupported emulate: ${conf.emulate}`);
+        // Registry-Aktuator: „Akku halten“ (eos_grid_hold) holt nur die Last aus dem Netz, nie Akku-Ladung — wie beim
+        // Sungrow-EMS (NO_GRID_CHARGE_SOURCES) geht das als noGridCharge an den Regler.
+        const r = actName
+          ? await batteryActuators.applySetpoint(actName, target, value, source, {
+            noGridCharge: noGridChargeForActuator || source === 'eos_grid_hold', releaseForFloor: releaseForFloorForActuator,
+          })
+          : await sungrowEms.applySetpoint(value, source, { noGridCharge: noGridChargeForActuator, releaseForFloor: releaseForFloorForActuator, eosGridCharge: eosCharge });
         if (!r?.ok) {
           emsFailure = r?.blocked !== true;
           // Reiner Kontroll-Lesefehler (nichts geschrieben): der Aktuator hat schon sungrow_ems_read_error
@@ -2290,9 +2552,10 @@ export function createScheduleEvaluator(ctx) {
           // Das Warten kann lange dauern (Notladung, Slave nicht erreichbar); ebenso kein control_write_error je
           // Auswertung. Der Sollwert bleibt (emsFailure).
           emsDeferred = r?.deferred === true;
-          throw new Error(r?.error || 'sungrow_ems_failed');
+          throw new Error(r?.error || (actName ? `${actName}_failed` : 'sungrow_ems_failed'));
         }
-        encoded = { raw: value, scaled: value, writeType: 'sungrow-ems', wordOrder: 'n/a' };
+        lastEmsFlags = emsFlags;
+        encoded = { raw: value, scaled: value, writeType: actName || 'sungrow-ems', wordOrder: 'n/a' };
         words = [value];
         fc = 0;
       } else if (transport.type === 'mqtt') {
@@ -2330,13 +2593,14 @@ export function createScheduleEvaluator(ctx) {
         fc,
         address: conf.address,
         at: Date.now(),
-        keepalive: isKeepalive
+        keepalive: isKeepalive,
+        ...originMark
       };
       // A24: `at` (Wanduhr) bekommt die monotone Zeit nach dem Write — Reihenfolge „Messwert nach dem Schreiben“
       // (Übergabe am Entlade-Boden, Entlade-Wächter); die Absendezeit nur für die eigene Rücklese-Prüfung.
       stampMono(state.schedule.lastWrite[target], 'at');
       lastWriteSentMono.set(state.schedule.lastWrite[target], writeSentMono);
-      state.schedule.active[target] = { value, source, at: Date.now(), keepalive: isKeepalive };
+      state.schedule.active[target] = { value, source, at: Date.now(), keepalive: isKeepalive, ...originMark };
       stampMono(state.schedule.active[target], 'at');
       // T-VERIFY: Read-after-Write-Verifikation planen (non-blocking, Flag-gated,
       // keine Keepalives — die re-asserten ohnehin denselben Wert zyklisch).
@@ -2400,6 +2664,8 @@ export function createScheduleEvaluator(ctx) {
         }));
       }
       return { ok: false, error: e.message, ...(emsFailure ? { emsFailure: true } : {}), ...(emsReadError ? { readError: true } : {}) };
+    } finally {
+      if (target === 'gridSetpointW') gridSetpointInFlight -= 1;
     }
   }
 
@@ -2627,34 +2893,48 @@ export function createScheduleEvaluator(ctx) {
     // bei gleichbleibender Grenze/Sperre kommt sonst kein weiterer Sequenz-Aufruf
     // (Gegenprüfung 50e9df84).
     if (state.ctrl._dvSeqSavedPending) persistDvSeqSaved();
+    ctx.retryFailedRuleSave?.(); // ebenso gescheitertes Speichern der Regeln
     const nowMin = localMinutesOfDay(new Date(now), cfg.schedule.timezone);
 
     // Purge optimizer rules that violate current config.
     // - optimizer disabled: remove ALL optimizer rules
-    // - optimizer enabled but allowGridCharge=false: remove positive gridSetpointW rules (Netzladen)
+    // - optimizer enabled, Netzladen nicht freigegeben: remove positive gridSetpointW rules. EOS braucht dieselbe
+    //   Freigabe wie beim Planen (isGridChargeLicensed: Schalter UND MiSpeL-Option, Netzspeicher oder bewusst ohne),
+    //   der eingebaute Planer wie bisher allowGridCharge. Damit endet auch ein laufendes Netzladen im nächsten Takt.
     // - optimizer enabled but allowGridDischarge=false: remove negative gridSetpointW rules (Netzentladung)
     const optimizerEnabled = cfg.optimizer?.enabled ?? false;
     const allowGridCharge = cfg.optimizer?.allowGridCharge ?? false;
     const allowGridDischarge = cfg.optimizer?.allowGridDischarge ?? false;
     {
       const before = state.schedule.rules.length;
+      let chargeRemoved = false;
+      let expiredRemoved = 0;
       state.schedule.rules = state.schedule.rules.filter(r => {
         if (r.source !== 'forecast_optimizer') return true; // keep non-optimizer rules
         if (!optimizerEnabled) return false; // optimizer off → purge all
+        // Wiederhergestellte EOS-Regel, deren Plan abgelaufen ist. Eine ruhende (Uhr steht noch vor planAt) bleibt.
+        const age = planRuleAgeState(r, eosPlanKeepMs(cfg), now);
+        if (age === 'expired' || age === 'unknown') { expiredRemoved += 1; return false; }
         if (r.target === 'gridSetpointW') {
           const val = Number(r.value);
           // Punkt 1: positive Optimizer-Regeln bei Sungrow nicht pauschal entfernen — sie laufen durchs
           // Netzlade-Tor und werden auf die Hauslast gedeckelt. Nur Victron entfernt weiter.
-          if (val > 0 && !allowGridCharge && !isEosGridHoldRule(r) && !sungrowEmsConf(cfg)) return false;   // Netzladen verboten
+          if (!planRuleGridChargeOk(r, cfg)) { chargeRemoved = true; return false; }   // Netzladen nicht freigegeben
           if (val < 0 && !allowGridDischarge) return false; // Netzentladung verboten
         }
         return true;
       });
-      const removed = before - state.schedule.rules.length;
+      const removed = before - state.schedule.rules.length - expiredRemoved;
+      if (expiredRemoved > 0) {
+        pushLog('optimizer_rules_expired', { removed: expiredRemoved, keepHours: eosPlanKeepMs(cfg) / 3_600_000 });
+        persistConfig();
+      }
       if (removed > 0) {
         const reason = !optimizerEnabled ? 'optimizer_disabled'
           : !allowGridCharge && !allowGridDischarge ? 'grid_charge_and_discharge_blocked'
-          : !allowGridCharge ? 'grid_charge_blocked' : 'grid_discharge_blocked';
+          : !allowGridCharge ? 'grid_charge_blocked'
+          // Schalter an, aber die MiSpeL-Freigabe für EOS-Netzladen fehlt (isGridChargeLicensed).
+          : chargeRemoved ? 'grid_charge_not_released' : 'grid_discharge_blocked';
         pushLog('optimizer_rules_purged', { removed, reason });
         persistConfig();
       }
@@ -2713,6 +2993,8 @@ export function createScheduleEvaluator(ctx) {
     // nicht zur Aktivierung. Ohne aktive Schedule-Regel bleibt dcExportMode AUS.
     const dcScheduleRule = state.schedule.rules.find(r => dcExportRuleActive(r, nowMin, now, cfg));
     let dcExportActive = dcScheduleRule != null && Number(dcScheduleRule.value) === 1;
+    // „100 % Einspeisung“ führt den Netz-Sollwert nur mit PV und ohne Preis-Pause (Codex-Vorabprüfung 29.11., P1).
+    let dcExportDrives = false;
     // SOC-Sicherung: Wenn Akku unter Ziel-SOC UND weniger als X Stunden bis Abend-Peak,
     // DC-Export deaktivieren damit der Akku noch laden kann.
     const dcTargetSoc = Number(cfg.dcExportMode?.targetSocPct ?? 90);
@@ -2828,6 +3110,7 @@ export function createScheduleEvaluator(ctx) {
           : 0;
         const reserveW = liveLoadW + bufferW + chargeReserveW + battEffSurchargeW;
         if (pvW > 50) {
+          dcExportDrives = true;
           // Negativer Setpoint = Einspeisung. Export = PV − Hausverbrauch − Puffer,
           // nie negativ (kein erzwungener Import / Akku-Entladen wenn PV < Last).
           const exportW = Math.round(-Math.max(0, pvW - reserveW));
@@ -2841,7 +3124,7 @@ export function createScheduleEvaluator(ctx) {
           const timeSinceLastWrite = now - (state.ctrl._dcExportLastWriteAt || 0);
           const noHeldWrite = state.schedule.lastWrite?.gridSetpointW?.value == null;
           if (prevVal == null || noHeldWrite || Math.abs(exportW - prevVal) > 50 || timeSinceLastWrite > 60000) {
-            await applyControlTarget('gridSetpointW', exportW, 'dc_export_mode');
+            await applyControlTarget('gridSetpointW', exportW, 'dc_export_mode', planOrigin(dcScheduleRule));
             state.ctrl._dcExportLastWriteAt = now;
             if (!state.ctrl._dcExportLogged) {
               pushLog('dc_export_mode_active', { pvW, exportW, bufferW, liveLoadW, chargeReserveW, battEffSurchargeW, subtractLoad, currentPrice });
@@ -2858,7 +3141,7 @@ export function createScheduleEvaluator(ctx) {
               ?? cfg.schedule?.controlKeepaliveMs ?? 0);
             const held = state.schedule.lastWrite?.gridSetpointW?.value;
             if (kaMs > 0 && held != null && Number.isFinite(Number(held))) {
-              await applyControlTarget('gridSetpointW', Number(held), 'dc_export_mode');
+              await applyControlTarget('gridSetpointW', Number(held), 'dc_export_mode', planOrigin(dcScheduleRule));
             }
           }
         } else {
@@ -2904,8 +3187,15 @@ export function createScheduleEvaluator(ctx) {
       // älteren Sollwert halten, der Bedarf ist also unbekannt (nicht 0).
       if (target === 'gridSetpointW' && eff.value == null) {
         state.ctrl.p14aBatteryWantW = null;
+        // „100 % Einspeisung“ hält die Rücknahme nur auf, wenn ihr eigener Sollwert wirklich steht — nicht, wenn sie
+        // nichts schreibt oder ihr Write gescheitert ist.
+        const dcHolds = dcExportDrives && state.schedule.active?.gridSetpointW?.source === 'dc_export_mode';
+        if (!dcHolds) await endInvalidPlanSetpoint();
       }
       if (eff.value == null) continue;
+      // Vor jeder Umrechnung: Herkunft aus dem Plan. Damit prüft das Tor Freigabe und Planalter auch dann, wenn der
+      // §14a-Deckel unten den Wert unter eigener Quelle schreibt.
+      const origin = target === 'gridSetpointW' ? planOrigin(eff.rule) : {};
 
       // === T-0121/T-0122 EOS closed-loop export: live-PV recompute ============
       // For an EOS rule, re-derive the setpoint from MEASURED PV every cycle. Two
@@ -3040,7 +3330,7 @@ export function createScheduleEvaluator(ctx) {
         const hold = Math.min(0, Number(cfg.schedule?.defaultGridSetpointW ?? 0));
         const capW = Math.max(hold, Number(state.ctrl.p14aBatteryGridW) || 0);
         if (Number(eff.value) > capW) {
-          await applyControlTarget('gridSetpointW', capW, 'paragraph14a_limit');
+          await applyControlTarget('gridSetpointW', capW, 'paragraph14a_limit', origin);
           if (!state.ctrl._p14aHoldLogged) {
             pushLog('paragraph14a_grid_charge_capped', {
               limitW: state.p14a.limitW, source: state.p14a.source, suppressed: Number(eff.value), capW,
@@ -3150,7 +3440,7 @@ export function createScheduleEvaluator(ctx) {
         continue;
       }
 
-      const writeRes = await applyControlTarget(target, eff.value, eff.source);
+      const writeRes = await applyControlTarget(target, eff.value, eff.source, origin);
       if (target === 'gridSetpointW' && eosGridHoldThisTick && eff.source === 'eos_grid_hold' && writeRes?.ok !== false) {
         eosGridHoldConfirmed = eosGridHoldThisTick;
       }
@@ -3289,8 +3579,18 @@ export function createScheduleEvaluator(ctx) {
   const ZFI_ERRLOG_MS = 60000;
   const ZFI_EXPORT_CLEAR_TICKS = 6;    // Export-Deckel: Takte bei 100 % ohne Export bis Exit
   const ZFI_MIN_PCT = 1;              // 0 % legt den WR still — nie schreiben
+  // Sichern/Zurückstellen für Profile ohne Rückfallzeit (dvControl.zeroFeedIn.saveRestore, 04.12.2026): siehe
+  // zfiSaveCustomer. Schlüssel in dv_seq_saved.json, getrennt von den Sequenzpunkten.
+  const ZFI_SAVED_PCT = 'zfi:wMaxLimPct';
+  const ZFI_SAVED_ENA = 'zfi:wMaxLimEna';
+  // Zu welchem Gerät die Sicherung gehört (Hersteller, Verbindung, Register) — Codex 53531634 P1.
+  const ZFI_SAVED_OWNER = 'zfi:owner';
+  // Kundengrenze unter dem Regler-Minimum (z. B. 0 %): so oft neu lesen, nicht jeden Takt.
+  const ZFI_BELOW_MIN_RECHECK_MS = 15 * 60_000;
+  const ZFI_REASSERT_MS = 300000;     // saveRestore: gleicher Wert höchstens alle 5 min erneut (Flash schonen)
   let zfiInterval = null;
   let sungrowTickInterval = null;
+  let batteryActuatorTickInterval = null;
   let zfiBusy = false;
 
   function zfiState() {
@@ -3309,14 +3609,126 @@ export function createScheduleEvaluator(ctx) {
   // Abräumen, wenn die Sperre/Grenze entfällt, ist autoRestore; das eine Abräumen im Not-Halt haltNeutralize (Ena = 0).
   async function zfiWrite(w, point, pconf, value, action = 'protectiveLimit') {
     const encoded = toRawForWrite(value, pconf);
+    await zfiWriteRaw(w, point, pconf, encoded.raw, action, value);
+  }
+
+  // Rohwert schreiben (auch die gesicherten Kundenwerte, exakt wie gelesen). FC 16 nur, wenn der Punkt ihn verlangt
+  // (SOFAR-artige Geräte); sonst FC 6 wie bisher.
+  async function zfiWriteRaw(w, point, pconf, raw, action = 'protectiveLimit', value = raw) {
+    const multiple = Number(pconf.fc) === 16;
+    const base = { host: pconf.host, port: pconf.port, unitId: pconf.unitId, address: pconf.address, timeoutMs: pconf.timeoutMs };
     await submitInverter(w.run, w.cfg, {
       point, value, source: w.source, kind: action === 'haltNeutralize' ? 'neutralize' : 'write', action,
-      fn: 'mbWriteSingle',
-      args: [{
-        host: pconf.host, port: pconf.port, unitId: pconf.unitId,
-        address: pconf.address, value: encoded.raw, timeoutMs: pconf.timeoutMs
-      }],
+      fn: multiple ? 'mbWriteMultiple' : 'mbWriteSingle',
+      args: [multiple ? { ...base, values: [raw] } : { ...base, value: raw }],
     });
+  }
+
+  // --- saveRestore (04.12.2026) --------------------------------------------------------------------------------------
+  // Fronius setzt den Deckel mit WMaxLimPct_RvrtTms: fällt DVhub aus, hebt das Gerät ihn selbst auf, Abräumen ist
+  // Ena = 0. Die neuen Hersteller (Kostal 533, Growatt 3, SolarEdge F001, Huawei 40125, Solis 43052/43070) haben keine
+  // Rückfallzeit und teils kein Enable. Für sie gilt dieselbe Regel wie für die Abregel-Sequenzen: vor dem ersten
+  // Deckel-Write die Kundenwerte lesen und in dv_seq_saved.json sichern (ohne gespeicherte Sicherung kein Deckel), beim
+  // Ende genau sie zurückschreiben — auch nach einem Neustart und im Not-Halt (einmal). Eine Kundengrenze (z. B. 70 %)
+  // bleibt die Obergrenze des Reglers. Ein flüchtiges Register ohne sinnvollen Ist-Wert (Kostal 533) trägt
+  // zeroFeedIn.releaseValue: dann wird nichts gelesen und beim Ende dieser Wert geschrieben.
+  function zfiSaved() {
+    const saved = state.ctrl._dvSeqSaved || {};
+    return saved[ZFI_SAVED_PCT] !== undefined || saved[ZFI_SAVED_ENA] !== undefined;
+  }
+
+  function zfiOwnerKey(cfg, pctConf, enaConf) {
+    return JSON.stringify([cfg?.manufacturer ?? null, endpointKeyOf(cfg?.victron || {}), pctConf?.address ?? null,
+      enaConf?.address ?? null]);
+  }
+
+  // Sicherung eines anderen Geräts/Profils (Adresse, Hersteller oder Register gewechselt): NIE an das jetzige Gerät
+  // schreiben — sonst landete z. B. Growatts 70 (= 70 %) als 7,0 % in Huaweis 40125. Verwerfen und laut melden; das
+  // alte Gerät ist nicht mehr erreichbar, sein Wert muss dort von Hand zurück.
+  function zfiDiscardForeignSave(owner) {
+    const saved = state.ctrl._dvSeqSaved;
+    if (!saved || !zfiSaved() || saved[ZFI_SAVED_OWNER] === owner) return false;
+    pushLog('zero_feedin_saved_discarded', {
+      savedFor: saved[ZFI_SAVED_OWNER] ?? null, now: owner, pctRaw: saved[ZFI_SAVED_PCT] ?? null,
+      text: 'DVhub: Die gesicherte Leistungsgrenze gehört zu einem anderen Gerät oder Profil und wird nicht zurückgeschrieben. Bitte die Grenze am früheren Gerät prüfen.',
+    }, 'warn');
+    delete saved[ZFI_SAVED_PCT];
+    delete saved[ZFI_SAVED_ENA];
+    delete saved[ZFI_SAVED_OWNER];
+    persistDvSeqSaved();
+    const zfi = zfiState();
+    zfi.capActive = false;
+    zfi.limitPct = null;
+    zfi.trigger = null;
+    return true;
+  }
+
+  async function zfiReadRaw(pconf) {
+    const regs = await transport.mbRequest({
+      fc: 3, host: pconf.host, port: pconf.port, unitId: pconf.unitId,
+      address: pconf.address, quantity: 1, timeoutMs: pconf.timeoutMs
+    });
+    const raw = Number(regs?.[0]);
+    if (!Number.isInteger(raw) || raw < 0 || raw > 0xffff) throw new Error(`Kundenwert an ${pconf.address} nicht lesbar`);
+    return raw;
+  }
+
+  // true = Sicherung steht (neu gelesen oder schon vorhanden) und liegt auf der Platte.
+  async function zfiSaveCustomer(pctConf, enaConf, zc, owner) {
+    if (zfiSaved()) return true;
+    const pctRaw = zc.releaseValue != null ? null : await zfiReadRaw(pctConf);
+    const enaRaw = enaConf ? await zfiReadRaw(enaConf) : undefined;
+    const saved = (state.ctrl._dvSeqSaved ??= {});
+    saved[ZFI_SAVED_PCT] = pctRaw;
+    if (enaConf) saved[ZFI_SAVED_ENA] = enaRaw;
+    saved[ZFI_SAVED_OWNER] = owner;
+    if (!persistDvSeqSaved()) {
+      delete saved[ZFI_SAVED_PCT];
+      delete saved[ZFI_SAVED_ENA];
+      delete saved[ZFI_SAVED_OWNER];
+      pushLog('zero_feedin_save_failed', { reason: 'persist' }, 'warn');
+      return false;
+    }
+    pushLog('zero_feedin_saved', { pctRaw, enaRaw: enaRaw ?? null });
+    return true;
+  }
+
+  // Obergrenze des Reglers: die gesicherte Kundengrenze, wenn sie wirkt (Enable an bzw. kein Enable), sonst 100 %.
+  // Werte außerhalb 1…100 % (Growatt 255 = unbegrenzt) heißen 100 %.
+  function zfiUpperPct(pctConf, enaConf, zc) {
+    const saved = state.ctrl._dvSeqSaved || {};
+    const raw = saved[ZFI_SAVED_PCT];
+    if (raw == null) return 100;
+    if (enaConf && saved[ZFI_SAVED_ENA] != null && Number(saved[ZFI_SAVED_ENA]) !== Number(zc.enaOnValue ?? 1)) return 100;
+    const pct = Number(fromRawForSave([raw], pctConf));
+    return Number.isFinite(pct) && pct >= ZFI_MIN_PCT && pct <= 100 ? pct : 100;
+  }
+
+  // Codex 53531634 P2: eine wirkende Kundengrenze unter dem Regler-Minimum (0 % = PV aus, oder Bruchteile unter 1 %).
+  // Der Regler käme nicht darunter und würde sie anheben — dann lieber gar nicht regeln, die Grenze des Kunden hält
+  // die Einspeisung ohnehin. (Werte über 100, z. B. Growatt 255 = unbegrenzt, sind keine Grenze.)
+  function zfiCustomerBelowMin(pctConf, enaConf, zc) {
+    const saved = state.ctrl._dvSeqSaved || {};
+    const raw = saved[ZFI_SAVED_PCT];
+    if (raw == null) return false;
+    if (enaConf && saved[ZFI_SAVED_ENA] != null && Number(saved[ZFI_SAVED_ENA]) !== Number(zc.enaOnValue ?? 1)) return false;
+    const pct = Number(fromRawForSave([raw], pctConf));
+    return Number.isFinite(pct) && pct >= 0 && pct < ZFI_MIN_PCT;
+  }
+
+  // Kundenwerte zurückschreiben und die Sicherung verbrauchen. false = es gab nichts zurückzustellen.
+  async function zfiRestoreCustomer(w, pctConf, enaConf, zc, action) {
+    if (!zfiSaved()) return false;
+    const saved = state.ctrl._dvSeqSaved;
+    const pctRaw = saved[ZFI_SAVED_PCT] ?? toRawForWrite(Number(zc.releaseValue ?? 100), pctConf).raw;
+    await zfiWriteRaw(w, 'wMaxLimPct', pctConf, pctRaw, action);
+    if (enaConf && saved[ZFI_SAVED_ENA] != null) await zfiWriteRaw(w, 'wMaxLimEna', enaConf, saved[ZFI_SAVED_ENA], action);
+    delete saved[ZFI_SAVED_PCT];
+    delete saved[ZFI_SAVED_ENA];
+    delete saved[ZFI_SAVED_OWNER];
+    persistDvSeqSaved();
+    pushLog('zero_feedin_restored', { pctRaw, action });
+    return true;
   }
 
   async function zeroFeedInTick() {
@@ -3339,7 +3751,18 @@ export function createScheduleEvaluator(ctx) {
       // still bleiben. Ein am Gerät stehender Deckel verfällt über RvrtTms.
       if (!zc?.enabled || transport.type !== 'modbus') return;
       if (!pctConf?.enabled || pctConf.address == null) return;
-      if (!enaConf?.enabled || enaConf.address == null) return;
+      const sr = zc.saveRestore === true;
+      const hasEna = !!enaConf?.enabled && enaConf.address != null;
+      if (!sr && !hasEna) return;
+      // Geräte-Tor wie die Sequenzen (deviceWriteGate): mit identify.requiredForWrites nur am erkannten Gerät.
+      if (cfg?.identify?.requiredForWrites === true) {
+        const d = state.victron?.device;
+        if (!d || d.endpointKey !== endpointKeyOf(cfg.victron) || !deviceMatchesIdentify(cfg, d) || d.supported !== true) return;
+      }
+      const srEna = sr && hasEna ? enaConf : null;
+      const enaOn = sr ? Number(zc.enaOnValue ?? 1) : 1;
+      const owner = sr ? zfiOwnerKey(cfg, pctConf, srEna) : null;
+      if (sr) zfiDiscardForeignSave(owner);
 
       const blocked = state.ctrl._lastDvFeedIn === false;
       // Not-Halt „als ob aus“: der Deckel läuft nur für eine weiterlaufende
@@ -3348,13 +3771,20 @@ export function createScheduleEvaluator(ctx) {
       // Gerät fällt dann über WMaxLimPct_RvrtTms selbst zurück.
       if (state.ctrl.discretionaryWritesPaused
           && !(blocked && notHaltAllowsDvReason(state.ctrl._dvBlockReason))) {
-        if (zfi.capActive) {
+        // saveRestore: auch eine Sicherung ohne laufenden Deckel (Neustart mitten im Deckel) einmal je Not-Halt
+        // zurückstellen; scheitert es, kein zweiter Versuch in diesem Not-Halt.
+        const srOrphan = sr && !zfi.capActive && zfiSaved() && zfi.haltRestoreAt !== state.ctrl.pausedAt;
+        if (zfi.capActive || srOrphan) {
           zfi.capActive = false;
           zfi.limitPct = null;
           zfi.exportStreak = 0;
           zfi.blockedStreak = 0;
+          zfi.haltRestoreAt = state.ctrl.pausedAt;
           const halt = { run: admitInverterRun('zfi', 'emergency_stop_release'), cfg, source: 'zero_feed_in' };
-          try { await zfiWrite(halt, 'wMaxLimEna', enaConf, 0, 'haltNeutralize'); } catch (e) {
+          try {
+            if (sr) await zfiRestoreCustomer(halt, pctConf, srEna, zc, 'haltNeutralize');
+            else await zfiWrite(halt, 'wMaxLimEna', enaConf, 0, 'haltNeutralize');
+          } catch (e) {
             pushLog('zero_feedin_error', { error: e?.message || String(e), phase: 'nothalt_release' }, 'warn');
           }
           pushLog('zero_feedin_cap_exit', { reason: 'emergency_stop' });
@@ -3370,10 +3800,18 @@ export function createScheduleEvaluator(ctx) {
       if (!blocked) {
         zfi.exportStreak = 0;
         zfi.blockedStreak = 0;
+        if (sr && !zfi.capActive && zfiSaved()) {
+          // Eigener Deckel von vor einem Neustart (Sicherung liegt noch): Kundenwerte zurück.
+          await zfiRestoreCustomer(w, pctConf, srEna, zc, 'autoRestore');
+          pushLog('zero_feedin_cap_off', { reason: 'restored_after_restart' });
+          return;
+        }
         if (zfi.capActive) {
           // Freigabe (Preis positiv / Not-Halt-Release / DV-Ende): nur den
           // Deckel abräumen — OutWRte hat die restore-Sequenz schon gesetzt.
-          await zfiWrite(w, 'wMaxLimEna', enaConf, 0, 'autoRestore');
+          // saveRestore: die gesicherten Kundenwerte zurückschreiben.
+          if (sr) await zfiRestoreCustomer(w, pctConf, srEna, zc, 'autoRestore');
+          else await zfiWrite(w, 'wMaxLimEna', enaConf, 0, 'autoRestore');
           zfi.capActive = false;
           zfi.limitPct = null;
           zfi.trigger = null;
@@ -3426,7 +3864,8 @@ export function createScheduleEvaluator(ctx) {
           ? !victronFieldStale(state, 'selfConsumptionW', maxAgeMs)
           : !vErr.pvPowerW && !victronFieldStale(state, 'pvPowerW', maxAgeMs));
       // Nie unter 1 % (wie capLoopStep, feed-in-cap/index.js).
-      const clampPct = (p) => Math.min(100, Math.max(ZFI_MIN_PCT, p));
+      const upperPct = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
+      const clampPct = (p) => Math.min(upperPct, Math.max(ZFI_MIN_PCT, p));
 
       if (!zfi.capActive) {
         const socEnter = socFresh && Number.isFinite(soc) && soc >= thresholdPct;
@@ -3441,21 +3880,45 @@ export function createScheduleEvaluator(ctx) {
         // trotz Sperre = der Akku nimmt nichts mehr: dann Pflicht-Abregelung
         // auch ohne Hauslast, Start bei 1 % — der Regler fährt hoch.
         const trigger = socEnter && loadKnown ? 'soc' : 'export';
-        if (((socEnter && loadKnown) || exportEnter) && zfi.blockedStreak >= 2 && meterFresh) {
+        // Review 38981710 P2: Neustart mitten in einer Sperre mit eigenem Deckel. Die Sicherung liegt noch, das Gerät
+        // steht womöglich auf DVhubs altem, niedrigem Wert — ohne Export käme der Regler nie wieder rein und die PV
+        // bliebe bis zum Sperrende gedrosselt. Darum sofort wieder übernehmen (ohne neu zu sichern: die Sicherung
+        // hält die Kundenwerte, das Gerät gerade DVhubs Wert); der Regler fährt von dort hoch oder runter.
+        const resume = sr && zfiSaved();
+        if (((socEnter && loadKnown) || exportEnter || resume) && zfi.blockedStreak >= 2 && meterFresh) {
+          if (sr && !resume && Date.now() < (zfi.belowMinUntil || 0)) return;
+          // saveRestore: ohne gespeicherte Kundenwerte kein Deckel (nächster Takt versucht es erneut).
+          if (sr && !resume && !(await zfiSaveCustomer(pctConf, srEna, zc, owner))) return;
+          if (sr && !resume && zfiCustomerBelowMin(pctConf, srEna, zc)) {
+            // Noch nichts geschrieben: Sicherung wieder weg, Kundengrenze unangetastet.
+            const saved = state.ctrl._dvSeqSaved;
+            delete saved[ZFI_SAVED_PCT];
+            delete saved[ZFI_SAVED_ENA];
+            delete saved[ZFI_SAVED_OWNER];
+            persistDvSeqSaved();
+            zfi.belowMinUntil = Date.now() + ZFI_BELOW_MIN_RECHECK_MS;
+            pushLog('zero_feedin_customer_limit_below_min', {
+              text: 'DVhub: Am Wechselrichter steht eine Leistungsgrenze unter 1 % — DVhub regelt nicht und lässt sie stehen.',
+            });
+            return;
+          }
+          const enterUpper = sr ? zfiUpperPct(pctConf, srEna, zc) : 100;
           zfi.limitPct = loadKnown
-            ? clampPct((100 * Math.max(0, loadW - targetImportW)) / refW)
+            ? Math.min(enterUpper, clampPct((100 * Math.max(0, loadW - targetImportW)) / refW))
             : ZFI_MIN_PCT;
           if (outConf?.enabled && outConf.address != null) await zfiWrite(w, 'outWRte', outConf, 100);
           if (rvrtConf?.enabled && rvrtConf.address != null) await zfiWrite(w, 'wMaxLimPctRvrtTms', rvrtConf, revertTimeoutS);
           await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
-          await zfiWrite(w, 'wMaxLimEna', enaConf, 1);
+          if (hasEna) await zfiWrite(w, 'wMaxLimEna', enaConf, enaOn);
+          zfi.lastPctWritten = zfi.limitPct;
+          zfi.lastWriteAt = Date.now();
           zfi.capActive = true;
           zfi.exportStreak = 0;
           zfi.trigger = trigger;
           zfi.clearStreak = 0;
           zfi.entrySoc = socFresh && Number.isFinite(soc) ? soc : null;
           pushLog('zero_feedin_cap_on', {
-            trigger, soc: Number.isFinite(soc) ? soc : null,
+            trigger, soc: Number.isFinite(soc) ? soc : null, ...(resume ? { resumed: true } : {}),
             limitPct: Number(zfi.limitPct.toFixed(2)), loadW: loadKnown ? loadW : null, exportW
           });
           telemetrySafeWrite(() => ctx.telemetryStore?.writeControlEvent({
@@ -3473,7 +3936,8 @@ export function createScheduleEvaluator(ctx) {
       // aus — so gibt es kein Fenster, in dem weder Akku-Zwang noch Deckel steht.
       const capOff = async (reason, meta) => {
         if (outConf?.enabled && outConf.address != null) await zfiWrite(w, 'outWRte', outConf, -100);
-        await zfiWrite(w, 'wMaxLimEna', enaConf, 0);
+        if (sr) await zfiRestoreCustomer(w, pctConf, srEna, zc, 'protectiveLimit');
+        else await zfiWrite(w, 'wMaxLimEna', enaConf, 0);
         zfi.capActive = false;
         zfi.limitPct = null;
         zfi.trigger = null;
@@ -3525,7 +3989,8 @@ export function createScheduleEvaluator(ctx) {
         }
       }
       if (zfi.trigger === 'export') {
-        zfi.clearStreak = (meterFresh && zfi.limitPct >= 100 && exportW <= deadbandW) ? (zfi.clearStreak || 0) + 1 : 0;
+        // Review 38981710 P3: unter einer Kundengrenze (< 100 %) heißt „begrenzt nichts mehr“: an der Obergrenze.
+        zfi.clearStreak = (meterFresh && zfi.limitPct >= upperPct && exportW <= deadbandW) ? (zfi.clearStreak || 0) + 1 : 0;
         if (zfi.clearStreak >= ZFI_EXPORT_CLEAR_TICKS) {
           await capOff('export_cleared', { soc: Number.isFinite(soc) ? soc : null });
           return;
@@ -3535,8 +4000,15 @@ export function createScheduleEvaluator(ctx) {
       // refresht das RvrtTms-Fenster (sonst verfiele der Deckel mitten in der
       // Abregelung); Ena wird re-asserted (Gerät könnte nach eigenem Revert
       // oder Neustart auf Normalbetrieb zurückgefallen sein).
-      await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
-      await zfiWrite(w, 'wMaxLimEna', enaConf, 1);
+      // saveRestore (keine Rückfallzeit zu erneuern): nur bei Änderung ab 1 % oder alle 5 min schreiben.
+      const nowW = Date.now();
+      if (!sr || !Number.isFinite(zfi.lastPctWritten) || Math.abs(zfi.limitPct - zfi.lastPctWritten) >= 1
+          || nowW - (zfi.lastWriteAt || 0) >= ZFI_REASSERT_MS) {
+        await zfiWrite(w, 'wMaxLimPct', pctConf, zfi.limitPct);
+        if (hasEna) await zfiWrite(w, 'wMaxLimEna', enaConf, enaOn);
+        zfi.lastPctWritten = zfi.limitPct;
+        zfi.lastWriteAt = nowW;
+      }
 
       // Readback-Drift-Check (throttled): Steuerprioritäten am WR (IO-Steuerung >
       // dyn. Leistungsreduzierung > Modbus) können Writes still ignorieren.
@@ -3549,9 +4021,12 @@ export function createScheduleEvaluator(ctx) {
             address: pctConf.address, quantity: 1, timeoutMs: pctConf.timeoutMs
           });
           const readPct = Number(regs?.[0]) * Number(pctConf.scale ?? 1);
-          if (Number.isFinite(readPct) && Math.abs(readPct - zfi.limitPct) > 1) {
+          // Review 38981710 P3: saveRestore schreibt nur ab 1 % Änderung — verglichen wird mit dem zuletzt
+          // GESCHRIEBENEN Wert, nicht mit dem laufenden Reglerwert.
+          const wrotePct = sr && Number.isFinite(zfi.lastPctWritten) ? zfi.lastPctWritten : zfi.limitPct;
+          if (Number.isFinite(readPct) && Math.abs(readPct - wrotePct) > 1) {
             pushLog('zero_feedin_readback_mismatch', {
-              wrotePct: Number(zfi.limitPct.toFixed(2)), readPct: Number(readPct.toFixed(2))
+              wrotePct: Number(wrotePct.toFixed(2)), readPct: Number(readPct.toFixed(2))
             }, 'warn');
           }
         } catch { /* Readback ist Diagnose — nie den Regel-Tick brechen */ }
@@ -3692,6 +4167,11 @@ export function createScheduleEvaluator(ctx) {
     sungrowTickInterval = safeInterval('schedule-eval.sungrow-tick',
       () => { sungrowEms.tick().catch(() => {}); },
       SUNGROW_TICK_MS);
+    // Registry-Aktuatoren im selben Takt (Rahmen 06.12.2026): ohne Profil ein No-op, intern regelt jeder höchstens
+    // alle regulateEveryMs; im Not-Halt kein Takt.
+    batteryActuatorTickInterval = safeInterval('schedule-eval.battery-actuator-tick',
+      () => { batteryActuators.tick().catch(() => {}); },
+      SUNGROW_TICK_MS);
   }
 
   function stop() {
@@ -3699,9 +4179,10 @@ export function createScheduleEvaluator(ctx) {
     if (evalTimeout) { clearTimeout(evalTimeout); evalTimeout = null; }
     if (zfiInterval) { clearInterval(zfiInterval); zfiInterval = null; }
     if (sungrowTickInterval) { clearInterval(sungrowTickInterval); sungrowTickInterval = null; }
+    if (batteryActuatorTickInterval) { clearInterval(batteryActuatorTickInterval); batteryActuatorTickInterval = null; }
     // Bewusst KEIN Modbus-Write im Stop-Pfad (Shutdown-Hänger-Historie) — ein
     // aktiver Deckel am Gerät verfällt über WMaxLimPct_RvrtTms von selbst.
   }
 
-  return { evaluateSchedule, applyControlTarget, applyDvVictronControl, applyDvFeedInLimit, zeroFeedInTick, feedInCapTick, start, stop, floorHandoff, sungrowEms };
+  return { evaluateSchedule, applyControlTarget, applyDvVictronControl, applyDvFeedInLimit, zeroFeedInTick, feedInCapTick, start, stop, floorHandoff, sungrowEms, batteryActuators };
 }

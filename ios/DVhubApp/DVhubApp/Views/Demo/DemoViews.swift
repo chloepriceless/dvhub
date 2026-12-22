@@ -97,19 +97,35 @@ struct DemoStrip: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 17, style: .continuous) }
 
+    private var label: some View {
+        Text("Beispielanlage · nichts wird geschaltet")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Brand.text)
+            .multilineTextAlignment(.leading)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Brand.text2).accessibilityHidden(true)
+    }
+
     var body: some View {
         Button { info = true } label: {
-            HStack(spacing: 8) {
-                DemoTag()
-                Text("Beispielanlage · nichts wird geschaltet")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Brand.text)
-                    // In den Bedienungshilfen-Größen umbrechen statt abschneiden.
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.7)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Brand.text2).accessibilityHidden(true)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // Bedienungshilfen-Größen: Der Text hat die volle Breite. So ist „nichts wird
+                    // geschaltet“ nie abgeschnitten, und das Band bleibt niedrig.
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) { DemoTag(); Spacer(minLength: 4); chevron }
+                        label.fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        DemoTag()
+                        label.lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer(minLength: 4)
+                        chevron
+                    }
+                }
             }
             .padding(.leading, 6)
             .padding(.trailing, 12)

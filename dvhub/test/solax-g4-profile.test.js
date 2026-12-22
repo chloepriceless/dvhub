@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, readShippedProfile, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerCurtailmentTests } from './helpers/curtailment-profile-rig.js';
 
 const ID = 'solax-g4';
 const INPUT = { fc: 4 };
@@ -31,20 +32,11 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('solax-g4.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /SolaX X1\/X3-Hybrid G4/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /docs\/hersteller\/solax-g4\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
-
 // E8 gibt es, das Profil schaltet es bewusst NICHT ein: keine Integration nutzt BDCStatus 0x19, und ob 0x19 im
 // Ruhezustand weitere Werte meldet, ist unbelegt — ein unbekannter Wert ließe Akku und Hauslast leer.
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:1:7x7';
+
 test('E8: Akku ohne Richtungsregister (0x16 vorzeichenbehaftet wie evcc); _doc nennt den Weg über 0x19', () => {
   const raw = readShippedProfile(ID);
   assert.equal(raw.points.batteryPowerW.direction, undefined);
@@ -74,26 +66,10 @@ test('Laden: gültig, Modbus TCP 502, Unit 1, Zähler als int32-Punkt 0x46 (FC 4
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 7, quantity: 7, asciiContains: 'SOLAX' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -119,7 +95,7 @@ test('Poller (Tag): Einspeisung (0x46 positiv, LSW zuerst) → Netz negativ, Lad
   assert.equal(state.victron.deviceMaxChargeA, 25);
   assert.equal(state.victron.deviceMaxDischargeA, 30);
 
-  assert.deepEqual(readSet(dev.requests), ['4:1:10x2', '4:1:22x1', '4:1:28x1', '4:1:36x1', '4:1:37x1', '4:1:70x2']);
+  assert.deepEqual(readSet(dev.requests), [ID_READ, '4:1:10x2', '4:1:22x1', '4:1:28x1', '4:1:36x1', '4:1:37x1', '4:1:70x2'].sort());
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 502));
   assert.deepEqual(dev.writes, []);
 });
@@ -181,6 +157,14 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /SolaX.*nur Anzeige/);
+  assert.match(dev.label, /SolaX.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerCurtailmentTests({
+  id: ID, flag: 'feedExcessDcPv', fc: 16, labelVendor: /SolaX/,
+  customer: { exportLimitW: 4000 },
+  block: { exportLimitW: 0 },
+  actuator: { name: 'solax-g4', registers: [0x0000, 0x7c] },
 });

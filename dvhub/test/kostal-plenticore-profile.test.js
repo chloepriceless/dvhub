@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 
 import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-device.js';
 import {
-  TEST_HOST, readShippedProfile, setupProfile, loadProfile, writeTargets, evaluatorWrites, writableVariant, dropdown, readSet,
+  TEST_HOST, readShippedProfile, setupProfile, loadProfile, dropdown, readSet,
 } from './helpers/read-only-profile-rig.js';
+import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
+import { resolvePeakShaving } from '../services/peak-shaving/index.js';
 
 const ID = 'kostal-plenticore';
 const UNIT = 71;
@@ -34,17 +36,8 @@ function effective() {
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('kostal-plenticore.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = readShippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /Kostal PLENTICORE/);
-  assert.match(raw.label, /— nur Anzeige$/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /^Nur Anzeige, keine Steuerung, am Gerät ungeprüft\./);
-  assert.match(raw.help, /docs\/hersteller\/kostal-plenticore\.md/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
+// Prüf-Lesezugriff der Gerätekennung (identify, 05.12.2026).
+const ID_READ = '3:71:535x16';
 
 test('Laden: gültig, Port 1502, Unit 71, Zähler als Float-Punkt 252 (CDAB) ohne fremde Phasen', () => {
   const loaded = loadProfile(ID);
@@ -68,26 +61,10 @@ test('Laden: gültig, Port 1502, Unit 71, Zähler als Float-Punkt 252 (CDAB) ohn
   }
   assert.equal(cfg.points.selfConsumptionW.enabled, false);
   assert.equal(cfg.points.selfConsumptionW.derive, 'energy_balance');
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = effective();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await evaluatorWrites(effective()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const cfg = loadProfile(ID, { editProfile: writableVariant }).effectiveConfig;
-  const addrs = new Set((await evaluatorWrites(cfg)).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 3, address: 535, quantity: 16, asciiContains: 'KOSTAL' });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -113,9 +90,9 @@ test('Poller (Tag): Float CDAB; Einspeisung (252 negativ) bleibt negativ, 582 ne
   assert.equal(state.victron.deviceMaxChargeW, 6000);
   assert.equal(state.victron.deviceMaxDischargeW, 5000);
 
-  assert.deepEqual(readSet(dev.requests), [
+  assert.deepEqual(readSet(dev.requests), [ID_READ, 
     `3:${UNIT}:1066x2`, `3:${UNIT}:1076x2`, `3:${UNIT}:1078x2`, `3:${UNIT}:252x2`, `3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`,
-  ]);
+  ].sort());
   assert.equal(state.victron.identityProbe.status, 'ok', 'Register 0x05 = 0 → Kennungsprobe bestanden');
   assert.ok(dev.requests.every((r) => r.host === TEST_HOST && r.port === 1502));
   assert.deepEqual(dev.writes, []);
@@ -168,7 +145,7 @@ test('E10: Register 0x05 = 1 (ABCD) → Float-Werte leer statt falsch, 16-bit-We
   for (const k of ['pvPowerW', 'deviceMaxChargeW', 'deviceMaxDischargeW', 'selfConsumptionW']) assert.equal(state.victron[k], null, k);
   assert.equal(state.victron.batteryPowerW, 2500);
   assert.equal(state.victron.soc, 77);
-  assert.deepEqual(readSet(dev.requests), [`3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`], 'keine Float-Register gelesen');
+  assert.deepEqual(readSet(dev.requests), [ID_READ, `3:${UNIT}:514x1`, `3:${UNIT}:582x1`, `3:${UNIT}:5x1`].sort(), 'keine Float-Register gelesen');
   assert.deepEqual(dev.writes, []);
 });
 
@@ -203,6 +180,20 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = dropdown(configPath, 'dev').find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Kostal.*nur Anzeige/);
+  assert.match(dev.label, /Kostal.*Anzeige, Abregelung, Akku/);
   assert.ok(values(dropdown(configPath, 'stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerZeroFeedInTests({
+  id: ID, labelVendor: /Kostal/, pctAddress: 533, customerPctRaw: 100, releasePctRaw: 100,
+  batteryActuator: 'kostal-plenticore',
+});
+
+// --- Akku-Steuerung (Beta, 06.12.2026) -----------------------------------------------------------------------------
+test('Peak Shaving läuft über den Akku (Netz-Sollwert des Akku-Aktuators), nicht über eine eingebaute Gerätefunktion', () => {
+  const cfg = loadProfile(ID, { config: { updateChannel: 'dev', peakShaving: { enabled: true, gridImportLimitW: 10000, marginW: 300, billing15min: false } } }).effectiveConfig;
+  const r = resolvePeakShaving(cfg);
+  assert.equal(r.lever, 'native');
+  assert.equal(r.active, true);
 });

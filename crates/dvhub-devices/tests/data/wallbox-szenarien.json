@@ -1,0 +1,2988 @@
+[
+ {
+  "name": "keba-ablauf",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb",
+   "model": "p30"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     9.7
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     9.7
+    ]
+   },
+   {
+    "advance": 6000
+   },
+   {
+    "m": "charge",
+    "a": [
+     9.7,
+     {
+      "resend": true
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:1110:2": [
+    0,
+    32000
+   ],
+   "3:1000:2": [
+    0,
+    3
+   ],
+   "3:1004:2": [
+    0,
+    7
+   ],
+   "3:1020:2": [
+    0,
+    7123456
+   ],
+   "3:1036:2": [
+    0,
+    123456
+   ]
+  }
+ },
+ {
+  "name": "keba-p40",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb",
+   "model": "p40",
+   "port": 1502,
+   "timeoutMs": 900
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     16
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:1110:2": {
+    "throw": "timeout"
+   },
+   "3:1000:2": [
+    0,
+    4
+   ],
+   "3:1004:2": [
+    0,
+    1
+   ],
+   "3:1020:2": [
+    0,
+    0
+   ],
+   "3:1036:2": {
+    "throw": "Modbus exception 2"
+   }
+  }
+ },
+ {
+  "name": "keba-abbruch",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       false
+      ]
+     }
+    ]
+   }
+  ],
+  "mb": {
+   "3:1110:2": [
+    0,
+    32000
+   ],
+   "3:1000:2": [
+    0,
+    3
+   ],
+   "3:1004:2": [
+    0,
+    7
+   ],
+   "3:1020:2": [
+    0,
+    7123456
+   ],
+   "3:1036:2": [
+    0,
+    123456
+   ]
+  }
+ },
+ {
+  "name": "keba-schreibfehler",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   }
+  ],
+  "mb": {
+   "3:1110:2": [
+    0,
+    32000
+   ],
+   "3:1000:2": [
+    0,
+    3
+   ],
+   "3:1004:2": [
+    0,
+    7
+   ],
+   "3:1020:2": [
+    0,
+    7123456
+   ],
+   "3:1036:2": [
+    0,
+    123456
+   ],
+   "w:5018": [
+    {
+     "throw": "Modbus exception 4"
+    }
+   ]
+  }
+ },
+ {
+  "name": "keba-lesemodus",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:1110:2": [
+    0,
+    32000
+   ],
+   "3:1000:2": [
+    0,
+    3
+   ],
+   "3:1004:2": [
+    0,
+    7
+   ],
+   "3:1020:2": [
+    0,
+    7123456
+   ],
+   "3:1036:2": [
+    0,
+    123456
+   ]
+  },
+  "readOnly": true
+ },
+ {
+  "name": "keba-ohne-adresse",
+  "adapter": "keba",
+  "settings": {
+   "host": "  "
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:1110:2": [
+    0,
+    32000
+   ],
+   "3:1000:2": [
+    0,
+    3
+   ],
+   "3:1004:2": [
+    0,
+    7
+   ],
+   "3:1020:2": [
+    0,
+    7123456
+   ],
+   "3:1036:2": [
+    0,
+    123456
+   ]
+  }
+ },
+ {
+  "name": "keba-ohne-modbus",
+  "adapter": "keba",
+  "settings": {
+   "host": "wb"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "noModbus": true
+ },
+ {
+  "name": "heidelberg-ablauf",
+  "adapter": "heidelberg",
+  "settings": {
+   "host": "hd",
+   "unitId": 3
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     25
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "advance": 301000
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:100:1": [
+    20
+   ],
+   "4:5:1": [
+    7
+   ],
+   "4:6:3": [
+    160,
+    155,
+    0
+   ],
+   "4:14:1": [
+    11000
+   ],
+   "4:17:2": [
+    1,
+    5
+   ]
+  }
+ },
+ {
+  "name": "heidelberg-fehler",
+  "adapter": "heidelberg",
+  "settings": {
+   "host": "hd",
+   "unitId": 999
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     8,
+     {
+      "limited": true,
+      "proceed": [
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:100:1": {
+    "throw": "x"
+   },
+   "4:5:1": [
+    11
+   ],
+   "4:6:3": [
+    0,
+    0,
+    0
+   ],
+   "4:14:1": [
+    0
+   ],
+   "4:17:2": {
+    "throw": "alt"
+   }
+  }
+ },
+ {
+  "name": "abl-ablauf",
+  "adapter": "abl",
+  "settings": {
+   "host": "abl"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     25
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     9.9
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:292:1": [
+    200
+   ],
+   "3:12289:6": [
+    0,
+    100,
+    0,
+    120,
+    0,
+    90
+   ],
+   "3:12301:2": [
+    0,
+    4100
+   ],
+   "3:12303:2": [
+    0,
+    1234
+   ],
+   "3:12337:1": [
+    194
+   ],
+   "3:12545:6": [
+    0,
+    1,
+    0,
+    2,
+    0,
+    3
+   ],
+   "3:12557:2": [
+    0,
+    1
+   ],
+   "3:12559:2": [
+    0,
+    2
+   ],
+   "3:12593:1": [
+    179
+   ]
+  }
+ },
+ {
+  "name": "abl-ausgang2",
+  "adapter": "abl",
+  "settings": {
+   "host": "abl",
+   "outlet": 2
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:292:1": [
+    999
+   ],
+   "3:12289:6": [
+    0,
+    100,
+    0,
+    120,
+    0,
+    90
+   ],
+   "3:12301:2": [
+    0,
+    4100
+   ],
+   "3:12303:2": [
+    0,
+    1234
+   ],
+   "3:12337:1": [
+    194
+   ],
+   "3:12545:6": [
+    0,
+    1,
+    0,
+    2,
+    0,
+    3
+   ],
+   "3:12557:2": [
+    0,
+    1
+   ],
+   "3:12559:2": [
+    0,
+    2
+   ],
+   "3:12593:1": [
+    179
+   ]
+  }
+ },
+ {
+  "name": "abl-ohne-fc16",
+  "adapter": "abl",
+  "settings": {
+   "host": "abl"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:292:1": [
+    200
+   ],
+   "3:12289:6": [
+    0,
+    100,
+    0,
+    120,
+    0,
+    90
+   ],
+   "3:12301:2": [
+    0,
+    4100
+   ],
+   "3:12303:2": [
+    0,
+    1234
+   ],
+   "3:12337:1": [
+    194
+   ],
+   "3:12545:6": [
+    0,
+    1,
+    0,
+    2,
+    0,
+    3
+   ],
+   "3:12557:2": [
+    0,
+    1
+   ],
+   "3:12559:2": [
+    0,
+    2
+   ],
+   "3:12593:1": [
+    179
+   ]
+  },
+  "caps": {
+   "single": true,
+   "multiple": false,
+   "coil": false
+  }
+ },
+ {
+  "name": "abl-fehler",
+  "adapter": "abl",
+  "settings": {
+   "host": "abl"
+  },
+  "calls": [
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:12289:6": {
+    "throw": "keine Antwort"
+   }
+  }
+ },
+ {
+  "name": "bender-ablauf",
+  "adapter": "bender",
+  "settings": {
+   "host": "b",
+   "unitId": 2
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     12
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     12,
+     {
+      "resend": true
+     }
+    ]
+   },
+   {
+    "advance": 5000
+   },
+   {
+    "m": "charge",
+    "a": [
+     12,
+     {
+      "resend": true
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:122:1": [
+    3
+   ],
+   "3:212:10": [
+    0,
+    16000,
+    0,
+    15000,
+    65535,
+    65535,
+    0,
+    9999,
+    0,
+    11000
+   ]
+  }
+ },
+ {
+  "name": "bender-4you",
+  "adapter": "bender",
+  "settings": {
+   "host": "b",
+   "variant": "4you"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     7,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:122:1": [
+    5
+   ],
+   "3:212:10": [
+    65535,
+    65535,
+    65535,
+    65535,
+    65535,
+    65535,
+    65535,
+    65535,
+    65535,
+    65535
+   ]
+  }
+ },
+ {
+  "name": "charx-ablauf",
+  "adapter": "charx",
+  "settings": {
+   "host": "c",
+   "chargePoint": 2
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     25
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:2101:1": [
+    20
+   ],
+   "3:2299:1": [
+    17202
+   ],
+   "3:2244:2": [
+    0,
+    7400000
+   ],
+   "3:2250:4": [
+    0,
+    1,
+    0,
+    5
+   ],
+   "3:2297:1": [
+    16
+   ]
+  }
+ },
+ {
+  "name": "charx-abbruch",
+  "adapter": "charx",
+  "settings": {
+   "host": "c",
+   "chargePoint": 2
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       true,
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:2101:1": [
+    99
+   ],
+   "3:2299:1": [
+    17664
+   ],
+   "3:2244:2": [
+    0,
+    7400000
+   ],
+   "3:2250:4": [
+    0,
+    1,
+    0,
+    5
+   ],
+   "3:2297:1": [
+    16
+   ]
+  }
+ },
+ {
+  "name": "peblar-ablauf",
+  "adapter": "peblar",
+  "settings": {
+   "host": "p"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     13.9
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:30000:4": [
+    0,
+    0,
+    1,
+    2
+   ],
+   "4:30014:2": [
+    65535,
+    65280
+   ],
+   "4:30022:6": [
+    0,
+    16000,
+    0,
+    15000,
+    0,
+    0
+   ],
+   "4:30110:1": [
+    17202
+   ]
+  }
+ },
+ {
+  "name": "peblar-ohne-fc16",
+  "adapter": "peblar",
+  "settings": {
+   "host": "p"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     13.9
+    ]
+   }
+  ],
+  "mb": {
+   "4:30000:4": [
+    0,
+    0,
+    1,
+    2
+   ],
+   "4:30014:2": [
+    65535,
+    65280
+   ],
+   "4:30022:6": [
+    0,
+    16000,
+    0,
+    15000,
+    0,
+    0
+   ],
+   "4:30110:1": [
+    17202
+   ]
+  },
+  "caps": {
+   "single": true,
+   "multiple": false,
+   "coil": true
+  }
+ },
+ {
+  "name": "em2go-ablauf",
+  "adapter": "em2go",
+  "settings": {
+   "host": "e"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     13
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     13
+    ]
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:32:1": [
+    320
+   ],
+   "3:93:1": [
+    1
+   ],
+   "3:0:1": [
+    2
+   ],
+   "3:2:3": [
+    1,
+    0,
+    0
+   ],
+   "3:6:3": [
+    100,
+    0,
+    120
+   ],
+   "3:10:1": [
+    90
+   ],
+   "3:12:2": [
+    0,
+    4100
+   ],
+   "3:28:2": [
+    0,
+    7
+   ]
+  }
+ },
+ {
+  "name": "em2go-modus-umstellen",
+  "adapter": "em2go",
+  "settings": {
+   "host": "e"
+  },
+  "calls": [
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:32:1": [
+    320
+   ],
+   "3:93:1": [
+    0
+   ],
+   "3:0:1": [
+    2
+   ],
+   "3:2:3": [
+    1,
+    0,
+    0
+   ],
+   "3:6:3": [
+    100,
+    0,
+    120
+   ],
+   "3:10:1": [
+    90
+   ],
+   "3:12:2": [
+    0,
+    4100
+   ],
+   "3:28:2": [
+    0,
+    7
+   ]
+  }
+ },
+ {
+  "name": "daheimladen-ohne-rueckfall",
+  "adapter": "daheimladen",
+  "settings": {
+   "host": "d"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     11
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:32:1": [
+    320
+   ],
+   "3:93:1": [
+    1
+   ],
+   "3:0:1": [
+    2
+   ],
+   "3:2:3": [
+    1,
+    0,
+    0
+   ],
+   "3:6:3": [
+    100,
+    0,
+    120
+   ],
+   "3:10:1": [
+    90
+   ],
+   "3:12:2": [
+    0,
+    4100
+   ],
+   "3:28:2": [
+    0,
+    7
+   ],
+   "w:87": [
+    {
+     "throw": "Modbus exception 2 (illegal data address)"
+    }
+   ]
+  }
+ },
+ {
+  "name": "em2go-rueckfall-fehler",
+  "adapter": "em2go",
+  "settings": {
+   "host": "e"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   }
+  ],
+  "mb": {
+   "3:32:1": [
+    320
+   ],
+   "3:93:1": [
+    1
+   ],
+   "3:0:1": [
+    2
+   ],
+   "3:2:3": [
+    1,
+    0,
+    0
+   ],
+   "3:6:3": [
+    100,
+    0,
+    120
+   ],
+   "3:10:1": [
+    90
+   ],
+   "3:12:2": [
+    0,
+    4100
+   ],
+   "3:28:2": [
+    0,
+    7
+   ],
+   "w:87": [
+    {
+     "throw": "Modbus exception 2"
+    }
+   ]
+  }
+ },
+ {
+  "name": "nexblue-ablauf",
+  "adapter": "nexblue",
+  "settings": {
+   "host": "n"
+  },
+  "calls": [
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     40
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:100:1": [
+    2
+   ],
+   "4:126:2": [
+    64,
+    40005
+   ],
+   "4:130:4": [
+    4135,
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "salia-ablauf",
+  "adapter": "salia",
+  "settings": {
+   "host": "s"
+  },
+  "calls": [
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:0:1": [
+    2
+   ],
+   "4:1014:2": [
+    17835,
+    49152
+   ],
+   "4:1022:2": [
+    16968,
+    0
+   ]
+  }
+ },
+ {
+  "name": "salia-begrenzt-zuerst",
+  "adapter": "salia",
+  "settings": {
+   "host": "s"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     12,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       true,
+       false
+      ]
+     }
+    ]
+   }
+  ],
+  "mb": {
+   "4:0:1": [
+    2
+   ],
+   "4:1014:2": [
+    17835,
+    49152
+   ],
+   "4:1022:2": [
+    16968,
+    0
+   ]
+  }
+ },
+ {
+  "name": "schneider-holding",
+  "adapter": "schneider",
+  "settings": {
+   "host": "sn"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     40
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:4004:1": [
+    0
+   ],
+   "3:4000:1": [
+    0
+   ],
+   "3:1:1": [
+    8
+   ],
+   "3:150:1": [
+    3
+   ],
+   "3:2999:6": [
+    0,
+    16768,
+    0,
+    16752,
+    0,
+    32704
+   ],
+   "3:3059:2": [
+    13107,
+    16627
+   ],
+   "3:3203:4": [
+    1,
+    1,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "schneider-input",
+  "adapter": "schneider",
+  "settings": {
+   "host": "sn"
+  },
+  "calls": [
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:4004:1": [
+    0
+   ],
+   "4:4000:1": [
+    0
+   ],
+   "4:1:1": [
+    8
+   ],
+   "4:150:1": [
+    3
+   ],
+   "4:2999:6": [
+    0,
+    16768,
+    0,
+    16752,
+    0,
+    32704
+   ],
+   "4:3059:2": [
+    13107,
+    16627
+   ],
+   "4:3203:4": [
+    1,
+    1,
+    0,
+    0
+   ],
+   "3:4004:1": {
+    "throw": "Modbus exception 2"
+   },
+   "3:1:1": {
+    "throw": "Modbus exception 2"
+   }
+  }
+ },
+ {
+  "name": "phoenix-ablauf",
+  "adapter": "phoenix",
+  "settings": {
+   "host": "ph"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     100
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "stop",
+    "a": [
+     {
+      "resend": true
+     }
+    ]
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "mb": {
+   "4:104:1": [
+    512
+   ],
+   "4:101:1": [
+    20
+   ],
+   "4:100:1": [
+    17152
+   ],
+   "4:107:1": [
+    0
+   ],
+   "4:114:6": [
+    16,
+    0,
+    15,
+    0,
+    14,
+    0
+   ],
+   "4:120:2": [
+    65535,
+    65535
+   ],
+   "3:904:2": [
+    100,
+    1
+   ]
+  }
+ },
+ {
+  "name": "phoenix-dip-aus",
+  "adapter": "phoenix",
+  "settings": {
+   "host": "ph"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   }
+  ],
+  "mb": {
+   "4:104:1": [
+    0
+   ],
+   "4:101:1": [
+    20
+   ],
+   "4:100:1": [
+    17152
+   ],
+   "4:107:1": [
+    0
+   ],
+   "4:114:6": [
+    16,
+    0,
+    15,
+    0,
+    14,
+    0
+   ],
+   "4:120:2": [
+    65535,
+    65535
+   ],
+   "3:904:2": [
+    100,
+    1
+   ]
+  }
+ },
+ {
+  "name": "phoenix-ohne-coil",
+  "adapter": "phoenix",
+  "settings": {
+   "host": "ph"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   }
+  ],
+  "mb": {
+   "4:104:1": [
+    512
+   ],
+   "4:101:1": [
+    20
+   ],
+   "4:100:1": [
+    17152
+   ],
+   "4:107:1": [
+    0
+   ],
+   "4:114:6": [
+    16,
+    0,
+    15,
+    0,
+    14,
+    0
+   ],
+   "4:120:2": [
+    65535,
+    65535
+   ],
+   "3:904:2": [
+    100,
+    1
+   ]
+  },
+  "caps": {
+   "single": true,
+   "multiple": true,
+   "coil": false
+  }
+ },
+ {
+  "name": "victron-laden",
+  "adapter": "victron",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "restoreCurrent",
+    "a": [
+     12
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "dvhubState",
+    "a": [
+     [
+      16,
+      10
+     ]
+    ]
+   },
+   {
+    "m": "identity",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    32,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    7000,
+    0,
+    10,
+    2,
+    16,
+    1
+   ]
+  },
+  "victron": {
+   "host": "gx"
+  },
+  "unit": 100
+ },
+ {
+  "name": "victron-manuell",
+  "adapter": "victron",
+  "settings": {
+   "unitId": 40
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     40
+    ]
+   },
+   {
+    "m": "restoreCurrent",
+    "a": [
+     40
+    ]
+   },
+   {
+    "m": "dvhubState",
+    "a": [
+     [
+      40
+     ]
+    ]
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    65535,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    65535,
+    0,
+    65535,
+    9,
+    16,
+    1
+   ]
+  },
+  "victron": {
+   "host": "gx",
+   "port": 503,
+   "timeoutMs": 700
+  },
+  "unit": null
+ },
+ {
+  "name": "victron-gesperrt",
+  "adapter": "victron",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "isConfigured",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    32,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    7000,
+    0,
+    10,
+    2,
+    16,
+    1
+   ]
+  },
+  "victron": {
+   "host": "gx"
+  },
+  "unit": 100,
+  "blocked": true
+ },
+ {
+  "name": "victron-keine-unit",
+  "adapter": "victron",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "isConfigured",
+    "a": []
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    32,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    7000,
+    0,
+    10,
+    2,
+    16,
+    1
+   ]
+  },
+  "victron": {
+   "host": "gx"
+  },
+  "unit": null
+ },
+ {
+  "name": "victron-abbruch",
+  "adapter": "victron",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       false
+      ]
+     }
+    ]
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    32,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    7000,
+    0,
+    10,
+    2,
+    16,
+    1
+   ]
+  },
+  "victron": {
+   "host": "gx"
+  },
+  "unit": 100
+ },
+ {
+  "name": "victron-auto-begrenzt",
+  "adapter": "victron",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     11
+    ]
+   }
+  ],
+  "mb": {
+   "3:3814:13": [
+    32,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    16,
+    0
+   ]
+  },
+  "victron": {
+   "host": "gx"
+  },
+  "unit": 100
+ },
+ {
+  "name": "openevse-ablauf",
+  "adapter": "openevse",
+  "settings": {
+   "url": "{URL}/",
+   "username": "admin",
+   "password": "geheim"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     9.7
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     9.7,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "limit",
+    "a": [
+     8
+    ]
+   },
+   {
+    "m": "limit",
+    "a": [
+     8,
+     {
+      "resume": true
+     }
+    ]
+   },
+   {
+    "m": "unlimit",
+    "a": [
+     12
+    ]
+   },
+   {
+    "m": "limitState",
+    "a": [
+     9
+    ]
+   },
+   {
+    "m": "dvhubState",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /claims": [
+    {
+     "status": 200,
+     "json": [
+      {
+       "client": 4294905089,
+       "priority": 500,
+       "state": "active",
+       "charge_current": 10,
+       "max_current": 9
+      },
+      {
+       "client": 65537,
+       "priority": 1000,
+       "charge_current": 6
+      }
+     ]
+    }
+   ],
+   "DELETE /claims/4294905089": [
+    {
+     "status": 404,
+     "json": {
+      "msg": "not found"
+     }
+    },
+    {
+     "status": 200,
+     "json": {
+      "msg": "done"
+     }
+    }
+   ],
+   "POST /claims/4294905089": [
+    {
+     "status": 200,
+     "json": {
+      "msg": "done"
+     }
+    }
+   ],
+   "GET /status": [
+    {
+     "status": 200,
+     "json": {
+      "status": "active",
+      "state": 3,
+      "vehicle": 1,
+      "pilot": 10,
+      "amp": 9800,
+      "power": 6700,
+      "battery_level": 64
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "openevse-unlesbar",
+  "adapter": "openevse",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "limit",
+    "a": [
+     8
+    ]
+   },
+   {
+    "m": "unlimit",
+    "a": []
+   },
+   {
+    "m": "limitState",
+    "a": [
+     8
+    ]
+   },
+   {
+    "m": "dvhubState",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /claims": [
+    {
+     "status": 500,
+     "json": {}
+    }
+   ],
+   "GET /status": [
+    {
+     "status": 200,
+     "text": "kein json"
+    }
+   ]
+  }
+ },
+ {
+  "name": "openevse-ohne-claim",
+  "adapter": "openevse",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "limit",
+    "a": [
+     8
+    ]
+   },
+   {
+    "m": "unlimit",
+    "a": [
+     5
+    ]
+   }
+  ],
+  "http": {
+   "GET /claims": [
+    {
+     "status": 200,
+     "json": []
+    }
+   ],
+   "POST /claims/4294905089": [
+    {
+     "status": 200,
+     "json": {}
+    }
+   ],
+   "DELETE /claims/4294905089": [
+    {
+     "status": 500,
+     "json": {
+      "e": 1
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "openevse-lesemodus",
+  "adapter": "openevse",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     9
+    ]
+   },
+   {
+    "m": "limit",
+    "a": [
+     9
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /status": [
+    {
+     "status": 200,
+     "json": {
+      "vehicle": 0
+     }
+    }
+   ],
+   "GET /claims": [
+    {
+     "status": 200,
+     "json": []
+    }
+   ]
+  },
+  "readOnly": true
+ },
+ {
+  "name": "openevse-riesenstrom",
+  "adapter": "openevse",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     1e+21
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     1.2345678901234568e+20,
+     {
+      "limited": true
+     }
+    ]
+   }
+  ],
+  "http": {
+   "POST /claims/4294905089": [
+    {
+     "status": 200,
+     "json": {
+      "msg": "done"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "openevse-ohne-url",
+  "adapter": "openevse",
+  "settings": {},
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     9
+    ]
+   },
+   {
+    "m": "isConfigured",
+    "a": []
+   }
+  ]
+ },
+ {
+  "name": "goe-ablauf",
+  "adapter": "goe",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10.6
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10.6,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "limit",
+    "a": [
+     7
+    ]
+   },
+   {
+    "m": "limit",
+    "a": [
+     7,
+     {
+      "resume": true
+     }
+    ]
+   },
+   {
+    "m": "limit",
+    "a": [
+     7,
+     {
+      "resume": true,
+      "stepwise": true
+     }
+    ]
+   },
+   {
+    "m": "unlimit",
+    "a": [
+     13.5
+    ]
+   },
+   {
+    "m": "unlimit",
+    "a": [
+     4
+    ]
+   },
+   {
+    "m": "limitState",
+    "a": [
+     7
+    ]
+   },
+   {
+    "m": "dvhubState",
+    "a": [
+     [
+      16,
+      7
+     ]
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /api/set?amp=10&frc=2": [
+    {
+     "status": 200,
+     "json": {
+      "amp": true,
+      "frc": true
+     }
+    }
+   ],
+   "GET /api/set?amp=10": [
+    {
+     "status": 200,
+     "json": {
+      "amp": true
+     }
+    }
+   ],
+   "GET /api/set?frc=2": [
+    {
+     "status": 200,
+     "json": {
+      "frc": true
+     }
+    }
+   ],
+   "GET /api/set?frc=1": [
+    {
+     "status": 200,
+     "json": {
+      "frc": true
+     }
+    }
+   ],
+   "GET /api/set?frc=0": [
+    {
+     "status": 200,
+     "json": {
+      "frc": true
+     }
+    }
+   ],
+   "GET /api/set?amp=7": [
+    {
+     "status": 200,
+     "json": {
+      "amp": true
+     }
+    }
+   ],
+   "GET /api/set?amp=7&frc=0": [
+    {
+     "status": 200,
+     "json": {
+      "amp": true,
+      "frc": true
+     }
+    }
+   ],
+   "GET /api/set?amp=13": [
+    {
+     "status": 200,
+     "json": {
+      "amp": "nope"
+     }
+    }
+   ],
+   "GET /api/status?filter=amp,frc": [
+    {
+     "status": 200,
+     "json": {
+      "amp": 7,
+      "frc": 2
+     }
+    }
+   ],
+   "GET /api/status?filter=car,amp,frc,alw,nrg,fwv": [
+    {
+     "status": 200,
+     "json": {
+      "car": 2,
+      "amp": 7,
+      "frc": 2,
+      "alw": true,
+      "nrg": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4800
+      ],
+      "fwv": "56.2"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "goe-nicht-bestaetigt",
+  "adapter": "goe",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /api/set?amp=10": [
+    {
+     "status": 200,
+     "json": {
+      "amp": "invalid"
+     }
+    }
+   ],
+   "GET /api/status?filter=car,amp,frc,alw,nrg,fwv": [
+    {
+     "status": 503,
+     "json": {}
+    }
+   ]
+  }
+ },
+ {
+  "name": "goe-amp-fehlt",
+  "adapter": "goe",
+  "settings": {
+   "url": "{URL}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   }
+  ],
+  "http": {
+   "GET /api/set?amp=10": [
+    {
+     "status": 200,
+     "json": {}
+    }
+   ]
+  }
+ },
+ {
+  "name": "warp-ablauf",
+  "adapter": "warp",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     40,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     11
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     9,
+     {
+      "limited": true,
+      "proceed": [
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "POST /evse/external_current": [
+    {
+     "status": 200,
+     "text": "null"
+    }
+   ],
+   "POST /evse/external_enabled": [
+    {
+     "status": 200,
+     "text": ""
+    }
+   ],
+   "GET /evse/state": [
+    {
+     "status": 200,
+     "json": {
+      "charger_state": 3,
+      "allowed_charging_current": 15600,
+      "iec61851_state": 2
+     }
+    }
+   ],
+   "GET /meter/values": [
+    {
+     "status": 200,
+     "json": {
+      "power": 3456.6,
+      "energy_abs": 12.5
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "warp-fehler",
+  "adapter": "warp",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "POST /evse/external_enabled": [
+    {
+     "status": 500,
+     "text": "x"
+    }
+   ],
+   "GET /evse/state": [
+    {
+     "status": 200,
+     "json": {
+      "charger_state": 4
+     }
+    }
+   ],
+   "GET /meter/values": [
+    {
+     "status": 404,
+     "text": ""
+    }
+   ]
+  }
+ },
+ {
+  "name": "smartwb-normal",
+  "adapter": "smartwb",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10.4
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       true,
+       false
+      ]
+     }
+    ]
+   }
+  ],
+  "http": {
+   "GET /getParameters": [
+    {
+     "status": 200,
+     "json": {
+      "type": "parameters",
+      "list": [
+       {
+        "vehicleState": 3,
+        "evseState": true,
+        "maxCurrent": 16,
+        "actualCurrent": 10,
+        "actualPower": 2.251,
+        "alwaysActive": false,
+        "meterReading": 54.35
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "smartwb-immer-aktiv",
+  "adapter": "smartwb",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10.4
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /getParameters": [
+    {
+     "status": 200,
+     "json": {
+      "list": [
+       {
+        "vehicleState": 5,
+        "maxCurrent": 3,
+        "alwaysActive": true
+       }
+      ]
+     }
+    }
+   ],
+   "GET /setCurrent?current=10": [
+    {
+     "status": 500,
+     "text": ""
+    }
+   ]
+  }
+ },
+ {
+  "name": "nrgkick-ablauf",
+  "adapter": "nrgkick",
+  "settings": {
+   "host": "{HOST}",
+   "username": "u",
+   "password": "p"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true
+     }
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     10,
+     {
+      "limited": true,
+      "proceed": [
+       false
+      ]
+     }
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /info": [
+    {
+     "status": 200,
+     "json": {
+      "general": {
+       "rated_current": 32
+      }
+     }
+    }
+   ],
+   "GET /values": [
+    {
+     "status": 200,
+     "json": {
+      "general": {
+       "status": "CHARGING"
+      },
+      "powerflow": {
+       "total_active_power": 7012.4
+      },
+      "energy": {
+       "total_charged_energy": 999
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "nrgkick-kaputt",
+  "adapter": "nrgkick",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /info": [
+    {
+     "status": 200,
+     "text": "{kaputt"
+    }
+   ],
+   "GET /values": [
+    {
+     "status": 200,
+     "text": ""
+    }
+   ]
+  }
+ },
+ {
+  "name": "smartevse-ablauf",
+  "adapter": "smartevse",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "charge",
+    "a": [
+     12
+    ]
+   },
+   {
+    "m": "stop",
+    "a": []
+   },
+   {
+    "m": "release",
+    "a": []
+   },
+   {
+    "m": "status",
+    "a": []
+   },
+   {
+    "m": "charge",
+    "a": [
+     4,
+     {
+      "limited": true
+     }
+    ]
+   }
+  ],
+  "http": {
+   "GET /settings": [
+    {
+     "status": 200,
+     "json": {
+      "mode_id": 3,
+      "settings": {
+       "current_min": 6,
+       "current_max": 16,
+       "override_current": 100
+      },
+      "evse": {
+       "state_id": 2,
+       "error_id": 0
+      },
+      "ev_meter": {
+       "description": "Eastron",
+       "currents": {
+        "L1": 101,
+        "L2": 99,
+        "L3": 0
+       },
+       "import_active_power": 6890.4,
+       "total_wh": 1234
+      },
+      "ev_state": {
+       "computed_soc": 55
+      }
+     }
+    }
+   ],
+   "POST /settings?override_current=120": [
+    {
+     "status": 200,
+     "json": {
+      "override_current": 120
+     }
+    }
+   ],
+   "POST /settings?mode=0": [
+    {
+     "status": 200,
+     "json": {
+      "mode": "OK"
+     }
+    }
+   ],
+   "POST /settings?disable_override_current=1": [
+    {
+     "status": 200,
+     "json": {
+      "mode": "not allowed"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "smartevse-modus",
+  "adapter": "smartevse",
+  "settings": {
+   "host": "{HOST}"
+  },
+  "calls": [
+   {
+    "m": "charge",
+    "a": [
+     10
+    ]
+   },
+   {
+    "m": "release",
+    "a": []
+   }
+  ],
+  "http": {
+   "GET /settings": [
+    {
+     "status": 200,
+     "json": {
+      "mode_id": 2,
+      "settings": {
+       "current_min": 6,
+       "current_max": 16,
+       "override_current": 100
+      },
+      "evse": {
+       "state_id": 2,
+       "error_id": 0
+      },
+      "ev_meter": {
+       "description": "Eastron",
+       "currents": {
+        "L1": 101,
+        "L2": 99,
+        "L3": 0
+       },
+       "import_active_power": 6890.4,
+       "total_wh": 1234
+      },
+      "ev_state": {
+       "computed_soc": 55
+      }
+     }
+    }
+   ],
+   "POST /settings?mode=1&override_current=100": [
+    {
+     "status": 200,
+     "json": {}
+    }
+   ],
+   "POST /settings?disable_override_current=1&mode=2": [
+    {
+     "status": 200,
+     "json": {}
+    }
+   ]
+  }
+ }
+]

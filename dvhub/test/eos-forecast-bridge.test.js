@@ -680,6 +680,26 @@ test('premium ON: auto AW from BNetzA summary (no override) + MW → premium app
   } finally { await mock.close(); }
 });
 
+// M34 C4: Number(null) ist 0. Ein Vorjahreswert null ergab sonst den ganzen AW als Aufschlag,
+// ein fehlender AW galt als bekannt (0 ct) und wurde nicht protokolliert.
+for (const [name, extra] of [
+  ['Vorjahreswert null', { overrideAw: 7, mwByYear: { [LAST_YEAR]: null } }],
+  ['Vorjahreswert leer', { overrideAw: 7, mwByYear: { [LAST_YEAR]: '' } }],
+  ['AW null (BNetzA-Monat fehlt)', { mwByYear: { [LAST_YEAR]: 6 }, pvPlants: [{ kwp: 10, commissionedAt: '2019-05-01' }], applicableSummary: { updatedAt: 'x', getApplicableValueCtKwh: () => null } }],
+]) {
+  test(`premium ON, ${name}: kein Aufschlag, Grund im Protokoll`, async () => {
+    const mock = await createMockEos(okHandler);
+    try {
+      const log = [];
+      await createEosForecastBridge(premiumCtx(mock, { gate: true, ...extra, onLog: (event, data) => log.push([event, data]) })).push();
+      closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+      const skip = log.find(([event]) => event === 'eos_feedin_premium_skip');
+      assert.ok(skip, 'Überspringen protokolliert');
+      assert.ok(skip[1].aw === null || skip[1].mw === null, JSON.stringify(skip[1]));
+    } finally { await mock.close(); }
+  });
+}
+
 // prod 2026-09-23 01:51: EOS 0.4 brach jeden Lauf ab, weil Day-Ahead nachts
 // nur bis Mitternacht reicht, der Steuerzeitraum aber fest 24 h war.
 describe('Steuerzeitraum = Preisabdeckung (EOS 0.4)', () => {
@@ -864,6 +884,55 @@ test('Heizstab: erwarteter Verbrauch geht als Last an EOS (Vorhaltung in Übersc
     const off = await run({ heaterLoadReservation: false });
     assert.ok(off.every((w) => w === 500), 'abgeschaltet: Lastprognose unverändert');
     assert.equal(state.optimizer.heaterReservation, null);
+  } finally {
+    await mock.close();
+  }
+});
+
+test('watchdog: Neustart wird vor dem Abgleich gemeldet, dann gehen alle Geräte raus', async () => {
+  const { createEosConfigSync } = await import('../services/optimizer/eos-config-sync.js');
+  let pid = 1000;
+  const puts = [];
+  const mock = await createMockEos((req, res) => {
+    const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    if (req.method === 'GET' && req.url.startsWith('/v1/health')) return send({ status: 'alive', pid, version: '0.4.0rc3' });
+    if (req.method === 'GET' && req.url === '/v1/config') {
+      return send({
+        optimization: { genetic: { interval_sec: 3600 } }, feedintariff: { direct_marketing_enabled: false },
+        devices: { batteries: { battery1: {} }, electric_vehicles: {}, home_appliances: {} },
+      });
+    }
+    if (req.method === 'PUT' && req.url.startsWith('/v1/config/')) puts.push(req.url.replace('/v1/config/', ''));
+    return okHandler(req, res);
+  });
+  try {
+    const ctx = {
+      getCfg: () => ({ optimizer: { eosProxy: { enabled: true, url: `http://127.0.0.1:${mock.port}` }, batteryCapacityWh: 10000 } }),
+      pushLog: () => {},
+      forecastService: { buildForecastResponse: async () => forecastSlots() },
+      state: { victron: { soc: 50, minSocPct: 5 }, optimizer: {} },
+    };
+    const sync = createEosConfigSync(ctx);
+    await sync.sync();
+    assert.ok(puts.includes('devices/inverters'));
+    const bridge = createEosForecastBridge(ctx);
+    const order = [];
+    let seen = null;
+    bridge.start({
+      fireImmediately: false, intervalMs: 100000, watchdogMs: 20,
+      onEosRestartDetected: ({ key }) => { order.push('gemeldet'); sync.noteEosRestart(key); },
+      beforePush: async () => { order.push('abgleich'); puts.length = 0; await sync.sync(); seen ??= [...puts]; },
+      onEosRestart: () => { order.push('fertig'); },
+    });
+    const healthPolls = () => mock.requests.filter((q) => q.url.startsWith('/v1/health')).length;
+    await waitUntil(() => healthPolls() >= 3);
+    pid = 2000;
+    await waitUntil(() => order.includes('fertig'));
+    bridge.stop();
+    assert.deepEqual(order, ['gemeldet', 'abgleich', 'fertig']);
+    for (const section of ['devices/inverters', 'devices/batteries', 'feedintariff/direct_marketing_enabled', 'ems/mode']) {
+      assert.ok(seen.includes(section), `${section} fehlt im ersten Abgleich: ${seen}`);
+    }
   } finally {
     await mock.close();
   }
@@ -2704,4 +2773,50 @@ test('Lastprognose reicht so weit wie ein Prognosehorizont über 72 h (+1 h ab v
   const rows = Array.from({ length: 24 }, (_, h) => ({ hour_of_day: h, avg_power_w: 400 + h, sample_count: '28' }));
   assert.equal(formatLoadSlots(rows, 800, new Date()).length, 72);
   assert.equal(formatLoadSlots(rows, 800, new Date(), 121).length, 121);
+});
+
+// ── M34 C5: EOS-Aufschlag ohne Umbau — nur Tests (Entwurf 12.4) ─────────────
+function lastFeedMap(mock) {
+  const reqs = mock.requests.filter((r) => r.method === 'PUT' && r.url.startsWith('/v1/prediction/import/FeedInTariffImport'));
+  const req = reqs.at(-1);
+  assert.ok(req && req.body && req.body.data, 'FeedInTariffImport body present');
+  return Object.fromEntries(Object.entries(req.body.data).map(([iso, cell]) => [iso, cell?.[FEED_KEY]]));
+}
+
+test('M34: AW nach dem Speichern — ohne Inbetriebnahme kein Aufschlag, mit Datum die nächste Übertragung', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    let plants = [{ kwpSource: 'plant', kwp: 24.2, premiumKwp: 24.2 }];
+    const base = premiumCtx(mock, {
+      gate: true,
+      mwByYear: { [LAST_YEAR]: 4.508 },
+      applicableSummary: { updatedAt: 'x', applicableValueCtKwhByMonth: { '2024-05': 7 } },
+    });
+    const ctx = { ...base, getCfg: () => ({ ...base.getCfg(), userEnergyPricing: { pvPlants: plants } }) };
+    const bridge = createEosForecastBridge(ctx);
+    await bridge.push();
+    closeTo(lastFeedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+    plants = [{ kwpSource: 'plant', kwp: 24.2, premiumKwp: 24.2, commissionedAt: '2024-05-01' }];
+    await bridge.push();
+    closeTo(lastFeedMap(mock)['2026-05-24T12:00:00Z'], (30 + (7 - 4.508)) / 100 / 1000);
+    closeTo(lastFeedMap(mock)['2026-05-24T12:15:00Z'], -5 / 100 / 1000);
+  } finally { await mock.close(); }
+});
+
+test('M34: EOS nimmt weiter den amtlichen Vorjahreswert, nie den laufenden Wert dieses Jahres', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    const ctx = premiumCtx(mock, { gate: true, overrideAw: 7, mwByYear: { [LAST_YEAR + 1]: 5.784 } });
+    await createEosForecastBridge(ctx).push();
+    closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+  } finally { await mock.close(); }
+});
+
+test('M34: AW unter dem Vorjahreswert → kein negativer Aufschlag', async () => {
+  const mock = await createMockEos(okHandler);
+  try {
+    const ctx = premiumCtx(mock, { gate: true, overrideAw: 4, mwByYear: { [LAST_YEAR]: 4.508 } });
+    await createEosForecastBridge(ctx).push();
+    closeTo(feedMap(mock)['2026-05-24T12:00:00Z'], 30 / 100 / 1000);
+  } finally { await mock.close(); }
 });

@@ -1,0 +1,124 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p2_fronius_halt_mid_command",
+ "wire": [
+  "R3 gx/u1 @40191 x1",
+  "R3 gx/u1 @40198 x1",
+  "W6 gx/u1 @40191=2",
+  "W6 gx/u1 @40198=55536"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-storCtlMod",
+   "op_id": "eval-1-inverter-storCtlMod-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "storCtlMod",
+   "value": {
+    "eng": 2
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-outWRte",
+   "op_id": "eval-1-inverter-outWRte-1",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": -100
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "sequenceStep",
+   "action": "command",
+   "step": 1,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Sperre per Regel, Not-Halt nach Schritt 1",
+   "value": {
+    "dv": {
+     "feedIn": false,
+     "feedExcessDcPv": {
+      "ok": true,
+      "value": 0
+     },
+     "at": 1794996000000
+    },
+    "lastFeedIn": false,
+    "partial": false
+   }
+  }
+ ],
+ "files": {
+  "saved": {
+   "storCtlMod": 1,
+   "outWRte": -50
+  },
+  "writeday": {
+   "key": "Wed Nov 18 2026",
+   "count": 1
+  }
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

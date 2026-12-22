@@ -1,0 +1,54 @@
+[package]
+name = "dvhub-optimizer"
+description = "DVhub 1.1 – P09 PLAN-EOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvhub-types.workspace = true
+dvhub-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
+tracing.workspace = true
+axum.workspace = true
+http.workspace = true
+microlp.workspace = true
+reqwest.workspace = true
+tokio-postgres.workspace = true
+dvhub-config.workspace = true
+dvhub-control.workspace = true
+# P09: OHMRAKEL42-Kern (Rust-Port, Pfad im Workspace; BAUPLAN §8 L1)
+eos-ohmrakel.workspace = true
+# P09 Teil 2: GENETIC im Prozess + EOS-Ablage (Store) für die OHM-Fassung
+eos-genetic.workspace = true
+
+[dev-dependencies]
+# P09 Geräte-Brücke-Tests: der echte Schalt-Weg läuft über den Port `device_bridge_io` (die Lib hängt nicht
+# an `dvhub-devices`, Abhängigkeits-Regel P09); die P08-Umsetzung `bridge_io_port::DevicesBridgeIo` und die
+# Aktor-/Planen-Bausteine stehen hier nur für die Beleg-Tests (Q10 device-plan-bruecke).
+dvhub-devices.workspace = true
+dvhub-vectors.workspace = true
+# OHM-Planning-Fixtures (testdata/ohm-planning/*.json.gz) entpacken (nur Test)
+flate2 = { workspace = true }
+# Golden-Test Prognose-Push: echte P10/P14-Bausteine an der Port-Grenze (nur Test, keine Fach-Kante)
+dvhub-prices.workspace = true
+dvhub-ev.workspace = true
+dvhub-watch.workspace = true
+# Wegwerf-PostgreSQL-Test (Schema und Migrationen wie der Store, nur Test)
+dvhub-store.workspace = true
+# Beleg-Test eos_device_bridge_shelly (A-P09-26): der echte Dienststart prüft das schreibende Tor —
+# die Tor-Typen kommen direkt aus dvhub-gate/dvhub-record (nur Test, kein Re-Export über dvhub-devices).
+# Ebenso tests/eos_device_bridge_heizstab.rs (Dienstweg-Beleg `services(ctx)`).
+dvhub-gate.workspace = true
+dvhub-record.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+
+[lints]
+workspace = true

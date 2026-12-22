@@ -1,0 +1,29 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p5_zfi_unresolved_and_victron",
+ "wire": [],
+ "events": [],
+ "steps": [
+  {
+   "step": "Takt 1 unaufgelöst",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  },
+  {
+   "step": "Takt 2 unaufgelöst",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

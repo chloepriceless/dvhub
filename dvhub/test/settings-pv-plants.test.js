@@ -80,18 +80,15 @@ test('market value mode defaults to annual when missing and serializes valid val
   assert.equal(serializeMarketValueMode('invalid'), 'annual');
 });
 
-test('market premium editor markup keeps global mode separate from pv plants list', () => {
+test('M34: Anlagenliste ohne eigene Modus-Auswahl (den Modus gibt es nur als Feld unter Strompreise)', () => {
   const markup = buildMarketPremiumEditorMarkup({
-    marketValueMode: 'monthly',
     plants: [createEmptyPvPlant(0)],
     validationHtml: '<div class="status-banner info">ok</div>'
   });
-
-  assert.match(markup, /Marktwert-Modus/);
-  assert.match(markup, /Jahresmarktwert/);
-  assert.match(markup, /Monatsmarktwert/);
-  assert.match(markup, /Marktprämie/);
-  assert.match(markup, /1 konfiguriert/);
+  assert.doesNotMatch(markup, /Marktwert-Modus|marketValueModeSelect|Monatsmarktwert/);
+  assert.match(markup, /PV-Anlagen mit eigener Inbetriebnahme/);
+  assert.match(markup, /1 eingetragen/);
+  assert.match(markup, /data-path="plant\.pvPlants"/);
 });
 
 test('pv plant validation reports missing commissioning date and invalid capacity', () => {

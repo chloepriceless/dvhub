@@ -8,6 +8,12 @@
   let pollTimer = null;
   let last = null;
 
+  // Warum für die Wallbox noch Leistung belegt ist (paragraph14a wallboxHoldReason).
+  const HOLD_REASONS = {
+    unconfirmed: 'kleinere Grenze noch nicht bestätigt',
+    not_steerable: 'Wallbox eingerichtet, aber gerade nicht steuerbar',
+    measured: 'zieht mehr als vorgegeben (von Hand umgestellt?)',
+  };
   const KINDS = {
     ladepunkt: 'Ladepunkt (Wallbox)',
     waermepumpe: 'Wärmepumpe',
@@ -56,16 +62,41 @@
       .map(function (d) { return { id: d.id, name: d.name, kind: d.kind, powerW: d.powerW, control: d.control }; });
   }
 
-  async function saveDevices(list) {
-    const res = await apiFetch('/api/p14a/devices', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ devices: list }),
-    });
-    const j = await json(res);
-    if (!res.ok || !j.ok) { toast('Speichern fehlgeschlagen: ' + (j.error || res.status)); return; }
+  function saveDevices(list) { return put('/api/p14a/devices', { devices: list }); }
+
+  async function put(path, body) {
+    let j;
+    try {
+      const res = await apiFetch(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      j = await json(res);
+      if (!res.ok || !j.ok) { toast('Speichern fehlgeschlagen: ' + (j.error || res.status)); return; }
+    } catch (_) {
+      toast('Speichern fehlgeschlagen: DVhub ist nicht erreichbar');
+      return;
+    }
     toast('Gespeichert');
     render(j);
+  }
+
+  // Wallbox, die DVhub auf zwei Wegen kennt (evcc und direkt, EEBUS oder von Hand): dieselbe oder eine andere?
+  function pairHtml(p) {
+    const btn = function (same, text, on) {
+      return '<button type="button" class="btn sm' + (on ? '' : ' ghost') + '" aria-pressed="' + on + '" data-p14a-pair="' + esc(p.pair)
+        + '" data-same="' + same + '">' + text + '</button> ';
+    };
+    const note = p.state !== 'unknown' ? 'Ihre Angabe.'
+      : p.ask ? 'Bitte angeben. Bis dahin lädt beim Dimmen ein Auto langsamer oder gar nicht.'
+        : 'Noch nicht angegeben.';
+    return '<li><strong>' + esc(p.a) + '</strong> und <strong>' + esc(p.b) + '</strong> (evcc)'
+      + '<div class="' + (p.ask ? 'eebus-error' : 'eebus-small') + '">' + note + '</div>'
+      + btn(true, 'Dieselbe Wallbox', p.state === 'same')
+      + btn(false, 'Das ist eine andere Wallbox', p.state === 'different')
+      + (p.state !== 'unknown' ? '<button type="button" class="btn sm ghost" data-p14a-pair="' + esc(p.pair) + '" data-same="null">Angabe zurücknehmen</button>' : '')
+      + '</li>';
   }
 
   function render(st) {
@@ -101,6 +132,7 @@
       html += '<div class="eebus-small">Not-Halt: keine Akku-Hilfe, nur die Pflicht-Reduzierung</div>';
     }
     (st.issues || []).forEach(function (i) {
+      if (i.code === 'wallbox_unclear') { html += '<div class="eebus-error">' + esc(i.text) + '</div>'; return; }
       html += '<div class="eebus-error"><strong>§14a-Steuerung gestört:</strong> ' + esc(i.text)
         + (i.since ? ' (seit ' + esc(new Date(i.since).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })) + ')' : '') + '</div>';
     });
@@ -108,7 +140,7 @@
     Object.keys(reserved).forEach(function (id) {
       const d = (st.devices || []).find(function (x) { return x.id === id; });
       html += '<div class="eebus-small">' + esc((d && d.name) || 'Gerät') + (d && d.source === 'manual'
-        ? ' (von Hand, von DVhub nicht begrenzbar): ' + esc(kw(reserved[id])) + ' als belegt gerechnet (Nennleistung)'
+        ? ' (von Hand, von DVhub nicht begrenzbar): ' + esc(kw(reserved[id])) + ' als belegt gerechnet (höchstens Nennleistung)'
         : ' nicht erreichbar: ' + esc(kw(reserved[id])) + ' als belegt gerechnet (eigener Failsafe-Wert des Geräts, sonst Nennleistung)') + '</div>';
     });
     if (st.relay && st.relay.enabled) {
@@ -148,11 +180,21 @@
             + (d.reservedW != null ? ' (jetzt ' + esc(kw(d.reservedW)) + ')' : '') + '</span>'
           : '')
         + (ignored ? ' · ' + esc(IGNORED[ignored.reason] || ignored.reason) : '')
+        + (d.id === 'wallbox' && st.wallboxHoldW != null
+          ? ' · <span class="eebus-error">' + esc(HOLD_REASONS[st.wallboxHoldReason] || HOLD_REASONS.unconfirmed) + ' — ' + esc(kw(st.wallboxHoldW))
+            + ' bleiben für sie belegt, die übrigen Geräte warten</span>'
+          : '')
+        + (st.consumerHoldW && st.consumerHoldW[d.id] != null
+          ? ' · <span class="eebus-error">kleinerer Anteil noch nicht umgesetzt — zieht noch ' + esc(kw(st.consumerHoldW[d.id]))
+            + ', die Wallbox wartet</span>'
+          : '')
         + '</div>'
         + (d.source === 'manual' ? '<button type="button" class="btn sm ghost" data-p14a-remove="' + esc(d.id) + '">Entfernen</button>' : '')
         + '</li>';
     });
     html += '</ul>';
+    const pairs = st.pairs || [];
+    if (pairs.length) html += '<h4>Dieselbe Wallbox?</h4><ul class="eebus-list">' + pairs.map(pairHtml).join('') + '</ul>';
     html += '<h4>Gerät hinzufügen</h4><div class="eebus-manual">'
       + '<input type="text" class="input" id="p14a-new-name" placeholder="Name, z. B. Wärmepumpe Keller" maxlength="60">'
       + '<select class="input" id="p14a-new-kind">'
@@ -170,6 +212,11 @@
       b.addEventListener('click', function () {
         const id = b.getAttribute('data-p14a-remove');
         saveDevices(manualDevices(last).filter(function (d) { return d.id !== id; }));
+      });
+    });
+    box.querySelectorAll('[data-p14a-pair]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        put('/api/p14a/wallbox-pair', { pair: b.getAttribute('data-p14a-pair'), same: JSON.parse(b.getAttribute('data-same')) });
       });
     });
     const add = el('p14a-add');

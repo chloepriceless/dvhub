@@ -357,3 +357,19 @@ test('Host-Allowlist: Wächter von 127.0.0.1 kommt durch, fremder Host oder ande
   assert.equal((await dispatch(ctx, req('/api/eos/restart-request?boot=1', '127.0.0.1:8080', LAN_IP))).status, 400, 'nicht von Loopback');
   assert.equal((await dispatch(ctx, req('/api/eos/status', '127.0.0.1:8080'))).status, 400, 'andere Routen unverändert');
 });
+
+test('GET /api/eos/plan — OHMRAKEL42 ist immer als Beta erkennbar, mit und ohne Plan; andere Fassungen ohne das Feld', async () => {
+  const display = { data: solution, at: Date.UTC(2026, 9, 3, 9, 14), current: true };
+  for (const [flavor, beta] of [['ohmrakel42', true], ['upstream-dm', false], ['upstream-genetic', false], ['unknown', false]]) {
+    for (const plan of [display, null]) {
+      const ctx = mockCtx({ eosMonitor: monitorStub({ plan, status: plan ? 'up' : 'down' }) });
+      ctx.state.optimizer = { eos: { flavor, reachable: true, supported: true } };
+      const captured = await dispatch(ctx, makeReq('/api/eos/plan'));
+      assert.equal(captured.status, 200, `body=${captured.body}`);
+      const body = JSON.parse(captured.body);
+      const name = `${flavor}, ${plan ? 'mit' : 'ohne'} Plan`;
+      assert.equal('ohmNotice' in body, beta, name);
+      if (beta) assert.match(body.ohmNotice.text, /^EOS mit OHMRAKEL42 \(Beta\)\./, name);
+    }
+  }
+});

@@ -305,10 +305,17 @@
            EOS-Ladeplan bis zur Abfahrt. Versteckt, solange kein Auto eingerichtet ist. -->
       <div class="card rail-card ev-tile" data-accent="ev" id="evTile" hidden></div>
 
-      <div class="card rail-card ctrl-card" data-accent="ctrl">
+
+    </aside>
+
+    <!-- Steuerung (Christin 06.12.): in der MITTELSPALTE unter dem Energiefluss, innen zweispaltig — vorher die
+         hoechste Karte der rechten Spalte; neben ihr blieb die Mitte leer und der Boersenchart rutschte weit nach unten. -->
+    <div class="card rail-card ctrl-card leit-ctrl" data-accent="ctrl">
         <div class="rail-card-head">
           <span class="ttl"><span class="dot dot-ctrl"></span>Steuerung</span>
         </div>
+        <div class="ctrl-cols">
+        <div class="ctrl-col">
         <!-- T-0099 NOT-HALT „als ob DVhub aus ist“ (Christin 10.11.2026): keine
              Steuer-Writes mehr, auch nicht &sect;51/DV/&sect;14a/SoC-Boden; DVhubs eigene
              Sperren einmal zurueck. Den Netz-Sollwert laesst der Not-Halt unveraendert
@@ -324,7 +331,8 @@
         <div class="rail-row" title="Max. AC-Entladeleistung der Batterie. 0 = halten, -1 = unbegrenzt, sonst Cap in Watt. Setzt Cerbo Settings/CGwacs/MaxDischargePower." data-leit="adv"><span class="l">Max Discharge</span><strong class="v" id="activeMaxDischarge">&mdash;</strong></div>
         <div class="rail-row" data-leit="adv"><span class="l">DC-Einspeisung</span><strong class="v" id="activeDcFeed">&mdash;</strong></div>
         <div class="rail-row rail-row-stack" data-leit="adv"><span class="l">Letzter Write</span><strong class="v" id="lastControlWrite">&mdash;</strong></div>
-
+        </div>
+        <div class="ctrl-col">
         <p class="card-title ctrl-section-head" data-leit="adv">Direkt schreiben</p>
         <div class="ctrl-row" data-leit="adv">
           <label class="ctrl-label">Grid (W)<input id="manualGridValue" class="input mono" type="number" value="-40"></label>
@@ -357,14 +365,14 @@
 
         <p class="card-title ctrl-section-head" data-leit="adv">Standards</p>
         <div class="ctrl-defaults" data-leit="adv">
-          <label class="ctrl-label">Grid (W)<input id="defaultGridSetpointInput" class="input mono" type="number" value="-40"></label>
-          <label class="ctrl-label">Charge (A)<input id="defaultChargeCurrentInput" class="input mono" type="number" value="100"></label>
-          <label class="ctrl-label">DC (0/1)<input id="defaultFeedExcessDcPvInput" class="input mono" type="number" min="0" max="1" step="1" value="1"></label>
+          <label class="ctrl-label">Grid (W)<input id="defaultGridSetpointInput" class="input mono" type="number" placeholder="z. B. 0"></label>
+          <label class="ctrl-label">Charge (A)<input id="defaultChargeCurrentInput" class="input mono" type="number" placeholder="kein Standard"></label>
+          <label class="ctrl-label">DC (0/1)<input id="defaultFeedExcessDcPvInput" class="input mono" type="number" min="0" max="1" step="1"></label>
         </div>
         <button id="saveDefaultsBtn" class="btn primary sm ctrl-save-defaults" type="button" data-leit="adv">Defaults speichern</button>
+        </div>
+        </div>
       </div>
-
-    </aside>
 
     <!-- EPEX Day-Ahead chart: unter linker Spalte + Energiefluss, die rechte
          Spalte laeuft daneben weiter (Christin 2026-09-23 — sonst zog die hohe
@@ -535,7 +543,7 @@
       <div class="schedule-controls">
         <button id="addScheduleRowBtn" class="btn sm" title="Zeitplan hinzuf&uuml;gen" type="button">+ Zeile</button>
         <button id="loadScheduleBtn" class="btn ghost sm" type="button">Laden</button>
-        <button id="saveScheduleBtn" class="btn primary sm" type="button">Speichern</button>
+        <button id="saveScheduleBtn" class="btn primary sm" type="button" disabled>Speichern</button>
       </div>
       <div class="meta" id="controlMsg">&mdash;</div>
     </div>
@@ -754,7 +762,7 @@
 <script src="/peak-shaving-view.js?v=20261124"></script>
 <script src="/license-banner.js?v=20261105-lizenz-umzug"></script>
 <script src="/grid-connection-view.js?v=20261110-eos-schwelle"></script>
-<script src="/app.js?v=20261120-netzstrom-zuerst"></script>
+<script src="/app.js?v=20261222-zugriff"></script>
 <script src="/leitstand-charts.js?v=20261119-pv-ensemble"></script>
 <script src="/ev-weekly-editor.js?v=20261119-m19-badge"></script>
 <script src="/ev-once.js?v=20261119-m19-badge"></script>

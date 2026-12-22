@@ -812,3 +812,70 @@ describe('Paket-Box: Kanal-Rückfall, wenn der Kanalwechsel-Auftrag scheitert', 
     } finally { t.h.cleanup(); }
   });
 });
+
+describe('Paket-Box: Fortsetzung bleibt auf der neuen Version (kept)', () => {
+  const DEVV = '1.0.12-dev.20261130000000.c7a245a1';
+  const AFTER = {
+    dev: { ...CHECK, channel: 'dev', current: { version: DEVV, git_sha: SHA, channel: 'dev' }, latest: { version: '1.0.12-dev.20261201000000.d7a245a1', git_sha: 'd'.repeat(40), date: '2026-12-01T00:00:00Z', available: true } },
+    stable: { ...CHECK, current: { version: DEVV, git_sha: SHA, channel: 'dev' }, latest: { ...CHECK.latest, version: '1.0.11' } },
+  };
+  // Wechsel stable → dev, dann meldet der Helfer `status`; danach ein Update.
+  const run = async (status, { top = {}, running = { version: DEVV, channel: 'dev' } } = {}) => {
+    let raw = { updateChannel: 'stable' };
+    let st = null;
+    let after = false;
+    const h = harness({
+      channel: 'stable', getRawCfg: () => raw, saveAndApplyConfig: (c) => { raw = JSON.parse(JSON.stringify(c)); },
+      helper: { check: (a) => { const c = after ? AFTER[a[0]] : checkBy(DEV_CHECK); return typeof c === 'function' ? c(a) : { stdout: JSON.stringify(c), stderr: '' }; },
+        install: { ok: true, started: true }, status: () => ({ stdout: JSON.stringify({ ok: true, mode: 'package', ...top, status: st }), stderr: '' }) },
+    });
+    try {
+      assert.equal((await h.call('POST', '/api/admin/update/channel', { channel: 'dev' })).code, 200);
+      assert.equal(raw.updateChannel, 'dev');
+      const m = path.join(h.root, '.dvhub-release.json');
+      fs.writeFileSync(m, JSON.stringify({ ...JSON.parse(fs.readFileSync(m, 'utf8')), ...running }));
+      const t = new Date(Date.now() + 5).toISOString();
+      st = { job: 'resume', state: 'failed', result: 'kept', phase: 'done', message: 'meldet sich nicht gesund', version: DEVV, started: t, finished: t, ...status };
+      const s = await h.call('GET', '/api/admin/update/status');
+      const mark = fs.existsSync(path.join(h.dataDir, 'update-channel-switch.json'));
+      after = true;
+      const n = h.calls.length;
+      const u = await h.call('POST', '/api/admin/update/apply', {});
+      return { s: s.payload, channel: raw.updateChannel, mark, reverted: h.logs.some((l) => l.event === 'update_channel_reverted'), update: u, jobs: h.calls.slice(n).filter((c) => / install /.test(c)) };
+    } finally { h.cleanup(); }
+  };
+
+  it('Zielkanal bleibt, Vermerk weg, Auftrag bleibt gescheitert, das Reparatur-Update startet', async () => {
+    const r = await run({});
+    assert.deepEqual([r.channel, r.mark, r.reverted], ['dev', false, false]);
+    assert.deepEqual(r.s.channelSwitch, { state: 'kept', channel: 'dev' });
+    assert.deepEqual([r.s.status.state, r.s.status.result], ['failed', 'kept']);
+    assert.equal(r.update.code, 200, JSON.stringify(r.update.payload));
+    assert.equal(r.jobs.length, 1);
+    assert.match(r.jobs[0], / install latest dev$/);
+  });
+
+  for (const [name, status, o] of [
+    ['normaler Fehlschlag', { result: 'failed' }],
+    ['zurück auf die alte Version', { state: 'rolled_back', result: 'rolled_back' }],
+    ['kein Auftrag einer Fortsetzung', { job: 'install' }],
+    ['andere Version behalten', { version: '1.0.11-dev.20261101000000.a1' }],
+    ['ohne Version im Status', { version: undefined }],
+    ['es läuft eine andere Version', {}, { running: { version: '1.0.9', channel: 'stable' } }],
+    ['laufendes Paket aus einem anderen Kanal', {}, { running: { version: DEVV, channel: 'stable' } }],
+    ['Auftrag noch offen (Zustand nicht gespeichert)', {}, { top: { pending: true } }],
+  ]) {
+    it(`Kanal wird wie bisher zurückgestellt: ${name}`, async () => {
+      const r = await run(status, o);
+      assert.deepEqual([r.channel, r.mark, r.reverted], ['stable', false, true]);
+      assert.deepEqual(r.s.channelSwitch, { state: 'reverted', channel: 'stable', from: 'dev' });
+    });
+  }
+
+  it('ein kept von vor dem Kanalwechsel wirkt nicht: Vermerk und Kanal bleiben offen', async () => {
+    const r = await run({ started: '2026-01-01T00:00:00.000Z', finished: '2026-01-01T00:00:01.000Z' });
+    assert.deepEqual([r.channel, r.mark, r.reverted], ['dev', true, false]);
+    assert.equal(r.s.channelSwitch, undefined);
+    assert.equal(r.update.code, 409);
+  });
+});

@@ -1,0 +1,210 @@
+{
+  "schema": "dvhub.parity.ausnahmen/1",
+  "hinweis": "Pfade, die die Bank nie per GET anfragt. Schreibrouten laufen nur über schreibfolge.json auf einer Wegwerf-Config.",
+  "get": [
+    {
+      "pfad": "/api/admin/service/restart",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/system/reboot",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/system/updates/apply",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/update/apply",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/update/rollback",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/update/channel",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/admin/system/updates/check",
+      "grund": "Paketquellen-Prüfung (apt/Außenverkehr)"
+    },
+    {
+      "pfad": "/api/admin/update/check",
+      "grund": "Update-Prüfung: git fetch im Repo bzw. Außenverkehr"
+    },
+    {
+      "pfad": "/api/battery/grid-share/reset",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/control/curtailment-test",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/control/curtailment-test/stop",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/control/stop",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/db/backup",
+      "grund": "pg_dump-Download, teuer; eigener Lauf mit --mit-backup"
+    },
+    {
+      "pfad": "/api/db/backup/run",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/discovery/systems",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/eos/restart",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/eos/restart-request",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/eos/sync-from-dvhub",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/epex/refresh",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/forecast/providers/eos-akkudoktor/probe",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/forecast/providers/pvnode/probe",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/forecast/providers/solcast/probe",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/forecast/refresh",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/history/import",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/input/push",
+      "grund": "Schreibroute (Messwert-Push mit Schlüssel)"
+    },
+    {
+      "pfad": "/api/input/push-key",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/integration/emhass/apply",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/integration/eos/apply",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/integration/evcc/eos/apply",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/integrations/uptime-kuma/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/luox/refresh",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/luox/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/meter/scan",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/mobile-link/devices/update",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/mobile-link/pair/start",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/mobile-link/ws",
+      "grund": "Websocket"
+    },
+    {
+      "pfad": "/api/notifications/providers/ntfy/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/notifications/providers/pushover/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/notifications/providers/telegram/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/pv-strings/discover",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/pv-strings/discover-fronius",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/support/bundle",
+      "grund": "Support-Paket bauen (teuer, schreibt Dateien)"
+    },
+    {
+      "pfad": "/api/support/tunnel/close",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/support/tunnel/open",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/tariff-provider/refresh",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/tariff-provider/test",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/vehicle-evcc/refresh",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/victron/devices/scan",
+      "grund": "Außenverkehr oder Netz-Scan (Sandbox sperrt, aber Bank fragt so etwas grundsätzlich nicht an)"
+    },
+    {
+      "pfad": "/api/vpn/restart",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/vpn/start",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    },
+    {
+      "pfad": "/api/vpn/stop",
+      "grund": "Seiteneffekt möglich (Neustart/Anwenden/Zurücksetzen) – nur als Schreibroute auf Wegwerf-Config"
+    }
+  ]
+}

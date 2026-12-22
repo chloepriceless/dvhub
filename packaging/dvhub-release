@@ -1,0 +1,804 @@
+#!/usr/bin/env bash
+# dvhub-release (1.1, bash) — root-eigener Einstieg für signierte Release-Pakete auf Boxen OHNE Node. Gleiche Aufrufe,
+# gleiche Ausgabe (JSON), gleiche Prüfungen und Exit-Codes wie dvhub-release.cjs des Node-Stands (84694cce,
+# docs/release-pakete.md); install.sh/post-update.sh kopieren diese Datei nach /usr/local/libexec/dvhub-release
+# (root:root 0755) und tragen die Werte unten fest ein; die sudoers-Regeln zeigen nur auf diese Kopie.
+#
+#   dvhub-release check <stable|dev>                    Index prüfen, JSON ausgeben
+#   dvhub-release install <version|latest> <stable|dev> Auftrag starten (eigene systemd-Unit dvhub-release-job)
+#   dvhub-release rollback                              auf die vorige Version
+#   dvhub-release status                                Fortschritt/Ergebnis (JSON)
+#   dvhub-release _job install|rollback …               der eigentliche Auftrag (nur als root, von der Unit)
+#   dvhub-release _job local <version>                  auf einen schon entpackten, geprüften Stand wechseln (install.sh)
+#
+# Exit: 0 gut, 1 Fehler, 2 Aufruf, 3 abgelehnt (Vorbedingung), 4 läuft bereits.
+# Prüfungen wie Node: Signatur des Index UND des Pakets zuerst (ssh-keygen -Y verify, Namensräume dvhub-release[-dev],
+# dvhub-release-index[-dev]; ohne vertrauten Schlüssel nichts), dann Größe und sha256, dann Manifest (Format, Name,
+# Version, Architektur, Kanal) und jede Datei gegen das Manifest (Hash, Modus, nichts zusätzlich, Links bleiben im
+# Paket), Sperre gegen ältere Stände im selben Kanal (dafür gibt es „rollback“), Herstellerprofil des Ziels, Umschalten,
+# post-update.sh, Neustart, Gesundheitsprobe (zweimal, Version stimmt, keine Absturzschleife) und bei Misserfolg
+# automatisch zurück. Bewusste Abweichungen: docs/abweichungen/P19.md (P19-10). Nur Bordmittel: bash, tar, sha256sum,
+# ssh-keygen, systemctl, systemd-run, curl oder wget, awk, sed.
+set -u
+INSTALL_DIR="@INSTALL_DIR@"
+CONFIG_DIR="@CONFIG_DIR@"
+SERVICE_USER="@SERVICE_USER@"
+SERVICE_NAME="@SERVICE_NAME@"
+INSTALLED="@INSTALLED@"
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+DEFAULT_BASE_URL='https://github.com/chloepriceless/dvhub/releases/download'
+VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+PRINCIPAL=dvhub-release
+MANIFEST=.dvhub-release.json
+MAX_INDEX=1048576 MAX_PACKAGE=$((300 * 1024 * 1024))
+JOB_UNIT=dvhub-release-job
+if [ "$INSTALLED" != 1 ]; then   # nicht installierte Kopie: nur für Tests mit Pfaden aus der Umgebung
+  INSTALL_DIR=${DVHUB_RELEASE_TEST_INSTALL_DIR:-}; CONFIG_DIR=${DVHUB_RELEASE_TEST_CONFIG_DIR:-}
+  SERVICE_USER=${DVHUB_RELEASE_TEST_SERVICE_USER:-dvhub}; SERVICE_NAME=${DVHUB_RELEASE_TEST_SERVICE_NAME:-dvhub}
+  STATE=${DVHUB_RELEASE_TEST_STATE_DIR:-/nonexistent}; ETC=${DVHUB_RELEASE_TEST_ETC_DIR:-/nonexistent}; LOCKDIR=$STATE/lock
+else
+  case "$SERVICE_NAME" in @*) SERVICE_NAME=dvhub;; esac; case "$SERVICE_USER" in @*) SERVICE_USER=dvhub;; esac
+  case "$CONFIG_DIR" in @*) CONFIG_DIR=/etc/dvhub;; esac
+  STATE=/var/lib/dvhub-release ETC=/etc/dvhub-release LOCKDIR=/run/dvhub-release.lock
+fi
+UNIT_FILE=/etc/systemd/system/$SERVICE_NAME.service
+ALLOWED=$ETC/allowed_signers
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+JSON=${SELF%/*}/dvhub-json   # liegt immer daneben (post-update.sh, install.sh)
+
+die() { echo "dvhub-release: $2" >&2; exit "$1"; }
+boot_id() { tr -d '\n' < /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
+now() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
+jstr() { printf '%s' "$1" | tr -d '\000-\010\013-\037' | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+conf() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p" "$ETC/release.conf" 2>/dev/null | tail -n 1; }
+intconf() { local v; v=$(conf "$1"); case "$v" in ''|*[!0-9]*) echo "$2";; *) [ "$v" -ge "$3" ] && [ "$v" -le "$4" ] && echo "$v" || echo "$2";; esac; }
+BASE_URL=$(conf base_url); case "$BASE_URL" in http://?*|https://?*) case "$BASE_URL" in *[[:space:]]*) BASE_URL=$DEFAULT_BASE_URL;; esac;; *) BASE_URL=$DEFAULT_BASE_URL;; esac
+BASE_URL=${BASE_URL%/}
+HEALTH_TIMEOUT=$(intconf health_timeout_s 180 10 1800); POST_UPDATE_TIMEOUT=$(intconf post_update_timeout_s 180 10 1800)
+KEEP=$(intconf keep_releases 2 2 5)
+ARCH=$(dpkg --print-architecture 2>/dev/null || true)
+if [ -z "$ARCH" ]; then case "$(uname -m)" in aarch64) ARCH=arm64;; x86_64) ARCH=amd64;; armv7l|armv6l) ARCH=armhf;; *) ARCH=$(uname -m);; esac; fi
+
+# ── Versionen (SemVer wie compareVersions in Node) ─────────────────────────────────────────────────────────────────
+parse_v() { # <version> → "major minor patch pre" (pre leer = keine); Rückgabe 1 bei ungültig
+  local v=${1#v}; v=${v%%+*}
+  [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?$ ]] || return 1
+  echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[5]:-}"
+}
+vcmp() { # <a> <b> → -1 0 1 (Rückgabe 1, wenn eine ungültig ist)
+  local a b ma mi pa pre_a mb mib pb pre_b i
+  a=$(parse_v "$1") || return 1; b=$(parse_v "$2") || return 1
+  read -r ma mi pa pre_a <<<"$a"; read -r mb mib pb pre_b <<<"$b"
+  for i in "$ma:$mb" "$mi:$mib" "$pa:$pb"; do
+    if [ "${i%%:*}" -ne "${i##*:}" ]; then [ "${i%%:*}" -lt "${i##*:}" ] && echo -1 || echo 1; return 0; fi
+  done
+  if [ -z "$pre_a" ] || [ -z "$pre_b" ]; then
+    if [ -z "$pre_a" ] && [ -z "$pre_b" ]; then echo 0; elif [ -z "$pre_a" ]; then echo 1; else echo -1; fi; return 0
+  fi
+  local -a x y; IFS=. read -ra x <<<"$pre_a"; IFS=. read -ra y <<<"$pre_b"
+  local n=${#x[@]}; [ ${#y[@]} -gt "$n" ] && n=${#y[@]}
+  for ((i = 0; i < n; i++)); do
+    local p=${x[i]-} q=${y[i]-}
+    [ -z "$p" ] && [ $i -ge ${#x[@]} ] && { echo -1; return 0; }
+    [ -z "$q" ] && [ $i -ge ${#y[@]} ] && { echo 1; return 0; }
+    local pn=0 qn=0; [[ "$p" =~ ^[0-9]+$ ]] && pn=1; [[ "$q" =~ ^[0-9]+$ ]] && qn=1
+    if [ $pn = 1 ] && [ $qn = 1 ]; then
+      if [ "$p" -ne "$q" ]; then [ "$p" -lt "$q" ] && echo -1 || echo 1; return 0; fi; continue
+    fi
+    if [ $pn != $qn ]; then [ $pn = 1 ] && echo -1 || echo 1; return 0; fi
+    if [ "$p" != "$q" ]; then [[ "$p" < "$q" ]] && echo -1 || echo 1; return 0; fi
+  done
+  echo 0
+}
+surely_newer() { # <to> <from>: höhere Grundversion oder jüngerer dev-Stand derselben
+  local a b ma mi pa pre_a mb mib pb pre_b
+  a=$(parse_v "$1") || return 1; b=$(parse_v "$2") || return 1
+  read -r ma mi pa pre_a <<<"$a"; read -r mb mib pb pre_b <<<"$b"
+  [ "$ma" -ne "$mb" ] && { [ "$ma" -gt "$mb" ]; return; }
+  [ "$mi" -ne "$mib" ] && { [ "$mi" -gt "$mib" ]; return; }
+  [ "$pa" -ne "$pb" ] && { [ "$pa" -gt "$pb" ]; return; }
+  [ -n "$pre_a" ] && [ -n "$pre_b" ] && [ "$(vcmp "$1" "$2")" = 1 ]
+}
+label_version() { local v=${1#v}; echo "${v%%+*}"; }
+
+# ── Zustand (state.json, status.json: gleiches Format wie Node) ─────────────────────────────────────────────────────
+STATE_FILE=$STATE/state.json STATUS_FILE=$STATE/status.json
+st_get() { sed -n "s/^  \"$1\": \"\([^\"]*\)\",\{0,1\}$/\1/p" "$STATE_FILE" 2>/dev/null | head -n 1; }
+HIST=()   # "version|at|result"
+st_load() {
+  ST_CURRENT=$(st_get current); ST_PREVIOUS=$(st_get previous); ST_TRUST=$(st_get trust_version); ST_PENDING=0
+  grep -q '^  "pending": {' "$STATE_FILE" 2>/dev/null && ST_PENDING=1
+  ST_PEND_OP="" ST_PEND_V="" ST_PEND_FROM=""
+  if [ "$ST_PENDING" = 1 ]; then
+    ST_PEND_OP=$(awk '/^  "pending": \{/{p=1;next} p&&/^  \}/{p=0} p&&/"op":/{gsub(/.*"op": "|",?$/,""); print; exit}' "$STATE_FILE")
+    ST_PEND_V=$(awk '/^  "pending": \{/{p=1;next} p&&/^  \}/{p=0} p&&/"version":/{gsub(/.*"version": "|",?$/,""); print; exit}' "$STATE_FILE")
+    ST_PEND_FROM=$(awk '/^  "pending": \{/{p=1;next} p&&/^  \}/{p=0} p&&/"previous":/{gsub(/.*"previous": "|",?$/,""); print; exit}' "$STATE_FILE")
+  fi
+  HIST=(); local v at r
+  while IFS='|' read -r v at r; do [ -n "$v" ] && HIST+=("$v|$at|$r"); done < <(
+    awk '/^  "history": \[/{h=1; next} h&&/^  \]/{h=0} h&&/"version":/{gsub(/.*"version": "|",?$/,""); v=$0} h&&/"at":/{gsub(/.*"at": "|",?$/,""); a=$0} h&&/"result":/{gsub(/.*"result": "|",?$/,""); print v "|" a "|" $0}' "$STATE_FILE" 2>/dev/null)
+}
+st_save() { # schreibt ST_* und HIST (höchstens 20)
+  mkdir -p "$STATE" || return 1; local t="$STATE_FILE.tmp-$$" i n=${#HIST[@]} start=0 first=1 v at r
+  [ "$n" -gt 20 ] && start=$((n - 20))
+  {
+    echo '{'; echo '  "format": 1,'
+    echo "  \"current\": $([ -n "$ST_CURRENT" ] && printf '"%s"' "$(jstr "$ST_CURRENT")" || echo null),"
+    echo "  \"previous\": $([ -n "$ST_PREVIOUS" ] && printf '"%s"' "$(jstr "$ST_PREVIOUS")" || echo null),"
+    echo '  "history": ['
+    for ((i = start; i < n; i++)); do IFS='|' read -r v at r <<<"${HIST[i]}"
+      [ $first = 1 ] || echo ','; first=0
+      printf '    {\n      "version": "%s",\n      "at": "%s",\n      "result": "%s"\n    }' "$(jstr "$v")" "$at" "$(jstr "$r")"
+    done
+    [ $first = 1 ] || echo
+    echo '  ],'
+    echo "  \"trust_version\": $([ -n "$ST_TRUST" ] && printf '"%s"' "$(jstr "$ST_TRUST")" || echo null),"
+    if [ -n "${ST_PEND_OP:-}" ]; then
+      printf '  "pending": {\n    "op": "%s",\n    "version": "%s",\n    "previous": "%s",\n    "boot_id": "%s",\n    "at": "%s"\n  }\n' "$ST_PEND_OP" "$ST_PEND_V" "$ST_PEND_FROM" "$(boot_id)" "$(now)"
+    else echo '  "pending": null'; fi
+    echo '}'
+  } > "$t" && [ "$(tail -c 2 "$t" 2>/dev/null)" = "}" ] && { sync -f "$t" 2>/dev/null || sync; } && mv -f "$t" "$STATE_FILE" || { rm -f "$t"; return 1; }
+}
+record() { HIST+=("$1|$(now)|$2"); }
+
+J_JOB="" J_STATE=running J_PHASE=start J_MSG="" J_STARTED="" J_FINISHED=null J_VERSION="" J_EXTRA="" J_LOG=() J_PROG=""
+j_write() {
+  local t="$STATUS_FILE.tmp-$$" i first=1 n=${#J_LOG[@]} start=0
+  [ "$n" -gt 30 ] && start=$((n - 30))
+  {
+    echo '{'
+    echo "  \"job\": \"$J_JOB\","; echo "  \"state\": \"$J_STATE\","; echo "  \"phase\": \"$J_PHASE\","
+    echo "  \"message\": \"$(jstr "$J_MSG")\","; echo "  \"started\": \"$J_STARTED\","; echo "  \"updated\": \"$(now)\","
+    echo "  \"finished\": $J_FINISHED,"
+    echo "  \"version\": $([ -n "$J_VERSION" ] && printf '"%s"' "$(jstr "$J_VERSION")" || echo null),"
+    [ -n "$J_EXTRA" ] && printf '%s\n' "$J_EXTRA"
+    [ -n "$J_PROG" ] && echo "  \"progress\": $J_PROG,"
+    echo '  "log": ['
+    for ((i = start; i < n; i++)); do [ $first = 1 ] || echo ','; first=0; printf '    "%s"' "$(jstr "${J_LOG[i]}")"; done
+    [ $first = 1 ] || echo
+    echo '  ]'; echo '}'
+  } > "$t" 2>/dev/null && mv -f "$t" "$STATUS_FILE" 2>/dev/null || true
+}
+j_log() { local l; l="$(now) $*"; echo "$l"; J_LOG+=("$l"); j_write; }
+j_phase() { J_PHASE=$1; J_MSG=$2; j_log "$2"; }
+j_start() { J_JOB=$1; J_VERSION=${2:-}; J_STARTED=$(now); J_STATE=running; J_PHASE=start; J_MSG=""; J_FINISHED=null; J_LOG=(); j_write; }
+j_finish() { # <state> <message> [result] [version] [from]
+  J_STATE=$1; J_PHASE=done; J_MSG=$2; J_FINISHED="\"$(now)\""
+  [ -n "${4:-}" ] && J_VERSION=$4
+  J_EXTRA=""
+  [ -n "${3:-}" ] && J_EXTRA="  \"result\": \"$3\","
+  [ -n "${5:-}" ] && J_EXTRA="$J_EXTRA"$'\n'"  \"from\": \"$(jstr "$5")\","
+  J_EXTRA=${J_EXTRA#$'\n'}
+  j_log "$2"
+}
+
+# ── Dateien und Hilfen ──────────────────────────────────────────────────────────────────────────────────────────────
+current_version() { local t; t=$(readlink "$INSTALL_DIR/current" 2>/dev/null) || return 1; t=${t#releases/}; [[ "$t" =~ $VERSION_RE ]] && echo "$t"; }
+trusted_keys() { grep -Ec '^[^#]*(ssh-ed25519|ssh-rsa|ecdsa-sha2-)' "$1" 2>/dev/null || true; }
+sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
+sctl() { systemctl "$@"; }
+unit_active() { sctl is-active --quiet "$1"; }
+unit_env() { sed -n "s/^Environment=$1=\(.*\)$/\1/p" "$UNIT_FILE" 2>/dev/null | tail -n 1; }
+config_path() { local p; p=$(unit_env DV_APP_CONFIG); [ -n "$p" ] && echo "$p" || echo "${CONFIG_DIR:-/etc/dvhub}/config.json"; }
+cfg_get() { sh "$JSON" "$(config_path)" "$1" 2>/dev/null; }   # „s:…“/„n:…“/… oder leer; Rückgabe ≠ 0: Config nicht lesbar
+
+verify_sig() { # <datei> <sig> <namensraum…> → Namensraum bei Erfolg; sonst Exit 3/1 über die()
+  local f=$1 sig=$2 ns; shift 2
+  [ "$(trusted_keys "$ALLOWED")" -gt 0 ] || die 3 "kein Release-Schlüssel in $ALLOWED — Pakete werden nicht angenommen"
+  for ns in "$@"; do
+    if ssh-keygen -Y verify -f "$ALLOWED" -I "$PRINCIPAL" -n "$ns" -s "$sig" < "$f" >/dev/null 2>&1; then echo "$ns"; return 0; fi
+  done
+  return 1
+}
+pkg_ns() { [ "$1" = dev ] && echo "dvhub-release-dev dvhub-release" || echo "dvhub-release"; }
+idx_ns() { [ "$1" = dev ] && echo "dvhub-release-index-dev dvhub-release-index" || echo "dvhub-release-index"; }
+index_url() { [ "$1" = dev ] && echo "$BASE_URL/channels/index-dev-v2.json" || echo "$BASE_URL/channels/index-$1.json"; }
+
+http_get_tcp() { # <http://host[:port]/pfad> <ziel>: nur Klartext-HTTP, nur bash (/dev/tcp); wenn weder curl noch wget da sind
+  local u=${1#http://} hp rpath host port st l
+  hp=${u%%/*}; rpath=/${u#*/}; [ "$hp" = "$u" ] && rpath=/
+  host=${hp%%:*}; port=80; case "$hp" in *:*) port=${hp##*:};; esac
+  { exec 3<>"/dev/tcp/$host/$port"; } 2>/dev/null || return 1
+  printf 'GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$rpath" "$hp" >&3
+  IFS= read -r st <&3 || { exec 3>&- 3<&-; return 1; }
+  case "$st" in "HTTP/1."?" 200"*) ;; *) exec 3>&- 3<&-; return 1;; esac
+  while IFS= read -r l <&3; do l=${l%$'\r'}; [ -z "$l" ] && break; done
+  timeout 900 cat <&3 > "$2"; exec 3>&- 3<&-
+}
+fetch() { # <url> <ziel> <maxbytes> [erwartete Größe]: Abbruch bei Fehler/zu groß/falscher Größe
+  local url=$1 dest=$2 max=$3 want=${4:-} sz tries=0 got
+  rm -f "$dest"
+  while [ $tries -lt 3 ]; do
+    tries=$((tries + 1)); got=0
+    if command -v curl >/dev/null 2>&1; then curl -fsSL --max-time 900 --connect-timeout 30 --max-filesize "$max" -o "$dest" -- "$url" 2>/dev/null && got=1
+    elif command -v wget >/dev/null 2>&1; then wget -q -T 60 -t 1 -O "$dest" -- "$url" 2>/dev/null && got=1
+    else case "$url" in http://*) http_get_tcp "$url" "$dest" && got=1;; *) die 1 "weder curl noch wget auf der Box — https nicht ladbar";; esac; fi
+    if [ "$got" = 1 ]; then
+      sz=$(stat -c %s "$dest" 2>/dev/null || echo 0)
+      [ "$sz" -gt 0 ] && [ "$sz" -le "$max" ] && { [ -z "$want" ] || [ "$sz" = "$want" ]; } && return 0
+    fi
+    [ -n "$J_JOB" ] && j_log "Download-Versuch $tries/3 fehlgeschlagen: $url"
+    rm -f "$dest"; [ $tries -lt 3 ] && sleep "${DVHUB_RELEASE_RETRY_S:-2}"
+  done
+  return 1
+}
+resolve_url() { # <relativ|absolut> gegen $IDX_URL (wie new URL(rel, base) in Node, mit ./ und ../)
+  local rel=$1 origin path seg out=() n
+  case "$rel" in http://*|https://*) echo "$rel"; return;; esac
+  origin=${IDX_URL%%://*}://$(printf '%s' "${IDX_URL#*://}" | cut -d/ -f1)
+  path=/${IDX_URL#*://*/}; path=${path%/*}/
+  case "$rel" in /*) echo "$origin$rel"; return;; esac
+  local IFS=/; for seg in $path$rel; do
+    case "$seg" in ''|.) ;; ..) n=${#out[@]}; [ "$n" -gt 0 ] && unset 'out[n-1]';; *) out+=("$seg");; esac
+  done
+  echo "$origin/${out[*]}"
+}
+
+# Index in TSV: F format · C channel · L latest · R version git_sha date · A version arch url sha256 size sig · H version change
+idx_tsv() {
+  awk '
+    function val(s,  m) { m = s; sub(/^[^:]*:[ ]*"?/, "", m); sub(/"?,?[ ]*$/, "", m); return m }
+    /^  "format":/ { v=$0; sub(/^[^:]*:[ ]*/, "", v); sub(/,?[ ]*$/, "", v); print "F\t" v; next }
+    /^  "channel":/ { print "C\t" val($0); next }
+    /^  "latest":/ { print "L\t" val($0); next }
+    /"version":/ && !inart { ver = val($0); getline_g = 0; print "R\t" ver; next }
+    /"git_sha":/ { print "G\t" ver "\t" val($0); next }
+    /"date":/ { print "D\t" ver "\t" val($0); next }
+    /"artifacts": *\{/ { inart = 1; next }
+    inart && /^[ ]*"[a-z0-9]+": *\{/ { arch = $0; sub(/^[ ]*"/, "", arch); sub(/".*/, "", arch); next }
+    inart && /"url":/ { url = val($0); next }
+    inart && /"sha256":/ { sha = val($0); next }
+    inart && /"size":/ { size = $0; sub(/^[^:]*:[ ]*/, "", size); sub(/,?[ ]*$/, "", size); next }
+    inart && /"sig":/ { print "A\t" ver "\t" arch "\t" url "\t" sha "\t" size "\t" val($0); next }
+    inart && /^      \}/ { inart = 0; next }
+    /"changes": *\[ *\]/ { next }
+    /"changes": *\[/ { inch = 1; next }
+    inch && /^[ ]*\]/ { inch = 0; next }
+    inch { c = $0; sub(/^[ ]*"/, "", c); sub(/",?[ ]*$/, "", c); print "H\t" ver "\t" c; next }
+  ' "$1"
+}
+
+INDEX_TSV="" IDX_LATEST="" IDX_URL=""
+get_index() { # <kanal> → INDEX_TSV (Text), IDX_LATEST, IDX_URL; prüft Signatur und Aufbau
+  local ch=$1 d f sigf ns
+  mkdir -p "$STATE/staging"; chmod 700 "$STATE/staging"
+  d=$(mktemp -d "$STATE/staging/index-$ch-XXXXXX"); f=$d/index.json; sigf=$f.sig
+  IDX_URL=$(index_url "$ch")
+  fetch "$IDX_URL" "$f" "$MAX_INDEX" || { rm -rf "$d"; die 1 "Index nicht ladbar: $IDX_URL"; }
+  fetch "$IDX_URL.sig" "$sigf" 65536 || { rm -rf "$d"; die 1 "Index-Signatur nicht ladbar"; }
+  # shellcheck disable=SC2046
+  verify_sig "$f" "$sigf" $(idx_ns "$ch") >/dev/null || { rm -rf "$d"; die 1 "Signatur ungültig (index-$ch.json)"; }
+  INDEX_TSV=$(idx_tsv "$f"); rm -rf "$d"
+  local fmt chan v
+  fmt=$(awk -F'\t' '$1=="F"{print $2; exit}' <<<"$INDEX_TSV"); chan=$(awk -F'\t' '$1=="C"{print $2; exit}' <<<"$INDEX_TSV")
+  IDX_LATEST=$(awk -F'\t' '$1=="L"{print $2; exit}' <<<"$INDEX_TSV")
+  [ "$fmt" = 1 ] || die 1 "Index: unbekanntes Format"
+  [ "$chan" = "$ch" ] || die 1 "Index: Kanal $chan statt $ch"
+  [ -n "$(awk -F'\t' '$1=="R"' <<<"$INDEX_TSV")" ] || die 1 "Index: keine Releases"
+  while IFS= read -r v; do [[ "$v" =~ $VERSION_RE ]] || die 1 "Index: ungültige Version $v"; done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
+  local a sha size
+  while IFS=$'\t' read -r _ v _ _ sha size _; do
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] && [[ "$size" =~ ^[0-9]+$ ]] && [ "$size" -gt 0 ] && [ "$size" -le "$MAX_PACKAGE" ] || die 1 "Index: Artefakt unvollständig ($v)"
+  done < <(awk -F'\t' '$1=="A"' <<<"$INDEX_TSV")
+  [ -n "$IDX_LATEST" ] || IDX_LATEST=$(awk -F'\t' '$1=="R"{print $2; exit}' <<<"$INDEX_TSV")
+}
+# ARMv6 (Pi Zero v1, Pi 1) meldet ebenfalls armhf; die Pakete ab 1.1 sind für ARMv7 gebaut. 1.0.x (Node) bleibt erlaubt (Rückweg).
+armv6_sperrt() { case "$(uname -m)" in armv6*) ! is_legacy "$1";; *) return 1;; esac; }
+idx_art() { armv6_sperrt "$1" && return 0; awk -F'\t' -v v="$1" -v a="$ARCH" '$1=="A" && $2==v && $3==a {print; exit}' <<<"$INDEX_TSV"; }
+# Rückweg über die Hauptversion (Christin 17.12.2026): Eine Box, die ohne vorigen Paket-Stand auf 1.1 kam (git-Box nach
+# „migrate“), bekommt als Rückweg das neueste 1.0.x des Kanals mit Paket für diese Architektur. Leer, wenn die Box selbst
+# auf 1.0.x läuft oder der Index kein 1.0.x anbietet. Braucht INDEX_TSV (get_index).
+is_legacy() { [[ "${1#v}" == 1.0.* ]]; }
+# Nur eine Box, die aus einem git-Stand von 1.0.x kam (alter Checkout .legacy-git) und Node noch hat, kann ein 1.0.x-Paket
+# starten; eine frische 1.1-Box (packaging/install.sh, ohne Node) bekommt diesen Rückweg nicht.
+legacy_capable() { [ -d "$INSTALL_DIR/.legacy-git" ] && command -v node >/dev/null 2>&1; }
+legacy_target() { # <aktuelle Version> → neueste 1.0.x-Version im geladenen Index
+  local cur=$1 v best=""
+  is_legacy "$cur" && return 0
+  legacy_capable || return 0
+  while IFS= read -r v; do
+    is_legacy "$v" && [ -n "$(idx_art "$v")" ] || continue
+    { [ -z "$best" ] || [ "$(vcmp "$v" "$best")" = 1 ]; } && best=$v
+  done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
+  printf '%s' "$best"
+}
+
+# Manifest in TSV: path type sha256 size mode target (Kopf: M key value)
+man_tsv() {
+  awk '
+    function val(s,  m) { m = s; sub(/^[^:]*:[ ]*"?/, "", m); sub(/"?,?[ ]*$/, "", m); return m }
+    function flush() { if (p != "") print "P\t" p "\t" t "\t" sh "\t" sz "\t" md "\t" tg; p = ""; t = "file"; sh = ""; sz = ""; md = ""; tg = "" }
+    /^  "(format|name|version|channel|arch|runtime|node_ref|git_sha)":/ && !f { k = $0; sub(/^  "/, "", k); sub(/".*/, "", k); print "M\t" k "\t" val($0); next }
+    /^  "files": *\[/ { f = 1; t = "file"; next }
+    f && /"path":/ { flush(); p = val($0); next }
+    f && /"type":/ { t = val($0); next }
+    f && /"sha256":/ { sh = val($0); next }
+    f && /"size":/ { sz = $0; sub(/^[^:]*:[ ]*/, "", sz); sub(/,?[ ]*$/, "", sz); next }
+    f && /"mode":/ { md = val($0); next }
+    f && /"target":/ { tg = val($0); next }
+    f && /^  \]/ { flush(); f = 0 }
+  ' "$1"
+}
+
+verify_tree() { # <wurzel> <manifest-tsv-text>: Rückgabe 0 gut; Meldung in VT_ERR
+  local root=$1 tsv=$2 line p t sh sz md tg abs r seen=0
+  declare -A W_T W_SH W_SZ W_MD W_TG SEEN
+  # Trenner \037 statt Tab: bash fasst mehrere Tabs (leere Felder, z. B. Symlink ohne sha256/size/mode) zusammen, das
+  # Ziel rutschte sonst in die Spalte sha256 (Rückweg auf ein 1.0.x-Paket mit node_modules/.bin, 18.12.2026).
+  while IFS=$'\037' read -r _ p t sh sz md tg; do
+    [ -n "$p" ] || continue; W_T[$p]=$t W_SH[$p]=$sh W_SZ[$p]=$sz W_MD[$p]=$md W_TG[$p]=$tg
+  done < <(awk -F'\t' -v OFS=$'\037' '$1=="P" { $1 = $1; print }' <<<"$tsv")
+  local rootreal; rootreal=$(readlink -f "$root")
+  while IFS= read -r -d '' abs; do
+    r=${abs#"$root"/}
+    [ "$r" = "$MANIFEST" ] && continue
+    [ -d "$abs" ] && [ ! -L "$abs" ] && continue
+    if [ -z "${W_T[$r]+x}" ]; then VT_ERR="zusätzliche Datei im Paket: $r"; return 1; fi
+    SEEN[$r]=1
+    if [ "${W_T[$r]}" = symlink ]; then
+      [ -L "$abs" ] && [ "$(readlink "$abs")" = "${W_TG[$r]}" ] || { VT_ERR="Symlink weicht ab: $r"; return 1; }
+      case "${W_TG[$r]}" in /*) VT_ERR="Symlink zeigt aus dem Paket: $r"; return 1;; esac
+      local res; res=$(realpath -m "$(dirname "$abs")/${W_TG[$r]}")
+      case "$res" in "$rootreal"|"$rootreal"/*) ;; *) VT_ERR="Symlink zeigt aus dem Paket: $r"; return 1;; esac
+    else
+      [ -f "$abs" ] && [ ! -L "$abs" ] || { VT_ERR="keine Datei: $r"; return 1; }
+      [ "$(stat -c %s "$abs")" = "${W_SZ[$r]}" ] && [ "$(sha_of "$abs")" = "${W_SH[$r]}" ] || { VT_ERR="Prüfsumme weicht ab: $r"; return 1; }
+      local x=0; [ -x "$abs" ] && x=1; [ $((8#$(stat -c %a "$abs") & 8#111)) -ne 0 ] && x=1 || x=0
+      [ "$x" = "$([ "${W_MD[$r]}" = 0755 ] && echo 1 || echo 0)" ] || { VT_ERR="Modus weicht ab: $r"; return 1; }
+    fi
+  done < <(find "$root" -mindepth 1 -print0)
+  for p in "${!W_T[@]}"; do [ -n "${SEEN[$p]+x}" ] || { VT_ERR="Datei fehlt im Paket: $p"; return 1; }; done
+  return 0
+}
+
+fetch_and_unpack() { # <kanal> <version> → MAN_VERSION; entpackt nach releases/<v>
+  local ch=$1 want=$2 v rel art ver arch url sha size sig dir f sigf partial final mtsv
+  v=$want; [ "$v" = latest ] && v=$IDX_LATEST
+  [ -n "$(awk -F'\t' -v v="$v" '$1=="R" && $2==v' <<<"$INDEX_TSV")" ] || die 3 "Version $v nicht im Index"
+  ! armv6_sperrt "$v" || die 3 "ARMv6-Prozessor (z. B. Raspberry Pi Zero oder Pi 1): DVhub $v braucht mindestens ARMv7"
+  art=$(idx_art "$v"); [ -n "$art" ] || die 3 "kein Paket für $ARCH in $v"
+  IFS=$'\t' read -r _ ver arch url sha size sig <<<"$art"
+  local need_stage=$((size / 1024 + 16 * 1024)) need_rel=$((size / 1024 * 5 + 64 * 1024))
+  mkdir -p "$STATE/staging" "$INSTALL_DIR/releases"
+  rm -f "$STATE/staging/dvhub-"*   # Reste eines abgebrochenen Auftrags (Stromausfall); die Sperre hält dieser Auftrag
+  [ "$(free_kb "$STATE/staging")" -ge "$need_stage" ] 2>/dev/null || die 3 "zu wenig Speicher für den Download ($((need_stage / 1024)) MB nötig in $STATE/staging)"
+  [ "$(free_kb "$INSTALL_DIR/releases")" -ge "$need_rel" ] 2>/dev/null || die 3 "zu wenig Speicher zum Entpacken ($((need_rel / 1024)) MB nötig in $INSTALL_DIR/releases)"
+  dir=$STATE/staging; f=$dir/dvhub-$v-$ARCH.tar.gz; sigf=$f.sig
+  J_VERSION=$v
+  j_phase download "Paket $v ($(awk -v s="$size" 'BEGIN{printf "%.1f", s/1048576}') MB) laden"
+  DL_FILES=("$f" "$sigf" "$dir/tar.err")   # räumt job_exit weg, auch wenn die() den Auftrag beendet
+  fetch "$(resolve_url "$url")" "$f" "$MAX_PACKAGE" "$size" || die 1 "Download fehlgeschlagen: $(resolve_url "$url")"
+  fetch "$(resolve_url "$sig")" "$sigf" 65536 || die 1 "Download der Signatur fehlgeschlagen"
+  j_phase verify "Prüfsumme und Signatur prüfen"
+  [ "$(sha_of "$f")" = "$sha" ] || die 1 "Prüfsumme des Pakets stimmt nicht"
+  # shellcheck disable=SC2046
+  verify_sig "$f" "$sigf" $(pkg_ns "$ch") >/dev/null || die 1 "Signatur ungültig ($(basename "$f"))"
+  j_phase unpack "nach releases/$v entpacken"
+  partial=$INSTALL_DIR/releases/.$v.partial; rm -rf "$partial"; mkdir -p -m 0755 "$partial"
+  if ! tar -xzf "$f" -C "$partial" --no-same-owner --no-same-permissions 2>"$dir/tar.err"; then
+    local e; e=$(tail -n 1 "$dir/tar.err"); rm -rf "$partial" "$dir/tar.err"; die 1 "Entpacken fehlgeschlagen: $e"
+  fi
+  dl_clean
+  [ -f "$partial/$MANIFEST" ] || { rm -rf "$partial"; die 1 "Manifest fehlt oder ist ungültig"; }
+  mtsv=$(man_tsv "$partial/$MANIFEST"); local mf mv_ ma mc mn
+  mf=$(awk -F'\t' '$1=="M"&&$2=="format"{print $3}' <<<"$mtsv"); mn=$(awk -F'\t' '$1=="M"&&$2=="name"{print $3}' <<<"$mtsv")
+  mv_=$(awk -F'\t' '$1=="M"&&$2=="version"{print $3}' <<<"$mtsv"); ma=$(awk -F'\t' '$1=="M"&&$2=="arch"{print $3}' <<<"$mtsv")
+  mc=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$mtsv")
+  [ "$mf" = 1 ] && [ "$mn" = dvhub ] || { rm -rf "$partial"; die 1 "Manifest fehlt oder ist ungültig"; }
+  [ "$mv_" = "$v" ] || { rm -rf "$partial"; die 1 "Manifest nennt Version $mv_ statt $v"; }
+  [ "$ma" = "$ARCH" ] || { rm -rf "$partial"; die 1 "Paket für $ma, Box ist $ARCH"; }
+  [ -z "$ch" ] || [ "$mc" = "$ch" ] || { rm -rf "$partial"; die 1 "Paket aus Kanal $mc statt $ch"; }
+  j_phase verify-files "$(awk -F'\t' '$1=="P"' <<<"$mtsv" | wc -l | tr -d ' ') Dateien gegen das Manifest prüfen"
+  if ! verify_tree "$partial" "$mtsv"; then rm -rf "$partial"; die 1 "$VT_ERR"; fi
+  chown -R 0:0 "$partial" 2>/dev/null || true
+  final=$INSTALL_DIR/releases/$v; rm -rf "$final"; mv "$partial" "$final"
+  MAN_VERSION=$v
+}
+
+DL_FILES=()
+dl_clean() { [ ${#DL_FILES[@]} = 0 ] || rm -f "${DL_FILES[@]}"; DL_FILES=(); }
+job_exit() { dl_clean; lock_drop; }
+# Entfernt einen gescheiterten Stand, nie den laufenden (current zeigt noch darauf, wenn der Rückweg nicht umschalten konnte).
+drop_release() {
+  [ "$(readlink "$INSTALL_DIR/current" 2>/dev/null)" != "releases/$1" ] || { j_log "Hinweis: current zeigt noch auf $1 — bleibt liegen"; return 0; }
+  [ "$1" = "$ST_PREVIOUS" ] || rm -rf "$INSTALL_DIR/releases/$1"
+}
+switch_current() { local t="$INSTALL_DIR/.current.tmp-$$"; rm -f "$t"; ln -s "releases/$1" "$t" && mv -T "$t" "$INSTALL_DIR/current"; }
+STATE_ENTRIES=" releases current eos eos-venv forecast-venv bin ml-models .legacy-git .npm-install-hash .root-owned-rev "
+reconcile_links() {
+  local n p
+  for p in "$INSTALL_DIR/current/"* ; do
+    [ -e "$p" ] || [ -L "$p" ] || continue; n=${p##*/}
+    case "$STATE_ENTRIES" in *" $n "*) continue;; esac
+    if [ ! -e "$INSTALL_DIR/$n" ] && [ ! -L "$INSTALL_DIR/$n" ]; then ln -s "current/$n" "$INSTALL_DIR/$n"; continue; fi
+    [ -L "$INSTALL_DIR/$n" ] && [ "$(readlink "$INSTALL_DIR/$n")" = "current/$n" ] || j_log "Hinweis: $INSTALL_DIR/$n ist kein Verweis auf current/$n — bleibt unverändert"
+  done
+  for p in "$INSTALL_DIR"/* ; do
+    [ -L "$p" ] || continue
+    case "$(readlink "$p")" in current/*) [ -e "$p" ] || rm -f "$p";; esac
+  done
+}
+
+# ── Herstellerprofil des Ziels (wie switchRefusal in Node) ──────────────────────────────────────────────────────────
+configured_manufacturer() { # setzt CM_ID (leer = unklar) und CM_ERR; nie in $( ) aufrufen, sonst gehen beide verloren
+  local cfg raw; cfg=$(config_path); CM_ID="" CM_ERR=""
+  if [ ! -e "$cfg" ] && [ ! -L "$cfg" ]; then CM_ID=victron; return; fi
+  if [ -r "$cfg" ] && ! grep -q '[^[:space:]]' "$cfg"; then CM_ID=victron; return; fi
+  raw=$(cfg_get manufacturer) || { CM_ERR="Config nicht lesbar"; return; }
+  case "$raw" in ''|0:) raw="" ;; s:*) raw=${raw#s:} ;; *) CM_ERR="Hersteller in der Config nicht lesbar"; return ;; esac
+  raw=$(printf '%s' "$raw" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'); [ -n "$raw" ] || raw=victron
+  [[ "$raw" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] && CM_ID=$raw || CM_ERR="Hersteller in der Config nicht lesbar"
+}
+ships_profile() { # <release-ordner> <id> → ja | nein | unklar
+  local dir=$1/dvhub/hersteller f=$1/dvhub/hersteller/$2.json
+  if [ -f "$f" ] && [ ! -L "$f" ]; then echo ja; return; fi
+  [ -e "$f" ] || [ -L "$f" ] && { echo unklar; return; }
+  [ -f "$dir/victron.json" ] && [ ! -L "$dir/victron.json" ] && echo nein || echo unklar
+}
+# <to> <from> → Grund auf stdout (leer und Rückgabe 0 = erlaubt). Bricht die Prüfung selbst ab, gilt das als Ablehnung.
+refusal() { local g; g=$(switch_refusal "$@") || g=${g:-"Prüfung des Herstellerprofils gescheitert — Wechsel abgelehnt, $2 läuft weiter"}; printf '%s' "$g"; }
+switch_refusal() {
+  local to=$1 from=$2 id tg; configured_manufacturer; id=$CM_ID
+  [ "$id" = victron ] && return 0
+  tg=unklar; [ -n "$id" ] && tg=$(ships_profile "$INSTALL_DIR/releases/$to" "$id")
+  [ "$tg" = ja ] && return 0
+  if [ -n "$id" ] && [ "$tg" = nein ] && [ "$(ships_profile "$INSTALL_DIR/releases/$from" "$id")" = ja ]; then
+    echo "$to kennt das eingestellte Herstellerprofil „$id“ nicht — Wechsel abgelehnt, $from läuft weiter"; return 0
+  fi
+  surely_newer "$to" "$from" && return 0
+  if [ -n "$CM_ERR" ]; then echo "Es ist nicht sicher, ob $to das eingestellte Herstellerprofil kennt ($CM_ERR) — Wechsel abgelehnt, $from läuft weiter"
+  else echo "Es ist nicht sicher, ob $to das eingestellte Herstellerprofil kennt („$id“) — Wechsel abgelehnt, $from läuft weiter"; fi
+  return 0
+}
+
+# ── Gesundheit ─────────────────────────────────────────────────────────────────────────────────────────────────────
+health_port() { local p; p=$(cfg_get httpPort); p=${p#[ns]:}; case "$p" in ''|*[!0-9]*) p=8080;; esac; echo "$p"; }
+health_host() { local h port=$1; h=$(cfg_get allowedHosts.0); case "$h" in s:?*) h=${h#s:};; *) h="";; esac; [[ "$h" =~ ^[][A-Za-z0-9.:-]+$ ]] && echo "$h" || echo "127.0.0.1:$port"; }
+health_once() { # <erwartete Version> → 0 gut
+  local port body hdr; port=$(health_port)
+  { exec 3<>"/dev/tcp/127.0.0.1/$port"; } 2>/dev/null || { HW="keine Verbindung"; return 1; }
+  printf 'GET /health HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$(health_host "$port")" >&3
+  body=$(timeout 5 cat <&3 2>/dev/null | tr -d '\r'); exec 3>&- 3<&-
+  case "$(printf '%s' "$body" | head -n 1)" in "HTTP/1."?" 200"*) ;; *) HW="HTTP-Fehler"; return 1;; esac
+  body=$(printf '%s' "$body" | sed '1,/^$/d')
+  printf '%s' "$body" | grep -q '"ok":[[:space:]]*true' || { HW="ok != true"; return 1; }
+  local lab; lab=$(printf '%s' "$body" | sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  if [ -n "${1:-}" ] && [ "$(label_version "$lab")" != "$1" ]; then HW="läuft $lab, erwartet $1"; return 1; fi
+  return 0
+}
+n_restarts() { local n; n=$(sctl show -p NRestarts --value "$SERVICE_NAME.service" 2>/dev/null); [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo -1; }
+wait_healthy() { # <erwartete Version>
+  local deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) base n; base=$(n_restarts); HW=""
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    n=$(n_restarts)
+    if [ "$base" -ge 0 ] && [ "$n" -ge 0 ] && [ $((n - base)) -ge 3 ]; then j_log "Gesundheitsprüfung abgebrochen: $((n - base)) Neustarts des Dienstes (Absturzschleife)"; return 1; fi
+    if health_once "$1"; then
+      sleep "${DVHUB_RELEASE_STABLE_S:-5}"
+      if health_once "$1" && unit_active "$SERVICE_NAME.service"; then return 0; fi
+    fi
+    sleep "${DVHUB_RELEASE_POLL_S:-2}"
+  done
+  j_log "Gesundheitsprüfung gescheitert: $HW"; return 1
+}
+run_post_update() {
+  local s=$INSTALL_DIR/current/post-update.sh out rc
+  [ -f "$s" ] || { j_log "post-update.sh fehlt im Release — übersprungen"; return; }
+  out=$(env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 INSTALL_DIR="$INSTALL_DIR" SERVICE_NAME="$SERVICE_NAME" DVHUB_START_BUDGET_S="$POST_UPDATE_TIMEOUT" \
+        timeout $((POST_UPDATE_TIMEOUT + 30)) bash "$s" 2>&1); rc=$?
+  while IFS= read -r l; do [ -n "$l" ] && j_log "  post-update: $l"; done < <(printf '%s\n' "$out" | tail -n 15)
+  [ $rc = 0 ] || j_log "post-update.sh endete mit $rc (nicht fatal, die Gesundheitsprüfung entscheidet)"
+}
+restart_service() { j_phase restart "$SERVICE_NAME neu starten"; sctl restart "$SERVICE_NAME.service" 2>&1 | while IFS= read -r l; do j_log "systemctl restart: $l"; done; }
+
+update_trust() { # <version>
+  local src=$INSTALL_DIR/releases/$1/release-keys/allowed_signers
+  [ -f "$src" ] && [ "$(trusted_keys "$src")" -gt 0 ] || return 0
+  if [ -n "$ST_TRUST" ] && [ "$(vcmp "$1" "$ST_TRUST")" -le 0 ]; then return 0; fi
+  if ! cmp -s "$src" "$ALLOWED"; then
+    mkdir -p -m 0755 "$ETC"; cp "$src" "$ALLOWED.tmp-$$" && chmod 0644 "$ALLOWED.tmp-$$" && mv -f "$ALLOWED.tmp-$$" "$ALLOWED" \
+      && j_log "Vertrauensdatei aus $1 übernommen ($(trusted_keys "$ALLOWED") Schlüssel)"
+  fi
+  ST_TRUST=$1
+}
+prune_releases() {
+  local -A keep=(); local n=0 i v
+  i=$(current_version) && keep[$i]=1   # der laufende Stand bleibt immer, was auch im Zustand steht
+  [ -n "$ST_CURRENT" ] && keep[$ST_CURRENT]=1; [ -n "$ST_PREVIOUS" ] && keep[$ST_PREVIOUS]=1
+  for ((i = ${#HIST[@]} - 1; i >= 0; i--)); do
+    [ ${#keep[@]} -ge "$KEEP" ] && break
+    v=${HIST[i]%%|*}; [ -d "$INSTALL_DIR/releases/$v" ] && keep[$v]=1
+  done
+  for p in "$INSTALL_DIR/releases/"* "$INSTALL_DIR/releases/".[!.]*; do
+    [ -e "$p" ] || continue; n=${p##*/}
+    [ -n "${keep[$n]+x}" ] && continue
+    rm -rf "$p"; j_log "altes Release $n entfernt"
+  done
+}
+
+lock_take() {
+  if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    if lock_held; then die 4 "ein anderer Update-Auftrag läuft bereits"; fi
+    rm -rf "$LOCKDIR"; mkdir "$LOCKDIR" || die 1 "Sperre nicht anlegbar"
+  fi
+  printf '{"pid":%s,"boot_id":"%s"}' "$$" "$(boot_id)" > "$LOCKDIR/owner"
+}
+# Eine Sperre aus einem früheren Start gilt nie (die PID kann nach einem Neustart einem fremden Prozess gehören).
+lock_held() {
+  local pid bid; pid=$(sed -n 's/.*"pid":[[:space:]]*\([0-9]*\).*/\1/p' "$LOCKDIR/owner" 2>/dev/null); bid=$(sed -n 's/.*"boot_id":[[:space:]]*"\([^"]*\)".*/\1/p' "$LOCKDIR/owner" 2>/dev/null)
+  [ -n "$pid" ] && [ "$bid" = "$(boot_id)" ] && kill -0 "$pid" 2>/dev/null
+}
+lock_drop() { rm -rf "$LOCKDIR"; }
+
+# switch_and_verify <to> <from> <op> → SV_OUT ok | rolled_back | failed
+switch_and_verify() {
+  local to=$1 from=$2 op=$3 back
+  # Entpackte Dateien erst auf den Datenträger, dann umschalten: sonst fehlen sie nach einem Stromausfall (SD-Karte).
+  timeout 120 sync -f "$INSTALL_DIR/releases/$to" 2>/dev/null || true
+  # Ohne gespeicherten Auftrag kein Umschalten: nach einem Stromausfall wüsste niemand mehr, wohin zurück.
+  ST_PEND_OP=$op ST_PEND_V=$to ST_PEND_FROM=$from
+  if ! st_save; then ST_PEND_OP=""; j_log "Auftrag ließ sich nicht speichern ($STATE_FILE) — nicht umgeschaltet"; SV_OUT=not_switched; return; fi
+  j_phase switch "current → $to"
+  if ! switch_current "$to" || [ "$(current_version)" != "$to" ]; then
+    j_log "Umschalten auf $to gescheitert ($INSTALL_DIR/current)"; ST_PEND_OP=""; st_save; SV_OUT=not_switched; return
+  fi
+  reconcile_links
+  j_phase provision "post-update.sh des neuen Stands (Hilfsskripte, sudoers, Provisionierung)"; run_post_update
+  restart_service
+  j_phase health "Gesundheitsprüfung ($HEALTH_TIMEOUT s)"
+  if wait_healthy "$to"; then
+    ST_PREVIOUS=$from ST_CURRENT=$to ST_PEND_OP=""; record "$to" ok; st_save; SV_OUT=ok; return
+  fi
+  j_phase rollback "nicht gesund — zurück auf $from"
+  if ! switch_current "$from" || [ "$(current_version)" != "$from" ]; then   # Auftrag bleibt vermerkt: der nächste Start versucht es wieder
+    j_log "Achtung: Zurückschalten auf $from gescheitert ($INSTALL_DIR/current)"; SV_OUT=failed; return
+  fi
+  reconcile_links; restart_service
+  wait_healthy "$from" && back=1 || back=0
+  ST_CURRENT=$from ST_PEND_OP=""; record "$to" "$([ $back = 1 ] && echo rolled_back || echo failed)"; st_save
+  if [ $back = 1 ]; then j_log "$from läuft wieder"; SV_OUT=rolled_back; else j_log "Achtung: auch $from meldet sich nicht gesund"; SV_OUT=failed; fi
+}
+
+# Unterbrochener Auftrag (Stromausfall/Neustart nach dem Umschalten, vor der Bestätigung): wie resumeInterrupted in Node.
+# Gesund → bestätigen (current/previous/history/trust/aufräumen); sonst zurück auf pending.previous (oder bleiben, wenn der
+# alte Stand das Herstellerprofil nicht kennt). RI_STATE/RI_MSG/RI_RESULT/RI_VER/RI_FROM für den Status.
+resume_interrupted() {
+  local to=$ST_PEND_V from=$ST_PEND_FROM op=$ST_PEND_OP cur back=0 keep
+  cur=$(current_version) || cur=""
+  j_phase health "unterbrochener Auftrag ($to): Gesundheitsprüfung"
+  RI_VER=$to RI_FROM=$from
+  if [ "$cur" = "$to" ] && wait_healthy "$to"; then
+    ST_PREVIOUS=$from ST_CURRENT=$to ST_PEND_OP=""; record "$to" ok; st_save
+    [ "$op" = install ] && { update_trust "$to"; prune_releases; st_save; }
+    RI_STATE=ok RI_RESULT=ok RI_MSG="$to läuft gesund (nach Unterbrechung bestätigt)"; return 0
+  fi
+  keep=""; [ "$cur" = "$to" ] && [ -n "$from" ] && keep=$(refusal "$from" "$to")
+  if [ -n "$keep" ]; then
+    ST_PREVIOUS=$from ST_CURRENT=$to ST_PEND_OP=""; record "$to" kept; st_save
+    restart_service
+    if wait_healthy "$to"; then record "$to" ok; [ "$op" = install ] && { update_trust "$to"; prune_releases; }; st_save
+      RI_STATE=ok RI_RESULT=ok RI_MSG="$to läuft nach einem Neustart gesund"; return 0; fi
+    RI_STATE=failed RI_RESULT=kept RI_MSG="$to meldet sich nicht gesund. Kein Rückweg auf $from: $keep"; return 1
+  fi
+  if [ -n "$from" ] && [ -d "$INSTALL_DIR/releases/$from" ]; then
+    if ! switch_current "$from" || [ "$(current_version)" != "$from" ]; then   # bleibt vermerkt
+      RI_STATE=failed RI_RESULT=failed RI_MSG="unterbrochener Auftrag: Zurückschalten auf $from gescheitert"; return 1
+    fi
+    reconcile_links; restart_service
+    wait_healthy "$from" && back=1
+  fi
+  ST_CURRENT=$(current_version) || ST_CURRENT=""; ST_PEND_OP=""
+  record "$to" "$([ $back = 1 ] && echo rolled_back || echo failed)"; st_save
+  if [ $back = 1 ]; then RI_STATE=rolled_back RI_RESULT=rolled_back RI_MSG="unterbrochener Auftrag: zurück auf $from"; return 0; fi
+  RI_STATE=failed RI_RESULT=failed RI_MSG="unterbrochener Auftrag ($to) nicht gesund, und ${from:-der vorige Stand} meldet sich NICHT gesund (Dienst prüfen)"; return 1
+}
+job_resume() {
+  st_load; [ -n "$ST_PEND_OP" ] || { j_finish ok "kein unterbrochener Auftrag" ""; return 0; }
+  ST_CURRENT=$(current_version) || ST_CURRENT=$ST_CURRENT
+  resume_interrupted; local rc=$?
+  j_finish "$RI_STATE" "$RI_MSG" "$RI_RESULT" "$RI_VER" "$RI_FROM"; return $rc
+}
+# Vor install/rollback: ein vermerkter, nicht abgeschlossener Auftrag wird zuerst abgeschlossen (settleInterrupted).
+settle_interrupted() { # Rückgabe 0 = weitermachen, 1 = Auftrag beendet (Status gesetzt)
+  st_load; [ -n "$ST_PEND_OP" ] || return 0
+  j_log "ein unterbrochener Auftrag liegt noch vor — zuerst abschließen"
+  resume_interrupted; j_log "unterbrochener Auftrag: $RI_MSG"
+  st_load; [ -z "$ST_PEND_OP" ] || { j_finish failed "$RI_MSG — Zustand ließ sich nicht speichern, Auftrag nicht ausgeführt" failed; return 1; }
+  return 0
+}
+
+job_install() { # <version|latest> <kanal> [rollback]
+  local version=$1 ch=$2 how=${3:-install} from target cm_ch refused
+  settle_interrupted || return 1
+  st_load; from=$(current_version) || die 3 "keine Paket-Installation"
+  ST_CURRENT=$from; ST_PEND_OP=""
+  if [ "$version" != latest ] && [ "$version" = "$from" ]; then j_finish ok "$from ist bereits installiert" up_to_date; return 0; fi
+  j_phase index "Kanal-Index $ch laden"; get_index "$ch"
+  target=$version; [ "$version" = latest ] && target=$IDX_LATEST
+  if [ "$target" = "$from" ]; then j_finish ok "$from ist bereits aktuell" up_to_date "$from"; return 0; fi
+  cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)")
+  # Ausnahme von der Sperre nur für den Rückweg auf das neueste 1.0.x, ausdrücklich verlangt (Version oder rollback),
+  # nie für „latest“: ein veralteter Index darf eine Box nicht still auf 1.0.x zurücksetzen.
+  local legacy_ok=0; { [ "$how" = rollback ] || [ "$version" != latest ]; } && [ "$target" = "$(legacy_target "$from")" ] && legacy_ok=1
+  if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ] && [ $legacy_ok = 0 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
+  fetch_and_unpack "$ch" "$target"
+  refused=$(refusal "$MAN_VERSION" "$from")
+  if [ -n "$refused" ]; then
+    drop_release "$MAN_VERSION"
+    j_finish failed "$refused" profile_unknown "$MAN_VERSION" "$from"; return 1
+  fi
+  # Auch der Rückweg auf 1.0.x ist ein neu geholter Stand: als „install“ vermerken (Vertrauensanker nach einem Abbruch).
+  switch_and_verify "$MAN_VERSION" "$from" install
+  if [ "$SV_OUT" = ok ]; then
+    update_trust "$MAN_VERSION"; prune_releases; st_save
+    if [ "$how" = rollback ]; then j_finish ok "zurück auf $MAN_VERSION (neuestes 1.0.x aus dem Kanal $ch)" ok "$MAN_VERSION" "$from"; return 0; fi
+    j_finish ok "$MAN_VERSION installiert und gesund" ok "$MAN_VERSION" "$from"; return 0
+  fi
+  drop_release "$MAN_VERSION"
+  if [ "$SV_OUT" = not_switched ]; then j_finish failed "$MAN_VERSION nicht aktiviert (Speicher voll oder nicht beschreibbar?) — $from läuft weiter" failed "$MAN_VERSION" "$from"
+  elif [ "$SV_OUT" = rolled_back ]; then j_finish rolled_back "$MAN_VERSION war nicht gesund — $from läuft wieder" rolled_back "$MAN_VERSION" "$from"
+  else j_finish failed "$MAN_VERSION war nicht gesund, zurück auf $from — aber auch $from meldet sich nicht gesund (Dienst prüfen)" failed "$MAN_VERSION" "$from"; fi
+  return 1
+}
+# install.sh über eine vorhandene Installation: derselbe Wechsel wie ein Update (Auftrag vermerkt, Gesundheitsprüfung,
+# automatisch zurück, „rollback“ danach möglich). Der Stand liegt schon geprüft in releases/; den Vertrauensanker setzt install.sh.
+job_local() { # <version>
+  local to=$1 from refused; settle_interrupted || return 1; st_load; from=$(current_version) || die 3 "keine Paket-Installation"
+  ST_CURRENT=$from; ST_PEND_OP=""
+  [ -f "$INSTALL_DIR/releases/$to/$MANIFEST" ] || die 3 "Stand $to liegt nicht in $INSTALL_DIR/releases"
+  if [ "$to" = "$from" ]; then j_finish ok "$to ist bereits installiert" up_to_date "$to"; return 0; fi
+  refused=$(refusal "$to" "$from")
+  if [ -n "$refused" ]; then j_finish failed "$refused" profile_unknown "$to" "$from"; return 1; fi
+  switch_and_verify "$to" "$from" install
+  if [ "$SV_OUT" = ok ]; then prune_releases; st_save; j_finish ok "$to installiert und gesund" ok "$to" "$from"; return 0; fi
+  drop_release "$to"
+  case "$SV_OUT" in
+    rolled_back) j_finish rolled_back "$to war nicht gesund — $from läuft wieder" rolled_back "$to" "$from";;
+    not_switched) j_finish failed "$to nicht aktiviert — $from läuft weiter" failed "$to" "$from";;
+    *) j_finish failed "$to war nicht gesund, und auch $from meldet sich nicht gesund (Dienst prüfen)" failed "$to" "$from";;
+  esac
+  return 1
+}
+# Ein vermerkter voriger Stand ist nur nutzbar, wenn er vollständig in releases/ liegt (gleiche Regel für check und rollback).
+prev_usable() { [ -n "$1" ] && [ "$1" != "$2" ] && [ -f "$INSTALL_DIR/releases/$1/$MANIFEST" ]; }
+job_rollback() {
+  local from to refused; settle_interrupted || return 1; st_load; from=$(current_version) || die 3 "keine Paket-Installation"
+  to=$ST_PREVIOUS; ST_CURRENT=$from; ST_PEND_OP=""
+  if [ -n "$to" ] && ! prev_usable "$to" "$from"; then die 3 "vorige Version $to ist nicht mehr vollständig vorhanden"; fi
+  if [ -z "$to" ]; then
+    # Kein voriger Paket-Stand (git-Box nach „migrate“): Rückweg ist das neueste 1.0.x des eigenen Kanals.
+    local ch; ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)")
+    case "$ch" in stable|dev) ;; *) ch=stable;; esac
+    is_legacy "$from" && die 3 "keine vorige Version vorhanden"
+    legacy_capable || die 3 "keine vorige Version vorhanden (Rückweg auf 1.0.x nur für eine Box, die aus einem git-Stand mit Node kam)"
+    j_phase index "Kanal-Index $ch laden (Rückweg auf 1.0.x)"; get_index "$ch"
+    to=$(legacy_target "$from"); [ -n "$to" ] || die 3 "keine vorige Version vorhanden (der Kanal $ch bietet kein 1.0.x für $ARCH)"
+    J_VERSION=$to; job_install "$to" "$ch" rollback; return $?
+  fi
+  J_VERSION=$to
+  refused=$(refusal "$to" "$from")
+  if [ -n "$refused" ]; then j_finish failed "$refused" profile_unknown "$to" "$from"; return 1; fi
+  switch_and_verify "$to" "$from" rollback
+  case "$SV_OUT" in
+    ok) j_finish ok "zurück auf $to" ok "$to" "$from"; return 0;;
+    not_switched) j_finish failed "Rückweg auf $to nicht möglich (Speicher voll oder nicht beschreibbar?) — $from läuft weiter" failed "$to" "$from";;
+    rolled_back) j_finish failed "Rückweg auf $to nicht gesund — $from läuft wieder" failed "$to" "$from";;
+    *) j_finish failed "Rückweg auf $to nicht gesund, und auch $from meldet sich nicht gesund (Dienst prüfen)" failed "$to" "$from";;
+  esac
+  return 1
+}
+
+# ── Aktionen ────────────────────────────────────────────────────────────────────────────────────────────────────────
+usage() { die 2 "Aufruf: dvhub-release check <stable|dev> | install <version|latest> <stable|dev> | rollback | status"; }
+chk_channel() { case "$1" in stable|dev) ;; *) die 2 "ungültiger Kanal: ${1:0:20}";; esac; }
+chk_version() { [ "$1" = latest ] && return 0; [ ${#1} -le 64 ] && [[ "$1" =~ $VERSION_RE ]] || die 2 "ungültige Version: ${1:0:64}"; }
+
+json_status() {
+  local cur prev running=false pend=false stj=null
+  cur=$(current_version) || cur=""; st_load
+  prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
+  [ -f "$STATUS_FILE" ] && stj=$(tr -d '\n' < "$STATUS_FILE")
+  case "$stj" in *'"state": "running"'*|*'"state": "queued"'*) running=true;; esac
+  [ "$ST_PENDING" = 1 ] && pend=true
+  printf '{"ok":true,"mode":"%s","current":%s,"previous":%s,"running":%s,"pending":%s,"status":%s,"migration":{"skipped":null,"attempts":0,"done_at":null}}\n' \
+    "$([ -n "$cur" ] && echo package || echo git)" "$([ -n "$cur" ] && printf '"%s"' "$cur" || echo null)" "$([ -n "$prev" ] && printf '"%s"' "$prev" || echo null)" "$running" "$pend" "${stj:-null}"
+}
+action_check() {
+  local ch=$1 cur cm_ch latest_v latest_ok upd=false avail="" changelog="" prev
+  cur=$(current_version) || cur=""; st_load
+  cm_ch=""; [ -n "$cur" ] && cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
+  get_index "$ch"
+  latest_v=$IDX_LATEST; latest_ok=false; [ -n "$(idx_art "$latest_v")" ] && latest_ok=true
+  local v first=1 nchg=0 inlist
+  while IFS= read -r v; do
+    [ -n "$(idx_art "$v")" ] || continue
+    inlist=1
+    if [ -n "$cur" ]; then
+      if [ "$cm_ch" = "$ch" ]; then [ "$(vcmp "$v" "$cur")" = 1 ] || inlist=0; else [ "$v" != "$cur" ] || inlist=0; fi
+    fi
+    avail="$avail $v"
+    if [ $inlist = 1 ]; then
+      while IFS= read -r c; do [ $nchg -lt 60 ] && { changelog="${changelog:+$changelog,}\"$(jstr "$v: $c")\""; nchg=$((nchg + 1)); }; done < <(awk -F'\t' -v v="$v" '$1=="H"&&$2==v{print $3}' <<<"$INDEX_TSV")
+    fi
+  done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
+  [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
+  local vl="" cnt=0 x; for x in $avail; do [ $cnt -lt 10 ] && { vl="${vl:+$vl,}\"$x\""; cnt=$((cnt + 1)); }; done
+  local gsha date; gsha=$(awk -F'\t' -v v="$latest_v" '$1=="G"&&$2==v{print $3; exit}' <<<"$INDEX_TSV"); date=$(awk -F'\t' -v v="$latest_v" '$1=="D"&&$2==v{print $3; exit}' <<<"$INDEX_TSV")
+  prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
+  # Ohne vermerkten vorigen Stand bietet die Oberfläche als Rückweg das neueste 1.0.x des eigenen Kanals an (job_rollback);
+  # ein vermerkter, aber unbrauchbarer Stand wird nicht still ersetzt (rollback lehnt ihn ab).
+  if [ -z "$ST_PREVIOUS" ] && [ -n "$cur" ] && { [ "$cm_ch" = "$ch" ] || [ -z "$cm_ch" ]; }; then prev=$(legacy_target "$cur"); fi
+  local cursha=""; [ -n "$cur" ] && cursha=$(awk -F'\t' '$1=="M"&&$2=="git_sha"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
+  printf '{"ok":true,"mode":"%s","channel":"%s","arch":"%s","current":%s,"previous":%s,"latest":{"version":"%s","git_sha":%s,"date":%s,"available":%s},"updateAvailable":%s,"availableVersions":[%s],"changelog":[%s]}\n' \
+    "$([ -n "$cur" ] && echo package || echo git)" "$ch" "$ARCH" \
+    "$([ -n "$cur" ] && printf '{"version":"%s","git_sha":%s,"channel":%s}' "$cur" "$([ -n "$cursha" ] && printf '"%s"' "$cursha" || echo null)" "$([ -n "$cm_ch" ] && printf '"%s"' "$cm_ch" || echo null)" || echo null)" \
+    "$([ -n "$prev" ] && printf '"%s"' "$prev" || echo null)" "$latest_v" "$([ -n "$gsha" ] && printf '"%s"' "$(jstr "$gsha")" || echo null)" "$([ -n "$date" ] && printf '"%s"' "$(jstr "$date")" || echo null)" \
+    "$latest_ok" "$upd" "$vl" "$changelog"
+}
+job_running() { lock_held || unit_active "$JOB_UNIT.service" || unit_active "dvhub-release-resume.service" || unit_active "dvhub-release-resume.timer"; }
+assert_idle() { unit_active "$JOB_UNIT.service" || unit_active "dvhub-release-resume.service" || unit_active "dvhub-release-resume.timer" && die 4 "ein Update-Auftrag läuft bereits"; lock_held && die 4 "ein Update-Auftrag läuft bereits"; return 0; }
+spawn_job() { # <args…>
+  assert_idle
+  systemd-run --collect --quiet --unit="$JOB_UNIT" --description='DVhub Release-Paket' \
+    --property="StandardOutput=append:$STATE/job.log" --property="StandardError=append:$STATE/job.log" "$SELF" _job "$@" >/dev/null 2>"$STATE/spawn.err" \
+    || die 1 "systemd-run: $(tr '\n' ' ' < "$STATE/spawn.err")"
+}
+spawn_resume() { # verzögert starten, damit der Dienststart nicht blockiert und die Box zur Ruhe kommt
+  local d; d=$(intconf resume_delay_s 60 0 3600)
+  systemd-run --collect --quiet --unit=dvhub-release-resume --description='DVhub Release-Paket (Fortsetzung)' --on-active="${d}s" \
+    --property="StandardOutput=append:$STATE/job.log" --property="StandardError=append:$STATE/job.log" "$SELF" _job resume >/dev/null 2>"$STATE/spawn.err" \
+    || die 1 "systemd-run: $(tr '\n' ' ' < "$STATE/spawn.err")"
+}
+boot_hook() { # aus post-update.sh bei jedem Dienststart: nie blockierend, nie doppelt
+  st_load
+  if [ -n "$ST_PEND_OP" ] && ! job_running; then
+    spawn_resume; echo "dvhub-release: unterbrochener Auftrag — Fortsetzung in $(intconf resume_delay_s 60 0 3600) s geplant"
+  fi
+  return 0
+}
+write_queued() { # <job> <version|"">
+  J_JOB=$1; J_STATE=queued; J_PHASE=queued; J_MSG="Auftrag gestartet"; J_STARTED=$(now); J_FINISHED=null; J_VERSION=${2:-}; J_LOG=(); J_EXTRA=""; j_write
+}
+
+main() {
+  local action=${1:-}; shift || true
+  case "$action" in
+    check) [ $# = 1 ] || usage; chk_channel "$1" ;;
+    install) [ $# = 2 ] || usage; chk_version "$1"; chk_channel "$2" ;;
+    rollback|status) [ $# = 0 ] || usage ;;
+    boot-hook) [ $# = 0 ] || usage ;;
+    _job) ;;
+    *) usage ;;
+  esac
+  [ "$(id -u)" = 0 ] || die 1 "muss als root laufen"
+  [ -n "$INSTALL_DIR" ] && [ "${INSTALL_DIR:0:1}" = / ] || die 1 "kein Programmordner"
+  mkdir -p -m 0755 "$STATE"; umask 022
+  case "$action" in
+    status) json_status ;;
+    boot-hook) boot_hook ;;
+    check) action_check "$1" ;;
+    install|rollback)
+      current_version >/dev/null || die 3 "keine Paket-Installation"
+      assert_idle
+      local before=""; [ -f "$STATUS_FILE" ] && before=$(cat "$STATUS_FILE")
+      write_queued "$action" "$([ "$action" = install ] && [ "$1" != latest ] && echo "$1")"
+      if [ "$action" = install ]; then spawn_job install "$1" "$2"; else spawn_job rollback; fi
+      printf '{"ok":true,"started":true,"job":"%s"}\n' "$action" ;;
+    _job)
+      local job=${1:-}; shift || true; local rc=0
+      lock_take; trap job_exit EXIT
+      case "$job" in
+        install) [ $# = 2 ] || usage; chk_version "$1"; chk_channel "$2"; j_start install "$([ "$1" != latest ] && echo "$1")"; job_install "$1" "$2" || rc=$? ;;
+        rollback) j_start rollback ""; job_rollback || rc=$? ;;
+        local) [ $# = 1 ] || usage; chk_version "$1"; j_start install "$1"; job_local "$1" || rc=$? ;;
+        resume) j_start resume ""; job_resume || rc=$? ;;
+        *) usage ;;
+      esac
+      return $rc ;;
+  esac
+}
+# Fehler im Auftrag (die() ruft exit): Status auf „failed“ setzen, damit „queued“/„running“ nicht stehen bleibt.
+trap_fail() { local rc=$?; if [ -n "$J_JOB" ] && [ "$J_STATE" = running ]; then J_STATE=failed; J_PHASE=done; J_MSG="fehlgeschlagen: ${LAST_ERR:-unbekannt}"; J_FINISHED="\"$(now)\""; J_EXTRA='  "result": "failed",'; j_write; fi; return $rc; }
+die() { LAST_ERR=$2; echo "dvhub-release: $2" >&2; trap_fail; exit "$1"; }
+main "$@"

@@ -1,0 +1,109 @@
+{
+  "label": "SMA ennexOS (Sunny Tripower X, Sunny Tripower Storage X, Sunny Boy Smart Energy) — nur Anzeige (Beta)",
+  "beta": true,
+  "readOnly": true,
+  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest Netz (Bezug/Einspeisung am Gerät), PV (DC-Eingänge A und B), Akku-Leistung und SoC über das SMA-Modbus-Profil der ennexOS-Geräte (Modbus TCP, Port 502, Unit-ID 3; Modbus-Server am Gerät einschalten, das als System Manager arbeitet). ennexOS erlaubt eine Anfrage je Sekunde. Akku-Steuerung und Abregelung baut DVhub hier bewusst nicht: für den Sunny Tripower X fehlt die Registerliste, beim Sunny Boy Smart Energy überschreibt laut Feldbericht das SMA-Energiemanagement die Akku-Vorgaben, und der Sunny Tripower Storage X braucht dafür Einstellungen, die nur der Installateur setzt. Anleitung: docs/SMA.md.",
+  "_doc": [
+    "1.1-eigenes Leseprofil (kein Node-Vorbild). Quellen (abgerufen 21.12.2026): SMA SMAModbus-ennexOS-TI-en-11/-14 (Unit-IDs, ≥ 1 s zwischen Transfers,",
+    "höchstens 5 Werte, NaN, Flash-Regel; https://files.sma.de/downloads/SMAModbus-ennexOS-TI-en-14.pdf), SBSE-Parameterliste FW 3.16 (Anhang in",
+    "https://github.com/evcc-io/evcc/issues/35018: 30865/30867, 30845, 31393/31395, 30773), evcc sma-hybrid/sma-inverter-modbus. Register wie beim",
+    "Speedwire-Profil (gleiches SMA-Modbus-Profil), nur die Taktung ist ennexOS (1 s). Für den Sunny Tripower X selbst ist keine Liste beschafft:",
+    "dort sind die Leseregister aus der SBSE-Liste übertragen (Annahme). Merkel: sma-ennexos-stp-x-stps-x-sbse-modbus-lesen-belegt-…"
+  ],
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 3,
+    "timeoutMs": 5000,
+    "requestPacing": {
+      "_comment": "SMA ennexOS-TI §3.6: Abstand zwischen zwei Transfers mindestens 1 s, höchstens 5 Werte je Zugriff (32 bit → 10 Register).",
+      "minRequestGapMs": 1000,
+      "maxRegistersPerRequest": 10,
+      "minPollIntervalMs": 5000
+    }
+  },
+  "meter": {
+    "_comment": "Netz = 30865 „Leistung Bezug“ − 30867 „Leistung Einspeisung“ (je S32 FIX0, 1 W, beide ≥ 0) [COMM evcc sma-hybrid; DECOMP Plexlog getGrid] → + = Bezug wie DVhub. combineBlock: beide in EINER Anfrage (30865, 4 Register), sonst lägen 10 s zwischen Bezug und Einspeisung. „Kein Wert“ = S32-NaN 0x80000000 [SPEC §3.5.7] → Zählerfehler. Braucht einen SMA Energy Meter bzw. Sunny Home Manager im Speedwire-Netz.",
+    "layout": "point",
+    "fc": 3,
+    "readType": "int32",
+    "combineBlock": true,
+    "notAvailableRaw": [
+      2147483648
+    ],
+    "combine": [
+      {
+        "address": 30865
+      },
+      {
+        "address": 30867,
+        "sign": -1
+      }
+    ]
+  },
+  "points": {
+    "soc": {
+      "_comment": "Akku-Ladezustand, Register 30845 „Bat.ChaStt“ (U32 FIX0, %) [COMM evcc sma-hybrid/sma-sbs-modbus; DECOMP Plexlog]. „Kein Wert“ = U32-NaN 0xFFFFFFFF [SPEC §3.5.7]. Ohne Akku (SB/STP) liefert das Gerät NaN oder einen Fehler.",
+      "enabled": true,
+      "fc": 3,
+      "address": 30845,
+      "quantity": 2,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        4294967295
+      ]
+    },
+    "batteryPowerW": {
+      "_comment": "Akku = 31393 „momentane Batterieladung“ − 31395 „momentane Batterieentladung“ (je U32 FIX0, 1 W, beide ≥ 0) [COMM: Spec §3.2, evcc sma-datamanager (−31393 + 31395 bei + = Entladen)] → + = Laden wie DVhub. combineBlock: beide in EINER Anfrage (31393, 4 Register). „Kein Wert“ = U32-NaN 0xFFFFFFFF [SPEC]. evcc liest am Smart-Energy-Hybrid stattdessen Strom × Spannung (30843 × 30851) — liefert 31393/31395 am Gerät nichts, ist das der Ausweg (braucht ein Produkt, das die Engine nicht kann).",
+      "enabled": true,
+      "fc": 3,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "combineBlock": true,
+      "notAvailableRaw": [
+        4294967295
+      ],
+      "combine": [
+        {
+          "address": 31393
+        },
+        {
+          "address": 31395,
+          "sign": -1
+        }
+      ]
+    },
+    "pvPowerW": {
+      "_comment": "PV (DC) = 30773 „DC-Leistung Eingang A“ + 30961 „DC-Leistung Eingang B“ (je S32 FIX0, 1 W) [COMM evcc sma-hybrid; Spec §3.2]. Nicht benachbart (188 Register Abstand) → zwei Anfragen, bis zu 10 s auseinander (eine Summe zweier positiver Werte, kein Vorzeichenproblem). „Kein Wert“ = S32-NaN 0x80000000 [SPEC]: hat das Gerät nur einen Eingang, ist B NaN und die Summe leer — dann den zweiten Eintrag entfernen. Sunny Boy Storage hat keine PV-Eingänge.",
+      "enabled": true,
+      "fc": 3,
+      "readType": "int32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        2147483648
+      ],
+      "combine": [
+        {
+          "address": 30773
+        },
+        {
+          "address": 30961
+        }
+      ]
+    },
+    "selfConsumptionW": {
+      "_comment": "Kein Lastregister in der Spec. Hauslast = PV + Bezug − Einspeisung − Akku (+ = Laden), jeden Takt neu (E6).",
+      "enabled": false,
+      "derive": "energy_balance"
+    }
+  },
+  "controlWrite": {},
+  "dvControl": {
+    "_comment": "Keine Abregel-Ziele (siehe help).",
+    "enabled": false
+  }
+}

@@ -1,0 +1,82 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_sungrow_device_gate",
+ "wire": [
+  "W6 sg/u1 @13086=170"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-feedInLimitEnable",
+   "op_id": "eval-1-inverter-feedInLimitEnable-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "feedInLimitEnable",
+   "value": {
+    "eng": 170
+   },
+   "cause": {
+    "source": "api_manual_write",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "feedInLimitEnable 0xAA erkannt",
+   "value": {
+    "ok": true,
+    "raw": 170,
+    "words": [
+     170
+    ],
+    "scaled": 170,
+    "writeType": "uint16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 13086,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "feedInLimitEnable 0x55 anderer Endpunkt",
+   "value": {
+    "ok": false,
+    "error": "device_not_identified"
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

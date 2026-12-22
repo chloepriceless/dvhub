@@ -12,8 +12,9 @@ import { createRegisterDevice, createPollerRig } from './helpers/fake-modbus-dev
 import { createModbusTransport, modbusPacingFromConfig, normalizeModbusPacing } from '../transport-modbus.js';
 import { installFakeModbusSockets, advance, flush, enableFakeClock, disableFakeClock } from './helpers/fake-modbus-socket.js';
 import {
-  setupProfile, shippedProfile, writeTargets, wireWrites, withWriteTargets, pollProfile, readAddresses,
+  setupProfile, shippedProfile, pollProfile, readAddresses,
 } from './helpers/readonly-profile-rig.js';
+import { registerZeroFeedInTests } from './helpers/zero-feed-in-profile-rig.js';
 
 const ID = 'solis';
 const HOST = '192.0.2.74';
@@ -53,18 +54,8 @@ function hybrid({
 
 // --- Profil -----------------------------------------------------------------------------------------------------
 
-test('solis.json: Nur-Lese-Profil, Beta, Label und Hilfetext sagen es offen', () => {
-  const raw = shippedProfile(ID);
-  assert.equal(raw.readOnly, true);
-  assert.equal(raw.beta, true);
-  assert.match(raw.label, /Solis/);
-  assert.match(raw.label, /nur Anzeige/);
-  assert.ok(raw.label.length <= 64, 'Dropdown kürzt Labels auf 64 Zeichen');
-  assert.match(raw.help, /nur Anzeige, keine Steuerung, am Gerät ungeprüft/i);
-  assert.match(raw.points.batteryPowerW._comment, /strittig.*direction \(E8\)/is, 'umstrittenes Akku-Vorzeichen und der Weg über 33135 stehen am Punkt');
-  assert.match(raw.help, /Richtungsregister/);
-  assert.equal(raw.identify, undefined, 'keine Geräteerkennung (E10 fehlt) — nichts vortäuschen');
-});
+// Prüf-Lesezugriff der Plausibilitätsprüfung (identify, 05.12.2026).
+const ID_ADDR = 33094;
 
 test('Laden: gültig, Modbus TCP 502/Unit 1, alles FC 04, Zähler 33130 mit gedrehtem Vorzeichen', () => {
   const loaded = loadConfigFile(setup());
@@ -87,25 +78,10 @@ test('Laden: gültig, Modbus TCP 502/Unit 1, alles FC 04, Zähler 33130 mit gedr
     assert.equal(p.host, HOST);
     assert.equal(p.unitId, 1);
   }
-  assert.equal(cfg.identify, undefined);
-});
-
-test('Schreiben: null Schreibziele und null Abregel-Ziele, auch mit dvControl.enabled:true in config.json', () => {
-  const cfg = load();
-  assert.deepEqual(writeTargets(cfg), []);
-  assert.deepEqual(cfg.controlWrite, {});
-  assert.equal(cfg.dvControl.enabled, false, 'config.json schaltet die Abregelung nicht ein');
-  assert.equal(cfg.dvControl.negativePriceProtection.enabled, false);
-});
-
-test('Draht: alle Schreibwege des Evaluators (Sollwerte, Abregelung, Negativpreis) → kein einziger Modbus-Write', async () => {
-  assert.deepEqual(await wireWrites(load()), []);
-});
-
-test('Draht-Gegenprobe: dasselbe Profil OHNE readOnly und mit Schreibzielen schreibt — der Prüfstand sieht Writes', async () => {
-  const addrs = new Set((await wireWrites(load({ editProfile: withWriteTargets }))).map(([address]) => address));
-  assert.ok(addrs.has(1111), `Netz-Sollwert muss auf dem Draht landen (gesehen: ${[...addrs]})`);
-  assert.ok(addrs.has(40010), `Abregel-Flag muss auf dem Draht landen (gesehen: ${[...addrs]})`);
+  // Gerätekennung bzw. Plausibilitätsprüfung (05.12.2026): ohne sie schreibt DVhub nichts.
+  const { _comment: idDoc, ...idc } = cfg.identify;
+  assert.deepEqual(idc, { kind: 'register', requiredForWrites: true, fc: 4, address: 33094, scale: 0.01, range: [[47, 53], [57, 63]] });
+  assert.match(idDoc, /schreibt DVhub nichts|schreibt bis dahin nichts/);
 });
 
 // --- Dekodieren über den echten Poller ------------------------------------------------------------------------------
@@ -132,7 +108,7 @@ test('Poller: Export positiv am Gerät → Einspeisung in DVhub, Phasen aus dem 
 
   // Genau die Profilregister, alle FC 4 auf Unit 1 — nie 33132 (Mode-Spiegel) als Phase, nie 33263. Akku und
   // Richtung (E8) aus EINER Anfrage 33135–33150.
-  assert.deepEqual(readAddresses(dev), [33057, 33130, 33135, 33139, 33143, 33144, 33147, 33257, 33259, 33261]);
+  assert.deepEqual(readAddresses(dev), [ID_ADDR, 33057, 33130, 33135, 33139, 33143, 33144, 33147, 33257, 33259, 33261].sort((x, y) => x - y));
   assert.deepEqual(dev.requests.filter((r) => r.address === 33135).map((r) => r.quantity), [16]);
   assert.ok(dev.requests.every((r) => r.fc === 4 && r.unitId === 1 && r.host === HOST));
 });
@@ -202,7 +178,7 @@ test('Dropdown: im Stable-Kanal ausgeblendet, im Bleeding-Edge-Kanal sichtbar, a
   const dev = listManufacturerProfiles(ctx('dev')).find((o) => o.value === ID);
   assert.ok(dev, 'dev: sichtbar');
   assert.equal(dev.beta, true);
-  assert.match(dev.label, /Solis.*nur Anzeige/);
+  assert.match(dev.label, /Solis.*Anzeige, Abregelung, Akku/);
   assert.ok(values(ctx('stable', ID)).includes(ID), 'aktives Profil fällt nie aus der Liste');
 });
 
@@ -243,4 +219,11 @@ test('E12: _doc nennt den Durchreiche-Modus mit victron.framing, das Profil selb
   assert.doesNotMatch(doc, /transparente RTU-Gateways gehen nicht/);
   assert.match(doc, /"framing": "rtu-over-tcp"/);
   assert.match(doc, /Solarman-V5 geht nicht/);
+});
+
+// --- Abregelung (Beta, 04.12.2026) ---------------------------------------------------------------------------------
+registerZeroFeedInTests({
+  batteryActuator: 'solis',
+  id: ID, labelVendor: /Solis/, pctAddress: 43052, customerPctRaw: 10000, enaAddress: 43070, customerEnaRaw: 0x55, enaOn: 0xaa,
+  customerLimit: { pctRaw: 7000, enaRaw: 0xaa, upperPct: 70 },
 });

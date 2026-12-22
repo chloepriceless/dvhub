@@ -2,6 +2,8 @@
 'use strict';
 const common = window.DVhubCommon || {};
 const { apiFetch } = common;
+const tokenFetch = common.tokenFetch || apiFetch;
+const tokenErrorText = common.tokenErrorText || (() => null);
 // Review 2026-06-10 (P2-4): escapeHtml was used 8× below but never imported —
 // every call threw ReferenceError inside try/catch, silently breaking the
 // Systeminfo and OS-update panels. Destructure from common with a fallback.
@@ -364,12 +366,15 @@ function showTokenBanner(text, kind) {
 }
 async function rotateApiToken() {
   if (!window.confirm('Neuen API-Token erzeugen?\n\nDer bisherige Token wird sofort ungültig — alle externen Integrationen/Skripte müssen danach auf den NEUEN Token umgestellt werden. Der neue Token wird nur EINMAL angezeigt.')) return;
-  const res = await apiFetch('/api/admin/token/rotate', { method: 'POST' });
+  const res = await tokenFetch('/api/admin/token/rotate', { method: 'POST' }, 'Neues API-Token erzeugen');
   const out = await res.json().catch(() => ({}));
   if (!res.ok || !out.ok) {
-    showTokenBanner(`Token-Rotation fehlgeschlagen: ${out.error || res.status}`, 'error');
+    showTokenBanner(tokenErrorText(out) || `Token-Rotation fehlgeschlagen: ${out.error || res.status}`, 'error');
     return;
   }
+  // Dieser Browser hat das alte Token bewiesen und arbeitet mit dem neuen weiter.
+  common.setStoredApiToken?.(out.token);
+  loadAccessToken();
   // setBanner nutzt textContent → der Token wird nicht als HTML interpretiert.
   showTokenBanner(`Neuer API-Token (JETZT kopieren – wird nur einmal angezeigt):\n${out.token}`, 'warn');
   const meta = document.getElementById('tokenMeta');
@@ -377,9 +382,12 @@ async function rotateApiToken() {
 }
 async function revokeApiToken() {
   if (!window.confirm('API-Token zurückziehen?\n\nZugriffe von außerhalb des Heimnetzes sind danach gesperrt, bis ein neuer Token gesetzt wird. Der Dienst startet dabei neu.')) return;
-  const res = await apiFetch('/api/admin/token/revoke', { method: 'POST' });
+  const res = await tokenFetch('/api/admin/token/revoke', { method: 'POST' }, 'API-Token zurückziehen');
   const out = await res.json().catch(() => ({}));
-  if (res.ok && out.ok) {
+  const tokenText = tokenErrorText(out);
+  if (tokenText) {
+    showTokenBanner(tokenText, 'error');
+  } else if (res.ok && out.ok) {
     showTokenBanner('Token zurückgezogen. Der Dienst startet neu; externe Zugriffe sind bis zum Setzen eines neuen Tokens gesperrt.', 'warn');
   } else if (res.status === 503) {
     showTokenBanner('Token wurde geleert, aber der automatische Neustart ist deaktiviert (Service-Aktionen aus). Bitte den Dienst manuell neu starten, damit bestehende Sitzungen ungültig werden.', 'warn');
@@ -408,7 +416,7 @@ function loadAccessToken() {
     field.dataset.has = '';
     field.type = 'password';
     if (hint) {
-      hint.textContent = 'Kein Zugangstoken in diesem Browser gespeichert — vermutlich bist du über das LAN ohne Token verbunden. Wiederherstellung über ?token=… oder die Box (config.json).';
+      hint.textContent = 'In diesem Browser ist kein API-Token gespeichert. Im Heimnetz geht vieles auch ohne. Braucht eine Aktion das Token, fragt DVhub danach und merkt es sich hier. Du findest es in dem Browser, mit dem DVhub eingerichtet wurde, oder auf der Box in der Datei config.json unter „apiToken“.';
     }
   }
 }
@@ -1448,6 +1456,22 @@ async function refreshInstallerPortal() {
   refreshPortalClientState();
 }
 
+// Das Portal erkennt die Box gerade nicht an (z. B. Störung dort). Die Kopplung
+// bleibt bestehen, bis das über längere Zeit so ist.
+function portalAuthRejectedText(j) {
+  const a = j && j.authRejected;
+  if (!a) return null;
+  const day = (v) => {
+    const d = v ? new Date(v) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+  };
+  const since = day(a.since);
+  const ends = day(a.endsAt);
+  return `Das Portal erkennt diese Anlage gerade nicht an${since ? ` (seit ${since})` : ''}. DVhub versucht es weiter.`
+    + (ends ? ` Bleibt es dabei, endet die Kopplung am ${ends}.` : '')
+    + ' Hält es länger als einen Tag an, frag bitte deinen Installateur.';
+}
+
 // Portal-Kopplung (Pull/NAT-Modell): Zustand der ausgehenden Verbindung
 // zum Online-Portal anzeigen + Formular ein-/ausblenden.
 async function refreshPortalClientState() {
@@ -1464,12 +1488,12 @@ async function refreshPortalClientState() {
       if (form) form.hidden = true;
     } else if (j.paired && j.approved) {
       const seen = j.lastPollAt ? new Date(j.lastPollAt).toLocaleString('de-DE') : '…';
-      text = j.lastError
+      text = portalAuthRejectedText(j) || (j.lastError
         ? `Gekoppelt, aber letzter Poll fehlgeschlagen: ${j.lastError}`
-        : `✓ Verbunden mit dem Portal — letzte Übertragung: ${seen}`;
+        : `✓ Verbunden mit dem Portal — letzte Übertragung: ${seen}`);
       if (form) form.hidden = true;
     } else if (j.paired) {
-      text = 'Anfrage gesendet — warte auf Freigabe im Portal…';
+      text = portalAuthRejectedText(j) || 'Anfrage gesendet — warte auf Freigabe im Portal…';
       if (form) form.hidden = true;
     } else if (form) {
       form.hidden = false;
@@ -2099,11 +2123,11 @@ function initToolsPage() {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setText('scanMeta', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.');
-    setText('scheduleMeta', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.');
-    setBanner('healthBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
-    setBanner('importBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
-    setBanner('historyBanner', 'API-Zugriff verweigert. Falls ein API-Token gesetzt ist, Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
+    setText('scanMeta', common.ACCESS_DENIED);
+    setText('scheduleMeta', common.ACCESS_DENIED);
+    setBanner('healthBanner', common.ACCESS_DENIED, 'error');
+    setBanner('importBanner', common.ACCESS_DENIED, 'error');
+    setBanner('historyBanner', common.ACCESS_DENIED, 'error');
   });
 
   syncHistoryImportFormState();

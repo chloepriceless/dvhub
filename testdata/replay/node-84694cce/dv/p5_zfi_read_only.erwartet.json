@@ -1,0 +1,121 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/dv-parity-scenarios.js mainScenarios (gate-dv-parity.test.js) → p5_zfi_read_only",
+ "wire": [],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996010000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 2
+   },
+   "decision_id": "zfi-2-outWRte",
+   "op_id": "zfi-2-inverter-outWRte-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": 100
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996015000,
+   "tick": {
+    "loop": "zfi",
+    "seq": 3
+   },
+   "decision_id": "zfi-3-outWRte",
+   "op_id": "zfi-3-inverter-outWRte-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "outWRte",
+   "value": {
+    "eng": 100
+   },
+   "cause": {
+    "source": "zero_feed_in",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "blocked_readonly",
+   "delivery": null,
+   "error": null,
+   "detail": "read_only",
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": true,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "Takt 1",
+   "value": {
+    "cap": false,
+    "pct": null
+   }
+  },
+  {
+   "step": "Takt 2 → Enter im Lese-Modus",
+   "value": {
+    "cap": false,
+    "pct": 9.5
+   }
+  },
+  {
+   "step": "Takt 3",
+   "value": {
+    "cap": false,
+    "pct": 9.5
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": true,
+ "readOnlyBlocked": 2
+}

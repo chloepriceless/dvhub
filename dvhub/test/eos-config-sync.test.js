@@ -523,6 +523,131 @@ test('Sync sendet nur Geändertes; nach invalidateSentConfig wieder alles', asyn
   }
 });
 
+// EOS-Neustart (29.11.2026): Der Merker für gesendete Werte muss vor dem ersten
+// Abgleich weg sein, und ein Abgleich von davor darf ihn nicht wieder füllen.
+test('EOS-Neustart: alles neu senden, Sperren und Grenzen zuerst', async (t) => {
+  // `hold(url)` hält die Antwort auf einen PUT zurück, `fail(url)` beantwortet ihn mit 500.
+  async function eos(t2, optimizer = {}) {
+    const m = { puts: [], bodies: {}, hold: () => null, fail: () => false };
+    const server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (d) => { raw += d; });
+      req.on('end', async () => {
+        const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+        if (req.method === 'GET' && req.url === '/v1/config') return send(200, EOS04_CONFIG);
+        if (req.method === 'GET') return send(200, { version: '0.4.0rc3' });
+        const section = req.url.replace('/v1/config/', '');
+        m.puts.push(section);
+        m.bodies[section] = raw;
+        if (m.fail(section)) return send(500, { detail: 'x' });
+        await m.hold(section);
+        return send(200, {});
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    t2.after(() => { server.closeAllConnections(); return new Promise((r) => server.close(r)); });
+    const cfg = { optimizer: { eosProxy: { enabled: true, url: `http://127.0.0.1:${server.address().port}` }, batteryCapacityWh: 10000, maxChargeW: 5000, maxDischargeW: 5000, ...optimizer } };
+    m.logs = [];
+    m.sync = createEosConfigSync({ state: { victron: { minSocPct: 5 }, optimizer: {} }, pushLog: (ev, d) => m.logs.push({ ev, d }), getCfg: () => cfg });
+    return m;
+  }
+  const PROTECT = ['ems/mode', 'feedintariff/direct_marketing_enabled', 'devices/max_inverters', 'devices/inverters'];
+
+  await t.test('nach dem Neustart zuerst EOS-Takt aus, Netzstrom-Sperre und Wechselrichter', async (t2) => {
+    const m = await eos(t2);
+    assert.equal((await m.sync.sync()).ok, true);
+    const normal = [...m.puts];
+    assert.deepEqual(normal.slice(0, 4), ['devices/max_batteries', 'devices/max_inverters', 'devices/batteries', 'devices/inverters'], 'Normalfall unverändert');
+    assert.equal(m.bodies['ems/mode'], '"DISABLED"');
+    assert.equal(m.bodies['feedintariff/direct_marketing_enabled'], 'false');
+    m.puts.length = 0;
+    m.sync.invalidateSentConfig();
+    assert.equal((await m.sync.sync()).ok, true);
+    assert.deepEqual(m.puts.slice(0, 4), PROTECT);
+    assert.deepEqual([...m.puts].sort(), [...normal].sort(), 'sonst genau dieselben Werte');
+    assert.deepEqual(m.puts.filter((p) => !PROTECT.includes(p)), normal.filter((p) => !PROTECT.includes(p)), 'der Rest in gleicher Reihenfolge');
+  });
+
+  await t.test('rechnet EOS nach eigenem Takt, startet OPTIMIZATION nicht vor den Geräten', async (t2) => {
+    const m = await eos(t2, { eosStartAfterPreviousRun: true });
+    await m.sync.sync();
+    m.puts.length = 0;
+    m.sync.invalidateSentConfig();
+    await m.sync.sync();
+    assert.equal(m.bodies['ems/mode'], '"OPTIMIZATION"');
+    assert.equal(m.puts[0], 'feedintariff/direct_marketing_enabled');
+    assert.ok(m.puts.indexOf('ems/mode') > m.puts.indexOf('devices/batteries'));
+  });
+
+  await t.test('Abgleich von vor dem Neustart bricht ab und füllt den Merker nicht', async (t2) => {
+    const m = await eos(t2);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    let held = false;
+    m.hold = (section) => (section === 'devices/batteries' && !held ? (held = true, gate) : null);
+    const before = m.sync.sync();
+    while (!held) await new Promise((r) => setTimeout(r, 5));
+    m.sync.invalidateSentConfig(); // Neustart erkannt, der alte Abgleich wartet noch auf EOS
+    const fresh = await m.sync.sync();
+    assert.equal(fresh.ok, true);
+    const sent = m.puts.length;
+    release();
+    const old = await before;
+    assert.equal(old.ok, false);
+    assert.equal(old.skipped, 'eos_restarted');
+    assert.equal(m.puts.length, sent, 'der alte Abgleich sendet nichts mehr');
+    const third = await m.sync.sync();
+    assert.equal(third.unchanged, third.applied.length, 'der neue Abgleich gilt');
+  });
+
+  await t.test('zweiter Neustart mitten im Abgleich: danach geht wieder alles raus', async (t2) => {
+    const m = await eos(t2);
+    await m.sync.sync();
+    const all = m.puts.length;
+    let hits = 0;
+    m.hold = () => { hits += 1; if (hits === 2) m.sync.invalidateSentConfig(); return null; };
+    m.sync.invalidateSentConfig();
+    assert.equal((await m.sync.sync()).skipped, 'eos_restarted');
+    m.hold = () => null;
+    m.puts.length = 0;
+    assert.equal((await m.sync.sync()).ok, true);
+    assert.equal(m.puts.length, all);
+    assert.deepEqual(m.puts.slice(0, 4), PROTECT);
+  });
+
+  await t.test('gescheiterte Werte gelten nicht als gesendet, die Sperren bleiben vorn', async (t2) => {
+    for (const bad of PROTECT) {
+      const m = await eos(t2);
+      await m.sync.sync();
+      m.sync.invalidateSentConfig();
+      m.fail = (section) => section === bad;
+      const res = await m.sync.sync();
+      assert.equal(res.ok, false, bad);
+      assert.ok(res.errors[bad], bad);
+      m.fail = () => false;
+      m.puts.length = 0;
+      assert.equal((await m.sync.sync()).ok, true, bad);
+      assert.equal(m.puts[0], bad, 'der fehlende Wert zuerst');
+      assert.ok(m.puts.every((p) => p === bad || p.startsWith('devices/')), `${bad}: ${m.puts}`);
+    }
+  });
+
+  await t.test('derselbe Neustart leert den Merker nur einmal, ein weiterer wieder', async (t2) => {
+    const m = await eos(t2);
+    await m.sync.sync();
+    const all = m.puts.length;
+    m.puts.length = 0;
+    m.sync.noteEosRestart('restart#1'); // Monitor
+    await m.sync.sync();
+    m.sync.noteEosRestart('restart#1'); // Wache, etwas später
+    await m.sync.sync();
+    assert.equal(m.puts.length, all, 'nicht doppelt senden');
+    m.sync.noteEosRestart('restart#2');
+    await m.sync.sync();
+    assert.equal(m.puts.length, 2 * all);
+  });
+});
+
 test('EOS-Push-Adresse und Fitness-Cache (2026-10-03)', async (t) => {
   await t.test('Push-Adresse nur bei EOS auf derselben Box, mit DVhub-Port', async () => {
     const { eosNotifyUrl } = await import('../services/optimizer/eos-config-sync.js');

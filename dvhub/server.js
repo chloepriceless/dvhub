@@ -27,13 +27,16 @@ import {
 } from './telemetry-runtime.js';
 import { computeManagedLoad, DEFAULT_FRESHNESS_SECONDS, DEFAULT_HOME_GEOFENCE } from './managed-load.js';
 import {
-  createTelemetryWriteBuffer
+  createControlEventBuffer,
+  createTelemetryWriteBuffer,
+  isRetryableWriteError
 } from './runtime-performance.js';
 import { createRuntimeCommandRequest, validateRuntimeCommand } from './runtime-commands.js';
 import {
   buildRuntimeSnapshot,
   applyRuntimeEosRun,
-  applyRuntimeStorage
+  applyRuntimeStorage,
+  applyRuntimeSungrowWarnings
 } from './runtime-state.js';
 import { RUNTIME_MESSAGE_TYPES, startRuntimeWorker, createRuntimeCommandClient, attachRuntimeCommandServer } from './runtime-worker-protocol.js';
 import { createDirectNotifier, notifyDirectHandler } from './services/notifications/direct-relay.js';
@@ -99,6 +102,7 @@ import { createModbusServer } from './modbus-server.js';
 import { createDvLimitController, ctrlDeadlinePassed } from './dv-interface-luox.js';
 import { stampMono, monoNow } from './services/mono-clock.js';
 import { createFeedInLimitArbiter } from './services/feed-in-limit-arbiter.js';
+import { keepLastPlantSize } from './services/pv-plants.js';
 import { setNotHaltProbe } from './services/emergency-stop/policy.js';
 import { createFeedInCap } from './services/feed-in-cap/index.js';
 import { pricingPeriodEndWarning } from './services/pricing-period-warning.js';
@@ -173,7 +177,7 @@ import { createPvnodeBackfill } from './services/forecast/pvnode-backfill.js';
 import { createPvnodeQuota } from './services/forecast/pvnode-quota.js';
 // Phase 19 Plan 19-01: Forecast Inspector — read-only diagnostic factory.
 import { createInspector } from './services/forecast/inspector.js';
-import { createCurtailmentService } from './services/curtailment/index.js';
+import { createCurtailmentService, createRecalibrationRequester } from './services/curtailment/index.js';
 // Phase 19 Plan 19-05: dedicated 5s-timeout EOS adapter for the Inspector read
 // path (T-19-05 mitigation — Pitfall 7 in 19-RESEARCH). The optimizer pipeline
 // keeps its own 30s adapter (instantiated inside services/optimizer/index.js).
@@ -190,6 +194,7 @@ import { createDeviceActuator } from './services/devices/actuator.js';
 import { loadSchedulableDevices } from './services/devices/schedulable.js';
 import { createOpenEvseAdapter, createGoeAdapter, createWattpilotAdapter, createVictronEvcsAdapter, createEvccAdapter } from './services/wallbox/adapters.js';
 import { createMypvRegulator } from './services/devices/mypv-regulator.js';
+import { victronWallboxBlocked, victronProfileListReadable, VICTRON_WALLBOX_BLOCKED_TEXT } from './services/wallbox/victron-host.js';
 import { createMainWallbox } from './services/wallbox/main-wallbox.js';
 import { createOpenWbAdapter } from './services/wallbox/openwb.js';
 import { createEebusWallboxAdapter } from './services/wallbox/eebus-wallbox.js';
@@ -215,8 +220,10 @@ import { createEvWatch } from './services/optimizer/ev-watch.js';
 import { createVehiclePull } from './services/vehicle-pull/index.js';
 import { resolveEvPlugged, createEvSocMemory, createMaxStopSoc } from './services/optimizer/ev-soc.js';
 import { evMaxStopSocPct } from './services/optimizer/ev-targets.js';
+import { fetchApprovedOhmPlan } from './services/optimizer/eos-ohmrakel.js';
 import { createEosConfigSync } from './services/optimizer/eos-config-sync.js';
 import { setpointFollowHeartbeat } from './services/setpoint-follow-watchdog.js';
+import { createWriteDayMirror } from './services/inverter/sungrow-forced-guard.js';
 import { energyBalanceBattery } from './services/energy-balance-battery.js';
 import { createGridShareTracker } from './services/optimizer/grid-share.js';
 import { createGridSharePollTick } from './services/optimizer/grid-share-poll.js';
@@ -227,7 +234,7 @@ import { createLegacyGate } from './services/gate/legacy.js';
 import { createEosForecastBridge } from './services/optimizer/eos-forecast-bridge.js';
 import { createPriceOutlookService } from './services/optimizer/price-outlook.js';
 import { createEosRemoteFacade, eosRemoteActive, readEosPin, readEosBuildInfo, EOS_REMOTE_FACADE_PORT } from './services/optimizer/eos-remote.js';
-import { createOptimizerService } from './services/optimizer/index.js';
+import { createOptimizerService, eosPlanKeepMs, lastEosPlanPath, readLastEosPlan } from './services/optimizer/index.js';
 import { createOptimizerRuleStore, optimizerRulesPath, readOptimizerRules, createScheduleRuleStore, scheduleRulesPath, readScheduleRules } from './services/optimizer/rule-store.js';
 import { createFamilyService } from './services/family/index.js';
 import { createMqttHub } from './services/mqtt/index.js';
@@ -335,6 +342,16 @@ const SUN_TIMES_CACHE_PATH = path.join(
   'sun-times-cache.json'
 );
 const LIVE_TELEMETRY_FLUSH_MS = 5000;
+// Werte im RAM sammeln und so selten als Paket schreiben (schont SD-Karte und eMMC). Beim Beenden wird alles
+// gespeichert, bei einem Stromausfall fehlen höchstens diese Minuten. Unter 15 min bleiben: ab da gilt ein Wert als
+// Nachzügler (TIER_DIRTY_MARK_AGE_MS) und würde doppelt verdichtet.
+const TELEMETRY_BATCH_DEFAULT_S = 300;
+const TELEMETRY_QUEUED = Symbol('telemetry_queued');
+const TELEMETRY_BATCH_MAX_S = 600;
+function telemetryBatchMs() {
+  const s = Number(cfg.telemetry?.writeBatchSec ?? TELEMETRY_BATCH_DEFAULT_S);
+  return (Number.isFinite(s) ? Math.min(TELEMETRY_BATCH_MAX_S, Math.max(0, s)) : TELEMETRY_BATCH_DEFAULT_S) * 1000;
+}
 const MARKET_VALUE_BACKFILL_INTERVAL_MS = 30 * 60 * 1000;
 const MARKET_VALUE_BACKFILL_MAX_YEARS_PER_RUN = 2;
 // ── Plan 08-05 Task 1: TLS hardening ──────────────────────────────────────
@@ -495,6 +512,7 @@ const scanTransport = createModbusTransport({ connectTimeoutMs: cfg.victron?.mod
 // MQTT angebunden ist — dann teilen sie sich die immer-Modbus-Instanz des Scan-Tools.
 const wallboxModbus = () => (transport.type === 'modbus' ? transport : scanTransport);
 let telemetryStore = null;
+let telemetryStoreSettled = false; // M30 T13: Start der Datenbank abgeschlossen (mit oder ohne Store)
 let historyImportManager = null;
 let historyRuntime = null;
 let historyApi = null;
@@ -523,6 +541,7 @@ const pvgisExpectedProductionService = createPvgisExpectedProductionService({
   getCfg: () => cfg
 });
 let liveTelemetryBuffer = null;
+let controlEventBuffer = null;
 let runtimeWorker = null;
 let runtimeWorkerSnapshot = null;
 let runtimeWorkerStatusPayload = null;
@@ -637,6 +656,7 @@ function applyLoadedConfig(nextLoadedConfig) {
   // declaration) and made the whole branch a silent no-op since its inception.
   if (typeof monitoringHeartbeatRestart === 'function') monitoringHeartbeatRestart();
   if (typeof pricingPeriodWarningRefresh === 'function') pricingPeriodWarningRefresh();
+  if (typeof victronWallboxWarningRefresh === 'function') victronWallboxWarningRefresh();
 }
 
 // Akku-Ausbaustufen (Christin 2026-08-07): zieht den abgeleiteten Jetzt-Wert
@@ -660,6 +680,8 @@ function refreshDerivedBatteryCapacity() {
 // config.json schreiben (config-model.js saveConfigFile, wirft sonst CONFIG_BROKEN).
 function saveAndApplyConfig(nextRawConfig, opts = {}) {
   const previousRaw = rawCfg;
+  // Zuletzt eingetragene Anlagengröße führt der Server (Lizenzgrenze, M34).
+  keepLastPlantSize(nextRawConfig, previousRaw);
   const saved = saveConfigFile(CONFIG_PATH, nextRawConfig, { overwriteBroken: opts?.overwriteBroken === true });
   applyLoadedConfig(saved);
   // Eingetragene kWp & Co. können Pro an- oder abschalten (capacityOk) — DV/EOS
@@ -672,6 +694,11 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
   setTimeout(() => {
     try { void applicableValueService.tick(); } catch { /* Dienst noch nicht da (Speichern beim Boot) */ }
   }, 0).unref?.();
+  // PV-Kalibrierung nach geänderter Anlagengröße (M34): nur im gemeinsamen Betrieb. Im getrennten Betrieb
+  // bekommt der Laufzeitprozess die neue Größe erst nach einem Neustart.
+  if (IS_RUNTIME_PROCESS && !RUNTIME_WORKER_ENABLED) {
+    try { ctx.curtailmentService?.noteConfigChanged?.(); } catch { /* Dienst noch nicht da */ }
+  }
   const changedPaths = collectChangedPaths(previousRaw, rawCfg);
   const restart = detectRestartRequired(changedPaths);
   return {
@@ -681,6 +708,25 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
     restartRequiredPaths: restart.paths,
     loadedConfig: saved
   };
+}
+
+// Regel-Ablagen, deren letztes Speichern gescheitert ist (Fehler-Ereignis). Nur der erste Fehler einer Störung kommt
+// ins Protokoll; retryFailedRuleSave holt das Speichern nach.
+const failedRuleSaves = new Set();
+let ruleSaveError = null;
+function saveRules(store, event, rules, opts) {
+  ruleSaveError = null;
+  const written = store.save(rules, opts);
+  if (!ruleSaveError) failedRuleSaves.delete(event);
+  else if (!failedRuleSaves.has(event)) {
+    failedRuleSaves.add(event);
+    pushLog(event, { error: ruleSaveError.message }, 'warn');
+  }
+  return written;
+}
+/** Regeltakt: gescheitertes Speichern mit dem dann aktuellen Stand nachholen — nur die Regeln, nie config.json. */
+function retryFailedRuleSave() {
+  if (failedRuleSaves.size) persistConfig('rules_save_retry', { rulesOnly: true });
 }
 
 // Plan 08-09 Task 1: persistConfig delegates to saveAndApplyConfig →
@@ -698,15 +744,21 @@ function saveAndApplyConfig(nextRawConfig, opts = {}) {
 // einen Neustart vollständig, bis der nächste Lauf neu plant (2026-10-14).
 const optimizerRuleStore = createOptimizerRuleStore({
   file: optimizerRulesPath(DATA_DIR || __dirname),
-  onError: (e) => pushLog('optimizer_rules_store_error', { error: e.message }, 'warn'),
+  onError: (e) => { ruleSaveError = e; },
 });
 function persistOptimizerRules() {
-  optimizerRuleStore.save(state.schedule.rules);
+  saveRules(optimizerRuleStore, 'optimizer_rules_store_error', state.schedule.rules);
 }
 // Neustart: die zuletzt gültigen Plan-Regeln gleich wieder einsetzen
 // (abgelaufene Slots fallen weg) — der nächste Optimizer-Lauf ersetzt sie.
+// EOS-Regeln höchstens so lange wie der Plan selbst (plan-age.js); bei Dateien
+// ohne planAt belegt der gemerkte EOS-Plan ihr Alter.
 {
-  const restored = readOptimizerRules(optimizerRuleStore.file);
+  const restored = readOptimizerRules(optimizerRuleStore.file, Date.now(), {
+    keepMs: eosPlanKeepMs(cfg),
+    lastPlan: readLastEosPlan(lastEosPlanPath(DATA_DIR || __dirname)),
+    onDrop: ({ expired, unknown }) => console.log(`Plan-Regeln verworfen: ${expired} zu alt, ${unknown} ohne nachweisbares Alter`),
+  });
   if (restored.length) {
     state.schedule.rules = mergeLoadedScheduleRules(restored, state.schedule.rules);
     console.log(`Plan-Regeln wiederhergestellt: ${restored.length}`);
@@ -717,7 +769,7 @@ function persistOptimizerRules() {
 let rulesMigratedFromConfig = false;
 const scheduleRuleStore = createScheduleRuleStore({
   file: scheduleRulesPath(DATA_DIR || __dirname),
-  onError: (e) => pushLog('schedule_rules_store_error', { error: e.message }, 'warn'),
+  onError: (e) => { ruleSaveError = e; },
 });
 /** Regeln wie früher in der Config geprüft (config-model) — ohne Plan-Regeln. */
 function normalizeManualScheduleRules(rules) {
@@ -735,7 +787,7 @@ function normalizeManualScheduleRules(rules) {
     // Erster Start mit eigener Ablage: Regeln aus der Config übernehmen.
     // Aus der Config genommen werden sie erst, wenn die Ablage geschrieben ist.
     const fromConfig = normalizeManualScheduleRules(state.schedule.rules);
-    if (scheduleRuleStore.save(fromConfig, { force: true })) {
+    if (saveRules(scheduleRuleStore, 'schedule_rules_store_error', fromConfig, { force: true })) {
       console.log(`Zeitplan-Regeln aus der Config übernommen: ${fromConfig.length}`);
       // Herausnehmen erst, wenn der Start weit genug ist (applyLoadedConfig
       // braucht monitoringHeartbeatRestart) — siehe dropMigratedRulesFromConfig.
@@ -756,23 +808,23 @@ function replaceManualScheduleRules(rules) {
   return getManualScheduleRules().length;
 }
 
-function persistConfig(source = 'config_persist') {
+function persistConfig(source = 'config_persist', { rulesOnly = false } = {}) {
   try {
     persistOptimizerRules();
     // Wie früher beim Neuladen der Config: Regeln von Hand normalisiert in den
     // Zustand (Zahlen als Zahlen, unbekannte Felder weg); _wasActive unveränderter
     // Regeln bleibt (mergeLoadedScheduleRules).
     const manual = normalizeManualScheduleRules(state.schedule.rules);
-    const rulesChanged = scheduleRuleStore.save(manual);
+    const rulesChanged = saveRules(scheduleRuleStore, 'schedule_rules_store_error', manual);
     if (rulesChanged) state.schedule.rules = mergeLoadedScheduleRules(state.schedule.rules, manual);
     // Standard-Sollwerte sind Einstellungen und bleiben in der Config; nur
     // wenn sie sich geändert haben, wird die Config geschrieben.
     // Verglichen mit dem, was applyLoadedConfig aus der Config in den Zustand
     // übernimmt — sonst zählte „fehlt in der Config“ gegen null/1 als Änderung.
     const loaded = cfg?.schedule || {};
-    const defaultsChanged = loaded.defaultGridSetpointW !== state.schedule.config.defaultGridSetpointW
+    const defaultsChanged = !rulesOnly && (loaded.defaultGridSetpointW !== state.schedule.config.defaultGridSetpointW
       || loaded.defaultChargeCurrentA !== state.schedule.config.defaultChargeCurrentA
-      || (loaded.defaultFeedExcessDcPv ?? 1) !== state.schedule.config.defaultFeedExcessDcPv;
+      || (loaded.defaultFeedExcessDcPv ?? 1) !== state.schedule.config.defaultFeedExcessDcPv);
     if (defaultsChanged) {
       const current = JSON.parse(JSON.stringify(rawCfg || {}));
       current.schedule = current.schedule || {};
@@ -870,6 +922,11 @@ async function createTelemetryStoreIfEnabled() {
     const store = createTelemetryStorePg(pool, {
       rawRetentionDays: Number(cfg.telemetry.rawRetentionDays || 45)
     });
+    // Minutenwerte (services/live-minutes.js): erst wenn ihre Tabellen da sind, lesen alle sie mit.
+    await store.refreshLiveTables({ force: true });
+    // Auch Prozesse, die nur lesen (Web-Prozess): fehlen die Tabellen beim Start, alle 10 Minuten neu prüfen.
+    const liveTablesTimer = setInterval(() => { store.refreshLiveTables().catch(() => {}); }, 600_000);
+    liveTablesTimer.unref?.();
     state.telemetry.enabled = true;
     state.telemetry.dbPath = `postgresql://${dbConfig.host || 'localhost'}:${dbConfig.port || 5432}/${dbConfig.name || 'dvhub'}`;
     state.telemetry.ok = true;
@@ -940,7 +997,12 @@ function buildCurrentRuntimeSnapshot() {
     historyImport: historyImportManager ? historyImportManager.getStatus() : null,
     vpn: state.vpn,
     eosRun: state.optimizer?.eosRun || null,
+    eosOhm: state.optimizer?.eosOhm || null,
+    eosFlavor: state.optimizer?.eos?.flavor || null,
+    eosSupported: state.optimizer?.eos?.supported ?? null,
     eosPriceTail: state.optimizer?.eosPriceTail || null,
+    // M30: nur der Runtime-Prozess (dort läuft der Sungrow-Regler) meldet seine Hinweise an den Web-Prozess.
+    ...(PROCESS_ROLE === 'runtime-worker' ? { sungrowWarnings: state.systemWarnings } : {}),
     // Nur der Prozess mit der Platz-Wache meldet ihren Stand (Codex 949b20f2).
     ...(ctx.storageGuard ? {
       storage: {
@@ -1100,6 +1162,8 @@ let monitoringHeartbeatRestart = null;
 // rechnen (Gegenprüfung 7c47107f). Erst gesetzt, wenn setSystemWarning
 // existiert — die einmalige Regel-Übernahme unten speichert schon vorher.
 let pricingPeriodWarningRefresh = null;
+// Ebenso der Hinweis zur Victron-Wallbox.
+let victronWallboxWarningRefresh = null;
 
 // Nach der Übernahme in schedule-rules.json die Regeln aus config.json nehmen
 // (einmalig; die letzte Config-Sicherung behält sie).
@@ -1140,9 +1204,13 @@ function startDedicatedRuntimeWorker() {
     if (message.type === RUNTIME_MESSAGE_TYPES.RUNTIME_SNAPSHOT) {
       runtimeWorkerSnapshot = message.snapshot;
       // Laufdauer und Steuerzeitraum des EOS-Plans für /api/eos/plan.
-      applyRuntimeEosRun(state, message.snapshot);
+      const approvedOhmPlan = applyRuntimeEosRun(state, message.snapshot);
+      // OHMRAKEL42: neu freigegeben, evtl. nach EOS' Meldung — jetzt holen.
+      if (approvedOhmPlan) fetchApprovedOhmPlan(ctx?.eosMonitor, approvedOhmPlan).catch(() => {});
       // Platz-Wache: Status und Hinweise für /api/storage/status und /api/status.
       applyRuntimeStorage(state, message.snapshot);
+      // M30: Sungrow-Hinweise (Lebenszeichen, Rücknahme durch den Box-Watchdog) entstehen im Runtime-Prozess.
+      applyRuntimeSungrowWarnings(state, message.snapshot);
       runtimeWorkerStatusPayload = message.status || null;
       runtimeWorkerHeartbeatAt = Date.now();
       return;
@@ -1203,6 +1271,9 @@ async function telemetrySafeWrite(action, { updateRollup = false, updateCleanup 
   }
   try {
     const result = await action();
+    // Nur eingereiht (RAM), noch nichts geschrieben: sagt nichts über die Datenbank und darf eine laufende
+    // Störung nicht überdecken. Den Status setzt erst der gebündelte Schreibvorgang.
+    if (result === TELEMETRY_QUEUED) return null;
     // Nach einem erfolgreichen Schreiben ist der Status bekannt: Store lebt,
     // letzter Schreibzeitpunkt = jetzt. Frueher lief hier refreshTelemetryStatus()
     // → getStatus() mit COUNT(*) ueber die ganze Messwert-Tabelle (prod 2026-09:
@@ -1224,6 +1295,22 @@ async function telemetrySafeWrite(action, { updateRollup = false, updateCleanup 
   }
 }
 
+/** Ein Paket speichern. false = nicht gespeichert, der Puffer versucht es später noch einmal. */
+async function writeTelemetryBatch(rows, opts) {
+  let done = false;
+  await telemetrySafeWrite(async () => {
+    try {
+      const result = await (opts ? telemetryStore.writeSamples(rows, opts) : telemetryStore.writeSamples(rows));
+      done = true;
+      return result;
+    } catch (error) {
+      done = !isRetryableWriteError(error); // ungültige Daten: melden (telemetrySafeWrite), aber nicht wiederholen
+      throw error;
+    }
+  });
+  return done;
+}
+
 const ENERGY_PATH = path.join(DATA_DIR || __dirname, 'energy_state.json');
 
 // T-0099 NOT-HALT restart persistence. A restart (manual, watchdog, self-update
@@ -1243,9 +1330,9 @@ const DV_SEQ_WRITEDAY_PATH = path.join(DATA_DIR || __dirname, 'dv_seq_writeday.j
 // Sungrow-EMS (T-0422): Merker, dass DVhub den Zwangs-/External-EMS-Betrieb gesetzt hat (übersteht Neustarts).
 const SUNGROW_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_state.json');
 const SUNGROW_SLAVE_EMS_STATE_PATH = path.join(DATA_DIR || __dirname, 'sungrow_ems_slave_state.json');
-// Lebenszeichen für den unabhängigen Box-Watchdog (Absicherung C4, Dauer-Forced): der Master-Aktuator frischt es
-// auf, der externe Watchdog (scripts/sungrow-forced-watchdog.mjs) liest es.
-const SUNGROW_FORCED_HEARTBEAT_PATH = path.join(DATA_DIR || __dirname, 'sungrow_forced_heartbeat.json');
+// Akku-Aktuatoren weiterer Hersteller (services/inverter/battery-actuator-host.js): Besitz und gesicherte Kundenwerte je
+// Aktuator, damit DVhub nach einem Neustart genau sie zurückstellt.
+const batteryActuatorStatePath = (name) => path.join(DATA_DIR || __dirname, `battery_actuator_${String(name).replace(/[^a-z0-9-]/g, '_')}.json`);
 // Peak Shaving (GitHub #28): eine von DVhub aufgehobene Akku-Sperre (Victron
 // 2704) steht gespeichert im GX — der Merker sorgt dafür, dass ein neuer
 // Prozess sie zurückschreibt statt sie zu vergessen.
@@ -1361,8 +1448,13 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
   // control_write steht vollständig in control_events (mit Ziel und Wert) —
   // der Spiegel ins Audit-Log war ein reines Duplikat (prod: 37.600/Woche).
   // Fehler und alles andere gehen unverändert in voller Auflösung hinein.
+  // M30 T13: Rückgabe = Promise auf das Ergebnis des Inserts (true/false, null = keine Datenbank). Bisherige Aufrufer
+  // ignorieren sie; die Meldung einer Watchdog-Rücknahme gilt erst mit true als abgeliefert.
+  // null nur, wenn die Datenbank ausgeschaltet ist. Eingeschaltet, aber noch im Start oder gescheitert → false, damit eine
+  // Watchdog-Rücknahme später erneut gemeldet wird (Codex 6b615a57 P2).
+  let delivered = Promise.resolve(!telemetryStore && (!telemetryStoreSettled || cfg?.telemetry?.enabled === true) ? false : null);
   if (telemetryStore?.writeAuditEntry && !AUDIT_SKIP_EVENTS.has(event)) {
-    telemetryStore.writeAuditEntry({
+    delivered = telemetryStore.writeAuditEntry({
       eventType: event,
       payload: details,
       actor_ip: options.actor_ip,
@@ -1372,7 +1464,7 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
       // from migration 015). Falls back to the resolved `level` so 3rd-arg
       // shorthand callers also get a non-null severity.
       severity: options.severity || level,
-    }).catch(() => { /* writeAuditEntry already logs internally */ });
+    }).then((ok) => (ok === undefined ? null : ok), () => false); // writeAuditEntry already logs internally
     // Plan 09-06 (D-06): bump the audit metric for the allowlisted event
     // types. Anything outside the allowlist still hits audit_log — it just
     // doesn't expand the metrics cardinality.
@@ -1382,6 +1474,7 @@ function pushLog(event, details = {}, levelOrOptions = {}) {
       }
     } catch { /* metric must never break pushLog */ }
   }
+  return delivered;
 }
 
 // Plan 09-07: Wire the shared safe-async helper with the logger (09-06) and
@@ -1482,7 +1575,11 @@ const ctx = {
   dvSeqWritedayPath: DV_SEQ_WRITEDAY_PATH,
   sungrowEmsStatePath: SUNGROW_EMS_STATE_PATH,
   sungrowSlaveEmsStatePath: SUNGROW_SLAVE_EMS_STATE_PATH,
-  sungrowForcedHeartbeatPath: IS_RUNTIME_PROCESS ? SUNGROW_FORCED_HEARTBEAT_PATH : null,
+  batteryActuatorStatePath,
+  // SG-1 a (Christin 06.12.2026): kein Box-Watchdog mehr außerhalb des Tors. Kein Lebenszeichen, kein Merker-Ersatz in
+  // /run, keine Rücknahme-Liste: Freigabe, Not-Halt und Neustart stellen zurück wie bei allen Herstellern
+  // (sungrow_ems_state.json bleibt). Der Spiegel des Tages-Schreibzählers in /run gehört nicht zum Watchdog.
+  sungrowWriteDayMirror: IS_RUNTIME_PROCESS ? createWriteDayMirror({ dataDir: DATA_DIR || __dirname }) : null,
   peakShavingLiftPath: PEAK_SHAVING_LIFT_PATH,
   // Nur der Laufzeit-Prozess schreibt — nur er sichert die Ist-Werte.
   peakShavingBuiltinPath: IS_RUNTIME_PROCESS ? PEAK_SHAVING_BUILTIN_PATH : null,
@@ -1496,6 +1593,7 @@ const ctx = {
   telemetrySafeWrite,
   persistConfig,
   persistOptimizerRules,
+  retryFailedRuleSave,
   getManualScheduleRules,
   replaceManualScheduleRules,
   setForcedOff,
@@ -1504,7 +1602,7 @@ const ctx = {
   setDvLimitPct,
   luoxWatchdogRefresh,
   persistControlState,
-  setSystemWarning: (id, message) => setSystemWarning(id, message),
+  setSystemWarning: (id, message, severity) => setSystemWarning(id, message, severity),
   get db() { return dbPool; }, // lazy getter — dbPool set during createTelemetryStoreIfEnabled()
 };
 
@@ -1608,6 +1706,8 @@ if (PROCESS_ROLE === 'runtime-worker' && typeof process.send === 'function') {
       notify_direct: notifyDirectHandler(() => ctx.notificationService),
       // Speicherprofil per Klick (Einstellungen → Speicher).
       storage_profile_choose: (p) => ctx.chooseStorageProfile(p.choice),
+      // PV-Kalibrierung von Hand (POST /api/curtailment/recalibrate im Web-Prozess).
+      curtailment_recalibrate: (p) => curtailmentRequester.commandHandler(p),
     },
   });
 }
@@ -1679,6 +1779,8 @@ ctx.curtailmentTest = curtailmentTest;
 // Sungrow-EMS (T-0422): Not-Halt nimmt einen von DVhub gesetzten Zwangsbetrieb
 // einmal zurück (services/control-commands.js setEmergencyStop).
 ctx.sungrowEms = scheduler.sungrowEms;
+// Akku-Aktuatoren der Registry: Not-Halt gibt jeden einmal frei (services/control-commands.js), Beenden ebenso.
+ctx.batteryActuators = scheduler.batteryActuators;
 ctx.applyDvFeedInLimit = scheduler.applyDvFeedInLimit;
 // Eine Einspeisegrenze für alle Quellen (DV-Teilvorgabe, EEBUS-LPP): die
 // kleinste gilt, beim Aufheben wird der Wert davor zurückgeschrieben.
@@ -1714,6 +1816,17 @@ const refreshPricingPeriodWarning = () => {
   }
 };
 refreshPricingPeriodWarning();
+// Victron-Wallbox eingestellt, aber mit diesem Profil nicht steuerbar.
+const refreshVictronWallboxWarning = () => {
+  const current = ctx.getCfg();
+  setSystemWarning('wallbox_victron_blocked',
+    current?.wallbox?.type === 'victron' && victronWallboxBlocked(current) ? VICTRON_WALLBOX_BLOCKED_TEXT : null);
+};
+refreshVictronWallboxWarning();
+victronWallboxWarningRefresh = refreshVictronWallboxWarning;
+if (IS_RUNTIME_PROCESS && !victronProfileListReadable) {
+  pushLog('wallbox_victron_profile_list_unreadable', { text: 'Liste der mitgelieferten Profile nicht lesbar – die Victron-Wallbox ist nur mit dem Hersteller Victron steuerbar.' }, 'warn');
+}
 pricingPeriodWarningRefresh = refreshPricingPeriodWarning;
 const pricingPeriodWarningTimer = setInterval(refreshPricingPeriodWarning, 10 * 60_000);
 pricingPeriodWarningTimer.unref?.();
@@ -1760,6 +1873,16 @@ ctx.forecastService = forecast;
 // forecast store (weather_observed GHI + pv_calibration) + telemetry. Computation
 // only — does not yet drive the displayed KPI (that is Increment 3).
 ctx.curtailmentService = createCurtailmentService(ctx, { store: forecast.store });
+ctx.curtailmentService.noteConfigChanged(); // Ausgangsgröße merken
+// Kalibrierung anfordern (Route): rechnet nur der Laufzeitprozess, siehe createRecalibrationRequester.
+const curtailmentRequester = createRecalibrationRequester({
+  service: ctx.curtailmentService,
+  send: (type, payload) => runtimeCommandClient.send(type, payload),
+  pushLog,
+});
+ctx.requestCurtailmentRecalibration = (win, opts = {}) => (IS_RUNTIME_PROCESS
+  ? curtailmentRequester.inProcess(win, opts)
+  : curtailmentRequester.viaRuntime(win, opts));
 
 // Phase 07 Plan 07-04: Wave-2 forecast services wired for routes-api.js consumption.
 // - pvnodeQuota: single quota authority (REVIEWS L2). Backs /api/forecast/pvnode/quota.
@@ -1985,6 +2108,7 @@ function buildWallboxAdapter(type) {
   if (type === 'wattpilot') return createWattpilotAdapter(() => ctx.getCfg()?.wallbox?.wattpilot);
   if (type === 'victron') return createVictronEvcsAdapter(() => ctx.getCfg()?.wallbox?.victron, {
     getVictron: () => ctx.getCfg()?.victron, getTransport: () => transport,
+    isBlocked: () => victronWallboxBlocked(ctx.getCfg()),
     findUnit: (kind) => ctx.victronGx?.findUnit?.(kind) ?? null
   });
   if (type === 'openwb') return createOpenWbAdapter(() => ctx.getCfg()?.wallbox?.openwb);
@@ -2036,6 +2160,8 @@ const eosEvccBridge = createEosEvccBridge({
     Number.isFinite(state.ctrl?.p14aWallboxCapW) ? state.ctrl.p14aWallboxCapW : null,
     ctx.gridConnection?.capW?.('wallbox') ?? null
   ),
+  // Nach dem Start: bis §14a (Steuerbox, Relais) bekannt ist, nichts freigeben.
+  getLimitsKnown: () => !IS_RUNTIME_PROCESS || ctx.p14a?.limitsKnown?.() !== false,
   // Netzanschluss-Wächter: Deckel je Wallbox-Gerät (auch weitere evcc-Ladepunkte).
   getDeviceCapW: (id) => ctx.gridConnection?.capW?.(id) ?? null,
   getEvccLoadpoints: () => evccIntegration.getLoadpoints(),
@@ -2096,6 +2222,8 @@ ctx.mainWallbox = createMainWallbox({
   evccIntegration,
   chargerStatus: ctx.chargerStatus,
   getAdapter: (type) => directWallboxAdapter(type),
+  // Jeder Moduswechsel von Hand läuft durch die Brücke (Leistungsgrenzen).
+  getBridge: () => ctx.eosEvccBridge,
 });
 
 // Planbare Verbraucher (2026-09-26): Aktor (Endpunkt-Routing) + Aktuierungs-Bridge.
@@ -2165,6 +2293,9 @@ ctx.inverterCurve = createInverterCurveCalibrator({
 });
 const eosConfigSync = createEosConfigSync(ctx);
 ctx.eosConfigSync = eosConfigSync;
+// Schon beim Erkennen im Monitor (alle 30 s): Bis die Wache der Brücke reagiert
+// (alle 60 s), ließe ein anderer Abgleich sonst alles Unveränderte aus.
+ctx.eosMonitor?.onRestart?.(() => eosConfigSync.noteEosRestart(`restart#${ctx.eosMonitor.status().restarts}`));
 
 // E-Auto (ev-watch.js): minuetlich Ladestand merken, Steck-Wache,
 // Vorplanung vor einer Ankunft und Abfahrt/Ziel/Ladestart an EOS. Der volle
@@ -2572,6 +2703,16 @@ const web = http.createServer(async (req, res) => {
 
 const telemetryReady = (async () => {
   telemetryStore = await createTelemetryStoreIfEnabled();
+  telemetryStoreSettled = true;
+  // Steuerbefehle fürs Protokoll gebündelt schreiben (alle paar Sekunden einer, sonst je ein Commit).
+  if (IS_RUNTIME_PROCESS && typeof telemetryStore?.writeControlEvents === 'function') {
+    const writeOne = telemetryStore.writeControlEvent;
+    controlEventBuffer = createControlEventBuffer({
+      batchMs: telemetryBatchMs(),
+      writeEvents: (events) => telemetrySafeWrite(() => telemetryStore.writeControlEvents(events))
+    });
+    telemetryStore.writeControlEvent = (event) => (controlEventBuffer.add(event) ? TELEMETRY_QUEUED : writeOne(event));
+  }
   ctx.telemetryStore = telemetryStore;
   telemetryInitDone = true;
   // Sperrwechsel des Netzstrom-Zählers aus der Zeit vor der Datenbank nachtragen.
@@ -2682,12 +2823,17 @@ const telemetryReady = (async () => {
   });
   liveTelemetryBuffer = IS_RUNTIME_PROCESS && telemetryStore ? createTelemetryWriteBuffer({
     flushIntervalMs: LIVE_TELEMETRY_FLUSH_MS,
-    // 5-s-Werte im RAM sammeln, einmal pro Minute schreiben (SD-Karte);
+    // 5-s-Werte im RAM sammeln, alle 5 Minuten schreiben (SD-Karte, eMMC);
     // telemetry.writeBatchSec = 0 schreibt wie früher sofort.
-    batchMs: Math.max(0, Number(cfg.telemetry?.writeBatchSec ?? 60)) * 1000,
+    batchMs: telemetryBatchMs(),
     buildSamples: (snapshot) => buildLiveTelemetrySamples(snapshot),
-    writeSamples: (rows) => telemetrySafeWrite(() => telemetryStore.writeSamples(rows))
+    // Eigene 5-s-Werte als Minutenwerte und 15-min-Pakete (services/live-minutes.js); telemetry.liveMinutes = false
+    // schreibt sie wie früher einzeln. Nur mit dem PostgreSQL-Store (der SQLite-Store kennt den Weg nicht).
+    liveMinutes: cfg.telemetry?.liveMinutes !== false && typeof telemetryStore.writeLiveBatch === 'function',
+    writeSamples: (rows, opts) => writeTelemetryBatch(rows, opts)
   }) : null;
+  // MQTT-Kacheln und TeslaMate in dasselbe Paket (family-tiles.js, teslamate.js).
+  if (liveTelemetryBuffer) ctx.enqueueTelemetry = (rows) => liveTelemetryBuffer.enqueue(rows);
   historyImportManager = telemetryStore ? createHistoryImportManager({
     store: telemetryStore,
     // Getter statt Schnappschuss: gespeicherte Zugangsdaten/Portal-ID wirken
@@ -3117,7 +3263,7 @@ if (IS_RUNTIME_PROCESS) {
     catch (err) { pushLog('curtailment_test_sample_error', { error: err?.message ?? String(err) }); }
   }, 1000);
   liveTelemetryFlushIntervalId = setInterval(() => {
-    try { liveTelemetryBuffer?.flush(); }
+    try { liveTelemetryBuffer?.flush(); controlEventBuffer?.flush(); }
     catch (err) { pushLog('live_telemetry_flush_error', { error: err?.message ?? String(err) }); }
   }, 1000);
   runtimeSnapshotIntervalId = setInterval(() => {
@@ -3221,11 +3367,10 @@ if (IS_RUNTIME_PROCESS) {
       eosForecastBridge.start({
         intervalMs: _pushIntervalMs,
         fireImmediately: false,
-        onEosRestart: () => {
-          // Neues EOS kennt unsere Werte nicht — beim nächsten Sync alles senden.
-          eosConfigSync.invalidateSentConfig?.();
-          return optimizer.notifyEosRestart();
-        },
+        // Neues EOS kennt unsere Werte nicht: vor dem Abgleich vergessen, was an
+        // das alte ging, sonst bleiben Geräte, Sperren und Grenzen aus.
+        onEosRestartDetected: ({ key }) => eosConfigSync.noteEosRestart(key),
+        onEosRestart: () => optimizer.notifyEosRestart(),
         beforePush: async () => {
           try { await eosConfigSync.sync(); }
           catch (e) {
@@ -3452,6 +3597,7 @@ async function gracefulShutdown(signal) {
   safeSync('ortsnetz.stop', () => ctx.ortsnetz?.stop?.());
   safeSync('victronGx.stop', () => ctx.victronGx?.stop?.());
   safeSync('feedInCap.stop', () => ctx.feedInCap?.stop?.());
+  safeSync('curtailmentService.stop', () => ctx.curtailmentService?.stop?.());
   safeSync('peakShaving.stop', () => ctx.peakShaving?.stop?.());
   safeSync('gridConnection.stop', () => ctx.gridConnection?.stop?.());
   safeSync('multiGx.stop', () => ctx.multiGx?.stop?.());
@@ -3486,6 +3632,9 @@ async function gracefulShutdown(signal) {
   // 5-s-Timeout (safeAsync) bricht den Shutdown nie ab. Das externe ExecStopPost-Skript ist der Gürtel-und-
   // Hosenträger für einen Prozess, der diesen Pfad nicht mehr durchläuft (Crash/SIGKILL).
   await safeAsync('sungrowEms.release', () => ctx.sungrowEms?.releaseControl?.('shutdown'));
+  // Akku-Aktuatoren weiterer Hersteller: ebenso zurück in den Eigenverbrauch (gesicherte Kundenwerte), solange der
+  // Transport lebt. Nicht alle Hersteller haben einen geräteeigenen Rückfall (GoodWe, AlphaESS).
+  await safeAsync('batteryActuators.release', () => ctx.batteryActuators?.releaseAll?.('shutdown'));
 
   // 2. Parallel async closes — one rejection must NOT block the others.
   //    Order-of-init is preserved only where needed (forecastSnapshots before forecast above).
@@ -3514,6 +3663,10 @@ async function gracefulShutdown(signal) {
     // still alive — telemetryStore.close() runs in section 3 below.
     safeAsync('healthTracker.persistSnapshot', () => ctx.healthTracker?.persistSnapshot())
   ]);
+
+  // Gesammelte Messwerte und Steuerbefehle speichern und darauf warten, bevor der Pool zugeht. Erst hier: Bis eben
+  // können noch Werte dazugekommen sein (MQTT, letzte Freigabe).
+  await safeAsync('telemetryBuffers.drain', () => Promise.all([liveTelemetryBuffer?.drain(), controlEventBuffer?.drain()]));
 
   // 3. Sync teardown of remaining handles
   if (runtimeWorker) safeSync('runtimeWorker.kill', () => runtimeWorker.kill());
@@ -3544,7 +3697,7 @@ process.on('uncaughtException', (err) => {
   console.error('[FATAL] Uncaught exception:', err);
   pushLog('uncaught_exception', { error: String(err?.message || err) }, 'error');
   try { poller.stop(); } catch { /* best-effort shutdown */ }
-  try { liveTelemetryBuffer?.flush({ force: true }); } catch { /* best-effort shutdown */ }
+  try { liveTelemetryBuffer?.flush({ force: true }); controlEventBuffer?.flush({ force: true }); } catch { /* best-effort shutdown */ }
   process.exit(1);
 });
 

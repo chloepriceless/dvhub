@@ -1,0 +1,103 @@
+{
+  "optimizer": {
+    "evTargetMode": "km",
+    "evTargetValue": 100,
+    "evCapacityWh": "x",
+    "evWeeklyPlanKey": "",
+    "evWeeklyDepartures": [
+      {
+        "day": 3,
+        "departure": "17:00",
+        "minSocPct": 50.5,
+        "tripSocPct": null,
+        "homeFrom": "08:00"
+      },
+      {
+        "day": 1,
+        "departure": "7:15",
+        "minSocPct": "80",
+        "tripSocPct": null,
+        "homeFrom": "19:30"
+      },
+      {
+        "day": 1,
+        "departure": "06:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": true
+      },
+      {
+        "day": 2,
+        "departure": "07:00",
+        "minSocPct": 101,
+        "tripSocPct": null,
+        "homeFrom": "06:00",
+        "homeFromPrevDay": "ja"
+      },
+      {
+        "day": 4,
+        "departure": "07:00",
+        "minSocPct": 30,
+        "tripSocPct": null,
+        "homeFrom": "07:00"
+      },
+      {
+        "day": 4,
+        "departure": "07:00",
+        "minSocPct": 31,
+        "tripSocPct": null,
+        "homeFrom": "18:00",
+        "homeFromPrevDay": true
+      },
+      {
+        "day": 5,
+        "departure": "08:00",
+        "minSocPct": null,
+        "tripSocPct": "9.5",
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 5,
+        "departure": "22:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": ""
+      },
+      {
+        "day": 6,
+        "departure": "10:00",
+        "minSocPct": 20,
+        "tripSocPct": null,
+        "homeFrom": "09:00",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 7,
+        "departure": "10:00",
+        "minSocPct": 20,
+        "tripSocPct": null,
+        "homeFrom": "23:00"
+      },
+      {
+        "day": 7,
+        "departure": "12:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": ""
+      },
+      {
+        "day": 8,
+        "departure": "07:00"
+      },
+      5,
+      null,
+      {
+        "day": 6,
+        "departure": "25:00",
+        "homeFrom": "7:5"
+      }
+    ]
+  }
+}

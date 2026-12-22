@@ -1,0 +1,129 @@
+# Golden-Vektoren aus der Node-Testsuite (tools/node-vectors/hook, PLAN §2.6 Weg 2).
+# Neu ziehen: node tools/node-vectors/hook/run.mjs (Anleitung: tools/node-vectors/hook/README.md).
+# Gilt nur für die *.jsonl-Dateien in diesem Ordner (die *.json stammen aus den Einzel-Generatoren).
+format=dvhub.vector/1
+ref=84694ccea045cdf180c0d5c5947a74c4aa640a43
+zweig=main
+node=v22.23.5
+n=200
+hook=0680621bf826c3e7
+erzeugt=2026-12-08
+suite_dateien=44
+suite_mit_hook=tests=843 pass=842 fail=0 cancelled=0 skipped=1 todo=0
+suite_ohne_hook=tests=843 pass=842 fail=0 cancelled=0 skipped=1 todo=0
+suite_vergleich=gleich
+suite_parallel=4
+modul services/forecast/accuracy-tracker.js datei=services.forecast.accuracy-tracker.jsonl vektoren=58 rein=31 unrein=27 sha256=01feeaff62999610653e9b93ef526aa07522dd14d586361f5a020081b470067d
+  fn services/forecast/accuracy-tracker.js#computeConfidenceFromMAE rein=9 unrein=0 verworfen=0 eindeutig=9 aufrufe=9 zugross=0
+  fn services/forecast/accuracy-tracker.js#computeMAE rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/accuracy-tracker.js#computeNowcastComparison rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/accuracy-tracker.js#computeRMSE rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/accuracy-tracker.js#createAccuracyTracker rein=1 unrein=27 verworfen=0 eindeutig=28 aufrufe=28 zugross=0
+  fn services/forecast/accuracy-tracker.js#filterNegativePriceSlots rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/forecast/accuracy-tracker.js#matchForecastToActuals rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+modul services/forecast/effective-pv.js datei=services.forecast.effective-pv.jsonl vektoren=220 rein=220 unrein=0 sha256=cdbd1f90a29bd8473b0f5768ba5229ad50fc26b78c96206384bfa34f08894131
+  fn services/forecast/effective-pv.js#effectivePvKwp rein=54 unrein=0 verworfen=0 eindeutig=54 aufrufe=199 zugross=0
+  fn services/forecast/effective-pv.js#forecastPlants rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=18 zugross=0
+  fn services/forecast/effective-pv.js#plantBaseKwp rein=44 unrein=0 verworfen=0 eindeutig=44 aufrufe=108 zugross=0
+  fn services/forecast/effective-pv.js#plantSizeKwp rein=93 unrein=0 verworfen=0 eindeutig=93 aufrufe=228 zugross=0
+  fn services/forecast/effective-pv.js#premiumKwpOf rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/effective-pv.js#premiumPlantsKwp rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/effective-pv.js#secondInverterPvKwp rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/forecast/effective-pv.js#stringsCoverWholePlant rein=7 unrein=0 verworfen=0 eindeutig=7 aufrufe=7 zugross=0
+modul services/forecast/ensemble.js datei=services.forecast.ensemble.jsonl vektoren=42 rein=42 unrein=0 sha256=fa5733d556e5a0556eb54cd6f5a16eae8317ae6abfd542d06275a167d7c98b81
+  fn services/forecast/ensemble.js#computeWeights rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=28 zugross=0
+  fn services/forecast/ensemble.js#mergeForecasts rein=16 unrein=0 verworfen=1 eindeutig=17 aufrufe=30 zugross=0
+  fn services/forecast/ensemble.js#resampleTo15min rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=176 zugross=0
+modul services/forecast/fog-correction.js datei=services.forecast.fog-correction.jsonl vektoren=13 rein=13 unrein=0 sha256=563b57fc11f0ab03962ade334b22cfe5c0b55282bc81ae4fcc222b2661763aff
+  fn services/forecast/fog-correction.js#applyFogCorrection rein=13 unrein=0 verworfen=0 eindeutig=13 aufrufe=13 zugross=0
+modul services/forecast/forecast-snapshots.js datei=services.forecast.forecast-snapshots.jsonl vektoren=6 rein=6 unrein=0 sha256=b6470e5d4bbfeba9a22c893fd28836a4757624e5a44ddc6f376a1c8050bb4a70
+  fn services/forecast/forecast-snapshots.js#createForecastSnapshots rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+modul services/forecast/forecast-solar.js datei=services.forecast.forecast-solar.jsonl vektoren=107 rein=80 unrein=27 sha256=ba2028fe09a2cc166e1a340b5bfca27cf6d2e3ecaada392bfa3276831526789d
+  fn services/forecast/forecast-solar.js#createForecastSolar rein=1 unrein=27 verworfen=3 eindeutig=31 aufrufe=32 zugross=0
+  fn services/forecast/forecast-solar.js#forecastSolarKwp rein=29 unrein=0 verworfen=0 eindeutig=29 aufrufe=46 zugross=0
+  fn services/forecast/forecast-solar.js#forecastSolarLocation rein=30 unrein=0 verworfen=0 eindeutig=30 aufrufe=55 zugross=0
+  fn services/forecast/forecast-solar.js#resolveForecastSolarParams rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=37 zugross=0
+modul services/forecast/forecast-store.js datei=services.forecast.forecast-store.jsonl vektoren=43 rein=15 unrein=28 sha256=9c7e1d1738c5b87ff1f4552f49d8ae40edfd9e6ba4197ba73963811c8759d490
+  fn services/forecast/forecast-store.js#createForecastStore rein=14 unrein=28 verworfen=0 eindeutig=42 aufrufe=47 zugross=0
+  fn services/forecast/forecast-store.js#getFreeDiskPct rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+modul services/forecast/index.js datei=services.forecast.index.jsonl vektoren=27 rein=0 unrein=27 sha256=3b4ef6c22c87936bbd23192abafff5e78b180ef2f4e337e597a91b3eed2a4fdc
+  fn services/forecast/index.js#createForecastService rein=0 unrein=27 verworfen=0 eindeutig=27 aufrufe=27 zugross=0
+modul services/forecast/inspector.js datei=services.forecast.inspector.jsonl vektoren=32 rein=32 unrein=0 sha256=8b5ac6bddeafb6221bf87edc7f647b0c0d18fa220ff20458e57c3d8569621344
+  fn services/forecast/inspector.js#createInspector rein=32 unrein=0 verworfen=2 eindeutig=34 aufrufe=36 zugross=0
+modul services/forecast/load-bias-corrector.js datei=services.forecast.load-bias-corrector.jsonl vektoren=85 rein=59 unrein=26 sha256=dc6c943f54f6abc4d1cb281ec0d8c08bc99af3fb46015f805d4190ab2d92b23b
+  fn services/forecast/load-bias-corrector.js#aggregateNights rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/forecast/load-bias-corrector.js#blendSlot rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/load-bias-corrector.js#buildNightQuery rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/load-bias-corrector.js#computeConsecutiveBias rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/load-bias-corrector.js#createLoadBiasCorrector rein=19 unrein=26 verworfen=0 eindeutig=45 aufrufe=47 zugross=0
+  fn services/forecast/load-bias-corrector.js#isNightHour rein=14 unrein=0 verworfen=0 eindeutig=14 aufrufe=14 zugross=0
+  fn services/forecast/load-bias-corrector.js#median rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/load-bias-corrector.js#medianByHour rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/forecast/load-bias-corrector.js#selectNightConfig rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+modul services/forecast/load-forecast.js datei=services.forecast.load-forecast.jsonl vektoren=70 rein=39 unrein=31 sha256=18de2ab562e514bb5bfedb03935960911c77d62a841c052139f3f8e57306fa99
+  fn services/forecast/load-forecast.js#buildLoadForecastQuery rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=4 zugross=0
+  fn services/forecast/load-forecast.js#computeLoadConfidence rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=12 zugross=0
+  fn services/forecast/load-forecast.js#createLoadForecast rein=1 unrein=31 verworfen=10 eindeutig=42 aufrufe=42 zugross=0
+  fn services/forecast/load-forecast.js#formatLoadSlots rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=8 zugross=0
+  fn services/forecast/load-forecast.js#loadForecastHours rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/load-forecast.js#nextLoadForecastState rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=14 zugross=0
+modul services/forecast/mqtt-weather.js datei=services.forecast.mqtt-weather.jsonl vektoren=79 rein=52 unrein=27 sha256=9eaba5660692301e73cf53ceba71ab8829b09c3ec125bb5966122455507332da
+  fn services/forecast/mqtt-weather.js#buildCustomNowcastRow rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/forecast/mqtt-weather.js#buildRealizedObservedRow rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/forecast/mqtt-weather.js#buildWeather4loxRows rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/mqtt-weather.js#createMqttWeather rein=8 unrein=27 verworfen=0 eindeutig=35 aufrufe=35 zugross=0
+  fn services/forecast/mqtt-weather.js#loxoneEpochToUnixMs rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=6 zugross=0
+  fn services/forecast/mqtt-weather.js#parseNumeric rein=16 unrein=0 verworfen=0 eindeutig=16 aufrufe=16 zugross=0
+  fn services/forecast/mqtt-weather.js#resolveMqttWeatherConfig rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+  fn services/forecast/mqtt-weather.js#topicSuffix rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+modul services/forecast/open-meteo-archive.js datei=services.forecast.open-meteo-archive.jsonl vektoren=18 rein=18 unrein=0 sha256=2af9103d8fdbcce80eb45d7aec087baeccaf82e86601978c519e4ed3e02b664a
+  fn services/forecast/open-meteo-archive.js#addDaysUtc rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/forecast/open-meteo-archive.js#backfillObservedGhi rein=1 unrein=0 verworfen=1 eindeutig=2 aufrufe=3 zugross=0
+  fn services/forecast/open-meteo-archive.js#buildArchiveUrl rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/forecast/open-meteo-archive.js#chunkDateRange rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/forecast/open-meteo-archive.js#computeBackfillWindows rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/forecast/open-meteo-archive.js#parseArchiveResponse rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+modul services/forecast/open-meteo-solar.js datei=services.forecast.open-meteo-solar.jsonl vektoren=63 rein=37 unrein=26 sha256=8a717028a03393baed752fb3f1987502de792153a399228e6dce472e752b53d5
+  fn services/forecast/open-meteo-solar.js#createOpenMeteoSolar rein=0 unrein=26 verworfen=0 eindeutig=26 aufrufe=27 zugross=0
+  fn services/forecast/open-meteo-solar.js#openMeteoSolarKwp rein=37 unrein=0 verworfen=0 eindeutig=37 aufrufe=62 zugross=0
+modul services/forecast/pv-forecast.js datei=services.forecast.pv-forecast.jsonl vektoren=63 rein=35 unrein=28 sha256=1b603fe3e8bdf79df118b675d5b599c15bc95cb454fc575027ede569afcd72bf
+  fn services/forecast/pv-forecast.js#buildPvlibInput rein=10 unrein=0 verworfen=0 eindeutig=10 aufrufe=10 zugross=0
+  fn services/forecast/pv-forecast.js#createPvForecast rein=21 unrein=28 verworfen=0 eindeutig=49 aufrufe=49 zugross=0
+  fn services/forecast/pv-forecast.js#mergePvForecastsWeighted rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=4 zugross=0
+modul services/forecast/pv-provider-setup.js datei=services.forecast.pv-provider-setup.jsonl vektoren=31 rein=31 unrein=0 sha256=07d74c5b431b38ea2670f3980cba5f0f5867b5e7a430ff6fd645726e4e260f17
+  fn services/forecast/pv-provider-setup.js#planPvProviders rein=20 unrein=0 verworfen=0 eindeutig=20 aufrufe=43 zugross=0
+  fn services/forecast/pv-provider-setup.js#pvProviderSetup rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=12 zugross=0
+modul services/forecast/pvnode-backfill.js datei=services.forecast.pvnode-backfill.jsonl vektoren=5 rein=5 unrein=0 sha256=f8a5d74553e8d26dc9db1c47212ae2662cf83aa2888425530787f3f7df955d81
+  fn services/forecast/pvnode-backfill.js#expandChunkDays rein=2 unrein=0 verworfen=0 eindeutig=2 aufrufe=2 zugross=0
+  fn services/forecast/pvnode-backfill.js#splitDateRange rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+modul services/forecast/pvnode-client.js datei=services.forecast.pvnode-client.jsonl vektoren=73 rein=41 unrein=32 sha256=3a02100e0af6a2d80cc3928f14d8db427bacffe727511b5578a58161e46fb1ed
+  fn services/forecast/pvnode-client.js#buildStrings rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/pvnode-client.js#clampForecastDays rein=11 unrein=0 verworfen=0 eindeutig=11 aufrufe=11 zugross=0
+  fn services/forecast/pvnode-client.js#createPvnodeClient rein=0 unrein=32 verworfen=0 eindeutig=32 aufrufe=33 zugross=0
+  fn services/forecast/pvnode-client.js#extractValues rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/forecast/pvnode-client.js#localWallClockToUtcIso rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=5 zugross=0
+  fn services/forecast/pvnode-client.js#probePvnode rein=1 unrein=0 verworfen=8 eindeutig=9 aufrufe=9 zugross=0
+  fn services/forecast/pvnode-client.js#resolveLocation rein=4 unrein=0 verworfen=0 eindeutig=4 aufrufe=7 zugross=0
+  fn services/forecast/pvnode-client.js#resolvePlants rein=12 unrein=0 verworfen=0 eindeutig=12 aufrufe=15 zugross=0
+modul services/forecast/pvnode-plans.js datei=services.forecast.pvnode-plans.jsonl vektoren=31 rein=31 unrein=0 sha256=65d377b10c61ab56f3c650d8ab29843f2f9f760794b7bbc6ad2055668fc70b56
+  fn services/forecast/pvnode-plans.js#pvnodePlanFor rein=8 unrein=0 verworfen=0 eindeutig=8 aufrufe=8 zugross=0
+  fn services/forecast/pvnode-plans.js#resolvePvnodePlan rein=23 unrein=0 verworfen=0 eindeutig=23 aufrufe=26 zugross=0
+modul services/forecast/pvnode-quota.js datei=services.forecast.pvnode-quota.jsonl vektoren=0 rein=0 unrein=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+modul services/forecast/solcast-client.js datei=services.forecast.solcast-client.jsonl vektoren=44 rein=17 unrein=27 sha256=d37ac820bdacaebbfe825f510c0ac475954e9761cbcdee6201d0cd2c25877ab6
+  fn services/forecast/solcast-client.js#computeSolcastConfidence rein=6 unrein=0 verworfen=0 eindeutig=6 aufrufe=6 zugross=0
+  fn services/forecast/solcast-client.js#createSolcastClient rein=5 unrein=27 verworfen=1 eindeutig=33 aufrufe=33 zugross=0
+  fn services/forecast/solcast-client.js#parseSolcastResponse rein=4 unrein=0 verworfen=5 eindeutig=9 aufrufe=9 zugross=0
+  fn services/forecast/solcast-client.js#probeSolcast rein=2 unrein=0 verworfen=5 eindeutig=7 aufrufe=7 zugross=0
+modul services/forecast/vrm-forecast.js datei=services.forecast.vrm-forecast.jsonl vektoren=35 rein=9 unrein=26 sha256=8ddb322ba530757d7fafffa841c7e27b1d5703406b8b8648770bdd00e2cfa486
+  fn services/forecast/vrm-forecast.js#createVrmForecast rein=9 unrein=26 verworfen=0 eindeutig=35 aufrufe=36 zugross=0
+modul services/forecast/weather-fetch.js datei=services.forecast.weather-fetch.jsonl vektoren=54 rein=27 unrein=27 sha256=810beed6d152416960faf4b59a3a065a8bbdec07bd64bd295a8de58393c3f78a
+  fn services/forecast/weather-fetch.js#buildOpenMeteoUrl rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn services/forecast/weather-fetch.js#createWeatherFetch rein=1 unrein=27 verworfen=0 eindeutig=28 aufrufe=28 zugross=0
+  fn services/forecast/weather-fetch.js#parseOpenMeteoResponse rein=3 unrein=0 verworfen=0 eindeutig=3 aufrufe=3 zugross=0
+  fn services/forecast/weather-fetch.js#resolveWeatherLocation rein=22 unrein=0 verworfen=0 eindeutig=22 aufrufe=40 zugross=0
+modul sun-times-compute.js datei=sun-times-compute.jsonl vektoren=0 rein=0 unrein=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+modul sun-times-cache.js datei=sun-times-cache.jsonl vektoren=7 rein=7 unrein=0 sha256=8a6c597ea5aab9f132c5aedc782b2a7f0a53bff7322bf04013bd67d6d2a9da78
+  fn sun-times-cache.js#buildSunTimesCacheKey rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn sun-times-cache.js#isSunTimesCacheStale rein=1 unrein=0 verworfen=0 eindeutig=1 aufrufe=1 zugross=0
+  fn sun-times-cache.js#readSunTimesForDate rein=5 unrein=0 verworfen=0 eindeutig=5 aufrufe=418 zugross=0
+summe=1206

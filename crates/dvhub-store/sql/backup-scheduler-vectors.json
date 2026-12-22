@@ -1,0 +1,8164 @@
+{
+ "plan": [
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": null,
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „Winzig“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 3,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "winzig",
+     "label": "Winzig",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 3,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 2
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "klein",
+     "backupKeepMax": 2
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 2,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "gross"
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 600 MB frei, das Backup braucht etwa 756 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 7
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 7,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": false,
+    "keep": 5
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": false,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": false,
+    "keep": 5,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "full",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "Speicherprofil „x“: kein volles Backup auf die Platte der Datenbank — Umfang „15-min“ oder ein Netzziel wählen"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 7
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 3,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 1
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 1
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 1,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 0
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": 0
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 0,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": null
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": null,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  },
+  {
+   "in": {
+    "freeMb": 10000,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 600,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": null,
+    "dbMb": 500,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": true,
+    "sameDisk": true,
+    "keep": 3
+   }
+  },
+  {
+   "in": {
+    "freeMb": 100.4,
+    "sameDisk": true,
+    "profile": {
+     "name": "x",
+     "label": "",
+     "backupKeepMax": 0
+    },
+    "scope": "energy15m",
+    "retentionCount": "5"
+   },
+   "out": {
+    "ok": false,
+    "sameDisk": true,
+    "keep": 3,
+    "error": "zu wenig Platz am Ziel: 100 MB frei, das Backup braucht etwa 256 MB"
+   }
+  }
+ ],
+ "due": [
+  {
+   "cfg": {},
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {},
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": "2026-12-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": "2026-07-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": "2026-07-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": "2026-03-29"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": "2026-03-29"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": "2026-12-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "7:05"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": "2026-12-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n",
+      "share": "s"
+     },
+     "time": "23:59"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "targetType": "smb",
+     "smb": {
+      "host": "n"
+     }
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": false,
+     "destinationDir": "/b"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": "3:3"
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": null,
+   "out": "2026-12-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796697000000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": null,
+   "out": "2026-07-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1783474200000,
+   "last": "2026-12-08",
+   "out": "2026-07-08"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796709900000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1796770740000,
+   "last": "2026-12-08",
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": null,
+   "out": "2026-03-29"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1774747800000,
+   "last": "2026-12-08",
+   "out": "2026-03-29"
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": null,
+   "out": null
+  },
+  {
+   "cfg": {
+    "dbBackup": {
+     "enabled": true,
+     "destinationDir": "/b",
+     "time": ""
+    }
+   },
+   "nowMs": 1792891800000,
+   "last": "2026-12-08",
+   "out": null
+  }
+ ]
+}

@@ -442,3 +442,83 @@ test('mergePvForecastsWeighted: weiter uniform wenn weder gestern noch latest MA
   assert.ok(Math.abs(weights.pvnode - 0.5) < 1e-9 && Math.abs(weights.solcast - 0.5) < 1e-9, JSON.stringify(weights));
   assert.ok(events.some(e => e.ev === 'ensemble_uniform_fallback'), 'uniform-fallback erwartet');
 });
+
+// Issue #36 (16.12.2026): Im Ensemble fehlten pvlibs eigene Zeilen in pv_forecasts. Der Leitstand
+// liest die Einzelkurve je Modell von dort (inspector.js), also fehlten Tages-Peak, kWh, Zeit und Kurve.
+test('#36: Ensemble mit pvlib speichert auch pvlibs eigene Zeilen', async () => {
+  const mockStore = makeEnsembleMockStore();
+  const mockState = { forecast: { pv: {} } };
+  const ctx = makeAutoCtx(mockState);
+  ctx.getCfg = () => ({
+    forecast: {
+      location: { latitude: 48.15, longitude: 9.48 },
+      pv: { configLevel: 'simple', totalKwp: 10, tiltDeg: 35, azimuthDeg: 180, strings: [], model: 'both' },
+      solcast: {}
+    },
+    telemetry: { historyImport: { enabled: true, vrmPortalId: '123456', vrmToken: 'test-token' } }
+  });
+  mockStore.getLatestWeather = async () => [
+    { ts_utc: '2026-04-03T10:00:00Z', ghi_wm2: 500, dni_wm2: 400, dhi_wm2: 100, temperature_c: 15, wind_speed_ms: 3 }
+  ];
+  const pv = createPvForecast(ctx, {
+    tier: 2,
+    store: mockStore,
+    pythonBridge: { call: async () => [
+      { ts: '2026-04-03T12:00:00Z', power_w: 4000 },
+      { ts: '2026-04-03T12:15:00Z', power_w: 4200 }
+    ] },
+    solcastClient: { fetchPvForecast: async () => [] },
+    forecastSolar: { fetchForecast: async () => [] },
+    vrmForecast: {
+      isAvailable: () => true,
+      readPvForecast: async () => [
+        { ts_utc: '2026-04-03T12:00:00Z', power_w: 5000 },
+        { ts_utc: '2026-04-03T12:15:00Z', power_w: 5400 }
+      ]
+    },
+    openMeteoSolar: { generateForecast: async () => [] },
+    pvnodeClient: { isConfigured: false, fetchForecast: async () => [] }
+  });
+  await pv.runForecast();
+  assert.equal(mockState.forecast.pv.model, 'combined', 'pvlib + vrm laufen über das Ensemble');
+  const pvlibRows = mockStore.storedRows.filter(r => r.model === 'pvlib');
+  assert.equal(pvlibRows.length, 2, 'pvlib braucht im Ensemble eigene Zeilen für die Einzelanzeige');
+  const r12 = pvlibRows.find(r => new Date(r.ts_utc).getTime() === Date.parse('2026-04-03T12:00:00Z'));
+  assert.equal(r12?.power_w, 4000, 'pvlibs eigener Wert, nicht der gemischte');
+});
+
+test('#36: scheitert das Speichern der pvlib-Zeilen, wird die Mischung trotzdem veröffentlicht', async () => {
+  const mockStore = makeEnsembleMockStore();
+  const orig = mockStore.insertPvForecastBatch;
+  mockStore.insertPvForecastBatch = async (rows) => {
+    if (rows.some(r => r.model === 'pvlib')) throw new Error('db weg');
+    return orig(rows);
+  };
+  mockStore.getLatestWeather = async () => [
+    { ts_utc: '2026-04-03T10:00:00Z', ghi_wm2: 500, dni_wm2: 400, dhi_wm2: 100, temperature_c: 15, wind_speed_ms: 3 }
+  ];
+  const mockState = { forecast: { pv: {} } };
+  const events = [];
+  const ctx = makeAutoCtx(mockState, { pushLog: (ev) => events.push(ev) });
+  ctx.getCfg = () => ({
+    forecast: {
+      location: { latitude: 48.15, longitude: 9.48 },
+      pv: { configLevel: 'simple', totalKwp: 10, tiltDeg: 35, azimuthDeg: 180, strings: [], model: 'both' },
+      solcast: {}
+    },
+    telemetry: { historyImport: { enabled: true, vrmPortalId: '123456', vrmToken: 'test-token' } }
+  });
+  const pv = createPvForecast(ctx, {
+    tier: 2,
+    store: mockStore,
+    pythonBridge: { call: async () => [{ ts: '2026-04-03T12:00:00Z', power_w: 4000 }] },
+    solcastClient: { fetchPvForecast: async () => [] },
+    forecastSolar: { fetchForecast: async () => [] },
+    vrmForecast: { isAvailable: () => true, readPvForecast: async () => [{ ts_utc: '2026-04-03T12:00:00Z', power_w: 5000 }] },
+    openMeteoSolar: { generateForecast: async () => [] },
+    pvnodeClient: { isConfigured: false, fetchForecast: async () => [] }
+  });
+  await pv.runForecast();
+  assert.equal(mockState.forecast.pv.model, 'combined', 'die Mischung bleibt veröffentlicht');
+  assert.ok(events.includes('pv_pvlib_rows_error'), 'der Fehler steht im Protokoll');
+});

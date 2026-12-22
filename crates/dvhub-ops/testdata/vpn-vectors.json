@@ -1,0 +1,3953 @@
+{
+ "now": 1796724000000,
+ "valid": {
+  "ovpn": [
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nup /bin/sh",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: up"
+     ],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "up"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<connection>\nremote a 1\nscript-security 2\n</connection>",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: script-security"
+     ],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "script-security"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing required directive: remote",
+      "Missing CA certificate (inline <ca> or ca directive)"
+     ],
+     "directives": [
+      "client",
+      "dev"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\nca ca.crt\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "ca"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nMANAGEMENT 127.0.0.1 7505",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: management"
+     ],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "management"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<tls-crypt>\nx\n</tls-crypt>\n<unknown>\n# k\n; c\n  plugin x",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: plugin"
+     ],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "<unknown>",
+      "plugin"
+     ]
+    }
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nscript-security 0",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: script-security"
+     ],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb",
+      "script-security"
+     ]
+    }
+   },
+   {
+    "c": "\r\nremote x 1\r\nca y\r\nauth-user-pass\r\n",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "directives": [
+      "remote",
+      "ca",
+      "auth-user-pass"
+     ]
+    }
+   }
+  ],
+  "wg": [
+   {
+    "c": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "sections": [
+      "[Interface]",
+      "[Peer]"
+     ]
+    }
+   },
+   {
+    "c": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\nPostUp = iptables -A x\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous WireGuard directive: PostUp"
+     ],
+     "sections": [
+      "[Interface]",
+      "[Peer]"
+     ]
+    }
+   },
+   {
+    "c": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing required section: [Peer]",
+      "Missing [Peer] key: PublicKey",
+      "Missing [Peer] key: Endpoint"
+     ],
+     "sections": [
+      "[Interface]",
+      "[peer]"
+     ]
+    }
+   },
+   {
+    "c": "[Interface]\nAddress=1\n[Peer]\nEndpoint=x\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing [Interface] key: PrivateKey",
+      "Missing [Peer] key: PublicKey"
+     ],
+     "sections": [
+      "[Interface]",
+      "[Peer]"
+     ]
+    }
+   },
+   {
+    "c": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\npreup=x\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous WireGuard directive: preup"
+     ],
+     "sections": [
+      "[Interface]",
+      "[Peer]"
+     ]
+    }
+   },
+   {
+    "c": "# leer\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing required section: [Interface]",
+      "Missing required section: [Peer]",
+      "Missing [Interface] key: PrivateKey",
+      "Missing [Interface] key: Address",
+      "Missing [Peer] key: PublicKey",
+      "Missing [Peer] key: Endpoint"
+     ],
+     "sections": []
+    }
+   },
+   {
+    "c": "PublicKey = vor Sektion\n[Interface]\nPrivateKey=a\nAddress=b\n[Peer]\nPublicKey=c\nEndpoint=d\n",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "sections": [
+      "[Interface]",
+      "[Peer]"
+     ]
+    }
+   }
+  ],
+  "ipsec": [
+   {
+    "c": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n",
+    "out": {
+     "valid": true,
+     "errors": [],
+     "connections": [
+      "dvlink"
+     ]
+    }
+   },
+   {
+    "c": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n  leftupdown=/bin/x\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous IPSec directive: leftupdown"
+     ],
+     "connections": [
+      "dvlink"
+     ]
+    }
+   },
+   {
+    "c": "include /etc/x\nconfig setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous IPSec directive: include (top-level)"
+     ],
+     "connections": [
+      "dvlink"
+     ]
+    }
+   },
+   {
+    "c": "conn a;b\n right=x\nconn ok\n rightid=y\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Invalid IPSec conn name \"a;b\" (must match [A-Za-z0-9_.-]+)"
+     ],
+     "connections": [
+      "ok"
+     ]
+    }
+   },
+   {
+    "c": "config setup\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing conn section (at least one named connection required)"
+     ],
+     "connections": []
+    }
+   },
+   {
+    "c": "conn x\n left=1\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "conn x: missing \"right\" or \"rightid\" (remote endpoint)"
+     ],
+     "connections": [
+      "x"
+     ]
+    }
+   },
+   {
+    "c": "conn %default\n right=x\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Missing conn section (at least one named connection required)"
+     ],
+     "connections": []
+    }
+   },
+   {
+    "c": "Include x\nconn y\n right=z\n LeftUpDown=1\n",
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous IPSec directive: include (top-level)",
+      "Blocked dangerous IPSec directive: LeftUpDown"
+     ],
+     "connections": [
+      "y"
+     ]
+    }
+   }
+  ],
+  "secure": [
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nup /bin/sh",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<connection>\nremote a 1\nscript-security 2\n</connection>",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<connection>\nremote a 1\n</connection>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\n",
+    "out": "client\ndev tun\n\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\nca ca.crt\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\nca ca.crt\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nMANAGEMENT 127.0.0.1 7505",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<tls-crypt>\nx\n</tls-crypt>\n<unknown>\n# k\n; c\n  plugin x",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n<tls-crypt>\nx\n</tls-crypt>\n<unknown>\n# k\n; c\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nscript-security 0",
+    "out": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   },
+   {
+    "c": "\r\nremote x 1\r\nca y\r\nauth-user-pass\r\n",
+    "out": "\nremote x 1\nca y\nauth-user-pass\n\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+   }
+  ],
+  "byFile": [
+   {
+    "f": "client.ovpn",
+    "c": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nscript-security 0",
+    "dangerousOnly": false,
+    "out": {
+     "valid": true,
+     "errors": [],
+     "directives": [
+      "client",
+      "dev",
+      "proto",
+      "remote",
+      "resolv-retry",
+      "nobind",
+      "remote-cert-tls",
+      "comp-lzo",
+      "verb"
+     ]
+    }
+   },
+   {
+    "f": "client.ovpn",
+    "c": "remote x\nscript-security 2",
+    "dangerousOnly": true,
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous directive: script-security"
+     ],
+     "directives": [
+      "remote",
+      "script-security"
+     ]
+    }
+   },
+   {
+    "f": "X.OVPN",
+    "c": "client",
+    "dangerousOnly": true,
+    "out": {
+     "valid": true,
+     "errors": [],
+     "directives": [
+      "client"
+     ]
+    }
+   },
+   {
+    "f": "ipsec.conf",
+    "c": "conn a\n",
+    "dangerousOnly": false,
+    "out": {
+     "valid": false,
+     "errors": [
+      "conn a: missing \"right\" or \"rightid\" (remote endpoint)"
+     ],
+     "connections": [
+      "a"
+     ]
+    }
+   },
+   {
+    "f": "ipsec.conf",
+    "c": "conn a\n",
+    "dangerousOnly": true,
+    "out": {
+     "valid": true,
+     "errors": [],
+     "connections": [
+      "a"
+     ]
+    }
+   },
+   {
+    "f": "wg0.conf",
+    "c": "x",
+    "dangerousOnly": true,
+    "out": {
+     "valid": true,
+     "errors": [],
+     "sections": []
+    }
+   },
+   {
+    "f": "wg0.conf",
+    "c": "[Interface]\nPostDown=1",
+    "dangerousOnly": true,
+    "out": {
+     "valid": false,
+     "errors": [
+      "Blocked dangerous WireGuard directive: PostDown"
+     ],
+     "sections": [
+      "[Interface]"
+     ]
+    }
+   },
+   {
+    "f": "ca.crt",
+    "c": "egal",
+    "dangerousOnly": false,
+    "out": {
+     "valid": true,
+     "errors": []
+    }
+   },
+   {
+    "f": "",
+    "c": "x",
+    "dangerousOnly": false,
+    "out": {
+     "valid": true,
+     "errors": []
+    }
+   }
+  ],
+  "names": [
+   {
+    "n": null,
+    "out": "direktvermarkter"
+   },
+   {
+    "n": null,
+    "out": "direktvermarkter"
+   },
+   {
+    "n": "",
+    "out": "direktvermarkter"
+   },
+   {
+    "n": "dv-1_x",
+    "out": "dv-1_x"
+   },
+   {
+    "n": "a/b..c",
+    "out": "abc"
+   },
+   {
+    "n": "Ü ber",
+    "out": "ber"
+   },
+   {
+    "n": 7,
+    "out": "7"
+   }
+  ],
+  "refs": [
+   {
+    "p": "<TMP>/vpn/profiles/dv/client.ovpn",
+    "ref": {
+     "profile": "dv",
+     "file": "client.ovpn"
+    },
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/dv/wg0.conf",
+    "ref": {
+     "profile": "dv",
+     "file": "wg0.conf"
+    },
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/dv/sub/client.ovpn",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/d v/client.ovpn",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/dv/.hidden",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/dv/../dv/client.ovpn",
+    "ref": {
+     "profile": "dv",
+     "file": "client.ovpn"
+    },
+    "ipsec": null
+   },
+   {
+    "p": "/etc/other/client.ovpn",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": "<TMP>/vpn/profiles/dv/ipsec.conf",
+    "ref": {
+     "profile": "dv",
+     "file": "ipsec.conf"
+    },
+    "ipsec": "dv"
+   },
+   {
+    "p": "<TMP>/vpn/profiles/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/a.ovpn",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": "",
+    "ref": null,
+    "ipsec": null
+   },
+   {
+    "p": null,
+    "ref": null,
+    "ipsec": null
+   }
+  ]
+ },
+ "steps": [
+  {
+   "name": "status_start",
+   "pre": [],
+   "call": {
+    "op": "status"
+   },
+   "result": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": null,
+    "certDaysRemaining": null,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": null,
+    "certDaysRemaining": null,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {}
+  },
+  {
+   "name": "details_ohne_datei",
+   "pre": [],
+   "call": {
+    "op": "details"
+   },
+   "result": {
+    "profileName": "direktvermarkter",
+    "protocol": "openvpn",
+    "configPath": "<TMP>/vpn/profiles/direktvermarkter/client.ovpn",
+    "configExists": false,
+    "fields": []
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": null,
+    "certDaysRemaining": null,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {}
+  },
+  {
+   "name": "import_ovpn_gefaehrlich",
+   "pre": [],
+   "call": {
+    "op": "import",
+    "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\nup /bin/sh -c x"
+   },
+   "result": {
+    "ok": false,
+    "errors": [
+     "Blocked dangerous directive: up"
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": null,
+    "certDaysRemaining": null,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {}
+  },
+  {
+   "name": "import_ovpn_ok",
+   "pre": [],
+   "call": {
+    "op": "import",
+    "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>",
+    "files": {
+     "ca": "CA-ATTRAPPE",
+     "cert": "CERT-ATTRAPPE",
+     "ta": "TA-ATTRAPPE"
+    }
+   },
+   "result": {
+    "ok": true,
+    "profile": "direktvermarkter"
+   },
+   "exec": [
+    {
+     "cmd": "openssl",
+     "args": [
+      "x509",
+      "-enddate",
+      "-noout",
+      "-in",
+      "<TMP>/vpn/profiles/direktvermarkter/client.crt"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_config_imported",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "openvpn"
+     }
+    ],
+    [
+     "vpn_cert_expiry_warning",
+     {
+      "daysRemaining": 12,
+      "expiry": "2026-12-20T12:00:00.000Z"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "details_ovpn",
+   "pre": [],
+   "call": {
+    "op": "details"
+   },
+   "result": {
+    "profileName": "direktvermarkter",
+    "protocol": "openvpn",
+    "configPath": "<TMP>/vpn/profiles/direktvermarkter/client.ovpn",
+    "configExists": true,
+    "fields": [
+     {
+      "key": "Remote Server",
+      "value": "dv.example.net 1194"
+     },
+     {
+      "key": "Protokoll",
+      "value": "UDP"
+     },
+     {
+      "key": "Device",
+      "value": "tun"
+     },
+     {
+      "key": "DNS Retry",
+      "value": "infinite"
+     },
+     {
+      "key": "Keepalive",
+      "value": "10 60"
+     },
+     {
+      "key": "Kompression",
+      "value": "LZO"
+     },
+     {
+      "key": "Remote Cert TLS",
+      "value": "server"
+     },
+     {
+      "key": "Verbosity",
+      "value": "3"
+     },
+     {
+      "key": "CA Zertifikat",
+      "value": "inline"
+     },
+     {
+      "key": "Client Zertifikat",
+      "value": "inline"
+     },
+     {
+      "key": "Private Key",
+      "value": "inline"
+     },
+     {
+      "key": "script-security",
+      "value": "0",
+      "forced": true
+     },
+     {
+      "key": "persist-tun",
+      "value": "ja",
+      "forced": true
+     },
+     {
+      "key": "persist-key",
+      "value": "ja",
+      "forced": true
+     },
+     {
+      "key": "Zertifikat gültig bis",
+      "value": "20.12.2026"
+     },
+     {
+      "key": "Zertifikat Tage verbleibend",
+      "value": "12",
+      "warn": true
+     }
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": false,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": null,
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "start_ovpn",
+   "pre": [
+    {
+     "ifaces": [
+      "tun0"
+     ]
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "ip",
+     "args": [
+      "addr",
+      "show",
+      "tun0"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "openssl",
+     "args": [
+      "x509",
+      "-enddate",
+      "-noout",
+      "-in",
+      "<TMP>/vpn/profiles/direktvermarkter/client.crt"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "openvpn",
+      "up",
+      "direktvermarkter"
+     ]
+    }
+   ],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "openvpn"
+     }
+    ],
+    [
+     "vpn_connected",
+     {
+      "tunIp": "10.8.0.6",
+      "profile": "direktvermarkter",
+      "protocol": "openvpn"
+     }
+    ],
+    [
+     "vpn_cert_expiry_warning",
+     {
+      "daysRemaining": 12,
+      "expiry": "2026-12-20T12:00:00.000Z"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "umleitung_setzen",
+   "pre": [],
+   "call": {
+    "op": "redirect",
+    "want": {
+     "fromPort": 502,
+     "toPort": 1502
+    }
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "add",
+      "tun0",
+      "502",
+      "1502"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_set",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "umleitung_ungueltig",
+   "pre": [],
+   "call": {
+    "op": "redirect",
+    "want": {
+     "fromPort": 502,
+     "toPort": 502
+    }
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_invalid",
+     {
+      "fromPort": "502",
+      "toPort": "502"
+     }
+    ],
+    [
+     "vpn_modbus_redirect_removed",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": null,
+     "toPort": null,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "umleitung_wieder",
+   "pre": [],
+   "call": {
+    "op": "redirect",
+    "want": {
+     "fromPort": 502,
+     "toPort": 1502
+    }
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "add",
+      "tun0",
+      "502",
+      "1502"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_set",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": null,
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "status_mit_modbus",
+   "pre": [
+    {
+     "keepalive": {
+      "modbusLastQuery": {
+       "ts": 1796723990000,
+       "remote": "10.8.0.1",
+       "fc": 3,
+       "addr": 0,
+       "qty": 2,
+       "extra": "weg"
+      }
+     }
+    }
+   ],
+   "call": {
+    "op": "status"
+   },
+   "result": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "ausgabe_zeilen",
+   "pre": [
+    {
+     "emitStderr": "WARNING: x\nlast line here"
+    },
+    {
+     "emitStdout": "Initialization Sequence Completed"
+    }
+   ],
+   "call": {
+    "op": "none"
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_stderr",
+     {
+      "message": "WARNING: x\nlast line here"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "stop_ovpn",
+   "pre": [],
+   "call": {
+    "op": "stop"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "openvpn",
+      "down"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [
+    {
+     "kill": "SIGTERM"
+    }
+   ],
+   "log": [
+    [
+     "vpn_process_exit",
+     {
+      "code": null,
+      "signal": "SIGTERM"
+     }
+    ],
+    [
+     "vpn_modbus_redirect_removed",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ],
+    [
+     "vpn_stopped",
+     {
+      "protocol": "openvpn"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "start_ovpn_prozess_endet",
+   "pre": [
+    {
+     "ifaces": [
+      "tun0"
+     ]
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "ip",
+     "args": [
+      "addr",
+      "show",
+      "tun0"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "openssl",
+     "args": [
+      "x509",
+      "-enddate",
+      "-noout",
+      "-in",
+      "<TMP>/vpn/profiles/direktvermarkter/client.crt"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "add",
+      "tun0",
+      "502",
+      "1502"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "openvpn",
+      "up",
+      "direktvermarkter"
+     ]
+    }
+   ],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "openvpn"
+     }
+    ],
+    [
+     "vpn_connected",
+     {
+      "tunIp": "10.8.0.6",
+      "profile": "direktvermarkter",
+      "protocol": "openvpn"
+     }
+    ],
+    [
+     "vpn_cert_expiry_warning",
+     {
+      "daysRemaining": 12,
+      "expiry": "2026-12-20T12:00:00.000Z"
+     }
+    ],
+    [
+     "vpn_modbus_redirect_set",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "prozess_exit_verbunden",
+   "pre": [
+    {
+     "emitExit": [
+      1,
+      null
+     ]
+    }
+   ],
+   "call": {
+    "op": "status"
+   },
+   "result": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_process_exit",
+     {
+      "code": 1,
+      "signal": null
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "tun0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "stop_nach_exit",
+   "pre": [],
+   "call": {
+    "op": "stop"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_removed",
+     {
+      "iface": "tun0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ],
+    [
+     "vpn_stopped",
+     {
+      "protocol": "openvpn"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "wg_import_fehler",
+   "pre": [
+    {
+     "cfg": {
+      "vpn": {
+       "protocol": "wireguard",
+       "profileName": "direktvermarkter",
+       "watchdog": {
+        "enabled": false
+       }
+      },
+      "modbusListenPort": 502
+     }
+    }
+   ],
+   "call": {
+    "op": "import",
+    "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\nPostUp = x\n"
+   },
+   "result": {
+    "ok": false,
+    "errors": [
+     "Blocked dangerous WireGuard directive: PostUp"
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    }
+   }
+  },
+  {
+   "name": "wg_import_ok",
+   "pre": [],
+   "call": {
+    "op": "import",
+    "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+   },
+   "result": {
+    "ok": true,
+    "profile": "direktvermarkter"
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_config_imported",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "wg_details",
+   "pre": [],
+   "call": {
+    "op": "details"
+   },
+   "result": {
+    "profileName": "direktvermarkter",
+    "protocol": "wireguard",
+    "configPath": "<TMP>/vpn/profiles/direktvermarkter/wg0.conf",
+    "configExists": true,
+    "fields": [
+     {
+      "key": "Private Key",
+      "value": "ATTRAPPE..."
+     },
+     {
+      "key": "Tunnel-Adresse",
+      "value": "10.9.0.2/32"
+     },
+     {
+      "key": "DNS",
+      "value": "10.9.0.1"
+     },
+     {
+      "key": "Peer Public Key",
+      "value": "ATTRAPPE..."
+     },
+     {
+      "key": "Endpoint",
+      "value": "dv.example.net:51820"
+     },
+     {
+      "key": "Allowed IPs",
+      "value": "10.9.0.0/24"
+     },
+     {
+      "key": "Keepalive",
+      "value": "25s"
+     },
+     {
+      "key": "Zertifikat gültig bis",
+      "value": "20.12.2026"
+     },
+     {
+      "key": "Zertifikat Tage verbleibend",
+      "value": "12",
+      "warn": true
+     }
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "openvpn",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "wg_start_fehler",
+   "pre": [
+    {
+     "failNext": {
+      "match": "wireguard up",
+      "message": "Command failed",
+      "stderr": "zeile1\ndvhub-vpn: Profil abgelehnt"
+     }
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "wireguard",
+      "up",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ],
+    [
+     "vpn_start_error",
+     {
+      "error": "dvhub-vpn: Profil abgelehnt",
+      "protocol": "wireguard"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "wireguard",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "dvhub-vpn: Profil abgelehnt",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "wg_start_ok",
+   "pre": [
+    {
+     "ifaces": [
+      "wg0"
+     ]
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "wireguard",
+      "up",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "ip",
+     "args": [
+      "addr",
+      "show",
+      "wg0"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "add",
+      "wg0",
+      "502",
+      "1502"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ],
+    [
+     "vpn_connected",
+     {
+      "tunIp": "10.8.0.6",
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ],
+    [
+     "vpn_modbus_redirect_set",
+     {
+      "iface": "wg0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "wireguard",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "wg0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "wg_stop",
+   "pre": [],
+   "call": {
+    "op": "stop"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "wireguard",
+      "down",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_removed",
+     {
+      "iface": "wg0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ],
+    [
+     "vpn_stopped",
+     {
+      "protocol": "wireguard"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "wireguard",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "CERT-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_import",
+   "pre": [
+    {
+     "cfg": {
+      "vpn": {
+       "protocol": "ipsec",
+       "profileName": "direktvermarkter",
+       "watchdog": {
+        "enabled": false
+       }
+      },
+      "modbusListenPort": 502
+     }
+    }
+   ],
+   "call": {
+    "op": "import",
+    "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n",
+    "files": {
+     "secrets": ": PSK \"ATTRAPPE\"",
+     "cert": "C"
+    }
+   },
+   "result": {
+    "ok": true,
+    "profile": "direktvermarkter"
+   },
+   "exec": [
+    {
+     "cmd": "openssl",
+     "args": [
+      "x509",
+      "-enddate",
+      "-noout",
+      "-in",
+      "<TMP>/vpn/profiles/direktvermarkter/client.crt"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_config_imported",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "ipsec",
+      "connection": "dvlink"
+     }
+    ],
+    [
+     "vpn_cert_expiry_warning",
+     {
+      "daysRemaining": 12,
+      "expiry": "2026-12-20T12:00:00.000Z"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "wireguard",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_details",
+   "pre": [],
+   "call": {
+    "op": "details"
+   },
+   "result": {
+    "profileName": "direktvermarkter",
+    "protocol": "ipsec",
+    "configPath": "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf",
+    "configExists": true,
+    "fields": [
+     {
+      "key": "Local Endpoint",
+      "value": "%defaultroute"
+     },
+     {
+      "key": "Local Subnet",
+      "value": "192.168.1.0/24"
+     },
+     {
+      "key": "Remote Endpoint",
+      "value": "dv.example.net"
+     },
+     {
+      "key": "Remote Subnet",
+      "value": "10.20.0.0/16"
+     },
+     {
+      "key": "Auth",
+      "value": "secret"
+     },
+     {
+      "key": "Auto",
+      "value": "start"
+     },
+     {
+      "key": "IKE",
+      "value": "aes256-sha256-modp2048"
+     },
+     {
+      "key": "ESP",
+      "value": "aes256-sha256"
+     },
+     {
+      "key": "Connection Name",
+      "value": "dvlink"
+     },
+     {
+      "key": "Zertifikat gültig bis",
+      "value": "20.12.2026"
+     },
+     {
+      "key": "Zertifikat Tage verbleibend",
+      "value": "12",
+      "warn": true
+     }
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "wireguard",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_start",
+   "pre": [],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-ipsec-link",
+      "link",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "reload"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "up",
+      "dvlink"
+     ],
+     "timeout": 30000
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "status",
+      "dvlink"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "ip",
+     "args": [
+      "addr",
+      "show",
+      "tun0"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "openssl",
+     "args": [
+      "x509",
+      "-enddate",
+      "-noout",
+      "-in",
+      "<TMP>/vpn/profiles/direktvermarkter/client.crt"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "ipsec"
+     }
+    ],
+    [
+     "vpn_connected",
+     {
+      "tunIp": "10.8.0.6",
+      "profile": "direktvermarkter",
+      "protocol": "ipsec"
+     }
+    ],
+    [
+     "vpn_cert_expiry_warning",
+     {
+      "daysRemaining": 12,
+      "expiry": "2026-12-20T12:00:00.000Z"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "ipsec",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_umleitung",
+   "pre": [],
+   "call": {
+    "op": "redirect",
+    "want": {
+     "fromPort": 502,
+     "toPort": 1502
+    }
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "ipsec",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_stop",
+   "pre": [],
+   "call": {
+    "op": "stop"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "down",
+      "dvlink"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-ipsec-link",
+      "unlink",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "reload"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_stopped",
+     {
+      "protocol": "ipsec"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "ipsec_start_link_fehler",
+   "pre": [
+    {
+     "failNext": {
+      "match": "link",
+      "message": "sudo: a password is required"
+     }
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-ipsec-link",
+      "link",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "ipsec"
+     }
+    ],
+    [
+     "vpn_start_error",
+     {
+      "error": "sudo: a password is required",
+      "protocol": "ipsec",
+      "connection": "dvlink"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "sudo: a password is required",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "start_ohne_datei",
+   "pre": [
+    {
+     "cfg": {
+      "vpn": {
+       "protocol": "openvpn",
+       "profileName": "neu",
+       "watchdog": {
+        "enabled": false
+       }
+      },
+      "modbusListenPort": 502
+     }
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_start_error",
+     {
+      "error": "VPN config not found: <TMP>/vpn/profiles/neu/client.ovpn"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "VPN config not found: <TMP>/vpn/profiles/neu/client.ovpn",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    }
+   }
+  },
+  {
+   "name": "start_gefaehrlich",
+   "pre": [
+    {
+     "writeFile": [
+      "vpn/profiles/neu/client.ovpn",
+      "remote x 1\nup /bin/sh\nscript-security 0\n"
+     ]
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_start_error",
+     {
+      "error": "VPN-Profil abgelehnt: Blocked dangerous directive: up",
+      "protocol": "openvpn"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "VPN-Profil abgelehnt: Blocked dangerous directive: up",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    },
+    "<TMP>/vpn/profiles/neu/client.ovpn": {
+     "mode": "644",
+     "content": "remote x 1\nup /bin/sh\nscript-security 0\n"
+    }
+   }
+  },
+  {
+   "name": "start_ausserhalb",
+   "pre": [
+    {
+     "writeFile": [
+      "anders/client.ovpn",
+      "remote x 1\n"
+     ]
+    },
+    {
+     "cfg": {
+      "vpn": {
+       "protocol": "openvpn",
+       "profileName": "neu",
+       "watchdog": {
+        "enabled": false
+       },
+       "configPath": "<TMP>/anders/client.ovpn"
+      },
+      "modbusListenPort": 502
+     }
+    }
+   ],
+   "call": {
+    "op": "start"
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_start_error",
+     {
+      "error": "VPN-Profil muss im Profilordner liegen: <TMP>/vpn/profiles/<Profil>/client.ovpn (ist: <TMP>/anders/client.ovpn)",
+      "protocol": "openvpn"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "VPN-Profil muss im Profilordner liegen: <TMP>/vpn/profiles/<Profil>/client.ovpn (ist: <TMP>/anders/client.ovpn)",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    },
+    "<TMP>/vpn/profiles/neu/client.ovpn": {
+     "mode": "644",
+     "content": "remote x 1\nup /bin/sh\nscript-security 0\n"
+    }
+   }
+  },
+  {
+   "name": "validate_wg",
+   "pre": [
+    {
+     "cfg": {
+      "vpn": {
+       "protocol": "wireguard",
+       "profileName": "direktvermarkter",
+       "watchdog": {
+        "enabled": false
+       }
+      },
+      "modbusListenPort": 502
+     }
+    }
+   ],
+   "call": {
+    "op": "validate",
+    "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+   },
+   "result": {
+    "valid": true,
+    "errors": [],
+    "sections": [
+     "[Interface]",
+     "[Peer]"
+    ]
+   },
+   "exec": [],
+   "spawn": [],
+   "log": [],
+   "status": {
+    "enabled": true,
+    "status": "error",
+    "protocol": "ipsec",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": "VPN-Profil muss im Profilordner liegen: <TMP>/vpn/profiles/<Profil>/client.ovpn (ist: <TMP>/anders/client.ovpn)",
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": "IPsec: kein Tunnel-Interface für die Umleitung"
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    },
+    "<TMP>/vpn/profiles/neu/client.ovpn": {
+     "mode": "644",
+     "content": "remote x 1\nup /bin/sh\nscript-security 0\n"
+    }
+   }
+  },
+  {
+   "name": "restart_wg",
+   "pre": [
+    {
+     "ifaces": [
+      "wg0"
+     ]
+    }
+   ],
+   "call": {
+    "op": "restart"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-ipsec-link",
+      "unlink",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "ipsec",
+      "reload"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "wireguard",
+      "up",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "ip",
+     "args": [
+      "addr",
+      "show",
+      "wg0"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "add",
+      "wg0",
+      "502",
+      "1502"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_stopped",
+     {
+      "protocol": "ipsec"
+     }
+    ],
+    [
+     "vpn_connecting",
+     {
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ],
+    [
+     "vpn_connected",
+     {
+      "tunIp": "10.8.0.6",
+      "profile": "direktvermarkter",
+      "protocol": "wireguard"
+     }
+    ],
+    [
+     "vpn_modbus_redirect_set",
+     {
+      "iface": "wg0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "connected",
+    "protocol": "wireguard",
+    "tunIp": "10.8.0.6",
+    "remoteIp": null,
+    "upSince": "2026-12-08T10:00:00.000Z",
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": true,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": true,
+     "iface": "wg0",
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    },
+    "<TMP>/vpn/profiles/neu/client.ovpn": {
+     "mode": "644",
+     "content": "remote x 1\nup /bin/sh\nscript-security 0\n"
+    }
+   }
+  },
+  {
+   "name": "stop_ende",
+   "pre": [],
+   "call": {
+    "op": "stop"
+   },
+   "exec": [
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-vpn",
+      "wireguard",
+      "down",
+      "direktvermarkter"
+     ],
+     "timeout": null
+    },
+    {
+     "cmd": "sudo",
+     "args": [
+      "-n",
+      "/usr/local/libexec/dvhub-modbus-redirect",
+      "del"
+     ],
+     "timeout": null
+    }
+   ],
+   "spawn": [],
+   "log": [
+    [
+     "vpn_modbus_redirect_removed",
+     {
+      "iface": "wg0",
+      "fromPort": 502,
+      "toPort": 1502
+     }
+    ],
+    [
+     "vpn_stopped",
+     {
+      "protocol": "wireguard"
+     }
+    ]
+   ],
+   "status": {
+    "enabled": true,
+    "status": "disconnected",
+    "protocol": "wireguard",
+    "tunIp": null,
+    "remoteIp": null,
+    "upSince": null,
+    "uptimeSeconds": 0,
+    "bytesSent": 0,
+    "bytesReceived": 0,
+    "lastModbusActivity": {
+     "ts": 1796723990000,
+     "remote": "10.8.0.1",
+     "fc": 3,
+     "addr": 0,
+     "qty": 2
+    },
+    "reconnectAttempts": 0,
+    "lastReconnectAt": null,
+    "lastError": null,
+    "certExpiry": "2026-12-20T12:00:00.000Z",
+    "certDaysRemaining": 12,
+    "watchdogOk": false,
+    "profileName": "direktvermarkter",
+    "modbusListenPort": 502,
+    "modbusRedirect": {
+     "active": false,
+     "iface": null,
+     "fromPort": 502,
+     "toPort": 1502,
+     "error": null
+    }
+   },
+   "files": {
+    "<TMP>/vpn/profiles/direktvermarkter/ca.crt": {
+     "mode": "600",
+     "content": "CA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.crt": {
+     "mode": "600",
+     "content": "C"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/client.ovpn": {
+     "mode": "600",
+     "content": "client\ndev tun\nproto udp\nremote dv.example.net 1194\nresolv-retry infinite\nnobind\nremote-cert-tls server\ncomp-lzo\nverb 4\n<ca>\n-----BEGIN ATTRAPPE-----\nAAAA\n-----END ATTRAPPE-----\n</ca>\n<cert>\n-----BEGIN ATTRAPPE-----\nBBBB\n-----END ATTRAPPE-----\n</cert>\n<key>\n-----BEGIN ATTRAPPE-----\nCCCC\n-----END ATTRAPPE-----\n</key>\n\n# -- DVhub forced directives --\nscript-security 0\npersist-tun\npersist-key\nkeepalive 10 60\nverb 3"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.conf": {
+     "mode": "600",
+     "content": "config setup\n  charondebug=\"ike 1\"\nconn %default\n  keyexchange=ikev2\nconn dvlink\n  left=%defaultroute\n  leftsubnet=192.168.1.0/24\n  right=dv.example.net\n  rightsubnet=10.20.0.0/16\n  authby=secret\n  auto=start\n  ike=aes256-sha256-modp2048\n  esp=aes256-sha256\n"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ipsec.secrets": {
+     "mode": "600",
+     "content": ": PSK \"ATTRAPPE\""
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/ta.key": {
+     "mode": "600",
+     "content": "TA-ATTRAPPE"
+    },
+    "<TMP>/vpn/profiles/direktvermarkter/wg0.conf": {
+     "mode": "600",
+     "content": "[Interface]\nPrivateKey = ATTRAPPEprivatKEY0000000000000000000000000=\nAddress = 10.9.0.2/32\nDNS = 10.9.0.1\n\n[Peer]\nPublicKey = ATTRAPPEpublicKEY000000000000000000000000=\nEndpoint = dv.example.net:51820\nAllowedIPs = 10.9.0.0/24\nPersistentKeepalive = 25\n"
+    },
+    "<TMP>/vpn/profiles/neu/client.ovpn": {
+     "mode": "644",
+     "content": "remote x 1\nup /bin/sh\nscript-security 0\n"
+    }
+   }
+  }
+ ]
+}

@@ -40,7 +40,7 @@ test('η: zweite AC-PV-Position (nur in PV gesamt) wird abgezogen, veraltete Pro
     // Nach einem Lesefehler gehaltene Werte (stale) — zählen nicht, auch nicht der Abstand danach.
     await seed(client, '2026-10-20T00:10:05Z', { ...base, load_power_w: 1500, pv_total_w: 0 }, { stale: true, durationS: 300 });
     await seed(client, '2026-10-20T00:15:10Z', { ...base, load_power_w: 1990, pv_total_w: 150 }, { durationS: 10 });
-    const { rows } = await client.query(DAILY_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', EFFICIENCY_SERIES_KEYS, 10000, EFFICIENCY_BIN_EDGES]);
+    const { rows } = await client.query(DAILY_EFFICIENCY_SQL, ['2026-10-20', 'Europe/Berlin', EFFICIENCY_SERIES_KEYS, 10000, EFFICIENCY_BIN_EDGES, [], [], [], []]);
     assert.equal(rows.length, 1);
     // 600 s aus dem ersten Fenster + 10 s danach: 00:15:10 hat einen veralteten Vorgänger und zählt
     // nicht, 00:15:15 und 00:15:20 je 5 s.

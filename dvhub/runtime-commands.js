@@ -93,6 +93,19 @@ export function validateRuntimeCommand(command) {
     return { ok: true, error: null };
   }
 
+  // PV-Kalibrierung (M34): rechnet nur der Runtime-Prozess, nie zwei Läufe gleichzeitig.
+  if (type === 'curtailment_recalibrate') {
+    for (const k of ['calFrom', 'calTo']) {
+      if (typeof payload[k] !== 'string' || Number.isNaN(Date.parse(payload[k]))) {
+        return { ok: false, error: `curtailment_recalibrate ${k} must be a date` };
+      }
+    }
+    if (payload.strict != null && typeof payload.strict !== 'boolean') {
+      return { ok: false, error: 'curtailment_recalibrate strict must be a boolean' };
+    }
+    return { ok: true, error: null };
+  }
+
   if (type === 'history_backfill') {
     if (!HISTORY_BACKFILL_MODES.has(String(payload.mode || ''))) {
       return { ok: false, error: 'history_backfill mode must be gap or full' };

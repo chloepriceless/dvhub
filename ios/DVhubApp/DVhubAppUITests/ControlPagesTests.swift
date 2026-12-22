@@ -91,7 +91,7 @@ final class ControlPagesTests: XCTestCase {
         // Der Bezugstarif kommt von der Anlage: Legende und Auswertung nennen ihn.
         let stats = any(app, "tariffStats")
         guard stats.waitForExistence(timeout: 40) else { throw XCTSkip("Kein Bezugstarif (keine gekoppelte Anlage)") }
-        XCTAssertTrue(app.staticTexts["Bezug (dein Tarif, brutto)"].exists)
+        XCTAssertTrue(any(app, "priceEnergyReadout").label.contains("Bezug"))
         XCTAssertTrue(app.staticTexts["Spanne im Mittel"].exists)
         // Was gerade gilt, steht klein — nicht mehr als große Kachel über dem Diagramm.
         let now = app.staticTexts["marketNowPrice"].firstMatch
@@ -141,26 +141,20 @@ final class ControlPagesTests: XCTestCase {
         XCTAssertFalse(save.isEnabled, "ohne Änderung gibt es nichts zu speichern")
         let before = toggle.value as? String
         reveal(toggle, in: app, tries: 2)
+        guard toggle.isEnabled else { throw XCTSkip("Dieses Gerät darf nicht steuern (HARNESS_PERMS=read,control)") }
+        // Der Schalter speichert sofort (wie im Web) und zeigt danach den zurückgelesenen Stand der Box.
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
-        XCTAssertNotEqual(toggle.value as? String, before, "Schalter reagiert nicht")
-        reveal(save, in: app)
-        guard save.isEnabled else { throw XCTSkip("Dieses Gerät darf nicht steuern (HARNESS_PERMS=read,control)") }
-        save.tap()
-        let status = any(app, "ev.status")
+        let status = any(app, "ev.switchStatus")
         XCTAssertTrue(status.waitForExistence(timeout: 40), "keine Rückmeldung – Biometrie-Freigabe läuft?")
-        XCTAssertTrue(status.label.contains("Gespeichert"), status.label)
-        // Von der Box zurückgelesen: Der Schalter steht wie gespeichert, und es gibt nichts mehr zu speichern.
+        XCTAssertTrue(status.label.contains("EOS plant das Auto"), status.label)
         XCTAssertNotEqual(toggle.value as? String, before)
-        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(save.isEnabled, "der Schalter wartet nicht auf „Speichern“")
         Shots.take("eauto-gespeichert", app: app, defaultPose: "ui")
         // Zurückstellen (kurz warten: Solange das Blatt der Biometrie noch abbaut, liefert die App keinen Schnappschuss).
         sleep(2)
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
-        reveal(save, in: app)
-        save.tap()
-        expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: save)
+        expectation(for: NSPredicate(format: "value == %@", before ?? ""), evaluatedWith: toggle)
         waitForExpectations(timeout: 40)
-        XCTAssertEqual(toggle.value as? String, before)
         let week = app.buttons["ev.week.0"].firstMatch
         reveal(week, in: app)
         if week.exists { Shots.take("eauto-wochenplan", app: app, defaultPose: "ui") }

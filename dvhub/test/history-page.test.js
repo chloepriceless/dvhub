@@ -100,6 +100,14 @@ function loadHistoryPageHelpers() {
     'historyKpiPv',
     'historyKpiSelfCons',
     'historyKpiImport',
+    'historyKpiImportKwh',
+    'historyKpiImportHome',
+    'historyKpiImportBattery',
+    'historyKpiImportLoss',
+    'historyKpiConsGrid',
+    'historyKpiConsBatteryGridRow',
+    'historyKpiConsBatteryGrid',
+    'historyKpiConsBatteryGridLabel',
     'historyKpiExport',
     'historyKpiVbh',
     'historyKpiGrossReturn',
@@ -522,10 +530,11 @@ test('Protokoll-CSV „Netzstrom im Akku“ wird mit Token geladen, nicht per sc
 
 // Christin 23.11.2026: In Woche/Monat/Jahr war die Karte „Netzstrom im Akku“
 // mit 31 Protokollzeilen und Erklärtext riesig. Das Protokoll ist jetzt
-// ausklappbar: in Woche/Monat/Jahr zu (nur der Verlauf sichtbar), am Tag offen.
-test('Netzstrom im Akku: Protokoll ausklappbar, in Woche/Monat/Jahr zu, am Tag offen', () => {
+// ausklappbar: in Woche/Monat/Jahr zu (nur der Verlauf sichtbar). Christin 05.12.2026: auch am Tag zu.
+test('Netzstrom im Akku: Protokoll ausklappbar, in jeder Ansicht zu, eigene Wahl bleibt beim Blättern', () => {
   const html = readPublic('history.html');
-  const card = html.slice(html.indexOf('id="historyGridShareCard"'), html.indexOf('id="historyDvCard"'));
+  const gsAt = html.indexOf('id="historyGridShareCard"');
+  const card = html.slice(gsAt, html.indexOf('</section>', html.indexOf('id="historyGridShareDetails"')));
   const detailsAt = card.indexOf('id="historyGridShareDetails"');
   assert.ok(detailsAt > 0, 'details vorhanden');
   assert.ok(card.indexOf('id="historyGridShareChart"') < detailsAt, 'Verlauf steht außerhalb, bleibt sichtbar');
@@ -540,7 +549,10 @@ test('Netzstrom im Akku: Protokoll ausklappbar, in Woche/Monat/Jahr zu, am Tag o
   helpers.applyGridShareDetailsDefault('month'); // Blättern im Monat
   assert.equal(el.open, true, 'eigene Wahl bleibt in derselben Ansicht');
   helpers.applyGridShareDetailsDefault('day');
-  assert.equal(el.open, true, 'Tag: offen');
+  assert.equal(el.open, false, 'Tag: zu (05.12.2026)');
+  el.open = true;
+  helpers.applyGridShareDetailsDefault('day');
+  assert.equal(el.open, true, 'am Tag selbst aufgeklappt: bleibt beim Blättern');
   helpers.applyGridShareDetailsDefault('week');
   assert.equal(el.open, false, 'Woche: zu');
   helpers.applyGridShareDetailsDefault('year');
@@ -999,4 +1011,172 @@ test('T11: ohne §14a im Zeitraum keine §14a-Zeilen', () => {
   assert.equal(elements.get('historyTariffP14aRow').hidden, true);
   assert.equal(elements.get('historyTariffP14aWithoutRow').hidden, true);
   assert.equal(elements.get('historyTariffP14aHint').hidden, true);
+});
+
+// Ein Kartenstil für die ganze Seite (04.12.2026): Maßstab sind die acht
+// Kacheln oben, die Felder darunter folgen ihnen und der Auswahl „Karten/Reihe“.
+test('Historie: Felder mit Abschnitten sind Kachel-Gruppen im Raster der Auswahl „Karten/Reihe“', () => {
+  const html = readPublic('history.html');
+  const css = readPublic('history.css');
+  for (const id of ['historyTariffCard', 'historySelfUseCard', 'historyDvCard']) {
+    const tag = html.match(new RegExp(`<section[^>]*id="${id}"[^>]*>`))?.[0] || '';
+    assert.match(tag, /class="[^"]*\bhist-group\b/, `${id} ist eine Gruppe`);
+    assert.match(tag, /data-accent="(cyan|green|yellow|violet|red)"/, `${id} trägt eine Farbe`);
+  }
+  const group = css.match(/main\.page \.chart-panel\.hist-group \{[^}]*\}/)?.[0] || '';
+  assert.match(group, /grid-template-columns:\s*repeat\(var\(--history-cols, 4\)/, 'Gruppe nutzt --history-cols');
+  assert.match(css, /\.hist-group > \.dv-grid \{ display: contents; \}/, 'Abschnitte laufen im Gruppenraster durch');
+  // display:grid darf weder das hidden-Attribut noch die Versteck-Klasse der DV-Karte aushebeln.
+  assert.match(css, /\.chart-panel\.hist-group\[hidden\],\s*main\.page \.chart-panel\.hist-group\.history-dv-card-hidden \{ display: none; \}/);
+  assert.match(css, /\.hist-group > \.dv-grid\[hidden\] \{ display: none; \}/);
+  // Schmale Schirme kappen die Kartenzahl wie bei den Kacheln oben.
+  assert.match(css, /@media \(max-width: 780px\)\s*\{ main\.page \.chart-panel\.hist-group \{ --history-cols: 1; \} \}/);
+});
+
+test('Historie: jedes breite Feld trägt eine Farbe für die Kante der Kacheln', () => {
+  const html = readPublic('history.html');
+  const panels = html.match(/<(?:section|article)\b[^>]*class="card chart-panel[^>]*>/g) || [];
+  assert.ok(panels.length >= 20, `Felder gefunden: ${panels.length}`);
+  for (const tag of panels) assert.match(tag, /data-accent="(cyan|green|yellow|violet|red)"/, tag);
+});
+
+test('Historie: Zeilen mit einem Satz als Wert stehen untereinander und brechen um', () => {
+  const html = readPublic('history.html');
+  const css = readPublic('history.css');
+  for (const id of ['historyTariffCompareFee', 'historyTariffHouseBatt', 'historyTariffP14aSaved', 'historyTariffP14aWithout']) {
+    const row = html.match(new RegExp(`<div[^>]*class="calc-row-line[^"]*"[^>]*>(?:(?!</div>).)*id="${id}"`))?.[0] || '';
+    assert.match(row, /class="calc-row-line is-stack"/, `${id} gestapelt`);
+  }
+  assert.match(css, /\.calc-row-line\.is-stack strong \{[^}]*white-space: normal;/);
+});
+
+test('Historie: lange Werte rutschen in schmalen Kacheln in die nächste Zeile (Review 91a8c368 P2)', () => {
+  const css = readPublic('history.css');
+  assert.match(css, /\.hist-group \.calc-row-line,\s*\.calc-row \.calc-row-line \{ flex-wrap: wrap; row-gap: 1px; \}/,
+    'auch die oberen Kacheln (Review ee5337eb), umgebrochener Wert direkt unter der Bezeichnung');
+  assert.match(css, /\.calc-row \.calc-row-line strong \{[^}]*white-space: normal;/);
+  // Review 5707782c P3: gestapelte Zeilen behalten 2 px zwischen Bezeichnung und Wert (nach der 1-px-Regel).
+  const wrapAt = css.indexOf('.calc-row .calc-row-line { flex-wrap: wrap; row-gap: 1px; }');
+  const stackAt = css.search(/\.calc-row \.calc-row-line\.is-stack \{ row-gap: 2px; \}/);
+  assert.ok(wrapAt > 0 && stackAt > wrapAt, 'is-stack-Regel steht nach der row-gap-Regel');
+  const strong = css.match(/\.calc-row \.calc-row-line strong \{[^}]*\}/)?.[0] || '';
+  assert.match(strong, /margin-left: auto;/);
+  assert.match(strong, /flex-shrink: 1;/);
+  assert.match(strong, /white-space: normal;/);
+});
+
+test('history.css: versteckte Hinweiszeilen (.tariff-note-row[hidden]) bleiben unsichtbar (Review 91a8c368 P3)', () => {
+  const css = readPublic('history.css');
+  assert.match(css, /\.tariff-note-row\[hidden\] \{ display: none; \}/);
+});
+
+// Christin 05.12.2026: Die Karte „Direktvermarktung“ steht direkt unter den 8 Berechnungskarten — alles beisammen,
+// vor Arbeitspreis, Eigenverbrauch und den übrigen Karten.
+test('Historie: Direktvermarktung direkt unter den 8 Berechnungskarten', () => {
+  const html = readPublic('history.html');
+  const calcAt = html.indexOf('data-screen-label="Berechnungskarten"');
+  const calcEnd = html.indexOf('</section>', calcAt);
+  const calc = html.slice(calcAt, calcEnd);
+  assert.equal((calc.match(/<article class="card calc-card"/g) || []).length, 8, '8 Berechnungskarten');
+  const dvAt = html.indexOf('id="historyDvCard"');
+  assert.ok(dvAt > calcEnd, 'Direktvermarktung nach den Berechnungskarten');
+  for (const id of ['historyTariffCard', 'historySelfUseCard', 'historyMispelCard', 'historyPeakBillingCard', 'historyGridShareCard']) {
+    assert.ok(dvAt < html.indexOf(`id="${id}"`), `Direktvermarktung vor ${id}`);
+  }
+  assert.doesNotMatch(html.slice(calcEnd, html.lastIndexOf('<section', dvAt)), /<section/, 'nichts dazwischen');
+});
+
+// Christin 05.12.2026: „das verwirrt nur die Leute, wenn der Eigenverbrauch nicht mit dem Netzbezug stimmt“.
+// Netzbezug = Hauslast + in den Akku + Eigenverbrauch/Verluste; Hauslast = Verbrauch → davon aus Netz.
+// Werte wie auf der .60 für 2026 (Stand 05.12.).
+test('Netzbezug aufgeschlüsselt: Hauslast + Akku + übriger Netzbezug = Netzbezug', () => {
+  const html = readPublic('history.html');
+  const card = html.slice(html.indexOf('<span class="calc-kicker">Netzbezug</span>'), html.indexOf('<span class="calc-kicker">Gestehungskosten</span>'));
+  for (const id of ['historyKpiImportKwh', 'historyKpiImportHome', 'historyKpiImportBattery', 'historyKpiImportLoss']) {
+    assert.ok(card.includes(`id="${id}"`), `${id} in der Karte Netzbezug`);
+  }
+  const { helpers, elements } = loadHistoryPageHelpers();
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {},
+    kpis: { importKwh: 3189.31, gridShareKwh: 2633.37, gridToBatteryKwh: 373.96, loadKwh: 13882.39 } });
+  const kwh = (id) => Number(elements.get(id).textContent.replace(/[^0-9,]/g, '').replace(',', '.'));
+  assert.equal(kwh('historyKpiImportHome'), 2633.37);
+  assert.equal(kwh('historyKpiImportBattery'), 373.96);
+  assert.equal(kwh('historyKpiImportLoss'), 181.98);
+  assert.equal(Math.round((kwh('historyKpiImportHome') + kwh('historyKpiImportBattery') + kwh('historyKpiImportLoss')) * 100) / 100, kwh('historyKpiImportKwh'));
+  assert.equal(elements.get('historyKpiConsGrid').textContent, elements.get('historyKpiImportHome').textContent, 'gleiche Zahl in beiden Karten');
+  // Codex 8f89b1a2 P2: Netzladen des zweiten Akkus gehört zu „in den Akku“, nicht zum Rest.
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {},
+    kpis: { importKwh: 3189.31, gridShareKwh: 2633.37, gridToBatteryKwh: 373.96, secondGridToBatteryKwh: 100, loadKwh: 13882.39 } });
+  assert.equal(kwh('historyKpiImportBattery'), 473.96);
+  assert.equal(kwh('historyKpiImportLoss'), 81.98);
+
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], meta: {}, kpis: { importKwh: 10 } });
+  assert.equal(elements.get('historyKpiImportHome').textContent, '-', 'ohne Anteile keine Aufschlüsselung');
+});
+
+// Christin 05.12.2026: Netz → Akku → Haus steckt in „davon aus Akku“; die Zeile „davon Netzstrom“ zeigt den Teil
+// aus dem Netzstrom-Protokoll. Aufzeichnung erst seit 02.11.2026 → Hinweis „seit …“, wenn der Zeitraum früher beginnt.
+test('Verbrauch → davon aus Akku → davon Netzstrom: Summe im Zeitraum, Hinweis „seit“', () => {
+  const html = readPublic('history.html');
+  const bat = html.indexOf('id="historyKpiConsBattery"');
+  const row = html.indexOf('id="historyKpiConsBatteryGridRow"');
+  assert.ok(bat > 0 && row > bat && row < html.indexOf('id="historyKpiConsGrid"'), 'Zeile unter „davon aus Akku“');
+  const { helpers, elements } = loadHistoryPageHelpers();
+  const plain = (v) => JSON.parse(JSON.stringify(v)); // Objekte aus dem Seiten-Kontext
+  const jahr = { startDate: '2026-01-01', endDateExclusive: '2027-01-01' };
+  assert.deepEqual(plain(helpers.gridShareHomeInRange(jahr, { batteryToHomeFromGridKwh: 11.25, days: 5, firstDate: '2026-11-02' })), { kwh: 11.25, sinceDate: '2026-11-02' });
+  assert.deepEqual(plain(helpers.gridShareHomeInRange({ startDate: '2026-12-01', endDateExclusive: '2027-01-01' }, { batteryToHomeFromGridKwh: 4.5, days: 3, firstDate: '2026-11-02' })), { kwh: 4.5, sinceDate: null });
+  assert.equal(helpers.gridShareHomeInRange({ startDate: '2026-06-01', endDateExclusive: '2026-07-01' }, { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02' }), null, 'vor der Aufzeichnung: keine Zeile');
+  assert.equal(helpers.gridShareHomeInRange(jahr, undefined), null, 'älterer Server ohne range');
+  // Codex 7b7de795 P2: am Akku gemessen (vor Verlusten) — höchstens so viel wie „davon aus Akku“.
+  assert.equal(helpers.gridShareHomeInRange(jahr, { batteryToHomeFromGridKwh: 1, days: 1, firstDate: '2026-01-01' }, 0.9).kwh, 0.9);
+
+  helpers.renderConsBatteryGrid({ kwh: 11.25, sinceDate: '2026-11-02' });
+  assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, false);
+  assert.match(elements.get('historyKpiConsBatteryGrid').textContent, /11,25/);
+  assert.equal(elements.get('historyKpiConsBatteryGridLabel').textContent, 'davon Netzstrom (seit 02.11.2026)');
+  helpers.renderConsBatteryGrid({ kwh: 4.5, sinceDate: null });
+  assert.equal(elements.get('historyKpiConsBatteryGridLabel').textContent, 'davon Netzstrom');
+  helpers.renderConsBatteryGrid(null);
+  assert.equal(elements.get('historyKpiConsBatteryGridRow').hidden, true);
+});
+
+// Christin 05.12.2026: „X Slots geschätzt“ war missverständlich. Jetzt Viertelstunden, mit Erklärung; Quellen-
+// zeile ohne „vorlaeufig/bestaetigt“ (eigene Messwerte gehen seit 05.11. vor), mit Erklärung beim Darüberfahren.
+test('Hinweis oben: Viertelstunden statt Slots, Erklärungen, keine ae/oe-Schreibweise', () => {
+  const { helpers, elements } = loadHistoryPageHelpers();
+  helpers.renderSummary({
+    view: 'year', date: '2026-12-05', rows: [], kpis: {},
+    meta: { unresolved: { estimatedSlots: 3, incompleteSlots: 1, missingMarketPriceSlots: 2 }, sourceSummary: { localLiveSlots: 25768, vrmImportSlots: 31108 } }
+  });
+  const banner = elements.get('historyBannerText').textContent;
+  assert.equal(banner, '1 Viertelstunde unvollständig, 3 Viertelstunden geschätzt (Lücke aus der Energiebilanz aufgefüllt).');
+  const info = helpers.historyState.statusInfoHtml;
+  assert.match(info, /25768 mit eigenen Messwerten/);
+  assert.match(info, /31108 mit VRM-Daten/);
+  assert.match(info, /2 ohne Marktpreis/);
+  assert.match(info, /title="[^"]*Börsenpreis/);
+  assert.doesNotMatch(info, /vorlaeufig|bestaetigt/);
+  helpers.renderSummary({ view: 'year', date: '2026-12-05', rows: [], kpis: {}, meta: { unresolved: {} } });
+  assert.equal(elements.get('historyBannerText').textContent, 'Historie geladen.');
+});
+
+// Christin 06.12.2026: „Netzstrom im Akku“ folgt der gewählten Ansicht — Monat zeigt Tageswerte, Jahr
+// Monatssummen mit dem Stand am Monatsende (vorher immer der Tagesverlauf eines einzelnen Tags).
+test('Netzstrom im Akku: Monat als Tageswerte, Jahr als Monatssummen', () => {
+  const { helpers } = loadHistoryPageHelpers();
+  const days = [
+    { date: '2026-11-30', gridToBatteryKwh: 5, batteryToHomeFromGridKwh: 2, batteryToGridFromGridKwh: 0, endGridKwh: 3 },
+    { date: '2026-12-01', gridToBatteryKwh: 1, batteryToHomeFromGridKwh: 3, batteryToGridFromGridKwh: 0.5, endGridKwh: 0.5 },
+    { date: '2026-12-02', gridToBatteryKwh: 2, batteryToHomeFromGridKwh: 1, batteryToGridFromGridKwh: 0, endGridKwh: 1.5 },
+  ];
+  const month = helpers.gridSharePeriodBuckets(days.slice(1), 'month');
+  const plain = (v) => JSON.parse(JSON.stringify(v)); // Werte aus der vm-Sandbox (anderes Realm)
+  assert.deepEqual(plain(month.map((b) => b.label)), ['01.12.', '02.12.']);
+  assert.equal(month[1].endGridKwh, 1.5);
+  const year = helpers.gridSharePeriodBuckets(days, 'year');
+  assert.deepEqual(plain(year.map((b) => b.label)), ['11.2026', '12.2026']);
+  assert.equal(year[1].gridToBatteryKwh, 3);
+  assert.equal(year[1].batteryToHomeFromGridKwh, 4);
+  assert.equal(year[1].endGridKwh, 1.5, 'Stand am letzten Tag des Monats');
 });

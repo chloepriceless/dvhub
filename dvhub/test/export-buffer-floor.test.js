@@ -137,7 +137,8 @@ test('stärkerer Export (-3000) bleibt unangetastet', async () => {
 
 test('gewolltes Netzladen (positiver Sollwert) wird NICHT in Export gedreht', async () => {
   const { evaluator, writes } = makeCtx({
-    mutate: ({ cfg }) => { cfg.optimizer.allowGridCharge = true; }
+    // EOS-Netzladen braucht an der Ausführung dieselbe Freigabe wie beim Planen (29.11.2026).
+    mutate: ({ cfg }) => { cfg.optimizer.allowGridCharge = true; cfg.optimizer.gridChargeWithoutMispel = true; }
   });
   await evaluator.applyControlTarget('gridSetpointW', 2000, 'eos_optimization');
   assert.equal(lastGrid(writes), 2000);

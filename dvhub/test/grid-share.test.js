@@ -845,3 +845,45 @@ test('Protokoll-CSV enthält alle Zeilen, nicht nur die letzten 5000', () => {
     assert.equal(t.protocol(10).length, 10, 'die Anzeige bleibt begrenzt');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Historie „davon Netzstrom“ (Christin 05.12.2026): Summe über das GANZE Protokoll, nicht nur die jüngsten
+// Zeilen (Codex 7b7de795 P2) — 3 000 Sperr-Ereignisse nach den Tageszeilen ändern nichts.
+test('homeFromGridInRange: Summe Akku→Haus aus Netzstrom im Datumsbereich über das ganze Protokoll', () => {
+  const dir = mkDir();
+  try {
+    const lines = [
+      { event: 'day', date: '2026-11-02', batteryToHomeFromGridKwh: 4.5 },
+      { event: 'day', date: '2026-11-30', batteryToHomeFromGridKwh: 2.25 },
+      { event: 'day', date: '2026-12-01', batteryToHomeFromGridKwh: 1 },
+    ];
+    for (let i = 0; i < 3000; i++) lines.push({ event: i % 2 ? 'lock_on' : 'lock_off', ts: new Date(Date.UTC(2026, 11, 2) + i * 1000).toISOString() });
+    fs.writeFileSync(path.join(dir, GRID_SHARE_PROTOCOL_FILE), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const cfg = { optimizer: { allowGridCharge: true, gridChargeWithoutMispel: true }, schedule: { timezone: 'Europe/Berlin' } };
+    const t = createGridShareTracker({ getCfg: () => cfg, pushLog: () => {}, dataDir: dir, readOnly: true });
+    // dayRows (06.12.): die Protokolltage des Zeitraums für Tabelle und Verlauf der Historie.
+    const sum = (r) => { const { dayRows, ...rest } = r; return { ...rest, dates: dayRows.map((d) => d.date) }; };
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-01-01', '2027-01-01')), { batteryToHomeFromGridKwh: 7.75, days: 3, firstDate: '2026-11-02', dates: ['2026-11-02', '2026-11-30', '2026-12-01'] });
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-11-01', '2026-12-01')), { batteryToHomeFromGridKwh: 6.75, days: 2, firstDate: '2026-11-02', dates: ['2026-11-02', '2026-11-30'] });
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-12-01', '2027-01-01')), { batteryToHomeFromGridKwh: 1, days: 1, firstDate: '2026-11-02', dates: ['2026-12-01'] }, 'Dezember ohne November');
+    assert.deepEqual(sum(t.homeFromGridInRange('2026-06-01', '2026-07-01')), { batteryToHomeFromGridKwh: 0, days: 0, firstDate: '2026-11-02', dates: [] });
+    assert.equal(t.homeFromGridInRange('2026-12', '2027-01-01'), null, 'kein Datum');
+    assert.equal(t.homeFromGridInRange('2027-01-01', '2026-01-01'), null, 'Ende vor Anfang');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Codex 1fd65d41 P2: „Alle“ darf ab 800 Tagen nicht die jüngsten Tage verlieren.
+test('homeFromGridInRange: dayRows enthält alle Tage, auch über 800', () => {
+  const dir = mkDir();
+  try {
+    const start = Date.UTC(2024, 0, 1);
+    const lines = Array.from({ length: 850 }, (_, i) => ({ event: 'day', date: new Date(start + i * 86_400_000).toISOString().slice(0, 10), batteryToHomeFromGridKwh: 1 }));
+    fs.writeFileSync(path.join(dir, GRID_SHARE_PROTOCOL_FILE), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const t = createGridShareTracker({ getCfg: () => ({}), pushLog: () => {}, dataDir: dir, readOnly: true });
+    const r = t.homeFromGridInRange('2024-01-01', '2027-01-01');
+    assert.equal(r.days, 850);
+    assert.equal(r.dayRows.length, 850);
+    assert.equal(r.dayRows.at(-1).date, lines.at(-1).date);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

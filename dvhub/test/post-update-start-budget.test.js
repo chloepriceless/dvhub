@@ -186,7 +186,7 @@ test('Langsame Teilschritte im Start laufen mit Zeitgrenze', () => {
     'pu_bounded 20 node "$INSTALL_DIR/scripts/reconcile-vendor-profiles.mjs"',
     // TLS: Zeitgrenze als Vorsatz an dvhub_tls_selfsigned (Strix R-0001).
     'dvhub_tls_selfsigned "$CONFIG_DIR" "$SERVICE_USER" pu_bounded 30',
-    'pu_bounded 30 env SERVICE_USER="$SERVICE_USER" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" \\\n         bash "$INSTALL_DIR/support-provision.sh"',
+    'pu_bounded 30 env SERVICE_USER="$SERVICE_USER" SERVICE_NAME="$SERVICE_NAME" DATA_DIR="$DATA_DIR" CONFIG_PATH="$CONFIG_PATH" \\\n         bash "$INSTALL_DIR/support-provision.sh"',
     'pu_bounded 30 bash "$INSTALL_DIR/pg-write-tuning.sh"',
     'pu_bounded 20 env DB_NAME=dvhub bash "$INSTALL_DIR/timescale-provision.sh" --check',
     'OWN_LIMIT="$(pu_left)"; (( OWN_LIMIT > 45 )) && OWN_LIMIT=45',

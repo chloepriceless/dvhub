@@ -40,6 +40,15 @@ NAT/Firewall — deshalb meldet sich die **Anlage ausgehend** beim Portal.
 - **Kommandos**: Dasselbe Kommando wird nicht doppelt eingereiht; „Tunnel
   schließen“ verwirft ein noch nicht abgeholtes „Öffnen“ und umgekehrt.
   Schließen geht auch ohne aktive Pro-Lizenz.
+- **Lizenz**: Live-Werte und Tagesberichte schickt die Anlage nur mit aktivem
+  Pro. Fern-Support und Update-Suche gehen mit jeder gültigen Lizenz, auch wenn
+  die Anlage größer ist als die Lizenz (seit 2026-11-29). Das Portal richtet
+  sich nach `supportEligible` aus der Meldung der Anlage, DVhub prüft beim
+  Ausführen noch einmal. Bei älteren Boxen fehlt das Feld. Ist Pro dort
+  gesperrt, lehnen sie beides selbst ab. Das Portal antwortet dann mit
+  `dvhub_update_erforderlich`, wenn die Box ihre Lizenz noch als aktiv meldet:
+  DVhub zuerst direkt auf der Box aktualisieren. In allen anderen Fällen heißt
+  es `lizenz_erforderlich`.
 
 Kein Portforwarding, kein DNS, kein öffentlicher Endpunkt beim Kunden.
 Authentisierung Anlage→Portal: Appliance-Token (beim Claim vergeben),

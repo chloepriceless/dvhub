@@ -1,0 +1,34 @@
+{
+  "quelle": "VCL-Vertrag v6 Anhang I.2 (c): Not-Halt-Durchgang, zwei Wechselrichter. Vom Tor selbst erzeugt, in der Reihenfolge der Ressource (order): Folgegerät emsCmd = 204; Führungsgerät emsCmd = 204; Führungsgerät emsMode = 0. Jede Operation kind neutralize, action haltNeutralize; nach jedem Write Rücklesung, Besitzabgabe erst nach Bestätigung (I-Release). Genau ein Versuch je Operation.",
+  "richtlinien": "dvhub_gate::sungrow_policies() (Golden legacy-policies.json @ feat/vcl-tor 8c0f34ea)",
+  "besitz": [
+    { "device": "sungrow-slave", "point": "emsCmd", "value": 170 },
+    { "device": "sungrow-slave", "point": "emsPower", "value": 1500 },
+    { "device": "sungrow-master", "point": "emsCmd", "value": 170 },
+    { "device": "sungrow-master", "point": "emsPower", "value": 1500 },
+    { "device": "sungrow-master", "point": "emsMode", "value": 3 },
+    { "device": "sungrow-master", "point": "heartbeat", "value": 30 }
+  ],
+  "erwartet": {
+    "writes": [
+      { "device": "sungrow-slave", "point": "emsCmd", "value": 204 },
+      { "device": "sungrow-master", "point": "emsCmd", "value": 204 },
+      { "device": "sungrow-master", "point": "emsMode", "value": 0 }
+    ],
+    "ergebnisse": [
+      { "device": "sungrow-slave", "point": "emsCmd", "outcome": "ok", "detail": null, "besitzDanach": false },
+      { "device": "sungrow-master", "point": "emsCmd", "outcome": "ok", "detail": null, "besitzDanach": false },
+      { "device": "sungrow-slave", "point": "emsPower", "outcome": "skipped_not_owned", "detail": "no_restore_value", "besitzDanach": true },
+      { "device": "sungrow-master", "point": "emsPower", "outcome": "skipped_not_owned", "detail": "no_restore_value", "besitzDanach": true },
+      { "device": "sungrow-slave", "point": "emsMode", "outcome": "skipped_not_owned", "detail": "not_controlled", "besitzDanach": false },
+      { "device": "sungrow-master", "point": "emsMode", "outcome": "ok", "detail": null, "besitzDanach": false },
+      { "device": "sungrow-slave", "point": "heartbeat", "outcome": "skipped_not_owned", "detail": "never_neutralized", "besitzDanach": false },
+      { "device": "sungrow-master", "point": "heartbeat", "outcome": "skipped_not_owned", "detail": "never_neutralized", "besitzDanach": true }
+    ]
+  },
+  "abweichung": {
+    "_comment": "Führungsgerät übernimmt Modus 0 nicht (Rücklesung danach 2): Besitz bleibt, kein zweiter Versuch.",
+    "device": "sungrow-master", "point": "emsMode", "ruecklesungDanach": 2,
+    "outcome": "ok", "detail": "release_mismatch", "besitzDanach": true
+  }
+}

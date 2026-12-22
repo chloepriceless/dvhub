@@ -1,10 +1,93 @@
-# Huawei SUN2000 + LUNA2000 (direkt) — nur Anzeige (Beta)
+# Huawei SUN2000 + LUNA2000 (direkt) — Anzeige, Abregelung, Akku (Beta)
 
-Stand 18.11.2026. Profil `huawei-sun2000` (`dvhub/hersteller/huawei-sun2000.json`).
+Stand 06.12.2026. Profil `huawei-sun2000` (`dvhub/hersteller/huawei-sun2000.json`).
 
-**Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-den Wechselrichter. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+**Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
+die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über einen
+nachgebildeten Netz-Sollwert (wie beim Sungrow-EMS): EOS-Pläne, Netzladen, Halten, Entladesperre und Peak Shaving
+wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
+erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+
+## Abregelung (Beta)
+
+Bei einer Sperre (Direktvermarkter, Negativpreis-Schutz) schaltet DVhub die PV nicht hart ab, sondern regelt die
+Wechselrichterleistung so, dass am Netzpunkt etwa 50 W bezogen werden: Haus und Akku bleiben versorgt, eingespeist wird
+nichts. Der Regler greift, sobald trotz Sperre eingespeist wird (drei Messungen in Folge) oder der Akku fast voll ist
+(SoC ≥ 95 %). Vor dem ersten Write liest DVhub den Wert, der am Gerät steht, und sichert ihn (übersteht Neustarts).
+Eine Grenze des Kunden (z. B. 70 %) bleibt die Obergrenze des Reglers. Bei der Freigabe, nach einem Neustart ohne
+Sperre und beim Not-Halt stellt DVhub genau den gesicherten Wert zurück. Geschrieben wird nur bei einer Änderung ab 1 %
+oder spätestens alle 5 Minuten, damit der Gerätespeicher geschont wird. Die feste Einspeisegrenze aus „Meine Anlage“
+läuft bei diesem Profil nicht über diesen Regler.
+
+| Register | Inhalt | Regler | Freigeben |
+|---|---|---|---|
+| 40125 Active Power Percentage Derating | I16, Gain 10 (50,0 % = 500), FC 06 ([SPEC]/[DECOMP]) | 1–100 % | gesicherter Kundenwert |
+
+Ob 40125 im Flash landet, ist offen. Manche Firmware verlangt für Writes eine Installateur-Anmeldung; dann lehnt das
+Gerät ab und DVhub meldet den Fehler.
+
+**Gerätekennung:** Vor dem ersten Write liest DVhub den Modell-String ab 30000. Beginnt er nicht mit „SUN2000“, schreibt
+DVhub nichts (`inverter_not_supported`).
+
+**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+
+1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
+2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
+   (erweiterte Ansicht) unter „Abregelung testen (Feldtest)“ eine Dauer wählen (z. B. 5 min) und „Direktvermarkter
+   testen“ drücken. Der Test läuft über den echten Abregel-Weg und endet nach der Zeit von selbst.
+3. Prüfen: Die Einspeisung am Netzpunkt geht gegen 0 W, Haus und Akku laufen weiter. Im Protokoll stehen
+   `zero_feedin_saved` (Kundenwert gesichert) und die Regler-Writes. `zero_feedin_save_failed` heißt: der Kundenwert war
+   nicht lesbar, DVhub regelt dann gar nicht.
+4. Nach Testende: `zero_feedin_restored`, und am Gerät steht wieder der Wert aus Schritt 1.
+5. Zusätzlich einmal während des Tests DVhub neu starten: Nach dem Start stellt DVhub den Kundenwert zurück
+   (`restored_after_restart`).
+
+## Akku-Steuerung (Beta, am Gerät ungeprüft)
+
+Quelle: Huawei „Solar Inverter Modbus Interface Definitions“, **Issue 05, 2023-02-16**, Kapitel 3, Energiespeicher-
+Register S. 60–67. Huawei gibt das Dokument nur über Partner/Support (support.huawei.com, Anmeldung) heraus; gelesen wurde
+die unveränderte Huawei-PDF aus dem ioBroker-Forum
+(https://forum.iobroker.net/assets/uploads/files/1699119419919-solar-inverter-modbus-interface-definitions-v5.pdf).
+
+DVhub nutzt das **Zwangsladen/-entladen für eine Dauer** („Forcible charge/discharge“):
+
+| Register | Inhalt (Issue 05) | DVhub schreibt | Freigabe |
+|---|---|---|---|
+| 47100 Forcible charge/discharge | U16 RW, 0 Stop / 1 Charge / 2 Discharge (S. 64) | 1 bzw. 2, im Band 0 | 0 (Stop) |
+| 47247 Forcible charge power | U32 RW, kW mit Gain 1000 = W, [0, max. Ladeleistung] (S. 67) | Ladeleistung (Halten = 0 W) | — |
+| 47249 Forcible discharge power | U32 RW, W, [0, max. Entladeleistung] (S. 67) | Entladeleistung | — |
+| 47083 Forced charging and discharging period | U16 RW, Minuten, [0, 1440], „The value is not stored.“ (S. 61) | 5 min, jede Minute erneuert | — |
+| 47246 Forcible charge/discharge setting mode | U16 RW, 0 = Duration (S. 67) | 0, nur wenn es anders stand | gesicherter Kundenwert |
+
+Reihenfolge je Befehl: Leistung → Dauer → Befehl. Sollwert bis ±300 W: 47100 = 0, der Wechselrichter fährt seinen
+eigenen Arbeitsmodus. **Rückfall:** Bleibt DVhub weg, endet das Zwangsladen nach höchstens 5 Minuten, danach gilt der
+Arbeitsmodus des Kunden (47086, unberührt). 47246 stellt DVhub nur zurück, solange dort noch DVhubs 0 steht. Scheitert
+der Write auf 47246 beim Eintritt, nimmt DVhub sofort zurück und startet kein Zwangsladen ohne Dauer-Modus.
+
+Vor dem ersten Write prüft DVhub: Gerätekennung (30000 „SUN2000“), kein fremdes Zwangsladen (47100 = 0, sonst
+`huawei_foreign_control`), Wortreihenfolge der U32-Register. Das Dokument nennt sie nicht; DVhub ermittelt sie aus 47075
+(Maximum charging power): genau eine Lesart muss 100 W … 100 kW ergeben, sonst schreibt DVhub nichts
+(`huawei_word_order_unknown`).
+
+Der Regler liest Netz (Zähler am Gerät), Akku, PV und SoC aus den Messwerten des Pollers und rechnet wie der
+Sungrow-EMS: Akku-Leistung = jetzige Akku-Leistung + 0,7 × (Sollwert − Netz), begrenzt durch die Lade-/Entladegrenze
+des Geräts und der Anlage (`optimizer.maxChargeW`/`maxDischargeW`). Netzladen nur, wenn der Sollwert Bezug verlangt und
+Netzladen erlaubt ist; Einspeisen aus dem Akku nur, wenn der Sollwert Einspeisung verlangt und die Einspeisung nicht
+gesperrt ist. Jeder Write geht über das Schreibtor (Gerät `battery-<profil>`) und wird zurückgelesen; weicht der
+gelesene Wert ab, meldet DVhub `readback_mismatch` und schreibt im nächsten Takt neu. Ohne frischen Sollwert (2 min),
+ohne Messwerte oder beim Beenden gibt DVhub das Gerät zurück. **Not-Halt:** DVhub nimmt seine eigenen Vorgaben genau
+einmal zurück (unten „Freigabe“) und schreibt danach nichts mehr. Besitz und gesicherte Kundenwerte übersteht einen
+Neustart; ohne Sollwert stellt der neue Prozess sie zurück. Regler-Einstellungen stehen im Profil unter
+`controlWrite.gridSetpointW.batteryLoop`.
+
+**Bewusst nicht geschrieben:** 47086 Arbeitsmodus, 47087 Netzladen, 47088 Netzlade-Grenz-SoC, 47242/47244 Netzlade-
+leistung (Kunde/Installateur; ob Zwangsladen ohne 47087 = 1 aus dem Netz lädt, sagt das Dokument nicht), 47075/47077
+(maximale Leistung, nur gelesen), 47081/47082 Lade-/Entlade-Abschaltkapazität = Min-/Max-SoC (Kundenwerte, H-8),
+47084 (I32 „Do not store“: das Dokument sagt nicht, welcher Befehl ihn nutzt). Ladestrom hat kein Register.
+
+**Offen am Gerät:** ob Zwangsladen mit 0 W den Akku wirklich hält; ob 47247/47249 im Flash landen (DVhub schreibt sie
+nur bei einer Änderung ab 100 W); ob Zwangsladen aus dem Netz ohne 47087 = 1 lädt; ob ein neuer Write auf 47083 die
+Dauer neu startet; Wortreihenfolge (erwartet High-Wort zuerst).
 
 ## Geräte
 
@@ -60,7 +143,6 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-huawei-modbus-control-spe
 | Lücke | Folge | Braucht |
 |---|---|---|
 | Netz je Phase (37132/37134/37136) | Phasenwerte bleiben leer. Die Register sind nur bei dreiphasigem Zähler belegt und kosten je eine Anfrage mehr am Ein-Client-Gerät | ginge heute als `meter.phases`, erst nach dem Gerätetest |
-| Gerätekennung (Modell 30000) | DVhub prüft nicht, ob wirklich ein SUN2000 antwortet | Kennungsprobe (E10) |
 | Zweiter Wechselrichter / SmartLogger | nicht abgebildet | eigenes Profil |
 
 ## Am Gerät prüfen (Feldtest)
@@ -89,3 +171,13 @@ Ergebnis per `GET /api/meter/scan`). **Achtung:** Der Scan öffnet eine zweite V
 Sitzung von DVhub kurz unterbrechen; danach baut DVhub sie neu auf.
 
 Ergebnisse bitte an info@bikinibottom.capital.
+
+### Akku-Steuerung prüfen (Bleeding Edge, bitte mit Rückmeldung)
+
+1. Vorher notieren, was am Gerät eingestellt ist (Arbeitsmodus, 47246).
+2. Im Leitstand einen Netz-Sollwert von z. B. +2000 W (Netzladen) setzen, falls Netzladen erlaubt ist, sonst −1500 W
+   (Einspeisen aus dem Akku). Im Protokoll stehen `battery_huawei_sun2000_takeover` und `battery_huawei_sun2000_command`; der Akku folgt
+   innerhalb von 10–20 s, der Netzpunkt nähert sich dem Sollwert.
+3. `battery_huawei_sun2000_blocked` nennt den Grund, wenn DVhub nicht übernimmt (z. B. `huawei_foreign_control`, `huawei_word_order_unknown`).
+4. Sollwert löschen: nach spätestens 2 min `battery_huawei_sun2000_released`, am Gerät steht wieder der Wert aus Schritt 1.
+5. Not-Halt auslösen: genau eine Rücknahme, danach kein Write mehr (Protokoll prüfen).

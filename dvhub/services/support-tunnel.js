@@ -28,6 +28,8 @@ import { spawn as nodeSpawn, execFile as nodeExecFile } from 'node:child_process
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { RELAY_DEFAULTS, assignRelayFilePorts, readRelayState, storageErrorCode } from './relay-sidecar.js';
 
 // appliance-id: a UUID persisted at ${DATA_DIR}/appliance-id by install.sh /
 // post-update.sh. The relay registry is keyed by it, so it must satisfy the
@@ -42,9 +44,46 @@ export const TTL_MIN_DEFAULT = 60;
 
 const AUTOSSH_CANDIDATES = ['/usr/bin/autossh', '/usr/local/bin/autossh', '/bin/autossh'];
 
+// relay.json schreibt unter Linux nur dieses Hilfsprogramm, unter der Sperre auf
+// dem Ordner support/ (M31a): beim Paket-Update läuft die Einrichtung, während
+// DVhub noch Ports vom Portal übernimmt.
+const RELAY_HELPER = fileURLToPath(new URL('../scripts/relay-sidecar.mjs', import.meta.url));
+const RELAY_LOCK_TRIES = 20;
+const RELAY_LOCK_WAIT_MS = 250;
+
 // Portbereich des Relays (build-authorized-keys.sh prüft denselben).
 export const RELAY_PORT_MIN = 49000;
 export const RELAY_PORT_MAX = 49999;
+
+// Flüchtiger Ordner für alles, was zum Öffnen nötig ist (M31b, 02.12.2026): Anfrage,
+// Zustand und Protokoll des Tunnels und Ports, die sich nicht speichern ließen.
+// Feld 21.11.: Bei voller Platte scheiterte das Öffnen am Schreiben in support/.
+// /run liegt im Arbeitsspeicher. support-provision.sh legt den Ordner an (und
+// tmpfiles.d nach jedem Boot); kein RuntimeDirectory=, sonst verschwände er mit
+// einem Neustart von DVhub. Fehlt er oder ist er nicht sicher, gilt wie bisher support/.
+// dvhub-support-tunnel.sh prüft nach denselben Regeln (Test hält beide gleich).
+export const SUPPORT_RUN_DIR_DEFAULT = '/run/dvhub-support';
+const TMPFS_MAGIC = 0x01021994;
+export function supportRunDirPath(env = process.env) {
+  const p = String(env?.DVHUB_SUPPORT_RUN_DIR || SUPPORT_RUN_DIR_DEFAULT);
+  return path.isAbsolute(p) ? p : null;
+}
+/**
+ * Darf der Ordner benutzt werden? Ein echter Ordner (kein Verweis) des eigenen
+ * Nutzers, Rechte 0700, auf tmpfs. Liefert {ok, reason}.
+ */
+export function checkSupportRunDir(dir, { fsImpl = fs, uid = (typeof process.getuid === 'function' ? process.getuid() : null) } = {}) {
+  if (!dir) return { ok: false, reason: 'no_path' };
+  let st;
+  try { st = fsImpl.lstatSync(dir); } catch { return { ok: false, reason: 'missing' }; }
+  if (st.isSymbolicLink() || !st.isDirectory()) return { ok: false, reason: 'not_dir' };
+  if (uid === null || st.uid !== uid) return { ok: false, reason: 'owner' };
+  if ((st.mode & 0o777) !== 0o700) return { ok: false, reason: 'mode' };
+  try {
+    if (typeof fsImpl.statfsSync !== 'function' || Number(fsImpl.statfsSync(dir).type) !== TMPFS_MAGIC) return { ok: false, reason: 'not_tmpfs' };
+  } catch { return { ok: false, reason: 'not_tmpfs' }; }
+  return { ok: true, reason: null };
+}
 
 // Eigener systemd-Dienst für den Tunnel (2026-10-14): Als Kindprozess von
 // DVhub starb der Tunnel bei jedem `systemctl restart dvhub` — genau dann, wenn
@@ -231,6 +270,9 @@ export function createSupportTunnel(ctx, deps = {}) {
   const execFileFn = deps.execFile || nodeExecFile;
   const inContainer = typeof deps.inContainer === 'boolean' ? deps.inContainer : process.env.DVHUB_RUNTIME === 'container';
   let sshdChild = null;
+  // Container: den sshd gibt nur der Start frei (docker-entrypoint.sh), wenn dort
+  // jede Prüfung geklappt hat — alte Dateien in support/ allein reichen nicht (M31a).
+  const sshdReady = typeof deps.sshdReady === 'boolean' ? deps.sshdReady : process.env.DVHUB_SUPPORT_SSHD_READY === '1';
   // Eigener Dienst vorhanden? (nicht im Container — dort gibt es kein systemd)
   const unitMode = typeof deps.unitMode === 'function'
     ? deps.unitMode
@@ -239,6 +281,16 @@ export function createSupportTunnel(ctx, deps = {}) {
       if (process.env.DVHUB_RUNTIME === 'container') return false;
       try { return fs.existsSync(TUNNEL_UNIT_PATH); } catch { return false; }
     };
+  // M31b: flüchtiger Ordner (Tests geben Pfad und Prüfung vor).
+  const runDirPath = deps.runDir !== undefined ? deps.runDir : supportRunDirPath();
+  const runDirOk = typeof deps.runDirOk === 'function' ? deps.runDirOk : (d) => checkSupportRunDir(d).ok;
+  function runDir() {
+    if (!runDirPath) return null;
+    try { return runDirOk(runDirPath) ? runDirPath : null; } catch { return null; }
+  }
+  const readBootId = deps.bootId || (() => {
+    try { return String(fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')).trim() || null; } catch { return null; }
+  });
   const isAlive = deps.isAlive || ((pid) => {
     try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; }
   });
@@ -248,7 +300,16 @@ export function createSupportTunnel(ctx, deps = {}) {
   let expiresAt = null;
   let autoCloseTimer = null;
   let lastError = null;
+  let lastErrorAt = null;
   let lastOpenedBy = null;
+  // Zeitpunkt zum Fehler merken: ein alter Fehler soll nie wie neu aussehen (M31b).
+  function setError(msg) {
+    lastError = msg || null;
+    lastErrorAt = lastError ? now() : null;
+  }
+  // Ports, die das Portal zugeteilt hat, die sich aber nicht speichern ließen
+  // (M31b): im Speicher und, falls möglich, im flüchtigen Ordner.
+  let memPorts = null;
 
   // Task G (Support-Tunnel-Zeitgeber): während eines laufenden DVhub-Updates NICHT automatisch schließen (der
   // Support arbeitet womöglich gerade am Update). Signal: ctx.lastUpdateStartedAt (admin-routes setzt es beim
@@ -329,20 +390,29 @@ export function createSupportTunnel(ctx, deps = {}) {
   function supportPaths() {
     const dataDir = getDataDir();
     const supDir = path.join(dataDir, 'support');
+    // Ist der flüchtige Ordner nutzbar, liegen Anfrage, Zustand und Protokoll des
+    // Tunnels NUR dort (kein Wechsel bei Schreibfehlern, sonst gälte eine alte Anfrage).
+    const run = runDir();
+    const vol = run || supDir;
     return {
       dataDir,
       supDir,
+      runDir: run,
+      volatilePortsPath: run ? path.join(run, 'relay-ports.json') : null,
+      legacyRequestPath: path.join(supDir, 'tunnel.json'),
+      legacyStatePath: path.join(supDir, 'tunnel-state.json'),
+      legacyLogPath: path.join(supDir, 'tunnel.log'),
       keyPath: path.join(supDir, 'relay_id_ed25519'),
       pubPath: path.join(supDir, 'relay_id_ed25519.pub'),
       knownHostsPath: path.join(supDir, 'known_hosts'),
       relayJsonPath: path.join(supDir, 'relay.json'),
       // Dienst-Modus: Auftrag (von DVhub) und Zustand (vom Tunnel-Skript).
-      requestPath: path.join(supDir, 'tunnel.json'),
-      statePath: path.join(supDir, 'tunnel-state.json'),
+      requestPath: path.join(vol, 'tunnel.json'),
+      statePath: path.join(vol, 'tunnel-state.json'),
       // Ohne Tunnel-Unit (kein systemd, Container): PID des selbst gestarteten
       // autossh/ssh — damit dvhub-support-tunnel.sh --close ihn findet (T-0004).
       processStatePath: path.join(supDir, 'tunnel-process.json'),
-      logPath: path.join(supDir, 'tunnel.log'),
+      logPath: path.join(vol, 'tunnel.log'),
       // Letzte Aktionen des Fern-Supports (für den Kunden sichtbar, überlebt
       // einen Neustart — Token-Widerruf startet DVhub neu).
       actionsPath: path.join(supDir, 'actions.json'),
@@ -356,14 +426,11 @@ export function createSupportTunnel(ctx, deps = {}) {
   // overwrites verbatim (a UI config-save would otherwise wipe the relay ports).
   // Precedence: built-in defaults < sidecar relay.json < config.support.relay
   // (config wins, so an operator/test can override the sidecar deliberately).
+  // Nur eine gültige Datei liefert Werte (relay-sidecar.js): fehlt sie, ist sie
+  // leer, kaputt oder nicht lesbar, gelten die mitgelieferten Angaben und es
+  // gibt keine Ports — der Tunnel bleibt dann zu.
   function readRelaySidecar(supDir) {
-    try {
-      const raw = fsImpl.readFileSync(path.join(supDir, 'relay.json'), 'utf8');
-      const o = JSON.parse(raw);
-      return (o && typeof o === 'object') ? o : {};
-    } catch {
-      return {};
-    }
+    return readRelayState(path.join(supDir, 'relay.json'), fsImpl).data;
   }
 
   function relayConfig() {
@@ -372,15 +439,21 @@ export function createSupportTunnel(ctx, deps = {}) {
     const cfgRelay = support.relay || {};
     const p = supportPaths();
     const side = readRelaySidecar(p.supDir);
+    // Flüchtige Ports (M31b) gehen der Datei vor: sie entstehen nur, wenn das
+    // Speichern neuerer Ports scheiterte. Host, Port und Benutzer kommen nie daher.
+    const vol = volatilePorts(p);
     const pick = (key, dflt) => {
       if (cfgRelay[key] !== undefined && cfgRelay[key] !== null && cfgRelay[key] !== '') return cfgRelay[key];
+      if (vol && (key === 'shellPort' || key === 'webPort')) return vol[key];
       if (side[key] !== undefined && side[key] !== null && side[key] !== '') return side[key];
       return dflt;
     };
+    const cfgPorts = ['shellPort', 'webPort'].some((k) => cfgRelay[k] !== undefined && cfgRelay[k] !== null && cfgRelay[k] !== '');
     return {
-      host: String(pick('host', 'support.dvhub.de')),
-      port: Number(pick('port', 47821)) || 47821,
-      user: String(pick('user', 'dvhub-support')),
+      portsVolatile: !!vol && !cfgPorts,
+      host: String(pick('host', RELAY_DEFAULTS.host)),
+      port: Number(pick('port', RELAY_DEFAULTS.port)) || RELAY_DEFAULTS.port,
+      user: String(pick('user', RELAY_DEFAULTS.user)),
       shellPort: Number(pick('shellPort', 0)) || 0,
       webPort: Number(pick('webPort', 0)) || 0,
       autoCloseMin: clampTtlMin(support.tunnel?.autoCloseMin, TTL_MIN_DEFAULT),
@@ -388,6 +461,31 @@ export function createSupportTunnel(ctx, deps = {}) {
       localWebPort: supportWebPort(),
       localUserEnabled: support.localUser?.enabled !== false, // opt-out: default ON
     };
+  }
+
+  // Flüchtige Ports gelten nur für diese Anlage und diesen Boot, und nur im
+  // zugeteilten Bereich des Relays.
+  function volatilePorts(p = supportPaths()) {
+    const aid = readApplianceId(p.dataDir, fsImpl);
+    if (!aid) return null;
+    if (memPorts && memPorts.applianceId === aid) return { shellPort: memPorts.shellPort, webPort: memPorts.webPort };
+    if (!p.volatilePortsPath) return null;
+    const o = readJsonFile(p.volatilePortsPath);
+    const v = validateRelayPorts(o);
+    if (!v || o.applianceId !== aid || (o.bootId ?? null) !== readBootId()) return null;
+    return v;
+  }
+  function keepVolatilePorts(p, v) {
+    const aid = readApplianceId(p.dataDir, fsImpl);
+    memPorts = { ...v, applianceId: aid };
+    if (!p.volatilePortsPath) return;
+    try {
+      writeFileAtomic(p.volatilePortsPath, JSON.stringify({ shellPort: v.shellPort, webPort: v.webPort, applianceId: aid, bootId: readBootId() }) + '\n', 0o600);
+    } catch { /* im Speicher reicht es bis zum Neustart von DVhub */ }
+  }
+  function dropVolatilePorts(p) {
+    memPorts = null;
+    if (p.volatilePortsPath) { try { fsImpl.unlinkSync(p.volatilePortsPath); } catch { /* war nicht da */ } }
   }
 
   function readApplianceKeyFingerprint(pubPath) {
@@ -421,7 +519,9 @@ export function createSupportTunnel(ctx, deps = {}) {
   // tunnel-state.json (pid, Ablauf) und löscht sie beim Ende. Ein Rest nach
   // einem harten Abbruch zählt nicht: der Prozess muss noch leben.
   function unitState() {
-    const st = readJsonFile(supportPaths().statePath);
+    const p = supportPaths();
+    // Ein Tunnel, den eine ältere Version vor dem Update geöffnet hat, steht noch in support/.
+    const st = readJsonFile(p.statePath) || (p.runDir ? readJsonFile(p.legacyStatePath) : null);
     if (!st) return null;
     const pid = Number(st.pid);
     const expires = Number(st.expiresAt);
@@ -432,21 +532,38 @@ export function createSupportTunnel(ctx, deps = {}) {
 
   // Info-Zeilen von dvhub-support-tunnel.sh (Dienst-Modus) — kein Fehler. Vorher
   // meldete status() nach dem Schließen „Tunnel: Relay …“ als lastError ans Portal.
-  const TUNNEL_INFO_LINE = /^(Tunnel: Relay |Tunnel nach Ablauf geschlossen|Auftrag abgelaufen)/;
+  const TUNNEL_INFO_LINE = /^(Tunnel: Relay |Tunnel nach Ablauf geschlossen|Auftrag abgelaufen|Versuch: )/;
+  // Erste Zeile jedes Versuchs (schreibt DVhub beim Öffnen): Beginn in UTC (M31b).
+  const ATTEMPT_LINE = /^Versuch: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)$/;
 
+  function readTunnelLog() {
+    const p = supportPaths();
+    for (const f of p.runDir ? [p.logPath, p.legacyLogPath] : [p.logPath]) {
+      try { return String(fsImpl.readFileSync(f, 'utf8')); } catch { /* nächster Ort */ }
+    }
+    return null;
+  }
+  /** Letzter Fehler aus dem Tunnel-Protokoll: {text, at} (at = Beginn des Versuchs in ms oder null). */
+  function unitLastErrorInfo() {
+    const log = readTunnelLog();
+    if (log == null) return null;
+    const lines = log.trim().split('\n');
+    const tail = lines.filter((l) => l && !TUNNEL_INFO_LINE.test(l)).slice(-3).join(' | ');
+    if (!tail) return null;
+    const m = ATTEMPT_LINE.exec(lines[0] || '');
+    const at = m ? Date.parse(m[1]) : NaN;
+    return { text: tail.slice(-500), at: Number.isFinite(at) ? at : null };
+  }
   function unitLastError() {
-    try {
-      const tail = String(fsImpl.readFileSync(supportPaths().logPath, 'utf8')).trim().split('\n')
-        .filter((l) => l && !TUNNEL_INFO_LINE.test(l)).slice(-3).join(' | ');
-      return tail ? tail.slice(-500) : null;
-    } catch { return null; }
+    return unitLastErrorInfo()?.text || null;
   }
 
   function currentState() {
     if (unitMode()) {
       const us = unitState();
       if (!us) return { open: false, openedAt: null, expiresAt: null, openedBy: null };
-      const req = readJsonFile(supportPaths().requestPath);
+      const p = supportPaths();
+      const req = readJsonFile(p.requestPath) || (p.runDir ? readJsonFile(p.legacyRequestPath) : null);
       return { open: true, openedAt: us.openedAt, expiresAt: us.expiresAt, openedBy: req?.openedBy || null };
     }
     return { open: !!child, openedAt, expiresAt, openedBy: child ? lastOpenedBy : null };
@@ -461,24 +578,69 @@ export function createSupportTunnel(ctx, deps = {}) {
     } catch { return null; }
   }
 
+  // Schreiben über das Hilfsprogramm unter der Ordner-Sperre (flock). Es erbt die
+  // Sperre: auch wenn flock selbst endet, gilt sie, bis das Schreiben fertig ist.
+  // Ohne flock wird unter Linux nicht geschrieben. Liefert das Ergebnis des
+  // Hilfsprogramms oder einen festen Fehlercode.
+  async function writePortsLocked(p, v) {
+    const run = () => new Promise((resolve) => {
+      execFileFn('flock', ['-n', p.supDir, process.execPath, RELAY_HELPER, 'ports', p.relayJsonPath, String(v.shellPort), String(v.webPort)],
+        { timeout: 15_000 }, (err, stdout) => {
+          let out = null;
+          try { out = JSON.parse(String(stdout || '').trim()); } catch { /* keine Antwort */ }
+          if (out && typeof out.ok === 'boolean') return resolve({ out });
+          if (err?.code === 'ENOENT') return resolve({ out: { ok: false, error: 'lock_unavailable', detail: 'lock_unavailable' } });
+          // Exit 1 ohne Ausgabe = Sperre belegt (util-linux und BusyBox).
+          return resolve(err?.code === 1 ? { busy: true } : { out: null });
+        });
+    });
+    for (let i = 0; i < RELAY_LOCK_TRIES; i += 1) {
+      const r = await run();
+      if (!r.busy) return r.out;
+      await sleep(RELAY_LOCK_WAIT_MS);
+    }
+    return { ok: false, error: 'lock_busy', detail: 'lock_busy' };
+  }
+
+  // Unter Linux über die Sperre; sonst (Entwicklung, Tests mit eigenem fs) direkt —
+  // dort läuft keine Einrichtung, die gleichzeitig schreiben könnte.
+  const writePorts = deps.writePorts
+    || (process.platform === 'linux' && !deps.fs ? writePortsLocked : async (p, v) => assignRelayFilePorts(p.relayJsonPath, v, { fsImpl }));
+
   /**
-   * Vom Portal zugeteilte Relay-Ports in relay.json übernehmen. Host, Port und
-   * Benutzer bleiben, wie support-provision.sh sie gesetzt hat. Nur schreiben,
-   * wenn sich etwas ändert.
+   * Vom Portal zugeteilte Relay-Ports in relay.json übernehmen. Alle übrigen
+   * Angaben einer gültigen Datei bleiben. Fehlt sie, ist sie leer oder kaputt,
+   * wird sie mit den mitgelieferten Relay-Angaben vollständig neu geschrieben;
+   * eine nicht lesbare Datei wird nie überschrieben. `detail` ist immer ein
+   * fester Code (geht ans Portal), nie ein Pfad oder freier Text.
    */
-  function assignRelayPorts(ports, actor = null) {
+  const VOLATILE_OK = new Set(['write_failed', 'relay_unreadable', 'relay_changed', 'lock_busy', 'lock_unavailable', 'helper_failed']);
+  async function assignRelayPorts(ports, actor = null) {
     const v = validateRelayPorts(ports);
     if (!v) return { ok: false, error: 'invalid_ports' };
     const p = supportPaths();
-    const side = readRelaySidecar(p.supDir);
-    if (Number(side.shellPort) === v.shellPort && Number(side.webPort) === v.webPort) return { ok: true, changed: false };
-    try {
-      writeFileAtomic(p.relayJsonPath, JSON.stringify({ ...side, ...v }, null, 2) + '\n', 0o644);
-    } catch (e) {
-      return { ok: false, error: 'write_failed', detail: String(e?.message || e).slice(0, 200) };
+    const has = () => {
+      const cur = readRelayState(p.relayJsonPath, fsImpl);
+      return cur.state === 'ok' && Number(cur.data.shellPort) === v.shellPort && Number(cur.data.webPort) === v.webPort;
+    };
+    if (has()) { dropVolatilePorts(p); return { ok: true, changed: false }; }
+    let r;
+    try { r = await writePorts(p, v); } catch (e) { r = { ok: false, error: 'write_failed', detail: storageErrorCode(e) }; }
+    // Keine Antwort (z. B. Zeitlimit): es zählt nur, was wirklich in der Datei steht.
+    if (!r) r = has() ? { ok: true, changed: true } : { ok: false, error: 'write_failed', detail: 'unknown' };
+    if (!r.ok) {
+      // M31b: Ließ sich relay.json nicht schreiben (Platte voll, Datei unlesbar,
+      // Sperre belegt), gelten die Ports flüchtig bis zum Neustart. Host, Port und
+      // Benutzer des Relays kommen dann aus der Bereitstellung (RELAY_DEFAULTS).
+      if (!VOLATILE_OK.has(r.error)) return { ok: false, error: r.error || 'write_failed', detail: r.detail || 'unknown' };
+      const detail = r.detail || r.error || 'unknown';
+      keepVolatilePorts(p, v);
+      pushLog('support_tunnel_ports_volatile', { shellPort: v.shellPort, webPort: v.webPort, reason: r.error, detail }, actor);
+      return { ok: true, changed: true, persisted: false, detail };
     }
-    pushLog('support_tunnel_ports_assigned', { shellPort: v.shellPort, webPort: v.webPort }, actor);
-    return { ok: true, changed: true };
+    dropVolatilePorts(p);
+    if (r.changed) pushLog('support_tunnel_ports_assigned', { shellPort: v.shellPort, webPort: v.webPort }, actor);
+    return { ok: true, changed: r.changed === true, ...(r.durable === false ? { durable: false } : {}) };
   }
 
   // Ehrliche Verfügbarkeit der Fern-Shell + Grund. Nativ reicht die Einstellung (localUserEnabled) nicht —
@@ -488,7 +650,7 @@ export function createSupportTunnel(ctx, deps = {}) {
     const rc = relayConfig();
     const p = supportPaths();
     if (inContainer) {
-      const ok = exists(p.sshdConfigPath) && exists(p.supportKeysPath);
+      const ok = sshdReady && exists(p.sshdConfigPath) && exists(p.supportKeysPath);
       return { shellAvailable: ok, shellReason: ok ? null : 'container_sshd_not_ready' };
     }
     if (!rc.localUserEnabled) return { shellAvailable: false, shellReason: 'local_user_disabled' };
@@ -532,6 +694,7 @@ export function createSupportTunnel(ctx, deps = {}) {
     const provisioned = !!applianceId && keyPresent && rc.shellPort > 0 && rc.webPort > 0;
     const t = now();
     const cur = currentState();
+    const err = cur.open ? null : (unitMode() ? (unitLastErrorInfo() || (lastError ? { text: lastError, at: lastErrorAt } : null)) : (lastError ? { text: lastError, at: lastErrorAt } : null));
     return {
       open: cur.open,
       openedAt: cur.openedAt,
@@ -560,7 +723,11 @@ export function createSupportTunnel(ctx, deps = {}) {
       // im Container der App-Benutzer (der sshd dort läuft ohne root).
       loginUser: inContainer ? 'dvhub' : 'dvhub-support',
       ...shellState(),
-      lastError: cur.open ? null : (unitMode() ? (unitLastError() || lastError) : lastError),
+      lastError: err ? err.text : null,
+      // Beginn des Versuchs, zu dem der Fehler gehört (ms), null = unbekannt (M31b).
+      lastErrorAt: err ? err.at : null,
+      // Ports nur flüchtig (relay.json ließ sich nicht schreiben): gelten bis zum Neustart.
+      portsVolatile: rc.portsVolatile === true,
       // B7: CSRF-Nonce für POST /open — die UI schickt ihn automatisch mit.
       uiToken: issueUiToken(),
       // Was der Fern-Support über den Tunnel geändert hat (neueste zuerst).
@@ -699,7 +866,7 @@ export function createSupportTunnel(ctx, deps = {}) {
     const p = supportPaths();
     const applianceId = readApplianceId(p.dataDir, fsImpl);
     const fail = (why, detail) => {
-      lastError = `not_provisioned: ${why}`;
+      setError(`not_provisioned: ${why}`);
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { error: { ok: false, error: 'not_provisioned', detail } };
     };
@@ -711,7 +878,7 @@ export function createSupportTunnel(ctx, deps = {}) {
     // Loopback-Freibrief am normalen Port — dann lieber nicht öffnen.
     const cfgNow = (typeof ctx?.getCfg === 'function' ? ctx.getCfg() : null) || {};
     if (rc.localWebPort === (Number(cfgNow.httpPort) || 80)) {
-      lastError = `support_web_port_conflict: ${rc.localWebPort}`;
+      setError(`support_web_port_conflict: ${rc.localWebPort}`);
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { error: { ok: false, error: 'support_web_port_conflict', detail: `Support-Port ${rc.localWebPort} ist zugleich der Web-Port — DVHUB_SUPPORT_WEB_PORT anders setzen.` } };
     }
@@ -774,15 +941,18 @@ export function createSupportTunnel(ctx, deps = {}) {
     let exp;
     try {
       exp = writeUnitRequest(p, rc, ttl, actor);
-      try { fsImpl.writeFileSync(p.logPath, ''); } catch { /* neues Protokoll je Lauf */ }
+      // Neues Protokoll je Versuch, erste Zeile = Beginn (M31b: Zeitpunkt alter Fehler).
+      try { fsImpl.writeFileSync(p.logPath, `Versuch: ${new Date(now()).toISOString()}\n`, { mode: 0o600 }); } catch { /* nur Anzeige */ }
     } catch (e) {
-      lastError = `request write failed: ${e.message}`;
+      // Fester Code statt Text; im flüchtigen Ordner heißt ENOSPC: Arbeitsspeicher-Bereich voll.
+      const code = p.runDir && e?.code === 'ENOSPC' ? 'runtime_full' : storageErrorCode(e);
+      setError(`request write failed: ${code}`);
       pushLog('support_tunnel_error', { error: lastError }, actor);
-      return { ok: false, error: 'spawn_failed', detail: e.message };
+      return { ok: false, error: 'spawn_failed', detail: code };
     }
     const started = await runSystemctl('start');
     if (!started.ok) {
-      lastError = `systemctl start failed: ${started.error}`;
+      setError(`systemctl start failed: ${started.error}`);
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { ok: false, error: 'spawn_failed', detail: started.error };
     }
@@ -794,11 +964,11 @@ export function createSupportTunnel(ctx, deps = {}) {
       us = unitState();
     }
     if (!us) {
-      lastError = unitLastError() || 'tunnel_exited';
+      setError(unitLastError() || 'tunnel_exited');
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { ok: false, error: 'tunnel_failed', detail: lastError };
     }
-    lastError = null;
+    setError(null);
     openedAt = now();
     expiresAt = exp;
     if (autoCloseTimer) clearTimer(autoCloseTimer);
@@ -824,11 +994,14 @@ export function createSupportTunnel(ctx, deps = {}) {
     const wasOpen = !!unitState();
     const times = closeTimes();
     const r = await runSystemctl('stop');
-    try { fsImpl.unlinkSync(supportPaths().requestPath); } catch { /* war nicht da */ }
+    const cp = supportPaths();
+    for (const f of new Set([cp.requestPath, cp.legacyRequestPath])) {
+      try { fsImpl.unlinkSync(f); } catch { /* war nicht da */ }
+    }
     if (autoCloseTimer) { clearTimer(autoCloseTimer); autoCloseTimer = null; }
     openedAt = null; expiresAt = null;
     if (!r.ok && unitState()) {
-      lastError = `systemctl stop failed: ${r.error}`;
+      setError(`systemctl stop failed: ${r.error}`);
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { ok: false, error: 'close_failed', detail: r.error, status: status() };
     }
@@ -841,7 +1014,7 @@ export function createSupportTunnel(ctx, deps = {}) {
   // Container: sshd nur für die Dauer des Tunnels. Ohne Support-Schlüssel
   // (Kunde hat den Support-Login abgeschaltet) bleibt es beim Web-Zugang.
   function startContainerSshd(p, actor) {
-    if (!inContainer || sshdChild) return;
+    if (!inContainer || !sshdReady || sshdChild) return;
     if (!exists(CONTAINER_SSHD_BIN) || !exists(p.sshdConfigPath) || !exists(p.supportKeysPath)) return;
     try {
       const proc = spawnFn(CONTAINER_SSHD_BIN, ['-D', '-e', '-f', p.sshdConfigPath], { stdio: ['ignore', 'ignore', 'pipe'], detached: false });
@@ -894,7 +1067,7 @@ export function createSupportTunnel(ctx, deps = {}) {
         localWebPort: rc.localWebPort,
       }, { binary });
     } catch (e) {
-      lastError = e.message;
+      setError(e.message);
       pushLog('support_tunnel_error', { error: lastError }, actor);
       return { ok: false, error: 'misconfigured', detail: e.message };
     }
@@ -906,7 +1079,7 @@ export function createSupportTunnel(ctx, deps = {}) {
       proc = spawnFn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: false });
     } catch (e) {
       stopContainerSshd();
-      lastError = `spawn failed: ${e.message}`;
+      setError(`spawn failed: ${e.message}`);
       pushLog('support_tunnel_error', { error: lastError, binary: bin }, actor);
       return { ok: false, error: 'spawn_failed', detail: e.message };
     }
@@ -916,14 +1089,15 @@ export function createSupportTunnel(ctx, deps = {}) {
     try { if (Number.isInteger(proc.pid)) writeFileAtomic(p.processStatePath, JSON.stringify({ pid: proc.pid }) + '\n', 0o600); }
     catch { /* nur für das Notfall-Skript */ }
     expiresAt = openedAt + ttl * 60 * 1000;
-    lastError = null;
+    setError(null);
     lastOpenedBy = actor;
 
     // Capture stderr tail for diagnostics (relay rejections, key errors).
     try {
       if (proc.stderr && typeof proc.stderr.on === 'function') {
         proc.stderr.on('data', (d) => {
-          lastError = String(d).trim().slice(-500) || lastError;
+          const t = String(d).trim().slice(-500);
+          if (t) setError(t);
         });
       }
     } catch { /* stderr optional */ }
@@ -946,7 +1120,7 @@ export function createSupportTunnel(ctx, deps = {}) {
       lastOpenedBy = null;
     });
     proc.on('error', (e) => {
-      lastError = `process error: ${e.message}`;
+      setError(`process error: ${e.message}`);
       pushLog('support_tunnel_error', { error: lastError }, lastOpenedBy);
     });
 

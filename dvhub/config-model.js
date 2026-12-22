@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { toFiniteNumber } from './util.js';
+import { resolvePvPlants, sanitizePvPlants, sanitizePvPlantSet } from './services/pv-plants.js';
 import { scrubStoredPlaceholders } from './config-redaction.js';
 import { sanitizeBatteryStages, resolveCurrentBatteryCapacityWh } from './battery-stages.js';
 import { localDate as fastLocalDate, localMinutesOfDay as fastLocalMinutesOfDay } from './tz-fast.js';
@@ -1927,7 +1928,7 @@ function buildFieldDefinitions() {
       type: 'number',
       min: 0,
       step: 0.1,
-      help: 'Installierte PV-Leistung am ZWEITEN WR (kWp). Für die Prognose zählt DVhub sie zur PV-Gesamtgröße dazu; den Ist-Ertrag je WR liest DVhub aus Register 5017. Wichtig: Sind unter Prognose die PV-Strings im Detail-Modus konfiguriert, decken diese bereits BEIDE WR ab — dann wird dieser Wert NICHT zusätzlich addiert (sonst Doppelzählung). Nur im einfachen/Standard-Modus beschreibt die PV-Gesamtgröße allein den Haupt-WR und dieser Wert kommt obendrauf. Leer/0 = keine eigene PV am zweiten WR.'
+      help: 'Installierte PV-Leistung am ZWEITEN WR (kWp). Für die Prognose zählt DVhub sie zur PV-Gesamtgröße dazu; den Ist-Ertrag je WR liest DVhub aus Register 5017. Wichtig: Sind Dachflächen mit kWp eingetragen, decken sie schon BEIDE WR ab und dieser Wert wird nicht zusätzlich addiert (sonst Doppelzählung). Ohne Dachflächen beschreibt „Gesamt kWp“ nur den Haupt-WR und dieser Wert kommt dazu. Leer/0 = keine eigene PV am zweiten WR.'
     },
 
     // B-1112 Stufe 2 — Nulleinspeisung bei Abregelung (Christin 2026-07-19).
@@ -4415,8 +4416,8 @@ function buildFieldDefinitions() {
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.marketValueMode',
       label: 'Marktwert-Modus',
       type: 'select',
@@ -4424,31 +4425,33 @@ function buildFieldDefinitions() {
         { value: 'annual', label: 'Jahresmarktwert' },
         { value: 'monthly', label: 'Monatsmarktwert' }
       ],
-      help: 'Legt global fest, ob DVhub die Marktprämie mit Jahres- oder Monatsmarktwerten berechnet.'
+      help: 'Ob DVhub die Marktprämie mit dem Jahres- oder dem Monatsmarktwert rechnet. Fehlt der amtliche Wert noch, rechnet DVhub vorläufig mit dem laufenden Wert und kennzeichnet das.'
     },
     {
       // 19.11.2026 (Christin): anzulegende Werte zentral von dvhub.online, wie die
       // Börsenpreise wählbar. Ohne eigene Wahl folgt die Quelle einer öffentlichen
-      // Preisquelle (migrateApplicableValueSource) — wer dvhub.online meidet, bleibt dabei.
+      // Preisquelle (derivesPublicApplicableValues) — wer dvhub.online meidet, bleibt dabei.
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'referenceData.applicableValueSource',
       label: 'Quelle der anzulegenden Werte',
       type: 'select',
       default: 'dvhub',
+      // Ohne eigene Wahl zeigt die Seite den wirksamen Wert (kann 'public' sein).
+      showEffective: true,
       options: [
         { value: 'dvhub', label: 'DVhub (dvhub.online)' },
         { value: 'public', label: 'Direkt von der Bundesnetzagentur' }
       ],
-      help: 'Woher DVhub die anzulegenden Werte der Bundesnetzagentur (je Inbetriebnahmemonat und Leistungsstufe) für Marktprämie und Einspeisevergütung holt. DVhub: fertig geprüft von dvhub.online (eine kleine Anfrage pro Woche); ist dvhub.online nicht erreichbar, holt DVhub sie automatisch direkt bei der Bundesnetzagentur. Direkt: ohne dvhub.online, DVhub lädt dann die Archivseite und die Veröffentlichungen mit den Werten (heute 7 Dateien) selbst. Geholt wird nur, wenn unten eine PV-Anlage mit Leistung und Inbetriebnahme eingetragen ist, danach wöchentlich.'
+      help: 'Woher DVhub die anzulegenden Werte der Bundesnetzagentur (je Inbetriebnahmemonat und Leistungsstufe) für Marktprämie und Einspeisevergütung holt. DVhub: fertig geprüft von dvhub.online (eine kleine Anfrage pro Woche); ist dvhub.online nicht erreichbar, holt DVhub sie automatisch direkt bei der Bundesnetzagentur. Direkt: ohne dvhub.online, DVhub lädt dann die Archivseite und die Veröffentlichungen mit den Werten (heute 7 Dateien) selbst. Geholt wird nur, wenn in „Meine Anlage“ eine Inbetriebnahme und die Anlagengröße eingetragen sind, danach wöchentlich.'
     },
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen f\u00fcr Marktpr\u00e4mie',
-      groupDescription: 'Gewichteter anzulegender Wert f\u00fcr die Marktpr\u00e4mienberechnung.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.applicableValueOverrideCtKwh',
       label: 'Anzulegender Wert (ct/kWh) \u2014 manuell',
       type: 'number',
@@ -4460,18 +4463,18 @@ function buildFieldDefinitions() {
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen f\u00fcr Marktpr\u00e4mie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung f\u00fcr den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       path: 'userEnergyPricing.pvPlants',
       label: 'PV-Anlagen',
       type: 'array',
-      help: 'Wird von der PV-Anlagenliste genutzt, um kWp und Inbetriebnahme mehrerer Anlagen zu pflegen.'
+      help: 'PV-Anlagen mit Leistung und Inbetriebnahme. Eingetragen werden sie in „Meine Anlage → PV-Anlage“.'
     },
     {
       section: 'pricing',
       group: 'marketPremium',
-      groupLabel: 'PV-Anlagen für Marktprämie',
-      groupDescription: 'Mehrere PV-Anlagen mit Inbetriebnahme und Leistung für den gewichteten anzulegenden Wert.',
+      groupLabel: 'Marktprämie',
+      groupDescription: 'Wie DVhub die Marktprämie rechnet. Größe und Inbetriebnahme der Anlage stehen in „Meine Anlage“.',
       key: 'dvCostMonthlyEur',
       label: 'DV-Kosten monatlich (EUR)',
       path: 'userEnergyPricing.dvCostMonthlyEur',
@@ -6230,6 +6233,10 @@ function applyVictronDefaults(config) {
   // die EFFEKTIVE bekommt den abgeleiteten Wert (applyVictronDefaults läuft auf
   // einem clone()). Leere Liste ⇒ der manuelle Wert bleibt stehen.
   applyBatteryStages(next);
+
+  // PV-Anlagen aus userEnergyPricing.pvPlantSet (M34): Hier bekommt eine mit „Meine Anlage“ verknüpfte Anlage
+  // ihre Größe. Auch dieser Wert steht nur in der effektiven Konfiguration.
+  resolvePvPlants(next);
   return next;
 }
 
@@ -6616,95 +6623,6 @@ function sanitizeUserEnergyPricingPeriods(value, warnings) {
   return accepted;
 }
 
-/**
- * Sanitize pvPlants[] array from user config.
- *
- * Accepted fields (per plant):
- * - kwp              — installed capacity in kWp (required, > 0)
- * - commissionedAt   — ISO date YYYY-MM-DD (required)
- * - tiltDeg          — roof/panel tilt 0..90 degrees (optional, Phase 07 D-A2)
- * - azimuthDeg       — panel azimuth 0..360 (0=N, 180=S) — native pvnode convention (optional)
- * - skyObstructionConfig — string (≤2000 chars); maps to pvnode `sky_obstruction_config`
- *                          query param (horizon profile for direct-sun shading)
- * - shadingConfig    — string (≤2000 chars); maps to pvnode `shading_config`
- *                      query param (inter-row / tracker shading)
- *
- * skyObstructionConfig and shadingConfig are INDEPENDENT pvnode API params per REVIEWS H7.
- * The legacy `skyObstruction` (no suffix) field name is NOT introduced.
- * ASVS V5 length bound: 2000 chars per string field (prevents config-file DoS).
- */
-function sanitizeUserEnergyPricingPvPlants(value, warnings) {
-  if (!Array.isArray(value)) return [];
-
-  return value
-    .map((entry, index) => {
-      if (!isPlainObject(entry)) {
-        warnings.push(`userEnergyPricing.pvPlants.${index}: invalid entry ignored`);
-        return null;
-      }
-
-      const kwp = entry.kwp == null || entry.kwp === '' ? null : Number(entry.kwp);
-      const commissionedAt = entry.commissionedAt == null ? '' : String(entry.commissionedAt);
-      if (!Number.isFinite(kwp) || kwp <= 0) {
-        warnings.push(`userEnergyPricing.pvPlants.${index}: kwp must be a positive number`);
-        return null;
-      }
-      if (!isIsoDateOnly(commissionedAt)) {
-        warnings.push(`userEnergyPricing.pvPlants.${index}: commissionedAt must use YYYY-MM-DD`);
-        return null;
-      }
-
-      // Phase 07 D-A2 + REVIEWS H7: optional pvPlants[] forecast fields
-      //   tiltDeg, azimuthDeg — geometry (native pvnode convention: azimuth 0=N, 180=S)
-      //   skyObstructionConfig → pvnode sky_obstruction_config (horizon profile)
-      //   shadingConfig        → pvnode shading_config (inter-row / tracker shading)
-      // These two string fields are separate pvnode API params; do NOT merge them.
-      let tiltDeg;
-      const tiltDegRaw = entry.tiltDeg;
-      if (tiltDegRaw != null && tiltDegRaw !== '') {
-        const v = Number(tiltDegRaw);
-        if (Number.isFinite(v) && v >= 0 && v <= 90) {
-          tiltDeg = v;
-        } else {
-          warnings.push(`userEnergyPricing.pvPlants.${index}: tiltDeg must be 0..90 degrees`);
-        }
-      }
-
-      let azimuthDeg;
-      const azimuthDegRaw = entry.azimuthDeg;
-      if (azimuthDegRaw != null && azimuthDegRaw !== '') {
-        const v = Number(azimuthDegRaw);
-        if (Number.isFinite(v) && v >= 0 && v <= 360) {
-          azimuthDeg = v;
-        } else {
-          warnings.push(`userEnergyPricing.pvPlants.${index}: azimuthDeg must be 0..360 (0=N, 180=S)`);
-        }
-      }
-
-      // REVIEWS H7: skyObstructionConfig maps to pvnode `sky_obstruction_config` (horizon profile)
-      let skyObstructionConfig;
-      if (typeof entry.skyObstructionConfig === 'string' && entry.skyObstructionConfig.length > 0) {
-        skyObstructionConfig = entry.skyObstructionConfig.slice(0, 2000); // ASVS V5 length bound
-      }
-
-      // REVIEWS H7: shadingConfig maps to pvnode `shading_config` (inter-row / tracker shading)
-      let shadingConfig;
-      if (typeof entry.shadingConfig === 'string' && entry.shadingConfig.length > 0) {
-        shadingConfig = entry.shadingConfig.slice(0, 2000); // ASVS V5 length bound
-      }
-
-      return {
-        kwp: roundCtKwh(kwp),
-        commissionedAt,
-        ...(tiltDeg !== undefined && { tiltDeg }),
-        ...(azimuthDeg !== undefined && { azimuthDeg }),
-        ...(skyObstructionConfig !== undefined && { skyObstructionConfig }),
-        ...(shadingConfig !== undefined && { shadingConfig })
-      };
-    })
-    .filter(Boolean);
-}
-
 function sanitizeUserEnergyPricing(value, warnings) {
   if (!isPlainObject(value)) return value;
   const next = clone(value);
@@ -6743,7 +6661,7 @@ function sanitizeUserEnergyPricing(value, warnings) {
   }
   if (next.usesParagraph14aModule3 != null) next.usesParagraph14aModule3 = coerceBoolean(next.usesParagraph14aModule3);
   next.periods = sanitizeUserEnergyPricingPeriods(next.periods, warnings);
-  next.pvPlants = sanitizeUserEnergyPricingPvPlants(next.pvPlants, warnings);
+  next.pvPlants = sanitizePvPlants(next.pvPlants, warnings);
   const dvCostMonthlyEur = Number(next.dvCostMonthlyEur);
   next.dvCostMonthlyEur = Number.isFinite(dvCostMonthlyEur) && dvCostMonthlyEur >= 0
     ? roundCtKwh(dvCostMonthlyEur)
@@ -6920,14 +6838,21 @@ function migrateLegacyPriceApiUrl(raw) {
 
 // Anzulegende Werte (19.11.2026): Ohne eigene Wahl gilt 'dvhub'. Wer seine
 // Börsenpreise bewusst „Öffentlich (ohne dvhub.online)“ holt, soll nach dem
-// Update nicht plötzlich dvhub.online fragen — er bekommt 'public' (sichtbar in
-// den Einstellungen, gespeichert beim nächsten Speichern). Eine eigene Wahl
-// bleibt unberührt; andere Configs bekommen keinen neuen Schlüssel.
-function migrateApplicableValueSource(raw) {
-  if (raw?.epex?.priceSource !== 'public') return;
-  if (raw.referenceData != null && !isPlainObject(raw.referenceData)) return;
-  if (raw.referenceData?.applicableValueSource != null && raw.referenceData.applicableValueSource !== '') return;
-  raw.referenceData = { ...(raw.referenceData || {}), applicableValueSource: 'public' };
+// Update nicht plötzlich dvhub.online fragen — bei ihm gilt 'public'. Der
+// abgeleitete Wert steht nur in der wirksamen Config (normalizeConfigInput) und
+// wird nie gespeichert: v1.0.11 und älter kennen referenceData nicht und lehnen
+// nach einem Rückweg sonst jedes Speichern der Einstellungen ab. Eine eigene
+// Wahl und schon gespeicherte Werte bleiben unberührt.
+// Gibt true zurück, wenn 'public' abgeleitet gilt.
+function derivesPublicApplicableValues(raw) {
+  if (raw?.epex?.priceSource !== 'public') return false;
+  if (raw.referenceData != null && !isPlainObject(raw.referenceData)) return false;
+  const value = raw.referenceData?.applicableValueSource;
+  if (value != null && value !== '') return false;
+  // Leer gespeichert ist keine Wahl: kein leerer Rest in der Datei.
+  if (raw.referenceData) delete raw.referenceData.applicableValueSource;
+  if ('referenceData' in raw && !Object.keys(raw.referenceData || {}).length) delete raw.referenceData;
+  return true;
 }
 
 // E-Auto-Wochenplan (ev-departure.js migrateWeeklyConfig): seit T-0427 ist die
@@ -7022,7 +6947,7 @@ function sanitizeRawConfig(rawInput) {
   migrateSetpointWatchdog(raw);
   migrateDatenspendeClientType(raw);
   migrateLegacyPriceApiUrl(raw);
-  migrateApplicableValueSource(raw);
+  const derivedPublicValues = derivesPublicApplicableValues(raw);
   migrateEvWeeklyPlan(raw);
   migratePvTotalKwp(raw);
   migrateSolcastEnabled(raw);
@@ -7144,6 +7069,7 @@ function sanitizeRawConfig(rawInput) {
   }
   if (hasPath(raw, 'userEnergyPricing')) {
     raw.userEnergyPricing = sanitizeUserEnergyPricing(raw.userEnergyPricing, warnings);
+    sanitizePvPlantSet(raw, warnings);
   }
   if (hasPath(raw, 'paragraph14a.devices')) {
     raw.paragraph14a.devices = sanitizeParagraph14aDevices(raw.paragraph14a.devices, warnings);
@@ -7153,7 +7079,7 @@ function sanitizeRawConfig(rawInput) {
   }
   resetLegacyPlaceholderRegisters(raw, warnings);
   stripManufacturerManagedFields(raw, warnings);
-  return { raw, warnings };
+  return { raw, warnings, derivedPublicValues };
 }
 
 // Sweep package 6: shape-level config-schema validation.
@@ -7303,8 +7229,9 @@ export function normalizeConfigInput(rawInput) {
   const defaults = createDefaultConfig();
   // sanitizeRawConfig runs the sweep-package-6 validateConfigSchema shape checks
   // first, then the FIELD_DEFINITIONS coercion pass — both push to `warnings`.
-  const { raw, warnings } = sanitizeRawConfig(rawInput);
+  const { raw, warnings, derivedPublicValues } = sanitizeRawConfig(rawInput);
   const persistedConfig = deepMerge(defaults, raw);
+  if (derivedPublicValues) persistedConfig.referenceData = { ...persistedConfig.referenceData, applicableValueSource: 'public' };
   if (!Array.isArray(persistedConfig.schedule?.rules)) persistedConfig.schedule.rules = [];
   // Default BZN to DE-LU when EPEX is enabled but no zone is set
   if (persistedConfig.epex?.enabled && !persistedConfig.epex?.bzn) persistedConfig.epex.bzn = 'DE-LU';
@@ -7875,7 +7802,7 @@ const SETTINGS_AREAS = [
     description: 'Wechselrichter, Akku, PV und Standort — was DVhub über deine Anlage wissen muss.',
     groups: ['connection', 'sungrowEms', 'batteryLimits', 'setpointWatchdog', 'pv', 'location'],
     advanced: ['mqttBridge', 'deviceAlarms', 'freezeWatchdog', 'setpointWatchdogTuning', 'mqttCrossCheck', 'secondGx'],
-    editors: ['batteryStages', 'forecastStrings']
+    editors: ['pvPlants', 'batteryStages', 'forecastStrings']
   },
   {
     id: 'prices',
@@ -7884,7 +7811,7 @@ const SETTINGS_AREAS = [
     description: 'Was du für Strom bezahlst und was du für Einspeisung bekommst. Damit rechnen Planung und Auswertung.',
     groups: ['mode', 'dynamic', 'provider', 'feedinTariff', 'marketPremium', 'market', 'luox'],
     advanced: ['costs', 'luoxPartner'],
-    editors: ['pricingPeriods', 'pvPlants']
+    editors: ['pricingPeriods']
   },
   {
     id: 'mode',

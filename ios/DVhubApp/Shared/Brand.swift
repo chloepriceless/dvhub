@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 enum Brand {
-    private static func adaptive(_ dark: UInt32, _ light: UInt32, darkAlpha: CGFloat = 1, lightAlpha: CGFloat = 1) -> Color {
+    static func adaptive(_ dark: UInt32, _ light: UInt32, darkAlpha: CGFloat = 1, lightAlpha: CGFloat = 1) -> Color {
         Color(uiColor: UIColor { t in
             t.userInterfaceStyle == .light ? UIColor(hex: light, alpha: lightAlpha) : UIColor(hex: dark, alpha: darkAlpha)
         })
@@ -29,6 +29,8 @@ enum Brand {
     static let violet = adaptive(0xa78bff, 0x6d4ed9)
     static let yellow = adaptive(0xffd421, 0xa87a00)
     static let green = adaptive(0x3ee0a0, 0x1e8a5b)
+    /// Zwischen Grün und Gelb („nahe günstig“), hell dunkel genug zum Lesen.
+    static let lime = adaptive(0x9be36a, 0x4d7c0f)
     static let red = adaptive(0xff5d5d, 0xc43a3a)
     static let orange = adaptive(0xff9f43, 0xc46a00)
     static let pink = adaptive(0xff7ac6, 0xb83c84)

@@ -1,5 +1,8 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
 const { apiFetch, buildApiUrl, escapeHtml, setStoredApiToken } = common;
+// Aufrufe mit Tokenpflicht (common.js); in Tests ohne common.js wie apiFetch.
+const tokenFetch = (...args) => (common.tokenFetch || apiFetch)(...args);
+const tokenErrorText = (body) => (common.tokenErrorText ? common.tokenErrorText(body) : null);
 
 let definition = null;
 let currentRawConfig = {};
@@ -15,9 +18,14 @@ let historyImportFormState = {
 };
 let pricingPeriodsDraft = [];
 let pricingPeriodsValidation = [];
-let marketValueModeDraft = 'annual';
-let pvPlantsDraft = [];
 let pvPlantsValidation = [];
+let pvPlantApplyMessages = [];
+let pendingCommissioningJump = false;
+// M34: PV-Anlagen der neuen Speicherform (userEnergyPricing.pvPlantSet, services/pv-plants.js).
+// pvPlantState.list ist die Liste, die gerade bearbeitet wird: die alte pvPlants-Liste ('legacy') oder die
+// festen Anlagen in pvPlantSet ('set'). Der Marktwert-Modus hat keinen eigenen Entwurf mehr: es gibt ihn
+// nur noch als Feld in „Strompreise → Marktprämie“ (vorher doppelt, der Editor überschrieb das Feld).
+let pvPlantState = { rawPvPlants: [], set: undefined, locked: false, lockReason: null, listTarget: 'legacy', list: [], linkedDate: '', linkIsNew: false, sizeAnswer: null, sizeMissing: false, dirty: false };
 let batteryStagesDraft = [];
 let batteryStagesValidation = [];
 let forecastStringsValidation = [];
@@ -106,7 +114,8 @@ function createConfigInput(field, value, inherited) {
     // Select (EPEX-Preisquelle/Strahlungsquelle zeigten nichts). Ohne default
     // gar nicht setzen → Browser wählt die erste Option statt „nichts".
     const hasValue = value !== null && value !== undefined && value !== '';
-    const effectiveSelectValue = hasValue ? value : fieldDefaultValue(field);
+    const effectiveSelectValue = hasValue ? value
+      : (field.showEffective && inherited !== undefined && inherited !== null ? inherited : fieldDefaultValue(field));
     if (effectiveSelectValue !== undefined) input.value = String(effectiveSelectValue);
   } else if (field.type === 'dynamicSelect') {
     input = document.createElement('select');
@@ -481,6 +490,22 @@ function removePricingPeriod(periods = [], periodId) {
   return periods.filter((period) => period.id !== periodId);
 }
 
+const DYNAMIC_COMPONENT_LABELS = {
+  energyMarkupCtKwh: 'Energie-Aufschlag',
+  gridChargesCtKwh: 'Netzentgelte',
+  leviesAndFeesCtKwh: 'Umlagen & Abgaben',
+  vatPct: 'MwSt'
+};
+
+function filledDynamicComponents(period) {
+  const dc = {};
+  for (const key of Object.keys(DYNAMIC_COMPONENT_LABELS)) {
+    const raw = period.dynamicComponents?.[key];
+    if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
+  }
+  return dc;
+}
+
 function serializePricingPeriods(periods = []) {
   return periods.map((period, index) => {
     const next = {
@@ -496,19 +521,11 @@ function serializePricingPeriods(periods = []) {
         : Number(period.fixedGrossImportCtKwh);
     } else if (next.mode === 'provider') {
       // Preis vom Stromanbieter: Bestandteile freiwillig, leere Felder weglassen.
-      const dc = {};
-      for (const key of ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct']) {
-        const raw = period.dynamicComponents?.[key];
-        if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
-      }
+      const dc = filledDynamicComponents(period);
       if (Object.keys(dc).length) next.dynamicComponents = dc;
     } else {
-      next.dynamicComponents = {
-        energyMarkupCtKwh: Number(period.dynamicComponents?.energyMarkupCtKwh || 0),
-        gridChargesCtKwh: Number(period.dynamicComponents?.gridChargesCtKwh || 0),
-        leviesAndFeesCtKwh: Number(period.dynamicComponents?.leviesAndFeesCtKwh || 0),
-        vatPct: Number(period.dynamicComponents?.vatPct || 0)
-      };
+      // Leer bleibt leer (T13-2): 0 ct rechnete vorher still mit; validatePricingPeriods meldet die Lücke.
+      next.dynamicComponents = filledDynamicComponents(period);
     }
     // Grundgebühr je Monat (23.11.2026, T5): leer fällt weg (= unbekannt).
     const fee = period.baseFeeEurMonth;
@@ -542,9 +559,10 @@ function validatePricingPeriods(periods = []) {
     }
     if (period.mode === 'dynamic') {
       const components = period.dynamicComponents || {};
-      const required = ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct'];
-      if (required.some((key) => !Number.isFinite(Number(components[key])))) {
-        messages.push(`Zeitraum ${period.id}: Dynamische Preisbestandteile sind unvollständig.`);
+      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS).filter((key) => components[key] === undefined);
+      if (missing.length) {
+        messages.push(`Zeitraum ${period.label || period.id}: Dynamische Preisbestandteile sind unvollständig, es fehlt: `
+          + `${missing.map((key) => DYNAMIC_COMPONENT_LABELS[key]).join(', ')}. Fällt nichts an, bitte 0 eintragen.`);
         continue;
       }
     }
@@ -628,6 +646,170 @@ function serializePvPlants(plants = []) {
   });
 }
 
+// ── M34: Inbetriebnahme in „Meine Anlage“ (pvPlantSet) ───────────────────────
+const isCalendarDateText = (v) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
+/** Anlagengröße wie plantSizeKwp() des Servers (services/forecast/effective-pv.js), aus dem Entwurf. */
+function draftPlantSizeKwp(cfg) {
+  const pv = cfg?.forecast?.pv || {};
+  const strings = (Array.isArray(pv.strings) ? pv.strings : [])
+    .reduce((sum, item) => sum + (Number(item?.kwp) > 0 ? Number(item.kwp) : 0), 0);
+  if (strings > 0) return Math.round(strings * 100) / 100;
+  const total = Number(pv.totalKwp);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const si = cfg?.manufacturer === 'sungrow' ? cfg?.sungrow?.secondInverter : null;
+  const second = si && String(si.host || '').trim() ? Number(si.pvKwp) : 0;
+  return Math.round((total + (Number.isFinite(second) && second > 0 ? second : 0)) * 1e6) / 1e6;
+}
+
+const linkedPlantOfSet = (set) => (Array.isArray(set?.plants) ? set.plants.find((p) => p?.kwpSource === 'plant') : null) || null;
+const plantExtras = (plant) => Object.fromEntries(PV_PLANT_KEPT_FIELDS.filter((k) => plant?.[k] !== undefined).map((k) => [k, plant[k]]));
+
+/**
+ * Entwurf aus gespeicherter Konfiguration und Serverzustand (effectiveConfig.userEnergyPricing.pvPlantsState).
+ * Ein ungültiges oder in einer älteren Version überholtes pvPlantSet wird nie angefasst ('locked').
+ */
+function createPvPlantState(rawConfig, serverState) {
+  const pricing = rawConfig?.userEnergyPricing || {};
+  const rawPvPlants = clone(Array.isArray(pricing.pvPlants) ? pricing.pvPlants : []);
+  const set = pricing.pvPlantSet === undefined ? undefined : clone(pricing.pvPlantSet);
+  const locked = set !== undefined && serverState?.active !== 'set';
+  const linked = locked ? null : linkedPlantOfSet(set);
+  const listTarget = set !== undefined && !locked && !linked ? 'set' : 'legacy';
+  return {
+    rawPvPlants,
+    set,
+    locked,
+    lockReason: locked ? (serverState?.reason || 'invalid') : null,
+    listTarget,
+    list: deserializePvPlants(listTarget === 'set' ? set.plants : rawPvPlants),
+    linkedDate: linked?.commissionedAt || '',
+    linkIsNew: false,
+    sizeAnswer: null,
+    sizeMissing: Boolean(serverState?.sizeMissing),
+    dirty: false
+  };
+}
+
+/** 'linked' (ein Datum zur Anlage aus „Meine Anlage“), 'simple' (noch nichts eingetragen) oder 'list'. */
+function pvPlantModeOf(st) {
+  if (st.locked || st.listTarget === 'set') return 'list';
+  if (linkedPlantOfSet(st.set)) return 'linked';
+  return st.list.length > 0 ? 'list' : 'simple';
+}
+
+/**
+ * Schreibt den Entwurf in die zu speichernde Konfiguration. pvPlants bleibt mit pvPlantSet so, wie es
+ * gespeichert war (zählt dort nie mit). Liefert Meldungen, die das Speichern anhalten.
+ */
+function applyPvPlantState(next, st) {
+  next.userEnergyPricing = next.userEnergyPricing || {};
+  const pricing = next.userEnergyPricing;
+  const messages = [];
+  const mode = pvPlantModeOf(st);
+  if (mode === 'list') {
+    const checked = validatePvPlants(st.list);
+    messages.push(...checked.messages);
+    if (st.listTarget === 'set' && !st.locked) {
+      pricing.pvPlants = clone(st.rawPvPlants);
+      if (checked.plants.length) pricing.pvPlantSet = { ...clone(st.set), plants: checked.plants };
+      else {
+        // Alle Anlagen entfernt: auch die frühere Liste leeren, sonst würde sie wieder gelten (Codex b1352130).
+        delete pricing.pvPlantSet;
+        pricing.pvPlants = [];
+      }
+    } else {
+      pricing.pvPlants = checked.plants;
+      if (st.set !== undefined) pricing.pvPlantSet = clone(st.set);
+      else delete pricing.pvPlantSet;
+    }
+    return { messages };
+  }
+  const date = st.linkedDate || '';
+  const linked = linkedPlantOfSet(st.set);
+  pricing.pvPlants = linked ? clone(st.rawPvPlants) : [];
+  if (!date) {
+    // Datum gelöscht: nur diese Anlage entfällt; eine frühere feste Liste gilt dann wieder.
+    delete pricing.pvPlantSet;
+    if (linked) pricing.pvPlants = clone(st.rawPvPlants);
+    return { messages };
+  }
+  if (!isCalendarDateText(date)) {
+    messages.push('Inbetriebnahme: bitte ein gültiges Datum eintragen.');
+    return { messages };
+  }
+  const size = draftPlantSizeKwp(next);
+  if (linked) {
+    const plant = { ...clone(linked), commissionedAt: date };
+    if ((st.linkIsNew || st.sizeAnswer === 'correction') && size !== null) plant.confirmedKwp = size;
+    pricing.pvPlantSet = { ...clone(st.set), plants: [plant] };
+    return { messages };
+  }
+  if (size === null) {
+    messages.push('Für die Inbetriebnahme fehlt noch die Anlagengröße: bitte „Gesamt kWp“ eintragen.');
+    return { messages };
+  }
+  pricing.pvPlantSet = { v: 1, legacy: [], plants: [{ commissionedAt: date, kwpSource: 'plant', confirmedKwp: size }] };
+  return { messages };
+}
+
+/**
+ * Offene Größenänderung einer verknüpften Anlage, aus dem Entwurf (nicht aus dem beim Laden gemeldeten Stand):
+ * so stimmen Frage und Zubau-Größe auch, wenn „Gesamt kWp“ gerade geändert wurde (Codex b1352130).
+ */
+function pvSizeChangeOf(st, size) {
+  const linked = st.locked ? null : linkedPlantOfSet(st.set);
+  if (!linked || st.linkIsNew || size === null || size === undefined || size === linked.confirmedKwp) return null;
+  return { confirmedKwp: linked.confirmedKwp, currentKwp: size };
+}
+
+/** „Aus Meine Anlage übernehmen“: nur bei genau einer festen Anlage in der alten Liste. */
+function canLinkPvPlant(st, size) {
+  return !st.locked && st.set === undefined && st.listTarget === 'legacy' && st.list.length === 1
+    && st.rawPvPlants.length === 1 && size !== null;
+}
+
+function linkPvPlantFromList(st, size) {
+  const fixed = st.list[0];
+  return {
+    ...st,
+    set: { v: 1, legacy: clone(st.rawPvPlants), plants: [{ commissionedAt: fixed.commissionedAt || '', kwpSource: 'plant', confirmedKwp: size, ...plantExtras(fixed) }] },
+    listTarget: 'legacy',
+    list: [],
+    linkedDate: fixed.commissionedAt || '',
+    linkIsNew: true
+  };
+}
+
+/** „Weitere PV-Anlage“ oder „Ja, Zubau“: aus der Verknüpfung werden feste Anlagen (Datum der zweiten leer). */
+function splitPvPlants(st, firstKwp, secondKwp = '') {
+  const linked = linkedPlantOfSet(st.set);
+  const set = st.set === undefined ? { v: 1, legacy: [], plants: [] } : clone(st.set);
+  const first = { ...createEmptyPvPlant(0), ...plantExtras(linked), kwp: firstKwp ?? '', commissionedAt: st.linkedDate || '' };
+  const second = { ...createEmptyPvPlant(1), kwp: secondKwp };
+  return { ...st, set, listTarget: 'set', list: [first, second], linkedDate: '', sizeAnswer: null };
+}
+
+/** Anzeigezeile für „Strompreise → Marktprämie“, z. B. „24,2 kWp · Inbetriebnahme fehlt“. */
+function pvPlantSummaryText(st, size) {
+  const kwp = (v) => `${Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kWp`;
+  const day = (iso) => (isCalendarDateText(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
+  const mode = pvPlantModeOf(st);
+  if (mode !== 'list') {
+    const sizeText = size === null ? 'Anlagengröße fehlt' : kwp(size);
+    return { text: `${sizeText} · ${st.linkedDate ? `Inbetriebnahme ${day(st.linkedDate)}` : 'Inbetriebnahme fehlt'}`, complete: Boolean(st.linkedDate) && size !== null };
+  }
+  const valid = st.list.filter((p) => Number(p.kwp) > 0);
+  const total = valid.reduce((sum, p) => sum + Number(p.kwp), 0);
+  const missing = st.list.some((p) => !p.commissionedAt);
+  const count = st.list.length === 1 ? '1 Anlage' : `${st.list.length} Anlagen`;
+  return { text: `${count} · ${kwp(Math.round(total * 100) / 100)}${missing ? ' · Inbetriebnahme fehlt' : ''}`, complete: !missing && st.list.length > 0 };
+}
+
 function validatePvPlants(plants = []) {
   const messages = [];
   const serialized = serializePvPlants(plants);
@@ -684,7 +866,9 @@ function pvPlantsLicenseCapWarning(plants = [], licenseState = null) {
  *   - MEASURED: plant_exceeds_license → gemessener PV-Peak > Tarif. Während der
  *     Kulanzfrist nur Upgrade-Nudge; nach Ablauf (plant_gate_active) Pro-Gate zu.
  * Nur bei status==='active' UND gesetztem Tarif (max_kwp) relevant; sonst null
- * (Community/Legacy). Gibt reinen Text zurück (Aufrufer escaped).
+ * (Community/Legacy). Gibt reinen Text zurück (Aufrufer escaped). Ist Pro nur
+ * wegen der Größe gesperrt (support_eligible), sagt er, dass Fernsupport und
+ * Updates über das Installateurs-Portal weiter gehen.
  *
  * @param {object|null} state  license getState() payload
  * @returns {string|null}
@@ -693,11 +877,14 @@ function licenseCapacityMessage(state) {
   if (!state || state.status !== 'active') return null;
   const maxKwp = Number(state.max_kwp);
   if (!(Number.isFinite(maxKwp) && maxKwp > 0)) return null;
+  const support = state.support_eligible === true
+    ? ' Fernsupport und Updates über das Installateurs-Portal bleiben mit Ihrer Freigabe möglich.'
+    : '';
   if (state.capacity_ok === false) {
     const sys = Number(state.system_kwp);
     const sysLabel = Number.isFinite(sys) && sys > 0 ? `${sys} kWp` : 'die eingetragene Leistung';
     return `Eingetragene PV-Leistung (${sysLabel}) übersteigt Ihren Tarif (${maxKwp} kWp). `
-      + `Pro-Funktionen (EOS/Steuerung) sind deaktiviert — bitte auf ein größeres Pro-Tarif upgraden.`;
+      + `Pro-Funktionen (EOS/Steuerung) sind deaktiviert — bitte auf ein größeres Pro-Tarif upgraden.${support}`;
   }
   if (state.plant_exceeds_license && state.pv_peak_implausible === true) {
     // Gemessener Peak passt nicht zur eingetragenen kWp (> 1,3×): meist falsch
@@ -707,7 +894,7 @@ function licenseCapacityMessage(state) {
       + 'Meist ist die PV-Messung falsch zugeordnet (z. B. doppelt gezählt): bitte die PV-Werte im Herstellerprofil prüfen. '
       + `Stimmt die Messung, ist die eingetragene Leistung zu niedrig, und Ihr Tarif (${maxKwp} kWp) reicht nicht.`;
     if (state.plant_gate_active === true) {
-      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert.`;
+      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert.${support}`;
     }
     const until = state.plant_exceeds_grace_until ? String(state.plant_exceeds_grace_until).slice(0, 10) : null;
     return `${base} Ohne Korrektur werden Pro-Funktionen nach der Kulanzfrist${until ? ` (bis ${until})` : ''} deaktiviert.`;
@@ -717,7 +904,7 @@ function licenseCapacityMessage(state) {
     const peakLabel = Number.isFinite(peakW) && peakW > 0 ? `bis ${Math.round(peakW / 100) / 10} kW` : 'mehr';
     const base = `Ihre Anlage erzeugt gemessen ${peakLabel} — mehr als Ihr Tarif (${maxKwp} kWp) abdeckt.`;
     if (state.plant_gate_active === true) {
-      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert — bitte upgraden.`;
+      return `${base} Die Kulanzfrist ist abgelaufen, Pro-Funktionen sind deaktiviert — bitte upgraden.${support}`;
     }
     const until = state.plant_exceeds_grace_until ? String(state.plant_exceeds_grace_until).slice(0, 10) : null;
     return `${base} Bitte auf ein größeres Pro-Tarif upgraden${until ? ` (Kulanzfrist bis ${until})` : ''} — `
@@ -766,6 +953,26 @@ function licenseBindingMessage(state) {
 }
 
 /**
+ * Die Lizenz ließ sich zuletzt nicht eindeutig prüfen (Lizenzserver gestört):
+ * Pro läuft bis zum Ende der Kulanzzeit weiter. Sonst null.
+ */
+function licenseCheckProblemMessage(state) {
+  const p = state && state.status === 'active' && state.effective_status !== 'unverified_offline' ? state.check_problem : null;
+  if (!p) return null;
+  const d = p.until ? new Date(p.until) : null;
+  const until = d && !Number.isNaN(d.getTime())
+    ? ` bis ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '';
+  return `Die Lizenz ließ sich zuletzt nicht prüfen, der Lizenzserver gab keine klare Antwort. Pro-Funktionen laufen weiter${until}. `
+    + 'DVhub versucht es von selbst erneut, du musst nichts tun.';
+}
+
+/** Neuer Schlüssel abgelehnt, die bisherige Lizenz gilt weiter: Satz der Box. Sonst null. */
+function licenseKeptText(r) {
+  if (!r || (r.error !== 'key_rejected' && !r.keptLicense)) return null;
+  return r.detail || 'Der neue Schlüssel wurde nicht angenommen. Die bisherige Lizenz gilt weiter.';
+}
+
+/**
  * Toast-Text für einen gescheiterten Bindungsversuch mit 409 (Gegenprüfung zu
  * 717f227b): „andere Box“ nur mit Nachweis (boundToOtherBox), „nächste
  * Prüfung“ nur, wenn die Box nicht gesperrt bleibt. Sonst null.
@@ -784,7 +991,7 @@ function licenseBindErrorText(r) {
 }
 
 if (typeof globalThis !== 'undefined') {
-  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText };
+  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText, licenseCheckProblemMessage, licenseKeptText };
 }
 
 /**
@@ -819,7 +1026,7 @@ if (typeof globalThis !== 'undefined') {
  * @param {object|null} status  GET /api/config referenceData.applicableValues
  * @returns {{ text: string, warn: boolean }|null}
  */
-function applicableValueStatusText(status) {
+function applicableValueStatusText(status, missing = 'commissioning') {
   if (!status) return null;
   const day = (iso) => {
     const t = Date.parse(iso || '');
@@ -828,8 +1035,18 @@ function applicableValueStatusText(status) {
   };
   const month = (key) => (typeof key === 'string' && /^\d{4}-\d{2}$/.test(key) ? `${key.slice(5, 7)}/${key.slice(0, 4)}` : '?');
   const failedAt = status.lastAttemptOk === false ? day(status.lastAttemptAt) : null;
+  // N8 (M34): Werden die Werte nicht gebraucht, steht das zuerst, auch wenn schon Werte gespeichert sind.
+  // Ein alter Fehlschlag oder „dvhub.online nicht erreichbar“ gehört dann nicht dazu.
+  if (!status.needed) {
+    const why = missing === 'size'
+      ? 'Wird noch nicht gebraucht, weil die Anlagengröße fehlt („Meine Anlage → Gesamt kWp“).'
+      : 'Wird noch nicht gebraucht, weil die Inbetriebnahme fehlt („Meine Anlage → PV-Anlage“).';
+    const stored = status.months?.count
+      ? ` Vorhanden: Stand ${day(status.updatedAt) || '?'} · Inbetriebnahme ${month(status.months.first)} bis ${month(status.months.last)}.`
+      : '';
+    return { text: `Anzulegende Werte: ${why}${stored}`, warn: false };
+  }
   if (!status.months?.count) {
-    if (!status.needed) return { text: 'Anzulegende Werte: DVhub holt sie, sobald unten eine PV-Anlage mit Leistung und Inbetriebnahme eingetragen ist.', warn: false };
     if (failedAt) return { text: `Anzulegende Werte: noch keine geladen — der letzte Abruf am ${failedAt} ist fehlgeschlagen. DVhub versucht es stündlich erneut; bis dahin fehlen Marktprämie und Einspeisevergütung (oder unten den Wert manuell eintragen).`, warn: true };
     return { text: 'Anzulegende Werte: werden gerade geladen.', warn: false };
   }
@@ -849,24 +1066,17 @@ if (typeof globalThis !== 'undefined') {
   globalThis.DVhubSettingsApplicableValues = { applicableValueStatusText };
 }
 
-function buildMarketPremiumEditorMarkup({ marketValueMode = 'annual', plants = [], validationHtml = '' }) {
-  const selectedMode = serializeMarketValueMode(marketValueMode);
+function buildMarketPremiumEditorMarkup({ plants = [], validationHtml = '', linkHtml = '' }) {
   return `
-    <div class="config-group-kicker" data-accent="purple">Marktprämie</div>
+    <div class="config-group-kicker" data-accent="purple">PV-Anlagen mit eigener Inbetriebnahme</div>
     ${validationHtml}
     <div class="config-row-grid">
-      <div class="config-row">
-        <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.marketValueMode', 'Marktwert-Modus')}</span>
-        <select id="marketValueModeSelect" class="config-select">
-          <option value="annual"${selectedMode === 'annual' ? ' selected' : ''}>${fieldOptionLabelHtml('userEnergyPricing.marketValueMode', 'annual', 'Jahresmarktwert')}</option>
-          <option value="monthly"${selectedMode === 'monthly' ? ' selected' : ''}>${fieldOptionLabelHtml('userEnergyPricing.marketValueMode', 'monthly', 'Monatsmarktwert')}</option>
-        </select>
-      </div>
-      <div class="config-row">
+      <div class="config-row" data-path="plant.pvPlants" data-search="pv-anlagen inbetriebnahme zubau mehrere anlagen marktprämie anzulegender wert">
         <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.pvPlants', 'PV-Anlagen')}</span>
-        <strong class="config-row-value">${plants.length} konfiguriert</strong>
+        <strong class="config-row-value">${plants.length} eingetragen</strong>
       </div>
     </div>
+    ${linkHtml}
     <div class="sa-pad">
       <button id="addPvPlantBtn" class="btn btn-ghost btn-small" type="button">+ PV-Anlage</button>
     </div>
@@ -894,6 +1104,15 @@ if (typeof globalThis !== 'undefined') {
     deserializePvPlants,
     getDraftMarketValueMode,
     pvPlantsLicenseCapWarning,
+    draftPlantSizeKwp,
+    createPvPlantState,
+    pvPlantModeOf,
+    applyPvPlantState,
+    canLinkPvPlant,
+    linkPvPlantFromList,
+    splitPvPlants,
+    pvPlantSummaryText,
+    pvSizeChangeOf,
     removePvPlant,
     serializeMarketValueMode,
     serializePvPlants,
@@ -1059,6 +1278,8 @@ function buildConfigSaveBody(config, source, opts = {}, base = null) {
   if (opts.overwriteConflicts === true) body.overwriteConflicts = true;
   // Nach Rückfrage: eine kaputte config.json auf der Box ersetzen (HTTP 409 config_broken).
   if (opts.overwriteBroken === true) body.confirmOverwriteBrokenConfig = true;
+  // Ersatzwerte von Schutzgrenzen, die der Bediener an genau diesem Feld übernommen hat (showOpenFields).
+  if (source !== 'import' && confirmedFields.size) body.confirmFields = [...confirmedFields];
   return body;
 }
 
@@ -1223,7 +1444,7 @@ function buildMetaText(meta) {
     `Gültig: ${meta.valid ? 'Ja' : 'Nein'}`
   ];
   if (meta.parseError) parts.push(`Parse Fehler: ${meta.parseError}`);
-  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.length}`);
+  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.join('; ')}`);
   parts.push(`Zuletzt geladen: ${fmtTs(Date.now())}`);
   return parts.join(' | ');
 }
@@ -2018,8 +2239,7 @@ const GROUP_ACTIONS = {
       label: 'Backup herunterladen',
       title: 'Komplette Datenbank als pg_dump-Backup (.dump, per pg_restore wiederherstellbar) herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('full');
-        setMessage('Voll-Backup wird erstellt und heruntergeladen — das kann bei großer Historie etwas dauern.', 'ok');
+        return downloadDbBackup('full', setMessage);
       }
     },
     {
@@ -2027,8 +2247,7 @@ const GROUP_ACTIONS = {
       label: 'Nur 15-Minuten-Werte',
       title: 'Nur die 15-min-Energiewerte (energy_slots_15m) als .dump herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('energy15m');
-        setMessage('Backup der 15-Minuten-Werte wird erstellt und heruntergeladen.', 'ok');
+        return downloadDbBackup('energy15m', setMessage);
       }
     },
     {
@@ -2064,19 +2283,7 @@ const GROUP_ACTIONS = {
               { title: 'Datenbank wiederherstellen?', okLabel: 'Wiederherstellen', danger: true })
           : window.confirm(`Datenbank wirklich aus „${file.name}" (${sizeMb} MB) wiederherstellen? Nicht umkehrbar.`);
         if (!ok) return;
-        setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
-        const r = await apiFetch('/api/db/restore', {
-          method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) {
-          const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
-          setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
-            j.ignoredErrors ? 'warn' : 'ok');
-        } else {
-          setMessage(`Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
-            + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
-        }
+        await restoreDbBackup(file, setMessage);
       })
     }
   ]
@@ -2178,15 +2385,48 @@ if (typeof globalThis !== 'undefined') {
   globalThis.DVhubSettingsLuox = { luoxTestText, luoxStateText, luoxSettlementText };
 }
 
-// Der Endpunkt liefert den Dump als Anhang; ein gewöhnlicher Link-Klick zieht
-// ihn direkt auf die Platte, ohne ihn im Browser-Speicher zu puffern.
-function downloadDbBackup(scope) {
+// Eine Sicherung kann mehrere GB groß sein: Nur ein gewöhnlicher Link zieht sie
+// direkt auf die Platte, ohne sie im Browser zu puffern. Ein Link kann aber kein
+// Token mitschicken, deshalb stellt die Box (mit Token) einen Link aus, der
+// einmal und zwei Minuten lang gilt.
+async function downloadDbBackup(scope, setMessage = () => {}) {
+  const r = await tokenFetch(`/api/db/backup/ticket?scope=${encodeURIComponent(scope)}`, { method: 'POST' }, 'Datenbank herunterladen');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok || !j.url) {
+    setMessage(tokenErrorText(j) || `Download nicht möglich: ${j.hint || j.detail || j.error || ('HTTP ' + r.status)}`, 'err');
+    return;
+  }
   const a = document.createElement('a');
-  a.href = `/api/db/backup?scope=${encodeURIComponent(scope)}`;
+  a.href = j.url;
+  a.download = '';
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setMessage('Der Download startet gleich. Bei einer großen Datenbank kann es etwas dauern, bis die ersten Daten kommen.', 'ok');
+}
+
+async function restoreDbBackup(file, setMessage) {
+  // Erst ohne Datei fragen: Sonst liefe der ganze Upload, bevor das fehlende Token auffällt.
+  const probe = await tokenFetch('/api/db/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream' } }, 'Datenbank wiederherstellen');
+  const p = await probe.json().catch(() => ({}));
+  if (p.error !== 'invalid_dump') {
+    setMessage(tokenErrorText(p) || `Wiederherstellung nicht möglich: ${p.detail || p.error || ('HTTP ' + probe.status)}`, 'err');
+    return;
+  }
+  setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
+  const r = await tokenFetch('/api/db/restore', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
+  }, 'Datenbank wiederherstellen');
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.ok) {
+    const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
+    setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
+      j.ignoredErrors ? 'warn' : 'ok');
+  } else {
+    setMessage(tokenErrorText(j) || `Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
+      + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
+  }
 }
 
 function renderGroupActions(groupId) {
@@ -2295,7 +2535,17 @@ function renderGroupedCardsOb(mount, destination, destinationId) {
         const row = createConfigRow(field.label, input, { help: field.help });
         row.dataset.path = field.path;
         row.dataset.search = `${field.label} ${grp.label} ${field.help || ''} ${field.path}`.toLowerCase();
-        body.appendChild(row);
+        if (field.path === 'forecast.pv.totalKwp') {
+          // M34: Gesamt kWp und Inbetriebnahme nebeneinander (schmal untereinander).
+          const pair = document.createElement('div');
+          pair.className = 'sa-pair';
+          pair.appendChild(row);
+          pair.appendChild(renderPlantCommissioningRow());
+          body.appendChild(pair);
+        } else {
+          body.appendChild(row);
+        }
+        if (field.path === 'userEnergyPricing.marketValueMode') body.insertBefore(renderPremiumPlantSummaryRow(), row);
         const note = fieldRuntimeNote(field.path);
         if (note) {
           const noteEl = document.createElement('p');
@@ -2372,7 +2622,6 @@ function renderGroupedCardsOb(mount, destination, destinationId) {
 
     // Section-level editors after the group cards.
     if (section.id === 'pricing') {
-      mount.appendChild(renderPvPlantsEditor());
       mount.appendChild(renderPricingPeriodsEditor());
     }
     // Direkt unter den Akku-Grenzen, weil die Stufen den Kapazitätswert dort
@@ -2437,9 +2686,16 @@ function loadEosHorizonHint() {
     if (definition && changed) renderSettingsShell();
   }).catch(() => {});
 }
+// Was den anzulegenden Werten fehlt, nach dem gespeicherten Stand (wie der Server ihn rechnet).
+function plantMissingForApplicableValues() {
+  const plants = currentEffectiveConfig?.userEnergyPricing?.pvPlants;
+  const list = Array.isArray(plants) ? plants : [];
+  if (!list.some((p) => typeof p?.commissionedAt === 'string' && p.commissionedAt)) return 'commissioning';
+  return list.some((p) => Number(p?.kwp) > 0) ? null : 'size';
+}
 // Info-Hinweis unter einem Feld (kein Warnhinweis): nur Text vom Server.
 function fieldInfoNote(path) {
-  if (path === 'referenceData.applicableValueSource') return applicableValueStatusText(applicableValueStatus);
+  if (path === 'referenceData.applicableValueSource') return applicableValueStatusText(applicableValueStatus, plantMissingForApplicableValues());
   if (!eosHorizonHint) return null;
   if (path === 'optimizer.eosControlHorizonMaxHours') return { text: eosHorizonHint.text, warn: eosHorizonHint.slow === true };
   if (path === 'optimizer.eosPredictionHours') {
@@ -2620,7 +2876,11 @@ function renderAreaGrid(area) {
   if (area.modeSwitch) markModeCards(mount, area, firstRender);
   for (const name of area.editors || []) {
     const editor = renderAreaEditor(name);
-    if (editor) mount.appendChild(editor);
+    if (!editor) continue;
+    // Die Anlagenliste gehört direkt unter die Karte „PV-Anlage“ (M34).
+    const pvCard = name === 'pvPlants' ? mount.querySelector('.sa-cfg-card[data-group="pv"]') : null;
+    if (pvCard) pvCard.after(editor);
+    else mount.appendChild(editor);
   }
 
   const advanced = pick(area.advanced).map((group) => ({ ...group, openByDefault: openCards.has(group.id) }));
@@ -2654,6 +2914,14 @@ function renderAreaGrid(area) {
     const extra = document.getElementById('areaExtra-shares');
     const supportCard = mount.querySelector('.sa-cfg-card[data-group="support"]');
     if (extra && supportCard) supportCard.open = true;
+  }
+
+  if (area.id === 'plant' && commissioningFocusUntil > Date.now()) {
+    const input = mount.querySelector('#plantCommissionedAt');
+    if (input) {
+      for (let el = input.parentElement; el && el !== mount; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true;
+      input.focus?.({ preventScroll: true });
+    }
   }
 
   if (!mount.children.length) {
@@ -2827,12 +3095,12 @@ function onDraftFieldCommit(input, commit) {
 }
 
 function updatePvPlantField(plantId, path, value) {
-  pvPlantsDraft = pvPlantsDraft.map((plant) => {
+  pvPlantState = { ...pvPlantState, dirty: true, list: pvPlantState.list.map((plant) => {
     if (plant.id !== plantId) return plant;
     const next = clone(plant);
     setPath(next, path, value);
     return next;
-  });
+  }) };
 }
 
 function updateBatteryStageField(stageId, path, value) {
@@ -2995,46 +3263,53 @@ function renderBatteryStagesEditor() {
 }
 
 function renderPvPlantsEditor() {
+  // Nur bei festen oder mehreren Anlagen; sonst steht das eine Datumsfeld in der Karte „PV-Anlage“.
+  if (pvPlantModeOf(pvPlantState) !== 'list') return null;
   const section = document.createElement('section');
   section.className = 'config-group config-group--full';
   section.dataset.accent = 'purple';
-  const validation = pvPlantsValidation.length
-    ? `<div class="config-banner error">${pvPlantsValidation.map((message) => `<div>${escapeHtml(message)}</div>`).join('')}</div>`
-    : '<div class="config-banner info">Mehrere PV-Anlagen werden über Leistung und Inbetriebnahme für die jährliche Marktprämie gewichtet.</div>';
-  // T-LICENSE-KWP-GATING Increment 4: nicht-blockierende Lizenz-kWp-Warnung,
-  // wenn die konfigurierte PV-Summe den Tarif-Deckel übersteigt (max_kwp aus
-  // window._licenseStateCache). Community/Legacy → kein Cap → kein Banner.
-  const capWarning = pvPlantsLicenseCapWarning(
-    pvPlantsDraft,
-    (typeof window !== 'undefined' ? window._licenseStateCache : null)
-  );
-  const capWarningHtml = capWarning
-    ? `<div class="config-banner warn">${escapeHtml(capWarning)}</div>`
+  section.id = 'pvPlantsEditor';
+  const st = pvPlantState;
+  const banners = [];
+  if (pvPlantsValidation.length) {
+    banners.push(`<div class="config-banner error">${pvPlantsValidation.map((message) => `<div>${escapeHtml(message)}</div>`).join('')}</div>`);
+  }
+  if (st.locked && st.lockReason === 'legacy_changed') {
+    const kwpList = (plants) => (plants || []).map((p) => `${escapeHtml(String(p.kwp ?? '?'))} kWp ab ${escapeHtml(p.commissionedAt || '?')}`).join(', ') || 'keine';
+    banners.push(`<div class="config-banner warn" id="pvPlantsLegacyQuestion">
+      <div>Die Anlagenliste wurde in einer älteren DVhub-Version geändert. Bis zu deiner Antwort gilt diese Liste.</div>
+      <div>Liste: ${kwpList(st.rawPvPlants)} · gespeicherte Anlagen: ${linkedPlantOfSet(st.set) ? 'mit „Meine Anlage“ verknüpft' : kwpList(st.set?.plants)}</div>
+      <div class="sa-pad-tight"><button class="btn btn-ghost btn-small" type="button" data-pv-action="use-list">Liste verwenden</button>
+      <button class="btn btn-ghost btn-small" type="button" data-pv-action="use-set">Gespeicherte Anlagen verwenden</button></div>
+    </div>`);
+  } else if (st.locked) {
+    banners.push('<div class="config-banner warn">Die gespeicherten Anlagen dieser Version sind ungültig und bleiben unverändert in der Datei. Es gilt die Liste unten.</div>');
+  } else if (!pvPlantsValidation.length) {
+    banners.push('<div class="config-banner info">Mehrere PV-Anlagen werden über Leistung und Inbetriebnahme für die Marktprämie gewichtet.</div>');
+  }
+  // T-LICENSE-KWP-GATING Increment 4: nicht-blockierende Lizenz-kWp-Warnung.
+  const capWarning = pvPlantsLicenseCapWarning(st.list, (typeof window !== 'undefined' ? window._licenseStateCache : null));
+  if (capWarning) banners.push(`<div class="config-banner warn">${escapeHtml(capWarning)}</div>`);
+  const size = draftPlantSizeKwp(currentDraftConfigWithStrings());
+  const fmt = (v) => Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+  const linkHtml = canLinkPvPlant(st, size)
+    ? `<div class="sa-pad"><button class="btn btn-ghost btn-small" type="button" data-pv-action="link">Aus Meine Anlage übernehmen</button>
+       <p class="sa-field-note">Die Anlage nimmt dann immer die Größe aus „Gesamt kWp“: ${escapeHtml(fmt(st.list[0].kwp))} kWp → ${escapeHtml(fmt(size))} kWp. Das Datum bleibt.</p></div>`
     : '';
-  section.innerHTML = buildMarketPremiumEditorMarkup({
-    marketValueMode: marketValueModeDraft,
-    plants: pvPlantsDraft,
-    validationHtml: validation + capWarningHtml
-  });
-
-  section.querySelector('#marketValueModeSelect')?.addEventListener('change', (event) => {
-    marketValueModeDraft = serializeMarketValueMode(event.target.value);
-  });
+  section.innerHTML = buildMarketPremiumEditorMarkup({ plants: st.list, validationHtml: banners.join(''), linkHtml });
 
   section.querySelector('#addPvPlantBtn')?.addEventListener('click', () => {
-    pvPlantsDraft = addPvPlant(pvPlantsDraft);
+    pvPlantState = { ...pvPlantState, dirty: true, list: addPvPlant(pvPlantState.list) };
     pvPlantsValidation = [];
     renderSettingsShell();
   });
-
   section.querySelectorAll('[data-remove-pv-plant]').forEach((button) => {
     button.addEventListener('click', () => {
-      pvPlantsDraft = removePvPlant(pvPlantsDraft, button.dataset.removePvPlant);
+      pvPlantState = { ...pvPlantState, dirty: true, list: removePvPlant(pvPlantState.list, button.dataset.removePvPlant) };
       pvPlantsValidation = [];
       renderSettingsShell();
     });
   });
-
   section.querySelectorAll('[data-pv-plant-id][data-pv-plant-path]').forEach((input) => {
     onDraftFieldCommit(input, () => {
       updatePvPlantField(input.dataset.pvPlantId, input.dataset.pvPlantPath, input.value);
@@ -3042,10 +3317,167 @@ function renderPvPlantsEditor() {
       renderSettingsShell();
     });
   });
-
+  section.querySelectorAll('[data-pv-action]').forEach((button) => {
+    button.addEventListener('click', () => handlePvPlantAction(button.dataset.pvAction));
+  });
   return section;
 }
 
+// Entwurf mit den gerade bearbeiteten Dachflächen (die Größe hängt an ihnen).
+function currentDraftConfigWithStrings() {
+  const cfg = clone(currentDraftConfig || {});
+  cfg.forecast = cfg.forecast || {};
+  cfg.forecast.pv = { ...(cfg.forecast.pv || {}), strings: clone(forecastStringsDraft || []) };
+  return cfg;
+}
+
+function handlePvPlantAction(action) {
+  const size = draftPlantSizeKwp(currentDraftConfigWithStrings());
+  const st = pvPlantState;
+  if (action === 'link' && canLinkPvPlant(st, size)) pvPlantState = linkPvPlantFromList(st, size);
+  else if (action === 'more') pvPlantState = splitPvPlants(st, linkedPlantOfSet(st.set)?.confirmedKwp ?? size ?? '');
+  else if (action === 'correction') pvPlantState = { ...st, sizeAnswer: 'correction' };
+  else if (action === 'extension' && pvSizeChangeOf(st, size)) {
+    const change = pvSizeChangeOf(st, size);
+    const added = Math.round((change.currentKwp - change.confirmedKwp) * 100) / 100;
+    pvPlantState = splitPvPlants(st, change.confirmedKwp, added > 0 ? added : '');
+  } else if (action === 'use-list') pvPlantState = { ...st, set: undefined, locked: false, lockReason: null, listTarget: 'legacy' };
+  else if (action === 'use-set' && st.set !== undefined) {
+    const set = { ...clone(st.set), legacy: clone(st.rawPvPlants) };
+    const linked = linkedPlantOfSet(set);
+    pvPlantState = {
+      ...st, set, locked: false, lockReason: null,
+      listTarget: linked ? 'legacy' : 'set',
+      list: linked ? [] : deserializePvPlants(set.plants),
+      linkedDate: linked?.commissionedAt || ''
+    };
+  } else return;
+  pvPlantState = { ...pvPlantState, dirty: true };
+  pvPlantsValidation = [];
+  renderSettingsShell();
+  if (action === 'more' || action === 'extension') setTimeout(() => jumpToCommissioning(), 0);
+}
+
+/** Datumsfeld (oder bei mehreren Anlagen die Liste) unter „Meine Anlage → PV-Anlage“, direkt bei „Gesamt kWp“. */
+function renderPlantCommissioningRow() {
+  const st = pvPlantState;
+  const mode = pvPlantModeOf(st);
+  const wrap = document.createElement('div');
+  wrap.className = 'sa-pv-commissioning';
+  if (mode === 'list') {
+    const row = createConfigRow('Inbetriebnahme', `${st.list.length} PV-Anlage${st.list.length === 1 ? '' : 'n'} mit eigener Inbetriebnahme, siehe Liste unten`);
+    row.dataset.path = 'plant.inbetriebnahme';
+    row.dataset.search = 'inbetriebnahme datum marktprämie marktstammdatenregister einspeisevergütung negative preise pv-anlage zubau';
+    row.id = 'plantCommissioningRow';
+    wrap.appendChild(row);
+    return wrap;
+  }
+  const input = document.createElement('input');
+  input.type = 'date';
+  input.id = 'plantCommissionedAt';
+  input.className = 'config-input sa-w-date';
+  input.value = st.linkedDate || '';
+  input.addEventListener('change', () => {
+    pvPlantState = { ...pvPlantState, linkedDate: input.value, dirty: true };
+    pvPlantsValidation = [];
+    updateSaveBar();
+  });
+  const row = createConfigRow('Inbetriebnahme (freiwillig)', input);
+  row.dataset.path = 'plant.inbetriebnahme';
+  row.dataset.search = 'inbetriebnahme datum marktprämie marktstammdatenregister einspeisevergütung negative preise pv-anlage zubau';
+  row.id = 'plantCommissioningRow';
+  const help = document.createElement('p');
+  help.className = 'sa-field-note';
+  help.textContent = 'Steht im Marktstammdatenregister. DVhub braucht das Datum z. B. für Marktprämie, Einspeisevergütung und die Regel bei negativen Preisen.';
+  row.appendChild(help);
+  for (const message of pvPlantsValidation) {
+    const el = document.createElement('p');
+    el.className = 'sa-field-note warn';
+    el.textContent = message;
+    row.appendChild(el);
+  }
+  const linked = linkedPlantOfSet(st.set);
+  if (linked && Object.keys(plantExtras(linked)).length) {
+    const el = document.createElement('p');
+    el.className = 'sa-field-note';
+    el.textContent = 'Wird das Datum gelöscht, entfallen auch Neigung, Ausrichtung und Verschattung, die zu dieser Anlage gespeichert sind.';
+    row.appendChild(el);
+  }
+  const sizeChange = pvSizeChangeOf(st, draftPlantSizeKwp(currentDraftConfigWithStrings()));
+  if (sizeChange && st.sizeAnswer !== 'correction') {
+    const fmt = (v) => Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+    const q = document.createElement('div');
+    q.className = 'sa-field-note warn';
+    q.id = 'pvPlantSizeQuestion';
+    const grew = sizeChange.currentKwp > sizeChange.confirmedKwp;
+    q.textContent = grew
+      ? `${fmt(sizeChange.confirmedKwp)} → ${fmt(sizeChange.currentKwp)} kWp: Ist das ein Zubau mit eigener Inbetriebnahme? Bis dahin rechnet die Marktprämie mit ${fmt(sizeChange.confirmedKwp)} kWp.`
+      : `${fmt(sizeChange.confirmedKwp)} → ${fmt(sizeChange.currentKwp)} kWp: Bitte bestätigen, dass die neue Größe stimmt. Bis dahin rechnet die Marktprämie mit ${fmt(sizeChange.confirmedKwp)} kWp.`;
+    const buttons = document.createElement('div');
+    buttons.className = 'sa-pad-tight';
+    const add = (action, label) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-ghost btn-small';
+      b.dataset.pvAction = action;
+      b.textContent = label;
+      b.addEventListener('click', () => handlePvPlantAction(action));
+      buttons.appendChild(b);
+    };
+    if (grew) add('extension', 'Ja, Zubau');
+    add('correction', grew ? 'Nein, nur korrigiert' : 'Ja, Größe stimmt');
+    q.appendChild(buttons);
+    row.appendChild(q);
+  } else if (sizeChange && st.sizeAnswer === 'correction') {
+    const el = document.createElement('p');
+    el.className = 'sa-field-note';
+    el.textContent = 'Wird mit dem Speichern übernommen: Die Marktprämie rechnet dann mit der neuen Größe, auch für frühere Zeiträume.';
+    row.appendChild(el);
+  }
+  const more = document.createElement('a');
+  more.href = '#plant/inbetriebnahme';
+  more.className = 'sa-field-note sa-pv-more';
+  more.dataset.pvAction = 'more';
+  more.textContent = 'Weitere PV-Anlage mit anderer Inbetriebnahme';
+  more.addEventListener('click', (event) => { event.preventDefault(); handlePvPlantAction('more'); });
+  row.appendChild(more);
+  wrap.appendChild(row);
+  return wrap;
+}
+
+/** Sprung zum Datumsfeld (bei mehreren Anlagen zur Liste): Reiter öffnen, Karte aufklappen, Fokus setzen. */
+let commissioningFocusUntil = 0;
+function jumpToCommissioning() {
+  if (typeof document === 'undefined') return false;
+  // Lädt die Seite danach noch Daten nach und zeichnet neu, setzt renderAreaGrid den Fokus erneut.
+  commissioningFocusUntil = Date.now() + 3000;
+  const tab = document.querySelector('.settings-tab[data-tab="plant"]');
+  if (tab && !tab.classList.contains('is-active')) tab.click();
+  const target = document.getElementById('plantCommissionedAt') || document.getElementById('pvPlantsEditor') || document.getElementById('plantCommissioningRow');
+  if (!target) return false;
+  for (let el = target.parentElement; el; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true;
+  target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  const focusable = target.matches?.('input') ? target : target.querySelector?.('input');
+  focusable?.focus?.({ preventScroll: true });
+  return true;
+}
+
+/** Zeile in „Strompreise → Marktprämie“: Größe und Inbetriebnahme aus „Meine Anlage“ mit Link dorthin. */
+function renderPremiumPlantSummaryRow() {
+  const size = draftPlantSizeKwp(currentDraftConfigWithStrings());
+  const { text, complete } = pvPlantSummaryText(pvPlantState, size);
+  const row = createConfigRow('PV-Anlage (aus Meine Anlage)', text);
+  row.id = 'premiumPlantSummary';
+  row.dataset.search = 'pv-anlage inbetriebnahme kwp marktprämie meine anlage';
+  row.dataset.path = 'prices.premiumPlant';
+  const link = document.createElement('a');
+  link.href = '#plant/inbetriebnahme';
+  link.className = 'sa-field-note sa-pv-more';
+  link.textContent = complete ? 'In Meine Anlage ändern' : 'In Meine Anlage eintragen';
+  link.addEventListener('click', (event) => { event.preventDefault(); jumpToCommissioning(); });
+  row.appendChild(link);
+  return row;
+}
 
 function renderPricingPeriodsEditor() {
   const section = document.createElement('section');
@@ -3567,6 +3999,38 @@ function renderSettingsShell() {
   for (const area of definition?.areas || []) renderAreaGrid(area);
   applySettingsSearch();
   updateSaveBar();
+  showOpenFields();
+}
+
+// In der config.json steht für eine Schutzgrenze ein ungültiger Wert, es gilt ein sicherer Ersatz (`meta.review`). Der
+// Hinweis bleibt über jedes andere Speichern hinweg stehen, bis der Bediener dieses Feld ändert oder den Wert übernimmt.
+const confirmedFields = new Set();
+function showOpenFields() {
+  for (const item of Array.isArray(currentMeta?.review) ? currentMeta.review : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error config-field-open';
+    const text = document.createElement('span');
+    text.textContent = `${item.message} `;
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'btn sm';
+    const confirmField = () => {
+      confirmedFields.add(item.path);
+      accept.disabled = true;
+      updateSaveBar();
+    };
+    const label = () => { accept.textContent = confirmedFields.has(item.path) ? 'Wird beim Speichern übernommen' : 'Wert übernehmen'; };
+    accept.addEventListener('click', () => { confirmField(); label(); });
+    input.addEventListener('input', () => { confirmField(); label(); });
+    accept.disabled = confirmedFields.has(item.path);
+    label();
+    note.appendChild(text);
+    note.appendChild(accept);
+    row.appendChild(note);
+  }
 }
 
 function syncRenderedFieldsToDraft() {
@@ -3620,13 +4084,31 @@ function activateSettingsDestination(sectionId) {
 
 function updateSaveBar() {
   if (!definition) return;
-  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig);
+  // PV-Anlagen (M34) haben keinen Pfad in currentDraftConfig, sie zählen als eine Änderung (Codex b1352130).
+  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty() || confirmedFields.size > 0;
   document.body.classList.toggle('has-changes', changed);
   const text = document.getElementById('saveBarText');
   if (text) {
     const count = countChangedFields();
     text.textContent = changed ? `${count} Feld${count === 1 ? '' : 'er'} geändert` : '';
   }
+}
+
+// PV-Anlagen geändert? Verglichen wird, was gespeichert würde, mit dem gespeicherten Stand; eine
+// zurückgenommene Änderung zählt also nicht mehr (Codex 43f21982: sonst blieb has-changes stehen).
+function pvPlantsDirty() {
+  if (!pvPlantState.dirty) return false;
+  const stable = (v) => JSON.stringify(v, (key, value) => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value));
+  const next = clone(currentRawConfig || {});
+  next.forecast = clone(currentDraftConfig?.forecast || next.forecast || {});
+  next.forecast.pv = { ...(next.forecast.pv || {}), strings: clone(forecastStringsDraft || []) };
+  // Lässt sich der Entwurf (noch) nicht speichern, z. B. Datum ohne Anlagengröße, gilt er als geändert;
+  // sonst verschwände die Speicherleiste und build-watch dürfte neu laden (Codex af618340).
+  if (applyPvPlantState(next, pvPlantState).messages.length) return true;
+  const saved = currentRawConfig?.userEnergyPricing || {};
+  return stable([next.userEnergyPricing.pvPlants ?? [], next.userEnergyPricing.pvPlantSet ?? null])
+    !== stable([saved.pvPlants ?? [], saved.pvPlantSet ?? null]);
 }
 
 function countChangedFields() {
@@ -3642,6 +4124,7 @@ function countChangedFields() {
   }
   // MiSpeL-Rumpfjahre: eigene Liste ohne Eingabefeld je Pfad — zählt als eine Änderung.
   if (JSON.stringify(serializeMispelChanges(mispelChangesDraft)) !== JSON.stringify(currentRawConfig?.optimizer?.mispel?.changes || [])) count++;
+  if (pvPlantsDirty()) count++;
   // Der Betriebsart-Schalter hat keine eigenen Eingabefelder — er zählt als eine Änderung.
   const modePaths = ['optimizer.enabled', 'schedule.smallMarketAutomation.enabled', 'optimizer.primarySource', 'optimizer.eosProxy.enabled'];
   if (modePaths.some((path) => !document.getElementById(fieldId(path))
@@ -3692,9 +4175,8 @@ function collectConfigFromForm() {
   syncForecastStringsToDraft(); // MUST run after syncRenderedFieldsToDraft to override string-coerced value
   const next = syncPlantLocation(clone(currentDraftConfig || {}));
   next.userEnergyPricing = next.userEnergyPricing || {};
-  next.userEnergyPricing.marketValueMode = serializeMarketValueMode(marketValueModeDraft);
   next.userEnergyPricing.periods = serializePricingPeriods(pricingPeriodsDraft);
-  next.userEnergyPricing.pvPlants = serializePvPlants(pvPlantsDraft);
+  pvPlantApplyMessages = applyPvPlantState(next, pvPlantState).messages;
   next.optimizer = next.optimizer || {};
   next.optimizer.batteryStages = serializeBatteryStages(batteryStagesDraft);
   // Nur schreiben, wenn es Einträge gibt oder schon einmal welche gab — sonst
@@ -3712,6 +4194,7 @@ function loadConfigPayloadState(payload) {
   definition = payload.definition || definition;
   currentRawConfig = payload.config || {};
   currentDraftConfig = clone(currentRawConfig);
+  confirmedFields.clear();
   currentEffectiveConfig = payload.effectiveConfig || {};
   currentMeta = payload.meta || {};
   // Nur ersetzen, wenn die Antwort den Stand mitbringt (GET /api/config und
@@ -3721,8 +4204,7 @@ function loadConfigPayloadState(payload) {
   }
   settingsDiscoveryStates = {};
   pricingPeriodsDraft = clone(currentRawConfig?.userEnergyPricing?.periods || []);
-  marketValueModeDraft = getDraftMarketValueMode(currentRawConfig);
-  pvPlantsDraft = deserializePvPlants(currentRawConfig?.userEnergyPricing?.pvPlants);
+  pvPlantState = createPvPlantState(currentRawConfig, currentEffectiveConfig?.userEnergyPricing?.pvPlantsState || null);
   batteryStagesDraft = deserializeBatteryStages(currentRawConfig?.optimizer?.batteryStages);
   mispelChangesDraft = clone(currentRawConfig?.optimizer?.mispel?.changes || []);
   mispelChangesValidation = [];
@@ -3788,13 +4270,21 @@ function renderHealth(payload) {
 }
 
 async function loadConfig() {
-  const res = await apiFetch('/api/config');
+  const tokenBefore = common.getStoredApiToken?.();
+  const res = await tokenFetch('/api/config', {}, 'Einstellungen öffnen');
   const payload = await res.json();
   if (!res.ok || !payload.ok) {
-    setBanner(`Konfiguration konnte nicht geladen werden: ${payload.error || res.status}`, 'error');
+    const denied = res.status === 401 ? 'das API-Token fehlt oder stimmt nicht. Lade die Seite neu, dann fragt DVhub danach.' : null;
+    setBanner(`Konfiguration konnte nicht geladen werden: ${denied || payload.error || res.status}`, 'error');
     return;
   }
+  // Gerade eingegeben: Die übrigen Abfragen der Seite liefen noch ohne Token.
+  if (common.getStoredApiToken?.() !== tokenBefore) { window.location.reload(); return; }
   applyConfigPayload(payload);
+  if (pendingCommissioningJump) {
+    pendingCommissioningJump = false;
+    setTimeout(() => jumpToCommissioning(), 0);
+  }
   if (currentMeta.broken) setBanner(`Achtung: ${brokenConfigNotice(currentMeta.brokenCopy)} Speichern ersetzt sie erst nach Rückfrage.`, 'error');
   else if (currentMeta.needsSetup) setBanner('Es wurde noch keine gültige Config gefunden. Du kannst sie hier direkt anlegen oder den Setup-Assistenten nutzen.', 'warn');
   else setBanner('Konfiguration geladen. Änderungen können jetzt im Menü bearbeitet werden.', 'success');
@@ -3827,8 +4317,37 @@ async function loadHistoryImportStatus() {
   currentHistoryImportStatus = payload.historyImport || null;
 }
 
+// Abgelehnte Werte (400 invalid_config_values) am Feld zeigen und zum ersten springen. Der eingegebene
+// Wert bleibt stehen; die Meldung verschwindet, sobald das Feld geändert wird.
+let shownFieldErrors = [];
+function clearFieldError(entry) {
+  entry.input.removeAttribute?.('aria-invalid');
+  entry.note.remove?.();
+}
+function showFieldErrors(fields) {
+  shownFieldErrors.forEach(clearFieldError);
+  shownFieldErrors = [];
+  for (const item of Array.isArray(fields) ? fields : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error';
+    note.setAttribute('role', 'alert');
+    note.textContent = item.message || 'Dieser Wert ist nicht erlaubt.';
+    row.appendChild(note);
+    input.setAttribute('aria-invalid', 'true');
+    const entry = { input, note };
+    input.addEventListener('input', () => clearFieldError(entry), { once: true });
+    if (!shownFieldErrors.length) openSettingsField(item.path);
+    shownFieldErrors.push(entry);
+  }
+}
+
 // Fehlercode des letzten gescheiterten saveConfig (z. B. migrate_token_required).
 let lastSaveError = null;
+// Hinweis der Box zum letzten erfolgreichen saveConfig, wenn ein Teil nicht dauerhaft gespeichert ist (persisted: false).
+let lastSaveNotice = '';
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -3842,12 +4361,13 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   if (typeof opts.bearer === 'string' && opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
   if (typeof opts.bootstrapToken === 'string' && opts.bootstrapToken) headers['x-bootstrap-token'] = opts.bootstrapToken;
   lastSaveError = null;
+  lastSaveNotice = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
-  const res = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
+  const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(reqBody)
-  });
+  }, common.configTokenAction);
   const payload = await res.json();
   if (res.status === 409 && payload?.error === 'config_broken') {
     if (opts.overwriteBroken !== true && await confirmOverwriteBrokenConfig(payload.brokenCopy)) {
@@ -3864,10 +4384,12 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   }
   if (!res.ok || !payload.ok) {
     lastSaveError = payload?.error || null;
-    setBanner(`Speichern fehlgeschlagen: ${payload.error || res.status}`, 'error');
+    setBanner(`Speichern fehlgeschlagen: ${payload.detail || payload.error || res.status}`, 'error');
+    if (source !== 'import') showFieldErrors(payload.fields);
     return false;
   }
 
+  confirmedFields.clear();
   applyConfigPayload({
     ok: true,
     definition,
@@ -3882,6 +4404,11 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     showSettingsRestartButton();
   } else {
     setBanner('Konfiguration gespeichert.', 'success');
+  }
+  // Import: die Einstellungen sind gespeichert, die Zeitplan-Regeln gelten aber nur bis zum Neustart.
+  if (payload.persisted === false) {
+    lastSaveNotice = payload.notice || 'Ein Teil gilt nur bis zum Neustart.';
+    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}`, 'error');
   }
   await loadHistoryImportStatus();
   tariffProviderStatsCache = null;   // Anbieter oder Lesart evtl. geändert
@@ -4051,10 +4578,12 @@ async function confirmLegalGatesBeforeSave(nextConfig) {
   return { proceed: true, confirmLegalGate: true };
 }
 
+// true nur, wenn die Box gespeichert hat: der Kopfknopf meldet sonst „gespeichert“, obwohl nichts ankam.
 async function saveCurrentForm() {
   const config = collectConfigFromForm();
   const pricingValidation = validatePricingPeriods(pricingPeriodsDraft);
-  const pvValidation = validatePvPlants(pvPlantsDraft);
+  // M34: Liste oder Datumsfeld, wie applyPvPlantState sie beim Auslesen geprüft hat.
+  const pvValidation = { valid: pvPlantApplyMessages.length === 0, messages: pvPlantApplyMessages };
   // Blockierend, nicht verwerfend: der Server-Sanitizer würde eine Stufe ohne
   // Datum oder Kapazität kommentarlos aus der Liste kippen. Dann fehlte
   // rückwirkend eine Kapazitätsperiode, ohne dass es jemand merkt.
@@ -4075,11 +4604,11 @@ async function saveCurrentForm() {
       || stringsValidation.messages[0]
       || mispelValidation.messages[0];
     setBanner(`Speichern blockiert: ${firstMessage}`, 'error');
-    return;
+    return false;
   }
   const legal = await confirmLegalGatesBeforeSave(config);
-  if (!legal.proceed) return;
-  await saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
+  if (!legal.proceed) return false;
+  return saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
 }
 
 async function importConfigFromFile(file) {
@@ -4159,8 +4688,8 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') : 'Import fehlgeschlagen — Details im Banner oben.',
-      ok ? 'success' : 'error'
+        : 'Config importiert und angewendet — Werte oben aktualisiert.') + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+      ok && !lastSaveNotice ? 'success' : 'error'
     );
   } catch (error) {
     setImportBanner(`Import fehlgeschlagen: ${error.message}`, 'error');
@@ -4208,14 +4737,14 @@ async function exportConfig() {
   if (password == null) return; // cancelled
   if (password.length < 8) { setExportBanner('Passwort zu kurz (min. 8 Zeichen).', 'error'); return; }
   try {
-    const res = await apiFetch('/api/config/export', {
+    const res = await tokenFetch('/api/config/export', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password })
-    });
+    }, 'Export mit Geheimnissen');
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      setExportBanner(`Export fehlgeschlagen: ${err.error || res.status}`, 'error');
+      setExportBanner(tokenErrorText(err) || `Export fehlgeschlagen: ${err.error || res.status}`, 'error');
       return;
     }
     const data = await res.json();
@@ -4769,12 +5298,12 @@ async function handleVpnUpload() {
   if (resultEl) resultEl.textContent = 'Hochladen...';
 
   try {
-    const r = await apiFetch('/api/vpn/config/upload', { method: 'POST', body: formData });
+    const r = await tokenFetch('/api/vpn/config/upload', { method: 'POST', body: formData }, 'VPN-Profil hochladen');
     const out = await r.json();
     if (resultEl) {
       resultEl.textContent = out.ok
         ? `Profil "${out.profile}" importiert.`
-        : `Fehler: ${(out.errors || [out.error]).join(', ')}`;
+        : tokenErrorText(out) || `Fehler: ${(out.errors || [out.error]).join(', ')}`;
       setStatusClass(resultEl, out.ok ? 'ok' : 'err');
     }
   } catch (e) {
@@ -4906,9 +5435,9 @@ function initSettingsPage() {
   // Discard button resets draft to saved config and re-renders
   document.getElementById('discardBtn')?.addEventListener('click', () => {
     currentDraftConfig = clone(currentRawConfig);
+    confirmedFields.clear();
     pricingPeriodsDraft = clone(currentRawConfig?.userEnergyPricing?.periods || []);
-    marketValueModeDraft = getDraftMarketValueMode(currentRawConfig);
-    pvPlantsDraft = deserializePvPlants(currentRawConfig?.userEnergyPricing?.pvPlants);
+    pvPlantState = createPvPlantState(currentRawConfig, currentEffectiveConfig?.userEnergyPricing?.pvPlantsState || null);
     batteryStagesDraft = deserializeBatteryStages(currentRawConfig?.optimizer?.batteryStages);
     mispelChangesDraft = clone(currentRawConfig?.optimizer?.mispel?.changes || []);
     mispelChangesValidation = [];
@@ -4933,7 +5462,7 @@ function initSettingsPage() {
   // Aurora-Header "Speichern · ⌘S" — leitet auf die bestehende Save-Logik um
   function triggerHeaderSave() {
     saveCurrentForm().then((ok) => {
-      showSettingsToast(ok === false ? 'Speichern fehlgeschlagen' : 'Einstellungen gespeichert');
+      showSettingsToast(ok === true ? 'Einstellungen gespeichert' : 'Nicht gespeichert');
     }).catch((error) => {
       setBanner(`Speichern fehlgeschlagen: ${error.message}`, 'error');
       showSettingsToast('Speichern fehlgeschlagen');
@@ -4994,7 +5523,7 @@ function initSettingsPage() {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setBanner('API-Zugriff abgelehnt. Falls ein API-Token gesetzt ist, die Seite mit ?token=DEIN_TOKEN oeffnen oder das Token neu speichern.', 'error');
+    setBanner('Zugriff abgelehnt: Diesem Browser fehlt das API-Token dieser DVhub-Box, oder es stimmt nicht mehr. Lade die Seite neu, dann fragt DVhub danach.', 'error');
   });
 
   // Connection status banner
@@ -5054,8 +5583,13 @@ function initSettingsPage() {
 
     // Restore tab from URL hash on load.
     var hash = location.hash.replace('#', '');
+    // M34: #plant/inbetriebnahme springt nach dem Laden der Konfiguration zum Datumsfeld.
+    if (hash === 'plant/inbetriebnahme') { pendingCommissioningJump = true; hash = 'plant'; }
     // Alte Sprungmarken (vor der Gliederung nach Bereichen) weiterleiten.
     hash = ({ connection: 'plant', control: 'mode', services: 'prices' })[hash] || hash;
+    window.addEventListener('hashchange', function () {
+      if (location.hash === '#plant/inbetriebnahme') jumpToCommissioning();
+    });
     if (hash) {
       var tabFromHash = document.querySelector('.settings-tab[data-tab="' + hash + '"]');
       if (tabFromHash) tabFromHash.click();
@@ -5639,6 +6173,17 @@ function appendEosRestartControlForecastInspector(banner, rs) {
   banner.appendChild(row);
 }
 
+// OHMRAKEL42 (Beta): gesperrte Läufe (mit Feldnamen) und nicht abbildbare Werte.
+function appendOhmNoticeForecastInspector(banner, notice) {
+  if (!banner || !notice || !notice.text) return;
+  banner.classList.remove('u-hidden');
+  if (notice.severity === 'error') { banner.classList.remove('warn'); banner.classList.add('error'); }
+  else if (!banner.classList.contains('error')) banner.classList.add('warn');
+  var line = document.createElement('div');
+  line.textContent = notice.text;
+  banner.appendChild(line);
+}
+
 function renderEosInspector(payload) {
   if (!payload) return;
 
@@ -5666,6 +6211,7 @@ function renderEosInspector(payload) {
           ? 'EOS ist ausgeschaltet. Einschalten unter Einstellungen → Betriebsart (Stellung „EOS“).'
           : 'EOS-Daten nicht verfügbar.';
       if (payload.reason === 'eos_not_answering') appendEosRestartControlForecastInspector(banner, payload.restart);
+      appendOhmNoticeForecastInspector(banner, payload.ohmNotice);
     }
     if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="dv-log-empty">' + (payload.reason === 'eos_not_answering' ? 'EOS antwortet gerade nicht.' : 'EOS aus.') + '</td></tr>';
     if (meta) meta.textContent = '--';
@@ -5704,6 +6250,8 @@ function renderEosInspector(payload) {
          (staleInfo.lastError ? ' Letzter Fehler: ' + staleInfo.lastError + '.' : ''));
     appendEosRestartControlForecastInspector(banner, staleInfo.restart);
   }
+
+  appendOhmNoticeForecastInspector(banner, payload.ohmNotice);
 
   var push = payload.push || {};
   var pull = payload.pull || {};
@@ -6175,7 +6723,7 @@ function initForecastTab() {
 
     // Strix L-0001/L-0002/L-0005: Bindung / Online-Prüfung — klarer Hinweis
     // statt still „unbegrenzt“ oder kommentarlos ohne Pro.
-    const bindMsg = licenseBindingMessage(state);
+    const bindMsg = [licenseBindingMessage(state), licenseCheckProblemMessage(state)].filter(Boolean).join(' ');
     let bindWarn = section.querySelector('.license-binding-warn');
     if (bindMsg) {
       if (!bindWarn) {
@@ -6194,6 +6742,8 @@ function initForecastTab() {
 
   function mapErrorToToast(result, httpStatus) {
     const r = result || {};
+    const kept = licenseKeptText(r);
+    if (kept) return kept;
     if (r.status === 'invalid') return 'Lizenzschlüssel ungültig. Bitte prüfe die Eingabe.';
     if (r.status === 'expired') return 'Diese Lizenz ist abgelaufen.';
     if (r.status === 'suspended') return 'Diese Lizenz wurde pausiert. Kontaktiere den Support.';

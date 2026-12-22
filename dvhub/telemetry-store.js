@@ -3,10 +3,17 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 // Sweep package 6: shared 2-decimal rounding helper (was a byte-identical local roundKwh).
 import { round2 } from './server-utils.js';
+import { summarizeSolarMarketValueRows } from './util.js';
 import { resolutionFilterLimit } from './runtime-performance.js';
 import { expandHourlyPriceRows, PRICE_COVERAGE_PAD_MS, sampleEnergyBySlot, vrmNextSampleStartLookup } from './telemetry-runtime.js';
 // Historie: eigene Messwerte zuerst, VRM füllt auf (Christin 05.11.2026, „B“).
-import { chooseRawEntries, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
+import { chooseRawEntries, dropExactBatteryPower, localSampleCreditSeconds, pickSlotSourceRow, PRIMARY_FLOW_SERIES, BATTERY_FLOW_SERIES, VRM_RAW_SCOPE } from './energy-source-rule.js';
+
+// Quelle der für einen Bucket gewählten Rohwerte (chooseRawEntries liefert nur eine Quelle).
+function rawEntriesKind(entries) {
+  if (!entries || !entries.length) return null;
+  return entries[0].scope === VRM_RAW_SCOPE ? 'vrm_import' : 'local_live';
+}
 
 function isoTimestamp(input = new Date()) {
   if (input instanceof Date) return input.toISOString();
@@ -769,7 +776,11 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
           'battery_discharge_w',
           'load_power_w'
         ];
-        const estimatedSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated), {
+          powerKind: rawEntriesKind(chosenEntries('battery_power_w')),
+          chargeKind: rawEntriesKind(chosenEntries('battery_charge_w')),
+          dischargeKind: rawEntriesKind(chosenEntries('battery_discharge_w'))
+        });
         const incompleteSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).incomplete);
         return {
           ts,
@@ -940,7 +951,11 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
           'battery_discharge_w',
           'load_power_w'
         ];
-        const estimatedSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated);
+        const estimatedSeriesKeys = dropExactBatteryPower(trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).estimated), {
+          powerKind: pickSeriesRow('battery_power_w')?.source_kind ?? null,
+          chargeKind: pickSeriesRow('battery_charge_w')?.source_kind ?? null,
+          dischargeKind: pickSeriesRow('battery_discharge_w')?.source_kind ?? null
+        });
         const incompleteSeriesKeys = trackedSeries.filter((seriesKey) => flagsForSeries(seriesKey).incomplete);
         const selectedKinds = [...selectedSourceKinds];
         const overallSourceKind = selectedKinds.length === 1 ? selectedKinds[0] : (selectedKinds.length > 1 ? 'mixed' : null);
@@ -1210,20 +1225,7 @@ export function createTelemetryStore({ dbPath, rawRetentionDays = 45, rollupInte
       const yearPrefix = `${numericYear}-`;
       const nextYearPrefix = `${numericYear + 1}-`;
       const rows = listSolarMarketValuesForYearStmt.all(yearPrefix, nextYearPrefix, numericYear, String(numericYear));
-      const summary = {
-        monthlyCtKwhByMonth: {},
-        annualCtKwhByYear: {}
-      };
-      for (const row of rows) {
-        const entry = mapSolarMarketValueRow(row);
-        if (entry.scope === 'monthly') {
-          summary.monthlyCtKwhByMonth[entry.key] = entry.ctKwh;
-        } else if (entry.scope === 'annual') {
-          summary.annualCtKwhByYear[entry.key] = entry.ctKwh;
-        } else if (entry.scope === 'running') {
-          summary.runningAnnualCtKwh = entry.ctKwh;
-        }
-      }
+      const summary = summarizeSolarMarketValueRows(rows.map((row) => mapSolarMarketValueRow(row)));
       const attempt = mapSolarMarketValueAttemptRow(getSolarMarketValueAttemptStmt.get(numericYear));
       const monthlyKeys = Object.keys(summary.monthlyCtKwhByMonth);
       const annualKeys = Object.keys(summary.annualCtKwhByYear);

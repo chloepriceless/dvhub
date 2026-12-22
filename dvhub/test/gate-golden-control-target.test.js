@@ -149,6 +149,9 @@ test('Pfad 1 Fronius/Deye: Netz-Sollwert nicht schreibbar, Flagge delegiert an d
   golden.check('fronius_unresolved', r2.steps);
 
   const dcfg = loadProfileConfig('deye-lv', { victron: { host: HOST } });
+  // Seit 06.12.2026 steuert deye-lv den Akku über den Remote mode (eigene Tests: battery-actuator-deye-lv.test.js).
+  // Dieser Pfad friert das Verhalten OHNE Akku-Steuerung ein (Sollwert nicht schreibbar, Flagge an die Sequenz).
+  dcfg.controlWrite.gridSetpointW.enabled = false;
   const de = evaluatorRig({ cfg: dcfg, transport: recordingModbus({ holding: { 142: 1 } }), state: baseState() });
   const r3 = recorder(de);
   await r3.step('deye setpoint -500', () => de.ev.applyControlTarget('gridSetpointW', -500, 'rule:abend'));

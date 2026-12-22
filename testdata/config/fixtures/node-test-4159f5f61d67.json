@@ -1,0 +1,11 @@
+{
+  "manufacturer": "dvhub-mqtt",
+  "victron": {
+    "host": "192.168.1.60",
+    "mqtt": {
+      "broker": "mqtt://192.168.1.34:1883",
+      "topicPrefix": "",
+      "schema": ""
+    }
+  }
+}

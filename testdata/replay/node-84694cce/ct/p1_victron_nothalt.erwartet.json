@@ -1,0 +1,386 @@
+{
+ "schema": "dvhub.parity.replay-erwartet/1",
+ "node": "84694cce",
+ "quelle": "test/helpers/ct-parity-scenarios.js controlTargetScenarios (gate-control-target-parity.test.js) → p1_victron_nothalt",
+ "wire": [
+  "W16 gx/u100 @2716=[65535,65036]",
+  "W6 gx/u100 @2704=500",
+  "W6 gx/u100 @2704=200",
+  "W6 gx/u100 @2704=0",
+  "W16 gx/u100 @2716=[65535,64836]"
+ ],
+ "events": [
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 1
+   },
+   "decision_id": "eval-1-gridSetpointW",
+   "op_id": "eval-1-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -500,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 2
+   },
+   "decision_id": "eval-2-maxDischargeW",
+   "op_id": "eval-2-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 5000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_assist",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "protectiveLimit",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 3
+   },
+   "decision_id": "eval-3-maxDischargeW",
+   "op_id": "eval-3-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 2000,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "grid_connection_restore",
+    "gates": []
+   },
+   "kind": "neutralize",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 4
+   },
+   "decision_id": "eval-4-maxDischargeW",
+   "op_id": "eval-4-inverter-maxDischargeW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "maxDischargeW",
+   "value": {
+    "eng": 0,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "peak_shaving_restore",
+    "gates": []
+   },
+   "kind": "neutralize",
+   "action": "haltNeutralize",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": true,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  },
+  {
+   "schema": "dvhub.write/1",
+   "impl": "node",
+   "mode": "live",
+   "ts_ms": 1794996000000,
+   "tick": {
+    "loop": "eval",
+    "seq": 5
+   },
+   "decision_id": "eval-5-gridSetpointW",
+   "op_id": "eval-5-inverter-gridSetpointW-0",
+   "layer": "semantic",
+   "target": {
+    "kind": "modbus",
+    "device": "inverter"
+   },
+   "point": "gridSetpointW",
+   "value": {
+    "eng": -700,
+    "unit": "W"
+   },
+   "cause": {
+    "source": "rule:abend",
+    "gates": []
+   },
+   "kind": "write",
+   "action": "command",
+   "step": 0,
+   "lease": null,
+   "outcome": "ok",
+   "delivery": "acked",
+   "error": null,
+   "trust": "legacy",
+   "inputs_ref": null,
+   "config_rev": null,
+   "state_flags": {
+    "not_halt": false,
+    "forced_off": false,
+    "read_only": false,
+    "license_pro": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "step": "-500 (Regel)",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     65036
+    ],
+    "scaled": -500,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Akku-Hilfe 5000 W",
+   "value": {
+    "ok": true,
+    "raw": 500,
+    "words": [
+     500
+    ],
+    "scaled": 500,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2704,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "-500 Regel im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "-700 Regel im Not-Halt erneut",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "-3000 § 51 im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Netzanschluss-Rücknahme 2000 W (einmal)",
+   "value": {
+    "ok": true,
+    "raw": 200,
+    "words": [
+     200
+    ],
+    "scaled": 200,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2704,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Netzanschluss-Rücknahme 1000 W (zweites Mal)",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Netzanschluss-Rücknahme nach oben (keine Rücknahme)",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Peak-Shaving-Rücknahme 0 (einmal)",
+   "value": {
+    "ok": true,
+    "raw": 0,
+    "words": [
+     0
+    ],
+    "scaled": 0,
+    "writeType": "int16",
+    "wordOrder": "be",
+    "fc": 6,
+    "address": 2704,
+    "keepalive": false
+   }
+  },
+  {
+   "step": "Peak-Shaving-Rücknahme 0 (zweites Mal)",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Peak-Shaving-Rücknahme 500 (kein Literal 0)",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Akku-Übergabe-Ende ohne Rückkehrwert",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "Ladestrom im Not-Halt",
+   "value": {
+    "ok": false,
+    "blocked": true,
+    "error": "emergency_stop_active"
+   }
+  },
+  {
+   "step": "-700 nach dem Aufheben",
+   "value": {
+    "ok": true,
+    "raw": 65535,
+    "words": [
+     65535,
+     64836
+    ],
+    "scaled": -700,
+    "writeType": "int32",
+    "wordOrder": "be",
+    "fc": 16,
+    "address": 2716,
+    "keepalive": false
+   }
+  }
+ ],
+ "files": {
+  "saved": null,
+  "writeday": null
+ },
+ "readOnly": false,
+ "readOnlyBlocked": 0
+}

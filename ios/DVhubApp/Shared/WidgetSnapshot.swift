@@ -13,6 +13,7 @@
 // Container: Die App schreibt dann nichts, das Widget zeigt einen Hinweis.
 
 import Foundation
+import DVhubLink
 
 struct WidgetSnapshot: Codable, Equatable {
     var boxName: String
@@ -76,6 +77,13 @@ enum SharedStore {
     static var selectedSystemId: String? {
         get { defaults.string(forKey: selectedKey) }
         set { defaults.set(newValue, forKey: selectedKey) }
+    }
+
+    private static let meterKey = "money.meterCheck"
+    /// Gemerkte Antwort, ob der Zähler heute gezählt hat (MeterCheck) — App und Erweiterung teilen sie.
+    static var meterCheck: MeterCheck? {
+        get { defaults.data(forKey: meterKey).flatMap { try? JSONDecoder().decode(MeterCheck.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: meterKey) }
     }
 
     static func read() -> WidgetSnapshot? {

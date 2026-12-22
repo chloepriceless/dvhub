@@ -1,0 +1,20 @@
+{
+  "victron": {
+    "mqtt": {
+      "broker": "  mqtt://gx.local  "
+    },
+    "mqttCrossCheck": {
+      "broker": "mqtt://gx local:1883"
+    }
+  },
+  "mqtt": {
+    "brokerUrl": "wss://h.example:443/mqtt"
+  },
+  "forecast": {
+    "weather": {
+      "mqtt": {
+        "brokerUrl": 5
+      }
+    }
+  }
+}

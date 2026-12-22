@@ -1,0 +1,6 @@
+{
+  "manufacturer": "deye-lv",
+  "victron": {
+    "host": "10.0.0.4"
+  }
+}

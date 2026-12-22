@@ -1,0 +1,27 @@
+#!/bin/sh
+# Haelt Kopien von /etc/resolv.conf und /etc/hosts fuer den Dienst dvhub aktuell (dessen eigenes Wurzelverzeichnis bindet
+# sie ein). Der Dienst haengt an der Datei, nicht am Namen: deshalb den Inhalt ueberschreiben, nie die Datei ersetzen.
+# Alle 3 s nachsehen statt systemd-Path-Unit: die verliert Aenderungen kurz nach dem Dienststart und, wenn /etc/resolv.conf
+# auf eine Datei in /run zeigt (gemessen mit systemd 252). Je Durchlauf nur ein stat (Zeiten, Groesse, Inode, Verweisen folgend);
+# gelesen wird erst bei einer Aenderung, denn /etc/hosts hat mit einem Werbeblocker schnell 20 000 Zeilen.
+umask 022
+Z=/run/dvhub-netz
+mkdir -p "$Z" || exit 1
+for d in resolv.conf hosts; do [ -e "$Z/$d" ] || : > "$Z/$d"; done
+stand=
+while :; do
+  # Vor dem Lesen: Aendert sich die Datei waehrend des Kopierens, faellt es im naechsten Durchlauf auf.
+  neu=$(stat -L -c '%n %y %z %s %i' /etc/resolv.conf /etc/hosts 2>/dev/null)
+  if [ "$neu" != "$stand" ]; then
+    stand=$neu
+    for d in resolv.conf hosts; do
+      # Fehlt die Datei des Geraets (wird gerade ersetzt), gilt der letzte Stand weiter.
+      [ -r "/etc/$d" ] || continue
+      cmp -s "/etc/$d" "$Z/$d" && continue
+      { cat "/etc/$d" > "$Z/neu" && cat "$Z/neu" > "$Z/$d"; } 2>/dev/null || stand=
+    done
+    rm -f "$Z/neu"
+  fi
+  [ "${1:-}" != einmal ] || exit 0
+  sleep 3
+done

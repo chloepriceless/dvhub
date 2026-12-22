@@ -1,0 +1,81 @@
+{
+  "optimizer": {
+    "evWeeklyDepartures": [
+      {
+        "day": 1,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "07:00",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "10:00",
+        "minSocPct": 70,
+        "tripSocPct": null,
+        "homeFrom": "09:00",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 2,
+        "departure": "11:00",
+        "minSocPct": 60,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 3,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 4,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 5,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 6,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      },
+      {
+        "day": 7,
+        "departure": "",
+        "minSocPct": null,
+        "tripSocPct": null,
+        "homeFrom": "",
+        "homeFromPrevDay": false
+      }
+    ],
+    "evWeeklyPlan": null,
+    "evWeeklyPlanKey": "deadbeef",
+    "evDepartureTime": "06:45"
+  }
+}

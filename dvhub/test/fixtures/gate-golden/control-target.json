@@ -529,7 +529,7 @@
       "ok": true,
       "writeType": "uint16",
       "wire": [
-        "W6 gx/u1 @142=2"
+        "W16 gx/u1 @142=[2]"
       ],
       "events": [
         "control_write"

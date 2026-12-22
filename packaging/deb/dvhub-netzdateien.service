@@ -1,0 +1,17 @@
+[Unit]
+Description=DVhub: Namensaufloesung des Geraets im Dienst nachfuehren
+PartOf=dvhub.service
+StartLimitIntervalSec=0
+
+[Service]
+# Erster Abgleich vor dem Start von dvhub, danach laufend.
+ExecStartPre=/usr/libexec/dvhub-netzdateien einmal
+ExecStart=/usr/libexec/dvhub-netzdateien
+Restart=always
+RestartSec=5
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
