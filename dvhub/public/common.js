@@ -118,15 +118,82 @@
   }
 
   async function apiFetch(path, options = {}) {
+    return sendApi(path, options, false);
+  }
+
+  // quiet401: tokenFetch fragt selbst nach dem Token, die allgemeine Meldung
+  // „Zugriff abgelehnt“ käme sonst zusätzlich.
+  async function sendApi(path, options, quiet401) {
     const headers = new Headers(options.headers || {});
     const token = getStoredApiToken();
     if (token && !headers.has('authorization')) headers.set('authorization', `Bearer ${token}`);
     const response = await fetch(path, { ...options, headers });
-    if (response.status === 401) {
+    if (response.status === 401 && !quiet401) {
       window.dispatchEvent(new CustomEvent('dvhub:unauthorized'));
     }
     notifyApiResponse(path, String(options.method || 'GET').toUpperCase(), response);
     return response;
+  }
+
+  // Zugriff ganz abgelehnt: Die Einstellungen fragen beim Öffnen nach dem Token (tokenFetch).
+  const ACCESS_DENIED = 'Zugriff abgelehnt: Diesem Browser fehlt das API-Token dieser DVhub-Box, oder es stimmt nicht mehr. '
+    + 'Öffne die Einstellungen, dort fragt DVhub danach.';
+
+  const TOKEN_WRONG = 'Das eingegebene API-Token stimmt nicht. Es wurde nichts ausgeführt.';
+
+  /** Satz der Box, wenn das API-Token fehlt oder nicht stimmt, sonst null. */
+  function tokenErrorText(body) {
+    const b = body || {};
+    if (b.error !== 'token_required' && b.error !== 'api_token_not_configured') return null;
+    return b.detail || 'Dafür ist das API-Token dieser DVhub-Box nötig.';
+  }
+
+  /**
+   * Wie apiFetch, für Aufrufe, die auch im Heimnetz das API-Token brauchen
+   * (Sicherung mit Geheimnissen, Datenbank, VPN-Profil, Token, Sicherungsziel).
+   * Fehlt es oder stimmt das gespeicherte nicht, fragt die Seite EINMAL danach
+   * und wiederholt den Aufruf. Gemerkt wird nur ein Token, das die Box annimmt.
+   * @param {string|function(object): string} action  was der Nutzer gerade tut
+   */
+  async function tokenFetch(path, options = {}, action = 'Diese Aktion') {
+    const first = await sendApi(path, options, true);
+    if (first.status !== 401) return first;
+    const body = await first.json().catch(() => ({}));
+    const answer = (b) => ({ ok: false, status: 401, headers: first.headers, json: async () => b });
+    // „unauthorized“: Die Box verlangt das Token für jeden Zugriff (nicht im Heimnetz oder Zugriff eingeschränkt).
+    if (body.error !== 'token_required' && body.error !== 'unauthorized') {
+      window.dispatchEvent(new CustomEvent('dvhub:unauthorized'));
+      return answer(body);
+    }
+    if (typeof window.dvPrompt !== 'function') return answer(body);
+    const what = typeof action === 'function' ? action(body) : action;
+    const storedWrong = body.reason === 'bearer_invalid' || (body.error === 'unauthorized' && getStoredApiToken());
+    const entered = await window.dvPrompt(
+      (storedWrong ? 'Das in diesem Browser gespeicherte API-Token stimmt nicht (mehr). ' : '')
+      + `Für „${what}“ brauchst du das API-Token dieser DVhub-Box, auch im Heimnetz. `
+      + 'Du findest es in dem Browser, mit dem DVhub eingerichtet wurde, unter Einstellungen → System → Zugang, '
+      + 'oder auf der Box in der Datei /etc/dvhub/config.json unter „apiToken“ (Docker: /data/config/config.json). '
+      + 'Stimmt es, merkt sich dieser Browser das Token.',
+      { title: 'API-Token eingeben', okLabel: 'Weiter', inputType: 'password' }
+    );
+    const token = String(entered ?? '').trim();
+    if (!token) return answer(body);
+    const wrong = () => answer({ ok: false, error: 'token_required', reason: 'bearer_invalid', detail: TOKEN_WRONG });
+    // Umlaute oder Leerzeichen kann ein Token nicht enthalten (und ein Kopf nicht übertragen).
+    if (!/^[\x21-\x7e]+$/.test(token)) return wrong();
+    const headers = new Headers(options.headers || {});
+    headers.set('authorization', `Bearer ${token}`);
+    const second = await sendApi(path, { ...options, headers }, true);
+    if (second.status === 401) return wrong();
+    setStoredApiToken(token);
+    return second;
+  }
+
+  /** Beim Speichern/Einspielen der Einstellungen: welcher Teil das Token braucht (Antwort der Box, `path`). */
+  function configTokenAction(body) {
+    if (body?.path === 'dbBackup') return 'Ziel der automatischen Sicherung ändern';
+    if (body?.path === 'security') return 'Zugriffsschutz ändern';
+    return 'API-Token ändern';
   }
 
   function escapeHtml(value) {
@@ -353,6 +420,10 @@
 
   window.DVhubCommon = {
     apiFetch,
+    tokenFetch,         // 1.1.1 — Aufrufe mit Tokenpflicht: fragt einmal nach dem API-Token
+    configTokenAction,
+    tokenErrorText,
+    ACCESS_DENIED,
     onApiResponse,      // T-0423 — build-watch.js: Build-Kennung + Speichern aus jeder Antwort
     buildApiUrl,
     escapeHtml,

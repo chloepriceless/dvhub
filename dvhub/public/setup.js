@@ -1,5 +1,6 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
 const { apiFetch, setStoredApiToken } = common;
+const tokenFetch = (...args) => (common.tokenFetch || common.apiFetch)(...args);
 
 let setupDefinition = null;
 
@@ -852,11 +853,11 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
   if (document.getElementById('legalAck')?.checked === true) {
     headers['x-confirm-legal-gate'] = 'true';
   }
-  const response = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
+  const response = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(buildSetupSaveBody(config, source, { ...setupWizardState, overwriteBrokenConfig }))
-  });
+  }, common.configTokenAction);
   const payload = await response.json();
   if (response.status === 409 && payload?.error === 'config_broken') {
     const text = `${brokenConfigSetupNotice(payload.brokenCopy)} Jetzt ersetzen?`;
@@ -868,11 +869,13 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
     return false;
   }
   if (!response.ok || !payload.ok) {
-    setBanner(`Setup konnte nicht gespeichert werden: ${payload.error || response.status}`, 'error');
+    setBanner(`Setup konnte nicht gespeichert werden: ${payload.detail || payload.error || response.status}`, 'error');
     return false;
   }
 
-  setStoredApiToken(payload.effectiveConfig?.apiToken || '');
+  // Die Box schickt ein vorhandenes Token nur als *** zurück; das gespeicherte bleibt.
+  const savedToken = payload.effectiveConfig?.apiToken || '';
+  if (savedToken !== '***') setStoredApiToken(savedToken);
   hydrateSetupWizardState({
     config: payload.config,
     effectiveConfig: payload.effectiveConfig,
@@ -1085,7 +1088,7 @@ if (typeof document !== 'undefined') {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setBanner('API-Zugriff abgelehnt. Wenn ein Token aktiv ist, die Seite mit ?token=DEIN_TOKEN öffnen.', 'error');
+    setBanner(common.ACCESS_DENIED, 'error');
   });
 
   // Plan 08-11 Task 2: wire EEG/§14a legal section once the DOM exists.

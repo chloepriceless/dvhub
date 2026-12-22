@@ -49,13 +49,13 @@ export function makeElement(tag) {
   return el;
 }
 
-export function loadSettingsPage() {
+export function loadSettingsPage({ apiFetch = () => new Promise(() => {}) } = {}) {
   const settingsPath = fileURLToPath(new URL('../../public/settings.js', import.meta.url));
   const context = vm.createContext({
     console,
     window: {
       DVhubCommon: {
-        apiFetch: () => new Promise(() => {}),
+        apiFetch,
         buildApiUrl: (p) => p,
         escapeHtml: (v) => String(v ?? ''),
         setStoredApiToken() {},

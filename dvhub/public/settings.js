@@ -1,5 +1,8 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
 const { apiFetch, buildApiUrl, escapeHtml, setStoredApiToken } = common;
+// Aufrufe mit Tokenpflicht (common.js); in Tests ohne common.js wie apiFetch.
+const tokenFetch = (...args) => (common.tokenFetch || apiFetch)(...args);
+const tokenErrorText = (body) => (common.tokenErrorText ? common.tokenErrorText(body) : null);
 
 let definition = null;
 let currentRawConfig = {};
@@ -487,6 +490,22 @@ function removePricingPeriod(periods = [], periodId) {
   return periods.filter((period) => period.id !== periodId);
 }
 
+const DYNAMIC_COMPONENT_LABELS = {
+  energyMarkupCtKwh: 'Energie-Aufschlag',
+  gridChargesCtKwh: 'Netzentgelte',
+  leviesAndFeesCtKwh: 'Umlagen & Abgaben',
+  vatPct: 'MwSt'
+};
+
+function filledDynamicComponents(period) {
+  const dc = {};
+  for (const key of Object.keys(DYNAMIC_COMPONENT_LABELS)) {
+    const raw = period.dynamicComponents?.[key];
+    if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
+  }
+  return dc;
+}
+
 function serializePricingPeriods(periods = []) {
   return periods.map((period, index) => {
     const next = {
@@ -502,19 +521,11 @@ function serializePricingPeriods(periods = []) {
         : Number(period.fixedGrossImportCtKwh);
     } else if (next.mode === 'provider') {
       // Preis vom Stromanbieter: Bestandteile freiwillig, leere Felder weglassen.
-      const dc = {};
-      for (const key of ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct']) {
-        const raw = period.dynamicComponents?.[key];
-        if (raw !== '' && raw != null && Number.isFinite(Number(raw))) dc[key] = Number(raw);
-      }
+      const dc = filledDynamicComponents(period);
       if (Object.keys(dc).length) next.dynamicComponents = dc;
     } else {
-      next.dynamicComponents = {
-        energyMarkupCtKwh: Number(period.dynamicComponents?.energyMarkupCtKwh || 0),
-        gridChargesCtKwh: Number(period.dynamicComponents?.gridChargesCtKwh || 0),
-        leviesAndFeesCtKwh: Number(period.dynamicComponents?.leviesAndFeesCtKwh || 0),
-        vatPct: Number(period.dynamicComponents?.vatPct || 0)
-      };
+      // Leer bleibt leer (T13-2): 0 ct rechnete vorher still mit; validatePricingPeriods meldet die Lücke.
+      next.dynamicComponents = filledDynamicComponents(period);
     }
     // Grundgebühr je Monat (23.11.2026, T5): leer fällt weg (= unbekannt).
     const fee = period.baseFeeEurMonth;
@@ -548,9 +559,10 @@ function validatePricingPeriods(periods = []) {
     }
     if (period.mode === 'dynamic') {
       const components = period.dynamicComponents || {};
-      const required = ['energyMarkupCtKwh', 'gridChargesCtKwh', 'leviesAndFeesCtKwh', 'vatPct'];
-      if (required.some((key) => !Number.isFinite(Number(components[key])))) {
-        messages.push(`Zeitraum ${period.id}: Dynamische Preisbestandteile sind unvollständig.`);
+      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS).filter((key) => components[key] === undefined);
+      if (missing.length) {
+        messages.push(`Zeitraum ${period.label || period.id}: Dynamische Preisbestandteile sind unvollständig, es fehlt: `
+          + `${missing.map((key) => DYNAMIC_COMPONENT_LABELS[key]).join(', ')}. Fällt nichts an, bitte 0 eintragen.`);
         continue;
       }
     }
@@ -941,6 +953,26 @@ function licenseBindingMessage(state) {
 }
 
 /**
+ * Die Lizenz ließ sich zuletzt nicht eindeutig prüfen (Lizenzserver gestört):
+ * Pro läuft bis zum Ende der Kulanzzeit weiter. Sonst null.
+ */
+function licenseCheckProblemMessage(state) {
+  const p = state && state.status === 'active' && state.effective_status !== 'unverified_offline' ? state.check_problem : null;
+  if (!p) return null;
+  const d = p.until ? new Date(p.until) : null;
+  const until = d && !Number.isNaN(d.getTime())
+    ? ` bis ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '';
+  return `Die Lizenz ließ sich zuletzt nicht prüfen, der Lizenzserver gab keine klare Antwort. Pro-Funktionen laufen weiter${until}. `
+    + 'DVhub versucht es von selbst erneut, du musst nichts tun.';
+}
+
+/** Neuer Schlüssel abgelehnt, die bisherige Lizenz gilt weiter: Satz der Box. Sonst null. */
+function licenseKeptText(r) {
+  if (!r || (r.error !== 'key_rejected' && !r.keptLicense)) return null;
+  return r.detail || 'Der neue Schlüssel wurde nicht angenommen. Die bisherige Lizenz gilt weiter.';
+}
+
+/**
  * Toast-Text für einen gescheiterten Bindungsversuch mit 409 (Gegenprüfung zu
  * 717f227b): „andere Box“ nur mit Nachweis (boundToOtherBox), „nächste
  * Prüfung“ nur, wenn die Box nicht gesperrt bleibt. Sonst null.
@@ -959,7 +991,7 @@ function licenseBindErrorText(r) {
 }
 
 if (typeof globalThis !== 'undefined') {
-  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText };
+  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText, licenseCheckProblemMessage, licenseKeptText };
 }
 
 /**
@@ -1246,6 +1278,8 @@ function buildConfigSaveBody(config, source, opts = {}, base = null) {
   if (opts.overwriteConflicts === true) body.overwriteConflicts = true;
   // Nach Rückfrage: eine kaputte config.json auf der Box ersetzen (HTTP 409 config_broken).
   if (opts.overwriteBroken === true) body.confirmOverwriteBrokenConfig = true;
+  // Ersatzwerte von Schutzgrenzen, die der Bediener an genau diesem Feld übernommen hat (showOpenFields).
+  if (source !== 'import' && confirmedFields.size) body.confirmFields = [...confirmedFields];
   return body;
 }
 
@@ -1410,7 +1444,7 @@ function buildMetaText(meta) {
     `Gültig: ${meta.valid ? 'Ja' : 'Nein'}`
   ];
   if (meta.parseError) parts.push(`Parse Fehler: ${meta.parseError}`);
-  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.length}`);
+  if (Array.isArray(meta.warnings) && meta.warnings.length) parts.push(`Warnungen: ${meta.warnings.join('; ')}`);
   parts.push(`Zuletzt geladen: ${fmtTs(Date.now())}`);
   return parts.join(' | ');
 }
@@ -2205,8 +2239,7 @@ const GROUP_ACTIONS = {
       label: 'Backup herunterladen',
       title: 'Komplette Datenbank als pg_dump-Backup (.dump, per pg_restore wiederherstellbar) herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('full');
-        setMessage('Voll-Backup wird erstellt und heruntergeladen — das kann bei großer Historie etwas dauern.', 'ok');
+        return downloadDbBackup('full', setMessage);
       }
     },
     {
@@ -2214,8 +2247,7 @@ const GROUP_ACTIONS = {
       label: 'Nur 15-Minuten-Werte',
       title: 'Nur die 15-min-Energiewerte (energy_slots_15m) als .dump herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('energy15m');
-        setMessage('Backup der 15-Minuten-Werte wird erstellt und heruntergeladen.', 'ok');
+        return downloadDbBackup('energy15m', setMessage);
       }
     },
     {
@@ -2251,19 +2283,7 @@ const GROUP_ACTIONS = {
               { title: 'Datenbank wiederherstellen?', okLabel: 'Wiederherstellen', danger: true })
           : window.confirm(`Datenbank wirklich aus „${file.name}" (${sizeMb} MB) wiederherstellen? Nicht umkehrbar.`);
         if (!ok) return;
-        setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
-        const r = await apiFetch('/api/db/restore', {
-          method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) {
-          const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
-          setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
-            j.ignoredErrors ? 'warn' : 'ok');
-        } else {
-          setMessage(`Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
-            + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
-        }
+        await restoreDbBackup(file, setMessage);
       })
     }
   ]
@@ -2365,15 +2385,48 @@ if (typeof globalThis !== 'undefined') {
   globalThis.DVhubSettingsLuox = { luoxTestText, luoxStateText, luoxSettlementText };
 }
 
-// Der Endpunkt liefert den Dump als Anhang; ein gewöhnlicher Link-Klick zieht
-// ihn direkt auf die Platte, ohne ihn im Browser-Speicher zu puffern.
-function downloadDbBackup(scope) {
+// Eine Sicherung kann mehrere GB groß sein: Nur ein gewöhnlicher Link zieht sie
+// direkt auf die Platte, ohne sie im Browser zu puffern. Ein Link kann aber kein
+// Token mitschicken, deshalb stellt die Box (mit Token) einen Link aus, der
+// einmal und zwei Minuten lang gilt.
+async function downloadDbBackup(scope, setMessage = () => {}) {
+  const r = await tokenFetch(`/api/db/backup/ticket?scope=${encodeURIComponent(scope)}`, { method: 'POST' }, 'Datenbank herunterladen');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok || !j.url) {
+    setMessage(tokenErrorText(j) || `Download nicht möglich: ${j.hint || j.detail || j.error || ('HTTP ' + r.status)}`, 'err');
+    return;
+  }
   const a = document.createElement('a');
-  a.href = `/api/db/backup?scope=${encodeURIComponent(scope)}`;
+  a.href = j.url;
+  a.download = '';
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setMessage('Der Download startet gleich. Bei einer großen Datenbank kann es etwas dauern, bis die ersten Daten kommen.', 'ok');
+}
+
+async function restoreDbBackup(file, setMessage) {
+  // Erst ohne Datei fragen: Sonst liefe der ganze Upload, bevor das fehlende Token auffällt.
+  const probe = await tokenFetch('/api/db/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream' } }, 'Datenbank wiederherstellen');
+  const p = await probe.json().catch(() => ({}));
+  if (p.error !== 'invalid_dump') {
+    setMessage(tokenErrorText(p) || `Wiederherstellung nicht möglich: ${p.detail || p.error || ('HTTP ' + probe.status)}`, 'err');
+    return;
+  }
+  setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
+  const r = await tokenFetch('/api/db/restore', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
+  }, 'Datenbank wiederherstellen');
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.ok) {
+    const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
+    setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
+      j.ignoredErrors ? 'warn' : 'ok');
+  } else {
+    setMessage(tokenErrorText(j) || `Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
+      + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
+  }
 }
 
 function renderGroupActions(groupId) {
@@ -3946,6 +3999,38 @@ function renderSettingsShell() {
   for (const area of definition?.areas || []) renderAreaGrid(area);
   applySettingsSearch();
   updateSaveBar();
+  showOpenFields();
+}
+
+// In der config.json steht für eine Schutzgrenze ein ungültiger Wert, es gilt ein sicherer Ersatz (`meta.review`). Der
+// Hinweis bleibt über jedes andere Speichern hinweg stehen, bis der Bediener dieses Feld ändert oder den Wert übernimmt.
+const confirmedFields = new Set();
+function showOpenFields() {
+  for (const item of Array.isArray(currentMeta?.review) ? currentMeta.review : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error config-field-open';
+    const text = document.createElement('span');
+    text.textContent = `${item.message} `;
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'btn sm';
+    const confirmField = () => {
+      confirmedFields.add(item.path);
+      accept.disabled = true;
+      updateSaveBar();
+    };
+    const label = () => { accept.textContent = confirmedFields.has(item.path) ? 'Wird beim Speichern übernommen' : 'Wert übernehmen'; };
+    accept.addEventListener('click', () => { confirmField(); label(); });
+    input.addEventListener('input', () => { confirmField(); label(); });
+    accept.disabled = confirmedFields.has(item.path);
+    label();
+    note.appendChild(text);
+    note.appendChild(accept);
+    row.appendChild(note);
+  }
 }
 
 function syncRenderedFieldsToDraft() {
@@ -4000,7 +4085,7 @@ function activateSettingsDestination(sectionId) {
 function updateSaveBar() {
   if (!definition) return;
   // PV-Anlagen (M34) haben keinen Pfad in currentDraftConfig, sie zählen als eine Änderung (Codex b1352130).
-  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty();
+  const changed = JSON.stringify(currentDraftConfig) !== JSON.stringify(currentRawConfig) || pvPlantsDirty() || confirmedFields.size > 0;
   document.body.classList.toggle('has-changes', changed);
   const text = document.getElementById('saveBarText');
   if (text) {
@@ -4109,6 +4194,7 @@ function loadConfigPayloadState(payload) {
   definition = payload.definition || definition;
   currentRawConfig = payload.config || {};
   currentDraftConfig = clone(currentRawConfig);
+  confirmedFields.clear();
   currentEffectiveConfig = payload.effectiveConfig || {};
   currentMeta = payload.meta || {};
   // Nur ersetzen, wenn die Antwort den Stand mitbringt (GET /api/config und
@@ -4184,12 +4270,16 @@ function renderHealth(payload) {
 }
 
 async function loadConfig() {
-  const res = await apiFetch('/api/config');
+  const tokenBefore = common.getStoredApiToken?.();
+  const res = await tokenFetch('/api/config', {}, 'Einstellungen öffnen');
   const payload = await res.json();
   if (!res.ok || !payload.ok) {
-    setBanner(`Konfiguration konnte nicht geladen werden: ${payload.error || res.status}`, 'error');
+    const denied = res.status === 401 ? 'das API-Token fehlt oder stimmt nicht. Lade die Seite neu, dann fragt DVhub danach.' : null;
+    setBanner(`Konfiguration konnte nicht geladen werden: ${denied || payload.error || res.status}`, 'error');
     return;
   }
+  // Gerade eingegeben: Die übrigen Abfragen der Seite liefen noch ohne Token.
+  if (common.getStoredApiToken?.() !== tokenBefore) { window.location.reload(); return; }
   applyConfigPayload(payload);
   if (pendingCommissioningJump) {
     pendingCommissioningJump = false;
@@ -4227,8 +4317,37 @@ async function loadHistoryImportStatus() {
   currentHistoryImportStatus = payload.historyImport || null;
 }
 
+// Abgelehnte Werte (400 invalid_config_values) am Feld zeigen und zum ersten springen. Der eingegebene
+// Wert bleibt stehen; die Meldung verschwindet, sobald das Feld geändert wird.
+let shownFieldErrors = [];
+function clearFieldError(entry) {
+  entry.input.removeAttribute?.('aria-invalid');
+  entry.note.remove?.();
+}
+function showFieldErrors(fields) {
+  shownFieldErrors.forEach(clearFieldError);
+  shownFieldErrors = [];
+  for (const item of Array.isArray(fields) ? fields : []) {
+    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const row = input?.closest?.('.config-row') || input?.parentElement;
+    if (!row) continue;
+    const note = document.createElement('p');
+    note.className = 'config-field-error';
+    note.setAttribute('role', 'alert');
+    note.textContent = item.message || 'Dieser Wert ist nicht erlaubt.';
+    row.appendChild(note);
+    input.setAttribute('aria-invalid', 'true');
+    const entry = { input, note };
+    input.addEventListener('input', () => clearFieldError(entry), { once: true });
+    if (!shownFieldErrors.length) openSettingsField(item.path);
+    shownFieldErrors.push(entry);
+  }
+}
+
 // Fehlercode des letzten gescheiterten saveConfig (z. B. migrate_token_required).
 let lastSaveError = null;
+// Hinweis der Box zum letzten erfolgreichen saveConfig, wenn ein Teil nicht dauerhaft gespeichert ist (persisted: false).
+let lastSaveNotice = '';
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -4242,12 +4361,13 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   if (typeof opts.bearer === 'string' && opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
   if (typeof opts.bootstrapToken === 'string' && opts.bootstrapToken) headers['x-bootstrap-token'] = opts.bootstrapToken;
   lastSaveError = null;
+  lastSaveNotice = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
-  const res = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
+  const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(reqBody)
-  });
+  }, common.configTokenAction);
   const payload = await res.json();
   if (res.status === 409 && payload?.error === 'config_broken') {
     if (opts.overwriteBroken !== true && await confirmOverwriteBrokenConfig(payload.brokenCopy)) {
@@ -4264,10 +4384,12 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   }
   if (!res.ok || !payload.ok) {
     lastSaveError = payload?.error || null;
-    setBanner(`Speichern fehlgeschlagen: ${payload.error || res.status}`, 'error');
+    setBanner(`Speichern fehlgeschlagen: ${payload.detail || payload.error || res.status}`, 'error');
+    if (source !== 'import') showFieldErrors(payload.fields);
     return false;
   }
 
+  confirmedFields.clear();
   applyConfigPayload({
     ok: true,
     definition,
@@ -4282,6 +4404,11 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     showSettingsRestartButton();
   } else {
     setBanner('Konfiguration gespeichert.', 'success');
+  }
+  // Import: die Einstellungen sind gespeichert, die Zeitplan-Regeln gelten aber nur bis zum Neustart.
+  if (payload.persisted === false) {
+    lastSaveNotice = payload.notice || 'Ein Teil gilt nur bis zum Neustart.';
+    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}`, 'error');
   }
   await loadHistoryImportStatus();
   tariffProviderStatsCache = null;   // Anbieter oder Lesart evtl. geändert
@@ -4451,6 +4578,7 @@ async function confirmLegalGatesBeforeSave(nextConfig) {
   return { proceed: true, confirmLegalGate: true };
 }
 
+// true nur, wenn die Box gespeichert hat: der Kopfknopf meldet sonst „gespeichert“, obwohl nichts ankam.
 async function saveCurrentForm() {
   const config = collectConfigFromForm();
   const pricingValidation = validatePricingPeriods(pricingPeriodsDraft);
@@ -4476,11 +4604,11 @@ async function saveCurrentForm() {
       || stringsValidation.messages[0]
       || mispelValidation.messages[0];
     setBanner(`Speichern blockiert: ${firstMessage}`, 'error');
-    return;
+    return false;
   }
   const legal = await confirmLegalGatesBeforeSave(config);
-  if (!legal.proceed) return;
-  await saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
+  if (!legal.proceed) return false;
+  return saveConfig(config, 'settings', { confirmLegalGate: legal.confirmLegalGate });
 }
 
 async function importConfigFromFile(file) {
@@ -4560,8 +4688,8 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') : 'Import fehlgeschlagen — Details im Banner oben.',
-      ok ? 'success' : 'error'
+        : 'Config importiert und angewendet — Werte oben aktualisiert.') + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+      ok && !lastSaveNotice ? 'success' : 'error'
     );
   } catch (error) {
     setImportBanner(`Import fehlgeschlagen: ${error.message}`, 'error');
@@ -4609,14 +4737,14 @@ async function exportConfig() {
   if (password == null) return; // cancelled
   if (password.length < 8) { setExportBanner('Passwort zu kurz (min. 8 Zeichen).', 'error'); return; }
   try {
-    const res = await apiFetch('/api/config/export', {
+    const res = await tokenFetch('/api/config/export', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password })
-    });
+    }, 'Export mit Geheimnissen');
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      setExportBanner(`Export fehlgeschlagen: ${err.error || res.status}`, 'error');
+      setExportBanner(tokenErrorText(err) || `Export fehlgeschlagen: ${err.error || res.status}`, 'error');
       return;
     }
     const data = await res.json();
@@ -5170,12 +5298,12 @@ async function handleVpnUpload() {
   if (resultEl) resultEl.textContent = 'Hochladen...';
 
   try {
-    const r = await apiFetch('/api/vpn/config/upload', { method: 'POST', body: formData });
+    const r = await tokenFetch('/api/vpn/config/upload', { method: 'POST', body: formData }, 'VPN-Profil hochladen');
     const out = await r.json();
     if (resultEl) {
       resultEl.textContent = out.ok
         ? `Profil "${out.profile}" importiert.`
-        : `Fehler: ${(out.errors || [out.error]).join(', ')}`;
+        : tokenErrorText(out) || `Fehler: ${(out.errors || [out.error]).join(', ')}`;
       setStatusClass(resultEl, out.ok ? 'ok' : 'err');
     }
   } catch (e) {
@@ -5307,6 +5435,7 @@ function initSettingsPage() {
   // Discard button resets draft to saved config and re-renders
   document.getElementById('discardBtn')?.addEventListener('click', () => {
     currentDraftConfig = clone(currentRawConfig);
+    confirmedFields.clear();
     pricingPeriodsDraft = clone(currentRawConfig?.userEnergyPricing?.periods || []);
     pvPlantState = createPvPlantState(currentRawConfig, currentEffectiveConfig?.userEnergyPricing?.pvPlantsState || null);
     batteryStagesDraft = deserializeBatteryStages(currentRawConfig?.optimizer?.batteryStages);
@@ -5333,7 +5462,7 @@ function initSettingsPage() {
   // Aurora-Header "Speichern · ⌘S" — leitet auf die bestehende Save-Logik um
   function triggerHeaderSave() {
     saveCurrentForm().then((ok) => {
-      showSettingsToast(ok === false ? 'Speichern fehlgeschlagen' : 'Einstellungen gespeichert');
+      showSettingsToast(ok === true ? 'Einstellungen gespeichert' : 'Nicht gespeichert');
     }).catch((error) => {
       setBanner(`Speichern fehlgeschlagen: ${error.message}`, 'error');
       showSettingsToast('Speichern fehlgeschlagen');
@@ -5394,7 +5523,7 @@ function initSettingsPage() {
   });
 
   window.addEventListener('dvhub:unauthorized', () => {
-    setBanner('API-Zugriff abgelehnt. Falls ein API-Token gesetzt ist, die Seite mit ?token=DEIN_TOKEN oeffnen oder das Token neu speichern.', 'error');
+    setBanner('Zugriff abgelehnt: Diesem Browser fehlt das API-Token dieser DVhub-Box, oder es stimmt nicht mehr. Lade die Seite neu, dann fragt DVhub danach.', 'error');
   });
 
   // Connection status banner
@@ -6594,7 +6723,7 @@ function initForecastTab() {
 
     // Strix L-0001/L-0002/L-0005: Bindung / Online-Prüfung — klarer Hinweis
     // statt still „unbegrenzt“ oder kommentarlos ohne Pro.
-    const bindMsg = licenseBindingMessage(state);
+    const bindMsg = [licenseBindingMessage(state), licenseCheckProblemMessage(state)].filter(Boolean).join(' ');
     let bindWarn = section.querySelector('.license-binding-warn');
     if (bindMsg) {
       if (!bindWarn) {
@@ -6613,6 +6742,8 @@ function initForecastTab() {
 
   function mapErrorToToast(result, httpStatus) {
     const r = result || {};
+    const kept = licenseKeptText(r);
+    if (kept) return kept;
     if (r.status === 'invalid') return 'Lizenzschlüssel ungültig. Bitte prüfe die Eingabe.';
     if (r.status === 'expired') return 'Diese Lizenz ist abgelaufen.';
     if (r.status === 'suspended') return 'Diese Lizenz wurde pausiert. Kontaktiere den Support.';
