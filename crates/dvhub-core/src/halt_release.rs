@@ -72,6 +72,19 @@ where
     SCOPE.scope(Scope { run }, release).await
 }
 
+/// Wiederholung einer Rücknahme, die nachweislich noch aussteht (`dvhub-kern`, `halt_retry`): wie [`run_once`], ohne die Sperre
+/// „schon gelaufen“. Zahl und Abstand begrenzt der Kern; ob es noch etwas zurückzunehmen gibt, entscheidet der Aufgerufene.
+pub async fn run_again<F>(ctx: &Ctx, device: &str, rule: &str, release: F) -> Value
+where
+    F: Future<Output = Value>,
+{
+    if !ctx.gate.is_halted() {
+        return serde_json::json!({ "ok": true, "skipped": "not_halted" });
+    }
+    let run = ctx.gate.admit_legacy_run(device, Some(rule));
+    SCOPE.scope(Scope { run }, release).await
+}
+
 /// Rücknahme-Lauf für `device`, wenn der aufrufende Task gerade in [`run_once`] für dieses Gerät läuft.
 pub fn current(device: &str) -> Option<LegacyRun> {
     SCOPE.try_with(|s| (s.run.device == device).then(|| s.run.clone())).ok().flatten()

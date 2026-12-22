@@ -38,8 +38,15 @@ fn schwaerzen_wie_node() {
     }
     for t in v["redact"].as_array().expect("redact") {
         n += 1;
-        if r::redact_config(&t["in"]) != t["out"] {
-            bad.push(format!("redactConfig {}: Node {} Rust {}", t["in"], t["out"], r::redact_config(&t["in"])));
+        // Abweichung V-SI4: Zugangs-Adressen zeigen nur den Server (Node: Klartext bzw. nur ohne Zugangsdaten).
+        let mut out = t["out"].clone();
+        for p in ["/monitoring/pushUrl", "/notifications/providers/ntfy/topicUrl"] {
+            if let (Some(o), Some(Value::String(i))) = (out.pointer_mut(p), t["in"].pointer(p)) {
+                *o = r::redact_access_url(i).into();
+            }
+        }
+        if r::redact_config(&t["in"]) != out {
+            bad.push(format!("redactConfig {}: Node {} Rust {}", t["in"], out, r::redact_config(&t["in"])));
         }
     }
     for t in v["restore"].as_array().expect("restore") {
@@ -54,4 +61,26 @@ fn schwaerzen_wie_node() {
     }
     assert!(n > 200, "zu wenige Fälle: {n}");
     assert!(bad.is_empty(), "{} von {n} Abweichungen:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Anzeigeform und Rückweg der Zugangs-Adressen (V-SI4).
+#[test]
+fn zugangs_adressen() {
+    for (roh, soll) in [
+        ("https://ntfy.sh/thema", "https://ntfy.sh/***"),
+        ("https://kuma.example:3001/api/push/x?status=up", "https://kuma.example:3001/***"),
+        ("https://u:geheim@push.example", "https://push.example/***"),
+        ("https://push.example?t=geheim", "https://push.example/***"),
+        ("https://ntfy.sh", "https://ntfy.sh"),
+        ("https://ntfy.sh/", "https://ntfy.sh/"),
+        ("kein-url", "***"),
+        ("", ""),
+    ] {
+        assert_eq!(r::redact_access_url(roh), soll, "{roh}");
+        assert_eq!(r::restore_access_url(soll, roh).as_deref(), Some(roh), "zurück: {roh}");
+    }
+    assert_eq!(r::restore_access_url("***", "https://ntfy.sh/a").as_deref(), Some("https://ntfy.sh/a"));
+    assert_eq!(r::restore_access_url("https://anders/***", "https://ntfy.sh/a"), None);
+    assert_eq!(r::restore_access_url("***", ""), None);
+    assert_eq!(r::restore_access_url("https://ntfy.sh/b", "https://ntfy.sh/a").as_deref(), Some("https://ntfy.sh/b"));
 }

@@ -61,6 +61,18 @@ async fn tarifaenderung_waehrend_der_abfrage_verwirft_das_alte_ergebnis() {
     assert_eq!(*h.fragen.lock().unwrap(), ["day", "month", "year", "month", "year"]);
 }
 
+/// Ein `mqtt.embeddedBroker`, das kein Objekt ist, zählt wie „fehlt“.
+#[test]
+fn eingebauter_broker_mit_falschem_typ_in_der_konfiguration() {
+    for alt in [json!([]), json!([1]), json!(5), json!("x"), json!(true), json!(null)] {
+        let cur = json!({ "embeddedBroker": alt });
+        let p = dvhub_mobile::family_routes::merge_mqtt(&cur, &json!({ "embedded": true })).unwrap();
+        assert_eq!(p["embeddedBroker"], json!({ "enabled": true, "port": 1883 }), "{alt}");
+        let p = dvhub_mobile::family_routes::merge_mqtt(&cur, &json!({ "embeddedPort": 1884 })).unwrap();
+        assert_eq!(p["embeddedBroker"], json!({ "enabled": false, "port": 1884 }), "{alt}");
+    }
+}
+
 /// Mehrbyte-Zeichen an der Schnittstelle des Schemas: Fehlermeldung statt Prozessabbruch (`panic = "abort"`).
 #[test]
 fn broker_adresse_mit_falschem_schema_und_umlaut() {

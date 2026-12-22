@@ -202,6 +202,56 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Die Oberfläche zeichnet nur Gruppen, die ein Bereich in `groups` oder `advanced` nennt. Eine vergessene Gruppe ist unsichtbar.
+    #[test]
+    fn jede_feldgruppe_steht_in_einem_bereich() {
+        let d = config_definition();
+        let listed: Vec<&Value> = d["areas"]
+            .as_array()
+            .expect("areas")
+            .iter()
+            .flat_map(|a| ["groups", "advanced"].into_iter().filter_map(|k| a[k].as_array()))
+            .flatten()
+            .collect();
+        let missing: std::collections::BTreeSet<&str> = d["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .filter(|f| f["hidden"] != true && !listed.contains(&&f["group"]))
+            .map(|f| f["group"].as_str().unwrap_or("(ohne Gruppe)"))
+            .collect();
+        assert!(missing.is_empty(), "Gruppen in keinem Bereich: {missing:?}");
+    }
+
+    /// Jedes Feld der SMA-Akkusteuerung ist in der Oberfläche erreichbar (Gruppe in einem Bereich), und `sma` ist als
+    /// Wurzel erlaubt (sonst verwirft das Speichern den Schalter).
+    #[test]
+    fn sma_schalter_in_der_oberflaeche() {
+        let d = config_definition();
+        let f = d["fields"].as_array().expect("fields").iter().find(|f| f["path"] == "sma.controlEnabled").expect("Feld");
+        // Ohne `beta`: die Schalter bleiben für das gewählte Profil sichtbar, auch nach einem Wechsel vom dev-Kanal auf
+        // stable (sonst liefe die Steuerung weiter, aber die Schalter zum Ausschalten wären verborgen; Codex 553a91ed).
+        assert_eq!((f["type"].clone(), f["default"].clone(), f.get("beta")), (json!("boolean"), json!(false), None));
+        let g = f["group"].as_str().expect("group");
+        let listed = d["areas"]
+            .as_array()
+            .expect("areas")
+            .iter()
+            .any(|a| ["groups", "advanced"].iter().any(|k| a[*k].as_array().is_some_and(|l| l.iter().any(|x| x == g))));
+        assert!(listed, "Gruppe {g} in keinem Bereich");
+        assert!(is_allowed_config_root("sma"));
+        // Zweiter Schalter: ausdrückliche Bestätigung, dass kein anderes Energiemanagement den Akku steuert.
+        let b = d["fields"].as_array().expect("fields").iter().find(|f| f["path"] == "sma.alleinigerSteuerer").expect("Bestätigung");
+        assert_eq!(
+            (b["type"].clone(), b["default"].clone(), b.get("beta"), b["group"].clone()),
+            (json!("boolean"), json!(false), None, json!(g))
+        );
+        assert_eq!(
+            b["label"],
+            "Ich bestätige: Kein anderes Energiemanagement (z. B. Sunny Home Manager, evcc, Hersteller-App-Automatik) steuert diesen Akku."
+        );
+    }
+
     #[test]
     fn geaenderte_pfade() {
         let a = json!({"a": 1, "b": {"c": [1], "d": "x"}, "e": null});

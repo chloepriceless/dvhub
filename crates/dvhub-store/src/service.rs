@@ -80,6 +80,8 @@ pub struct StoreRuntime {
     pub guard: OnceLock<Arc<StorageGuard>>,
     pub log_retention: OnceLock<Arc<LogRetention>>,
     pub backup: OnceLock<Arc<DbBackupScheduler>>,
+    /// Offene Download-Scheine (`/api/db/backup/ticket`).
+    pub tickets: crate::db_routes::BackupTickets,
     buffer: OnceLock<Arc<TelemetryWriteBuffer>>,
     events: OnceLock<Arc<ControlEventBuffer>>,
     /// Node `state.timescaleTuning`.
@@ -108,6 +110,7 @@ impl StoreRuntime {
             guard: OnceLock::new(),
             log_retention: OnceLock::new(),
             backup: OnceLock::new(),
+            tickets: crate::db_routes::BackupTickets::default(),
             buffer: OnceLock::new(),
             events: OnceLock::new(),
             tuning: Mutex::new(None),
@@ -588,8 +591,9 @@ impl StoreRuntime {
         let cleanup = || async {
             let r = crate::db_backup::cleanup_restore_leftovers(&dbj, &PgRuntime::from_process(), &SysRunner).await;
             if r["restored"].is_string() || r["dropped"].as_array().is_some_and(|a| !a.is_empty()) {
-                ctx.events.push("db_restore_leftovers_cleaned", r, Severity::Warn);
+                ctx.events.push("db_restore_leftovers_cleaned", r.clone(), Severity::Warn);
             }
+            r["kept"].clone()
         };
         cleanup().await;
         let ev = ctx.events.clone();
@@ -609,7 +613,11 @@ impl StoreRuntime {
             }
             // Noch einmal jetzt, wo die Datenbank sicher antwortet – und VOR dem Schema: eine leere Hauptdatenbank neben einer
             // beiseite gelegten muss als leer erkennbar sein.
-            cleanup().await;
+            let kept = cleanup().await;
+            match crate::db_backup::leftover_warning(&kept) {
+                Some(m) => ctx.state.warn("db_restore_leftovers", &m, false),
+                None => ctx.state.clear_warning("db_restore_leftovers"),
+            }
             ensure_pg_schema(db.as_ref()).await.map_err(|e| e.message)?;
             let timescale = timescale_enabled(&cfg);
             run_pending_migrations(db.as_ref(), timescale).await.map_err(|e| e.message)

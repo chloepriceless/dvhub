@@ -273,6 +273,7 @@ async fn ablauf_wie_node() {
         assert_eq!(Value::Array(sent), s["sent"], "{name}: gesendet");
         let log: Vec<Value> = ctx.events.recent(10_000)[ev_before..].iter().map(|e| json!([e.event, e.details])).collect();
         assert_eq!(Value::Array(log), s["log"], "{name}: Protokoll");
+        dvhub_core::durable::settle(std::time::Duration::from_secs(10));
         assert_eq!(read(&dir, ds::SIDECAR_NAME), s["sidecar"], "{name}: Sidecar");
         assert_eq!(read(&dir, ds::QUEUE_NAME), s["queue"], "{name}: Warteschlange");
         assert_eq!(d.status(), s["status"], "{name}: Status");

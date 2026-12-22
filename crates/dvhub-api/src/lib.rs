@@ -53,6 +53,7 @@ pub mod config_protected_keys;
 pub mod config_redaction;
 pub mod config_routes;
 pub mod config_secrets_crypto;
+pub mod config_violations;
 pub mod dataflow;
 pub mod discovery_routes;
 pub mod hooks;

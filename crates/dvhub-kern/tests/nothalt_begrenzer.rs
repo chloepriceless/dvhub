@@ -36,7 +36,10 @@ impl FeedInCapEnv for KeinCapEnv {
 async fn anlage(name: &str, nachlauf: Duration) -> (Lauf, Arc<FeedInLimitArbiter>) {
     let cfg = json!({
         "victron": {"transport": "modbus"},
-        "controlWrite": {"dvFeedInLimitW": {"enabled": true, "address": 2706, "scale": 100}},
+        "controlWrite": {
+            "dvFeedInLimitW": {"enabled": true, "address": 2706, "scale": 100},
+            "gridSetpointW": {"enabled": true, "address": 2700, "fc": 6, "signed": true}
+        },
         "schedule": {"rules": []}
     });
     let l = lauf(name, cfg).await;
@@ -84,6 +87,29 @@ async fn wartender_auftrag_schreibt_nach_dem_not_halt_nicht() {
     l.kern.set_emergency_stop(false, &Actor::default()).await;
     arb.set("dv", Some(3000.0)).await.expect("wieder");
     assert_eq!(grenzen(&l).last(), Some(&3000.0));
+}
+
+/// Wie oben, dazu ein eigener Netz-Sollwert, dessen Rücknahme zuerst kommt: auch solange die läuft, rutscht der Auftrag nicht durch.
+#[tokio::test]
+async fn wartender_auftrag_schreibt_auch_nach_eigenem_netz_sollwert_nicht() {
+    let (l, arb) = anlage("begrenzer-sollwert", Duration::ZERO).await;
+    arb.set("fixed", Some(6000.0)).await.expect("feste Grenze");
+    let mut takt = l.kern.st.lock().await;
+    let r = l.kern.apply_control_target(&mut takt, "gridSetpointW", -500.0, "test", &dvhub_kern::regeltakt::Origin::default()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    l.leser.set(2700, &[(-500i16) as u16]);
+    l.spur.take();
+    let k = l.kern.clone();
+    let halt = tokio::spawn(async move { k.set_emergency_stop(true, &Actor::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let auftrag = arb.set("dv", Some(3000.0));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    drop(takt);
+    assert_eq!(halt.await.expect("Not-Halt").0, 200);
+    tokio::time::timeout(Duration::from_secs(5), auftrag).await.expect("hängt nicht").expect("kein Fehler");
+    let w = l.spur.take();
+    assert!(w.iter().any(|w| w.0 == "gridSetpointW"), "eigener Sollwert zurückgenommen: {w:?}");
+    assert!(!w.iter().any(|w| w.0 == "dvFeedInLimitW" && w.1 == 3000.0), "DV-Vorgabe nach dem Not-Halt geschrieben: {w:?}");
 }
 
 /// Der Auftrag kommt knapp vor dem Not-Halt dran: geschrieben, aber noch nicht als „angewandt“ vermerkt. Die Rücknahme

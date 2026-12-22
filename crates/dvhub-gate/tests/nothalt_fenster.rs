@@ -10,7 +10,7 @@ use dvhub_gate::{
     Gate, LegacyCall, LegacyFn, NeutralPolicy, PointPolicy, PolicyCore, ReadBack, ReleaseState, Settings, Sink, SinkError, TargetClass,
     WireOp,
 };
-use dvhub_io::modbus::{ClientOptions, Dialer};
+use dvhub_io::modbus::{ClientOptions, Dialer, Pacing, PacingRule};
 use dvhub_record::write::{Impl, Mode, Outcome, TargetKind};
 use dvhub_types::FakeClock;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -254,4 +254,43 @@ async fn entsperrpasswort_steht_in_keinem_ereignis() {
         out.0.lock().expect("lock").iter().filter(|e| e.point == p).filter_map(|e| e.wire.as_ref().map(|w| w.values.clone())).collect()
     };
     assert_eq!((werte("solaxUnlock"), werte("p")), (vec![None], vec![Some(vec![77])]));
+}
+
+/// SMA Speedwire, hingenommene Grenzen (docs/SMA.md „Bekannte Grenzen“): Der Akku-Treiber schreibt über eine getaktete
+/// Verbindung (eine Schlange, Mindestabstand). (a) Reiht er nach einer noch wartenden Freigabe die Rückgabe ein, kommen
+/// beide in dieser Reihenfolge an: der letzte Write am Gerät ist die Rückgabe. (b) Ein Write, der beim Not-Halt noch in
+/// der Schlange wartet, geht nicht mehr hinaus, und neue kommen nicht durch.
+#[tokio::test]
+async fn getaktete_schlange_rueckgabe_zuletzt_und_not_halt_sperrt_sofort() {
+    let w = Arc::new(Mutex::new(Vec::new()));
+    let port = geraet(w.clone()).await;
+    let takt = Pacing { min_request_gap_ms: 300, connect_delay_ms: 0, max_registers_per_request: 10 };
+    let opts = ClientOptions { pacing: vec![PacingRule { host: "127.0.0.1".into(), port, pacing: takt }], ..ClientOptions::default() };
+    let router = Arc::new(SinkRouter::new());
+    router.attach("akku", Arc::new(ModbusSink::legacy(Arc::new(|| None), &opts))).expect("attach");
+    let g = tor(router, &["akku"]).await;
+    let senden = |a: i64| {
+        let g = g.clone();
+        tokio::spawn(async move { g.submit_legacy(intent("akku", "p", 1.0, "t"), call("akku", port, a), None).await })
+    };
+    // (a) Sollwert, Freigabe (802), Rückgabe (803) kurz nacheinander eingereiht.
+    let h1 = senden(40149);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let h2 = senden(802);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let h3 = senden(803);
+    for h in [h1, h2, h3] {
+        assert_eq!(h.await.expect("task").outcome, Outcome::Ok);
+    }
+    assert_eq!(w.lock().expect("lock").clone(), vec![40149, 802, 803], "FIFO: Rückgabe zuletzt");
+    // (b) Ein Write wartet auf den Abstand; der Not-Halt kommt dazwischen.
+    let h4 = senden(40149);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    g.engage_halt();
+    let r4 = h4.await.expect("task");
+    assert_ne!(r4.outcome, Outcome::Ok, "{r4:?}");
+    let r5 = g.submit_legacy(intent("akku", "p", 1.0, "t"), call("akku", port, 40149), None).await;
+    assert_ne!(r5.outcome, Outcome::Ok, "{r5:?}");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(w.lock().expect("lock").clone(), vec![40149, 802, 803], "nach dem Not-Halt kam noch ein Write an");
 }

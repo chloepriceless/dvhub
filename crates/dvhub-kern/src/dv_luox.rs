@@ -19,6 +19,9 @@ use std::time::Instant;
 /// Node `LUOX_WATCHDOG_MS`.
 pub const LUOX_WATCHDOG_MS: f64 = 15.0 * 60.0 * 1000.0;
 
+/// So lange gilt eine neue Vorgabe mindestens: Zeit für das nächste Watchdog-Schreiben des Vermarkters.
+const LUOX_MIN_LEASE_MS: f64 = 60.0 * 1000.0;
+
 /// Marke einer Frist: monotone Zeit beim Setzen, Wert der Frist, Wanduhr beim Setzen.
 #[derive(Debug, Clone, Copy)]
 pub struct DeadlineMark {
@@ -106,17 +109,20 @@ impl Kern {
         st.dv_luox.as_object_mut().expect("Objekt")
     }
 
-    /// Node `leaseUntil()`: 15 min ab dem letzten Watchdog-Schreiben (monoton), sonst ab jetzt.
+    /// Node `leaseUntil()`: 15 min ab dem letzten Watchdog-Schreiben (monoton), sonst ab jetzt. Ist diese Frist schon
+    /// vorbei, zählt der alte Watchdog nicht mehr (T11-2): eine neue Vorgabe fiele sonst im nächsten Takt wieder weg.
+    /// Kurz davor gilt sie mindestens eine Minute.
     fn luox_lease_until(&self, st: &KernState) -> f64 {
         let now = self.ctx.clock.now_ms() as f64;
         let at = to_number(st.dv_luox.get("watchdogAt"));
         if at.is_finite() && at > 0.0 {
-            if let Some((m, wall)) = st.luox_watchdog_mono.filter(|(_, w)| *w == at) {
-                let _ = wall;
-                let age = ms_since(m, self.ctx.clock.mono());
-                return now + (LUOX_WATCHDOG_MS - age).max(0.0);
+            let left = match st.luox_watchdog_mono.filter(|(_, w)| *w == at) {
+                Some((m, _)) => LUOX_WATCHDOG_MS - ms_since(m, self.ctx.clock.mono()),
+                None => at + LUOX_WATCHDOG_MS - now,
+            };
+            if left > 0.0 {
+                return now + left.max(LUOX_MIN_LEASE_MS);
             }
-            return at + LUOX_WATCHDOG_MS;
         }
         now + LUOX_WATCHDOG_MS
     }

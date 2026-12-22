@@ -33,11 +33,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Fälle mit bekanntem Unterschied und Grund (Bericht `dvhub-kern`, Abweichung P02-20).
-const BEKANNT: &[(&str, &str)] = &[(
-    "p1_deye_direct",
-    "Deye-Aktuator (P06, Node: device_not_supported + emsFailure): im Replay kein Akku-Port verdrahtet \
+const BEKANNT: &[(&str, &str)] = &[
+    (
+        "p1_deye_direct",
+        "Deye-Aktuator (P06, Node: device_not_supported + emsFailure): im Replay kein Akku-Port verdrahtet \
          (dvhub-actuators wäre eine dev-dependency, WUNSCH-P02-3)",
-)];
+    ),
+    (
+        "p1_victron_emergency_stop_real",
+        "Not-Halt liest den eigenen Netz-Sollwert zurück und setzt ihn auf 0 W (Entscheidung 29.11.2026); Node lässt ihn stehen, \
+         die Aufzeichnung enthält deshalb keine Lesung",
+    ),
+];
 
 /// Handeingriffe des Node-Szenarios zwischen zwei Schritten, die die Aufzeichnung nicht trägt
 /// (`dv-parity-scenarios.js` @84694cce, Zeilen in Klammern). Gilt vor dem Aufruf des genannten Schritts.
@@ -1035,6 +1042,7 @@ async fn fall(teil: &str, name_case: &str, start: &Value, echt: Option<&EchtLog>
     }
     let read =
         |f: &str| std::fs::read_to_string(dir.join(f)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let files = json!({"saved": norm_saved(read("dv_seq_saved.json")), "writeday": read("dv_seq_writeday.json")});
     let want_files = json!({"saved": norm_saved(erw["files"]["saved"].clone()), "writeday": erw["files"]["writeday"].clone()});
     r.files = files == want_files;
@@ -1060,6 +1068,10 @@ fn arbiter_im_halt(events: &[Value], idx: usize) -> bool {
 /// Node `setEmergencyStop` gibt den HTTP-Status im Ergebnis mit (`status: 200`), Rust als eigenes Feld.
 fn mit_status((status, mut body): (u16, Value)) -> Value {
     body["status"] = json!(status);
+    // Eigenes Feld von 1.1 (Rücknahme je Gerät), Node kennt es nicht.
+    if body["release"]["open"] == false {
+        body.as_object_mut().expect("Objekt").remove("release");
+    }
     body
 }
 

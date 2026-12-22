@@ -144,9 +144,12 @@ async fn export_verschluesselt_und_import() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h.get("content-disposition").map(|v| v.as_bytes()), Some(&b"attachment; filename=\"dvhub-config.json\""[..]));
     assert_eq!(b["mqtt"]["password"], "***");
-    let (s, _, b) = call(&app, Method::POST, "/api/config/export", Some(json!({ "password": "kurz" })), &[]).await;
+    // Mit Geheimnissen nur mit Token (auch auf der Box selbst).
+    let bearer = format!("Bearer {TOKEN}");
+    let auth = [("authorization", bearer.as_str())];
+    let (s, _, b) = call(&app, Method::POST, "/api/config/export", Some(json!({ "password": "kurz" })), &auth).await;
     assert_eq!((s, b["error"].clone()), (StatusCode::BAD_REQUEST, json!("password_too_short")));
-    let (s, _, exported) = call(&app, Method::POST, "/api/config/export", Some(json!({ "password": "placeholder-pw" })), &[]).await;
+    let (s, _, exported) = call(&app, Method::POST, "/api/config/export", Some(json!({ "password": "placeholder-pw" })), &auth).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(exported["_encryptedSecrets"]["paths"], json!(["mqtt.password", "apiToken"]));
 
@@ -228,9 +231,9 @@ async fn folgen_des_speicherns_ueber_ports() {
         async fn manual_rules(&self) -> Option<Vec<Value>> {
             Some(vec![json!({ "id": "hand-1", "target": "gridSetpointW", "value": -500 })])
         }
-        async fn replace_manual_rules(&self, rules: &[Value]) -> Option<usize> {
+        async fn replace_manual_rules(&self, rules: &[Value]) -> Option<dvhub_core::ports::ReplacedRules> {
             *self.0.lock().expect("sperre") = rules.to_vec();
-            Some(rules.len())
+            Some(dvhub_core::ports::ReplacedRules { count: rules.len(), persisted: rules.iter().all(|r| r["id"] != "platte-voll") })
         }
     }
     struct Lic;
@@ -314,6 +317,13 @@ async fn folgen_des_speicherns_ueber_ports() {
     let ev = ctx.events.recent(50);
     let e = ev.iter().find(|e| e.event == "config_import_schedule_rules").expect("Ereignis config_import_schedule_rules");
     assert_eq!(e.details["count"], 2);
+    assert!(r.get("persisted").is_none(), "{r}");
+
+    // QUER-20: Regeldatei nicht schreibbar → die Antwort sagt, dass die Regeln nur bis zum Neustart gelten.
+    let body = json!({ "config": { "victron": { "host": "192.168.1.9" }, "schedule": { "rules": [{ "id": "platte-voll", "target": "minSocPct", "value": 20 }] } } });
+    let (s, _, r) = call(&app, Method::POST, "/api/config/import", Some(body), &[]).await;
+    assert_eq!((s, &r["persisted"]), (StatusCode::OK, &json!(false)), "{r}");
+    assert!(r["notice"].as_str().is_some_and(|t| t.contains("bis zum Neustart")), "{r}");
 }
 
 #[tokio::test]

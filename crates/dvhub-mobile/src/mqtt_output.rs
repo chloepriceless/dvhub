@@ -35,10 +35,14 @@ struct CmdSub {
     control: ControlQueue,
 }
 
+/// Bus-Name des Reglers (`dvhub-kern`).
+const REGLER: &str = "scheduler";
+
 type ControlQueue = tokio::sync::mpsc::UnboundedSender<Pin<Box<dyn Future<Output = ()> + Send>>>;
 
-/// Befehle an den Regler (Not-Halt, Sollwerte) einzeln nacheinander in Empfangsreihenfolge – sonst könnte eine ältere
-/// Freigabe einen jüngeren Not-Halt überholen. Der Regler arbeitet sein Postfach ohnehin nacheinander ab.
+/// Befehle an den Regler (Sollwerte, Freigabe) einzeln nacheinander in Empfangsreihenfolge. Der Not-Halt selbst wartet hier
+/// nicht ([`crate::command_subscriber::is_stop_command`]); jeder Befehl der Reihe trägt die Marke seines Empfangs, damit er
+/// einen inzwischen eingetroffenen Not-Halt weder aufhebt noch umgeht.
 fn control_queue(rt: &tokio::runtime::Handle) -> ControlQueue {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Pin<Box<dyn Future<Output = ()> + Send>>>();
     rt.spawn(async move {
@@ -59,7 +63,7 @@ impl CmdSub {
 
 static CMD_SUB: Mutex<Option<CmdSub>> = Mutex::new(None);
 
-/// Übrige Befehle (Geräte, E-Auto): sofort beim Empfang bis zur ersten Wartestelle ausführen, der Rest läuft als
+/// Not-Halt und übrige Befehle (Geräte, E-Auto): sofort beim Empfang bis zur ersten Wartestelle ausführen, der Rest läuft als
 /// Aufgabe. So beginnen sie in Empfangsreihenfolge wie in Node (`handleMessage` läuft synchron bis zum ersten `await`),
 /// ein langsames Gerät hält aber keinen anderen Befehl auf.
 fn run_in_order(rt: &tokio::runtime::Handle, command: impl Future<Output = ()> + Send + 'static) {
@@ -104,7 +108,9 @@ pub fn ensure_command_subscription(ctx: &Ctx) {
     let queue = control.clone();
     let h: MqttHandler = Arc::new(move |topic: &str, payload: &[u8], retain: bool| {
         let (c, topic, payload) = (c.clone(), topic.to_string(), payload.to_vec());
-        let to_control = crate::command_subscriber::is_control_command(&topic);
+        let stop = crate::command_subscriber::is_stop_command(&topic, &payload);
+        let to_control = !stop && crate::command_subscriber::is_control_command(&topic);
+        let stamp = c.bus.stamp(REGLER);
         let command = async move {
             let svc = app_services(&c);
             let cfg = c.config.effective();
@@ -122,7 +128,7 @@ pub fn ensure_command_subscription(ctx: &Ctx) {
             .await;
         };
         if to_control {
-            let _ = queue.send(Box::pin(command));
+            let _ = queue.send(Box::pin(dvhub_core::bus::with_stamp(stamp, command)));
         } else {
             run_in_order(&rt, command);
         }
@@ -148,11 +154,19 @@ pub fn publish_once(ctx: &Ctx) -> usize {
     };
     let state = crate::mqtt_publisher::node_state(ctx);
     let msgs = crate::mqtt_publisher::publish_once_messages(&state, &cfg, ctx.clock.now_ms(), svc.as_ref(), &ex);
-    for (t, p) in &msgs {
+    for (t, p) in control_first(&msgs, &crate::mqtt_publisher::prefix(&cfg)) {
         hub.publish(t, p.clone().into_bytes(), 0, true);
     }
     LAST_TOPIC_COUNT.store(msgs.len(), std::sync::atomic::Ordering::Relaxed);
     msgs.len()
+}
+
+/// Sendereihenfolge: `control/*` (Sollwerte, Not-Halt-Kennzeichen, Netzgrenzen) zuerst, der Rest wie in Node. So kommen sie
+/// auch dann an, wenn die Verbindung mitten in einer Runde abbricht (T3-1).
+pub fn control_first<'a>(msgs: &'a [(String, String)], prefix: &str) -> impl Iterator<Item = &'a (String, String)> {
+    let pre = format!("{prefix}/control/");
+    let (first, rest): (Vec<_>, Vec<_>) = msgs.iter().partition(|(t, _)| t.starts_with(&pre));
+    first.into_iter().chain(rest)
 }
 
 /// Zahl der Topics des letzten Laufs (Node `mqttPublisher.topicCount` = `lastTopicCount`; 0 vor dem ersten Lauf).
@@ -296,5 +310,17 @@ impl dvhub_core::Service for FamilyServiceRunner {
         if let Some(t) = FAM_TASK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             t.abort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn steuer_themen_gehen_vor_dem_plan_hinaus() {
+        let m = |t: &str| (t.to_string(), String::new());
+        let msgs =
+            [m("haus/energy/x"), m("haus/optimizer/plan"), m("haus/control/paused"), m("haus/ev/mode"), m("haus/control/grid_limit/w")];
+        let order: Vec<&str> = super::control_first(&msgs, "haus").map(|(t, _)| t.as_str()).collect();
+        assert_eq!(order, ["haus/control/paused", "haus/control/grid_limit/w", "haus/energy/x", "haus/optimizer/plan", "haus/ev/mode"]);
     }
 }

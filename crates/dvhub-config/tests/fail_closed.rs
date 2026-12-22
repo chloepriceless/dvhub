@@ -303,8 +303,13 @@ fn kaputte_config_wird_gesichert_und_nicht_ueberschrieben() {
     let e = save_config_file_at(&cfg, &json!({}), NOW).expect_err("ohne Bestätigung gesperrt");
     assert!(matches!(e, SaveError::ConfigBroken { broken_copy_path: Some(_), .. }), "{e}");
     assert_eq!(std::fs::read_to_string(&cfg).expect("r"), "[1, 2]", "kaputte Datei bleibt unangetastet");
-    let ok = save_config_file_with(&cfg, &json!({"victron": {"host": "192.0.2.1"}}), NOW, SaveOptions { overwrite_broken: true })
-        .expect("mit Bestätigung");
+    let ok = save_config_file_with(
+        &cfg,
+        &json!({"victron": {"host": "192.0.2.1"}}),
+        NOW,
+        SaveOptions { overwrite_broken: true, ..Default::default() },
+    )
+    .expect("mit Bestätigung");
     assert!(ok.valid && !ok.broken);
     assert_eq!(list(&d).len(), 2, "beim Überschreiben keine weitere Kopie");
 }

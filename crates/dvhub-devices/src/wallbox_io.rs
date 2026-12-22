@@ -106,6 +106,10 @@ pub trait Charger: Send + Sync {
     async fn dvhub_state(&self, _current_as: &[f64]) -> Value {
         json!({"known": false})
     }
+    /// Siehe `dvhub_core::ports::ChargerAdapter::halt_release` (nur mit `has("haltRelease")`).
+    async fn halt_release(&self) -> Value {
+        unsupported("haltRelease")
+    }
     fn identity(&self) -> Option<String> {
         None
     }

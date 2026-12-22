@@ -7,6 +7,7 @@
 //! * JS-Zahlensemantik ([`js`]) – Node rechnet z. B. `Number(v.toFixed(3))`; Rust muss
 //!   bitgleich runden, sonst weichen Steuerwerte im Schatten ab (PLAN.md R1).
 
+pub mod disk;
 pub mod input_push;
 pub mod js;
 pub mod jsdate;

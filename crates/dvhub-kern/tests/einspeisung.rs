@@ -254,6 +254,7 @@ async fn sequenz_sichert_sperrt_und_stellt_zurueck() {
     assert_eq!(c["_dvSeqSaved"], json!({"wMaxLimPct": 80}));
     assert_eq!(c["_lastDvFeedIn"], false);
     assert_eq!(c["dvSeqBudget"]["count"], 1);
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let file: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("dv_seq_saved.json")).expect("Datei")).expect("JSON");
     assert_eq!(file, json!({"wMaxLimPct": 80}));
     let day: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("dv_seq_writeday.json")).expect("Datei")).expect("JSON");

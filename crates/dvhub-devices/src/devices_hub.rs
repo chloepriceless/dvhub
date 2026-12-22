@@ -139,18 +139,63 @@ pub struct HubVehicleView {
     pub ctx: Ctx,
 }
 
+impl HubVehicleView {
+    /// Gemessene Ladeleistung an den Ladepunkten der geplanten Autos, auch 0 W; `None` ohne frischen Messwert.
+    pub fn planned_wallbox_w(&self, cfg: &Value) -> Option<f64> {
+        use crate::evcc_integration::EvccApi;
+        let wb = (self.hub.wallbox)()?;
+        let direct = wb.main.is_direct();
+        let status = wb.evcc.status();
+        // evcc stempelt mit der Systemuhr; Frist wie beim Netzanschluss-Wächter.
+        let age = dvhub_types::Clock::now_ms(&dvhub_types::SystemClock) - status.get("lastPolledAt").and_then(Value::as_i64).unwrap_or(0);
+        let evcc_ok = status.get("lastError").is_none_or(Value::is_null) && (0..=90_000).contains(&age);
+        let at_loadpoint = |lp: i64| {
+            let l = status.get("loadpoints").and_then(Value::as_array)?.iter().find(|l| l.get("id").and_then(Value::as_i64) == Some(lp))?;
+            l.get("chargePowerW").and_then(Value::as_f64).filter(|_| evcc_ok)
+        };
+        let first = if direct {
+            wb.charger_status.fresh().and_then(|c| c.get("powerW").and_then(Value::as_f64))
+        } else {
+            let lp = cfg.pointer("/optimizer/evEvccLoadpoint").and_then(Value::as_i64).filter(|l| *l >= 1).unwrap_or(1);
+            at_loadpoint(lp)
+        };
+        // Weitere Autos hängen immer an evcc; ihre Kennung ist `ev2<Ladepunkt>`.
+        let extra = self.ctx.ports.ev_plan.get().extra_car_ids(cfg);
+        let extra = extra.iter().filter_map(|id| id.strip_prefix("ev2")?.parse().ok()).filter_map(at_loadpoint);
+        let sum = first.into_iter().chain(extra).filter(|w| w.is_finite() && *w >= 0.0).reduce(|a, b| a + b);
+        // Fehlt der Messwert des ersten Autos, belegen 0 W an den anderen Ladepunkten nicht, dass keins lädt.
+        sum.filter(|w| *w > 0.0 || first.is_some())
+    }
+}
+
 impl dvhub_core::ports::VehicleView for HubVehicleView {
-    /// Node `server.js` `onPollComplete` (Lasttrennung): bestätigte steuerbare Lasten (E-Auto über TeslaMate, verwaltete
-    /// Geräte) von der Hauslast abziehen.
+    /// Hauslast ohne die Lasten, die DVhub selbst plant (A-P13-49): das E-Auto (Messwert der Wallbox, sonst TeslaMate) nur
+    /// mit E-Auto-Planung, dazu geplante Geräte und Heizstäbe. Alles andere bleibt Hauslast, sonst fehlte es im Plan.
     fn managed_load(&self, load_w: Option<f64>) -> Option<Value> {
         let cfg = self.ctx.config.effective();
         let sep = cfg.get("loadSeparation");
         let now = self.ctx.clock.now_ms() as f64;
+        let ev = crate::managed_load::plans_ev(&cfg);
+        let ids = crate::managed_load::planned_device_ids(&cfg);
+        let measured: Vec<Value> = if ids.is_empty() {
+            Vec::new()
+        } else {
+            self.hub.devices.devices().into_iter().chain(self.hub.mypv.measured_devices()).collect()
+        };
+        let mut devices = Vec::new();
+        for (i, id) in ids.iter().enumerate().flat_map(|(i, g)| g.iter().map(move |id| (i, id))) {
+            for d in measured.iter().filter(|d| d.get("id").and_then(Value::as_str) == Some(id)) {
+                let mut d = d.clone();
+                d["managed"] = json!(true);
+                d["plannedAs"] = json!(i);
+                devices.push(d);
+            }
+        }
         let mut input = json!({
             "loadW": load_w.map_or(Value::Null, dvhub_config::js::num),
-            "tesla": self.hub.teslamate.state(),
+            "tesla": if ev { self.hub.teslamate.state() } else { Value::Null },
             "teslaUpdatedAt": self.hub.teslamate.field_updated_at(),
-            "devices": self.hub.devices.devices(),
+            "devices": devices,
             "nowMs": dvhub_config::js::num(now),
         });
         for k in ["freshnessSeconds", "homeGeofence"] {
@@ -159,7 +204,20 @@ impl dvhub_core::ports::VehicleView for HubVehicleView {
             }
         }
         let tm = Arc::clone(&self.hub.teslamate);
-        Some(crate::managed_load::compute_managed_load(&input, now, Some(&move |k: &str| tm.mono_age(k))))
+        let age = move |k: &str| tm.mono_age(k);
+        let wallbox_w = if ev { self.planned_wallbox_w(&cfg) } else { None };
+        let r = crate::managed_load::separate_load(&input, now, Some(&age), wallbox_w);
+        if !ev {
+            return Some(r);
+        }
+        let ev_w = r.get("evW").and_then(Value::as_f64).unwrap_or(0.0);
+        let mut outside = self.hub.ev_outside.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !outside.check(load_w, ev_w, self.ctx.clock.now_ms(), self.ctx.clock.mono()) || ev_w <= 0.0 {
+            return Some(r);
+        }
+        // Die Wallbox hängt nachweislich nicht im Hausverbrauch: nur die geplanten Geräte abziehen.
+        input["tesla"] = Value::Null;
+        Some(crate::managed_load::separate_load(&input, now, None, None))
     }
     fn teslamate_state(&self) -> Option<Value> {
         Some(self.hub.teslamate.state())
@@ -225,6 +283,9 @@ impl dvhub_core::ports::HeaterHalt for HubHeaterHalt {
     async fn emergency_stop(&self) -> Value {
         self.mypv.emergency_stop_released(&self.ctx).await
     }
+    async fn emergency_stop_retry(&self) -> Value {
+        self.mypv.emergency_stop_again(&self.ctx).await
+    }
 }
 
 /// Prozessweiter Zugriff auf den laufenden Hub (gesetzt in `DevicesService::start`), damit `serve` die
@@ -267,6 +328,7 @@ pub struct DevicesHub {
     pub vehicle_mqtt: Arc<VehicleMqtt>,
     pub teslamate: Arc<TeslaMate>,
     wallbox: HubGetter,
+    ev_outside: std::sync::Mutex<crate::managed_load::OutsideHouse>,
 }
 
 impl DevicesHub {
@@ -327,7 +389,12 @@ impl DevicesHub {
                 Arc::new(move |rows: Vec<Value>| sink.get().enqueue_rows(rows)) as crate::teslamate::Rows
             }),
         ));
-        Arc::new(Self { devices, mypv, vehicle_evcc, vehicle_pull, vehicle_mqtt, teslamate, wallbox })
+        let ev_outside = std::sync::Mutex::new(crate::managed_load::OutsideHouse::load(
+            ctx.paths.data_dir.join("wallbox-nicht-im-haus.json"),
+            ctx.clock.now_ms(),
+            ctx.clock.mono(),
+        ));
+        Arc::new(Self { devices, mypv, vehicle_evcc, vehicle_pull, vehicle_mqtt, teslamate, wallbox, ev_outside })
     }
 
     /// Support-Paket: synchrone Sicht auf die `getDevices()`-Liste und die Hauptwallbox
@@ -811,10 +878,10 @@ mod tests {
         );
     }
 
-    /// V-DB P2: die bereinigte Hauslast (`load_power_w_ex_managed`) kommt aus der echten Lasttrennung: verwaltetes, frisches
-    /// Gerät wird von der Hauslast abgezogen (Node `computeManagedLoad`).
+    /// V-DB P2: die bereinigte Hauslast (`load_power_w_ex_managed`) kommt aus der echten Lasttrennung: ein von EOS
+    /// geplantes, frisch gemessenes Gerät wird von der Hauslast abgezogen.
     #[tokio::test]
-    async fn managed_load_zieht_verwaltetes_geraet_ab() {
+    async fn managed_load_zieht_geplantes_geraet_ab() {
         #[derive(Default)]
         struct FakeMqttHub {
             handlers: Mutex<Vec<dvhub_core::ports::MqttHandler>>,
@@ -826,7 +893,9 @@ mod tests {
             }
         }
         let mut cfg = dvhub_core::empty_config("/x/config.json");
-        cfg.effective_config = json!({"devices": [{"id": "d1", "name": "Dose", "adapter": "mqtt-generic", "managed": true,
+        cfg.effective_config = json!({"optimizer": {"enabled": true, "eosProxy": {"enabled": true}},
+            "devices": [{"id": "d1", "name": "Dose", "adapter": "mqtt-generic", "schedulable": true, "kind": "deferrable",
+            "plan": {"energyWh": 1000, "durationH": 1}, "endpoint": {"type": "mqtt_publish", "commandTopic": "dvhub/dose1/set"},
             "mqtt": {"topic": "dvhub/dose1", "powerField": "power"}}]});
         let ctx = Ctx::for_tests(cfg, Arc::new(dvhub_types::FakeClock::new(1)), dvhub_core::Paths::for_tests(std::env::temp_dir()));
         let fake = Arc::new(FakeMqttHub::default());

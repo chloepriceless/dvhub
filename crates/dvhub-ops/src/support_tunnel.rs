@@ -428,14 +428,16 @@ fn file_json(p: &Path) -> Option<Map<String, Value>> {
 }
 
 fn write_file_atomic(p: &Path, text: &str, mode: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let tmp = PathBuf::from(format!("{}.tmp-{}", p.display(), std::process::id()));
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
-    f.write_all(text.as_bytes())?;
-    let _ = f.set_permissions(std::fs::Permissions::from_mode(mode));
-    drop(f);
-    std::fs::rename(&tmp, p)
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let tmp = PathBuf::from(format!("{}.tmp-{}", p.display(), std::process::id()));
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        let _ = f.set_permissions(std::fs::Permissions::from_mode(mode));
+        drop(f);
+        std::fs::rename(&tmp, p)
+    })
 }
 
 impl SupportTunnel {
@@ -464,7 +466,7 @@ impl SupportTunnel {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        dvhub_core::disk::lock(&self.st)
     }
     fn now(&self) -> i64 {
         self.ctx.clock.now_ms()
@@ -568,7 +570,7 @@ impl SupportTunnel {
     fn drop_volatile_ports(&self, p: &SupportPaths) {
         self.lock().mem_ports = None;
         if let Some(vp) = &p.volatile_ports {
-            let _ = std::fs::remove_file(vp);
+            let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(vp));
         }
     }
 
@@ -976,7 +978,7 @@ impl SupportTunnel {
             .collect();
         self.lock().actions = Some(kept.clone());
         let p = self.support_paths();
-        if std::fs::create_dir_all(&p.sup_dir).is_ok() {
+        if dvhub_core::disk::blocking(|| std::fs::create_dir_all(&p.sup_dir)).is_ok() {
             let _ = write_file_atomic(&p.actions, &format!("{}\n", json!({ "actions": kept })), 0o600);
         }
         if let Some(kind) = a.get("kind").and_then(Value::as_str) {
@@ -1011,7 +1013,7 @@ impl SupportTunnel {
     }
 
     fn remove_process_state(&self) {
-        let _ = std::fs::remove_file(self.support_paths().process_state);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(self.support_paths().process_state));
     }
 
     fn arm_timer(&self, ms: i64, f: impl FnOnce(Arc<Self>) + Send + 'static) {
@@ -1374,13 +1376,11 @@ impl SupportTunnel {
             Ok(exp) => {
                 use std::os::unix::fs::OpenOptionsExt;
                 let line = format!("Versuch: {}\n", crate::jsdate::iso(self.now()));
-                let _ = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .mode(0o600)
-                    .open(&p.log)
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+                let _ = dvhub_core::disk::blocking(|| {
+                    let mut o = std::fs::OpenOptions::new();
+                    let f = o.write(true).create(true).truncate(true).mode(0o600).open(&p.log);
+                    f.and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()))
+                });
                 exp
             }
             Err(e) => {
@@ -1424,9 +1424,9 @@ impl SupportTunnel {
         let (o, e) = self.times();
         let r = self.sys.systemctl("stop").await;
         let p = self.support_paths();
-        let _ = std::fs::remove_file(&p.request);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&p.request));
         if p.legacy_request != p.request {
-            let _ = std::fs::remove_file(&p.legacy_request);
+            let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&p.legacy_request));
         }
         self.clear_timer();
         {

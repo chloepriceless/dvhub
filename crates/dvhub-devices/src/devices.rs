@@ -143,7 +143,7 @@ async fn shelly_get(ctx: &dvhub_core::Ctx, url: &str, timeout_ms: u64) -> Result
     let fut = async {
         let r = rb.send().await.map_err(|e| crate::gate_raw::classify_reqwest(&e))?;
         let status = r.status().as_u16();
-        Ok((status, r.text().await.map_err(|e| (false, e.to_string()))?))
+        Ok((status, r.text().await.map_err(|e| (false, dvhub_core::outbound::error_text(&e)))?))
     };
     tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), fut)
         .await

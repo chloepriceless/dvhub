@@ -228,3 +228,19 @@ fn heizstab_mit_regler_bekommt_einen_deckel() {
     let cap = lauf("heizstab-mit", true);
     assert!(cap.is_some_and(|w| w < 6000.0), "Heizstab mit Regler begrenzt: {cap:?}");
 }
+
+/// 1.1.1, wie §14a: Wärmepumpe, Heizstab und fest angeschlossene Geräte an evcc sind keine Ladepunkte, auch nicht als gewählter
+/// Ladepunkt.
+#[test]
+fn waermepumpe_an_evcc_ist_kein_ladepunkt() {
+    for merkmal in ["heating", "integratedDevice"] {
+        let heiz = |mut l: Value| {
+            l[merkmal] = json!(true);
+            l
+        };
+        let x = guard_for(&format!("wp2-{merkmal}"), json!([lp(1, 0.0), heiz(lp(2, 11000.0))]));
+        assert_eq!(x.ports.grid.get().cap_w("wallbox:evcc:2"), None, "{merkmal}");
+        let x = guard_for(&format!("wp1-{merkmal}"), json!([heiz(lp(1, 11000.0))]));
+        assert_eq!(x.ports.grid.get().cap_w("wallbox"), None, "{merkmal}, gewählt");
+    }
+}

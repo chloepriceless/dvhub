@@ -67,6 +67,7 @@ fn zaehlt_wie_node() {
         dvhub_config::js::normalize_numbers(&mut got_logs);
         dvhub_config::js::normalize_numbers(&mut want_logs);
         assert_eq!(got_logs, want_logs, "Fall {ci} Logs");
+        dvhub_core::durable::settle(std::time::Duration::from_secs(10));
         let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok();
         assert_eq!(read("battery_grid_share.json").map(Value::from), c["stateFile"].as_str().map(Value::from), "Fall {ci} Zustandsdatei");
         assert_eq!(read("battery_grid_share_log.jsonl").map(Value::from), c["protocol"].as_str().map(Value::from), "Fall {ci} Protokoll");

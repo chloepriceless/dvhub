@@ -426,7 +426,7 @@ impl Service for SmaService {
         let c = ctx.clone();
         let t = tokio::spawn(async move {
             while let Some(env) = inbox.recv().await {
-                let Envelope { cmd, reply } = env;
+                let Envelope { cmd, reply, .. } = env;
                 let r = me.handle_command(&c, &cmd.name, &cmd.payload).await;
                 if let Some(tx) = reply {
                     let _ = tx.send(r);

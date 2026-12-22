@@ -79,11 +79,10 @@ impl GridShareView {
                 Effect::Protocol(entry) => {
                     use std::io::Write;
                     let line = format!("{}\n", stringify(Some(&entry)));
-                    let r = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(self.data_dir.join(PROTOCOL_FILE))
-                        .and_then(|mut f| f.write_all(line.as_bytes()));
+                    let r = dvhub_core::disk::blocking(|| {
+                        let f = std::fs::OpenOptions::new().create(true).append(true).open(self.data_dir.join(PROTOCOL_FILE));
+                        f.and_then(|mut f| f.write_all(line.as_bytes()))
+                    });
                     if let Err(err) = r {
                         ctx.events.push("grid_share_protocol_error", serde_json::json!({"error": err.to_string()}), Severity::Warn);
                     }
@@ -96,12 +95,10 @@ impl GridShareView {
                     let mut g = self.tracker.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     let Some(t) = g.as_mut() else { continue };
                     let Some(st) = t.persist_request() else { continue };
-                    match self.persist(&st) {
-                        Ok(()) => t.persisted(mono),
-                        Err(err) => {
-                            ctx.events.push("grid_share_persist_error", serde_json::json!({"error": err.to_string()}), Severity::Warn)
-                        }
-                    }
+                    // Unter der Zählersperre nur vormerken; der Hintergrundfaden holt Gescheitertes nach.
+                    let flush = dvhub_core::durable::Flush::File;
+                    crate::store_later_with(ctx, &self.data_dir.join(STATE_FILE), Some(&st), flush, "grid_share_persist_error");
+                    t.persisted(mono);
                 }
                 // Node server.js `onLockChange`: Steuerereignis in die Datenbank, dann EOS-Config abgleichen und neu planen.
                 Effect::LockChange { locked, summary, .. } => lock_change(ctx, locked, &summary),
@@ -109,24 +106,12 @@ impl GridShareView {
         }
     }
 
-    fn persist(&self, st: &Value) -> std::io::Result<()> {
-        use std::io::Write;
-        let path = self.data_dir.join(STATE_FILE);
-        let tmp = self.data_dir.join(format!("{STATE_FILE}.tmp"));
-        {
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(format!("{}\n", stringify(Some(st))).as_bytes())?;
-            f.sync_all()?;
-        }
-        std::fs::rename(tmp, path)
-    }
-
     fn mono_ms(&self, clock: &dyn Clock) -> f64 {
         clock.mono().saturating_duration_since(self.base).as_secs_f64() * 1000.0
     }
 
     fn state_text(&self) -> Option<String> {
-        std::fs::read_to_string(self.data_dir.join(STATE_FILE)).ok()
+        crate::text_of(&self.data_dir.join(STATE_FILE)).ok()
     }
 
     fn protocol_text(&self) -> String {
@@ -543,6 +528,7 @@ mod tests {
         view.load(&ctx);
         std::fs::remove_file(dir.join(STATE_FILE)).expect("weg");
         view.flush(&ctx);
+        dvhub_core::durable::settle(std::time::Duration::from_secs(10));
         let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(STATE_FILE)).expect("Datei")).expect("JSON");
         assert_eq!(on_disk["gridWh"], 2000);
         std::fs::remove_dir_all(&dir).ok();
@@ -566,6 +552,7 @@ mod tests {
         view.apply_effects(&ctx, fx);
         // Jetzt läuft der alte Auftrag.
         view.apply_effects(&ctx, vec![Effect::Persist(stale)]);
+        dvhub_core::durable::settle(std::time::Duration::from_secs(10));
         let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(STATE_FILE)).expect("Datei")).expect("JSON");
         assert_eq!(on_disk["gridWh"], 0, "Reset darf nicht verloren gehen");
         std::fs::remove_dir_all(&dir).ok();

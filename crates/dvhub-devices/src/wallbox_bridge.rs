@@ -58,6 +58,7 @@ impl ChargerAdapter for BridgeCharger {
             unlimit: h("unlimit"),
             limit_state: h("limitState"),
             dvhub_state: h("dvhubState"),
+            halt_release: h("haltRelease"),
             set_phases: h("setPhases"),
             restore_current: h("restoreCurrent"),
             identity: h("identity"),
@@ -123,6 +124,12 @@ impl ChargerAdapter for BridgeCharger {
             return self.not_a_function("dvhubState");
         }
         Ok(self.inner.dvhub_state(&current_as(ref_state)).await)
+    }
+    async fn halt_release(&self) -> Result<Value, String> {
+        if !self.inner.has("haltRelease") {
+            return self.not_a_function("haltRelease");
+        }
+        Ok(self.inner.halt_release().await)
     }
     async fn set_phases(&self, phases: f64) -> Result<Value, String> {
         if !self.inner.has("setPhases") {

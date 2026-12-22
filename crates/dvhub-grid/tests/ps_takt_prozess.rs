@@ -74,6 +74,7 @@ async fn eingebaute_funktion_sichert_schreibt_durchs_tor_und_meldet() {
     assert_eq!(reads.len(), 1, "Ist-Wert einmal gelesen");
     assert_eq!((reads[0].fc, reads[0].address, reads[0].quantity), (3, 40100, 1));
     assert_eq!(reads[0].target.as_ref().map(|t| (t.host.as_str(), t.port)), Some(("192.0.2.20", 502)));
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("peak_shaving_builtin_saved.json")).expect("Sicherung")).expect("JSON");
     assert_eq!(saved["limitRaw"], json!(900));
@@ -100,5 +101,6 @@ async fn ohne_eingebaute_funktion_bleibt_ctrl_unberuehrt() {
     netz.after_setpoints(&ctx, &cfg, &mut kern).await;
     assert!(kern.ctrl.get("_peakShaving").is_none());
     assert!(gx.0.lock().expect("gx").is_empty());
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!dir.join("peak_shaving_builtin_saved.json").exists());
 }

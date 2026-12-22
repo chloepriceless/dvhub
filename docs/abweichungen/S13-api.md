@@ -51,10 +51,34 @@ Der HMAC-Schlüssel (> 64 Byte) wird einmal vor der Schleife gehasht (mathematis
 `POST /api/setup/complete` bleibt bei offenem Einrichtungsfenster möglich wie in Node, gibt ein schon gespeichertes `apiToken` aber
 nur mit Bearer-Nachweis zurück (sonst leerer Text).
 
+Seit 1.1.1 gilt das nur noch für schon eingerichtete Boxen (z. B. verlorenes Herstellerprofil). Bei der Ersteinrichtung
+(`setupCompleted: false`) bekommt der Browser das vom Paket vorab erzeugte Token einmal; sonst fehlte es für alle Aufrufe mit
+Tokenpflicht (siehe V-SI1).
+
 ## V-API10: Token-Rotation ohne Token (bewusst wie Node)
 
 Der Befund wollte für das erste Token das Bootstrap-Token verlangen. Nicht übernommen: Die Oberfläche kennt dieses Token nicht; nach
 „API-Token zurückziehen“ könnte der Kunde sonst nie wieder ein Token erzeugen. Der Weg bleibt wie in Node auf das Heimnetz begrenzt.
+
+Seit 1.1.1 gilt das nur, solange die Box kein Token hat. Ein vorhandenes Token dreht oder löscht nur, wer es kennt (V-SI1).
+
+## V-SI1: Aufrufe mit Tokenpflicht (abweichend von Node, 1.1.1)
+
+Diese Aufrufe brauchen immer das API-Token, auch im Heimnetz und auf der Box selbst, unabhängig von `security.lanTrust`
+(Klasse `TokenOnly` in `schema/routes.json`): `POST /api/config/export`, `POST /api/db/restore`, `POST /api/admin/token/rotate`,
+`POST /api/admin/token/revoke`, `POST /api/vpn/config/upload`, `GET /api/db/backup` (gehört bei `restricted` auch nicht mehr zur
+Gruppe `history`; ein Link im Browser zeigt den Satz als Text). Ohne gültiges Token: 401 `token_required` mit `detail` (deutscher
+Satz) und `reason` (`bearer_missing`/`bearer_invalid`); ohne eingerichtetes Token: 503 `api_token_not_configured` mit `detail`.
+
+`POST /api/config` und `/api/config/import` ändern oder löschen ein vorhandenes `apiToken` nur mit Token und stellen
+`setupCompleted` einer eingerichteten Box nicht zurück.
+
+## V-SI3: VPN-Gegenstellen sind nicht im Heimnetz (abweichend von Node, 1.1.1)
+
+Wer über eine VPN-Schnittstelle der Box kommt (TUN/TAP, WireGuard, PPP, IP-Tunnel, strongSwan-Tabelle 220), zählt nicht als
+Heimnetz und braucht das API-Token, auch bei `lanTrust: open` und auch wenn `security.lanCidrs` das Netz nennt. Entschieden wird
+nach der Schnittstelle, über die die Antwort geht (`dvhub_config::vpn_iface`). Ein VPN, das auf dem Router endet, zählt weiter als
+Heimnetz. Der Modbus-Zugang des Direktvermarkters hat eigene Regeln und bleibt unverändert.
 
 ## V-PREIS2: Prognose-Verlängerung (auch in Node)
 
@@ -63,6 +87,26 @@ Der Befund wollte für das erste Token das Bootstrap-Token verlangen. Nicht übe
 ## V-PREIS3: ZIP-Offsets auf ARMv7 (nur Rust)
 
 `xlsx_lite::read_zip_entries` rechnet Offsets mit `saturating_add`. Auf dem 64-Bit-Mac war der Fehler nicht auslösbar (Test grün vorher und nachher).
+
+## V-SI4: Uptime-Kuma-Adresse und ntfy-Thema (nur Rust)
+
+Beide Adressen sind selbst der Zugang. `GET /api/config`, der Export ohne Kennwort und – ohne API-Token – die drei Leserouten der
+Benachrichtigungen (`/api/integrations/uptime-kuma`, `/api/integrations/notification-providers`, `/api/notifications/providers/ntfy`) zeigen
+nur den Server (`https://ntfy.sh/***`, `redact_access_url`). Kommt der Platzhalter zurück, gilt die gespeicherte Adresse; ein Platzhalter ohne
+passende Adresse wird abgelehnt bzw. beim Import leer. Mit Token zeigen die drei Leserouten den Klartext. Die verschlüsselte Sicherung nimmt die
+Originale mit.
+
+## V-SI5: Ziel der automatischen Sicherung (nur Rust)
+
+Hat die Box ein API-Token, nehmen `POST /api/config` und `/import` ein neues Ziel (`BACKUP_TARGET_PATHS`: Art, Ordner, Adresse, Freigabe, Pfad,
+Anmeldung) nur mit Token an, sonst 401 `token_required` mit `path: "dbBackup"`; gespeichert wird dann nichts. Zeitplan, Umfang, Ein/Aus und Leeren
+bleiben frei. Ohne Token auf der Box wie bisher.
+
+## V-SI6: Download-Schein für die Datenbank (nur Rust)
+
+`POST /api/db/backup/ticket?scope=…` (Klasse `TokenOnly`) gibt eine Adresse `/api/db/backup/file?ticket=…` (Klasse `Ticket`) aus: einmal gültig,
+zwei Minuten, nur im Speicher, ungültig nach Wechsel des Tokens. Grund: Ein Browser schreibt mehrere GB nur über einen gewöhnlichen Link direkt auf
+die Platte und kann dabei keinen `Authorization`-Kopf mitgeben. `GET /api/db/backup` mit Token bleibt für Skripte.
 
 ## V-CFG1: Schreibweise von Zeitzonen (auch in Node-Nähe, Rust-Rechner)
 
@@ -123,5 +167,13 @@ prüfen, ob das Jahr noch abzurufen ist (Node teilt den laufenden Abruf).
 ## Nicht geändert (Node rechnet gleich, Grund im Bericht)
 
 Tibber Netto (`total` als Netto), LUOX Netto/Brutto-Wechsel, verspäteter Anbieterabruf, Anbieterpreise nach Neustart, OAuth-Umleitung 307/308,
-Anbieterspeicher ohne Obergrenze; Export der Sicherung ohne Berechtigungsnachweis (die Oberfläche schickt im Heimnetz ohne Token keinen Nachweis,
-`public/settings.js:4583–4620`).
+Anbieterspeicher ohne Obergrenze. Der Export der Sicherung braucht seit 1.1.1 das Token (V-SI1).
+
+## V-SI7: Zugriffsschutz in den Einstellungen (nur Rust)
+
+Hat die Box ein API-Token, nehmen `POST /api/config` und `/import` Änderungen an `security`, `allowedHosts`, `trustProxy`, `trustedProxyIps`
+und `corsAllowedOrigins` nur mit Token an, sonst 401 `token_required` mit `path: "security"`; gespeichert wird dann nichts. Verglichen wird der
+wirksame Stand: Weglassen (zurück auf die Vorgabe) ist eine Änderung, ausgefüllte Vorgaben sind keine. Ohne Token auf der Box wie bisher.
+
+`POST /api/admin/token/rotate` und `/revoke` prüfen das Token unter der Schreibsperre noch einmal: Beim gleichzeitigen Erzeugen des ersten Tokens
+bekommt genau ein Aufruf eins, die übrigen 401.

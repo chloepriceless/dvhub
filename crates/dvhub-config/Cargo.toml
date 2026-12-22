@@ -15,6 +15,10 @@ thiserror.workspace = true
 sha2.workspace = true
 dvhub-types.workspace = true
 
+# Netzwerk-Auskunft des Kernels (Netlink) für den Zugriffsschutz, `unsafe` nur in der Bibliothek
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["net"] }
+
 [dev-dependencies]
 jsonschema.workspace = true
 

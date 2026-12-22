@@ -87,11 +87,10 @@ async fn save(ctx: &Ctx, next: Value, err_event: &str) -> Result<(), Response> {
     match save_and_apply(ctx, next, false).await {
         Ok(_) => Ok(()),
         Err(e) => {
-            let msg = match e {
-                crate::config_routes::SaveFailure::Broken { .. } => "CONFIG_BROKEN".to_string(),
-                crate::config_routes::SaveFailure::Other(m) => m,
-            };
-            push_log(ctx, err_event, json!({ "error": msg }), None, None);
+            push_log(ctx, err_event, json!({ "error": e.message() }), None, None);
+            if let crate::config_routes::SaveFailure::Invalid(body) = e {
+                return Err(json(StatusCode::BAD_REQUEST, &body));
+            }
             Err(json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "save failed" })))
         }
     }

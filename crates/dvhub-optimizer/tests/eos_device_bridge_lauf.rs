@@ -239,6 +239,7 @@ async fn neustart_mitten_im_lauf_behaelt_den_beginn() {
     let bridge = b.bridge();
     b.tick_at(&bridge, NOW_MS, true).await;
     let start_s = NOW_MS / 1000;
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
     assert!(d.join(dvhub_optimizer::eos_device_bridge::RUNS_STATE_FILE).exists(), "Beginn wird bei Start geschrieben");
     // Neustart: neue Brücke, leerer Store, gleiche Zustandsdatei.
     drop(bridge);
@@ -259,13 +260,16 @@ async fn schreibt_nur_bei_beginn_und_ende() {
     let bridge = b.bridge();
     let file = d.join(dvhub_optimizer::eos_device_bridge::RUNS_STATE_FILE);
     b.tick_at(&bridge, NOW_MS, true).await;
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
     let stamp = std::fs::metadata(&file).unwrap().modified().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(30));
     for k in 1..=5 {
         b.tick_at(&bridge, NOW_MS + k * 15 * MIN, true).await;
     }
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
     assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), stamp, "keine Schreibung mitten im Lauf");
     b.tick_at(&bridge, NOW_MS + 120 * MIN, false).await;
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
     assert_ne!(std::fs::metadata(&file).unwrap().modified().unwrap(), stamp, "Ende wird geschrieben");
 }
 
@@ -289,6 +293,7 @@ async fn neustart_ohne_loesung_behaelt_den_lauf_und_zaehlt_ihn_nicht() {
     b.clock.set(NOW_MS + 75 * MIN);
     blind.tick().await;
     assert_eq!(blind.state()["optimizer"]["applianceCyclesToday"]["appl_dish"], Value::Null, "Lauf zählt nicht als fertig");
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(d.join(dvhub_optimizer::eos_device_bridge::RUNS_STATE_FILE)).unwrap()).unwrap();
     assert_eq!(saved["runs"]["dishwasher"], json!(NOW_MS), "gespeicherter Beginn bleibt");

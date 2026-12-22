@@ -87,6 +87,8 @@ pub struct RumqttOpenWb {
 impl RumqttOpenWb {
     pub fn connect(hostname: &str, chargepoint: u8, now: Arc<dyn Fn() -> f64 + Send + Sync>) -> Arc<dyn OpenWbMqtt> {
         let mut o = rumqttc::MqttOptions::new(format!("dvhub-openwb-{}-{chargepoint}", std::process::id()), hostname, 1883);
+        // Vorgabe von rumqttc: 10 240 Byte; eine größere Nachricht trennt sonst die Verbindung zur Box (T3-1).
+        o.set_max_packet_size(1 << 20, 1 << 20);
         o.set_keep_alive(std::time::Duration::from_secs(30));
         let (client, mut ev) = rumqttc::AsyncClient::new(o, 16);
         let state = Arc::new(Mutex::new((false, Map::new(), 0.0)));

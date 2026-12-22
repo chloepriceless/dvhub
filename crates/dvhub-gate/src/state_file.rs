@@ -58,24 +58,26 @@ pub fn from_value(v: &serde_json::Value) -> Loaded {
 
 /// Atomar schreiben (tmp + rename) wie `atomicWriteControlState`; zusätzlich fsync.
 pub fn save(path: &Path, st: &ControlState) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp: PathBuf = {
-        let mut p = path.as_os_str().to_owned();
-        p.push(".tmp");
-        p.into()
-    };
-    let mut f = std::fs::File::create(&tmp)?;
-    f.write_all(serde_json::to_string(st).map_err(std::io::Error::other)?.as_bytes())?;
-    f.write_all(b"\n")?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path)?;
-    // Ohne fsync des Verzeichnisses kann nach Stromausfall der alte Stand zurückkommen (Codex 76df P2).
-    // Nach dem rename liegt die neue Datei schon da: ein Fehler hier ist nur eine Warnung, kein
-    // „nicht gespeichert“ (sonst glaubte der Aufrufer den alten Zustand, Codex 2f2a6a1 P2).
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
-        && let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all())
-    {
-        tracing::warn!("control_state.json: Verzeichnis-fsync fehlgeschlagen ({e}) – Datei ist ersetzt");
-    }
-    Ok(())
+    dvhub_types::disk::blocking(|| {
+        use std::io::Write;
+        let tmp: PathBuf = {
+            let mut p = path.as_os_str().to_owned();
+            p.push(".tmp");
+            p.into()
+        };
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(serde_json::to_string(st).map_err(std::io::Error::other)?.as_bytes())?;
+        f.write_all(b"\n")?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        // Ohne fsync des Verzeichnisses kann nach Stromausfall der alte Stand zurückkommen (Codex 76df P2).
+        // Nach dem rename liegt die neue Datei schon da: ein Fehler hier ist nur eine Warnung, kein
+        // „nicht gespeichert“ (sonst glaubte der Aufrufer den alten Zustand, Codex 2f2a6a1 P2).
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+            && let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all())
+        {
+            tracing::warn!("control_state.json: Verzeichnis-fsync fehlgeschlagen ({e}) – Datei ist ersetzt");
+        }
+        Ok(())
+    })
 }

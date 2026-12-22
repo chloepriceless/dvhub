@@ -13,6 +13,7 @@ impl EebusService {
             self.check_devices(&mut i, &c);
         }
         self.sync_auto_failsafe(&c);
+        self.check_helper();
         let after = self.states();
         let pairing_over = {
             let mut i = self.lock();
@@ -168,6 +169,7 @@ impl EebusService {
         let wait = {
             let mut i = self.lock();
             i.stopping = true;
+            i.crashed = false;
             if let Some(t) = i.restart_timer.take() {
                 self.env.clear_timeout(t);
             }

@@ -43,6 +43,15 @@ pub trait ConfigSaved: Send + Sync {
     fn after_save(&self, changed_paths: &[String], effective: &Value);
 }
 
+/// Ergebnis von [`ScheduleRules::replace_manual_rules`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacedRules {
+    /// Zahl der übernommenen Regeln.
+    pub count: usize,
+    /// `false`: die Regeldatei ließ sich nicht schreiben, die Regeln gelten nur bis zum Neustart.
+    pub persisted: bool,
+}
+
 /// Manuelle Zeitplan-Regeln lesen/ersetzen (Konfig-Export/-Import). `None` = Dienst nicht da (Node: Funktion fehlt).
 /// Asynchron, weil der Regeltakt (`dvhub-kern`) seinen Zustand hinter einer Sperre hält.
 #[async_trait::async_trait]
@@ -50,8 +59,8 @@ pub trait ScheduleRules: Send + Sync {
     async fn manual_rules(&self) -> Option<Vec<Value>> {
         None
     }
-    /// Ersetzt die manuellen Regeln; Anzahl der übernommenen oder `None`.
-    async fn replace_manual_rules(&self, _rules: &[Value]) -> Option<usize> {
+    /// Ersetzt die manuellen Regeln.
+    async fn replace_manual_rules(&self, _rules: &[Value]) -> Option<ReplacedRules> {
         None
     }
 }

@@ -231,7 +231,7 @@ impl DbBackupScheduler {
         let Some(dir) = str_of(b, "destinationDir") else { return json!({"ok": false, "error": "no destinationDir configured"}) };
         let dir = PathBuf::from(dir);
         let out_file = dir.join(file);
-        if let Err(e) = std::fs::create_dir_all(&dir) {
+        if let Err(e) = dvhub_core::disk::blocking(|| std::fs::create_dir_all(&dir)) {
             return self.fail(scope, reason, now, &e.to_string());
         }
         let plan = self.plan_for(&dir, scope, b, false).await;
@@ -247,12 +247,12 @@ impl DbBackupScheduler {
         let part = dir.join(format!(".{file}.{}.part", std::process::id()));
         let res = dump_to_file(scope, &db, &part.to_string_lossy(), &self.rt, self.run.as_ref()).await;
         if res["ok"] != json!(true) {
-            let _ = std::fs::remove_file(&part);
+            let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&part));
             let e = res["stderr"].as_str().filter(|s| !s.is_empty()).unwrap_or("pg_dump failed").to_string();
             return self.fail(scope, reason, now, &e);
         }
-        if let Err(e) = std::fs::rename(&part, &out_file) {
-            let _ = std::fs::remove_file(&part);
+        if let Err(e) = dvhub_core::disk::blocking(|| std::fs::rename(&part, &out_file)) {
+            let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&part));
             return self.fail(scope, reason, now, &e.to_string());
         }
         let mut pruned = Vec::new();
@@ -260,7 +260,7 @@ impl DbBackupScheduler {
             Ok(rd) => {
                 let names: Vec<String> = rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
                 for f in select_backups_to_delete(&names, scope, plan["keep"].as_f64().unwrap_or(f64::NAN)) {
-                    if std::fs::remove_file(dir.join(&f)).is_ok() {
+                    if dvhub_core::disk::blocking(|| std::fs::remove_file(dir.join(&f))).is_ok() {
                         pruned.push(f);
                     }
                 }
@@ -318,7 +318,7 @@ impl DbBackupScheduler {
             self.ok(scope, reason, now, remote, pruned)
         }
         .await;
-        let _ = std::fs::remove_file(&tmp_file);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&tmp_file));
         out
     }
 

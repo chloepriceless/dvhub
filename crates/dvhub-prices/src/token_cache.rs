@@ -75,26 +75,28 @@ fn random_hex(n: usize) -> String {
 
 /// `writeCache(file, payload)`: Ordner 0700, Temp-Datei 0600 (`wx`), dann rename.
 pub fn write_cache(file: &Path, payload: &Value) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        let mut b = std::fs::DirBuilder::new();
-        b.recursive(true);
+    dvhub_core::disk::blocking(|| {
+        if let Some(dir) = file.parent() {
+            let mut b = std::fs::DirBuilder::new();
+            b.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+            b.create(dir)?;
+        }
+        let tmp = std::path::PathBuf::from(format!("{}.{}.tmp", file.display(), random_hex(4)));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b.create(dir)?;
-    }
-    let tmp = std::path::PathBuf::from(format!("{}.{}.tmp", file.display(), random_hex(4)));
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let mut f = o.open(&tmp)?;
-    if let Err(e) = f.write_all(crate::js::stringify(payload).as_bytes()) {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut f = o.open(&tmp)?;
+        if let Err(e) = f.write_all(crate::js::stringify(payload).as_bytes()) {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
         drop(f);
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    drop(f);
-    std::fs::rename(&tmp, file)
+        std::fs::rename(&tmp, file)
+    })
 }
 
 /// `loadBoundCache(file, email, password)`: nur, wenn E-Mail und Passwort passen.

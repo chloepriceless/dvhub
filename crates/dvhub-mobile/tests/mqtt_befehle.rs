@@ -52,6 +52,11 @@ impl AppServices for UeberBus {
         let r = self.0.bus.call("scheduler", Command::new(name, json!({}), CommandOrigin::Mqtt), Duration::from_secs(20)).await;
         Some(json!({ "ok": r.is_ok() }))
     }
+    async fn manual_control_write(&self, target: &str, value: f64, _actor: &Value, _reason: &str) -> Option<Value> {
+        let payload = json!({ "body": { "target": target, "value": value } });
+        let r = self.0.bus.call("scheduler", Command::new("control_write", payload, CommandOrigin::Mqtt), Duration::from_secs(20)).await;
+        Some(json!({ "ok": r.is_ok() }))
+    }
     async fn device_output(&self, _id: &str, _on: bool) -> Option<Value> {
         *self.1.lock().unwrap() += 1;
         Some(json!({ "ok": true }))
@@ -70,7 +75,7 @@ fn anlage(prefix: &str) -> (Ctx, Arc<Hub>, Arc<UeberBus>) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn not_halt_und_freigabe_kommen_in_empfangsreihenfolge_an() {
+async fn befehle_kommen_genau_einmal_und_freigaben_in_empfangsreihenfolge_an() {
     let _g = REIHE.lock().await;
     let (ctx, hub, _) = anlage("dvhub");
     let mut inbox = ctx.bus.register("scheduler", 4).unwrap();
@@ -78,7 +83,8 @@ async fn not_halt_und_freigabe_kommen_in_empfangsreihenfolge_an() {
     let n2 = names.clone();
     tokio::spawn(async move {
         while let Some(e) = inbox.recv().await {
-            n2.lock().unwrap().push(e.cmd.name.clone());
+            let value = e.cmd.payload["body"]["value"].as_f64();
+            n2.lock().unwrap().push(value.map_or(e.cmd.name.clone(), |v| format!("{v}")));
             if let Some(tx) = e.reply {
                 let _ = tx.send(Ok(json!({})));
             }
@@ -89,15 +95,16 @@ async fn not_halt_und_freigabe_kommen_in_empfangsreihenfolge_an() {
     // Empfang auf einem eigenen Thread wie die Ereignisschleife des Hubs.
     let h = hub.clone();
     tokio::task::spawn_blocking(move || {
-        for _ in 0..N {
+        for i in 0..N {
             h.empfang("dvhub/cmd/emergency_stop", "OFF");
+            h.empfang("dvhub/cmd/grid_setpoint_w", &format!("{i}"));
             h.empfang("dvhub/cmd/emergency_stop", "ON");
         }
     })
     .await
     .unwrap();
     for _ in 0..500 {
-        if names.lock().unwrap().len() == 2 * N {
+        if names.lock().unwrap().len() == 3 * N {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -105,8 +112,11 @@ async fn not_halt_und_freigabe_kommen_in_empfangsreihenfolge_an() {
     stop();
     set_app_services(None);
     let got = names.lock().unwrap().clone();
-    assert_eq!(got.len(), 2 * N, "jeder Befehl genau einmal");
-    let falsch = got.chunks(2).filter(|c| c[0] != "emergency_resume" || c[1] != "emergency_stop").count();
+    assert_eq!(got.len(), 3 * N, "jeder Befehl genau einmal");
+    // Der Not-Halt wartet nicht in der Reihe (seine Wirkung gegen ältere Befehle: `dvhub/tests/nothalt_mqtt.rs`).
+    let reihe: Vec<_> = got.iter().filter(|n| *n != "emergency_stop").collect();
+    assert_eq!(reihe.len(), 2 * N);
+    let falsch = reihe.chunks(2).enumerate().filter(|(i, c)| c[0] != "emergency_resume" || *c[1] != format!("{i}")).count();
     assert_eq!(falsch, 0, "vertauschte Paare");
 }
 

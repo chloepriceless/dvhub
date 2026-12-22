@@ -205,7 +205,7 @@ impl EnergyCosts {
 
     /// Node `loadEnergy(state, energyPath, cfg.epex.timezone)`.
     pub fn load(&self) {
-        let Ok(text) = std::fs::read_to_string(&self.path) else { return };
+        let Ok(text) = dvhub_core::durable::read(&self.path).map(|t| String::from_utf8_lossy(&t).into_owned()) else { return };
         let Ok(data) = dvhub_config::load::parse_json_text(&text) else { return };
         let now = self.ctx.clock.now_ms();
         let today = date_in_zone(now, &self.tz());
@@ -252,7 +252,7 @@ impl EnergyCosts {
         }
     }
 
-    /// Node `persistEnergy()` (Datei + `.tmp`, umbenennen; Fehler still).
+    /// Node `persistEnergy()` (Datei + `.tmp`, umbenennen; Fehler nur im Programmprotokoll).
     pub fn persist(&self) {
         let e = self.lock().0.clone();
         let now = self.ctx.clock.now_ms();
@@ -263,11 +263,10 @@ impl EnergyCosts {
             "missingSeconds":e.missing_seconds, "unpricedImportWh":e.unpriced_import_wh, "unpricedExportWh":e.unpriced_export_wh,
             "lastImportW": e.last_import_w, "estimatedQuarters": e.estimated_quarters,
         });
-        let tmp = self.path.with_extension("json.tmp");
-        let written = std::fs::write(&tmp, format!("{}\n", dvhub_config::js::stringify(Some(&data)))).is_ok()
-            && std::fs::rename(&tmp, &self.path).is_ok();
-        // Nach einem Schreibfehler versucht es der nächste Takt erneut.
-        *self.last_import_written.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = written.then(|| (Self::stand_key(&e), now));
+        let text = format!("{}\n", dvhub_config::js::stringify(Some(&data)));
+        // Nur vormerken, ein Fehlschlag wird im Hintergrund wiederholt. Ohne fsync: ein reiner Zähler, jede Minute.
+        dvhub_core::durable::later(&self.path, Some(text.into_bytes()), false, dvhub_core::durable::Flush::Skip, |_| ());
+        *self.last_import_written.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((Self::stand_key(&e), now));
     }
 
     /// Zähler ohne die ständig laufenden Zeitmarken (`lastTs`, `savedAt`): ändert sich nur der Zeitstempel, ändert sich

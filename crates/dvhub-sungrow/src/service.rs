@@ -284,6 +284,7 @@ pub fn apply_out(r: &Value, seq: u64) -> ActuatorApply {
         seq: Some(seq),
         release_pending: t("releasePending"),
         deferred: t("deferred"),
+        pending: false,
     }
 }
 
@@ -351,6 +352,11 @@ impl BatteryActuator for SungrowBatteryPort {
         self.env.note_halt().await;
         let mut out = vec![("batteryEms".to_string(), self.ems.emergency_stop().await)];
         out.extend(self.inner.emergency_stop().await);
+        out
+    }
+    async fn emergency_stop_retry(&self) -> Vec<(String, Value)> {
+        let mut out = vec![("batteryEms".to_string(), self.ems.emergency_stop_retry().await)];
+        out.extend(self.inner.emergency_stop_retry().await);
         out
     }
     fn status(&self) -> Vec<ActuatorStatus> {

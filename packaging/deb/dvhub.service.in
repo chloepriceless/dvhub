@@ -1,14 +1,15 @@
 [Unit]
 Description=DVhub - Energiemanagement und Direktvermarktung
-After=network-online.target
-Wants=network-online.target
+After=network-online.target dvhub-netzdateien.service
+Wants=network-online.target dvhub-netzdateien.service
 
 [Service]
 Type=simple
 RootDirectory=/usr/lib/dvhub
 MountAPIVFS=yes
 BindPaths=/var/lib/dvhub:/data
-BindReadOnlyPaths=/etc/resolv.conf /etc/hosts
+# Nachgefuehrte Kopien (dvhub-netzdateien): eine eingebundene Datei bliebe sonst auf dem Stand des Dienststarts.
+BindReadOnlyPaths=-/run/dvhub-netz/resolv.conf:/etc/resolv.conf -/run/dvhub-netz/hosts:/etc/hosts
 PrivateTmp=yes
 WorkingDirectory=/opt/dvhub/dvhub
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=Europe/Berlin

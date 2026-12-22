@@ -61,6 +61,16 @@ pub fn routes(ctx: &Ctx) -> Vec<RouteDef> {
         ),
         RouteDef::new(
             PACKAGE,
+            Method::PUT,
+            PathMatch::Exact("/api/p14a/wallbox-pair"),
+            AuthClass::LanOrToken,
+            handler(|req: Request, ctx: Ctx| async move {
+                let n = crate::netz::lookup(&ctx);
+                crate::p14a_dienst::put_wallbox_pair(n.as_ref().map(|n| n.p14a.as_ref()), &ctx, req).await
+            }),
+        ),
+        RouteDef::new(
+            PACKAGE,
             Method::POST,
             PathMatch::Exact("/api/battery/grid-share/reset"),
             AuthClass::LanOrToken,

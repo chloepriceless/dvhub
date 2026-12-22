@@ -58,6 +58,11 @@ pub fn is_control_command(topic: &str) -> bool {
     cmd == "emergency_stop" || NUMERIC_TARGETS.iter().any(|(c, _)| *c == cmd)
 }
 
+/// Not-Halt drücken (`emergency_stop` mit gültigem „an“)? Er läuft beim Empfang, nie in der Befehlsreihe.
+pub fn is_stop_command(topic: &str, payload: &[u8]) -> bool {
+    topic.rsplit_once("/cmd/").is_some_and(|(_, c)| c == "emergency_stop") && parse_bool(&String::from_utf8_lossy(payload)) == Some(true)
+}
+
 /// `<prefix>/cmd/#`.
 pub fn pattern(cfg: &Value) -> String {
     format!("{}/cmd/#", crate::mqtt_publisher::prefix(cfg))

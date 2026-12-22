@@ -4,6 +4,17 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Technische Grenzen des Day-Ahead-Markts (SDAC) [EUR/MWh]: −600 seit dem Handelstag 28.05.2026 (NEMO Committee,
+/// 07.05.2026), +4000 (ACER-Entscheidung 02/2026, Anhang I). Die Börse weitet sie nach festen Regeln, sobald Preise 70 % der
+/// Grenze erreichen, mit mindestens 21 Tagen Ankündigung; dann hier nachziehen, sonst wird ein echter Preis zur Lücke.
+pub const DAY_AHEAD_MIN_EUR_MWH: f64 = -600.0;
+pub const DAY_AHEAD_MAX_EUR_MWH: f64 = 4000.0;
+
+/// Kann das ein Day-Ahead-Preis sein? Alles andere ist ein Fehler der Quelle und bleibt eine Lücke.
+pub fn is_day_ahead_price(eur_mwh: f64) -> bool {
+    (DAY_AHEAD_MIN_EUR_MWH..=DAY_AHEAD_MAX_EUR_MWH).contains(&eur_mwh)
+}
+
 /// Aktuelle Zeile eines sortierten EPEX-Stands. Der letzte Wert überbrückt
 /// kurze Lücken, gilt aber höchstens eine Stunde. Auch die Tageskosten
 /// verwenden diese Regel mit dem Messzeitpunkt statt der aktuellen Systemzeit.

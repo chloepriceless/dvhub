@@ -8,7 +8,8 @@
 //! Verbindung aus der `rumqttc`-Ereignisschleife abgeleitet (mqtt.js-Ereignisse `offline`/`close`/`reconnect` in
 //! derselben Reihenfolge nachgestellt), Fehlertexte für Socket-Fehler wie Node (`connect ECONNREFUSED h:p`), sonst
 //! der `rumqttc`-Text. TLS (`mqtts:`/`ssl:`/`tls:`) und WebSocket (`ws:`/`wss:`) über den lokalen Tunnel
-//! [`dvhub_io::mqtt_tunnel`] mit den Node-Fehlertexten; `rejectUnauthorized` nur wenn boolesch gesetzt, sonst Prüfung an.
+//! [`dvhub_io::mqtt_tunnel`] mit den Node-Fehlertexten; auch `mqtt:` läuft durch ihn, weil er zu große fremde Nachrichten
+//! aussortiert (T3-2: `rumqttc` trennt sonst die Verbindung); `rejectUnauthorized` nur wenn boolesch gesetzt, sonst Prüfung an.
 
 use crate::mqtt_broker::MiniBroker;
 use dvhub_io::mqtt::{js_number, parse_broker_url};
@@ -23,6 +24,8 @@ pub const PUSHLOG_DEDUPE_MS: i64 = 5 * 60 * 1000;
 pub const DEFAULT_RECONNECT_MS: f64 = 5000.0;
 pub const DEFAULT_CONNECT_TIMEOUT_MS: f64 = 10000.0;
 const MATCH_CACHE_MAX: usize = 5000;
+/// Gemerkte Themen für die Meldung „zu groß“ (je Thema höchstens alle [`PUSHLOG_DEDUPE_MS`]).
+const OVERSIZE_TOPICS_MAX: usize = 256;
 
 /// Empfänger einer Nachricht: (Topic, Nutzlast, retain).
 pub type Handler = Arc<dyn Fn(&str, &[u8], bool) + Send + Sync>;
@@ -123,6 +126,8 @@ struct Inner {
     connected: AtomicBool,
     generation: AtomicU64,
     broker: Mutex<Option<MiniBroker>>,
+    /// Zu große Nachrichten: Richtung + Thema → zuletzt gemeldet.
+    oversize_at: Mutex<HashMap<String, i64>>,
 }
 
 /// Der Hub (`createMqttHub(ctx)`).
@@ -155,6 +160,7 @@ impl MqttHub {
                 connected: AtomicBool::new(false),
                 generation: AtomicU64::new(0),
                 broker: Mutex::new(None),
+                oversize_at: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -200,6 +206,27 @@ impl MqttHub {
             _ => "info",
         };
         (self.inner.push_log)(&format!("[MQTT] {msg}{suffix}"), json!({}), lvl);
+    }
+
+    /// Zu große Nachricht verworfen: je Thema höchstens alle 5 min melden, die Verbindung bleibt.
+    fn note_oversize(&self, what: &str, topic: &str, bytes: u64) {
+        let now = self.now();
+        {
+            let Ok(mut m) = self.inner.oversize_at.lock() else { return };
+            let key = format!("{what} {topic}");
+            if m.get(&key).is_some_and(|at| now - at < PUSHLOG_DEDUPE_MS) {
+                return;
+            }
+            if m.len() >= OVERSIZE_TOPICS_MAX {
+                m.retain(|_, at| now - *at < PUSHLOG_DEDUPE_MS);
+                if m.len() >= OVERSIZE_TOPICS_MAX {
+                    return;
+                }
+            }
+            m.insert(key, now);
+        }
+        let max = dvhub_io::mqtt_tunnel::MAX_PACKET;
+        self.log_event("warn", &format!("{what} message too large, dropped: {topic} ({bytes} bytes, limit {max})"), true);
     }
 
     fn should_use_embedded(m: &Value) -> bool {
@@ -293,26 +320,23 @@ impl MqttHub {
             }
         };
         let (host, port) = (endpoint.host().to_string(), endpoint.port());
-        // TLS/WebSocket: rumqttc spricht mit dem lokalen Tunnel, der den echten Weg öffnet.
-        let tunnel = match &endpoint {
-            dvhub_io::mqtt_tunnel::Endpoint::Tunnel(up) => match dvhub_io::mqtt_tunnel::Tunnel::start(up.clone()) {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    let e = e.to_string();
-                    self.st(|s| {
-                        s.state = "offline";
-                        s.last_error = Some(e.clone());
-                        s.last_error_at = Some(self.now());
-                    });
-                    self.log_event("error", &format!("Client error: {e}"), true);
-                    return "offline";
-                }
-            },
-            dvhub_io::mqtt_tunnel::Endpoint::Tcp { .. } => None,
+        // rumqttc spricht mit dem lokalen Tunnel, der den echten Weg öffnet und zu große Nachrichten aussortiert.
+        let tunnel = match dvhub_io::mqtt_tunnel::Tunnel::start(endpoint.into_upstream()) {
+            Ok(t) => t,
+            Err(e) => {
+                let e = e.to_string();
+                self.st(|s| {
+                    s.state = "offline";
+                    s.last_error = Some(e.clone());
+                    s.last_error_at = Some(self.now());
+                });
+                self.log_event("error", &format!("Client error: {e}"), true);
+                return "offline";
+            }
         };
-        let (conn_host, conn_port) = tunnel.as_ref().map_or((host.clone(), port), |t| ("127.0.0.1".to_string(), t.port()));
         let id = client_id.unwrap_or_else(|| format!("mqttjs_{:08x}", (self.now() as u64 ^ u64::from(std::process::id())) as u32));
-        let mut opts = rumqttc::MqttOptions::new(id, conn_host, conn_port);
+        let mut opts = rumqttc::MqttOptions::new(id, "127.0.0.1", tunnel.port());
+        opts.set_max_packet_size(dvhub_io::mqtt_tunnel::MAX_PACKET, dvhub_io::mqtt_tunnel::MAX_PACKET);
         opts.set_clean_session(true);
         let ka = js_number(m.get("keepaliveSec"));
         opts.set_keep_alive(Duration::from_secs(if ka.is_finite() && ka > 0.0 { ka as u64 } else { 60 }));
@@ -357,7 +381,12 @@ impl MqttHub {
                             let _ = cl.try_subscribe(p, rumqttc::QoS::AtMostOnce);
                         }
                     }
-                    Ok(Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)))) => me.dispatch(&p.topic, &p.payload, p.retain),
+                    Ok(Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)))) => {
+                        match dvhub_io::mqtt_tunnel::oversize_report(&p.topic, &p.payload) {
+                            Some((topic, bytes)) => me.note_oversize("Incoming", &topic, bytes),
+                            None => me.dispatch(&p.topic, &p.payload, p.retain),
+                        }
+                    }
                     Ok(Ok(rumqttc::Event::Incoming(rumqttc::Packet::Disconnect))) => {
                         me.log_event("warn", "Broker sent DISCONNECT", true);
                     }
@@ -384,7 +413,7 @@ impl MqttHub {
     async fn on_connection_lost(
         &self,
         other: &Result<Result<rumqttc::Event, rumqttc::ConnectionError>, tokio::time::error::Elapsed>,
-        tunnel: &Option<dvhub_io::mqtt_tunnel::Tunnel>,
+        tunnel: &dvhub_io::mqtt_tunnel::Tunnel,
         host: &str,
         port: u16,
         reconnecting: &mut bool,
@@ -393,7 +422,7 @@ impl MqttHub {
     ) -> bool {
         let me = self;
         // Meldung des Tunnels (echter Weg) vor der eigenen; `text: None` = mqtt.js meldet nur `close`.
-        let fail = tunnel.as_ref().and_then(dvhub_io::mqtt_tunnel::Tunnel::take_fail);
+        let fail = tunnel.take_fail();
         let (msg, plain, times) = match (other, fail) {
             (_, Some(f)) => (f.text.clone().unwrap_or_default(), f.text.is_none(), if f.twice { 2 } else { 1 }),
             (Ok(Err(e)), None) => (hub_error_text(e, host, port), is_plain_close(e), 1),
@@ -552,6 +581,11 @@ impl MqttHub {
             return false;
         }
         let Some(c) = self.inner.client.lock().ok().and_then(|g| g.as_ref().map(|c| c.client.clone())) else { return false };
+        let bytes = dvhub_io::mqtt_tunnel::publish_size(topic, payload.len(), qos);
+        if bytes > dvhub_io::mqtt_tunnel::MAX_PACKET {
+            self.note_oversize("Outgoing", topic, bytes as u64);
+            return false;
+        }
         let q = match qos {
             0 => rumqttc::QoS::AtMostOnce,
             1 => rumqttc::QoS::AtLeastOnce,

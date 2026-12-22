@@ -60,7 +60,9 @@ fn is_nullish(v: Option<&Value>) -> bool {
 /// `liveSnapshotStale({ ts, meter, victron })`: keine frische Messung (Zählerfehler, eingefroren, Lesefehler oder
 /// geleerter Wert eines Energiefelds, Feld bzw. Empfang älter als 90 s vor `ts`).
 pub fn live_snapshot_stale(ts: &str, meter: &Value, victron: &Value, mono: &MonoView<'_>) -> bool {
-    if meter.get("ok") == Some(&Value::Bool(false)) {
+    // Ein Profil ohne Netzzähler (Sunny Island) hat keinen Zählerfehler.
+    let absent = meter.get("error").and_then(Value::as_str) == Some(dvhub_drivers::poller::METER_ABSENT_REASON);
+    if meter.get("ok") == Some(&Value::Bool(false)) && !absent {
         return true;
     }
     let frozen = |f: Option<&Value>| {

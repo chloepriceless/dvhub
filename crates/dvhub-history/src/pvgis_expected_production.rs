@@ -280,13 +280,13 @@ impl PvgisExpectedProduction {
         else {
             return json!({ "ok": false, "error": "pvgis fetch failed" });
         };
-        let write = || -> std::io::Result<()> {
+        let written = dvhub_core::disk::blocking(|| -> std::io::Result<()> {
             if let Some(dir) = self.cache_path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::write(&self.cache_path, serde_json::to_string_pretty(&result).unwrap_or_default())
-        };
-        match write() {
+        });
+        match written {
             Ok(()) => json!({ "ok": true, "cached": false, "annualKwh": result.get("annualKwh").cloned().unwrap_or(Value::Null) }),
             Err(e) => json!({ "ok": false, "error": format!("cache write failed: {e}") }),
         }

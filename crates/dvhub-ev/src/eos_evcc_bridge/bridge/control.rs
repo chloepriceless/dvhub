@@ -35,6 +35,7 @@ impl Inner {
         let bc0 = resolve_evcc_bridge_config(&cfg);
         let mut acc = Acc::default();
         let mut stopped: Vec<String> = Vec::new();
+        self.s().halt_open.clear();
         let phase_snapshot: Vec<Obj> = self
             .owned_values()
             .into_iter()
@@ -42,7 +43,11 @@ impl Inner {
             .collect();
         self.neutralize_evcc_caps(&cfg, &bc0, &mut acc).await?;
         self.neutralize_direct_limits(&cfg, &bc0, &mut acc).await?;
-        let targets: Vec<Obj> = self.owned_values().into_iter().filter(|e| str_of(g(e, "cmd")) == Some("charge")).collect();
+        let targets: Vec<Obj> = self
+            .owned_values()
+            .into_iter()
+            .filter(|e| str_of(g(e, "cmd")) == Some("charge") || self.leaves_profile(&cfg, &bc0, e))
+            .collect();
         if targets.is_empty() && acc.released.is_empty() && acc.errors.is_empty() && phase_snapshot.is_empty() {
             let s = self.s();
             let dflt = if s.last_sent.is_some() || !s.owned.is_empty() { "not_charging" } else { "not_controlled" };
@@ -66,6 +71,19 @@ impl Inner {
         self.emergency_result(&acc, &stopped)
     }
 
+    /// Eigener Eintrag an einer Box, die auch nach dem Stopp eine Vorgabe von DVhub trägt (OCPP: Ladeprofil 0 A).
+    fn leaves_profile(&self, cfg: &Value, bc0: &BridgeConfig, r: &Obj) -> bool {
+        let ch = str_of(g(r, "charger")).filter(|c| !c.is_empty()).unwrap_or(&bc0.charger);
+        let lp = to_number(g(r, "loadpoint"));
+        let bc = bc0.with_target(ch, if lp >= 1.0 { lp } else { bc0.loadpoint });
+        self.get_charger(cfg, &bc).is_some_and(|c| c.caps.halt_release)
+    }
+
+    /// Not-Halt: diese eigene Vorgabe bleibt stehen (nichts gesendet oder nicht angekommen).
+    pub(super) fn halt_open(&self, text: impl Into<String>, again: bool) {
+        self.s().halt_open.push((text.into(), again));
+    }
+
     /// Ein Ziel (`r`) von `neutralize_all`: freigeben oder Wallbox stoppen; `Ok` ohne Wirkung = übersprungen (Grund in `acc`).
     async fn neutralize_target(
         &self,
@@ -79,12 +97,17 @@ impl Inner {
         let rlp = to_number(g(r, "loadpoint"));
         let bc = bc0.with_target(&rch, if rlp >= 1.0 { rlp } else { bc0.loadpoint });
         let Some(charger) = self.get_charger(cfg, &bc).filter(Wrapped::is_configured) else {
+            // OCPP ohne feste Kennung gilt als „nicht eingerichtet“, solange keine Box verbunden ist.
+            if self.leaves_profile(cfg, bc0, r) {
+                self.halt_open("Wallbox nicht verbunden, nichts gesendet", true);
+            }
             acc.skipped.push("not_configured".into());
             return Ok(());
         };
         let cur = charger.identity(cfg);
         let rid = g(r, "identity").filter(|v| truthy(Some(v)));
         if rid.is_some() && cur.is_null() {
+            self.halt_open("Wallbox nicht erreichbar, nichts gesendet", true);
             acc.skipped.push("state_unknown".into());
             return Ok(());
         }
@@ -92,6 +115,25 @@ impl Inner {
             self.warn("ev_emergency_stop_identity_changed", json!({"charger": bc.charger, "loadpoint": num(bc.loadpoint)}));
             self.set_owned(&tk_bc(&bc), None);
             acc.skipped.push("identity_changed".into());
+            return Ok(());
+        }
+        if charger.caps.halt_release {
+            let res = charger.raw.halt_release().await?;
+            if !ok(&res) {
+                let e = to_js_string(Some(&err_text(&res, "wallbox write failed")));
+                self.halt_open(e.clone(), res.get("retry") != Some(&Value::Bool(false)));
+                acc.errors.push(e);
+                return Ok(());
+            }
+            self.set_owned(&tk_bc(&bc), None);
+            // Nach dem Aufheben gilt nichts mehr als schon gesendet.
+            self.s().last_sent = None;
+            let at = format!("{}:{}", bc.charger, ns(bc.loadpoint));
+            if str_of(res.get("action")) == Some("stopped") {
+                stopped.push(at)
+            } else {
+                acc.released.push(at)
+            }
             return Ok(());
         }
         let mut ref_state = r.clone();
@@ -104,6 +146,11 @@ impl Inner {
             let ds = if charger.caps.dvhub_state { charger.raw.dvhub_state(&Value::Object(ref_state.clone())).await.ok() } else { None };
             if !ds.as_ref().is_some_and(|d| truthy(d.get("known"))) {
                 self.warn("ev_emergency_stop_state_unknown", json!({"charger": bc.charger}));
+                if charger.caps.dvhub_state {
+                    self.halt_open("Zustand der Wallbox nicht lesbar oder nicht eindeutig, nichts gesendet", true);
+                } else if charger.status(true).await.ok().is_none_or(|s| !ok(&s) || s.get("connected") != Some(&Value::Bool(false))) {
+                    self.halt_open("Diese Wallbox meldet nicht, ob die Ladung von DVhub stammt, nichts gesendet", false);
+                }
                 acc.skipped.push("state_unknown".into());
                 return Ok(());
             }
@@ -116,6 +163,7 @@ impl Inner {
         if charger.kind == "evcc" {
             let st = charger.status(true).await.ok().filter(ok);
             let Some(st) = st else {
+                self.halt_open("evcc nicht erreichbar, nichts gesendet", true);
                 acc.skipped.push("state_unknown".into());
                 return Ok(());
             };

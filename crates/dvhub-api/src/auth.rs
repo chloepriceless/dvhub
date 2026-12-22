@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 /// Support-Tunnel-Markierung und `actorContext` liegen in `dvhub-core`.
 pub use dvhub_core::http::{SupportTunnel, actor_context};
 
-/// `LAN_SAFE_ENDPOINTS` @84694cce (wortgleich).
+/// `LAN_SAFE_ENDPOINTS` @84694cce, ohne `/api/db/backup` (SI-7: der Download der ganzen Datenbank braucht das Token).
 pub const LAN_SAFE_ENDPOINTS: &[&str] = &[
     "/api/keepalive/modbus",
     "/api/keepalive/pulse",
@@ -82,7 +82,6 @@ pub const LAN_SAFE_ENDPOINTS: &[&str] = &[
     "/api/history/raw",
     "/api/history/raw/export.csv",
     "/api/history/raw/export.parquet",
-    "/api/db/backup",
     "/api/db/backup/status",
     "/api/db/timescale/status",
     "/api/forecast/inspector/pv-providers",
@@ -136,7 +135,6 @@ const ENDPOINT_GROUP: &[(&str, &str)] = &[
     ("/api/history/raw", "history"),
     ("/api/history/raw/export.csv", "history"),
     ("/api/history/raw/export.parquet", "history"),
-    ("/api/db/backup", "history"),
     ("/api/db/backup/status", "history"),
     ("/api/db/timescale/status", "history"),
     ("/api/curtailment/preview", "history"),
@@ -463,15 +461,27 @@ pub fn raw_json(status: StatusCode, body: &Value, extra: &[(&'static str, &'stat
     r
 }
 
+/// Hinweis für Aufrufe mit Tokenpflicht.
+pub const TOKEN_REQUIRED_HINT: &str = "Dafür ist das API-Token dieser DVhub-Box nötig, auch im Heimnetz. Es steht unter „apiToken“ in der Konfigurationsdatei der Box (/etc/dvhub/config.json, im Container /data/config/config.json).";
+/// Hinweis, wenn die Box noch kein Token hat.
+pub const TOKEN_MISSING_HINT: &str = "Diese DVhub-Box hat noch kein API-Token. Bitte zuerst im Heimnetz unter „Werkzeuge“ ein neues API-Token erzeugen, dann erneut versuchen.";
+
+/// 401 für Aufrufe mit Tokenpflicht: verständliche Aufforderung statt nur `unauthorized`.
+pub fn token_required(reason: &str) -> Response {
+    let detail = if reason == "bearer_invalid" {
+        format!("Das eingegebene API-Token stimmt nicht. {TOKEN_REQUIRED_HINT}")
+    } else {
+        TOKEN_REQUIRED_HINT.to_string()
+    };
+    node_json(StatusCode::UNAUTHORIZED, &json!({ "ok": false, "error": "token_required", "reason": reason, "detail": detail }))
+}
+
 /// Antwort über `json()` (mit `charset`); die Build-Kennung setzt die Hülle ([`crate::server::wrap`]).
 pub fn node_json(status: StatusCode, body: &Value) -> Response {
     dvhub_core::http::json(status, body)
 }
 
-/// Zeitkonstanter Vergleich (wie `crypto.timingSafeEqual` nach Längenprüfung).
-pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
+pub use dvhub_core::http::ct_eq;
 
 fn query_param<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {
     query.split('&').filter(|s| !s.is_empty()).find_map(|kv| {
@@ -573,8 +583,12 @@ pub struct ApiAuthorizer {
     host_refusals: Mutex<VecDeque<(String, Instant)>>,
     hostname: Box<dyn Fn() -> String + Send + Sync>,
     own_v6: Box<dyn Fn() -> Vec<([u16; 8], u32)> + Send + Sync>,
+    vpn: Box<VpnCheck>,
     container: bool,
 }
+
+/// Kommt die Adresse (mit Schnittstelle bei `fe80::`) über ein VPN?
+type VpnCheck = dyn Fn(&str, u32) -> bool + Send + Sync;
 
 impl Default for ApiAuthorizer {
     fn default() -> Self {
@@ -588,6 +602,9 @@ struct Seen {
     query: String,
     method: http::Method,
     client_ip: String,
+    /// Adresse der Verbindung selbst (hinter einem Proxy eine andere als `client_ip`) und ihre Schnittstelle bei `fe80::`.
+    socket_ip: String,
+    scope: u32,
     support: bool,
 }
 
@@ -598,6 +615,7 @@ impl ApiAuthorizer {
             host_refusals: Mutex::new(VecDeque::new()),
             hostname: Box::new(os_hostname),
             own_v6: Box::new(own_ipv6_prefixes),
+            vpn: Box::new(dvhub_config::vpn_iface::is_vpn_peer_text),
             container: std::env::var("DVHUB_RUNTIME").is_ok_and(|v| v == "container"),
         }
     }
@@ -608,6 +626,12 @@ impl ApiAuthorizer {
         Self { hostname: Box::new(move || h.clone()), own_v6: Box::new(move || own_v6.clone()), container, ..Self::new() }
     }
 
+    /// Für Tests: feste Auskunft, welche Adressen über ein VPN kommen.
+    pub fn with_vpn_check(mut self, f: impl Fn(&str, u32) -> bool + Send + Sync + 'static) -> Self {
+        self.vpn = Box::new(f);
+        self
+    }
+
     fn seen(req: &Request, cfg: &Value) -> Seen {
         let raw = socket_ip(req);
         let support = req.extensions().get::<SupportTunnel>().is_some();
@@ -616,6 +640,11 @@ impl ApiAuthorizer {
             query: req.uri().query().unwrap_or("").to_string(),
             method: req.method().clone(),
             client_ip: derive_client_ip(&raw, req.headers(), cfg),
+            socket_ip: raw,
+            scope: match req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0) {
+                Some(SocketAddr::V6(a)) => a.scope_id(),
+                _ => 0,
+            },
             support,
         }
     }
@@ -625,7 +654,8 @@ impl ApiAuthorizer {
         !s.support && (s.client_ip == "127.0.0.1" || s.client_ip == "::1")
     }
 
-    /// `isLocalNetworkRequest(req)`.
+    /// `isLocalNetworkRequest(req)`; abweichend von Node nie für Absender hinter einer VPN-Schnittstelle (SI-3), auch nicht
+    /// über `security.lanCidrs`: die Gegenstellen eines Tunnels haben private Adressen, sind aber nicht im Heimnetz.
     fn is_local_network(&self, s: &Seen, cfg: &Value) -> bool {
         let addr = s.client_ip.as_str();
         if (addr == "127.0.0.1" || addr == "::1") && !s.support {
@@ -651,7 +681,7 @@ impl ApiAuthorizer {
                 return false;
             }
         }
-        true
+        !(self.vpn)(&s.socket_ip, s.scope) && (s.client_ip == s.socket_ip || !(self.vpn)(addr, 0))
     }
 
     /// `isTrustedHostRequest(req)`.
@@ -735,7 +765,12 @@ impl ApiAuthorizer {
     /// `checkRateLimit(req, res)`.
     fn check_rate_limit(&self, s: &Seen, cfg: &Value) -> Result<(), Response> {
         let is_lan = self.is_local_network(s, cfg);
-        if self.rate.check(&RateLimiter::key_for(&s.client_ip), is_lan, Instant::now()) {
+        let mut key = RateLimiter::key_for(&s.client_ip);
+        // Not-Halt: eigenes Kontingent, damit gewöhnliche Abfragen desselben Absenders ihn nie aussperren.
+        if s.method == http::Method::POST && s.path == "/api/control/stop" {
+            key.insert_str(0, "stop|");
+        }
+        if self.rate.check(&key, is_lan, Instant::now()) {
             Ok(())
         } else {
             Err(raw_json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "Too many requests" }), &[("retry-after", "60")]))
@@ -743,14 +778,23 @@ impl ApiAuthorizer {
     }
 
     /// `checkAuth(req, res)`.
-    fn check_auth(&self, req: &Request, s: &Seen, cfg: &Value, ctx: &Ctx) -> Result<(), Response> {
-        let bearer_only = BEARER_REQUIRED_ENDPOINTS.contains(&s.path.as_str());
+    fn check_auth(&self, meta: Option<&RouteMeta>, req: &Request, s: &Seen, cfg: &Value, ctx: &Ctx) -> Result<(), Response> {
+        let has_token = matches!(cfg.get("apiToken"), Some(Value::String(t)) if !t.is_empty());
+        let token_only = meta.is_some_and(|m| m.auth == AuthClass::TokenOnly);
+        // Eine Box ohne Token bekommt ihr erstes wie bisher aus dem Heimnetz, sonst wäre sie von allem mit Tokenpflicht
+        // ausgesperrt.
+        let first_token = !has_token && s.path == "/api/admin/token/rotate";
+        let bearer_only = (token_only && !first_token) || BEARER_REQUIRED_ENDPOINTS.contains(&s.path.as_str());
+        let query_token_ok = s.path == "/api/config/export" && !token_only;
         let mut bypass = false;
+        // T9-4: `lanTrust` und Token stehen in der beschädigten Datei. Die Werksvorgabe `open` darf sie nicht ersetzen.
+        let broken = ctx.config.current().broken;
         if !bearer_only {
             let lan_trust = match cfg.get("security").and_then(|x| x.get("lanTrust")) {
                 None | Some(Value::Null) => "open".to_string(),
                 Some(v) => js_string(v),
             };
+            let lan_trust = if broken { "restricted".to_string() } else { lan_trust };
             if Self::is_loopback(s) {
                 bypass = true;
             } else if lan_trust == "open" {
@@ -764,14 +808,15 @@ impl ApiAuthorizer {
                     .unwrap_or_default();
                 let lan_safe =
                     s.method == http::Method::GET && is_lan_safe_path(&s.path) && groups.iter().any(|g| g == endpoint_group_for(&s.path));
-                bypass = self.is_local_network(s, cfg) && lan_safe;
+                let repair = broken && s.method == http::Method::POST && BROKEN_CONFIG_OPEN_POSTS.contains(&s.path.as_str());
+                bypass = self.is_local_network(s, cfg) && (lan_safe || repair);
             }
         }
         let refused_for_host = bypass && !self.is_trusted_host_request(req, cfg);
         if bypass && !refused_for_host {
             return Ok(());
         }
-        if query_has(&s.query, "token") && s.path != "/api/config/export" {
+        if query_has(&s.query, "token") && !query_token_ok {
             Self::push_by(ctx, "token_in_url_rejected", json!({ "path": s.path, "method": s.method.as_str() }), req);
             return Err(raw_json(
                 StatusCode::BAD_REQUEST,
@@ -791,6 +836,16 @@ impl ApiAuthorizer {
                 if refused_for_host {
                     self.log_host_refusal(req, cfg, ctx, "lan_bypass_refused_host");
                 }
+                if broken && self.is_local_network(s, cfg) {
+                    let detail = "Die config.json ist beschädigt. Bis sie repariert oder ersetzt ist, lässt DVhub aus dem Heimnetz nur Ansehen, Not-Halt und die Einrichtung zu.";
+                    return Err(raw_json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "config_broken", "detail": detail }), &[]));
+                }
+                if token_only {
+                    return Err(node_json(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        &json!({ "ok": false, "error": "api_token_not_configured", "detail": TOKEN_MISSING_HINT }),
+                    ));
+                }
                 return Err(raw_json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "api_token_not_configured" }), &[]));
             }
         };
@@ -798,7 +853,7 @@ impl ApiAuthorizer {
         if auth.strip_prefix("Bearer ").is_some_and(|t| ct_eq(t.as_bytes(), token.as_bytes())) {
             return Ok(());
         }
-        if s.path == "/api/config/export"
+        if query_token_ok
             && let Some(t) = query_get(&s.query, "token")
             && !t.is_empty()
             && ct_eq(t.as_bytes(), token.as_bytes())
@@ -810,6 +865,13 @@ impl ApiAuthorizer {
         if refused_for_host {
             self.log_host_refusal(req, cfg, ctx, "lan_bypass_refused_host");
         }
+        if token_only {
+            // Ein Link im Browser (Datenbank-Download): lesbarer Satz statt JSON.
+            if s.method == http::Method::GET && header_str(req.headers(), "accept").contains("text/html") {
+                return Err(dvhub_core::http::text(StatusCode::UNAUTHORIZED, TOKEN_REQUIRED_HINT));
+            }
+            return Err(token_required(reason));
+        }
         let body = if refused_for_host {
             json!({ "error": "unauthorized", "reason": "host_not_trusted" })
         } else {
@@ -820,6 +882,11 @@ impl ApiAuthorizer {
 
     /// Die ganze Kette für eine Anfrage (`meta = None`: keine Route passt).
     pub fn run(&self, meta: Option<&RouteMeta>, req: &Request, ctx: &Ctx) -> Result<(), Response> {
+        // Ausfall der VPN-Erkennung bei einer früheren Anfrage: einmal je Start melden.
+        if let Some(e) = dvhub_config::vpn_iface::take_failure() {
+            tracing::warn!("VPN-Absender nicht erkennbar, private Adressen gelten als Heimnetz: {e}");
+            Self::push(ctx, "vpn_sender_detection_unavailable", json!({ "error": e, "effect": "private_addresses_count_as_lan" }));
+        }
         let cfg = ctx.config.effective();
         let s = Self::seen(req, &cfg);
         let get = s.method == http::Method::GET;
@@ -883,14 +950,19 @@ impl ApiAuthorizer {
             // Delegierungen prüfen selbst (Portal-Sitzung). Die Kundenrouten laufen durch `checkAuth` – für jede
             // Methode, entscheidend ist der Pfad. Der Versuchszähler der Installateur-Routen sitzt im Handler.
             if INSTALLER_CUSTOMER_PATHS.contains(&s.path.as_str()) {
-                self.check_auth(req, &s, &cfg, ctx)?;
+                self.check_auth(meta, req, &s, &cfg, ctx)?;
             }
+            return Ok(());
+        }
+        if meta.is_some_and(|m| m.auth == AuthClass::Ticket) {
+            // Den Einmal-Schein prüft der Handler (`dvhub-store`, `/api/db/backup/file`).
+            self.check_rate_limit(&s, &cfg)?;
             return Ok(());
         }
         // 7. Globales Tor.
         if s.path.starts_with("/api/") || s.path.starts_with("/dv/") {
             self.check_rate_limit(&s, &cfg)?;
-            self.check_auth(req, &s, &cfg, ctx)?;
+            self.check_auth(meta, req, &s, &cfg, ctx)?;
         }
         // 8. Container.
         if self.container && CONTAINER_REFUSED_ENDPOINTS.contains(&s.path.as_str()) {
@@ -901,7 +973,7 @@ impl ApiAuthorizer {
         }
         // 9. API-Doku.
         if matches!(s.path.as_str(), "/api-docs.html" | "/api-docs" | "/openapi.json" | "/api-docs-init.js") {
-            self.check_auth(req, &s, &cfg, ctx)?;
+            self.check_auth(meta, req, &s, &cfg, ctx)?;
         }
         // 10. Nur von der Box selbst (`/api/eos/restart-request`, `/api/eos/solution-ready`): Node prüft
         //     `isLoopbackRequest(req)` im Handler → 403 `loopback_only`; hier einmal für alle Routen der Klasse.
@@ -911,6 +983,10 @@ impl ApiAuthorizer {
         Ok(())
     }
 }
+
+/// Was bei beschädigter `config.json` aus dem Heimnetz ohne Token offen bleibt, zusätzlich zum lesenden Umfang von
+/// `restricted` und zum Einrichtungsfenster: Not-Halt und das Ersetzen der Config (nur mit ausdrücklicher Bestätigung, sonst 409).
+const BROKEN_CONFIG_OPEN_POSTS: [&str; 3] = ["/api/control/stop", "/api/config", "/api/config/import"];
 
 /// Kundenseitige Installateur-Pfade, die in Node durch `checkAuth` gehen (routes-api.js:3159–3163).
 const INSTALLER_CUSTOMER_PATHS: [&str; 7] = [

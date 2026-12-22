@@ -69,7 +69,7 @@ pub mod telemetry;
 
 pub use actuators::{ActuatorApply, ActuatorStatus, ApplyOptions, BatteryActuator, BatteryTarget, NoBatteryActuator, Revoke};
 pub use charger::{AdapterCaps, ChargeOpts, ChargerAdapter, ChargerAdapters, LimitOpts, ModeHook, NoChargerAdapters, Proceed, StopOpts};
-pub use config::{ConfigSaved, ConfigWriter, EosReplan, NoConfigWriter, NoEosReplan, NoScheduleRules, ScheduleRules};
+pub use config::{ConfigSaved, ConfigWriter, EosReplan, NoConfigWriter, NoEosReplan, NoScheduleRules, ReplacedRules, ScheduleRules};
 pub use control::{
     ControlFlags, ControlStateView, CtrlView, DvFeedInLimit, FeedInLimitHooks, FeedInStop, GridHooks, GridTakt, KernTakt, MarketAutomation,
     NoControlState, NoCtrlView, NoDvFeedInLimit, NoFeedInLimitHooks, NoGridHooks, NoGridTakt, NoMarketAutomation, NoPlanningBattery,
@@ -80,14 +80,15 @@ pub use crosscheck::{CrossCheckConn, CrossCheckPeer, CrossCheckWire, NoCrossChec
 pub use db::{Db, DbPort, NoDb, PortSql};
 pub use devices::{
     AppliedLimit, DeviceBridgeIo, DeviceBridgeView, EebusDevice, EebusLimit, EebusLimits, EebusPort, EvccBridgePort, EvccModeCommand,
-    EvccStepOpts, ExtraCarRange, GridConstraints, GridLimits, HeaterHalt, LimitSource, NoDeviceBridge, NoDeviceBridgeIo, NoEebus,
-    NoEvccBridge, NoGridConstraints, NoHeaterHalt, NoP14aView, NoVehicleView, NoVictronGxUnits, NoWallboxes, P14aView, VehicleView,
-    VictronGxUnits, WallboxPort, WallboxStatus,
+    EvccStepOpts, ExtraCarRange, GridConstraints, GridHalt, GridLimits, HeaterHalt, LimitSource, NoDeviceBridge, NoDeviceBridgeIo, NoEebus,
+    NoEvccBridge, NoGridConstraints, NoGridHalt, NoHeaterHalt, NoP14aView, NoVehicleView, NoVictronGxUnits, NoWallboxes, P14aView,
+    VehicleView, VictronGxUnits, WallboxPort, WallboxStatus,
 };
 pub use io::{NoRegisterRead, RegisterRead, RegisterReadRequest, RegisterTarget};
 pub use market::{
-    ForecastKind, ForecastSlot, ForecastSource, InverterCurveView, MarketValues, NoForecast, NoInverterCurve, NoMarketValues, NoPrices,
-    NoPvnodeBackfill, NoTariffModel, PriceSlot, PriceSource, PvnodeBackfillPort, TariffModel, UserPrice,
+    DAY_AHEAD_MAX_EUR_MWH, DAY_AHEAD_MIN_EUR_MWH, ForecastKind, ForecastSlot, ForecastSource, InverterCurveView, MarketValues, NoForecast,
+    NoInverterCurve, NoMarketValues, NoPrices, NoPvnodeBackfill, NoTariffModel, PriceSlot, PriceSource, PvnodeBackfillPort, TariffModel,
+    UserPrice, is_day_ahead_price,
 };
 pub use mqtt::{
     MqttHandler, MqttHubPort, MqttTransportPort, MqttTunnelEndpoint, MqttTunnelFail, MqttTunnelHandle, MqttTunnelPort, NoMqttHub,
@@ -294,6 +295,8 @@ pub struct Ports {
     pub modbus_listen_view: Slot<dyn ModbusListenView>,
     /// Heizstab-Regler im Not-Halt (`dvhub-devices` setzt ein, `dvhub-kern` ruft).
     pub heater_halt: Slot<dyn HeaterHalt>,
+    /// Zweites Victron-GX und eingebautes Peak Shaving im Not-Halt: `dvhub-grid` setzt ein, `dvhub-kern` ruft.
+    pub grid_halt: Slot<dyn GridHalt>,
     /// EOS-Geräte-Brücke (`dvhub-optimizer` setzt ein, `dvhub-devices`/`dvhub-kern` lesen).
     pub device_bridge: Slot<dyn DeviceBridgeView>,
     /// Zugriff auf den laufenden Geräte-Dienst (Node `ctx.deviceService`; Nacheinanderstellung A-P09-26):
@@ -377,6 +380,7 @@ impl Default for Ports {
             modbus_listen: SlotList::default(),
             modbus_listen_view: Slot::new(Arc::new(NoModbusListenView)),
             heater_halt: Slot::new(Arc::new(NoHeaterHalt)),
+            grid_halt: Slot::new(Arc::new(NoGridHalt)),
             device_bridge: Slot::new(Arc::new(NoDeviceBridge)),
             device_service: Slot::new(Arc::new(NoDeviceServiceView)),
             device_bridge_io: Slot::new(Arc::new(NoDeviceBridgeIo)),

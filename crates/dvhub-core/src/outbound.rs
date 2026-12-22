@@ -107,6 +107,17 @@ pub enum OutboundError {
     NotPublic(String),
 }
 
+/// Text eines Netzfehlers ohne Geheimnisse: Manche Dienste tragen ihren Zugang in der Adresse (Telegram-Token, Schlüssel
+/// von Uptime Kuma, ntfy-Thema, `?token=`), und `reqwest` schreibt die volle Adresse in den Fehlertext. Es bleiben nur
+/// Schema, Name und Port.
+pub fn error_text(e: &reqwest::Error) -> String {
+    let text = e.to_string();
+    match e.url() {
+        Some(u) => text.replace(u.as_str(), &crate::config_redaction::url_host_only(u.as_str())),
+        None => text,
+    }
+}
+
 /// Prüfresolver: löst auf und lässt nur zulässige Adressen durch.
 struct CheckedResolver;
 

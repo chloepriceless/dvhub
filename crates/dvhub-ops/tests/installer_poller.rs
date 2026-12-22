@@ -292,8 +292,8 @@ async fn abrufer_fuehrt_kommandos_mit_allen_schranken_aus_gegen_attrappen() {
     tokio::time::timeout(std::time::Duration::from_secs(5), lp).await.expect("Schleife endet").expect("join");
     assert!(lock(&portal.polls).len() >= before + 3, "Takt pollt wiederholt ({} → {})", before, lock(&portal.polls).len());
 
-    // ── G. Portal lehnt ab (401): Kopplung gilt als tot, keine weiteren Polls ──
-    lock(&portal.poll_replies).push_back((401, json!({ "ok": false })));
+    // ── G. Portal lehnt ab (410): Kopplung gilt als tot, keine weiteren Polls ──
+    lock(&portal.poll_replies).push_back((410, json!({ "ok": false, "error": "pairing_declined" })));
     let out = poller.poll_once(&ctx).await;
     assert_eq!(out, json!({ "ok": false, "revoked": true }));
     let n = lock(&portal.polls).len();

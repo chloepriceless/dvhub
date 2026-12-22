@@ -121,6 +121,7 @@ fn cfg_for(rec: &Rec, grid_charge: bool) -> Value {
             "hardFloorSocPct": 5,
             "maxSocPct": 100,
             "allowGridCharge": grid_charge,
+            "allowGridDischarge": true,
             "mispel": {"mode": "pauschal"},
             "eosOptimizationIntervalSec": 900,
             "inverterMaxPowerW": 27000,
@@ -191,7 +192,7 @@ async fn start_full(
     let mut inbox = ctx.bus.register("scheduler", 8).unwrap();
     let g = rules.clone();
     tokio::spawn(async move {
-        while let Some(Envelope { cmd, reply }) = inbox.recv().await {
+        while let Some(Envelope { cmd, reply, .. }) = inbox.recv().await {
             assert_eq!(cmd.name, "plan_rules_replace");
             let r = cmd.payload["body"]["rules"].as_array().cloned().unwrap_or_default();
             let n = r.len();
@@ -444,7 +445,9 @@ async fn lauf_mit_zeitgrenze_wie_node() {
     let t0 = std::time::Instant::now();
     run.drive(2 * 3_600_000).await;
     let opt = run.eos.optimizer_state();
-    assert_eq!(opt["eosRun"]["lastError"], json!("EOS request timed out"), "{}", opt["eosRun"]);
+    // Der Takt wartet nicht mehr auf den Kern (PL-1): Sein nächster Anstoß kann schon mit „belegt“ abgewiesen sein.
+    let last = opt["eosRun"]["lastError"].as_str().unwrap_or_default();
+    assert!(["EOS request timed out", dvhub_optimizer::eos_service::EOS_KERNEL_BUSY].contains(&last), "{}", opt["eosRun"]);
     assert!(opt["eosRun"]["lastDoneAt"].is_null(), "{}", opt["eosRun"]);
     let failed = run.events("eos_run_failed");
     assert!(failed.iter().any(|e| e["error"] == json!("EOS request timed out")), "{failed:?}");
@@ -1850,4 +1853,157 @@ async fn abgleich_veroeffentlicht_die_einschraenkungen() {
     run.eos.config_sync();
     let l = run.eos.optimizer_state()["eosOhm"]["limitations"].clone();
     assert!(l.as_array().is_some_and(|a| a.iter().any(|x| x["field"] == json!("fitness_cache_max_entries"))), "{l}");
+}
+
+/// Ladestand, den der Test wegnehmen kann.
+struct SocSwitch(Arc<std::sync::atomic::AtomicBool>);
+impl SocHooks for SocSwitch {
+    fn planning_soc_pct(&self, v: &Value) -> Option<Value> {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) { None } else { v.get("soc").cloned() }
+    }
+}
+
+/// T7-1: Ein Plan steht, danach scheitert jeder Lauf (Kern meldet 501, oder der Ladestand fehlt). Der alte Plan altert ab
+/// seinem Lauf, gilt höchstens `eosPlanKeepHours` (Vorgabe 12 h) und nie über seinen letzten Slot hinaus; danach wartet
+/// DVhub sichtbar auf EOS (`eosWaiting`), womit die Kleine Börsenautomatik übernimmt. Davor: bei jedem Durchgang „frisch“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn alter_plan_gilt_nach_gescheiterten_laeufen_nicht_als_frisch() {
+    const H: i64 = 3_600_000;
+    for (what, keep_h) in [("501", None), ("ohne SoC", None), ("ohne SoC", Some(4)), ("ohne SoC", Some(0))] {
+        let case = format!("{what}, Haltedauer {keep_h:?}");
+        let rec = recs().into_iter().find(|r| r.name == "s016").unwrap();
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut cfg = cfg_for(&rec, true);
+        if let Some(h) = keep_h {
+            cfg["optimizer"]["eosPlanKeepHours"] = json!(h);
+        }
+        let dir = data_dir(&format!("alt-{}-{keep_h:?}", what.len()));
+        let hook = SocSwitch(gone.clone());
+        let run = start_with(cfg, rec.now, Some(rec.soc), rec.forecast.clone(), dir, None, move |ctx| {
+            ctx.ports.soc_hooks.install(Arc::new(hook));
+        })
+        .await;
+        run.drive(2 * H).await;
+        let first = run.eos.stored_plan().unwrap();
+        let t0 = run.clock.now_ms();
+        assert!((t0 as f64 - first.at).abs() < 600_000.0, "{case}: Zeitpunkt des Laufs");
+        // Beim Start, vor dem ersten Plan, wartet DVhub ebenfalls.
+        let waited = run.events("eos_plan_waiting").len();
+        let plan_end = first.schedule.iter().filter_map(|s| s["endTs"].as_f64()).fold(0.0, f64::max);
+        if what == "501" {
+            ohm_mit_waermequelle(&run)
+        } else {
+            gone.store(true, std::sync::atomic::Ordering::SeqCst)
+        }
+        // Ein Plan des laufenden Kerns gilt mindestens 3 h (Abstand zweier planmäßiger Läufe), auch bei Haltedauer 0.
+        let keep_ms = (keep_h.unwrap_or(12).max(3) * H) as f64;
+        let end = plan_end.min(first.at + keep_ms);
+        assert!(end < (t0 + 14 * H) as f64, "{case}: Szenario zu kurz");
+        for _ in 0..14 * 4 {
+            run.clock.advance(H / 4);
+            run.eos.tick().await;
+            run.eos.run_optimization().await;
+            let now = run.clock.now_ms() as f64;
+            let o = run.eos.optimizer_state();
+            let hours = (now - t0 as f64) / H as f64;
+            assert_eq!(run.eos.stored_plan().unwrap().at, first.at, "{case}, {hours} h: alter Plan neu gestempelt");
+            let waiting = now > end || now >= plan_end;
+            assert_eq!(o["eosWaiting"], json!(waiting), "{case}, {hours} h (Plan bis {} h): {}", (end - t0 as f64) / H as f64, o["eosRun"]);
+            assert_eq!(run.rules().is_empty(), waiting, "{case}, {hours} h: Regeln");
+        }
+        let events = run.events("eos_plan_waiting");
+        assert_eq!(events.len(), waited + 1, "{case}: Meldung genau einmal");
+        assert_eq!(events.last().unwrap()["fallback"], json!("Kleine Börsenautomatik"));
+    }
+}
+
+/// Gegenprüfung P3-6: Springt die Wanduhr nach dem letzten Lauf zurück, altert der Plan trotzdem in echter Zeit. Davor bekam er bei
+/// jedem Durchgang das Alter 0, bis die Uhr seinen Zeitpunkt wieder erreicht hatte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn plan_altert_auch_nach_rueckwaerts_gestellter_uhr() {
+    const H: i64 = 3_600_000;
+    for back in [0i64, 1, 6] {
+        let rec = recs().into_iter().find(|r| r.name == "s016").unwrap();
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut cfg = cfg_for(&rec, true);
+        cfg["optimizer"]["eosPlanKeepHours"] = json!(4);
+        let hook = SocSwitch(gone.clone());
+        let run = start_with(cfg, rec.now, Some(rec.soc), rec.forecast.clone(), data_dir("uhr"), None, move |ctx| {
+            ctx.ports.soc_hooks.install(Arc::new(hook));
+        })
+        .await;
+        run.drive(2 * H).await;
+        gone.store(true, std::sync::atomic::Ordering::SeqCst);
+        // `set` verstellt nur die Wanduhr, `advance` beide Uhren.
+        run.clock.set(run.clock.now_ms() - back * H);
+        let mut waited = None;
+        for q in 1..=8 * 4 {
+            run.clock.advance(H / 4);
+            run.eos.tick().await;
+            run.eos.run_optimization().await;
+            if run.eos.optimizer_state()["eosWaiting"] == json!(true) {
+                waited = Some(q as f64 / 4.0);
+                break;
+            }
+            assert!(!run.rules().is_empty(), "{back} h zurück: Plan gilt noch");
+        }
+        assert!(waited.is_some_and(|h| (3.75..=4.5).contains(&h)), "{back} h zurück: wartet nach {waited:?} h statt 4 h");
+    }
+}
+
+/// Gegenprobe: Kommt der Ladestand zurück, gilt der nächste Plan sofort wieder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nach_dem_warten_gilt_der_naechste_plan_wieder() {
+    let rec = recs().into_iter().find(|r| r.name == "s016").unwrap();
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut cfg = cfg_for(&rec, true);
+    cfg["optimizer"]["eosPlanKeepHours"] = json!(3);
+    let hook = SocSwitch(gone.clone());
+    let run = start_with(cfg, rec.now, Some(rec.soc), rec.forecast.clone(), data_dir("alt-zurueck"), None, move |ctx| {
+        ctx.ports.soc_hooks.install(Arc::new(hook));
+    })
+    .await;
+    run.drive(2 * 3_600_000).await;
+    let first = run.eos.stored_plan().unwrap().at;
+    let back = run.events("eos_plan_back").len();
+    gone.store(true, std::sync::atomic::Ordering::SeqCst);
+    run.clock.advance(4 * 3_600_000);
+    run.eos.run_optimization().await;
+    assert_eq!(run.eos.optimizer_state()["eosWaiting"], json!(true));
+    gone.store(false, std::sync::atomic::Ordering::SeqCst);
+    run.drive(2 * 3_600_000).await;
+    assert_eq!(run.eos.optimizer_state()["eosWaiting"], json!(false), "{}", run.eos.optimizer_state()["eosRun"]);
+    assert!(run.eos.stored_plan().unwrap().at >= first + 3.9 * 3_600_000.0);
+    assert!(!run.rules().is_empty());
+    assert_eq!(run.events("eos_plan_back").len(), back + 1);
+}
+
+/// Gegenprüfung P2-2: Ohne `allowGridDischarge` verwirft der Regeltakt jeden Verkauf aus dem Akku. Der Plan rechnet deshalb auch
+/// nicht damit – sonst bleibt das Netzladen dafür stehen. Alle Aufnahmen; ohne den Schalter gilt dasselbe wie bei „aus“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ohne_erlaubnis_plant_eos_keinen_akku_verkauf() {
+    let (mut verkauf, mut geladen) = (0, [0.0_f64; 2]);
+    for rec in recs() {
+        for allow in [json!(false), Value::Null, json!(true)] {
+            let mut cfg = cfg_for(&rec, true);
+            cfg["optimizer"]["allowGridDischarge"] = allow.clone();
+            let run = start(cfg, rec.now, Some(rec.soc), rec.forecast.clone(), data_dir("verkauf")).await;
+            run.drive(2 * 3_600_000).await;
+            let plan = run.eos.stored_plan().unwrap_or_else(|| panic!("{} {allow}: kein Plan", rec.name));
+            assert!(plan.ohm_verified, "{} {allow}: Lösung geprüft", rec.name);
+            let watt = |s: &Value| s["powerW"].as_f64().unwrap_or(0.0);
+            let sell = plan.grid_setpoints.iter().filter(|s| s["planAction"] == "eos_grid_export").count();
+            let charge: f64 = plan.grid_setpoints.iter().filter(|s| s["planAction"] == "eos_grid_charge").map(watt).sum();
+            if allow == json!(true) {
+                verkauf += usize::from(sell > 0);
+                geladen[1] += charge;
+            } else {
+                assert_eq!(sell, 0, "{} {allow}: plant Akku → Netz", rec.name);
+                geladen[0] += charge / 2.0;
+            }
+        }
+    }
+    assert!(verkauf >= 3, "nur {verkauf} Aufnahmen verkaufen mit Erlaubnis: nichts bewiesen");
+    println!("Netzladen (Summe der Sollwerte): verboten {:.0} W, erlaubt {:.0} W", geladen[0], geladen[1]);
+    assert!(geladen[0] < geladen[1], "Netzladen für den Verkauf bleibt stehen");
 }

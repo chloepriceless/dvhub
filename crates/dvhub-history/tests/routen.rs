@@ -167,6 +167,7 @@ async fn laufende_kosten_einspeisung_tageswechsel_und_route() {
     assert_eq!(e.estimated_quarters.len(), 2);
     let ended = ctx.events.recent(10).into_iter().find(|l| l.event == "energy_day_end").expect("Tagesabschluss");
     assert_eq!((&ended.details["exportKwh"], &ended.details["estimatedSlots"]), (&json!(26), &json!(50)));
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let disk: Value = serde_json::from_str(&std::fs::read_to_string(ctx.paths.data_dir.join("energy_state.json")).unwrap()).unwrap();
     assert_eq!(disk["day"], json!("2026-11-03"));
 }

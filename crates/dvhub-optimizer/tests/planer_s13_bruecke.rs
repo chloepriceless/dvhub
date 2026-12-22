@@ -428,3 +428,38 @@ async fn toter_alter_endpunkt_sperrt_das_geraet_nur_drei_takte() {
     assert!(hub.0.lock().unwrap().contains(&("cmd/neu".into(), "OFF".into(), false)), "{:?}", hub.0.lock().unwrap());
     assert!(ctx.events.recent(500).iter().any(|e| e.event == "device_endpoint_switch_unstopped"));
 }
+
+/// Schalt-Port, der die ersten `n` Befehle ablehnt.
+struct Bockig(Mutex<usize>, Mutex<Vec<Value>>);
+#[async_trait::async_trait]
+impl DeviceBridgeIo for Bockig {
+    async fn actuate(&self, _dev: &Value, cmd: &Value) -> Value {
+        self.1.lock().unwrap().push(cmd["powerW"].clone());
+        let mut n = self.0.lock().unwrap();
+        if *n > 0 {
+            *n -= 1;
+            return json!({"ok": false, "error": "timeout"});
+        }
+        json!({"ok": true})
+    }
+}
+
+/// Not-Halt: 0 W kam nicht an → die Wiederholung sendet sie noch einmal, nach dem Erfolg nicht mehr.
+#[tokio::test]
+async fn not_halt_wiederholt_bis_das_geraet_annimmt() {
+    let (ctx, _hub, _vw) = szene(
+        json!({"devices": [heizstab_publish("boiler", "heiz/a/power")]}),
+        json!({"solarToGridW": 3000, "gridImportW": 0, "batteryDischargeW": 0}),
+    )
+    .await;
+    ctx.ports.device_bridge.get().apply().await;
+    let io = Arc::new(Bockig(Mutex::new(2), Mutex::default()));
+    ctx.ports.device_bridge_io.install(io.clone() as Arc<dyn DeviceBridgeIo>);
+    ctx.gate.enter_halt("api", dvhub_record::write::Tick { loop_: dvhub_record::write::Loop::Event, seq: 1 }).await;
+    let b = ctx.ports.device_bridge.get();
+    assert_eq!(b.emergency_stop().await["ok"], false);
+    assert_eq!(b.emergency_stop_retry().await["ok"], false);
+    assert_eq!(b.emergency_stop_retry().await, json!({"ok": true, "released": 1}));
+    assert_eq!(b.emergency_stop_retry().await, json!({"ok": true, "skipped": "not_controlled"}));
+    assert_eq!(*io.1.lock().unwrap(), vec![json!(0); 3]);
+}

@@ -65,7 +65,7 @@ impl InverterCurveCalibrator {
         if let Some(path) = &self.file {
             let tmp = PathBuf::from(format!("{}.tmp", path.display()));
             let text = dvhub_config::js::stringify_pretty(&current);
-            if let Err(e) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path)) {
+            if let Err(e) = dvhub_core::disk::blocking(|| std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path))) {
                 log("inverter_curve_persist_error", json!({ "error": e.to_string() }));
             }
         }

@@ -128,6 +128,7 @@ async fn neustart_schreibt_gesicherten_wert_zurueck() {
     telemetry(&w, 30.0, 4000.0);
     netz.floor_handoff_maintain(&ctx, &cfg, &mut kern).await;
     assert_eq!(phase(&netz), json!("off"));
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!dir.join("mgx_handoff_saved.json").exists(), "Sicherung gelöscht");
 }
 

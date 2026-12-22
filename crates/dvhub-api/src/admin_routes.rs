@@ -506,23 +506,25 @@ fn read_channel_switch(ctx: &Ctx) -> Option<Value> {
 }
 
 fn write_channel_switch(ctx: &Ctx, m: &Value) -> std::io::Result<()> {
-    let p = channel_switch_path(ctx);
-    let tmp = PathBuf::from(format!("{}.tmp-{}", p.display(), std::process::id()));
-    {
-        use std::io::Write;
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let mut f = o.open(&tmp)?;
-        f.write_all(format!("{}\n", dvhub_config::js::stringify(Some(m))).as_bytes())?;
-    }
-    std::fs::rename(tmp, p)
+    dvhub_core::disk::blocking(|| {
+        let p = channel_switch_path(ctx);
+        let tmp = PathBuf::from(format!("{}.tmp-{}", p.display(), std::process::id()));
+        {
+            use std::io::Write;
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            let mut f = o.open(&tmp)?;
+            f.write_all(format!("{}\n", dvhub_config::js::stringify(Some(m))).as_bytes())?;
+        }
+        std::fs::rename(tmp, p)
+    })
 }
 
 fn clear_channel_switch(ctx: &Ctx) {
     *CHANNEL_SWITCH_MEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    let _ = std::fs::remove_file(channel_switch_path(ctx));
+    let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(channel_switch_path(ctx)));
 }
 
 /// Node `ctx.saveAndApplyConfig(fresh)` mit geändertem `updateChannel`.
@@ -538,15 +540,7 @@ async fn save_channel_locked(ctx: &Ctx, channel: &str) -> Result<(), String> {
     if let Value::Object(m) = &mut fresh {
         m.insert("updateChannel".into(), channel.into());
     }
-    crate::config_routes::save_and_apply(ctx, fresh, false).await.map(|_| ()).map_err(|e| save_failure_message(&e))
-}
-
-/// Node `e?.message` eines gescheiterten `saveAndApplyConfig`.
-fn save_failure_message(e: &crate::config_routes::SaveFailure) -> String {
-    match e {
-        crate::config_routes::SaveFailure::Broken { .. } => "CONFIG_BROKEN".into(),
-        crate::config_routes::SaveFailure::Other(m) => m.clone(),
-    }
+    crate::config_routes::save_and_apply(ctx, fresh, false).await.map(|_| ()).map_err(|e| e.message())
 }
 
 /// Node `settleChannelSwitch(st, helperOut)`.
@@ -695,8 +689,8 @@ pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
         r(Method::POST, "/api/admin/system/updates/apply", AuthClass::ServiceAction, handler(system_updates_apply)),
         r(Method::GET, "/api/admin/system/info", AuthClass::LanOrToken, handler(system_info)),
         r(Method::POST, "/api/admin/system/reboot", AuthClass::ServiceAction, handler(system_reboot)),
-        r(Method::POST, "/api/admin/token/rotate", AuthClass::LanOrToken, handler(token_rotate)),
-        r(Method::POST, "/api/admin/token/revoke", AuthClass::LanOrToken, handler(token_revoke)),
+        r(Method::POST, "/api/admin/token/rotate", AuthClass::TokenOnly, handler(token_rotate)),
+        r(Method::POST, "/api/admin/token/revoke", AuthClass::TokenOnly, handler(token_revoke)),
         r(Method::GET, "/api/admin/update/check", AuthClass::ServiceAction, handler(update_check)),
         r(Method::POST, "/api/admin/update/apply", AuthClass::ServiceAction, handler(update_apply)),
         r(Method::GET, "/api/admin/update/status", AuthClass::LanOrToken, handler(update_status)),
@@ -1034,7 +1028,18 @@ fn x_actor(req: &Request) -> Value {
     req.headers().get("x-actor").and_then(|v| v.to_str().ok()).filter(|s| !s.is_empty()).map_or_else(|| "admin".into(), Value::from)
 }
 
+/// Die Anmeldung wurde vor der Sperre geprüft. Hat inzwischen ein anderer Aufruf ein Token gesetzt, gilt dessen Token: Vom
+/// gleichzeitigen „erstes Token erzeugen“ bekommt nur einer eins.
+fn token_still_ok(ctx: &Ctx, headers: &http::HeaderMap) -> Result<(), Response> {
+    let cfg = ctx.config.effective();
+    if !dvhub_config::js::truthy(cfg.get("apiToken")) || dvhub_core::http::has_valid_bearer(headers, &cfg) {
+        return Ok(());
+    }
+    Err(crate::auth::token_required(if headers.contains_key("authorization") { "bearer_invalid" } else { "bearer_missing" }))
+}
+
 async fn token_rotate(req: Request, ctx: Ctx) -> Response {
+    let headers = req.headers().clone();
     let old = ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string();
     let mut b = [0u8; 32];
     if getrandom::fill(&mut b).is_err() {
@@ -1045,16 +1050,18 @@ async fn token_rotate(req: Request, ctx: Ctx) -> Response {
     let saved = ctx
         .config
         .with_edit_lock(async {
+            token_still_ok(&ctx, &headers)?;
             let mut next = raw_clone(&ctx);
             next["apiToken"] = new_token.clone().into();
-            crate::config_routes::save_and_apply(&ctx, next, false).await
+            Ok(crate::config_routes::save_and_apply(&ctx, next, false).await)
         })
         .await;
+    let saved = match saved {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
     if let Err(e) = saved {
-        return json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &json!({ "ok": false, "error": "persist_failed", "detail": save_failure_message(&e) }),
-        );
+        return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "persist_failed", "detail": e.message() }));
     }
     let cfg = ctx.config.effective();
     let actor_ip = derive_client_ip(&crate::auth::socket_ip(&req), req.headers(), &cfg);
@@ -1069,21 +1076,24 @@ async fn token_rotate(req: Request, ctx: Ctx) -> Response {
 }
 
 async fn token_revoke(req: Request, ctx: Ctx) -> Response {
+    let headers = req.headers().clone();
     let old = ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string();
     let old_fp = token_fingerprint(&old);
     let saved = ctx
         .config
         .with_edit_lock(async {
+            token_still_ok(&ctx, &headers)?;
             let mut next = raw_clone(&ctx);
             next["apiToken"] = "".into();
-            crate::config_routes::save_and_apply(&ctx, next, false).await
+            Ok(crate::config_routes::save_and_apply(&ctx, next, false).await)
         })
         .await;
+    let saved = match saved {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
     if let Err(e) = saved {
-        return json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &json!({ "ok": false, "error": "persist_failed", "detail": save_failure_message(&e) }),
-        );
+        return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "persist_failed", "detail": e.message() }));
     }
     let cfg = ctx.config.effective();
     let actor_ip = derive_client_ip(&crate::auth::socket_ip(&req), req.headers(), &cfg);

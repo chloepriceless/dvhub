@@ -489,7 +489,8 @@
     "active",
     "pausedAt",
     "reason",
-    "suspended"
+    "suspended",
+    "release"
    ],
    "desc": "Not-Halt (aktiv, Grund, ausgesetzt)",
    "node": "routes-api.js buildApiStatusResponse"

@@ -1,6 +1,6 @@
 //! Day-Ahead-Preise holen (Node `epex-fetch.js` @84694cce).
 //!
-//! Quellen: `dvhub` = dvhub.online, still zurück auf Energy-Charts; `public` = nur Energy-Charts; `luox` = LUOX zuerst,
+//! Quellen: `dvhub` = dvhub.online, still zurück auf Energy-Charts, auch für einzelne fehlende Tage (A-P14-26); `public` = nur Energy-Charts; `luox` = LUOX zuerst,
 //! fehlende Tage aus dem gehaltenen Stand oder der öffentlichen Kette (nur Preiszone DE-LU). Takt 15 min mit
 //! [`epex_refresh_due`]. Seit 22.10. nur Day-Ahead (kein Intraday).
 //!
@@ -20,6 +20,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 const LUOX_RETRY_UNTIL_MINUTE: i64 = 20 * 60;
 const DAY_AHEAD_MINUTE: i64 = 13 * 60;
+/// Ab dann gilt ein bei dvhub.online fehlender Folgetag als Ausfall: Die Auktionsergebnisse kommen gegen 13 Uhr, der Server
+/// fragt bis 14 Uhr nach.
+const SUPPLEMENT_MINUTE: i64 = 14 * 60 + 30;
+/// Streuung der Boxen über diese Minuten, damit bei einem Ausfall nicht alle zugleich Energy-Charts fragen.
+const SUPPLEMENT_SPREAD_MIN: i64 = 30;
+/// Abstand zweier Nachfragen bei der Ersatzquelle.
+const SUPPLEMENT_SPACING_MS: i64 = 60 * 60 * 1000;
 const STALE_MS: i64 = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS: u64 = 15_000;
 pub const DEFAULT_PRICE_API: &str = "https://dvhub.online";
@@ -90,11 +97,17 @@ pub fn epex_refresh_due(state_epex: Option<&Value>, cfg: &Value, now_ms: i64) ->
     let stale = now_ms as f64 - updated > STALE_MS as f64;
     let tomorrow = add_days(&today, 1);
     let rows = get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    if get("ok") == Some(&Value::Bool(false)) || !day_complete(&for_day(rows, &today), &today, &tz) {
+    // Vollständigkeit und Uhrzeit am Markttag gemessen: In einer anderen Zeitzone fehlt dem Ortstag morgen immer ein Stück.
+    let (Some((from, _)), Some((to, _))) = (local_midnight(&today, &tz), local_midnight(&add_days(&today, 2), &tz)) else {
+        return true;
+    };
+    let market_today = local_date_of(now_ms, MARKET_TZ);
+    let complete = |d: &str| market_day(rows, d, (from, to)).1;
+    if get("ok") == Some(&Value::Bool(false)) || !complete(&market_today) {
         return true;
     }
-    let has_tomorrow = day_complete(&for_day(rows, &tomorrow), &tomorrow, &tz);
-    let minutes = local_minute_of_day(now_ms, &tz);
+    let has_tomorrow = complete(&add_days(&market_today, 1));
+    let minutes = local_minute_of_day(now_ms, MARKET_TZ);
     let day_ahead_due = minutes >= DAY_AHEAD_MINUTE && !has_tomorrow;
     let by_day = |d: &str| get("sourceByDay").and_then(|m| m.get(d)).and_then(Value::as_str) == Some("luox");
     let epex = cfg.get("epex");
@@ -103,6 +116,25 @@ pub fn epex_refresh_due(state_epex: Option<&Value>, cfg: &Value, now_ms: i64) ->
         && !must_refresh
         && (!by_day(&today) || ((DAY_AHEAD_MINUTE..LUOX_RETRY_UNTIL_MINUTE).contains(&minutes) && !by_day(&tomorrow)));
     must_refresh || stale || day_ahead_due || luox_pending
+}
+
+/// Markttag des Day-Ahead-Handels (SDAC): in ganz Europa von Mitternacht bis Mitternacht MEZ/MESZ.
+const MARKET_TZ: &str = "Europe/Berlin";
+
+/// Zeilen des Markttags `mday`, dazu, ob er lückenlos ist, soweit er im geholten Fenster `[from, to)` liegt. Das Fenster sind
+/// Ortstage: In einer anderen Zeitzone ragt der Markttag am Rand heraus.
+fn market_day(rows: &[Value], mday: &str, (from, to): (i64, i64)) -> (Vec<Value>, bool) {
+    let (Some((start, _)), Some((end, _))) = (local_midnight(mday, MARKET_TZ), local_midnight(&add_days(mday, 1), MARKET_TZ)) else {
+        return (Vec::new(), false);
+    };
+    let (start, end) = (start.max(from), end.min(to));
+    let mut own: Vec<Value> = rows.iter().filter(|r| r["ts"].as_i64().is_some_and(|t| (start..end).contains(&t))).cloned().collect();
+    own.sort_by_key(|r| r["ts"].as_i64());
+    own.dedup_by_key(|r| r["ts"].as_i64());
+    let complete = [900_000, 3_600_000].iter().any(|step| {
+        own.len() as i64 * step == end - start && own.iter().enumerate().all(|(i, r)| r["ts"].as_i64() == Some(start + i as i64 * step))
+    });
+    (own, complete)
 }
 
 /// `dayComplete(rows, day, timeZone)`: lückenloser 15- oder 60-min-Takt von Ortsmitternacht bis Ortsmitternacht.
@@ -169,12 +201,24 @@ pub struct EpexFetcher {
     hooks: EpexHooks,
     state: Mutex<Value>,
     last_luox_error: Mutex<Option<String>>,
+    /// Zuletzt gemeldete unmögliche Preise je Quelle (nicht bei jedem Abruf dieselbe Meldung).
+    last_impossible: Mutex<Map<String, Value>>,
+    /// Letzte Nachfrage bei der Ersatzquelle [ms] und Versatz dieser Box [min].
+    supplement_at: Mutex<Option<i64>>,
+    supplement_offset_min: std::sync::atomic::AtomicI64,
     inflight: tokio::sync::Mutex<()>,
 }
 
 /// Anfangszustand `state.epex` (server.js).
 pub fn initial_state() -> Value {
     json!({ "ok": false, "date": null, "nextDate": null, "updatedAt": 0, "data": [], "error": null })
+}
+
+/// Zufälliger Versatz je Programmstart (Zufall aus dem Startwert der Standard-Hashtabellen).
+fn random_offset_min() -> i64 {
+    use std::hash::{BuildHasher, Hasher};
+    let h = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    (h % SUPPLEMENT_SPREAD_MIN as u64) as i64
 }
 
 impl EpexFetcher {
@@ -196,12 +240,20 @@ impl EpexFetcher {
             hooks,
             state: Mutex::new(initial_state()),
             last_luox_error: Mutex::new(None),
+            last_impossible: Mutex::new(Map::new()),
+            supplement_at: Mutex::new(None),
+            supplement_offset_min: std::sync::atomic::AtomicI64::new(random_offset_min()),
             inflight: tokio::sync::Mutex::new(()),
         }
     }
 
     pub fn set_luox(&self, luox: Arc<dyn LuoxDayAhead>) {
         *self.luox.lock().unwrap_or_else(PoisonError::into_inner) = Some(luox);
+    }
+
+    /// Versatz der Ersatzquelle festlegen (Tests).
+    pub fn set_supplement_offset_min(&self, min: i64) {
+        self.supplement_offset_min.store(min, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn log(&self, event: &str, details: Value, sev: Severity) {
@@ -242,6 +294,26 @@ impl EpexFetcher {
         serde_json::from_slice(&res.body).map_err(|e| e.to_string())
     }
 
+    /// Preise außerhalb der Marktgrenzen verwerfen und melden (O3-6): Die Viertelstunde bleibt eine Lücke.
+    fn drop_impossible(&self, source: &str, rows: Vec<Value>) -> Vec<Value> {
+        let eur = |r: &Value| r.get("eur_mwh").and_then(Value::as_f64).unwrap_or(f64::NAN);
+        let (ok, bad): (Vec<Value>, Vec<Value>) = rows.into_iter().partition(|r| dvhub_core::ports::is_day_ahead_price(eur(r)));
+        let mut last = self.last_impossible.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(first) = bad.first() else {
+            last.remove(source);
+            return ok;
+        };
+        let details = json!({
+            "source": source, "slots": bad.len(), "firstAt": first.get("ts").and_then(Value::as_i64).map(js::iso), "eurMwh": first["eur_mwh"],
+            "minEurMwh": dvhub_core::ports::DAY_AHEAD_MIN_EUR_MWH, "maxEurMwh": dvhub_core::ports::DAY_AHEAD_MAX_EUR_MWH,
+        });
+        if last.get(source) != Some(&details) {
+            self.log("epex_price_impossible", details.clone(), Severity::Warn);
+            last.insert(source.to_string(), details);
+        }
+        ok
+    }
+
     async fn fetch_dvhub_api(&self, day: &str, day2: &str, bzn: &str, cfg: &Value) -> Result<Option<Vec<Value>>, String> {
         let tz = tz_of(cfg);
         let base = cfg
@@ -252,17 +324,17 @@ impl EpexFetcher {
         let url = format!("{base}/api/prices?start={day}&end={}&zone={}", add_days(day2, 1), js::encode_uri_component(bzn));
         let p = self.get_json(&url, false).await.map_err(|e| if e.starts_with("HTTP ") { format!("DVhub Price API {e}") } else { e })?;
         let Some(data) = p.get("data").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return Ok(None) };
-        Ok(Some(
-            data.iter()
-                .filter_map(|e| {
-                    let ts = js::ts_of(e.get("ts"))?;
-                    let eur = price_number(e.get("price")?)?;
-                    let r = row(ts, eur, &tz);
-                    let d = r["day"].as_str().unwrap_or("").to_string();
-                    (d == day || d == day2).then_some(r)
-                })
-                .collect(),
-        ))
+        let rows = data
+            .iter()
+            .filter_map(|e| {
+                let ts = js::ts_of(e.get("ts"))?;
+                let eur = price_number(e.get("price")?)?;
+                let r = row(ts, eur, &tz);
+                let d = r["day"].as_str().unwrap_or("").to_string();
+                (d == day || d == day2).then_some(r)
+            })
+            .collect();
+        Ok(Some(self.drop_impossible("dvhub", rows)))
     }
 
     async fn fetch_energy_charts(&self, day: &str, day2: &str, bzn: &str, cfg: &Value) -> Result<Vec<Value>, String> {
@@ -280,7 +352,7 @@ impl EpexFetcher {
                 out.push(r);
             }
         }
-        Ok(out)
+        Ok(self.drop_impossible("energy_charts", out))
     }
 
     async fn fetch_luox(&self, day: &str, day2: &str, cfg: &Value) -> TpResult<Option<Vec<Value>>> {
@@ -288,19 +360,72 @@ impl EpexFetcher {
         let Some(luox) = luox else { return Ok(None) };
         let tz = tz_of(cfg);
         let rows = luox.fetch_day_ahead_rows().await?;
-        Ok(Some(
-            rows.into_iter()
-                .filter(|(_, eur)| eur.is_finite())
-                .map(|(ts, eur)| row(ts, eur, &tz))
-                .filter(|r| {
-                    let d = r["day"].as_str().unwrap_or("");
-                    d == day || d == day2
-                })
-                .collect(),
-        ))
+        let rows = rows
+            .into_iter()
+            .filter(|(_, eur)| eur.is_finite())
+            .map(|(ts, eur)| row(ts, eur, &tz))
+            .filter(|r| {
+                let d = r["day"].as_str().unwrap_or("");
+                d == day || d == day2
+            })
+            .collect();
+        Ok(Some(self.drop_impossible("luox", rows)))
     }
 
-    /// `fetchEpexPublic(day, day2, bzn, priceSource)` → (Zeilen, Quelle).
+    /// Tage, die dvhub.online nicht vollständig geliefert hat (und die auch nicht gehalten sind), von Energy-Charts holen
+    /// (T6-1): ein fehlender Folgetag ab [`SUPPLEMENT_MINUTE`], ein lückenhafter heutiger Tag jederzeit, höchstens stündlich
+    /// und je Box versetzt. Je Tag gilt eine Quelle ganz, nichts wird gemischt. Nur Day-Ahead.
+    async fn supplement_missing_days(&self, day: &str, day2: &str, bzn: &str, cfg: &Value, rows: &mut Vec<Value>) -> Vec<String> {
+        let (tz, now) = (tz_of(cfg), (self.now)());
+        let offset = self.supplement_offset_min.load(std::sync::atomic::Ordering::SeqCst);
+        // Fehlt etwas? Am Markttag gemessen, nicht am Ortstag (P3-7): Außerhalb von MEZ fehlt am Ortstag sonst immer eine Stunde.
+        let minutes = local_minute_of_day(now, MARKET_TZ) - offset;
+        let (Some((from, _)), Some((to, _))) = (local_midnight(day, &tz), local_midnight(&add_days(day2, 1), &tz)) else {
+            return Vec::new();
+        };
+        let window = (from, to);
+        let mday = local_date_of(now, MARKET_TZ);
+        let mday2 = add_days(&mday, 1);
+        let held = self.state();
+        let same_zone = held.get("bzn").filter(|v| truthy(Some(v))).is_none_or(|v| js::to_js_string(Some(v)) == bzn);
+        let held = held.get("data").and_then(Value::as_array).filter(|_| same_zone).cloned().unwrap_or_default();
+        let missing: Vec<&str> = [(mday.as_str(), 0), (mday2.as_str(), SUPPLEMENT_MINUTE)]
+            .into_iter()
+            .filter(|(d, from)| minutes >= *from && ![&rows[..], &held].iter().any(|r| market_day(r, d, window).1))
+            .map(|(d, _)| d)
+            .collect();
+        if missing.is_empty() {
+            return Vec::new();
+        }
+        {
+            let mut last = self.supplement_at.lock().unwrap_or_else(PoisonError::into_inner);
+            // Auch nach einem Rückwärtssprung der Uhr wieder fragen.
+            if last.is_some_and(|t| (0..SUPPLEMENT_SPACING_MS).contains(&(now - t))) {
+                return Vec::new();
+            }
+            *last = Some(now);
+        }
+        let other = match self.fetch_energy_charts(day, day2, bzn, cfg).await {
+            Ok(o) => o,
+            Err(e) => {
+                self.log("epex_supplement_err", json!({ "days": missing, "error": e }), Severity::Info);
+                return Vec::new();
+            }
+        };
+        let mut taken = Vec::new();
+        for d in &missing {
+            let (theirs, ours) = (market_day(&other, d, window).0, market_day(rows, d, window).0);
+            if theirs.len() > ours.len() {
+                rows.retain(|r| !ours.iter().any(|o| o["ts"] == r["ts"]));
+                rows.extend(theirs);
+                taken.push((*d).to_string());
+            }
+        }
+        self.log("epex_supplement", json!({ "missing": missing, "taken": taken, "source": "energy_charts" }), Severity::Info);
+        taken
+    }
+
+    /// `fetchEpexPublic(day, day2, bzn, priceSource)` → (Zeilen, Quelle, Tage aus Energy-Charts).
     async fn fetch_public(
         &self,
         day: &str,
@@ -308,15 +433,18 @@ impl EpexFetcher {
         bzn: &str,
         price_source: &str,
         cfg: &Value,
-    ) -> Result<(Vec<Value>, &'static str), String> {
+    ) -> Result<(Vec<Value>, &'static str, Vec<String>), String> {
         if price_source != "public" {
             match self.fetch_dvhub_api(day, day2, bzn, cfg).await {
-                Ok(Some(d)) if !d.is_empty() => return Ok((d, "dvhub")),
+                Ok(Some(mut d)) if !d.is_empty() => {
+                    let extra = self.supplement_missing_days(day, day2, bzn, cfg, &mut d).await;
+                    return Ok((d, "dvhub", extra));
+                }
                 Ok(_) => {}
                 Err(e) => self.log("epex_dvhub_api_fallback", json!({ "error": e }), Severity::Info),
             }
         }
-        Ok((self.fetch_energy_charts(day, day2, bzn, cfg).await?, "energy_charts"))
+        Ok((self.fetch_energy_charts(day, day2, bzn, cfg).await?, "energy_charts", Vec::new()))
     }
 
     /// Nimmt bei Preisquelle „luox“ die LUOX-Zeilen; ein Fehler fällt auf die öffentliche Quelle zurück (einmal je Meldung geloggt).
@@ -379,7 +507,7 @@ impl EpexFetcher {
             let h = held_rows(d);
             let p: Vec<Value> = public
                 .as_ref()
-                .map(|(rows, _)| rows.iter().filter(|r| r.get("day").and_then(Value::as_str) == Some(d.as_str())).cloned().collect())
+                .map(|(rows, _, _)| rows.iter().filter(|r| r.get("day").and_then(Value::as_str) == Some(d.as_str())).cloned().collect())
                 .unwrap_or_default();
             let mut rows = h.clone();
             let mut src = held_by.get(d).filter(|v| truthy(Some(v))).map_or_else(|| "held".to_string(), |v| js::to_js_string(Some(v)));
@@ -387,7 +515,7 @@ impl EpexFetcher {
             // enthalten. Die Auswahl und Ergänzung je Quelle erfolgt in fetch_epex_day.
             if !p.is_empty() && !day_complete(&h, d, tz) {
                 rows = p;
-                src = public.as_ref().map_or("held", |(_, s)| *s).to_string();
+                src = public.as_ref().map_or("held", |(_, s, extra)| if extra.contains(d) { "energy_charts" } else { s }).to_string();
             }
             if !rows.is_empty() {
                 data.extend(rows);
@@ -430,10 +558,12 @@ impl EpexFetcher {
                 self.fill_missing_days(now, &tz, &held_state, &bzn, &day, &day2, &cfg, &mut data, &mut active, &mut by_day).await;
             }
             if data.is_empty() {
-                let (rows, src) = self.fetch_public(&day, &day2, &bzn, &price_source, &cfg).await?;
+                let (rows, src, extra) = self.fetch_public(&day, &day2, &bzn, &price_source, &cfg).await?;
                 active = (!rows.is_empty()).then(|| src.to_string());
                 for r in &rows {
-                    by_day.insert(r["day"].as_str().unwrap_or("").to_string(), Value::from(src));
+                    let d = r["day"].as_str().unwrap_or("").to_string();
+                    let src = if extra.contains(&d) { "energy_charts" } else { src };
+                    by_day.insert(d, Value::from(src));
                 }
                 data = rows;
             }

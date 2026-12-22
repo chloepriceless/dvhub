@@ -78,7 +78,11 @@ pub fn resolve_battery_lever(cfg: Option<&Value>) -> BatteryLever {
         let set = |k: &str| !matches!(prop(c, k), None | Some(Value::Null));
         mqtt || set("address") || set("sunspec") || set("emulate")
     };
-    let setpoint = writable("gridSetpointW");
+    // LG ESS über HTTPS (DVhub 1.1): ohne beide Schalter des Betreibers schreibt der Treiber nichts – dann ist dieser Sollwert
+    // kein Hebel. Entscheidend ist der Treiber (`emulate`), nicht der Herstellername.
+    let on = |k: &str| prop(prop(cfg, "lgEss"), k) == Some(&Value::Bool(true));
+    let lg = prop(prop(prop(cfg, "controlWrite"), "gridSetpointW"), "emulate").and_then(Value::as_str) == Some("lg-ess-home-http");
+    let setpoint = writable("gridSetpointW") && (!lg || (on("controlEnabled") && on("alleinigerSteuerer")));
     let discharge = writable("maxDischargeW");
     if !setpoint && !discharge {
         return BatteryLever {
@@ -732,6 +736,26 @@ pub fn cap_setpoint_to_grid_connection(value: Option<&Value>, ceiling_w: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// LG ESS über HTTPS: ohne beide Schalter des Betreibers ist der Akku kein Hebel (der Treiber schreibt dann nichts), auch
+    /// wenn das Profil den nachgebildeten Sollwert anbietet – gleich unter welchem Herstellernamen.
+    #[test]
+    fn lg_ess_https_hebel_nur_mit_beiden_schaltern() {
+        let cfg = |name: &str, on: Value, allein: Value| {
+            serde_json::json!({"manufacturer": name, "lgEss": {"controlEnabled": on, "alleinigerSteuerer": allein},
+                "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "lg-ess-home-http"}}})
+        };
+        let t = Value::Bool(true);
+        for name in ["lg-ess-home-http", "mein-lg"] {
+            assert!(resolve_battery_lever(Some(&cfg(name, t.clone(), t.clone()))).setpoint, "{name}");
+            for off in [Value::Bool(false), Value::Null, Value::from("true")] {
+                for c in [cfg(name, off.clone(), t.clone()), cfg(name, t.clone(), off.clone())] {
+                    let l = resolve_battery_lever(Some(&c));
+                    assert!(!l.setpoint && l.kind == LeverKind::None, "{c}");
+                }
+            }
+        }
+    }
 
     // Werte aus Node 22 (ICU 78.3): `(w / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })`.
     #[test]

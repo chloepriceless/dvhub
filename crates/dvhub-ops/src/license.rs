@@ -34,6 +34,11 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const CLOCK_ROLLBACK_TOLERANCE_MS: i64 = DAY_MS;
 const OFFLINE_GRACE_MS: i64 = 14 * DAY_MS;
 const UNVERIFIED_KEY_GRACE_MS: i64 = OFFLINE_GRACE_MS;
+/// So lange gilt eine Lizenz weiter, die der Server ohne eindeutigen Grund nicht bestätigt.
+const UNCLEAR_GRACE_MS: i64 = OFFLINE_GRACE_MS;
+const CHECK_INTERVAL: Duration = Duration::from_secs(86_400);
+/// Nächste Prüfung, wenn die letzte kein klares Ergebnis brachte.
+const RECHECK_SOON: Duration = Duration::from_secs(3600);
 const LAST_CHECK_FUTURE_TOLERANCE_MS: i64 = DAY_MS;
 const BIND_BLOCK_SLOT_TAKEN: &str = "machine_slot_taken";
 const BIND_BLOCK_OTHER_BOX: &str = "bound_to_other_box";
@@ -80,6 +85,29 @@ pub fn map_code_to_status(code: Option<&Value>, valid: bool) -> &'static str {
         Some("SUSPENDED") | Some("BANNED") => "suspended",
         Some("EXPIRED") => "expired",
         _ => "invalid",
+    }
+}
+
+/// Was eine Antwort des Lizenzservers bedeutet (abweichend von Node, 1.1.1: dort galt alles Unbekannte als ungültig).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Valid,
+    /// Eindeutige Ablehnung: gesperrt oder abgelaufen.
+    Refused,
+    /// Der Server sagt „nein“, aber nicht eindeutig (unbekannter Schlüssel, neuer Code).
+    Unclear,
+    /// Keine Aussage: Antwort ohne `meta.valid`.
+    Broken,
+}
+
+fn verdict(resp: &Value) -> Verdict {
+    match resp.pointer("/meta/valid") {
+        Some(Value::Bool(true)) => Verdict::Valid,
+        Some(Value::Bool(false)) => match resp.pointer("/meta/code").and_then(Value::as_str) {
+            Some("SUSPENDED" | "BANNED" | "EXPIRED") => Verdict::Refused,
+            _ => Verdict::Unclear,
+        },
+        _ => Verdict::Broken,
     }
 }
 
@@ -201,7 +229,7 @@ impl LicenseHttp for HttpLicense {
         if no_redirect && res.status().is_redirection() {
             return Err(TransportError { message: "fetch failed".into(), retryable: true });
         }
-        let text = res.text().await.map_err(|e| TransportError { message: e.to_string(), retryable: true })?;
+        let text = res.text().await.map_err(|e| TransportError { message: dvhub_core::outbound::error_text(&e), retryable: true })?;
         Ok((status, text))
     }
 }
@@ -339,6 +367,8 @@ pub struct LicenseService {
     notify_direct: Mutex<Option<Arc<dyn DirectNotify>>>,
     inner: Mutex<Inner>,
     revalidate_in_flight: AtomicBool,
+    /// Letzte Prüfung ohne klares Ergebnis: früher wiederholen.
+    recheck_soon: AtomicBool,
     listeners: Mutex<Vec<ProListener>>,
     poller: Mutex<Option<tokio::task::JoinHandle<()>>>,
     under_report: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -401,6 +431,7 @@ impl LicenseService {
                 unsaved: None,
             }),
             revalidate_in_flight: AtomicBool::new(false),
+            recheck_soon: AtomicBool::new(false),
             listeners: Mutex::new(Vec::new()),
             poller: Mutex::new(None),
             under_report: Mutex::new(None),
@@ -415,7 +446,7 @@ impl LicenseService {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        dvhub_core::disk::lock(&self.inner)
     }
 
     fn path(&self) -> PathBuf {
@@ -567,7 +598,20 @@ impl LicenseService {
         self.effective_status_of(&i)
     }
 
+    /// Ende der Kulanz nach einer unklaren Ablehnung. Unlesbarer Eintrag: sofort vorbei.
+    fn unclear_until_ms(i: &Inner) -> Option<i64> {
+        let p = i.st.get("check_problem").filter(|p| !p.is_null())?;
+        Some(p.get("since").and_then(Value::as_str).and_then(date_parse).map_or(0, |t| t + UNCLEAR_GRACE_MS))
+    }
+
+    /// Lizenz zu lange nicht bestätigt: Der Server lehnt sie seit 14 Tagen ohne klaren Grund ab, oder ein unsignierter
+    /// Schlüssel war 14 Tage nicht prüfbar.
     fn unverified_key_stale(&self, i: &Inner) -> bool {
+        if let Some(until) = Self::unclear_until_ms(i)
+            && self.trusted_now_ms(i) >= until
+        {
+            return true;
+        }
         let key = i.st.get("license_key");
         if self.account_public_key.is_none() || !truthy(key) || key.and_then(Value::as_str).is_some_and(|k| k.starts_with("key/")) {
             return false;
@@ -649,14 +693,20 @@ impl LicenseService {
         }
     }
 
+    fn file_text(i: &Inner) -> Vec<u8> {
+        format!("{}\n", dvhub_config::js::stringify(Some(&Value::Object(i.st.clone())))).into_bytes()
+    }
+
     /// Node `persistState()`: atomar (`.tmp` + `rename`), Modus 0600, `JSON.stringify(state) + "\n"`.
     fn persist(&self, i: &mut Inner) {
         if let Err(e) = self.persist_checked(i) {
             tracing::error!("[license] persist error: {e}");
+            // Der neue Stand gilt schon: weiter versuchen, sonst fehlte der Schlüssel nach dem nächsten Start.
+            dvhub_core::durable::later(&self.path(), Some(Self::file_text(i)), true, dvhub_core::durable::Flush::Full, |_| ());
         }
     }
 
-    /// Wie [`Self::persist`], meldet den Schreibfehler aber weiter.
+    /// Wie [`Self::persist`], meldet den Schreibfehler aber weiter. Dann gilt auf der Platte der alte Stand: Der Aufrufer nimmt zurück.
     fn persist_checked(&self, i: &mut Inner) -> Result<(), std::io::Error> {
         self.stamp_origin(i);
         if i.unsaved == Some(i.generation) {
@@ -664,16 +714,8 @@ impl LicenseService {
             return Ok(());
         }
         let path = self.path();
-        let tmp = path.with_file_name("license_state.json.tmp");
-        let text = format!("{}\n", dvhub_config::js::stringify(Some(&Value::Object(i.st.clone()))));
-        let r = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path));
-        if r.is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
-        }
+        // Der Regeltakt fragt die Lizenz unter derselben Sperre: höchstens kurz warten. Mit fsync, sonst wäre der Schlüssel weg.
+        let r = dvhub_core::durable::replace(&path, Self::file_text(i), true, dvhub_core::durable::Flush::Full);
         self.publish_binding(i);
         r
     }
@@ -708,7 +750,7 @@ impl LicenseService {
     }
 
     fn load_inner(&self, i: &mut Inner) -> Result<(), String> {
-        let raw = std::fs::read(self.path()).map_err(|e| node_fs_error(&e, &self.path()))?;
+        let raw = dvhub_core::durable::read(&self.path()).map_err(|e| node_fs_error(&e, &self.path()))?;
         let parsed = dvhub_config::load::parse_json_text(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
         let Value::Object(parsed) = parsed else { return Err("invalid_schema".into()) };
         if !parsed.get("status").and_then(Value::as_str).is_some_and(|x| VALID_STATUSES.contains(&x)) {
@@ -855,6 +897,7 @@ impl LicenseService {
         let prev_status = s(&i.st, "status").unwrap_or("none").to_string();
         let prev_license_id = i.st.get("license_id").cloned().unwrap_or(Value::Null);
         let prev_pro = self.is_pro_active_of(i);
+        i.st.remove("check_problem");
         let or_null = |v: Option<&Value>| v.filter(|x| truthy(Some(x))).cloned().unwrap_or(Value::Null);
         i.st.insert("status".into(), new_status.into());
         i.st.insert("key_fingerprint".into(), Value::String(fingerprint(key)));
@@ -932,16 +975,11 @@ impl LicenseService {
         (HoldGuard { svc: Arc::clone(self), prev }, g)
     }
 
-    /// Node `activateLicense(rawKey)`.
+    /// Node `activateLicense(rawKey)`; anders als dort verdrängt ein abgelehnter Schlüssel (Tippfehler) keine gültige
+    /// Lizenz. Gilt für Oberfläche, Portal und Umgebung.
     pub async fn activate_license(self: &Arc<Self>, raw_key: &str) -> Outcome {
         let (_guard, g) = self.hold(true);
-        self.activate_license_inner(raw_key, g, false).await
-    }
-
-    /// Wie [`Self::activate_license`], aber ein abgelehnter Schlüssel verdrängt keine gültige Lizenz (`license_env`).
-    pub(crate) async fn activate_license_keeping_valid(self: &Arc<Self>, raw_key: &str) -> Outcome {
-        let (_guard, g) = self.hold(true);
-        self.activate_license_inner(raw_key, g, true).await
+        self.activate_license_inner(raw_key, g).await
     }
 
     /// Zustand jetzt auf die Platte (Schreibfehler werden gemeldet, anders als bei `persist`).
@@ -971,7 +1009,7 @@ impl LicenseService {
         self.fire(fire);
     }
 
-    async fn activate_license_inner(self: &Arc<Self>, raw_key: &str, g: u64, keep_valid: bool) -> Outcome {
+    async fn activate_license_inner(self: &Arc<Self>, raw_key: &str, g: u64) -> Outcome {
         let key = normalize_key(raw_key);
         if key.is_empty() {
             return err("empty_key");
@@ -999,6 +1037,14 @@ impl LicenseService {
                 return err("server_error");
             }
         };
+        let verdict = verdict(&parsed);
+        if verdict == Verdict::Broken {
+            self.log(
+                "license_activate_http_error",
+                json!({ "status": status, "error": "no_verdict", "key_fingerprint": fingerprint(&key) }),
+            );
+            return err("server_error");
+        }
         // Vorige gültige Lizenz, bis der neue Schlüssel an dieses Gerät gebunden ist.
         let mut pending = None;
         let (mut result, revoked, fire) = {
@@ -1006,9 +1052,20 @@ impl LicenseService {
             if i.generation != g {
                 return err("license_changed");
             }
-            let keep = keep_valid && self.license_valid(&i);
-            if keep && parsed.pointer("/meta/valid") != Some(&Value::Bool(true)) {
-                return err("key_rejected");
+            let valid_now = self.license_valid(&i);
+            let same_key = s(&i.st, "license_key") == Some(key.as_str());
+            let keep = valid_now && !same_key;
+            if keep && verdict != Verdict::Valid {
+                let code = parsed.pointer("/meta/code").cloned().unwrap_or(Value::Null);
+                self.log("license_key_rejected_previous_kept", json!({ "code": code, "key_fingerprint": fingerprint(&key) }));
+                return json!({
+                    "ok": false, "error": "key_rejected", "status": map_code_to_status(Some(&code), false), "code": code, "keptLicense": true,
+                    "detail": "Dieser Lizenzschlüssel wurde nicht angenommen. Die bisherige Lizenz bleibt aktiv."
+                });
+            }
+            // Der eigene Schlüssel, nur unklar abgelehnt: Sache der regelmäßigen Prüfung (Kulanz).
+            if valid_now && same_key && verdict == Verdict::Unclear {
+                return err("server_error");
             }
             // Prüfungen, die während der Anfrage begannen, tragen noch den alten Schlüssel: verwerfen.
             i.generation += 1;
@@ -1034,7 +1091,15 @@ impl LicenseService {
                 self.log("license_autobind_failed", json!({ "error": e, "reason": reason }));
                 // Ohne Gerätekennung oder öffentlichen Schlüssel ist keine Bindung möglich, dann zählt die Prüfung allein.
                 if pending.is_some() && e != "no_account_public_key" && e != "no_appliance_id" {
-                    return err(if e == BIND_BLOCK_SLOT_TAKEN { "key_rejected" } else { "server_error" });
+                    let (error, why) = if e == BIND_BLOCK_SLOT_TAKEN {
+                        ("key_rejected", "Dieser Lizenzschlüssel ist gerade an eine andere Box gebunden.")
+                    } else {
+                        ("server_error", "Der neue Lizenzschlüssel ließ sich gerade nicht an diese Box binden.")
+                    };
+                    return json!({
+                        "ok": false, "error": error, "keptLicense": true,
+                        "detail": format!("{why} Die bisherige Lizenz bleibt aktiv.")
+                    });
                 }
             }
         }
@@ -1187,6 +1252,8 @@ impl LicenseService {
             self.log("license_keygen_account_missing", json!({ "phase": "revalidate" }));
             return err("keygen_account_not_configured");
         };
+        // Bis eine klare Antwort da ist, gilt „bald noch einmal“.
+        self.recheck_soon.store(true, Ordering::SeqCst);
         let url = self.validate_url(&account);
         let kf = || st_str(&self.lock().st, "key_fingerprint");
         let (status, body) = match self.fetch_keygen(&url, &json!({ "meta": { "key": key } })).await {
@@ -1207,11 +1274,26 @@ impl LicenseService {
                 return err("server_error");
             }
         };
+        let verdict = verdict(&parsed);
+        if verdict == Verdict::Broken {
+            self.log("license_revalidate_http_error", json!({ "status": status, "error": "no_verdict", "key_fingerprint": kf() }));
+            return err("server_error");
+        }
         let (result, revoked, fire) = {
             let mut i = self.lock();
             if i.generation != g {
                 return err("license_changed");
             }
+            if verdict == Verdict::Unclear
+                && let Some(first) = self.hold_on_unclear(&mut i, &parsed)
+            {
+                drop(i);
+                if let Some(until) = first {
+                    self.notify_operator_of_unclear(&until);
+                }
+                return err("server_error");
+            }
+            self.recheck_soon.store(verdict == Verdict::Unclear, Ordering::SeqCst);
             self.apply_validate_response(&mut i, &parsed, &key, false)
         };
         self.after_apply(revoked, fire);
@@ -1229,6 +1311,40 @@ impl LicenseService {
             self.reconcile_binding(&key).await;
         }
         result
+    }
+
+    /// Unklare Ablehnung einer bisher gültigen Lizenz: `Some` = nichts anwenden, die Lizenz gilt bis zum Ende der Kulanz
+    /// weiter (`Some(Some(Ende))` beim ersten Mal). `None` = anwenden: Kulanz vorbei, Lizenz schon vorher ungültig oder ein
+    /// Schlüssel ohne gültige Signatur, den der Server nicht kennt (sonst liefe ein erfundener Schlüssel 14 Tage).
+    fn hold_on_unclear(&self, i: &mut Inner, resp: &Value) -> Option<Option<String>> {
+        if s(&i.st, "status") != Some("active") {
+            return None;
+        }
+        let code = resp.pointer("/meta/code").cloned().unwrap_or(Value::Null);
+        let signed = match (self.account_public_key.as_deref(), s(&i.st, "license_key")) {
+            (Some(pk), Some(k)) if k.starts_with("key/") => keygen_verify::verify_signed_key(k, pk).valid,
+            _ => false,
+        };
+        if !signed && code == "NOT_FOUND" {
+            return None;
+        }
+        Self::record_server_time(&mut i.st, resp.pointer("/meta/ts"));
+        let first = Self::unclear_until_ms(i).is_none();
+        if first {
+            i.st.insert("check_problem".into(), json!({ "code": code, "since": iso(self.trusted_now_ms(i)) }));
+        }
+        let until = Self::unclear_until_ms(i).unwrap_or(0);
+        if self.trusted_now_ms(i) >= until {
+            return None;
+        }
+        self.persist(i);
+        if first {
+            self.log(
+                "license_check_unclear",
+                json!({ "code": code, "until": iso(until), "key_fingerprint": st_str(&i.st, "key_fingerprint") }),
+            );
+        }
+        Some(first.then(|| iso(until)))
     }
 
     async fn reconcile_binding(self: &Arc<Self>, key: &str) {
@@ -1405,6 +1521,9 @@ impl LicenseService {
                 "lost_at": or_null("bind_lost_at"),
             }),
         );
+        if let (Some(Value::Object(p)), Some(until)) = (out.get_mut("check_problem"), Self::unclear_until_ms(&i)) {
+            p.insert("until".into(), Value::String(iso(until)));
+        }
         out.insert("effective_status".into(), Value::String(self.effective_status_of(&i)));
         out.insert("grace_until".into(), Self::grace_until_iso(&i));
         let sys = system_kwp(&self.cfg());
@@ -1608,12 +1727,25 @@ impl LicenseService {
 
     /// Node `notifyOperatorOfRevoke(newStatus)`: an jeden eingeschalteten Kanal, Fehler nur ins Protokoll.
     pub async fn notify_operator_of_revoke(&self, new_status: &str) {
+        let body = format!("License-Status hat von \"active\" zu \"{new_status}\" gewechselt. Pro-Features sind deaktiviert.");
+        self.notify_providers("DVhub-Lizenz pausiert", &body).await;
+    }
+
+    fn notify_operator_of_unclear(self: &Arc<Self>, until: &str) {
+        let me = Arc::clone(self);
+        let day = until.get(..10).unwrap_or(until).to_string();
+        tokio::spawn(async move {
+            let body = format!(
+                "Der Lizenzserver bestätigt deine Lizenz gerade nicht. Die Pro-Funktionen laufen bis {day} weiter, DVhub fragt \
+                 stündlich nach. Bleibt der Hinweis bestehen, melde dich beim Support."
+            );
+            me.notify_providers("DVhub-Lizenz gerade nicht bestätigt", &body).await;
+        });
+    }
+
+    async fn notify_providers(&self, title: &str, body: &str) {
         for (name, pcfg) in self.enabled_providers() {
-            let msg = Msg {
-                level: "warning".into(),
-                title: "DVhub-Lizenz pausiert".into(),
-                body: format!("License-Status hat von \"active\" zu \"{new_status}\" gewechselt. Pro-Features sind deaktiviert."),
-            };
+            let msg = Msg { level: "warning".into(), title: title.into(), body: body.into() };
             match Provider::from_config(&name, &pcfg) {
                 Ok(Some(p)) => {
                     p.notify(self.poster.as_ref(), &msg).await;
@@ -1703,23 +1835,26 @@ impl LicenseService {
         self.fire(fire);
     }
 
-    /// Node `start()`: erste Prüfung 30 s nach dem Start, dann alle 24 h (Wächter gegen Überlappen).
+    /// Abstand bis zur nächsten Prüfung: täglich, nach einem unklaren Ergebnis stündlich.
+    pub fn next_check_in(&self) -> Duration {
+        if self.recheck_soon.load(Ordering::SeqCst) { RECHECK_SOON } else { CHECK_INTERVAL }
+    }
+
+    /// Node `start()`: erste Prüfung 30 s nach dem Start, dann nach [`Self::next_check_in`] (Wächter gegen Überlappen).
     pub fn start(self: &Arc<Self>) {
         self.start_under_report();
         let me = Arc::clone(self);
         let shutdown = self.ctx.shutdown.clone();
         let h = tokio::spawn(async move {
-            let boot = tokio::time::sleep(Duration::from_secs(30));
-            let mut interval =
-                tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(86_400), Duration::from_secs(86_400));
-            tokio::pin!(boot);
-            let mut booted = false;
+            let mut wait = Duration::from_secs(30);
+            let mut source = "boot";
             loop {
                 tokio::select! {
-                    () = &mut boot, if !booted => { booted = true; me.guarded_revalidate("boot").await; }
-                    _ = interval.tick() => me.guarded_revalidate("interval").await,
+                    () = tokio::time::sleep(wait) => me.guarded_revalidate(source).await,
                     () = shutdown.wait() => break,
                 }
+                source = "interval";
+                wait = me.next_check_in();
             }
         });
         if let Some(old) = self.poller.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replace(h) {

@@ -523,8 +523,14 @@ impl ProcessRunner {
     async fn download(&self, url: &str) -> Result<Vec<u8>, String> {
         let mut url = url.to_string();
         for _ in 0..5 {
-            let res =
-                self.ctx.http.internet(reqwest::Method::GET, &url).map_err(|e| e.to_string())?.send().await.map_err(|e| e.to_string())?;
+            let res = self
+                .ctx
+                .http
+                .internet(reqwest::Method::GET, &url)
+                .map_err(|e| e.to_string())?
+                .send()
+                .await
+                .map_err(|e| dvhub_core::outbound::error_text(&e))?;
             if res.status().is_redirection() {
                 let loc = res.headers().get("location").and_then(|l| l.to_str().ok()).ok_or("Weiterleitung ohne Ziel")?;
                 url = reqwest::Url::parse(&url).and_then(|b| b.join(loc)).map_err(|e| e.to_string())?.to_string();
@@ -533,7 +539,7 @@ impl ProcessRunner {
             if !res.status().is_success() {
                 return Err(format!("Download HTTP {}", res.status().as_u16()));
             }
-            return res.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string());
+            return res.bytes().await.map(|b| b.to_vec()).map_err(|e| dvhub_core::outbound::error_text(&e));
         }
         Err("zu viele Weiterleitungen".into())
     }
@@ -541,34 +547,38 @@ impl ProcessRunner {
 
 /// Node `fs.mkdirSync(dir, { recursive: true, mode: 0o700 })`: neu angelegte Verzeichnisse nur für den Besitzer.
 fn private_dir(dir: &Path) -> std::io::Result<()> {
-    let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(dir)
+    dvhub_core::disk::blocking(|| {
+        let mut b = std::fs::DirBuilder::new();
+        b.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        b.create(dir)
+    })
 }
 
 /// Node `fs.writeFileSync(f, text, { mode: 0o600 })` + `chmodSync(f, 0o600)`: die Datei trägt Zugangsdaten und
 /// entsteht gleich mit 0600 (nicht erst nach dem Schreiben, sonst lesen andere sie im Zwischenstand).
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        o.mode(0o600);
-        let mut f = o.open(path)?;
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f.write_all(text.as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        o.open(path)?.write_all(text.as_bytes())
-    }
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            o.mode(0o600);
+            let mut f = o.open(path)?;
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            f.write_all(text.as_bytes())
+        }
+        #[cfg(not(unix))]
+        {
+            o.open(path)?.write_all(text.as_bytes())
+        }
+    })
 }
 
 #[async_trait]

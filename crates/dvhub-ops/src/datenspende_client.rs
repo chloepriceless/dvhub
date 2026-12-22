@@ -327,7 +327,7 @@ pub fn reqwest_reason(e: &reqwest::Error) -> String {
         }
         src = s.source();
     }
-    e.to_string().chars().take(120).collect()
+    dvhub_core::outbound::error_text(e).chars().take(120).collect()
 }
 
 #[async_trait]

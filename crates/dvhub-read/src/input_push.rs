@@ -110,7 +110,7 @@ impl InputPush {
         let path = self.key_path();
         let tmp = PathBuf::from(format!("{}.tmp", path.display()));
         write_0600(&tmp, k.as_bytes())?;
-        std::fs::rename(&tmp, &path)?;
+        dvhub_core::disk::blocking(|| std::fs::rename(&tmp, &path))?;
         Ok(k)
     }
 
@@ -125,12 +125,14 @@ impl InputPush {
 }
 
 fn write_0600(p: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    #[cfg(unix)]
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    o.mode(0o600);
-    o.open(p)?.write_all(data)
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        #[cfg(unix)]
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        o.mode(0o600);
+        o.open(p)?.write_all(data)
+    })
 }

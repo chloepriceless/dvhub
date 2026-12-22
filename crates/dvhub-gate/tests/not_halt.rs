@@ -41,6 +41,18 @@ async fn eintritt_neutralisiert_genau_einmal_nur_eigene_ziele() {
     assert_eq!((nc.outcome, nc.detail.as_deref()), (Outcome::SkippedNotOwned, Some("not_controlled")));
 }
 
+/// Der Knopf allein (`request_halt`) sperrt schon: kein Write mehr, auch wenn der Eintritt mit den Rücknahmen noch gar nicht lief.
+#[tokio::test]
+async fn schon_der_knopf_sperrt_vor_dem_eintritt() {
+    let h = Harness::new();
+    send(&h.gate, intent("inverter", "gridSetpointW", -3000.0, "rule:r1")).await;
+    let n = h.sink.writes().len();
+    h.gate.request_halt();
+    assert!(h.gate.is_halted());
+    send(&h.gate, intent("inverter", "gridSetpointW", -1000.0, "rule:r1")).await;
+    assert_eq!(h.sink.writes().len(), n);
+}
+
 #[tokio::test]
 async fn danach_keine_writes_aus_keiner_quelle() {
     let h = Harness::new();

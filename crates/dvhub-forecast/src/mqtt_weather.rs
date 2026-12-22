@@ -476,6 +476,8 @@ impl MqttWeather {
             let port = endpoint.port;
             let tunnel = endpoint.tunnel;
             let mut opts = rumqttc::MqttOptions::new(format!("dvhub-weather-{:08x}", rand_id()), host, port);
+            // Vorgabe von rumqttc: 10 240 Byte; eine größere Nachricht trennt sonst die Verbindung (T3-1).
+            opts.set_max_packet_size(1 << 20, 1 << 20);
             opts.set_keep_alive(std::time::Duration::from_secs(60));
             if let Some(u) = &username {
                 let p = password.as_ref().map(|p| js::to_js_string(Some(p))).unwrap_or_default();

@@ -48,7 +48,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 | | |
 |---|---|
-| **Status** | Version 1.1.0 (Rust) — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
+| **Status** | Version 1.1.0 (Rust), `main` ist der Entwicklungsstand 1.1.1-dev — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
 | **Plattform** | Linux mit systemd: Debian-Paket für arm64 und amd64, Release-Paket auch für armhf (armv7) · Docker (Compose) |
 | **Laufzeit** | ein Rust-Programm (statisch gebaut, kein Node, kein Python); Datenbank PostgreSQL/TimescaleDB |

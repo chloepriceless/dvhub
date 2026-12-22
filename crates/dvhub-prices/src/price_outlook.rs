@@ -787,7 +787,7 @@ pub struct PriceOutlookService {
 
 fn read_cache_file(file: Option<&PathBuf>) -> (Option<CacheEntry>, Option<f64>) {
     let Some(file) = file else { return (None, None) };
-    let Ok(text) = std::fs::read_to_string(file) else { return (None, None) };
+    let Ok(text) = dvhub_core::durable::read(file).map(|t| String::from_utf8_lossy(&t).into_owned()) else { return (None, None) };
     let Ok(raw) = serde_json::from_str::<Value>(&text) else { return (None, None) };
     let body = raw.get("body").filter(|b| js::truthy(Some(b)));
     let parsed = body.map(parse_outlook);
@@ -802,13 +802,9 @@ fn read_cache_file(file: Option<&PathBuf>) -> (Option<CacheEntry>, Option<f64>) 
 
 fn write_cache_file(file: Option<&PathBuf>, data: &Value) {
     let Some(file) = file else { return };
-    if let Some(dir) = file.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = PathBuf::from(format!("{}.tmp", file.display()));
-    if std::fs::write(&tmp, format!("{}\n", js::stringify(data))).is_ok() {
-        let _ = std::fs::rename(&tmp, file);
-    }
+    // Unter der Sperre des Dienstes, nur vormerken; ein Zwischenspeicher, darum ohne fsync.
+    let text = format!("{}\n", js::stringify(data));
+    dvhub_core::durable::later(file, Some(text.into_bytes()), false, dvhub_core::durable::Flush::Skip, |_| ());
 }
 
 impl PriceOutlookService {

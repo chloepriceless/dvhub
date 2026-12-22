@@ -151,11 +151,12 @@ async fn evcc_route_prueft_die_mehrfahrzeug_zuordnung() {
     assert_eq!(s, StatusCode::OK, "{b}");
 }
 
-/// Befund V-API9 (P1): offenes Einrichtungsfenster einer Box mit Token gibt das Token nicht ohne Bearer heraus.
+/// Befund V-API9 (P1): Das Einrichtungsfenster einer schon eingerichteten Box (Herstellerprofil verloren) gibt das Token nicht
+/// ohne Bearer heraus. Die echte Ersteinrichtung steht in `zugriff_token.rs`.
 #[tokio::test]
 async fn einrichtung_gibt_vorhandenes_token_nur_mit_bearer_heraus() {
     let dir = tmp("setup-token");
-    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "setupCompleted": false }));
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "setupCompleted": true, "manufacturer": "gibtesnicht" }));
     assert!(ctx.config.current().needs_setup);
     let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(json!({ "victronHost": "192.168.1.20" })), &[]).await;
     assert_eq!(s, StatusCode::OK, "{b}");

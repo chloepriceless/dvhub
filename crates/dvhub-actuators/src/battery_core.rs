@@ -180,6 +180,15 @@ pub enum Dep {
 }
 
 /// `deps` des Kerns (Vertrag aus battery-actuators.js, Host battery-actuator-host.js).
+/// Netz-Schutz zum Zeitpunkt der Entscheidung (Rust-Zusatz, Node kennt ihn nicht im Aktuator).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GridGuard {
+    /// Grid-Share-Sperre: Akku-Energie aus dem Netz darf nicht ins Netz zurück.
+    pub share_locked: bool,
+    /// Decke für den Netzbezug (`gridConnection.batteryCeilingW`).
+    pub import_ceiling_w: Option<f64>,
+}
+
 #[async_trait]
 pub trait CoreDeps: Send + Sync {
     fn has(&self, d: Dep) -> bool;
@@ -192,13 +201,25 @@ pub trait CoreDeps: Send + Sync {
     async fn telemetry(&self, opts: Value) -> JsResult<Value>;
     fn feed_in_blocked(&self) -> JsResult<Value>;
     fn charge_blocked(&self) -> JsResult<Value>;
+    /// Netz-Schutz für Hersteller, die die Akku-Leistung selbst umrechnen (Rust-Zusatz): Grid-Share-Sperre und Netzdecke.
+    fn grid_guard(&self) -> GridGuard {
+        GridGuard::default()
+    }
     fn push_log(&self, event: &str, data: Value, level: Lv);
     /// `deps.read(fc, address, count, unitId)` → Registerliste.
     async fn read(&self, fc: Value, address: Value, count: Value, unit_id: Value) -> JsResult<Value>;
     /// `deps.submit(op)` — der eine Schreibweg (Schreibtor).
     async fn submit(&self, op: Value) -> JsResult<Value>;
+    /// LG ESS über HTTPS lesen (`what`: `batt` = Akku-Einstellungen, `system` = Firmware). Nur der Treiber `lg-ess-home-http`
+    /// ruft das; Vorgabe: nicht angebunden.
+    async fn lgess_read(&self, _what: &str) -> JsResult<Value> {
+        Err(JsError::coded("lgess_unsupported", "LG-ESS-HTTPS ist an dieser Stelle nicht angebunden"))
+    }
     fn store_load(&self) -> JsResult<Value>;
     fn store_save(&self, v: Value) -> JsResult<()>;
+    /// Ein Schritt hat seinen nicht gespeicherten Stand zurückgenommen. Hat ihn der Not-Halt beim Warten unterbrochen, ist er noch
+    /// vorgemerkt und läge später doch auf der Platte: `now` löst ihn ab. Vorgabe: der Speicher kennt kein Vormerken.
+    fn store_reverted(&self, _now: &dyn Fn() -> Value) {}
     /// `store.persistent !== false`.
     fn store_persistent(&self) -> bool {
         true
@@ -249,7 +270,15 @@ pub trait DriverA: Send + Sync {
     fn keepalive_every_ms(&self, _opts: &Value) -> JsResult<Value> {
         Ok(Value::Null)
     }
+    /// Trägt das Ergebnis `release` (`dvhub_core::ports::actuators::RELEASE_UNCONFIRMED`/`RELEASE_NOT_APPLIED`), gilt die Rückgabe
+    /// im Not-Halt als offen, auch wenn der Besitz damit endet: der Kern fragt bei der Wiederholung [`Self::halt_follow_up`].
     async fn exit(&self, io: &Io, ctx: Value) -> JsResult<Value>;
+    /// Not-Halt, Wiederholung einer Rückgabe ohne Besitz (`ctx`: `saved`, `info`). Der Treiber liest nach; nur wenn das Gerät
+    /// nachweislich nicht übernommen hat, darf er den Abschaltbefehl noch einmal senden. Ergebnis `{ok, release?, error?}`;
+    /// `None` = nichts offen (Vorgabe). Kein eigenes Limit: gezählt wird in `dvhub-kern` `halt_retry`.
+    async fn halt_follow_up(&self, _io: &Io, _ctx: Value) -> Option<Value> {
+        None
+    }
     async fn exit_own(&self, _io: &Io, _ctx: Value) -> JsResult<Value> {
         Ok(Value::Null)
     }
@@ -271,6 +300,39 @@ pub trait DriverA: Send + Sync {
     fn note_attempt(&self, known: &Value, _decision: &Value) -> JsResult<Value> {
         Ok(known.clone())
     }
+    /// Scheitert der **erste** Befehl nach der Übernahme nachweislich ohne Wirkung (gesperrt, Code `not_sent`), gibt der
+    /// Kern den ganzen Besitz dauerhaft zurück (`owns`, `saved`, `cmd`). Vorgabe aus (Node-Verhalten: Besitz bleibt).
+    fn rollback_unsent_entry(&self) -> bool {
+        false
+    }
+    /// Steht laut gespeichertem Treiberzustand eine Rückgabe aus? Dann führt der Kern das Gerät nach dem Laden weiter (mit dieser
+    /// Sicherung), auch wenn `owns` nicht (mehr) gespeichert ist. Vorgabe: nein.
+    fn outstanding(&self, _driver_state: &Value) -> Option<Value> {
+        None
+    }
+    /// Freigegeben, aber die Rückgabe ist am Gerät noch nicht bestätigt: die Sicherung, die im Not-Halt noch einmal (mit dem einen
+    /// Versuch) hinausgehen soll. Vorgabe: nein.
+    fn unconfirmed(&self, _driver_state: &Value) -> Option<Value> {
+        None
+    }
+    /// Nacharbeit ohne Besitz (nur lesen): Rückgabe bestätigen. Zeigt das Gerät sie nach der Einschwingzeit nicht, liefert der
+    /// Treiber die Sicherung, und der Kern nimmt den Besitz wieder auf (die gewöhnliche Freigabe wiederholt dann). Im Not-Halt nur
+    /// lesen und melden. Vorgabe: nichts.
+    async fn follow_up(&self, _io: &Io, _halt: bool) -> Option<Value> {
+        None
+    }
+    /// Steht Nacharbeit aus ([`Self::follow_up`])? Vorgabe: nein.
+    fn follow_up_pending(&self, _driver_state: &Value) -> bool {
+        false
+    }
+    /// Wartet die Wiederholung einer gescheiterten Freigabe noch? Im Not-Halt fragt der Kern nicht. Vorgabe: nein.
+    fn release_wait(&self, _io: &Io, _reason: &str) -> bool {
+        false
+    }
+    /// Vor der Freigabe `verify` fragen (fremder Betrieb, Leerlauf)? Vorgabe: ja, wie Node.
+    fn verify_before_release(&self) -> bool {
+        true
+    }
 }
 
 /// Treibervertrag P (Huawei, SolarEdge, Kostal): prepare/apply/release, optional inspect/cleanup/limits.
@@ -289,10 +351,40 @@ pub trait DriverP: Send + Sync {
     fn has_limits(&self) -> bool {
         true
     }
+    /// Schalter des Betreibers, den der Treiber zusätzlich verlangt (Rust-eigen, z. B. `sma.controlEnabled`). `false`
+    /// wirkt wie ein nicht eingerichteter Netz-Sollwert: keine Übernahme, eine laufende wird im nächsten Takt
+    /// zurückgegeben. Vorgabe: kein eigener Schalter.
+    fn control_enabled(&self, _cfg: &Value) -> bool {
+        true
+    }
+    /// `true`: Gerät mit langsamer Taktung (SMA: ≥ 10 s je Modbus-Transfer). `applySetpoint` merkt den Sollwert nur vor
+    /// und kehrt sofort zurück; den Schritt macht der Sekundentakt des Hosts (`tick`). So hält eine Übernahme über
+    /// mehrere Transfers weder die Befehlsschleife (Not-Halt, Routen mit 30-s-Frist) noch einen Aufrufer auf.
+    fn deferred(&self) -> bool {
+        false
+    }
+    /// Nur bei [`DriverP::deferred`]: Wirkt nach einem gescheiterten Schritt am Gerät nichts von DVhub? Dann nimmt der
+    /// Kern den Besitz sofort zurück (sonst zeigte der Lese-Modus oder eine Pause „DVhub führt den Akku“).
+    fn entry_unused(&self, _ctx: &PCtx) -> bool {
+        false
+    }
     /// `{ ok }` oder `{ ok: false, blocked: true, error }`.
     async fn prepare(&self, ctx: &PCtx) -> JsResult<Value>;
+    /// Nur bei [`DriverP::deferred`]: Seit wie vielen ms steuert DVhub (Freigabe gesetzt)? `None` = nicht. Solange gilt
+    /// für die Rückgabe wegen des Bands die Mindestdauer `minModeDwellMs` und die engere Grenze `bandExitW`.
+    fn engaged_ms(&self, _ctx: &PCtx) -> Option<f64> {
+        None
+    }
     async fn apply(&self, cmd: &Value, ctx: &PCtx, prev: &Value, renew: bool) -> JsResult<()>;
     async fn release(&self, ctx: &PCtx, reason: &str, halt: bool) -> JsResult<()>;
+    /// Not-Halt: Hat das Gerät die Rücknahme angenommen, ohne dass sie sich nachlesen lässt (SMA)? Dann bleibt sie offen und der
+    /// Besitz bestehen: ein erneuter Druck und der erste Takt nach dem Aufheben senden sie noch einmal. Vorgabe: nein.
+    fn release_unproven(&self, _ctx: &PCtx) -> bool {
+        false
+    }
+    fn unproven_text(&self) -> &'static str {
+        "Abschaltbefehl angenommen, das Gerät kann ihn aber nicht bestätigen"
+    }
     /// `'ours' | 'neutral' | 'foreign'`.
     async fn inspect(&self, _ctx: &PCtx, _cmd: &Value) -> JsResult<String> {
         Ok("ours".into())
@@ -340,6 +432,8 @@ struct St {
     caps_min_soc_pct: Option<f64>,
     cmd: Value,
     last_known_cmd: Value,
+    /// Treiberzustand (`Io::driver_state`), dauerhaft unter `driverState`; nur gesetzt, wenn ein Treiber ihn nutzt.
+    driver_state: Value,
     cmd_mono_at: Option<f64>,
     info: Value,
     saved: Value,
@@ -373,7 +467,32 @@ struct St {
     updated_at: Value,
     endpoint_key: Option<String>,
     halt_release_tried: bool,
+    /// Sicherung der im Not-Halt gesendeten Rückgabe, für [`DriverA::halt_follow_up`].
+    halt_saved: Value,
     restoring: bool,
+    /// Vertrag P: Sperre bis Schalter aus und ein (`PCtx::lock_out`), gespeichert.
+    lockout: Value,
+    /// Vertrag P: Merker des Treibers über eine Rückgabe hinweg (`PCtx::kept`), gespeichert.
+    kept: Value,
+    /// Vertrag P: gelesene Geräteangaben für die Anzeige.
+    device_info: Value,
+    /// Nur `deferred`: zuletzt bestätigte Worte je Register, Zeitpunkt der letzten Änderung am Gerät (Wanduhr ms) und
+    /// das letzte zusammenpassende Messpaar.
+    sent_words: std::collections::BTreeMap<u32, Vec<u16>>,
+    changed_at: Option<f64>,
+    pair: Option<Pair>,
+    /// Nur `deferred`: monotoner Zeitpunkt der letzten gescheiterten Rückgabe.
+    give_back_failed_at: Option<f64>,
+    /// Nur `deferred`: Sperren (Einspeisung, Laden) im letzten Takt; eine neue wirkt sofort.
+    blocked_flags: (bool, bool),
+}
+
+/// Netz (+ = Bezug) und Akku (+ = Laden), beide nach der letzten Änderung am Gerät gemessen; `at` = ältere Messung.
+#[derive(Clone, Copy)]
+struct Pair {
+    grid_w: f64,
+    battery_w: f64,
+    at: f64,
 }
 
 impl St {
@@ -385,6 +504,7 @@ impl St {
             caps_min_soc_pct: None,
             cmd: Value::Null,
             last_known_cmd: Value::Null,
+            driver_state: Value::Null,
             cmd_mono_at: None,
             info: Value::Null,
             saved: if pa { Value::Object(Map::new()) } else { Value::Null },
@@ -418,7 +538,16 @@ impl St {
             updated_at: Value::Null,
             endpoint_key: None,
             halt_release_tried: false,
+            halt_saved: Value::Null,
             restoring: false,
+            lockout: Value::Null,
+            kept: Value::Null,
+            device_info: Value::Null,
+            sent_words: std::collections::BTreeMap::new(),
+            changed_at: None,
+            pair: None,
+            blocked_flags: (false, false),
+            give_back_failed_at: None,
         }
     }
     fn saved_map(&mut self) -> &mut Map<String, Value> {
@@ -534,6 +663,34 @@ impl Io {
         }
         Ok(r)
     }
+    /// LG ESS: die drei Akku-Einstellungen (`backupMode`, `backupSoc`, `autoCharge`) über das Schreibtor setzen, wie
+    /// `io.write` für Modbus: ein Befehl, kein Rücklesen hier. `device` = gebundenes Gerät (`{endpoint, cert}`), `restore` = Rücknahme der Sicherung, `quick` = kurze Fristen (Beenden).
+    pub async fn lgess_set(&self, point: &str, settings: Value, device: Value, restore: bool, quick: bool) -> JsResult<Value> {
+        self.c.send_lgess(point, settings, device, restore, quick).await
+    }
+    /// Gespeicherte Sicherung des Kerns (`saved`), `Null` ohne Besitz.
+    pub fn saved(&self) -> Value {
+        self.c.s().saved.clone()
+    }
+    /// Treiberzustand (dauerhaft, `driverState`); `Null`, wenn keiner gesetzt ist.
+    pub fn driver_state(&self) -> Value {
+        self.c.s().driver_state.clone()
+    }
+    /// Treiberzustand setzen und sofort speichern; `false` = nicht gespeichert (dann darf der Treiber nichts senden).
+    pub fn set_driver_state(&self, v: Value) -> bool {
+        let before = std::mem::replace(&mut self.c.s().driver_state, v);
+        let ok = self.c.persist();
+        if !ok {
+            // Speicher und Ablage gleich halten: was nicht gespeichert ist, gilt nicht.
+            self.c.s().driver_state = before;
+            self.c.deps.store_reverted(&|| self.c.store_payload());
+        }
+        ok
+    }
+    /// LG ESS über HTTPS lesen (`batt`, `system`).
+    pub async fn lgess_read(&self, what: &str) -> JsResult<Value> {
+        self.c.deps.lgess_read(what).await
+    }
     /// `io.log(event, data, level)` → `pushLog(event, { actuator: name, ...data }, level)`.
     pub fn log(&self, event: &str, data: Value, level: Lv) {
         self.c.io_log(event, data, level);
@@ -556,11 +713,19 @@ pub struct WriteSpec {
     pub verify: Option<Box<dyn Fn(&[u16]) -> bool + Send + Sync>>,
     pub keepalive: bool,
     pub fc: Option<u8>,
+    /// `true`: nicht zurücklesen (Register nur schreibbar und ohne lesbaren Spiegel, SMA „WO“). Den Nachweis ersetzt
+    /// der Treiber selbst (SMA: Bestätigung des Betreibers und Plausibilität der gemessenen Leistung).
+    pub no_readback: bool,
 }
 
 impl WriteSpec {
     pub fn new(point: &str, address: u32, words: Vec<u16>) -> Self {
-        Self { point: point.into(), address, words, value: None, verify: None, keepalive: false, fc: None }
+        Self { point: point.into(), address, words, value: None, verify: None, keepalive: false, fc: None, no_readback: false }
+    }
+    /// Ohne Rücklesen schreiben (siehe [`WriteSpec::no_readback`]).
+    pub fn no_readback(mut self) -> Self {
+        self.no_readback = true;
+        self
     }
     pub fn value(mut self, v: f64) -> Self {
         self.value = Some(v);
@@ -604,7 +769,34 @@ impl PCtx {
     }
     /// `ctx.write(spec)`: über das Tor, jeder Write zurückgelesen.
     pub async fn write(&self, spec: WriteSpec) -> JsResult<Vec<u16>> {
-        self.c.write_reg(spec).await
+        if !self.c.p().is_some_and(|d| d.deferred()) {
+            return self.c.write_reg(spec).await;
+        }
+        // Ab wann wirkt am Gerät etwas Neues? Netz und Akku passen erst wieder zusammen, wenn beide danach gemessen
+        // sind. Derselbe Wert noch einmal ändert nichts; bei einem Fehler ist offen, was gilt.
+        let (address, words) = (spec.address, spec.words.clone());
+        let r = self.c.write_reg(spec).await;
+        let now = self.c.now();
+        let mut s = self.c.s();
+        let same = r.is_ok() && s.sent_words.get(&address) == Some(&words);
+        if r.is_ok() {
+            s.sent_words.insert(address, words);
+        } else {
+            s.sent_words.remove(&address);
+        }
+        if !same {
+            s.changed_at = Some(now);
+        }
+        r
+    }
+    /// Der Befehl, den der Kern in diesem Schritt geplant hat (`charge`, `discharge`, `stop`), leer bei „selbst“.
+    pub fn planned(&self) -> String {
+        get(&self.c.s().last_decision, "command").and_then(Value::as_str).unwrap_or("").to_string()
+    }
+    /// Eine Rückgabe kam nicht an (`true`) bzw. kam an: Der Takt versucht es erst nach `renewEveryMs` wieder.
+    pub fn note_give_back(&self, failed: bool) {
+        let m = self.c.mono();
+        self.c.s().give_back_failed_at = failed.then_some(m);
     }
     pub fn saved_get(&self, k: &str) -> Option<Value> {
         self.c.s().saved.get(k).cloned()
@@ -637,6 +829,45 @@ impl PCtx {
     pub fn log(&self, event: &str, data: Value, level: Lv) {
         self.c.note_p(event, data, level);
     }
+    /// Not-Halt jetzt (nicht der Stand bei Beginn des Schritts).
+    pub fn halted(&self) -> bool {
+        self.c.halted()
+    }
+    /// Läuft gerade eine Rücknahme (`release`/`cleanup`)?
+    pub fn restoring(&self) -> bool {
+        self.c.s().restoring
+    }
+    /// Die Config jetzt (für Schalter, die zwischen zwei langsamen Transfers umgelegt werden können).
+    pub fn live_cfg(&self) -> Value {
+        self.c.get_cfg()
+    }
+    /// Messwerte dieses Schritts (`{ gridW, batteryW, batteryAt, pvW, loadW, socPct, at }`, `null` ohne Messung).
+    pub fn telemetry(&self) -> Value {
+        self.c.s().telemetry.clone()
+    }
+    /// Gelesene Geräteangaben für die Anzeige (`status().device`), bleiben über eine Rückgabe hinweg stehen.
+    pub fn set_device_info(&self, v: Value) {
+        self.c.s().device_info = v;
+    }
+    /// Sperre bis der Betreiber den Schalter aus- und wieder einschaltet (`status().lockout`); gespeichert, gilt also
+    /// auch nach einem Neustart. Solange sie steht, übernimmt DVhub nicht und eine laufende Übernahme wird zurückgegeben.
+    pub fn lock_out(&self, reason: &str) -> bool {
+        let at = self.c.now();
+        self.c.s().lockout = obj([("reason", reason.into()), ("at", num(at))]);
+        self.c.persist()
+    }
+    /// Steht eine Sperre ([`PCtx::lock_out`])? Dann ihr Grund.
+    pub fn locked(&self) -> Option<String> {
+        self.c.lockout_reason()
+    }
+    /// Merker des Treibers, die eine Rückgabe und einen Neustart überdauern (z. B. eine Pause nach „folgt nicht“). Sie
+    /// enden, wenn der Betreiber den Schalter ausschaltet. `Null` löscht. Gespeichert mit dem nächsten [`PCtx::persist`].
+    pub fn kept(&self) -> Value {
+        self.c.s().kept.clone()
+    }
+    pub fn set_kept(&self, v: Value) {
+        self.c.s().kept = v;
+    }
     /// Besitz vor dem ersten Write festhalten; nicht speicherbar → keine Übernahme.
     pub fn claim(&self) -> JsResult<()> {
         {
@@ -648,6 +879,7 @@ impl PCtx {
         }
         if !self.c.persist() {
             self.c.s().owns = false;
+            self.c.deps.store_reverted(&|| self.c.store_payload());
             return Err(JsError::coded(
                 "store_failed",
                 format!("{}_store_failed: Sicherung nicht speicherbar — keine Übernahme", self.c.name),
@@ -782,36 +1014,7 @@ impl Inner {
         if !self.deps.has(Dep::Store) {
             return true;
         }
-        let payload = if self.pa() {
-            let s = self.s();
-            let (owns, saved, bd, bn) = (s.owns, s.saved.clone(), s.budget_day.clone(), s.budget_n);
-            drop(s);
-            obj([
-                ("actuator", Value::String(self.name.clone())),
-                ("owns", owns.into()),
-                ("saved", saved),
-                ("budget", obj([("day", bd), ("n", num(bn))])),
-                ("at", num(self.now())),
-            ])
-        } else {
-            let pc = self.a().is_some_and(|d| d.persist_command());
-            let s = self.s();
-            let (owns, saved, pr) = (s.owns, s.saved.clone(), s.pending_restore.clone());
-            let cmd = if owns && pc { s.cmd.clone() } else { Value::Null };
-            let lk = if owns && pc { s.last_known_cmd.clone() } else { Value::Null };
-            drop(s);
-            let ek = self.endpoint_key();
-            obj([
-                ("actuator", Value::String(self.name.clone())),
-                ("owns", owns.into()),
-                ("saved", saved),
-                ("pendingRestore", pr),
-                ("cmd", cmd),
-                ("lastKnownCmd", lk),
-                ("endpointKey", Value::String(ek)),
-                ("at", num(self.now())),
-            ])
-        };
+        let payload = self.store_payload();
         match self.deps.store_save(payload) {
             Ok(()) => true,
             Err(e) => {
@@ -826,6 +1029,55 @@ impl Inner {
                 }
                 false
             }
+        }
+    }
+
+    fn store_payload(&self) -> Value {
+        if self.pa() {
+            let s = self.s();
+            let (owns, saved, bd, bn, lo) = (s.owns, s.saved.clone(), s.budget_day.clone(), s.budget_n, s.lockout.clone());
+            let kept = s.kept.clone();
+            drop(s);
+            let mut v = vec![
+                ("actuator", Value::String(self.name.clone())),
+                ("owns", owns.into()),
+                ("saved", saved),
+                ("budget", obj([("day", bd), ("n", num(bn))])),
+                ("at", num(self.now())),
+            ];
+            if !lo.is_null() {
+                v.push(("lockout", lo));
+            }
+            if !kept.is_null() {
+                v.push(("kept", kept));
+            }
+            obj(v)
+        } else {
+            let pc = self.a().is_some_and(|d| d.persist_command());
+            let s = self.s();
+            let (owns, saved, pr) = (s.owns, s.saved.clone(), s.pending_restore.clone());
+            let cmd = if owns && pc { s.cmd.clone() } else { Value::Null };
+            let lk = if owns && pc { s.last_known_cmd.clone() } else { Value::Null };
+            let ds = s.driver_state.clone();
+            drop(s);
+            let ek = self.endpoint_key();
+            let mut p = obj([
+                ("actuator", Value::String(self.name.clone())),
+                ("owns", owns.into()),
+                ("saved", saved),
+                ("pendingRestore", pr),
+                ("cmd", cmd),
+                ("lastKnownCmd", lk),
+                ("endpointKey", Value::String(ek)),
+                ("at", num(self.now())),
+            ]);
+            // Nur wenn ein Treiber ihn nutzt: sonst bleibt die Nutzlast wie in Node.
+            if !ds.is_null()
+                && let Value::Object(m) = &mut p
+            {
+                m.insert("driverState".into(), ds);
+            }
+            p
         }
     }
 
@@ -913,6 +1165,40 @@ impl Inner {
         Ok(r)
     }
 
+    /// LG ESS: ein `PUT /v1/user/setting/batt` als Absicht ans Tor (`fn: lgessSetBatt`); der Host sendet ihn über HTTPS.
+    async fn send_lgess(&self, point: &str, settings: Value, device: Value, restore: bool, quick: bool) -> JsResult<Value> {
+        let (kind, action) = if restore { ("neutralize", "autoRestore") } else { ("write", "command") };
+        if !self.deps.has(Dep::Submit) {
+            return Err(JsError::coded("gate_blocked", "battery_actuator_no_gate"));
+        }
+        let seq = {
+            let mut s = self.s();
+            s.seq += 1;
+            s.seq
+        };
+        let mut op = Map::new();
+        op.insert("point".into(), point.into());
+        op.insert("value".into(), get(&settings, "backupSoc").cloned().unwrap_or(Value::Null));
+        op.insert("source".into(), self.name.clone().into());
+        op.insert("fn".into(), "lgessSetBatt".into());
+        op.insert("args".into(), Value::Array(vec![settings]));
+        op.insert("kind".into(), kind.into());
+        op.insert("action".into(), action.into());
+        op.insert("seq".into(), Value::from(seq));
+        op.insert("keepalive".into(), (action == "keepalive").into());
+        op.insert("restore".into(), restore.into());
+        op.insert("x-lgessDevice".into(), device);
+        op.insert("x-lgessQuick".into(), quick.into());
+        let r = self.deps.submit(Value::Object(op)).await?;
+        if let Some(o) = get(&r, "outcome").and_then(Value::as_str)
+            && o.starts_with("blocked")
+        {
+            return Err(JsError::coded("gate_blocked", format!("gate {o}")));
+        }
+        self.count_write(point);
+        Ok(r)
+    }
+
     /// Vertrag P: ein Register (oder 32-bit-Paar) über das Tor schreiben und zurücklesen (`writeReg`).
     async fn write_reg(&self, spec: WriteSpec) -> JsResult<Vec<u16>> {
         let restoring = self.s().restoring;
@@ -943,6 +1229,9 @@ impl Inner {
             e.extra.entry("batteryAddress").or_insert_with(|| spec.address.into());
             e.extra.entry("batteryValue").or_insert_with(|| num(value));
             return Err(e);
+        }
+        if spec.no_readback {
+            return Ok(spec.words.clone());
         }
         let back = self.read_regs(f64::from(spec.address), spec.words.len() as f64, 3.0).await?;
         self.s().readbacks += 1;
@@ -986,14 +1275,119 @@ impl Inner {
         self.persist();
     }
 
+    /// Langsam getaktetes Gerät hat die letzte Rückgabe nicht angenommen: vor `renewEveryMs` kein neuer Versuch.
+    fn give_back_waits(&self) -> bool {
+        let (owns, at) = {
+            let s = self.s();
+            (s.owns, s.give_back_failed_at)
+        };
+        owns && at.is_some_and(|at| self.mono() - at < js_num(get(&self.options_of(&self.get_cfg()), "renewEveryMs")))
+    }
+
+    fn lockout_reason(&self) -> Option<String> {
+        let s = self.s();
+        (!s.lockout.is_null()).then(|| get(&s.lockout, "reason").and_then(Value::as_str).unwrap_or("lockout").to_string())
+    }
+
+    /// Sperre aufheben, sobald der Betreiber den Schalter des Treibers ausgeschaltet hat.
+    fn clear_lockout_if_switched_off(&self) {
+        // Ohne Sperre und Merker kein Config-Zugriff (die Node-Aufrufspuren der übrigen Treiber bleiben gleich).
+        let (free, kept) = {
+            let s = self.s();
+            (s.lockout.is_null(), !s.kept.is_null())
+        };
+        if (free && !kept) || self.p().is_none_or(|d| d.control_enabled(&self.get_cfg())) {
+            return;
+        }
+        {
+            let mut s = self.s();
+            s.lockout = Value::Null;
+            s.kept = Value::Null;
+        }
+        self.persist();
+        if !free {
+            self.note_p("lockout_cleared", obj([("reason", "switched_off".into())]), Lv::Undef);
+        }
+    }
+
     fn ctx_of(self: &Arc<Self>, cfg: Value, opts: Value) -> PCtx {
         PCtx { c: Arc::clone(self), cfg, opts }
+    }
+
+    /// Zusammenpassendes Messpaar für langsam getaktete Geräte: Netz und Akku liegen dort 20–30 s auseinander. Gilt nur,
+    /// was beides frühestens `followReactionMs` nach der letzten Änderung am Gerät gemessen wurde; bis dahin bleibt das
+    /// letzte gültige Paar, höchstens `pairMaxAgeMs` alt. Damit regelt DVhub je neuer Messung genau einmal nach, denn aus
+    /// demselben Paar folgt derselbe Befehl.
+    fn measured_pair(&self, t: &Value, opts: &Value) -> Option<Pair> {
+        let v = |k: &str| fin_num(get(t, k));
+        let now = self.now();
+        let mut s = self.s();
+        // Zurückgestellte Uhr: Änderung und Paar nie in der Zukunft.
+        s.changed_at = s.changed_at.map(|c| c.min(now));
+        let settled = s.changed_at.map(|c| c + js_num(get(opts, "followReactionMs")).max(0.0));
+        if let (Some(grid_w), Some(battery_w)) = (v("gridW"), v("batteryW")) {
+            let at = v("gridAt").zip(v("batteryAt")).map(|(g, b)| g.min(b));
+            let ok = match (settled, at) {
+                (None, _) => true,
+                (Some(c), Some(at)) => at >= c,
+                (Some(_), None) => false,
+            };
+            if ok {
+                s.pair = Some(Pair { grid_w, battery_w, at: at.unwrap_or(now) });
+            }
+        }
+        let max = js_num(get(opts, "pairMaxAgeMs"));
+        s.pair.filter(|p| (0.0..=max).contains(&(now - p.at)))
+    }
+
+    /// Sperren jetzt: (Einspeisung aus dem Akku, Laden).
+    fn blocked_flags(&self) -> (bool, bool) {
+        (
+            self.deps.has(Dep::FeedInBlocked) && matches!(self.deps.feed_in_blocked(), Ok(Value::Bool(true))),
+            self.deps.has(Dep::ChargeBlocked) && matches!(self.deps.charge_blocked(), Ok(Value::Bool(true))),
+        )
+    }
+
+    /// Kam seit dem letzten Takt eine Sperre dazu?
+    fn newly_blocked(&self) -> bool {
+        let f = self.blocked_flags();
+        let old = std::mem::replace(&mut self.s().blocked_flags, f);
+        (f.0 && !old.0) || (f.1 && !old.1)
+    }
+
+    /// Befohlene Akku-Leistung (+ = Laden), solange der Akku unter Befehl steht.
+    fn commanded_w(&self) -> Option<f64> {
+        let cmd = self.s().cmd.clone();
+        let w = js_num(get(&cmd, "powerW"));
+        match get(&cmd, "kind").and_then(Value::as_str)? {
+            "charge" => Some(w),
+            "discharge" => Some(-w),
+            "self" => None,
+            _ => Some(0.0),
+        }
+        .filter(|w| w.is_finite())
+    }
+
+    /// Zeigt ein neues zusammenpassendes Paar mehr Bezug oder Einspeisung als der Sollwert erlaubt (über `stepW`)? Dann
+    /// nicht auf den Regeltakt warten; je Paar höchstens einmal.
+    async fn limit_exceeded(self: &Arc<Self>, opts: &Value) -> bool {
+        let Some(sp) = self.s().target.as_ref().map(|t| t.setpoint_w) else { return false };
+        let Ok(t) = self.telemetry_p(&self.get_cfg(), opts).await else { return false };
+        if fin_num(get(&t, "gridAt")).is_none() || fin_num(get(&t, "batteryAt")).is_none() {
+            return false;
+        }
+        let old = self.s().pair.map(|p| p.at);
+        let Some(p) = self.measured_pair(&t, opts).filter(|p| Some(p.at) != old) else { return false };
+        limit_excess(sp, p.grid_w) > js_num(get(opts, "stepW"))
     }
 
     /// Vertrag P ist nur aktiv, solange das Profil ihn als Netz-Sollwert-Aktuator führt.
     fn loop_conf(&self) -> Option<Value> {
         let cfg = self.get_cfg();
         let c = path(&cfg, "controlWrite.gridSetpointW")?;
+        if self.p().is_some_and(|d| !d.control_enabled(&cfg)) {
+            return None;
+        }
         (is_true(get(c, "enabled")) && get(c, "emulate").and_then(Value::as_str) == Some(self.name.as_str())).then(|| c.clone())
     }
 
@@ -1106,7 +1500,7 @@ impl Inner {
                 _ => None,
             });
             let soc = v("socPct");
-            let tel = obj([
+            let mut tel = obj([
                 ("gridW", num_or_null(g)),
                 ("batteryW", num_or_null(b)),
                 ("pvW", num_or_null(p)),
@@ -1115,6 +1509,13 @@ impl Inner {
                 ("at", num(self.now())),
                 ("source", "poller".into()),
             ]);
+            // Rust-eigen (nur wenn der Host ihn liefert): Zeitpunkt der Akku-Messung für die Plausibilität langsamer Geräte.
+            if let (Some(_), Some(at), Value::Object(m)) = (b, v("batteryAt"), &mut tel) {
+                m.insert("batteryAt".into(), num(at));
+            }
+            if let (Some(_), Some(at), Value::Object(m)) = (g, v("gridAt"), &mut tel) {
+                m.insert("gridAt".into(), num(at));
+            }
             self.s().telemetry = tel.clone();
             return Ok(tel);
         }
@@ -1289,6 +1690,13 @@ impl Inner {
         if self.pa() { self.release_p(reason, o).await } else { self.release_a(reason).await }
     }
 
+    /// Offene Rückgabe im Not-Halt: weitere Aufrufe im selben Durchgang gehen nicht ans Gerät, erst die nächste Wiederholung
+    /// ([`BatteryCore::rearm_halt_release`]).
+    fn note_halt_result(&self, r: &Value) {
+        let open = dvhub_core::ports::actuators::release_is_open(r);
+        self.s().halt_release_tried = open;
+    }
+
     fn opts_a(&self) -> Value {
         resolve_actuator_options(&self.get_cfg(), &self.driver_defaults())
     }
@@ -1304,16 +1712,39 @@ impl Inner {
             let e = if js_truthy(Some(&e)) { e } else { "halt_release_failed".into() };
             return res([("ok", false.into()), ("error", e)]);
         }
+        if halt_now && !self.s().owns {
+            // Rückgabe von vor dem Not-Halt noch unbestätigt: der Not-Halt schreibt sie selbst noch einmal.
+            let ds = self.s().driver_state.clone();
+            if let Some(saved) = d.unconfirmed(&ds) {
+                self.take_back(saved);
+            }
+        }
         if !self.s().owns {
             self.s().target = None;
             let pr = js_truthy(Some(&self.s().pending_restore));
             if !halt_now && pr {
                 return self.finish_restore().await;
             }
+            if halt_now {
+                let ctx = {
+                    let s = self.s();
+                    obj([("saved", s.halt_saved.clone()), ("info", s.info.clone())])
+                };
+                if let Some(r) = d.halt_follow_up(&io, ctx).await {
+                    self.note_halt_result(&r);
+                    return r;
+                }
+            }
             return ok_idle();
+        }
+        if !halt_now && d.release_wait(&io, reason) {
+            let e = self.s().error.clone();
+            let e = if js_truthy(Some(&e)) { e } else { "release_pending".into() };
+            return res([("ok", false.into()), ("releasePending", true.into()), ("error", e)]);
         }
         let cmd_null = self.s().cmd.is_null();
         if d.has(AMethod::Verify)
+            && d.verify_before_release()
             && !(cmd_null && d.verify_needs_command())
             && let Some(out) = self.release_after_verify(&d, &io, reason, halt_now).await
         {
@@ -1329,6 +1760,7 @@ impl Inner {
                 let m = self.mono();
                 let pr = {
                     let mut s = self.s();
+                    s.halt_saved = if halt_now { s.saved.clone() } else { Value::Null };
                     s.owns = false;
                     s.cmd = Value::Null;
                     s.target = None;
@@ -1346,7 +1778,17 @@ impl Inner {
                     obj([("reason", reason.into()), ("halt", halt_now.into()), ("pendingRestore", pr.into())]),
                     Lv::Undef,
                 );
-                res([("ok", true.into()), ("released", true.into())])
+                let mut out = res([("ok", true.into()), ("released", true.into())]);
+                if halt_now && let Some(open) = get(&r, "release") {
+                    out["release"] = open.clone();
+                    for k in ["retry", "outcome", "error"] {
+                        if let Some(v) = get(&r, k) {
+                            out[k] = v.clone();
+                        }
+                    }
+                    self.note_halt_result(&out);
+                }
+                out
             }
             Err(e) => {
                 let msg = err_text(&e);
@@ -1365,6 +1807,35 @@ impl Inner {
                 with_blocked(res([("ok", false.into()), ("error", msg.into())]), &e)
             }
         }
+    }
+
+    fn take_back(&self, saved: Value) {
+        {
+            let mut s = self.s();
+            s.owns = true;
+            s.saved = saved;
+            s.cmd = Value::Null;
+            s.last_known_cmd = Value::Null;
+        }
+        self.persist();
+    }
+
+    /// Nacharbeit des Treibers ohne Besitz; `true` = es steht noch etwas aus.
+    async fn follow_up(self: &Arc<Self>) -> bool {
+        let Some(d) = self.a().cloned() else { return false };
+        let state = |c: &Self| {
+            let s = c.s();
+            (s.owns, s.driver_state.clone())
+        };
+        let (owns, ds) = state(self);
+        if owns || !d.follow_up_pending(&ds) {
+            return false;
+        }
+        if let Some(saved) = d.follow_up(&self.io(), self.halted()).await {
+            self.take_back(saved);
+        }
+        let (owns, ds) = state(self);
+        !owns && d.follow_up_pending(&ds)
     }
 
     /// Rücknahme-Vorprüfung (Verify): fremder Betrieb oder Leerlauf werden ohne `exit` abgeschlossen. `None`: weiter mit
@@ -1574,6 +2045,20 @@ impl Inner {
         self.s().restoring = true;
         let r = d.release(&ctx, reason, o.halt).await;
         let out = match r {
+            Ok(()) if o.halt && d.release_unproven(&ctx) => {
+                self.s().cmd = Value::Null;
+                self.persist();
+                self.set_error(None);
+                ctx.log("release_unconfirmed", obj([("reason", reason.into())]), Lv::Warn);
+                res([
+                    ("ok", true.into()),
+                    ("release", dvhub_core::ports::actuators::RELEASE_UNCONFIRMED.into()),
+                    // Dasselbe noch einmal zu senden, brächte keinen Nachweis.
+                    ("retry", false.into()),
+                    ("outcome", dvhub_core::ports::actuators::RELEASE_OUTCOME_ACCEPTED.into()),
+                    ("error", d.unproven_text().into()),
+                ])
+            }
             Ok(()) => {
                 {
                     let mut s = self.s();
@@ -1722,7 +2207,25 @@ impl Inner {
             .await;
             match r {
                 Ok(v) => v,
-                Err(e) => self.fail_p(&e, &plan),
+                Err(e) => {
+                    if let Some(d) = self.p().filter(|d| d.deferred()) {
+                        let unused = d.entry_unused(&plan.ctx);
+                        {
+                            let mut s = self.s();
+                            // Fehlversuche im Regeltakt wiederholen, nicht in jedem Host-Takt (≥ 10 s je Transfer).
+                            s.last_renew_at = s.last_regulate_at;
+                            if unused && s.owns {
+                                s.owns = false;
+                                s.checked_at = f64::NEG_INFINITY;
+                                s.saved_map().clear();
+                            }
+                        }
+                        if unused {
+                            self.persist();
+                        }
+                    }
+                    self.fail_p(&e, &plan)
+                }
             }
         } else {
             let plan = match self.plan_a(&cfg, &opts, &t).await {
@@ -1917,13 +2420,26 @@ impl Inner {
             s.last_known_cmd = Value::Null;
             s.error = "store_failed".into();
             drop(s);
+            self.deps.store_reverted(&|| self.store_payload());
             return Ok(Some(self.refused_result("store_failed")));
         }
         let ctx = {
             let s = self.s();
             obj([("info", s.info.clone()), ("opts", opts.clone()), ("saved", s.saved.clone()), ("lastKnown", s.last_known_cmd.clone())])
         };
-        d.enter(&io, &mut decision, ctx).await?;
+        if let Err(e) = d.enter(&io, &mut decision, ctx).await {
+            if d.rollback_unsent_entry() && (e.code_is("not_sent") || is_blocked_error(&e)) {
+                {
+                    let mut s = self.s();
+                    s.owns = false;
+                    s.saved = Value::Null;
+                    s.cmd = Value::Null;
+                    s.last_known_cmd = Value::Null;
+                }
+                self.persist();
+            }
+            return Err(e);
+        }
         {
             let mut s = self.s();
             s.cmd = decision.clone();
@@ -2185,11 +2701,13 @@ impl Inner {
             }
         };
         let s = target.setpoint_w;
+        let mut s_reg = s;
         let mut topts = get(&target.value(), "opts").and_then(Value::as_object).cloned().unwrap_or_default();
-        if self.deps.has(Dep::FeedInBlocked) && matches!(self.deps.feed_in_blocked(), Ok(Value::Bool(true))) {
+        let (feed_in_blocked, charge_blocked) = self.blocked_flags();
+        if feed_in_blocked {
             topts.insert("dischargeLoadOnly".into(), true.into());
         }
-        if self.deps.has(Dep::ChargeBlocked) && matches!(self.deps.charge_blocked(), Ok(Value::Bool(true))) {
+        if charge_blocked {
             topts.insert("noCharge".into(), true.into());
             topts.insert("dischargeLoadOnly".into(), true.into());
         }
@@ -2210,19 +2728,56 @@ impl Inner {
                 };
                 let tv = |k: &str| fin_num(get(t, k));
                 let band = opt_num(get(opts, "bandW"));
+                let (mut band_w, mut forced) = (band.unwrap_or(0.0), !d.self_native() || band.unwrap_or(0.0) <= 0.0);
+                let (mut pv_w, mut load_w) = (tv("pvW"), tv("loadW"));
+                let (mut grid_w, mut battery_w) = (tv("gridW"), tv("batteryW"));
+                let (mut gain, mut unmatched) = (js_num(get(opts, "gain")), false);
+                if d.deferred() {
+                    // Steuert DVhub gerade, gibt das Band erst nach der Mindestdauer und unter `bandExitW` zurück: Jeder
+                    // Wechsel kostet Freigabe-Writes (Flash, Tagesgrenze).
+                    if let Some(ms) = d.engaged_ms(&ctx) {
+                        band_w = opt_num(get(opts, "bandExitW")).filter(|x| *x >= 0.0).unwrap_or(band_w).min(band_w);
+                        forced |= ms < js_num(get(opts, "minModeDwellMs"));
+                    }
+                    // Fehlt eine Messung, bleibt es dabei („telemetry_missing“, Rückgabe).
+                    let pair = self.measured_pair(t, opts).filter(|_| grid_w.is_some() && battery_w.is_some());
+                    if let Some(p) = pair {
+                        (grid_w, battery_w) = (Some(p.grid_w), Some(p.battery_w));
+                        gain = limit_gain(s, p.grid_w, gain);
+                        // Ändert sich der Sollwert dauernd, käme nie ein neues Paar zustande. Je Paar gibt es darum nur
+                        // eine freie Änderung; danach bleibt der Akku bei seinem Befehl, bis ein neues da ist: Ziel ist
+                        // das Netz, das sich daraus ergibt, begrenzt auf den neuen Sollwert. Engere Grenzen und Verbote
+                        // wirken so weiter sofort.
+                        let changed = self.s().changed_at.is_some_and(|c| c > p.at);
+                        let held = self.commanded_w().filter(|_| (forced || s.abs() > band_w) && d.engaged_ms(&ctx).is_some() && changed);
+                        if let Some(b) = held {
+                            let g = p.grid_w - p.battery_w + b;
+                            s_reg = g.clamp(s.min(0.0), s.max(0.0));
+                            (grid_w, battery_w, gain, forced) = (Some(g), Some(b), 1.0, true);
+                        }
+                    } else {
+                        unmatched = grid_w.is_some() && battery_w.is_some();
+                    }
+                    // Ohne PV- oder Lastwert (reiner Batterie-Wechselrichter): Last − PV = Netz − Akku, aber nur aus
+                    // einem zusammenpassenden Paar; sonst gelten Überschuss und Restlast als unbekannt (0 W).
+                    if pv_w.is_none() || load_w.is_none() {
+                        let net = pair.map(|p| p.grid_w - p.battery_w);
+                        (pv_w, load_w) = (net.map(|n| (-n).max(0.0)), net.map(|n| n.max(0.0)));
+                    }
+                }
                 let mut dec = decide_ems_command(&EmsInput {
-                    setpoint_w: Some(s),
-                    grid_import_w: tv("gridW"),
-                    battery_w: tv("batteryW"),
-                    pv_w: tv("pvW"),
-                    load_w: tv("loadW"),
+                    setpoint_w: Some(s_reg),
+                    grid_import_w: grid_w,
+                    battery_w,
+                    pv_w,
+                    load_w,
                     max_charge_w: opt_num(get(&lim, "maxChargeW")),
                     max_discharge_w: opt_num(get(&lim, "maxDischargeW")),
-                    band_w: if d.self_native() { band.unwrap_or(0.0) } else { 0.0 },
-                    gain: js_num(get(opts, "gain")),
+                    band_w: if d.self_native() { band_w } else { 0.0 },
+                    gain,
                     min_power_w: js_num(get(opts, "minPowerW")),
                     no_grid_charge: is_true(topts.get("noGridCharge")),
-                    forced: !d.self_native() || band.unwrap_or(0.0) <= 0.0,
+                    forced,
                     soc_pct: tv("socPct"),
                     floor_soc_pct: Some(floor),
                     no_charge: is_true(topts.get("noCharge")),
@@ -2236,6 +2791,16 @@ impl Inner {
                         }
                         Some(_) => {}
                     }
+                }
+                if unmatched && matches!(dec, EmsDecision::Forced { .. }) {
+                    // Hauslast unbekannt: weder laden noch entladen, bis ein zusammenpassendes Paar da ist; ohne Freigabe
+                    // gar nicht erst übernehmen.
+                    let reason = "measurement_unmatched";
+                    dec = if d.engaged_ms(&ctx).is_some() {
+                        EmsDecision::Forced { command: EmsCommand::Stop, power_w: 0.0, reason }
+                    } else {
+                        EmsDecision::SelfMode { reason }
+                    };
                 }
                 dec
             }
@@ -2342,7 +2907,8 @@ impl Inner {
     async fn command_p(&self, plan: &PlanP, opts: &Value) -> JsResult<Value> {
         let Some(d) = self.p().cloned() else { return Ok(ok_idle()) };
         let lr = self.s().last_renew_at;
-        let renew = self.mono() - lr >= js_num(get(opts, "renewEveryMs"));
+        let started = self.mono();
+        let renew = started - lr >= js_num(get(opts, "renewEveryMs"));
         let cur = self.s().cmd.clone();
         let read_fail = |e: &JsError| res([("ok", false.into()), ("readError", true.into()), ("error", e.message.clone().into())]);
         if same_cmd(&plan.cmd, &cur, js_num(get(opts, "stepW"))) && !renew {
@@ -2368,7 +2934,9 @@ impl Inner {
         }
         self.s().cmd = plan.cmd.clone();
         if renew {
-            let m = self.mono();
+            // Langsame Geräte: ab Beginn des Schritts zählen, nicht ab dem Ende des Writes (der bei 10 s Taktung hinter
+            // einem ganzen Poll-Durchlauf bis zu 90 s in der Schlange steht); sonst verpasst der nächste Regelschritt das Auffrischen.
+            let m = if d.deferred() { started } else { self.mono() };
             self.s().last_renew_at = m;
         }
         self.set_error(plan.read_err.as_ref());
@@ -2396,6 +2964,21 @@ impl Inner {
 }
 
 /// `String(x || '')` für Meldungstexte.
+/// Schrittweite, damit eine überschrittene Grenze mit einem Schritt eingehalten ist: Was über den Sollwert hinaus bezogen
+/// (über `max(Sollwert, 0)`) oder eingespeist wird (unter `min(Sollwert, 0)`), nimmt der Regler voll zurück, alles andere
+/// (Lockern, Nachregeln in die erlaubte Richtung) mit `gain`. Der Schritt endet nie jenseits des Sollwerts. Setzt ein
+/// zusammenpassendes Messpaar voraus.
+fn limit_gain(setpoint_w: f64, grid_w: f64, gain: f64) -> f64 {
+    let e = (setpoint_w - grid_w).abs();
+    let over = limit_excess(setpoint_w, grid_w);
+    if e > 0.0 && over > 0.0 { gain.max(over / e).min(1.0) } else { gain }
+}
+
+/// Bezug über `max(Sollwert, 0)` bzw. Einspeisung unter `min(Sollwert, 0)` in W; ≤ 0 = eingehalten.
+fn limit_excess(setpoint_w: f64, grid_w: f64) -> f64 {
+    (grid_w - setpoint_w.max(0.0)).max(setpoint_w.min(0.0) - grid_w)
+}
+
 fn string_or_falsy(v: Option<&Value>) -> String {
     if js_truthy(v) { to_js_string(v) } else { String::new() }
 }
@@ -2550,6 +3133,8 @@ impl BatteryCore {
                         s.owns = is_true(get(&m, "owns"));
                         if pa {
                             s.saved = get(&m, "saved").filter(|v| is_obj(Some(v))).cloned().unwrap_or_else(|| Value::Object(Map::new()));
+                            s.lockout = get(&m, "lockout").filter(|v| is_obj(Some(v))).cloned().unwrap_or(Value::Null);
+                            s.kept = get(&m, "kept").filter(|v| is_obj(Some(v))).cloned().unwrap_or(Value::Null);
                             if let Some(b) = get(&m, "budget").filter(|v| is_obj(Some(v))) {
                                 s.budget_day = get(b, "day").filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
                                 let n = js_num(get(b, "n"));
@@ -2562,6 +3147,13 @@ impl BatteryCore {
                             s.saved = get(&m, "saved").cloned().unwrap_or(Value::Null);
                             s.pending_restore = get(&m, "pendingRestore").cloned().unwrap_or(Value::Null);
                             s.endpoint_key = get(&m, "endpointKey").and_then(|v| (!v.is_null()).then(|| to_js_string(Some(v))));
+                            s.driver_state = get(&m, "driverState").cloned().unwrap_or(Value::Null);
+                            if !s.owns
+                                && let Some(saved) = c.a().and_then(|d| d.outstanding(&s.driver_state))
+                            {
+                                s.owns = true;
+                                s.saved = saved;
+                            }
                             let (owns, pr) = (s.owns, js_truthy(Some(&s.pending_restore)));
                             drop(s);
                             if owns || pr {
@@ -2602,8 +3194,25 @@ impl BatteryCore {
         self.c.pa()
     }
 
+    /// Langsam getakteter Treiber ([`DriverP::deferred`])? Dann merken `apply_setpoint` und [`Self::request_release`] nur
+    /// vor und dürfen neben einem laufenden Schritt aufgerufen werden.
+    pub fn is_deferred(&self) -> bool {
+        self.c.p().is_some_and(|d| d.deferred())
+    }
+
+    /// Nur für [`Self::is_deferred`]: Sollwert verwerfen, die Rückgabe macht der nächste Takt.
+    pub fn request_release(&self) -> Value {
+        let mut s = self.c.s();
+        s.target = None;
+        s.last_regulate_at = f64::NEG_INFINITY;
+        res([("ok", true.into()), ("pending", s.owns.into())])
+    }
+
     /// `applySetpoint(target, value, source, opts = {})`.
     pub async fn apply_setpoint(&self, target: &str, value: &Value, source: &Value, opts: &Value) -> Value {
+        if self.is_deferred() {
+            return self.apply_setpoint_deferred(target, value, source, opts);
+        }
         let _g = self.c.op.lock().await;
         let c = &self.c;
         let o = if is_obj(Some(opts)) { opts.clone() } else { Value::Object(Map::new()) };
@@ -2723,6 +3332,63 @@ impl BatteryCore {
         ])
     }
 
+    /// Vertrag P mit `deferred()`: Sollwert vormerken ohne auf einen laufenden Schritt zu warten. Ein geänderter Sollwert
+    /// macht den nächsten Takt fällig; geschrieben wird nur im Takt.
+    fn apply_setpoint_deferred(&self, target: &str, value: &Value, source: &Value, opts: &Value) -> Value {
+        let c = &self.c;
+        if target != "gridSetpointW" {
+            return res([
+                ("ok", false.into()),
+                ("blocked", true.into()),
+                ("error", format!("{target}_not_supported_by_{}", c.name).into()),
+            ]);
+        }
+        if c.halted() {
+            c.s().target = None;
+            return res([("ok", false.into()), ("blocked", true.into()), ("error", "emergency_stop_active".into())]);
+        }
+        let blocked_deferred =
+            |e: String| res([("ok", false.into()), ("blocked", true.into()), ("deferred", true.into()), ("error", e.into())]);
+        if c.p().is_some_and(|d| !d.control_enabled(&c.get_cfg())) {
+            // Bewusst nur Anzeige (Schalter aus): gesperrt, kein Schreibfehler; eine laufende Übernahme gibt der Takt zurück.
+            c.s().target = None;
+            return blocked_deferred(format!("{}_control_disabled", c.name));
+        }
+        if let Some(r) = c.lockout_reason() {
+            c.s().target = None;
+            return blocked_deferred(r);
+        }
+        if c.loop_conf().is_none() {
+            return res([("ok", false.into()), ("blocked", true.into()), ("error", format!("{}_not_configured", c.name).into())]);
+        }
+        if !fin(Some(value)) {
+            return res([("ok", false.into()), ("blocked", true.into()), ("error", "invalid_setpoint".into())]);
+        }
+        let o = if is_obj(Some(opts)) { opts.clone() } else { Value::Object(Map::new()) };
+        let sp = js_num(Some(value));
+        let now = c.now();
+        let mono = c.mono();
+        let mut m = Map::new();
+        m.insert("setpointW".into(), num(sp));
+        m.insert("source".into(), string_or_empty(Some(source)).into());
+        m.insert("at".into(), num(now));
+        m.insert("monoAt".into(), num(mono));
+        m.insert("releaseForFloor".into(), is_true(get(&o, "releaseForFloor")).into());
+        m.insert("opts".into(), o);
+        let ngc = |o: Option<&Value>| is_true(o.and_then(|o| get(o, "noGridCharge")));
+        let mut s = c.s();
+        let changed = s.target.as_ref().is_none_or(|t| {
+            t.setpoint_w != sp
+                || t.flag("releaseForFloor") != is_true(m.get("releaseForFloor"))
+                || ngc(t.obj.get("opts")) != ngc(m.get("opts"))
+        });
+        s.target = Some(Target { obj: m, setpoint_w: sp, mono_at: mono });
+        if changed {
+            s.last_regulate_at = f64::NEG_INFINITY;
+        }
+        res([("ok", true.into()), ("pending", true.into())])
+    }
+
     /// `tick()`.
     pub async fn tick(&self) -> Value {
         let _g = self.c.op.lock().await;
@@ -2733,8 +3399,20 @@ impl BatteryCore {
                 return res([("ok", true.into()), ("idle", true.into()), ("halted", true.into())]);
             }
             c.s().halt_done = false;
+            c.clear_lockout_if_switched_off();
+            if c.give_back_waits() {
+                return res([("ok", false.into()), ("waiting", true.into()), ("error", c.s().error.clone())]);
+            }
             if c.loop_conf().is_none() {
                 return if c.s().owns { c.do_release("not_configured", ReleaseOpts::default()).await } else { ok_idle() };
+            }
+            if let Some(r) = c.lockout_reason() {
+                c.s().target = None;
+                if c.s().owns {
+                    return c.do_release("lockout", ReleaseOpts::default()).await;
+                }
+                c.s().blocked_reason = r.clone().into();
+                return res([("ok", false.into()), ("blocked", true.into()), ("error", r.into())]);
             }
             let opts = c.options_of(&c.get_cfg());
             let (has_t, owns, lr, lrn) = {
@@ -2744,7 +3422,8 @@ impl BatteryCore {
             if !has_t && !owns {
                 return ok_idle();
             }
-            let due_regulate = c.mono() - lr >= js_num(get(&opts, "regulateEveryMs"));
+            let urgent = c.p().is_some_and(|d| d.deferred()) && (c.newly_blocked() | (owns && c.limit_exceeded(&opts).await));
+            let due_regulate = urgent || c.mono() - lr >= js_num(get(&opts, "regulateEveryMs"));
             let due_renew = owns && c.mono() - lrn >= js_num(get(&opts, "renewEveryMs"));
             if !due_regulate && !due_renew {
                 return ok_idle();
@@ -2758,6 +3437,9 @@ impl BatteryCore {
             }
             return res([("ok", false.into()), ("blocked", true.into()), ("error", "emergency_stop_active".into())]);
         }
+        // Der Not-Halt ist vorbei: seine Rückgabe zählt für den nächsten nicht mehr.
+        c.s().halt_saved = Value::Null;
+        c.follow_up().await;
         let (owns, t, pr, ls) = {
             let s = c.s();
             (s.owns, s.target.clone(), js_truthy(Some(&s.pending_restore)), s.last_step_mono)
@@ -2776,10 +3458,20 @@ impl BatteryCore {
         c.step("tick").await
     }
 
+    /// Nacharbeit ohne Besitz (siehe [`DriverA::follow_up`]); `true` = es steht noch etwas aus.
+    pub async fn follow_up(&self) -> bool {
+        let _g = self.c.op.lock().await;
+        self.c.follow_up().await
+    }
+
     /// `release(reason = 'release')`.
     pub async fn release(&self, reason: &str) -> Value {
         let _g = self.c.op.lock().await;
         let c = &self.c;
+        // Rückgabe eines nicht mehr eingerichteten Aktors: der Host ruft sie in jedem Takt auf.
+        if reason == "deconfigured" && c.give_back_waits() {
+            return res([("ok", false.into()), ("waiting", true.into()), ("error", c.s().error.clone())]);
+        }
         if c.pa() && c.halted() {
             if c.s().halt_done {
                 c.s().target = None;
@@ -2791,6 +3483,8 @@ impl BatteryCore {
                 s.target = None;
             }
             let mut r = c.do_release("emergency_stop", ReleaseOpts { halt: true, ..ReleaseOpts::default() }).await;
+            // Nach dem Not-Halt holt der erste Takt eine nicht angekommene Rückgabe sofort nach.
+            c.s().give_back_failed_at = None;
             if let Value::Object(m) = &mut r {
                 m.insert("halt".into(), true.into());
             }
@@ -2832,6 +3526,16 @@ impl BatteryCore {
         s.pending_restore = Value::Null;
     }
 
+    /// Die eine Rücknahme je Not-Halt noch einmal zulassen. Vertrag A auch ohne Besitz (Rückgabe gesendet, aber nicht bestätigt:
+    /// [`DriverA::halt_follow_up`]), Vertrag P nur, solange DVhub das Gerät besitzt.
+    pub fn rearm_halt_release(&self) {
+        let mut s = self.c.s();
+        s.halt_release_tried = false;
+        if s.owns {
+            s.halt_done = false;
+        }
+    }
+
     /// Besitzt der Aktuator das Gerät?
     pub fn owns(&self) -> bool {
         self.c.s().owns
@@ -2864,6 +3568,18 @@ impl BatteryCore {
             ];
             let (wc, rb, bn, ua) = (s.write_count, s.readbacks, s.budget_n, s.updated_at.clone());
             drop(s);
+            {
+                let s = c.s();
+                if !s.lockout.is_null() {
+                    m.push(("lockout", s.lockout.clone()));
+                }
+                if !s.kept.is_null() {
+                    m.push(("kept", s.kept.clone()));
+                }
+                if !s.device_info.is_null() {
+                    m.push(("device", s.device_info.clone()));
+                }
+            }
             m.push(("halted", c.halted().into()));
             m.push(("writes", wc.into()));
             m.push(("readbacks", rb.into()));

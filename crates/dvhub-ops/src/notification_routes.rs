@@ -5,6 +5,7 @@
 //! gespeicherten Wert behalten, bei ntfy nur für denselben Server) und speichert über [`crate::web::config_writer`];
 //! `…/test` schickt eine Test-Nachricht (5 je Minute je Anbieter + Token).
 
+use crate::monitoring::{access_url_view, show_access_url, typed_access_url};
 use crate::notifications::{HttpPoster, Msg, Poster, Provider};
 use crate::web::{
     actor_context, clip, config_writer, ensure_obj, is_allowed_outbound_url, js_str, json_res, parse_body, provider_rate_limit, push_log,
@@ -37,16 +38,32 @@ pub fn poster(ctx: &Ctx) -> Arc<dyn Poster> {
 pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
     let r = |m: Method, p: &'static str, h| RouteDef::new(crate::PACKAGE, m, PathMatch::Exact(p), AuthClass::LanOrToken, h);
     vec![
-        r(Method::GET, "/api/notifications/providers/ntfy", handler(|_q: Request, c: Ctx| async move { get_provider(&c, "ntfy") })),
+        r(
+            Method::GET,
+            "/api/notifications/providers/ntfy",
+            handler(|q: Request, c: Ctx| async move { get_provider(&c, "ntfy", show_access_url(&q, &c)) }),
+        ),
         r(Method::POST, "/api/notifications/providers/ntfy", handler(|q: Request, c: Ctx| save_provider(q, c, "ntfy"))),
         r(Method::POST, "/api/notifications/providers/ntfy/test", handler(|q: Request, c: Ctx| test_provider(q, c, "ntfy"))),
-        r(Method::GET, "/api/notifications/providers/telegram", handler(|_q: Request, c: Ctx| async move { get_provider(&c, "telegram") })),
+        r(
+            Method::GET,
+            "/api/notifications/providers/telegram",
+            handler(|_q: Request, c: Ctx| async move { get_provider(&c, "telegram", false) }),
+        ),
         r(Method::POST, "/api/notifications/providers/telegram", handler(|q: Request, c: Ctx| save_provider(q, c, "telegram"))),
         r(Method::POST, "/api/notifications/providers/telegram/test", handler(|q: Request, c: Ctx| test_provider(q, c, "telegram"))),
-        r(Method::GET, "/api/notifications/providers/pushover", handler(|_q: Request, c: Ctx| async move { get_provider(&c, "pushover") })),
+        r(
+            Method::GET,
+            "/api/notifications/providers/pushover",
+            handler(|_q: Request, c: Ctx| async move { get_provider(&c, "pushover", false) }),
+        ),
         r(Method::POST, "/api/notifications/providers/pushover", handler(|q: Request, c: Ctx| save_provider(q, c, "pushover"))),
         r(Method::POST, "/api/notifications/providers/pushover/test", handler(|q: Request, c: Ctx| test_provider(q, c, "pushover"))),
-        r(Method::GET, "/api/integrations/notification-providers", handler(|_q: Request, c: Ctx| async move { get_combined(&c) })),
+        r(
+            Method::GET,
+            "/api/integrations/notification-providers",
+            handler(|q: Request, c: Ctx| async move { get_combined(&c, show_access_url(&q, &c)) }),
+        ),
         r(Method::POST, "/api/integrations/notification-providers", handler(save_combined)),
     ]
 }
@@ -69,11 +86,11 @@ fn star(v: Option<&Value>) -> &'static str {
     if truthy(v) { "***" } else { "" }
 }
 
-fn get_provider(ctx: &Ctx, name: &str) -> Response {
+fn get_provider(ctx: &Ctx, name: &str, klar: bool) -> Response {
     let p = stored(ctx, name);
     let body = match name {
         "ntfy" => {
-            json!({ "ok": true, "enabled": truthy(p.get("enabled")), "topicUrl": s_or_empty(p.get("topicUrl")), "token": star(p.get("token")) })
+            json!({ "ok": true, "enabled": truthy(p.get("enabled")), "topicUrl": access_url_view(p.get("topicUrl"), klar), "token": star(p.get("token")) })
         }
         "telegram" => {
             json!({ "ok": true, "enabled": truthy(p.get("enabled")), "botToken": star(p.get("botToken")), "chatId": star(p.get("chatId")) })
@@ -113,7 +130,9 @@ async fn save_provider(req: Request, ctx: Ctx, name: &'static str) -> Response {
             entry.insert("enabled".into(), enabled.into());
             let details = match name {
                 "ntfy" => {
-                    let topic = clip(body.get("topicUrl"), 512);
+                    let Some(topic) = typed_access_url(clip(body.get("topicUrl"), 512), prev.get("topicUrl")) else {
+                        return json_res(400, &json!({ "ok": false, "error": "invalid_topicurl" }));
+                    };
                     if !topic.is_empty() && !is_allowed_outbound_url(&topic) {
                         return json_res(400, &json!({ "ok": false, "error": "invalid_topicurl" }));
                     }
@@ -176,7 +195,10 @@ async fn test_provider(req: Request, ctx: Ctx, name: &'static str) -> Response {
     let now = ctx.clock.now_ms();
     let (provider_cfg, rate_key) = match name {
         "ntfy" => {
-            let topic = typed_or_stored(&body, &st, "topicUrl");
+            let topic = match typed_or_stored(&body, &st, "topicUrl") {
+                Value::String(t) => typed_access_url(t, st.get("topicUrl")).map_or(Value::Null, Value::from),
+                v => v,
+            };
             if !truthy(Some(&topic)) {
                 return json_res(400, &json!({ "ok": false, "error": "missing_topicurl" }));
             }
@@ -230,7 +252,7 @@ async fn test_provider(req: Request, ctx: Ctx, name: &'static str) -> Response {
     json_res(if r.ok { 200 } else { 502 }, &r.to_json())
 }
 
-fn get_combined(ctx: &Ctx) -> Response {
+fn get_combined(ctx: &Ctx, klar: bool) -> Response {
     let raw = ctx.config.current().raw_config.clone();
     let ntfy = raw.pointer("/notifications/providers/ntfy").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
     let mon = raw.get("monitoring").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
@@ -239,10 +261,10 @@ fn get_combined(ctx: &Ctx) -> Response {
         200,
         &json!({
             "ok": true,
-            "ntfy": { "enabled": truthy(ntfy.get("enabled")), "topicUrl": s_or_empty(ntfy.get("topicUrl")), "token": star(ntfy.get("token")) },
+            "ntfy": { "enabled": truthy(ntfy.get("enabled")), "topicUrl": access_url_view(ntfy.get("topicUrl"), klar), "token": star(ntfy.get("token")) },
             "uptime-kuma": {
                 "enabled": truthy(mon.get("pushUrl")),
-                "pushUrl": s_or_empty(mon.get("pushUrl")),
+                "pushUrl": access_url_view(mon.get("pushUrl"), klar),
                 "pushIntervalSec": if iv.is_finite() && iv != 0.0 { dvhub_config::js::num(iv) } else { json!(240) }
             }
         }),
@@ -270,7 +292,9 @@ async fn save_combined(req: Request, ctx: Ctx) -> Response {
             let providers = ensure_obj(ensure_obj(root, "notifications"), "providers");
             let prev_ntfy = providers.get("ntfy").cloned().unwrap_or(Value::Null);
             let in_ntfy = body.get("ntfy").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
-            let topic = clip(in_ntfy.get("topicUrl"), 512);
+            let Some(topic) = typed_access_url(clip(in_ntfy.get("topicUrl"), 512), prev_ntfy.get("topicUrl")) else {
+                return json_res(400, &json!({ "ok": false, "error": "invalid_topicurl" }));
+            };
             if !topic.is_empty() && !is_allowed_outbound_url(&topic) {
                 return json_res(400, &json!({ "ok": false, "error": "invalid_topicurl" }));
             }
@@ -294,10 +318,11 @@ async fn save_combined(req: Request, ctx: Ctx) -> Response {
             let in_kuma = body.get("uptime-kuma").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
             let kuma_url = if !truthy(in_kuma.get("enabled")) {
                 String::new()
-            } else if in_kuma.get("pushUrl") == Some(&json!("***")) {
-                prev_or_empty(&Value::Object(mon.clone()), "pushUrl")
             } else {
-                clip(in_kuma.get("pushUrl"), 512)
+                match typed_access_url(clip(in_kuma.get("pushUrl"), 512), mon.get("pushUrl")) {
+                    Some(u) => u,
+                    None => return json_res(400, &json!({ "ok": false, "error": "invalid_url" })),
+                }
             };
             let kuma_enabled = !kuma_url.is_empty();
             mon.insert("pushUrl".into(), kuma_url.into());

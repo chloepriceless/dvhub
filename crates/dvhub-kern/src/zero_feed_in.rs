@@ -11,6 +11,7 @@
 //! regelt [`cap_loop_step`] `wMaxLimPct` so, dass die Einspeisung knapp darunter bleibt.
 
 use crate::dv_flag::SubmitErr;
+use crate::halt_retry::{FEED_IN_CAP, ZERO_FEED_IN};
 use crate::regeltakt::{Kern, KernState, get_num, inverter_max_power_w, is_true, n, obj, transport_is_mqtt};
 use crate::register_io::{ReadReq, decode, encode};
 use dvhub_config::js::{to_js_string, to_number, truthy};
@@ -178,9 +179,15 @@ fn saved(st: &KernState) -> Map<String, Value> {
     st.ctrl.get("_dvSeqSaved").and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
-fn zfi_saved(st: &KernState) -> bool {
+pub(crate) fn zfi_saved(st: &KernState) -> bool {
     let s = saved(st);
     s.contains_key(ZFI_SAVED_PCT) || s.contains_key(ZFI_SAVED_ENA)
+}
+
+/// Start im gespeicherten Not-Halt: der Takt stellt den Kundenwert nicht von selbst wieder her.
+pub(crate) fn mark_halt_restored(st: &mut KernState) {
+    let at = st.ctrl.get("pausedAt").cloned().unwrap_or(Value::Null);
+    zset(st, "haltRestoreAt", at);
 }
 
 fn drop_saved(st: &mut KernState) {
@@ -194,6 +201,8 @@ fn conf_ok(c: Option<&Value>) -> bool {
     c.is_some_and(|c| truthy(c.get("enabled")) && c.get("address").is_some_and(|a| !a.is_null()))
 }
 
+const NO_WAY: &str = "Rücknahme derzeit nicht möglich (Konfiguration oder Gerät nicht bereit)";
+
 impl Kern {
     /// Ein Deckel-Write über das Tor (Node `zfiWrite`): Wert vorher kodieren wie `toRawForWrite`.
     async fn zfi_write(
@@ -206,6 +215,10 @@ impl Kern {
         action: Action,
     ) -> Result<(), String> {
         let Some(pconf) = pconf else { return Err(format!("{point}: not configured")) };
+        if action == Action::ProtectiveLimit {
+            let pct = (point == "wMaxLimPct").then_some(value);
+            self.releases().sending(if w.source == "feed_in_cap" { FEED_IN_CAP } else { ZERO_FEED_IN }, pct);
+        }
         let (raw, ..) = encode(point, value, pconf)?;
         self.zfi_submit(st, w, point, pconf, raw, value, action).await
     }
@@ -313,8 +326,9 @@ impl Kern {
             }
             s.insert(ZFI_SAVED_OWNER.into(), json!(owner));
         }
-        if !self.persist_dv_seq_saved(st) {
+        if !self.secure_dv_seq_saved(st) {
             drop_saved(st);
+            self.persist_dv_seq_saved(st);
             self.log("zero_feedin_save_failed", json!({"reason": "persist"}), Severity::Warn);
             return Ok(false);
         }
@@ -392,7 +406,10 @@ impl Kern {
     }
 
     async fn zfi_tick_inner(&self, st: &mut KernState) -> Result<(), String> {
-        let Some(z) = self.zfi_preconditions(st) else { return Ok(()) };
+        let Some(z) = self.zfi_preconditions(st) else {
+            self.tick_unreachable(st, ZERO_FEED_IN);
+            return Ok(());
+        };
         if self.zfi_halt_release(st, &z).await {
             return Ok(());
         }
@@ -460,15 +477,49 @@ impl Kern {
         Some(Zfi { cfg, zc, pct, ena_conf, out_conf, rvrt_conf, sr, has_ena, sr_ena, ena_on, owner, blocked, now })
     }
 
+    /// Not-Halt: Deckel aus bzw. gesicherten Kundenwert zurueck.
+    async fn zfi_release(&self, st: &mut KernState, z: &Zfi) -> Result<(), String> {
+        let halt = W { source: "zero_feed_in", cfg: &z.cfg, run: self.admit_inverter_run(st, Some("emergency_stop_release")) };
+        if z.sr {
+            self.zfi_restore_customer(st, &halt, &z.pct, z.sr_ena.as_ref(), &z.zc, Action::HaltNeutralize).await.map(|_| ())
+        } else {
+            self.zfi_write(st, &halt, "wMaxLimEna", z.ena_conf.as_ref(), 0.0, Action::HaltNeutralize).await
+        }
+    }
+
+    /// Wiederholung von [`Self::zfi_release`] (`halt_retry`).
+    pub(crate) async fn zfi_release_again(&self, st: &mut KernState) -> Result<(), String> {
+        let Some(z) = self.zfi_preconditions(st) else { return Err(NO_WAY.into()) };
+        self.zfi_release(st, &z).await
+    }
+
+    /// Wiederholung der Rücknahme der geregelten Einspeisegrenze.
+    pub(crate) async fn fic_release_again(&self, st: &mut KernState) -> Result<(), String> {
+        st.inv_step = 0;
+        let cfg = self.ctx.config.effective_resolved();
+        self.fic_release(st, &cfg).await
+    }
+
+    async fn fic_release(&self, st: &mut KernState, cfg: &Value) -> Result<(), String> {
+        let ena = cfg.get("controlWrite").and_then(|c| c.get("wMaxLimEna")).filter(|c| c.get("address").is_some_and(|a| !a.is_null()));
+        if ena.is_none() {
+            return Err(NO_WAY.into());
+        }
+        let halt = W { source: "feed_in_cap", cfg, run: self.admit_inverter_run(st, Some("emergency_stop_release")) };
+        self.zfi_write(st, &halt, "wMaxLimEna", ena, 0.0, Action::HaltNeutralize).await
+    }
+
+    /// Der Takt kommt im Not-Halt nicht zur Rücknahme (Konfig, Kennung, Gerät): offen statt still stehen lassen.
+    fn tick_unreachable(&self, st: &KernState, target: &str) {
+        if st.paused() {
+            self.tick_result(target, Err(NO_WAY.into()));
+        }
+    }
+
     /// Not-Halt: laufenden Deckel loesen und zuruecksetzen. `true` = Takt ist damit erledigt.
     async fn zfi_halt_release(&self, st: &mut KernState, z: &Zfi) -> bool {
         let sr = z.sr;
         let blocked = z.blocked;
-        let cfg = &z.cfg;
-        let zc = &z.zc;
-        let pct = &z.pct;
-        let ena_conf = &z.ena_conf;
-        let sr_ena = &z.sr_ena;
         let block_reason_allowed = |st: &KernState| {
             st.ctrl.get("_dvBlockReason").and_then(Value::as_str).is_some_and(|r| not_halt::allows_dv_reason(r, &self.policy))
         };
@@ -483,15 +534,11 @@ impl Kern {
                     zset(st, k, v);
                 }
                 zset(st, "haltRestoreAt", paused_at);
-                let halt = W { source: "zero_feed_in", cfg, run: self.admit_inverter_run(st, Some("emergency_stop_release")) };
-                let r = if sr {
-                    self.zfi_restore_customer(st, &halt, pct, sr_ena.as_ref(), zc, Action::HaltNeutralize).await.map(|_| ())
-                } else {
-                    self.zfi_write(st, &halt, "wMaxLimEna", ena_conf.as_ref(), 0.0, Action::HaltNeutralize).await
-                };
-                if let Err(e) = r {
+                let r = self.zfi_release(st, z).await;
+                if let Err(e) = &r {
                     self.log("zero_feedin_error", json!({"error": e, "phase": "nothalt_release"}), Severity::Warn);
                 }
+                self.tick_result(ZERO_FEED_IN, r);
                 self.info("zero_feedin_cap_exit", json!({"reason": "emergency_stop"}));
             }
             return true;
@@ -908,10 +955,14 @@ impl Kern {
             if active {
                 Self::fic_reset(st);
                 if !blocked && ena_addr {
-                    let halt = W { source: "feed_in_cap", cfg: &cfg, run: self.admit_inverter_run(st, Some("emergency_stop_release")) };
-                    if let Err(e) = self.zfi_write(st, &halt, "wMaxLimEna", ena.as_ref(), 0.0, Action::HaltNeutralize).await {
+                    let r = self.fic_release(st, &cfg).await;
+                    if let Err(e) = &r {
                         self.log("feed_in_cap_loop_error", json!({"error": e, "phase": "nothalt_release"}), Severity::Warn);
                     }
+                    self.tick_result(FEED_IN_CAP, r);
+                } else {
+                    // Die PV-Sperre geht vor; die Wiederholung löst die Grenze danach.
+                    self.tick_unreachable(st, FEED_IN_CAP);
                 }
                 self.info("feed_in_cap_loop_off", json!({"reason": "emergency_stop"}));
             }

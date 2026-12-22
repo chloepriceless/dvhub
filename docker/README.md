@@ -158,7 +158,7 @@ Host-Betriebssystem einhängen und durchreichen.
 ## Bauen
 
 Das 1.1-Image baut `docker/energylink/build.sh` mit `DB=extern` aus dem Repo-Wurzelordner (Oberfläche und
-Herstellerprofile kommen vom Node-Stand in `testdata/vectors/PIN.txt`). Der genaue Aufruf mit den Go-Modulen steht in
+Herstellerprofile kommen aus demselben Commit). Der genaue Aufruf mit den Go-Modulen steht in
 `.github/workflows/container.yml`. Das `Dockerfile` im Wurzelordner baut den Node-Stand 1.0.x.
 
 ## Betreiben ohne Compose

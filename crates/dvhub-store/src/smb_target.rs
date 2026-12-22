@@ -86,15 +86,17 @@ pub async fn smb_exec(conn: &SmbConn, command: &str, run: &dyn Runner, tmp_dir: 
     }
     let args = build_smbc_args(&conn.host, &conn.share, &auth.to_string_lossy(), command);
     let out = run.run("smbclient", &args, &[], usize::MAX).await;
-    let _ = std::fs::remove_file(&auth);
+    let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&auth));
     out
 }
 
 fn write_private(p: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p)?;
-    f.write_all(text.as_bytes())
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p)?;
+        f.write_all(text.as_bytes())
+    })
 }
 
 pub async fn smb_upload(conn: &SmbConn, sub_path: &str, local: &str, remote: &str, run: &dyn Runner, tmp: &Path) -> CmdOut {

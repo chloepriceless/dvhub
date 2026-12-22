@@ -54,27 +54,31 @@ fn lifted(p: &Path, r: &Value) -> Result<bool, Value> {
 
 /// Recht setzen, wenn es falsch ist; `Ok(true)` = korrigiert (zählt als Änderung).
 fn set_mode(p: &Path, mode: u32) -> Result<bool, Value> {
-    let m = std::fs::symlink_metadata(p).map_err(|e| io_err(p, &e))?;
-    if m.mode() & 0o777 == mode {
-        return Ok(false);
-    }
-    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).map_err(|e| io_err(p, &e))?;
-    Ok(true)
+    dvhub_core::disk::blocking(|| {
+        let m = std::fs::symlink_metadata(p).map_err(|e| io_err(p, &e))?;
+        if m.mode() & 0o777 == mode {
+            return Ok(false);
+        }
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).map_err(|e| io_err(p, &e))?;
+        Ok(true)
+    })
 }
 
 /// Node `mkdir -p "$SUP_DIR"` + `chmod 700`.
 fn ensure_support_dir(sup: &Path) -> Result<bool, Value> {
-    if let Some(parent) = sup.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| io_err(parent, &e))?;
-    }
-    match std::fs::create_dir(sup) {
-        Ok(()) => {
-            std::fs::set_permissions(sup, std::fs::Permissions::from_mode(SUPPORT_DIR_MODE)).map_err(|e| io_err(sup, &e))?;
-            Ok(true)
+    dvhub_core::disk::blocking(|| {
+        if let Some(parent) = sup.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| io_err(parent, &e))?;
         }
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => set_mode(sup, SUPPORT_DIR_MODE),
-        Err(e) => Err(io_err(sup, &e)),
-    }
+        match std::fs::create_dir(sup) {
+            Ok(()) => {
+                std::fs::set_permissions(sup, std::fs::Permissions::from_mode(SUPPORT_DIR_MODE)).map_err(|e| io_err(sup, &e))?;
+                Ok(true)
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => set_mode(sup, SUPPORT_DIR_MODE),
+            Err(e) => Err(io_err(sup, &e)),
+        }
+    })
 }
 
 fn ssh_string(b: &[u8]) -> Vec<u8> {
@@ -197,32 +201,38 @@ fn derive_pub_line(priv_text: &str) -> Option<String> {
 /// nur die `.pub`, wird sie aus dem privaten Schlüssel abgeleitet (Node bliebe hier dauerhaft hängen:
 /// `[ -f privat ] || ssh-keygen` legt nichts an, die Prüfung auf die `.pub` scheitert jedes Mal).
 fn ensure_key_pair(sup: &Path, base: &str, comment: &str) -> Result<bool, Value> {
-    let priv_path = sup.join(base);
-    let pub_path = sup.join(format!("{base}.pub"));
-    if !priv_path.exists() {
-        let (priv_bytes, pub_line) = ed25519_keypair(comment)?;
-        let mut f =
-            std::fs::OpenOptions::new().write(true).create_new(true).mode(KEY_MODE).open(&priv_path).map_err(|e| io_err(&priv_path, &e))?;
-        f.set_permissions(std::fs::Permissions::from_mode(KEY_MODE)).map_err(|e| io_err(&priv_path, &e))?;
-        f.write_all(&priv_bytes).map_err(|e| io_err(&priv_path, &e))?;
-        drop(f);
-        let r = put_file_if_changed(&pub_path, &pub_line, PUB_MODE);
-        lifted(&pub_path, &r)?;
-        return Ok(true); // ein neues Schlüsselpaar ist immer eine Änderung
-    }
-    let mut changed = false;
-    if !pub_path.exists() {
-        let line = std::fs::read_to_string(&priv_path)
-            .ok()
-            .and_then(|t| derive_pub_line(&t))
-            .ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
-        let r = put_file_if_changed(&pub_path, &line, PUB_MODE);
-        lifted(&pub_path, &r)?;
-        changed = true;
-    }
-    changed |= set_mode(&priv_path, KEY_MODE)?;
-    changed |= set_mode(&pub_path, PUB_MODE)?;
-    Ok(changed)
+    dvhub_core::disk::blocking(|| {
+        let priv_path = sup.join(base);
+        let pub_path = sup.join(format!("{base}.pub"));
+        if !priv_path.exists() {
+            let (priv_bytes, pub_line) = ed25519_keypair(comment)?;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(KEY_MODE)
+                .open(&priv_path)
+                .map_err(|e| io_err(&priv_path, &e))?;
+            f.set_permissions(std::fs::Permissions::from_mode(KEY_MODE)).map_err(|e| io_err(&priv_path, &e))?;
+            f.write_all(&priv_bytes).map_err(|e| io_err(&priv_path, &e))?;
+            drop(f);
+            let r = put_file_if_changed(&pub_path, &pub_line, PUB_MODE);
+            lifted(&pub_path, &r)?;
+            return Ok(true); // ein neues Schlüsselpaar ist immer eine Änderung
+        }
+        let mut changed = false;
+        if !pub_path.exists() {
+            let line = std::fs::read_to_string(&priv_path)
+                .ok()
+                .and_then(|t| derive_pub_line(&t))
+                .ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
+            let r = put_file_if_changed(&pub_path, &line, PUB_MODE);
+            lifted(&pub_path, &r)?;
+            changed = true;
+        }
+        changed |= set_mode(&priv_path, KEY_MODE)?;
+        changed |= set_mode(&pub_path, PUB_MODE)?;
+        Ok(changed)
+    })
 }
 
 /// Node `grep -qF "$RELAY_HOSTKEY" … || printf '[host]:port key' > known_hosts`.

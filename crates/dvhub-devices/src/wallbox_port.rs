@@ -95,6 +95,9 @@ impl WallboxPort for DeviceWallboxPort {
     fn extra_cars(&self) -> Vec<dvhub_core::ports::ExtraCarRange> {
         (self.bridge)().map(|b| b.extra_cars()).unwrap_or_default()
     }
+    fn evcc_max_before(&self, loadpoint: i64) -> Option<Option<f64>> {
+        (self.bridge)().and_then(|b| b.evcc_max_before(loadpoint))
+    }
     fn charger_steerable(&self) -> Option<bool> {
         (self.bridge)().and_then(|b| b.charger_steerable())
     }

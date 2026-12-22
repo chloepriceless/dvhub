@@ -49,6 +49,7 @@ fn class(s: &str) -> AuthClass {
         "Public" => AuthClass::Public,
         "LanOrToken" => AuthClass::LanOrToken,
         "TokenOnly" => AuthClass::TokenOnly,
+        "Ticket" => AuthClass::Ticket,
         "Loopback" => AuthClass::Loopback,
         "ServiceAction" => AuthClass::ServiceAction,
         "UiToken" => AuthClass::UiToken,
@@ -122,7 +123,7 @@ fn expect(r: &R, scen: &str) -> Vec<StatusCode> {
         return vec![TEAPOT];
     }
     match (scen, a) {
-        (_, "PushKey" | "Installer" | "Public") => vec![TEAPOT],
+        (_, "PushKey" | "Installer" | "Public" | "Ticket") => vec![TEAPOT],
         ("wan" | "wan_bearer", "Bootstrap") => vec![S::FORBIDDEN],
         (_, "Bootstrap") => vec![TEAPOT],
         ("wan", _) => vec![S::UNAUTHORIZED],
@@ -142,7 +143,7 @@ fn expect(r: &R, scen: &str) -> Vec<StatusCode> {
 #[tokio::test]
 async fn alle_routen_wie_ihre_auth_klasse() {
     let all = routes();
-    assert_eq!(all.len(), 275, "routes.json geändert – Matrix prüfen");
+    assert_eq!(all.len(), 278, "routes.json geändert – Matrix prüfen");
     let mut gs: Vec<String> = all.iter().filter_map(|r| r.group.clone()).collect();
     gs.sort();
     gs.dedup();

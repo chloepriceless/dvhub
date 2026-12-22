@@ -1,0 +1,1216 @@
+//! LG ESS über HTTPS: der echte Rahmen (`host.rs`) mit dem echten Treiber `lg-ess-home-http` und dem echten HTTPS-Client gegen
+//! das simulierte Gerät (`dvhub_io::lgess::sim`, TLS auf 127.0.0.1). Das Tor ist ein Prüf-Tor wie in `host_sitzungen.rs`
+//! (Not-Halt sperrt alles außer der zugelassenen Rücknahme, Lese-Modus sperrt jeden Write).
+#![allow(clippy::unwrap_used)]
+
+use async_trait::async_trait;
+use dvhub_actuators::battery_core::Lv;
+use dvhub_actuators::host::{BatteryActuatorHost, HostEnv};
+use dvhub_actuators::js::{JsError, JsResult};
+use dvhub_actuators::lg_ess_http::{NAME, settings};
+use dvhub_io::lgess::client::{BattSettings, LgEssClient, LgEssConfig, Secret};
+use dvhub_io::lgess::sim::{self, Sim, SimState};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const PW: &str = "example-lg-pw-0a1b";
+
+struct Env {
+    cfg: Mutex<Value>,
+    /// Ein Client je HTTPS-Port der Config (wie der Host: folgt `lgEss.httpsPort`).
+    clients: Mutex<std::collections::BTreeMap<u16, Arc<LgEssClient>>>,
+    /// Beim nächsten Lesen der Akku-Einstellungen schaltet der Betreiber die Steuerung aus (Rennen Probe ↔ Write).
+    disable_on_batt_read: Mutex<bool>,
+    tel: Mutex<Value>,
+    /// (Einstellungen, Aktion) je Aufruf des Tors, auch der abgewiesenen.
+    calls: Mutex<Vec<(Value, String)>>,
+    logs: Mutex<Vec<String>>,
+    halted: Mutex<bool>,
+    read_only: Mutex<bool>,
+    mono: Mutex<f64>,
+    /// Zustandsdatei des Aktors (für Neustart-Tests), sonst keine.
+    state_file: Mutex<Option<std::path::PathBuf>>,
+    /// Beim Sendeaufruf (im Tor, direkt vor dem PUT) nimmt der Betreiber diesen Schalter weg.
+    disable_in_send: Mutex<Option<&'static str>>,
+    /// Kam die Absicht mit Richtlinie ans Tor (`x-devicePolicies`)? Je Aufruf.
+    policies: Mutex<Vec<bool>>,
+}
+
+fn cfg(port: u16) -> Value {
+    json!({
+        "manufacturer": NAME,
+        "victron": {"host": "127.0.0.1", "port": 6502, "unitId": 255},
+        "lgEss": {"controlEnabled": true, "alleinigerSteuerer": true, "password": PW, "httpsPort": port},
+        "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": NAME, "batteryActuator": {"bandW": 300}}},
+    })
+}
+
+impl Env {
+    fn new(sim: &Sim) -> Arc<Self> {
+        Arc::new(Self {
+            cfg: Mutex::new(cfg(sim.addr.port())),
+            clients: Mutex::new(Default::default()),
+            disable_on_batt_read: Mutex::new(false),
+            // Nachts, 500 W Last aus dem Netz, Akku 30 %.
+            tel: Mutex::new(json!({"gridImportW": 500, "batteryW": 0, "pvW": 0, "loadW": 500, "socPct": 30})),
+            calls: Mutex::new(Vec::new()),
+            logs: Mutex::new(Vec::new()),
+            halted: Mutex::new(false),
+            read_only: Mutex::new(false),
+            mono: Mutex::new(1_000_000.0),
+            state_file: Mutex::new(None),
+            disable_in_send: Mutex::new(None),
+            policies: Mutex::new(Vec::new()),
+        })
+    }
+    fn client(&self) -> Arc<LgEssClient> {
+        let port = self.cfg.lock().unwrap()["lgEss"]["httpsPort"].as_u64().unwrap() as u16;
+        let mut m = self.clients.lock().unwrap();
+        Arc::clone(m.entry(port).or_insert_with(|| {
+            Arc::new(LgEssClient::new(LgEssConfig {
+                host: "127.0.0.1".into(),
+                port,
+                password: Secret::new(PW),
+                timeout: Duration::from_millis(1500),
+                pin: None,
+                pin_store: None,
+            }))
+        }))
+    }
+    fn device(&self) -> Value {
+        let c = self.client();
+        json!({"endpoint": format!("127.0.0.1:{}", c.config().port), "cert": c.pinned_fingerprint()})
+    }
+    fn calls(&self) -> Vec<(Value, String)> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn advance(&self, ms: f64) {
+        *self.mono.lock().unwrap() += ms;
+    }
+}
+
+#[async_trait]
+impl HostEnv for Env {
+    fn cfg(&self) -> Value {
+        self.cfg.lock().unwrap().clone()
+    }
+    fn now(&self) -> f64 {
+        1_796_731_200_000.0
+    }
+    fn mono_now(&self) -> f64 {
+        *self.mono.lock().unwrap()
+    }
+    fn halted(&self) -> bool {
+        *self.halted.lock().unwrap()
+    }
+    fn paused_at(&self) -> f64 {
+        if self.halted() { 111.0 } else { 0.0 }
+    }
+    fn telemetry(&self, _m: Option<f64>) -> Value {
+        self.tel.lock().unwrap().clone()
+    }
+    fn feed_in_blocked(&self) -> bool {
+        false
+    }
+    fn charge_blocked(&self) -> bool {
+        false
+    }
+    fn push_log(&self, event: &str, data: Value, _level: Lv) {
+        self.logs.lock().unwrap().push(format!("{event} {data}"));
+    }
+    fn state_path_for(&self, _name: &str) -> Option<std::path::PathBuf> {
+        self.state_file.lock().unwrap().clone()
+    }
+    async fn read(&self, _fc: u8, _address: u32, _count: u32, _unit: Option<u16>) -> JsResult<Vec<u16>> {
+        Err(JsError::new("kein Modbus in diesem Test"))
+    }
+    async fn gate_submit(&self, _op: Value, _run_in_halt: bool) -> JsResult<Value> {
+        panic!("LG ESS darf nie über den Modbus-Weg des Tors schreiben");
+    }
+    async fn lgess_read(&self, what: &str) -> JsResult<Value> {
+        let e = |e: dvhub_io::lgess::client::LgEssError| JsError::coded("lgess_error", e.msg);
+        match what {
+            "batt" => {
+                let b = self.client().read_batt().await.map_err(e)?;
+                if std::mem::take(&mut *self.disable_on_batt_read.lock().unwrap()) {
+                    self.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = false.into();
+                }
+                let mut v = settings(b.backup_mode, b.backup_soc, b.auto_charge);
+                v["device"] = self.device();
+                Ok(v)
+            }
+            "system" => {
+                let s = self.client().read_system_info().await.map_err(e)?;
+                Ok(json!({"pmsVersion": s.pms_version, "firmwarePatch": s.firmware_patch(), "device": self.device()}))
+            }
+            w => Err(JsError::new(format!("unbekannt {w}"))),
+        }
+    }
+    async fn lgess_write(&self, op: Value, st: (bool, u8, bool), run_in_halt: bool) -> JsResult<Value> {
+        self.calls.lock().unwrap().push((settings(st.0, st.1, st.2), op["action"].as_str().unwrap().to_string()));
+        self.policies.lock().unwrap().push(op.get("x-devicePolicies").is_some());
+        assert!(op.get("legacy").is_none(), "kein Modbus-Anteil in der LG-Absicht");
+        if *self.read_only.lock().unwrap() {
+            return Ok(json!({"outcome": "blocked_readonly", "detail": "readonly", "opId": "t"}));
+        }
+        if *self.halted.lock().unwrap() && !run_in_halt {
+            return Ok(json!({"outcome": "blocked_nothalt", "detail": "not_halt", "opId": "t"}));
+        }
+        // Wie der Host: nur an das beim Sichern gebundene Gerät, und direkt vor dem PUT Schalter und Gerät erneut.
+        if op["x-lgessDevice"] != self.device() {
+            let e = json!({"code": "lgess_other_device", "message": "anderes Gerät"});
+            return Ok(json!({"outcome": "error", "error": e, "delivery": "notSent"}));
+        }
+        if let Some(k) = self.disable_in_send.lock().unwrap().take() {
+            self.cfg.lock().unwrap()["lgEss"][k] = false.into();
+        }
+        if op["x-lgessRestore"] != true && !dvhub_actuators::lg_ess_http::authorized(&self.cfg()) {
+            return Ok(json!({"outcome": "error", "error": "ausgeschaltet", "delivery": "notSent"}));
+        }
+        match self.client().set_batt(&BattSettings { backup_mode: st.0, backup_soc: st.1, auto_charge: st.2 }).await {
+            Ok(()) => Ok(json!({"outcome": "ok", "result": null, "delivery": "acked"})),
+            Err(e) => {
+                let d = if e.maybe_sent { "unknown" } else { "notSent" };
+                Ok(json!({"outcome": "error", "error": e.msg, "delivery": d}))
+            }
+        }
+    }
+}
+
+async fn setup(state: SimState) -> (Sim, Arc<Env>, BatteryActuatorHost) {
+    let sim = sim::start(state).await.unwrap();
+    let env = Env::new(&sim);
+    let host = BatteryActuatorHost::new(Arc::clone(&env) as Arc<dyn HostEnv>);
+    (sim, env, host)
+}
+
+/// EOS will nachts 7 kW aus dem Netz (500 W Last → 6,5 kW in den Akku, mehr als die feste Ladeleistung 6 kW): Netzladen.
+async fn grid_charge(host: &BatteryActuatorHost) -> Value {
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 7000.0, "eos", &json!({})).await
+}
+
+/// Halten bei 30 % SoC: Backup-SoC = SoC + 1 (wie evcc), kein Netzladen.
+fn hold30() -> Value {
+    settings(true, 31, false)
+}
+
+fn sim_settings(sim: &Sim) -> Value {
+    let s = sim.lock();
+    settings(s.backup_mode, s.backup_soc, s.auto_charge)
+}
+
+#[tokio::test]
+async fn eintritt_sichert_den_ist_zustand_und_laedt_aus_dem_netz() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    let r = grid_charge(&host).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(env.calls(), vec![(settings(true, 95, true), "command".into())]);
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    let reqs: Vec<String> = sim.lock().requests.iter().map(|(m, p)| format!("{m} {p}")).collect();
+    let first_put = reqs.iter().position(|r| r == "PUT /v1/user/setting/batt").unwrap();
+    assert!(reqs[..first_put].contains(&"POST /v1/user/setting/systeminfo".to_string()), "Firmware vor dem Write: {reqs:?}");
+    assert!(reqs[..first_put].contains(&"POST /v1/user/setting/batt".to_string()), "Ist-Zustand vor dem Write: {reqs:?}");
+    let logs = env.logs.lock().unwrap().clone();
+    assert!(logs.iter().any(|l| l.starts_with("lgess_saved") && l.contains("Backup-SoC 20 %")), "Werte vor DVhub im Protokoll: {logs:?}");
+    let st = host.status_value();
+    assert_eq!(st[NAME]["owns"], true, "{st}");
+}
+
+#[tokio::test]
+async fn schreibt_nur_beim_zustandswechsel_und_nie_im_takt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    for _ in 0..10 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        host.tick_all().await;
+    }
+    assert_eq!(env.calls().len(), 1, "gleicher Zustand: kein zweiter Write: {:?}", env.calls());
+    // Plan wechselt auf Halten (Netz deckt nur die Last) → Netzladen endet sofort mit einem Write.
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(env.calls().last().unwrap().0, hold30(), "{:?}", env.calls());
+    assert_eq!(sim_settings(&sim), hold30());
+    // Zurück zu Netzladen erst nach der Mindestzeit (5 min).
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(env.calls().len(), 2, "vor der Mindestzeit kein Write: {:?}", env.calls());
+    env.advance(300_000.0);
+    grid_charge(&host).await;
+    assert_eq!(env.calls().len(), 3, "{:?}", env.calls());
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+}
+
+#[tokio::test]
+async fn eigenverbrauch_ist_die_freigabe_mit_den_gesicherten_werten() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    // Plan will entladen (Netz 0 bei 500 W Last) → Freigabe: die gelesenen Originalwerte zurück.
+    let r = host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    // Eine Freigabe aus dem Regeltakt läuft im Tor als gewöhnlicher Befehl (wie bei allen Treibern), entscheidend ist der Inhalt.
+    assert_eq!(env.calls().last().unwrap().0, settings(true, 20, false), "{:?}", env.calls());
+    assert_eq!(env.calls().len(), 2);
+    assert_eq!(sim_settings(&sim), settings(true, 20, false));
+    assert_eq!(host.status_value()[NAME]["owns"], false);
+}
+
+#[tokio::test]
+async fn veralteter_sollwert_gibt_frei_weil_das_geraet_nicht_zurueckfaellt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    // DVhubs Herzschlag: ohne frischen Sollwert (2 min) gibt der Kern frei und schreibt die Sicherung zurück.
+    env.advance(130_000.0);
+    host.tick_all().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+#[tokio::test]
+async fn not_halt_schreibt_einmal_zurueck_dann_nichts_mehr() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    assert_eq!(env.calls().len(), 2, "{:?}", env.calls());
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Netzladen aktiv zurückgenommen");
+    let puts_after_halt = sim.lock().sets.len();
+    for _ in 0..5 {
+        env.advance(60_000.0);
+        grid_charge(&host).await;
+        host.tick_all().await;
+    }
+    let sets = sim.lock().sets.clone();
+    assert_eq!(sets.len(), puts_after_halt, "im Not-Halt nichts mehr: {sets:?}");
+}
+
+#[tokio::test]
+async fn alte_firmware_und_ausgeschaltet_schreiben_nie() {
+    let (sim, env, host) = setup(SimState { pms_version: "10.05.6053".into(), ..SimState::default() }).await;
+    let r = grid_charge(&host).await;
+    assert_ne!(r["ok"], true, "{r}");
+    assert!(env.calls().is_empty() && sim.lock().sets.is_empty());
+    let logs = env.logs.lock().unwrap().clone();
+    assert!(logs.iter().any(|l| l.contains("firmware_unsupported")), "{logs:?}");
+
+    let (sim, env, host) = setup(SimState::default()).await;
+    env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = false.into();
+    grid_charge(&host).await;
+    host.tick_all().await;
+    assert!(env.calls().is_empty());
+    assert!(sim.lock().requests.is_empty(), "ausgeschaltet: nicht einmal eine Anfrage");
+}
+
+#[tokio::test]
+async fn ohne_lesbare_sicherung_kein_eintritt() {
+    let (sim, env, host) = setup(SimState { old_batt_fields: true, ..SimState::default() }).await;
+    let r = grid_charge(&host).await;
+    assert_ne!(r["ok"], true, "{r}");
+    assert!(env.calls().is_empty() && sim.lock().sets.is_empty());
+}
+
+#[tokio::test]
+async fn lese_modus_sperrt_den_write_am_tor() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    *env.read_only.lock().unwrap() = true;
+    let r = grid_charge(&host).await;
+    assert_ne!(r["ok"], true, "{r}");
+    let sets = sim.lock().sets.clone();
+    assert!(sets.is_empty(), "{sets:?}");
+}
+
+// ---- Codex-Runde 1 (205a31b4) -------------------------------------------------------------------------------------
+
+/// Halten folgt steigendem SoC erst ab 5 Punkten Abstand (Gegenprüfung P2-2) – kein Write je Prozentpunkt.
+#[tokio::test]
+async fn halten_mit_soc_plus_eins_und_nachziehen_mit_abstand() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
+    for (soc, writes) in [(31, 1), (33, 1), (35, 1), (36, 2), (35, 2), (37, 2), (40, 2), (30, 2)] {
+        env.tel.lock().unwrap()["socPct"] = soc.into();
+        env.advance(70_000.0);
+        host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+        assert_eq!(env.calls().len(), writes, "SoC {soc}: {:?}", env.calls());
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 37, false));
+}
+
+#[tokio::test]
+async fn ohne_soc_weder_laden_noch_halten() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    env.tel.lock().unwrap()["socPct"] = Value::Null;
+    grid_charge(&host).await;
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert!(env.calls().is_empty() && sim.lock().sets.is_empty(), "{:?}", env.calls());
+}
+
+/// Die feste Ladeleistung des Geräts (gridChargeW, Vorgabe 6 kW) muss in den erlaubten Bezug passen – sonst kein Netzladen.
+#[tokio::test]
+async fn netzladen_nur_wenn_die_feste_ladeleistung_in_den_bezug_passt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    // Netzanschluss-Grenze klemmt den Sollwert auf 2 kW: 1,5 kW für den Akku, das Gerät zöge aber bis zu 6 kW.
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 2000.0, "eos", &json!({})).await;
+    assert!(sim.lock().sets.is_empty(), "{:?}", env.calls());
+    // Wer die Ladeleistung seines Geräts kennt, stellt sie ein.
+    env.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["batteryActuator"]["gridChargeW"] = 1500.into();
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 2000.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+}
+
+#[tokio::test]
+async fn hoechstens_sechs_eintritte_je_stunde() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    for _ in 0..7 {
+        grid_charge(&host).await;
+        env.advance(30_000.0);
+        host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+        env.advance(30_000.0);
+    }
+    let entries = env.calls().iter().filter(|(s, _)| *s == settings(true, 95, true)).count();
+    assert_eq!(entries, 6, "{:?}", env.calls());
+    assert_eq!(sim_settings(&sim), settings(true, 20, false));
+}
+
+/// Erster Write gesperrt (Lese-Modus), danach ändert jemand in der App: die Freigabe schreibt die alte Sicherung nicht darüber.
+#[tokio::test]
+async fn gesperrter_erster_write_gibt_spaeter_keine_alte_sicherung_zurueck() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    *env.read_only.lock().unwrap() = true;
+    grid_charge(&host).await;
+    *env.read_only.lock().unwrap() = false;
+    sim.lock().backup_soc = 40;
+    env.advance(130_000.0);
+    host.tick_all().await;
+    host.release_all_raw("test").await;
+    let sets = sim.lock().sets.clone();
+    assert!(sets.is_empty(), "{sets:?}");
+    assert_eq!(sim_settings(&sim), settings(true, 40, false));
+}
+
+/// Ausgang unbekannt (Antwort ohne Erfolgsmeldung, Gerät hat übernommen): vor einem zweiten PUT erst zurücklesen.
+#[tokio::test]
+async fn unklarer_ausgang_wird_erst_zurueckgelesen() {
+    let (sim, env, host) = setup(SimState { set_reply: Some("{}".into()), ..SimState::default() }).await;
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    sim.lock().set_reply = None;
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(sim.lock().sets.len(), 1, "kein zweiter PUT für dieselbe Einstellung: {:?}", env.calls());
+}
+
+/// Schaltet der Betreiber während der Probe aus, geht der Befehl nicht mehr hinaus (Prüfung am Tor-Eingang).
+#[tokio::test]
+async fn schalter_wird_direkt_vor_dem_write_geprueft() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    *env.disable_on_batt_read.lock().unwrap() = true;
+    grid_charge(&host).await;
+    let sets = sim.lock().sets.clone();
+    assert!(sets.is_empty(), "{sets:?}");
+}
+
+/// Anderer HTTPS-Port = anderes Gerät: die Sicherung des ersten geht nie an das zweite.
+#[tokio::test]
+async fn sicherung_gehoert_zum_https_ziel() {
+    let (_sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
+    for _ in 0..3 {
+        env.advance(70_000.0);
+        host.tick_all().await;
+        host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+    }
+    let sets = b.lock().sets.clone();
+    assert!(!sets.iter().any(|v| v["backup_soc"] == "20"), "Sicherung von A an B: {sets:?}");
+}
+
+/// Die Sicherung wird exakt zurückgegeben: Halten bei SoC 20 setzt 21 %, die Freigabe muss wieder 20 % schreiben (die
+/// Toleranz ±1 gilt nur fürs Rücklesen eigener Befehle, Codex f71b0f32 P2).
+#[tokio::test]
+async fn freigabe_gibt_die_sicherung_exakt_zurueck() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    env.tel.lock().unwrap()["socPct"] = 20.into();
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), settings(true, 21, false), "{:?}", env.calls());
+    env.advance(30_000.0);
+    host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+// ---- Zustandsführung ---------------------------------------------------------------------------------------------------
+
+fn host_for(env: &Arc<Env>) -> BatteryActuatorHost {
+    BatteryActuatorHost::new(Arc::clone(env) as Arc<dyn HostEnv>)
+}
+
+/// Neustart-fähiger Aufbau: Zustandsdatei im Scratch-Ordner des Tests.
+async fn setup_stored(state: SimState, tag: &str) -> (Sim, Arc<Env>, BatteryActuatorHost) {
+    let sim = sim::start(state).await.unwrap();
+    let env = Env::new(&sim);
+    let dir = std::env::temp_dir().join(format!("dvhub-lgess-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("battery_actuator_lg.json");
+    let _ = std::fs::remove_file(&f);
+    *env.state_file.lock().unwrap() = Some(f);
+    let host = host_for(&env);
+    (sim, env, host)
+}
+
+/// R2-1: Not-Halt direkt nach dem Netzladen-PUT, das Gerät hat noch nicht übernommen (liest noch die Sicherung): die
+/// Sicherung wird trotzdem geschrieben (ein eben gesendeter Befehl kann noch wirken).
+#[tokio::test]
+async fn not_halt_direkt_nach_dem_write_schreibt_die_sicherung() {
+    let (sim, env, host) = setup(SimState { ignore_set: true, ..SimState::default() }).await;
+    grid_charge(&host).await;
+    assert_eq!(sim.lock().sets.len(), 1);
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    let sets = sim.lock().sets.clone();
+    assert_eq!(sets.len(), 2, "Rücknahme trotz scheinbar unverändertem Gerät: {sets:?}");
+    assert_eq!(sets[1]["backup_soc"], "20", "{sets:?}");
+}
+
+/// R2-1: Netzladen → Halten nicht übernommen (Gerät steht noch auf Netzladen, ein eigener Stand): die Freigabe schreibt die
+/// Sicherung und hält das nicht für eine fremde Änderung.
+#[tokio::test]
+async fn nicht_uebernommenes_halten_ist_kein_fremder_stand() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    sim.lock().ignore_set = true;
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    sim.lock().ignore_set = false;
+    env.advance(30_000.0);
+    host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// R2-2: Halten → Netzladen mit unklarem Ausgang (Gerät hat übernommen), Plan zurück auf Halten: DVhub sendet Halten,
+/// die Sicherung bleibt, kein „fremd“.
+#[tokio::test]
+async fn unklarer_wechsel_und_plan_zurueck_sendet_den_plan() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), hold30());
+    env.advance(310_000.0);
+    sim.lock().set_reply = Some("{}".into());
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    sim.lock().set_reply = None;
+    env.advance(30_000.0);
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    env.advance(30_000.0);
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await;
+    assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
+    assert_eq!(host.status_value()[NAME]["owns"], true, "{}", host.status_value());
+}
+
+/// R2-5/R2-6: Ein eigenes Profil (anderer Herstellername, `emulate` = LG) und ein Portwechsel: die Sicherung geht nicht ans
+/// neue Gerät, auch nicht als Freigabe.
+#[tokio::test]
+async fn eigenes_profil_und_anderes_geraet_bekommen_keine_alte_sicherung() {
+    let (_sim, env, host) = setup(SimState::default()).await;
+    env.cfg.lock().unwrap()["manufacturer"] = "mein-lg".into();
+    grid_charge(&host).await;
+    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
+    for _ in 0..3 {
+        env.advance(70_000.0);
+        host.tick_all().await;
+        host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await;
+    }
+    let sets = b.lock().sets.clone();
+    assert!(sets.is_empty(), "an das neue Gerät: {sets:?}");
+}
+
+/// R2-7: Unklarer PUT, danach ist das Gerät nicht lesbar: kein zweiter PUT.
+#[tokio::test]
+async fn unklarer_put_und_unlesbar_kein_zweiter_put() {
+    let (sim, env, host) = setup(SimState { set_reply: Some("{}".into()), ignore_set: true, ..SimState::default() }).await;
+    grid_charge(&host).await;
+    assert_eq!(sim.lock().sets.len(), 1);
+    sim.lock().fail_batt_read = true;
+    for _ in 0..3 {
+        env.advance(30_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sim.lock().sets.len(), 1, "{:?}", env.calls());
+}
+
+/// R2-9: Erster Write gesperrt, Neustart mit gespeichertem Zustand, App-Änderung: nach dem Neustart keine alte Sicherung.
+#[tokio::test]
+async fn gesperrter_erster_write_ueberlebt_keinen_neustart_als_besitz() {
+    let (sim, env, host) = setup_stored(SimState::default(), "r29").await;
+    *env.read_only.lock().unwrap() = true;
+    grid_charge(&host).await;
+    *env.read_only.lock().unwrap() = false;
+    drop(host);
+    sim.lock().backup_soc = 40;
+    let host = host_for(&env);
+    env.advance(130_000.0);
+    host.tick_all().await;
+    host.release_all_raw("test").await;
+    let sets = sim.lock().sets.clone();
+    assert!(sets.is_empty(), "{sets:?}");
+    assert_eq!(host.status_value()[NAME]["owns"], false, "{}", host.status_value());
+}
+
+/// Neustart mitten in der Führung (Netzladen läuft): der neue Host findet Sicherung und Führung und gibt frei.
+#[tokio::test]
+async fn neustart_mit_fuehrung_gibt_die_sicherung_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "neustart").await;
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    drop(host);
+    let host = host_for(&env);
+    env.advance(130_000.0);
+    host.tick_all().await;
+    host.tick_all().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+// ---- Einfacher Weg (Entscheidung 21.12.2026: kein Besitznachweis, Rückgabe ist Pflicht) --------------------------------
+
+async fn hold(host: &BatteryActuatorHost) -> Value {
+    host.apply_setpoint_raw(NAME, "gridSetpointW", 500.0, "eos", &json!({})).await
+}
+/// Plan will entladen: Freigabe.
+async fn release(host: &BatteryActuatorHost) -> Value {
+    host.apply_setpoint_raw(NAME, "gridSetpointW", -500.0, "eos", &json!({})).await
+}
+fn owns(host: &BatteryActuatorHost) -> bool {
+    host.status_value()[NAME]["owns"] == true
+}
+fn sets(sim: &Sim) -> Vec<Value> {
+    sim.lock().sets.clone()
+}
+fn has_log(env: &Env, event: &str) -> bool {
+    env.logs.lock().unwrap().iter().any(|l| l.starts_with(event))
+}
+
+/// Beide Schalter müssen ein echtes JSON-`true` sein, sonst geht nicht einmal eine Anfrage hinaus.
+#[tokio::test]
+async fn beide_schalter_nur_mit_echtem_true() {
+    for key in ["controlEnabled", "alleinigerSteuerer"] {
+        for v in [Value::Null, json!(false), json!("true"), json!(1), json!([])] {
+            let (sim, env, host) = setup(SimState::default()).await;
+            env.cfg.lock().unwrap()["lgEss"][key] = v.clone();
+            grid_charge(&host).await;
+            host.tick_all().await;
+            assert!(sim.lock().requests.is_empty(), "{key} = {v}");
+        }
+    }
+}
+
+/// Jeder der beiden Schalter wirkt noch direkt vor dem PUT.
+#[tokio::test]
+async fn jeder_schalter_sperrt_noch_im_sendeaufruf() {
+    for key in ["controlEnabled", "alleinigerSteuerer"] {
+        let (sim, env, host) = setup(SimState::default()).await;
+        *env.disable_in_send.lock().unwrap() = Some(key);
+        grid_charge(&host).await;
+        assert!(sets(&sim).is_empty(), "{key}: {:?}", sets(&sim));
+    }
+}
+
+/// Schalter weg (jeder für sich) während DVhub führt: die Sicherung geht zurück.
+#[tokio::test]
+async fn schalter_aus_gibt_die_sicherung_zurueck() {
+    for key in ["controlEnabled", "alleinigerSteuerer"] {
+        let (sim, env, host) = setup(SimState::default()).await;
+        grid_charge(&host).await;
+        env.cfg.lock().unwrap()["lgEss"][key] = false.into();
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "{key}: {:?}", env.calls());
+        assert!(!owns(&host), "{key}");
+    }
+}
+
+/// Hingenommen: Änderungen in der LG-App überschreibt DVhub mit seinem Zustand, die Rückgabe schreibt die Sicherung.
+#[tokio::test]
+async fn app_aenderung_wird_ueberschrieben_und_die_sicherung_bleibt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().backup_soc = 40;
+    sim.lock().auto_charge = false;
+    for _ in 0..8 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+    assert_eq!(sets(&sim).len(), 2, "genau einmal nachgesendet: {:?}", env.calls());
+    sim.lock().backup_soc = 40;
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false));
+    assert!(!owns(&host));
+}
+
+/// Springt der Plan in der Einschwingzeit zurück, liest das Gerät noch den alten Stand. DVhub sendet den gewünschten
+/// Zustand trotzdem (Codex Runde 3 P1).
+#[tokio::test]
+async fn plan_zurueck_in_der_einschwingzeit_wird_gesendet() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    hold(&host).await;
+    env.advance(310_000.0);
+    sim.lock().ignore_set = true;
+    grid_charge(&host).await;
+    assert_eq!(sets(&sim).len(), 2);
+    assert_eq!(sim_settings(&sim), hold30(), "Netzladen noch nicht übernommen");
+    sim.lock().ignore_set = false;
+    env.advance(10_000.0);
+    hold(&host).await;
+    let s = sets(&sim);
+    assert_eq!(s.len(), 3, "{s:?}");
+    assert_eq!((&s[2]["backup_soc"], &s[2]["autocharge"]), (&json!("31"), &json!("0")));
+}
+
+/// Das Tagesbudget gilt am Write selbst, auch beim Nachsenden (Codex Runde 3 P1); die Rückgabe hat eine Reserve.
+#[tokio::test]
+async fn tagesbudget_gilt_beim_nachsenden_und_die_rueckgabe_hat_reserve() {
+    let (sim, env, host) = setup(SimState { ignore_set: true, ..SimState::default() }).await;
+    env.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["batteryActuator"]["maxWritesPerDay"] = 2.into();
+    for _ in 0..60 {
+        grid_charge(&host).await;
+        host.tick_all().await;
+        env.advance(10_000.0);
+    }
+    let s = sets(&sim);
+    let charge = s.iter().filter(|x| x["autocharge"] == "1").count();
+    assert_eq!(charge, 2, "{s:?}");
+    assert_eq!(s.last().unwrap()["backup_soc"], "20", "am Ende steht die Rückgabe: {s:?}");
+    assert!(!owns(&host));
+}
+
+/// Scheitert die Rückgabe, bleibt die Sicherung; DVhub wiederholt begrenzt und mit wachsendem Abstand.
+#[tokio::test]
+async fn gescheiterte_rueckgabe_behaelt_die_sicherung_und_wiederholt_begrenzt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    for _ in 0..360 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    // Bei Netzladen höchstens 1 min Abstand (P3), insgesamt bis zum Tagesbudget samt Reserve (24 + 10), dann stündlich.
+    let n = sets(&sim).len() - 1;
+    assert!((20..=34).contains(&n), "Rückgabeversuche in einer Stunde: {n}");
+    assert!(owns(&host), "Rückgabe steht aus: {}", host.status_value());
+    let errs = env.logs.lock().unwrap().iter().filter(|l| l.starts_with("lgess_restore_failed")).count();
+    assert!(errs <= 10, "keine Meldungsflut: {errs}");
+    sim.lock().reject_set = false;
+    for _ in 0..370 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+    assert!(!owns(&host));
+}
+
+/// Die Rückgabe braucht keine Lesung: sind die Einstellungen gerade nicht lesbar, schreibt DVhub die Sicherung trotzdem.
+#[tokio::test]
+async fn rueckgabe_auch_ohne_lesbare_einstellungen() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().fail_batt_read = true;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Not-Halt: höchstens ein Versuch, dann eine klare Meldung; danach kommt die Rückgabe nach.
+#[tokio::test]
+async fn not_halt_ein_versuch_dann_meldung_und_spaeter_nachholen() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    *env.halted.lock().unwrap() = true;
+    let r = host.emergency_stop().await;
+    assert_eq!(r["ok"], false, "{r}");
+    for _ in 0..20 {
+        env.advance(60_000.0);
+        host.tick_all().await;
+        host.emergency_stop().await;
+    }
+    assert_eq!(sets(&sim).len(), 2, "genau ein Rückgabeversuch");
+    assert!(has_log(&env, "lgess_restore_failed"), "{:?}", env.logs.lock().unwrap());
+    sim.lock().reject_set = false;
+    *env.halted.lock().unwrap() = false;
+    env.advance(10_000.0);
+    host.tick_all().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false));
+}
+
+/// Herunterfahren gibt sofort zurück, auch wenn die Wiederholung gerade wartet.
+#[tokio::test]
+async fn herunterfahren_wartet_nicht_auf_die_wiederholung() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    env.advance(130_000.0);
+    host.tick_all().await;
+    sim.lock().reject_set = false;
+    env.advance(1_000.0);
+    host.release_all_raw("shutdown").await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Neustart mit ausstehender Rückgabe und neuem Plan: DVhub führt weiter, die Sicherung bleibt die ursprüngliche.
+#[tokio::test]
+async fn neustart_mit_neuem_plan_ueberschreibt_die_sicherung_nicht() {
+    let (sim, env, host) = setup_stored(SimState::default(), "neuplan").await;
+    grid_charge(&host).await;
+    drop(host);
+    let host = host_for(&env);
+    env.advance(5_000.0);
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Wechselt nur die Modbus-Verbindung (Port), bleibt das HTTPS-Gerät dasselbe: DVhub hält seine eigenen Werte nicht für die
+/// Einstellungen des Kunden.
+#[tokio::test]
+async fn sicherung_uebersteht_eine_geaenderte_modbus_verbindung() {
+    let (sim, env, host) = setup_stored(SimState::default(), "modbus").await;
+    grid_charge(&host).await;
+    env.cfg.lock().unwrap()["victron"]["port"] = 502.into();
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Anderes Gerät eingetragen, während die Rückgabe an A aussteht: B bekommt nichts; steht A wieder in der Config, bekommt A
+/// seine Sicherung.
+#[tokio::test]
+async fn rueckgabe_wartet_auf_das_richtige_geraet() {
+    let (sim, env, host) = setup_stored(SimState::default(), "wechsel").await;
+    grid_charge(&host).await;
+    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
+    for _ in 0..30 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        host.tick_all().await;
+    }
+    assert!(sets(&b).is_empty(), "{:?}", sets(&b));
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = sim.addr.port().into();
+    for _ in 0..100 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Wirklich getauscht: erst nach Aus- und Einschalten führt DVhub das neue Gerät, mit dessen eigener Sicherung. Kommt das alte
+/// zurück, gilt dort die alte Sicherung, nie DVhubs eigene Werte.
+#[tokio::test]
+async fn geraetetausch_nach_aus_und_einschalten() {
+    let (sim, env, host) = setup_stored(SimState::default(), "tausch").await;
+    grid_charge(&host).await;
+    let b = sim::start(SimState { backup_soc: 25, ..SimState::default() }).await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
+    env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = false.into();
+    env.advance(130_000.0);
+    host.tick_all().await;
+    assert!(sets(&b).is_empty());
+    env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = true.into();
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&b), settings(true, 95, true), "{:?}", env.calls());
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&b), settings(true, 25, false));
+    // Die Rückgabe an B muss erst bestätigt sein, vorher führt DVhub kein anderes Gerät.
+    env.advance(30_000.0);
+    host.tick_all().await;
+    // Zurück zu A: dort steht noch DVhubs Netzladen.
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = sim.addr.port().into();
+    env.advance(10_000.0);
+    hold(&host).await;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Ohne gespeicherte Sicherung kein PUT: kaputte Ablage sperrt, und lässt sich mitten im Lauf nicht speichern, geht kein
+/// weiterer gewöhnlicher Befehl hinaus.
+#[tokio::test]
+async fn ohne_ablage_kein_put() {
+    let (sim, env, host) = setup_stored(SimState::default(), "kaputt").await;
+    drop(host);
+    let f = env.state_file.lock().unwrap().clone().unwrap();
+    std::fs::write(&f, "{kaputt").unwrap();
+    let host = host_for(&env);
+    grid_charge(&host).await;
+    assert!(sets(&sim).is_empty(), "kaputte Ablage: {:?}", sets(&sim));
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "{kaputt", "Ablage bleibt zur Ansicht liegen");
+
+    let (sim, env, host) = setup_stored(SimState::default(), "voll").await;
+    grid_charge(&host).await;
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    hold(&host).await;
+    assert_eq!(sets(&sim).len(), 1, "nicht speicherbar: {:?}", sets(&sim));
+    std::fs::remove_file(&dir).unwrap();
+}
+
+/// Wird während der ersten Probe ausgeschaltet, meldet der nächste Write die Richtlinie trotzdem ans Tor (Codex Runde 3 P2).
+#[tokio::test]
+async fn richtlinie_nach_abgebrochenem_erstem_write() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    *env.disable_on_batt_read.lock().unwrap() = true;
+    grid_charge(&host).await;
+    assert!(env.policies.lock().unwrap().is_empty());
+    env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = true.into();
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(*env.policies.lock().unwrap(), vec![true]);
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+}
+
+// ---- Gegenprüfung von 21090ba6 (21.12.2026) ------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn gp_a_rueckgabe_mit_verzug_und_schneller_wiedereintritt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    hold(&host).await;
+    env.advance(60_000.0);
+    sim.lock().ignore_set = true;
+    release(&host).await;
+    assert!(!owns(&host));
+    env.advance(10_000.0);
+    hold(&host).await;
+    sim.lock().ignore_set = false;
+    env.advance(60_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+#[tokio::test]
+async fn gp_b_neustart_im_halten_dann_plan() {
+    let (sim, env, host) = setup_stored(SimState::default(), "gpb").await;
+    hold(&host).await;
+    drop(host);
+    let host = host_for(&env);
+    env.advance(5_000.0);
+    sim.lock().ignore_set = true;
+    host.tick_all().await;
+    assert!(!owns(&host), "erster Takt gibt schon zurueck");
+    env.advance(5_000.0);
+    hold(&host).await;
+    sim.lock().ignore_set = false;
+    env.advance(60_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+#[tokio::test]
+async fn gp_c_rueckgabe_success_nie_uebernommen() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    env.advance(60_000.0);
+    release(&host).await;
+    sim.lock().ignore_set = false;
+    for _ in 0..360 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert!(has_log(&env, "lgess_restore_failed"), "keine Meldung; Geraet: {}", sim_settings(&sim));
+}
+#[tokio::test]
+async fn gp_d_halten_nach_pv_anstieg() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    hold(&host).await;
+    env.tel.lock().unwrap()["socPct"] = 57.into();
+    for _ in 0..12 {
+        env.advance(10_000.0);
+        hold(&host).await;
+    }
+    assert!(owns(&host));
+    assert!(sim.lock().backup_soc >= 57, "SoC 57, Geraet darf entladen bis {}", sim.lock().backup_soc);
+}
+#[tokio::test]
+async fn gp_e_kundenreserve() {
+    let (sim, _env, host) = setup(SimState { backup_soc: 50, ..SimState::default() }).await;
+    hold(&host).await;
+    assert!(sim.lock().backup_soc >= 50, "Kundenreserve 50, jetzt {}", sim.lock().backup_soc);
+}
+#[tokio::test]
+async fn gp_g_haengendes_geraet_blockiert_jeden_aufruf() {
+    let (_sim, env, host) = setup(SimState::default()).await;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = l.local_addr().unwrap().port().into();
+    let t = std::time::Instant::now();
+    for _ in 0..4 {
+        env.advance(1_000.0);
+        hold(&host).await;
+    }
+    let ms = t.elapsed().as_millis();
+    assert!(ms < 2_500, "4 Aufrufe im Sekundenabstand blockieren {ms} ms (Frist im Test 1500 ms, echt 8000 ms)");
+}
+#[tokio::test]
+async fn gp_h_reserve_leer_rueckgabe_bis_mitternacht_gesperrt() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    env.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["batteryActuator"]["maxWritesPerDay"] = 1.into();
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    for _ in 0..1080 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    sim.lock().reject_set = false;
+    for _ in 0..1080 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "PUTs {}", sets(&sim).len());
+}
+
+/// P1-1: Im Not-Halt genau ein Schreibversuch. Übernimmt das Gerät ihn nicht, liest und meldet DVhub nur; danach holt es nach.
+#[tokio::test]
+async fn not_halt_nicht_uebernommen_nur_lesen_und_melden() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    for _ in 0..20 {
+        env.advance(60_000.0);
+        host.tick_all().await;
+        host.emergency_stop().await;
+    }
+    assert_eq!(sets(&sim).len(), 2, "genau ein Rückgabeversuch: {:?}", sets(&sim));
+    assert!(has_log(&env, "lgess_restore_failed"), "{:?}", env.logs.lock().unwrap());
+    sim.lock().ignore_set = false;
+    *env.halted.lock().unwrap() = false;
+    for _ in 0..100 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// P1-1: Not-Halt, während eine Rückgabe noch unbestätigt ist: der eine Versuch des Not-Halts geht hinaus.
+#[tokio::test]
+async fn not_halt_waehrend_die_rueckgabe_unbestaetigt_ist() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    release(&host).await;
+    sim.lock().ignore_set = false;
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+    assert_eq!(sets(&sim).len(), 3);
+}
+
+/// P1-1: Die unbestätigte Rückgabe übersteht einen Neustart und eine Abwahl des Profils.
+#[tokio::test]
+async fn unbestaetigte_rueckgabe_uebersteht_neustart_und_abwahl() {
+    for deconf in [false, true] {
+        let (sim, env, host) = setup_stored(SimState::default(), &format!("unbest{deconf}")).await;
+        grid_charge(&host).await;
+        env.advance(30_000.0);
+        sim.lock().ignore_set = true;
+        release(&host).await;
+        assert_eq!(sets(&sim).len(), 2);
+        drop(host);
+        sim.lock().ignore_set = false;
+        if deconf {
+            env.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["enabled"] = false.into();
+        }
+        let host = host_for(&env);
+        for _ in 0..30 {
+            env.advance(10_000.0);
+            host.tick_all().await;
+        }
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "abgewählt={deconf}: {:?}", env.calls());
+    }
+}
+
+/// P1-1: Bestätigt = Sicherung gelöscht und kein weiterer PUT; danach gelten neue Kundenwerte.
+#[tokio::test]
+async fn bestaetigte_rueckgabe_loescht_die_sicherung() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    release(&host).await;
+    for _ in 0..12 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sets(&sim).len(), 2, "{:?}", sets(&sim));
+    sim.lock().backup_soc = 40;
+    hold(&host).await;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 40, false), "{:?}", env.calls());
+}
+
+/// P2-3: Auch das Ladeziel liegt nie unter dem Backup-SoC des Kunden; ohne Backup-Modus gilt dessen Wert nicht.
+#[tokio::test]
+async fn ladeziel_nie_unter_der_kundenreserve() {
+    let (sim, _env, host) = setup(SimState { backup_soc: 98, ..SimState::default() }).await;
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 98, true));
+    let (sim, _env, host) = setup(SimState { backup_mode: false, backup_soc: 50, ..SimState::default() }).await;
+    hold(&host).await;
+    assert_eq!(sim_settings(&sim), hold30());
+}
+
+/// P3: Solange womöglich Netzladen läuft, wartet die Wiederholung der Rückgabe höchstens eine Minute.
+#[tokio::test]
+async fn rueckgabe_bei_netzladen_wartet_hoechstens_eine_minute() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    for _ in 0..90 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    sim.lock().reject_set = false;
+    for _ in 0..7 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// P2-4: Bleibt das Gerät unerreichbar, wächst der Abstand der Versuche; danach geht es von selbst weiter.
+#[tokio::test]
+async fn unerreichbares_geraet_wird_selten_gefragt() {
+    let (sim, env, host) = setup(SimState { fail_batt_read: true, ..SimState::default() }).await;
+    for _ in 0..60 {
+        env.advance(10_000.0);
+        hold(&host).await;
+    }
+    let n = sim.lock().requests.iter().filter(|(m, p)| m == "POST" && p == "/v1/user/setting/batt").count();
+    assert!((2..=6).contains(&n), "Lesungen in 10 min: {n}");
+    sim.lock().fail_batt_read = false;
+    for _ in 0..32 {
+        env.advance(10_000.0);
+        hold(&host).await;
+    }
+    assert!(owns(&host));
+}
+
+// ---- NACHPRUEFUNG ----
+/// Backup-Modus des Kunden aus: das Geraet laesst den (wirkungslosen) Backup-SoC beim Zurueckstellen stehen.
+#[tokio::test]
+async fn np_a_backup_aus_soc_bleibt_stehen() {
+    let (sim, env, host) = setup(SimState { backup_mode: false, backup_soc: 20, ..SimState::default() }).await;
+    hold(&host).await;
+    release(&host).await;
+    for _ in 0..8640 {
+        {
+            let mut s = sim.lock();
+            if !s.backup_mode {
+                s.backup_soc = 31;
+            }
+        }
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    let n = sets(&sim).len();
+    assert!(n <= 4, "PUTs an einem Tag, obwohl der Kundenzustand wirkt: {n}; owns {}", owns(&host));
+}
+/// Unbestaetigt -> Not-Halt scheitert -> aufgehoben -> Halten wird nicht uebernommen: wird nachgesendet?
+#[tokio::test]
+async fn np_b_fuehrung_nach_gescheitertem_not_halt_sendet_nach() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    release(&host).await;
+    sim.lock().reject_set = true;
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    *env.halted.lock().unwrap() = false;
+    sim.lock().reject_set = false;
+    env.advance(10_000.0);
+    hold(&host).await;
+    let n = sets(&sim).len();
+    sim.lock().ignore_set = false;
+    for _ in 0..30 {
+        env.advance(10_000.0);
+        hold(&host).await;
+    }
+    assert!(owns(&host));
+    assert_eq!(sim_settings(&sim), hold30(), "vorher {n}, jetzt {} PUTs", sets(&sim).len());
+}
+/// Kunde aendert waehrend der Bestaetigung: hoechstens einmal ueberschrieben, danach bleibt seine Aenderung.
+#[tokio::test]
+async fn np_c_kunde_aendert_nach_rueckgabe() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    hold(&host).await;
+    release(&host).await;
+    sim.lock().backup_soc = 40;
+    for _ in 0..60 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!((sets(&sim).len(), owns(&host)), (3, false));
+    sim.lock().backup_soc = 40;
+    for _ in 0..60 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 40, false));
+}
+/// Geraet uebernimmt nie, dazu 40 Neustarts am selben Tag.
+#[tokio::test]
+async fn np_d_nie_uebernommen_und_viele_neustarts() {
+    let (sim, env, mut host) = setup_stored(SimState::default(), "npd").await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    for i in 0..40 {
+        drop(host);
+        host = host_for(&env);
+        for _ in 0..12 {
+            env.advance(5_000.0);
+            host.tick_all().await;
+            if i % 2 == 0 {
+                hold(&host).await;
+            }
+        }
+    }
+    let n = sets(&sim).len();
+    assert!(n <= 34, "PUTs {n}");
+    sim.lock().ignore_set = false;
+    for _ in 0..800 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!((sim_settings(&sim), owns(&host)), (settings(true, 20, false), false), "PUTs {}", sets(&sim).len());
+}
+/// Wie `np_b`, aber der Versuch im Not-Halt ging gar nicht hinaus: auch dann ist das Kennzeichen „wird bestätigt“ weg, und die
+/// nächste Rückgabe nutzt die alte Sicherung.
+#[tokio::test]
+async fn fuehrung_nach_nicht_gesendetem_not_halt_sendet_nach() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().ignore_set = true;
+    release(&host).await;
+    *env.read_only.lock().unwrap() = true;
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    *env.halted.lock().unwrap() = false;
+    *env.read_only.lock().unwrap() = false;
+    env.advance(40_000.0);
+    hold(&host).await;
+    sim.lock().ignore_set = false;
+    for _ in 0..30 {
+        env.advance(10_000.0);
+        hold(&host).await;
+    }
+    assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false));
+}

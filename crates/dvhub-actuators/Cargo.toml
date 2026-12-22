@@ -30,6 +30,8 @@ tokio-postgres.workspace = true
 deadpool-postgres.workspace = true
 
 [dev-dependencies]
+# Simuliertes LG ESS (HTTPS auf 127.0.0.1) für die Treibertests.
+dvhub-io = { workspace = true, features = ["lgess-sim"] }
 dvhub-vectors.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
 

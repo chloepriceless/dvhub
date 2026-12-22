@@ -232,6 +232,16 @@ async fn einrichtung_container_und_rate_limit() {
     let (_, h, b) = send(&a, call).await;
     assert_eq!(h.get("retry-after").map(|v| v.as_bytes()), Some(&b"60"[..]));
     assert_eq!(b, json!({"error": "Too many requests"}));
+    // Der Not-Halt hat ein eigenes Kontingent; ohne Token bleibt er verboten.
+    let stopp = |auth: &'static str| {
+        let mut call = get("/api/control/stop", WAN);
+        call.method = Method::POST;
+        call.headers.push(("authorization", auth));
+        call
+    };
+    let (s, ..) = send(&a, stopp("Bearer t0ken-abcdef")).await;
+    assert!(s != StatusCode::TOO_MANY_REQUESTS && s != StatusCode::UNAUTHORIZED, "{s}");
+    assert_eq!(send(&a, stopp("Bearer falsch")).await.0, StatusCode::UNAUTHORIZED);
     // Das Heimnetz hat ein eigenes Kontingent (600/min).
     assert_eq!(send(&a, get("/api/status", LAN)).await.0, StatusCode::OK);
 }
@@ -302,4 +312,70 @@ fn mengenbremse_raeumt_ruhende_hinter_aktiven_ab() {
         r.check("v4:192.168.0.2", true, t0 + Duration::from_secs(60 * i));
     }
     assert!(r.check("v4:8.8.8.8", false, t0 + Duration::from_secs(3600)));
+}
+
+/// T9-4: Ist `config.json` beschädigt, kennt DVhub weder `lanTrust` noch das Token. Aus dem Heimnetz bleibt dann nur
+/// Ansehen, der Not-Halt und der Weg zum Reparieren; die Box selbst darf alles.
+#[tokio::test]
+async fn beschaedigte_config_oeffnet_das_heimnetz_nicht() {
+    let t = |m: Method, p: &'static str| RouteDef::new("P15", m, PathMatch::Exact(p), AuthClass::LanOrToken, ok("da"));
+    let table = || {
+        RouteTable::new(vec![
+            t(Method::GET, "/api/status").lan_group("status"),
+            t(Method::GET, "/api/log"),
+            t(Method::POST, "/api/control/write"),
+            t(Method::POST, "/api/control/stop"),
+            t(Method::POST, "/api/control/resume"),
+            t(Method::POST, "/api/config"),
+            t(Method::POST, "/api/config/import"),
+            RouteDef::new("P15", Method::GET, PathMatch::Exact("/api/setup/state"), AuthClass::Bootstrap, ok("da")),
+            RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/admin/token/rotate"), AuthClass::TokenOnly, ok("da")),
+            RouteDef::new("P11", Method::POST, PathMatch::Exact("/api/db/restore"), AuthClass::TokenOnly, ok("da")),
+        ])
+        .expect("tabelle")
+    };
+    for broken in [true, false] {
+        let mut lc = dvhub_core::empty_config("/x/config.json");
+        lc.effective_config = json!({ "apiToken": "", "security": { "lanTrust": "open", "lanSafeGroups": ["status"] } });
+        lc.broken = broken;
+        let c = Ctx::for_tests(lc, Arc::new(FakeClock::new(0)), Paths::for_tests("/x"));
+        let fallback = axum::Router::new().fallback(|| async { dh::text(StatusCode::NOT_FOUND, "not found") });
+        let r = table().into_router(Arc::new(ApiAuthorizer::with_env("mybox", vec![], false)), c.clone(), fallback);
+        let a = dvhub_api::server::wrap(r, c.clone(), None);
+        for (method, uri, frei) in [
+            (Method::GET, "/api/status", true),
+            (Method::GET, "/api/setup/state", true),
+            (Method::POST, "/api/control/stop", true),
+            (Method::POST, "/api/config", true),
+            (Method::POST, "/api/config/import", true),
+            (Method::GET, "/api/log", false),
+            (Method::POST, "/api/control/write", false),
+            (Method::POST, "/api/control/resume", false),
+        ] {
+            let call = |peer| Call { method: method.clone(), ..get(uri, peer) };
+            let (s, _, b) = send(&a, call(LAN)).await;
+            if frei || !broken {
+                assert_eq!(s, StatusCode::OK, "broken={broken} {method} {uri}: {b}");
+            } else {
+                assert_eq!((s, &b["error"]), (StatusCode::SERVICE_UNAVAILABLE, &json!("config_broken")), "{method} {uri}: {b}");
+                assert!(b["detail"].as_str().is_some_and(|d| d.contains("config.json")), "{b}");
+            }
+            assert_eq!(send(&a, call(LO)).await.0, StatusCode::OK, "Box selbst: {uri}");
+            if uri != "/api/setup/state" {
+                assert_ne!(send(&a, call(WAN)).await.0, StatusCode::OK, "von außen: {uri}");
+            }
+        }
+        // Mit Tokenpflicht: Das Token steht in der beschädigten Datei, die Box sieht aus wie eine ohne. Das „erste“ Token gibt es
+        // dann nicht aus dem Heimnetz, und die Antwort nennt den wahren Grund statt „noch kein Token“.
+        for uri in ["/api/admin/token/rotate", "/api/db/restore"] {
+            let (s, _, b) = send(&a, Call { method: Method::POST, ..get(uri, LAN) }).await;
+            match (broken, uri) {
+                (true, _) => assert_eq!((s, &b["error"]), (StatusCode::SERVICE_UNAVAILABLE, &json!("config_broken")), "{uri}: {b}"),
+                (false, "/api/admin/token/rotate") => assert_eq!(s, StatusCode::OK, "{uri}: {b}"),
+                (false, _) => {
+                    assert_eq!((s, &b["error"]), (StatusCode::SERVICE_UNAVAILABLE, &json!("api_token_not_configured")), "{uri}: {b}")
+                }
+            }
+        }
+    }
 }

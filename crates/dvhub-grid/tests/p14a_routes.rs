@@ -144,3 +144,25 @@ async fn geraete_speichern_wie_node() {
     assert_eq!(saved_ev.details, json!({"count": 2}));
     assert!(saved_ev.actor.is_some(), "mit Absender");
 }
+
+/// `PUT /api/p14a/wallbox-pair` (1.1.1): Angabe speichern, ändern, zurücknehmen; unbekanntes Paar oder falscher Wert → 400.
+#[tokio::test]
+async fn wallbox_paar_speichern() {
+    let ctx = ctx("paar", &json!({"paragraph14a": {"enabled": true}}));
+    let _ = dvhub_grid::services(&ctx);
+    let put = |b: Value| {
+        let ctx = ctx.clone();
+        async move { call(&ctx, "PUT", "/api/p14a/wallbox-pair", &b.to_string()).await }
+    };
+    for (b, e) in [
+        (json!({"same": true}), "pair_required"),
+        (json!({"pair": "x", "same": "ja"}), "same_must_be_boolean_or_null"),
+        (
+            json!({"pair": "x", "same": true}),
+            "Diese Frage gibt es nicht mehr, zum Beispiel weil der Ladepunkt umbenannt wurde. Bitte die Seite neu laden.",
+        ),
+    ] {
+        assert_eq!(put(b).await, (400, json!({"ok": false, "error": e})));
+    }
+    assert_eq!(put(json!({"pair": "x", "same": null})).await.0, 200, "zurücknehmen geht immer");
+}

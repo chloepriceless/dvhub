@@ -70,6 +70,20 @@ impl Charger for Warp {
     fn is_configured(&self) -> bool {
         !self.host().is_empty()
     }
+    fn has(&self, m: &str) -> bool {
+        m == "dvhubState"
+    }
+    /// DVhubs Ladung = eigener Steuerplatz belegt und die Box erlaubt genau einen der eigenen Ströme. Weicht der Strom ab, bestimmt
+    /// ihn ein anderer Platz: dann ist nichts bewiesen.
+    async fn dvhub_state(&self, currents: &[f64]) -> Value {
+        if self.host().is_empty() || !self.slot_on.load(Ordering::SeqCst) {
+            return json!({"known": false});
+        }
+        let st = self.call("evse/state", None).await;
+        let allowed = num_of(st.pointer("/data/allowed_charging_current"));
+        let ours = currents.iter().filter(|a| a.is_finite()).any(|a| js_min(32000.0, js_max(6.0, a.floor()) * 1000.0) == allowed);
+        if is_ok(&st) && ours { json!({"known": true, "active": true}) } else { json!({"known": false}) }
+    }
     async fn charge(&self, a: f64, o: &StepOpts) -> Value {
         if let Some(r) = self.guard() {
             return r;

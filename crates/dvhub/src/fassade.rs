@@ -289,8 +289,12 @@ impl dvhub_mobile::app_services::AppServices for AppFassade {
     }
     /// `setEmergencyStop({on, actor})` – Regeltakt (`dvhub-kern`), Not-Halt-Weg wie `/api/control/emergency-stop`.
     async fn set_emergency_stop(&self, on: bool, actor: &Value) -> Option<Value> {
-        let name = if on { "emergency_stop" } else { "emergency_resume" };
-        Some(scheduler(&self.0, name, json!({ "body": {}, "actor": actor })).await)
+        let payload = json!({ "body": {}, "actor": actor });
+        if on {
+            let (code, body) = dvhub_kern::routes::emergency_stop(&self.0, payload, CommandOrigin::Mqtt).await;
+            return Some(with_status(body, code));
+        }
+        Some(scheduler(&self.0, "emergency_resume", payload).await)
     }
     /// `applyEvConfigPatch({body, actor})` (`dvhub-ev`).
     async fn ev_config_patch(&self, body: Value, actor: &Value) -> Option<Value> {

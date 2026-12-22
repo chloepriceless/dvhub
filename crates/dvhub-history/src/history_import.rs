@@ -1034,6 +1034,17 @@ impl HistoryImportManager {
     }
 
     /// `fetchEnergyChartsRangeWithRetry(...)` (erst DVhub-Preis-API, wenn `epex.priceApiUrl` gesetzt).
+    /// Preise außerhalb der Grenzen des Day-Ahead-Markts nie speichern (O3-6), sondern melden; der Zeitraum bleibt offen.
+    fn drop_impossible_prices(&self, source: &str, rows: Vec<PriceRow>) -> Vec<PriceRow> {
+        let (ok, bad): (Vec<PriceRow>, Vec<PriceRow>) = rows.into_iter().partition(|r| dvhub_core::ports::is_day_ahead_price(r.eur_mwh));
+        if let Some(b) = bad.first() {
+            let at = iso_f(b.ts).unwrap_or_default();
+            let details = json!({ "source": source, "slots": bad.len(), "firstAt": at, "eurMwh": b.eur_mwh });
+            (self.d.log)("price_backfill_impossible", details, Severity::Warn);
+        }
+        ok
+    }
+
     async fn fetch_price_range(&self, bzn: &str, start_day: &str, end_excl: &str, api_base: Option<&str>) -> R<Vec<PriceRow>> {
         let headers = [("accept", "application/json".to_string())];
         if let Some(base) = api_base {
@@ -1043,7 +1054,7 @@ impl HistoryImportManager {
                 && (200..300).contains(&r.status)
                 && let Ok(v) = parse_json(&r.text)
             {
-                let rows = parse_dvhub_api_price_rows(&v);
+                let rows = self.drop_impossible_prices("dvhub", parse_dvhub_api_price_rows(&v));
                 if !rows.is_empty() {
                     return Ok(rows);
                 }
@@ -1062,7 +1073,7 @@ impl HistoryImportManager {
                 Err(f) => Err(ImportError::msg(f.message)),
             };
             match r {
-                Ok(rows) => return Ok(rows),
+                Ok(rows) => return Ok(self.drop_impossible_prices("energy_charts", rows)),
                 Err(e) => {
                     last = e;
                     if last.status != 429 || attempt >= 3 {

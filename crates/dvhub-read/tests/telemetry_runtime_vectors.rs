@@ -63,3 +63,17 @@ fn veraltet_monoton_bei_uhrsprung() {
     // Ohne Marken: Wanduhr, frisch.
     assert!(!live_snapshot_stale(&ts, &meter, &victron, &MonoView::default()));
 }
+
+/// Profil ohne Netzzähler (SMA Sunny Island, `meter.absent`): Der Zähler meldet `ok: false` mit dem festen Grund. Das
+/// ist kein Lesefehler: frische Werte des Geräts (hier der SoC) bleiben frisch (Codex 553a91ed).
+#[test]
+fn profil_ohne_zaehler_ist_nicht_veraltet() {
+    let ts_ms = 1_765_000_000_000i64;
+    let ts = dvhub_types::tz::iso_string(ts_ms as f64).expect("iso");
+    let meter = serde_json::json!({ "ok": false, "error": dvhub_drivers::poller::METER_ABSENT_REASON, "updatedAt": ts_ms });
+    let victron = serde_json::json!({ "soc": 55, "fieldUpdatedAt": { "soc": ts_ms } });
+    assert!(!live_snapshot_stale(&ts, &meter, &victron, &MonoView::default()));
+    // Ein echter Zählerfehler bleibt veraltet.
+    let kaputt = serde_json::json!({ "ok": false, "error": "modbus timeout", "updatedAt": ts_ms });
+    assert!(live_snapshot_stale(&ts, &kaputt, &victron, &MonoView::default()));
+}

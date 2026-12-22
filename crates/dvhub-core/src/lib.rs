@@ -26,6 +26,7 @@ pub mod bus;
 pub mod config;
 pub mod config_redaction;
 pub mod control_snapshot;
+pub mod durable;
 pub mod events;
 pub mod fetch;
 pub mod gate;
@@ -53,6 +54,7 @@ use std::sync::Arc;
 
 pub use bus::{Command, CommandBus, CommandError, CommandInbox, CommandOrigin, CommandReply};
 pub use config::ConfigHandle;
+pub use dvhub_types::disk;
 pub use dvhub_types::{Clock, EpochMs, FakeClock, SystemClock};
 pub use events::{Actor, EventLog, LogEntry, Severity};
 pub use gate::{GateHandle, GatePort, LegacyFn, LegacyRun, LegacyTarget, LegacyWire, MqttPortPublisher, ReadOnlyGate};
@@ -140,6 +142,7 @@ pub fn empty_config(path: impl Into<std::path::PathBuf>) -> dvhub_config::Loaded
         persisted_config: serde_json::json!({}),
         effective_config: serde_json::json!({}),
         warnings: Vec::new(),
+        violations: Vec::new(),
         manufacturer_profile: None,
         manufacturer_profile_path: None,
         manufacturer_profile_error: None,

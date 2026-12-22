@@ -164,3 +164,15 @@ async fn gescheitertes_speichern_der_standardwerte_wird_nachgeholt() {
     }
     panic!("nicht nachgeholt");
 }
+
+/// T12-1: Ein geleerter Standard steht auch nach dem Speichern und Neuladen auf „kein Standard“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn geleerter_standard_bleibt_gespeichert() {
+    let c = ctx("leeren", json!({"schedule": {"defaultGridSetpointW": -40, "defaultChargeCurrentA": 100}}));
+    let kern = dvhub_kern::service::boot(&c).await;
+    assert_eq!(kern.set_schedule_config(&json!({"defaultChargeCurrentA": null})).await.0, 200);
+    let now = dvhub_config::load::now_ms();
+    let neu = dvhub_config::load_config_file_at(&c.config.current().path, now).expect("laden");
+    assert_eq!(neu.effective_config["schedule"]["defaultChargeCurrentA"], Value::Null);
+    assert_eq!(neu.effective_config["schedule"]["defaultGridSetpointW"], json!(-40));
+}

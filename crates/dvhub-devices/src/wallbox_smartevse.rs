@@ -97,6 +97,22 @@ impl Charger for Smartevse {
     fn is_configured(&self) -> bool {
         !self.host().is_empty()
     }
+    fn has(&self, m: &str) -> bool {
+        m == "dvhubState"
+    }
+    /// DVhubs Ladung = Modus Normal/Smart mit genau einem der eigenen Ströme als Vorgabe.
+    async fn dvhub_state(&self, currents: &[f64]) -> Value {
+        let g = if self.host().is_empty() { Value::Null } else { self.request("GET", "/settings").await };
+        let d = g.get("data").filter(|d| is_ok(&g) && d.is_object()).cloned().unwrap_or(Value::Null);
+        let (m, set) = (num_of(d.get("mode_id")), num_of(d.pointer("/settings/override_current")));
+        if !m.is_finite() || !set.is_finite() || currents.is_empty() {
+            return json!({"known": false});
+        }
+        let lo = or_dflt(num_of(d.pointer("/settings/current_min")), 6.0);
+        let hi = or_dflt(num_of(d.pointer("/settings/current_max")), 16.0);
+        let ours = currents.iter().filter(|a| a.is_finite()).any(|a| js_min(hi, js_max(lo, a.floor())) * 10.0 == set);
+        json!({"known": true, "active": (m == 1.0 || m == 3.0) && ours})
+    }
     async fn charge(&self, a: f64, o: &StepOpts) -> Value {
         self.guarded(|d| {
             let lo = or_dflt(num_of(d.pointer("/settings/current_min")), 6.0);

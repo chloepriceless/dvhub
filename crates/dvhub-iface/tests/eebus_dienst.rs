@@ -83,6 +83,8 @@ impl ChildIo for Child {
 static LAUFEND: AtomicUsize = AtomicUsize::new(0);
 static STOPPS: AtomicUsize = AtomicUsize::new(0);
 static OFFEN: AtomicUsize = AtomicUsize::new(0);
+/// Schritte mit `"ohneNode"`: Antwort und Befehle hier ablegen statt mit Node vergleichen.
+static OHNE_NODE: Mutex<Vec<(usize, Value, Value)>> = Mutex::new(Vec::new());
 
 type Timer = (f64, Option<Box<dyn FnOnce() + Send>>, bool);
 
@@ -173,6 +175,9 @@ impl EebusEnv for Fake {
     }
     fn grid_connection_cap_w(&self, kind: &str) -> Option<f64> {
         if kind == "wallbox" { self.opts["capW"].as_f64() } else { None }
+    }
+    fn watch_helper(&self) -> bool {
+        self.opts["wache"] == json!(true)
     }
     fn read_only(&self) -> bool {
         self.opts["readOnly"] == json!(true)
@@ -295,6 +300,8 @@ async fn settle(f: &Fake, svc: &Arc<EebusService>) {
 }
 
 fn files(dir: &Path) -> Value {
+    // Der Dienst merkt nur vor, geschrieben wird im Hintergrund.
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)), "Dateien geschrieben");
     let mut o = Map::new();
     for n in ["grid-state.json", "controlled.json", "energy.json"] {
         let v = std::fs::read_to_string(dir.join("eebus").join(n)).ok().and_then(|s| serde_json::from_str(&s).ok());
@@ -545,6 +552,8 @@ async fn lauf(n: usize, case: &Value) -> Option<String> {
                         task(Box::pin(async move { s2.set_pairing(on).await }))
                     }
                     "emergencyStop" => task(Box::pin(async move { s2.emergency_stop().await })),
+                    "haltUnreached" => Ret::Now(json!(svc.halt_unreached())),
+                    "emergencyStopRetry" => task(Box::pin(async move { s2.emergency_stop_retry().await })),
                     other => panic!("unbekannt {other}"),
                 }
             }
@@ -564,6 +573,11 @@ async fn lauf(n: usize, case: &Value) -> Option<String> {
                 }
             }
         };
+        if step["ohneNode"] == json!(true) {
+            let cmds = Value::Array(f.ctl.lock().expect("Sperre").cmds[mark.0..].to_vec());
+            OHNE_NODE.lock().expect("Sperre").push((n, ret, cmds));
+            continue;
+        }
         let mut got = Map::new();
         got.insert("ret".into(), ret);
         got.insert("cmds".into(), Value::Array(f.ctl.lock().expect("Sperre").cmds[mark.0..].to_vec()));
@@ -657,4 +671,304 @@ async fn stopp_wartet_auf_die_deckel_ruecknahme() {
     }
     assert!(STOPPS.load(Ordering::SeqCst) >= 1, "kein Lauf beendet mit aktivem Deckel");
     assert_eq!(OFFEN.load(Ordering::SeqCst), 0, "stop() kehrt vor der Rücknahme zurück");
+}
+
+fn ohne_node(n: usize) -> Vec<(Value, Value)> {
+    OHNE_NODE.lock().expect("Sperre").iter().filter(|x| x.0 == n).map(|x| (x.1.clone(), x.2.clone())).collect()
+}
+
+/// Gerät beim Druck getrennt: nicht zurückgesetzt, und zwar sichtbar; wieder da, geht die Freigabe genau einmal hinaus.
+#[tokio::test(flavor = "current_thread")]
+async fn not_halt_meldet_ein_getrenntes_geraet() {
+    let mut c: Value = serde_json::from_str(DATA.lines().nth(52).expect("Lauf 52")).expect("Zeile");
+    let k = c["steps"].as_array().expect("steps").iter().position(|s| s["fn"] == "emergencyStop").expect("Halt");
+    c["steps"].as_array_mut().expect("steps").truncate(k);
+    c["out"].as_array_mut().expect("out").truncate(k);
+    let ev = |e: Value| json!({"do": "ev", "ev": e, "ohneNode": true});
+    let call = |f: &str| json!({"do": "call", "fn": f, "args": [], "ohneNode": true});
+    for s in [
+        ev(json!({"ev": "disconnected", "ski": SKI_HP})),
+        call("emergencyStop"),
+        call("haltUnreached"),
+        call("emergencyStopRetry"),
+        ev(json!({"ev": "connected", "ski": SKI_HP})),
+        ev(json!({"ev": "device_added", "uc": "lpc", "ski": SKI_HP, "entity": "d:_n:HP/1"})),
+        call("emergencyStopRetry"),
+        call("haltUnreached"),
+        call("emergencyStopRetry"),
+    ] {
+        c["steps"].as_array_mut().expect("steps").push(s);
+        c["out"].as_array_mut().expect("out").push(Value::Null);
+    }
+    assert_eq!(lauf(20_001, &c).await, None);
+    let r = ohne_node(20_001);
+    let limits = |n: usize| r[n].1.as_array().expect("Liste").iter().filter(|c| c["cmd"] == "device_limit").count();
+    assert_eq!((r[1].0["released"].clone(), limits(1)), (json!(0), 0), "{r:?}");
+    assert_eq!(r[2].0, json!(format!("{SKI_HP}: nicht zurückgesetzt, Gerät getrennt")));
+    assert_eq!((limits(3), limits(4), limits(5)), (0, 0, 0), "getrennt geht nichts hinaus, beim Verbinden nichts von selbst: {r:?}");
+    assert_eq!((r[6].0.clone(), limits(6)), (json!({"ok": true, "released": 1}), 1), "{r:?}");
+    assert_eq!((r[7].0.clone(), limits(8)), (Value::Null, 0), "{r:?}");
+}
+
+/// Der Dienst startet beim Druck gerade neu: Eine geltende eigene Vorgabe ist offen, bis das Gerät wieder da ist und die Freigabe genau
+/// einmal bekommt. Ohne eigene Vorgabe bleibt es still.
+#[tokio::test(flavor = "current_thread")]
+async fn not_halt_waehrend_eebus_neu_startet() {
+    let mut c: Value = serde_json::from_str(DATA.lines().nth(52).expect("Lauf 52")).expect("Zeile");
+    let k = c["steps"].as_array().expect("steps").iter().position(|s| s["fn"] == "emergencyStop").expect("Halt");
+    c["steps"].as_array_mut().expect("steps").truncate(k);
+    c["out"].as_array_mut().expect("out").truncate(k);
+    let ev = |e: Value| json!({"do": "ev", "ev": e, "ohneNode": true});
+    let call = |f: &str| json!({"do": "call", "fn": f, "args": [], "ohneNode": true});
+    let exit = || json!({"do": "exit", "ohneNode": true});
+    for s in [
+        exit(),
+        call("emergencyStop"),
+        call("haltUnreached"),
+        call("emergencyStopRetry"),
+        json!({"do": "timer", "ohneNode": true}),
+        ev(json!({"ev": "ready", "ski": "dddddddddddddddddddddddddddddddddddddddd", "ship_id": "x", "qr": "x", "port": 4799})),
+        ev(json!({"ev": "connected", "ski": SKI_HP})),
+        ev(json!({"ev": "device_added", "uc": "lpc", "ski": SKI_HP, "entity": "d:_n:HP/1"})),
+        call("emergencyStopRetry"),
+        call("haltUnreached"),
+        exit(),
+        call("haltUnreached"),
+        call("emergencyStopRetry"),
+    ] {
+        c["steps"].as_array_mut().expect("steps").push(s);
+        c["out"].as_array_mut().expect("out").push(Value::Null);
+    }
+    assert_eq!(lauf(20_002, &c).await, None);
+    let r = ohne_node(20_002);
+    let limits = |n: usize| r[n].1.as_array().expect("Liste").iter().filter(|c| c["cmd"] == "device_limit").count();
+    assert_eq!(r[2].0, json!(format!("{SKI_HP}: EEBUS startet neu, noch nicht zurückgesetzt")), "{r:?}");
+    assert_eq!((0..8).map(limits).sum::<usize>(), 0, "beim Neustart geht nichts von selbst hinaus: {r:?}");
+    assert_eq!((r[8].0.clone(), limits(8)), (json!({"ok": true, "released": 1}), 1), "{r:?}");
+    assert_eq!((r[9].0.clone(), r[11].0.clone()), (Value::Null, Value::Null), "freigegeben: still, auch beim nächsten Neustart: {r:?}");
+    assert_eq!((r[12].0["ok"].clone(), limits(12)), (json!(true), 0), "{r:?}");
+}
+
+/// Not-Halt-Wiederholung: nur die Freigabe, die das Gerät nicht angenommen hat, geht noch einmal hinaus – nach Erfolg nichts mehr.
+#[tokio::test(flavor = "current_thread")]
+async fn not_halt_wiederholt_nur_die_gescheiterte_freigabe() {
+    let mut c: Value = DATA
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).expect("Zeile"))
+        .find(|c| {
+            let last = |k: usize| c["out"][k]["ret"]["error"].as_str().is_some_and(|e| e.ends_with("write failed"));
+            c["steps"].as_array().expect("steps").iter().enumerate().any(|(k, s)| s["fn"] == "emergencyStop" && last(k))
+        })
+        .expect("Lauf mit gescheiterter Freigabe");
+    let k = c["steps"].as_array().expect("steps").iter().position(|s| s["fn"] == "emergencyStop").expect("Halt");
+    c["steps"].as_array_mut().expect("steps").truncate(k + 1);
+    c["out"].as_array_mut().expect("out").truncate(k + 1);
+    let retry = json!({"do": "call", "fn": "emergencyStopRetry", "args": [], "ohneNode": true});
+    for s in [json!({"do": "fail", "cmd": "device_limit", "n": 1, "ohneNode": true}), retry.clone(), retry.clone(), retry] {
+        c["steps"].as_array_mut().expect("steps").push(s);
+        c["out"].as_array_mut().expect("out").push(Value::Null);
+    }
+    assert_eq!(lauf(20_000, &c).await, None);
+    let r = ohne_node(20_000);
+    let cmds = |n: usize| r[n].1.as_array().expect("Liste").iter().map(|c| (c["cmd"].clone(), c["active"].clone())).collect::<Vec<_>>();
+    assert_eq!((r[1].0["ok"].clone(), cmds(1)), (json!(false), vec![(json!("device_limit"), json!(false))]), "{r:?}");
+    assert_eq!((r[2].0.clone(), cmds(2)), (json!({"ok": true, "released": 1}), vec![(json!("device_limit"), json!(false))]), "{r:?}");
+    assert_eq!((r[3].0.clone(), cmds(3)), (json!({"ok": true, "skipped": "nothing_open"}), vec![]), "{r:?}");
+}
+
+// ── Ausfall des Hilfsprozesses (T11-4, T11-5) ─────────────────────────────────────────────────────────────────────
+
+fn neu(name: &str, opts: Value) -> (Arc<Fake>, Arc<EebusService>) {
+    let dir = std::env::temp_dir().join(format!("eebus-ausfall-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("eebus")).expect("Ordner");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let b = dir.join("dvhub-eebus");
+        std::fs::write(&b, "#!/bin/sh\n").expect("Datei");
+        std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).expect("Rechte");
+    }
+    std::fs::write(dir.join("appliance-id"), "dvhub-test-01\n").expect("Datei");
+    std::fs::write(dir.join("eebus/cert.pem"), "x").expect("Datei");
+    std::fs::write(dir.join("eebus/key.pem"), "x").expect("Datei");
+    let f = Arc::new(Fake {
+        dir: dir.clone(),
+        cfg: Mutex::new(base_cfg(&opts, &dir)),
+        opts,
+        t: Mutex::new(1_796_000_000_000.0),
+        ctrl: Mutex::new(Map::new()),
+        meter: Mutex::new(json!({"ok": true, "grid_total_w": -2500, "updatedAt": 0})),
+        energy: Mutex::new(json!({"importWh": 0, "exportWh": 0})),
+        epex: Mutex::new(json!([])),
+        logs: Mutex::default(),
+        feed_in: Mutex::default(),
+        p14a: Mutex::new(0),
+        notify: Mutex::default(),
+        telemetry: Mutex::default(),
+        timers: Mutex::default(),
+        intervals: Mutex::default(),
+        next_iv: Mutex::new(0),
+        ctl: Arc::default(),
+        queue: Arc::default(),
+        spaet: Arc::default(),
+        sink: Mutex::new(None),
+        spawn: Mutex::new(None),
+    });
+    let svc = EebusService::new(f.clone(), &dir);
+    (f, svc)
+}
+
+async fn zeile(f: &Fake, svc: &Arc<EebusService>, e: Value) {
+    let s = f.sink.lock().expect("Sperre").clone().expect("Hilfsprozess");
+    s(ChildEvent::Stdout(format!("{e}\n")));
+    settle(f, svc).await;
+}
+
+/// Eine Sekunde: Uhr und die 1-s-Takte.
+fn sekunde(f: &Fake) {
+    *f.t.lock().expect("Sperre") += 1000.0;
+    let ivs: Vec<_> = f.intervals.lock().expect("Sperre").iter().filter(|(_, m, _)| *m == 1000.0).map(|(.., g)| g.clone()).collect();
+    for g in ivs {
+        g();
+    }
+}
+
+/// Fälligen Neustart des Hilfsprozesses ausführen; Wartezeit in s.
+async fn neustart(f: &Fake, svc: &Arc<EebusService>, mut je_sekunde: impl FnMut()) -> u32 {
+    let (ms, g) = {
+        let mut t = f.timers.lock().expect("Sperre");
+        let x = t.iter_mut().rev().find(|x| !x.2 && x.1.is_some()).expect("Neustart geplant");
+        x.2 = true;
+        (x.0, x.1.take().expect("Aufruf"))
+    };
+    let s = (ms / 1000.0) as u32;
+    for _ in 0..s {
+        sekunde(f);
+        je_sekunde();
+    }
+    g();
+    settle(f, svc).await;
+    s
+}
+
+fn lpc(svc: &EebusService) -> String {
+    svc.status()["grid"]["lpc"]["state"].as_str().unwrap_or_default().to_owned()
+}
+fn grenze(f: &Fake) -> Value {
+    f.ctrl.lock().expect("Sperre").get("eebusConsumptionLimitW").cloned().unwrap_or(Value::Null)
+}
+
+async fn verbunden(name: &str) -> (Arc<Fake>, Arc<EebusService>) {
+    let (f, svc) = neu(name, json!({"feedInWritable": true, "pvKwp": 10, "wache": true}));
+    svc.start().await;
+    settle(&f, &svc).await;
+    zeile(&f, &svc, json!({"ev":"ready","ski":"dddddddddddddddddddddddddddddddddddddddd","ship_id":"x","qr":"x","port":4799})).await;
+    zeile(&f, &svc, json!({"ev":"connected","ski":SKI_BOX})).await;
+    zeile(&f, &svc, json!({"ev":"grid_heartbeat_state","lpc_ok":true,"lpp_ok":true})).await;
+    assert_eq!(lpc(&svc), "unlimited_controlled");
+    (f, svc)
+}
+
+/// T11-4: Der Hilfsprozess läuft, antwortet aber nicht mehr → beenden und neu starten; ohne neuen Herzschlag Failsafe.
+#[tokio::test(flavor = "current_thread")]
+async fn haengender_hilfsprozess_wird_beendet() {
+    let (f, svc) = verbunden("haenger").await;
+    f.ctl.lock().expect("Sperre").hold = u64::MAX;
+    let mut s = 0;
+    while svc.status()["status"] == "running" && s < 600 {
+        sekunde(&f);
+        settle(&f, &svc).await;
+        s += 1;
+    }
+    assert_eq!(svc.status()["status"], "restarting");
+    assert!((30..=90).contains(&s), "nach {s} s erkannt");
+    assert!(f.logs.lock().expect("Sperre").iter().any(|l| l[0] == "eebus_hang"));
+    neustart(&f, &svc, || ()).await;
+    for _ in 0..121 {
+        sekunde(&f);
+    }
+    assert_eq!((lpc(&svc).as_str(), grenze(&f)), ("failsafe", json!(4200)));
+}
+
+/// Gegenprobe: Er meldet von sich aus nichts, beantwortet aber die Nachfrage → bleibt stehen.
+#[tokio::test(flavor = "current_thread")]
+async fn stiller_hilfsprozess_bleibt() {
+    let (f, svc) = verbunden("still").await;
+    let mut gesehen = 0;
+    for _ in 0..1800 {
+        sekunde(&f);
+        let n = f.ctl.lock().expect("Sperre").cmds.iter().filter(|c| c["cmd"] == "status").count();
+        if n > gesehen {
+            gesehen = n;
+            settle(&f, &svc).await; // die Attrappe antwortet
+        }
+    }
+    assert_eq!((svc.status()["status"].clone(), lpc(&svc).as_str()), (json!("running"), "unlimited_controlled"));
+    assert!((20..=120).contains(&gesehen), "{gesehen} Nachfragen in 30 min");
+}
+
+/// T11-5: Der Hilfsprozess stürzt immer wieder ab → Failsafe nach 120 s, nicht nie; danach wie bei jedem Ausfall frei.
+#[tokio::test(flavor = "current_thread")]
+async fn absturzschleife_erreicht_den_failsafe() {
+    let (f, svc) = neu("schleife", json!({"feedInWritable": true, "pvKwp": 10, "wache": true}));
+    svc.start().await;
+    settle(&f, &svc).await;
+    let (mut s, mut zustaende) = (0_u32, Vec::<(String, u32)>::new());
+    while s < 4 * 3600 {
+        let sink = f.sink.lock().expect("Sperre").clone().expect("Hilfsprozess");
+        sink(ChildEvent::Exit(Some(1), None));
+        settle(&f, &svc).await;
+        s += neustart(&f, &svc, || {
+            let z = lpc(&svc);
+            match zustaende.last_mut() {
+                Some((l, n)) if *l == z => *n += 1,
+                _ => zustaende.push((z, 1)),
+            }
+        })
+        .await;
+    }
+    let folge: Vec<&str> = zustaende.iter().map(|(z, _)| z.as_str()).collect();
+    assert_eq!(folge, ["init", "failsafe", "unlimited_autonomous"], "{zustaende:?}");
+    assert!((115..=125).contains(&zustaende[0].1) && (7190..=7265).contains(&zustaende[1].1), "{zustaende:?}");
+    // Kommt der Hilfsprozess wieder hoch und die Steuerbox meldet sich, gilt sie sofort.
+    zeile(&f, &svc, json!({"ev":"grid_heartbeat_state","lpc_ok":true,"lpp_ok":true})).await;
+    assert_eq!(lpc(&svc), "unlimited_controlled");
+}
+
+/// Aus- und wieder eingeschaltet ist kein Absturz: Die Startphase beginnt neu, auch nach einem abgelaufenen Failsafe.
+#[tokio::test(flavor = "current_thread")]
+async fn aus_und_einschalten_beginnt_die_startphase_neu() {
+    let (f, svc) = neu("aus-ein", json!({"feedInWritable": true, "pvKwp": 10, "wache": true}));
+    svc.start().await;
+    settle(&f, &svc).await;
+    for _ in 0..100 {
+        sekunde(&f);
+    }
+    assert_eq!(lpc(&svc), "init");
+    let aus_ein = async || {
+        let s2 = svc.clone();
+        let stopp = tokio::spawn(async move { s2.stop().await });
+        settle(&f, &svc).await;
+        let sink = f.sink.lock().expect("Sperre").clone().expect("Hilfsprozess");
+        sink(ChildEvent::Exit(Some(0), None));
+        stopp.await.expect("Stopp");
+        svc.start().await;
+        settle(&f, &svc).await;
+    };
+    aus_ein().await;
+    for _ in 0..100 {
+        sekunde(&f);
+    }
+    assert_eq!(lpc(&svc), "init", "volle 120 s ab dem Einschalten");
+    // Abgestürzt, vor dem Neustart aus- und wieder eingeschaltet: ebenso.
+    let sink = f.sink.lock().expect("Sperre").clone().expect("Hilfsprozess");
+    sink(ChildEvent::Exit(Some(1), None));
+    settle(&f, &svc).await;
+    svc.stop().await;
+    svc.start().await;
+    settle(&f, &svc).await;
+    for _ in 0..100 {
+        sekunde(&f);
+    }
+    assert_eq!(lpc(&svc), "init");
 }

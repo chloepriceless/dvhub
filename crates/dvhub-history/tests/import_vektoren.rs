@@ -250,3 +250,41 @@ async fn preisnachladung_nach_import_nutzt_konfigurierte_zone() {
     assert!(!preis.is_empty(), "{urls:?}");
     assert!(preis.iter().all(|u| u.contains("AT") && !u.contains("DE-LU")), "{preis:?}");
 }
+
+/// O3-6 (Review 21.12.2026, A-P14-27): Das Nachladen speichert keine Preise außerhalb der Grenzen des Day-Ahead-Markts,
+/// weder von dvhub.online noch von Energy-Charts, und meldet sie.
+#[tokio::test]
+async fn unmoegliche_preise_werden_nicht_gespeichert() {
+    let ts = ["2026-12-20T23:00:00.000Z", "2026-12-20T23:15:00.000Z", "2026-12-20T23:30:00.000Z", "2026-12-20T23:45:00.000Z"];
+    let prices = json!([50.0, 99_999.0, -600.01, -600.0]);
+    let sec: Vec<f64> = ts.iter().map(|t| date_ms(&json!(t)).unwrap() / 1000.0).collect();
+    let rows: Vec<Value> = ts.iter().zip(prices.as_array().unwrap()).map(|(t, p)| json!({"ts": t, "price": p})).collect();
+    for (source, hit) in [
+        ("dvhub", json!({"match": "dvhub.online", "status": 200, "body": {"data": rows}})),
+        ("energy_charts", json!({"match": "energy-charts", "status": 200, "body": {"unix_seconds": sec, "price": prices}})),
+    ] {
+        let rec = Arc::new(Mutex::new(Rec::default()));
+        let logs = Arc::new(Mutex::new(Vec::new()));
+        let l2 = logs.clone();
+        let s = json!({"missing": ts, "bounds": {}});
+        let m = HistoryImportManager::new(ImportDeps {
+            store: Arc::new(Store { s, rec: rec.clone(), id: Mutex::new(0) }),
+            fetch: Arc::new(Fetch { queue: Mutex::new(vec![(hit, false)]), rec: rec.clone() }),
+            site: Arc::new(|| Arc::new(dvhub_core::ports::NoVrmSiteResolver)),
+            telemetry_cfg: Arc::new(|| json!({})),
+            epex_cfg: Arc::new(|| json!({"priceApiUrl": "https://dvhub.online"})),
+            now_ms: Arc::new(|| 1_797_900_000_000),
+            wait: Arc::new(|_| Box::pin(async {})),
+            log: Arc::new(move |event, d, _| l2.lock().unwrap().push((event.to_string(), d))),
+            schedule: Arc::new(|_, _| {}),
+        });
+        let r = m.backfill_missing_price_history("DE-LU", &json!(ts[0]), &json!("2026-12-21T00:00:00.000Z")).await.unwrap();
+        assert_eq!(r["skippedBuckets"], json!(2), "{source}: {r}");
+        let written: std::collections::BTreeSet<String> =
+            rec.lock().unwrap().writes[0].as_array().unwrap().iter().map(|w| w["ts"].as_str().unwrap().to_string()).collect();
+        assert_eq!(written, [ts[0], ts[3]].map(String::from).into(), "{source}");
+        let logs = logs.lock().unwrap();
+        assert_eq!(logs.len(), 1, "{source}");
+        assert_eq!((logs[0].0.as_str(), &logs[0].1["slots"]), ("price_backfill_impossible", &json!(2)));
+    }
+}

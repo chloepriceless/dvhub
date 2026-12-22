@@ -50,7 +50,7 @@ fn setup(cars: Value) -> (Ctx, Arc<OhmEngine>, OhmConfigSync) {
             "enabled": true, "eosProxy": {"enabled": true}, "primarySource": "eos", "eosOptimizeEv": true,
             "batteryCapacityWh": 77000, "maxChargeW": 24000, "maxDischargeW": 24000, "roundTripEfficiency": 0.9,
             "hardFloorSocPct": 5, "maxSocPct": 100, "eosOptimizationIntervalSec": 900, "inverterMaxPowerW": 27000,
-            "tariff": {"feedInMode": "spot"},
+            "tariff": {"feedInMode": "spot"}, "allowGridDischarge": true,
             "evSocSource": "evcc", "evEvccLoadpoint": 1, "evCapacityWh": 60000, "evMaxChargeW": 11000, "evMinSocPct": 70,
             "evDepartureEnabled": true, "evWeeklyDepartures": week("07:00", "17:30", 80),
             "evCars": cars,

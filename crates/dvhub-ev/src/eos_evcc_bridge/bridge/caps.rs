@@ -204,6 +204,7 @@ impl Inner {
             let cur = charger.identity(cfg);
             let eid = g(&e, "identity").filter(|v| truthy(Some(v)));
             if eid.is_some() && cur.is_null() {
+                self.halt_open("Wallbox nicht erreichbar, eigene Stromgrenze steht noch", true);
                 acc.skipped.push("state_unknown".into());
                 continue;
             }
@@ -242,6 +243,7 @@ impl Inner {
             };
             if !known {
                 self.warn("ev_emergency_stop_state_unknown", json!({"charger": ech}));
+                self.halt_open("Zustand der Wallbox nicht lesbar, eigene Stromgrenze steht noch", true);
                 acc.skipped.push("state_unknown".into());
                 continue;
             }

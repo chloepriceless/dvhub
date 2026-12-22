@@ -66,6 +66,11 @@ pub trait WallboxPort: Send + Sync {
     fn extra_cars(&self) -> Vec<ExtraCarRange> {
         Vec::new()
     }
+    /// Höchststrom eines evcc-Ladepunkts, bevor DVhub ihn gesenkt hat (1.1.1). `None` = DVhub hat dort nichts verstellt,
+    /// `Some(None)` = verstellt, Wert davor unbekannt.
+    fn evcc_max_before(&self, _loadpoint: i64) -> Option<Option<f64>> {
+        None
+    }
     /// Kann DVhub die Box gerade steuern (Node `bridge.chargerSteerable()`); `None` = unbekannt bzw. Methode fehlt.
     fn charger_steerable(&self) -> Option<bool> {
         None
@@ -182,6 +187,11 @@ pub trait EebusPort: Send + Sync {
     /// Node `ctx.eebus.emergencyStop()`.
     async fn emergency_stop(&self) -> Value {
         serde_json::json!({ "ok": true, "skipped": "not_running" })
+    }
+    /// Im Not-Halt: noch ausstehende Rücknahmen erneut versuchen, gleiches Format wie `emergency_stop`; ohne Ausstehendes
+    /// `skipped`. `Null` = keine Wiederholung möglich.
+    async fn emergency_stop_retry(&self) -> Value {
+        Value::Null
     }
     /// Node `ctx.eebus.resumeAfterEmergencyStop()`.
     fn resume_after_emergency_stop(&self) -> Value {
@@ -341,6 +351,11 @@ pub trait EvccBridgePort: Send + Sync {
     fn extra_cars(&self) -> Vec<ExtraCarRange> {
         Vec::new()
     }
+    /// Höchststrom eines evcc-Ladepunkts, bevor DVhub ihn gesenkt hat (1.1.1). `None` = DVhub hat dort nichts verstellt,
+    /// `Some(None)` = verstellt, Wert davor unbekannt.
+    fn evcc_max_before(&self, _loadpoint: i64) -> Option<Option<f64>> {
+        None
+    }
     /// `bridge.chargerSteerable()`; `None` = unbekannt.
     fn charger_steerable(&self) -> Option<bool> {
         None
@@ -356,6 +371,11 @@ pub trait EvccBridgePort: Send + Sync {
     /// `Null` = keine Brücke (Node `ctx.eosEvccBridge?.emergencyStop?.()` → `undefined`). Durchs Tor geht die
     /// Rücknahme nur innerhalb von [`crate::halt_release::run_once`] (sicherheitsrelevant).
     async fn emergency_stop(&self) -> Value {
+        Value::Null
+    }
+    /// Im Not-Halt: noch ausstehende Rücknahmen erneut versuchen, gleiches Format wie [`Self::emergency_stop`]. `ok:false` =
+    /// Wallbox nicht zurückgesetzt; `retry:false` dazu = Wiederholen ändert nichts. `Null` = keine Wiederholung möglich.
+    async fn emergency_stop_retry(&self) -> Value {
         Value::Null
     }
     /// `bridge.getStatus()`; `Null` = keine Brücke.
@@ -400,7 +420,8 @@ pub trait VehicleView: Send + Sync {
     }
     /// Node `computeManagedLoad({loadW, tesla, teslaUpdatedAt, devices, nowMs, monoNow, freshnessSeconds, homeGeofence})`
     /// (server.js `onPollComplete`): Ergebnis in Node-Form (`{managedW, exManagedW, applied, reason, …}`); `None` = kein
-    /// Geräte-Dienst. Der Poller schreibt `exManagedW` als Reihe `load_power_w_ex_managed`.
+    /// Geräte-Dienst. Der Poller schreibt `exManagedW` als Reihe `load_power_w_ex_managed`; abgezogen werden nur
+    /// Lasten, die DVhub selbst plant (A-P13-49).
     fn managed_load(&self, _load_w: Option<f64>) -> Option<Value> {
         None
     }
@@ -460,6 +481,11 @@ pub trait P14aView: Send + Sync {
     fn limits_known(&self) -> bool {
         true
     }
+    /// §14a-Anteil eines weiteren evcc-Ladepunkts (`wallbox:evcc:<n>`, 1.1.1); den Anteil der gewählten Wallbox liefert
+    /// `GridHooks::p14a_wallbox_cap_w`. `None` = keine Grenze.
+    fn evcc_cap_w(&self, _id: &str) -> Option<f64> {
+        None
+    }
 }
 
 /// Leer: kein §14a-Dienst.
@@ -478,6 +504,11 @@ pub trait HeaterHalt: Send + Sync {
     async fn emergency_stop(&self) -> Value {
         Value::Null
     }
+    /// Im Not-Halt: noch ausstehende Rücknahmen erneut versuchen, gleiches Format wie `emergency_stop`; ohne Ausstehendes
+    /// `skipped`. `Null` = keine Wiederholung möglich.
+    async fn emergency_stop_retry(&self) -> Value {
+        Value::Null
+    }
     /// `mypvRegulator.getStatus()` (Node grid-connection/index.js 1162–1180): `None` = kein
     /// Regler (Node `ctx.mypvRegulator` fehlt → keine Heizstäbe als Geräte), sonst Node-Form
     /// `{<id>: {powerW, setpointW}}`. Damit begrenzt der Netzanschluss-Wächter Heizstäbe (`heater:<id>`).
@@ -485,6 +516,22 @@ pub trait HeaterHalt: Send + Sync {
         None
     }
 }
+
+/// Eigene Vorgaben von `dvhub-grid` außerhalb des Regeltakts: zweites Victron-GX (`gx2`), Peak Shaving im Wechselrichter
+/// (`peakShaving`). Ergebnisse wie bei den Akku-Aktuatoren als Paare (Ziel, Ergebnis); leer = nichts Eigenes.
+#[async_trait]
+pub trait GridHalt: Send + Sync {
+    async fn emergency_stop(&self) -> Vec<(String, Value)> {
+        Vec::new()
+    }
+    async fn emergency_stop_retry(&self) -> Vec<(String, Value)> {
+        Vec::new()
+    }
+}
+
+/// Leer: weder zweites GX noch eingebautes Peak Shaving.
+pub struct NoGridHalt;
+impl GridHalt for NoGridHalt {}
 
 /// Leer: kein Heizstab-Regler.
 pub struct NoHeaterHalt;
@@ -506,6 +553,11 @@ pub trait DeviceBridgeView: Send + Sync {
     /// `emergencyStop()`: von DVhub geplante Geräte einmal aus; den Rücknahme-Lauf je Gerät
     /// (`crate::halt_release::run_once`) legt der Port selbst. `Null` = keine Brücke.
     async fn emergency_stop(&self) -> Value {
+        Value::Null
+    }
+    /// Im Not-Halt: noch ausstehende Rücknahmen erneut versuchen, gleiches Format wie `emergency_stop`; ohne Ausstehendes
+    /// `skipped`. `Null` = keine Wiederholung möglich.
+    async fn emergency_stop_retry(&self) -> Value {
         Value::Null
     }
 }

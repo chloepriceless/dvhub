@@ -45,16 +45,7 @@ impl EebusService {
             }
             writes
         };
-        let (mut released, mut errors) = (Vec::new(), Vec::new());
-        for (ski, s) in writes {
-            let r = s.done().await;
-            if is_true(r.get("ok")) {
-                released.push(ski);
-            } else {
-                let e = if truthy(r.get("error")) { to_js_string(r.get("error")) } else { "write failed".into() };
-                errors.push(format!("{ski}: {e}"));
-            }
-        }
+        let (released, errors) = Self::halt_replies(writes).await;
         {
             let mut i = self.lock();
             i.device_limit_cache.clear();
@@ -69,6 +60,96 @@ impl EebusService {
             return json!({"ok": false, "error": errors.join("; "), "released": released.len()});
         }
         json!({"ok": true, "released": released.len(), "heartbeat": hb})
+    }
+
+    /// Eigene §14a-Vorgaben, die beim Not-Halt nicht freigegeben werden konnten, weil das Gerät getrennt ist oder der Dienst nicht läuft.
+    pub fn halt_unreached(&self) -> Option<String> {
+        let t = self.now();
+        let i = self.lock();
+        let why = match i.ui.status {
+            "running" if i.child.is_some() => "nicht zurückgesetzt, Gerät getrennt",
+            "disabled" | "stopped" => "EEBUS läuft nicht, noch nicht zurückgesetzt",
+            _ => "EEBUS startet neu, noch nicht zurückgesetzt",
+        };
+        let running = i.child.is_some() && i.ui.status == "running";
+        let open = |e: &String| if running { Self::unreached(&i, e, t) } else { Self::still_ours(&i, e, t) };
+        let lost: Vec<String> = i.device_writes.keys().iter().filter_map(open).map(|s| format!("{s}: {why}")).collect();
+        (!lost.is_empty()).then(|| lost.join("; "))
+    }
+
+    /// Gerät zu einer noch geltenden eigenen Vorgabe, wenn es gerade nicht erreichbar ist.
+    fn unreached(i: &Inner, entity: &str, t: f64) -> Option<String> {
+        let ski = Self::still_ours(i, entity, t)?;
+        let there = is_true(get(i.ui.peers.get(&ski), "connected")) && i.lpc_known.get(&ski).is_some_and(|k| k.lost_at.is_none());
+        (!there).then_some(ski)
+    }
+
+    fn still_ours(i: &Inner, entity: &str, t: f64) -> Option<String> {
+        let rec = i.device_writes.get(entity)?;
+        let ski = ski_of_entity(i, entity)?;
+        let expired = rec.until.is_some_and(|u| u != 0.0 && u <= t);
+        let ems = rec.owner == "ems" || i.ems_limits.get(&ski).is_some_and(|e| rec.w == Some(*e));
+        (rec.active && !expired && !ems).then_some(ski)
+    }
+
+    /// Wiederholung (Kern `halt_retry`): Freigaben, die das Gerät nicht angenommen hat oder die es getrennt nicht bekam, noch einmal –
+    /// nur sie.
+    pub async fn emergency_stop_retry(&self) -> Value {
+        let t = self.now();
+        let writes = {
+            let mut i = self.lock();
+            if i.child.is_none() || i.ui.status != "running" {
+                // Geltende Vorgaben meldet [`Self::halt_unreached`]; hier zählt nur, was das Gerät schon abgelehnt hat.
+                let refused = i.device_writes.keys().iter().any(|e| i.device_writes.get(e).is_some_and(|r| r.reply_ok == Some(false)));
+                return if refused {
+                    json!({"ok": false, "error": "EEBUS-Dienst läuft nicht"})
+                } else {
+                    json!({"ok": true, "skipped": "not_running"})
+                };
+            }
+            let mut writes = Vec::new();
+            for entity in i.device_writes.keys() {
+                let missed = Self::still_ours(&i, &entity, t).is_some();
+                let Some(rec) = i.device_writes.get(&entity).cloned().filter(|r| missed || r.reply_ok == Some(false)) else { continue };
+                let Some(ski) = ski_of_entity(&i, &entity) else { continue };
+                if Self::unreached(&i, &entity, t).is_some() {
+                    continue;
+                }
+                let opts = match rec.w.filter(|_| rec.active && rec.owner == "ems") {
+                    Some(w) => WriteOpts { w: Some(w), duration_s: 0.0, active: true, owner: "ems", expires_at: None },
+                    None => WriteOpts::free(),
+                };
+                let sent = self.write_device_limit(&mut i, &entity, opts);
+                writes.push((ski, sent));
+            }
+            writes
+        };
+        if writes.is_empty() {
+            return json!({"ok": true, "skipped": "nothing_open"});
+        }
+        let (released, errors) = Self::halt_replies(writes).await;
+        if !released.is_empty() {
+            self.log("eebus_emergency_stop_released", json!({"devices": released}));
+        }
+        if errors.is_empty() {
+            json!({"ok": true, "released": released.len()})
+        } else {
+            json!({"ok": false, "error": errors.join("; "), "released": released.len()})
+        }
+    }
+
+    async fn halt_replies(writes: Vec<(String, Sent)>) -> (Vec<String>, Vec<String>) {
+        let (mut released, mut errors) = (Vec::new(), Vec::new());
+        for (ski, s) in writes {
+            let r = s.done().await;
+            if is_true(r.get("ok")) {
+                released.push(ski);
+            } else {
+                let e = if truthy(r.get("error")) { to_js_string(r.get("error")) } else { "write failed".into() };
+                errors.push(format!("{ski}: {e}"));
+            }
+        }
+        (released, errors)
     }
 
     pub(super) async fn stop_device_heartbeat(&self) -> &'static str {

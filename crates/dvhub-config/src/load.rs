@@ -12,10 +12,12 @@
 
 use crate::EffectiveConfig;
 use crate::js;
+use crate::jspath;
 use crate::normalize::{self, Normalized};
 use crate::profile::ManufacturerProfile;
 use crate::profile_keys::ProfileReport;
 use crate::sanitize::{self, NodeThrow};
+use crate::violation::Violation;
 use serde_json::Value;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -69,6 +71,8 @@ pub struct LoadedConfig {
     /// Nach Herstellerprofil und `applyVictronDefaults`.
     pub effective_config: Value,
     pub warnings: Vec<String>,
+    /// Nur Rust: ungültige Werte in der Datei, beim Laden ersetzt oder auf die Vorgabe gesetzt.
+    pub violations: Vec<Violation>,
     pub manufacturer_profile: Option<Value>,
     /// `None`, wenn die ID kein gültiges Profil-Muster ist (dann wird keine Datei geöffnet).
     pub manufacturer_profile_path: Option<PathBuf>,
@@ -96,14 +100,34 @@ pub enum SaveError {
     /// `overwrite_broken` nie, mit nur, wenn der Stand gesichert werden konnte. Meldung wörtlich wie Node.
     #[error("{message}")]
     ConfigBroken { message: String, broken_copy_path: Option<PathBuf> },
+    /// Nur Rust (A21): ungültige Werte. Nichts wurde geschrieben, die bisherige Einstellung bleibt.
+    #[error("Ungültige Werte, nichts gespeichert: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    InvalidValues(Vec<Violation>),
 }
 
 /// Optionen für [`save_config_file_with`] (Node `saveConfigFile(path, raw, { overwriteBroken })`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SaveOptions {
     /// Über eine kaputte config.json schreiben – nur nach ausdrücklicher Bestätigung, und nur wenn ihr
     /// Stand vorher gesichert wurde.
     pub overwrite_broken: bool,
+    /// Schutzgrenzen, deren Ersatzwert der Kunde ausdrücklich übernimmt.
+    pub confirmed: Confirmed,
+}
+
+/// Wessen Ersatzwerte ([`Violation::protected`]) beim Speichern zum Kundenwert werden. Ein geänderter Wert gilt immer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirmed {
+    /// Nur diese Pfade; bei allen anderen bleiben gespeicherter Wert, Ersatzwert und Hinweis bestehen.
+    Fields(Vec<String>),
+    /// Der ganze Stand (Import).
+    All,
+}
+
+impl Default for Confirmed {
+    fn default() -> Self {
+        Self::Fields(Vec::new())
+    }
 }
 
 /// Aktuelle Zeit in ms seit 1970 (für Akku-Ausbaustufen und Backup-Namen).
@@ -252,7 +276,8 @@ pub fn load_config_file_at(path: impl AsRef<Path>, now_ms: i64) -> Result<Loaded
     let broken = !valid;
     let broken_copy_path = if broken { preserve_broken_config(path, now_ms) } else { None };
     sanitize::scrub_stored_placeholders(&mut parsed);
-    let Normalized { raw_config, persisted_config, effective_config, warnings } = normalize::normalize_config_input(&parsed, now_ms)?;
+    let Normalized { raw_config, persisted_config, effective_config, warnings, violations } =
+        normalize::normalize_config_input(&parsed, now_ms)?;
     let m = persisted_config.get("manufacturer");
     let manufacturer = if js::truthy(m) { js::to_js_string(m) } else { "victron".to_string() };
     // Keine gültige ID (Pfadtrenner o. Ä.): kein Dateizugriff außerhalb von hersteller/, Zustand „Profil fehlt".
@@ -311,6 +336,7 @@ pub fn load_config_file_at(path: impl AsRef<Path>, now_ms: i64) -> Result<Loaded
         persisted_config,
         effective_config: effective,
         warnings,
+        violations,
         manufacturer_profile,
         manufacturer_profile_path: profile_path,
         manufacturer_profile_error,
@@ -369,38 +395,33 @@ pub fn preserve_broken_config(path: &Path, now_ms: i64) -> Option<PathBuf> {
 
 /// `fs.writeFileSync(p, content, { flag: 'wx', mode: 0o600 })`: nur neu anlegen, nie überschreiben.
 fn write_exclusive_600(p: &Path, content: &[u8]) -> io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(p)?;
-    f.write_all(content)?;
-    f.sync_all()
+    dvhub_types::disk::blocking(|| {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(p)?;
+        f.write_all(content)?;
+        f.sync_all()
+    })
 }
 
 /// `readConfigText(configPath)`: Inhalt als Objekt; leer bzw. nur Leerraum = `{}`. Fehler = kaputt.
 fn read_config_text(path: &Path) -> Result<Value, (String, ParseErrorKind)> {
     let text = read_text(path).map_err(|e| (node_io_message(&e, path), ParseErrorKind::Io))?;
-    if js::trim(&text).is_empty() {
-        return Ok(Value::Object(serde_json::Map::new()));
+    // Eine vorhandene, aber leere Datei ist der Rest eines abgebrochenen Schreibens, keine neue Anlage (T9-5; Node: `{}`).
+    if js::trim(text.trim_start_matches('\u{feff}')).is_empty() {
+        return Err(("config.json is empty".to_string(), ParseErrorKind::Syntax));
     }
     match parse_json_text(&text) {
         Ok(v @ Value::Object(_)) => Ok(v),
         Ok(_) => Err(("config root must be an object".to_string(), ParseErrorKind::Root)),
         Err(e) => Err((e.to_string(), ParseErrorKind::Syntax)),
     }
-}
-
-/// Text, den `saveConfigFile` für `raw` schreiben würde (`JSON.stringify(rawConfig, null, 2) + "\n"`).
-pub fn render_saved_text(raw: &Value, now_ms: i64) -> Result<String, NodeThrow> {
-    let mut input = if raw.is_null() { Value::Object(serde_json::Map::new()) } else { raw.clone() };
-    sanitize::scrub_stored_placeholders(&mut input);
-    let n = normalize::normalize_config_input(&input, now_ms)?;
-    Ok(js::stringify_pretty(&n.raw_config) + "\n")
 }
 
 /// Der Stand, der beim Speichern von `raw` tatsächlich in `config.json` landet (Platzhalter bereinigt, normalisiert,
@@ -410,6 +431,35 @@ pub fn normalized_raw_for_save(raw: &Value, now_ms: i64) -> Result<Value, NodeTh
     let mut input = if raw.is_null() { Value::Object(serde_json::Map::new()) } else { raw.clone() };
     sanitize::scrub_stored_placeholders(&mut input);
     Ok(normalize::normalize_config_input(&input, now_ms)?.raw_config)
+}
+
+/// Ungültige Werte, an denen das Speichern von `raw` scheitern würde (leer = speicherbar). Umstiege alter Schreibweisen
+/// und geleerte Felder zählen nicht.
+pub fn save_violations(raw: &Value, now_ms: i64) -> Result<Vec<Violation>, NodeThrow> {
+    let mut input = if raw.is_null() { Value::Object(serde_json::Map::new()) } else { raw.clone() };
+    sanitize::scrub_stored_placeholders(&mut input);
+    let mut out = sanitize::sanitize_raw_config(&input, now_ms)?.violations;
+    out.extend(sanitize::boolean_violations(&input));
+    Ok(out)
+}
+
+/// Steht im neuen Stand noch der Ersatzwert einer Schutzgrenze, den der Kunde nie bestätigt hat, wird wieder der
+/// gespeicherte (ungültige) Wert geschrieben: Ersatzwert und Hinweis gelten dann nach jedem Laden weiter, statt still zum
+/// Kundenwert zu werden.
+fn keep_unconfirmed(path: &Path, next: &mut Value, now_ms: i64, confirmed: &[String]) -> Result<(), NodeThrow> {
+    let Ok(mut stored) = read_config_text(path) else { return Ok(()) };
+    sanitize::scrub_stored_placeholders(&mut stored);
+    let clean = sanitize::sanitize_raw_config(&stored, now_ms)?;
+    let Some(m) = next.as_object_mut() else { return Ok(()) };
+    // Ein bestätigtes Feld erledigt auch den Befund seines Abschnitts (falscher Typ).
+    let under = |c: &str, p: &str| c.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('.'));
+    for v in clean.violations.iter().filter(|v| v.protected && !confirmed.iter().any(|c| under(c, &v.path))) {
+        let unchanged = jspath::get(&Value::Object(m.clone()), &v.path) == jspath::get(&clean.raw, &v.path);
+        if unchanged && let Some(old) = jspath::get(&stored, &v.path) {
+            jspath::set(m, &v.path, old.clone());
+        }
+    }
+    Ok(())
 }
 
 const CONFIG_BACKUP_RETENTION: usize = 10;
@@ -437,29 +487,33 @@ fn civil(z: i64) -> (i64, u32, u32) {
 }
 
 fn make_backup(path: &Path, now_ms: i64) -> io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let backup = dir.join(format!("config.backup-{}.json", backup_timestamp(now_ms)));
-    std::fs::copy(path, &backup)?;
-    let _ = set_mode_600(&backup);
-    let mut names: Vec<String> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with("config.backup-"))
-        .collect();
-    // JS sort(): UTF-16-Reihenfolge; die Namen sind ASCII.
-    names.sort();
-    names.reverse();
-    for old in names.iter().skip(CONFIG_BACKUP_RETENTION) {
-        let _ = std::fs::remove_file(dir.join(old));
-    }
-    Ok(())
+    dvhub_types::disk::blocking(|| {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        let backup = dir.join(format!("config.backup-{}.json", backup_timestamp(now_ms)));
+        std::fs::copy(path, &backup)?;
+        let _ = set_mode_600(&backup);
+        let mut names: Vec<String> = std::fs::read_dir(dir)?
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.starts_with("config.backup-"))
+            .collect();
+        // JS sort(): UTF-16-Reihenfolge; die Namen sind ASCII.
+        names.sort();
+        names.reverse();
+        for old in names.iter().skip(CONFIG_BACKUP_RETENTION) {
+            let _ = std::fs::remove_file(dir.join(old));
+        }
+        Ok(())
+    })
 }
 
 #[cfg(unix)]
 fn set_mode_600(p: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))
+    dvhub_types::disk::blocking(|| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))
+    })
 }
 
 #[cfg(not(unix))]
@@ -468,18 +522,20 @@ fn set_mode_600(_p: &Path) -> io::Result<()> {
 }
 
 fn write_new_600(p: &Path, text: &str) -> io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(p)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    Ok(())
+    dvhub_types::disk::blocking(|| {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(p)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        Ok(())
+    })
 }
 
 /// Christin 17.12.2026: In abgeschlossenen Jahren ändert sich nichts mehr. Ein Preiszeitraum, der vor dem 1. Januar
@@ -563,11 +619,19 @@ pub fn save_config_file_with(path: impl AsRef<Path>, raw: &Value, now_ms: i64, o
             return Err(SaveError::ConfigBroken { message, broken_copy_path: copy });
         }
     }
-    let text = render_saved_text(raw, now_ms)?;
+    let violations = save_violations(raw, now_ms)?;
+    if !violations.is_empty() {
+        return Err(SaveError::InvalidValues(violations));
+    }
+    let mut next = normalized_raw_for_save(raw, now_ms)?;
+    if let Confirmed::Fields(confirmed) = &opts.confirmed {
+        keep_unconfirmed(path, &mut next, now_ms, confirmed)?;
+    }
+    let text = js::stringify_pretty(&next) + "\n";
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent)?;
+        dvhub_types::disk::blocking(|| std::fs::create_dir_all(parent))?;
     }
     if path.exists()
         && let Err(e) = make_backup(path, now_ms)
@@ -580,7 +644,7 @@ pub fn save_config_file_with(path: impl AsRef<Path>, raw: &Value, now_ms: i64, o
     let tmp = PathBuf::from(tmp);
     write_new_600(&tmp, &text)?;
     set_mode_600(&tmp)?;
-    std::fs::rename(&tmp, path)?;
+    dvhub_types::disk::blocking(|| std::fs::rename(&tmp, path))?;
     Ok(load_config_file_at(path, now_ms)?)
 }
 

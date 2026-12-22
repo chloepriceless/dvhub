@@ -16,6 +16,7 @@
 use crate::data;
 use crate::js::{self, is_empty_str, is_plain, nullish, num, prop, to_js_string, to_number, truthy};
 use crate::jspath;
+use crate::violation::{self, Violation};
 use serde_json::{Map, Value, json};
 
 /// Node würfe an dieser Stelle (strict mode); die Meldung ist die von V8.
@@ -41,20 +42,48 @@ pub const MANUFACTURER_MANAGED_PATHS: &[&str] = &[
 
 const BERLIN: &str = "Europe/Berlin";
 
+fn known_boolean(s: &str) -> Option<bool> {
+    let n = js::trim(s).to_lowercase();
+    if ["true", "1", "yes", "ja", "on"].contains(&n.as_str()) {
+        Some(true)
+    } else if ["false", "0", "no", "nein", "off"].contains(&n.as_str()) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Grund für unbekannten Text in einem Ja/Nein-Feld.
+pub const NOT_A_BOOLEAN: &str = "not a boolean";
+
+/// Ja/Nein-Felder mit Text, den niemand als ja oder nein lesen kann (DA-2). Nur für das Speichern: beim Laden bliebe
+/// sonst eine Box mit so einem Bestandswert nicht mehr beim gewohnten Verhalten.
+pub fn boolean_violations(raw: &Value) -> Vec<Violation> {
+    let bad = |v: Option<&Value>| matches!(v, Some(Value::String(s)) if !js::trim(s).is_empty() && known_boolean(s).is_none());
+    let mut paths: Vec<String> = data::fields().iter().filter(|f| f.kind == "boolean").map(|f| f.path.clone()).collect();
+    // Schalter außerhalb der Felddefinition.
+    paths.extend(["schedule.smallMarketAutomation.enabled", "userEnergyPricing.usesParagraph14aModule3"].map(String::from));
+    for (list, key) in [("schedule.rules", "enabled"), ("userEnergyPricing.periods", "usesParagraph14aModule3")] {
+        let n = jspath::get(raw, list).and_then(Value::as_array).map_or(0, Vec::len);
+        paths.extend((0..n).map(|i| format!("{list}.{i}.{key}")));
+    }
+    paths.sort();
+    paths.dedup();
+    paths.retain(|p| bad(jspath::get(raw, p)));
+    paths
+        .into_iter()
+        .map(|p| Violation { value: jspath::get(raw, &p).cloned(), path: p, reason: NOT_A_BOOLEAN.into(), protected: false })
+        .collect()
+}
+
 /// `coerceBoolean(value)`.
 pub fn coerce_boolean(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0),
         Some(Value::String(s)) => {
-            let n = js::trim(s).to_lowercase();
-            if ["true", "1", "yes", "ja", "on"].contains(&n.as_str()) {
-                true
-            } else if ["false", "0", "no", "nein", "off"].contains(&n.as_str()) {
-                false
-            } else {
-                !s.is_empty()
-            }
+            // Unbekannter Text gilt wie in Node als „an“; das Speichern lehnt ihn ab ([`boolean_violations`]).
+            known_boolean(s).unwrap_or(!s.is_empty())
         }
         other => truthy(other),
     }
@@ -99,6 +128,8 @@ fn descend_objects<'a>(v: &'a mut Value, parts: &[&str]) -> Option<&'a mut Map<S
 pub struct Sanitized {
     pub raw: Value,
     pub warnings: Vec<String>,
+    /// Ungültige Werte, die dabei verloren gingen oder ersetzt wurden (Speichern lehnt sie ab).
+    pub violations: Vec<Violation>,
     /// `derivedPublicValues`: `referenceData.applicableValueSource = 'public'` gilt nur in der wirksamen Config.
     pub derived_public_values: bool,
 }
@@ -110,6 +141,7 @@ pub fn sanitize_raw_config(input: &Value, now_ms: i64) -> Result<Sanitized, Node
         _ => Map::new(),
     };
     let mut warnings = Vec::new();
+    let mut violations = Vec::new();
     // Reihenfolge wie Node (sanitizeRawConfig @84694cce).
     migrate_eos_remote_mode(&mut raw, &mut warnings);
     migrate_setpoint_watchdog(&mut raw);
@@ -119,8 +151,12 @@ pub fn sanitize_raw_config(input: &Value, now_ms: i64) -> Result<Sanitized, Node
     crate::ev_weekly::migrate_ev_weekly_plan(&mut raw, now_ms);
     migrate_pv_total_kwp(&mut raw);
     migrate_solcast_enabled(&mut raw);
+    let from = warnings.len();
     validate_config_schema(&mut raw, &mut warnings);
-    field_pass(&mut raw, &mut warnings);
+    violations.extend(warnings[from..].iter().filter(|w| violation::is_loss(w)).map(|w| Violation::from_warning(w)));
+    guard_protected_sections(&mut raw, &mut warnings, &mut violations);
+    field_pass(&mut raw, &mut warnings, &mut violations);
+    let from = warnings.len();
 
     // Paritätsfund aus Rust (Node seit main): `schedule: 5` warf beim Laden. Falscher Typ → Warnung + Vorgabe.
     let s = raw.get("schedule");
@@ -192,9 +228,11 @@ pub fn sanitize_raw_config(input: &Value, now_ms: i64) -> Result<Sanitized, Node
         let v = sanitize_luox(raw.get("luox"));
         raw.insert("luox".into(), v);
     }
+    violations.extend(warnings[from..].iter().filter(|w| violation::is_loss(w)).map(|w| Violation::from_warning(w)));
+    // Ab hier Umstieg alter Stände: kein Eingabefehler.
     reset_legacy_placeholder_registers(&mut raw, &mut warnings);
     strip_manufacturer_managed_fields(&mut raw, &mut warnings);
-    Ok(Sanitized { raw: Value::Object(raw), warnings, derived_public_values })
+    Ok(Sanitized { raw: Value::Object(raw), warnings, violations, derived_public_values })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -448,7 +486,28 @@ fn validate_config_schema(raw: &mut Map<String, Value>, warnings: &mut Vec<Strin
 // ---------------------------------------------------------------------------------------------
 // Feld-Pass
 
-fn field_pass(raw: &mut Map<String, Value>, warnings: &mut Vec<String>) {
+/// Schutzabschnitt mit falschem Typ (`security: "strict"`): Vorgaben mit Warnung statt eines Abschnitts, den niemand
+/// lesen kann; das LAN-Vertrauen fällt dabei auf die strengste nutzbare Stufe.
+fn guard_protected_sections(raw: &mut Map<String, Value>, warnings: &mut Vec<String>, violations: &mut Vec<Violation>) {
+    for section in violation::PROTECTED_SECTIONS {
+        let v = raw.get(*section);
+        if nullish(v) || is_plain(v) {
+            continue;
+        }
+        let got = if matches!(v, Some(Value::Array(_))) { "array" } else { js::type_of(v) };
+        let reason = format!("must be an object (got {got}) — section reset to default");
+        warnings.push(format!("{section}: {reason}"));
+        violations.push(Violation { path: (*section).into(), value: None, reason, protected: true });
+        if *section == "security" {
+            let strict = violation::strict_lan_trust(raw);
+            raw.insert("security".into(), json!({ "lanTrust": strict }));
+        } else {
+            raw.shift_remove(*section);
+        }
+    }
+}
+
+fn field_pass(raw: &mut Map<String, Value>, warnings: &mut Vec<String>, violations: &mut Vec<Violation>) {
     for field in data::fields() {
         let path = field.path.as_str();
         let snapshot = Value::Object(std::mem::take(raw));
@@ -474,21 +533,30 @@ fn field_pass(raw: &mut Map<String, Value>, warnings: &mut Vec<String>) {
         }
         match field.kind.as_str() {
             "boolean" => jspath::set(raw, path, Value::Bool(coerce_boolean(cur))),
+            // Rust-eigen für Beta-Steuerschalter, die Writes freigeben (`foxess.*`, `lgEss.*`, `sma.*`): nur ein
+            // echtes JSON-`true` ist an. Ein gesetzter Wert anderen Typs wird `false` mit Warnung (keine Node-Wandlung); ein
+            // fehlendes Feld bleibt fehlend.
+            "strictBoolean" => {
+                if !matches!(cur, Some(Value::Bool(_))) {
+                    warnings.push(format!("{path}: only true/false allowed, switched off"));
+                }
+                jspath::set(raw, path, Value::Bool(cur == Some(&Value::Bool(true))));
+            }
             "number" => {
                 if nullish(cur) || matches!(cur, Some(Value::String(s)) if js::trim(s).is_empty()) {
                     jspath::delete(raw, path);
                     continue;
                 }
                 let n = to_number(cur);
-                if !n.is_finite() {
-                    warnings.push(format!("{path}: invalid number, field was reset to default"));
-                    jspath::delete(raw, path);
+                let reason = if !n.is_finite() {
+                    "invalid number"
                 } else if field.min.is_some_and(|min| n < min) || field.max.is_some_and(|max| n > max) {
-                    warnings.push(format!("{path}: out of range, field was reset to default"));
-                    jspath::delete(raw, path);
+                    "out of range"
                 } else {
                     jspath::set(raw, path, num(n));
-                }
+                    continue;
+                };
+                reject_field(raw, path, cur, reason, violation::number_fallback(field, cur), warnings, violations);
             }
             "select" if path == "manufacturer" => sanitize_manufacturer_id(raw, cur, warnings),
             "select" => {
@@ -503,8 +571,8 @@ fn field_pass(raw: &mut Map<String, Value>, warnings: &mut Vec<String>) {
                     .cloned();
                 match normalized {
                     None => {
-                        warnings.push(format!("{path}: invalid option, field was reset to default"));
-                        jspath::delete(raw, path);
+                        let fallback = violation::select_fallback(raw, field, cur);
+                        reject_field(raw, path, cur, "invalid option", fallback, warnings, violations);
                     }
                     Some(v) => jspath::set(raw, path, v),
                 }
@@ -533,6 +601,33 @@ fn field_pass(raw: &mut Map<String, Value>, warnings: &mut Vec<String>) {
                 jspath::set(raw, path, Value::String(s));
             }
         }
+    }
+}
+
+/// Ungültiges Feld: Ersatzwert (nur Schutzgrenzen) oder weg wie in Node, dazu Warnung und Befund. Ein geleertes
+/// Auswahlfeld ist kein Eingabefehler, außer es schützt.
+fn reject_field(
+    raw: &mut Map<String, Value>,
+    path: &str,
+    cur: Option<&Value>,
+    reason: &str,
+    fallback: Option<Value>,
+    warnings: &mut Vec<String>,
+    violations: &mut Vec<Violation>,
+) {
+    let protected = violation::is_protected(path);
+    match fallback {
+        Some(v) => {
+            warnings.push(format!("{path}: {reason}, protective value {} is used", js::stringify(Some(&v))));
+            jspath::set(raw, path, v);
+        }
+        None => {
+            warnings.push(format!("{path}: {reason}, field was reset to default"));
+            jspath::delete(raw, path);
+        }
+    }
+    if protected || !(nullish(cur) || is_empty_str(cur)) {
+        violations.push(Violation { path: path.into(), value: cur.cloned(), reason: reason.into(), protected });
     }
 }
 
@@ -596,6 +691,11 @@ fn sanitize_schedule_rules(value: Option<&Value>, warnings: &mut Vec<String>) ->
             let n = to_number(g("stopSocPct"));
             stop_num = Some(n);
             next.insert("stopSocPct".into(), num(n));
+        }
+        // Lade-Vorrang einer DC-Export-Regel (Teileinspeisung); Node verlor ihn beim Speichern und Importieren.
+        let reserve = to_number(g("chargeReserveW"));
+        if !nullish(g("chargeReserveW")) && !is_empty_str(g("chargeReserveW")) && reserve.is_finite() {
+            next.insert("chargeReserveW".into(), num(reserve));
         }
         if !nullish(g("enabled")) {
             next.insert("enabled".into(), Value::Bool(coerce_boolean(g("enabled"))));

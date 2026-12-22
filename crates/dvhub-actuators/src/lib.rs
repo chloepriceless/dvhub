@@ -1,4 +1,4 @@
-//! `dvhub-actuators` – ein Kern, 12 Hersteller-Aktoren, Host, Abregelung.
+//! `dvhub-actuators` – ein Kern, 13 Hersteller-Aktoren, Host, Abregelung.
 //!
 //! **Besitz: `dvhub-actuators`** (BAUPLAN-1.1-DEV §3.2). Angelegt als kompilierender Platzhalter: jede
 //! Moduldatei steht für eine Node-Datei @84694cce, damit kein Paket `lib.rs` oder `Cargo.toml` eines anderen
@@ -18,11 +18,14 @@
 //! | [`deye_hp3`] | `services/inverter/actuators/deye-hp3.js` |
 //! | [`deye_lp1`] | `services/inverter/actuators/deye-lp1.js` |
 //! | [`deye_lv`] | `services/inverter/actuators/deye-lv.js` |
+//! | [`foxess_h1`] | nur Rust (FoxESS Remote-Control, keine Node-Vorlage) |
 //! | [`goodwe_et`] | `services/inverter/actuators/goodwe-et.js` |
 //! | [`growatt_sph`] | `services/inverter/actuators/growatt-sph.js` |
 //! | [`huawei_sun2000`] | `services/inverter/actuators/huawei-sun2000.js` |
+//! | [`lg_ess_http`] | neu in 1.1 (kein Node-Vorbild): LG ESS Home über HTTPS (Backup-SoC), Treibervertrag A |
 //! | [`registry_actuators`] | `services/inverter/actuators/index.js` |
 //! | [`kostal_plenticore`] | `services/inverter/actuators/kostal-plenticore.js` |
+//! | [`sma_speedwire`] | – (1.1-eigen, SMA-Modbuslisten SBS/STP-SE, 21.12.2026) |
 //! | [`sofar`] | `services/inverter/actuators/sofar.js` |
 //! | [`solaredge_storedge`] | `services/inverter/actuators/solaredge-storedge.js` |
 //! | [`solax_g4`] | `services/inverter/actuators/solax-g4.js` |
@@ -49,6 +52,7 @@ pub mod deye_hp3;
 pub mod deye_lp1;
 pub mod deye_lv;
 pub mod ems;
+pub mod foxess_h1;
 pub mod goodwe_et;
 pub mod growatt_sph;
 pub mod host;
@@ -56,8 +60,10 @@ pub mod huawei_sun2000;
 pub mod identify;
 pub mod js;
 pub mod kostal_plenticore;
+pub mod lg_ess_http;
 pub mod p_util;
 pub mod registry_actuators;
+pub mod sma_speedwire;
 pub mod sofar;
 pub mod solaredge_storedge;
 pub mod solax_g4;

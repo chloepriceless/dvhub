@@ -1,4 +1,11 @@
 {
   "_doc": "Sperrklinke für crates/dvhub-config/tests/golden.rs: Golden-Fälle (Ref 8c0f34ea) mit bekannter, benannter Lücke (Befunde C… aus .planning/rust-1.1/ABGLEICH-2026-11-20.md §1.2). Ein Fall hier muss abweichen, jeder andere gleich sein. Nur kürzer werden lassen.",
-  "gaps": {}
+  "gaps": {},
+  "_doc_deviations": "Gewollte Abweichungen von Node (docs/ABWEICHUNGEN.md), keine Lücken: der Fall muss abweichen.",
+  "deviations": {
+    "file-empty": "A27",
+    "file-whitespace": "A27",
+    "numbers-as-strings": "A21",
+    "selects": "A21"
+  }
 }

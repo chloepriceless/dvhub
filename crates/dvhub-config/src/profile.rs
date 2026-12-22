@@ -354,7 +354,9 @@ impl ManufacturerProfile {
         }
         if modbus && let Some(m) = &self.meter {
             let rt = m.read_type.as_deref().unwrap_or("").to_ascii_lowercase();
-            if rt != "spine-http" {
+            // `absent: true` (Rust-eigen): Profil ohne Netzzähler, nichts zu prüfen.
+            let absent = m.extra.get("absent") == Some(&Value::Bool(true));
+            if rt != "spine-http" && !absent {
                 match m.fc {
                     Some(3) | Some(4) => {}
                     Some(fc) => return bad(format!("meter: Lese-FC {fc} unzulässig (3|4)")),

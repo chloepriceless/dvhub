@@ -23,7 +23,7 @@ fn fake_scheduler(c: &Ctx) -> Arc<std::sync::Mutex<Vec<Value>>> {
     let mut inbox = c.bus.register("scheduler", 4).unwrap();
     let s = seen.clone();
     tokio::spawn(async move {
-        while let Some(Envelope { cmd, reply }) = inbox.recv().await {
+        while let Some(Envelope { cmd, reply, .. }) = inbox.recv().await {
             let n = cmd.payload["body"]["rules"].as_array().map_or(0, Vec::len);
             s.lock().unwrap().push(cmd.payload);
             if let Some(tx) = reply {

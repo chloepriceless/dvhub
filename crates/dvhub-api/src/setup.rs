@@ -29,26 +29,28 @@ pub fn bootstrap_token_path(ctx: &Ctx) -> PathBuf {
 /// Beim Start (`server.js`): ohne `apiToken` ein Einmal-Token (24 Byte hex + Zeilenende, 0600) anlegen, falls noch
 /// keins da ist. Gibt den Pfad zurück, wenn eins (neu oder schon) liegt.
 pub fn ensure_bootstrap_token(ctx: &Ctx) -> Option<PathBuf> {
-    let p = bootstrap_token_path(ctx);
-    let has_token = ctx.config.effective().get("apiToken").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-    if has_token {
-        return None;
-    }
-    if p.exists() {
-        return Some(p);
-    }
-    let mut b = [0u8; 24];
-    getrandom::fill(&mut b).ok()?;
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    // Node `writeFileSync(path, token + '\n', { mode: 0o600 })`: die Datei entsteht gleich mit 0600, nie kurz offen.
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    std::io::Write::write_all(&mut o.open(&p).ok()?, format!("{}\n", hex::encode(b)).as_bytes()).ok()?;
-    Some(p)
+    dvhub_core::disk::blocking(|| {
+        let p = bootstrap_token_path(ctx);
+        let has_token = ctx.config.effective().get("apiToken").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+        if has_token {
+            return None;
+        }
+        if p.exists() {
+            return Some(p);
+        }
+        let mut b = [0u8; 24];
+        getrandom::fill(&mut b).ok()?;
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        // Node `writeFileSync(path, token + '\n', { mode: 0o600 })`: die Datei entsteht gleich mit 0600, nie kurz offen.
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        std::io::Write::write_all(&mut o.open(&p).ok()?, format!("{}\n", hex::encode(b)).as_bytes()).ok()?;
+        Some(p)
+    })
 }
 
 /// `requireBootstrapToken(req, res)`: `Err` ist die fertige 403-Antwort.
@@ -70,7 +72,7 @@ pub fn require_bootstrap_token(ctx: &Ctx, headers: &http::HeaderMap, actor: &Val
 
 /// `consumeBootstrapToken()`.
 pub fn consume_bootstrap_token(ctx: &Ctx) {
-    let _ = std::fs::remove_file(bootstrap_token_path(ctx));
+    let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(bootstrap_token_path(ctx)));
 }
 
 fn basename(p: &std::path::Path) -> Value {
@@ -113,7 +115,13 @@ async fn complete(req: Request, ctx: Ctx) -> Response {
     // Befund V-API9: Das Einrichtungsfenster ist auch offen, wenn eine eingerichtete Box nur ein Herstellerprofil verloren hat. Die
     // Einrichtung bleibt dann möglich (wie Node), ein schon vorhandenes API-Token kommt aber nur mit Bearer-Nachweis zurück.
     let had_token = ctx.config.current().raw_config.get("apiToken").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
-    let show_token = !had_token || config_routes::has_valid_bearer(req.headers(), &ctx.config.effective());
+    // Ausnahme Ersteinrichtung (`setupCompleted: false`): Pakete und Installer erzeugen das Token schon vorab. Wer die Box
+    // zuerst einrichtet, bekommt es einmal in den Browser – sonst fehlte es ihm für alle Aufrufe mit Tokenpflicht.
+    let first_setup = {
+        let c = ctx.config.current();
+        c.exists && c.valid && !c.broken && c.persisted_config.get("setupCompleted") == Some(&json!(false))
+    };
+    let show_token = !had_token || first_setup || config_routes::has_valid_bearer(req.headers(), &ctx.config.effective());
     let (_parts, body) = match read_json_body(req).await {
         Ok(x) => x,
         Err(r) => return r,
@@ -189,6 +197,7 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
             push_actor(ctx, "setup_complete_config_broken", json!({ "brokenCopy": broken_copy }), actor);
             return json(StatusCode::CONFLICT, &body);
         }
+        Err(SaveFailure::Invalid(body)) => return json(StatusCode::BAD_REQUEST, &body),
         Err(SaveFailure::Other(e)) => {
             push_actor(ctx, "setup_complete_failed", json!({ "error": e }), actor);
             return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "setup_save_failed" }));

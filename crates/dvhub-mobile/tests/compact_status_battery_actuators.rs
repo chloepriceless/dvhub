@@ -91,3 +91,25 @@ fn ctrl_gewinnt_gegen_die_scheibe() {
     assert_eq!(cm["detail"]["foreign"], json!(true), "foreign_control aus ctrl muss auswerten, war {cm}");
     assert_eq!(cm["writes"], json!(false), "Fehler in ctrl.batteryActuators unterdrückt das Schreiben, war {cm}");
 }
+
+/// SMA (Vertrag P): Der Aktuator ist eingetragen, aber ohne beide Schalter nicht eingerichtet (`configured: false`),
+/// oder er steht nach „Akku folgt nicht“ unter Sperre (`lockout`). Dann schreibt DVhub nicht, auch ohne `error`.
+#[test]
+fn sma_ohne_freigabe_oder_unter_sperre_schreibt_nicht() {
+    let cfg = json!({"controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "sma-speedwire"}}});
+    for (name, st) in [
+        ("aus", json!({"actuator": "sma-speedwire", "configured": false, "owns": false, "error": null})),
+        (
+            "sperre",
+            json!({"actuator": "sma-speedwire", "configured": true, "owns": false, "error": null,
+                   "lockout": {"reason": "Akku folgt nicht – anderes Energiemanagement?", "at": 1}}),
+        ),
+    ] {
+        let payload = json!({"ctrl": {}, "batteryActuators": {"sma-speedwire": st}}).as_object().expect("payload").clone();
+        let out = build_compact_status(&cfg, &payload, NOW_MS, false, &Extras::default());
+        assert_eq!(out["controls"]["controlMode"]["writes"], json!(false), "{name}: {}", out["controls"]["controlMode"]);
+    }
+    let ok = json!({"ctrl": {}, "batteryActuators": {"sma-speedwire": {"actuator": "sma-speedwire", "configured": true, "owns": true, "error": null}}});
+    let out = build_compact_status(&cfg, ok.as_object().expect("payload"), NOW_MS, false, &Extras::default());
+    assert_eq!(out["controls"]["controlMode"]["writes"], json!(true));
+}

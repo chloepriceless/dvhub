@@ -53,6 +53,8 @@ pub struct AdapterCaps {
     pub unlimit: bool,
     pub limit_state: bool,
     pub dvhub_state: bool,
+    /// nimmt im Not-Halt selbst alles zurück, was DVhub an der Box hinterlassen hat ([`ChargerAdapter::halt_release`])
+    pub halt_release: bool,
     pub set_phases: bool,
     pub restore_current: bool,
     /// eigene `identity()` (sonst gilt [`super::wallbox_identity`])
@@ -70,6 +72,7 @@ impl AdapterCaps {
         unlimit: false,
         limit_state: false,
         dvhub_state: false,
+        halt_release: false,
         set_phases: false,
         restore_current: false,
         identity: false,
@@ -126,6 +129,11 @@ pub trait ChargerAdapter: Send + Sync {
     /// `c.dvhubState(refState)` → `{known, active}`.
     async fn dvhub_state(&self, _ref_state: &Value) -> Result<Value, String> {
         missing("dvhubState")
+    }
+    /// Not-Halt: die Box so hinterlassen, wie sie ohne DVhub wäre – eigene Ladung beenden, eigene Vorgabe löschen, fremde Ladung
+    /// weiterlaufen lassen. `{ok:true, action:"stopped"|"released"}` oder `{ok:false, error, retry?}`; im Zweifel nichts senden.
+    async fn halt_release(&self) -> Result<Value, String> {
+        missing("haltRelease")
     }
     async fn set_phases(&self, _phases: f64) -> Result<Value, String> {
         missing("setPhases")

@@ -10,7 +10,7 @@ use crate::p14a_dienst::P14aRuntime;
 use crate::ps_dienst::PsRuntime;
 use dvhub_core::ports::{GridHooks, PeakClamp};
 use dvhub_core::{Ctx, Slice};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -125,6 +125,16 @@ impl Netz {
                 env.kern.ctrl_set("_peakShaving", Value::Object(ps));
             }
         }
+    }
+
+    /// Peak Shaving, das im Wechselrichter weiterläuft. Der Not-Halt fasst es nicht an: dazu gehörte auch die Akku-Reserve
+    /// (Mindest-Ladestand), und die bleibt im Not-Halt immer stehen. `Null` = nichts gesetzt.
+    pub async fn builtin_in_halt(&self) -> Value {
+        let g = self.builtin.lock().await;
+        if !g.0.as_ref().is_some_and(crate::peak_shaving_builtin::BuiltinPs::holds_values) {
+            return Value::Null;
+        }
+        json!({"ok": false, "retry": false, "error": "läuft im Gerät weiter; DVhub ändert es im Not-Halt nicht"})
     }
 
     /// Steuertakt vor den Sollwerten (Node schedule-eval 3163; `GridTakt::floor_handoff_maintain`): Boden-Übergabe.
@@ -312,6 +322,9 @@ impl dvhub_core::ports::GridConstraints for NetzHooks {
 impl dvhub_core::ports::P14aView for NetzHooks {
     fn limits_known(&self) -> bool {
         self.netz.p14a.limits_known(&self.ctx)
+    }
+    fn evcc_cap_w(&self, id: &str) -> Option<f64> {
+        self.netz.p14a.evcc_cap_w(id)
     }
 }
 

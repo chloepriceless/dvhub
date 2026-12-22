@@ -253,11 +253,11 @@ async fn integrations(_req: Request, ctx: Ctx) -> Response {
         {
             rb = rb.header("host", dvhub_config::js::to_js_string(Some(h)));
         }
-        let res = rb.send().await.map_err(|e| e.to_string())?;
+        let res = rb.send().await.map_err(|e| dvhub_core::outbound::error_text(&e))?;
         if !res.status().is_success() {
             return Err(format!("status_{}", res.status().as_u16()));
         }
-        res.json::<Value>().await.map_err(|e| e.to_string())
+        res.json::<Value>().await.map_err(|e| dvhub_core::outbound::error_text(&e))
     };
     match fetched.await {
         Ok(v) => json(StatusCode::OK, &crate::integrations_view::mobile_integrations_view(&v)),

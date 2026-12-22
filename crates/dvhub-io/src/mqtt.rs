@@ -1303,6 +1303,7 @@ impl MqttTransport {
         };
         let (conn_host, conn_port) = tunnel.as_ref().map_or((host.clone(), port), |t| ("127.0.0.1".to_string(), t.port()));
         let mut opts = rumqttc::MqttOptions::new(self.inner.client_id.clone(), conn_host, conn_port);
+        opts.set_max_packet_size(crate::mqtt_tunnel::MAX_PACKET, crate::mqtt_tunnel::MAX_PACKET);
         opts.set_clean_session(true);
         opts.set_keep_alive(Duration::from_secs(60));
         let broker = cfg.broker.as_deref().unwrap_or("");
@@ -1367,6 +1368,10 @@ impl MqttTransport {
                         }
                     }
                     Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(p))) => {
+                        if let Some((topic, bytes)) = crate::mqtt_tunnel::oversize_report(&p.topic, &p.payload) {
+                            tracing::warn!(topic, bytes, "MQTT-Nachricht zu groß, verworfen");
+                            continue;
+                        }
                         me.on_message(&p.topic, &p.payload, p.retain);
                     }
                     Ok(_) => {}
@@ -1543,6 +1548,9 @@ impl MqttWriter {
             return Err((true, "MQTT nicht verbunden".into()));
         }
         let Some(c) = self.t.inner.client.lock().ok().and_then(|g| g.clone()) else { return Err((true, "MQTT nicht verbunden".into())) };
+        if crate::mqtt_tunnel::publish_size(topic, payload.len(), qos) > crate::mqtt_tunnel::MAX_PACKET {
+            return Err((true, format!("MQTT-Nachricht zu groß, nicht gesendet: {topic}")));
+        }
         let q = if qos >= 1 { rumqttc::QoS::AtLeastOnce } else { rumqttc::QoS::AtMostOnce };
         c.try_publish(topic, q, false, payload).map_err(|e| (true, e.to_string()))
     }

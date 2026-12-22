@@ -30,14 +30,14 @@ fn manual(rules: &[Value]) -> Vec<Value> {
     rules.iter().filter(|r| r.is_object() && !is_optimizer_rule(r)).map(strip_runtime).collect()
 }
 
-/// Node `readScheduleRules(file)`: `None` = Datei fehlt, `Some([])` = unlesbar.
+/// Node `readScheduleRules(file)`: `None` = Datei fehlt, `Some(Err)` = unlesbar oder ohne Liste `rules`.
 pub fn read(file: &Path) -> Option<Result<Vec<Value>, String>> {
     if !file.exists() {
         return None;
     }
     let r =
         std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| e.to_string()));
-    Some(r.map(|d| manual(d.get("rules").and_then(Value::as_array).map_or(&[][..], Vec::as_slice))))
+    Some(r.and_then(|d| d.get("rules").and_then(Value::as_array).map(|a| manual(a)).ok_or_else(|| "Liste rules fehlt".into())))
 }
 
 /// Node `normalizeManualScheduleRules(rules)`: wie früher in der Config geprüft, ohne Plan-Regeln.
@@ -77,9 +77,16 @@ fn write_rules(file: &Path, rules: Vec<Value>, now_ms: i64, last: &LastSaved, fo
     }
     let iso = dvhub_types::tz::iso_string(now_ms as f64).unwrap_or_default();
     let body = json!({"savedAt": iso, "rules": rules});
-    let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, dvhub_core::http::json_text(&body)).and_then(|()| std::fs::rename(&tmp, file)).map_err(|e| e.to_string())?;
+    // Der Aufrufer hält die Kern-Sperre: Hängt die Platte, warten Takt und Not-Halt sonst mit. Den Rest schreibt der Hintergrundfaden, der
+    // jüngste Stand gewinnt; ob es gelang, sagt [`dvhub_core::durable::outcome`].
+    use dvhub_core::durable::{HALT_WAIT, Saved, outcome, save};
+    let r = save(file, Some(dvhub_core::http::json_text(&body).into_bytes()), false, &|| Some(HALT_WAIT)).map_err(|e| e.to_string())?;
+    if r == Saved::Later {
+        match outcome(file, std::time::Duration::ZERO) {
+            Err(e) if e != dvhub_core::durable::HANGS => return Err(e),
+            _ => {}
+        }
+    }
     *l = Some(text);
     Ok(true)
 }

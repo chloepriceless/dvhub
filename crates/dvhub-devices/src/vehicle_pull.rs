@@ -216,7 +216,7 @@ fn reqwest_reason(e: &reqwest::Error) -> String {
             return "ECONNREFUSED".into();
         }
     }
-    e.to_string()
+    dvhub_core::outbound::error_text(e)
 }
 
 #[derive(Clone, Debug, PartialEq)]

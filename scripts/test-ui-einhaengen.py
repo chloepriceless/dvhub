@@ -12,7 +12,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKRIPT = os.path.join(HERE, "ui-einhaengen.py")
 SETTINGS = '<html><head><title>s</title></head><body>\n<script src="/common.js"></script>\n<script src="/settings.js?v=1"></script>\n<script src="/tools.js?v=2"></script>\n</body></html>\n'
-INDEX = '<html><head><link rel="stylesheet" href="/ev-tile.css?v=1"></head><body>\n<div><strong id="costNet"></strong></div>\n<script src="/app.js?v=1"></script>\n<script src="/ev-tile.js?v=1"></script>\n</body></html>\n'
+INDEX = '<html><head><link rel="stylesheet" href="/ev-tile.css?v=1"></head><body>\n<div><strong id="costNet"></strong></div>\n<button title="Den Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht."></button>\n<script src="/app.js?v=1"></script>\n<script src="/ev-tile.js?v=1"></script>\n</body></html>\n'
 
 
 def lauf(public, ui=None):
@@ -27,7 +27,9 @@ class Einhaengen(unittest.TestCase):
         os.mkdir(self.pub)
         self.schreibe("settings.html", SETTINGS)
         self.schreibe("index.html", INDEX)
-        self.schreibe("app.js", "    setText('costNet', c.netEur);")
+        self.schreibe("app.js", """    setText('costNet', c.netEur);
+    confirm('Den Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht (wie bei ausgeschaltetem DVhub).')
+    setControlMsg('NOT-HALT aktiv — Steuerung pausiert, Netz-Sollwert unverändert (was in der Anlage steht, bleibt).')""")
         self.schreibe("history.html", '<script src="/history-viz.js?v=1"></script>')
         self.schreibe("history-viz.js", """      const matrix = data.matrix || [];
       const domainMax = data.domain.max;
@@ -70,11 +72,22 @@ class Einhaengen(unittest.TestCase):
             self.assertLess(page.index("/zeitzonen.css"), page.index("</head>"))
         self.assertTrue(os.path.isfile(os.path.join(self.pub, "zeitzonen.js")))
         self.assertTrue(os.path.isfile(os.path.join(self.pub, "zeitzonen.css")))
+        # Not-Halt nur im Leitstand, hinter app.js (umhuellt renderEmergencyStop)
+        self.assertEqual(i.count("/nothalt.js?v="), 1)
+        self.assertLess(i.index("/app.js"), i.index("/nothalt.js"))
+        self.assertNotIn("/nothalt.js", s)
         self.assertEqual(self.lies("tools.js"), "// tools\n")
         self.assertTrue(os.path.isfile(os.path.join(self.pub, "mehrere-autos.js")))
         self.assertTrue(os.path.isfile(os.path.join(self.pub, "mehrere-autos.css")))
         # nichts Inline (CSP script-src 'self')
         self.assertNotIn("<script>", s)
+
+    def test_not_halt_nennt_den_netz_sollwert(self):
+        self.assertEqual(lauf(self.pub).returncode, 0)
+        for page in ("app.js", "index.html"):
+            self.assertIn("setzt DVhub ihn einmal auf 0 W", self.lies(page))
+            self.assertNotIn("schreibt DVhub nicht", self.lies(page))
+        self.assertNotIn("Netz-Sollwert unverändert", self.lies("app.js"))
 
     def test_kosten(self):
         self.assertEqual(lauf(self.pub).returncode, 0)

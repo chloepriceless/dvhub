@@ -116,7 +116,7 @@ impl WriteDayMirror for FileWriteDayMirror {
         let tmp = PathBuf::from(tmp);
         let payload = json!({ "bootId": boot_id, "endpointKey": endpoint_key, "key": key, "regs": regs });
         // Reihenfolge wie Node: schreiben, Modus setzen (auch wenn von einem Abbruch eine .tmp-Datei liegt), rename.
-        let result = (|| -> std::io::Result<()> {
+        let result = dvhub_core::disk::blocking(|| -> std::io::Result<()> {
             let mut f = create_private(&tmp)?;
             f.write_all(payload.to_string().as_bytes())?;
             f.write_all(b"\n")?;
@@ -124,7 +124,7 @@ impl WriteDayMirror for FileWriteDayMirror {
             f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
             std::fs::rename(&tmp, &file)?;
             Ok(())
-        })();
+        });
         result.is_ok()
     }
 }
@@ -132,8 +132,10 @@ impl WriteDayMirror for FileWriteDayMirror {
 /// Legt die Datei gleich mit 0600 an (Node `writeFileSync(..., { mode: 0o600 })`), damit sie nie kurz mit den
 /// Rechten der umask sichtbar ist. Eine schon vorhandene Datei behält ihren Modus; dafür setzt `save` danach chmod.
 fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
+    dvhub_core::disk::blocking(|| {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
+    })
 }
 
 /// Node `load` im Kern: `None` für jeden Fehlerfall (der Aufruf liefert dann die leere Map).

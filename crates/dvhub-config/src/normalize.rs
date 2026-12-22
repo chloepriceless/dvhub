@@ -16,6 +16,7 @@ pub struct Normalized {
     /// `applyVictronDefaults(persistedConfig)` – gilt, wenn kein Herstellerprofil lädt.
     pub effective_config: Value,
     pub warnings: Vec<String>,
+    pub violations: Vec<crate::violation::Violation>,
 }
 
 /// `deepMerge(base, override)`: Arrays ersetzen, einfache Objekte rekursiv, sonst Ersatz.
@@ -41,7 +42,7 @@ pub fn deep_merge(base: &Value, over: &Value) -> Value {
 
 pub fn normalize_config_input(raw_input: &Value, now_ms: i64) -> Result<Normalized, NodeThrow> {
     let defaults = data::defaults();
-    let sanitize::Sanitized { raw, mut warnings, derived_public_values } = sanitize::sanitize_raw_config(raw_input, now_ms)?;
+    let sanitize::Sanitized { raw, mut warnings, violations, derived_public_values } = sanitize::sanitize_raw_config(raw_input, now_ms)?;
     let mut persisted = deep_merge(&defaults, &raw);
     if let Value::Object(p) = &mut persisted {
         // `persistedConfig.referenceData = { ...persistedConfig.referenceData, applicableValueSource: 'public' }`
@@ -84,7 +85,7 @@ pub fn normalize_config_input(raw_input: &Value, now_ms: i64) -> Result<Normaliz
         warnings.extend(inspect_broker_urls(p));
     }
     let effective = apply_victron_defaults(&persisted, now_ms);
-    Ok(Normalized { raw_config: raw, persisted_config: persisted, effective_config: effective, warnings })
+    Ok(Normalized { raw_config: raw, persisted_config: persisted, effective_config: effective, warnings, violations })
 }
 
 /// `/^https?:\/\/api\.dvhub\.de\/?$/i`.
@@ -414,7 +415,18 @@ pub fn apply_manufacturer_profile(persisted: &Value, profile: &Value, now_ms: i6
     let Value::Object(e) = &mut eff else {
         return eff;
     };
-    e.insert("victron".into(), deep_merge(prof_v, &Value::Object(over)));
+    let mut victron = deep_merge(prof_v, &Value::Object(over));
+    // Rust-eigen: Profile mit langsamer Taktung (SMA, ≥ 10 s je Transfer) geben eine Untergrenze für die Frische der
+    // Messwerte vor. Kürzer kann das Gerät nicht liefern; Regeln wie stopSocPct schalteten sonst grundlos ab.
+    if let Some(floor) = prof_v.get("telemetryMaxAgeFloorMs").and_then(Value::as_f64).filter(|f| f.is_finite() && *f > 0.0)
+        && let Value::Object(v) = &mut victron
+    {
+        let cur = v.get("telemetryMaxAgeMs").and_then(Value::as_f64).filter(|c| c.is_finite()).unwrap_or(90_000.0);
+        if cur < floor {
+            v.insert("telemetryMaxAgeMs".into(), prof_v["telemetryMaxAgeFloorMs"].clone());
+        }
+    }
+    e.insert("victron".into(), victron);
 
     // `(persistedConfig?.manufacturer || 'victron') === 'victron'`
     let inherits_victron_map = match persisted.get("manufacturer") {
@@ -434,6 +446,16 @@ pub fn apply_manufacturer_profile(persisted: &Value, profile: &Value, now_ms: i6
         if let Some(b) = b {
             e.insert(key.into(), b);
         }
+    }
+    // FoxESS (Rust-Zusatz): Ohne beide Betreiber-Schalter (echtes `true`) ist der Netz-Sollwert nicht konfiguriert. Sonst hielten
+    // Oberfläche, App, Peak Shaving und Netzanschluss-Wächter den Akku für steuerbar, obwohl der Treiber nie schreibt. Der Treiber
+    // prüft die Schalter trotzdem vor jedem Write; beim Abschalten im Betrieb gibt der Host den Aktuator frei („deconfigured“).
+    let fox_on = ["controlEnabled", "alleinigerSteuerer"].iter().all(|k| prop(persisted.get("foxess"), k) == Some(&Value::Bool(true)));
+    if !fox_on
+        && let Some(g) = e.get_mut("controlWrite").and_then(|c| c.get_mut("gridSetpointW")).and_then(Value::as_object_mut)
+        && g.get("emulate").and_then(Value::as_str) == Some("foxess-h1")
+    {
+        g.insert("enabled".into(), Value::Bool(false));
     }
     // identify (Sungrow, T-0422): Geräteerkennung und Schreib-Tor gehören zum Profil – ein Profil ohne den
     // Block hat auch keinen (kein Rest aus config.json).
@@ -464,7 +486,16 @@ pub fn apply_manufacturer_profile(persisted: &Value, profile: &Value, now_ms: i6
         if let Some(n @ Value::Object(_)) = prop(pdv, "negativePriceProtection") {
             dov.insert("negativePriceProtection".into(), n.clone());
         }
-        e.insert("dvControl".into(), deep_merge(&dv, &Value::Object(dov)));
+        // Rust-eigen: Ein Profil ohne belegtes Abregel-Register schaltet die Abregelung fest aus (`dvControl.enabled: false`, FoxESS H1,
+        // oder `locked`, SMA). Das gilt auch gegen eine gespeicherte Einschaltung (Codex 21.12., P2). Die Negativpreis-Sperre am
+        // Netz-Sollwert ist ein eigener Schalter und bleibt unberührt.
+        let mut merged = deep_merge(&dv, &Value::Object(dov));
+        if (dv.get("enabled") == Some(&Value::Bool(false)) || dv.get("locked") == Some(&Value::Bool(true)))
+            && let Value::Object(m) = &mut merged
+        {
+            m.insert("enabled".into(), Value::Bool(false));
+        }
+        e.insert("dvControl".into(), merged);
     }
     // C10 Nur-Lese-Profil: keine Schreibziele und keine DV-Abregelung, egal was Profil oder config.json sagen.
     // Sichere Seite: jeder gesetzte Wert außer ausdrücklich `false` (auch "true", 1, 0, "") zählt.

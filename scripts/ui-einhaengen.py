@@ -9,7 +9,7 @@ zur Tagesbilanz und eine Preisgrafik mit expliziter Datenverfuegbarkeit. Fehlt e
 oder ist schon eingehaengt, bricht das Skript laut ab (Exit 1) -- nie stillschweigend eine halbe Oberflaeche liefern.
 
 Was passiert:
-  * ui-1.1/mehrere-autos.js, .css, reserve.js, spine.js und zeitzonen.js, .css werden nach <public>/ kopiert (Name darf
+  * ui-1.1/mehrere-autos.js, .css, reserve.js, spine.js, nothalt.js und zeitzonen.js, .css werden nach <public>/ kopiert (Name darf
     dort noch nicht belegt sein).
   * settings.html und index.html: <link rel=stylesheet> vor </head>, <script> hinter der letzten bekannten Node-Zeile
     (settings.js bzw. ev-tile.js). Cache-Busting wie im Node-Stand per ?v=<Inhaltsabdruck>; es gibt keinen Service
@@ -22,9 +22,9 @@ import shutil
 import sys
 
 MARK = "<!-- dvhub-1.1:mehrere-autos -->"
-FILES = ("mehrere-autos.js", "mehrere-autos.css", "reserve.js", "spine.js", "zeitzonen.js", "zeitzonen.css", "kosten.js")
+FILES = ("mehrere-autos.js", "mehrere-autos.css", "reserve.js", "spine.js", "zeitzonen.js", "zeitzonen.css", "kosten.js", "nothalt.js")
 # Seite -> Skripte in Reihenfolge (zeitzonen.js umhuellt Funktionen von settings.js bzw. app.js: muss dahinter stehen)
-SCRIPTS = {"settings.html": ("mehrere-autos.js", "reserve.js", "spine.js", "zeitzonen.js"), "index.html": ("mehrere-autos.js", "zeitzonen.js")}
+SCRIPTS = {"settings.html": ("mehrere-autos.js", "reserve.js", "spine.js", "zeitzonen.js"), "index.html": ("mehrere-autos.js", "zeitzonen.js", "nothalt.js")}
 # Stylesheets je Seite (beide Seiten gleich)
 STYLES = ("mehrere-autos.css", "zeitzonen.css")
 # Seite -> Muster der Zeile, hinter die das <script> kommt (genau ein Treffer verlangt)
@@ -51,6 +51,13 @@ def kosten(public, out, ver):
         if n != 1:
             fail("%s: Kosten-Anker %s nicht eindeutig (%d Treffer)" % (name, muster, n))
 
+    # Not-Halt: 1.1 setzt den eigenen Netz-Sollwert einmal auf 0 W (Node laesst ihn stehen).
+    aendern("app.js", re.escape("Den Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht (wie bei ausgeschaltetem DVhub)."),
+            "Steht am Wechselrichter noch der Netz-Sollwert von DVhub, setzt DVhub ihn einmal auf 0 W. Ein anderer Wert bleibt stehen.")
+    aendern("app.js", re.escape("'NOT-HALT aktiv — Steuerung pausiert, Netz-Sollwert unverändert (was in der Anlage steht, bleibt).'"),
+            "'NOT-HALT aktiv — Steuerung pausiert. Stand der Geräte: siehe Hinweis oben.'")
+    aendern("index.html", re.escape("Den Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht."),
+            "Steht am Wechselrichter noch der Netz-Sollwert von DVhub, setzt DVhub ihn einmal auf 0 W.")
     aendern("index.html", r'(<strong [^>]*id="costNet".*?</div>)',
             r'\1\n        <div class="rail-row-span-2" role="status" id="costNote" hidden></div>')
     aendern("app.js", r"(    setText\('costNet', [^\n]+)",
@@ -109,7 +116,7 @@ def main(argv):
         shutil.copyfile(os.path.join(ui, f), os.path.join(public, f))
     for path, s in out.items():
         open(path, "w", encoding="utf-8").write(s)
-    print("ui-einhaengen: mehrere-autos, reserve, spine, zeitzonen (v=%s) in %s eingehaengt" % (ver, public))
+    print("ui-einhaengen: mehrere-autos, reserve, spine, zeitzonen, nothalt (v=%s) in %s eingehaengt" % (ver, public))
 
 
 if __name__ == "__main__":

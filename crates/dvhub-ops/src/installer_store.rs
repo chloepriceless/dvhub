@@ -69,10 +69,12 @@ pub fn load(dir: &Path) -> Vec<Value> {
 }
 
 pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-    f.write_all(text.as_bytes())
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        f.write_all(text.as_bytes())
+    })
 }
 
 /// Node ist einfädig: Laden, Ändern und Speichern kann dort nie von einem zweiten Aufruf unterbrochen werden. Rust
@@ -81,25 +83,27 @@ pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn guard() -> std::sync::MutexGuard<'static, ()> {
-    STORE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    dvhub_core::disk::lock(&STORE_LOCK)
 }
 
 /// Node `save(store)`: atomar über eine eigene Zwischendatei je Aufruf (nie eine geteilte `.tmp`).
 pub fn save(dir: &Path, installers: &[Value]) -> Result<(), String> {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let p = store_path(dir);
-    let tmp =
-        PathBuf::from(format!("{}.{}.{}.tmp", p.display(), std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let text = stringify_pretty(&json!({ "installers": installers }));
-    let r = write_private(&tmp, &text).and_then(|()| {
-        // Eine schon vorhandene Datei behält ihre Rechte beim Überschreiben nicht zwingend: nachziehen.
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        std::fs::rename(&tmp, &p)
-    });
-    r.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        io_code(&e)
+    dvhub_core::disk::blocking(|| {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let p = store_path(dir);
+        let tmp =
+            PathBuf::from(format!("{}.{}.{}.tmp", p.display(), std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let text = stringify_pretty(&json!({ "installers": installers }));
+        let r = write_private(&tmp, &text).and_then(|()| {
+            // Eine schon vorhandene Datei behält ihre Rechte beim Überschreiben nicht zwingend: nachziehen.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            std::fs::rename(&tmp, &p)
+        });
+        r.map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            io_code(&e)
+        })
     })
 }
 

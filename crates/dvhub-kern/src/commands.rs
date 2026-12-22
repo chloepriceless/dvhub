@@ -175,9 +175,9 @@ impl Kern {
             "schedule_rules_updated",
             json!({"manual": n_other, "dcFeed": n_dc, "dcFeedRemoved": removed, "replaceDcFeedRules": replace, "automation": n_auto}),
         );
-        self.persist_rules(st, "operator_manual", false);
+        let saved = self.persist_rules(st, "operator_manual", false).saved;
         self.publish(st);
-        (200, json!({"ok": true, "count": count}))
+        (200, note_unsaved(json!({"ok": true, "count": count}), saved))
     }
 
     /// `POST /api/schedule/rules/toggle`.
@@ -210,9 +210,9 @@ impl Kern {
         }
         st.set_rules(rules);
         self.info("schedule_rule_toggled", json!({"ids": ids, "enabled": enabled, "toggled": toggled}));
-        self.persist_rules(st, "operator_manual", false);
+        let saved = self.persist_rules(st, "operator_manual", false).saved;
         self.publish(st);
-        (200, json!({"ok": true, "toggled": toggled}))
+        (200, note_unsaved(json!({"ok": true, "toggled": toggled}), saved))
     }
 
     /// `POST /api/schedule/config`.
@@ -226,7 +226,21 @@ impl Kern {
         let mut changes = serde_json::Map::new();
         for (k, check) in [("defaultGridSetpointW", 0u8), ("defaultChargeCurrentA", 0), ("defaultFeedExcessDcPv", 1)] {
             let Some(v) = body.get(k) else { continue };
-            let n = to_number(Some(v));
+            let blank = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
+            // Ohne Netz-Standard bliebe nach einer Regel oder Handvorgabe deren Sollwert am Gerät stehen.
+            if k == "defaultGridSetpointW" && blank {
+                return (
+                    400,
+                    json!({"ok": false, "error": "defaultGridSetpointW_required",
+                           "detail": "Der Netz-Standard darf nicht leer sein: Er gilt, sobald keine Regel aktiv ist. Für „weder beziehen noch einspeisen“ bitte 0 eintragen."}),
+                );
+            }
+            // `null` hebt den Ladestrom-Standard auf (T12-1; Node machte daraus 0 A).
+            if k == "defaultChargeCurrentA" && v.is_null() {
+                changes.insert(k.into(), Value::Null);
+                continue;
+            }
+            let n = if blank { f64::NAN } else { to_number(Some(v)) };
             if check == 0 && !n.is_finite() {
                 return (400, json!({"ok": false, "error": format!("{k} invalid")}));
             }
@@ -238,24 +252,37 @@ impl Kern {
         if let Some(c) = st.schedule.get_mut("config").and_then(Value::as_object_mut) {
             c.extend(changes.clone());
         }
+        // Für den Ladestrom gibt es keine Rücknahme (Tor-Richtlinie `Never`, auch im Not-Halt): der letzte Wert bleibt.
+        let kept_a = (changes.get("defaultChargeCurrentA") == Some(&Value::Null))
+            .then(|| st.last_write("chargeCurrentA").map(|w| to_number(w.get("value"))).filter(|v| v.is_finite()))
+            .flatten();
         let config = st.schedule["config"].clone();
         self.info("schedule_config_updated", json!({"config": config}));
         self.unsaved_defaults.add(&changes);
-        let snapshot = self.persist_rules(st, "operator_manual", false);
+        let snapshot = self.persist_rules(st, "operator_manual", false).changed;
         self.publish(st);
         // Speichern ohne die Kern-Sperre ([`UnsavedDefaults`]).
         drop(g);
-        if self.unsaved_defaults.save(&self.ctx).await && !snapshot {
+        let saved = self.unsaved_defaults.save(&self.ctx).await;
+        if saved == Ok(true) && !snapshot {
             self.persist_snapshot(&*self.st.lock().await, "operator_manual");
         }
-        (200, json!({"ok": true, "config": config}))
+        let mut out = json!({"ok": true, "config": config});
+        if let Some(a) = kept_a {
+            out["notice"] = format!(
+                "Die Grenze von {} A bleibt im Wechselrichter. Soll der Akku schneller laden, trage hier einen höheren Wert ein.",
+                dvhub_config::js::number_to_string(a).replace('.', ",")
+            )
+            .into();
+        }
+        (200, note_unsaved(out, saved.is_ok()))
     }
 
     /// Node `persistConfig(source, {rulesOnly})` (server.js:811): Plan-Regeln nach `optimizer-rules.json`, Hand-Regeln
     /// nach `schedule-rules.json` (normalisiert in den Zustand zurück), bei geänderten Standardwerten `config.json`
     /// (nur ohne `rules_only`); danach, wenn sich Regeln oder Standardwerte geändert haben, der Hook `persist_config`
     /// (Schnappschuss `schedule_snapshots`, Node `telemetryStore.writeScheduleSnapshot`) mit den Hand-Regeln.
-    pub(crate) fn persist_rules(&self, st: &mut crate::regeltakt::KernState, source: &str, rules_only: bool) -> bool {
+    pub(crate) fn persist_rules(&self, st: &mut crate::regeltakt::KernState, source: &str, rules_only: bool) -> Persisted {
         self.apply_pending_defaults(st);
         let now = self.ctx.clock.now_ms();
         // Node `persistOptimizerRules()`: die Plan-Regeln für einen Neustart ablegen.
@@ -264,6 +291,7 @@ impl Kern {
         let file = self.ctx.paths.state_file(crate::rule_store::SCHEDULE_RULES_FILE);
         let manual = crate::rule_store::normalize_manual_rules(&rules, now);
         let saved = crate::rule_store::save(&file, &manual, now, &self.rule_store_last);
+        let ok = saved.is_ok();
         let rules_changed = self.rule_save_outcome("schedule_rules_store_error", saved);
         if rules_changed {
             let merged = dvhub_control::schedule_runtime::merge_loaded_schedule_rules(&rules, &manual);
@@ -276,7 +304,22 @@ impl Kern {
         if rules_changed {
             self.persist_snapshot(st, source);
         }
-        rules_changed
+        Persisted { changed: rules_changed, saved: ok }
+    }
+
+    /// Antwort auf eine Regeländerung, sobald die Regeln auf der Platte liegen; sonst mit dem Hinweis „gilt nur bis zum Neustart“.
+    pub(crate) async fn confirm_rules(&self, mut answer: Value) -> Value {
+        let body = &mut answer["body"];
+        if body["ok"] == true && body.get("persisted").is_none() && !self.rules_on_disk().await {
+            *body = note_unsaved(body.take(), false);
+        }
+        answer
+    }
+
+    /// Liegen die Hand-Regeln auf der Platte? Nur ohne die Kern-Sperre rufen; wartet höchstens [`RULES_ANSWER`].
+    async fn rules_on_disk(&self) -> bool {
+        let file = self.ctx.paths.state_file(crate::rule_store::SCHEDULE_RULES_FILE);
+        tokio::task::spawn_blocking(move || dvhub_core::durable::outcome(&file, RULES_ANSWER).is_ok()).await.unwrap_or(false)
     }
 
     /// Hook `persist_config` (Schnappschuss `schedule_snapshots`) mit den Hand-Regeln und Standardwerten.
@@ -317,6 +360,29 @@ impl Kern {
             self.persist_rules(st, "rules_save_retry", true);
         }
     }
+}
+
+/// So lange wartet die Antwort an den Bediener auf die Platte.
+const RULES_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Ergebnis von [`Kern::persist_rules`] für die Hand-Regeln.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Persisted {
+    /// Die Datei wurde neu geschrieben.
+    pub changed: bool,
+    /// Der Stand liegt auf der Platte (geschrieben oder unverändert); `false` = Schreiben gescheitert.
+    pub saved: bool,
+}
+
+/// Nicht gespeichert (QUER-20): die Änderung gilt im laufenden Dienst, das Schreiben wird wiederholt.
+fn note_unsaved(mut out: Value, saved: bool) -> Value {
+    if !saved {
+        let text = "Die Änderung ist aktiv, ließ sich aber nicht speichern und gilt nur bis zum Neustart. Bitte freien Speicherplatz und Schreibrechte prüfen.";
+        let notice = out.get("notice").and_then(Value::as_str).map_or(text.to_string(), |n| format!("{n} {text}"));
+        out["persisted"] = json!(false);
+        out["notice"] = notice.into();
+    }
+    out
 }
 
 /// Vom Bediener gesetzte Standardwerte auf dem Weg in die `config.json`. Gespeichert wird **ohne** die Kern-Sperre: Wer die
@@ -361,13 +427,15 @@ impl UnsavedDefaults {
         }
         if let Ok(h) = tokio::runtime::Handle::try_current() {
             let (me, ctx) = (std::sync::Arc::clone(self), ctx.clone());
-            h.spawn(async move { me.save(&ctx).await });
+            h.spawn(async move {
+                let _ = me.save(&ctx).await;
+            });
         }
     }
 
     /// Geänderte Standardwerte speichern (Node `persistConfig` → `saveAndApplyConfig`): Lesen, Ändern und Speichern unter der
-    /// gemeinsamen Speichersperre, mit allen Folgen eines Speicherns. `true` = gespeichert.
-    async fn save(&self, ctx: &Ctx) -> bool {
+    /// gemeinsamen Speichersperre, mit allen Folgen eines Speicherns. `Ok(true)` = geschrieben, `Ok(false)` = unverändert.
+    async fn save(&self, ctx: &Ctx) -> Result<bool, ()> {
         let body = async {
             let open = self.maps().open.clone();
             let loaded = ctx.config.current();
@@ -402,10 +470,7 @@ impl UnsavedDefaults {
             }
             result
         };
-        ctx.config.with_edit_lock(body).await.unwrap_or_else(|e| {
-            ctx.events.push("config_persist_error", json!({"error": e}), Severity::Error);
-            false
-        })
+        ctx.config.with_edit_lock(body).await.map_err(|e| ctx.events.push("config_persist_error", json!({"error": e}), Severity::Error))
     }
 }
 
@@ -425,7 +490,7 @@ impl dvhub_core::ports::ScheduleRules for KernScheduleRules {
 
     /// Node `replaceManualScheduleRules(rules)`: Plan-Regeln bleiben, die Hand-Regeln werden durch die geprüften
     /// ersetzt (kein Array → leer), danach `persistConfig('config_import')`; Rückgabe: Zahl der Hand-Regeln.
-    async fn replace_manual_rules(&self, rules: &[Value]) -> Option<usize> {
+    async fn replace_manual_rules(&self, rules: &[Value]) -> Option<dvhub_core::ports::ReplacedRules> {
         let kern = self.0.upgrade()?;
         let mut g = kern.st.lock().await;
         let st = &mut *g;
@@ -433,8 +498,11 @@ impl dvhub_core::ports::ScheduleRules for KernScheduleRules {
             st.rules().into_iter().filter(|r| r.get("source").and_then(Value::as_str) == Some("forecast_optimizer")).collect();
         all.extend(crate::rule_store::normalize_manual_rules(rules, kern.ctx.clock.now_ms()));
         st.set_rules(all);
-        kern.persist_rules(st, "config_import", false);
+        let persisted = kern.persist_rules(st, "config_import", false).saved;
         kern.publish(st);
-        Some(dvhub_control::schedule_runtime::sanitize_persisted_schedule_rules(Some(&Value::Array(st.rules()))).len())
+        let count = dvhub_control::schedule_runtime::sanitize_persisted_schedule_rules(Some(&Value::Array(st.rules()))).len();
+        drop(g);
+        let persisted = persisted && kern.rules_on_disk().await;
+        Some(dvhub_core::ports::ReplacedRules { count, persisted })
     }
 }

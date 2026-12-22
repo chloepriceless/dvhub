@@ -120,24 +120,14 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Kleine Zustandsdatei lesen (Node `JSON.parse(fs.readFileSync(p))` hinter `existsSync`; kaputt → `None`).
 fn read_state_file(p: &std::path::Path) -> Option<Value> {
-    let t = std::fs::read_to_string(p).ok()?;
-    serde_json::from_str(&t).ok()
+    serde_json::from_slice(&dvhub_core::durable::read(p).ok()?).ok()
 }
 
-/// Node `atomicWriteControlState(p, v)` bzw. `unlinkSync(p)` bei `null`.
-fn write_state_file(p: &std::path::Path, v: Option<&Value>) -> Result<(), String> {
-    match v {
-        Some(v) => {
-            let tmp = p.with_extension("json.tmp");
-            let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
-            std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-            std::fs::rename(&tmp, p).map_err(|e| e.to_string())
-        }
-        None => match std::fs::remove_file(p) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
-        },
-    }
+/// Node `atomicWriteControlState(p, v)` bzw. `unlinkSync(p)` bei `null`. Im Not-Halt nur kurz warten, der Rest im Hintergrund: die
+/// Rücknahme an der Wallbox geht vor.
+fn write_state_file(ctx: &Ctx, p: &std::path::Path, v: Option<&Value>) -> Result<(), String> {
+    let limit = || ctx.gate.is_halted().then_some(dvhub_core::durable::HALT_WAIT);
+    dvhub_core::durable::save(p, v.map(|v| v.to_string().into_bytes()), false, &limit).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Node `state.ctrl.p14aWallboxCapW`, direkt beim §14a-Dienst gelesen: er stößt die Brücke gleich nach einer neuen
@@ -230,10 +220,12 @@ pub fn build_bridge(ctx: &Ctx, rt: &Arc<EvRuntime>) -> EosEvccBridge {
     let ow = ctx.paths.data_dir.join("ev_owned.json");
     let p = ov.clone();
     d.load_override = Arc::new(move || read_state_file(&p));
-    d.save_override = Arc::new(move |v| write_state_file(&ov, v));
+    let c = ctx.clone();
+    d.save_override = Arc::new(move |v| write_state_file(&c, &ov, v));
     let p = ow.clone();
     d.load_owned = Arc::new(move || read_state_file(&p));
-    d.save_owned = Arc::new(move |v| write_state_file(&ow, v));
+    let c = ctx.clone();
+    d.save_owned = Arc::new(move |v| write_state_file(&c, &ow, v));
     EosEvccBridge::new(d)
 }
 
@@ -247,9 +239,14 @@ fn victron_blocked(c: &Ctx, cfg: &Value) -> bool {
     c.ports.wallbox.get().victron_wallbox_blocked(cfg).unwrap_or_else(|| victron_wallbox_blocked(cfg, None))
 }
 
-/// Netzanschluss-Deckel je Gerät (Node `ctx.gridConnection?.capW?.(id) ?? null`); nicht endlich = kein Deckel.
+/// Deckel je Gerät: Netzanschluss (Node `ctx.gridConnection?.capW?.(id) ?? null`) und §14a für weitere evcc-Ladepunkte, der
+/// kleinere gilt; nicht endlich = kein Deckel.
 fn device_cap_w(ctx: &Ctx, id: &str) -> Option<f64> {
-    ctx.ports.grid.get().cap_w(id).filter(|w| w.is_finite())
+    [ctx.ports.grid.get().cap_w(id), ctx.ports.p14a_view.get().evcc_cap_w(id)]
+        .into_iter()
+        .flatten()
+        .filter(|w| w.is_finite())
+        .reduce(f64::min)
 }
 
 /// Die Brücke in `ctx.ports.evcc_bridge` (Node `ctx.eosEvccBridge`): Wallbox (`dvhub-devices`) und Not-Halt (`dvhub-kern`) sprechen sie
@@ -303,6 +300,10 @@ impl EvccBridgePort for CtxEvccBridge {
     fn extra_cars(&self) -> Vec<dvhub_core::ports::ExtraCarRange> {
         self.extras.all().into_iter().map(|(_, b)| b.power_range()).collect()
     }
+    fn evcc_max_before(&self, loadpoint: i64) -> Option<Option<f64>> {
+        // Ladepunkte weiterer Autos führt §14a über `extra_cars`.
+        self.bridge.evcc_max_before(loadpoint as f64)
+    }
     fn charger_steerable(&self) -> Option<bool> {
         Some(self.bridge.charger_steerable())
     }
@@ -319,18 +320,10 @@ impl EvccBridgePort for CtxEvccBridge {
     /// bzw. hebt die eigene Begrenzung auf. Die Brücke sendet dabei im selben Task (kein `tokio::spawn`), sonst hätten
     /// ihre Writes keinen Lauf und das Tor sperrte sie.
     async fn emergency_stop(&self) -> Value {
-        // Auch Autos, deren Brücke es noch nicht gibt (gerade gespeichert), und Reste entfallener Autos.
-        self.extras.sync();
-        let extras = Arc::clone(&self.extras);
-        let first = self.bridge.emergency_stop();
-        dvhub_core::halt_release::run_once(&self.ctx, "wallbox", "evccEmergencyStop", async move {
-            let mut r = first.await;
-            if !extras.is_empty() {
-                with_cars(&mut r, extras.emergency_stop_all().await);
-            }
-            r
-        })
-        .await
+        dvhub_core::halt_release::run_once(&self.ctx, "wallbox", "evccEmergencyStop", self.halt_all()).await
+    }
+    async fn emergency_stop_retry(&self) -> Value {
+        dvhub_core::halt_release::run_again(&self.ctx, "wallbox", "evccEmergencyStopRetry", self.halt_all()).await
     }
     fn status(&self) -> Value {
         let mut st = self.bridge.get_status();
@@ -352,6 +345,31 @@ impl EvccBridgePort for CtxEvccBridge {
     /// Node grid-connection/index.js 1129 (`bridge.getOverride()`): laufende Override-Ladung in Node-Form oder `Null`.
     fn get_override(&self) -> Value {
         self.bridge.get_override()
+    }
+}
+
+impl CtxEvccBridge {
+    /// Alle Brücken nehmen zurück (im selben Task, siehe [`EvccBridgePort::emergency_stop`]).
+    async fn halt_all(&self) -> Value {
+        // Auch Autos, deren Brücke es noch nicht gibt (gerade gespeichert), und Reste entfallener Autos.
+        self.extras.sync();
+        let mut r = self.bridge.emergency_stop_checked().await;
+        if !self.extras.is_empty() {
+            let cars = self.extras.emergency_stop_all().await;
+            let failed = |v: &Value| v.get("ok") == Some(&Value::Bool(false));
+            // Wiederholen lohnt, sobald eine gescheiterte Rücknahme noch gelingen kann.
+            let again = std::iter::once(&r)
+                .chain(cars.as_object().into_iter().flatten().map(|(_, v)| v))
+                .any(|v| failed(v) && v.get("retry") != Some(&Value::Bool(false)));
+            with_cars(&mut r, cars);
+            if let (true, Some(m)) = (failed(&r), r.as_object_mut()) {
+                m.shift_remove("retry");
+                if !again {
+                    m.insert("retry".into(), json!(false));
+                }
+            }
+        }
+        r
     }
 }
 
@@ -1045,7 +1063,9 @@ impl ExtraBridges {
             .filter_map(|e| {
                 let n = e.file_name().to_string_lossy().into_owned();
                 let id = STATE_FILES.iter().find_map(|p| n.strip_prefix(p))?.strip_suffix(".json")?.to_string();
-                (loadpoint_of_id(&id).is_some() && !want.iter().any(|c| c.id == id)).then_some(id)
+                // Zum Löschen vorgemerkt zählt als weg, auch wenn die Datei noch liegt.
+                let there = || dvhub_core::durable::read(&e.path()).is_ok();
+                (loadpoint_of_id(&id).is_some() && !want.iter().any(|c| c.id == id) && there()).then_some(id)
             })
             .collect();
         ids.sort();
@@ -1134,7 +1154,7 @@ impl ExtraBridges {
     }
 
     fn save_max(&self, id: &str, m: Option<&LoadpointMax>) {
-        if let Err(e) = write_state_file(&self.max_file(id), m.map(LoadpointMax::to_value).as_ref()) {
+        if let Err(e) = write_state_file(&self.ctx, &self.max_file(id), m.map(LoadpointMax::to_value).as_ref()) {
             self.ctx.events.push("ev_owned_persist_error", json!({"error": e}), Severity::Warn);
         }
     }
@@ -1300,10 +1320,12 @@ impl ExtraBridges {
         let ow = ctx.paths.data_dir.join(format!("ev_owned_{id}.json"));
         let p = ov.clone();
         d.load_override = Arc::new(move || read_state_file(&p));
-        d.save_override = Arc::new(move |v| write_state_file(&ov, v));
+        let c = ctx.clone();
+        d.save_override = Arc::new(move |v| write_state_file(&c, &ov, v));
         let p = ow.clone();
         d.load_owned = Arc::new(move || read_state_file(&p));
-        d.save_owned = Arc::new(move |v| write_state_file(&ow, v));
+        let c = ctx.clone();
+        d.save_owned = Arc::new(move |v| write_state_file(&c, &ow, v));
         if let Some(m) = read_state_file(&self.max_file(id)).as_ref().and_then(LoadpointMax::from_value) {
             lock(&self.max).entry(id.to_string()).or_insert(m);
         }
@@ -1415,8 +1437,9 @@ impl ExtraBridges {
         if clean {
             b.stop();
             lock(&self.slots).retain(|s| s.id != id);
-            let _ = std::fs::remove_file(dir.join(format!("ev_owned_{id}.json")));
-            let _ = std::fs::remove_file(dir.join(format!("ev_override_{id}.json")));
+            for f in [format!("ev_owned_{id}.json"), format!("ev_override_{id}.json")] {
+                dvhub_core::durable::later(&dir.join(f), None, false, dvhub_core::durable::Flush::Full, |_| ());
+            }
             self.ctx.events.push("ev_car_released", json!({"car": id}), Severity::Info);
         } else {
             self.ctx.events.push("ev_car_release_retry", json!({"car": id}), Severity::Warn);
@@ -1441,7 +1464,7 @@ impl ExtraBridges {
     pub async fn emergency_stop_all(&self) -> Value {
         let mut out = serde_json::Map::new();
         for (id, b) in self.all() {
-            out.insert(id, b.emergency_stop().await);
+            out.insert(id, b.emergency_stop_checked().await);
         }
         Value::Object(out)
     }

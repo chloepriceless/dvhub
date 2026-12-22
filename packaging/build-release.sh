@@ -26,7 +26,9 @@ BASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 source packaging/version.sh
 release_versions "$BASE" "$CHANNEL" "$CT" "$SHA"
 TAG=""; [ "$CHANNEL" != stable ] || TAG="v$VERSION"
-NODE_REPO=${NODE_REPO:-$HOME/Projects/DVhub}; NODE_REF=$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)
+# Oberfläche, Profile und Hilfsskripte liegen im selben Repo: immer aus genau diesem Commit (PIN.txt gilt nur für die
+# Golden-Vektoren). Sonst fehlten Korrekturen an der Oberfläche im Paket.
+export NODE_REPO=${NODE_REPO:-$PWD} NODE_REF=${NODE_REF:-$SHA}
 OUT=${OUT:-bench-out/p19/pakete/$VERSION}; mkdir -p "$OUT"
 if [ "$CHANNEL" = stable ]; then
   # Gibt es den Tag schon, muss er genau diesen Commit benennen (sonst Pakete für anderen Code unter dem Tag).
@@ -49,8 +51,9 @@ ZU_SIGNIEREN=()
 for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
-    dvhub-vpn.sh dvhub-modbus-redirect.sh dvhub-ipsec-link.sh dvhub-apt.sh dvhub-setcap.sh dvhub-support-tunnel.sh \
+    dvhub-vpn.sh dvhub-modbus-redirect.sh dvhub-apt.sh dvhub-setcap.sh dvhub-support-tunnel.sh \
     release-keys/allowed_signers LICENSE.md COMMERCIAL_LICENSE.md THIRD-PARTY-LICENSES.md | tar -x -C "$R"
+  python3 -I scripts/profile-einhaengen.py "$R/dvhub/hersteller" >/dev/null   # Profile nur in 1.1 (packaging/hersteller/), mit Hash-Eintrag
   python3 -I scripts/ui-einhaengen.py "$R/dvhub/public"   # 1.1-Ergänzungen der Oberfläche (ui-1.1/), bricht laut ab
   install -m 0644 packaging/THIRD-PARTY-1.1.md "$R/THIRD-PARTY-1.1.md"   # Hinweise Dritter für 1.1 (Rust, pvlib-Tabellen)
   [ -z "$SIGNERS" ] || cp "$SIGNERS" "$R/release-keys/allowed_signers"
@@ -59,7 +62,9 @@ for a in ${ARCHS//,/ }; do
   install -m 0755 "$BINS/$(dock "$a")/dvhub-eebus" "$R/dvhub/eebus/dist/dvhub-eebus"
   install -m 0755 packaging/dvhub-start "$R/libexec/dvhub-start"
   # Hilfsskripte der Box wie im Node-Paket (P19-10): unter libexec ohne .sh; dvhub-release als bash-Ersatz (ohne Node)
-  for h in dvhub-vpn dvhub-modbus-redirect dvhub-ipsec-link dvhub-apt dvhub-setcap; do mv "$R/$h.sh" "$R/libexec/$h"; chmod 0755 "$R/libexec/$h"; done
+  # dvhub-ipsec-link kommt ab 1.1.1 aus diesem Repo (geprüfte Kopie statt Verweis, T14-2/SI-5), nicht aus dem Node-Pin.
+  install -m 0755 packaging/dvhub-ipsec-link.sh "$R/libexec/dvhub-ipsec-link"
+  for h in dvhub-vpn dvhub-modbus-redirect dvhub-apt dvhub-setcap; do mv "$R/$h.sh" "$R/libexec/$h"; chmod 0755 "$R/libexec/$h"; done
   chmod 0755 "$R/dvhub-support-tunnel.sh"
   install -m 0755 packaging/dvhub-release "$R/libexec/dvhub-release"
   install -m 0755 packaging/dvhub-json "$R/libexec/dvhub-json"
