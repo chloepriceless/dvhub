@@ -9,6 +9,10 @@
 // der Stand neuer ist. Deshalb vergleicht DVhub EOS-Stände nirgends der Größe
 // nach, sondern nur auf Gleichheit (Marker, .env-Abgleich) bzw. erkennt EOS an
 // seiner Konfiguration (eos-capabilities).
+//
+// Seit DVhub 1.1 (21.12.2026) hat docker/compose.yml keinen EOS-Container mehr, docker/.env.example keine
+// EOS-Pins. Maßgeblich ist allein eos-version.env (native 1.0.x-Installation über install.sh, die EOS-Rezepte
+// unter docker/); gegen diese Datei wird geprüft.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,12 +31,11 @@ const example = kv(read('docker/.env.example'));
 const FORK = 'https://github.com/chloepriceless/EOS.git';
 const TAG_RE = /^dvhub-eos-(\d+\.\d+\.\d+[0-9A-Za-z.]*-dvhub\.\d+)$/;
 
-test('Pin: DVhub-EOS aus dem Fork, nativ und Docker gleich', () => {
+const IMG = TAG_RE.exec(pin.EOS_PIN)?.[1];
+
+test('Pin: DVhub-EOS aus dem Fork', () => {
   assert.equal(pin.EOS_REPO_URL, FORK);
   assert.match(pin.EOS_PIN, TAG_RE);
-  assert.equal(example.EOS_REPO, pin.EOS_REPO_URL, 'docker/.env.example EOS_REPO = eos-version.env EOS_REPO_URL');
-  assert.equal(example.EOS_TAG, pin.EOS_PIN, 'docker/.env.example EOS_TAG = eos-version.env EOS_PIN');
-  assert.equal(example.EOS_IMAGE_TAG, TAG_RE.exec(pin.EOS_PIN)[1], 'Docker-Tag = Git-Tag ohne Präfix');
 });
 
 test('eos-provision.sh: Rückfall ohne eos-version.env ist derselbe Stand', () => {
@@ -41,12 +44,22 @@ test('eos-provision.sh: Rückfall ohne eos-version.env ist derselbe Stand', () =
   assert.equal(/^EOS_PIN="\$\{EOS_PIN:-\$\{EOS_BRANCH:-\$\{_pin_ref:-([^}]+)\}\}\}"$/m.exec(sh)?.[1], pin.EOS_PIN);
 });
 
-test('compose.yml: Vorgaben = .env.example; EOS_TAG allein (eigener Pin) bleibt Image-Tag', () => {
+test('compose.yml (1.1): kein EOS-Dienst, Vorgaben = .env.example, TimescaleDB fest gepinnt', () => {
   const yml = read('docker/compose.yml');
-  const img = TAG_RE.exec(pin.EOS_PIN)[1];
-  assert.ok(yml.includes(`image: \${EOS_IMAGE:-docker.io/bikinibottomcapital/dvhub-eos}:\${EOS_IMAGE_TAG:-\${EOS_TAG:-${img}}}`), 'image');
-  assert.ok(yml.includes(`context: \${EOS_REPO:-${FORK}}#\${EOS_TAG:-${pin.EOS_PIN}}`), 'build.context');
-  assert.ok(yml.includes(`BUILD_VERSION: \${EOS_IMAGE_TAG:-\${EOS_TAG:-${img}}}`), 'build.args.BUILD_VERSION');
+  const services = yml.slice(yml.indexOf('\nservices:\n') + 1, yml.indexOf('\nconfigs:\n'));
+  assert.deepEqual([...services.matchAll(/^ {2}([a-z0-9_-]+):$/gm)].map((m) => m[1]), ['db', 'dvhub']);
+  assert.deepEqual(Object.keys(example).filter((k) => k.startsWith('EOS_')), [], 'keine EOS-Pins ohne EOS-Dienst');
+  assert.match(example.TIMESCALE_TAG, /^\d+\.\d+\.\d+-pg\d+$/);
+  // Jede in .env.example gesetzte Vorgabe, die compose.yml mit einer eigenen Vorgabe kennt, ist dieselbe.
+  const compared = [];
+  for (const [key, value] of Object.entries(example)) {
+    if (!value) continue;
+    for (const m of yml.matchAll(new RegExp(`\\$\\{${key}:-([^}]*)\\}`, 'g'))) {
+      assert.equal(m[1], value, key);
+      compared.push(key);
+    }
+  }
+  for (const key of ['DVHUB_IMAGE', 'TIMESCALE_TAG', 'DB_MEM_LIMIT', 'DVHUB_MEM_LIMIT']) assert.ok(compared.includes(key), key);
 });
 
 test('Erwartete EOS-Version (Fernbetrieb/Anzeige) = Docker-Tag, wie EOS_BUILD_VERSION im Image', () => {
@@ -78,22 +91,23 @@ function plan(envText, { release = false, published = [] } = {}) {
 }
 const OURS = 'docker.io/bikinibottomcapital/dvhub-eos';
 
-test('eos-image-plan: Vorgabe → Git-Tag zum Bauen, Docker-Tag fürs Image', () => {
-  const r = plan(read('docker/.env.example'), { release: true });
+const PIN_ENV = `EOS_REPO=${pin.EOS_REPO_URL}\nEOS_TAG=${pin.EOS_PIN}\nEOS_IMAGE_TAG=${IMG}\n`;
+
+test('eos-image-plan: Pin → Git-Tag zum Bauen, Docker-Tag fürs Image', () => {
+  const r = plan(PIN_ENV, { release: true });
   assert.equal(r.status, 0, r.log);
-  assert.equal(r.TAG, example.EOS_TAG);
-  assert.equal(r.REPO, example.EOS_REPO);
+  assert.equal(r.TAG, pin.EOS_PIN);
+  assert.equal(r.REPO, pin.EOS_REPO_URL);
   assert.equal(r.IMAGE, OURS);
-  assert.equal(r.IMAGE_TAG, example.EOS_IMAGE_TAG);
+  assert.equal(r.IMAGE_TAG, IMG);
   assert.equal(r.BUILD, 'true');
 });
 
 test('eos-image-plan (main): fehlt das Image unter dem Docker-Tag, wird gebaut — sonst nicht', () => {
-  const text = read('docker/.env.example');
-  const missing = plan(text, { published: [`${OURS}:${example.EOS_TAG}`] });
+  const missing = plan(PIN_ENV, { published: [`${OURS}:${pin.EOS_PIN}`] });
   assert.equal(missing.status, 0, missing.log);
   assert.equal(missing.BUILD, 'true', 'ein Image unter dem Git-Tag zählt nicht');
-  const there = plan(text, { published: [`${OURS}:${example.EOS_IMAGE_TAG}`] });
+  const there = plan(PIN_ENV, { published: [`${OURS}:${IMG}`] });
   assert.equal(there.status, 0, there.log);
   assert.equal(there.BUILD, 'false');
 });
@@ -178,7 +192,8 @@ test('docker-bake.hcl: Grundstufe = unverändertes Fork-Dockerfile am Git-Tag, B
   assert.match(bake, /"net\.dvhub\.eos\.git-tag"\s+= EOS_TAG/);
 });
 
-for (const wf of ['.github/workflows/container.yml', '.github/workflows/container-dev.yml']) {
+// container.yml baut seit 1.1 nur noch das DVhub-Image; die EOS-Schritte stehen nur noch in container-dev.yml.
+for (const wf of ['.github/workflows/container-dev.yml']) {
   test(`${wf}: dvhub-eos aus repo#Git-Tag mit Rust-Kern, amd64+arm64, unter dem Docker-Tag`, () => {
     const y = read(wf);
     const steps = y.split(/\n(?=\s+- (?:name|uses): )/);
@@ -204,7 +219,7 @@ for (const wf of ['.github/workflows/container.yml', '.github/workflows/containe
 
 test('EOS-schlank: Grundlage unter dem Docker-Tag, Healthcheck-Modul von DVhub-EOS', () => {
   const df = read('docker/eos-slim/Dockerfile');
-  assert.equal(/^ARG EOS_IMAGE_TAG=(\S+)$/m.exec(df)?.[1], example.EOS_IMAGE_TAG);
+  assert.equal(/^ARG EOS_IMAGE_TAG=(\S+)$/m.exec(df)?.[1], IMG);
   assert.match(df, /^FROM \$\{EOS_IMAGE\}:\$\{EOS_IMAGE_TAG\} AS full$/m);
   assert.match(df, /akkudoktoreos\.server\.containerhealthcheck/);
   assert.doesNotMatch(df, /container_healthcheck/, 'Modulname von v0.4.0rc3');
@@ -236,9 +251,8 @@ test('local-native-Binär: je Architektur (auch armv7l) Datei nach Schema + sha2
   assert.deepEqual(listed.stdout.trim().split('\n').map((l) => l.split(' ')[0]), Object.keys(BIN_ARCH));
 });
 
-test('local-native im Docker-Stack: Überlagerung, .env.example und README nennen denselben Binär-Stand', () => {
+test('local-native im Docker-Stack: Überlagerung und README nennen denselben Binär-Stand', () => {
   const v = pin.EOS_NATIVE_BIN_VERSION;
   assert.ok(read('docker/compose.eos-localnative.yml').includes(`\${EOS_LOCALNATIVE_TAG:-${v}}`), 'compose.eos-localnative.yml Vorgabe-Tag');
-  assert.equal(/^# EOS_LOCALNATIVE_TAG=(\S+)$/m.exec(read('docker/.env.example'))?.[1], v, 'docker/.env.example');
   assert.ok(read('docker/eos-localnative/README.md').includes(`dvhub-eos-localnative:${v}`), 'README-Bauanleitung');
 });

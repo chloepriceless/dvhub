@@ -1,3 +1,4 @@
+// README (DVhub 1.1): Die genannten Installationswege, Dateien und Vorgaben gibt es wirklich.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,41 +6,44 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const readmePath = path.join(repoRoot, 'README.md');
-const source = fs.readFileSync(readmePath, 'utf8');
+const read = (p) => fs.readFileSync(path.join(repoRoot, p), 'utf8');
+const source = read('README.md');
+// Nur der Installationsteil: außerhalb davon nennt die README auch Befehle zum Rückweg auf 1.0.x.
+const install = /^## Installation\n([\s\S]*?)^## /m.exec(source)?.[1] ?? '';
 
 test('README installation command references the main branch installer path', () => {
-  assert.match(
-    source,
-    /https:\/\/raw\.githubusercontent\.com\/chloepriceless\/dvhub\/main\/install\.sh/,
-    'README must point installation instructions at the main branch installer'
-  );
-  assert.doesNotMatch(
-    source,
-    /https:\/\/raw\.githubusercontent\.com\/chloepriceless\/dvhub\/feature\/schedule-mqtt\/install\.sh/,
-    'README must not keep the feature branch installer URL after merge preparation'
-  );
+  const urls = [...source.matchAll(/https:\/\/raw\.githubusercontent\.com\/chloepriceless\/dvhub\/([^\s`")]+)/g)].map((m) => m[1]);
+  assert.match(install, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/chloepriceless\/dvhub\/main\/docker\/install\.sh \| bash/);
+  for (const url of urls) {
+    // Erlaubt: main und feste Release-Tags (Rückweg), nie ein Feature-Zweig; die Datei auf main muss es geben.
+    const [ref, ...rest] = url.split('/');
+    assert.match(ref, /^(main|v\d+\.\d+\.\d+)$/, url);
+    if (ref === 'main') assert.ok(fs.existsSync(path.join(repoRoot, ...rest)), `${url}: Datei fehlt`);
+  }
 });
 
-test('README startup and service paths use the dvhub app directory', () => {
-  assert.match(
-    source,
-    /cd \/opt\/dvhub\/dvhub/,
-    'README must start the app from /opt/dvhub/dvhub'
-  );
-  assert.match(
-    source,
-    /WorkingDirectory=\/opt\/dvhub\/dvhub/,
-    'README systemd example must use the renamed app directory'
-  );
-  assert.match(
-    source,
-    /ExecStart=\/usr\/bin\/node \/opt\/dvhub\/dvhub\/server\.js/,
-    'README systemd example must launch server.js from /opt/dvhub/dvhub (Postgres-Build, kein --experimental-sqlite mehr)'
-  );
-  assert.doesNotMatch(
-    source,
-    /cd \/opt\/dvhub\/dv-control-webapp|WorkingDirectory=\/opt\/dvhub\/dv-control-webapp|ExecStart=\/usr\/bin\/node --experimental-sqlite \/opt\/dvhub\/dv-control-webapp\/server\.js/,
-    'README must no longer document the legacy app directory as the runtime path'
-  );
+test('README: Dateien, Befehle und Dienstpfade der 1.1-Installation gibt es wirklich', () => {
+  const has = (text, file, where) => {
+    assert.ok(install.includes(text), `README, Installation: ${text}`);
+    if (where) assert.ok(read(file).includes(where), `${file}: ${where}`);
+    else assert.ok(fs.existsSync(path.join(repoRoot, file)), `${file} fehlt`);
+  };
+  has('docker compose -f docker/compose.yml --env-file docker/.env up -d', 'docker/compose.yml');
+  has('docker/.env.example', 'docker/.env.example');
+  has('packaging/install.sh <paket.tar.gz> --kanal stable --allowed-signers release-keys/allowed_signers', 'packaging/install.sh', '--allowed-signers');
+  has('--kanal stable', 'packaging/install.sh', '--kanal');
+  has('release-keys/allowed_signers', 'release-keys/allowed_signers');
+  has('sudo apt install dvhub', 'packaging/deb/debian/control.in', 'Package: dvhub');
+  has('dvhub-datenplatte', 'packaging/deb/dvhub-datenplatte');
+  has('/usr/local/libexec/dvhub-release rollback', 'packaging/post-update.sh', '$LIBEXEC/dvhub-release');
+  assert.ok(read('packaging/post-update.sh').includes('LIBEXEC=${DVHUB_LIBEXEC:-/usr/local/libexec}'));
+  has('/opt/dvhub', 'packaging/install.sh', '/opt/dvhub');
+  has('/etc/dvhub/config.json', 'packaging/install.sh', '/etc/dvhub');
+  // Die Vorgaben, die die README nennt, stehen so in compose.yml.
+  const compose = read('docker/compose.yml');
+  const value = (key) => new RegExp(`\\$\\{${key}:-([^}]+)\\}`).exec(compose)?.[1];
+  assert.ok(install.includes(`DVhub ${value('DVHUB_MEM_LIMIT')?.replace('m', ' MB')}, Datenbank ${value('DB_MEM_LIMIT')?.replace('m', ' MB')}`), 'Speichergrenzen');
+  assert.ok(install.includes(`127.0.0.1:${value('DB_PORT')}`), 'DB-Port');
+  // Kein Node-Startweg aus 1.0.x als Installationsanleitung.
+  assert.doesNotMatch(install, /\/usr\/bin\/node|server\.js|dv-control-webapp/);
 });
