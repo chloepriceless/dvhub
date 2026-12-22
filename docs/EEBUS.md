@@ -90,7 +90,10 @@ Ziffer 4.4.b „Steuerung mittels EMS“). Einstellungen: **System → §14a**, 
 
 Die Wallbox wird begrenzt, wenn DVhub sie direkt, über EEBUS oder über evcc erreicht, auch ohne EOS-Steuerung.
 Kennt DVhub eine Wallbox über evcc und zusätzlich auf einem anderen Weg, fragt es unter „§14a → Geräte“, ob es dieselbe ist.
-Bis das geklärt ist, lädt beim Dimmen nur eine von beiden.
+Bis zur Antwort bekommen beide Wege zusammen nur den Anteil einer Wallbox: Beim Dimmen lädt ein Auto dann langsamer oder gar nicht.
+Ob es dieselbe ist, kann DVhub nicht selbst erkennen, weil evcc weder Adresse noch Seriennummer der Wallbox nennt.
+Beginnt ein Auto während einer Dimmung zu laden, kann die Leistung kurz über der Grenze liegen (bis etwa 35 s: Schaltzeit der
+Wallbox und Abfragetakt von evcc).
 
 Geräte ohne EEBUS können der Grenze über MQTT folgen: DVhub veröffentlicht sie unter
 `dvhub/control/grid_limit/*` (mit Home-Assistant-Erkennung) und für Loxone als

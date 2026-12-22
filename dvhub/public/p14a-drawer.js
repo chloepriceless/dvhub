@@ -65,32 +65,37 @@
   function saveDevices(list) { return put('/api/p14a/devices', { devices: list }); }
 
   async function put(path, body) {
-    const res = await apiFetch(path, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const j = await json(res);
-    if (!res.ok || !j.ok) { toast('Speichern fehlgeschlagen: ' + (j.error || res.status)); return; }
+    let j;
+    try {
+      const res = await apiFetch(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      j = await json(res);
+      if (!res.ok || !j.ok) { toast('Speichern fehlgeschlagen: ' + (j.error || res.status)); return; }
+    } catch (_) {
+      toast('Speichern fehlgeschlagen: DVhub ist nicht erreichbar');
+      return;
+    }
     toast('Gespeichert');
     render(j);
   }
 
   // Wallbox, die DVhub auf zwei Wegen kennt (evcc und direkt, EEBUS oder von Hand): dieselbe oder eine andere?
   function pairHtml(p) {
-    const open = p.state === 'unknown';
     const btn = function (same, text, on) {
       return '<button type="button" class="btn sm' + (on ? '' : ' ghost') + '" aria-pressed="' + on + '" data-p14a-pair="' + esc(p.pair)
         + '" data-same="' + same + '">' + text + '</button> ';
     };
-    const note = open
-      ? 'Noch unklar. Bis das geklärt ist, lädt beim Dimmen vorsichtshalber nur eine von beiden, und das Laden kann kurz unterbrechen.'
-      : (p.by === 'customer' ? 'Ihre Angabe.' : 'Von DVhub erkannt. Falls das nicht stimmt, bitte ändern.');
+    const note = p.state !== 'unknown' ? 'Ihre Angabe.'
+      : p.ask ? 'Bitte angeben. Bis dahin lädt beim Dimmen ein Auto langsamer oder gar nicht.'
+        : 'Noch nicht angegeben.';
     return '<li><strong>' + esc(p.a) + '</strong> und <strong>' + esc(p.b) + '</strong> (evcc)'
-      + '<div class="' + (open ? 'eebus-error' : 'eebus-small') + '">' + note + '</div>'
+      + '<div class="' + (p.ask ? 'eebus-error' : 'eebus-small') + '">' + note + '</div>'
       + btn(true, 'Dieselbe Wallbox', p.state === 'same')
       + btn(false, 'Das ist eine andere Wallbox', p.state === 'different')
-      + (p.by === 'customer' ? '<button type="button" class="btn sm ghost" data-p14a-pair="' + esc(p.pair) + '" data-same="null">Angabe zurücknehmen</button>' : '')
+      + (p.state !== 'unknown' ? '<button type="button" class="btn sm ghost" data-p14a-pair="' + esc(p.pair) + '" data-same="null">Angabe zurücknehmen</button>' : '')
       + '</li>';
   }
 
