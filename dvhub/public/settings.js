@@ -1,5 +1,8 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
 const { apiFetch, buildApiUrl, escapeHtml, setStoredApiToken } = common;
+// Aufrufe mit Tokenpflicht (common.js); in Tests ohne common.js wie apiFetch.
+const tokenFetch = (...args) => (common.tokenFetch || apiFetch)(...args);
+const tokenErrorText = (body) => (common.tokenErrorText ? common.tokenErrorText(body) : null);
 
 let definition = null;
 let currentRawConfig = {};
@@ -950,6 +953,26 @@ function licenseBindingMessage(state) {
 }
 
 /**
+ * Die Lizenz ließ sich zuletzt nicht eindeutig prüfen (Lizenzserver gestört):
+ * Pro läuft bis zum Ende der Kulanzzeit weiter. Sonst null.
+ */
+function licenseCheckProblemMessage(state) {
+  const p = state && state.status === 'active' && state.effective_status !== 'unverified_offline' ? state.check_problem : null;
+  if (!p) return null;
+  const d = p.until ? new Date(p.until) : null;
+  const until = d && !Number.isNaN(d.getTime())
+    ? ` bis ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '';
+  return `Die Lizenz ließ sich zuletzt nicht prüfen, der Lizenzserver gab keine klare Antwort. Pro-Funktionen laufen weiter${until}. `
+    + 'DVhub versucht es von selbst erneut, du musst nichts tun.';
+}
+
+/** Neuer Schlüssel abgelehnt, die bisherige Lizenz gilt weiter: Satz der Box. Sonst null. */
+function licenseKeptText(r) {
+  if (!r || (r.error !== 'key_rejected' && !r.keptLicense)) return null;
+  return r.detail || 'Der neue Schlüssel wurde nicht angenommen. Die bisherige Lizenz gilt weiter.';
+}
+
+/**
  * Toast-Text für einen gescheiterten Bindungsversuch mit 409 (Gegenprüfung zu
  * 717f227b): „andere Box“ nur mit Nachweis (boundToOtherBox), „nächste
  * Prüfung“ nur, wenn die Box nicht gesperrt bleibt. Sonst null.
@@ -968,7 +991,7 @@ function licenseBindErrorText(r) {
 }
 
 if (typeof globalThis !== 'undefined') {
-  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText };
+  globalThis.DVhubSettingsLicense = { licenseCapacityMessage, licenseBindingMessage, licenseBindErrorText, licenseCheckProblemMessage, licenseKeptText };
 }
 
 /**
@@ -2216,8 +2239,7 @@ const GROUP_ACTIONS = {
       label: 'Backup herunterladen',
       title: 'Komplette Datenbank als pg_dump-Backup (.dump, per pg_restore wiederherstellbar) herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('full');
-        setMessage('Voll-Backup wird erstellt und heruntergeladen — das kann bei großer Historie etwas dauern.', 'ok');
+        return downloadDbBackup('full', setMessage);
       }
     },
     {
@@ -2225,8 +2247,7 @@ const GROUP_ACTIONS = {
       label: 'Nur 15-Minuten-Werte',
       title: 'Nur die 15-min-Energiewerte (energy_slots_15m) als .dump herunterladen',
       run: ({ setMessage }) => {
-        downloadDbBackup('energy15m');
-        setMessage('Backup der 15-Minuten-Werte wird erstellt und heruntergeladen.', 'ok');
+        return downloadDbBackup('energy15m', setMessage);
       }
     },
     {
@@ -2262,19 +2283,7 @@ const GROUP_ACTIONS = {
               { title: 'Datenbank wiederherstellen?', okLabel: 'Wiederherstellen', danger: true })
           : window.confirm(`Datenbank wirklich aus „${file.name}" (${sizeMb} MB) wiederherstellen? Nicht umkehrbar.`);
         if (!ok) return;
-        setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
-        const r = await apiFetch('/api/db/restore', {
-          method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) {
-          const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
-          setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
-            j.ignoredErrors ? 'warn' : 'ok');
-        } else {
-          setMessage(`Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
-            + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
-        }
+        await restoreDbBackup(file, setMessage);
       })
     }
   ]
@@ -2376,15 +2385,48 @@ if (typeof globalThis !== 'undefined') {
   globalThis.DVhubSettingsLuox = { luoxTestText, luoxStateText, luoxSettlementText };
 }
 
-// Der Endpunkt liefert den Dump als Anhang; ein gewöhnlicher Link-Klick zieht
-// ihn direkt auf die Platte, ohne ihn im Browser-Speicher zu puffern.
-function downloadDbBackup(scope) {
+// Eine Sicherung kann mehrere GB groß sein: Nur ein gewöhnlicher Link zieht sie
+// direkt auf die Platte, ohne sie im Browser zu puffern. Ein Link kann aber kein
+// Token mitschicken, deshalb stellt die Box (mit Token) einen Link aus, der
+// einmal und zwei Minuten lang gilt.
+async function downloadDbBackup(scope, setMessage = () => {}) {
+  const r = await tokenFetch(`/api/db/backup/ticket?scope=${encodeURIComponent(scope)}`, { method: 'POST' }, 'Datenbank herunterladen');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok || !j.url) {
+    setMessage(tokenErrorText(j) || `Download nicht möglich: ${j.hint || j.detail || j.error || ('HTTP ' + r.status)}`, 'err');
+    return;
+  }
   const a = document.createElement('a');
-  a.href = `/api/db/backup?scope=${encodeURIComponent(scope)}`;
+  a.href = j.url;
+  a.download = '';
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setMessage('Der Download startet gleich. Bei einer großen Datenbank kann es etwas dauern, bis die ersten Daten kommen.', 'ok');
+}
+
+async function restoreDbBackup(file, setMessage) {
+  // Erst ohne Datei fragen: Sonst liefe der ganze Upload, bevor das fehlende Token auffällt.
+  const probe = await tokenFetch('/api/db/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream' } }, 'Datenbank wiederherstellen');
+  const p = await probe.json().catch(() => ({}));
+  if (p.error !== 'invalid_dump') {
+    setMessage(tokenErrorText(p) || `Wiederherstellung nicht möglich: ${p.detail || p.error || ('HTTP ' + probe.status)}`, 'err');
+    return;
+  }
+  setMessage(`Datenbank wird aus „${file.name}" wiederhergestellt — bitte warten und die Seite nicht schließen …`, 'warn');
+  const r = await tokenFetch('/api/db/restore', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
+  }, 'Datenbank wiederherstellen');
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.ok) {
+    const warn = j.ignoredErrors ? ` (${j.ignoredErrors} nicht-fatale Warnungen ignoriert)` : '';
+    setMessage(`Datenbank wiederhergestellt${warn}. Bitte DVhub neu starten, damit alle Verbindungen frisch aufsetzen.`,
+      j.ignoredErrors ? 'warn' : 'ok');
+  } else {
+    setMessage(tokenErrorText(j) || `Wiederherstellung fehlgeschlagen: ${j.error || ('HTTP ' + r.status)}`
+      + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : ''), 'err');
+  }
 }
 
 function renderGroupActions(groupId) {
@@ -4317,11 +4359,11 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   lastSaveError = null;
   lastSaveNotice = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
-  const res = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
+  const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(reqBody)
-  });
+  }, (b) => ({ dbBackup: 'Ziel der automatischen Sicherung ändern', security: 'Zugriffsschutz ändern' }[b.path] || 'API-Token ändern'));
   const payload = await res.json();
   if (res.status === 409 && payload?.error === 'config_broken') {
     if (opts.overwriteBroken !== true && await confirmOverwriteBrokenConfig(payload.brokenCopy)) {
@@ -4691,14 +4733,14 @@ async function exportConfig() {
   if (password == null) return; // cancelled
   if (password.length < 8) { setExportBanner('Passwort zu kurz (min. 8 Zeichen).', 'error'); return; }
   try {
-    const res = await apiFetch('/api/config/export', {
+    const res = await tokenFetch('/api/config/export', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password })
-    });
+    }, 'Export mit Geheimnissen');
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      setExportBanner(`Export fehlgeschlagen: ${err.error || res.status}`, 'error');
+      setExportBanner(tokenErrorText(err) || `Export fehlgeschlagen: ${err.error || res.status}`, 'error');
       return;
     }
     const data = await res.json();
@@ -5252,12 +5294,12 @@ async function handleVpnUpload() {
   if (resultEl) resultEl.textContent = 'Hochladen...';
 
   try {
-    const r = await apiFetch('/api/vpn/config/upload', { method: 'POST', body: formData });
+    const r = await tokenFetch('/api/vpn/config/upload', { method: 'POST', body: formData }, 'VPN-Profil hochladen');
     const out = await r.json();
     if (resultEl) {
       resultEl.textContent = out.ok
         ? `Profil "${out.profile}" importiert.`
-        : `Fehler: ${(out.errors || [out.error]).join(', ')}`;
+        : tokenErrorText(out) || `Fehler: ${(out.errors || [out.error]).join(', ')}`;
       setStatusClass(resultEl, out.ok ? 'ok' : 'err');
     }
   } catch (e) {
@@ -6677,7 +6719,7 @@ function initForecastTab() {
 
     // Strix L-0001/L-0002/L-0005: Bindung / Online-Prüfung — klarer Hinweis
     // statt still „unbegrenzt“ oder kommentarlos ohne Pro.
-    const bindMsg = licenseBindingMessage(state);
+    const bindMsg = [licenseBindingMessage(state), licenseCheckProblemMessage(state)].filter(Boolean).join(' ');
     let bindWarn = section.querySelector('.license-binding-warn');
     if (bindMsg) {
       if (!bindWarn) {
@@ -6696,6 +6738,8 @@ function initForecastTab() {
 
   function mapErrorToToast(result, httpStatus) {
     const r = result || {};
+    const kept = licenseKeptText(r);
+    if (kept) return kept;
     if (r.status === 'invalid') return 'Lizenzschlüssel ungültig. Bitte prüfe die Eingabe.';
     if (r.status === 'expired') return 'Diese Lizenz ist abgelaufen.';
     if (r.status === 'suspended') return 'Diese Lizenz wurde pausiert. Kontaktiere den Support.';
