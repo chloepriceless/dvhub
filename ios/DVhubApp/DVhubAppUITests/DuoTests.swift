@@ -23,7 +23,7 @@ final class DuoTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-navPlacement", "auto"]
         if let qr = ProcessInfo.processInfo.environment["DVHUB_QR"], !qr.isEmpty { app.launchArguments += ["-DVHUB_PAIR", qr] }
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments += Demo.off
+        app.launchArguments += Demo.unlessPaired
         app.launch()
         let state = app.descendants(matching: .any)["connectionState"].firstMatch
         guard state.waitForExistence(timeout: 40) else { throw XCTSkip("Keine gekoppelte Anlage") }
@@ -46,7 +46,7 @@ final class DuoTests: XCTestCase {
                 XCTAssertGreaterThan(market.frame.midX, window.width * 0.75, "Reiter stehen nicht rechts: \(market.frame) in \(window)")
             }
         }
-        shot("leitstand")
+        shot("ueberblick")
         go("Markt", "market")
         XCTAssertTrue(app.staticTexts["marketNowPrice"].waitForExistence(timeout: 15))
         shot("markt")
@@ -80,6 +80,11 @@ final class DuoTests: XCTestCase {
             sleep(3)
             shot("mehr")
             let appearance = app.descendants(matching: .any)["more.appearance"].firstMatch
+            // Die Liste ist länger als das Außendisplay.
+            for _ in 0..<6 where !(appearance.exists && appearance.isHittable) {
+                app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.75))
+                    .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.35)), withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
             XCTAssertTrue(appearance.waitForExistence(timeout: 5), "„Mehr“ zeigt die Bereiche nicht")
             appearance.tap()
         }
@@ -91,22 +96,23 @@ final class DuoTests: XCTestCase {
         XCTAssertFalse(text.contains("SDK iphonesimulator27.0"), "mit zu altem SDK gebaut")
         shot("darstellung")
         if !wide {
-            // Zurück zur Liste: „Mehr“ führt hinein und wieder heraus.
+            // „Mehr“ ist ein Blatt. Zurück zur Liste: Es führt hinein und wieder heraus.
             app.goBack(to: "Mehr")
             // Der eben angetippte Eintrag steht wieder da (der letzte, „Über“, liegt zugeklappt unter dem Rand).
             XCTAssertTrue(app.descendants(matching: .any)["more.appearance"].firstMatch.waitForExistence(timeout: 5), "zurück zur Liste „Mehr“ geht nicht")
         }
 
-        go("Leitstand", "dashboard")
+        app.closeMore()
+        go("Überblick", "dashboard")
         let before = app.windows.firstMatch.frame
         XCUIDevice.shared.orientation = before.width > before.height ? .portrait : .landscapeLeft
         sleep(3)
         XCTAssertFalse(app.buttons["rail.market"].exists, "Ersatz-Seitenleiste nach dem Drehen aktiv")
-        XCTAssertTrue(state.label.contains("Verbunden"), "nach dem Drehen: \(state.label)")
+        XCTAssertTrue(state.label.contains(Demo.connected), "nach dem Drehen: \(state.label)")
         // Zugeklappt dreht der Simulator die App nicht mit (Fenster bleibt hochkant) — dann kein Bild.
         let turned = app.windows.firstMatch.frame
         if (turned.width > turned.height) != (before.width > before.height) {
-            shot("gedreht-leitstand")
+            shot("gedreht-ueberblick")
             go("Markt", "market")
             sleep(3)
             shot("gedreht-markt")

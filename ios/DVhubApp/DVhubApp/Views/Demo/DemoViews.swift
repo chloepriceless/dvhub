@@ -127,6 +127,9 @@ struct DemoStrip: View {
                     }
                 }
             }
+            // Das Band steht fest über der Seite. Noch größer nähme es dem niedrigen Außendisplay des iPhone Duo
+            // fast ein Fünftel der Höhe.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .padding(.leading, 6)
             .padding(.trailing, 12)
             .padding(.vertical, 5)

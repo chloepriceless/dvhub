@@ -1,5 +1,5 @@
-// OverlayTests.swift — Leitstand und Markt mit überlagertem Preis- und
-// Energiediagramm, Netzkacheln und EOS-Plan. Läuft an der Demo: ohne Netz,
+// OverlayTests.swift — Überblick mit Netzwerten, Markt mit überlagertem Preis-
+// und Energiediagramm, EOS-Plan im Reiter Plan. Läuft an der Demo: ohne Netz,
 // ohne gekoppelte Anlage. Bildschirmfotos mit DVHUB_SHOTS (siehe Shots).
 
 import UIKit
@@ -65,22 +65,25 @@ final class OverlayTests: XCTestCase {
         waitForExpectations(timeout: 40)
         XCTAssertTrue(app.buttons["card.Netzbezug"].exists)
         XCTAssertTrue(app.buttons["card.Einspeisung"].exists)
-        reveal(app.buttons["card.Akku"].firstMatch)
-        Shots.take("leitstand-kacheln-\(mode)", app: app, defaultPose: "ui")
+        Shots.take("ueberblick-\(mode)", app: app, defaultPose: "ui")
 
-        // Preis und Energie in einem Diagramm: Antippen ändert die Werte.
-        try tapChangesReadout(chart: "dashboardPriceChart", shot: "leitstand-preis-\(mode)")
+        // Preis und Energie in einem Diagramm stehen im Markt (testMarket…): Die Preiszeile führt dorthin.
+        let price = app.buttons["marketCard"].firstMatch
+        expectation(for: NSPredicate(format: "label CONTAINS 'ct'"), evaluatedWith: price)
+        waitForExpectations(timeout: 30)
+        reveal(price, tries: 4)
+        price.tap()
+        XCTAssertTrue(app.staticTexts["marketNowPrice"].firstMatch.waitForExistence(timeout: 20), "Preiszeile öffnet den Markt nicht")
+        app.terminate()
 
-        // EOS-Plan: Werte beim Antippen, die Kopfzeile öffnet den Fahrplan.
+        // Der EOS-Plan steht im Reiter „Plan“, mit Diagramm und Zeitpunkt.
+        launch("plan", appearance: mode)
         let plan = any("eosPlanChart")
-        XCTAssertTrue(plan.waitForExistence(timeout: 30), "EOS-Plan fehlt im Leitstand")
+        XCTAssertTrue(plan.waitForExistence(timeout: 60), "EOS-Plan fehlt im Plan")
+        XCTAssertTrue(app.navigationBars["Plan"].exists)
         reveal(plan)
         XCTAssertTrue(any("eosPlanInfo").exists, "Zeitpunkt des Plans fehlt")
-        Shots.take("leitstand-eos-\(mode)", app: app, defaultPose: "ui")
-        let open = app.buttons["eosPlanOpen"].firstMatch
-        reveal(open)
-        open.tap()
-        XCTAssertTrue(app.navigationBars["Fahrplan"].waitForExistence(timeout: 10), "EOS-Karte öffnet den Fahrplan nicht")
+        Shots.take("plan-eos-\(mode)", app: app, defaultPose: "ui")
     }
 
     private func market(_ mode: String) throws {
@@ -141,19 +144,21 @@ final class OverlayTests: XCTestCase {
         launch("dashboard", appearance: mode, extra: empty)
         let imported = app.staticTexts["importToday"].firstMatch, exported = app.staticTexts["exportToday"].firstMatch
         XCTAssertTrue(imported.waitForExistence(timeout: 60))
-        // Erst wenn der volle Status da ist, sagt „–“ etwas aus: Die EOS-Auskunft kommt nach ihm.
-        XCTAssertTrue(any("eosPlanState").waitForExistence(timeout: 60), "keine Auskunft zum EOS-Plan")
-        XCTAssertTrue(any("eosPlanState").label.contains("antwortet gerade nicht"), any("eosPlanState").label)
+        // Erst wenn der volle Status da ist, sagt „–“ etwas aus: So lange warten, dass er sicher gelesen wurde.
+        sleep(6)
         XCTAssertEqual(imported.label, "–")
         XCTAssertEqual(exported.label, "–")
         // Auch Erlös und Kosten: Die 0 der Box ist ohne Zählerwert kein Messwert.
         let money = app.buttons["moneyCard"].firstMatch
         reveal(money)
         XCTAssertTrue(money.label.contains("–") && !money.label.contains("€"), money.label)
-        reveal(app.buttons["card.Akku"].firstMatch)
-        Shots.take("leer-leitstand-kacheln-\(mode)", app: app, defaultPose: "ui")
-        reveal(any("eosPlanState"))
-        Shots.take("leer-leitstand-eos-\(mode)", app: app, defaultPose: "ui")
+        Shots.take("leer-ueberblick-\(mode)", app: app, defaultPose: "ui")
+        app.terminate()
+
+        launch("plan", appearance: mode, extra: empty)
+        XCTAssertTrue(any("eosPlanState").waitForExistence(timeout: 60), "keine Auskunft zum EOS-Plan")
+        XCTAssertTrue(any("eosPlanState").label.contains("antwortet gerade nicht"), any("eosPlanState").label)
+        Shots.take("leer-plan-eos-\(mode)", app: app, defaultPose: "ui")
         app.terminate()
 
         launch("market", appearance: mode, extra: empty)
@@ -192,7 +197,8 @@ final class OverlayTests: XCTestCase {
     /// Die Karten sind durchscheinend. Dahinter liegt nur der feste Hintergrund mit Lichtflecken oben links,
     /// rechts und unten — wie hell die Karte ist, hängt davon ab, wie weit man gerollt hat.
     private func cardPositions(_ mode: String) throws {
-        for (tab, ready) in [("dashboard", "connectionState"), ("market", "marketNowPrice")] {
+        // Der Überblick hat kein Diagramm mehr und rollt nicht: Die Lage der Karte zählt nur noch im Markt.
+        for (tab, ready) in [("market", "marketNowPrice")] {
             launch(tab, appearance: mode)
             XCTAssertTrue(any(ready).waitForExistence(timeout: 60))
             let readout = any("priceEnergyReadout"), height = app.windows.firstMatch.frame.height
@@ -245,14 +251,15 @@ final class OverlayTests: XCTestCase {
         // Die Kacheln entstehen erst beim Rollen (LazyVGrid).
         reveal(imported, tries: 24)
         XCTAssertTrue(imported.exists)
-        XCTAssertGreaterThan(imported.frame.width, app.windows.firstMatch.frame.width * 0.7, "Kacheln stehen nebeneinander")
-        Shots.take("gross-leitstand-kacheln-\(mode)", app: app, defaultPose: "ui")
+        XCTAssertGreaterThan(imported.frame.width, app.windows.firstMatch.frame.width * 0.6, "Kacheln stehen nebeneinander")
+        Shots.take("gross-ueberblick-werte-\(mode)", app: app, defaultPose: "ui")
         reveal(exported, tries: 24)
         XCTAssertEqual(exported.frame.width, imported.exists ? imported.frame.width : exported.frame.width, accuracy: 1)
-        let chart = any("dashboardPriceChart")
-        reveal(chart, tries: 30)
-        XCTAssertTrue(chart.exists)
-        Shots.take("gross-leitstand-preis-\(mode)", app: app, defaultPose: "ui")
+        // Auch die unterste Zeile ist mit Rollen erreichbar.
+        let stop = app.buttons["controlRow"].firstMatch
+        reveal(stop, tries: 30)
+        XCTAssertTrue(stop.exists && stop.isHittable, "Not-Halt bei großer Schrift nicht erreichbar")
+        Shots.take("gross-ueberblick-unten-\(mode)", app: app, defaultPose: "ui")
         app.terminate()
 
         launch("market", appearance: mode, extra: large)

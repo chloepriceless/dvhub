@@ -21,6 +21,13 @@ enum Demo {
     /// läuft, vorher beenden. Sie zählte sonst als gewählte Anlage — die Tests liefen dann an der
     /// Beispielanlage statt an der Gegenstelle (und warteten vergeblich auf „Verbunden“).
     static let off = ["-DVHUB_DEMO", "off"]
+
+    static var hasQR: Bool { !(ProcessInfo.processInfo.environment["DVHUB_QR"] ?? "").isEmpty }
+    /// Für Tests, die nur Aufbau und Wege der Oberfläche prüfen: mit QR-Code an der Gegenstelle, sonst an der
+    /// Beispielanlage. So laufen sie auch ohne Kopplung, statt übersprungen zu werden.
+    static var unlessPaired: [String] { hasQR ? off : ["-DVHUB_DEMO", "on"] }
+    /// So meldet die Verbindungsanzeige, dass die Anlage antwortet.
+    static var connected: String { hasQR ? "Verbunden" : "Demo läuft" }
 }
 
 /// Seitenleiste der breiten Fläche (iPhone Duo aufgeklappt, iPad).
@@ -48,6 +55,12 @@ struct Sidebar {
 }
 
 extension XCUIApplication {
+    /// Das Blatt „Mehr“ schließen, falls es offen ist (schmal liegt es über den Reitern).
+    func closeMore() {
+        let close = buttons["moreClose"].firstMatch
+        if close.exists && close.isHittable { close.tap(); _ = close.waitForNonExistence(timeout: 5) }
+    }
+
     /// Eine Ebene zurück. Den Zurück-Knopf legt das System je nach Pose in die
     /// Navigationsleiste (dort trägt er den Titel der vorigen Ebene) oder in seine Leiste am Rand.
     func goBack(to title: String, file: StaticString = #filePath, line: UInt = #line) {

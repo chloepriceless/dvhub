@@ -100,16 +100,20 @@ final class SystemController {
     private(set) var todayAt: Date?
     private var todayLoading = false
 
-    /// Energie des heutigen Börsentags je Viertelstunde (Leitstand und Markt).
+    /// Energie des heutigen Börsentags je Viertelstunde (Markt).
     private(set) var energy = MarketEnergy()
     private var energyAt: Date?
     private var energyLoading = false
-    /// Letzte Antwort auf den EOS-Plan (Leitstand und Fahrplan); nil = noch nicht geladen.
+    /// Letzte Antwort auf den EOS-Plan (Überblick und Plan); nil = noch nicht geladen.
     private(set) var eosPlan: EosPlan.Answer?
     /// Warum der letzte Abruf des Plans scheiterte; ein schon geladener Plan bleibt stehen.
     private(set) var eosPlanError: String?
     private var eosPlanAt: Date?
     private var eosPlanLoading = false
+
+    /// Stand des E-Autos für den Überblick; nil = noch nicht geladen oder keins.
+    private(set) var ev: EVState?
+    private var evAt: Date?
 
     private let dialer: any PlantDialer
     private var connection: (any PlantConnection)?
@@ -376,13 +380,15 @@ final class SystemController {
         guard !Task.isCancelled else { return }
         switch result {
         case .ok(let s):
-            energy = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil)
+            let figures = HistoryFigures(s)
+            energy = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil,
+                                  pvKwh: figures.pvKwh, loadKwh: figures.loadKwh)
             energyAt = Date()
         case .proRequired:
             energy = MarketEnergy(key: nil, slots: [], error: String(localized: "Die Energiemengen des Tages gibt diese Anlage nicht frei."))
         case .failed(let message):
             // Werte desselben Tages bleiben stehen, die eines alten Tages nicht.
-            energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message) : MarketEnergy(key: nil, slots: [], error: message)
+            energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message, pvKwh: energy.pvKwh, loadKwh: energy.loadKwh) : MarketEnergy(key: nil, slots: [], error: message)
         }
     }
 
@@ -401,6 +407,18 @@ final class SystemController {
         } catch {
             if !Task.isCancelled { eosPlanError = userMessage(for: error) }
         }
+    }
+
+    /// E-Auto holen (höchstens alle `maxAge` Sekunden). Ohne Antwort bleibt der letzte Stand nur kurz stehen.
+    func refreshEV(maxAge: TimeInterval = 50) async {
+        guard isOnline else { return }
+        if let evAt, Date().timeIntervalSince(evAt) < maxAge { return }
+        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else {
+            if let evAt, Date().timeIntervalSince(evAt) > 300 { ev = nil }
+            return
+        }
+        ev = s
+        evAt = Date()
     }
 
     /// Erlös, Kosten und Netto von heute. Ohne Zählerwerte meldet die Box 0 — das ist kein Messwert.

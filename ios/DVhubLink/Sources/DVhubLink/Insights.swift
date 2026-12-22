@@ -285,6 +285,8 @@ public struct HistorySummary: Equatable, Sendable {
     public var rangeEnd: Date? = nil
     /// Arbeitspreis des Netzbezugs (Woche, Monat, Jahr).
     public var tariff: TariffReport? = nil
+    /// So viele Viertelstunden hat die Box ausgewertet (`meta.unresolved.slotCount`); nil: ältere Version.
+    public var slotCount: Int? = nil
 
     public func kpi(_ k: String) -> Double? { kpis[k] }
 
@@ -298,7 +300,8 @@ public struct HistorySummary: Equatable, Sendable {
     /// Bezugskosten wie in der Web-Historie: gridCostEur, sonst importCostEur.
     public var importCostEur: Double? { kpis["gridCostEur"] ?? kpis["importCostEur"] }
     public var exportRevenueEur: Double? { kpis["exportRevenueEur"] }
-    /// Netto wie in der Web-Historie (Feld netEur der Box).
+    /// Feld `netEur` der Box: Einnahmen minus Netzbezug UND Gestehungskosten (PV, Akku).
+    /// Die Karte „Netto“ der Web-Historie rechnet ohne Gestehungskosten: `HistoryFigures.netEur`.
     public var netEur: Double? {
         if let net = kpis["netEur"] { return net }
         guard let exportRevenueEur, let importCostEur else { return nil }
@@ -343,7 +346,8 @@ public struct HistorySummary: Equatable, Sendable {
         return HistorySummary(view: view, date: date, kpis: kpis, rows: rows, dayPrices: prices,
                               rangeStart: parseISODate(v["range"]?["start"]?.string),
                               rangeEnd: parseISODate(v["range"]?["end"]?.string),
-                              tariff: view == .day ? nil : TariffReport.from(kpis: .object(kp)))
+                              tariff: view == .day ? nil : TariffReport.from(kpis: .object(kp)),
+                              slotCount: LiveStatus.int(v["meta"]?["unresolved"]?["slotCount"]))
     }
 
     static func slotRow(_ r: JSONValue) -> HistoryRow? {

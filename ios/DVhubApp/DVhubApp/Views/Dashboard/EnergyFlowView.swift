@@ -90,12 +90,15 @@ struct EnergyFlowView: View {
         let r: CGFloat
         let hubR: CGFloat
         let hub: CGPoint
+        /// Abstand der Beschriftung unter Haus und Netz. Auf niedriger Fläche enger, sonst stieße sie an die des Akkus.
+        let labelDrop: CGFloat
 
         init(size: CGSize) {
             self.size = size
             // Knoten eher klein: Die Strecken dazwischen gehören dem Partikelstrom.
             r = max(24, min(36, min(size.width, size.height) * 0.092))
             hubR = r * 0.64
+            labelDrop = size.height < 230 ? 19 : 24
             hub = CGPoint(x: size.width / 2, y: size.height / 2)
         }
 
@@ -338,11 +341,11 @@ struct EnergyFlowView: View {
         case .home:
             label
                 .frame(width: max(70, m.size.width / 2 - m.hubR - 16), alignment: .leading)
-                .position(x: 8 + max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + 24)
+                .position(x: 8 + max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + m.labelDrop)
         case .grid:
             label
                 .frame(width: max(70, m.size.width / 2 - m.hubR - 16), alignment: .trailing)
-                .position(x: m.size.width - 8 - max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + 24)
+                .position(x: m.size.width - 8 - max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + m.labelDrop)
         }
     }
 

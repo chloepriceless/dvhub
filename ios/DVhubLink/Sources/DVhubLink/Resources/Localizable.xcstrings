@@ -61,12 +61,142 @@
         }
       }
     },
+    "Akku entlädt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery discharging"
+          }
+        }
+      }
+    },
+    "Akku halten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold battery"
+          }
+        }
+      }
+    },
+    "Akku hält" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding"
+          }
+        }
+      }
+    },
+    "Akku hält, Haus am Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding, home on grid"
+          }
+        }
+      }
+    },
+    "Akku hält, Überschuss ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding, surplus to grid"
+          }
+        }
+      }
+    },
+    "Akku ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery to grid"
+          }
+        }
+      }
+    },
     "Akku ins Netz entladen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discharge battery to the grid"
+          }
+        }
+      }
+    },
+    "Akku laden, Rest einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charge battery, export the rest"
+          }
+        }
+      }
+    },
+    "Akku lädt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging"
+          }
+        }
+      }
+    },
+    "Akku lädt aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging from grid"
+          }
+        }
+      }
+    },
+    "Akku lädt mit Solarstrom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging from solar"
+          }
+        }
+      }
+    },
+    "Akku mit Solarstrom laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charge battery from solar"
+          }
+        }
+      }
+    },
+    "Akku speist ins Netz ein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery exporting to grid"
+          }
+        }
+      }
+    },
+    "Akku versorgt das Haus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery powering the home"
           }
         }
       }
@@ -227,6 +357,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please choose a weekday."
+          }
+        }
+      }
+    },
+    "Börsenautomatik" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market automation"
+          }
+        }
+      }
+    },
+    "DVhub gibt der Anlage nichts vor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub is not controlling the system"
           }
         }
       }
@@ -461,6 +611,26 @@
         }
       }
     },
+    "Direktvermarkter begrenzt auf %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketer limits to %@"
+          }
+        }
+      }
+    },
+    "Direktvermarkter regelt ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketer is curtailing"
+          }
+        }
+      }
+    },
     "Dynamischer Tarif: Einspeisung und Bezug in einem Bild" : {
       "localizations" : {
         "en" : {
@@ -511,12 +681,42 @@
         }
       }
     },
+    "EOS-Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS plan"
+          }
+        }
+      }
+    },
+    "Eigenverbrauch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Self-consumption"
+          }
+        }
+      }
+    },
     "Einspeisung aussetzen (negativer Preis)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pause feed-in (negative price)"
+          }
+        }
+      }
+    },
+    "Einspeisung gesperrt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export blocked"
           }
         }
       }
@@ -631,6 +831,16 @@
         }
       }
     },
+    "Grundeinstellung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default setting"
+          }
+        }
+      }
+    },
     "Handshake: %@" : {
       "localizations" : {
         "en" : {
@@ -711,12 +921,32 @@
         }
       }
     },
+    "Keine Leistungswerte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No power readings"
+          }
+        }
+      }
+    },
     "Keine Verbindung (Netzwerkfehler %@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No connection (network error %@)."
+          }
+        }
+      }
+    },
+    "Keine Verbindung zur Anlage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connection to the system"
           }
         }
       }
@@ -771,6 +1001,16 @@
         }
       }
     },
+    "Messwerte eingefroren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Readings frozen"
+          }
+        }
+      }
+    },
     "Mindest-Ladestand" : {
       "localizations" : {
         "en" : {
@@ -791,12 +1031,32 @@
         }
       }
     },
+    "Negativer Preis: Einspeisung aus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negative price: export off"
+          }
+        }
+      }
+    },
     "Netz" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grid"
+          }
+        }
+      }
+    },
+    "Netz ausgeglichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid balanced"
           }
         }
       }
@@ -837,6 +1097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emergency stop is active, but the inverter could not be set to 0 W%@. The last setpoint may still be in effect — please check at the system."
+          }
+        }
+      }
+    },
+    "Optimierer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optimizer"
           }
         }
       }
@@ -911,12 +1181,52 @@
         }
       }
     },
+    "Solarüberschuss einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export solar surplus"
+          }
+        }
+      }
+    },
     "Sonniger Mittag drückt den Börsenpreis ins Minus" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sunny midday pushes the exchange price below zero"
+          }
+        }
+      }
+    },
+    "Stand %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %@"
+          }
+        }
+      }
+    },
+    "Strom aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power from grid"
+          }
+        }
+      }
+    },
+    "Strom kommt aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power is coming from the grid"
           }
         }
       }
@@ -997,6 +1307,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A different system answers at the saved address."
+          }
+        }
+      }
+    },
+    "Verbinde …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting …"
           }
         }
       }
@@ -1087,6 +1407,16 @@
         }
       }
     },
+    "Zeitplan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule"
+          }
+        }
+      }
+    },
     "Zeitüberschreitung" : {
       "localizations" : {
         "en" : {
@@ -1127,6 +1457,32 @@
         }
       }
     },
+    "ab %@ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ab %1$@ %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "from %@ %@"
+          }
+        }
+      }
+    },
+    "angesteckt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "plugged in"
+          }
+        }
+      }
+    },
     "berechnet aus der Energiebilanz" : {
       "localizations" : {
         "en" : {
@@ -1143,6 +1499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ready"
+          }
+        }
+      }
+    },
+    "die Werte unten können veraltet sein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the values below may be out of date"
           }
         }
       }
@@ -1177,12 +1543,62 @@
         }
       }
     },
+    "keine Verbindung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no connection"
+          }
+        }
+      }
+    },
     "lädt" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "charging"
+          }
+        }
+      }
+    },
+    "lädt mit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "charging at %@"
+          }
+        }
+      }
+    },
+    "mit %@ aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ from the grid"
+          }
+        }
+      }
+    },
+    "mit %@ einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "export at %@"
+          }
+        }
+      }
+    },
+    "nicht angesteckt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not plugged in"
           }
         }
       }
@@ -1213,6 +1629,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "von Hand gesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "set manually"
+          }
+        }
+      }
+    },
+    "§14a-Begrenzung aktiv" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "§14a limit active"
+          }
+        }
+      }
+    },
+    "§14a: höchstens %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "§14a: at most %@"
+          }
+        }
+      }
+    },
+    "Überschuss geht ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surplus going to the grid"
           }
         }
       }

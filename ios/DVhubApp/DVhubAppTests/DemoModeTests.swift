@@ -38,6 +38,18 @@ final class DemoModeTests: XCTestCase {
         XCTAssert(condition(), what, file: file, line: line)
     }
 
+    /// Ohne Signatur gebaut (CODE_SIGNING_ALLOWED=NO) sperrt iOS der App den Schlüsselbund (-34018). Dann bleibt nur die
+    /// Prüfung am Schlüsselbund aus, und der Test meldet sich am Ende als übersprungen statt als bestanden.
+    private var keychainBlocked: Bool {
+        do { _ = try KeyStore.loadSystems(); return false }
+        catch LinkError.keychain(let status) { return status == errSecMissingEntitlement }
+        catch { return false }
+    }
+
+    private func reportSkippedKeychain() throws {
+        if keychainBlocked { throw XCTSkip("Alles geprüft bis auf den Schlüsselbund: Die App ist ohne Signatur gebaut") }
+    }
+
     // MARK: Starten, bedienen, beenden
 
     func testDemoIsItsOwnMarkedEntryAndEndsCleanly() async throws {
@@ -69,7 +81,7 @@ final class DemoModeTests: XCTestCase {
         await eventually("die Meldungen der Demo stehen im Briefkasten") { !demo.events.isEmpty }
 
         // Im Schlüsselbund steht von der Demo nichts.
-        XCTAssertFalse(try KeyStore.loadSystems().contains { $0.isDemo })
+        if !keychainBlocked { XCTAssertFalse(try KeyStore.loadSystems().contains { $0.isDemo }) }
 
         // Neustart der App: Die Demo ist noch da und gewählt.
         let again = AppModel()
@@ -87,6 +99,7 @@ final class DemoModeTests: XCTestCase {
         XCTAssertFalse(DemoStore.isSelected)
         XCTAssertNil(UserDefaults.standard.data(forKey: "mailbox.\(DemoPlant.boxId)"), "Meldungen der Demo sind fort")
         model.deactivate()
+        try reportSkippedKeychain()
     }
 
     func testControlsWorkWithoutDeviceConfirmationAndChangeOnlyTheDemo() async throws {
@@ -162,10 +175,11 @@ final class DemoModeTests: XCTestCase {
         XCTAssert(SnapshotRefresher.ahead().isEmpty, "ohne Demo zeichnet kein Widget voraus")
         XCTAssertNil(DemoStore.snapshot())
         // Jetzt gilt wieder die übliche Antwort: keine Anlage — oder die erste gekoppelte.
-        if model.systems.isEmpty {
+        if model.systems.isEmpty, !keychainBlocked {
             XCTAssertThrowsError(try LinkAccess.selected()) { XCTAssertEqual($0 as? LinkAccess.Failure, .noSystem) }
         }
         model.deactivate()
+        try reportSkippedKeychain()
     }
 
     /// Gegenprüfung adb63bc9 (P1): Zwischen Rückfrage und Ausführung kann sich die Auswahl ändern

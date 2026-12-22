@@ -5,8 +5,29 @@ import DVhubLink
 
 struct ConnectionBadge: View {
     let controller: SystemController
+    /// Als schlichte Zeile mit Uhrzeit der Werte statt als Kapsel (Überblick).
+    var plain = false
 
     var body: some View {
+        if plain {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(line).font(.caption).monospacedDigit().foregroundStyle(Brand.text2)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(line)
+            .accessibilityIdentifier("connectionState")
+        } else {
+            capsule
+        }
+    }
+
+    private var line: String {
+        guard let at = controller.displayAt else { return text }
+        return "\(text) · \(Calendar.current.isDateInToday(at) ? Format.time(at) : Format.dateTime(at))"
+    }
+
+    private var capsule: some View {
         HStack(spacing: 7) {
             Circle().fill(color).frame(width: 8, height: 8)
                 .shadow(color: color.opacity(0.8), radius: 4)

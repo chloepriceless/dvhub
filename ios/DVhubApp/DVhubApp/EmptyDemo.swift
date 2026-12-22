@@ -55,6 +55,8 @@ actor EmptyDemoConnection: PlantConnection {
             o["charts"] = [:]
             o["rows"] = []
             o["kpis"] = ["importKwh": 0, "userImportPriceWeightedCtKwh": .null, "variableTariffSlotCount": 0]
+            // So kennzeichnet die Box die Nullen: keine einzige Viertelstunde ausgewertet.
+            o["meta"] = ["unresolved": ["slotCount": 0]]
         case "/api/eos/plan":
             return LinkResponse(status: 200, body: ["ok": true, "available": false, "reason": "eos_not_answering", "output": .null])
         case "/api/ev":

@@ -1,0 +1,97 @@
+// OverviewPageTests.swift — Überblick und Historie an der Demo: alles auf einem
+// Bildschirm, Not-Halt erreichbar, „Mehr“ auf jeder Seite, Karten klappen auf.
+// Braucht nichts von außen.
+
+import XCTest
+
+final class OverviewPageTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    override func tearDown() {
+        app = XCUIApplication()
+        app.launchArguments = Demo.off
+        app.launch()
+        app.terminate()
+    }
+
+    private func launch(_ args: [String]) {
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-navPlacement", "auto", "-DVHUB_DEMO", "on"] + args
+        app.launch()
+    }
+
+    private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    /// Bei normaler Schrift steht alles vom Statussatz bis zum Not-Halt auf dem ersten Bildschirm — ohne Rollen.
+    func testOverviewFitsOnOneScreen() throws {
+        launch(["-DVHUB_TAB", "dashboard", "-DVHUB_DEMO_STOP", "off", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"])
+        let sentence = any("statusSentence")
+        XCTAssertTrue(sentence.waitForExistence(timeout: 30), "Statussatz fehlt")
+        XCTAssertFalse(sentence.label.isEmpty)
+        let ev = any("evRow"), stop = any("controlRow")
+        XCTAssertTrue(ev.waitForExistence(timeout: 20), "E-Auto der Demo fehlt")
+        let win = app.windows.firstMatch.frame
+        let tabs = app.tabBars.firstMatch
+        // Unten endet die Fläche am Rand oder an der Leiste, wenn sie quer unten steht.
+        let bottom = tabs.exists && tabs.frame.width > tabs.frame.height ? tabs.frame.minY : win.maxY
+        for id in ["statusSentence", "flowNode.pv", "flowNode.battery", "moneyCard", "card.PV", "card.Haus", "card.Netzbezug", "card.Einspeisung", "marketCard", "evRow", "controlRow"] {
+            let el = any(id)
+            XCTAssertTrue(el.exists, "\(id) fehlt")
+            XCTAssertGreaterThanOrEqual(el.frame.minY, win.minY, id)
+            XCTAssertLessThanOrEqual(el.frame.maxY, bottom, "\(id) liegt unter dem Rand: \(el.frame), Rand \(bottom)")
+        }
+        XCTAssertTrue(stop.isHittable)
+        // Der Not-Halt schaltet hier nichts: Die Zeile führt zur Seite mit Rückfrage.
+        stop.tap()
+        XCTAssertTrue(app.buttons["Not-Halt auslösen"].firstMatch.waitForExistence(timeout: 10), "Seite zum Not-Halt öffnet nicht")
+    }
+
+    func testStatusSentenceNamesEmergencyStopFirst() throws {
+        launch(["-DVHUB_TAB", "dashboard", "-DVHUB_DEMO_STOP", "on"])
+        let sentence = any("statusSentence")
+        XCTAssertTrue(sentence.waitForExistence(timeout: 30))
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Not-Halt aktiv'"), evaluatedWith: sentence)
+        waitForExpectations(timeout: 20)
+    }
+
+    /// „Mehr“ ist auf jeder Seite erreichbar, kein Reiter — und alte Namen öffnen weiter ihre Bereiche.
+    func testMoreIsReachableFromEveryPage() throws {
+        for tab in ["dashboard", "plan", "history", "market", "news", "ev"] {
+            launch(["-DVHUB_TAB", tab])
+            if Sidebar(app: app).item("market").waitForExistence(timeout: 3) { throw XCTSkip("Breite Fläche: Die Bereiche stehen in der Seitenleiste") }
+            let more = app.buttons["moreButton"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 20), "„Mehr“ fehlt auf \(tab)")
+            more.tap()
+            XCTAssertTrue(any("more.control").waitForExistence(timeout: 10), "„Mehr“ öffnet nicht auf \(tab)")
+            app.closeMore()
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+        }
+        for (name, title) in [("integrations", "Integrationen"), ("system", "System"), ("systems", "Anlagen"), ("control", "Steuern"), ("ev", "E-Auto")] {
+            launch(["-DVHUB_TAB", name])
+            XCTAssertTrue(app.navigationBars[title].firstMatch.waitForExistence(timeout: 20), "\(name) öffnet nicht mehr")
+        }
+    }
+
+    /// Karten klappen auf; ein laufender Zeitraum nennt den Abschnitt, mit dem er verglichen wird.
+    func testHistoryCardsExpandAndNameTheirComparison() throws {
+        launch(["-DVHUB_TAB", "history", "-DVHUB_HISTORY", "year"])
+        XCTAssertTrue(app.staticTexts["historyNet"].firstMatch.waitForExistence(timeout: 60))
+        let gross = app.buttons["history.card.gross"].firstMatch
+        XCTAssertFalse(any("history.items.gross").exists)
+        gross.tap()
+        XCTAssertTrue(any("history.items.gross").waitForExistence(timeout: 5), "Einzelposten klappen nicht auf")
+        gross.tap()
+        XCTAssertTrue(any("history.items.gross").waitForNonExistence(timeout: 5), "Einzelposten klappen nicht zu")
+        // Im Januar ist noch kein Monat abgeschlossen: Dann steht dort zu Recht kein Vergleich.
+        if Calendar.current.component(.month, from: Date()) > 1 {
+            let note = any("historyComparison")
+            XCTAssertTrue(note.waitForExistence(timeout: 30), "Vergleich fehlt")
+            XCTAssertTrue(note.label.contains("Vorjahr, beide"), "Der laufende Zeitraum nennt seinen Abschnitt nicht: \(note.label)")
+        }
+    }
+}

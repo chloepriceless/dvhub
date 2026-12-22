@@ -40,7 +40,7 @@ struct IntegrationsView: View {
                 .font(.caption2).foregroundStyle(Brand.dim)
         }
         .navigationTitle("Integrationen")
-        .screenActions(.more, [
+        .screenActions(nil, [
             ScreenAction(id: "integrations.refresh", title: String(localized: "Aktualisieren"), icon: "arrow.clockwise", disabled: loading) { Task { await load() } },
         ])
         .refreshable { await load() }

@@ -172,6 +172,9 @@ struct MarketEnergy: Equatable {
     var key: String?
     var slots: [EnergySlot] = []
     var error: String?
+    /// Erzeugt und verbraucht an diesem Tag, dieselben Zahlen wie in der Historie.
+    var pvKwh: Double?
+    var loadKwh: Double?
 }
 
 // MARK: - Farben und Texte

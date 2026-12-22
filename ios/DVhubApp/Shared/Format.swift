@@ -48,7 +48,8 @@ enum Format {
     /// Zahl kommt vom Formatter, das Kürzel aus dem String-Katalog.
     static func ct(_ c: Double?) -> String {
         guard let c, c.isFinite else { return none }
-        return String(localized: "\(number(c)) ct", comment: "Preis in Cent, z. B. 12,3 ct")
+        // Echtes Minus wie bei Leistung und Euro.
+        return String(localized: "\(number(c).replacingOccurrences(of: "-", with: "−")) ct", comment: "Preis in Cent, z. B. 12,3 ct")
     }
 
     /// Arbeitspreis mit zwei Nachkommastellen, wie in der Web-Historie.
@@ -69,7 +70,8 @@ enum Format {
     static func signedEuro(_ e: Double?) -> String {
         guard let e, e.isFinite else { return none }
         if abs(e) < 0.005 { return euro(0) }
-        return e.formatted(.currency(code: "EUR").sign(strategy: .always()).locale(locale))
+        // Echtes Minuszeichen wie bei den Leistungen (nicht der Bindestrich mancher Sprachen).
+        return e.formatted(.currency(code: "EUR").sign(strategy: .always()).locale(locale)).replacingOccurrences(of: "-", with: "−")
     }
 
     static func number(_ v: Double?, digits: Int = 1) -> String {

@@ -1,5 +1,5 @@
 // PriceEnergyChart.swift — Preis und Energie eines Tages in EINEM Diagramm
-// (Leitstand und Markt). Links ct/kWh, rechts kW, mit gemeinsamer Nulllinie
+// (Markt). Links ct/kWh, rechts kW, mit gemeinsamer Nulllinie
 // und gemeinsamem Raster (`DualAxis` im Paket, dort getestet).
 //
 // Unterscheidbar auch ohne Farbe: Energie sind Balken, der Börsenpreis ist eine

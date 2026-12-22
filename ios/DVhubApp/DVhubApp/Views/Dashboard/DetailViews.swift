@@ -1,4 +1,4 @@
-// DetailViews.swift — Detailwerte hinter den Karten des Leitstands: PV, Akku,
+// DetailViews.swift — Detailwerte hinter den Karten des Überblicks: PV, Akku,
 // Netz, Haus, Heute (Erlöse/Kosten), Zustand. Live-Werte kommen im
 // 2-Sekunden-Takt, Zusatzwerte (Phasen, Flüsse, Zähler) alle 5 s aus
 // /api/status, der Tagesverlauf aus /api/telemetry/series.
@@ -268,7 +268,17 @@ struct DetailView: View {
         case "small_market_automation", "sma": return String(localized: "aus der Börsenautomatik")
         case "default", "default_setpoint": return String(localized: "Standardwert")
         case "schedule", "rule": return String(localized: "aus dem Zeitplan")
-        default: return String(localized: "aus der Steuerung")
+        default: break
+        }
+        // Neuere Kennungen („rule:…“, „eos_grid_hold“ …) versteht die geprüfte Zuordnung im Paket.
+        switch SetpointOrigin.from(s, rules: []) {
+        case .eos: return String(localized: "aus dem EOS-Plan")
+        case .optimizer: return String(localized: "aus dem Optimierer")
+        case .marketAutomation: return String(localized: "aus der Börsenautomatik")
+        case .schedule: return String(localized: "aus dem Zeitplan")
+        case .manual: return String(localized: "von Hand gesetzt")
+        case .standard: return String(localized: "Standardwert")
+        case nil: return String(localized: "aus der Steuerung")
         }
     }
 
@@ -347,7 +357,7 @@ struct DetailView: View {
                 }
             }
         }
-        if let rows = day?.rows, rows.contains(where: { $0.values["netEur"] != nil }) {
+        if let rows = day?.rows, rows.contains(where: { HistoryFigures(values: $0.values).netEurUnrounded != nil }) {
             NetCurveCard(rows: rows)
         }
         Button(action: openHistory) {
@@ -632,7 +642,7 @@ struct DayChartCard: View {
         let start = Calendar.current.startOfDay(for: Date())
         return Chart {
             ForEach(lines) { l in
-                let pts = Sparkline.thin(l.points, to: 288)
+                let pts = Thinning.thin(l.points, to: 288)
                 ForEach(pts) { p in
                     if l.area {
                         AreaMark(x: .value("Zeit", p.date), y: .value(unit, p.value / scale), series: .value("Reihe", l.name + "-Fläche"))
@@ -702,14 +712,15 @@ func PlainYAxis() -> some AxisContent {
     }
 }
 
-/// Netto-Ergebnis über den Tag aufsummiert (aus den Viertelstunden der Historie).
+/// Netto-Ergebnis über den Tag aufsummiert (aus den Viertelstunden der Historie): Einnahmen minus Netzbezug wie die
+/// Zahl darüber. Das Feld `netEur` der Box zöge zusätzlich die Gestehungskosten ab.
 struct NetCurveCard: View {
     let rows: [HistoryRow]
 
     var body: some View {
         var sum = 0.0
         let pts: [(Date, Double)] = rows.compactMap { r in
-            guard let d = r.date, let v = r.values["netEur"] else { return nil }
+            guard let d = r.date, let v = HistoryFigures(values: r.values).netEurUnrounded else { return nil }
             sum += v
             return (d, sum)
         }

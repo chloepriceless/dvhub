@@ -16,7 +16,7 @@ final class WideTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-navPlacement", "auto"]
         if let qr = ProcessInfo.processInfo.environment["DVHUB_QR"], !qr.isEmpty { app.launchArguments += ["-DVHUB_PAIR", qr] }
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments += Demo.off
+        app.launchArguments += Demo.unlessPaired
         app.launch()
         let state = app.descendants(matching: .any)["connectionState"].firstMatch
         guard state.waitForExistence(timeout: 40) else { throw XCTSkip("Keine gekoppelte Anlage") }
@@ -25,7 +25,7 @@ final class WideTests: XCTestCase {
             throw XCTSkip("Schmale Fläche (\(Int(app.windows.firstMatch.frame.width)) pt): keine Seitenleiste – iPhone Duo aufklappen oder iPad nehmen")
         }
 
-        let all = [("dashboard", nil), ("market", "Markt"), ("history", "Historie"), ("news", "Nachrichten"), ("plan", "Fahrplan"), ("ev", "E-Auto"),
+        let all = [("dashboard", nil), ("market", "Markt"), ("history", "Historie"), ("news", "Nachrichten"), ("plan", "Plan"), ("ev", "E-Auto"),
                    ("integrations", "Integrationen"), ("system", "System"), ("systems", "Anlagen"), ("appearance", "Darstellung"), ("about", "Über")] as [(String, String?)]
         let startedWide = app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height
         try walk(app, sidebar, areas: all, suffix: startedWide ? "-quer" : "")
@@ -55,7 +55,7 @@ final class WideTests: XCTestCase {
             // Die Seitenleiste steht in jedem Bereich, links — und sie ist die einzige Navigation.
             XCTAssertTrue(sidebar.list.exists, "Seitenleiste fehlt im Bereich \(id)")
             XCTAssertLessThan(sidebar.item(id).frame.midX, window.width * 0.45, "Seitenleiste steht nicht links")
-            XCTAssertFalse(app.descendants(matching: .any)["more.plan"].exists, "zweite Liste „Mehr“ neben der Seitenleiste")
+            XCTAssertFalse(app.descendants(matching: .any)["more.integrations"].exists, "zweite Liste „Mehr“ neben der Seitenleiste")
             sleep(2)
             Shots.take("\(id)\(suffix)", app: app, defaultPose: "breit")
             if id == "appearance" {
@@ -63,6 +63,21 @@ final class WideTests: XCTestCase {
                 if diag.waitForExistence(timeout: 3) { print("DVHUB_DUO_DIAG \(diag.label)") }
             }
         }
+
+        // E-Auto von „Plan“ aus, über die Seitenleiste und über die Zeile im Plan — und wieder zurück.
+        sidebar.open("plan")
+        XCTAssertTrue(app.navigationBars["Plan"].waitForExistence(timeout: 10))
+        sidebar.open("ev")
+        XCTAssertTrue(app.navigationBars["E-Auto"].waitForExistence(timeout: 10), "E-Auto öffnet von „Plan“ aus nicht")
+        sidebar.open("plan")
+        XCTAssertTrue(app.navigationBars["Plan"].waitForExistence(timeout: 10), "von E-Auto geht es nicht zurück zum Plan")
+        let link = app.descendants(matching: .any)["plan.ev"].firstMatch
+        for _ in 0..<10 where !(link.exists && link.isHittable) {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72))
+                .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["E-Auto"].waitForExistence(timeout: 10), "Zeile „E-Auto“ im Plan führt nicht hin")
 
         // Artikel-Vorschau: ganz im Bild, nichts ragt über den Rand.
         sidebar.open("news")

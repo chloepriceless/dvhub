@@ -92,7 +92,7 @@ struct EVView: View {
             }
         }
         .navigationTitle("E-Auto")
-        .screenActions(.more, [
+        .screenActions(.plan, [
             ScreenAction(id: "ev.refresh", title: String(localized: "Aktualisieren"), icon: "arrow.clockwise", disabled: loading) { Task { await load() } },
         ])
         .refreshable { await load() }

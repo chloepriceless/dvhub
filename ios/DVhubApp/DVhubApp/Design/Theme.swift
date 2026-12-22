@@ -57,7 +57,7 @@ struct CardButtonStyle: ButtonStyle {
 // Beschriftungen nehmen wie SwiftUIs `Text` entweder ein Literal (Schlüssel im
 // String-Katalog, wird übersetzt) oder einen fertigen String (bleibt, wie er ist).
 
-/// Überzeile wie im Leitstand: Monospace, Versalien, gesperrt.
+/// Überzeile wie in der Weboberfläche: Monospace, Versalien, gesperrt.
 struct Eyebrow: View {
     private let label: Text
     var icon: String? = nil
@@ -307,6 +307,10 @@ struct AuroraPage<Content: View>: View {
             .padding(.leading, fold.leading)
             .padding(.trailing, fold.trailing)
         }
+        #if DEBUG
+        // Nur für Bildschirmfotos: -DVHUB_SCROLL bottom
+        .defaultScrollAnchor(UserDefaults.standard.string(forKey: "DVHUB_SCROLL") == "bottom" ? .bottom : nil)
+        #endif
         // Die Fläche der Rollansicht hängt nicht vom Einzug ab — hier wird gemessen.
         .background(GeometryReader { g in
             // Nur einrücken, wenn danach zwei Spalten bleiben (große Schrift braucht mehr Breite).

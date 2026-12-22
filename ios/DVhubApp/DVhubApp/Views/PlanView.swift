@@ -8,6 +8,8 @@ import DVhubLink
 
 struct PlanView: View {
     let controller: SystemController
+    /// Schmal eine Ebene tiefer, breit der Eintrag der Seitenleiste.
+    let openEV: () -> Void
     @State var schedule: JSONValue?
     @State var automation: JSONValue?
     @State private var selection: Date?
@@ -23,17 +25,40 @@ struct PlanView: View {
                 }
                 stepsCard
             }
+            evLink
             if let s = schedule {
                 ControlHint(controller: controller)
                 ScheduleSection(controller: controller, schedule: s, automation: automation, wide: Layout.isWide(width)) { await loadSchedule() }
             }
         }
-        .navigationTitle("Fahrplan")
-        .screenActions(.more, [
+        .navigationTitle("Plan")
+        .screenActions(.plan, [
             ScreenAction(id: "plan.refresh", title: String(localized: "Aktualisieren"), icon: "arrow.clockwise") { Task { await load() } },
         ])
         .refreshable { await load() }
         .task(id: controller.isOnline) { await load() }
+        .task(id: controller.isOnline) { await controller.refreshEV() }
+    }
+
+    /// Führt zum E-Auto. Die Zeile steht immer da: Auch ohne Fahrzeug sagt die Seite, was dafür fehlt.
+    private var evLink: some View {
+        Button(action: openEV) {
+            GlassCard(tint: Brand.green) {
+                HStack(spacing: 10) {
+                    Image(systemName: "car.fill").foregroundStyle(Brand.green)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("E-Auto").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                        Text(controller.ev?.glance ?? String(localized: "Laden planen, Ziele setzen")).font(.caption).foregroundStyle(Brand.text2)
+                    }
+                    Spacer(minLength: 8)
+                    if let soc = controller.ev?.vehicle.socPct { Text(Format.percent(soc)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text) }
+                    Chevron()
+                }
+            }
+        }
+        .buttonStyle(CardButtonStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("plan.ev")
     }
 
     private var rows: [EosPlan.Row] {

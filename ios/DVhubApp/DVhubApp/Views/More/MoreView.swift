@@ -1,5 +1,5 @@
-// MoreView.swift — „Mehr“ (schmal) und die Seitenleiste (breit): Fahrplan,
-// E-Auto, Integrationen, System, Steuern, Anlagen, Darstellung, Widgets, Über.
+// MoreView.swift — „Mehr“ (schmal ein Blatt) und die Seitenleiste (breit):
+// Steuern, Integrationen, System, Anlagen, Darstellung, Widgets, Über.
 
 import SwiftUI
 import WidgetKit
@@ -7,13 +7,11 @@ import DVhubLink
 
 extension MoreRoute {
     /// Bereiche der Anlage bzw. der App — in dieser Reihenfolge in „Mehr“ und in der Seitenleiste.
-    static let plantRoutes: [MoreRoute] = [.plan, .ev, .integrations, .system, .control]
+    static let plantRoutes: [MoreRoute] = [.control, .integrations, .system]
     static let appRoutes: [MoreRoute] = [.systems, .appearance, .about]
 
     var title: String {
         switch self {
-        case .plan: return String(localized: "Fahrplan")
-        case .ev: return String(localized: "E-Auto")
         case .integrations: return String(localized: "Integrationen")
         case .system: return String(localized: "System")
         case .control: return String(localized: "Steuern")
@@ -25,8 +23,6 @@ extension MoreRoute {
 
     var icon: String {
         switch self {
-        case .plan: return "calendar.day.timeline.left"
-        case .ev: return "car.fill"
         case .integrations: return "point.3.connected.trianglepath.dotted"
         case .system: return "gearshape.2.fill"
         case .control: return "exclamationmark.octagon.fill"
@@ -38,8 +34,6 @@ extension MoreRoute {
 
     var tint: Color {
         switch self {
-        case .plan: return Brand.violet
-        case .ev: return Brand.green
         case .integrations: return Brand.cyan
         case .system: return Brand.blue
         case .control: return Brand.red
@@ -101,8 +95,6 @@ struct MoreView: View {
 
     private func subtitle(_ route: MoreRoute) -> String {
         switch route {
-        case .plan: return String(localized: "EOS-Plan, Zeitplan, Börsenautomatik")
-        case .ev: return String(localized: "Laden planen, Ziele setzen")
         case .integrations: return String(localized: "Zustand und Einrichtung")
         case .system: return String(localized: "Einstellungen ansehen")
         case .control: return String(localized: "Not-Halt")
@@ -142,11 +134,14 @@ struct SidebarView: View {
             SystemHeaderRow()
             if model.selectedIsDemo { DemoSection() }
             SwiftUI.Section {
-                ForEach(AppTab.allCases.filter { $0 != .more }) { t in
+                ForEach(AppTab.allCases) { t in
                     Label(t.title, systemImage: t.icon)
                         .badge(t == .news ? newsBadge : 0)
                         .tag(SidebarItem.tab(t))
                         .accessibilityIdentifier("side.\(t.rawValue)")
+                    if t == .plan {
+                        Label("E-Auto", systemImage: "car.fill").tag(SidebarItem.ev).accessibilityIdentifier("side.ev")
+                    }
                 }
             }
             SwiftUI.Section("Anlage") {
@@ -176,7 +171,7 @@ struct SidebarView: View {
 struct MoreOverview: View {
     var body: some View {
         ContentUnavailableView("Bereich wählen", systemImage: "sidebar.left",
-                               description: Text("Fahrplan, E-Auto, Integrationen, System und Einstellungen der App stehen links."))
+                               description: Text("Steuern, Integrationen, System und Einstellungen der App stehen links."))
             .background(AuroraBackground())
     }
 }

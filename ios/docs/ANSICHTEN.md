@@ -22,7 +22,11 @@ Er wird nie 0 und nie überbrückt. Eine gemessene 0 bleibt 0.
 - **Netz netto:** Sind beide Richtungen bekannt, gilt Bezug − Einspeisung. Ist nur eine bekannt, zählt sie nur, wenn sie
   größer als 0 ist. Sonst ist das Netz unbekannt, nicht „ausgeglichen“.
 - **Historie:** Fehlende Einnahmen oder Kosten bleiben „–“. Fehlt eins davon, gibt es kein errechnetes Netto. Fehlende
-  Tages- und Monatswerte sind eine Lücke.
+  Tages- und Monatswerte sind eine Lücke. Netto ist wie im Web Einnahmen − Netzbezug (`HistoryFigures.netEur`), ohne
+  Gestehungskosten; das Feld `netEur` der Box zieht sie ab. Ohne eine einzige Viertelstunde mit Daten sind alle Zahlen „–“.
+- **Historie, Vergleich:** Ein laufender Zeitraum steht nur gegen denselben Abschnitt des vorigen (Tag bis zur gleichen
+  Uhrzeit, sonst nur abgeschlossene Tage bzw. Monate) und die Karte sagt das. Fehlen einer Seite Daten (weniger als 95 %) oder lässt sich
+  die Zahl für den Abschnitt nicht summieren (Autarkie am laufenden Tag, Akku-Verlust, Zyklen), steht kein Vergleich da.
 - **Energie je Viertelstunde:** Fehlen alle Flüsse einer Zeile (auch die vier des zweiten Akkus, `second…`), ist sie eine
   Lücke.
 - **Anteilsbalken:** Fehlt ein Teil, erscheinen keine Prozentwerte.
@@ -90,9 +94,7 @@ Zwei Kacheln, nie gegeneinander verrechnet.
   höchstens `max(0,5 kWh; 20 % des größeren Werts) + Spitze in kW ÷ 6`. Sonst steht nur der Zählerwert da. Der Tageswert
   wird nie aus dem Verlauf berechnet.
 
-## Preis und Energie in einem Diagramm (Leitstand und Markt)
-
-Beide Ansichten nutzen denselben Baustein.
+## Preis und Energie in einem Diagramm (Markt; Android auch Leitstand)
 
 | Reihe | Quelle | Darstellung |
 |---|---|---|
@@ -161,7 +163,7 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
     `#0E957A` und Haus `#DA5E1C` allein erreichen dort 2,96:1 bis 2,97:1, im Diagramm selbst überall mindestens 3,2:1, hell
     überall mindestens 3,24:1. Deshalb der Rand der Legendenfelder (oben); `ChartColorTests` prüft ihn auf allen Karten.
 
-## EOS-Plan, Leistung (Leitstand und Fahrplan)
+## EOS-Plan, Leistung (iPhone: Reiter „Plan“)
 
 **Daten:** `GET /api/eos/plan?rows=192`. Rechnung wie `leitstand-charts.js eosPlanSeries`: kW = Wh ÷ (`slotMinutes` ÷ 60)
 ÷ 1000, ohne Angabe gelten 15 Minuten.
