@@ -38,8 +38,8 @@ esac
 exit 0
 `);
   fs.chmodSync(path.join(bin, 'docker'), 0o755);
-  const run = () => spawnSync('bash', [path.join(REPO, 'docker', 'install.sh'), '--dir', inst], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DVHUB_REPO_RAW: `file://${raw}` }, encoding: 'utf8',
+  const run = (extra = {}) => spawnSync('bash', [path.join(REPO, 'docker', 'install.sh'), '--dir', inst], {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DVHUB_REPO_RAW: `file://${raw}`, ...extra }, encoding: 'utf8',
   });
   const env = () => Object.fromEntries(fs.readFileSync(path.join(inst, '.env'), 'utf8').split('\n')
     .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
@@ -184,5 +184,80 @@ describe('docker/install.sh: alte Images aufräumen (S9 b)', () => {
         assert.deepEqual(r.removed(), []);
       } finally { fs.rmSync(r.dir, { recursive: true, force: true }); }
     }
+  });
+});
+
+// Ein 1.0.x-Rest, der den alten EOS-Dienst anpasst oder wieder einschaltet: Abbruch vor jeder Änderung mit Datei,
+// Eintrag und Abhilfe. Gelöscht oder umgeschrieben wird nichts.
+describe('docker/install.sh: Reste des EOS-Containers aus 1.0.x', () => {
+  const ENV = 'DB_ADMIN_PASSWORD=a\nDVHUB_DB_PASSWORD=b\n';
+  const localnative = fs.readFileSync(path.join(REPO, 'docker', 'compose.eos-localnative.yml'), 'utf8');
+
+  function attempt({ files = {}, envFile = ENV, env = {} }) {
+    const r = rig(envFile);
+    const inst = path.join(r.dir, 'inst');
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(inst, name), text);
+    const snapshot = () => Object.fromEntries(fs.readdirSync(inst).sort().map((f) => [f, fs.readFileSync(path.join(inst, f), 'utf8')]));
+    const before = snapshot();
+    const out = r.run(env);
+    return { ...r, out, before, after: snapshot() };
+  }
+
+  function assertRefused(a, ...expected) {
+    try {
+      assert.notEqual(a.out.status, 0, a.out.stdout);
+      for (const re of [/EOS rechnet seit 1\.1 in DVhub mit/, /[Nn]ichts geändert/, ...expected]) assert.match(a.out.stderr, re);
+      assert.deepEqual(a.after, a.before, 'im Ordner ist nichts verändert');
+      assert.deepEqual(a.calls().filter((l) => /compose (pull|up)/.test(l)), []);
+    } finally { fs.rmSync(a.dir, { recursive: true, force: true }); }
+  }
+
+  function assertAccepted(a) {
+    try {
+      assert.equal(a.out.status, 0, a.out.stderr + a.out.stdout);
+    } finally { fs.rmSync(a.dir, { recursive: true, force: true }); }
+  }
+
+  const onlyEos = 'services:\n  eos:\n    mem_limit: 400m\n';
+
+  for (const name of ['compose.override.yml', 'compose.override.yaml', 'docker-compose.override.yml', 'docker-compose.override.yaml']) {
+    it(`${name} passt nur den alten Dienst eos an`, () => {
+      assertRefused(attempt({ files: { [name]: onlyEos } }), new RegExp(`/inst/${name.replaceAll('.', '\\.')}`), /services\.eos/);
+    });
+  }
+
+  it('eos neben eigenen Anpassungen an dvhub (mit Kommentaren, 4er-Einzug)', () => {
+    const text = '# meins\nservices: # Dienste\n    dvhub:\n        mem_limit: 256m\n    # alt\n    "eos":\n        environment:\n            X: "1"\n';
+    assertRefused(attempt({ files: { 'compose.override.yml': text } }), /compose\.override\.yml/, /services\.eos/);
+  });
+
+  it('COMPOSE_FILE in .env bindet die compose.eos-localnative.yml ein', () => {
+    const envFile = `${ENV}COMPOSE_FILE=compose.yml:compose.eos-localnative.yml\n`;
+    assertRefused(attempt({ envFile, files: { 'compose.eos-localnative.yml': localnative } }),
+      /\/inst\/\.env/, /COMPOSE_FILE/, /compose\.eos-localnative\.yml/);
+  });
+
+  it('COMPOSE_FILE aus der Umgebung bindet die compose.eos-localnative.yml ein', () => {
+    assertRefused(attempt({ files: { 'compose.eos-localnative.yml': localnative }, env: { COMPOSE_FILE: 'compose.yml:compose.eos-localnative.yml' } }),
+      /Umgebungsvariable COMPOSE_FILE/, /compose\.eos-localnative\.yml/);
+  });
+
+  it('die Überlagerung steckt unter anderem Namen in compose.override.yml', () => {
+    assertRefused(attempt({ files: { 'compose.override.yml': localnative } }), /compose\.override\.yml/, /services\.eos/);
+  });
+
+  it('COMPOSE_FILE mit eigener Datei, die nur eos anpasst', () => {
+    const envFile = `${ENV}COMPOSE_FILE="compose.yml:meins.yml"\n`;
+    assertRefused(attempt({ envFile, files: { 'meins.yml': onlyEos } }), /\/inst\/meins\.yml/, /services\.eos/);
+  });
+
+  it('läuft weiter: Anpassungen ohne eos, eigener eos-Dienst mit Image, alte compose.yml, nicht eingebundene Datei', () => {
+    assertAccepted(attempt({ files: { 'compose.override.yml': 'services:\n  dvhub:\n    mem_limit: 256m\n    environment:\n      eos: "x"\n' } }));
+    assertAccepted(attempt({ files: { 'compose.override.yml': 'services:\n  eos:\n    image: beispiel.invalid/eigenes-eos:1\n' } }));
+    // Die alte compose.yml von 1.0.x (mit eos) ersetzt der Installer selbst.
+    assertAccepted(attempt({ envFile: `${ENV}COMPOSE_FILE=compose.yml\n`, files: { 'compose.yml': 'services:\n  eos:\n    mem_limit: 1m\n' } }));
+    assertAccepted(attempt({ files: { 'compose.eos-localnative.yml': localnative } }));
+    // Mit COMPOSE_FILE lädt compose keine compose.override.yml von selbst.
+    assertAccepted(attempt({ envFile: `${ENV}COMPOSE_FILE=compose.yml\n`, files: { 'compose.override.yml': onlyEos } }));
   });
 });
