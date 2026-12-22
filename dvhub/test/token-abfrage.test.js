@@ -157,13 +157,18 @@ test('Wiederherstellen prüft das Token, bevor die große Datei hochgeht', async
 
 test('Speichern eines neuen Sicherungsziels fragt nach dem Token und nennt den Grund', async () => {
   const seen = [];
-  const p = settings(async (url, o, was) => { seen.push([url, typeof was === 'function' ? was({ path: 'dbBackup' }) : was]); return res(401, { ok: false, error: 'token_required', path: 'dbBackup', detail: DETAIL }); });
+  const p = settings(async (url, o, was) => { seen.push([url, was]); return res(401, { ok: false, error: 'token_required', path: 'dbBackup', detail: DETAIL }); });
   const banner = makeElement('div');
   p.inputs.set('settingsBanner', banner);
   const ok = await vm.runInContext("saveConfig({ dbBackup: { targetType: 'smb' } })", p.context);
   assert.equal(ok, false);
   assert.equal(seen[0][0], '/api/config');
-  assert.match(seen[0][1], /Ziel der automatischen Sicherung/);
+  const { c } = loadCommon();
+  assert.match(c.configTokenAction({ path: 'dbBackup' }), /Ziel der automatischen Sicherung/);
+  assert.match(c.configTokenAction({ path: 'security' }), /Zugriffsschutz/);
+  assert.match(c.configTokenAction({}), /API-Token/);
+  assert.match(src('setup.js'), /if \(savedToken !== '\*\*\*'\) setStoredApiToken/, 'Assistent überschreibt das Token nicht mit ***');
+  for (const n of ['settings.js', 'setup.js']) assert.match(src(n), /await tokenFetch\(source === 'import'[^;]*common\.configTokenAction\)/, n);
   assert.match(banner.textContent, /API-Token/);
 });
 

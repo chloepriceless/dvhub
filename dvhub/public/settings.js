@@ -4363,7 +4363,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     method: 'POST',
     headers,
     body: JSON.stringify(reqBody)
-  }, (b) => ({ dbBackup: 'Ziel der automatischen Sicherung ändern', security: 'Zugriffsschutz ändern' }[b.path] || 'API-Token ändern'));
+  }, common.configTokenAction);
   const payload = await res.json();
   if (res.status === 409 && payload?.error === 'config_broken') {
     if (opts.overwriteBroken !== true && await confirmOverwriteBrokenConfig(payload.brokenCopy)) {

@@ -1,5 +1,6 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
 const { apiFetch, setStoredApiToken } = common;
+const tokenFetch = (...args) => (common.tokenFetch || common.apiFetch)(...args);
 
 let setupDefinition = null;
 
@@ -852,11 +853,11 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
   if (document.getElementById('legalAck')?.checked === true) {
     headers['x-confirm-legal-gate'] = 'true';
   }
-  const response = await apiFetch(source === 'import' ? '/api/config/import' : '/api/config', {
+  const response = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(buildSetupSaveBody(config, source, { ...setupWizardState, overwriteBrokenConfig }))
-  });
+  }, common.configTokenAction);
   const payload = await response.json();
   if (response.status === 409 && payload?.error === 'config_broken') {
     const text = `${brokenConfigSetupNotice(payload.brokenCopy)} Jetzt ersetzen?`;
@@ -872,7 +873,9 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
     return false;
   }
 
-  setStoredApiToken(payload.effectiveConfig?.apiToken || '');
+  // Die Box schickt ein vorhandenes Token nur als *** zurück; das gespeicherte bleibt.
+  const savedToken = payload.effectiveConfig?.apiToken || '';
+  if (savedToken !== '***') setStoredApiToken(savedToken);
   hydrateSetupWizardState({
     config: payload.config,
     effectiveConfig: payload.effectiveConfig,

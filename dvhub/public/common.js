@@ -183,6 +183,13 @@
     return second;
   }
 
+  /** Beim Speichern/Einspielen der Einstellungen: welcher Teil das Token braucht (Antwort der Box, `path`). */
+  function configTokenAction(body) {
+    if (body?.path === 'dbBackup') return 'Ziel der automatischen Sicherung ändern';
+    if (body?.path === 'security') return 'Zugriffsschutz ändern';
+    return 'API-Token ändern';
+  }
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replaceAll('&', '&amp;')
@@ -408,6 +415,7 @@
   window.DVhubCommon = {
     apiFetch,
     tokenFetch,         // 1.1.1 — Aufrufe mit Tokenpflicht: fragt einmal nach dem API-Token
+    configTokenAction,
     tokenErrorText,
     onApiResponse,      // T-0423 — build-watch.js: Build-Kennung + Speichern aus jeder Antwort
     buildApiUrl,
