@@ -60,7 +60,7 @@ Ziffer 4.4.b „Steuerung mittels EMS“). Einstellungen: **System → §14a**, 
   - Steuerbare Verbrauchseinrichtungen (SteuVE) sind nur Anlagen über 4,2 kW; mehrere Wärmepumpen bzw.
     Klimaanlagen zählen je Fallgruppe als eine (Ziffer 2.4.2).
   - Direkt angesteuerte Anlagen (Ziffer 4.4.a) haben eine eigene Mindestleistung und zählen nicht mit.
-- **Geräte:** automatisch die Wallbox (EOS-Steuerung), der Stromspeicher (Max. Ladeleistung) und
+- **Geräte:** automatisch die Wallbox (auch Ladepunkte an evcc ohne EOS-Steuerung), der Stromspeicher (Max. Ladeleistung) und
   gekoppelte EEBUS-Geräte; Anlagen, die DVhub nicht steuert, von Hand. Sie zählen für Pmin,14a.
   Ein Gerät von Hand „über DVhub (EMS)“ kann DVhub nicht begrenzen: während einer Begrenzung ist
   seine Nennleistung belegt, der Rest geht an die steuerbaren Geräte — die Summe bleibt so unter der
@@ -88,7 +88,9 @@ Ziffer 4.4.b „Steuerung mittels EMS“). Einstellungen: **System → §14a**, 
 | Einspeisegrenze (LPP) | Einspeisebegrenzer des Wechselrichters (Victron `MaxFeedInPower`, Reg. 2706; der vorherige Wert wird gesichert und zurückgeschrieben). Gilt gleichzeitig eine Teilvorgabe des Direktvermarkters (LUOX), gilt die kleinere. Ohne Begrenzer wird die Einspeisung gesperrt. |
 | Netzanschlusspunkt (MGCP) | Leistung (Bezug positiv) und Zählerstände Bezug/Einspeisung, die DVhub seit dem Einschalten selbst zählt. Die Leistung nur mit gültigem, frischem Zählerwert (höchstens 30 s alt). |
 
-Die Wallbox wird nur begrenzt, wenn DVhub sie steuert (Integrationen → Wallbox, EOS-Steuerung).
+Die Wallbox wird begrenzt, wenn DVhub sie direkt, über EEBUS oder über evcc erreicht, auch ohne EOS-Steuerung.
+Kennt DVhub eine Wallbox über evcc und zusätzlich auf einem anderen Weg, fragt es unter „§14a → Geräte“, ob es dieselbe ist.
+Bis das geklärt ist, lädt beim Dimmen nur eine von beiden.
 
 Geräte ohne EEBUS können der Grenze über MQTT folgen: DVhub veröffentlicht sie unter
 `dvhub/control/grid_limit/*` (mit Home-Assistant-Erkennung) und für Loxone als
