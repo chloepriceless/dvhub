@@ -2,7 +2,10 @@
 //! (PBKDF2-SHA256 210 000 Runden, AES-256-GCM) und beim Import wieder einsetzen; Dateien für den Geräte-Tausch
 //! (`__files`) sammeln und zurückschreiben.
 
-use crate::config_redaction::{REDACTED, REDACTED_PATHS, URL_CRED_PATHS, get_path, redact_host_creds, redact_url_creds};
+use crate::config_redaction::{
+    ACCESS_URL_PATHS, REDACTED, URL_CRED_PATHS, all_redacted_paths, get_path, is_redacted_path, redact_access_url, redact_host_creds,
+    redact_url_creds,
+};
 use aes_gcm::aead::{Aead, KeyInit};
 use base64::Engine;
 use serde_json::{Map, Value, json};
@@ -137,15 +140,15 @@ pub fn pbkdf2_sha256_32(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 3
 /// `collectSecrets(config)`.
 pub fn collect_secrets(config: &Value) -> Map<String, Value> {
     let mut out = Map::new();
-    for p in REDACTED_PATHS {
-        if PORTABLE_SKIP.contains(p) {
+    for p in all_redacted_paths() {
+        if PORTABLE_SKIP.contains(&p) {
             continue;
         }
         match get_path(config, p) {
             None | Some(Value::Null) => {}
             Some(Value::String(s)) if s.is_empty() || s == REDACTED => {}
             Some(v) => {
-                out.insert((*p).to_string(), v.clone());
+                out.insert(p.to_string(), v.clone());
             }
         }
     }
@@ -157,6 +160,13 @@ pub fn collect_secrets(config: &Value) -> Map<String, Value> {
             if red != *s {
                 out.insert((*p).to_string(), Value::String(s.clone()));
             }
+        }
+    }
+    for p in ACCESS_URL_PATHS {
+        if let Some(Value::String(s)) = get_path(config, p)
+            && redact_access_url(s) != *s
+        {
+            out.insert((*p).to_string(), Value::String(s.clone()));
         }
     }
     out
@@ -258,92 +268,98 @@ pub(crate) struct Migration {
 
 impl Migration {
     pub(crate) fn prepare(files: &Map<String, Value>, dirs: &MigrationDirs) -> std::io::Result<Self> {
-        use std::{fs, io};
-        let mut batch = Self::default();
-        for (key, v) in files {
-            if !is_allowed_migration_file(key) {
-                continue;
+        dvhub_core::disk::blocking(|| {
+            use std::{fs, io};
+            let mut batch = Self::default();
+            for (key, v) in files {
+                if !is_allowed_migration_file(key) {
+                    continue;
+                }
+                let Some((kind, rel)) = key.split_once('/') else { continue };
+                let root = if kind == "data" { &dirs.data_dir } else { &dirs.config_dir };
+                let Some(root) = root else { continue };
+                let bytes = v
+                    .as_str()
+                    .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+                    .filter(|data| data.len() as u64 <= MIGRATION_MAX_FILE_BYTES)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Ungültige Migrationsdatei"))?;
+                let target = root.join(rel);
+                let mut builder = fs::DirBuilder::new();
+                #[cfg(unix)]
+                std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+                builder.recursive(true).create(root)?;
+                builder.recursive(false);
+                let mut parent = root.clone();
+                for component in Path::new(rel).parent().unwrap_or(Path::new("")).iter() {
+                    parent.push(component);
+                    match fs::symlink_metadata(&parent) {
+                        Ok(m) if m.is_dir() => (),
+                        Ok(_) => return Err(io::Error::other("Ungültiges Zielverzeichnis")),
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => builder.create(&parent)?,
+                        Err(e) => return Err(e),
+                    }
+                }
+                let staging = parent.join(format!("{MIGRATION_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
+                builder.create(&staging)?;
+                let tmp = staging.join("new");
+                batch.pending.push(Replacement { target, staging, installed: false, backed_up: false });
+                let public = (rel.ends_with(".pub") || rel.ends_with(".pem")) && !rel.ends_with("key.pem");
+                write_with_mode(&tmp, &bytes, if public { 0o644 } else { 0o600 })?;
+                batch.written.push(key.clone());
             }
-            let Some((kind, rel)) = key.split_once('/') else { continue };
-            let root = if kind == "data" { &dirs.data_dir } else { &dirs.config_dir };
-            let Some(root) = root else { continue };
-            let bytes = v
-                .as_str()
-                .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
-                .filter(|data| data.len() as u64 <= MIGRATION_MAX_FILE_BYTES)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Ungültige Migrationsdatei"))?;
-            let target = root.join(rel);
-            let mut builder = fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder.recursive(true).create(root)?;
-            builder.recursive(false);
-            let mut parent = root.clone();
-            for component in Path::new(rel).parent().unwrap_or(Path::new("")).iter() {
-                parent.push(component);
-                match fs::symlink_metadata(&parent) {
-                    Ok(m) if m.is_dir() => (),
-                    Ok(_) => return Err(io::Error::other("Ungültiges Zielverzeichnis")),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => builder.create(&parent)?,
+            for item in &mut batch.pending {
+                match fs::symlink_metadata(&item.target) {
+                    Ok(m) if m.is_file() => {
+                        // Die bisherige Datei bleibt am Ziel, bis die neue sie in einem Schritt ersetzt: gesichert wird
+                        // über einen zweiten Namen (oder eine Kopie), nicht durch Wegbewegen. So fehlt das Ziel nie,
+                        // weder für einen gleichzeitigen Leser noch nach einem Stromausfall mitten im Tausch.
+                        let old = item.staging.join("old");
+                        if fs::hard_link(&item.target, &old).is_err() {
+                            fs::copy(&item.target, &old)?;
+                        }
+                        item.backed_up = true;
+                    }
+                    Ok(_) => return Err(io::Error::other("Ziel ist keine reguläre Datei")),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                     Err(e) => return Err(e),
                 }
+                fs::rename(item.staging.join("new"), &item.target)?;
+                item.installed = true;
             }
-            let staging = parent.join(format!("{MIGRATION_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
-            builder.create(&staging)?;
-            let tmp = staging.join("new");
-            batch.pending.push(Replacement { target, staging, installed: false, backed_up: false });
-            let public = (rel.ends_with(".pub") || rel.ends_with(".pem")) && !rel.ends_with("key.pem");
-            write_with_mode(&tmp, &bytes, if public { 0o644 } else { 0o600 })?;
-            batch.written.push(key.clone());
-        }
-        for item in &mut batch.pending {
-            match fs::symlink_metadata(&item.target) {
-                Ok(m) if m.is_file() => {
-                    // Die bisherige Datei bleibt am Ziel, bis die neue sie in einem Schritt ersetzt: gesichert wird
-                    // über einen zweiten Namen (oder eine Kopie), nicht durch Wegbewegen. So fehlt das Ziel nie,
-                    // weder für einen gleichzeitigen Leser noch nach einem Stromausfall mitten im Tausch.
-                    let old = item.staging.join("old");
-                    if fs::hard_link(&item.target, &old).is_err() {
-                        fs::copy(&item.target, &old)?;
-                    }
-                    item.backed_up = true;
-                }
-                Ok(_) => return Err(io::Error::other("Ziel ist keine reguläre Datei")),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
-            }
-            fs::rename(item.staging.join("new"), &item.target)?;
-            item.installed = true;
-        }
-        Ok(batch)
+            Ok(batch)
+        })
     }
 
     pub(crate) fn commit(mut self) -> Vec<String> {
-        for item in self.pending.drain(..) {
-            if let Err(e) = std::fs::remove_dir_all(&item.staging) {
-                tracing::warn!("Migration: temporärer Ordner blieb erhalten: {e}");
+        dvhub_core::disk::blocking(|| {
+            for item in self.pending.drain(..) {
+                if let Err(e) = std::fs::remove_dir_all(&item.staging) {
+                    tracing::warn!("Migration: temporärer Ordner blieb erhalten: {e}");
+                }
             }
-        }
-        std::mem::take(&mut self.written)
+            std::mem::take(&mut self.written)
+        })
     }
 }
 
 impl Drop for Migration {
     fn drop(&mut self) {
-        for item in self.pending.iter().rev() {
-            let undo = if item.backed_up {
-                std::fs::rename(item.staging.join("old"), &item.target)
-            } else if item.installed {
-                std::fs::remove_file(&item.target)
-            } else {
-                Ok(())
-            };
-            if let Err(e) = undo {
-                tracing::error!("Rücknahme für {:?} fehlgeschlagen, Sicherung in {:?}: {e}", item.target, item.staging);
-                continue;
+        dvhub_core::disk::blocking(|| {
+            for item in self.pending.iter().rev() {
+                let undo = if item.backed_up {
+                    std::fs::rename(item.staging.join("old"), &item.target)
+                } else if item.installed {
+                    std::fs::remove_file(&item.target)
+                } else {
+                    Ok(())
+                };
+                if let Err(e) = undo {
+                    tracing::error!("Rücknahme für {:?} fehlgeschlagen, Sicherung in {:?}: {e}", item.target, item.staging);
+                    continue;
+                }
+                let _ = std::fs::remove_dir_all(&item.staging);
             }
-            let _ = std::fs::remove_dir_all(&item.staging);
-        }
+        })
     }
 }
 
@@ -353,22 +369,24 @@ pub fn restore_migration_files(files: &Map<String, Value>, d: &MigrationDirs) ->
 
 /// Datei mit dem Recht `mode` anlegen (auch eine übrig gebliebene `.tmp`-Datei wird danach auf `mode` gesetzt).
 fn write_with_mode(p: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        o.mode(mode);
-        let mut f = o.open(p)?;
-        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-        f.write_all(data)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = mode;
-        o.open(p)?.write_all(data)
-    }
+    dvhub_core::disk::blocking(|| {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            o.mode(mode);
+            let mut f = o.open(p)?;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+            f.write_all(data)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = mode;
+            o.open(p)?.write_all(data)
+        }
+    })
 }
 
 /// `encryptSecrets(config, password, { files, apiToken })`; `Ok(None)`, wenn es nichts zu verschlüsseln gibt.
@@ -485,7 +503,7 @@ fn set_path_creating(t: &mut Value, parts: &[&str], v: Value) {
 pub fn apply_secrets(config: &Value, secrets: &Map<String, Value>) -> Value {
     let mut copy = if config.is_object() { config.clone() } else { Value::Object(Map::new()) };
     for (p, v) in secrets {
-        if !(REDACTED_PATHS.contains(&p.as_str()) || URL_CRED_PATHS.iter().any(|(u, _)| *u == p))
+        if !(is_redacted_path(p) || URL_CRED_PATHS.iter().any(|(u, _)| *u == p) || ACCESS_URL_PATHS.contains(&p.as_str()))
             || PORTABLE_SKIP.contains(&p.as_str())
             || v.is_null()
         {

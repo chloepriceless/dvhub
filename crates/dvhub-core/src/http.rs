@@ -106,8 +106,12 @@ pub enum AuthClass {
     /// Globales Gate `checkAuth`: Loopback immer; LAN je `security.lanTrust` (`open`: jede Route, `restricted`: nur
     /// GET in `LAN_SAFE_ENDPOINTS` mit freigegebener Gruppe → [`RouteDef::lan_group`]); sonst Bearer.
     LanOrToken,
-    /// Nur Bearer, auch im LAN (`BEARER_REQUIRED_ENDPOINTS`; am Pin leer).
+    /// Nur Bearer, auch im LAN und auf der Box selbst, unabhängig von `security.lanTrust`: gibt Geheimnisse heraus,
+    /// ersetzt Daten oder spielt Zugangsdaten ein.
     TokenOnly,
+    /// Prüft selbst: Einmal-Schein in der Adresse (`/api/db/backup/file`), den nur bekommt, wer das Token hat. Für
+    /// Downloads, die der Browser direkt auf die Platte schreibt und denen er keinen `Authorization`-Kopf mitgeben kann.
+    Ticket,
     /// Nur von der Box selbst (Socket und Host-Header Loopback), z. B. `/api/eos/solution-ready`.
     Loopback,
     /// Wie `LanOrToken`, zusätzlich Dienst-Aktionen erlaubt (`serviceActions`) und im Container gesperrt
@@ -407,6 +411,19 @@ pub fn js_number(x: f64) -> String {
 /// Text-Antwort wie Node `text(res, code, payload)`.
 pub fn text(status: StatusCode, s: impl Into<String>) -> Response {
     build(status, "text/plain; charset=utf-8", Body::from(s.into()))
+}
+
+/// Zeitkonstanter Vergleich (wie `crypto.timingSafeEqual` nach Längenprüfung).
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Trägt die Anfrage das gültige API-Token (`Authorization: Bearer`)? Ohne eingerichtetes Token immer nein.
+pub fn has_valid_bearer(h: &http::HeaderMap, cfg: &serde_json::Value) -> bool {
+    let Some(token) = cfg.get("apiToken").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()) else { return false };
+    let auth = h.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let given = auth.strip_prefix("Bearer ").map(dvhub_config::js::trim).unwrap_or("");
+    !given.is_empty() && ct_eq(given.as_bytes(), token.as_bytes())
 }
 
 /// Fehler in der häufigsten Node-Form `{ ok: false, error }` (+ optionale Zusatzfelder).

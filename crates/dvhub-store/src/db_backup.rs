@@ -441,9 +441,27 @@ pub async fn run_db_restore(database: &Value, in_file: &str, rt: &PgRuntime, run
         return fail(toc.code, format!("Dump unlesbar: {}", toc.stderr).chars().take(2000).collect(), false);
     }
     let recreate = is_full_timescale_toc(&toc.stdout);
-    let Ok((args, db_name)) = build_pg_restore_args(database, in_file, rt, !recreate) else {
+    if !recreate {
+        // Das Inhaltsverzeichnis steht am Anfang und ist auch bei einer abgeschnittenen Datei lesbar. Deshalb einmal ganz
+        // lesen, bevor die Datenbank angefasst wird (QUER-11). Der volle Timescale-Dump geht in eine neue Datenbank.
+        let (c, a) = rt.wrap(PG_RESTORE_BIN, vec!["-f".into(), "/dev/null".into(), in_file.into()]);
+        let whole = run.run(&c, &a, &env, 8000).await;
+        if !whole.ok {
+            let e = format!(
+                "Die Sicherungsdatei ist unvollständig oder beschädigt, es wurde nichts geändert (die bisherigen Daten sind unverändert): {}",
+                whole.stderr
+            );
+            return fail(whole.code, e.chars().take(2000).collect(), false);
+        }
+    }
+    let Ok((mut args, db_name)) = build_pg_restore_args(database, in_file, rt, !recreate) else {
         return fail(None, "missing_file".into(), false);
     };
+    if !recreate {
+        // Ganz oder gar nicht (T8-1): bricht es ab, bleiben Tabelle, Daten und Schlüssel, wie sie waren. Schließt
+        // `--exit-on-error` ein; vorher geduldete Einzelfehler (`ignoredErrors`) gibt es auf diesem Weg nicht mehr.
+        args.insert(0, "--single-transaction".into());
+    }
     let owner = s(database.get("user")).unwrap_or_else(|| "dvhub".into());
     if recreate && !role_name_ok(&owner) {
         return fail(None, "ungültiger DB-Benutzer".into(), false);
@@ -454,9 +472,9 @@ pub async fn run_db_restore(database: &Value, in_file: &str, rt: &PgRuntime, run
         psql("SELECT timescaledb_pre_restore()".into(), None).await;
         psql(format!("ALTER DATABASE \"{db_name}\" SET timescaledb.restoring = 'on'"), None).await;
     }
-    if rt.direct {
-        let (c, a) =
-            (format!("{}/pg_restore", rt.bin_dir.trim_end_matches('/')), vec!["-s".into(), "-f".into(), "-".into(), in_file.into()]);
+    // Fehlende Rollen anlegen. Auf dem direkten Weg auch nativ: dort bräche eine fehlende Rolle sonst alles ab.
+    if rt.direct || !recreate {
+        let (c, a) = rt.wrap(PG_RESTORE_BIN, vec!["-s".into(), "-f".into(), "-".into(), in_file.into()]);
         let schema =
             run.run_filtered(&c, &a, &[], &|l: &str| l.starts_with("ALTER ") || l.starts_with("GRANT ") || l.starts_with("REVOKE ")).await;
         for role in roles_from_schema_sql(&schema.stdout) {
@@ -487,7 +505,46 @@ pub async fn run_db_restore(database: &Value, in_file: &str, rt: &PgRuntime, run
         psql(format!("ALTER DATABASE \"{db_name}\" RESET timescaledb.restoring"), None).await;
         psql("SELECT timescaledb_post_restore()".into(), None).await;
     }
-    json!({"ok": restore.ok, "code": restore.code, "stderr": restore.stderr.chars().take(2000).collect::<String>(), "hadTimescale": had, "ignoredErrors": ignored_errors(&restore.stderr)})
+    let stderr = if restore.ok {
+        restore.stderr.clone()
+    } else {
+        format!("{}{} (die bisherigen Daten sind unverändert)", restore_hint(&restore.stderr), restore.stderr.trim_end())
+    };
+    json!({"ok": restore.ok, "code": restore.code, "stderr": stderr.chars().take(2000).collect::<String>(), "hadTimescale": had, "ignoredErrors": ignored_errors(&restore.stderr)})
+}
+
+/// Häufige Gründe in Klartext, vor der Originalmeldung; leer = unbekannt.
+fn restore_hint(stderr: &str) -> String {
+    if let Some(name) = missing_extension(stderr) {
+        let name = if name == "timescaledb" { "TimescaleDB" } else { name };
+        format!(
+            "Auf dem Datenbank-Server fehlt die Erweiterung {name}, mit der die Sicherung erstellt wurde. Bitte dort installieren und erneut wiederherstellen. Meldung: "
+        )
+    } else if stderr.contains("unrecognized configuration parameter \"transaction_timeout\"") {
+        "Die Programme zum Wiederherstellen sind neuer als die Datenbank (PostgreSQL 17 gegen 16 oder älter). Bitte die Datenbank auf PostgreSQL 17 bringen und erneut wiederherstellen. Meldung: ".into()
+    } else {
+        String::new()
+    }
+}
+
+/// Name der Erweiterung, die der Datenbank-Server nicht kennt: `extension "x" is not available`, bei älteren Servern nur
+/// `could not open extension control file "…/x.control"`.
+fn missing_extension(stderr: &str) -> Option<&str> {
+    let quoted =
+        stderr.split("extension \"").skip(1).find_map(|r| r.split_once('"').filter(|(_, rest)| rest.starts_with(" is not available")));
+    let file = || stderr.split_once("could not open extension control file \"")?.1.split_once(".control\"")?.0.rsplit('/').next();
+    quoted.map(|(name, _)| name).or_else(file).filter(|n| !n.is_empty())
+}
+
+/// Systemhinweis zu Datenbanken mit Restore-Namen ohne DVhub-Kennzeichen (`kept`); `None` = keine.
+pub fn leftover_warning(kept: &Value) -> Option<String> {
+    let names: Vec<&str> = kept.as_array()?.iter().filter_map(Value::as_str).collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "Auf dem Datenbank-Server liegen Reste früherer Wiederherstellungen oder eigene Kopien: {}. DVhub löscht sie nicht, weil sie Daten enthalten können. Werden sie nicht mehr gebraucht, bitte von Hand löschen; sie belegen Speicherplatz.",
+            names.join(", ")
+        )
+    })
 }
 
 fn ignored_errors(stderr: &str) -> u64 {
@@ -533,7 +590,15 @@ async fn restore_full(
     if !create.ok {
         return fail(create.code, format!("DB konnte nicht neu angelegt werden: {}", create.stderr));
     }
-    psql(&new_db, "CREATE EXTENSION IF NOT EXISTS timescaledb".into(), None).await;
+    // Kennzeichen am Datenbank-Objekt (überlebt das Umbenennen): nur so gekennzeichnete Reste räumt der Start auf.
+    let mark = |n: &str| psql(database, format!("COMMENT ON DATABASE \"{n}\" IS '{}'", restore_mark(db_name)), Some("postgres"));
+    let unmark = || psql(database, format!("COMMENT ON DATABASE \"{db_name}\" IS NULL"), Some("postgres"));
+    mark(&new_name).await;
+    let ext = psql(&new_db, "CREATE EXTENSION IF NOT EXISTS timescaledb".into(), None).await;
+    if !ext.ok {
+        drop_new().await;
+        return fail(ext.code, format!("{}{} (die bisherige Datenbank ist unverändert)", restore_hint(&ext.stderr), ext.stderr.trim_end()));
+    }
     psql(&new_db, "SELECT timescaledb_pre_restore()".into(), None).await;
     psql(&new_db, format!("ALTER DATABASE \"{new_name}\" SET timescaledb.restoring = 'on'"), None).await;
     let Ok((args, _)) = build_pg_restore_args(&new_db, in_file, rt, false) else {
@@ -544,7 +609,10 @@ async fn restore_full(
     let restore = run.run(&rc, &ra, env, 8000).await;
     if !restore.ok {
         drop_new().await;
-        return fail(restore.code, format!("{} (die bisherige Datenbank ist unverändert)", restore.stderr));
+        return fail(
+            restore.code,
+            format!("{}{} (die bisherige Datenbank ist unverändert)", restore_hint(&restore.stderr), restore.stderr),
+        );
     }
     psql(&new_db, "ALTER EXTENSION timescaledb UPDATE".into(), None).await;
     psql(
@@ -576,8 +644,10 @@ async fn restore_full(
             Some("postgres"),
         )
         .await;
+        mark(db_name).await;
         let mv = psql(database, format!("ALTER DATABASE \"{db_name}\" RENAME TO \"{bak}\""), Some("postgres")).await;
         if !mv.ok {
+            unmark().await;
             psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
             drop_new().await;
             return fail(
@@ -590,6 +660,7 @@ async fn restore_full(
     if !take.ok {
         if had_old {
             psql(database, format!("ALTER DATABASE \"{bak}\" RENAME TO \"{db_name}\""), Some("postgres")).await;
+            unmark().await;
             psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
         }
         drop_new().await;
@@ -598,6 +669,7 @@ async fn restore_full(
             format!("neue DB konnte nicht umbenannt werden: {} (die bisherige Datenbank ist unverändert)", take.stderr),
         );
     }
+    unmark().await;
     psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
     if had_old {
         psql(database, format!("DROP DATABASE IF EXISTS \"{bak}\" WITH (FORCE)"), Some("postgres")).await;
@@ -616,11 +688,20 @@ fn leftover_stem(name: &str) -> String {
     format!("{short}_{}", &hex::encode(sha2::Sha256::digest(name.as_bytes()))[..16])
 }
 
+/// Kommentar an den Hilfsdatenbanken einer Wiederherstellung von `db_name`: Eigentumsnachweis für das Aufräumen.
+fn restore_mark(db_name: &str) -> String {
+    format!("dvhub-restore:{}", db_name.replace('\'', "''"))
+}
+
 /// Beim Start nach einer unterbrochenen Wiederherstellung aufräumen (V-DB P1; nur mit Admin-Zugang, sonst nichts):
 /// - Hauptdatenbank da: Reste `<name>_restore_<sek>` und `<name>_vor_restore_<sek>` löschen, ein übrig gebliebenes
 ///   `CONNECTION LIMIT 0` aufheben.
 /// - Hauptdatenbank fehlt oder ist leer (vom Startskript neu angelegt), aber `<name>_vor_restore_<sek>` da: die jüngste
 ///   zurückbenennen.
+///
+/// Gelöscht und ersetzt wird nur, was das Kennzeichen [`restore_mark`] trägt (QUER-12): eine von Hand angelegte Kopie mit
+/// passendem Namen bleibt stehen und steht in `kept`. Fehlt die Hauptdatenbank ganz, kommt auch eine nicht gekennzeichnete
+/// beiseite gelegte zurück (Rest einer Version vor 1.1.1; dabei geht nichts verloren).
 ///
 /// Muss laufen, bevor DVhub sein Schema anlegt; danach wäre eine leere Hauptdatenbank nicht mehr zu erkennen.
 pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &dyn Runner) -> Value {
@@ -637,11 +718,14 @@ pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &d
         let env = env.clone();
         async move { run.run(&c, &a, &env, 64 * 1024).await }
     };
-    let list = psql("SELECT datname FROM pg_database".into()).await;
+    let list = psql("SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database".into()).await;
     if !list.ok {
         return json!({"skipped": "unreachable"});
     }
-    let names: Vec<&str> = list.stdout.lines().map(str::trim).collect();
+    let rows: Vec<(&str, &str)> = list.stdout.lines().map(|l| l.trim().split_once('|').unwrap_or((l.trim(), ""))).collect();
+    let names: Vec<&str> = rows.iter().map(|(n, _)| *n).collect();
+    let mark = restore_mark(&name);
+    let own = |n: &str| rows.iter().any(|(x, m)| *x == n && *m == mark);
     let numbered = |prefix: String| -> Vec<(u64, String)> {
         let mut v: Vec<(u64, String)> = names
             .iter()
@@ -655,11 +739,17 @@ pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &d
         v
     };
     let stem = leftover_stem(&name);
-    let (new_dbs, bak_dbs) = (numbered(format!("{stem}_restore_")), numbered(format!("{stem}_vor_restore_")));
-    let mut out = json!({"dropped": [], "restored": null});
+    let (mut new_dbs, mut bak_dbs) = (numbered(format!("{stem}_restore_")), numbered(format!("{stem}_vor_restore_")));
     let mut have_main = names.contains(&name.as_str());
+    let kept: Vec<String> =
+        new_dbs.iter().chain(bak_dbs.iter().filter(|_| have_main)).filter(|(_, n)| !own(n)).map(|(_, n)| n.clone()).collect();
+    let mut out = json!({"dropped": [], "restored": null, "kept": kept});
+    new_dbs.retain(|(_, n)| own(n));
     if have_main {
+        bak_dbs.retain(|(_, n)| own(n));
         psql(format!("ALTER DATABASE \"{name}\" CONNECTION LIMIT -1")).await;
+        // Strom weg während eines Restores in die laufende Datenbank: sonst bliebe TimescaleDB im Wiederherstellungsmodus.
+        psql(format!("ALTER DATABASE \"{name}\" RESET timescaledb.restoring")).await;
     }
     if have_main && !bak_dbs.is_empty() {
         // Fiel der Strom zwischen den beiden Umbenennungen aus, legt das Startskript (EnergyLink, Compose, natives Paket) eine
@@ -690,6 +780,7 @@ pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &d
     } else if let Some((_, newest)) = bak_dbs.last()
         && psql(format!("ALTER DATABASE \"{newest}\" RENAME TO \"{name}\"")).await.ok
     {
+        psql(format!("COMMENT ON DATABASE \"{name}\" IS NULL")).await;
         psql(format!("ALTER DATABASE \"{name}\" CONNECTION LIMIT -1")).await;
         out["restored"] = json!(newest);
     }
@@ -701,6 +792,28 @@ pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &d
 pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// Wortlaut von PostgreSQL 16/17; auch die ältere Form ohne die erste Zeile.
+    #[test]
+    fn fehlende_erweiterung_steht_mit_namen_in_der_meldung() {
+        let pg = |n: &str| {
+            format!(
+                "pg_restore: error: could not execute query: ERROR:  extension \"{n}\" is not available\nDETAIL:  Could not open extension control file \"/usr/local/share/postgresql/extension/{n}.control\": No such file or directory."
+            )
+        };
+        let old = "ERROR:  could not open extension control file \"/usr/share/extension/pg_trgm.control\": No such file or directory";
+        for (stderr, name) in [
+            (pg("postgis"), "postgis"),
+            (pg("timescaledb_toolkit"), "timescaledb_toolkit"),
+            (old.into(), "pg_trgm"),
+            (pg("timescaledb"), "TimescaleDB"),
+        ] {
+            let h = restore_hint(&stderr);
+            assert!(h.starts_with(&format!("Auf dem Datenbank-Server fehlt die Erweiterung {name}, mit der")), "{name}: {h}");
+        }
+        assert_eq!(restore_hint("ERROR:  relation \"x\" is not available"), "");
+        assert_eq!(restore_hint("extension \"ä"), "");
+    }
 
     /// Gestellter Runner: zeichnet Aufrufe auf, antwortet nach Muster.
     #[derive(Default)]
@@ -720,6 +833,14 @@ pub(crate) mod tests {
                 ..Default::default()
             })
         }
+    }
+
+    #[test]
+    fn restore_reste_ohne_kennzeichen_ergeben_einen_hinweis() {
+        assert_eq!(leftover_warning(&json!([])), None);
+        assert_eq!(leftover_warning(&Value::Null), None);
+        let t = leftover_warning(&json!(["dvhub_restore_1", "dvhub_vor_restore_2"])).unwrap();
+        assert!(t.contains("dvhub_restore_1, dvhub_vor_restore_2") && t.contains("löscht sie nicht"), "{t}");
     }
 
     /// Zwei lange Namen mit gleichem Anfang hatten dieselben Hilfsdatenbanken.
@@ -898,7 +1019,7 @@ pub(crate) mod tests {
         let list = CmdOut {
             ok: true,
             code: Some(0),
-            stdout: "postgres\ndvhub\ndvhub_restore_100\ndvhub_vor_restore_90\ndvhub_restore_x\nandere\n".into(),
+            stdout: "postgres\ndvhub|\ndvhub_restore_100|dvhub-restore:dvhub\ndvhub_vor_restore_90|dvhub-restore:dvhub\ndvhub_restore_7|\ndvhub_restore_8|dvhub-restore:andere\ndvhub_restore_x|\nandere|\n".into(),
             stderr: String::new(),
         };
         let antwort = |n: &str| CmdOut { ok: true, code: Some(0), stdout: format!("{n}\n"), stderr: String::new() };
@@ -909,6 +1030,7 @@ pub(crate) mod tests {
         let r = FakeRunner { answers: vec![("FROM pg_database", list), ("FROM pg_class", antwort("40"))], ..Default::default() };
         let out = cleanup_restore_leftovers(&json!({"name": "dvhub"}), &direct(), &r).await;
         assert_eq!(out["dropped"], json!(["dvhub_restore_100", "dvhub_vor_restore_90"]), "{out}");
+        assert_eq!(out["kept"], json!(["dvhub_restore_7", "dvhub_restore_8"]), "ohne eigenes Kennzeichen: {out}");
         let c = calls_of(&r);
         assert!(c.iter().any(|x| x.contains("ALTER DATABASE \"dvhub\" CONNECTION LIMIT -1")));
         assert!(!c.iter().any(|x| x.contains("dvhub_restore_x") || x.contains("andere")));

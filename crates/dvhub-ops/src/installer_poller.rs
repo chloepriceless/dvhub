@@ -19,6 +19,9 @@
 //!
 //! Nicht portiert (siehe `docs/abweichungen/q-p16-installateur-red-test.md`): Kompakt-Status, Tagesbericht und
 //! Fehler-Stapel im Poll-Körper, Sidecar-Datei, vorgemerkte Abmeldung.
+//!
+//! Abweichend von Node (1.1.1, O2-1): Ein 401 des Portals beendet die Kopplung erst, wenn es sich über 24 h und mindestens
+//! zehn Abrufe bestätigt. Bis dahin fragt die Box in wachsendem Abstand (bis 30 min) ohne Anlagendaten nach.
 
 use crate::installer_client;
 use crate::installer_portal;
@@ -38,6 +41,46 @@ pub const COMMAND_TYPES: [&str; 4] = ["open_tunnel", "close_tunnel", "updates_ch
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
 /// Node: erster Poll nach höchstens 15 s.
 pub const FIRST_POLL: Duration = Duration::from_secs(15);
+
+/// Antwortet das Portal 401, gilt die Kopplung erst als beendet, wenn das mindestens so lange …
+const REJECT_CONFIRM_MS: i64 = 24 * 60 * 60 * 1000;
+/// … und bei mindestens so vielen Abrufen hintereinander so war. Ein Lesefehler im Portal trennt sonst alle Anlagen.
+const REJECT_CONFIRM_MIN: i64 = 10;
+/// Größter Abstand zwischen zwei Versuchen in dieser Zeit (vorher verdoppelt er sich ab einem Takt).
+const REJECT_MAX_WAIT_MS: i64 = 30 * 60 * 1000;
+/// Liegt mehr zwischen zwei Ablehnungen (Box aus, Portal nicht erreichbar, Uhr gesprungen), hängt die Ablehnung nicht
+/// zusammen und die Frist beginnt von vorn.
+const REJECT_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
+
+/// Laufende Bestätigung einer Ablehnung: `(seit, Anzahl)` aus der Kopplungsdatei. Nach einer anderen Antwort steht dort
+/// `count: 0`: keine Ablehnung, aber schon im Protokoll gemeldet.
+fn rejection(sc: &Map<String, Value>) -> Option<(i64, i64)> {
+    let r = sc.get("authRejected")?;
+    let since = r.get("since").and_then(Value::as_str).and_then(crate::jsdate::date_parse)?;
+    let count = r.get("count").and_then(Value::as_i64).filter(|n| *n > 0)?;
+    Some((since, count))
+}
+
+/// `(seit, Anzahl)` einschließlich einer Ablehnung gerade eben (`now`). Eine negative Lücke ist eine zurückgestellte Uhr.
+fn rejected_again(sc: &Map<String, Value>, now: i64) -> (i64, i64) {
+    let last = sc.get("authRejected").and_then(|r| r.get("last")).and_then(Value::as_str).and_then(crate::jsdate::date_parse);
+    match (rejection(sc), last) {
+        (Some((since, count)), Some(last)) if (0..=REJECT_MAX_GAP_MS).contains(&(now - last)) => (since, count + 1),
+        _ => (now, 1),
+    }
+}
+
+/// Wann nach der letzten Ablehnung wieder gefragt wird.
+fn reject_wait_ms(count: i64) -> i64 {
+    let step = POLL_INTERVAL.as_millis() as i64;
+    (step << (count - 1).clamp(0, 10)).min(REJECT_MAX_WAIT_MS)
+}
+
+/// Für die Anzeige: seit wann das Portal die Box abweist, wie oft und ab wann die Kopplung frühestens als beendet gilt.
+pub(crate) fn rejection_view(sc: &Map<String, Value>) -> Option<Value> {
+    let (since, count) = rejection(sc)?;
+    Some(json!({ "since": crate::jsdate::iso(since), "count": count, "endsAt": crate::jsdate::iso(since + REJECT_CONFIRM_MS) }))
+}
 
 /// Antwort eines Aufrufs (Node `{ status, json }`).
 #[derive(Debug, Clone)]
@@ -193,6 +236,16 @@ impl InstallerPoller {
         if installer_client::with_mem(&sc, &appliance_id, |m| m.revoked) {
             return json!({ "skipped": true, "reason": "revoked" });
         }
+        let rejected = rejection(&sc);
+        if let Some((_, count)) = rejected
+            && let Some(last) = sc.get("lastPollAt").and_then(Value::as_str).and_then(crate::jsdate::date_parse)
+        {
+            // Zurückgestellte Uhr (negativ): nicht warten.
+            let waited = ctx.clock.now_ms() - last;
+            if (0..reject_wait_ms(count)).contains(&waited) {
+                return json!({ "skipped": true, "reason": "token_rejected_wait" });
+            }
+        }
         let token = to_js_string(sc.get("applianceToken"));
         let portal_url = to_js_string(sc.get("portalUrl"));
         let token_h = [("x-appliance-token", token.clone())];
@@ -201,15 +254,20 @@ impl InstallerPoller {
         let now_iso = || crate::jsdate::iso(ctx.clock.now_ms());
         let pro = self.license.pro_active();
         // Tagesbericht: fertig gerechneten beilegen, sonst im Hintergrund anstoßen.
-        let day_report = if pro { crate::installer_report::take_day_report(ctx, &sc) } else { None };
+        let day_report = if pro && rejected.is_none() { crate::installer_report::take_day_report(ctx, &sc) } else { None };
         let db = ctx.db.clone().map(dvhub_core::ports::db::PortSql);
         let db_ref = db.as_ref().map(|d| d as &dyn dvhub_sql::Sql);
-        let err_batch = if truthy(sc.get("approved")) {
+        let err_batch = if truthy(sc.get("approved")) && rejected.is_none() {
             installer_client::take_errors(db_ref, &sc, &appliance_id).await
         } else {
             installer_client::ErrBatch::default()
         };
-        let body = Self::build_poll_body(ctx, pro, &appliance_id, day_report.as_ref(), &err_batch);
+        // Solange das Portal die Box abweist, nur nachfragen und keine Daten der Anlage mitschicken.
+        let body = if rejected.is_some() {
+            json!({ "applianceId": appliance_id })
+        } else {
+            Self::build_poll_body(ctx, pro, &appliance_id, day_report.as_ref(), &err_batch)
+        };
         // Ein Fehler im Poll (Netz, Zeitgrenze, Antwort ohne `ok`) landet in `lastError` (Node `catch` in `doPoll`).
         let fail = |mut sc: Map<String, Value>, msg: String| {
             if !current() {
@@ -228,10 +286,28 @@ impl InstallerPoller {
         if !current() {
             return aborted();
         }
+        // Abgelehnt im Portal: eindeutig, sofort beendet. Ein 401 (oder ein fremdes 410) erst nach Bestätigung.
+        let declined = r.status == 410 && r.json.as_ref().and_then(|j| j.get("error")).and_then(Value::as_str) == Some("pairing_declined");
         if r.status == 401 || r.status == 410 {
-            // Token widerrufen/abgelehnt — die Kopplung gilt als tot, weitere Polls unterbleiben bis zum Trennen/Neukoppeln.
+            let now = ctx.clock.now_ms();
+            let (since, count) = rejected_again(&sc, now);
+            let reported = sc.contains_key("authRejected");
             sc.insert("lastPollAt".into(), json!(now_iso()));
-            sc.insert("lastError".into(), json!(if r.status == 410 { "pairing_declined" } else { "token_invalid" }));
+            if !declined && (count < REJECT_CONFIRM_MIN || now - since < REJECT_CONFIRM_MS) {
+                sc.insert(
+                    "authRejected".into(),
+                    json!({ "since": crate::jsdate::iso(since), "count": count, "last": crate::jsdate::iso(now) }),
+                );
+                sc.insert("lastError".into(), json!("Das Portal erkennt diese Box gerade nicht an. DVhub versucht es weiter."));
+                installer_client::try_save_sidecar_if(ctx, &sc, &current);
+                if !reported {
+                    push_log(ctx, "installer_portal_token_rejected", json!({ "portalUrl": portal_url, "status": r.status }));
+                }
+                return json!({ "ok": false, "error": "token_rejected", "count": count });
+            }
+            // Die Kopplung gilt als tot, weitere Polls unterbleiben bis zum Trennen/Neukoppeln.
+            sc.remove("authRejected");
+            sc.insert("lastError".into(), json!(if declined { "pairing_declined" } else { "token_invalid" }));
             sc.insert("revoked".into(), json!(true));
             // Gilt auch, wenn sich die Datei nicht schreiben lässt.
             installer_client::with_mem(&sc, &appliance_id, |m| m.revoked = true);
@@ -241,9 +317,16 @@ impl InstallerPoller {
         }
         let pj = r.json.as_ref().filter(|j| truthy(j.get("ok")));
         let Some(pj) = pj else {
+            // Eine andere Antwort: Das Portal lehnt diese Box nicht durchgehend ab.
+            if sc.contains_key("authRejected") {
+                sc.insert("authRejected".into(), json!({ "count": 0 }));
+            }
             let err = r.json.as_ref().and_then(|j| j.get("error")).filter(|e| truthy(Some(e))).map(|e| to_js_string(Some(e)));
             return fail(sc, err.unwrap_or_else(|| format!("poll_http_{}", r.status)));
         };
+        if sc.remove("authRejected").is_some() {
+            push_log(ctx, "installer_portal_token_accepted_again", json!({ "portalUrl": portal_url }));
+        }
         let approved = pj.get("approved") != Some(&Value::Bool(false));
         // Ohne Freigabe im Portal werden keine Kommandos angenommen.
         let commands: Vec<Value> =

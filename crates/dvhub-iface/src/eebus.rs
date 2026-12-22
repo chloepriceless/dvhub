@@ -40,6 +40,9 @@ const RESTART_DELAYS_MS: [f64; 4] = [5_000.0, 10_000.0, 30_000.0, 60_000.0];
 const REQUEST_TIMEOUT_MS: f64 = 10_000.0;
 const PAIRING_WINDOW_MS: f64 = 600_000.0;
 const GCP_INTERVAL_MS: f64 = 5_000.0;
+/// So lange darf der Hilfsprozess still sein, bevor DVhub nachfragt, und so lange darf die Antwort dauern.
+const HELPER_QUIET_MS: f64 = 30_000.0;
+const HELPER_REPLY_MS: f64 = 30_000.0;
 const TICK_INTERVAL_MS: f64 = 1_000.0;
 const NOT_INSTALLED_RETRY_MS: f64 = 60_000.0;
 const STOP_KILL_MS: f64 = 5_000.0;
@@ -457,6 +460,10 @@ pub trait EebusEnv: Send + Sync {
     fn grid_connection_cap_w(&self, _kind: &str) -> Option<f64> {
         None
     }
+    /// Hängt der Hilfsprozess (keine Zeile mehr, auch nicht auf Nachfrage), wird er beendet und neu gestartet (1.1.1).
+    fn watch_helper(&self) -> bool {
+        false
+    }
     /// Lese-Modus (`DVHUB_READ_ONLY=1`).
     fn read_only(&self) -> bool;
     fn note_blocked_write(&self, _what: &str) {}
@@ -598,7 +605,12 @@ struct Inner {
     ui: Ui,
     child: Option<Box<dyn ChildIo>>,
     stdout_buf: String,
+    /// Letzte Zeile des Hilfsprozesses und offene Nachfrage (monoton, ms).
+    last_line_at: f64,
+    probed_at: Option<f64>,
     stopping: bool,
+    /// Der Hilfsprozess endete von selbst; bis zum nächsten Start gemerkt.
+    crashed: bool,
     restart_timer: Option<u64>,
     restart_index: usize,
     tick_timer: Option<u64>,
@@ -646,8 +658,7 @@ impl EebusService {
     /// `base_dir` = Datenordner (`ctx.dataDir`); die Dateien liegen in `<base_dir>/eebus`.
     pub fn new(env: Arc<dyn EebusEnv>, base_dir: &Path) -> Arc<Self> {
         let dir = base_dir.join("eebus");
-        let load =
-            |name: &str| -> Option<Value> { std::fs::read_to_string(dir.join(name)).ok().and_then(|s| serde_json::from_str(&s).ok()) };
+        let load = |name: &str| -> Option<Value> { serde_json::from_slice(&dvhub_core::durable::read(&dir.join(name)).ok()?).ok() };
         let led_devices = match load("controlled.json").as_ref().and_then(|c| c.get("skis")) {
             Some(Value::Array(a)) => a.iter().map(|s| to_js_string(Some(s))).collect(),
             _ => Vec::new(),
@@ -691,7 +702,10 @@ impl EebusService {
             },
             child: None,
             stdout_buf: String::new(),
+            last_line_at: 0.0,
+            probed_at: None,
             stopping: false,
+            crashed: false,
             restart_timer: None,
             restart_index: 0,
             tick_timer: None,

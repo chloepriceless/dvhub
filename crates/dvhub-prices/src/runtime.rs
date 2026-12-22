@@ -195,13 +195,16 @@ impl PricesRuntime {
             Arc::clone(&now),
             Some(ctx.events.clone()),
         ));
-        let market_values = Arc::new(MarketValueService::new(
-            Arc::clone(&fetch),
-            Arc::clone(&fetch),
-            crate::market_values::market_value_store_from_ctx(ctx),
-            Arc::clone(&now),
-            MarketValueService::central_base_url_from_cfg(Arc::clone(&get_cfg)),
-        ));
+        let market_values = Arc::new(
+            MarketValueService::new(
+                Arc::clone(&fetch),
+                Arc::clone(&fetch),
+                crate::market_values::market_value_store_from_ctx(ctx),
+                Arc::clone(&now),
+                MarketValueService::central_base_url_from_cfg(Arc::clone(&get_cfg)),
+            )
+            .with_events(ctx.events.clone()),
+        );
         // Node `telemetryStore.getTelemetryBounds()`: über die Ablage (Port `ctx.ports.price_store`, `dvhub-store`), bei jedem
         // Takt neu gelesen; ohne Ablage läuft der Takt gar nicht (siehe `market_value_backfill_tick`).
         let bounds_store = store.clone();

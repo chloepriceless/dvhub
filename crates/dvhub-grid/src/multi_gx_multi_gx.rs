@@ -115,6 +115,8 @@ struct Side {
 pub struct MultiGx {
     gate_seq: u64,
     last_written_w: Option<f64>,
+    /// Eigene Sollwerte, die am zweiten GX stehen können (bestätigt und danach gesendet), samt Verbindung; für den Not-Halt.
+    own: Option<(String, Vec<f64>)>,
     unsafe_alarm: Option<String>,
     controller: Option<FollowerController>,
     controller_key: String,
@@ -193,9 +195,58 @@ impl MultiGx {
             "args": {"host": c.host, "port": num(c.port), "unitId": num(c.unit_id), "address": REG_SETPOINT,
                 "values": int32_words(value), "timeoutMs": TIMEOUT_MS}});
         self.last_written_w = None;
+        let conn = Self::conn(c);
+        match &mut self.own {
+            Some((at, values)) if *at == conn => {
+                values.push(eng);
+                let old = values.len().saturating_sub(8);
+                values.drain(..old);
+            }
+            own => *own = Some((conn.clone(), vec![eng])),
+        }
         env.submit(op).await?;
+        self.own = Some((conn, vec![eng]));
         self.last_written_w = Some(eng);
         Ok(())
+    }
+
+    fn conn(c: &MgConf) -> String {
+        format!("{}:{}:{}", c.host, c.port, c.unit_id)
+    }
+
+    /// Not-Halt: der eigene Sollwert geht auf 0 W, wenn er am zweiten GX noch steht (wie am ersten: erst lesen, fremde Werte und
+    /// schon 0 bleiben). `Null` = nichts Eigenes. `submit` von `env` muss den Rücknahme-Lauf tragen.
+    pub async fn emergency_stop(&mut self, env: &mut dyn MgEnv) -> Value {
+        let c = mg_conf(&env.cfg());
+        let Some((at, values)) = self.own.clone().filter(|(_, v)| v.iter().any(|x| *x != 0.0)) else { return Value::Null };
+        if at != Self::conn(&c) {
+            return json!({"ok": false, "retry": false, "error": "Verbindung zum zweiten GX wurde geändert, der alte Sollwert kann dort noch stehen"});
+        }
+        let regs = match env.read(&c, 3, REG_SETPOINT, 2).await {
+            Ok(r) => r,
+            Err(e) => return json!({"ok": false, "error": format!("Netz-Sollwert nicht lesbar: {e}")}),
+        };
+        let shows = |v: f64| regs == json!(int32_words(v));
+        let reason = if shows(0.0) {
+            "already_neutral"
+        } else if values.iter().any(|v| shows(*v)) {
+            self.gate_seq += 1;
+            let op = json!({"device": MULTI_GX_GATE_DEVICE, "point": "gridSetpointW", "value": 0, "source": "emergency_stop",
+                "kind": "restore", "action": "safetyRelease", "tick": {"loop": "multigx", "seq": self.gate_seq}, "step": 0,
+                "args": {"host": c.host, "port": num(c.port), "unitId": num(c.unit_id), "address": REG_SETPOINT,
+                    "values": int32_words(0.0), "timeoutMs": TIMEOUT_MS}});
+            let cfg = env.cfg();
+            env.sync_release(&cfg);
+            if let Err(e) = env.submit(op).await {
+                return json!({"ok": false, "error": e});
+            }
+            self.own = None;
+            return json!({"ok": true, "value": 0});
+        } else {
+            "foreign_setpoint"
+        };
+        self.own = None;
+        json!({"ok": true, "skipped": true, "reason": reason})
     }
 
     fn unmet_w(env: &mut dyn MgEnv, st: &Value, cfg: &Value, v: &Value, pb: Option<f64>, main_blocked: bool) -> f64 {

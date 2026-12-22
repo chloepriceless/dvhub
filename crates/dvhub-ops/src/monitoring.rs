@@ -12,6 +12,7 @@ use crate::web::{
     truthy,
 };
 use dvhub_core::Ctx;
+use dvhub_core::config_redaction::{redact_access_url, restore_access_url, url_host_only};
 use dvhub_core::http::{AuthClass, PathMatch, Request, Response, RouteDef, handler};
 use dvhub_core::ports::AlertPush;
 use hmac::{Hmac, Mac};
@@ -180,11 +181,7 @@ impl Heartbeat {
             return;
         }
         if !is_allowed_heartbeat_url(&push_url) {
-            push_log(
-                &self.ctx,
-                "monitoring_heartbeat_blocked",
-                json!({ "reason": "host_not_allowed", "url": redact_url_creds(&push_url) }),
-            );
+            push_log(&self.ctx, "monitoring_heartbeat_blocked", json!({ "reason": "host_not_allowed", "url": url_host_only(&push_url) }));
             return;
         }
         let key = if truthy(cfg.pointer("/monitoring/signingKey")) { js_str(cfg.pointer("/monitoring/signingKey")) } else { String::new() };
@@ -269,34 +266,36 @@ impl dvhub_core::Service for HeartbeatDienst {
     }
 }
 
-/// Node `redactUrlCreds(url)` – Benutzer/Passwort in der URL durch `***` ersetzen.
-pub fn redact_url_creds(raw: &str) -> String {
-    match reqwest::Url::parse(raw) {
-        Ok(mut u) if !u.username().is_empty() || u.password().is_some_and(|p| !p.is_empty()) => {
-            if !u.username().is_empty() {
-                let _ = u.set_username("***");
-            }
-            if u.password().is_some_and(|p| !p.is_empty()) {
-                let _ = u.set_password(Some("***"));
-            }
-            u.to_string()
-        }
-        _ => raw.to_string(),
-    }
-}
-
 // ---------------------------------------------------------------- Routen
 
 pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
     let r = |m: Method, p: &'static str, h| RouteDef::new(crate::PACKAGE, m, PathMatch::Exact(p), AuthClass::LanOrToken, h);
     vec![
-        r(Method::GET, "/api/integrations/uptime-kuma", handler(|_q: Request, c: Ctx| async move { get_kuma(&c) })),
+        r(Method::GET, "/api/integrations/uptime-kuma", handler(|q: Request, c: Ctx| async move { get_kuma(&c, show_access_url(&q, &c)) })),
         r(Method::POST, "/api/integrations/uptime-kuma", handler(save_kuma)),
         r(Method::POST, "/api/integrations/uptime-kuma/test", handler(test_kuma)),
     ]
 }
 
-fn get_kuma(ctx: &Ctx) -> Response {
+/// Zugangs-Adressen (Uptime Kuma, ntfy) im Klartext nur für Aufrufe mit API-Token.
+pub(crate) fn show_access_url(req: &Request, ctx: &Ctx) -> bool {
+    dvhub_core::http::has_valid_bearer(req.headers(), &ctx.config.effective())
+}
+
+pub(crate) fn access_url_view(v: Option<&Value>, klar: bool) -> Value {
+    match v {
+        Some(Value::String(s)) if !klar => redact_access_url(s).into(),
+        v if truthy(v) => v.cloned().unwrap_or(Value::Null),
+        _ => json!(""),
+    }
+}
+
+/// Eingabe eines Formulars: Der unveränderte Platzhalter ist die gespeicherte Adresse, ein fremder Platzhalter keine.
+pub(crate) fn typed_access_url(typed: String, stored: Option<&Value>) -> Option<String> {
+    restore_access_url(&typed, stored.and_then(Value::as_str).unwrap_or(""))
+}
+
+fn get_kuma(ctx: &Ctx, klar: bool) -> Response {
     let raw = ctx.config.current().raw_config.clone();
     let mon = raw.get("monitoring").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
     json_res(
@@ -304,7 +303,7 @@ fn get_kuma(ctx: &Ctx) -> Response {
         &json!({
             "ok": true,
             "enabled": truthy(mon.get("enabled")),
-            "pushUrl": if truthy(mon.get("pushUrl")) { mon["pushUrl"].clone() } else { json!("") },
+            "pushUrl": access_url_view(mon.get("pushUrl"), klar),
             "pushIntervalSec": if mon.get("pushIntervalSec").is_some_and(Value::is_number) { mon["pushIntervalSec"].clone() } else { json!(240) }
         }),
     )
@@ -315,7 +314,10 @@ async fn save_kuma(req: Request, ctx: Ctx) -> Response {
     if !body.is_object() && !body.is_array() {
         return json_res(400, &json!({ "ok": false, "error": "object required" }));
     }
-    let push_url = clip(body.get("pushUrl"), 512);
+    let push_url = match typed_access_url(clip(body.get("pushUrl"), 512), ctx.config.current().raw_config.pointer("/monitoring/pushUrl")) {
+        Some(u) => u,
+        None => return json_res(400, &json!({ "ok": false, "error": "invalid_url" })),
+    };
     let enabled = truthy(body.get("enabled"));
     if enabled && !push_url.is_empty() && !is_allowed_heartbeat_url(&push_url) {
         return json_res(400, &json!({ "ok": false, "error": "invalid_url" }));
@@ -350,7 +352,14 @@ async fn test_kuma(req: Request, ctx: Ctx) -> Response {
     let raw = ctx.config.current().raw_config.clone();
     let typed = if truthy(body.get("pushUrl")) { dvhub_config::js::trim(&js_str(body.get("pushUrl"))).to_string() } else { String::new() };
     let stored = if truthy(raw.pointer("/monitoring/pushUrl")) { js_str(raw.pointer("/monitoring/pushUrl")) } else { String::new() };
-    let push_url = if typed.is_empty() { stored } else { typed };
+    let push_url = if typed.is_empty() {
+        stored
+    } else {
+        match restore_access_url(&typed, &stored) {
+            Some(u) => u,
+            None => return json_res(400, &json!({ "ok": false, "error": "invalid_url" })),
+        }
+    };
     if push_url.is_empty() {
         return json_res(400, &json!({ "ok": false, "error": "kuma_no_push_url" }));
     }
@@ -408,7 +417,5 @@ mod tests {
         assert_eq!(setpoint_follow_heartbeat(&json!({}), "ok", None), ("up".into(), "ok".into()));
         let only = json!({ "victron": { "setpointFollow": { "active": true } } });
         assert_eq!(setpoint_follow_heartbeat(&only, "ok", Some("setpointFollow")), ("up".into(), "ok".into()));
-        assert_eq!(redact_url_creds("https://u:p@k.example/x"), "https://***:***@k.example/x");
-        assert_eq!(redact_url_creds("https://u@k.example/x"), "https://***@k.example/x");
     }
 }

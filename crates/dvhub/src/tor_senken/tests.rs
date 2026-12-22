@@ -432,9 +432,9 @@ async fn dv_abregelung_bleibt_bei_einem_geraet() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 01 P0: der Not-Halt sperrt das Tor sofort, auch während ein Takt noch läuft und bevor etwas gespeichert ist.
+/// 01 P0: der Not-Halt sperrt das Tor sofort und speichert den Halt, auch während ein Takt noch läuft.
 #[tokio::test]
-async fn not_halt_sperrt_das_tor_vor_dem_speichern() {
+async fn not_halt_sperrt_das_tor_waehrend_ein_takt_laeuft() {
     let dir = ordner("halt");
     let ctx = kontext(&dir, &modbus_cfg(1));
     let kern = dvhub_kern::regeltakt::Kern::new(ctx.clone());
@@ -446,7 +446,16 @@ async fn not_halt_sperrt_das_tor_vor_dem_speichern() {
         );
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(ctx.gate.is_halted(), "Tor offen, solange der Takt läuft");
-    assert!(!ctx.paths.state_file("control_state.json").exists());
+    // Der Halt wartet nicht auf die Platte (`fsync`); geschrieben wird er trotzdem, solange der Takt noch läuft.
+    let pfad = ctx.paths.state_file("control_state.json");
+    for _ in 0..500 {
+        if pfad.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let datei = std::fs::read_to_string(pfad).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&datei).unwrap()["discretionaryWritesPaused"], true);
     drop(takt);
     assert_eq!(halt.await.unwrap().0, 200);
     assert!(ctx.gate.is_halted() && ctx.gate.halt_info().await.is_some());
@@ -623,6 +632,7 @@ fn jedes_geraet_am_tor_hat_seine_senke() {
     let roh: BTreeMap<&str, &[&str]> = BTreeMap::from([
         ("dvhub-kern/src/dv_flag.rs", &["inverter"][..]),
         ("dvhub-kern/src/regeltakt.rs", &["inverter"]),
+        ("dvhub-kern/src/halt_grid_setpoint.rs", &["inverter"]),
         ("dvhub-actuators/src/host.rs", &["battery-*"]),
         ("dvhub-sungrow/src/sungrow/ems/mod.rs", &["sungrow-master", "sungrow-slave"]),
         ("dvhub-devices/src/gate_raw.rs", &["wallbox", "mypv-*"]),

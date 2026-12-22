@@ -94,7 +94,7 @@ async fn rig(cfg: Value, now: i64, soc: Value, forecast: Value, locked: bool) ->
     let mut inbox = ctx.bus.register("scheduler", 8).unwrap();
     let g = rules.clone();
     tokio::spawn(async move {
-        while let Some(Envelope { cmd, reply }) = inbox.recv().await {
+        while let Some(Envelope { cmd, reply, .. }) = inbox.recv().await {
             let r = cmd.payload["body"]["rules"].as_array().cloned().unwrap_or_default();
             let n = r.len();
             *g.lock().unwrap() = Some(r);

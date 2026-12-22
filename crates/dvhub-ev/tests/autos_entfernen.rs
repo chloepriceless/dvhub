@@ -133,7 +133,32 @@ async fn rest_datei_nicht_mehr_konfigurierten_autos_wird_nach_neustart_freigegeb
     assert_eq!(r.log.lock().unwrap().as_slice(), ["stop:pv"], "evcc geht auf den vorherigen Modus zurück");
     assert_eq!(*r.mode.lock().unwrap(), "pv");
     assert!(x.is_empty(), "Brücke verschwindet erst nach dem Freigeben");
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!r.dir.join("ev_owned_ev22.json").exists(), "Zustandsdatei weg, wenn nichts mehr zurückzugeben ist");
+}
+
+/// Die Platte hängt beim Löschen der Zustandsdatei: das freigegebene Auto lebt nicht im nächsten Takt wieder auf.
+#[cfg(unix)]
+#[tokio::test]
+async fn freigegebenes_auto_kommt_nicht_wieder_solange_die_platte_haengt() {
+    let r = rig("platte", json!([]));
+    write_owned(&r.dir, "ev22");
+    let (file, fifo) = (r.dir.join("ev_owned_ev22.json"), r.dir.join("ev_owned_ev22.json.tmp"));
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    // Ein früherer Schreibauftrag hängt, das Löschen wartet hinter ihm.
+    let text = std::fs::read(&file).unwrap();
+    dvhub_core::durable::later(&file, Some(text), false, dvhub_core::durable::Flush::Full, |_| ());
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    dvhub_core::durable::later(&file, None, false, dvhub_core::durable::Flush::Full, |_| ());
+    assert!(file.exists(), "liegt noch auf der Platte");
+    let x = ExtraBridges::new(r.ctx.clone(), runtime_for(&r.ctx));
+    x.sync();
+    let wieder = x.retiring_ids();
+    let _frei = std::fs::OpenOptions::new().read(true).write(true).open(&fifo).unwrap();
+    std::fs::remove_file(&fifo).unwrap();
+    assert!(wieder.is_empty(), "{wieder:?}");
+    assert!(dvhub_core::durable::settle(std::time::Duration::from_secs(10)));
+    assert!(!file.exists());
 }
 
 #[tokio::test]
@@ -160,6 +185,7 @@ async fn entfallenes_auto_gibt_frei_und_wiederholt_nach_fehlschlag() {
     x.tick_all().await;
     assert_eq!(*r.mode.lock().unwrap(), "pv");
     assert!(x.is_empty());
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!r.dir.join("ev_owned_ev22.json").exists());
 }
 

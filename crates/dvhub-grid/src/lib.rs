@@ -102,14 +102,70 @@ pub fn services(ctx: &Ctx) -> Vec<Arc<dyn Service>> {
     let standby = Arc::new(std::sync::Mutex::new(grid_storage::StandbyEstimator::new()));
     ctx.ports.grid_storage.install(Arc::new(grid_storage::GridStorageView { estimator: Arc::clone(&standby) }));
     ctx.ports.poll_cycle.add("grid_share", Arc::new(grid_share::GridSharePoll::new(ctx, Arc::clone(&netz.grid_share))));
+    let mg = mg_dienst::MgTakt::new(Arc::clone(&netz.boden.handoff));
+    ctx.ports.grid_halt.install(Arc::new(NetzHalt { netz: Arc::clone(&netz), mg: Arc::clone(&mg) }));
     vec![
         Arc::new(GridShareFlush { view: Arc::clone(&netz.grid_share), ctx: std::sync::OnceLock::new() }),
         p14a_dienst::P14aTakt::new(Arc::clone(&netz.p14a)),
         ps_dienst::PsTakt::new(Arc::clone(&netz.ps)),
         gc_dienst::GcTakt::new(Arc::clone(&netz.gc)),
-        mg_dienst::MgTakt::new(Arc::clone(&netz.boden.handoff)),
+        mg,
         Arc::new(grid_storage::StandbyTakt { estimator: standby }),
     ]
+}
+
+/// Inhalt einer Zustandsdatei samt vorgemerktem Stand.
+pub(crate) fn text_of(file: &std::path::Path) -> std::io::Result<String> {
+    dvhub_core::durable::read(file).and_then(|b| String::from_utf8(b).map_err(std::io::Error::other))
+}
+
+fn state_text(v: &serde_json::Value) -> Vec<u8> {
+    format!("{}\n", dvhub_config::js::stringify(Some(v))).into_bytes()
+}
+
+/// Zustand vormerken (`None` = löschen), ohne zu warten; ein Fehlschlag kommt als `event` ins Protokoll.
+pub(crate) fn store_later(ctx: &Ctx, file: &std::path::Path, v: Option<&serde_json::Value>, event: &'static str) {
+    store_later_with(ctx, file, v, dvhub_core::durable::Flush::Full, event);
+}
+
+pub(crate) fn store_later_with(
+    ctx: &Ctx,
+    file: &std::path::Path,
+    v: Option<&serde_json::Value>,
+    flush: dvhub_core::durable::Flush,
+    event: &'static str,
+) {
+    let events = ctx.events.clone();
+    dvhub_core::durable::later(file, v.map(state_text), false, flush, move |e| {
+        events.push(event, serde_json::json!({"error": e}), dvhub_core::Severity::Warn);
+    });
+}
+
+/// Kundenwerte sichern, bevor DVhub am Gerät schreibt. `Err` = nicht gesichert, dann schreibt DVhub nicht und führt auch keine Sicherung.
+pub(crate) fn secure_original(ctx: &Ctx, file: &std::path::Path, v: &serde_json::Value) -> Result<(), String> {
+    let r = dvhub_core::durable::secure(file, state_text(v), false, &|| ctx.gate.is_halted());
+    if r.is_err() {
+        dvhub_core::durable::later(file, None, false, dvhub_core::durable::Flush::Full, |_| ());
+    }
+    r
+}
+
+/// Eigene Vorgaben dieses Crates im Not-Halt (`ctx.ports.grid_halt`).
+struct NetzHalt {
+    netz: Arc<netz::Netz>,
+    mg: Arc<mg_dienst::MgTakt>,
+}
+
+#[async_trait::async_trait]
+impl dvhub_core::ports::GridHalt for NetzHalt {
+    async fn emergency_stop(&self) -> Vec<(String, serde_json::Value)> {
+        let (gx2, ps) = tokio::join!(self.mg.emergency_stop(), self.netz.builtin_in_halt());
+        [("gx2", gx2), ("peakShaving", ps)].into_iter().filter(|(_, r)| !r.is_null()).map(|(t, r)| (t.to_string(), r)).collect()
+    }
+    async fn emergency_stop_retry(&self) -> Vec<(String, serde_json::Value)> {
+        let r = self.mg.emergency_stop().await;
+        if r.is_null() { Vec::new() } else { vec![("gx2".into(), r)] }
+    }
 }
 
 /// Speichert den Netzstrom-Zähler beim Herunterfahren (Node `server.js:3571` `gridShare.persist()`), nachdem der Poller

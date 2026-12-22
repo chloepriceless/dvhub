@@ -46,25 +46,17 @@ impl EebusService {
     // --- Dateien -------------------------------------------------------------------------------------------------
 
     pub(super) fn load_json(&self, name: &str) -> Option<Value> {
-        std::fs::read_to_string(self.dir.join(name)).ok().and_then(|s| serde_json::from_str(&s).ok())
+        serde_json::from_slice(&dvhub_core::durable::read(&self.dir.join(name)).ok()?).ok()
     }
 
+    /// Nur vormerken: die Aufrufer halten die Sperre des Dienstes, und auf die wartet auch der Not-Halt.
     pub(super) fn save_json(&self, name: &str, data: &Value) {
-        let r = (|| -> std::io::Result<()> {
-            std::fs::create_dir_all(&self.dir)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
-            }
-            let file = self.dir.join(name);
-            let tmp = self.dir.join(format!("{name}.tmp"));
-            std::fs::write(&tmp, data.to_string())?;
-            std::fs::rename(&tmp, &file)
-        })();
-        if let Err(e) = r {
-            self.log("eebus_persist_error", json!({"file": name, "error": e.to_string()}));
-        }
+        let (env, file) = (self.env.clone(), name.to_owned());
+        // Grenzen und Freigaben sicher, die Energiezähler (jede Minute) ohne fsync.
+        let flush = if name == "energy.json" { dvhub_core::durable::Flush::Skip } else { dvhub_core::durable::Flush::Full };
+        dvhub_core::durable::later(&self.dir.join(name), Some(data.to_string().into_bytes()), true, flush, move |e| {
+            env.log("eebus_persist_error", json!({"file": file, "error": e}), None);
+        });
     }
 
     pub(super) fn save_grid_state(&self, i: &mut Inner) {

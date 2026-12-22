@@ -809,8 +809,8 @@ impl EosDeviceBridge {
             }
             m.runs_loaded = true;
         }
-        let Ok(text) = std::fs::read_to_string(self.ctx.paths.state_file(RUNS_STATE_FILE)) else { return };
-        let Ok(v) = serde_json::from_str::<Value>(&text) else { return };
+        let Ok(text) = dvhub_core::durable::read(&self.ctx.paths.state_file(RUNS_STATE_FILE)) else { return };
+        let Ok(v) = serde_json::from_slice::<Value>(&text) else { return };
         let mut m = lock(&self.mem);
         if let Some(eps) = v.get("endpoints").and_then(Value::as_object) {
             for (id, ep) in eps {
@@ -937,15 +937,17 @@ impl EosDeviceBridge {
             let m = lock(&self.mem);
             json!({"day": m.cycles_day, "cycles": m.cycles, "runs": m.on_since, "endpoints": m.run_endpoint})
         };
-        let path = self.ctx.paths.state_file(RUNS_STATE_FILE);
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let ok = std::fs::write(&tmp, doc.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
-        if let Err(e) = ok {
-            self.log("device_runs_save_error", json!({"error": e.to_string()}));
-        }
+        // Nur vormerken: der Takt hält dabei die Sperre, auf die [`Self::emergency_stop`] wartet.
+        let ctx = self.ctx.clone();
+        dvhub_core::durable::later(
+            &self.ctx.paths.state_file(RUNS_STATE_FILE),
+            Some(doc.to_string().into_bytes()),
+            false,
+            dvhub_core::durable::Flush::Skip,
+            move |e| {
+                ctx.events.push("device_runs_save_error", json!({"error": e}), Severity::Warn);
+            },
+        );
     }
 
     /// Beginn des laufenden Laufs (Sekunden, `0` = kein Lauf) je eosId in Push-Zustand und geteilten Store legen.
@@ -1470,6 +1472,21 @@ impl EosDeviceBridge {
     /// vorgibt. Verschiebbare Geräte bleiben unberührt. Danach schaltet die Brücke im Not-Halt
     /// nichts; nach dem Aufheben schickt sie ihre Befehle neu (`last_cmd` geleert).
     pub async fn emergency_stop(&self) -> Value {
+        self.release_devices(false).await.0
+    }
+
+    /// Wiederholung für Geräte, bei denen die 0 W nicht ankamen (`last_power` steht noch).
+    pub async fn emergency_stop_retry(&self) -> Value {
+        match self.release_devices(true).await {
+            (r, 0) if r.get("ok") == Some(&Value::Bool(true)) => json!({"ok": true, "skipped": "not_controlled"}),
+            (mut r, n) => {
+                r["released"] = json!(n);
+                r
+            }
+        }
+    }
+
+    async fn release_devices(&self, again: bool) -> (Value, usize) {
         // Einen laufenden Takt abwarten — sein Befehl kann noch unterwegs sein.
         let _run = self.run.lock().await;
         let pairs: Vec<(String, Value)> = {
@@ -1480,11 +1497,13 @@ impl EosDeviceBridge {
                 .map(|(id, dev)| (id.clone(), dev.clone()))
                 .collect()
         };
+        let mut released = 0;
         let release = async {
             let mut errors = Vec::new();
             for (id, dev) in pairs {
                 let r = self.ctx.ports.device_bridge_io.get().actuate(&dev, &json!({"powerW": 0})).await;
                 if r.get("ok") == Some(&Value::Bool(true)) {
+                    released += 1;
                     lock(&self.mem).last_power.insert(id.clone(), 0.0);
                     self.log("device_emergency_stop", json!({"id": id, "endpoint": endpoint_type(&dev)}));
                 } else {
@@ -1498,21 +1517,25 @@ impl EosDeviceBridge {
         // (Aufruf von außen) läuft sie unverändert direkt.
         let errors = if self.ctx.gate.is_halted() {
             let mut errs = Vec::new();
-            let out = dvhub_core::halt_release::run_once(&self.ctx, "actuator", "device_bridge_emergency_stop", async {
+            let run = async {
                 errs = release.await;
                 Value::Null
-            })
-            .await;
+            };
+            let out = if again {
+                dvhub_core::halt_release::run_again(&self.ctx, "actuator", "device_bridge_emergency_stop_retry", run).await
+            } else {
+                dvhub_core::halt_release::run_once(&self.ctx, "actuator", "device_bridge_emergency_stop", run).await
+            };
             if out.get("skipped").is_some() {
                 // Im selben Not-Halt schon zurückgenommen: nichts erneut senden.
-                return json!({"ok": true});
+                return (json!({"ok": true}), 0);
             }
             errs
         } else {
             release.await
         };
         lock(&self.mem).last_cmd.clear();
-        if errors.is_empty() { json!({"ok": true}) } else { json!({"ok": false, "error": errors.join("; ")}) }
+        (if errors.is_empty() { json!({"ok": true}) } else { json!({"ok": false, "error": errors.join("; ")}) }, released)
     }
 }
 
@@ -1531,6 +1554,9 @@ impl DeviceBridgeView for BridgePort {
     }
     async fn emergency_stop(&self) -> Value {
         self.bridge.emergency_stop().await
+    }
+    async fn emergency_stop_retry(&self) -> Value {
+        self.bridge.emergency_stop_retry().await
     }
 }
 

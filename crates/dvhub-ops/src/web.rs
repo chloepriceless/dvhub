@@ -284,7 +284,7 @@ impl DirectConfigWriter {
         let path = prev.path.clone();
         let now = ctx.clock.now_ms();
         let loaded = tokio::task::spawn_blocking(move || {
-            dvhub_config::save_config_file_with(&path, &next, now, dvhub_config::SaveOptions { overwrite_broken: false })
+            dvhub_config::save_config_file_with(&path, &next, now, dvhub_config::SaveOptions::default())
         })
         .await
         .map_err(|e| e.to_string())?

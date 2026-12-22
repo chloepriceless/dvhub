@@ -290,10 +290,12 @@ pub fn read_profile_state(data_dir: &Path) -> Option<Value> {
 
 /// Schreiben über `.tmp` + Umbenennen (Node `JSON.stringify(st, null, 2)` + Zeilenende).
 pub fn write_profile_state(data_dir: &Path, st: &Value) -> bool {
-    let f = data_dir.join(PROFILE_FILE);
-    let tmp = data_dir.join(format!("{PROFILE_FILE}.tmp"));
-    let Ok(text) = serde_json::to_string_pretty(st) else { return false };
-    std::fs::write(&tmp, format!("{text}\n")).is_ok() && std::fs::rename(&tmp, &f).is_ok()
+    dvhub_core::disk::blocking(|| {
+        let f = data_dir.join(PROFILE_FILE);
+        let tmp = data_dir.join(format!("{PROFILE_FILE}.tmp"));
+        let Ok(text) = serde_json::to_string_pretty(st) else { return false };
+        std::fs::write(&tmp, format!("{text}\n")).is_ok() && std::fs::rename(&tmp, &f).is_ok()
+    })
 }
 
 /// Profil beim Start (gespeichert `effective`, sonst `base`, sonst „groß“).

@@ -38,7 +38,7 @@ fn mark(svc: &LicenseService, key: &str) {
     let path = marker(svc);
     let tmp = path.with_extension("json.tmp");
     let text = format!("{}\n", json!({ "applied_sha256": hash(key) }));
-    if let Err(e) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)) {
+    if let Err(e) = dvhub_core::disk::blocking(|| std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path))) {
         svc.log_event("license_env_marker_failed", json!({ "error": e.to_string() }));
     }
 }
@@ -54,7 +54,7 @@ pub async fn apply(svc: &Arc<LicenseService>, raw: &str) -> Step {
         return Step::Done;
     }
     if !svc.has_key(&key) {
-        let r = svc.activate_license_keeping_valid(&key).await;
+        let r = svc.activate_license(&key).await;
         if !svc.has_key(&key) {
             let rejected = r["error"] == "key_rejected";
             svc.log_event("license_env_not_applied", json!({ "error": r["error"], "key_fingerprint": fingerprint(&key) }));

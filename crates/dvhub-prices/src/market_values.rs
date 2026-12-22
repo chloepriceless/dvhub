@@ -223,7 +223,7 @@ pub async fn fetch_central_solar_market_values(fetch: &dyn Fetch, year: Option<&
             let key_ok = b.len() == 7 && b[4] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || c.is_ascii_digit());
             if let Some(ct) = finite_or_null(Some(v)).filter(|_| key_ok) {
                 monthly.insert(k.clone(), jnum(ct));
-                sources.insert(k.clone(), json!("netztransparenz"));
+                sources.insert(k.clone(), json!(OFFICIAL_SOURCE));
             }
         }
     }
@@ -258,11 +258,22 @@ pub async fn fetch_solar_market_values(
     central_base_url: Option<&str>,
     now_ms: i64,
 ) -> Result<Value, String> {
+    fetch_with_origin(fetch, central, year, central_base_url, now_ms).await.map(|(v, _)| v)
+}
+
+/// Wie [`fetch_solar_market_values`]; dazu, ob die Jahreswerte amtlich sind (dvhub.online) oder von Energy-Charts.
+async fn fetch_with_origin(
+    fetch: &dyn Fetch,
+    central: &dyn Fetch,
+    year: Option<&Value>,
+    central_base_url: Option<&str>,
+    now_ms: i64,
+) -> Result<(Value, bool), String> {
     if let Some(base) = central_base_url.filter(|b| !b.is_empty())
         && let Ok(c) = fetch_central_solar_market_values(central, year, base).await
         && (c["official"] == true || obj_len(&c, "annualCtKwhByYear") > 0)
     {
-        return Ok(c);
+        return Ok((c, true));
     }
     let (nt, ec) =
         tokio::join!(fetch_netztransparenz_solar_market_values(fetch, year), fetch_energy_charts_solar_market_values(fetch, year, now_ms));
@@ -280,14 +291,15 @@ pub async fn fetch_solar_market_values(
     if official && let Ok(Some(Value::Object(o))) = nt.as_ref().map(|v| v.get("monthlyCtKwhByMonth")) {
         for (k, v) in o {
             monthly.insert(k.clone(), v.clone());
-            sources.insert(k.clone(), json!("netztransparenz"));
+            sources.insert(k.clone(), json!(OFFICIAL_SOURCE));
         }
     }
-    Ok(json!({
+    let out = json!({
         "monthlyCtKwhByMonth": monthly, "monthlySourceByMonth": sources,
         "annualCtKwhByYear": ec.as_ref().ok().and_then(|v| v.get("annualCtKwhByYear")).cloned().unwrap_or_else(js::empty_obj),
         "runningAnnualCtKwh": null, "official": official,
-    }))
+    });
+    Ok((out, false))
 }
 
 /// Ablage der Marktwerte: Port `dvhub_core::ports::MarketValueStore` (`dvhub`), Postgres-Seite `dvhub-store`.
@@ -326,12 +338,118 @@ fn utc_date_key(v: Option<&str>) -> String {
     v.and_then(js::date_parse).map(|t| js::iso(t)[..10].to_string()).unwrap_or_default()
 }
 
+fn age_ms(last: Option<&str>, now: &str) -> Option<i64> {
+    Some(js::date_parse(now)? - last.and_then(js::date_parse)?)
+}
+
 fn was_attempted_today(last: Option<&str>, now: &str) -> bool {
     let d = utc_date_key(last);
     !d.is_empty() && d == utc_date_key(Some(now))
 }
 
-/// `needsRefresh({year, persisted, nowValue})` mit Ablage.
+/// Herkunft eines amtlichen Monatswerts.
+const OFFICIAL_SOURCE: &str = "netztransparenz";
+
+/// Ein amtlich vollständiges Jahr so oft auf Korrekturen prüfen (O3-5).
+const CLOSED_YEAR_RECHECK_MS: i64 = 30 * 86_400_000;
+
+/// Vollständig und amtlich gespeichert: Nur amtliche Werte dürfen das ersetzen (siehe [`correct_settled`]).
+fn is_settled(persisted: Option<&Value>) -> bool {
+    let p = |k: &str| persisted.and_then(|x| x.get(k));
+    p("hasComplete") == Some(&Value::Bool(true))
+        && p("attempt").and_then(|a| a.get("status")).and_then(Value::as_str) == Some(OFFICIAL_STATUS)
+}
+
+/// Ein Marktwert Solar außerhalb davon [ct/kWh] ist ein Fehler (höchster Monat bisher: rund 40 ct im August 2022).
+const PLAUSIBLE_CT: std::ops::RangeInclusive<f64> = -10.0..=100.0;
+
+/// Darf `new` den gespeicherten Wert ersetzen? Amtliche Korrekturen sind klein: mehr als 1 ct und zugleich mehr als die Hälfte
+/// daneben ist ein Fehler. Ein selbst unmöglicher alter Wert schützt sich nicht.
+fn plausible_correction(old: Option<f64>, new: f64) -> bool {
+    PLAUSIBLE_CT.contains(&new) && old.filter(|o| PLAUSIBLE_CT.contains(o)).is_none_or(|o| (new - o).abs() <= (o.abs() / 2.0).max(1.0))
+}
+
+/// So oft muss dvhub.online denselben groben Wert an verschiedenen Tagen nennen, bis er gilt: Dann war der gespeicherte falsch.
+const CONFIRMATIONS: i64 = 3;
+
+/// Auffällige Werte, die auf Bestätigung warten: `{"2025-06": {"ct", "count", "day"}}`. Sie liegen als JSON im Fehlertext des
+/// letzten Abrufs und überstehen so einen Neustart ohne eigene Tabelle.
+fn pending_corrections(persisted: Option<&Value>) -> Map<String, Value> {
+    persisted
+        .and_then(|p| p.pointer("/attempt/error"))
+        .and_then(Value::as_str)
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .and_then(|v| v.get("pending").and_then(Value::as_object).cloned())
+        .unwrap_or_default()
+}
+
+/// Fehlertext des Abrufs, bei Bedarf mit den wartenden Werten.
+fn attempt_error(error: Option<String>, pending: &Map<String, Value>) -> Value {
+    if pending.is_empty() { Value::from(error) } else { json!(json!({ "error": error, "pending": pending }).to_string()) }
+}
+
+/// Nachprüfung eines amtlich vollständigen Jahres: `None` = keine gleichwertige Antwort, der Stand bleibt. Sonst zwölf amtliche
+/// Monate; der Jahreswert ist amtlich oder der gespeicherte. Jeder Wert zählt für sich: Ein auffälliger bleibt beim
+/// gespeicherten, bis er [`CONFIRMATIONS`]-mal kam; ein unmöglicher immer. Dazu die Meldungen.
+fn correct_settled(
+    mut new: Value,
+    annual_official: bool,
+    year: i64,
+    stored: &Value,
+    pending: &mut Map<String, Value>,
+    today: &str,
+) -> Option<(Value, Vec<(&'static str, Value)>)> {
+    let keys: Vec<String> = (1..=12).map(|m| format!("{year}-{m:02}")).collect();
+    if !keys.iter().all(|k| new["monthlySourceByMonth"][k] == OFFICIAL_SOURCE && new["monthlyCtKwhByMonth"][k].is_number()) {
+        return None;
+    }
+    let y = year.to_string();
+    let mut check: Vec<(&str, &String)> = keys.iter().map(|k| ("monthlyCtKwhByMonth", k)).collect();
+    if !annual_official {
+        new["annualCtKwhByYear"] = stored["annualCtKwhByYear"].clone();
+    } else if new["annualCtKwhByYear"][&y].is_number() {
+        check.push(("annualCtKwhByYear", &y));
+    } else {
+        return None;
+    }
+    let mut events = Vec::new();
+    for (field, key) in check {
+        let (old, val) = (stored[field][key].as_f64(), new[field][key].as_f64().unwrap_or(f64::NAN));
+        if plausible_correction(old, val) {
+            pending.remove(key);
+            continue;
+        }
+        let mut count = 0;
+        if PLAUSIBLE_CT.contains(&val) {
+            let seen = pending.get(key).filter(|p| p["ct"].as_f64().is_some_and(|c| (c - val).abs() < 0.0005));
+            count = seen.and_then(|p| p["count"].as_i64()).unwrap_or(0);
+            if seen.is_none_or(|p| p["day"] != today) {
+                count += 1;
+            }
+            pending.insert(key.clone(), json!({ "ct": val, "count": count, "day": today }));
+        } else {
+            pending.remove(key);
+        }
+        let details = json!({ "year": year, "key": key, "storedCtKwh": old, "newCtKwh": val, "confirmations": count });
+        if count >= CONFIRMATIONS {
+            pending.remove(key);
+            events.push(("market_value_correction_confirmed", details));
+            continue;
+        }
+        events.push(("market_value_correction_rejected", details));
+        match (stored[field].get(key), new[field].as_object_mut()) {
+            (Some(o), _) => new[field][key] = o.clone(),
+            (None, Some(m)) => {
+                m.remove(key);
+            }
+            (None, None) => {}
+        }
+    }
+    Some((new, events))
+}
+
+/// `needsRefresh({year, persisted, nowValue})` mit Ablage. Node fragte ein amtlich vollständiges Jahr nie wieder an; eine
+/// Korrektur des Servers kam nie an. Jetzt alle 30 Tage (A-P14-28).
 pub fn needs_refresh(year: i64, persisted: Option<&Value>, now_iso: &str) -> bool {
     let p = |k: &str| persisted.and_then(|x| x.get(k));
     if !js::truthy(p("hasAny")) {
@@ -354,6 +472,7 @@ pub fn needs_refresh(year: i64, persisted: Option<&Value>, now_iso: &str) -> boo
     }
     if p("hasComplete") != Some(&Value::Bool(false))
         && p("attempt").and_then(|a| a.get("status")).and_then(Value::as_str) == Some(OFFICIAL_STATUS)
+        && !(is_settled(persisted) && age_ms(last_attempt, now_iso).is_none_or(|a| !(0..CLOSED_YEAR_RECHECK_MS).contains(&a)))
     {
         return false;
     }
@@ -367,7 +486,7 @@ fn empty_summary() -> Value {
     json!({ "monthlyCtKwhByMonth": {}, "annualCtKwhByYear": {} })
 }
 
-async fn persist_summary(summary: &Value, year: i64, store: &dyn MarketValueStore) {
+async fn persist_summary(summary: &Value, annual_official: bool, year: i64, store: &dyn MarketValueStore) {
     if let Some(Value::Object(o)) = summary.get("monthlyCtKwhByMonth") {
         for (k, v) in o {
             let ct = js::number(Some(v));
@@ -390,6 +509,13 @@ async fn persist_summary(summary: &Value, year: i64, store: &dyn MarketValueStor
     }
     if let Some(Value::Object(o)) = summary.get("annualCtKwhByYear") {
         for (k, v) in o {
+            // Die Antwort nennt auch andere Jahre: Energy-Charts ersetzt dort keinen amtlichen Jahreswert.
+            if !annual_official
+                && let Some(other) = k.parse::<i64>().ok().filter(|y| *y != year)
+                && is_settled(store.list_solar_market_values_for_year(other).await.as_ref())
+            {
+                continue;
+            }
             store.upsert_solar_market_value(json!({ "scope": "annual", "key": k, "ctKwh": v, "source": "energy_charts" })).await;
         }
     }
@@ -407,6 +533,7 @@ pub struct MarketValueService {
     cache: Mutex<HashMap<i64, Arc<tokio::sync::OnceCell<Value>>>>,
     /// Mit Ablage: ein Abruf zur Zeit (Node: je Jahr ein laufender Abruf).
     pending: tokio::sync::Mutex<()>,
+    events: Option<dvhub_core::EventLog>,
 }
 
 impl MarketValueService {
@@ -426,7 +553,14 @@ impl MarketValueService {
             fetch_cooldown_ms: DEFAULT_FETCH_COOLDOWN_MS,
             cache: Mutex::new(HashMap::new()),
             pending: tokio::sync::Mutex::new(()),
+            events: None,
         }
+    }
+
+    /// Protokoll für auffällige Korrekturen.
+    pub fn with_events(mut self, events: dvhub_core::EventLog) -> Self {
+        self.events = Some(events);
+        self
     }
 
     /// Wie `server.js`: zentral nur, wenn `epex.priceSource` (Standard „dvhub“) dvhub.online ist.
@@ -445,9 +579,9 @@ impl MarketValueService {
         })
     }
 
-    async fn fetch_year(&self, year: i64) -> Result<Value, String> {
+    async fn fetch_year(&self, year: i64) -> Result<(Value, bool), String> {
         let base = (self.get_central_base_url)();
-        fetch_solar_market_values(self.fetch.as_ref(), self.central_fetch.as_ref(), Some(&json!(year)), base.as_deref(), (self.now)()).await
+        fetch_with_origin(self.fetch.as_ref(), self.central_fetch.as_ref(), Some(&json!(year)), base.as_deref(), (self.now)()).await
     }
 
     /// `getSolarMarketValueSummary({year, throwOnError})`.
@@ -456,7 +590,7 @@ impl MarketValueService {
         let Some(store) = &self.store else {
             let cell = Arc::clone(self.cache.lock().unwrap_or_else(PoisonError::into_inner).entry(y).or_default());
             // Node: ohne Ablage wirft ein Fehlschlag immer (auch ohne throwOnError) und wird nicht gemerkt.
-            return cell.get_or_try_init(|| self.fetch_year(y)).await.cloned();
+            return cell.get_or_try_init(|| async { self.fetch_year(y).await.map(|(v, _)| v) }).await.cloned();
         };
         let persisted = store.list_solar_market_values_for_year(y).await;
         let attempted_at = js::iso((self.now)());
@@ -470,14 +604,46 @@ impl MarketValueService {
         if !needs_refresh(y, persisted.as_ref(), &js::iso((self.now)())) {
             return Ok(persisted.and_then(|p| p.get("summary").cloned()).unwrap_or_else(empty_summary));
         }
-        let result = match self.fetch_year(y).await {
-            Ok(summary) => {
-                persist_summary(&summary, y, store.as_ref()).await;
+        let mut fetched = self.fetch_year(y).await;
+        let mut pending = Map::new();
+        if is_settled(persisted.as_ref()) {
+            let stored = persisted.as_ref().and_then(|p| p.get("summary").cloned()).unwrap_or_else(empty_summary);
+            pending = pending_corrections(persisted.as_ref());
+            let today = utc_date_key(Some(&attempted_at));
+            let error = match std::mem::replace(&mut fetched, Err(String::new())) {
+                Ok((new, annual_official)) => match correct_settled(new, annual_official, y, &stored, &mut pending, &today) {
+                    Some((s, events)) => {
+                        for (name, details) in events {
+                            if let Some(ev) = &self.events {
+                                ev.push(name, details, dvhub_core::Severity::Warn);
+                            }
+                        }
+                        fetched = Ok((s, annual_official));
+                        None
+                    }
+                    None => Some(None),
+                },
+                Err(e) => Some(Some(e)),
+            };
+            if let Some(error) = error {
+                store
+                    .mark_solar_market_value_attempt(json!({
+                        "year": y, "attemptedAt": attempted_at, "status": OFFICIAL_STATUS,
+                        "error": attempt_error(error, &pending), "cooldownUntil": null,
+                    }))
+                    .await;
+                return Ok(stored);
+            }
+        }
+        let result = match fetched {
+            Ok((summary, annual_official)) => {
+                persist_summary(&summary, annual_official, y, store.as_ref()).await;
                 let status = if summary["official"] == true { OFFICIAL_STATUS } else { "ready" };
                 store
-                    .mark_solar_market_value_attempt(
-                        json!({ "year": y, "attemptedAt": attempted_at, "status": status, "error": null, "cooldownUntil": null }),
-                    )
+                    .mark_solar_market_value_attempt(json!({
+                        "year": y, "attemptedAt": attempted_at, "status": status,
+                        "error": attempt_error(None, &pending), "cooldownUntil": null,
+                    }))
                     .await;
                 let running = summary
                     .get("runningAnnualCtKwh")

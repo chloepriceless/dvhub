@@ -61,23 +61,25 @@ pub fn save_sidecar(dir: &Path, o: &Map<String, Value>) -> Result<(), String> {
 }
 
 fn write_atomic_private(p: &Path, text: &str) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp =
-        PathBuf::from(format!("{}.{}.{}.tmp", p.display(), std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let r = write_private(&tmp, text).and_then(|()| {
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        std::fs::rename(&tmp, p)
-    });
-    r.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        io_code(&e)
+    dvhub_core::disk::blocking(|| {
+        use std::os::unix::fs::PermissionsExt;
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let tmp =
+            PathBuf::from(format!("{}.{}.{}.tmp", p.display(), std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let r = write_private(&tmp, text).and_then(|()| {
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            std::fs::rename(&tmp, p)
+        });
+        r.map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            io_code(&e)
+        })
     })
 }
 
 /// Node `clearSidecar()`.
 pub fn clear_sidecar(dir: &Path) -> bool {
-    match std::fs::remove_file(sidecar_path(dir)) {
+    match dvhub_core::disk::blocking(|| std::fs::remove_file(sidecar_path(dir))) {
         Ok(()) => true,
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
@@ -92,7 +94,7 @@ pub fn load_pending_release(dir: &Path) -> Option<Map<String, Value>> {
 }
 
 fn clear_pending_release(dir: &Path) {
-    let _ = std::fs::remove_file(release_path(dir));
+    let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(release_path(dir)));
 }
 
 // ── Zustand im Speicher ──────────────────────────────────────────────────────────────────────────────────────────
@@ -207,7 +209,7 @@ pub fn try_save_sidecar(ctx: &Ctx, o: &Map<String, Value>) -> bool {
 static SIDECAR_GUARD: Mutex<()> = Mutex::new(());
 
 fn sidecar_guard() -> MutexGuard<'static, ()> {
-    SIDECAR_GUARD.lock().unwrap_or_else(PoisonError::into_inner)
+    dvhub_core::disk::lock(&SIDECAR_GUARD)
 }
 
 /// Speichern nur, solange die Kopplung noch die ist, zu der der Aufruf gehört (`current`), und unter derselben
@@ -260,7 +262,7 @@ pub fn status(ctx: &Ctx) -> Value {
         have_mem && aid.as_deref().is_some_and(|a| with_mem(&sc, a, |m| m.revoked))
     };
     let or_null = |k: &str| sc.get(k).filter(|v| truthy(Some(v))).cloned().unwrap_or(Value::Null);
-    json!({
+    let mut out = json!({
         "paired": true,
         "portalUrl": sc.get("portalUrl").cloned().unwrap_or(Value::Null),
         "approved": truthy(sc.get("approved")),
@@ -269,7 +271,12 @@ pub fn status(ctx: &Ctx) -> Value {
         "lastError": or_null("lastError"),
         "revoked": truthy(sc.get("revoked")) || mem_revoked,
         "applianceId": aid.map_or(Value::Null, Value::from),
-    })
+    });
+    // Nur solange das Portal die Box abweist und DVhub noch nachfragt.
+    if let Some(v) = crate::installer_poller::rejection_view(&sc) {
+        out["authRejected"] = v;
+    }
+    out
 }
 
 /// Node `claim({ portalUrl, pairingCode, name })`: `Err` trägt die Meldung wie `new Error(...)` (der Code steht vor dem

@@ -334,11 +334,13 @@ pub fn read_samples(data_dir: Option<&Path>) -> Vec<Value> {
 
 /// Node `writeSamples` (`JSON.stringify(x, null, 1)` + Zeilenende, über `.tmp`).
 pub fn write_samples(data_dir: Option<&Path>, samples: &[Value]) -> bool {
-    let Some(d) = data_dir else { return false };
-    let f = d.join(SAMPLES_FILE);
-    let tmp = d.join(format!("{SAMPLES_FILE}.tmp"));
-    let text = format!("{}\n", stringify_indent1(&json!({"version": 1, "samples": samples})));
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &f)).is_ok()
+    dvhub_core::disk::blocking(|| {
+        let Some(d) = data_dir else { return false };
+        let f = d.join(SAMPLES_FILE);
+        let tmp = d.join(format!("{SAMPLES_FILE}.tmp"));
+        let text = format!("{}\n", stringify_indent1(&json!({"version": 1, "samples": samples})));
+        std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &f)).is_ok()
+    })
 }
 
 /// `JSON.stringify(v, null, 1)`.

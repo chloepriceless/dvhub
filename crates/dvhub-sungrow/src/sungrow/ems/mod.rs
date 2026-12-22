@@ -736,19 +736,6 @@ fn write_day_path(deps: &EmsDeps) -> Option<PathBuf> {
     deps.state_path.as_ref().map(|p| p.with_file_name("sungrow_ems_writeday.json"))
 }
 
-/// Atomares Schreiben (Node `atomicWriteControlState`): tmp + rename, 0600.
-pub(crate) fn atomic_write_json(path: &std::path::Path, v: &Value) -> Result<(), String> {
-    let tmp = path.with_extension("json.tmp");
-    let body = serde_json::to_string(v).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
-}
-
 /// Ein laufender Ablauf mit gehaltenem Zustand (Node: der Körper eines `serial(...)`).
 pub(crate) struct Run<'a> {
     pub e: &'a SungrowEms,
@@ -853,15 +840,8 @@ impl Run<'_> {
     /// Besitz-Merker auf die Platte (M30 E3 a: Scheitern merken).
     pub fn persist_own_marker(&mut self) {
         let Some(p) = self.e.deps.state_path.clone() else { return };
-        let r = if self.st.owns {
-            atomic_write_json(&p, &json!({ "ownMode": self.st.own_mode, "endpointKey": self.st.endpoint_key, "at": self.now() }))
-        } else {
-            match std::fs::remove_file(&p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
-            }
-        };
-        match r {
+        let own = self.st.owns.then(|| json!({ "ownMode": self.st.own_mode, "endpointKey": self.st.endpoint_key, "at": self.now() }));
+        match self.save_file(&p, own) {
             Ok(()) => self.st.marker_missing = false,
             Err(e) => {
                 self.st.marker_missing = self.st.owns;
@@ -869,6 +849,17 @@ impl Run<'_> {
                 self.log_once(&e.clone(), "sungrow_ems_state_persist_error", json!({ "error": e }), Level::Warn);
             }
         }
+    }
+
+    /// Zustandsdatei atomar ersetzen bzw. löschen (Node `atomicWriteControlState`, 0600). Im Not-Halt nur kurz warten, der Rest im
+    /// Hintergrund: die Rücknahme am Gerät geht vor.
+    fn save_file(&self, p: &std::path::Path, v: Option<Value>) -> Result<(), String> {
+        let gate = &self.e.deps.gate;
+        dvhub_core::durable::save(p, v.map(|v| v.to_string().into_bytes()), true, &|| {
+            gate.is_halted().then_some(dvhub_core::durable::HALT_WAIT)
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
     }
 
     /// Node `retryOwnMarker` (ohne /run-Eintrag, SG-1 a): nur die Datei, alle 60 s.
@@ -1356,7 +1347,7 @@ impl Run<'_> {
     fn save_write_day(&mut self) {
         let Some(p) = write_day_path(&self.e.deps) else { return };
         let b = &self.st.write_day;
-        match atomic_write_json(&p, &json!({ "key": b.key, "regs": b.regs })) {
+        match self.save_file(&p, Some(json!({ "key": b.key, "regs": b.regs }))) {
             Ok(()) => self.st.write_day_unsaved_mono = None,
             Err(e) => {
                 self.st.write_day_unsaved_mono = Some(self.mono());

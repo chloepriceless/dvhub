@@ -88,21 +88,23 @@ pub fn read_key(ctx: &Ctx) -> Option<String> {
 
 /// Node `regenerate()`: neuer Schlüssel, atomar über `.tmp`, Rechte 0600.
 pub fn regenerate(ctx: &Ctx) -> std::io::Result<String> {
-    let mut b = [0u8; 32];
-    getrandom::fill(&mut b).map_err(|e| std::io::Error::other(e.to_string()))?;
-    let k = hex::encode(b);
-    let p = key_path(ctx);
-    let tmp = PathBuf::from(format!("{}.tmp", p.display()));
-    {
-        use std::io::Write;
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(&tmp)?.write_all(k.as_bytes())?;
-    }
-    std::fs::rename(tmp, p)?;
-    Ok(k)
+    dvhub_core::disk::blocking(|| {
+        let mut b = [0u8; 32];
+        getrandom::fill(&mut b).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let k = hex::encode(b);
+        let p = key_path(ctx);
+        let tmp = PathBuf::from(format!("{}.tmp", p.display()));
+        {
+            use std::io::Write;
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            o.open(&tmp)?.write_all(k.as_bytes())?;
+        }
+        std::fs::rename(tmp, p)?;
+        Ok(k)
+    })
 }
 
 /// Node `verifyKey(candidate)`.

@@ -247,9 +247,9 @@ impl VrmFetch for HttpVrmFetch {
             .timeout(std::time::Duration::from_millis(RESOLVE_TIMEOUT_MS))
             .send()
             .await
-            .map_err(|e| if e.is_timeout() { "ETIMEDOUT".to_string() } else { e.to_string() })?;
+            .map_err(|e| if e.is_timeout() { "ETIMEDOUT".to_string() } else { dvhub_core::outbound::error_text(&e) })?;
         let status = res.status().as_u16();
-        let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+        let bytes = res.bytes().await.map_err(|e| dvhub_core::outbound::error_text(&e))?;
         Ok(FetchReply { status, body: serde_json::from_slice(&bytes).ok() })
     }
 }

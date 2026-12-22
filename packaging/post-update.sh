@@ -109,6 +109,10 @@ setze "$UNIT_DIR/$SERVICE_NAME.service.d/50-dvhub-start.conf" 644 "$t" || { log 
 for h in dvhub-vpn dvhub-modbus-redirect dvhub-ipsec-link dvhub-apt dvhub-setcap; do
   helfer "$HERE/libexec/$h" "$LIBEXEC/$h" || log "WARNUNG: $h nicht installiert"
 done
+# IPsec-Verweise älterer Versionen durch geprüfte, root-eigene Kopien ersetzen (T14-2/SI-5). Ohne Verweise geschieht nichts.
+if grep -q '^umstellen()' "$LIBEXEC/dvhub-ipsec-link" 2>/dev/null; then
+  while IFS= read -r z; do log "$z"; done < <("$LIBEXEC/dvhub-ipsec-link" umstellen 2>&1)
+fi
 setze "$LIBEXEC/dvhub-json" 755 "$HERE/libexec/dvhub-json" || log "WARNUNG: dvhub-json nicht installiert"
 if [ -f "$HERE/libexec/dvhub-release" ]; then
   if ! node_helfer_arbeitet; then helfer "$HERE/libexec/dvhub-release" "$LIBEXEC/dvhub-release" || log "WARNUNG: dvhub-release nicht installiert"

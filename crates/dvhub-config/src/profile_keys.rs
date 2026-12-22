@@ -222,6 +222,9 @@ const METER: &[Field] = &[
     f("phases", Ty::ObjList(&[CONN, TERM])),
     f("fallback", Ty::Obj(&[CONN, TERM])),
     f("baseUrl", Ty::Str),
+    // Rust-eigen (1.1-Profile, SMA Sunny Island): `true` = das Gerät hat keinen Netzzähler; der Poller liest keinen
+    // und meldet keinen Fehler je Takt (dvhub-drivers poller.rs `METER_ABSENT_REASON`).
+    f("absent", Ty::Bool),
 ];
 
 // --- Schreibziele -----------------------------------------------------------------------------------------
@@ -237,10 +240,13 @@ const EMULATE: &[(&str, Support)] = &[
     ("deye-hp3", OK),
     ("deye-lp1", OK),
     ("deye-lv", OK),
+    ("foxess-h1", OK),
     ("goodwe-et", OK),
     ("growatt-sph", OK),
     ("huawei-sun2000", OK),
     ("kostal-plenticore", OK),
+    ("lg-ess-home-http", OK),
+    ("sma-speedwire", OK),
     ("sofar", OK),
     ("solaredge-storedge", OK),
     ("solax-g4", OK),
@@ -251,8 +257,11 @@ const EMULATE: &[(&str, Support)] = &[
 /// Huawei/Kostal/SolarEdge). Node liest sie ohne Liste; hier die Vereinigung aller Optionen, die
 /// `services/inverter/actuators/*.js` @ 84694cce liest, jede eine Zahl.
 const BATTERY_ACTUATOR: &[Field] = &[
+    f("bandExitW", Ty::Num),
     f("bandW", Ty::Num),
     f("batteryPowerSign", Ty::Num),
+    // LG ESS über HTTPS (1.1, kein Node-Vorbild): Mindest-Akkuleistung fürs Netzladen, Band fürs Halten, Wechsel je Tag.
+    f("chargeMinW", Ty::Num),
     f("chargeStopSocPct", Ty::Num),
     f("commandTimeoutS", Ty::Num),
     f("configWritesPerDay", Ty::Num),
@@ -260,14 +269,26 @@ const BATTERY_ACTUATOR: &[Field] = &[
     f("dispatchDischargeSocPct", Ty::Num),
     f("dispatchTimeS", Ty::Num),
     f("floorSocPct", Ty::Num),
+    f("followMinW", Ty::Num),
+    f("followRatio", Ty::Num),
+    f("followReactionMs", Ty::Num),
+    f("followRetryMaxMs", Ty::Num),
+    f("followRetryMs", Ty::Num),
+    f("followSocFullPct", Ty::Num),
+    f("followSocMarginPct", Ty::Num),
+    f("followTimeoutMs", Ty::Num),
     f("forcibleMinutes", Ty::Num),
     f("gain", Ty::Num),
+    f("gridChargeW", Ty::Num),
+    f("holdBandW", Ty::Num),
     f("identifyEveryMs", Ty::Num),
     f("keepaliveMs", Ty::Num),
     f("limitsEveryMs", Ty::Num),
     f("maxPowerW", Ty::Num),
+    f("maxWritesPerDay", Ty::Num),
     f("minModeDwellMs", Ty::Num),
     f("minPowerW", Ty::Num),
+    f("pairMaxAgeMs", Ty::Num),
     f("powerMinIntervalMs", Ty::Num),
     f("ratedRawW", Ty::Num),
     f("ratedW", Ty::Num),
@@ -376,6 +397,9 @@ const SEQ_STEP: &[Field] = &[
 
 const DV_CONTROL: &[Field] = &[
     f("enabled", Ty::Truthy),
+    // Rust-eigen (1.1-Profile, SMA-Steuerprofil): `true` = Abregelung über dieses Profil hart aus, auch gegen ein
+    // gespeichertes `dvControl.enabled` (normalize.rs).
+    f("locked", Ty::Bool),
     f("negativePriceProtection", Ty::Obj(&[&[f("enabled", Ty::Truthy), f("gridSetpointW", Ty::Num)]])),
     f("feedExcessDcPv", Ty::Obj(&[CONN, WRITE, DV_SEQUENCE])),
     f("dontFeedExcessAcPv", Ty::Obj(&[CONN, WRITE, DV_SEQUENCE])),
@@ -390,6 +414,8 @@ const DV_CONTROL: &[Field] = &[
 
 const TRANSPORT: &[Field] = &[
     f("transport", Ty::Choice(&[("modbus", OK), ("mqtt", OK)])),
+    // Rust-eigen (1.1-Profile mit langsamer Taktung, SMA): Untergrenze für `victron.telemetryMaxAgeMs` (normalize.rs).
+    f("telemetryMaxAgeFloorMs", Ty::Num),
     f("host", Ty::Str),
     f("port", Ty::Num),
     f("unitId", Ty::Num),
@@ -874,7 +900,7 @@ mod tests {
         }
         assert!(check_profile(&json!({"identify": {"asciiContains": ["GW", "Solax"]}})).is_ok());
         // Alle 12 Aktor-Namen und jede Zahl-Option der Node-Aktoren.
-        for e in ["deye-lp1", "solis", "huawei-sun2000", "sungrow-ems"] {
+        for e in ["deye-lp1", "solis", "huawei-sun2000", "sungrow-ems", "lg-ess-home-http"] {
             assert!(check_profile(&json!({"controlWrite": {"gridSetpointW": {"emulate": e}}})).is_ok(), "{e}");
         }
         let all = json!({"controlWrite": {"gridSetpointW": {"batteryActuator": {"ratedW": 5000, "ratedRawW": 50, "dispatchTimeS": 60,

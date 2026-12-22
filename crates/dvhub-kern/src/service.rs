@@ -13,7 +13,7 @@ use crate::emergency_stop::Actor;
 use crate::regeltakt::Kern;
 use crate::routes::BUS_TARGET;
 use async_trait::async_trait;
-use dvhub_core::bus::{CommandError, Envelope};
+use dvhub_core::bus::{CommandError, Envelope, Priority};
 use dvhub_core::service::{Phase, Service, ShutdownSignal, StopStage};
 use dvhub_core::{Ctx, Severity};
 use serde_json::{Value, json};
@@ -45,8 +45,8 @@ const HALT_GRACE: Duration = Duration::from_millis(1500);
 const NOT_HALT_GRACE: Duration = Duration::from_secs(9);
 
 /// Beendet die Aufgabe, wenn der Halter wegfällt.
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
-impl Drop for AbortOnDrop {
+pub(crate) struct AbortOnDrop<T = ()>(pub(crate) tokio::task::JoinHandle<T>);
+impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
@@ -71,6 +71,7 @@ impl Scheduler {
         *self.kern.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(kern.clone());
         // Schreibweg der DV-Einspeisegrenze für den Begrenzer (`dvhub-watch`).
         ctx.ports.dv_feed_in_limit.install(Arc::new(KernDvFeedInLimit(kern.clone())));
+        self.serve_emergency_stop(ctx, &kern)?;
         let mut inbox = ctx.bus.register(BUS_TARGET, 64)?;
         let (k, halt) = (kern.clone(), self.halt.clone());
         self.push_task(tokio::spawn(async move {
@@ -80,7 +81,14 @@ impl Scheduler {
                     () = halt.wait() => return,
                     e = inbox.recv() => e,
                 };
-                let Some(Envelope { cmd, reply }) = env else { return };
+                let Some(env) = env else { return };
+                // Vor dem letzten Not-Halt eingereiht, oder der Aufrufer hat seine Absage schon: nicht mehr ausführen.
+                let stale = env.stamp != k.ctx.gate.halt_presses();
+                if let Some(r) = refuse(&env, stale) {
+                    env.respond(Ok(r));
+                    continue;
+                }
+                let Envelope { cmd, reply, .. } = env;
                 // DV-Schnittstelle (`dvhub-iface`): eigene Befehle mit Kern-Arc (Begrenzer läuft im Hintergrund weiter).
                 let dv = if cmd.name == "dv_frame" {
                     // Der DV-Server lehnt nach seiner Wartezeit ab und lässt die Antwort fallen.
@@ -94,12 +102,59 @@ impl Scheduler {
                     Some(v) => Ok(json!({"status": 200, "body": v})),
                     None => k.handle_command(&cmd.name, &cmd.payload).await,
                 };
-                if let Some(tx) = reply {
-                    let _ = tx.send(r);
+                let Some(tx) = reply else { continue };
+                match r {
+                    // Auf die Platte wartet nur diese Antwort, nicht das Postfach.
+                    Ok(a) if matches!(cmd.name.as_str(), "rules_set" | "rules_toggle") => {
+                        let k = k.clone();
+                        tokio::spawn(async move { drop(tx.send(Ok(k.confirm_rules(a).await))) });
+                    }
+                    r => drop(tx.send(r)),
                 }
             }
         }));
         Ok(kern)
+    }
+
+    /// Not-Halt und Freigabe: eigenes Postfach mit Vorrang, eigene Aufgabe. Das Tor schließt schon beim Eintreffen.
+    fn serve_emergency_stop(&self, ctx: &Ctx, kern: &Arc<Kern>) -> anyhow::Result<()> {
+        let (arrive, gate) = (Arc::downgrade(kern), ctx.gate.clone());
+        let mut inbox = ctx.bus.register_priority(
+            BUS_TARGET,
+            Priority {
+                names: &["emergency_stop", "emergency_resume"],
+                on_arrival: Arc::new(move |cmd| {
+                    if cmd.name == "emergency_stop"
+                        && let Some(k) = arrive.upgrade()
+                    {
+                        k.press_emergency_stop(&actor_of(&cmd.payload));
+                    }
+                }),
+                stamp: Arc::new(move || gate.halt_presses()),
+            },
+        )?;
+        let (k, halt) = (kern.clone(), self.halt.clone());
+        self.push_task(tokio::spawn(async move {
+            loop {
+                let env = tokio::select! {
+                    biased;
+                    () = halt.wait() => return,
+                    e = inbox.recv() => e,
+                };
+                let Some(env) = env else { return };
+                let actor = actor_of(&env.cmd.payload);
+                let (status, body) = if env.cmd.name == "emergency_stop" {
+                    k.enter_emergency_stop(&actor).await
+                } else {
+                    match k.resume_emergency_stop(&actor, env.stamp, || env.abandoned()).await {
+                        Some(r) => r,
+                        None => continue,
+                    }
+                };
+                env.respond(Ok(json!({"status": status, "body": body})));
+            }
+        }));
+        Ok(())
     }
 
     /// Läuft gerade die Rücknahme der Geräte nach einem Not-Halt (`_notHaltNeutralizing`)?
@@ -119,6 +174,34 @@ impl Scheduler {
             let mut t = AbortOnDrop(t);
             let _ = tokio::time::timeout_at(start + grace, &mut t.0).await;
         }
+        if let Some(k) = self.kern() {
+            k.last_release_attempt().await;
+            if let Ok(st) = k.st.try_lock() {
+                k.persist_setpoint(&st, true);
+            }
+            k.flush_control_state().await;
+        }
+    }
+}
+
+/// Absender aus der Nutzlast (Node `actorContext`).
+fn actor_of(payload: &Value) -> Actor {
+    let s = |k: &str| payload.get("actor").and_then(|a| a.get(k)).and_then(Value::as_str).map(str::to_owned);
+    Actor { ip: s("actor_ip"), ua: s("actor_ua"), session: s("actor_session") }
+}
+
+/// Befehl, der am Gerät schreiben würde, aber nicht mehr gilt: Ablehnung in der Form des jeweiligen Befehls. `stale` = vor dem
+/// letzten Not-Halt eingereiht. Einstellungen, Regeln und Pläne sind keine Schreibbefehle und bleiben gültig.
+fn refuse(env: &Envelope, stale: bool) -> Option<Value> {
+    let late = env.abandoned();
+    match env.cmd.name.as_str() {
+        "control_write" | "curtailment_test_start" if stale || late => {
+            Some(json!({"status": 409, "body": {"ok": false, "error": "emergency_stop_active"}}))
+        }
+        "apply_control_target" if stale || late => Some(json!({"ok": false, "blocked": true, "error": "emergency_stop_active"})),
+        "dv_feed_in_limit" if stale => Some(json!({"status": 409, "body": {"ok": false, "error": "emergency_stop_active"}})),
+        "dv_frame" if stale => Some(json!({"status": 200, "body": {"ok": false, "error": "nothalt"}})),
+        _ => None,
     }
 }
 
@@ -203,6 +286,7 @@ async fn boot_state(ctx: &Ctx) -> Arc<Kern> {
     {
         let mut st = kern.st.lock().await;
         kern.load_dv_seq_files(&mut st);
+        kern.adopt_after_restart(&mut st);
         kern.publish(&st);
     }
     kern
@@ -220,7 +304,7 @@ impl Kern {
         let stored = match read {
             Ok(r) => r,
             Err(e) => {
-                tracing::error!("schedule-rules.json unlesbar: {e}");
+                self.report_broken_rules(&file, &e);
                 Vec::new()
             }
         };
@@ -232,6 +316,22 @@ impl Kern {
         st.set_rules(rules);
         crate::rule_store::prime(&manual, &self.rule_store_last);
         self.publish(&st);
+    }
+
+    /// Unlesbare Regeldatei (T9-2): Kopie daneben legen, bevor die nächste Regel sie ersetzt, und sichtbar melden.
+    fn report_broken_rules(&self, file: &std::path::Path, error: &str) {
+        tracing::error!("schedule-rules.json unlesbar: {error}");
+        let copy = dvhub_config::load::preserve_broken_config(file, self.ctx.clock.now_ms());
+        let copy = copy.as_deref().and_then(std::path::Path::file_name).map(|n| n.to_string_lossy().into_owned());
+        self.log("schedule_rules_unreadable", serde_json::json!({"error": error, "brokenCopy": copy}), Severity::Error);
+        let saved = copy.map_or_else(
+            || "Eine Sicherungskopie ließ sich nicht anlegen.".to_string(),
+            |c| format!("Der beschädigte Stand liegt als „{c}“ im Datenordner."),
+        );
+        let msg = format!(
+            "Zeitplan: Die gespeicherten Handregeln (schedule-rules.json) waren beim Start nicht lesbar und gelten nicht. {saved} Bitte die Regeln im Zeitplan prüfen und neu anlegen."
+        );
+        self.ctx.state.warn("schedule_rules_unreadable", &msg, true);
     }
 
     /// Erster Start mit eigener Ablage (Node server.js:781–796): die Regeln aus der Config übernehmen und die Datei
@@ -289,12 +389,7 @@ impl Kern {
     /// Ein Bus-Befehl → `{status, body}`.
     pub async fn handle_command(&self, name: &str, payload: &Value) -> Result<Value, CommandError> {
         let body = payload.get("body").cloned().unwrap_or(json!({}));
-        let actor = payload.get("actor").cloned().unwrap_or(Value::Null);
-        let act = Actor {
-            ip: actor.get("actor_ip").and_then(Value::as_str).map(str::to_owned),
-            ua: actor.get("actor_ua").and_then(Value::as_str).map(str::to_owned),
-            session: actor.get("actor_session").and_then(Value::as_str).map(str::to_owned),
-        };
+        let act = actor_of(payload);
         if name == "apply_control_target" {
             return Ok(self.apply_control_target_command(payload).await);
         }
@@ -484,6 +579,17 @@ impl Service for Scheduler {
                 tokio::spawn(async move { k.evaluate_schedule().await })
             },
         ));
+        // Takt der Akku-Treiber für sich: ein langsamer Transfer (SMA: bis Minuten) hält weder den Ablauf der DV-Vorgabe noch die
+        // Schreibprüfung auf. Er nimmt die Kern-Sperre nicht; ein Takt läuft wie bisher erst nach dem vorigen.
+        let k = kern.clone();
+        tasks.push(spawn_every(
+            &self.halt,
+            || Duration::from_secs(1),
+            move || {
+                let k = k.clone();
+                tokio::spawn(async move { k.ctx.ports.battery.get().tick().await })
+            },
+        ));
         let k = kern.clone();
         tasks.push(spawn_every(
             &self.halt,
@@ -491,7 +597,6 @@ impl Service for Scheduler {
             move || {
                 let k = k.clone();
                 tokio::spawn(async move {
-                    k.ctx.ports.battery.get().tick().await;
                     k.curtailment_test_sample().await;
                     k.expire_lease_if_needed().await;
                     k.run_due_write_verifies().await;

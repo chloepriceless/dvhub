@@ -340,7 +340,11 @@ impl ForecastRuntime {
         }
         if let Some(db) = (self.db)() {
             match self.store.ensure_schema(db).await {
-                Ok(()) => self.env.log("forecast_schema_ready", json!({})),
+                Ok(()) => {
+                    self.env.log("forecast_schema_ready", json!({}));
+                    // Scheitert es hier, holt es die Lastprognose vor ihrer Abfrage nach.
+                    let _ = self.store.mark_load_separation().await;
+                }
                 Err(e) => self.env.log("forecast_schema_error", json!({ "error": e.message })),
             }
         }

@@ -42,7 +42,7 @@ impl EebusService {
         if cert.exists() && key.exists() {
             return Ok(());
         }
-        let _ = std::fs::create_dir_all(&self.dir);
+        let _ = dvhub_core::disk::blocking(|| std::fs::create_dir_all(&self.dir));
         let args = vec![
             "--gen-cert".to_owned(),
             cert.to_string_lossy().into_owned(),
@@ -134,12 +134,18 @@ impl EebusService {
             i.offline = false;
             let t = self.env.now();
             let mut from_cfg = i.lpp_failsafe_from_config;
-            i.lpc = make_machine(self.env.as_ref(), "lpc", &c, t, &mut from_cfg, auto_w);
-            i.lpp = make_machine(self.env.as_ref(), "lpp", &c, t, &mut from_cfg, auto_w);
+            let new_lpc = make_machine(self.env.as_ref(), "lpc", &c, t, &mut from_cfg, auto_w);
+            let new_lpp = make_machine(self.env.as_ref(), "lpp", &c, t, &mut from_cfg, auto_w);
+            let old = (std::mem::replace(&mut i.lpc, new_lpc), std::mem::replace(&mut i.lpp, new_lpp));
             i.lpp_failsafe_from_config = from_cfg;
             let enabled = c.has_grid_peer();
             i.lpc.set_enabled(enabled, t);
             i.lpp.set_enabled(enabled, t);
+            // Nur nach einem Absturz: Aus- und Einschalten beginnt die Startphase neu.
+            if std::mem::take(&mut i.crashed) {
+                i.lpc.carry_over(&old.0, t);
+                i.lpp.carry_over(&old.1, t);
+            }
             let saved = self.load_json("grid-state.json");
             if let Some(s) = saved.as_ref().filter(|s| truthy(Some(s))) {
                 i.lpc.restore(s.get("lpc").unwrap_or(&Value::Null), t);
@@ -216,6 +222,8 @@ impl EebusService {
         i.ui.port = num(c.port);
         i.stopping = false;
         i.stdout_buf.clear();
+        i.last_line_at = self.env.now().mono;
+        i.probed_at = None;
         let me = self.me.clone();
         let sink: ChildSink = Arc::new(move |ev| {
             if let Some(s) = me.upgrade() {
@@ -238,6 +246,8 @@ impl EebusService {
             ChildEvent::Stdout(chunk) => {
                 let lines = {
                     let mut i = self.lock();
+                    i.last_line_at = self.env.now().mono;
+                    i.probed_at = None;
                     i.stdout_buf.push_str(&chunk);
                     let mut out = Vec::new();
                     while let Some(p) = i.stdout_buf.find('\n') {
@@ -281,6 +291,38 @@ impl EebusService {
         }
     }
 
+    /// Hängt der Hilfsprozess? Er meldet nur Änderungen, Stille allein heißt also nichts: nach [`HELPER_QUIET_MS`] fragt
+    /// DVhub nach, und bleibt auch das [`HELPER_REPLY_MS`] ohne jede Zeile, wird er beendet. `on_exit` startet ihn neu; ohne
+    /// neuen Herzschlag der Steuerbox gilt danach der Failsafe (T11-4).
+    pub(super) fn check_helper(&self) {
+        if !self.env.watch_helper() {
+            return;
+        }
+        let now = self.env.now().mono;
+        let mut i = self.lock();
+        if i.ui.status != "running" || i.stopping {
+            return;
+        }
+        match i.probed_at {
+            None if now - i.last_line_at >= HELPER_QUIET_MS => {
+                i.probed_at = Some(now);
+                // Mit Kennung antwortet auch ein Hilfsprozess, der `status` nicht kennt.
+                if let Some(ch) = i.child.as_mut().filter(|c| c.writable()) {
+                    let _ = ch.write_line(&json!({"cmd": "status", "id": 0}).to_string());
+                }
+            }
+            Some(p) if now - p >= HELPER_REPLY_MS => {
+                i.probed_at = Some(now);
+                let silent_s = math_round((now - i.last_line_at) / 1000.0);
+                self.env.log("eebus_hang", json!({"silentS": num(silent_s)}), Some("warn"));
+                if let Some(ch) = i.child.as_mut() {
+                    ch.kill("SIGKILL");
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn on_exit(&self, code: Option<i64>, signal: Option<String>) {
         let mut i = self.lock();
         i.child = None;
@@ -312,6 +354,7 @@ impl EebusService {
             }
             return;
         }
+        i.crashed = true;
         i.ui.status = "restarting";
         i.ui.restarts += 1;
         let tail: Vec<String> = i.ui.stderr.iter().rev().take(3).rev().cloned().collect();

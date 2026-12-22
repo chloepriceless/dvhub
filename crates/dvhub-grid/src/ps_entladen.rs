@@ -558,22 +558,11 @@ impl DtEnv for CtxDtEnv<'_> {
         self.ctx.ports.mqtt_transport.get().read_point(name).await.map_err(|e| e.node_text())
     }
     fn persist_lift(&mut self, lift: Option<&Value>) -> Result<(), String> {
-        let dir = &self.ctx.paths.data_dir;
-        let file = dir.join(LIFT_FILE);
-        match lift {
-            Some(v) => {
-                let tmp = dir.join(format!("{LIFT_FILE}.tmp"));
-                std::fs::write(&tmp, format!("{}\n", dvhub_config::js::stringify(Some(v)))).map_err(|e| e.to_string())?;
-                std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
-            }
-            None => match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
-            },
-        }
+        crate::store_later(self.ctx, &self.ctx.paths.data_dir.join(LIFT_FILE), lift, "peak_shaving_persist_error");
+        Ok(())
     }
     fn load_lift(&mut self) -> Option<Value> {
-        std::fs::read_to_string(self.ctx.paths.data_dir.join(LIFT_FILE)).ok().and_then(|s| serde_json::from_str(&s).ok())
+        crate::text_of(&self.ctx.paths.data_dir.join(LIFT_FILE)).ok().and_then(|s| serde_json::from_str(&s).ok())
     }
     fn log(&mut self, event: &str, data: Value, level: Option<&str>) {
         self.ctx.events.push(event, data, dvhub_core::events::severity_error_warn(level));

@@ -104,3 +104,25 @@ async fn speichern_waehrend_des_takts_dreht_standardwerte_nicht_zurueck() {
     drop(takt);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// P2-1: Wird der FoxESS-Netz-Sollwert im Betrieb abgeschaltet, bleibt kein „aktiver“ Sollwert stehen. Andere Hersteller unverändert.
+#[tokio::test]
+async fn abgeschalteter_foxess_sollwert_ist_nicht_mehr_aktiv() {
+    for (emulate, bleibt) in [("foxess-h1", false), ("sofar", true)] {
+        let dir = std::env::temp_dir().join(format!("dvhub-kern-fox-{emulate}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("Ordner");
+        let cfg = json!({"controlWrite": {"gridSetpointW": {"enabled": false, "emulate": emulate}}, "schedule": {"rules": []}});
+        let mut lc = dvhub_core::empty_config(dir.join("config.json"));
+        lc.effective_config = cfg.clone();
+        lc.raw_config = cfg;
+        let ctx = dvhub_core::Ctx::for_tests(lc, Arc::new(dvhub_core::SystemClock), dvhub_core::paths::Paths::for_tests(&dir));
+        let kern = crate::service::boot(&ctx).await;
+        kern.st.lock().await.active_set("gridSetpointW", json!({"value": -2000, "source": "eos_optimization"}));
+        kern.evaluate_schedule().await;
+        let st = kern.st.lock().await;
+        let held = st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).filter(|v| !v.is_null());
+        assert_eq!(held.is_some(), bleibt, "{emulate}: {held:?}");
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -69,9 +69,9 @@ impl Poster for HttpPoster {
         for (k, v) in &p.headers {
             rb = rb.header(k.as_str(), v.as_str());
         }
-        let res = rb.send().await.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { e.to_string() })?;
+        let res = rb.send().await.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { dvhub_core::outbound::error_text(&e) })?;
         let status = res.status().as_u16();
-        let text = res.text().await.map_err(|e| e.to_string())?;
+        let text = res.text().await.map_err(|e| dvhub_core::outbound::error_text(&e))?;
         Ok((status, text))
     }
 }

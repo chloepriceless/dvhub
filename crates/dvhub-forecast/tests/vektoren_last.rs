@@ -97,11 +97,7 @@ fn lastprognose_reine_funktionen() {
     use dvhub_forecast::load_forecast as lf;
     replay(LF, "computeLoadConfidence", 12, |v| ok(json!(lf::compute_load_confidence(dvhub_forecast::js::number(arg(v, 0))))));
     replay(LF, "loadForecastHours", 5, |v| ok(dvhub_forecast::js::jnum(lf::load_forecast_hours(arg(v, 0).unwrap()))));
-    replay(LF, "buildLoadForecastQuery", 1, |_| ok(json!(lf::build_load_forecast_query())));
-    replay(LF, "formatLoadSlots", 8, |v| {
-        let now = dvhub_forecast::js::ts_of(arg(v, 2)).unwrap();
-        ok(Value::Array(lf::format_load_slots(arg(v, 0).unwrap().as_array().unwrap(), arg(v, 1), now, arg(v, 3))))
-    });
+    // `buildLoadForecastQuery` und `formatLoadSlots` weichen bewusst ab (A-P13-48): `lastprognose_wochentag.rs`.
     replay(LF, "nextLoadForecastState", 12, |v| {
         let now = v.ext.iter().find_map(|e| match e {
             dvhub_vectors::Ext::Clock { value, .. } => dvhub_vectors::as_f64(value),
@@ -210,7 +206,9 @@ mod lauf {
 
     #[tokio::test]
     async fn rollup_mit_daten() {
-        let rows: Vec<Value> = (0..24).map(|h| json!({ "hour_of_day": h, "avg_power_w": 300 + h * 10, "sample_count": "28" })).collect();
+        let rows: Vec<Value> = (0..7 * 24)
+            .map(|i| json!({ "day_of_week": i / 24, "hour_of_day": i % 24, "avg_power_w": 300 + i % 24 * 10, "sample_count": "28" }))
+            .collect();
         let (st, s, _, _) = run(rows, Some(true)).await;
         assert_eq!(st["confidence"], json!(0.85));
         // 17:11 UTC → Slot 17:00 UTC = 18 Uhr Berlin

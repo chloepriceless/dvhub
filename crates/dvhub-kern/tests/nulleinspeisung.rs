@@ -138,6 +138,7 @@ async fn deckel_sichert_kundengrenze_und_stellt_zurueck() {
         vec![("wMaxLimPctRvrtTms".into(), 300.0, Action::ProtectiveLimit), ("wMaxLimPct".into(), 20.0, Action::ProtectiveLimit)]
     );
     assert_eq!(events(&l.kern, "zero_feedin_saved"), vec![json!({"pctRaw": 8000, "enaRaw": null})]);
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("dv_seq_saved.json")).expect("Datei")).expect("JSON");
     assert_eq!(saved, json!({"zfi:wMaxLimPct": 8000, "zfi:owner": "[null,\"::\",40242,null]"}));
     // gleiche Grenze im nächsten Takt: nicht erneut schreiben (Flash schonen)
@@ -258,4 +259,61 @@ async fn feste_grenze_ruht_waehrend_der_sperre() {
     sperre(&l, true).await;
     l.kern.feed_in_cap_tick().await;
     assert!(l.spur.take().is_empty());
+}
+
+/// Not-Halt mit stehendem Deckel bzw. stehender Grenze: die Rücknahme scheitert zweimal, dann gelingt sie – genau dann ist Schluss.
+#[tokio::test(start_paused = true)]
+async fn gescheiterte_ruecknahme_der_grenzen_wird_wiederholt() {
+    for (name, fest) in [("zfi-wdh", false), ("fic-wdh", true)] {
+        let l = lauf(name, zfi_cfg(false)).await;
+        if fest {
+            l.kern.set_hooks(Arc::new(Grenze(Mutex::new(Some(7000.0)))));
+            l.victron.set(json!({"gridExportW": 9000, "gridImportW": 0, "pvTotalW": 12000}));
+            l.meter.set(json!({"ok": true, "updatedAt": NOON}));
+            takt(&l).await;
+        } else {
+            live(&l, 97.0, Some(2050.0), 0.0, 0.0);
+            sperre(&l, true).await;
+            takt(&l).await;
+            l.clock.advance(5_000);
+            takt(&l).await;
+        }
+        assert_eq!(l.spur.take().last().map(|w| (w.0.clone(), w.1)), Some(("wMaxLimEna".into(), 1.0)), "{name}: Vorbedingung");
+        if !fest {
+            // Nur der Deckel: die PV-Sperre selbst hat hier keinen Schreibweg.
+            sperre(&l, false).await;
+        }
+        l.spur.fail.lock().expect("Sperre").insert("wMaxLimEna".into(), ("timeout".into(), None));
+        l.kern.set_emergency_stop(true, &dvhub_core::Actor::default()).await;
+        takt(&l).await;
+        let offen = || l.kern.ctx.state.get(dvhub_core::Slice::EmergencyStop)["release"].clone();
+        assert_eq!((l.spur.take().len(), offen()["open"].clone()), (1, json!(true)), "{name}: {}", offen());
+        tokio::time::sleep(std::time::Duration::from_millis(5_500)).await;
+        assert_eq!(l.spur.take().len(), 1, "{name}: erste Wiederholung");
+        l.spur.fail.lock().expect("Sperre").clear();
+        tokio::time::sleep(std::time::Duration::from_secs(400)).await;
+        takt(&l).await;
+        assert_eq!(l.spur.take(), vec![("wMaxLimEna".into(), 0.0, Kind::Neutralize, Action::HaltNeutralize)], "{name}");
+        assert_eq!(offen()["open"], false, "{name}: {}", offen());
+    }
+}
+
+/// Aufgehoben, während die Grenze noch am Gerät steht: der normale Takt führt sie wieder und nimmt sie nach seiner Regel zurück.
+#[tokio::test(start_paused = true)]
+async fn offene_grenze_nimmt_nach_dem_aufheben_der_takt_zurueck() {
+    let l = lauf("zfi-auf", zfi_cfg(false)).await;
+    live(&l, 97.0, Some(2050.0), 0.0, 0.0);
+    sperre(&l, true).await;
+    takt(&l).await;
+    l.clock.advance(5_000);
+    takt(&l).await;
+    sperre(&l, false).await;
+    l.spur.fail.lock().expect("Sperre").insert("wMaxLimEna".into(), ("timeout".into(), None));
+    l.kern.set_emergency_stop(true, &dvhub_core::Actor::default()).await;
+    takt(&l).await;
+    l.spur.fail.lock().expect("Sperre").clear();
+    l.spur.take();
+    l.kern.set_emergency_stop(false, &dvhub_core::Actor::default()).await;
+    takt(&l).await;
+    assert_eq!(l.spur.take(), vec![("wMaxLimEna".into(), 0.0, Kind::Write, Action::AutoRestore)]);
 }

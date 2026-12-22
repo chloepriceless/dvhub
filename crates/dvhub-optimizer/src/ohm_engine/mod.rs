@@ -268,6 +268,9 @@ struct Warm {
     signature: (Vec<String>, Vec<String>, Vec<String>, usize, i64),
 }
 
+/// Merkzettel der weichen Reserve je Akku-Kennung (A-P09-46).
+type SoftMemory = std::collections::BTreeMap<String, soft_reserve::Memory>;
+
 #[derive(Default)]
 struct State {
     store: Store,
@@ -288,12 +291,15 @@ struct State {
     /// zusätzlich in den Spalten des gestreckten Ladens aus (`<id>_pv_stretch_*`, Ausführungsweg im Regeltakt; Standard aus = Python).
     mark_reserve: bool,
     /// Merkzettel der weichen Reserve je Akku-Kennung (A-P09-46).
-    soft_memory: std::collections::BTreeMap<String, soft_reserve::Memory>,
+    soft_memory: SoftMemory,
 }
 
 /// Die In-Prozess-Fassung. `started_at` für die Neustart-Erkennung des Monitors.
 pub struct OhmEngine {
+    /// Nur kurz halten, nie während der Suche: async-Tasks (Regeltakt-Nachbarn, Status, E-Auto) greifen synchron darauf zu.
     state: Mutex<State>,
+    /// Ein Lauf zur Zeit. Nimmt nur [`OhmEngine::optimize`].
+    running: Mutex<()>,
     started_at: String,
 }
 
@@ -314,7 +320,7 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
 
 impl OhmEngine {
     pub fn new(now_ms: i64) -> Self {
-        OhmEngine { state: Mutex::new(State::default()), started_at: crate::jsdate::iso(now_ms) }
+        OhmEngine { state: Mutex::new(State::default()), running: Mutex::new(()), started_at: crate::jsdate::iso(now_ms) }
     }
 
     /// Wirksame Konfiguration: Vorgaben + gesendete Pfade (in Eingangsreihenfolge).
@@ -604,7 +610,10 @@ impl OhmEngine {
             .collect()
     }
 
-    /// Ein Lauf (`POST /v1/optimize`).
+    /// Ein Lauf (`POST /v1/optimize`), rechnet bis zu mehreren Sekunden: aus async-Code nur über `spawn_blocking`.
+    /// Die Eingabe wird unter der Sperre zusammengestellt, gerechnet wird ohne sie (PL-1). Was währenddessen an
+    /// Einstellungen, Prognosen und Messwerten ankommt, gilt ab dem nächsten Lauf, so als wäre es danach gekommen; Warmstart
+    /// und Merkzettel der Reserve ändert nur ein Lauf, und davon läuft einer zur Zeit.
     pub fn optimize(&self, body: Value, now_ms: i64) -> Reply {
         if let Some(o) = body.as_object()
             && let Some(k) = o.keys().find(|k| !["soc", "start_solution", "start_solution_datetime"].contains(&k.as_str()))
@@ -617,9 +626,17 @@ impl OhmEngine {
         if let Some((id, v)) = soc.iter().find(|(_, v)| v.as_f64().is_some_and(|x| !(0.0..=100.0).contains(&x))) {
             return Reply::detail(422, format!("soc.{id}: Input should be between 0 and 100 (got {v})"));
         }
+        let _one = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let input = {
+            let st = lock(&self.state);
+            Self::resolve_with(&st, &soc, now_ms).map(|task| (task, st.warm.clone(), st.mark_reserve))
+        };
+        let result = input.and_then(|(task, warm, mark_reserve)| Self::run(task, warm.as_ref(), mark_reserve, now_ms));
         let mut st = lock(&self.state);
-        match Self::run(&mut st, &soc, now_ms) {
-            Ok(out) => {
+        match result {
+            Ok((out, warm, soft_memory)) => {
+                st.warm = Some(warm);
+                st.soft_memory = soft_memory;
                 st.last_unsupported = None;
                 let r = Reply::json(200, out.optimize.clone());
                 st.last = Some(out);
@@ -781,8 +798,8 @@ impl OhmEngine {
         })
     }
 
-    fn run(st: &mut State, soc: &Map<String, Value>, now_ms: i64) -> Result<Outputs, Resolve> {
-        let task = Self::resolve_with(st, soc, now_ms)?;
+    /// Suche und Ausgabe zu einer aufgelösten Aufgabe; liefert dazu Warmstart und Merkzettel für den nächsten Lauf.
+    fn run(task: Task, last: Option<&Warm>, mark_reserve: bool, now_ms: i64) -> Result<(Outputs, Warm, SoftMemory), Resolve> {
         outcome::check_output_names(&task.battery_ids, &task.vehicle_ids, &task.appliance_ids, &task.thermal_ids)
             .map_err(Resolve::Invalid)?;
         let mut req = read_request(&task.kernel).map_err(|e| match e {
@@ -794,7 +811,7 @@ impl OhmEngine {
         let slots = req.problem.slots();
         let signature = (task.battery_ids.clone(), task.vehicle_ids.clone(), task.appliance_ids.clone(), slots, task.grid.interval);
         let mut warm_started = false;
-        if let Some(w) = &st.warm {
+        if let Some(w) = last {
             let elapsed = task.grid.start_s - w.start_s;
             if w.signature == signature && elapsed >= 0 {
                 let shift = elapsed / task.grid.interval;
@@ -840,7 +857,7 @@ impl OhmEngine {
         let warm = Warm { plan: found.plan.clone(), start_s: task.grid.start_s, signature };
         let result = simulate(&req.problem, &found.plan, 0, None, None).map_err(Resolve::Invalid)?;
         // Nur der DVhub-Dienst bekommt die Reserve-Spalten (A-P09-43, A-P09-46).
-        let marks = if st.mark_reserve && (task.reserve || task.soft) {
+        let marks = if mark_reserve && (task.reserve || task.soft) {
             let allowed = |b| reserve_discharge_allowed(&req.problem, &objective, &found.plan, &req.search_settings, b);
             Some((0..task.battery_ids.len()).map(allowed).collect::<Result<Vec<_>, String>>().map_err(Resolve::Invalid)?)
         } else {
@@ -851,7 +868,7 @@ impl OhmEngine {
         // Zielwert der Ausgabe stammen daraus, sonst stünde der Aufschlag als Bezug im Netz-Sollwert, in der Ladereserve und
         // in den Kosten. `start_objective_eur` bleibt der Wert der Suche (ihr Startplan ist hier nicht mehr da). Die Ausgabe
         // für die Python-Vergleiche (`mark_reserve` aus) bleibt die der Suche.
-        let real = if st.mark_reserve && req.problem.load_margin_wh.iter().any(|m| *m != 0.0) {
+        let real = if mark_reserve && req.problem.load_margin_wh.iter().any(|m| *m != 0.0) {
             let mut problem = req.problem.clone();
             for (load, margin) in problem.load_wh.iter_mut().zip(&req.problem.load_margin_wh) {
                 *load -= margin;
@@ -878,7 +895,7 @@ impl OhmEngine {
             now_ms,
             &held,
             marks.as_deref(),
-            st.mark_reserve,
+            mark_reserve,
         )
         .map_err(Resolve::Invalid)?;
         // Eine Freigabe kann in mehreren aufeinanderfolgenden Slots genutzt werden.
@@ -898,9 +915,8 @@ impl OhmEngine {
             }
         }
         let allowed = released.as_ref().map(|plan| simulate(&req.problem, plan, 0, None, None)).transpose().map_err(Resolve::Invalid)?;
-        st.warm = Some(warm);
-        st.soft_memory = soft_memory_after(&task, &result, allowed.as_ref());
-        Ok(out)
+        let soft_memory = soft_memory_after(&task, &result, allowed.as_ref());
+        Ok((out, warm, soft_memory))
     }
 }
 

@@ -53,6 +53,10 @@ pub struct ActuatorApply {
     /// Node `deferred`: Eintritt zurückgestellt (nichts geschrieben, der Aktuator meldet selbst); wie `release_pending`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deferred: bool,
+    /// Rust-eigen: angenommen, aber noch nicht geschrieben (langsamer Aktor, `deferred()`-Treiber wie SMA; der Takt
+    /// schreibt). Der Kern führt den Sollwert dann als vorgemerkt, nicht als bestätigt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 /// Antwort auf `revoke` (Node `{ revoked }`).
@@ -73,6 +77,25 @@ pub struct ActuatorStatus {
     /// Übrige Felder wortgleich wie Node (`target`, `decision`, `lastCommand`, `device`, `error`, `writesToday` …).
     #[serde(flatten)]
     pub detail: serde_json::Map<String, Value>,
+}
+
+/// Feld `release` im Ergebnis einer Not-Halt-Rücknahme, unabhängig von `ok` und davon, ob der Treiber das Gerät noch besitzt:
+/// der Abschaltbefehl ist raus, das Gerät hat ihn aber noch nicht bestätigt.
+pub const RELEASE_UNCONFIRMED: &str = "unconfirmed";
+/// Wie [`RELEASE_UNCONFIRMED`]: nachgelesen, das Gerät hat den Abschaltbefehl nicht übernommen.
+pub const RELEASE_NOT_APPLIED: &str = "not_applied";
+/// Feld `outcome` einer offenen Rücknahme, wenn Wiederholen nichts mehr klärt: Das Gerät hat den Abschaltbefehl angenommen, kann ihn aber
+/// nicht bestätigen (SMA).
+pub const RELEASE_OUTCOME_ACCEPTED: &str = "accepted";
+/// Feld `outcome`: ob das Gerät zurückgesetzt ist, lässt sich nicht feststellen (LG getauscht).
+pub const RELEASE_OUTCOME_UNKNOWN: &str = "unknown";
+/// Feld `outcome`: Der Abschaltbefehl kam nicht an.
+pub const RELEASE_OUTCOME_NOT_DELIVERED: &str = "notDelivered";
+
+/// Steht die Rücknahme mit diesem Ergebnis noch aus? Fehlschlag (`ok:false`), unbestätigt oder nicht übernommen.
+pub fn release_is_open(result: &Value) -> bool {
+    result.get("ok") == Some(&Value::Bool(false))
+        || matches!(result.get("release").and_then(Value::as_str), Some(RELEASE_UNCONFIRMED | RELEASE_NOT_APPLIED))
 }
 
 /// Akku-Aktuatoren (Host über alle Hersteller; `name` = Profil-`emulate`, z. B. `deye-hp3`, `sungrow-ems`).
@@ -102,6 +125,15 @@ pub trait BatteryActuator: Send + Sync {
         }
         self.release_all("emergency_stop").await;
         vec![("batteryActuators".into(), serde_json::json!({ "ok": true }))]
+    }
+    /// Rücknahme wiederholen, die beim Not-Halt nicht am Gerät ankam (Entscheidung 21.12.2026). Dieselbe Form wie
+    /// [`Self::emergency_stop`]; Zahl und Abstand bestimmt der Kern (`dvhub-kern` `halt_retry`), auch einen erneuten Druck.
+    /// Bedingungen an den Anbieter: nur im Not-Halt, nur Geräte, deren Rücknahme noch aussteht ([`release_is_open`]), nur ihr
+    /// Abschaltbefehl, und vorher zurücklesen – steht das Gerät schon neutral oder hat es jemand anderes übernommen, ohne
+    /// Write `ok:true` melden. Reines Nachlesen ist im Not-Halt immer erlaubt. Der Anbieter führt keine eigene Obergrenze.
+    /// Vorgabe: kann nicht wiederholen (leer), das Gerät bleibt als „nicht zurückgesetzt“ stehen.
+    async fn emergency_stop_retry(&self) -> Vec<(String, Value)> {
+        Vec::new()
     }
 }
 

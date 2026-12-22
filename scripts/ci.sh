@@ -26,6 +26,9 @@ step "Updatehelfer: Manifest mit Symlinks (GNU-Werkzeuge, im Bau-Container)"
 step "Updatehelfer: ARMv6 bekommt kein 1.1, behält den Rückweg 1.0.x"
 bash "$ROOT/packaging/test/armv6.sh"
 
+step "IPsec-Helfer: geprüfte Kopie, gefährliche Einstellungen in jeder Schreibweise (im Bau-Container, als root)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/ipsec-link.sh
+
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'
@@ -117,6 +120,7 @@ NODE=$(command -v "${NODE_BIN:-/opt/homebrew/opt/node@22/bin/node}" node | head 
 "$NODE" "$ROOT/scripts/test-ui-mehrere-autos.js"
 "$NODE" "$ROOT/scripts/test-ui-zeitzonen.js"
 "$NODE" "$ROOT/scripts/test-ui-kosten.js"
+"$NODE" "$ROOT/scripts/test-ui-nothalt.js"
 
 step "Cross-Check x86_64/aarch64/armv7 (musl, cargo-zigbuild check, eigene Crates)"
 if [ "${DVHUB_CI_CROSS:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_CROSS=0)"; else
@@ -132,6 +136,7 @@ step "Geheimnis-Prüfung"
 
 step "Werkzeug-Tests (Python, Host): Schatten-Vergleich"
 python3 -I "$ROOT/tools/prod-shadow/test_compare.py"
+python3 -I "$ROOT/scripts/test_profile_einhaengen.py"   # 1.1-eigene Profile: Hash-Historie
 
 step "Prüfstand-Werkzeuge (P20, Host, Node 22): Werkzeug-Tests + Replay-Korpus aktuell zum Pin"
 if [ "${DVHUB_CI_PARITY:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_PARITY=0)"; else

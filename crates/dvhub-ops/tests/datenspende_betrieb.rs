@@ -141,7 +141,40 @@ async fn abgelehntes_paket_laesst_neue_messwerte_stehen() {
     d.sample();
     let r = d.flush().await;
     assert_eq!(r["kind"], json!("DatenspendeRequestError"), "{r}");
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     let q: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(dvhub_ops::datenspende::QUEUE_NAME)).unwrap()).unwrap();
     assert_eq!(q["readings"].as_array().map(Vec::len), Some(1), "{q}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AR-1-Rest: `meters` mit falschem Typ in der Kopplungsdatei zählt wie „fehlt“; die Zähler werden neu angelegt.
+#[tokio::test]
+async fn gegen2_meters_falscher_typ() {
+    let faelle = [
+        json!([]),
+        json!([1]),
+        json!("x"),
+        json!(5),
+        json!(true),
+        json!(null),
+        json!({"pv": []}),
+        json!({"pv": "x"}),
+        json!({"pv": {"id": []}}),
+    ];
+    for (i, m) in faelle.into_iter().enumerate() {
+        let (d, stub, ctx, dir) = setup(&format!("typ{i}"));
+        ctx.state.writer(dvhub_core::state::Slice::Victron).expect("Schreiber").set(json!({ "pvTotalW": 1200.0 }));
+        let sc = json!({ "apiKey": "K", "clientId": "c-1", "linkedAt": "2026-06-01T00:00:00.000Z", "donated": 0, "meters": m });
+        std::fs::write(dir.join(SIDECAR_NAME), sc.to_string()).unwrap();
+        for _ in 0..6 {
+            stub.0.lock().unwrap().push_back(Ok((201, r#"{"meterId":"m-1","id":"m-1"}"#.into())));
+        }
+        d.sample();
+        let r = tokio::spawn(async move { d.flush().await }).await;
+        assert!(r.is_ok(), "{m}: {r:?}");
+        let datei: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(SIDECAR_NAME)).unwrap()).unwrap();
+        println!("{m} -> {}", datei["meters"]);
+        assert!(datei["meters"].is_object(), "{m}: {datei}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

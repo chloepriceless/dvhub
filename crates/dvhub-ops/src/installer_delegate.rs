@@ -162,7 +162,7 @@ pub async fn delegate_to_internal(ctx: &Ctx, method: &Method, host: &str, target
     }
     let resp = match rb.send().await {
         Ok(r) => r,
-        Err(e) => return delegate_failed(ctx, target, &e.to_string()),
+        Err(e) => return delegate_failed(ctx, target, &dvhub_core::outbound::error_text(&e)),
     };
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     // Node ~3055: `'content-type': up.headers['content-type'] || 'application/json'` – ohne Header
@@ -175,7 +175,7 @@ pub async fn delegate_to_internal(ctx: &Ctx, method: &Method, host: &str, target
         .unwrap_or_else(|| "application/json".to_string());
     let bytes = match resp.bytes().await {
         Ok(b) => b,
-        Err(e) => return delegate_failed(ctx, target, &e.to_string()),
+        Err(e) => return delegate_failed(ctx, target, &dvhub_core::outbound::error_text(&e)),
     };
     // Echter `dvhub_core::http::Response`-Aufbau (axum-Body), gebaut wie `dvhub_core::http::build`
     // (`Response::new` + `status_mut`) – nicht `Response::builder()`.

@@ -19,10 +19,11 @@ use crate::crypto::{
 use crate::permissions::{Check, check_request, normalize_perms};
 use crate::qr::{PairPayload, build_pair_payload, qr_svg};
 use crate::relay_core::{ChanSock, Limits, Relay, RelayOptions, SockEvent};
+use dvhub_core::durable::Flush;
 use dvhub_core::{Ctx, Severity};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -31,6 +32,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
 pub const SIDECAR_NAME: &str = "mobile-link.json";
+/// Merkdatei je entferntem, noch nicht gespeichertem Handy.
+const REVOKE_MARK: &str = "mobile-link.entfernt-";
+const STORE_REPLACED: &str = "mobile_link_store_replaced";
+const STORE_UNREADABLE: &str = "mobile_link_store_unreadable";
 pub const DEFAULT_RELAY_URL: &str = "wss://relay.dvhub.de/v1/ws";
 pub const LAN_WS_PATH: &str = "/api/mobile-link/ws";
 pub const PAIRING_TTL_MS: i64 = 5 * 60_000;
@@ -489,6 +494,11 @@ struct Inner {
     peer_error_at: i64,
     peer_errors_suppressed: u64,
     last_event_key: Option<String>,
+    /// Entfernte Handys, deren Entfernen noch nicht gespeichert ist: überall wie nicht vorhanden (O2-2).
+    revoked: BTreeSet<String>,
+    /// Entzogene Rechte sind noch nicht gespeichert.
+    dirty: bool,
+    retry_running: bool,
 }
 
 /// Die Handy-Kopplung (`createMobileLink`).
@@ -545,7 +555,7 @@ impl MobileLink {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        dvhub_core::disk::lock(&self.inner)
     }
 
     fn now(&self) -> i64 {
@@ -563,7 +573,9 @@ impl MobileLink {
     // ── Sidecar ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     fn load_store(&self) -> Loaded {
-        let text = match std::fs::read_to_string(self.sidecar_path()) {
+        let text = dvhub_core::durable::read(&self.sidecar_path())
+            .and_then(|b| String::from_utf8(b).map_err(|_| std::io::ErrorKind::InvalidData.into()));
+        let text = match text {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Loaded { store: None, signer: None, error: None, hash: DiskHash::Missing };
@@ -609,6 +621,69 @@ impl MobileLink {
         st.store_loaded = true;
         let r = self.load_store();
         self.apply_loaded(st, r);
+        // Vor dem Neustart entfernt, aber nicht gespeichert: weiter sperren und jetzt nachholen.
+        st.revoked.extend(self.revoke_marks());
+        if !st.revoked.is_empty() && st.store.is_some() && self.save_store(st).is_err() {
+            self.retry_save(st);
+        }
+    }
+
+    // ── Ausstehende Entfernungen ─────────────────────────────────────────────────────────────────────────────────
+    // Lässt sich die Kopplungsdatei nicht schreiben (Datenträger voll), hält eine leere Merkdatei je Handy die Sperre über
+    // einen Neustart: Sie braucht keinen freien Block, nur einen Verzeichniseintrag.
+
+    fn revoke_mark(&self, id: &str) -> Option<PathBuf> {
+        let ok = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        ok.then(|| self.deps.data_dir.join(format!("{REVOKE_MARK}{id}")))
+    }
+
+    fn revoke_marks(&self) -> Vec<String> {
+        let Ok(dir) = std::fs::read_dir(&self.deps.data_dir) else { return Vec::new() };
+        dir.flatten().filter_map(|e| e.file_name().to_str()?.strip_prefix(REVOKE_MARK).map(str::to_string)).collect()
+    }
+
+    /// Speichern im Hintergrund wiederholen, bis nichts mehr aussteht.
+    fn retry_save(&self, st: &mut Inner) {
+        if st.retry_running {
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        st.retry_running = true;
+        let w = self.me.clone();
+        rt.spawn(async move {
+            let mut wait = 5;
+            loop {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                wait = (wait * 2).min(300);
+                let Some(ml) = w.upgrade() else { return };
+                let mut st = ml.lock();
+                if (st.revoked.is_empty() && !st.dirty) || ml.save_twice(&mut st).is_ok() {
+                    st.retry_running = false;
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Wurde die Datei inzwischen ersetzt, übernimmt `save_store` erst deren Stand; der zweite Versuch schreibt ihn ohne die
+    /// entfernten Handys.
+    fn save_twice(&self, st: &mut Inner) -> Result<(), LinkError> {
+        match self.save_store(st) {
+            Err(e) if e == STORE_REPLACED => self.save_store(st),
+            r => r,
+        }
+    }
+
+    fn close_device(&self, st: &mut Inner, id: &str, reason: &str) {
+        let peers: Vec<u64> = st
+            .peers
+            .iter()
+            .filter(|(_, p)| p.stage == Stage::Ready && !p.closed && p.dev_id.as_deref() == Some(id))
+            .map(|(k, _)| *k)
+            .collect();
+        for p in peers {
+            self.peer_close(st, p, reason);
+        }
     }
 
     fn adopt_if_changed(&self, st: &mut Inner) -> bool {
@@ -640,14 +715,26 @@ impl MobileLink {
 
     fn save_store(&self, st: &mut Inner) -> Result<(), LinkError> {
         if self.adopt_if_changed(st) {
-            return Err("mobile_link_store_replaced".into());
+            return Err(STORE_REPLACED.into());
         }
+        // Nichts Gültiges geladen: Die Datei bleibt, wie sie ist (beschädigt oder von einer neueren Version).
+        if st.store.is_none() || st.store_error.is_some() {
+            return Err(STORE_UNREADABLE.into());
+        }
+        let devs = self.devices(st);
+        Self::set_devices(st, devs);
         let p = self.sidecar_path();
-        let tmp = PathBuf::from(format!("{}.tmp-{}", p.display(), std::process::id()));
         let text = dvhub_config::js::stringify_pretty(st.store.as_ref().unwrap_or(&Value::Null));
-        write_private(&tmp, &text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+        // Unter der Sperre, durch die auch der Not-Halt aus der App muss: höchstens kurz warten.
+        dvhub_core::durable::replace(&p, text.clone().into_bytes(), true, Flush::File).map_err(|e| e.to_string())?;
         st.disk_hash = Some(digest(&text));
+        st.dirty = false;
+        for id in std::mem::take(&mut st.revoked) {
+            if let Some(m) = self.revoke_mark(&id) {
+                dvhub_core::durable::later(&m, None, true, Flush::File, |_| ());
+            }
+            self.log("mobile_link_device_removal_saved", json!({ "dev": id }));
+        }
         Ok(())
     }
 
@@ -657,7 +744,7 @@ impl MobileLink {
             self.adopt_if_changed(st);
         }
         if st.store_error.is_some() {
-            return Err("mobile_link_store_unreadable".into());
+            return Err(STORE_UNREADABLE.into());
         }
         if let Some(s) = &st.signer {
             return Ok(s.clone());
@@ -672,7 +759,9 @@ impl MobileLink {
 
     fn devices(&self, st: &mut Inner) -> Vec<Value> {
         self.ensure_loaded(st);
-        st.store.as_ref().and_then(|s| s.get("devices")).and_then(Value::as_array).cloned().unwrap_or_default()
+        let all = st.store.as_ref().and_then(|s| s.get("devices")).and_then(Value::as_array);
+        let gone = |d: &Value| d.get("id").and_then(Value::as_str).is_some_and(|id| st.revoked.contains(id));
+        all.map(|a| a.iter().filter(|d| !gone(d)).cloned().collect()).unwrap_or_default()
     }
 
     fn device_ids(&self, st: &mut Inner) -> Vec<String> {
@@ -869,11 +958,25 @@ impl MobileLink {
             "id": c.dev_id, "pub": b64u(&c.dev_pub), "name": js_slice(&nm, 64), "model": c.model, "perms": perms,
             "mk": b64u(&mailbox_key), "createdAt": now_iso(self.now()), "lastSeenAt": null,
         });
+        // Gilt erst, wenn es gespeichert ist (QUER-07); eine noch ausstehende Entfernung desselben Handys ist damit überholt.
+        let before = self.devices(&mut st);
+        let was_revoked = st.revoked.remove(&c.dev_id);
         let mut devs: Vec<Value> =
             self.devices(&mut st).into_iter().filter(|d| d.get("id").and_then(Value::as_str) != Some(&c.dev_id)).collect();
         devs.push(dev.clone());
         Self::set_devices(&mut st, devs);
-        self.save_store(&mut st)?;
+        if let Err(e) = self.save_store(&mut st) {
+            if e != STORE_REPLACED {
+                Self::set_devices(&mut st, before);
+            }
+            if was_revoked {
+                st.revoked.insert(c.dev_id);
+            }
+            return Err(e);
+        }
+        if was_revoked && let Some(m) = self.revoke_mark(&c.dev_id) {
+            dvhub_core::durable::later(&m, None, true, Flush::File, |_| ());
+        }
         let s = self.st_settings(&st);
         let signer = st.signer.clone().ok_or("mobile_link_store_unreadable")?;
         let ticket = issue_ticket(&signer, &c.dev_id, self.now().div_euclid(1000) + TICKET_TTL_SEC);
@@ -904,22 +1007,16 @@ impl MobileLink {
         Ok(json!({ "ok": true, "device": pd }))
     }
 
-    /// `removeDevice(id)`.
+    /// `removeDevice(id)`. Das Entfernen gilt sofort, auch wenn es sich nicht speichern lässt (O2-2): Die Sitzung endet, ein
+    /// neuer Aufbau scheitert, das Speichern wird wiederholt. `saved: false` sagt der Oberfläche, dass es noch aussteht.
     pub fn remove_device(&self, id: &str) -> Result<Value, LinkError> {
         let mut st = self.lock();
-        let Some(dev) = self.find_device(&mut st, id) else { return Err("device_not_found".into()) };
-        let devs: Vec<Value> = self.devices(&mut st).into_iter().filter(|d| d.get("id").and_then(Value::as_str) != Some(id)).collect();
-        Self::set_devices(&mut st, devs);
-        self.save_store(&mut st)?;
-        let peers: Vec<u64> = st
-            .peers
-            .iter()
-            .filter(|(_, p)| p.stage == Stage::Ready && !p.closed && p.dev_id.as_deref() == Some(id))
-            .map(|(k, _)| *k)
-            .collect();
-        for p in peers {
-            self.peer_close(&mut st, p, "device_removed");
+        let dev = self.find_device(&mut st, id);
+        if dev.is_none() && !st.revoked.contains(id) {
+            return Err("device_not_found".into());
         }
+        st.revoked.insert(id.to_string());
+        self.close_device(&mut st, id, "device_removed");
         for kind in [LinkKind::Lan, LinkKind::Remote] {
             if let Some(l) = st.links.get_mut(&kind).filter(|l| l.online) {
                 l.retry_q.retain(|(d, _)| d != id);
@@ -927,17 +1024,32 @@ impl MobileLink {
             self.link_send(&st, kind, &json!({ "t": "mbox_clear", "dev": id }));
         }
         self.broadcast_allow(&mut st);
-        self.log("mobile_link_device_removed", json!({ "dev": id, "name": dev.get("name") }));
+        if let Some(d) = &dev {
+            self.log("mobile_link_device_removed", json!({ "dev": id, "name": d.get("name") }));
+        }
+        let saved = self.save_twice(&mut st);
+        let mut out = json!({ "ok": true, "saved": saved.is_ok() });
+        if let Err(e) = saved {
+            let marked = self.revoke_mark(id).is_some_and(|m| dvhub_core::durable::replace(&m, Vec::new(), true, Flush::File).is_ok());
+            self.log("mobile_link_device_removal_save_failed", json!({ "dev": id, "error": e, "survivesRestart": marked }));
+            out["survivesRestart"] = json!(marked);
+            out["detail"] = json!(if st.store_error.is_some() && marked {
+                "Das Handy ist getrennt und gesperrt, auch nach einem Neustart. Die Datei mit den gekoppelten Handys (mobile-link.json) ist nicht lesbar; DVhub lässt sie unverändert. Bis sie wiederhergestellt ist, kann sich kein Handy verbinden."
+            } else if marked {
+                "Das Handy ist getrennt und gesperrt, auch nach einem Neustart. Gespeichert ist das noch nicht (Datenträger voll oder schreibgeschützt?); DVhub versucht es weiter."
+            } else {
+                "Das Handy ist getrennt und gesperrt, aber nur bis zum nächsten Neustart: DVhub kann nichts speichern (Datenträger voll oder schreibgeschützt?) und versucht es weiter. Bitte Speicherplatz prüfen."
+            });
+            self.retry_save(&mut st);
+        }
         let _ = self.reconcile_locked(&mut st);
-        Ok(json!({ "ok": true }))
+        Ok(out)
     }
 
     /// `updateDevice(id, { name, perms })`.
     pub fn update_device(&self, id: &str, name: Option<&Value>, perms: Option<&Value>) -> Result<Value, LinkError> {
         let mut st = self.lock();
-        if self.find_device(&mut st, id).is_none() {
-            return Err("device_not_found".into());
-        }
+        let Some(old) = self.find_device(&mut st, id) else { return Err("device_not_found".into()) };
         if let Some(d) = Self::device_mut(&mut st, id) {
             if let Some(n) = name.and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
                 d.insert("name".into(), json!(js_slice(n, 64)));
@@ -946,16 +1058,29 @@ impl MobileLink {
                 d.insert("perms".into(), json!(normalize_perms(perms)));
             }
         }
-        self.save_store(&mut st)?;
-        let peers: Vec<u64> = st
-            .peers
-            .iter()
-            .filter(|(_, p)| p.stage == Stage::Ready && !p.closed && p.dev_id.as_deref() == Some(id))
-            .map(|(k, _)| *k)
-            .collect();
-        for p in peers {
-            self.peer_close(&mut st, p, "device_updated");
+        if let Err(e) = self.save_store(&mut st) {
+            // Erteilte Rechte gelten erst nach dem Speichern, entzogene sofort (QUER-07).
+            let had = normalize_perms(old.get("perms"));
+            let want = if perms.is_some_and(Value::is_array) { normalize_perms(perms) } else { had.clone() };
+            let keep: Vec<String> = had.iter().filter(|p| want.contains(p)).cloned().collect();
+            let less = keep.len() < had.len();
+            if let Some(d) = Self::device_mut(&mut st, id) {
+                if e != STORE_REPLACED {
+                    d.insert("name".into(), old.get("name").cloned().unwrap_or(Value::Null));
+                    d.insert("perms".into(), json!(keep));
+                } else if less {
+                    let now: Vec<String> = normalize_perms(d.get("perms")).into_iter().filter(|p| want.contains(p)).collect();
+                    d.insert("perms".into(), json!(now));
+                }
+            }
+            if less {
+                st.dirty = true;
+                self.close_device(&mut st, id, "device_updated");
+                self.retry_save(&mut st);
+            }
+            return Err(e);
         }
+        self.close_device(&mut st, id, "device_updated");
         let dev = self.find_device(&mut st, id).unwrap_or(Value::Null);
         Ok(json!({ "ok": true, "device": self.public_device(&st, &dev) }))
     }
@@ -1537,7 +1662,9 @@ impl MobileLink {
             "req" => {
                 let id = msg.get("id").cloned();
                 let inflight = st.inflight.get(&dev_id).copied().unwrap_or(0);
-                if inflight >= MAX_PARALLEL_REQUESTS || !self.take_request_slot(st, &dev_id) {
+                // Not-Halt: weder Anfragezahl noch hängende Anfragen halten ihn auf; Recht und Größe werden unten geprüft.
+                let stop = msg.get("p").and_then(Value::as_str) == Some("/api/control/stop");
+                if !stop && (inflight >= MAX_PARALLEL_REQUESTS || !self.take_request_slot(st, &dev_id)) {
                     return self.reply(st, uid, id.as_ref(), 429, json!({ "error": "too_many_requests" }));
                 }
                 let perms: Vec<String> = dev
@@ -1853,6 +1980,8 @@ impl MobileLink {
             "relay": Self::link_status(&st, LinkKind::Remote),
             "pairing": pairing,
             "devices": devs,
+            // Entfernt und gesperrt, aber noch nicht gespeichert (die Oberfläche zeigt es als Warnung).
+            "pendingRemovals": st.revoked,
             "maxDevices": MAX_DEVICES,
         })
     }
@@ -1922,24 +2051,4 @@ pub fn lan_socket(relay: Arc<Relay>) -> LinkSock {
         }
     });
     LinkSock { tx, rx }
-}
-
-fn write_private(p: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(p)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
 }

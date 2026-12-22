@@ -270,7 +270,7 @@ impl Service for OptimizerHandle {
         let c = ctx.clone();
         tokio::spawn(async move {
             while let Some(env) = inbox.recv().await {
-                let Envelope { cmd, reply } = env;
+                let Envelope { cmd, reply, .. } = env;
                 let r = s.handle_command(&c, &cmd);
                 if let Some(tx) = reply {
                     let _ = tx.send(r);

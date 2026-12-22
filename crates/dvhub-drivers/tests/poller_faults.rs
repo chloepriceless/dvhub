@@ -189,3 +189,22 @@ async fn zwischenstaende_wie_node_state() {
     let points: Vec<&str> = seen[1..].iter().map(|l| l.split('=').next().expect("name")).collect();
     assert!(points.len() >= 3 && points[0] == "soc", "Reihenfolge des Plans: {points:?}");
 }
+
+/// Profil ohne Netzzähler (`meter.absent`, z. B. Sunny Island: Netz misst ein anderes Gerät): der Poller liest keinen
+/// Zähler, Netzwerte bleiben leer, und das ist kein Lesefehler je Takt (kein Backoff, keine Fehlerzählung).
+#[tokio::test]
+async fn profil_ohne_zaehler_ist_kein_lesefehler() {
+    let mut c = cfg().get("").cloned().expect("cfg");
+    c["meter"] = serde_json::json!({"absent": true});
+    let f = Fake::default();
+    // Jeder Zählerversuch würde hier scheitern; die Punkte lesen normal.
+    f.words.lock().expect("lock").insert(0, Err("kein Zähler".into()));
+    let mut p = Poller::new(build_plan(&EffectiveConfig::new(c)).expect("plan"), f, FakeClock::new(1_000));
+    for _ in 0..3 {
+        let rep = p.poll_once().await;
+        assert_eq!((rep.errors, p.meter.consecutive_errors), (0, 0), "{:?}", p.meter);
+    }
+    assert!(!p.meter.ok && p.meter.grid_total_w.is_none(), "{:?}", p.meter);
+    assert!(p.meter.error.as_deref().is_some_and(|e| e.contains("ohne Netzzähler")), "{:?}", p.meter.error);
+    assert!(p.victron.values.get("soc").copied().flatten().is_some(), "Punkte lesen weiter");
+}

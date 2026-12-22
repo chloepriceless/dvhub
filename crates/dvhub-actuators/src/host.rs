@@ -56,6 +56,9 @@ pub fn inverter_release_state(cfg: &Value) -> &'static str {
 
 const SUNGROW_FORBIDDEN_WIRE: [u32; 2] = [13057, 13058];
 
+/// Schreibfunktion des LG-ESS-Aktuators in der Absicht (`fn`): kein Modbus, sondern HTTPS `PUT /v1/user/setting/batt`.
+pub const LGESS_FN: &str = "lgessSetBatt";
+
 /// Was die Schale dem Rahmen liefert.
 #[async_trait]
 pub trait HostEnv: Send + Sync {
@@ -72,6 +75,10 @@ pub trait HostEnv: Send + Sync {
     fn feed_in_blocked(&self) -> bool;
     /// `curtailmentChargeBlocked(state, now)`.
     fn charge_blocked(&self) -> bool;
+    /// Grid-Share-Sperre und Netzdecke (Rust-Zusatz).
+    fn grid_guard(&self) -> crate::battery_core::GridGuard {
+        crate::battery_core::GridGuard::default()
+    }
     fn push_log(&self, event: &str, data: Value, level: Lv);
     /// Gerät nicht (sicher) erkannt → Fehlertext, dann schreibt kein Aktuator.
     fn device_gate(&self) -> Option<String> {
@@ -83,6 +90,17 @@ pub trait HostEnv: Send + Sync {
     }
     /// Modbus lesen (`transport.mbRequest`) an der eingestellten Verbindung.
     async fn read(&self, fc: u8, address: u32, count: u32, unit_id: Option<u16>) -> JsResult<Vec<u16>>;
+    /// LG ESS über HTTPS lesen (`batt`: `{backupMode, backupSoc, autoCharge}`, `system`: `{pmsVersion, firmwarePatch}`) mit den
+    /// Zugangsdaten der Config. Vorgabe: nicht angebunden.
+    async fn lgess_read(&self, _what: &str) -> JsResult<Value> {
+        Err(JsError::coded("lgess_unsupported", "LG-ESS-HTTPS ist an dieser Stelle nicht angebunden"))
+    }
+    /// Die drei Akku-Einstellungen über HTTPS setzen, **durchs Tor** (Vorprüfungen, Not-Halt, Lese-Modus, Ereignis) – Absicht in
+    /// Node-Form wie bei [`Self::gate_submit`], aber ohne `legacy`; `settings` ist die geprüfte Nutzlast. Antwort in Node-Form.
+    /// Vorgabe: nicht angebunden, nichts geht hinaus.
+    async fn lgess_write(&self, _op: Value, _settings: (bool, u8, bool), _run_in_halt: bool) -> JsResult<Value> {
+        Err(JsError::coded("lgess_unsupported", "LG-ESS-HTTPS ist an dieser Stelle nicht angebunden"))
+    }
     /// Schreibabsicht ans Tor (Node-Form, siehe Moduldoku). `run_in_halt` = der Write gehört zu einer Freigabe, für
     /// die im Not-Halt ein Lauf zugelassen wurde (Node `gate.submit(op, { run })`). Antwort in Node-Form
     /// (`SubmitResult` mit `result` bzw. `error`, wie `unwrapLegacyWrite` sie liest).
@@ -108,8 +126,12 @@ struct Store {
 
 impl Store {
     fn load(&self, env: &dyn HostEnv, name: &str) -> Value {
+        // LG ESS fällt nie von selbst zurück: eine unlesbare Ablage darf nicht wie „keine Sicherung“ aussehen.
+        let unreadable = || {
+            if name == crate::lg_ess_http::NAME { json!({"actuator": name, "driverState": {"unreadable": true}}) } else { Value::Null }
+        };
         let Some(f) = &self.file else { return self.mem.lock().unwrap_or_else(PoisonError::into_inner).clone() };
-        let text = match std::fs::read_to_string(f) {
+        let text = match dvhub_core::durable::read(f).and_then(|b| String::from_utf8(b).map_err(std::io::Error::other)) {
             Ok(t) => t,
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
@@ -118,6 +140,7 @@ impl Store {
                         obj([("actuator", name.to_string().into()), ("error", e.to_string().into())]),
                         Lv::Error,
                     );
+                    return unreadable();
                 }
                 return Value::Null;
             }
@@ -130,35 +153,52 @@ impl Store {
                     obj([("actuator", name.to_string().into()), ("error", e.to_string().into())]),
                     Lv::Error,
                 );
-                return Value::Null;
+                return unreadable();
             }
         };
         if !v.is_object() {
-            return Value::Null;
+            return unreadable();
         }
         if let Some(k) = get(&v, "endpointKey").filter(|k| crate::js::js_truthy(Some(k)))
             && k.as_str() != Some(self.bound_key.as_str())
         {
+            // Der Treiberzustand des LG bindet seine Sicherung selbst an das HTTPS-Gerät; er übersteht eine geänderte
+            // Modbus-Verbindung (sonst sicherte DVhub danach seine eigenen Werte).
+            if name == crate::lg_ess_http::NAME
+                && let Some(ds) = get(&v, "driverState").filter(|d| d.is_object())
+            {
+                return json!({"actuator": name, "driverState": ds});
+            }
             return Value::Null;
         }
         v
     }
-    fn save(&self, v: Value) -> JsResult<()> {
+    /// Hier liegen die Originalwerte des Akkus: Ein Schritt sendet erst, wenn sie sicher auf dem Datenträger sind. Kommt beim Warten der
+    /// Not-Halt, scheitert der Schritt und gibt das Gerät frei. Die Rücknahme im Not-Halt (`releasing`) wartet nur kurz: das Gerät geht vor,
+    /// der Stand wird nachgeholt. Fällt DVhub vorher aus, steht auf dem Datenträger noch der Besitz samt Sicherung, die Rückgabe wird
+    /// also nur wiederholt.
+    fn save(&self, v: Value, env: &dyn HostEnv, releasing: bool) -> JsResult<()> {
         let Some(f) = &self.file else {
             *self.mem.lock().unwrap_or_else(PoisonError::into_inner) = v;
             return Ok(());
         };
+        match dvhub_core::durable::save(f, Some(self.text(v)), false, &|| env.halted().then_some(dvhub_core::durable::HALT_WAIT)) {
+            Ok(dvhub_core::durable::Saved::Later) if !releasing => Err(JsError::new("Not-Halt, Zustand noch nicht gespeichert")),
+            Ok(_) => Ok(()),
+            Err(e) => Err(JsError::new(e.to_string())),
+        }
+    }
+    fn later(&self, v: Value) {
+        match &self.file {
+            Some(f) => dvhub_core::durable::later(f, Some(self.text(v)), false, dvhub_core::durable::Flush::Full, |_| ()),
+            None => *self.mem.lock().unwrap_or_else(PoisonError::into_inner) = v,
+        }
+    }
+    fn text(&self, v: Value) -> Vec<u8> {
         let mut m = v.as_object().cloned().unwrap_or_default();
         m.insert("endpointKey".into(), self.bound_key.clone().into());
-        atomic_write(f, &Value::Object(m)).map_err(|e| JsError::new(e.to_string()))
+        serde_json::to_vec_pretty(&Value::Object(m)).unwrap_or_default()
     }
-}
-
-/// `atomicWriteControlState`: erst Hilfsdatei, dann umbenennen.
-fn atomic_write(f: &std::path::Path, v: &Value) -> std::io::Result<()> {
-    let tmp = f.with_extension(format!("json.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default())?;
-    std::fs::rename(&tmp, f)
 }
 
 // ----------------------------------------------------------------------------------------------------- Instanzen --
@@ -177,6 +217,13 @@ impl Act {
             Self::Lp1(l) => l.apply_setpoint(target),
         }
     }
+    /// Merkt Sollwerte und Rücknahmen nur vor (langsam getaktetes Gerät, `DriverP::deferred`)?
+    fn deferred(&self) -> Option<&BatteryCore> {
+        match self {
+            Self::Core(c) if c.is_deferred() => Some(c),
+            _ => None,
+        }
+    }
     async fn tick(&self) {
         match self {
             Self::Core(c) => {
@@ -188,6 +235,13 @@ impl Act {
             Self::Lp1(l) => {
                 l.tick();
             }
+        }
+    }
+    /// Nacharbeit ohne Besitz (Rückgabe bestätigen, LG ESS); `true` = es steht noch etwas aus. Schreibt nie.
+    async fn follow_up(&self) -> bool {
+        match self {
+            Self::Core(c) => c.follow_up().await,
+            _ => false,
         }
     }
     async fn release(&self, reason: &str) -> Value {
@@ -223,6 +277,8 @@ struct InstState {
     op_seq: u64,
     releasing: Option<Releasing>,
     retired: bool,
+    /// Letzte Rücknahme im Not-Halt noch offen (`release_is_open`), auch ohne Besitz.
+    halt_open: bool,
 }
 
 struct Inst {
@@ -284,6 +340,9 @@ impl CoreDeps for InstDeps {
     fn charge_blocked(&self) -> JsResult<Value> {
         Ok(self.env.charge_blocked().into())
     }
+    fn grid_guard(&self) -> crate::battery_core::GridGuard {
+        self.env.grid_guard()
+    }
     fn push_log(&self, event: &str, data: Value, level: Lv) {
         self.env.push_log(event, data, level);
     }
@@ -300,12 +359,21 @@ impl CoreDeps for InstDeps {
         let inst = self.inst()?;
         host_submit(&*self.env, &inst, &op).await
     }
+    async fn lgess_read(&self, what: &str) -> JsResult<Value> {
+        self.env.lgess_read(what).await
+    }
     fn store_load(&self) -> JsResult<Value> {
         let name = self.inst.upgrade().map(|i| i.name.clone()).unwrap_or_default();
         Ok(self.store.load(&*self.env, &name))
     }
     fn store_save(&self, v: Value) -> JsResult<()> {
-        self.store.save(v)
+        let releasing = self.inst.upgrade().is_some_and(|i| i.s().releasing.as_ref().is_some_and(|r| r.in_halt));
+        self.store.save(v, &*self.env, releasing)
+    }
+    fn store_reverted(&self, now: &dyn Fn() -> Value) {
+        if self.env.halted() {
+            self.store.later(now());
+        }
     }
     fn store_persistent(&self) -> bool {
         self.store.file.is_some()
@@ -321,7 +389,8 @@ async fn host_submit(env: &dyn HostEnv, inst: &Inst, op: &Value) -> JsResult<Val
         .filter(|p| !p.is_empty())
         .ok_or_else(|| JsError::new(format!("{name}: submit ohne point")))?;
     let f = get(op, "fn").and_then(Value::as_str).unwrap_or_default();
-    if f != "mbWriteSingle" && f != "mbWriteMultiple" {
+    let lgess = f == LGESS_FN;
+    if !lgess && f != "mbWriteSingle" && f != "mbWriteMultiple" {
         return Err(JsError::new(format!("{name}: unbekannte Schreibfunktion {f}")));
     }
     let v = cfg.get("victron").cloned().unwrap_or(Value::Null);
@@ -335,7 +404,8 @@ async fn host_submit(env: &dyn HostEnv, inst: &Inst, op: &Value) -> JsResult<Val
         }
     }
     let address = js_num(a0.get("address"));
-    if get(&cfg, "manufacturer").and_then(Value::as_str) == Some("sungrow") && SUNGROW_FORBIDDEN_WIRE.contains(&(address as u32)) {
+    if !lgess && get(&cfg, "manufacturer").and_then(Value::as_str) == Some("sungrow") && SUNGROW_FORBIDDEN_WIRE.contains(&(address as u32))
+    {
         return Err(JsError::new(format!("{name}: Sungrow-Register {address} (Min-/Max-SoC) schreibt DVhub nie (H-8)")));
     }
     if endpoint_key(&cfg) != inst.endpoint_key {
@@ -359,8 +429,13 @@ async fn host_submit(env: &dyn HostEnv, inst: &Inst, op: &Value) -> JsResult<Val
     if is_halted && !(rel && rel_in_halt) {
         return Err(JsError::coded("emergency_stop_active", "emergency_stop_active"));
     }
-    let new_point = inst.s().points.insert(point.to_string());
     let restoring = rel || is_true(get(op, "restore"));
+    // LG ESS: beide Schalter des Betreibers am Tor-Eingang prüfen (sie können sich während der Probe geändert haben), bevor der
+    // Punkt als angemeldet gilt. Die Rückgabe der Sicherung geht immer.
+    if lgess && !restoring && !crate::lg_ess_http::authorized(&env.cfg()) {
+        return Err(JsError::coded("lgess_control_disabled", format!("{name}: LG-Akku-Steuerung ist ausgeschaltet – nichts gesendet")));
+    }
+    let new_point = inst.s().points.insert(point.to_string());
     let keepalive = is_true(get(op, "keepalive"));
     let (action, kind) = if restoring {
         if is_halted { ("haltNeutralize", "neutralize") } else { ("autoRestore", "restore") }
@@ -388,7 +463,9 @@ async fn host_submit(env: &dyn HostEnv, inst: &Inst, op: &Value) -> JsResult<Val
     gop.insert("validUntilMs".into(), Value::Null);
     gop.insert("tick".into(), json!({"loop": if rel && is_halted { "event" } else { "eval" }, "seq": op_seq}));
     gop.insert("step".into(), 0.into());
-    gop.insert("legacy".into(), json!({"sink": inst.device, "fn": f, "args": [Value::Object(a0)]}));
+    if !lgess {
+        gop.insert("legacy".into(), json!({"sink": inst.device, "fn": f, "args": [Value::Object(a0)]}));
+    }
     // Richtlinie und Freigabestand reisen mit, bis das Rust-Tor setDevicePolicies/setRelease hat.
     if new_point {
         let pts = inst.s().points.clone();
@@ -398,6 +475,20 @@ async fn host_submit(env: &dyn HostEnv, inst: &Inst, op: &Value) -> JsResult<Val
     gop.insert("x-release".into(), inverter_release_state(&cfg).into());
     // Node: `gate.submit(op, rel?.run ? { run: rel.run } : undefined)` – der Lauf wurde am Beginn der Freigabe im
     // Not-Halt zugelassen.
+    if lgess {
+        // Gebundenes Gerät und Zweck reisen bis zum Sendeaufruf (dort erneut gegen die lebende Config geprüft).
+        gop.insert("x-lgessDevice".into(), get(op, "x-lgessDevice").cloned().unwrap_or(Value::Null));
+        gop.insert("x-lgessRestore".into(), restoring.into());
+        gop.insert("x-lgessQuick".into(), is_true(get(op, "x-lgessQuick")).into());
+        // LG ESS: Nutzlast aus `args[0]`, genau die drei Einstellungen in gültigen Grenzen.
+        let a = get(op, "args").and_then(|a| a.get(0)).cloned().unwrap_or(Value::Null);
+        let Some(st) = crate::lg_ess_http::parse_settings(&a) else {
+            return Err(JsError::new(format!("{name}: ungültige LG-Akku-Einstellungen {}", to_js_string(Some(&a)))));
+        };
+        // `Err` heißt hier immer: vor dem Tor gescheitert, nichts gesendet.
+        let res = env.lgess_write(Value::Object(gop), st, rel && rel_in_halt).await.map_err(|e| e.with("delivery", "notSent".into()))?;
+        return unwrap_legacy_write(&res, &inst.device, point, f);
+    }
     let res = env.gate_submit(Value::Object(gop), rel && rel_in_halt).await?;
     unwrap_legacy_write(&res, &inst.device, point, f)
 }
@@ -410,6 +501,10 @@ pub fn unwrap_legacy_write(res: &Value, device: &str, point: &str, f: &str) -> J
     if let Some(e) = o.get("error") {
         let msg = e.get("message").map_or_else(|| to_js_string(Some(e)), |m| to_js_string(Some(m)));
         let mut err = JsError::new(msg);
+        // Ausgang laut Tor (`notSent`, `rejected`, `unknown`) – LG- und SMA-Treiber trennen danach „nichts gesendet“ von „unklar“.
+        if let Some(d) = o.get("delivery").filter(|d| d.is_string()) {
+            err = err.with("delivery", d.clone());
+        }
         if let Some(c) = e.get("code").and_then(Value::as_str) {
             err.code = Some(c.to_string());
         }
@@ -419,6 +514,11 @@ pub fn unwrap_legacy_write(res: &Value, device: &str, point: &str, f: &str) -> J
         return Ok(r.clone());
     }
     let outcome = o.get("outcome").and_then(Value::as_str).unwrap_or("?");
+    if outcome == "blocked_readonly" && f == LGESS_FN {
+        let mut e = JsError::coded("DVHUB_READ_ONLY", "Schreibzugriff im Lese-Modus abgelehnt (LG ESS HTTPS PUT setting/batt)");
+        e.name = "ReadOnlyViolation".into();
+        return Err(e);
+    }
     if outcome == "blocked_readonly" {
         let fc = if f == "mbWriteMultiple" { 16 } else { 6 };
         let mut e = JsError::coded("DVHUB_READ_ONLY", format!("Schreibzugriff im Lese-Modus abgelehnt (Modbus fc={fc})"));
@@ -454,8 +554,8 @@ pub fn supports(name: &str) -> bool {
 
 fn make_act(name: &str, deps: Arc<InstDeps>) -> Option<Act> {
     use crate::{
-        alphaess_smile, deye_hp3, deye_lv, goodwe_et, growatt_sph, huawei_sun2000, kostal_plenticore, sofar, solaredge_storedge, solax_g4,
-        solis,
+        alphaess_smile, deye_hp3, deye_lv, foxess_h1, goodwe_et, growatt_sph, huawei_sun2000, kostal_plenticore, sma_speedwire, sofar,
+        solaredge_storedge, solax_g4, solis,
     };
     let d: Arc<dyn CoreDeps> = deps.clone();
     let core = |drv: Driver| BatteryCore::new(Some(name), Arc::clone(&d), drv).ok().map(Act::Core);
@@ -467,10 +567,13 @@ fn make_act(name: &str, deps: Arc<InstDeps>) -> Option<Act> {
         "huawei-sun2000" => core(Driver::P(Arc::new(huawei_sun2000::HuaweiSun2000))),
         "solaredge-storedge" => core(Driver::P(Arc::new(solaredge_storedge::SolaredgeStoredge))),
         "kostal-plenticore" => core(Driver::P(Arc::new(kostal_plenticore::KostalPlenticore))),
+        "sma-speedwire" => core(Driver::P(Arc::new(sma_speedwire::SmaSpeedwire))),
         "goodwe-et" => Some(Act::Reg(Box::new(RegulatedActuator::new(d, Arc::new(goodwe_et::GoodweEt))))),
         "alphaess-smile" => Some(Act::Reg(Box::new(RegulatedActuator::new(d, Arc::new(alphaess_smile::AlphaessSmile))))),
+        "foxess-h1" => Some(Act::Reg(Box::new(RegulatedActuator::new(d, Arc::new(foxess_h1::FoxessH1::default()))))),
         "sofar" => Some(Act::Reg(Box::new(RegulatedActuator::new(d, Arc::new(sofar::Sofar))))),
         "solis" => Some(Act::Reg(Box::new(RegulatedActuator::new(d, Arc::new(solis::Solis))))),
+        crate::lg_ess_http::NAME => core(Driver::A(Arc::new(crate::lg_ess_http::LgEssHttp::new()))),
         "deye-lp1" => {
             let env = Arc::clone(&deps.env);
             Some(Act::Lp1(DeyeLp1::new(Box::new(move |e, data, l| env.push_log(e, data, l)))))
@@ -501,7 +604,7 @@ impl BatteryActuatorHost {
             name: name.to_string(),
             device: gate_device(name),
             endpoint_key: key.clone(),
-            st: Mutex::new(InstState { points: BTreeSet::new(), seq: 0, op_seq: 0, releasing: None, retired: false }),
+            st: Mutex::new(InstState { points: BTreeSet::new(), seq: 0, op_seq: 0, releasing: None, retired: false, halt_open: false }),
             chain: tokio::sync::Mutex::new(()),
             act: Mutex::new(None),
         });
@@ -569,7 +672,9 @@ impl BatteryActuatorHost {
             return obj([("ok", false.into()), ("error", format!("unsupported emulate: {name}").into())]);
         };
         inst.s().seq += 1;
-        let _g = inst.chain.lock().await;
+        // Langsam getaktete Geräte (SMA) merken nur vor: nie auf einen laufenden Takt warten, dessen Transfer bis zu 90 s
+        // in der Schlange steht (der Aufrufer hält die Kern-Sperre). Alle anderen schreiben hier und warten wie bisher.
+        let _g = if inst.act().deferred().is_some() { None } else { Some(inst.chain.lock().await) };
         if self.env.halted() {
             self.publish();
             return obj([("ok", false.into()), ("blocked", true.into()), ("error", "emergency_stop_active".into())]);
@@ -606,7 +711,10 @@ impl BatteryActuatorHost {
             self.publish();
             return obj([("ok", false.into()), ("skipped", true.into()), ("error", e.into())]);
         }
-        let r = self.release_with(&inst, &format!("rejected:{reason}")).await;
+        let r = match inst.act().deferred() {
+            Some(c) => c.request_release(),
+            None => self.release_with(&inst, &format!("rejected:{reason}")).await,
+        };
         let mut m = r.as_object().cloned().unwrap_or_default();
         m.insert("revoked".into(), true.into());
         self.publish();
@@ -622,8 +730,12 @@ impl BatteryActuatorHost {
                 continue;
             }
             let Some(file) = self.env.state_path_for(n) else { return };
-            let v: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-            if !v.is_object() || !(is_true(get(&v, "owns")) || is_true(get(&v, "owned")) || crate::js::js_truthy(get(&v, "pendingRestore")))
+            let v: Value = dvhub_core::durable::read(&file).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or(Value::Null);
+            if !v.is_object()
+                || !(is_true(get(&v, "owns"))
+                    || is_true(get(&v, "owned"))
+                    || crate::js::js_truthy(get(&v, "pendingRestore"))
+                    || path(&v, "driverState.confirm").is_some_and(|c| !c.is_null()))
             {
                 continue;
             }
@@ -653,6 +765,12 @@ impl BatteryActuatorHost {
     /// Takt: Regeln, Lebenszeichen, Freigabe abgelaufener Sollwerte.
     pub async fn tick_all(&self) {
         if self.env.halted() {
+            // Im Not-Halt schreibt niemand; eine Rückgabe ohne Bestätigung wird nur gelesen und gemeldet (LG ESS).
+            let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
+            for inst in insts {
+                let _g = inst.chain.lock().await;
+                inst.act().follow_up().await;
+            }
             self.publish();
             return;
         }
@@ -669,8 +787,18 @@ impl BatteryActuatorHost {
                 continue;
             }
             if inst.s().retired {
+                let pending = {
+                    let _g = inst.chain.lock().await;
+                    inst.act().follow_up().await
+                };
+                if pending {
+                    continue;
+                }
                 let r = self.release_with(&inst, "deconfigured").await;
-                if get(&r, "ok") != Some(&Value::Bool(false)) && !is_true(get(&inst.act().status(), "owns")) {
+                if get(&r, "ok") != Some(&Value::Bool(false))
+                    && !is_true(get(&inst.act().status(), "owns"))
+                    && !inst.act().follow_up().await
+                {
                     self.map().remove(&inst.name);
                 }
                 continue;
@@ -684,7 +812,16 @@ impl BatteryActuatorHost {
         self.publish();
     }
 
-    /// Not-Halt-Eintritt: jeder Aktuator gibt EINMAL frei, danach schreibt keiner mehr.
+    /// Wiederholung nach einer gescheiterten Rücknahme (Kern `halt_retry`): dieselbe Freigabe noch einmal, nur an Geräten, die
+    /// DVhub noch besitzt oder deren Rückgabe unbestätigt ist. Alle anderen (`not_owned`) bleiben unberührt.
+    pub async fn emergency_stop_retry(&self) -> Value {
+        if !self.env.halted() {
+            return obj([("ok", true.into()), ("skipped", true.into()), ("reason", "not_halted".into())]);
+        }
+        self.release_for_halt(true).await
+    }
+
+    /// Not-Halt-Eintritt: jeder Aktuator gibt EINMAL frei, danach schreibt keiner mehr (außer [`Self::emergency_stop_retry`]).
     pub async fn emergency_stop(&self) -> Value {
         let paused_at = self.env.paused_at();
         {
@@ -694,6 +831,10 @@ impl BatteryActuatorHost {
             }
             *d = Some(paused_at);
         }
+        self.release_for_halt(false).await
+    }
+
+    async fn release_for_halt(&self, retry: bool) -> Value {
         self.reconcile();
         for n in configured_battery_actuators(&self.env.cfg()) {
             self.instance(&n);
@@ -708,7 +849,7 @@ impl BatteryActuatorHost {
         let mut ok = true;
         for inst in insts {
             if let Some(e) = &gate_err {
-                let owns = is_true(get(&inst.act().status(), "owns"));
+                let owns = is_true(get(&inst.act().status(), "owns")) || (retry && inst.s().halt_open);
                 results.insert(
                     inst.name.clone(),
                     if owns {
@@ -720,7 +861,11 @@ impl BatteryActuatorHost {
                 ok &= !owns;
                 continue;
             }
+            if retry && let Act::Core(c) = &*inst.act() {
+                c.rearm_halt_release();
+            }
             let r = self.release_with(&inst, "emergency_stop").await;
+            inst.s().halt_open = dvhub_core::ports::actuators::release_is_open(&r);
             ok &= get(&r, "ok") != Some(&Value::Bool(false));
             results.insert(inst.name.clone(), r);
         }
@@ -786,6 +931,7 @@ pub fn apply_out(r: &Value, seq: u64) -> dvhub_core::ports::actuators::ActuatorA
         seq: Some(seq),
         release_pending: is_true(get(r, "releasePending")),
         deferred: is_true(get(r, "deferred")),
+        pending: is_true(get(r, "pending")),
     }
 }
 
@@ -830,6 +976,9 @@ impl dvhub_core::ports::actuators::BatteryActuator for BatteryActuatorHost {
     async fn emergency_stop(&self) -> Vec<(String, Value)> {
         vec![("batteryActuators".into(), BatteryActuatorHost::emergency_stop(self).await)]
     }
+    async fn emergency_stop_retry(&self) -> Vec<(String, Value)> {
+        vec![("batteryActuators".into(), BatteryActuatorHost::emergency_stop_retry(self).await)]
+    }
     fn status(&self) -> Vec<dvhub_core::ports::actuators::ActuatorStatus> {
         let v = self.status_value();
         let Some(m) = v.as_object() else { return Vec::new() };
@@ -841,6 +990,34 @@ impl dvhub_core::ports::actuators::BatteryActuator for BatteryActuatorHost {
                 dvhub_core::ports::actuators::ActuatorStatus { actuator: n.clone(), owns, detail }
             })
             .collect()
+    }
+}
+
+/// Zeitpunkt der Akku-Messung (`fieldUpdatedAt.batteryPowerW`, Wanduhr ms) an die Messwerte hängen, wenn sie einen
+/// Akku-Wert tragen: Langsame Geräte (SMA) vergleichen für die Plausibilität nur Messungen nach dem Befehl. Rust-eigen,
+/// `battery_telemetry` bleibt wie Node.
+pub fn with_battery_at(t: &mut Value, victron: &Value) {
+    let at = js_num(path(victron, "fieldUpdatedAt.batteryPowerW"));
+    if let Value::Object(m) = t
+        && m.get("batteryW").is_some_and(|b| !b.is_null())
+        && at.is_finite()
+        && at > 0.0
+    {
+        m.insert("batteryAt".into(), num(at));
+    }
+}
+
+/// Zeitpunkt der Netz-Messung (`meter.updatedAt`, bei Quellen mit eigener Zeit die ältere von beiden) an die Messwerte
+/// hängen. Rust-eigen wie [`with_battery_at`].
+pub fn with_grid_at(t: &mut Value, meter: &Value) {
+    let (polled, src) = (js_num(get(meter, "updatedAt")), js_num(get(meter, "sourceAt")));
+    let at = if src > 0.0 { polled.min(src) } else { polled };
+    if let Value::Object(o) = t
+        && o.get("gridImportW").is_some_and(|g| !g.is_null())
+        && at.is_finite()
+        && at > 0.0
+    {
+        o.insert("gridAt".into(), num(at));
     }
 }
 
@@ -973,6 +1150,8 @@ pub struct CtxEnv {
     ctx: dvhub_core::Ctx,
     start: std::time::Instant,
     runs: Mutex<BTreeMap<String, dvhub_core::LegacyRun>>,
+    /// HTTPS-Client zum LG ESS (einer, wie die Config ihn vorgibt).
+    lgess: Mutex<Option<LgEssSlot>>,
     /// Scheibe `batteryActuators` für das Node-`publish` (`dvhub-actuators` ist der Besitzer); `None`, wenn die Scheibe schon
     /// einen Schreiber hat.
     statuses: Option<dvhub_core::SliceWriter>,
@@ -982,7 +1161,120 @@ impl CtxEnv {
     pub fn new(ctx: dvhub_core::Ctx) -> Self {
         let start = ctx.clock.mono();
         let statuses = ctx.state.writer(dvhub_core::Slice::BatteryActuators).ok();
-        Self { ctx, start, runs: Mutex::new(BTreeMap::new()), statuses }
+        Self { ctx, start, runs: Mutex::new(BTreeMap::new()), lgess: Mutex::new(None), statuses }
+    }
+
+    /// Der LG-ESS-Client zur aktuellen Config (neu, wenn sich Adresse, Port, Passwort oder Fingerabdruck geändert haben).
+    fn lgess_client(&self) -> JsResult<Arc<dvhub_io::lgess::client::LgEssClient>> {
+        self.lgess_client_sig().map(|(c, _)| c)
+    }
+
+    fn lgess_client_sig(&self) -> JsResult<(Arc<dvhub_io::lgess::client::LgEssClient>, LgEssSig)> {
+        use dvhub_io::lgess::client::{LgEssClient, LgEssConfig, Secret};
+        let sig = lgess_sig(&self.cfg()).map_err(|m| JsError::coded("lgess_config", m))?;
+        let mut slot = lock(&self.lgess);
+        if let Some(s) = slot.as_ref().filter(|s| s.sig == sig) {
+            return Ok((Arc::clone(&s.client), sig));
+        }
+        let client = Arc::new(LgEssClient::new(LgEssConfig {
+            host: sig.host.clone(),
+            port: sig.port,
+            password: Secret::new(sig.password.clone()),
+            timeout: LGESS_REQUEST_TIMEOUT,
+            pin: sig.pin.clone(),
+            pin_store: Some(dvhub_io::lgess::pin::PinStore::new(self.ctx.paths.data_dir.join(LGESS_PIN_FILE))),
+        }));
+        *slot = Some(LgEssSlot { sig: sig.clone(), client: Arc::clone(&client) });
+        Ok((client, sig))
+    }
+}
+
+/// Gesamtfrist je Anfrage an das LG ESS. Kurz, weil der Regeltakt auf Befehle wartet: ein Schritt stellt höchstens zwei davon
+/// hintereinander (Lesen oder Anmelden, dann ein PUT). Ob dem Gerät 2,5 s immer reichen, ist ungeprüft.
+const LGESS_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
+/// Dieselbe Frist beim Beenden: Anmelden + PUT zusammen unter der Schrittfrist des Herunterfahrens (5 s).
+const LGESS_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Ablage der gemerkten LG-Zertifikate im Datenordner.
+pub const LGESS_PIN_FILE: &str = "lgess_tls_pins.json";
+
+/// Zugang zum LG ESS aus der Config (`victron.host` + `lgEss.*`). Nur über Positivliste gelesen; `Debug` zeigt nichts.
+#[derive(Clone, PartialEq, Eq)]
+struct LgEssSig {
+    host: String,
+    port: u16,
+    password: String,
+    pin: Option<String>,
+}
+
+impl std::fmt::Debug for LgEssSig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LgEssSig(***)")
+    }
+}
+
+struct LgEssSlot {
+    sig: LgEssSig,
+    client: Arc<dvhub_io::lgess::client::LgEssClient>,
+}
+
+/// LG-Zugang aus der Config; `Err` mit Klartext (ohne Werte), wenn etwas fehlt oder ungültig ist.
+fn lgess_sig(cfg: &Value) -> Result<LgEssSig, String> {
+    let text = |p: &str| path(cfg, p).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+    let host = text("victron.host");
+    // Das Passwort wörtlich (Leerzeichen am Rand gehören dazu); nur Adresse und Fingerabdruck werden getrimmt.
+    let password = path(cfg, "lgEss.password").and_then(Value::as_str).unwrap_or_default().to_string();
+    if host.is_empty() {
+        return Err("LG ESS: Adresse (victron.host) fehlt".into());
+    }
+    if password.is_empty() {
+        return Err("LG ESS: Passwort (lgEss.password) fehlt".into());
+    }
+    let port =
+        path(cfg, "lgEss.httpsPort").map(|v| js_num(Some(v))).filter(|p| p.is_finite() && *p >= 1.0 && *p <= 65535.0 && p.fract() == 0.0);
+    let pin_raw = text("lgEss.certSha256");
+    let pin = if pin_raw.is_empty() {
+        None
+    } else {
+        Some(dvhub_io::lgess::pin::normalize(&pin_raw).ok_or("LG ESS: lgEss.certSha256 ist kein SHA-256-Fingerabdruck (64 Hex-Zeichen)")?)
+    };
+    Ok(LgEssSig { host, port: port.map_or(dvhub_io::lgess::client::DEFAULT_PORT, |p| p as u16), password, pin })
+}
+
+/// Gerät eines LG-Clients: Endpunkt und angenommener Zertifikats-Fingerabdruck (`null`, solange noch kein Kontakt war).
+fn lgess_device(c: &dvhub_io::lgess::client::LgEssClient) -> Value {
+    let cfg = c.config();
+    obj([("endpoint", format!("{}:{}", cfg.host, cfg.port).into()), ("cert", c.pinned_fingerprint().map_or(Value::Null, Value::from))])
+}
+
+/// Fehlercode: das eingetragene LG-Gerät ist nicht das, zu dem die Sicherung gehört.
+pub const OTHER_DEVICE: &str = "lgess_other_device";
+
+fn lgess_same_endpoint(c: &dvhub_io::lgess::client::LgEssClient, bound: &Value) -> bool {
+    get(&lgess_device(c), "endpoint").and_then(Value::as_str) == get(bound, "endpoint").and_then(Value::as_str)
+}
+
+/// Passt das gebundene Gerät (`{endpoint, cert}` aus der Sicherung) zu diesem Client? Sonst Text ohne Geheimnisse.
+fn lgess_device_matches(c: &dvhub_io::lgess::client::LgEssClient, bound: &Value) -> Result<(), String> {
+    let now = lgess_device(c);
+    let ok = get(bound, "endpoint").and_then(Value::as_str).is_some_and(|e| Some(e) == get(&now, "endpoint").and_then(Value::as_str))
+        && get(bound, "cert").and_then(Value::as_str).is_some_and(|e| Some(e) == get(&now, "cert").and_then(Value::as_str));
+    if ok { Ok(()) } else { Err("LG ESS: anderes Gerät als beim Sichern (Adresse/Port/Zertifikat) – nichts gesendet".into()) }
+}
+
+/// Richtlinie des LG-Punkts: wie [`gate_policy`], Ziel-Art HTTP.
+pub fn gate_policy_http() -> dvhub_gate::PointPolicy {
+    dvhub_gate::PointPolicy { target_kind: dvhub_record::write::TargetKind::Http, ..gate_policy() }
+}
+
+/// LG-Fehler → Senkenfehler des Tors: nachweislich nichts gesendet / vom Gerät abgelehnt / Ausgang unbekannt.
+fn lgess_sink_error(e: &dvhub_io::lgess::client::LgEssError) -> dvhub_gate::SinkError {
+    use dvhub_gate::SinkError;
+    use dvhub_io::lgess::client::ErrorKind as K;
+    match (e.kind, e.maybe_sent) {
+        (K::Device, _) => SinkError::Rejected(e.msg.clone()),
+        (_, false) => SinkError::NotSent(e.msg.clone()),
+        _ => SinkError::Unknown(e.msg.clone()),
     }
 }
 
@@ -1022,19 +1314,36 @@ impl HostEnv for CtxEnv {
         use dvhub_core::Slice;
         let v = self.ctx.state.get(Slice::Victron);
         let m = self.ctx.state.get(Slice::Meter);
-        crate::battery_actuators::battery_telemetry(
+        let mut t = crate::battery_actuators::battery_telemetry(
             &v,
             &m,
             &self.cfg(),
             self.now(),
             max_age_ms.unwrap_or(crate::battery_actuators::TELEMETRY_MAX_AGE_MS),
-        )
+        );
+        with_battery_at(&mut t, &v);
+        with_grid_at(&mut t, &m);
+        t
     }
     fn feed_in_blocked(&self) -> bool {
         self.ctx.ports.control_state.get().flags().feed_in_blocked
     }
     fn charge_blocked(&self) -> bool {
         self.ctx.ports.control_state.get().flags().charge_blocked
+    }
+    fn grid_guard(&self) -> crate::battery_core::GridGuard {
+        let h = self.ctx.ports.grid_hooks.get();
+        let mut ceiling = h.battery_ceiling_w().filter(|c| c.is_finite());
+        // §14a: der Akku lädt höchstens mit seinem Anteil am Budget (wie `Kern::eval_p14a_cap` für den Netz-Sollwert).
+        let p14a = self.ctx.state.get(dvhub_core::Slice::P14a);
+        if is_true(get(&p14a, "active")) {
+            let hold = js_num(path(&self.cfg(), "schedule.defaultGridSetpointW")).min(0.0);
+            let hold = if hold.is_finite() { hold } else { 0.0 };
+            let share = h.p14a_battery_grid_w().filter(|c| c.is_finite()).unwrap_or(0.0);
+            let cap = hold.max(share);
+            ceiling = Some(ceiling.map_or(cap, |c| c.min(cap)));
+        }
+        crate::battery_core::GridGuard { share_locked: h.grid_share_locked(), import_ceiling_w: ceiling }
     }
     fn push_log(&self, event: &str, data: Value, level: Lv) {
         use dvhub_core::events::Severity;
@@ -1074,6 +1383,105 @@ impl HostEnv for CtxEnv {
         let (gop, wire) = legacy_parts(&op)?;
         let run = if run_in_halt { lock(&self.runs).get(&device).cloned() } else { None };
         let res = self.ctx.gate.submit_legacy(gop, wire, run.as_ref()).await;
+        Ok(submit_result_json(&res))
+    }
+    async fn lgess_read(&self, what: &str) -> JsResult<Value> {
+        let client = self.lgess_client()?;
+        let err = |e: dvhub_io::lgess::client::LgEssError| JsError::coded("lgess_error", e.msg);
+        match what {
+            "batt" => {
+                let b = client.read_batt().await.map_err(err)?;
+                let mut v = crate::lg_ess_http::settings(b.backup_mode, b.backup_soc, b.auto_charge);
+                if let Value::Object(m) = &mut v {
+                    m.insert("device".into(), lgess_device(&client));
+                }
+                Ok(v)
+            }
+            "system" => {
+                let s = client.read_system_info().await.map_err(err)?;
+                Ok(obj([
+                    ("pmsVersion", s.pms_version.clone().map_or(Value::Null, Value::from)),
+                    ("pmsBuild", s.pms_build.clone().map_or(Value::Null, Value::from)),
+                    ("model", s.model.clone().map_or(Value::Null, Value::from)),
+                    ("firmwarePatch", s.firmware_patch().map_or(Value::Null, Value::from)),
+                    ("device", lgess_device(&client)),
+                ]))
+            }
+            w => Err(JsError::new(format!("lgess_read: unbekannt {w}"))),
+        }
+    }
+    async fn lgess_write(&self, op: Value, settings: (bool, u8, bool), run_in_halt: bool) -> JsResult<Value> {
+        use dvhub_io::lgess::client::BattSettings;
+        let device = get(&op, "device").and_then(Value::as_str).unwrap_or_default().to_string();
+        let point = get(&op, "point").and_then(Value::as_str).unwrap_or_default().to_string();
+        // Richtlinie und Freigabe zuerst – auch wenn die Config (noch) nicht reicht: der Host meldet die Richtlinie nur beim
+        // ersten Write an, spätere Writes nach dem Nachtragen des Passworts brauchen sie.
+        if get(&op, "x-devicePolicies").is_some() {
+            let pol = [(point.clone(), gate_policy_http())].into_iter().collect();
+            self.ctx.gate.set_device_policies(&device, pol).await.map_err(|e| JsError::new(format!("setDevicePolicies: {e:?}")))?;
+        }
+        if let Some(r) = get(&op, "x-release").and_then(Value::as_str) {
+            self.ctx.gate.set_release(&device, release_state(r));
+        }
+        let (client, sig) = self.lgess_client_sig()?;
+        let bound = get(&op, "x-lgessDevice").cloned().unwrap_or(Value::Null);
+        let restore = is_true(get(&op, "x-lgessRestore"));
+        let not_sent = |m: String| Ok(json!({"outcome": "error", "error": m, "delivery": "notSent"}));
+        let other = |m: String| Ok(json!({"outcome": "error", "error": {"code": OTHER_DEVICE, "message": m}, "delivery": "notSent"}));
+        // Schon vor der Anmeldung: ein bekannt anderes Gerät bekommt weder Passwort noch Sicherung.
+        if (client.pinned_fingerprint().is_some() || !lgess_same_endpoint(&client, &bound))
+            && let Err(m) = lgess_device_matches(&client, &bound)
+        {
+            return other(m);
+        }
+        // Anmelden außerhalb des Tors (nur Lesen); im Tor geht dann genau ein PUT hinaus (keine Neuanmeldung mit zweitem PUT
+        // im selben Sendeaufruf – ein Not-Halt dazwischen muss wirken).
+        // Vor einer Rückgabe die Sitzung frisch bestätigen; das ist kein Schreibversuch.
+        let to = if is_true(get(&op, "x-lgessQuick")) { LGESS_SHUTDOWN_TIMEOUT } else { LGESS_REQUEST_TIMEOUT };
+        if let Err(e) = if restore { client.refresh_session(to).await } else { client.ensure_session().await } {
+            return not_sent(e.msg);
+        }
+        // Gerät des Treibers (beim Sichern beobachtet) = Gerät dieses Clients, sonst nichts senden.
+        if let Err(m) = lgess_device_matches(&client, &bound) {
+            return other(m);
+        }
+        let mut o = op.as_object().cloned().unwrap_or_default();
+        o.retain(|k, _| !k.starts_with("x-") && k != "args" && k != "fn" && k != "legacy");
+        let gop = dvhub_gate::GateOp::from_json(&Value::Object(o)).map_err(|f| JsError::new(format!("gate op: {f}")))?;
+        let run = if run_in_halt { lock(&self.runs).get(&device).cloned() } else { None };
+        let b = BattSettings { backup_mode: settings.0, backup_soc: settings.1, auto_charge: settings.2 };
+        let cfg = client.config();
+        let wire = dvhub_record::write::Wire {
+            host: Some(cfg.host.clone()),
+            port: Some(cfg.port),
+            url: Some(format!("https://{}:{}{}", cfg.host, cfg.port, dvhub_io::lgess::client::BATT_PATH)),
+            method: Some("PUT".into()),
+            cmd: Some(b.wire()),
+            ..Default::default()
+        };
+        let live = self.ctx.config.clone();
+        let send: dvhub_gate::RawSend = Box::new(move || {
+            Box::pin(async move {
+                // Direkt vor dem PUT, im Tor: lebende Config und Gerät noch einmal prüfen (Schalter/Profil/Adresse können sich
+                // seit der Prüfung am Tor-Eingang geändert haben). Die Rücknahme braucht keinen Schalter.
+                let cfg = live.effective();
+                if lgess_sig(&cfg).ok() != Some(sig) {
+                    return Err(dvhub_gate::SinkError::NotSent("LG ESS: Zugang in der Config geändert – nichts gesendet".into()));
+                }
+                if !restore && !crate::lg_ess_http::authorized(&cfg) {
+                    return Err(dvhub_gate::SinkError::NotSent("LG ESS: Akku-Steuerung ausgeschaltet – nichts gesendet".into()));
+                }
+                if let Err(m) = lgess_device_matches(&client, &bound) {
+                    return Err(dvhub_gate::SinkError::NotSent(m));
+                }
+                client.set_batt_within(&b, to).await.map(|()| dvhub_gate::SinkAck::acked()).map_err(|e| lgess_sink_error(&e))
+            })
+        });
+        let res = self
+            .ctx
+            .gate
+            .submit_raw(gop, dvhub_gate::RawCall { kind: dvhub_record::write::TargetKind::Http, wire, send }, run.as_ref())
+            .await;
         Ok(submit_result_json(&res))
     }
     fn release_begin(&self, device: &str, halted: bool) {
@@ -1179,5 +1587,31 @@ mod instanz_tests {
             assert!(got.iter().all(|i| Arc::ptr_eq(i, &got[0])), "mehrere Instanzen für denselben Namen");
             assert!(Arc::ptr_eq(&got[0], &host.instance("goodwe-et").expect("Instanz")));
         }
+    }
+
+    /// P1-2: Nur langsam getaktete Treiber (`deferred`, heute allein SMA) merken Sollwert und Rücknahme vor, ohne auf
+    /// einen laufenden Takt zu warten. Alle anderen warten unverändert auf ihn (Reihenfolge der Writes).
+    #[tokio::test(start_paused = true)]
+    async fn nur_vorgemerkte_sollwerte_warten_nicht_auf_den_laufenden_takt() {
+        let host = BatteryActuatorHost::new(Arc::new(Leer) as Arc<dyn HostEnv>);
+        let mut frei = Vec::new();
+        for n in list_battery_actuators() {
+            let inst = host.instance(n).expect("Instanz");
+            let g = inst.chain.lock().await;
+            let s = std::time::Duration::from_secs(120);
+            let opts = json!({});
+            let a = tokio::time::timeout(s, host.apply_setpoint_raw(n, "gridSetpointW", 500.0, "x", &opts)).await.is_ok();
+            let r = tokio::time::timeout(s, host.revoke_raw(n, "x", None)).await.is_ok();
+            assert_eq!(a, r, "{n}: Sollwert und Rücknahme verschieden");
+            if a {
+                frei.push(n.to_string());
+            }
+            drop(g);
+            assert!(tokio::time::timeout(s, host.apply_setpoint_raw(n, "gridSetpointW", 500.0, "x", &opts)).await.is_ok(), "{n}");
+        }
+        assert_eq!(frei, vec!["sma-speedwire".to_string()]);
+        // Victron läuft nicht über diesen Rahmen: keine Instanz, gleiche Antwort wie bisher.
+        let r = host.apply_setpoint_raw("victron", "gridSetpointW", 500.0, "x", &json!({})).await;
+        assert_eq!(r, json!({"ok": false, "error": "unsupported emulate: victron"}));
     }
 }

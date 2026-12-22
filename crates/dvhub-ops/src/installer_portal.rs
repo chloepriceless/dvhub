@@ -1036,9 +1036,8 @@ fn session_gate(c: &Ctx, parts: &http::request::Parts) -> Result<Value, Response
             Ok(inst)
         }
         None => {
-            // Node `req.url` (Pfad + Query).
-            let req_url = parts.uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| parts.uri.path().to_string());
-            push_log_by(c, "installer_auth_failed", json!({ "path": req_url }), &actor_context(parts));
+            // Nur der Pfad (Node: `req.url` mit Suche; darin kann ein Zugang stehen).
+            push_log_by(c, "installer_auth_failed", json!({ "path": parts.uri.path() }), &actor_context(parts));
             Err(err(401, "installer_session_invalid"))
         }
     }

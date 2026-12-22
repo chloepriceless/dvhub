@@ -500,6 +500,9 @@ pub struct Gate<S: Sink, C: Clock> {
     halted: AtomicBool,
     /// Nummer des Not-Halts ([`Gate::halt_generation`]).
     halt_seq: AtomicU64,
+    /// Not-Halt-Drücke ([`Gate::request_halt`]). Die Sperre macht „seither kein weiterer Druck“ und das Öffnen beim Aufheben
+    /// unteilbar; sie wird nie über ein `await` gehalten.
+    presses: std::sync::Mutex<u64>,
     /// Nur-Lesen, nachträglich erzwungen ([`Gate::force_read_only`]) – kann nur verschärfen.
     forced_read_only: AtomicBool,
     /// Not-Halt-Sperrmarke im Tor: steigt bei jedem Not-Halt-Eintritt. Vorher zugelassene Operationen
@@ -545,6 +548,7 @@ impl<S: Sink, C: Clock> Gate<S, C> {
             settings,
             halted,
             halt_seq: AtomicU64::new(0),
+            presses: std::sync::Mutex::new(0),
             forced_read_only: AtomicBool::new(false),
             fence: AtomicU64::new(0),
             inner: tokio::sync::Mutex::new(Inner {
@@ -1144,6 +1148,23 @@ impl<S: Sink, C: Clock> Gate<S, C> {
         entered
     }
 
+    fn presses(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.presses.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Jemand drückt Not-Halt: sperren wie [`Self::engage_halt`] und den Druck zählen – auch wenn schon gesperrt ist, damit
+    /// eine ältere, noch wartende Freigabe ihn nicht aufhebt ([`Self::resume_if`]).
+    pub fn request_halt(&self) {
+        let mut p = self.presses();
+        *p += 1;
+        self.engage_halt();
+    }
+
+    /// Zahl der Not-Halt-Drücke in diesem Prozess.
+    pub fn halt_presses(&self) -> u64 {
+        *self.presses()
+    }
+
     /// Laufende Nummer des Not-Halts in diesem Prozess (steigt bei jedem Eintritt, unabhängig von der Wanduhr).
     pub fn halt_generation(&self) -> u64 {
         self.halt_seq.load(Ordering::SeqCst)
@@ -1419,8 +1440,18 @@ impl<S: Sink, C: Clock> Gate<S, C> {
 
     /// Not-Halt aufheben (nur durch ausdrückliche Bedienung). Danach regelt die Fachlogik wieder.
     pub async fn resume(&self, by: &str) -> bool {
+        self.resume_if(by, None).await
+    }
+
+    /// Wie [`Self::resume`], aber nur, wenn seit dem Stand `presses` niemand erneut Not-Halt gedrückt hat.
+    pub async fn resume_if(&self, by: &str, presses: Option<u64>) -> bool {
         let _t = self.transition.lock().await;
         let mut inner = self.inner.lock().await;
+        // Ab hier kein `await`: ein Druck wartet kurz und gilt danach.
+        let pressed = self.presses();
+        if presses.is_some_and(|p| p != *pressed) {
+            return false;
+        }
         // Auch ein abgebrochener Eintritt (Flag gesetzt, Zustand noch nicht eingetragen) gilt als Not-Halt.
         if inner.halt.is_none() && !self.is_halted() {
             return false;

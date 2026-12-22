@@ -80,6 +80,12 @@ pub fn derive_loadpoints(state: &Value) -> Vec<Value> {
                 "phasesActive": nn(get("phasesActive")),
                 "phases1p3p": get("chargerPhases1p3p") == Some(&Value::Bool(true)),
             });
+            // Merkmale des Geräts (1.1.1, nur wenn gesetzt): Wärmepumpe oder Heizstab, fest angeschlossen ohne Fahrzeug.
+            for (k, name) in [("chargerFeatureHeating", "heating"), ("chargerFeatureIntegratedDevice", "integratedDevice")] {
+                if get(k) == Some(&Value::Bool(true)) {
+                    out[name] = json!(true);
+                }
+            }
             // Nur wenn evcc sie meldet (neu in 1.1 für mehrere Autos; sonst bleibt die Ausgabe wie in Node):
             // Akkugröße des Fahrzeugs in Wh (evcc nennt kWh, am Ladepunkt oder im Fahrzeug `vehicles.<Name>.capacity`) und Planzeit.
             let name = [get("vehicleName"), get("vehicleTitle")].into_iter().flatten().find_map(Value::as_str).unwrap_or("");

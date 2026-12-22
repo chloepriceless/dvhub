@@ -5,8 +5,8 @@
 //! Was Node nach dem Speichern in anderen Diensten anstößt (Lizenz-Abgleich, anzulegende Werte, EOS-Abgleich und
 //! Neuplan, SMA-Regeln, Zeitplan-Regeln von Hand), geht über die Ports in `ctx.ports` (`config_saved`, `schedule_rules`, `eos_replan`, `market_values`, `market_automation`) und `ctx.license.kwp()` – die Entscheidung, *ob*, fällt hier.
 
-use crate::auth::{actor_context, ct_eq, derive_client_ip, infer_severity, socket_ip};
-use crate::config_redaction::{REDACTED, REDACTED_PATHS, is_redacted_path, redact_config, restore_redacted};
+use crate::auth::{actor_context, derive_client_ip, infer_severity, socket_ip};
+use crate::config_redaction::{REDACTED, all_redacted_paths, is_redacted_path, redact_config, restore_redacted};
 use crate::config_secrets_crypto::{self as sc, CryptoError, MigrationDirs};
 use crate::host_address::{HostKind, classify_host, is_allowed_outbound_url, is_internal_host, is_private_or_loopback_host};
 use crate::server_utils::{download_json, json, read_json_body};
@@ -22,7 +22,7 @@ pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
         RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config"), AuthClass::LanOrToken, handler(post_config)),
         RouteDef::new("P15", Method::GET, PathMatch::Exact("/api/config/export"), AuthClass::LanOrToken, handler(export_plain))
             .lan_group("status"),
-        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config/export"), AuthClass::LanOrToken, handler(export_encrypted)),
+        RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config/export"), AuthClass::TokenOnly, handler(export_encrypted)),
         RouteDef::new("P15", Method::POST, PathMatch::Exact("/api/config/import"), AuthClass::LanOrToken, handler(post_import)),
     ]
 }
@@ -53,6 +53,7 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
         "broken": c.broken,
         "brokenCopy": c.broken_copy_path.as_deref().map_or(Value::Null, basename),
         "warnings": c.warnings,
+        "review": crate::config_violations::open_fields(&c),
     })
 }
 
@@ -167,7 +168,20 @@ pub enum SaveFailure {
         body: Box<Value>,
         broken_copy: Box<Value>,
     },
+    /// Ungültige Werte: fertige 400-Antwort, nichts gespeichert.
+    Invalid(Box<Value>),
     Other(String),
+}
+
+impl SaveFailure {
+    /// Fehlertext für Aufrufer, die nur einen Text weitergeben.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Broken { .. } => "CONFIG_BROKEN".to_string(),
+            Self::Invalid(b) => b["detail"].as_str().unwrap_or_default().to_string(),
+            Self::Other(m) => m.clone(),
+        }
+    }
 }
 
 /// `ctx.saveAndApplyConfig(incoming, { overwriteBroken })`: Geheimnisse zurück (`restoreRedacted`), Anlagengröße
@@ -176,7 +190,11 @@ pub enum SaveFailure {
 /// Speichern nacheinander (Node ist einfädig): die gemeinsame Sperre `ConfigHandle::with_edit_lock`. Wer `incoming` aus dem
 /// aktuellen Stand ableitet, legt auch das Lesen und Zusammenführen hinein (Wiedereintritt ist erlaubt).
 pub async fn save_and_apply(ctx: &Ctx, incoming: Value, overwrite_broken: bool) -> Result<SaveResult, SaveFailure> {
-    match ctx.config.with_edit_lock(save_and_apply_locked(ctx, incoming, overwrite_broken, None)).await {
+    match ctx
+        .config
+        .with_edit_lock(save_and_apply_locked(ctx, incoming, dvhub_config::SaveOptions { overwrite_broken, ..Default::default() }, None))
+        .await
+    {
         Ok((result, _)) => Ok(result),
         Err(ImportFailure::Save(e)) => Err(e),
         Err(ImportFailure::Files(e)) => Err(SaveFailure::Other(e)),
@@ -191,14 +209,17 @@ enum ImportFailure {
 async fn save_and_apply_locked(
     ctx: &Ctx,
     incoming: Value,
-    overwrite_broken: bool,
+    opts: dvhub_config::SaveOptions,
     files: Option<Map<String, Value>>,
 ) -> Result<(SaveResult, Option<Vec<String>>), ImportFailure> {
     let prev = ctx.config.current();
     let mut next = restore_redacted(&incoming, &prev.raw_config);
     dvhub_config::pv_plants::keep_last_plant_size(&mut next, &prev.raw_config);
+    // Vor den Zusatzdateien eines Geräte-Tauschs: entweder alles oder nichts.
+    if let Some(body) = invalid_values(&next) {
+        return Err(ImportFailure::Save(SaveFailure::Invalid(body)));
+    }
     let path = prev.path.clone();
-    let opts = dvhub_config::SaveOptions { overwrite_broken };
     let dirs = migration_dirs(ctx);
     // Ein blockierender Auftrag hält die Rücknahme bis zum Ergebnis des Config-Schreibens.
     // Bis dahin werden weder neue Regeln noch Änderungen an Dienste veröffentlicht.
@@ -230,6 +251,41 @@ async fn save_and_apply_locked(
     Ok((SaveResult { changed_paths: changed, restart_required, restart_required_paths }, written))
 }
 
+/// Ungültige Werte in `cfg` als fertige 400-Antwort; ein Normalisierungsfehler fällt beim Speichern selbst auf.
+fn invalid_values(cfg: &Value) -> Option<Box<Value>> {
+    violations_body(dvhub_config::load::save_violations(cfg, dvhub_config::load::now_ms()).unwrap_or_default(), cfg)
+}
+
+fn violations_body(v: Vec<dvhub_config::Violation>, cfg: &Value) -> Option<Box<Value>> {
+    (!v.is_empty()).then(|| Box::new(crate::config_violations::invalid_values_body(&v, cfg)))
+}
+
+/// Ablehnung ungültiger Werte. Importierte Handregeln gehen einen eigenen Weg; geprüft wird alles zusammen, damit nichts
+/// halb ankommt.
+fn refuse_invalid(ctx: &Ctx, actor: &Value, config: &Value, raw_cur: &Value, rules: Option<&[Value]>) -> Option<Response> {
+    let mut checked = config.clone();
+    if let Some(rules) = rules {
+        checked["schedule"]["rules"] = Value::Array(rules.to_vec());
+    }
+    let mut v = dvhub_config::load::save_violations(&checked, dvhub_config::load::now_ms()).unwrap_or_default();
+    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren. Ein Bestand ohne Standard
+    // bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
+    let grid = |c: &Value| c.pointer("/schedule/defaultGridSetpointW").cloned();
+    let blank = |x: &Value| x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty());
+    if rules.is_none() && grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
+        v.push(dvhub_config::Violation {
+            path: "schedule.defaultGridSetpointW".into(),
+            value: None,
+            reason: crate::config_violations::REQUIRED.into(),
+            protected: false,
+        });
+    }
+    let body = violations_body(v, &checked)?;
+    let paths: Vec<&Value> = body["fields"].as_array().into_iter().flatten().map(|f| &f["path"]).collect();
+    push(ctx, "config_save_refused_invalid", json!({ "paths": paths }), actor);
+    Some(json(StatusCode::BAD_REQUEST, &body))
+}
+
 fn migration_dirs(ctx: &Ctx) -> MigrationDirs {
     let data = std::env::var_os("DV_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| ctx.paths.data_dir.clone());
     MigrationDirs { data_dir: Some(data), config_dir: ctx.config.current().path.parent().map(std::path::Path::to_path_buf) }
@@ -255,7 +311,7 @@ async fn export_plain(req: Request, ctx: Ctx) -> Response {
     push_sev(
         &ctx,
         "config_exported",
-        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": REDACTED_PATHS.len() }),
+        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": all_redacted_paths().count() }),
         &actor,
         dvhub_core::Severity::Info,
     );
@@ -304,7 +360,7 @@ async fn export_encrypted(req: Request, ctx: Ctx) -> Response {
     push_sev(
         &ctx,
         "config_exported",
-        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": REDACTED_PATHS.len(), "encryptedSecretCount": count }),
+        json!({ "actor": who, "actorIp": ip, "redactedKeyCount": all_redacted_paths().count(), "encryptedSecretCount": count }),
         &actor,
         dvhub_core::Severity::Info,
     );
@@ -321,10 +377,7 @@ async fn post_import(req: Request, ctx: Ctx) -> Response {
 
 /// `hasValidBearer(req)`.
 pub(crate) fn has_valid_bearer(h: &http::HeaderMap, cfg: &Value) -> bool {
-    let Some(token) = cfg.get("apiToken").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return false };
-    let auth = header(h, "authorization").unwrap_or("");
-    let given = auth.strip_prefix("Bearer ").map(dvhub_config::js::trim).unwrap_or("");
-    !given.is_empty() && ct_eq(given.as_bytes(), token.as_bytes())
+    dvhub_core::http::has_valid_bearer(h, cfg)
 }
 
 /// `rejectedMigrationVpnFiles(files)`.
@@ -430,27 +483,9 @@ pub fn vpn_dangerous_errors(name: &str, content: &str) -> Vec<String> {
             }
         }
     } else if n == "ipsec.conf" {
-        for raw in lines {
-            let t = trim(raw);
-            if t.is_empty() || t.starts_with('#') {
-                continue;
-            }
-            if word_then_space(&t.to_lowercase(), "include") {
-                errors.push("Blocked dangerous IPSec directive: include (top-level)".into());
-                continue;
-            }
-            if word_then_space(t, "conn") && !trim(&t[4..]).is_empty() {
-                continue;
-            }
-            if word_then_space(t, "config") || word_then_space(t, "ca") {
-                continue;
-            }
-            if let Some(k) = kv_key(t)
-                && ["leftupdown", "rightupdown", "include"].contains(&k.to_lowercase().as_str())
-            {
-                errors.push(format!("Blocked dangerous IPSec directive: {k}"));
-            }
-        }
+        errors.extend(lines.into_iter().filter_map(dvhub_config::ipsec_profile::line_error));
+    } else if n == "ipsec.secrets" {
+        errors.extend(lines.into_iter().filter_map(dvhub_config::ipsec_profile::secrets_line_error));
     } else if n.ends_with(".conf") {
         for raw in lines {
             let t = trim(raw);
@@ -607,6 +642,13 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     }
     let password = b.get("password").and_then(Value::as_str).unwrap_or("").to_string();
     let overwrite_broken = b.get("confirmOverwriteBrokenConfig") == Some(&json!(true));
+    // Ersatzwerte von Schutzgrenzen, die der Kunde ausdrücklich übernimmt; ein Import gilt als Ganzes.
+    let confirmed = if is_import {
+        dvhub_config::Confirmed::All
+    } else {
+        let f = b.get("confirmFields").and_then(Value::as_array).into_iter().flatten();
+        dvhub_config::Confirmed::Fields(f.filter_map(Value::as_str).map(String::from).collect())
+    };
     let Some(Value::Object(config)) = b.get_mut("config") else { return bad("config object required") };
     let mut config = std::mem::take(config);
     let carried = pk::protect_own_route_keys(&mut config, &raw_cur, is_import);
@@ -645,6 +687,16 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     {
         return bad(code);
     }
+    if let Some(r) = check_token_change(&ctx, &headers, &actor, &config, &raw_cur) {
+        return r;
+    }
+    if let Some(r) = check_backup_target_change(&ctx, &headers, &actor, &config, &raw_cur) {
+        return r;
+    }
+    if let Some(r) = check_security_change(&ctx, &headers, &actor, &config, &raw_cur) {
+        return r;
+    }
+    keep_setup_completed(&mut config, &raw_cur);
     let unknown: Vec<&String> = config.keys().filter(|k| !config_model::is_allowed_config_root(k)).collect();
     if !unknown.is_empty() {
         return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "unknown_config_paths", "paths": unknown }));
@@ -671,27 +723,37 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     if let Some(r) = check_legal_gates(&ctx, &headers, &actor, &config_v, &eff) {
         return r;
     }
+    if let Some(r) = refuse_invalid(&ctx, &actor, &config_v, &raw_cur, imported_rules.as_deref()) {
+        return r;
+    }
     let api_token_after = config_v.get("apiToken").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-    let (result, written) = match save_and_apply_locked(&ctx, config_v, overwrite_broken, migration_files).await {
-        Ok(r) => r,
-        Err(ImportFailure::Save(SaveFailure::Broken { body, broken_copy })) => {
-            push(&ctx, "config_save_refused_broken", json!({ "brokenCopy": broken_copy }), &actor);
-            return json(StatusCode::CONFLICT, &body);
-        }
-        Err(ImportFailure::Files(e)) => {
-            push(&ctx, "config_import_migration_error", json!({"error":e}), &actor);
-            return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({"ok":false,"error":"migration_files_failed","migration":{"error":e}}));
-        }
-        Err(ImportFailure::Save(SaveFailure::Other(e))) => {
-            // Node: unbehandelter Fehler → äußerer Fang von handleRequest.
-            tracing::error!("config speichern: {e}");
-            return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": e }));
-        }
-    };
+    let (result, written) =
+        match save_and_apply_locked(&ctx, config_v, dvhub_config::SaveOptions { overwrite_broken, confirmed }, migration_files).await {
+            Ok(r) => r,
+            Err(ImportFailure::Save(SaveFailure::Broken { body, broken_copy })) => {
+                push(&ctx, "config_save_refused_broken", json!({ "brokenCopy": broken_copy }), &actor);
+                return json(StatusCode::CONFLICT, &body);
+            }
+            Err(ImportFailure::Files(e)) => {
+                push(&ctx, "config_import_migration_error", json!({"error":e}), &actor);
+                return json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &json!({"ok":false,"error":"migration_files_failed","migration":{"error":e}}),
+                );
+            }
+            Err(ImportFailure::Save(SaveFailure::Invalid(body))) => return json(StatusCode::BAD_REQUEST, &body),
+            Err(ImportFailure::Save(SaveFailure::Other(e))) => {
+                // Node: unbehandelter Fehler → äußerer Fang von handleRequest.
+                tracing::error!("config speichern: {e}");
+                return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": e }));
+            }
+        };
+    let mut rules_unsaved = false;
     if let Some(rules) = imported_rules
-        && let Some(count) = ctx.ports.schedule_rules.get().replace_manual_rules(&rules).await
+        && let Some(r) = ctx.ports.schedule_rules.get().replace_manual_rules(&rules).await
     {
-        push(&ctx, "config_import_schedule_rules", json!({ "count": count }), &actor);
+        push(&ctx, "config_import_schedule_rules", json!({ "count": r.count, "persisted": r.persisted }), &actor);
+        rules_unsaved = !r.persisted;
     }
     let migration = written.map_or(Value::Null, |files| {
         push(&ctx, "config_import_migration_files", json!({"files":files}), &actor);
@@ -722,7 +784,7 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     let license_cap_warning = license_cap_warning(&ctx);
     let c = ctx.config.current();
     let migrated_files = migration.get("files").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-    let out = json!({
+    let mut out = json!({
             "ok": true,
             "meta": config_meta_payload(&ctx),
             "config": redact_config(&c.raw_config),
@@ -734,6 +796,12 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
             "migration": migration,
             "referenceData": { "applicableValues": ctx.ports.market_values.get().applicable_value_status() },
     });
+    if rules_unsaved {
+        out["persisted"] = json!(false);
+        out["notice"] = json!(
+            "Die importierten Zeitplan-Regeln sind aktiv, ließen sich aber nicht speichern und gelten nur bis zum Neustart. Bitte freien Speicherplatz und Schreibrechte prüfen."
+        );
+    }
     json(StatusCode::OK, &out)
 }
 
@@ -756,6 +824,130 @@ fn merge_against_base(b: &mut Map<String, Value>, raw_cur: &Value) -> Option<Res
     }
     b.insert("config".into(), merged);
     None
+}
+
+/// Ein vorhandenes API-Token ersetzt oder löscht nur, wer es kennt (SI-1): sonst wären alle Routen mit Tokenpflicht mit
+/// einem Speichervorgang umgangen.
+fn check_token_change(
+    ctx: &Ctx,
+    headers: &http::HeaderMap,
+    actor: &Value,
+    config: &Map<String, Value>,
+    raw_cur: &Value,
+) -> Option<Response> {
+    let cur = raw_cur.get("apiToken").and_then(Value::as_str).filter(|t| !t.is_empty())?;
+    let next = config.get("apiToken")?;
+    if next == REDACTED || next == cur || has_valid_bearer(headers, &ctx.config.effective()) {
+        return None;
+    }
+    push(ctx, "config_token_change_denied", json!({ "reason": "token_required" }), actor);
+    Some(crate::auth::token_required(if header(headers, "authorization").is_none() { "bearer_missing" } else { "bearer_invalid" }))
+}
+
+/// Wohin die automatische Sicherung geht und womit sie sich dort anmeldet.
+const BACKUP_TARGET_PATHS: &[&str] = &[
+    "dbBackup.targetType",
+    "dbBackup.destinationDir",
+    "dbBackup.smb.host",
+    "dbBackup.smb.share",
+    "dbBackup.smb.path",
+    "dbBackup.smb.username",
+    "dbBackup.smb.password",
+];
+
+/// Die Sicherung enthält die ganze Datenbank: Hat die Box ein Token, legt nur ein neues Ziel fest, wer es kennt. Leeren
+/// (die Sicherung läuft dann nirgendwohin), Zeitplan und Umfang bleiben frei; Vorgabewerte aus dem Formular sind keine
+/// Änderung.
+fn check_backup_target_change(
+    ctx: &Ctx,
+    headers: &http::HeaderMap,
+    actor: &Value,
+    config: &Map<String, Value>,
+    raw_cur: &Value,
+) -> Option<Response> {
+    raw_cur.get("apiToken").and_then(Value::as_str).filter(|t| !t.is_empty())?;
+    let eff = ctx.config.effective();
+    if has_valid_bearer(headers, &eff) {
+        return None;
+    }
+    let next = json!({ "dbBackup": config.get("dbBackup")? });
+    let next = restore_redacted(&next, raw_cur);
+    let text = |v: Option<&Value>| match v {
+        None | Some(Value::Null) => String::new(),
+        v => js_str(v),
+    };
+    let changed: Vec<&str> = BACKUP_TARGET_PATHS
+        .iter()
+        .copied()
+        .filter(|p| {
+            let n = text(get_own(&next, p));
+            !n.is_empty() && n != text(get_own(raw_cur, p)) && n != text(get_own(&eff, p))
+        })
+        .collect();
+    if changed.is_empty() {
+        return None;
+    }
+    push(ctx, "config_backup_target_change_denied", json!({ "reason": "token_required", "paths": changed }), actor);
+    Some(change_needs_token(headers, "dbBackup", "Das Ziel der automatischen Sicherung ändert"))
+}
+
+/// 401 für eine Änderung, die das Token braucht; `path` sagt der Oberfläche, wonach sie fragt.
+fn change_needs_token(headers: &http::HeaderMap, path: &str, what: &str) -> Response {
+    let falsch = header(headers, "authorization").is_some();
+    json(
+        StatusCode::UNAUTHORIZED,
+        &json!({
+            "ok": false,
+            "error": "token_required",
+            "reason": if falsch { "bearer_invalid" } else { "bearer_missing" },
+            "path": path,
+            "detail": format!(
+                "{}{what} nur, wer das API-Token dieser DVhub-Box kennt. Es wurde nichts gespeichert. {}",
+                if falsch { "Das eingegebene API-Token stimmt nicht. " } else { "" },
+                crate::auth::TOKEN_REQUIRED_HINT
+            ),
+        }),
+    )
+}
+
+/// Wer ohne Token zugreifen darf (Heimnetz, Proxy, Namen der Box, fremde Webseiten).
+const ACCESS_ROOTS: &[&str] = &["security", "allowedHosts", "trustProxy", "trustedProxyIps", "corsAllowedOrigins"];
+
+/// Hat die Box ein Token, ändert nur den Zugriffsschutz, wer es kennt. Verglichen wird, was gilt (mit Vorgaben und
+/// umgewandelten Schaltern): Weglassen setzt auf die Vorgabe zurück und ist auch eine Änderung, ausgefüllte Vorgaben nicht.
+fn check_security_change(
+    ctx: &Ctx,
+    headers: &http::HeaderMap,
+    actor: &Value,
+    config: &Map<String, Value>,
+    raw_cur: &Value,
+) -> Option<Response> {
+    raw_cur.get("apiToken").and_then(Value::as_str).filter(|t| !t.is_empty())?;
+    if has_valid_bearer(headers, &ctx.config.effective()) {
+        return None;
+    }
+    let cur = raw_cur.as_object()?;
+    let effective = |m: &Map<String, Value>| {
+        let part: Map<String, Value> = ACCESS_ROOTS.iter().filter_map(|k| Some(((*k).to_string(), m.get(*k)?.clone()))).collect();
+        dvhub_config::normalize::normalize_config_input(&Value::Object(part), dvhub_config::load::now_ms()).ok().map(|n| n.effective_config)
+    };
+    let (old, new) = (effective(cur), effective(config));
+    let get = |v: &Option<Value>, k: &str| v.as_ref().and_then(|v| v.get(k)).cloned();
+    let changed: Vec<&str> =
+        ACCESS_ROOTS.iter().copied().filter(|k| config.get(*k) != cur.get(*k) && (new.is_none() || get(&old, k) != get(&new, k))).collect();
+    if changed.is_empty() {
+        return None;
+    }
+    push(ctx, "config_security_change_denied", json!({ "reason": "token_required", "paths": changed }), actor);
+    Some(change_needs_token(headers, "security", "Den Zugriffsschutz (wer ohne API-Token zugreifen darf) ändert"))
+}
+
+/// Eine eingerichtete Box bleibt eingerichtet: Das Speichern der Konfiguration öffnet das Einrichtungsfenster nicht wieder.
+fn keep_setup_completed(config: &mut Map<String, Value>, raw_cur: &Value) {
+    if raw_cur.get("setupCompleted") == Some(&json!(false)) || config.get("setupCompleted").is_none_or(|v| v == &json!(true)) {
+        return;
+    }
+    config.insert("setupCompleted".into(), json!(true));
 }
 
 /// Geräte-Tausch (`migrate`) braucht das API-Token der Box bzw. ihr Setup-Token.

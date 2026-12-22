@@ -290,3 +290,359 @@ fn positivliste_lehnt_unbekanntes_ab() {
     let (_, rep) = ManufacturerProfile::parse_checked("k", &v).expect("ok");
     assert_eq!(rep.ignored, ["_doc", "x-hinweis", "points.soc._comment"]);
 }
+
+/// Profile, die es nur in DVhub 1.1 gibt (`packaging/hersteller/`, kein Node-Vorbild): laden, bestehen Positivliste und
+/// Prüfung, Rundlauf ohne Verlust. Sie werden beim Paketbau neben die Profile des Node-Pins gelegt
+/// (`scripts/profile-einhaengen.py`).
+fn rust_profile_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packaging/hersteller")
+}
+
+fn lies(p: PathBuf) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(p).expect("read")).expect("json")
+}
+
+#[test]
+fn rust_profile_laden_und_pruefen() {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(rust_profile_dir())
+        .expect("packaging/hersteller")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "json") && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .collect();
+    all.sort();
+    let namen: Vec<String> = all.iter().filter_map(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).collect();
+    assert_eq!(namen, ["foxess-h1-steuerung", "lg-ess-home-http", "sma-ennexos", "sma-speedwire-steuerung", "sma-sunny-island"]);
+    rundlauf(&all);
+}
+
+/// Das lesende Profil bleibt unverändert (ältere Releases kennen es), die Steuerung steht im getrennten Profil.
+#[test]
+fn foxess_lesendes_profil_bleibt_lesend() {
+    let v = lies(profile_dir().join("foxess-h1.json"));
+    assert_eq!(v["readOnly"], true);
+    assert!(v["controlWrite"].as_object().is_none_or(|c| c.is_empty()));
+}
+
+#[test]
+fn foxess_h1_steuerung_nur_aktuator_ab_werk_aus_ohne_abregelung() {
+    let v = lies(rust_profile_dir().join("foxess-h1-steuerung.json"));
+    assert!(v.get("readOnly").is_none_or(|r| r == &serde_json::json!(false)), "kein readOnly");
+    assert_eq!(v["beta"], true, "Beta: nur Bleeding Edge");
+    assert!(v.get("foxess").is_none(), "der Schalter foxess.controlEnabled kommt vom Betreiber, nicht aus dem Profil");
+    let help = v["help"].as_str().expect("help");
+    assert!(help.contains("ungeprüft") && help.contains("Beta") && help.contains("ab Werk aus"), "Hilfe: ungeprüft, Beta, ab Werk aus");
+    assert!(help.contains("Kein anderes Energiemanagement"), "Hilfe nennt die Bestätigung");
+    let g = &v["controlWrite"]["gridSetpointW"];
+    assert_eq!((g["enabled"].as_bool(), g["emulate"].as_str()), (Some(true), Some("foxess-h1")));
+    assert_eq!(v["controlWrite"].as_object().expect("controlWrite").len(), 4, "keine weiteren Schreibziele");
+    assert!(g.get("address").is_none() && g.get("sequence").is_none(), "keine Roh-Register (Flash nie erreichbar)");
+    assert_eq!(v["dvControl"]["enabled"], false, "keine Abregelung ohne Beleg");
+    assert!(v["dvControl"].get("feedExcessDcPv").is_none() && v["dvControl"].get("zeroFeedIn").is_none());
+    let idn = &v["identify"];
+    assert_eq!((idn["requiredForWrites"].as_bool(), idn["address"].as_u64()), (Some(true), Some(31009)));
+    let (_, rep) = ManufacturerProfile::parse_checked("foxess-h1-steuerung", &v).unwrap_or_else(|e| panic!("{e}"));
+    assert!(rep.read_ok(), "{rep:?}");
+    // Messwerte, Verbindung und Taktung wie das lesende Profil.
+    let anzeige = lies(profile_dir().join("foxess-h1.json"));
+    for k in ["points", "meter", "victron"] {
+        assert_eq!(v[k], anzeige[k], "{k}");
+    }
+}
+
+/// Der Schalter bleibt in der wirksamen Konfiguration; fehlt er, ist er aus (nur ein echtes `true` zählt, das prüft der Treiber).
+#[test]
+fn foxess_schalter_in_der_wirksamen_config_ab_werk_aus() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("foxess-h1-steuerung");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("mkdir");
+    std::fs::copy(rust_profile_dir().join("foxess-h1-steuerung.json"), dir.join("hersteller/foxess-h1-steuerung.json")).expect("copy");
+    let cfg = dir.join("config.json");
+    std::fs::write(&cfg, r#"{"manufacturer":"foxess-h1-steuerung","victron":{"host":"192.0.2.42"},"foxess":{"controlEnabled":true,"alleinigerSteuerer":true}}"#)
+        .expect("w");
+    let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+    assert!(l.valid, "{:?}", l.parse_error);
+    let g = &l.effective_config["controlWrite"]["gridSetpointW"];
+    assert_eq!((g["enabled"].clone(), g["emulate"].clone()), (serde_json::json!(true), serde_json::json!("foxess-h1")), "{g}");
+    assert_eq!(l.effective_config["foxess"]["controlEnabled"], true);
+    let ohne = dir.join("aus.json");
+    std::fs::write(&ohne, r#"{"manufacturer":"foxess-h1-steuerung","victron":{"host":"192.0.2.42"}}"#).expect("w");
+    let l = dvhub_config::load_config_file_at(&ohne, 1_794_312_000_000).expect("load");
+    assert!(l.effective_config["foxess"]["controlEnabled"].is_null(), "ab Werk aus");
+    // Abregelung bleibt aus, auch wenn die gespeicherte Konfiguration sie einschaltet.
+    let an = dir.join("an.json");
+    std::fs::write(&an, r#"{"manufacturer":"foxess-h1-steuerung","victron":{"host":"192.0.2.42"},"dvControl":{"enabled":true,"negativePriceProtection":{"enabled":true}}}"#).expect("w");
+    let l = dvhub_config::load_config_file_at(&an, 1_794_312_000_000).expect("load");
+    assert_eq!(l.effective_config["dvControl"]["enabled"], false, "{}", l.effective_config["dvControl"]);
+    assert_eq!(l.effective_config["dvControl"]["negativePriceProtection"]["enabled"], true, "eigener Schalter");
+}
+
+/// Die zwei FoxESS-Schalter geben Writes frei: nur ein echtes JSON-`true` zählt, auch nach dem Laden.
+#[test]
+fn foxess_schalter_nur_echtes_true() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("foxess-schalter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for (raw, want) in [
+        ("true", true),
+        ("false", false),
+        ("\"true\"", false),
+        ("\"disabled\"", false),
+        ("1", false),
+        ("[]", false),
+        ("{}", false),
+        ("null", false),
+    ] {
+        let cfg = dir.join("config.json");
+        std::fs::write(
+            &cfg,
+            format!(r#"{{"victron":{{"host":"192.0.2.44"}},"foxess":{{"controlEnabled":{raw},"alleinigerSteuerer":{raw}}}}}"#),
+        )
+        .expect("w");
+        let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+        for k in ["controlEnabled", "alleinigerSteuerer"] {
+            assert_eq!(l.effective_config["foxess"][k] == serde_json::json!(true), want, "{k} {raw}");
+            assert!(l.effective_config["foxess"][k] != serde_json::json!("true"), "{k} {raw}: gewandelt");
+        }
+    }
+}
+
+/// P2-1: Ohne beide Schalter ist der Netz-Sollwert nicht konfiguriert – nichts darf den Akku für steuerbar halten.
+#[test]
+fn foxess_ohne_beide_schalter_ist_der_sollwert_nicht_konfiguriert() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("foxess-aus");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("mkdir");
+    std::fs::copy(rust_profile_dir().join("foxess-h1-steuerung.json"), dir.join("hersteller/foxess-h1-steuerung.json")).expect("copy");
+    let cfg = dir.join("config.json");
+    for (a, b) in [(false, false), (true, false), (false, true), (true, true)] {
+        std::fs::write(
+            &cfg,
+            format!(r#"{{"manufacturer":"foxess-h1-steuerung","victron":{{"host":"192.0.2.42"}},"foxess":{{"controlEnabled":{a},"alleinigerSteuerer":{b}}}}}"#),
+        )
+        .expect("w");
+        let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+        let g = &l.effective_config["controlWrite"]["gridSetpointW"];
+        assert_eq!(g["enabled"], serde_json::json!(a && b), "{a} {b}: {g}");
+        assert_eq!(g["emulate"], "foxess-h1");
+    }
+    let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+    assert!(!l.effective_config["manufacturer"].is_null());
+    // P3-4: AC1 ist nicht geprüft und wird nicht als steuerbar benannt.
+    assert!(!lies(rust_profile_dir().join("foxess-h1-steuerung.json"))["label"].as_str().expect("label").contains("AC1"));
+}
+
+#[test]
+fn lg_ess_https_profil_steuerung_ab_werk_aus() {
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rust_profile_dir().join("lg-ess-home-http.json")).expect("read")).expect("json");
+    let (_, rep) = ManufacturerProfile::parse_checked("lg-ess-home-http", &v).unwrap_or_else(|e| panic!("{e}"));
+    assert!(rep.read_ok(), "{rep:?}");
+    assert!(rep.ignored.iter().all(|k| k.starts_with('_') || k.contains("._comment")), "nichts still verworfen: {:?}", rep.ignored);
+    assert!(v.get("lgEss").is_none(), "der Schalter lgEss.controlEnabled kommt vom Betreiber, nicht aus dem Profil");
+    assert_eq!(v["controlWrite"]["gridSetpointW"]["emulate"], "lg-ess-home-http");
+    assert_eq!(v["beta"], true);
+    assert!(v["help"].as_str().is_some_and(|h| h.contains("am Gerät ungeprüft")));
+    assert!(v.get("readOnly").is_none() && v["dvControl"]["enabled"] == false);
+    // Dieselben Messwerte wie das reine Anzeige-Profil.
+    let anzeige: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(profile_dir().join("lg-ess-home.json")).expect("read")).expect("json");
+    assert_eq!(anzeige["readOnly"], true, "das Anzeige-Profil bleibt nur lesend");
+    assert_eq!(v["points"], anzeige["points"]);
+    assert_eq!(v["meter"], anzeige["meter"]);
+    assert_eq!(v["victron"], anzeige["victron"]);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("lg-ess-home-http");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("mkdir");
+    std::fs::copy(rust_profile_dir().join("lg-ess-home-http.json"), dir.join("hersteller/lg-ess-home-http.json")).expect("copy");
+    let cfg = dir.join("config.json");
+    std::fs::write(&cfg, r#"{"manufacturer":"lg-ess-home-http","victron":{"host":"192.0.2.41"},"lgEss":{"controlEnabled":true,"password":"example-lg-1","chargeSocPct":90}}"#).expect("w");
+    let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+    assert!(l.valid, "{:?}", l.parse_error);
+    let g = &l.effective_config["controlWrite"]["gridSetpointW"];
+    assert_eq!((g["enabled"].clone(), g["emulate"].clone()), (serde_json::json!(true), serde_json::json!("lg-ess-home-http")), "{g}");
+    assert_eq!(g["batteryActuator"]["maxWritesPerDay"], 24);
+    assert_eq!(l.effective_config["lgEss"]["chargeSocPct"], 90);
+    assert_eq!(l.effective_config["lgEss"]["password"], "example-lg-1", "Zugangsdaten bleiben in der wirksamen Config");
+    let ohne = dir.join("aus.json");
+    std::fs::write(&ohne, r#"{"manufacturer":"lg-ess-home-http","victron":{"host":"192.0.2.41"}}"#).expect("w");
+    let l = dvhub_config::load_config_file_at(&ohne, 1_794_312_000_000).expect("load");
+    assert!(l.effective_config["lgEss"]["controlEnabled"].is_null(), "ab Werk aus");
+}
+
+/// `lgEss.controlEnabled` und die Bestätigung `lgEss.alleinigerSteuerer` geben Writes frei: nur ein echtes JSON-`true` zählt
+/// als an (Typ `strictBoolean`). Bestehende Schalter bleiben bei der alten Wandlung.
+#[test]
+fn lg_schalter_nur_echtes_true() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("lg-schalter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for (raw, want) in [("true", true), ("false", false), ("\"true\"", false), ("\"disabled\"", false), ("1", false), ("[]", false)] {
+        let cfg = dir.join("config.json");
+        std::fs::write(
+            &cfg,
+            format!(
+                r#"{{"victron":{{"host":"192.0.2.44"}},"lgEss":{{"controlEnabled":{raw},"alleinigerSteuerer":{raw}}},"dvControl":{{"enabled":"ja"}}}}"#
+            ),
+        )
+        .expect("w");
+        let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+        for k in ["controlEnabled", "alleinigerSteuerer"] {
+            assert_eq!(l.effective_config["lgEss"][k], serde_json::json!(want), "{k} {raw}");
+        }
+        assert_eq!(l.effective_config["dvControl"]["enabled"], true, "bestehende Schalter unverändert ({raw})");
+    }
+}
+
+#[test]
+fn sma_speedwire_steuerung_profil_ab_werk_aus_und_messwerte_wie_anzeige() {
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rust_profile_dir().join("sma-speedwire-steuerung.json")).expect("read"))
+            .expect("json");
+    let (_, rep) = ManufacturerProfile::parse_checked("sma-speedwire-steuerung", &v).unwrap_or_else(|e| panic!("{e}"));
+    assert!(rep.read_ok(), "{rep:?}");
+    assert!(rep.ignored.iter().all(|k| k.starts_with('_') || k.contains("._")), "nichts unbekanntes: {:?}", rep.ignored);
+    assert!(v.get("sma").is_none(), "der Schalter sma.controlEnabled kommt vom Betreiber, nicht aus dem Profil");
+    assert_eq!(v["controlWrite"]["gridSetpointW"]["emulate"], "sma-speedwire");
+    assert_eq!(v["beta"], true);
+    assert!(v.get("readOnly").is_none() && v["dvControl"]["enabled"] == false, "keine Abregelung über dieses Profil");
+    assert!(v["help"].as_str().expect("help").contains("am Gerät ungeprüft"));
+    // Dieselben Messregister und dieselbe Taktung wie das reine Anzeige-Profil.
+    let anzeige: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(profile_dir().join("sma-speedwire.json")).expect("read")).expect("json");
+    for k in ["points", "meter"] {
+        assert_eq!(v[k], anzeige[k], "{k}");
+    }
+    let mut vic = v["victron"].clone();
+    assert_eq!(vic.as_object_mut().and_then(|m| m.remove("telemetryMaxAgeFloorMs")), Some(serde_json::json!(240000)));
+    assert_eq!(vic, anzeige["victron"], "Verbindung und Taktung wie das Anzeige-Profil");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sma-speedwire-steuerung");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("mkdir");
+    std::fs::copy(rust_profile_dir().join("sma-speedwire-steuerung.json"), dir.join("hersteller/sma-speedwire-steuerung.json"))
+        .expect("copy");
+    let cfg = dir.join("config.json");
+    std::fs::write(
+        &cfg,
+        r#"{"manufacturer":"sma-speedwire-steuerung","victron":{"host":"192.0.2.42"},"sma":{"controlEnabled":true},"dvControl":{"enabled":true}}"#,
+    )
+    .expect("w");
+    let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+    assert!(l.valid, "{:?}", l.parse_error);
+    let g = &l.effective_config["controlWrite"]["gridSetpointW"];
+    assert_eq!((g["enabled"].clone(), g["emulate"].clone()), (serde_json::json!(true), serde_json::json!("sma-speedwire")), "{g}");
+    assert_eq!(g["batteryLoop"]["telemetryMaxAgeMs"], 240000);
+    assert_eq!(l.effective_config["sma"]["controlEnabled"], true, "Schalter bleibt in der wirksamen Config");
+    // Telemetrie-Frische wie batteryLoop (10 s je Transfer): Regeltakt-Regeln (stopSocPct, Entladeboden) lesen
+    // victron.telemetryMaxAgeMs; ohne Betreiberwert gilt der Profilwert.
+    assert_eq!(l.effective_config["victron"]["telemetryMaxAgeMs"], 240000, "{}", l.effective_config["victron"]);
+    // Abregelung hart aus: auch ein gespeichertes dvControl.enabled = true schaltet sie über dieses Profil nicht ein.
+    assert_eq!(l.effective_config["dvControl"]["enabled"], false, "{}", l.effective_config["dvControl"]);
+    let ohne = dir.join("aus.json");
+    std::fs::write(&ohne, r#"{"manufacturer":"sma-speedwire-steuerung","victron":{"host":"192.0.2.42"}}"#).expect("w");
+    let l = dvhub_config::load_config_file_at(&ohne, 1_794_312_000_000).expect("load");
+    assert!(l.effective_config["sma"]["controlEnabled"].is_null(), "ab Werk aus");
+    let eigen = dir.join("eigen.json");
+    std::fs::write(&eigen, r#"{"manufacturer":"sma-speedwire-steuerung","victron":{"host":"192.0.2.42","telemetryMaxAgeMs":300000}}"#)
+        .expect("w");
+    let l = dvhub_config::load_config_file_at(&eigen, 1_794_312_000_000).expect("load");
+    assert_eq!(l.effective_config["victron"]["telemetryMaxAgeMs"], 300000, "längerer Betreiberwert gewinnt");
+    std::fs::write(&eigen, r#"{"manufacturer":"sma-speedwire-steuerung","victron":{"host":"192.0.2.42","telemetryMaxAgeMs":60000}}"#)
+        .expect("w");
+    let l = dvhub_config::load_config_file_at(&eigen, 1_794_312_000_000).expect("load");
+    assert_eq!(l.effective_config["victron"]["telemetryMaxAgeMs"], 240000, "kürzer als der Takt kann das Gerät nicht liefern");
+}
+
+/// ennexOS und Sunny Island: nur lesen (Steuern nicht belegt bzw. Inselnetz), keine Schreibziele, Beta.
+#[test]
+fn sma_ennexos_und_sunny_island_nur_lesen() {
+    for name in ["sma-ennexos", "sma-sunny-island"] {
+        sma_nur_lesen(name);
+    }
+    let si: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rust_profile_dir().join("sma-sunny-island.json")).expect("read")).expect("json");
+    assert_eq!(si["meter"], serde_json::json!({"absent": true}), "Sunny Island: kein Netzzähler im Gerät");
+}
+
+fn sma_nur_lesen(name: &str) {
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rust_profile_dir().join(format!("{name}.json"))).expect("read")).expect("json");
+    let (_, rep) = ManufacturerProfile::parse_checked(name, &v).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert!(rep.read_ok(), "{name}: {rep:?}");
+    assert_eq!((v["readOnly"].clone(), v["beta"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{name}");
+    assert_eq!(v["controlWrite"], serde_json::json!({}), "{name}");
+    assert_eq!(v["dvControl"]["enabled"], false, "{name}");
+    assert!(v["help"].as_str().expect("help").contains("am Gerät ungeprüft"), "{name}");
+    assert_eq!(v["victron"]["unitId"], 3, "{name}");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("mkdir");
+    std::fs::copy(rust_profile_dir().join(format!("{name}.json")), dir.join(format!("hersteller/{name}.json"))).expect("copy");
+    let cfg = dir.join("config.json");
+    std::fs::write(&cfg, format!(r#"{{"manufacturer":"{name}","victron":{{"host":"192.0.2.43"}},"dvControl":{{"enabled":true}}}}"#))
+        .expect("w");
+    let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+    assert!(l.valid, "{name}: {:?}", l.parse_error);
+    let eff = l.effective();
+    assert!(eff.read_support().is_ok(), "{name}");
+    assert!(
+        l.effective_config["controlWrite"].as_object().is_none_or(|m| m.values().all(|w| w["enabled"] != true)),
+        "{name}: {}",
+        l.effective_config["controlWrite"]
+    );
+    assert_ne!(l.effective_config["dvControl"]["enabled"], true, "{name}: readOnly schaltet die Abregelung ab");
+    if name == "sma-ennexos" {
+        assert_eq!(v["victron"]["requestPacing"]["minRequestGapMs"], 1000, "ennexOS-TI: 1 s");
+    } else {
+        assert_eq!(l.effective_config["meter"]["absent"], true, "{name}: meter.absent bleibt wirksam");
+    }
+}
+
+/// `sma.controlEnabled` und die Bestätigung `sma.alleinigerSteuerer` geben Writes frei: nur ein echtes JSON-`true` zählt als an, auch nach dem Laden (die übliche
+/// Boolean-Wandlung machte aus "disabled", 1 oder [] ein `true`). Bestehende Schalter bleiben bei der alten Wandlung.
+#[test]
+fn sma_schalter_nur_echtes_true() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sma-schalter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for (raw, want) in [
+        ("true", true),
+        ("false", false),
+        ("\"true\"", false),
+        ("\"disabled\"", false),
+        ("1", false),
+        ("[]", false),
+        ("{}", false),
+        ("null", false),
+    ] {
+        let cfg = dir.join("config.json");
+        std::fs::write(
+            &cfg,
+            format!(
+                r#"{{"victron":{{"host":"192.0.2.44"}},"sma":{{"controlEnabled":{raw},"alleinigerSteuerer":{raw}}},"dvControl":{{"enabled":"ja"}}}}"#
+            ),
+        )
+        .expect("w");
+        let l = dvhub_config::load_config_file_at(&cfg, 1_794_312_000_000).expect("load");
+        assert_eq!(l.effective_config["sma"]["controlEnabled"] == serde_json::json!(true), want, "{raw}");
+        assert_eq!(l.effective_config["sma"]["alleinigerSteuerer"] == serde_json::json!(true), want, "Bestätigung {raw}");
+        assert_eq!(l.effective_config["dvControl"]["enabled"], true, "bestehende Schalter unverändert ({raw})");
+    }
+}
+
+/// Die Plausibilitäts-Schwellen des SMA-Treibers (`follow*`) dürfen im Profil stehen (docs/SMA.md empfiehlt, sie
+/// anzuheben); sonst lehnte die Positivliste das ganze Profil ab.
+#[test]
+fn sma_follow_schwellen_im_profil_erlaubt() {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rust_profile_dir().join("sma-speedwire-steuerung.json")).expect("lesen"))
+            .expect("json");
+    let bl = &mut v["controlWrite"]["gridSetpointW"]["batteryLoop"];
+    for (k, x) in
+        [("followTimeoutMs", 600000), ("followReactionMs", 60000), ("followMinW", 800), ("followSocFullPct", 95), ("followSocMarginPct", 5)]
+    {
+        bl[k] = serde_json::json!(x);
+    }
+    bl["followRatio"] = serde_json::json!(0.3);
+    let (_, rep) = ManufacturerProfile::parse_checked("sma-speedwire-steuerung", &v).expect("Profil mit follow*-Schwellen lädt");
+    assert!(rep.ignored.iter().all(|k| !k.contains("follow")), "{:?}", rep.ignored);
+}

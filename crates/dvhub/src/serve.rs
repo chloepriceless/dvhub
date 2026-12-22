@@ -85,6 +85,9 @@ pub fn schatten_aktiv() -> bool {
 /// Kontext aus der Konfig.
 pub fn build_ctx(o: &ServeOpts) -> anyhow::Result<Ctx> {
     let loaded = dvhub_config::load_config_file(&o.config).map_err(|e| anyhow::anyhow!("config: {e}"))?;
+    for v in &loaded.violations {
+        tracing::warn!("config.json: ungültiger Wert ersetzt – {v}");
+    }
     let paths = dvhub_core::Paths::from_config(&o.config, o.public_dir.clone(), o.profiles_dir.clone());
     let mut ctx = Ctx::for_tests(loaded, Arc::new(dvhub_core::SystemClock), paths);
     // `ctx.notify` und `ctx.license` sind feste Felder: vor allen `ctx`-Klonen setzen (die `dvhub-store`-Laufzeit aus
@@ -333,7 +336,7 @@ impl dvhub_core::ports::ConfigWriter for P15ConfigWriter {
             Err(SaveFailure::Broken { body, .. }) => {
                 Err(body.get("error").and_then(serde_json::Value::as_str).unwrap_or("config_broken").to_string())
             }
-            Err(SaveFailure::Other(e)) => Err(e),
+            Err(e) => Err(e.message()),
         }
     }
 }
@@ -485,6 +488,7 @@ pub fn auth_class(s: &str) -> Option<AuthClass> {
         "Public" => AuthClass::Public,
         "LanOrToken" => AuthClass::LanOrToken,
         "TokenOnly" => AuthClass::TokenOnly,
+        "Ticket" => AuthClass::Ticket,
         "Loopback" => AuthClass::Loopback,
         "ServiceAction" => AuthClass::ServiceAction,
         "UiToken" => AuthClass::UiToken,
@@ -590,6 +594,10 @@ pub async fn run_until(
     }
     tracing::info!("shutdown requested");
     let mut stopped = sup.shutdown(&ctx).await;
+    // Zustände, die eine Rücknahme nicht abgewartet hat ([`dvhub_core::durable::save`]).
+    if !dvhub_core::durable::settle(Duration::from_secs(2)) {
+        tracing::warn!("Beenden: Gerätezustand nicht vollständig gespeichert, der Datenträger antwortet nicht");
+    }
     let web = match ls {
         Some(ls) => {
             if ls.shutdown(dvhub_core::service::SHUTDOWN_STEP_TIMEOUT).await {
@@ -1170,7 +1178,8 @@ mod tests {
 
     /// Datenordner wie Node `DV_DATA_DIR`. Der Config-Ordner ist hier nicht beschreibbar
     /// (ein Pfad unter einer Datei – greift auch, wenn der Bau-Container als root läuft); mit `DV_DATA_DIR` landet
-    /// `control_state.json` im Datenordner und der Not-Halt meldet `persisted: true` wie Node, ohne bleibt `false`.
+    /// `control_state.json` im Datenordner und der Not-Halt meldet `persisted: true` wie Node (`null`, wenn die Platte länger braucht
+    /// als die Antwort warten darf), ohne bleibt `false`.
     #[tokio::test]
     async fn not_halt_speichert_im_datenordner_bei_nur_lesendem_config_ordner() {
         let root = std::env::temp_dir().join(format!("dvhub-datadir-{}", std::process::id()));
@@ -1190,7 +1199,13 @@ mod tests {
             }
         };
         let (status, persisted, file) = lauf(Some(root.join("data"))).await;
-        assert_eq!((status, persisted), (200, serde_json::json!(true)));
+        assert!(status == 200 && (persisted == true || persisted.is_null()), "{status} {persisted}");
+        for _ in 0..500 {
+            if file.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
         assert_eq!(file, root.join("data").join("control_state.json"));
         let saved: serde_json::Value = serde_json::from_str(&tokio::fs::read_to_string(&file).await.expect("gespeichert")).expect("json");
         assert_eq!(saved["discretionaryWritesPaused"], true);

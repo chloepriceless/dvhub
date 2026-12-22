@@ -7,7 +7,7 @@
 #   TAG         Image-Name (Vorgabe dvhub-rs-p19-energylink:<sha9>[-schlank])
 #   BETRIEB     voll (Vorgabe, wie 1.0.x mit VPN/Fern-Support/mDNS) | schlank
 #   DB          intern (Vorgabe, Kombi-Container) | extern (nur DVhub für docker/compose.yml, Tag dvhub-rs-p19-app:<sha9>)
-#   NODE_REF    Node-Stand (Vorgabe: ref= aus testdata/vectors/PIN.txt), NODE_REPO (~/Projects/DVhub)
+#   NODE_REF    Stand von Oberfläche/Profilen (Vorgabe: dieser Commit), NODE_REPO (dieses Repo)
 #   TS_IMAGE    PostgreSQL/TimescaleDB wie 1.0.x (armv7: offizielles timescale/timescaledb, gleiche Version)
 #   GO_IMAGE    Go-Bau (Vorgabe: golang:<GO_VERSION aus dem Node-Dockerfile>-alpine)
 #   GOMODCACHE_HOST  Go-Module (offline, GOPROXY=off), Vorgabe ~/.worktrees/.dvhub-go-cache (in rs-build eingebunden)
@@ -38,8 +38,9 @@ case "$DB" in
             --build-arg ALPINE_IMAGE=alpine:3.25); NAME=dvhub-rs-p19-app ;;
   *) echo "build.sh: DB=intern|extern" >&2; exit 2 ;;
 esac
-NODE_REPO=${NODE_REPO:-$HOME/Projects/DVhub}
-NODE_REF=${NODE_REF:-$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)}
+# Oberfläche, Profile und Hilfsskripte aus demselben Commit (PIN.txt gilt nur für die Golden-Vektoren).
+NODE_REPO=${NODE_REPO:-$PWD}
+NODE_REF=${NODE_REF:-HEAD}
 # armv7: timescaledb-slim gibt es dafür nicht → eigener Bau aus dem offiziellen Image (gleiche Version, der Bau
 # übernimmt daraus nur Server, Werkzeuge und die TimescaleDB-Erweiterung, Tag-Endung -armv7).
 case ",$PLATFORMS," in
@@ -75,6 +76,8 @@ rm -rf "$CTX"; mkdir -p "$CTX/node" "$CTX/bins"
 git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json \
   dvhub/eebus/go dvhub-vpn.sh dvhub-modbus-redirect.sh docker/dvhub-healthcheck.sh LICENSE.md THIRD-PARTY-LICENSES.md \
   | tar -x -C "$CTX/node"
+# Herstellerprofile nur in 1.1 (packaging/hersteller/, z. B. FoxESS mit Akku-Steuerung) neben die des Node-Stands, mit Hash-Eintrag.
+python3 -I scripts/profile-einhaengen.py "$CTX/node/dvhub/hersteller"
 # Hinweise Dritter für 1.1 (Rust-Abhängigkeiten, pvlib-Tabellen): neben THIRD-PARTY-LICENSES.md des Node-Stands.
 cp packaging/THIRD-PARTY-1.1.md "$CTX/node/THIRD-PARTY-1.1.md"
 # Kombi-Container: kein Installer auf dem Gerät, die Plattform tauscht den Container (Hinweis in der Oberfläche).

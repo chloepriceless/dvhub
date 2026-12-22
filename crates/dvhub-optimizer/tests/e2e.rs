@@ -32,6 +32,7 @@ fn prod_like(grid_charge: bool, reserve: Option<f64>) -> Value {
             "hardFloorSocPct": 5,
             "maxSocPct": 100,
             "allowGridCharge": grid_charge,
+            "allowGridDischarge": true,
             "mispel": {"mode": "pauschal"},
             "eosOptimizationIntervalSec": 900,
             "inverterMaxPowerW": 27000,
@@ -86,7 +87,7 @@ async fn started(cfg: Value) -> (Ctx, Arc<OptimizerService>, Arc<Mutex<Vec<Value
     let mut inbox = c.bus.register("scheduler", 8).unwrap();
     let g = got.clone();
     tokio::spawn(async move {
-        while let Some(Envelope { cmd, reply }) = inbox.recv().await {
+        while let Some(Envelope { cmd, reply, .. }) = inbox.recv().await {
             assert_eq!(cmd.name, "plan_rules_replace");
             let rules = cmd.payload["body"]["rules"].as_array().cloned().unwrap_or_default();
             let n = rules.len();

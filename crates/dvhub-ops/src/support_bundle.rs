@@ -11,7 +11,7 @@ use crate::web::{actor_context, json_res, log_row, push_log_by};
 use async_trait::async_trait;
 use dvhub_config::js::{num, string_to_number, to_js_string, to_number, truthy};
 use dvhub_core::Ctx;
-use dvhub_core::config_redaction::{redact_config, scrub_deep, scrub_text};
+use dvhub_core::config_redaction::{redact_config_for_bundle, scrub_deep, scrub_text};
 use dvhub_core::http::{AuthClass, PathMatch, Request, Response, RouteDef, handler};
 use http::Method;
 use serde_json::{Map, Value, json};
@@ -116,7 +116,7 @@ pub fn build_support_bundle(sources: &Value, options: &Value, now_ms: i64) -> Va
     let logs = select_and_scrub(src("logRing"), &max_log, Some(&since), now_parsed);
     let audit = select_and_scrub(src("auditEntries"), &max_audit, Some(&since), now_parsed);
     let config = match src("config") {
-        Some(c) if truthy(Some(c)) => scrub_deep(&redact_config(c)),
+        Some(c) if truthy(Some(c)) => scrub_deep(&redact_config_for_bundle(c)),
         _ => Value::Null,
     };
     let count = |v: &Value| v.as_array().map_or(0, Vec::len);

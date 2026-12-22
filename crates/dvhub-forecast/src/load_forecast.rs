@@ -1,12 +1,13 @@
-//! Lastprognose (Node `services/forecast/load-forecast.js`): Wochentags-Rollup der letzten 28 Tage je Berliner
-//! Stunde (SQL), Kaltstart mit Standardlast, Nacht-Korrektur, VRM-Rückfall bei flacher/leerer Prognose, Zustand
+//! Lastprognose (Node `services/forecast/load-forecast.js`): Mittel der letzten 28 Tage je Wochentag und
+//! Stunde in Ortszeit (SQL), Kaltstart mit Standardlast, Nacht-Korrektur, VRM-Rückfall bei flacher/leerer Prognose, Zustand
 //! (`ok`/`degraded`/`failed`). StatsForecast (Python) gibt es in 1.1 erst in einer späteren Ausbaustufe (A13): bis dahin verhält sich
 //! der Baustein wie Node ohne venv (kein `sf`-Haken → SQL-Rollup).
 
 use crate::env::{Bump, DbFn, Env, SharedState, lock};
 use crate::forecast_store::ForecastStore;
 use crate::js;
-use crate::load_bias_corrector::{LoadBiasCorrector, berlin_hour};
+use crate::load_bias_corrector::LoadBiasCorrector;
+use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
@@ -44,25 +45,50 @@ pub fn next_load_forecast_state(current: &Value, source: &str, now_ms: i64) -> V
     Value::Object(next)
 }
 
-/// SQL des Wochentags-Rollups (wörtlich).
+/// Mittlere Last je Wochentag und Stunde der letzten 28 Tage, beides in der Zone der Anlage (`$1`), Stand `$2`. Node
+/// mittelte nur den heutigen Wochentag (A-P13-48). `$3`: die Lasten abziehen, die DVhub selbst plant (A-P13-49) – je
+/// Viertelstunde der Unterschied der eigenen Reihen `load_power_w` und `load_power_w_ex_managed`; ohne beide Werte
+/// bleibt die gemessene Last.
 pub const LOAD_FORECAST_QUERY: &str = "
     SELECT
-      EXTRACT(HOUR FROM slot_start_utc AT TIME ZONE 'Europe/Berlin') AS hour_of_day,
-      AVG(value_num * 4000) AS avg_power_w,
+      EXTRACT(DOW FROM l.slot_start_utc AT TIME ZONE $1) AS day_of_week,
+      EXTRACT(HOUR FROM l.slot_start_utc AT TIME ZONE $1) AS hour_of_day,
+      AVG(GREATEST(l.value_num - COALESCE(p.kwh, 0), 0) * 4000) AS avg_power_w,
       COUNT(*) AS sample_count
-    FROM energy_slots_15m
-    WHERE series_key = 'load_power_w'
-      AND source_kind IN ('vrm_import', 'local_live')
-      AND unit = 'kWh'
-      AND EXTRACT(DOW FROM slot_start_utc) = EXTRACT(DOW FROM $1::timestamptz)
-      AND slot_start_utc >= NOW() - INTERVAL '28 days'
-    GROUP BY 1
-    ORDER BY 1
+    FROM energy_slots_15m l
+    LEFT JOIN (
+      SELECT a.slot_start_utc, GREATEST(a.value_num - b.value_num, 0) AS kwh
+      FROM energy_slots_15m a
+      JOIN energy_slots_15m b ON b.slot_start_utc = a.slot_start_utc
+      WHERE a.series_key = 'load_power_w' AND b.series_key = 'load_power_w_ex_managed'
+        AND a.source_kind = 'local_live' AND b.source_kind = 'local_live'
+        AND a.unit = 'kWh' AND b.unit = 'kWh'
+        AND a.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
+        AND b.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
+        AND b.slot_start_utc >= (SELECT since FROM load_separation_since)
+    ) p ON $3::boolean AND p.slot_start_utc = l.slot_start_utc
+    WHERE l.series_key = 'load_power_w'
+      AND l.source_kind IN ('vrm_import', 'local_live')
+      AND l.unit = 'kWh'
+      AND l.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
+      AND l.slot_start_utc < $2::timestamptz
+    GROUP BY 1, 2
+    ORDER BY 1, 2
   ";
 
-/// `buildLoadForecastQuery()`.
-pub fn build_load_forecast_query() -> &'static str {
-    LOAD_FORECAST_QUERY
+/// Steht in `load_power_w_ex_managed`, was DVhub selbst plant (A-P13-49)? Mit E-Auto-Planung ja. Ohne sie nur mit einem
+/// geplanten Gerät – und nicht mit TeslaMate: Bis 1.1.0 zog die Reihe auch ein Auto ab, das DVhub nicht plant.
+pub(crate) fn planned_loads_separated(cfg: &Value) -> bool {
+    let on = |p: &str| cfg.pointer(p) == Some(&json!(true));
+    if !on("/optimizer/enabled") || !js::truthy(cfg.pointer("/optimizer/eosProxy/enabled")) {
+        return false;
+    }
+    let planned_device = |d: &Value| {
+        d.get("enabled") != Some(&json!(false)) && matches!(d.get("kind").and_then(Value::as_str), Some("deferrable" | "modulating"))
+    };
+    on("/optimizer/eosOptimizeEv")
+        || (!js::truthy(cfg.pointer("/integrations/tesla/enabled"))
+            && cfg.get("devices").and_then(Value::as_array).is_some_and(|l| l.iter().any(planned_device)))
 }
 
 /// `computeLoadConfidence(sampleCount)`.
@@ -94,34 +120,85 @@ pub fn load_forecast_hours(cfg: &Value) -> f64 {
     LOAD_FORECAST_MAX_HOURS.min(p + 1.0)
 }
 
-/// `formatLoadSlots(rows, defaultPowerW, now, slotCount)`: Stundenslots ab der vollen Stunde.
-pub fn format_load_slots(rows: &[Value], default_power_w: Option<&Value>, now_ms: i64, slot_count: Option<&Value>) -> Vec<Value> {
+/// Zone der Anlage (`schedule.timezone`), sonst Berlin.
+fn site_tz(cfg: &Value) -> &str {
+    cfg.pointer("/schedule/timezone").and_then(Value::as_str).filter(|z| tz::is_known_zone(z)).unwrap_or(tz::BERLIN)
+}
+
+/// Ab so vielen Viertelstunden gilt ein Mittel als belastbar (Konfidenz ≥ 0,5, zwei Wochen desselben Wochentags).
+const SOLID_SAMPLES: f64 = 7.0;
+/// Mindestens eine volle Stunde Messwerte.
+const HOUR_SAMPLES: f64 = 4.0;
+
+/// Gemessenes Lastprofil: Summe und Anzahl je Wochentag (0 = Sonntag) und Stunde, Ortszeit.
+pub struct LoadProfile([[(f64, f64); 24]; 7]);
+
+impl LoadProfile {
+    pub fn from_rows(rows: &[Value]) -> Self {
+        let mut cells = [[(0.0, 0.0); 24]; 7];
+        for r in rows {
+            let n = |k: &str| js::number(r.get(k).filter(|v| !v.is_null()));
+            let (dow, hour, w, count) = (n("day_of_week"), n("hour_of_day"), n("avg_power_w"), n("sample_count"));
+            if w.is_finite() && count > 0.0 && (0.0..7.0).contains(&dow) && (0.0..24.0).contains(&hour) {
+                let c = &mut cells[dow as usize][hour as usize];
+                *c = (c.0 + w * count, c.1 + count);
+            }
+        }
+        Self(cells)
+    }
+
+    /// Tagesstunden mit mindestens einem Messwert.
+    pub fn hours_with_data(&self) -> usize {
+        (0..24).filter(|h| self.0.iter().any(|day| day[*h].1 > 0.0)).count()
+    }
+
+    fn mean(&self, days: &[usize], hour: usize) -> (f64, f64) {
+        let (sum, n) = days.iter().fold((0.0, 0.0), |(s, n), d| (s + self.0[*d][hour].0, n + self.0[*d][hour].1));
+        (sum / n, n)
+    }
+
+    /// Last und Konfidenz für Wochentag und Stunde. Reichen die Werte des Wochentags nicht, gelten die ähnlichen Tage
+    /// (Montag bis Freitag bzw. Samstag und Sonntag), zuletzt alle Tage.
+    fn power(&self, dow: usize, hour: usize) -> Option<(f64, f64)> {
+        let own = self.mean(&[dow], hour);
+        let similar = self.mean(if dow == 0 || dow == 6 { &[0, 6] } else { &[1, 2, 3, 4, 5] }, hour);
+        if own.1 >= SOLID_SAMPLES {
+            return Some((own.0, compute_load_confidence(own.1)));
+        }
+        if similar.1 >= SOLID_SAMPLES {
+            return Some((similar.0, 0.5));
+        }
+        [own, similar]
+            .into_iter()
+            .find(|m| m.1 >= HOUR_SAMPLES)
+            .or_else(|| Some(self.mean(&[0, 1, 2, 3, 4, 5, 6], hour)).filter(|m| m.1 > 0.0))
+            .map(|m| (m.0, 0.3))
+    }
+}
+
+/// Stundenslots ab der vollen Stunde, jeder mit dem Profil seines Wochentags in Ortszeit (`tz`). Weniger als sieben
+/// Tagesstunden mit Messwerten: Kaltstart mit der Standardlast wie in Node.
+pub fn format_load_slots(
+    profile: &LoadProfile,
+    default_power_w: Option<&Value>,
+    now_ms: i64,
+    slot_count: Option<&Value>,
+    tz: &str,
+) -> Vec<Value> {
     let sc = js::number(slot_count.or(Some(&json!(LOAD_FORECAST_HOURS)))).floor();
     let count = 1f64.max(if sc.is_nan() || sc == 0.0 { LOAD_FORECAST_HOURS } else { sc });
-    let cold = rows.len() < 7;
-    let mut hour_map: Vec<(f64, f64)> = Vec::new();
-    let mut min_sc = f64::INFINITY;
-    for r in rows {
-        let h = js::number(r.get("hour_of_day"));
-        let w = js::number(r.get("avg_power_w"));
-        match hour_map.iter_mut().find(|(k, _)| *k == h || (k.is_nan() && h.is_nan())) {
-            Some(e) => e.1 = w,
-            None => hour_map.push((h, w)),
-        }
-        let s = js::number(r.get("sample_count"));
-        if s < min_sc {
-            min_sc = s;
-        }
-    }
-    let confidence = if cold { 0.3 } else { compute_load_confidence(min_sc) };
+    let cold = profile.hours_with_data() < 7;
     let default = js::number(default_power_w);
-    // `setMinutes(0, 0, 0)` in Ortszeit = volle UTC-Stunde (alle unterstützten Zonen haben ganze Stunden Versatz).
+    // Volle UTC-Stunde = volle Ortsstunde (alle unterstützten Zonen haben ganze Stunden Versatz).
     let start = now_ms.div_euclid(3_600_000) * 3_600_000;
     (0..count as i64)
         .map(|i| {
             let ts = start + i * 3_600_000;
-            let h = berlin_hour(ts);
-            let power = if cold { default } else { hour_map.iter().find(|(k, _)| *k == h).map_or(default, |(_, w)| *w) };
+            let local_hours = (ts + tz::offset_ms(ts, tz)).div_euclid(3_600_000);
+            // Der 01.01.1970 war ein Donnerstag (4).
+            let (dow, hour) = ((local_hours.div_euclid(24) + 4).rem_euclid(7), local_hours.rem_euclid(24));
+            let (power, confidence) =
+                (!cold).then_some(profile).and_then(|p| p.power(dow as usize, hour as usize)).unwrap_or((default, 0.3));
             json!({ "ts_utc": js::iso(ts), "power_w": js::jnum(dvhub_types::js::math_round(power * 100.0) / 100.0), "confidence": js::jnum(confidence) })
         })
         .collect()
@@ -315,19 +392,26 @@ impl LoadForecast {
         default_power: &Value,
     ) -> Result<(Vec<Value>, Value, bool, usize, &'static str), String> {
         let db = (self.db)().ok_or_else(|| "Cannot read properties of null (reading 'query')".to_string())?;
+        let (cfg, now) = (self.env.cfg(), self.env.now());
+        // Nachholen, falls die Datenbank beim Start noch nicht bereit war (die Abfrage braucht die Tabelle).
+        if let Err(e) = self.store.mark_load_separation().await {
+            self.env.log("load_separation_mark_error", json!({ "error": e.message }));
+        }
         let rows: Vec<Value> = db
-            .query(LOAD_FORECAST_QUERY, &[json!(js::iso(self.env.now()))])
+            .query(LOAD_FORECAST_QUERY, &[json!(site_tz(&cfg)), json!(js::iso(now)), json!(planned_loads_separated(&cfg))])
             .await
             .map_err(|e| e.message)?
             .rows
             .into_iter()
             .map(Value::Object)
             .collect();
-        let now = self.env.now();
-        let hours = load_forecast_hours(&self.env.cfg());
-        let slots = format_load_slots(&rows, Some(default_power), now, Some(&js::jnum(hours)));
-        let confidence = slots.first().and_then(|s| s.get("confidence").cloned()).unwrap_or(json!(0.3));
-        let cold = confidence.as_f64() == Some(0.3) || rows.len() < 7;
+        let profile = LoadProfile::from_rows(&rows);
+        let hours = load_forecast_hours(&cfg);
+        let slots = format_load_slots(&profile, Some(default_power), now, Some(&js::jnum(hours)), site_tz(&cfg));
+        // Die Reihe ist so sicher wie ihre unsicherste Stunde.
+        let lowest = slots.iter().filter_map(|s| s["confidence"].as_f64()).fold(f64::INFINITY, f64::min);
+        let cold = lowest <= 0.3;
+        let confidence = js::jnum(lowest);
         let model = if cold { "sql_weekday_fallback" } else { "sql_weekday" };
         for s in &slots {
             self.store
@@ -337,7 +421,7 @@ impl LoadForecast {
                 .await
                 .map_err(|e| e.message)?;
         }
-        Ok((slots, confidence, cold, rows.len(), model))
+        Ok((slots, confidence, cold, profile.hours_with_data(), model))
     }
 
     /// `runForecast()`.

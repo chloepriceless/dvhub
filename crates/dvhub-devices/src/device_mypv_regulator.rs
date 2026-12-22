@@ -493,12 +493,39 @@ impl MypvRegulator {
         Value::Object(out)
     }
 
+    /// Gemessene Heizleistung je Heizstab in der Form von `DeviceService::devices` (für die Lasttrennung).
+    pub fn measured_devices(&self) -> Vec<Value> {
+        let g = self.lock();
+        g.rts
+            .iter()
+            .filter_map(|(id, rt)| {
+                let m = rt.measured.as_ref()?;
+                Some(json!({"id": id, "powerW": m.get("powerW"), "online": rt.error.is_none(), "lastSeen": m.get("at")}))
+            })
+            .collect()
+    }
+
     /// Node `emergencyStop()` als Not-Halt-Port (`ctx.ports.heater_halt`): wie
     /// [`Self::emergency_stop`], aber der Rücknahme-Lauf je Heizstab (`halt_release::run_once(ctx, "mypv-<id>", …)`,
     /// Regel `mypv_emergency_stop`) wird hier selbst gesetzt — der Port trägt ihn, der Kern umhüllt nicht
     /// (verschachtelt gäbe es `halt_release_used`, und dann ginge nichts mehr hinaus). 0 W schreibt nur, wer im
     /// Not-Halt steht und den Lauf nicht schon verbraucht hat; übersprungenes zählt nicht als Fehler.
     pub async fn emergency_stop_released(&self, ctx: &Ctx) -> Value {
+        self.release_heaters(ctx, false).await.0
+    }
+
+    /// Wiederholung für Heizstäbe, bei denen die 0 W nicht ankamen (`applied` steht noch).
+    pub async fn emergency_stop_again(&self, ctx: &Ctx) -> Value {
+        match self.release_heaters(ctx, true).await {
+            (r, 0) if r.get("ok") == Some(&json!(true)) => json!({"ok": true, "skipped": "not_controlled"}),
+            (mut r, n) => {
+                r["released"] = json!(n);
+                r
+            }
+        }
+    }
+
+    async fn release_heaters(&self, ctx: &Ctx, again: bool) -> (Value, usize) {
         let _g = self.run.lock().await;
         let targets: Vec<(String, Arc<dyn MypvClient>)> = {
             let g = self.lock();
@@ -509,20 +536,26 @@ impl MypvRegulator {
                 .collect()
         };
         let mut errors: Vec<String> = Vec::new();
+        let mut released = 0;
         for (id, c) in targets {
             let dev = crate::device_mypv::gate_device(&id);
             let id2 = id.clone();
-            let res = dvhub_core::halt_release::run_once(ctx, &dev, "mypv_emergency_stop", async move {
+            let write = async move {
                 match c.write_power(0.0).await {
                     Ok(_) => json!({"ok": true}),
                     Err(e) => json!({"ok": false, "error": format!("{id2}: {}", clip(&e, 120))}),
                 }
-            })
-            .await;
+            };
+            let res = if again {
+                dvhub_core::halt_release::run_again(ctx, &dev, "mypv_emergency_stop_retry", write).await
+            } else {
+                dvhub_core::halt_release::run_once(ctx, &dev, "mypv_emergency_stop", write).await
+            };
             if res.get("skipped").is_some() {
                 continue;
             }
             if res.get("ok") == Some(&json!(true)) {
+                released += 1;
                 if let Some(rt) = self.lock().rts.get_mut(&id) {
                     rt.setpoint = 0.0;
                     rt.applied = 0.0;
@@ -533,7 +566,7 @@ impl MypvRegulator {
                 errors.push(e.to_string());
             }
         }
-        if errors.is_empty() { json!({"ok": true}) } else { json!({"ok": false, "error": errors.join("; ")}) }
+        (if errors.is_empty() { json!({"ok": true}) } else { json!({"ok": false, "error": errors.join("; ")}) }, released)
     }
 
     /// Node `getStatus()`.

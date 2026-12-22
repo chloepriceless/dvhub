@@ -196,3 +196,18 @@ async fn not_halt_write_power_fehler_ist_ein_fehler_mit_geraete_id() {
     // Ohne gelungene Rücknahme bleibt der Sollwert stehen (kein Not-Halt-Zurücksetzen).
     assert_eq!(s.reg.status()["h1"]["setpointW"].as_f64(), Some(900.0));
 }
+
+/// Die 0 W kamen nicht an: die Wiederholung schreibt wieder nur an diesen Heizstab, nach dem Erfolg gar nicht mehr.
+#[tokio::test]
+async fn wiederholung_schreibt_nur_bis_zum_erfolg() {
+    let s = setup().await;
+    enter_not_halt(&s.ctx).await;
+    let n = s.writes.lock().unwrap().len();
+    s.fail.store(true, Ordering::SeqCst);
+    assert_eq!(s.reg.emergency_stop_released(&s.ctx).await["ok"], false);
+    assert_eq!(s.reg.emergency_stop_again(&s.ctx).await["ok"], false);
+    s.fail.store(false, Ordering::SeqCst);
+    assert_eq!(s.reg.emergency_stop_again(&s.ctx).await, json!({"ok": true, "released": 1}));
+    assert_eq!(s.reg.emergency_stop_again(&s.ctx).await, json!({"ok": true, "skipped": "not_controlled"}));
+    assert_eq!(s.writes.lock().unwrap()[n..], vec![("h1".to_string(), 0.0); 3]);
+}

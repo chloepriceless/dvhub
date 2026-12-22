@@ -375,7 +375,16 @@ async fn run_file(path: &std::path::Path, port: bool) -> Result<usize, String> {
                 } else if paused == Some(json!(false)) {
                     ctx.gate.resume("h").await;
                 }
-                if is_stop { ctx.ports.evcc_bridge.get().emergency_stop().await } else { call(&b, &h, st).await }
+                if is_stop {
+                    let mut r = ctx.ports.evcc_bridge.get().emergency_stop().await;
+                    // Eigenes Feld von 1.1 (A-P10-9), Node kennt es nicht.
+                    if let Some(m) = r.as_object_mut() {
+                        m.shift_remove("retry");
+                    }
+                    r
+                } else {
+                    call(&b, &h, st).await
+                }
             }
             None => call(&b, &h, st).await,
         };

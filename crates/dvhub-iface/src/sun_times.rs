@@ -90,9 +90,9 @@ impl SunTimesCache {
         if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
             return None;
         }
-        let y: i64 = date_key[0..4].parse().ok()?;
-        let m: u32 = date_key[5..7].parse().ok()?;
-        let d: u32 = date_key[8..10].parse().ok()?;
+        let y: i64 = date_key.get(0..4)?.parse().ok()?;
+        let m: u32 = date_key.get(5..7)?.parse().ok()?;
+        let d: u32 = date_key.get(8..10)?.parse().ok()?;
         if y != self.year || !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
             return None;
         }

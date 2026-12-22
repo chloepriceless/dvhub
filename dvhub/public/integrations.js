@@ -2353,6 +2353,7 @@
   // (Pitfall 1 — Phase 09.4 gap-closure already cleaned this up once).
   // Test-Push goes via a direct SSRF-guarded fetch in the backend
   // (Pitfall 5 — ctx.monitoringAlertPush would no-op for unsaved URLs).
+  var kumaLoadedUrl = '';
   async function loadKumaTab() {
     var el = function (id) { return document.getElementById(id); };
     try {
@@ -2361,10 +2362,10 @@
       var data = await res.json();
       if (!data || !data.ok) return;
       if (el('notif-kuma-enabled')) el('notif-kuma-enabled').checked = !!data.enabled;
-      // pushUrl is shown in clear per Phase 09.4-06 decision: the path-token
-      // is operator-set, never historically redacted, and the operator needs
-      // to see which monitor their heartbeat writes to.
-      if (el('notif-kuma-pushurl')) el('notif-kuma-pushurl').value = data.pushUrl || '';
+      // Ohne API-Token zeigt die Box nur den Server (https://kuma.example/***).
+      // Unverändert zurückgeschickt behält sie die gespeicherte Adresse.
+      kumaLoadedUrl = data.pushUrl || '';
+      if (el('notif-kuma-pushurl')) el('notif-kuma-pushurl').value = kumaLoadedUrl;
       if (el('notif-kuma-interval')) el('notif-kuma-interval').value = data.pushIntervalSec || 240;
     } catch (e) {
       showDrawerToast('notifications', 'err', '✗ Uptime-Kuma laden fehlgeschlagen: ' + e.message);
@@ -2378,6 +2379,13 @@
       pushIntervalSec: Number((el('notif-kuma-interval') && el('notif-kuma-interval').value) || 240)
     };
   }
+  function kumaUrlError(url, loaded) {
+    if (/\/\*\*\*$/.test(url)) {
+      return url === loaded ? null : 'Push-URL: bitte die ganze Adresse eintragen, nicht die verkürzte mit ***.';
+    }
+    if (!/^https:\/\//.test(url) || url.indexOf('/api/push/') === -1) return 'Push-URL: https://<kuma>/api/push/<token>';
+    return null;
+  }
   async function saveKumaTab(buttonEl) {
     if (!buttonEl || buttonEl.disabled) return;
     var banner = document.getElementById('notif-kuma-banner');
@@ -2387,9 +2395,8 @@
     // to disable Kuma without losing their stored push-URL (Pitfall: validation
     // would reject a now-disabled-but-still-stored URL on subsequent saves).
     if (body.enabled) {
-      if (!/^https:\/\//.test(body.pushUrl) || body.pushUrl.indexOf('/api/push/') === -1) {
-        errors.push('Push-URL: https://<kuma>/api/push/<token>');
-      }
+      var urlError = kumaUrlError(body.pushUrl, kumaLoadedUrl);
+      if (urlError) errors.push(urlError);
       if (!(body.pushIntervalSec >= 30 && body.pushIntervalSec <= 600)) {
         errors.push('Heartbeat-Intervall: 30 bis 600 Sekunden.');
       }

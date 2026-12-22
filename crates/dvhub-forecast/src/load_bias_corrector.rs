@@ -111,6 +111,24 @@ pub fn build_night_query(start: Option<&Value>, end: Option<&Value>) -> String {
     NIGHT_QUERY.replace("{NIGHT_PRED}", &pred)
 }
 
+/// Nacht-Abfrage ohne die Lasten, die DVhub selbst plant (A-P13-49): je Viertelstunde der Unterschied der eigenen Reihen
+/// `load_power_w` und `load_power_w_ex_managed`.
+fn without_planned_loads(night_query: &str) -> String {
+    const VALUE: &str = "value_num * 4000 AS w";
+    debug_assert!(night_query.contains(VALUE));
+    night_query.replace(
+        VALUE,
+        "GREATEST(value_num - CASE WHEN series_key = 'load_power_w' THEN COALESCE((
+          SELECT GREATEST(a.value_num - b.value_num, 0)
+          FROM energy_slots_15m a JOIN energy_slots_15m b ON b.slot_start_utc = a.slot_start_utc
+          WHERE a.slot_start_utc = energy_slots_15m.slot_start_utc
+            AND a.series_key = 'load_power_w' AND b.series_key = 'load_power_w_ex_managed'
+            AND a.source_kind = 'local_live' AND b.source_kind = 'local_live'
+            AND a.unit = 'kWh' AND b.unit = 'kWh'
+            AND b.slot_start_utc >= (SELECT since FROM load_separation_since)), 0) ELSE 0 END, 0) * 4000 AS w",
+    )
+}
+
 /// Eine Nacht (`aggregateNights`-Element). `load_by_hour` in Einfügereihenfolge (JS `Map`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Night {
@@ -268,7 +286,8 @@ impl LoadBiasCorrector {
 
     /// `applyNightCorrection(slots)`: ändert die Nacht-Slots an Ort und Stelle (`power_w`, `nightCorrected`).
     pub async fn apply_night_correction(&self, slots: &mut [Value]) -> Value {
-        let c = select_night_config(&self.env.cfg());
+        let cfg = self.env.cfg();
+        let c = select_night_config(&cfg);
         if !c.enabled {
             return json!({ "applied": false, "reason": "disabled" });
         }
@@ -282,7 +301,10 @@ impl LoadBiasCorrector {
             return json!({ "applied": false, "reason": "no_night_slots" });
         }
         let base = night.iter().map(|p| if p.is_nan() { 0.0 } else { *p }).sum::<f64>() / night.len() as f64;
-        let sql = build_night_query(Some(&js::jnum(c.night_start_hour)), Some(&js::jnum(c.night_end_hour)));
+        let mut sql = build_night_query(Some(&js::jnum(c.night_start_hour)), Some(&js::jnum(c.night_end_hour)));
+        if crate::load_forecast::planned_loads_separated(&cfg) {
+            sql = without_planned_loads(&sql);
+        }
         let nights = match db.query(&sql, &[json!(js::num_to_string(c.lookback_days)), js::jnum(c.night_start_hour)]).await {
             Ok(r) => aggregate_nights(&r.rows.into_iter().map(Value::Object).collect::<Vec<_>>()),
             Err(e) => {

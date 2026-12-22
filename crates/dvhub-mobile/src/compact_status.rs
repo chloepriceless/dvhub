@@ -126,6 +126,7 @@ const MANUFACTURER_LABELS: &[(&str, &str)] = &[
     ("solis", "Solis Hybrid — Anzeige + Abregelung"),
     ("sofar", "SOFAR HYD — Anzeige + Abregelung"),
     ("foxess-h1", "FoxESS H1/AC1 — nur Anzeige"),
+    ("foxess-h1-steuerung", "FoxESS H1 mit Akku-Steuerung (Beta)"),
     ("huawei-sun2000", "Huawei SUN2000 + LUNA2000 — Anzeige, Abregelung, Akku"),
     ("goodwe-et", "GoodWe ET/EH/BT/BH — Anzeige + Abregelung"),
     ("kostal-plenticore", "Kostal PLENTICORE / PIKO IQ — Anzeige, Abregelung, Akku"),
@@ -135,6 +136,9 @@ const MANUFACTURER_LABELS: &[(&str, &str)] = &[
     ("alphaess-smile", "AlphaESS SMILE — Anzeige + Abregelung"),
     ("growatt-sph", "Growatt SPH — Anzeige + Abregelung"),
     ("sma-speedwire", "SMA Speedwire (STP Smart Energy, SBS, SB/STP) — nur Anzeige"),
+    ("sma-speedwire-steuerung", "SMA Speedwire mit Akku-Steuerung (Beta)"),
+    ("sma-ennexos", "SMA ennexOS (STP X, STPS X, SBSE) — nur Anzeige"),
+    ("sma-sunny-island", "SMA Sunny Island — nur Anzeige"),
 ];
 
 fn provider_info(cfg: &Value) -> Value {
@@ -220,7 +224,11 @@ fn control_mode_info(cfg: &Value, ctrl: &Value, payload: &Map<String, Value>, v:
     } else {
         match kind {
             "sungrow-ems" => ems_err.is_empty(),
-            "battery-actuator" => act_err.is_empty(),
+            "battery-actuator" => {
+                act_err.is_empty()
+                    && act_st
+                        .is_none_or(|s| s.get("configured") != Some(&Value::Bool(false)) && s.get("lockout").is_none_or(Value::is_null))
+            }
             "battery-regulation" => dv_enabled,
             _ => true,
         }
@@ -477,7 +485,9 @@ pub fn build_compact_status(cfg: &Value, payload: &Map<String, Value>, now_ms: i
         "alarmsActive": active,
         "alarmsSeverity": alarms.get("severity").filter(|x| truthy(Some(x))).cloned().unwrap_or(json!(0)),
         "alarmsStale": truthy(alarms.get("stale")),
-        "emergencyStop": truthy(ctrl.get("discretionaryWritesPaused")),
+        // Gedrückt zählt sofort, auch wenn der Regler noch auf ein Gerät wartet (nur 1.1).
+        "emergencyStop": truthy(ctrl.get("discretionaryWritesPaused"))
+            || payload.get("emergencyStop").is_some_and(|e| truthy(e.get("active"))),
         "telemetryFrozen": truthy(get(&v, &["freeze", "active"])),
         "supportTunnelOpen": extras.support_tunnel_open || truthy(get(&Value::Object(payload.clone()), &["supportTunnel", "open"])),
         "todayNetEur": round_eur(costs.get("netEur")),
@@ -486,6 +496,14 @@ pub fn build_compact_status(cfg: &Value, payload: &Map<String, Value>, now_ms: i
         "version": extras.version.clone().map_or(Value::Null, Value::String),
         "controls": controls_summary(cfg, payload, read_only, extras),
     });
+    // Nur 1.1, nur im Not-Halt mit offener Rücknahme: diese Geräte sind noch nicht zurückgesetzt.
+    let release = payload
+        .get("emergencyStop")
+        .and_then(|e| e.get("release"))
+        .filter(|r| r.get("open") == Some(&json!(true)) || r.get("pending") == Some(&json!(true)));
+    if let (Some(r), Some(o)) = (release, out.as_object_mut()) {
+        o.insert("emergencyStopRelease".into(), r.clone());
+    }
     if str_of(cfg.get("manufacturer")) == Some("sungrow") {
         let ems = nn(get(&ctrl, &["sungrowEms"]), payload.get("sungrowEms"));
         if let (Some(g), Some(o)) = (compact_forced_guard(ems), out.as_object_mut()) {

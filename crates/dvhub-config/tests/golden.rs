@@ -36,6 +36,13 @@ fn known_gaps() -> BTreeMap<String, String> {
     v["gaps"].as_object().expect("gaps").iter().map(|(k, v)| (k.clone(), v.as_str().expect("Befund als Text").to_string())).collect()
 }
 
+/// Gewollte Abweichungen (docs/ABWEICHUNGEN.md): Fall → Nummer.
+fn deviations() -> BTreeMap<String, String> {
+    let p = repo().join("testdata/config/known-gaps.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).expect("known-gaps.json")).expect("known-gaps json");
+    v["deviations"].as_object().expect("deviations").iter().map(|(k, v)| (k.clone(), v.as_str().expect("Nummer").to_string())).collect()
+}
+
 /// `config.json.broken-*` im Verzeichnis wie im Orakel: Name, Modus, gleicher Inhalt wie `original`.
 fn broken_files(dir: &Path, original: Option<&[u8]>) -> Value {
     let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -311,7 +318,7 @@ fn run_case(golden: &Value, work: &Path, saved_out: &Path) -> Vec<String> {
     // C3: Node verweigert das Speichern über eine kaputte config.json (CONFIG_BROKEN); mit overwriteBroken
     // geht es, sobald der Stand gesichert ist.
     if golden.get("saveOverwrite").is_some_and(Value::is_object) {
-        let again = save_config_file_with(&cfg, &loaded.raw_config, now, SaveOptions { overwrite_broken: true });
+        let again = save_config_file_with(&cfg, &loaded.raw_config, now, SaveOptions { overwrite_broken: true, ..Default::default() });
         check_save(&name, golden, "saveOverwrite", again, &cfg, work, original.as_deref(), &mut out);
     }
     let Some(text) = text else { return out };
@@ -429,7 +436,8 @@ fn alle_faelle_wie_node() {
     let _ = std::fs::remove_dir_all(tmp.join("rust-saved"));
     let all = goldens();
     assert!(all.len() >= 80, "zu wenige Golden-Dateien: {}", all.len());
-    let gaps = known_gaps();
+    let mut gaps = known_gaps();
+    gaps.extend(deviations());
     let names: Vec<&str> = all.iter().map(|(_, g)| g["case"].as_str().expect("case")).collect();
     let mut failures: Vec<String> = gaps
         .keys()
@@ -454,6 +462,28 @@ fn alle_faelle_wie_node() {
     }
     eprintln!("dvhub-config golden: {ok}/{} Fälle gleich wie Node, {gap} bekannte Lücken", all.len());
     assert!(failures.is_empty(), "{} Abweichungen:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// Was geladen wurde, lässt sich auch speichern: sonst sperrte ein alter Wert jedes spätere Speichern.
+#[test]
+fn geladener_stand_ist_immer_speicherbar() {
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("speicherbar");
+    for (_, g) in goldens() {
+        let Some(text) = g["save"]["text"].as_str() else { continue };
+        let (name, now) = (g["case"].as_str().expect("case"), g["nowMs"].as_i64().expect("now"));
+        let eingabe = g["spec"]["config"].as_str().and_then(|src| std::fs::read(repo().join("testdata/config").join(src)).ok());
+        for (art, bytes) in [("eingabe", eingabe), ("gespeichert", Some(text.as_bytes().to_vec()))] {
+            let Some(bytes) = bytes else { continue };
+            let dir = tmp.join(name);
+            fresh_dir(&dir);
+            copy_profiles(&dir, &g["spec"]["profiles"]);
+            let cfg = dir.join("config.json");
+            std::fs::write(&cfg, bytes).expect("write");
+            let l = load_config_file_at(&cfg, now).expect("load");
+            let v = dvhub_config::load::save_violations(&l.raw_config, now).expect("prüfen");
+            assert!(v.is_empty(), "{name} ({art}): {v:?}");
+        }
+    }
 }
 
 /// Speichern → Laden → Speichern ist in Rust stabil, wo Node es auch ist (Node selbst ist es

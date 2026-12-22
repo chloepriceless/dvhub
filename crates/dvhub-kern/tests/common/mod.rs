@@ -22,6 +22,7 @@ pub struct Spur {
     pub fail: Mutex<HashMap<String, (String, Option<u8>)>>,
     /// Draht-Teil jedes Roh-Register-Writes (Punkt, Adresse/Wörter/Funktion, Regel der Lauf-Zulassung im Not-Halt).
     pub legacy: Mutex<Vec<(String, dvhub_core::LegacyWire, Option<String>)>>,
+    pub halted: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -46,7 +47,10 @@ impl GatePort for Spur {
         GatePort::submit(self, op).await
     }
     fn is_halted(&self) -> bool {
-        false
+        self.halted.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn engage_halt(&self) {
+        self.halted.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     fn is_read_only(&self) -> bool {
         false
@@ -62,7 +66,7 @@ impl GatePort for Spur {
         HaltReport { already_halted: false, results: vec![] }
     }
     async fn resume(&self, _by: &str) -> bool {
-        false
+        self.halted.swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 }
 

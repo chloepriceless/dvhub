@@ -1,0 +1,110 @@
+{
+  "label": "LG ESS Home 8/10 (Modbus + HTTPS) — Anzeige und Akku-Steuerung",
+  "beta": true,
+  "help": "Anzeige und Akku-Steuerung — Steuerung am Gerät ungeprüft (Beta, ab Werk aus). DVhub liest Netz, PV (DC gesamt), Akku-Leistung und Ladestand wie das Profil „LG ESS Home 8/10 — nur Anzeige“ über SunSpec-Modbus (Port 6502, Unit-ID 255) und steuert den Akku über die lokale HTTPS-Schnittstelle des Geräts (wie die LG-App): Halten (Backup-SoC = Ladestand + 1) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben; Netzladen läuft mit der festen Leistung des Geräts, Entladen regelt das Gerät selbst. Vor dem ersten Befehl sichert DVhub die Akku-Einstellungen und gibt sie beim Abschalten, Herunterfahren und Not-Halt aktiv zurück (Änderungen in der LG-App überschreibt DVhub); das Gerät fällt nie von selbst zurück. Nötig: Firmware ab 10.05.7430 (R2155), Modbus im Installateur-Menü [PCS] frei, das LG-Benutzerpasswort unter „LG-ESS-Steuerung per HTTPS“. Einschalten: in dieser Gruppe „Akku-Steuerung einschalten“ und die Bestätigung, dass kein anderes Energiemanagement und keine App-Automatik den Akku steuert (beide ab Werk aus). Anleitung: docs/LG-ESS-HTTPS.md.",
+  "_doc": [
+    "LG ESS Home 8/10 mit Akku-Steuerung über HTTPS (Treiber lg-ess-home-http, dvhub-actuators lg_ess_http.rs). Kein Node-Vorbild.",
+    "Messwerte, Adressen, Skalen und Vorzeichen unverändert aus lg-ess-home.json (siehe dort, alles am Gerät ungeprüft).",
+    "",
+    "Steuerung (Quellen abgerufen 21.12.2026, Zusammenfassung docs/LG-ESS-HTTPS.md): evcc meter/lgpcs/lgpcs.go + meter/lgess.go,",
+    "ioBroker lg-ess-home 0.4.1 lib/LgEss.js und Issue #49 (Verhalten am Gerät), pyess. PUT /v1/user/setting/batt mit backupmode,",
+    "backup_soc, autocharge. Kein Leistungs-Sollwert, kein Decay: DVhub schreibt nur bei Zustandswechsel und nimmt aktiv zurück.",
+    "Die Schalter lgEss.controlEnabled und lgEss.alleinigerSteuerer kommen vom Betreiber (config.json), nicht aus dem Profil."
+  ],
+  "victron": {
+    "transport": "modbus",
+    "port": 6502,
+    "unitId": 255,
+    "timeoutMs": 2000
+  },
+  "meter": {
+    "_comment": "Netz am Netzanschluss, LG-Zählermodell ab 302: ActPower (I32) an Register 304–305 [DECOMP]. Skala fest 0,01 W (Referenz ersetzt den Geräte-SF durch −2) [DECOMP]. UNSICHER (am Gerät prüfen): Vorzeichen — keine Quelle nennt es. Annahme Rohwert + = Bezug (SunSpec-Zählerkonvention, wie Fronius), daher kein sign. Zeigt DVhub bei Netzbezug Einspeisung, gehört \"sign\": -1 dazu. 0x80000000 = SunSpec „nicht implementiert“ → kein Wert.",
+    "layout": "point",
+    "fc": 3,
+    "address": 304,
+    "quantity": 2,
+    "readType": "int32",
+    "scale": 0.01,
+    "notAvailableRaw": [
+      2147483648
+    ]
+  },
+  "points": {
+    "pvPowerW": {
+      "_comment": "PV gesamt (DC), SunSpec-Modell 103 DCW (Kopf+31) an Register 101, Modellbasis 70 [DECOMP], Feldlage [SUNSPEC]; die Referenz liest PV genau hier. I16, 1 W (DCW_SF fest 0) [DECOMP]. Die Referenz gibt DCW als PV-Erzeugung aus, behandelt es also als reine PV [DECOMP]; ob 103 DCW den Akku-Zweig am DC-Bus mitzählt, ist trotzdem unbelegt (am Gerät prüfen: nachts beim Entladen muss PV 0 W zeigen). 0x8000 = SunSpec „nicht implementiert“ → kein Wert.",
+      "enabled": true,
+      "fc": 3,
+      "address": 101,
+      "quantity": 1,
+      "signed": true,
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        32768
+      ]
+    },
+    "soc": {
+      "_comment": "Ladestand, SunSpec-Modell 802 SoC (Kopf+11, U16, % von WHRtg) an Register 249, Modellbasis 238 [DECOMP], Feldlage [SUNSPEC]. Skala fest 0,1 % (Referenz ersetzt den Geräte-SF durch −1) [DECOMP]. UNSICHER (am Gerät prüfen): Adresse und Skala nur aus der Referenz, an keinem LG gemessen. Ist der Wert 10-fach zu klein (z. B. 6,5 statt 65 %), liefert das Gerät ganze Prozent: scale 1 statt 0.1. Springt er sinnlos oder steht fest, liegt 802 nicht an 238 (Register 238 muss 802 enthalten). 0xFFFF = SunSpec „nicht implementiert“ → kein Wert.",
+      "enabled": true,
+      "fc": 3,
+      "address": 249,
+      "quantity": 1,
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0,
+      "notAvailableRaw": [
+        65535
+      ]
+    },
+    "batteryPowerW": {
+      "_comment": "Akku-Leistung, SunSpec-Modell 802 W (Kopf+47, I16, DC) an Register 285, Modellbasis 238 [DECOMP], Feldlage [SUNSPEC]. Skala fest 1 W (Referenz ersetzt den Geräte-SF durch 0) [DECOMP]. UNSICHER (am Gerät prüfen): Vorzeichen — SunSpec nennt keins. Annahme Rohwert + = Entladen: die Referenz gibt 802 W unverändert als Entladeleistung aus (Huawei/Sigenergy mit + = Laden dreht sie dort um, LG nicht) [DECOMP], evcc liest 802:W unverändert bei evcc-Konvention + = Entladen [COMM]. DVhub erwartet + = Laden, daher sign −1. Zeigt DVhub beim Laden (LG-App: Akku lädt) einen negativen Wert, gehört sign weg. Adresse und Skala ebenfalls nur aus der Referenz. 0x8000 = SunSpec „nicht implementiert“ → kein Wert.",
+      "enabled": true,
+      "fc": 3,
+      "address": 285,
+      "quantity": 1,
+      "signed": true,
+      "sign": -1,
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        32768
+      ]
+    },
+    "selfConsumptionW": {
+      "_comment": "Kein Lastregister. Hauslast = PV + Bezug − Einspeisung − Akku (+ = Laden), jeden Takt neu (E6). PV und Akku sind DC-Werte: die Wandlerverluste zählen als Last. Zählt DCW (Register 101) den Akku-Zweig mit, wäre der Akku doppelt abgezogen — siehe Feldtest.",
+      "enabled": false,
+      "derive": "energy_balance"
+    }
+  },
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Netz-Sollwert (+ = Bezug) über die LG-Akku-Einstellungen nachgebildet (emulate 'lg-ess-home-http'): Netzladen, wenn der Plan mindestens die feste Ladeleistung des Geräts (gridChargeW, 6 kW) aus dem Netz in den Akku erlaubt; Halten (Backup-SoC = SoC + 1), wenn der Akku stehen soll; sonst Eigenverbrauch = Freigabe (gesicherte Werte zurück). Geschrieben wird nur beim Zustandswechsel, Halten → Netzladen frühestens nach 5 min, höchstens 24 Wechsel am Tag. Ohne Auffrischung des Sollwerts 2 min → Freigabe. Die Schalter lgEss.controlEnabled und lgEss.alleinigerSteuerer (beide ab Werk aus) entscheiden, ob DVhub überhaupt über HTTPS spricht.",
+      "enabled": true,
+      "emulate": "lg-ess-home-http",
+      "batteryActuator": {
+        "bandW": 300,
+        "regulateEveryMs": 10000,
+        "targetMaxAgeMs": 120000,
+        "chargeMinW": 1000,
+        "gridChargeW": 6000,
+        "holdBandW": 500,
+        "minModeDwellMs": 300000,
+        "maxWritesPerDay": 24,
+        "deviceRecheckMs": 60000
+      }
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    }
+  },
+  "dvControl": {
+    "_comment": "Keine Abregel-Ziele über dieses Profil (Modell 123 nur grobes An/Aus, am Gerät ungeprüft).",
+    "enabled": false
+  }
+}

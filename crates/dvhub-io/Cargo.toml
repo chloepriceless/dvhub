@@ -21,8 +21,15 @@ tokio-rustls.workspace = true
 webpki-roots.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
+# LG ESS: Fingerabdruck des selbstsignierten Zertifikats (SHA-256 über DER).
+sha2.workspace = true
+
+[features]
+# Simuliertes LG ESS (HTTPS auf 127.0.0.1) für Tests anderer Crates; nie im Paket.
+lgess-sim = []
 
 [dev-dependencies]
+dvhub-io = { workspace = true, features = ["lgess-sim"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "test-util"] }
 
 [lints]

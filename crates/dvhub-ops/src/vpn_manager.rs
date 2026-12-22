@@ -67,7 +67,6 @@ const DANGEROUS_DIRECTIVES: &[&str] = &[
     "management-client-group",
 ];
 const WG_DANGEROUS: &[&str] = &["postup", "preup", "postdown", "predown"];
-const IPSEC_DANGEROUS_KEYS: &[&str] = &["leftupdown", "rightupdown", "include"];
 const FORCED_DIRECTIVES: &[&str] = &["script-security 0", "persist-tun", "persist-key", "keepalive 10 60", "verb 3"];
 const CERT_BLOCK_TAGS: &[&str] = &["ca", "cert", "key", "tls-auth", "tls-crypt", "dh", "extra-certs", "pkcs12"];
 
@@ -161,6 +160,13 @@ fn strs(v: &[String]) -> Value {
 
 // ── Prüfer ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/// Scheiterte `wg-quick up` am Profil selbst? Pflichtangaben fehlen, oder `wg` nennt eine unbrauchbare Zeile. „Configuration
+/// parsing error“ allein sagt nichts: Damit endet auch ein Servername, der ohne Netz nicht aufzulösen ist.
+fn wireguard_unusable(profile: Option<&str>, stderr: &str) -> bool {
+    profile.is_some_and(|c| validate_wireguard(c)["valid"] != true)
+        || ["Key is not the correct length or format", "Line unrecognized"].iter().any(|t| stderr.contains(t))
+}
+
 /// Node `validateWireGuardConfig(content)` → `{ valid, errors, sections }`.
 pub fn validate_wireguard(content: &str) -> Value {
     let mut errors: Vec<String> = Vec::new();
@@ -227,8 +233,8 @@ pub fn validate_ipsec(content: &str) -> Value {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if line.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("include")) && line[7..].starts_with(is_space) {
-            errors.push("Blocked dangerous IPSec directive: include (top-level)".into());
+        if let Some(e) = dvhub_config::ipsec_profile::line_error(raw) {
+            errors.push(e);
             continue;
         }
         if let Some(name) = after_keyword(line, "conn") {
@@ -253,12 +259,6 @@ pub fn validate_ipsec(content: &str) -> Value {
             continue;
         }
         let k = kv_key(line);
-        if let Some(k) = k
-            && IPSEC_DANGEROUS_KEYS.contains(&k.to_lowercase().as_str())
-        {
-            errors.push(format!("Blocked dangerous IPSec directive: {k}"));
-            continue;
-        }
         if let (Some(k), Some(c)) = (k, current.as_ref())
             && c != "%default"
             && let Some((_, set)) = keys.iter_mut().find(|(n, _)| n == c)
@@ -381,6 +381,9 @@ pub fn validate_profile_file(file_name: &str, content: &str, dangerous_only: boo
         validate_by_protocol("openvpn", content, dangerous_only)
     } else if name == "ipsec.conf" {
         validate_by_protocol("ipsec", content, dangerous_only)
+    } else if name == "ipsec.secrets" {
+        let errors: Vec<String> = split_lines(content).into_iter().filter_map(dvhub_config::ipsec_profile::secrets_line_error).collect();
+        json!({ "valid": errors.is_empty(), "errors": errors })
     } else if name.ends_with(".conf") {
         validate_by_protocol("wireguard", content, dangerous_only)
     } else {
@@ -871,6 +874,12 @@ struct Inner {
     starting: bool,
     /// Gesetzt, sobald ein Stopp beginnt: ein dabei endender Prozess löst keine Wiederverbindung aus; `start` löscht es.
     manual_stop: bool,
+    /// Der Nutzer hat bewusst getrennt (Stopp von außen): WireGuard und IPsec werden nicht weiter versucht.
+    user_stop: bool,
+    /// Der laufende Start kam bis zum Aufbau (Profil brauchbar): ein Fehlschlag kann am Netz liegen und wird wiederholt.
+    tried: bool,
+    /// Das WireGuard-Profil ist erkennbar unbrauchbar: weitere Versuche ändern daran nichts.
+    broken: bool,
     redirect_wanted: Option<(i64, i64)>,
     redirect_applied: Option<Redirect>,
     redirect_cleared: bool,
@@ -929,6 +938,9 @@ impl VpnManager {
                 fail_count: 0,
                 starting: false,
                 manual_stop: false,
+                user_stop: false,
+                tried: false,
+                broken: false,
                 redirect_wanted: None,
                 redirect_applied: None,
                 redirect_cleared: false,
@@ -1039,12 +1051,14 @@ impl VpnManager {
     }
 
     async fn write_0600(path: &Path, data: &str) -> std::io::Result<()> {
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        use std::io::Write;
-        o.open(path)?.write_all(data.as_bytes())
+        dvhub_core::disk::blocking(|| {
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            use std::io::Write;
+            o.open(path)?.write_all(data.as_bytes())
+        })
     }
 
     // ── Import ──
@@ -1061,7 +1075,7 @@ impl VpnManager {
             if v["valid"] != true {
                 return Ok(json!({ "ok": false, "errors": v["errors"] }));
             }
-            std::fs::create_dir_all(&dir).map_err(io)?;
+            dvhub_core::disk::blocking(|| std::fs::create_dir_all(&dir)).map_err(io)?;
             Self::write_0600(&dir.join("wg0.conf"), content).await.map_err(io)?;
             self.log("vpn_config_imported", json!({ "profile": name, "protocol": "wireguard" }));
             return Ok(json!({ "ok": true, "profile": name }));
@@ -1071,7 +1085,11 @@ impl VpnManager {
             if v["valid"] != true {
                 return Ok(json!({ "ok": false, "errors": v["errors"] }));
             }
-            std::fs::create_dir_all(&dir).map_err(io)?;
+            let s = validate_profile_file("ipsec.secrets", files.secrets.as_deref().unwrap_or(""), true);
+            if s["valid"] != true {
+                return Ok(json!({ "ok": false, "errors": s["errors"] }));
+            }
+            dvhub_core::disk::blocking(|| std::fs::create_dir_all(&dir)).map_err(io)?;
             Self::write_0600(&dir.join("ipsec.conf"), content).await.map_err(io)?;
             if let Some(s) = files.secrets.as_deref().filter(|s| !s.is_empty()) {
                 Self::write_0600(&dir.join("ipsec.secrets"), s).await.map_err(io)?;
@@ -1096,7 +1114,7 @@ impl VpnManager {
         if v["valid"] != true {
             return Ok(json!({ "ok": false, "errors": v["errors"] }));
         }
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        dvhub_core::disk::blocking(|| std::fs::create_dir_all(&dir)).map_err(io)?;
         Self::write_0600(&dir.join("client.ovpn"), &build_secure_config(content)).await.map_err(io)?;
         for (f, d) in [("ca.crt", &files.ca), ("client.crt", &files.cert), ("client.key", &files.key), ("ta.key", &files.ta)] {
             if let Some(d) = d.as_deref().filter(|s| !s.is_empty()) {
@@ -1148,7 +1166,7 @@ impl VpnManager {
             return self.clear_cert();
         }
         let r = self.exec("openssl", &["x509", "-enddate", "-noout", "-in", &tmp.to_string_lossy()], None).await;
-        let _ = std::fs::remove_file(&tmp);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&tmp));
         match r {
             Ok(o) => self.parse_cert_expiry(&o.stdout),
             Err(_) => self.clear_cert(),
@@ -1183,7 +1201,41 @@ impl VpnManager {
     }
 
     /// Node `startTunnel()`. `Err` nur, wo Node wirft (IPsec-Profil zwischen Prüfung und Start unlesbar).
+    ///
+    /// Anders als Node: Scheitert bei WireGuard oder IPsec schon der erste Aufbau (nach einem Stromausfall ist das Netz oft
+    /// später da als DVhub), geht es mit wachsendem Abstand weiter, bis der Tunnel steht oder jemand trennt (T10-1).
+    /// OpenVPN versucht es in seinem eigenen Prozess weiter.
     pub async fn start(self: &Arc<Self>) -> Result<(), String> {
+        self.lock().user_stop = false;
+        let r = self.start_once().await;
+        if self.stopped_meanwhile().await {
+            return r;
+        }
+        let retry = self.get("protocol").as_str() != Some("openvpn") && self.status_is("error") && {
+            let g = self.lock();
+            g.tried && !g.broken
+        };
+        if retry && self.watchdog_enabled() && !self.switched_off() {
+            self.schedule_reconnect(true);
+        }
+        r
+    }
+
+    /// `vpn.enabled` steht ausdrücklich auf aus (WireGuard, IPsec): keine Wiederholungen mehr. OpenVPN bleibt wie bisher.
+    fn switched_off(&self) -> bool {
+        self.get("protocol").as_str() != Some("openvpn") && self.vpn_cfg().get("enabled") == Some(&Value::Bool(false))
+    }
+
+    /// Kam der bewusste Stopp während eines Aufbaus (WireGuard, IPsec), wird dessen Ergebnis wieder abgebaut.
+    async fn stopped_meanwhile(self: &Arc<Self>) -> bool {
+        if !self.lock().user_stop || self.get("protocol").as_str() == Some("openvpn") {
+            return false;
+        }
+        let _ = self.stop_once().await;
+        true
+    }
+
+    async fn start_once(self: &Arc<Self>) -> Result<(), String> {
         {
             let mut g = self.lock();
             if g.starting {
@@ -1191,6 +1243,8 @@ impl VpnManager {
             }
             g.starting = true;
             g.manual_stop = false;
+            g.tried = false;
+            g.broken = false;
         }
         let r = self.start_inner().await;
         self.lock().starting = false;
@@ -1239,6 +1293,7 @@ impl VpnManager {
         let profile = sanitize_profile_name(vc.get("profileName"));
         self.set(&[("status", json!("connecting")), ("enabled", json!(true)), ("protocol", json!(proto)), ("profileName", json!(profile))]);
         self.log("vpn_connecting", json!({ "profile": profile, "protocol": proto }));
+        self.lock().tried = true;
         match proto.as_str() {
             "wireguard" => self.start_wireguard(pref.as_ref()).await,
             "ipsec" => self.start_ipsec(&cfg_path).await?,
@@ -1326,6 +1381,9 @@ impl VpnManager {
 
     async fn start_wireguard(self: &Arc<Self>, pref: Option<&ProfileRef>) {
         if let Err(e) = self.sys.exec("sudo", &vpn_helper_args("wireguard", "up", pref), None).await {
+            let profile = pref.map(|r| self.profiles_dir.join(&r.profile).join(&r.file));
+            let text = profile.and_then(|p| std::fs::read_to_string(p).ok());
+            self.lock().broken = wireguard_unusable(text.as_deref(), &e.stderr);
             let last = js_trim(&e.stderr).split('\n').next_back().unwrap_or("").to_string();
             let msg = if !last.is_empty() {
                 last
@@ -1378,7 +1436,11 @@ impl VpnManager {
                     "ipsec up failed".into()
                 }
             };
-            self.exec("sudo", &args, None).await.map_err(m)?;
+            let linked = self.exec("sudo", &args, None).await.map_err(m)?;
+            // Weggelassene Einstellungen, alte Fassung bei vollem Datenträger: sonst sähe es niemand.
+            if !linked.stderr.trim().is_empty() {
+                self.log("vpn_ipsec_profile_warning", json!({ "profile": safe, "detail": linked.stderr.trim() }));
+            }
             self.exec("sudo", &["ipsec", "reload"], None).await.map_err(m)?;
             self.sys.sleep(1000).await;
             self.exec("sudo", &["ipsec", "up", &conn], Some(30_000)).await.map_err(m)?;
@@ -1577,8 +1639,23 @@ impl VpnManager {
 
     // ── Stopp ──
 
-    /// Node `stopTunnel()`.
+    /// Node `stopTunnel()`, von außen: danach versucht DVhub nicht mehr zu verbinden.
     pub async fn stop(self: &Arc<Self>) -> Result<(), String> {
+        self.lock().user_stop = true;
+        let r = self.stop_once().await;
+        if r.is_err() {
+            self.lock().user_stop = false;
+        }
+        r
+    }
+
+    async fn stop_once(self: &Arc<Self>) -> Result<(), String> {
+        self.take_down(false).await
+    }
+
+    /// Abbauen. `retrying`: gleich folgt der nächste Aufbau desselben Profils. Dann bleibt die geprüfte IPsec-Fassung in
+    /// `/etc/ipsec.d` liegen; bei vollem Datenträger gilt sie weiter, eine neue ließe sich nicht schreiben.
+    async fn take_down(self: &Arc<Self>, retrying: bool) -> Result<(), String> {
         self.lock().manual_stop = true;
         self.stop_watchdog();
         self.stop_cert_check();
@@ -1586,7 +1663,7 @@ impl VpnManager {
         let proto = if truthy(Some(&sp)) { to_js_string(Some(&sp)) } else { self.cfg_proto() };
         let down = match proto.as_str() {
             "wireguard" => self.stop_wireguard().await,
-            "ipsec" => self.stop_ipsec().await,
+            "ipsec" => self.stop_ipsec(retrying).await,
             _ => {
                 self.stop_openvpn().await;
                 Ok(())
@@ -1654,7 +1731,7 @@ impl VpnManager {
         }
     }
 
-    async fn stop_ipsec(&self) -> Result<(), String> {
+    async fn stop_ipsec(&self, retrying: bool) -> Result<(), String> {
         let mut result = Ok(());
         if let Some(c) = self.ipsec_conn_name().await
             && let Err(e) = self.exec("sudo", &["ipsec", "down", &c], None).await
@@ -1672,8 +1749,10 @@ impl VpnManager {
         let sp = self.get("profileName");
         let safe =
             if truthy(Some(&sp)) { sanitize_profile_name(Some(&sp)) } else { sanitize_profile_name(self.vpn_cfg().get("profileName")) };
-        let _ = self.exec("sudo", &["-n", IPSEC_LINK_HELPER, "unlink", &safe], None).await;
-        let _ = self.exec("sudo", &["ipsec", "reload"], None).await;
+        if !(retrying && safe == sanitize_profile_name(self.vpn_cfg().get("profileName"))) {
+            let _ = self.exec("sudo", &["-n", IPSEC_LINK_HELPER, "unlink", &safe], None).await;
+            let _ = self.exec("sudo", &["ipsec", "reload"], None).await;
+        }
         result
     }
 
@@ -1820,8 +1899,29 @@ impl VpnManager {
         let h = tokio::spawn(async move {
             me.sys.sleep(backoff.max(0) as u64).await;
             me.lock().reconnect = None;
-            let _ = me.stop().await;
-            match me.start().await {
+            let retrying = !me.switched_off();
+            let _ = me.take_down(retrying).await;
+            if me.stopped_meanwhile().await {
+                return;
+            }
+            if me.switched_off() {
+                if retrying {
+                    let _ = me.stop_once().await;
+                }
+                return;
+            }
+            let r = me.start_once().await;
+            if me.stopped_meanwhile().await {
+                return;
+            }
+            if me.switched_off() {
+                let _ = me.stop_once().await;
+                return;
+            }
+            if me.lock().broken {
+                return;
+            }
+            match r {
                 Ok(()) => {
                     if me.status_is("connected") {
                         me.lock().backoff_ms = 5000;
@@ -2110,7 +2210,7 @@ pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
         ),
         r(Method::GET, "/api/vpn/history", AuthClass::LanOrToken, handler(|_q: Request, c: Ctx| async move { history(&c) }))
             .lan_group("integrations"),
-        r(Method::POST, "/api/vpn/config/upload", AuthClass::LanOrToken, handler(|q: Request, c: Ctx| async move { upload(q, c).await })),
+        r(Method::POST, "/api/vpn/config/upload", AuthClass::TokenOnly, handler(|q: Request, c: Ctx| async move { upload(q, c).await })),
     ]
 }
 

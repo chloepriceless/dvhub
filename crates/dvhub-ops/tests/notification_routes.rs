@@ -61,8 +61,16 @@ fn setup(raw: Value) -> (App, Ctx) {
 }
 
 async fn call(app: &App, m: Method, path: &str, body: Option<&str>) -> (StatusCode, Value) {
+    call_as(app, m, path, body, Some("Bearer t")).await
+}
+
+async fn call_as(app: &App, m: Method, path: &str, body: Option<&str>, auth: Option<&str>) -> (StatusCode, Value) {
     let (def, _) = app.0.find(&m, path).expect("Route");
-    let mut req = http::Request::builder().method(m.clone()).uri(path).body(Body::from(body.unwrap_or("").to_string())).expect("req");
+    let mut b = http::Request::builder().method(m.clone()).uri(path);
+    if let Some(a) = auth {
+        b = b.header("authorization", a);
+    }
+    let mut req = b.body(Body::from(body.unwrap_or("").to_string())).expect("req");
     req.extensions_mut().insert(ConnectInfo::<SocketAddr>("192.168.1.5:5000".parse().expect("a")));
     let r = def.handler.call(req, app.1.clone()).await;
     let s = r.status();
@@ -201,6 +209,45 @@ async fn anbieter_routen_wie_node() {
         ("GET", "https://kuma.example/api/push/t?status=up&msg=DVhub%20Test%20%E2%80%94%202026-12-08T12%3A00%3A00.000Z&ping=")
     );
     assert_eq!(sent.headers[0], ("x-dvhub-signature".to_string(), "unsigned".to_string()));
+
+    // Ohne (gültiges) Token zeigen alle drei Leserouten nur den Server; Speichern und Testen mit dem Platzhalter nehmen das Original.
+    let (kuma, thema) = ("https://kuma.example/api/push/ATTRAPPE", "https://ntfy.sh/ATTRAPPE");
+    let voll =
+        json!({ "ntfy": { "enabled": true, "topicUrl": thema, "token": "neu" }, "uptime-kuma": { "enabled": true, "pushUrl": kuma } });
+    call(&app, Method::POST, "/api/integrations/notification-providers", Some(&voll.to_string())).await;
+    let stand = |ctx: &Ctx| {
+        let c = ctx.config.current().raw_config.clone();
+        let ntfy = &c["notifications"]["providers"]["ntfy"];
+        (c["monitoring"]["pushUrl"].clone(), ntfy["topicUrl"].clone(), ntfy["token"].clone())
+    };
+    let soll = (json!(kuma), json!(thema), json!("neu"));
+    assert_eq!(stand(&ctx), soll);
+    for auth in [None, Some("Bearer falsch")] {
+        for p in ["/api/notifications/providers/ntfy", "/api/integrations/uptime-kuma", "/api/integrations/notification-providers"] {
+            let (_, b) = call_as(&app, Method::GET, p, None, auth).await;
+            assert!(!b.to_string().contains("ATTRAPPE") && b.to_string().contains("/***"), "{p}: {b}");
+            let (s, r) = call_as(&app, Method::POST, p, Some(&b.to_string()), auth).await;
+            assert_eq!(s, StatusCode::OK, "{p}: {r}");
+            assert_eq!(stand(&ctx), soll, "{p}: Zurückspeichern behält das Original");
+        }
+    }
+    for (p, body, ziel) in [
+        ("/api/notifications/providers/ntfy/test", r#"{"topicUrl":"https://ntfy.sh/***","token":"***"}"#, thema),
+        ("/api/integrations/uptime-kuma/test", r#"{"pushUrl":"https://kuma.example/***"}"#, kuma),
+    ] {
+        let (s, r) = call_as(&app, Method::POST, p, Some(body), None).await;
+        assert_eq!(s, StatusCode::OK, "{p}: {r}");
+        assert!(poster.sent.lock().expect("l").last().expect("gesendet").url.starts_with(ziel), "{p}");
+    }
+    // Platzhalter eines anderen Servers ist keine Adresse.
+    for (p, body, code) in [
+        ("/api/notifications/providers/ntfy", r#"{"enabled":true,"topicUrl":"https://anders.example/***"}"#, "invalid_topicurl"),
+        ("/api/integrations/uptime-kuma", r#"{"enabled":true,"pushUrl":"https://anders.example/***"}"#, "invalid_url"),
+    ] {
+        let (s, r) = call_as(&app, Method::POST, p, Some(body), None).await;
+        assert_eq!((s, &r["error"]), (StatusCode::BAD_REQUEST, &json!(code)), "{p}");
+    }
+    assert_eq!(stand(&ctx), soll);
 
     // Speichern scheitert → 500 „save failed“.
     dvhub_ops::web::set_config_writer(Arc::new(MemWriter { saved: Mutex::new(vec![]), fail: true }));

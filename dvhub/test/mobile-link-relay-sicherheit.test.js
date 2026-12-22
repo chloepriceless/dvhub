@@ -294,11 +294,17 @@ describe('Relay-Sicherheit H-0005: allow ohne Rundlauf über alle Briefkästen',
       relay.close();
       return ms;
     }
-    const best = (n) => Math.min(run(n), run(n), run(n));
-    best(25); // Aufwärmen (JIT)
-    const small = best(25);
-    const large = best(400);
-    const ratio = large / Math.max(small, 0.5);
+    run(25); // Aufwärmen (JIT)
+    // Abwechselnd messen und je Größe die beste Zeit nehmen: Last von außen trifft dann nicht nur eine Seite. Ein Rundlauf
+    // über alle Briefkästen bliebe auch in der besten Runde bei ~16×.
+    let small = Infinity;
+    let large = Infinity;
+    let ratio = Infinity;
+    for (let i = 0; i < 12 && (i < 3 || ratio >= 6); i++) {
+      small = Math.min(small, run(25));
+      large = Math.min(large, run(400));
+      ratio = large / Math.max(small, 0.5);
+    }
     if (process.env.RELAY_RATIO_LOG) console.log(`allow ${ratio.toFixed(2)}`);
     assert.ok(ratio < 6, `16× Briefkästen → ${ratio.toFixed(1)}× Zeit (${small.toFixed(1)} → ${large.toFixed(1)} ms), erwartet ~1, nicht ~16`);
   });

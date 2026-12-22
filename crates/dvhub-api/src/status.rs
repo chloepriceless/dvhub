@@ -437,6 +437,8 @@ pub fn build_api_status(ctx: &Ctx, now_ms: i64) -> Value {
     {
         warnings.push(json!({ "id": "identity_probe", "message": dvhub_config::js::to_js_string(p.get("text")) }));
     }
+    // Ungültige Werte in der geladenen Datei (T9-1): sichtbar, bis ein gültiger Stand gespeichert ist.
+    warnings.extend(crate::config_violations::load_warning(&ctx.config.current()));
     m.insert("systemWarnings".into(), Value::Array(warnings));
     if let Some(v) = m.get_mut("victron") {
         cap_victron_pv_for_display(v, license_cap_kwp(ctx.license.kwp()).map(|c| c * 1000.0));

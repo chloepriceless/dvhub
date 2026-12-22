@@ -151,6 +151,9 @@ impl EebusEnv for CtxEebusEnv {
     fn grid_connection_cap_w(&self, kind: &str) -> Option<f64> {
         self.ctx.ports.grid.get().cap_w(kind).filter(|w| w.is_finite())
     }
+    fn watch_helper(&self) -> bool {
+        true
+    }
     fn read_only(&self) -> bool {
         self.ctx.gate.is_read_only()
     }
@@ -224,6 +227,17 @@ pub fn limit_of(v: Option<&Value>) -> Option<EebusLimit> {
     })
 }
 
+impl EebusAnschluss {
+    /// Ein getrenntes Gerät mit eigener Vorgabe ist nicht zurückgesetzt (Node übergeht es still).
+    fn with_unreached(&self, mut r: Value) -> Value {
+        if let Some(lost) = self.svc.halt_unreached() {
+            let e = r.get("error").and_then(Value::as_str).map_or_else(|| lost.clone(), |e| format!("{e}; {lost}"));
+            (r["ok"], r["error"]) = (json!(false), json!(e));
+        }
+        r
+    }
+}
+
 #[async_trait]
 impl EebusPort for EebusAnschluss {
     fn limits(&self) -> EebusLimits {
@@ -290,7 +304,13 @@ impl EebusPort for EebusAnschluss {
     async fn emergency_stop(&self) -> Value {
         *lock(&self.env.paused) = Some(true);
         *lock(&self.env.fenster) = true;
-        let r = self.svc.emergency_stop().await;
+        let r = self.with_unreached(self.svc.emergency_stop().await);
+        *lock(&self.env.fenster) = false;
+        r
+    }
+    async fn emergency_stop_retry(&self) -> Value {
+        *lock(&self.env.fenster) = true;
+        let r = self.with_unreached(self.svc.emergency_stop_retry().await);
         *lock(&self.env.fenster) = false;
         r
     }
@@ -377,7 +397,7 @@ impl Service for EebusDienst {
         let s = svc.clone();
         tasks.push(tokio::spawn(async move {
             while let Some(env) = inbox.recv().await {
-                let Envelope { cmd, reply } = env;
+                let Envelope { cmd, reply, .. } = env;
                 let r = befehl(&s, &cmd.name, &cmd.payload).await;
                 if let Some(tx) = reply {
                     let _ = tx.send(r);

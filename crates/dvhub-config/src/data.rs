@@ -71,13 +71,40 @@ pub fn defaults() -> Value {
 ///   Planers #1692 ersetzt. Alte Configs mit dem Schlüssel bleiben gültig, er wird ignoriert.)
 /// - `userEnergyPricing.timeBands` (Liste `{id, label, start, end, priceCtKwh, days?, months?}`, auch je
 ///   `periods[]`): zeitvariabler Festpreis (Octopus Heat/Go), nur im Modus `fixed`, höchstens 24 (A-P14-22).
+/// - `foxess.controlEnabled` und `foxess.alleinigerSteuerer`: die zwei Schalter der FoxESS-Akkusteuerung (Beta, Treiber `foxess-h1`,
+///   Profil `foxess-h1-steuerung`), beide ab Werk aus. Typ `strictBoolean`: beim Laden wird alles außer einem echten JSON-`true` zu
+///   `false` (keine Node-Wandlung von "ja"/1/Text). Der Treiber schreibt nur, wenn beide an sind.
+/// - `lgEss.*`: LG ESS Home über HTTPS (Beta, Treiber `lg-ess-home-http`): `controlEnabled` (Schalter) und
+///   `alleinigerSteuerer` (Bestätigung, dass kein anderes Energiemanagement und keine App-Automatik den Akku steuert), beide Typ
+///   `strictBoolean` und ab Werk aus: ohne beide echten `true` liest und schreibt der Treiber nichts über HTTPS; `password` (Geheimnis, siehe [`RUST_REDACTED_PATHS`]), `httpsPort`
+///   (Vorgabe 443), `certSha256` (Fingerabdruck des Gerätezertifikats; leer = beim ersten Kontakt merken), `chargeSocPct`
+///   (Ladeziel beim Netzladen, 20–100, Vorgabe 95). Keine Vorgabewerte.
+/// - `sma.controlEnabled`: Schalter der SMA-Akkusteuerung (Beta, Treiber `sma-speedwire`, Profil
+///   `sma-speedwire-steuerung`). Fehlt = aus: ohne ein ausdrückliches `true` schreibt der Treiber nie. Typ `strictBoolean`: beim Laden
+///   wird alles außer einem echten JSON-`true` zu `false` (keine Node-Wandlung von "ja"/1/Text).
+/// - `sma.alleinigerSteuerer`: Bestätigung des Betreibers, dass kein anderes Energiemanagement den SMA-Akku steuert
+///   (zweiter Schalter, ebenfalls `strictBoolean`). Erst beide echten `true` geben Writes frei.
 const RUST_FIELDS_JSON: &str = r#"[
   {"path": "optimizer.eosReserveSocPct", "type": "number", "min": 0, "max": 100},
   {"path": "optimizer.eosReserveMode", "type": "select", "options": ["soft", "window", "load_margin"]},
   {"path": "optimizer.eosReserveValueCtKwh", "type": "number", "min": 0},
   {"path": "optimizer.eosReserveWindows", "type": "array"},
-  {"path": "userEnergyPricing.timeBands", "type": "array"}
+  {"path": "userEnergyPricing.timeBands", "type": "array"},
+  {"path": "foxess.controlEnabled", "type": "strictBoolean"},
+  {"path": "foxess.alleinigerSteuerer", "type": "strictBoolean"},
+  {"path": "lgEss.controlEnabled", "type": "strictBoolean"},
+  {"path": "lgEss.alleinigerSteuerer", "type": "strictBoolean"},
+  {"path": "lgEss.password", "type": "password"},
+  {"path": "lgEss.httpsPort", "type": "number", "min": 1, "max": 65535},
+  {"path": "lgEss.certSha256", "type": "text"},
+  {"path": "lgEss.chargeSocPct", "type": "number", "min": 20, "max": 100},
+  {"path": "sma.controlEnabled", "type": "strictBoolean"},
+  {"path": "sma.alleinigerSteuerer", "type": "strictBoolean"}
 ]"#;
+
+/// Geheimnis-Pfade, die es nur in Rust gibt (hinter `REDACTED_PATHS` aus Node; `constants.json` wird erzeugt und bleibt
+/// unberührt). Gleiche Behandlung wie die Node-Pfade: geschwärzt, in der Sicherung verschlüsselt, beim Adresswechsel verworfen.
+pub const RUST_REDACTED_PATHS: &[&str] = &["lgEss.password"];
 
 /// `FIELD_DEFINITIONS` in Node-Reihenfolge, danach die Rust-eigenen Felder.
 pub fn fields() -> &'static [FieldDef] {
@@ -91,7 +118,11 @@ pub fn fields() -> &'static [FieldDef] {
 
 pub fn constants() -> &'static Constants {
     static V: OnceLock<Constants> = OnceLock::new();
-    V.get_or_init(|| parse("constants.json", CONSTANTS_JSON))
+    V.get_or_init(|| {
+        let mut c: Constants = parse("constants.json", CONSTANTS_JSON);
+        c.redacted_paths.extend(RUST_REDACTED_PATHS.iter().map(|p| (*p).to_string()));
+        c
+    })
 }
 
 /// Zeitzonen-Namen (klein geschrieben), die `Intl.DateTimeFormat` annimmt.

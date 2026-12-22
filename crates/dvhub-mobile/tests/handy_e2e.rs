@@ -205,6 +205,47 @@ async fn speicher_weg_koppeln_anfragen_live_briefkasten_entfernen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Not-Halt aus der App: geht durch, auch wenn vier Anfragen hängen und das Minutenkontingent verbraucht ist – aber nur mit
+/// dem Recht „Steuern“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn not_halt_geht_an_der_anfragegrenze_vorbei() {
+    let dir = tmp("stopp");
+    let ctx = ctx_with(&dir, json!({ "httpPort": 8080, "mobileLink": { "enabled": true, "useRelay": false } }));
+    // Alles außer dem Stopp hängt.
+    let loopback: Loopback = Arc::new(|_, p: String, _, _| {
+        Box::pin(async move {
+            if p != "/api/control/stop" {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            Ok((200, json!({ "ok": true })))
+        })
+    });
+    let holder: Arc<Mutex<Option<Arc<MobileLink>>>> = Arc::default();
+    let h2 = holder.clone();
+    let connect: Connect = Arc::new(move |_url: String| {
+        let ml = h2.lock().expect("h").clone();
+        Box::pin(async move { ml.and_then(|m| m.lan_relay()).map(lan_socket).ok_or_else(|| "off".to_string()) })
+    });
+    let ml = MobileLink::new(ctx, deps(&dir, connect.clone(), loopback));
+    *holder.lock().expect("h") = Some(ml.clone());
+    ml.start();
+    wait_status(&ml, |s| s["lan"]["online"] == true).await;
+    let signer = Signer::generate();
+    let creds = pair(&ml, &signer, connect.clone(), Some("mem".into()), json!(["read", "control"])).await;
+    let dev = Arc::new(connect_device(creds, signer, Some("mem"), &connect).await.expect("connect"));
+    for _ in 0..4 {
+        let d = dev.clone();
+        tokio::spawn(async move { d.request("GET", "/api/status", None, 60_000).await });
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (s, _) = dev.request("GET", "/api/status", None, 5000).await.expect("req");
+    assert_eq!(s, 429);
+    let (s, _) = dev.request("POST", "/api/control/stop", None, 5000).await.expect("req");
+    assert_eq!(s, 200);
+    ml.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Relay-Server wie `relay-server.js` (eigene Umsetzung) auf 127.0.0.1:<frei>.
 async fn relay_server() -> (u16, Arc<Relay>) {
     let relay = Relay::new(RelayOptions {

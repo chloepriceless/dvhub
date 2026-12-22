@@ -101,6 +101,7 @@ fn takt_schreibt_unveraenderten_stand_nicht_neu() {
     let kosten = EnergyCosts::new(&ctx);
     let datei = dir.join("energy_state.json");
     let saved = |d: &std::path::Path| -> i64 {
+        dvhub_core::durable::settle(std::time::Duration::from_secs(10));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(d).unwrap()).unwrap();
         v["savedAt"].as_i64().unwrap()
     };
@@ -130,14 +131,14 @@ fn takt_schreibt_unveraenderten_stand_nicht_neu() {
     kosten.persist();
     assert_eq!(saved(&datei), t0 + 120_000 + 60_000 + 15 * 60_000 + 1000, "Beenden schreibt immer");
 
-    // Schreibfehler: der nächste Takt versucht es erneut, auch ohne neue Änderung (Sammelreview 14.12., P2).
+    // Schreibfehler: Der Stand wird im Hintergrund nachgeholt, auch ohne neue Änderung (Sammelreview 14.12., P2).
     let tmp = dir.join("energy_state.json.tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     uhr.advance(60_000);
     kosten.update((t0 + 120_000 + 2 * 3_600_000) as f64, 1000.0);
+    let gescheitert = uhr.now_ms();
     kosten.persist_periodic();
+    assert!(dvhub_core::durable::outcome(&datei, std::time::Duration::from_secs(5)).is_err());
     std::fs::remove_dir(&tmp).unwrap();
-    uhr.advance(60_000);
-    kosten.persist_periodic();
-    assert_eq!(saved(&datei), uhr.now_ms(), "nach einem Schreibfehler sofort im nächsten Takt");
+    assert_eq!(saved(&datei), gescheitert, "nach einem Schreibfehler von selbst nachgeholt");
 }

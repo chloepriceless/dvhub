@@ -125,6 +125,7 @@ async fn entladetakt_und_uebergabe_ueber_den_port() {
     assert_eq!(kern.writes, [0.0, 4300.0]);
     assert_eq!(kern.ctrl["_peakShaving"]["discharge"]["phase"], json!("lifted"));
     assert!(kern.ctrl["_peakShaving"].get("builtin").is_none(), "keine eingebaute Funktion bei Victron");
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!ctx.paths.data_dir.join("mgx_handoff_saved.json").exists(), "Übergabe ohne zweite GX sichert nichts");
 }
 
@@ -143,6 +144,7 @@ async fn aufgehobene_sperre_kommt_nach_neustart_zurueck() {
         takt.after_setpoints(&cfg, &mut kern).await;
     }
     assert_eq!(kern.writes, [0.0], "eigene Freigabe zurückgenommen");
+    dvhub_core::durable::settle(std::time::Duration::from_secs(10));
     assert!(!ctx.paths.data_dir.join("peak_shaving_lift.json").exists(), "Merker gelöscht");
     let ev: Vec<_> = ctx.events.recent(50).into_iter().filter(|e| e.event == "peak_shaving_lift_restored").map(|e| e.details).collect();
     assert_eq!(ev, vec![json!({"liftedW": 4300, "since": 1000})]);

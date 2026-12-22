@@ -126,43 +126,47 @@ pub fn run_config_migrations_at(path: impl AsRef<Path>, now_ms: i64) -> Migratio
 }
 
 fn backup_and_prune(path: &Path, now_ms: i64) -> io::Result<()> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let backup = dir.join(format!("config.backup-{}.json", backup_timestamp(now_ms)));
-    std::fs::copy(path, &backup)?;
-    set_mode_600(&backup);
-    let mut names: Vec<String> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.starts_with("config.backup-") && n.ends_with(".json"))
-        .collect();
-    names.sort();
-    names.reverse();
-    for old in names.iter().skip(MAX_BACKUPS) {
-        let _ = std::fs::remove_file(dir.join(old));
-    }
-    Ok(())
+    dvhub_types::disk::blocking(|| {
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let backup = dir.join(format!("config.backup-{}.json", backup_timestamp(now_ms)));
+        std::fs::copy(path, &backup)?;
+        set_mode_600(&backup);
+        let mut names: Vec<String> = std::fs::read_dir(dir)?
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.starts_with("config.backup-") && n.ends_with(".json"))
+            .collect();
+        names.sort();
+        names.reverse();
+        for old in names.iter().skip(MAX_BACKUPS) {
+            let _ = std::fs::remove_file(dir.join(old));
+        }
+        Ok(())
+    })
 }
 
 fn write_atomic_600(path: &Path, tmp: &Path, text: &str) -> io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(tmp)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    drop(f);
-    set_mode_600(tmp);
-    std::fs::rename(tmp, path)
+    dvhub_types::disk::blocking(|| {
+        use std::io::Write;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        set_mode_600(tmp);
+        std::fs::rename(tmp, path)
+    })
 }
 
 #[cfg(unix)]
 fn set_mode_600(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
+    let _ = dvhub_types::disk::blocking(|| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)));
 }
 
 #[cfg(not(unix))]

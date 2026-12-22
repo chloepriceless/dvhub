@@ -22,8 +22,21 @@ pub fn routes(rt: Arc<StoreRuntime>) -> Vec<RouteDef> {
         handler(move |req, ctx| f(rt.clone(), req, ctx))
     };
     vec![
-        RouteDef::new(P, Method::GET, PathMatch::Exact("/api/db/backup"), AuthClass::LanOrToken, r(|rt, q, c| Box::pin(backup(rt, q, c))))
-            .lan_group("history"),
+        RouteDef::new(P, Method::GET, PathMatch::Exact("/api/db/backup"), AuthClass::TokenOnly, r(|rt, q, c| Box::pin(backup(rt, q, c)))),
+        RouteDef::new(
+            P,
+            Method::POST,
+            PathMatch::Exact("/api/db/backup/ticket"),
+            AuthClass::TokenOnly,
+            r(|rt, q, c| Box::pin(backup_ticket(rt, q, c))),
+        ),
+        RouteDef::new(
+            P,
+            Method::GET,
+            PathMatch::Exact("/api/db/backup/file"),
+            AuthClass::Ticket,
+            r(|rt, q, c| Box::pin(backup_file(rt, q, c))),
+        ),
         RouteDef::new(
             P,
             Method::POST,
@@ -43,7 +56,7 @@ pub fn routes(rt: Arc<StoreRuntime>) -> Vec<RouteDef> {
             P,
             Method::POST,
             PathMatch::Exact("/api/db/restore"),
-            AuthClass::LanOrToken,
+            AuthClass::TokenOnly,
             r(|rt, q, c| Box::pin(restore(rt, q, c))),
         ),
         RouteDef::new(
@@ -119,9 +132,83 @@ fn query(req: &Request, key: &str) -> Option<String> {
     })
 }
 
-async fn backup(_rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
+/// So lange gilt ein Download-Schein, und so viele dürfen zugleich offen sein.
+const TICKET_MS: i64 = 2 * 60_000;
+const TICKETS_MAX: usize = 8;
+
+/// Einmal-Schein für einen Datenbank-Download. Ein Browser schreibt große Dateien nur über einen gewöhnlichen Link direkt
+/// auf die Platte, und einem Link kann er das API-Token nicht mitgeben.
+struct Ticket {
+    id: String,
+    scope: String,
+    until: i64,
+    /// Token der Box beim Ausstellen: Wird es gedreht oder zurückgezogen, gilt der Schein nicht mehr.
+    token: String,
+}
+
+/// Offene Scheine (nur im Speicher; ein Neustart verwirft sie).
+#[derive(Default)]
+pub struct BackupTickets(std::sync::Mutex<Vec<Ticket>>);
+
+impl BackupTickets {
+    fn issue(&self, scope: &str, token: &str, now: i64) -> String {
+        let id = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let mut l = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        l.retain(|t| t.until > now);
+        if l.len() >= TICKETS_MAX {
+            l.remove(0);
+        }
+        l.push(Ticket { id: id.clone(), scope: scope.into(), until: now + TICKET_MS, token: token.into() });
+        id
+    }
+
+    /// Löst den Schein ein (danach ist er verbraucht) und nennt seinen Umfang.
+    fn redeem(&self, id: &str, token: &str, now: i64) -> Option<String> {
+        let mut l = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let i = l.iter().position(|t| dh::ct_eq(t.id.as_bytes(), id.as_bytes()))?;
+        let t = l.remove(i);
+        // Obere Grenze auch nach unten prüfen: Stellt jemand die Uhr zurück, lebt der Schein nicht länger.
+        (now < t.until && t.until - now <= TICKET_MS && !token.is_empty() && t.token == token).then_some(t.scope)
+    }
+}
+
+fn api_token(ctx: &Ctx) -> String {
+    ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+fn scope_of(req: &Request) -> String {
+    query(req, "scope").filter(|s| !s.is_empty()).unwrap_or_else(|| "full".into())
+}
+
+async fn backup_ticket(rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
     let Some(db) = db_enabled(&ctx) else { return disabled() };
-    let scope = query(&req, "scope").filter(|s| !s.is_empty()).unwrap_or_else(|| "full".into());
+    let scope = scope_of(&req);
+    // Was sich vorher prüfen lässt, hier melden: Nach dem Link sieht man keinen Fehlertext mehr.
+    if let Err((c, body)) = pg_dump_command(&scope, &db, &PgRuntime::from_process()) {
+        return dh::json(code(c), &body);
+    }
+    let id = rt.tickets.issue(&scope, &api_token(&ctx), ctx.clock.now_ms());
+    let url = format!("/api/db/backup/file?ticket={id}");
+    dh::json(StatusCode::OK, &json!({"ok": true, "url": url, "expiresInSec": TICKET_MS / 1000}))
+}
+
+async fn backup_file(rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
+    let id = query(&req, "ticket").unwrap_or_default();
+    match rt.tickets.redeem(&id, &api_token(&ctx), ctx.clock.now_ms()) {
+        Some(scope) => backup_scope(scope, &ctx).await,
+        None => dh::text(
+            StatusCode::FORBIDDEN,
+            "Dieser Download-Link gilt nicht mehr (er gilt nur einmal und nur kurz). Bitte die Sicherung in den Einstellungen neu herunterladen.",
+        ),
+    }
+}
+
+async fn backup(_rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
+    backup_scope(scope_of(&req), &ctx).await
+}
+
+async fn backup_scope(scope: String, ctx: &Ctx) -> Response {
+    let Some(db) = db_enabled(ctx) else { return disabled() };
     let stamp = crate::db_backup_scheduler::stamp(ctx.clock.now_ms());
     let ev = ctx.events.clone();
     let log: crate::dump_stream::DumpLog = std::sync::Arc::new(move |e: &str, d: Value| ev.push(e, d, Severity::Info));
@@ -170,7 +257,7 @@ async fn restore(_rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
     let bytes = match save_upload(req, &tmp).await {
         Ok(n) => n,
         Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&tmp));
             return if e == "TOO_LARGE" {
                 dh::json(StatusCode::PAYLOAD_TOO_LARGE, &json!({"ok": false, "error": "body_too_large"}))
             } else {
@@ -184,7 +271,7 @@ async fn restore(_rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
         f.read_exact(&mut h).ok().map(|_| &h == b"PGDMP")
     });
     if magic != Some(true) {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&tmp));
         return dh::json(
             StatusCode::BAD_REQUEST,
             &json!({"ok": false, "error": "invalid_dump", "hint": "Erwartet wird eine .dump-Datei im pg_dump-Custom-Format (-Fc)."}),
@@ -196,7 +283,7 @@ async fn restore(_rt: Arc<StoreRuntime>, req: Request, ctx: Ctx) -> Response {
     let tmp_s = tmp.to_string_lossy().into_owned();
     let r = tokio::spawn(async move {
         let r = run_db_restore(&db, &tmp_s, &PgRuntime::from_process(), &SysRunner).await;
-        let _ = std::fs::remove_file(&tmp_s);
+        let _ = dvhub_core::disk::blocking(|| std::fs::remove_file(&tmp_s));
         r
     })
     .await
@@ -404,13 +491,54 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(want.len(), 8);
+        assert_eq!(want.len(), 10);
         for d in &defs {
             let m = &d.meta;
             let got = (m.method.to_string(), m.path.as_str().to_string(), format!("{:?}", m.auth), m.lan_group.map(str::to_string));
             assert!(want.contains(&got), "{got:?} nicht in {want:?}");
         }
-        assert_eq!(defs.len(), 8);
+        assert_eq!(defs.len(), 10);
+    }
+
+    /// Ein Schein gilt einmal, zwei Minuten und nur, solange das Token der Box dasselbe ist.
+    #[test]
+    fn schein_gilt_einmal_und_kurz() {
+        let t = BackupTickets::default();
+        let id = t.issue("energy15m", "A", 1000);
+        assert_eq!(id.len(), 64);
+        assert_eq!(t.redeem("", "A", 1000), None);
+        assert_eq!(t.redeem(&id[..63], "A", 1000), None);
+        assert_eq!(t.redeem(&id, "A", 1000 + TICKET_MS - 1).as_deref(), Some("energy15m"));
+        assert_eq!(t.redeem(&id, "A", 1001), None, "nur einmal");
+        for (wer, wann) in [("A", 1000 + TICKET_MS), ("A", 999), ("B", 1000), ("", 1000)] {
+            let id = t.issue("full", "A", 1000);
+            assert_eq!(t.redeem(&id, wer, wann), None, "{wer} {wann}");
+            assert_eq!(t.redeem(&id, "A", 1000), None, "auch ein abgelehnter Versuch verbraucht ihn");
+        }
+        let alt = t.issue("full", "A", 1000);
+        let ids: Vec<String> = (0..TICKETS_MAX).map(|_| t.issue("full", "A", 1000)).collect();
+        assert_eq!(t.redeem(&alt, "A", 1000), None, "ältester weicht");
+        assert!(ids.iter().all(|i| t.redeem(i, "A", 1000).is_some()));
+    }
+
+    #[tokio::test]
+    async fn download_mit_schein() {
+        let rt = StoreRuntime::new(None);
+        let db = json!({"name": "dvhub", "user": "dvhub", "password": "x", "host": "127.0.0.1"});
+        let c = ctx(json!({"apiToken": "A", "telemetry": {"enabled": true, "database": db}}));
+        let get = |u: &str| http::Request::builder().uri(u).body(axum::body::Body::empty()).unwrap();
+        let (s, v) = to_json(backup_ticket(rt.clone(), get("/x?scope=gibtesnicht"), c.clone()).await).await;
+        assert_eq!(s, 400, "{v}");
+        let (s, v) = to_json(backup_ticket(rt.clone(), get("/x?scope=energy15m"), c.clone()).await).await;
+        assert_eq!((s, v["ok"].clone(), v["expiresInSec"].clone()), (200, json!(true), json!(120)), "{v}");
+        let url = v["url"].as_str().unwrap().to_string();
+        assert!(url.starts_with("/api/db/backup/file?ticket=") && !url.contains("scope"));
+        // Hier gibt es kein pg_dump: Es zählt, dass der Schein angenommen wird und danach verbraucht ist.
+        let r = backup_file(rt.clone(), get(&url), c.clone()).await;
+        assert_ne!(r.status(), StatusCode::FORBIDDEN);
+        let r = backup_file(rt.clone(), get(&url), c.clone()).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        assert_eq!(backup_file(rt, get("/x"), c).await.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

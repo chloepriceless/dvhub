@@ -160,6 +160,8 @@ struct St {
     restoring: bool,
     hand: bool,
     neutralizing: bool,
+    /// Letzter Not-Halt: eigene Vorgaben, die nicht zurückgenommen sind (Text, Wiederholen sinnvoll).
+    halt_open: Vec<(String, bool)>,
     loading: bool,
     max_hold: Option<Value>,
     last_error: Value,
@@ -455,6 +457,31 @@ impl EosEvccBridge {
     pub async fn emergency_stop(&self) -> Value {
         self.0.emergency_stop().await.unwrap_or_else(|e| json!({"ok": false, "error": e}))
     }
+    /// Wie [`Self::emergency_stop`], aber `ok:true` nur, wenn nichts von DVhub an der Wallbox zurückbleibt. Node meldet auch „Zustand
+    /// unbekannt, nichts gesendet“ als Erfolg. `retry:false` = Wiederholen ändert nichts.
+    pub async fn emergency_stop_checked(&self) -> Value {
+        let mut r = self.emergency_stop().await;
+        let open = self.0.s().halt_open.clone();
+        let failed = r.get("ok") == Some(&Value::Bool(false));
+        let untouched = r.get("error").and_then(Value::as_str) == Some(VICTRON_WALLBOX_UNTOUCHED_TEXT);
+        if open.is_empty() && !untouched {
+            return r;
+        }
+        let mut texts: Vec<String> = r.get("error").and_then(Value::as_str).map(str::to_string).into_iter().collect();
+        for (t, _) in &open {
+            if !texts.iter().any(|x| x.contains(t.as_str())) {
+                texts.push(t.clone());
+            }
+        }
+        r["ok"] = json!(false);
+        r["error"] = json!(texts.join("; "));
+        // Ein Fehlschlag ohne eigenen Eintrag (Treiber meldet Fehler) darf wiederholt werden.
+        let plain_error = failed && !untouched && !open.iter().any(|(_, again)| !again);
+        if !plain_error && !open.iter().any(|(_, again)| *again) {
+            r["retry"] = json!(false);
+        }
+        r
+    }
     /// „Sofort laden“/„Laden stoppen“ (Node `setOverride({kind, powerW, untilMs})`, Route `/api/ev/override`).
     pub async fn set_override(&self, kind: &str, power_w: &Value, until_ms: Option<f64>) -> Value {
         // JSON kennt kein NaN: eine ungültige Endzeit würde zu `null` und damit zu „ohne Ende“ (Node lehnt sie ab).
@@ -514,6 +541,11 @@ impl EosEvccBridge {
         let r = g(&e, "phasesRestored").filter(|r| truthy(Some(r)))?;
         let at = str_of(r.get("at")).and_then(date_parse)? as f64;
         b.polled_at().is_none_or(|p| p <= at).then(|| to_number(r.get("to")))
+    }
+    /// Höchststrom des Ladepunkts vor DVhub; `None` = DVhub hat dort nichts verstellt, `Some(None)` = Wert davor unbekannt.
+    pub fn evcc_max_before(&self, lp: f64) -> Option<Option<f64>> {
+        let e = self.0.owned(&format!("evcc:{}", ns(lp)))?;
+        Some(opt_num(g(&e, "origMaxCurrentA")))
     }
     /// evcc-Ladepunkt an eine andere Brücke abgeben: Eintrag herausnehmen (`None` = keiner).
     pub fn take_loadpoint(&self, lp: f64) -> Option<Value> {

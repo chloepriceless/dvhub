@@ -510,9 +510,9 @@ async fn pvnode_zugang_lesen_speichern_probe() {
     let cfg = json!({
         "forecast": { "pvnode": { "apiKey": "pk", "plan": "plus", "nowcastEnabled": false, "forecastDays": 3 }, "location": { "latitude": 50.1, "longitude": 8.2 } },
         "userEnergyPricing": { "pvPlants": [
-            { "id": "a", "kwp": 9, "tiltDeg": 25, "azimuthDeg": 0 },
-            { "id": "b", "kwp": 18, "tiltDeg": 40, "azimuthDeg": 180 },
-            { "id": "c", "kwp": 18, "tiltDeg": 60, "azimuthDeg": 170 }
+            { "id": "a", "kwp": 9, "commissionedAt": "2020-01-01", "tiltDeg": 25, "azimuthDeg": 0 },
+            { "id": "b", "kwp": 18, "commissionedAt": "2020-01-01", "tiltDeg": 40, "azimuthDeg": 180 },
+            { "id": "c", "kwp": 18, "commissionedAt": "2020-01-01", "tiltDeg": 60, "azimuthDeg": 170 }
         ] }
     });
     let (c, dir) = ctx(cfg);

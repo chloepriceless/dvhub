@@ -66,6 +66,10 @@ pub fn get_opt_interval(cfg: &Value, now_ms: i64) -> f64 {
     if (5..10).contains(&hour) { pick("morningReoptIntervalMs", 300_000.0) } else { pick("intervalMs", 900_000.0) }
 }
 
+/// So lange gilt eine Lösung des laufenden Kerns mindestens, auch wenn `eosPlanKeepHours` kleiner ist: Die Einstellung meint
+/// das Weiterfahren ohne neuen Plan, zwischen zwei planmäßigen Läufen liegen bis zu zwei Stunden (`eosEmsIntervalSec`).
+const FRESH_PLAN_MIN_MS: f64 = 3.0 * 3_600_000.0;
+
 /// Node `keepLastEosPlan(last, nowMs, maxAgeMs)`.
 pub fn keep_last_eos_plan(last: Option<&StoredPlan>, now_ms: f64, max_age_ms: f64) -> Option<StoredPlan> {
     let last = last?;
@@ -110,18 +114,19 @@ pub fn last_eos_plan_path(data_dir: &std::path::Path) -> PathBuf {
 
 /// Node `readLastEosPlan(file)`.
 pub fn read_last_eos_plan(file: &std::path::Path) -> Option<StoredPlan> {
-    let plan: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let plan: Value = serde_json::from_slice(&dvhub_core::durable::read(file).ok()?).ok()?;
     let at = plan.get("at").and_then(Value::as_f64).filter(|x| x.is_finite())?;
     let schedule = plan.get("schedule")?.as_array()?.clone();
     let grid = plan.get("gridSetpoints").and_then(Value::as_array).cloned().unwrap_or_default();
     Some(StoredPlan { schedule, grid_setpoints: grid, at, ohm_verified: plan.get("ohmVerified") == Some(&Value::Bool(true)) })
 }
 
-/// Node `writeLastEosPlan(file, plan)`: erst daneben, dann umbenennen.
-pub fn write_last_eos_plan(file: &std::path::Path, plan: &StoredPlan) -> std::io::Result<()> {
-    let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, plan.to_json().to_string())?;
-    std::fs::rename(&tmp, file)
+/// Node `writeLastEosPlan(file, plan)`; nur vormerken, der Aufrufer hält die Sperre des Plans.
+fn write_last_eos_plan(ctx: &Ctx, file: &std::path::Path, plan: &StoredPlan) {
+    let events = ctx.events.clone();
+    dvhub_core::durable::later(file, Some(plan.to_json().to_string().into_bytes()), false, dvhub_core::durable::Flush::Skip, move |e| {
+        events.push("eos_plan_store_error", json!({"error": e}), Severity::Warn);
+    });
 }
 
 /// Node `mismatchText(list)`.
@@ -236,6 +241,8 @@ impl PushBook {
 struct PlanBook {
     last: Option<StoredPlan>,
     mark: Option<Value>,
+    /// Zeitstempel der Lösung, aus der `last` stammt (`generated_at`, ungekürzt).
+    generated: Option<f64>,
     first_push_at: Option<f64>,
     applied_stamp: Option<String>,
 }
@@ -1144,8 +1151,9 @@ impl EosService {
         let mut eos_schedule: Option<Vec<Value>> = None;
         let mut eos_grid: Option<Vec<Value>> = None;
         let mut ohm_verified = false;
+        let mut generated_at = None;
         if eos_proxy_enabled(cfg) {
-            (eos_schedule, eos_grid, ohm_verified) = self.eos_pass_and_triggers(cfg).await;
+            (eos_schedule, eos_grid, ohm_verified, generated_at) = self.eos_pass_and_triggers(cfg).await;
         }
         if generation != self.generation.load(Ordering::SeqCst) {
             return Ok(());
@@ -1153,7 +1161,19 @@ impl EosService {
         let now = self.now();
         let primary = cfg.pointer("/optimizer/primarySource").and_then(Value::as_str).unwrap_or("internal").to_string();
         let mut eos_waiting = false;
-        let mut plan_at = now;
+        // Alter des Plans ab seinem Lauf, nicht ab diesem Abruf (T7-1): Der Kern behält die letzte Lösung auch dann, wenn alle
+        // neuen Läufe scheitern. Zu alt oder ohne offenen Slot gilt sie nicht mehr als Plan.
+        let generated_at = generated_at.filter(|t| t.is_finite());
+        // Dieselbe Lösung behält ihren Zeitpunkt. Nach einem Rückwärtssprung der Wanduhr läge er in der Zukunft; neu auf jetzt
+        // gekürzt, bekäme der Plan bei jedem Durchgang das Alter 0.
+        let known = {
+            let p = lock(&self.plans);
+            p.last.as_ref().filter(|_| generated_at.is_some() && p.generated == generated_at).map(|l| l.at)
+        };
+        let mut plan_at = known.or(generated_at.map(|t| t.min(now))).unwrap_or(now);
+        if eos_schedule.is_some() && self.eos_plan_outdated(plan_at, eos_schedule.as_deref().unwrap_or_default(), cfg, now) {
+            (eos_schedule, eos_grid) = (None, None);
+        }
         let mut stored_mark: Option<Value> = None;
         let (winning, source) = match primary.as_str() {
             "eos" => {
@@ -1177,13 +1197,17 @@ impl EosService {
                         at: plan_at,
                         ohm_verified,
                     };
-                    p.mark = None;
-                    let written = write_last_eos_plan(&self.plan_file, &plan);
-                    p.last = Some(plan);
-                    drop(p);
-                    if let Err(e) = written {
-                        self.log("eos_plan_store_error", json!({"error": e.to_string()}));
+                    // Die Marke zählt das Alter mit der monotonen Uhr weiter, unabhängig von Sprüngen der Wanduhr; dieselbe Lösung
+                    // behält ihre.
+                    if p.mark.is_none() || p.last.as_ref().is_none_or(|l| l.at != plan_at) {
+                        p.mark = Some(stored_plan_mark(plan_at, now, self.mono_ms()));
                     }
+                    if p.last.as_ref() != Some(&plan) {
+                        write_last_eos_plan(&self.ctx, &self.plan_file, &plan);
+                    }
+                    p.last = Some(plan);
+                    p.generated = generated_at;
+                    drop(p);
                     (eos_schedule.clone().unwrap_or_default(), "eos")
                 } else if let Some(k) = kept {
                     eos_grid = Some(k.grid_setpoints.clone());
@@ -1266,8 +1290,8 @@ impl EosService {
     }
 
     /// EOS-Anteil eines Optimierer-Laufs: Vorhersagen schieben, Lösung/Plan des Adapters holen, bei Ladestand-Drift oder
-    /// fehlendem Plan einen Neuplan anstoßen. Liefert (EOS-Plan, Netzsollwerte, ohmrakel-geprüft).
-    async fn eos_pass_and_triggers(&self, cfg: &Value) -> (Option<Vec<Value>>, Option<Vec<Value>>, bool) {
+    /// fehlendem Plan einen Neuplan anstoßen. Liefert (EOS-Plan, Netzsollwerte, ohmrakel-geprüft, Zeitpunkt des Laufs [ms]).
+    async fn eos_pass_and_triggers(&self, cfg: &Value) -> (Option<Vec<Value>>, Option<Vec<Value>>, bool, Option<f64>) {
         self.push_forecast_if_new().await;
         let now = self.now();
         lock(&self.plans).first_push_at.get_or_insert(now);
@@ -1308,7 +1332,19 @@ impl EosService {
         if dvhub_triggers_eos_runs(cfg) && nothing {
             self.spawn_kick("no_plan");
         }
-        (schedule, setpoints, ohm_verified)
+        let generated_at = stamp.as_deref().and_then(crate::jsdate::date_parse).map(|t| t as f64);
+        (schedule, setpoints, ohm_verified, generated_at)
+    }
+
+    /// Ist die Lösung zu alt (`eosPlanKeepHours`, mindestens [`FRESH_PLAN_MIN_MS`]) oder ganz abgelaufen?
+    fn eos_plan_outdated(&self, plan_at: f64, schedule: &[Value], cfg: &Value, now: f64) -> bool {
+        let limit = crate::jsv::max(eos_plan_keep_ms(cfg), FRESH_PLAN_MIN_MS);
+        let mark = {
+            let p = lock(&self.plans);
+            p.mark.clone().filter(|_| p.last.as_ref().is_some_and(|l| l.at == plan_at))
+        };
+        let open = |s: &Value| to_number(s.get("endTs").filter(|v| !v.is_null()).or_else(|| s.get("ts"))) > now;
+        !schedule.iter().any(open) || stored_plan_state(plan_at, mark.as_ref(), limit, now, self.mono_ms()) == "expired"
     }
 
     /// Wechsel zwischen „EOS-Plan wartet“ und „EOS-Plan wieder da“ ins Protokoll und die Börsenautomatik neu erzeugen.

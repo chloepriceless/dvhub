@@ -23,6 +23,8 @@ struct CtxEnv<'a> {
     /// `state.multiGxHandoff` der Boden-Übergabe ([`crate::mg_boden::Boden`]).
     handoff: &'a std::sync::Mutex<Value>,
     resync: &'a Arc<EosResync>,
+    /// Rücknahme-Lauf im Not-Halt.
+    halt_run: Option<dvhub_core::LegacyRun>,
 }
 
 #[async_trait::async_trait]
@@ -95,7 +97,7 @@ impl MgEnv for CtxEnv<'_> {
             unit: Some(conn.2 as u8),
             target: LegacyTarget::from_json(a),
         };
-        let r = self.ctx.gate.submit_legacy(gop, wire, None).await;
+        let r = self.ctx.gate.submit_legacy(gop, wire, self.halt_run.as_ref()).await;
         let outcome = serde_json::to_value(r.outcome).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
         match outcome.as_str() {
             "ok" | "skipped_unchanged" => Ok(()),
@@ -127,11 +129,42 @@ impl MgEnv for CtxEnv<'_> {
 /// Dienst `multi_gx`.
 pub struct MgTakt {
     handoff: Arc<std::sync::Mutex<Value>>,
+    running: tokio::sync::Mutex<Option<Laeuft>>,
+}
+
+/// Regler und Umgebung zwischen den Takten; der Not-Halt nimmt damit den eigenen Sollwert zurück.
+struct Laeuft {
+    ctx: Ctx,
+    slice: SliceWriter,
+    base: Instant,
+    mg: MultiGx,
+    conn: Option<(String, f64, f64)>,
+    resync: Arc<EosResync>,
+}
+
+impl Laeuft {
+    fn parts<'a>(
+        &'a mut self,
+        handoff: &'a std::sync::Mutex<Value>,
+        halt_run: Option<dvhub_core::LegacyRun>,
+    ) -> (&'a mut MultiGx, CtxEnv<'a>) {
+        let Self { ctx, slice, base, mg, conn, resync } = self;
+        (mg, CtxEnv { ctx, slice, base: *base, conn, handoff, resync, halt_run })
+    }
 }
 
 impl MgTakt {
     pub fn new(handoff: Arc<std::sync::Mutex<Value>>) -> Arc<Self> {
-        Arc::new(Self { handoff })
+        Arc::new(Self { handoff, running: Default::default() })
+    }
+
+    /// Not-Halt: eigenen Sollwert am zweiten GX auf 0 W ([`MultiGx::emergency_stop`]); ein laufender Takt kommt vorher zu Ende.
+    pub async fn emergency_stop(&self) -> Value {
+        let mut g = self.running.lock().await;
+        let Some(l) = g.as_mut().filter(|l| l.ctx.gate.is_halted()) else { return Value::Null };
+        let run = l.ctx.gate.admit_legacy_run(MULTI_GX_GATE_DEVICE, Some("emergency_stop_release"));
+        let (mg, mut env) = l.parts(&self.handoff, Some(run));
+        mg.emergency_stop(&mut env).await
     }
 }
 
@@ -143,25 +176,24 @@ impl Service for MgTakt {
     async fn start(self: Arc<Self>, ctx: Ctx) -> anyhow::Result<()> {
         let Ok(slice) = ctx.state.writer(Slice::MultiGx) else { return Ok(()) };
         let stop = ctx.shutdown.clone();
-        let handoff = Arc::clone(&self.handoff);
+        {
+            let cfg = ctx.config.current().effective_config.clone();
+            let c = crate::multi_gx_multi_gx::mg_conf(&cfg);
+            slice.set(json!({"enabled": c.enabled, "online": null, "socPct": null, "batteryPowerW": null, "acInW": null,
+                "minSocPct": null, "setpointW": 0, "desiredBatteryW": 0, "sharePct": null, "totalBatteryW": null,
+                "reason": "starting", "errors": 0, "updatedAt": ctx.clock.now_ms()}));
+        }
+        *self.running.lock().await =
+            Some(Laeuft { ctx: ctx.clone(), slice, base: Instant::now(), mg: MultiGx::new(), conn: None, resync: EosResync::new() });
         tokio::spawn(async move {
-            let base = Instant::now();
-            let mut mg = MultiGx::new();
-            let mut conn = None;
-            let resync = EosResync::new();
-            {
-                let cfg = ctx.config.current().effective_config.clone();
-                let c = crate::multi_gx_multi_gx::mg_conf(&cfg);
-                slice.set(json!({"enabled": c.enabled, "online": null, "socPct": null, "batteryPowerW": null, "acInW": null,
-                    "minSocPct": null, "setpointW": 0, "desiredBatteryW": 0, "sharePct": null, "totalBatteryW": null,
-                    "reason": "starting", "errors": 0, "updatedAt": ctx.clock.now_ms()}));
-            }
             let mut iv = tokio::time::interval(Duration::from_millis(MULTI_GX_TICK_MS));
             iv.tick().await;
             loop {
                 tokio::select! {
                     _ = iv.tick() => {
-                        let mut env = CtxEnv { ctx: &ctx, slice: &slice, base, conn: &mut conn, handoff: &handoff, resync: &resync };
+                        let mut g = self.running.lock().await;
+                        let Some(l) = g.as_mut() else { return };
+                        let (mg, mut env) = l.parts(&self.handoff, None);
                         if let Err(e) = mg.tick(&mut env).await {
                             ctx.events.push("safe_interval_error", json!({"name": "multi-gx", "error": e}), Severity::Error);
                         }
@@ -169,6 +201,7 @@ impl Service for MgTakt {
                     () = stop.wait() => break,
                 }
             }
+            *self.running.lock().await = None;
         });
         Ok(())
     }

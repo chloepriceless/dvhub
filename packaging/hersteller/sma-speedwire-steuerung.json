@@ -1,0 +1,139 @@
+{
+  "label": "SMA Speedwire — Anzeige und Akku-Steuerung für Sunny Boy Storage 3.7–6.0 (Beta)",
+  "beta": true,
+  "help": "Anzeige und Akku-Steuerung — Steuerung am Gerät ungeprüft (Beta, ab Werk aus). Messwerte wie beim Profil „SMA Speedwire — nur Anzeige“ (Modbus TCP, Port 502, Unit-ID 3, eine Anfrage je 10 Sekunden). Gesteuert wird nur der Sunny Boy Storage 3.7–6.0, erkannt am Gerätetyp (30051/30053). Sunny Tripower Smart Energy, Sunny Boy Storage 1.5–2.5 und unbekannte Geräte bleiben nur lesend, auch mit eingeschalteten Schaltern. Weg: externe Wirkleistungsvorgabe des Batterie-Wechselrichters, Sollwert 40149 in Watt (+ entladen, − laden) und Freigabe 40151 (802 an / 803 aus). SMA lässt beide nicht zurücklesen: DVhub steuert nur mit der Bestätigung, dass kein anderes Energiemanagement (Sunny Home Manager, evcc, Hersteller-App) den Akku führt, und prüft an der gemessenen Akku-Leistung, ob er folgt; sonst gibt DVhub ihn zurück (803). Bringt er nur zu wenig Leistung, versucht DVhub es nach einer Pause neu (höchstens alle 2 Stunden, je Richtung); läuft er in die Gegenrichtung, meldet DVhub „Akku folgt nicht – anderes Energiemanagement?“ und wartet auf Aus- und Einschalten. Die Freigabe schreibt DVhub nur beim Wechsel, den Sollwert jede Regelrunde (etwa alle 45 s, höchstens 136 s). Neue Grenzen (auch §14a) wirken darum erst nach 90 bis 180 s. Steigt der Hausverbrauch kurz danach, dauert es bis etwa 6 Minuten, bis die Grenze wieder eingehalten ist. „Nur PV laden“ nicht mit einem zweiten Akku im Haus verwenden: Dessen Entladung sieht wie PV aus. Vorher am Gerät (Installateur): Zeitlimit 41195 auf 360 s (mindestens 318 s, damit zwei verlorene Sollwerte in Folge nicht zum Rückfall führen; Werk 600 s = bis zu 10 Minuten Nachwirkung, falls DVhub ausfällt); DVhub liest 41195 nur und übernimmt bei kürzerem oder unlesbarem Wert nicht. Rückfallverhalten 41193 auf „Rückfallwerte“ (2507) stellen, bei „Werte halten“ (2506) übernimmt DVhub nicht. Einschalten: in der Gruppe „SMA-Akkusteuerung“ beide Schalter setzen. Abregeln gibt es über dieses Profil nicht. Anleitung: docs/SMA.md.",
+  "_doc": [
+    "1.1-eigenes Steuerprofil (kein Node-Vorbild), Treiber dvhub-actuators/src/sma_speedwire.rs (Vertrag P). Messwerte, Verbindung und Taktung sind",
+    "bytegleich mit sma-speedwire.json (Test sma_speedwire_steuerung_profil_*). Quellen (abgerufen 21.12.2026): SMA-Modbusliste SBS3.7–6.0-10",
+    "FW 3.12.33.R (https://files.sma.de/downloads/MODBUS-HTML_SBS3.7-6.0-10_GG10-V13.zip) und STP5.0–10.0-3SE-40 FW 3.01.09.R",
+    "(https://files.sma.de/downloads/PARAMETER-HTML_STPxx-3SE-40_30109R_V11.zip): 40149 WSpt S32 W und 40151 WCtlComAct U32 (802/803), beide nur",
+    "schreibbar, Zeichen „Device Control Object“ (zyklisch erlaubt); 41193 CtlComMssMod, 41195 TmsOut (Flash, nur gelesen). Vorzeichen von 40149 nur",
+    "Community (HA-Forum 325668/13). 44425/44427 laut SMA-Liste ebenfalls WO: kein Rücklesen, Steuerung mit Bestätigung + Plausibilität (Entscheidung 21.12.). evcc nutzt am SBS andere Register (40236, 40793–40801), siehe docs/SMA.md „Belege“. Nur Typen 9356/9358–9362 (30053) mit Klasse 8007 (30051). Dem SBS fehlen 30773/30961: PV und Hauslast bleiben leer, der Treiber rechnet Überschuss und Restlast aus Netz und Akku. Abregeln (41255 WNomPrc) bewusst nicht: ob es Betriebsart 1079 und",
+    "die Freigabe 802 braucht (die der Akku beim Abschalten auf 803 setzt), belegt keine Quelle. Merkel: sma-speedwire-steuerregister-belegt-…"
+  ],
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 3,
+    "timeoutMs": 5000,
+    "telemetryMaxAgeFloorMs": 240000,
+    "requestPacing": {
+      "_comment": "E7, SMA-Regel [SPEC §3.7]: ≥ 10 s zwischen zwei Modbus-Transfers (vom Ende der Antwort bis zur nächsten Anfrage, auch über einen Verbindungsneuaufbau), höchstens 5 Werte je Transfer (alle Werte hier sind 32 bit → 10 Register; gelesen werden höchstens 4). Poll-Takte frühestens alle 10 s. Eine Pause nach dem Verbindungsaufbau nennt SMA nicht.",
+      "minRequestGapMs": 10000,
+      "maxRegistersPerRequest": 10,
+      "minPollIntervalMs": 10000
+    }
+  },
+  "meter": {
+    "_comment": "Netz = 30865 „Leistung Bezug“ − 30867 „Leistung Einspeisung“ (je S32 FIX0, 1 W, beide ≥ 0) [COMM evcc sma-hybrid; DECOMP Plexlog getGrid] → + = Bezug wie DVhub. combineBlock: beide in EINER Anfrage (30865, 4 Register), sonst lägen 10 s zwischen Bezug und Einspeisung. „Kein Wert“ = S32-NaN 0x80000000 [SPEC §3.5.7] → Zählerfehler. Braucht einen SMA Energy Meter bzw. Sunny Home Manager im Speedwire-Netz.",
+    "layout": "point",
+    "fc": 3,
+    "readType": "int32",
+    "combineBlock": true,
+    "notAvailableRaw": [
+      2147483648
+    ],
+    "combine": [
+      {
+        "address": 30865
+      },
+      {
+        "address": 30867,
+        "sign": -1
+      }
+    ]
+  },
+  "points": {
+    "soc": {
+      "_comment": "Akku-Ladezustand, Register 30845 „Bat.ChaStt“ (U32 FIX0, %) [COMM evcc sma-hybrid/sma-sbs-modbus; DECOMP Plexlog]. „Kein Wert“ = U32-NaN 0xFFFFFFFF [SPEC §3.5.7]. Ohne Akku (SB/STP) liefert das Gerät NaN oder einen Fehler.",
+      "enabled": true,
+      "fc": 3,
+      "address": 30845,
+      "quantity": 2,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        4294967295
+      ]
+    },
+    "batteryPowerW": {
+      "_comment": "Akku = 31393 „momentane Batterieladung“ − 31395 „momentane Batterieentladung“ (je U32 FIX0, 1 W, beide ≥ 0) [COMM: Spec §3.2, evcc sma-datamanager (−31393 + 31395 bei + = Entladen)] → + = Laden wie DVhub. combineBlock: beide in EINER Anfrage (31393, 4 Register). „Kein Wert“ = U32-NaN 0xFFFFFFFF [SPEC]. evcc liest am Smart-Energy-Hybrid stattdessen Strom × Spannung (30843 × 30851) — liefert 31393/31395 am Gerät nichts, ist das der Ausweg (braucht ein Produkt, das die Engine nicht kann).",
+      "enabled": true,
+      "fc": 3,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "combineBlock": true,
+      "notAvailableRaw": [
+        4294967295
+      ],
+      "combine": [
+        {
+          "address": 31393
+        },
+        {
+          "address": 31395,
+          "sign": -1
+        }
+      ]
+    },
+    "pvPowerW": {
+      "_comment": "PV (DC) = 30773 „DC-Leistung Eingang A“ + 30961 „DC-Leistung Eingang B“ (je S32 FIX0, 1 W) [COMM evcc sma-hybrid; Spec §3.2]. Nicht benachbart (188 Register Abstand) → zwei Anfragen, bis zu 10 s auseinander (eine Summe zweier positiver Werte, kein Vorzeichenproblem). „Kein Wert“ = S32-NaN 0x80000000 [SPEC]: hat das Gerät nur einen Eingang, ist B NaN und die Summe leer — dann den zweiten Eintrag entfernen. Sunny Boy Storage hat keine PV-Eingänge.",
+      "enabled": true,
+      "fc": 3,
+      "readType": "int32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        2147483648
+      ],
+      "combine": [
+        {
+          "address": 30773
+        },
+        {
+          "address": 30961
+        }
+      ]
+    },
+    "selfConsumptionW": {
+      "_comment": "Kein Lastregister in der Spec. Hauslast = PV + Bezug − Einspeisung − Akku (+ = Laden), jeden Takt neu (E6).",
+      "enabled": false,
+      "derive": "energy_balance"
+    }
+  },
+  "controlWrite": {
+    "gridSetpointW": {
+      "_comment": "Netz-Sollwert (+ = Bezug) über die externe Wirkleistungsvorgabe nachgebildet (emulate 'sma-speedwire'). Wirkt nur mit sma.controlEnabled = true und sma.alleinigerSteuerer = true (beide ab Werk aus). Übernahme ab ±300 W Sollwert; Rückgabe (einmal 803) unter ±150 W und frühestens 15 min nach der Freigabe (Treiber-Vorgaben bandExitW, minModeDwellMs). applySetpoint merkt den Sollwert nur vor, geschrieben wird im Sekundentakt (Übernahme dauert bei 10 s Taktung über eine Minute). Regler langsam (Takt 50 s, Auffrischen 45 s, also jede Runde ein Sollwert; schlimmstenfalls 136 s zwischen zwei Sollwerten; Messwerte bis 4 min alt), weil SMA nur eine Anfrage je 10 s erlaubt. Rückgabe, wenn die Akku-Leistung 5 min lang nicht folgt, danach Pause und neuer Versuch bzw. Sperre (Treiber-Vorgaben follow*). configWritesPerDay = Tagesgrenze der Freigabe-Writes (802).",
+      "enabled": true,
+      "emulate": "sma-speedwire",
+      "batteryLoop": {
+        "bandW": 300,
+        "gain": 0.7,
+        "stepW": 200,
+        "minPowerW": 100,
+        "regulateEveryMs": 50000,
+        "renewEveryMs": 45000,
+        "targetMaxAgeMs": 300000,
+        "telemetryMaxAgeMs": 240000,
+        "deviceRecheckMs": 300000,
+        "configWritesPerDay": 96
+      }
+    },
+    "chargeCurrentA": {
+      "enabled": false
+    },
+    "minSocPct": {
+      "enabled": false
+    },
+    "maxDischargeW": {
+      "enabled": false
+    }
+  },
+  "dvControl": {
+    "_comment": "Abregelung über dieses Profil hart aus (locked): auch ein gespeichertes dvControl.enabled schaltet sie nicht ein. Gründe in _doc und docs/SMA.md.",
+    "enabled": false,
+    "locked": true
+  }
+}

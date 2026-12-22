@@ -173,6 +173,11 @@ impl BuiltinPs {
         self.entry
     }
 
+    /// Stehen im Gerät Werte von DVhub (die des Kunden sind gesichert)?
+    pub fn holds_values(&self) -> bool {
+        self.saved.is_some()
+    }
+
     fn persist(&mut self, env: &mut dyn BiEnv) -> bool {
         if !env.has_state_path() {
             return true;
@@ -686,21 +691,18 @@ impl BiEnv for CtxBiEnv<'_> {
         }
     }
     fn state_load(&mut self) -> Option<String> {
-        std::fs::read_to_string(self.path()).ok()
+        crate::text_of(&self.path()).ok()
     }
     fn state_save(&mut self, saved: Option<&Value>) -> Result<(), String> {
         let file = self.path();
-        match saved {
-            Some(v) => {
-                let tmp = file.with_extension("json.tmp");
-                std::fs::write(&tmp, format!("{}\n", dvhub_config::js::stringify(Some(v)))).map_err(|e| e.to_string())?;
-                std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
-            }
-            None => match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
-            },
+        // Nur die erste Sicherung entscheidet, ob DVhub schreiben darf; später ändern sich darin nur Zeitstempel.
+        if let Some(v) = saved
+            && crate::text_of(&file).is_err()
+        {
+            return crate::secure_original(self.ctx, &file, v);
         }
+        crate::store_later(self.ctx, &file, saved, "peak_shaving_builtin_persist_error");
+        Ok(())
     }
     fn has_state_path(&mut self) -> bool {
         true

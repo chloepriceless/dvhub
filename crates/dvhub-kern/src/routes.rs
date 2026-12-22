@@ -33,10 +33,35 @@ fn payload_actor(p: &Value) -> String {
     p.get("actor").and_then(|a| a.get("actor_ip")).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
+/// So lange wartet die Antwort auf einen Not-Halt höchstens auf die Rücknahme an den Geräten.
+pub const STOP_ANSWER: Duration = Duration::from_millis(700);
+
+/// Not-Halt auslösen; Antwort `(Status, Körper)` für Route, App und MQTT. `ok: true` heißt „gesperrt“ und kommt spätestens nach
+/// [`STOP_ANSWER`]; die Rücknahme läuft unabhängig vom Aufrufer weiter und steht je Gerät in `release` (auch in
+/// `/api/status` `emergencyStop.release`).
+pub async fn emergency_stop(ctx: &Ctx, payload: Value, origin: CommandOrigin) -> (u16, Value) {
+    match ctx.bus.call(BUS_TARGET, Command::new("emergency_stop", payload, origin), STOP_ANSWER).await {
+        Ok(v) => (v.get("status").and_then(Value::as_u64).unwrap_or(200) as u16, v.get("body").cloned().unwrap_or(Value::Null)),
+        Err(CommandError::Timeout(_)) if ctx.gate.is_halted() => {
+            let es = ctx.state.get(dvhub_core::Slice::EmergencyStop);
+            // `neutralize` lesen ältere Apps: ohne das Feld meldeten sie „Erledigt“, obwohl der letzte Sollwert noch wirken kann.
+            let body = json!({"ok": true, "paused": true, "pausedAt": es["pausedAt"], "releasePending": true,
+                "neutralize": {"ok": false, "pending": true, "error": "Rücknahme läuft noch"}, "release": es["release"]});
+            (200, body)
+        }
+        Err(CommandError::Rejected { status, error, .. }) => (status, json!({"ok": false, "error": error})),
+        Err(e) => (503, json!({"ok": false, "error": format!("scheduler not available: {e}")})),
+    }
+}
+
 /// Befehl an den Regeltakt; Antwort `{status, body}`.
 async fn call(ctx: &Ctx, name: &str, payload: Value) -> axum::response::Response {
-    let actor = payload_actor(&payload);
-    let cmd = Command::new(name, payload, CommandOrigin::Api { actor });
+    let origin = CommandOrigin::Api { actor: payload_actor(&payload) };
+    if name == "emergency_stop" {
+        let (code, body) = emergency_stop(ctx, payload, origin).await;
+        return json(status(code), &body);
+    }
+    let cmd = Command::new(name, payload, origin);
     match ctx.bus.call(BUS_TARGET, cmd, Duration::from_secs(30)).await {
         Ok(v) => {
             let code = v.get("status").and_then(Value::as_u64).unwrap_or(200) as u16;

@@ -181,70 +181,74 @@ fn tmp_name(file: &Path) -> PathBuf {
 
 /// Node `replaceFileAtomic(file, text, { mode, expected })`: `Ok(durable)`.
 fn replace_file_atomic(file: &Path, text: &str, mode: u32, expected: Option<&str>) -> Result<bool, WErr> {
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let tmp = tmp_name(file);
-    let mut made = false;
-    let res = (|| -> Result<(), WErr> {
-        let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
-        made = true;
-        f.write_all(text.as_bytes())?;
-        f.set_permissions(std::fs::Permissions::from_mode(mode))?; // unabhängig von umask
-        f.sync_all()?;
-        drop(f);
-        let now = read_regular(file);
-        match expected {
-            None => {
-                if !matches!(now, Regular::Missing) {
-                    return Err(WErr::Changed);
+    dvhub_core::disk::blocking(|| {
+        let dir = file.parent().unwrap_or(Path::new("."));
+        let tmp = tmp_name(file);
+        let mut made = false;
+        let res = (|| -> Result<(), WErr> {
+            let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+            made = true;
+            f.write_all(text.as_bytes())?;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?; // unabhängig von umask
+            f.sync_all()?;
+            drop(f);
+            let now = read_regular(file);
+            match expected {
+                None => {
+                    if !matches!(now, Regular::Missing) {
+                        return Err(WErr::Changed);
+                    }
+                    match std::fs::hard_link(&tmp, file) {
+                        Ok(()) => std::fs::remove_file(&tmp)?,
+                        Err(e) => match errno_name(&e) {
+                            Some("EEXIST") => return Err(WErr::Changed),
+                            Some("EPERM" | "ENOTSUP" | "ENOSYS" | "EMLINK") => std::fs::rename(&tmp, file)?,
+                            _ => return Err(e.into()),
+                        },
+                    }
                 }
-                match std::fs::hard_link(&tmp, file) {
-                    Ok(()) => std::fs::remove_file(&tmp)?,
-                    Err(e) => match errno_name(&e) {
-                        Some("EEXIST") => return Err(WErr::Changed),
-                        Some("EPERM" | "ENOTSUP" | "ENOSYS" | "EMLINK") => std::fs::rename(&tmp, file)?,
-                        _ => return Err(e.into()),
-                    },
+                Some(exp) => {
+                    let Regular::Content { text: now_text, id } = now else { return Err(WErr::Changed) };
+                    if now_text != exp {
+                        return Err(WErr::Changed);
+                    }
+                    let last = std::fs::symlink_metadata(file).map_err(|_| WErr::Changed)?;
+                    if file_id(&last) != id {
+                        return Err(WErr::Changed);
+                    }
+                    std::fs::rename(&tmp, file)?;
                 }
             }
-            Some(exp) => {
-                let Regular::Content { text: now_text, id } = now else { return Err(WErr::Changed) };
-                if now_text != exp {
-                    return Err(WErr::Changed);
-                }
-                let last = std::fs::symlink_metadata(file).map_err(|_| WErr::Changed)?;
-                if file_id(&last) != id {
-                    return Err(WErr::Changed);
-                }
-                std::fs::rename(&tmp, file)?;
-            }
+            made = false;
+            Ok(())
+        })();
+        if made {
+            let _ = std::fs::remove_file(&tmp);
         }
-        made = false;
-        Ok(())
-    })();
-    if made {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    res?;
-    Ok(File::open(dir).and_then(|d| d.sync_all()).is_ok())
+        res?;
+        Ok(File::open(dir).and_then(|d| d.sync_all()).is_ok())
+    })
 }
 
 /// Zwischendateien aus einem Absturz entfernen (älter als 10 min).
 fn remove_stale_tmp(file: &Path) {
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let prefix = format!("{}.tmp-", file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        if !e.file_name().to_string_lossy().starts_with(&prefix) {
-            continue;
-        }
-        let p = e.path();
-        if let Ok(m) = std::fs::symlink_metadata(&p) {
-            let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_millis() > STALE_TMP_MS);
-            if m.is_file() && old {
-                let _ = std::fs::remove_file(&p);
+    dvhub_core::disk::blocking(|| {
+        let dir = file.parent().unwrap_or(Path::new("."));
+        let prefix = format!("{}.tmp-", file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            if !e.file_name().to_string_lossy().starts_with(&prefix) {
+                continue;
+            }
+            let p = e.path();
+            if let Ok(m) = std::fs::symlink_metadata(&p) {
+                let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_millis() > STALE_TMP_MS);
+                if m.is_file() && old {
+                    let _ = std::fs::remove_file(&p);
+                }
             }
         }
-    }
+    })
 }
 
 fn serialize(o: &Value) -> String {

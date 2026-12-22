@@ -28,6 +28,8 @@ struct Lp {
     phases: f64,
     /// Befehle an diesen Ladepunkt scheitern (HTTP 500).
     fail: bool,
+    /// evcc-Merkmal `chargerFeatureHeating`.
+    heizung: bool,
 }
 impl Lp {
     fn power_w(&self) -> f64 {
@@ -67,7 +69,7 @@ impl Evcc {
                 .values()
                 .map(|l| {
                     json!({"mode": l.mode, "connected": true, "charging": l.power_w() > 0.0, "chargePower": l.power_w(), "vehicleSoc": 40,
-                        "minCurrent": 6, "maxCurrent": l.max_a, "phasesConfigured": l.phases, "chargerPhases1p3p": true})
+                        "minCurrent": 6, "maxCurrent": l.max_a, "phasesConfigured": l.phases, "chargerPhases1p3p": true, "chargerFeatureHeating": l.heizung})
                 })
                 .collect();
             return (200, json!({"loadpoints": lps}));
@@ -98,7 +100,7 @@ impl Evcc {
 async fn start_evcc() -> (Arc<Evcc>, u16) {
     let e = Arc::new(Evcc::default());
     for i in 1..=2 {
-        lk(&e.lps).insert(i, Lp { mode: "pv".into(), max_a: 16.0, phases: 3.0, fail: false });
+        lk(&e.lps).insert(i, Lp { mode: "pv".into(), max_a: 16.0, phases: 3.0, fail: false, heizung: false });
     }
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
@@ -486,6 +488,7 @@ async fn entfernen_gibt_phasen_und_hoechststrom_zurueck() {
     }
     let l = r.evcc.lp(2);
     assert_eq!((l.mode.as_str(), l.phases, l.max_a), ("off", 3.0, 16.0));
+    dvhub_core::durable::settle(Duration::from_secs(10));
     for f in ["ev_owned_ev22.json", "ev_lpmax_ev22.json"] {
         assert!(!r.dir.join(f).exists(), "{f} blieb liegen");
     }
@@ -560,7 +563,7 @@ async fn app_aus_fuer_ladepunkt_zwei_trifft_nur_auto_zwei() {
 async fn summe_bleibt_bei_jeder_befehlsfolge_unter_dem_deckel() {
     let cars = json!([{"loadpoint": 2}, {"loadpoint": 3}]);
     let r = Rig::new("zufall", cars, |_, _| ()).await;
-    lk(&r.evcc.lps).insert(3, Lp { mode: "off".into(), max_a: 16.0, phases: 1.0, fail: false });
+    lk(&r.evcc.lps).insert(3, Lp { mode: "off".into(), max_a: 16.0, phases: 1.0, fail: false, heizung: false });
     r.poll().await;
     let mut x: u64 = 0x9E37_79B9;
     let mut rnd = move |n: u64| {
@@ -746,4 +749,225 @@ async fn ein_auto_gleiche_writes_in_gleicher_reihenfolge() {
         assert!(got.iter().all(|p| !p.starts_with("2/")), "{name}: Ladepunkt ohne Auto bekommt nie einen Befehl: {got:?}");
         assert_eq!(got, golden, "{name}: Writes oder Reihenfolge weichen ab");
     }
+}
+
+// ── §14a ohne EOS-Steuerung (T15-1) ───────────────────────────────────────────────────────────────────────────────
+
+struct Steuerbox(Mutex<Value>);
+impl dvhub_core::ports::CtrlView for Steuerbox {
+    fn get(&self, k: &str) -> Option<Value> {
+        lk(&self.0).get(k).cloned()
+    }
+}
+
+/// Echter §14a-Dienst, EOS-Steuerung aus, zwei Ladepunkte laden an evcc von selbst: Bei Dimmung bleibt die Summe unter der
+/// Vorgabe, „Sofort laden“ hält sie ein, und danach steht evcc wieder wie vorher.
+#[tokio::test]
+async fn paragraph14a_begrenzt_evcc_auch_ohne_eos_steuerung() {
+    let r = Rig::new("p14a", Value::Null, |_, _| ()).await;
+    let mut next = (*r.ctx.config.current()).clone();
+    next.raw_config = json!({"evcc": {"url": r.url}, "wallbox": {"type": "evcc"},
+        "paragraph14a": {"enabled": true, "autoDevices": true, "batteryAssist": false, "usePvSurplus": false},
+        "optimizer": {"eosOptimizeEv": false, "evEvccControl": false, "evEvccLoadpoint": 1, "evMaxChargeW": 11040, "evPhases": 3}});
+    next.effective_config = next.raw_config.clone();
+    r.ctx.config.publish(next);
+    let _netz = dvhub_grid::services(&r.ctx);
+    let p14a = Arc::clone(&dvhub_grid::netz::lookup(&r.ctx).unwrap().p14a);
+    let box_ = Arc::new(Steuerbox(Mutex::new(json!({}))));
+    r.ctx.ports.ctrl_view.install(box_.clone());
+    for i in 1..=2 {
+        r.evcc.set(i, |l| l.mode = "now".into());
+    }
+    r.poll().await;
+    p14a.update(&r.ctx);
+    r.tick().await;
+    assert_eq!(r.evcc.sum_w(), 22_080.0, "ohne Dimmung greift DVhub nicht ein");
+    assert!(r.evcc.take_posts().is_empty());
+
+    *lk(&box_.0) = json!({"eebusConsumptionLimitW": 7560});
+    for _ in 0..4 {
+        p14a.update(&r.ctx);
+        r.tick().await;
+    }
+    assert!(r.evcc.sum_w() <= 7560.0, "gedimmt auf 7560 W, geladen werden {} W: {:?}", r.evcc.sum_w(), r.evcc.take_posts());
+
+    // „Sofort laden“ während der Dimmung.
+    r.evcc.reset_peak();
+    let a = r.first().set_override("charge", &json!(11_040), None).await;
+    for _ in 0..3 {
+        p14a.update(&r.ctx);
+        r.tick().await;
+    }
+    assert!(r.evcc.peak() <= 7560.0, "Sofort laden: {} W, Antwort {a}, Befehle {:?}", r.evcc.peak(), r.evcc.take_posts());
+    let _ = r.first().clear_override().await;
+
+    *lk(&box_.0) = json!({});
+    for _ in 0..6 {
+        p14a.update(&r.ctx);
+        r.tick().await;
+    }
+    for i in 1..=2 {
+        assert_eq!(r.evcc.lp(i).max_a, 16.0, "Höchststrom zurück, Ladepunkt {i}: {:?}", r.evcc.take_posts());
+    }
+    assert_eq!(r.evcc.lp(2).mode, "now", "Modus zurück");
+}
+
+async fn p14a_rig(
+    name: &str,
+    limit: Value,
+    vorher: impl FnOnce(&std::path::Path, &str),
+) -> (Rig, Arc<Steuerbox>, Arc<dvhub_grid::p14a_dienst::P14aRuntime>) {
+    let r = Rig::new(name, Value::Null, vorher).await;
+    let mut next = (*r.ctx.config.current()).clone();
+    next.raw_config = json!({"evcc": {"url": r.url}, "wallbox": {"type": "evcc"},
+        "paragraph14a": {"enabled": true, "autoDevices": true, "batteryAssist": false, "usePvSurplus": false},
+        "optimizer": {"eosOptimizeEv": false, "evEvccControl": false, "evEvccLoadpoint": 1, "evMaxChargeW": 11040, "evPhases": 3}});
+    next.effective_config = next.raw_config.clone();
+    r.ctx.config.publish(next);
+    let b = Arc::new(Steuerbox(Mutex::new(limit)));
+    r.ctx.ports.ctrl_view.install(b.clone());
+    let _ = dvhub_grid::services(&r.ctx);
+    let p = Arc::clone(&dvhub_grid::netz::lookup(&r.ctx).unwrap().p14a);
+    (r, b, p)
+}
+fn gedimmt() -> Value {
+    json!({"eebusConsumptionLimitW": 4200})
+}
+fn halt() -> Value {
+    json!({"eebusConsumptionLimitW": 4200, "discretionaryWritesPaused": true})
+}
+impl Rig {
+    async fn takte(&self, p: &dvhub_grid::p14a_dienst::P14aRuntime, n: usize) {
+        for _ in 0..n {
+            p.update(&self.ctx);
+            self.tick().await;
+        }
+    }
+    fn stand(&self) -> [(String, f64); 2] {
+        [1, 2].map(|i| (self.evcc.lp(i).mode, self.evcc.lp(i).max_a))
+    }
+}
+fn frei() -> [(String, f64); 2] {
+    [("now".into(), 16.0), ("now".into(), 16.0)]
+}
+
+/// Not-Halt über den echten Kern während der Dimmung: Beide Ladepunkte stehen wieder wie vor DVhub, danach kein Befehl mehr, nach
+/// dem Aufheben gilt die Dimmung wieder.
+#[tokio::test]
+async fn not_halt_ueber_den_kern_gibt_gedimmte_ladepunkte_zurueck() {
+    let (r, b, p) = p14a_rig("p14a-kern", gedimmt(), |_, _| ()).await;
+    for i in 1..=2 {
+        r.evcc.set(i, |l| l.mode = "now".into());
+    }
+    r.poll().await;
+    r.takte(&p, 4).await;
+    r.ctx.state.writer(dvhub_core::Slice::Victron).unwrap().set(json!({"soc": 60}));
+    let kern = dvhub_kern::service::boot(&r.ctx).await;
+    r.ctx.ports.ctrl_view.install(b.clone());
+    let actor = dvhub_kern::emergency_stop::Actor { ip: Some("127.0.0.1".into()), ..Default::default() };
+    let _ = kern.set_emergency_stop(true, &actor).await;
+    *lk(&b.0) = halt();
+    r.poll().await;
+    assert_eq!(r.stand(), frei());
+    r.evcc.take_posts();
+    r.takte(&p, 3).await;
+    assert_eq!(r.evcc.take_posts(), Vec::<String>::new());
+    let _ = kern.set_emergency_stop(false, &actor).await;
+    *lk(&b.0) = gedimmt();
+    r.takte(&p, 4).await;
+    assert_eq!(r.evcc.sum_w(), 4140.0);
+}
+
+/// Neustart während der Dimmung, evcc ist beim ersten Durchlauf noch nicht abgefragt: kein Ladepunkt wird zwischendurch frei. Ist die
+/// Dimmung vorbei, steht evcc wieder wie vorher.
+#[tokio::test]
+async fn neustart_waehrend_der_dimmung_gibt_nichts_frei() {
+    let (r, b, p) = p14a_rig("p14a-neustart", gedimmt(), |dir, url| {
+        let id = format!("evcc|{url}");
+        let e = json!([
+            {"charger": "evcc", "loadpoint": 1, "identity": id, "cmd": "limit", "confirmed": true, "gridCap": true, "limitOff": true,
+             "capSelected": true, "capOffTried": true, "origMaxCurrentA": 16, "dvhubModes": ["off"],
+             "restore": {"mode": "now", "reason": "grid_cap", "at": "2026-12-21T10:00:00.000Z"}},
+            {"charger": "evcc", "loadpoint": 2, "identity": id, "cmd": "limit", "confirmed": true, "gridCap": true, "limitA": 6,
+             "limitTried": true, "limitOff": false, "origMaxCurrentA": 16}]);
+        std::fs::write(dir.join("ev_owned.json"), e.to_string()).unwrap();
+    })
+    .await;
+    r.evcc.set(1, |l| l.mode = "off".into());
+    r.evcc.set(2, |l| {
+        l.mode = "now".into();
+        l.max_a = 6.0;
+    });
+    r.poll().await;
+    r.evcc.reset_peak();
+    // Erster Durchlauf ohne Antwort von evcc: ein Wallbox-Port, der noch keine Ladepunkte kennt.
+    let echt = r.ctx.ports.wallbox.get();
+    r.ctx.ports.wallbox.install(Arc::new(OhneLadepunkte(r.url.clone())));
+    p.update(&r.ctx);
+    r.ctx.ports.wallbox.install(echt);
+    // Takt der Brücke vor dem nächsten Durchlauf von §14a.
+    r.tick().await;
+    assert!(r.evcc.peak() <= 4200.0, "{} W: {:?}", r.evcc.peak(), r.evcc.take_posts());
+    r.takte(&p, 3).await;
+    assert!(r.evcc.peak() <= 4200.0, "{} W: {:?}", r.evcc.peak(), r.evcc.take_posts());
+    *lk(&b.0) = json!({});
+    r.takte(&p, 4).await;
+    assert_eq!(r.stand(), frei(), "{:?}", r.evcc.take_posts());
+}
+struct OhneLadepunkte(String);
+#[async_trait]
+impl dvhub_core::ports::WallboxPort for OhneLadepunkte {
+    fn list(&self) -> Vec<dvhub_core::ports::WallboxStatus> {
+        Vec::new()
+    }
+    async fn set_limit(&self, _: &str, _: Option<f64>, _: &str) -> dvhub_core::ports::PortResult<dvhub_core::ports::AppliedLimit> {
+        Err(dvhub_core::ports::PortError::NotYet("Test"))
+    }
+    fn has_evcc_bridge(&self) -> bool {
+        true
+    }
+    fn status_json(&self) -> Value {
+        json!({"evcc": {"url": self.0, "loadpoints": []}, "charger": null})
+    }
+}
+
+/// evcc-Merkmal „Heizung“ kommt bis §14a an: Die Wärmepumpe läuft weiter, die Wallbox wird gedimmt.
+#[tokio::test]
+async fn waermepumpe_an_evcc_bleibt_beim_dimmen_an() {
+    let (r, _b, p) = p14a_rig("p14a-wp", gedimmt(), |_, _| ()).await;
+    for i in 1..=2 {
+        r.evcc.set(i, |l| l.mode = "now".into());
+    }
+    r.evcc.set(2, |l| l.heizung = true);
+    r.poll().await;
+    r.takte(&p, 4).await;
+    assert_eq!((r.evcc.lp(1).power_w(), r.stand()[1].clone()), (4140.0, ("now".into(), 16.0)));
+}
+
+/// Offene Frage „dieselbe Wallbox?“ (eine Box zusätzlich von Hand eingetragen): „Sofort laden“ hebt die Grenze nicht auf. Nach der
+/// Antwort „dieselbe“ lädt sie im Rahmen der Vorgabe.
+#[tokio::test]
+async fn sofort_laden_bei_offener_wallbox_frage() {
+    let (r, _b, p) = p14a_rig("p14a-frage", gedimmt(), |_, _| ()).await;
+    let stelle = |k: &str, v: Value| {
+        let mut c = (*r.ctx.config.current()).clone();
+        c.raw_config["paragraph14a"][k] = v;
+        c.effective_config = c.raw_config.clone();
+        r.ctx.config.publish(c);
+    };
+    stelle("devices", json!([{"id": "g", "name": "Garage", "kind": "ladepunkt", "powerW": 11000, "control": "ems"}]));
+    r.evcc.set(1, |l| l.mode = "now".into());
+    r.poll().await;
+    r.takte(&p, 4).await;
+    r.evcc.reset_peak();
+    let _ = r.first().set_override("charge", &json!(11_040), None).await;
+    r.takte(&p, 4).await;
+    assert!(r.evcc.peak() <= 4200.0, "offen: {} W", r.evcc.peak());
+    let pair = p.summary(&r.ctx)["pairs"][0]["pair"].clone();
+    stelle("wallboxPairs", json!([{"pair": pair, "same": true}]));
+    r.takte(&p, 4).await;
+    let _ = r.first().set_override("charge", &json!(11_040), None).await;
+    r.takte(&p, 4).await;
+    assert!(r.evcc.peak() <= 4200.0, "beantwortet: {} W", r.evcc.peak());
+    assert_eq!(r.evcc.lp(1).power_w(), 4140.0, "lädt mit der Vorgabe");
 }

@@ -334,8 +334,12 @@ pub fn form_urlencode(pairs: &[(&str, &str)]) -> String {
     pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
 }
 
-/// `new URLSearchParams(body).get(key)` (für Tests und Gegenproben).
+/// `new URLSearchParams(body).get(key)`. Dekodiert auf Bytes: die Eingabe ist fremd, hinter `%` kann mitten im
+/// Zweierfenster ein Mehrbyte-Zeichen liegen (AR-1).
 pub fn form_get(body: &str, key: &str) -> Option<String> {
+    fn hex(b: Option<&u8>) -> Option<u8> {
+        char::from(*b?).to_digit(16).and_then(|d| u8::try_from(d).ok())
+    }
     fn dec(s: &str) -> String {
         let b = s.as_bytes();
         let mut out = Vec::with_capacity(b.len());
@@ -343,14 +347,13 @@ pub fn form_get(body: &str, key: &str) -> Option<String> {
         while i < b.len() {
             match b[i] {
                 b'+' => out.push(b' '),
-                b'%' if i + 2 < b.len() => {
-                    if let Ok(x) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                        out.push(x);
+                b'%' => match (hex(b.get(i + 1)), hex(b.get(i + 2))) {
+                    (Some(hi), Some(lo)) => {
+                        out.push(hi << 4 | lo);
                         i += 2;
-                    } else {
-                        out.push(b'%');
                     }
-                }
+                    _ => out.push(b'%'),
+                },
                 c => out.push(c),
             }
             i += 1;
@@ -364,6 +367,41 @@ pub fn form_get(body: &str, key: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// AR-1: jede Eingabe muss ohne Abbruch dekodierbar sein, auch mit Mehrbyte-Zeichen hinter `%`.
+    #[test]
+    fn form_get_bricht_bei_keiner_eingabe_ab() {
+        // Erwartung = `new URLSearchParams(body).get("k")` (Node 22).
+        for (body, want) in [
+            ("k=%a\u{e9}", "%a\u{e9}"),
+            ("k=%\u{e9}", "%\u{e9}"),
+            ("k=%\u{20ac}1", "%\u{20ac}1"),
+            ("k=1%\u{1f600}", "1%\u{1f600}"),
+            ("k=%", "%"),
+            ("k=%4", "%4"),
+            ("k=%41", "A"),
+            ("k=%c3%a9+x", "\u{e9} x"),
+            ("k=%zz", "%zz"),
+            ("k=%+1", "% 1"),
+            ("k=%ff", "\u{fffd}"),
+            ("%6b=5", "5"),
+        ] {
+            assert_eq!(form_get(body, "k").as_deref(), Some(want), "{body}");
+        }
+        // Alle kurzen Folgen aus kritischen Zeichen, als Wert und als Schlüssel.
+        let z = ['%', 'a', '4', '+', '&', '=', '\u{e9}', '\u{20ac}', '\u{1f600}'];
+        for a in z {
+            for b in z {
+                for c in z {
+                    for d in z {
+                        let t = String::from_iter([a, b, c, d]);
+                        let _ = form_get(&format!("k={t}"), "k");
+                        let _ = form_get(&format!("{t}=1"), "k");
+                    }
+                }
+            }
+        }
+    }
 
     /// Grenzwerte, an denen Varianten der Wahrheits-/Gleichheitshelfer auseinanderlaufen können.
     fn grenzwerte() -> Vec<Option<Value>> {

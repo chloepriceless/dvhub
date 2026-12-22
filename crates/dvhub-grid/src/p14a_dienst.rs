@@ -23,6 +23,8 @@ pub struct P14aRuntime {
     data_dir: PathBuf,
     /// `state.ctrl.p14aBatteryGridW` / `p14aWallboxCapW` (Regeltakt liest sie über `GridHooks`).
     ctrl: Mutex<(Value, Value)>,
+    /// Anteile der weiteren evcc-Ladepunkte (`wallbox:evcc:<n>` → W), gelesen von der Brücke.
+    evcc_caps: Mutex<std::collections::HashMap<String, f64>>,
     /// Scheibe `p14a` (Node `state.p14a`); `None`, wenn ein anderer sie schon hält.
     slice: Option<SliceWriter>,
     /// Akku-Hilfe und EEBUS-Grenzen des Netzanschluss-Wächters (Node `ctx.batteryAssist`, `ctx.gridConnection`).
@@ -38,6 +40,7 @@ impl P14aRuntime {
             svc: Mutex::new(P14aService::new()),
             data_dir: ctx.paths.data_dir.clone(),
             ctrl: Mutex::new((Value::Null, Value::Null)),
+            evcc_caps: Mutex::default(),
             slice: ctx.state.writer(Slice::P14a).ok(),
             assist_provider: std::sync::OnceLock::new(),
         })
@@ -83,6 +86,11 @@ impl P14aRuntime {
     /// `state.ctrl.p14aBatteryGridW` (Anteil des Akkus am Budget; `None` = keine Vorgabe).
     pub fn battery_grid_w(&self) -> Option<f64> {
         self.ctrl.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.as_f64()
+    }
+
+    /// §14a-Anteil eines weiteren evcc-Ladepunkts (`wallbox:evcc:<n>`); `None` = keine Grenze.
+    pub fn evcc_cap_w(&self, id: &str) -> Option<f64> {
+        self.evcc_caps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).copied()
     }
 
     /// `state.ctrl.p14aWallboxCapW`.
@@ -221,6 +229,25 @@ impl P14aEnv for CtxEnv<'_> {
     fn extra_cars(&mut self) -> Vec<dvhub_core::ports::ExtraCarRange> {
         self.ctx.ports.wallbox.get().extra_cars()
     }
+    fn evcc_known(&mut self) -> Option<Value> {
+        if !self.ctx.ports.wallbox.get().has_evcc_bridge() {
+            return None;
+        }
+        self.wallbox_status("evcc").filter(|e| dvhub_config::js::truthy(e.get("url")))
+    }
+    fn evcc_max_before(&mut self, loadpoint: f64) -> Option<Option<f64>> {
+        self.ctx.ports.wallbox.get().evcc_max_before(loadpoint as i64)
+    }
+    fn pair_warning(&mut self, text: Option<&str>) {
+        const ID: &str = "p14a_wallbox_pair";
+        match text {
+            Some(t) => self.ctx.state.warn(ID, t, false),
+            None => self.ctx.state.clear_warning(ID),
+        }
+    }
+    fn relay_broker_connected(&mut self) -> Option<bool> {
+        Some(self.ctx.ports.mqtt_hub.get().connected())
+    }
     fn bridge_steerable(&mut self) -> Result<Option<Value>, String> {
         Ok(self.ctx.ports.wallbox.get().charger_steerable().map(Value::Bool))
     }
@@ -277,14 +304,21 @@ impl P14aEnv for CtxEnv<'_> {
         );
     }
     fn relay_read(&mut self) -> Result<String, String> {
-        std::fs::read_to_string(self.rt.data_dir.join(RELAY_STATE_FILE)).map_err(|e| e.to_string())
+        crate::text_of(&self.rt.data_dir.join(RELAY_STATE_FILE)).map_err(|e| e.to_string())
     }
     fn relay_write(&mut self, text: &str) -> Result<(), String> {
-        let file = self.rt.data_dir.join(RELAY_STATE_FILE);
-        let tmp = self.rt.data_dir.join(format!("{RELAY_STATE_FILE}.tmp"));
-        std::fs::create_dir_all(&self.rt.data_dir).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+        // Nur vormerken: hier ist der §14a-Dienst gesperrt, und die Wallbox fragt ihn auch im Not-Halt.
+        let events = self.ctx.events.clone();
+        dvhub_core::durable::later(
+            &self.rt.data_dir.join(RELAY_STATE_FILE),
+            Some(text.into()),
+            false,
+            dvhub_core::durable::Flush::Full,
+            move |e| {
+                events.push("paragraph14a_relay_persist_error", json!({"error": e}), dvhub_core::Severity::Warn);
+            },
+        );
+        Ok(())
     }
     fn set_interval(&mut self, _ms: f64) -> Value {
         json!(1)
@@ -295,6 +329,9 @@ impl P14aEnv for CtxEnv<'_> {
     }
     fn set_ctrl(&mut self, battery_grid_w: Value, wallbox_cap_w: Value) {
         *self.rt.ctrl.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (battery_grid_w, wallbox_cap_w);
+    }
+    fn set_evcc_caps(&mut self, caps: std::collections::HashMap<String, f64>) {
+        *self.rt.evcc_caps.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = caps;
     }
 }
 
@@ -349,8 +386,8 @@ fn ok_with(summary: Value) -> Response {
     json(StatusCode::OK, &Value::Object(o))
 }
 
-/// `paragraph14a.devices` im aktuellen Stand ersetzen und über den gemeinsamen Weg speichern.
-async fn save_devices(ctx: &Ctx, devices: Value) -> Result<(), String> {
+/// `paragraph14a.<key>` im aktuellen Stand ändern und über den gemeinsamen Weg speichern.
+async fn save_field(ctx: &Ctx, key: &str, change: impl FnOnce(Option<&Value>) -> Value) -> Result<(), String> {
     let cur = ctx.config.current().raw_config.clone();
     let mut next = if cur.is_object() { cur } else { json!({}) };
     if let Some(m) = next.as_object_mut() {
@@ -359,32 +396,70 @@ async fn save_devices(ctx: &Ctx, devices: Value) -> Result<(), String> {
             *p = json!({});
         }
         if let Some(p) = p.as_object_mut() {
-            p.insert("devices".into(), devices);
+            let v = change(p.get(key));
+            p.insert(key.into(), v);
         }
     }
     ctx.ports.config_writer.get().save_and_apply(ctx, next).await.map(|_| ())
 }
 
+/// JSON-Körper einer Anfrage; leer = `{}`, `Err` = fertige Fehlerantwort.
+async fn json_body(req: Request) -> Result<Value, Response> {
+    let bytes = axum::body::to_bytes(req.into_body(), crate::grid_share::MAX_BODY_BYTES)
+        .await
+        .map_err(|_| error_json(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", None))?;
+    if bytes.is_empty() {
+        return Ok(Value::Object(Map::new()));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| error_json(StatusCode::BAD_REQUEST, "invalid_json_body", None))
+}
+
+/// `PUT /api/p14a/wallbox-pair` (1.1.1): `{pair, same}` – ist es dieselbe Wallbox? `same: null` nimmt die Angabe zurück. Gespeichert in
+/// `paragraph14a.wallboxPairs`, gilt vor dem eigenen Befund.
+pub async fn put_wallbox_pair(rt: Option<&P14aRuntime>, ctx: &Ctx, req: Request) -> Response {
+    let body = match json_body(req).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let bad = |e: &str| error_json(StatusCode::BAD_REQUEST, e, None);
+    let Some(pair) = body.get("pair").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string) else {
+        return bad("pair_required");
+    };
+    let same = match body.get("same") {
+        Some(Value::Bool(b)) => Some(*b),
+        Some(Value::Null) => None,
+        _ => return bad("same_must_be_boolean_or_null"),
+    };
+    let Some(rt) = rt else { return error_json(StatusCode::SERVICE_UNAVAILABLE, "p14a not available", None) };
+    if same.is_some() && !rt.with(ctx, |s, _| s.pair_keys()).contains(&pair) {
+        return bad("Diese Frage gibt es nicht mehr, zum Beispiel weil der Ladepunkt umbenannt wurde. Bitte die Seite neu laden.");
+    }
+    let change = |old: Option<&Value>| {
+        let mut l = old.and_then(Value::as_array).cloned().unwrap_or_default();
+        l.retain(|p| p.get("pair").and_then(Value::as_str) != Some(&pair));
+        l.extend(same.map(|s| json!({"pair": pair, "same": s})));
+        Value::Array(l)
+    };
+    if let Err(e) = ctx.config.with_edit_lock(save_field(ctx, "wallboxPairs", change)).await {
+        return error_json(StatusCode::INTERNAL_SERVER_ERROR, if e.is_empty() { "save_failed" } else { &e }, None);
+    }
+    ctx.events.push("paragraph14a_wallbox_pair_saved", json!({"pair": pair, "same": same}), Severity::Info);
+    rt.update(ctx);
+    ok_with(rt.summary(ctx))
+}
+
 /// `PUT /api/p14a/devices`: Geräte von Hand speichern (`paragraph14a.devices`), dann neu rechnen.
 pub async fn put_devices(rt: Option<&P14aRuntime>, ctx: &Ctx, req: Request) -> Response {
     let actor = crate::grid_share::actor_context(&req);
-    let bytes = match axum::body::to_bytes(req.into_body(), crate::grid_share::MAX_BODY_BYTES).await {
+    let body = match json_body(req).await {
         Ok(b) => b,
-        Err(_) => return error_json(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", None),
-    };
-    let body: Value = if bytes.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match serde_json::from_slice(&bytes) {
-            Ok(v) => v,
-            Err(_) => return error_json(StatusCode::BAD_REQUEST, "invalid_json_body", None),
-        }
+        Err(r) => return r,
     };
     let Some(devices) = body.get("devices").filter(|d| d.is_array()).cloned() else {
         return error_json(StatusCode::BAD_REQUEST, "devices_must_be_array", None);
     };
     let count = devices.as_array().map_or(0, Vec::len);
-    if let Err(e) = ctx.config.with_edit_lock(save_devices(ctx, devices)).await {
+    if let Err(e) = ctx.config.with_edit_lock(save_field(ctx, "devices", |_| devices)).await {
         return error_json(StatusCode::INTERNAL_SERVER_ERROR, if e.is_empty() { "save_failed" } else { &e }, None);
     }
     let s = |k: &str| actor.get(k).and_then(Value::as_str).filter(|x| !x.is_empty()).map(str::to_string);

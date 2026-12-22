@@ -232,11 +232,11 @@ async fn kopplung_uebersteht_neustart_und_abmeldung_wird_nachgeholt() {
         "gespeicherter Quittungs-Cursor für die Log-Aufbewahrung"
     );
 
-    // ── 401 vom Portal: Kopplung gilt als widerrufen – steht in der Datei, weitere Abrufe unterbleiben ──
-    lock(&portal.poll_replies).push_back((401, json!({ "ok": false })));
+    // ── Portal hat die Kopplung abgelehnt (410): gilt als widerrufen – steht in der Datei, weitere Abrufe unterbleiben ──
+    lock(&portal.poll_replies).push_back((410, json!({ "ok": false, "error": "pairing_declined" })));
     assert_eq!(poller.poll_once(&ctx).await, json!({ "ok": false, "revoked": true }));
     let sc = sidecar(&dir);
-    assert_eq!((sc["revoked"].clone(), sc["lastError"].clone()), (json!(true), json!("token_invalid")));
+    assert_eq!((sc["revoked"].clone(), sc["lastError"].clone()), (json!(true), json!("pairing_declined")));
     let polls = portal.seen_path("poll").len();
     assert_eq!(poller.poll_once(&ctx).await, json!({ "skipped": true, "reason": "revoked" }));
     assert_eq!(portal.seen_path("poll").len(), polls, "kein weiterer Abruf");

@@ -127,13 +127,13 @@ impl WalOwner for FileWalOwner {
         num(v.get("maxWalMb")).filter(|x| *x != 0.0)
     }
     fn write(&self, mb: Option<f64>) -> std::io::Result<()> {
-        match mb {
+        dvhub_core::disk::blocking(|| match mb {
             None => {
                 let _ = std::fs::remove_file(&self.0);
                 Ok(())
             }
             Some(x) => std::fs::write(&self.0, format!("{}\n", json!({ "maxWalMb": x }))),
-        }
+        })
     }
 }
 

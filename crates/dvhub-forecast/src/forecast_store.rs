@@ -95,6 +95,20 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Ersten Start mit 1.1.1 merken: Erst ab hier enthält `load_power_w_ex_managed` genau das, was DVhub selbst plant (A-P13-50).
+    /// Ein Zeitpunkt in der Zukunft (Uhr ging vor) wird auf jetzt gesetzt, aber nie auf eine offensichtlich zu alte Uhrzeit.
+    pub async fn mark_load_separation(&self) -> DbResult<()> {
+        let pool = self.pool()?;
+        pool.batch("CREATE TABLE IF NOT EXISTS load_separation_since (one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), since TIMESTAMPTZ NOT NULL)")
+            .await?;
+        let now = json!(js::iso((self.env.now)()));
+        let sql = "
+      INSERT INTO load_separation_since (since) VALUES ($1::timestamptz)
+      ON CONFLICT (one) DO UPDATE SET since = EXCLUDED.since
+      WHERE load_separation_since.since > EXCLUDED.since AND EXCLUDED.since > '2026-12-01T00:00:00Z'";
+        pool.query(sql, &[now]).await.map(|_| ())
+    }
+
     /// `isReady()`.
     pub fn is_ready(&self) -> bool {
         self.pool.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()

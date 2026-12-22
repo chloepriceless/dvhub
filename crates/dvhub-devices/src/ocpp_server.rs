@@ -124,6 +124,8 @@ struct Cp {
     model: Value,
     firmware: Value,
     connectors: BTreeMap<i64, Value>,
+    /// Zuletzt gemeldeter Vorgang je Connector: Nummer und „von DVhub gestartet“.
+    started: BTreeMap<i64, (i64, bool)>,
     connected_at: Value,
     last_seen: Value,
     pending: HashMap<String, (String, oneshot::Sender<Value>)>,
@@ -390,6 +392,7 @@ impl OcppServer {
                         model: Value::Null,
                         firmware: Value::Null,
                         connectors: BTreeMap::new(),
+                        started: BTreeMap::new(),
                         connected_at: Value::Null,
                         last_seen: Value::Null,
                         pending: HashMap::new(),
@@ -591,6 +594,8 @@ impl OcppServer {
                         && let Some(c) = Self::connector(cp, p.get("connectorId"))
                     {
                         c["transactionId"] = json!(tx);
+                        let own = p.get("idTag").and_then(Value::as_str).is_some_and(|t| t.eq_ignore_ascii_case(crate::ocpp::ID_TAG));
+                        cp.started.insert(num_of(p.get("connectorId")) as i64, (tx, own));
                     }
                     tx
                 };
@@ -718,6 +723,11 @@ impl crate::ocpp::OcppApi for OcppServer {
     }
     fn list(&self) -> Vec<Value> {
         self.list_view()
+    }
+    fn own_transaction(&self, cp: &str, connector: u32, tx: &Value) -> Option<bool> {
+        let g = self.lock();
+        let (nr, own) = g.points.get(cp)?.started.get(&i64::from(connector))?;
+        (tx.as_i64() == Some(*nr)).then_some(*own)
     }
 }
 

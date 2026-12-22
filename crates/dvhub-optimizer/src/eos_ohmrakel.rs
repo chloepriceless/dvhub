@@ -88,10 +88,17 @@ fn flat_curve(eta: Option<&Value>) -> Value {
     json!({"c_rate": [0, 1], "efficiency": [e.clone(), e], "interpolation": "linear", "out_of_range_behavior": "clamp_to_nearest"})
 }
 
+/// Entladeleistung eines Geräts; ohne eigenes Feld (E-Autos) wie die Ladeleistung.
+fn discharge_power(dev: &Value) -> Option<&Value> {
+    dev.get("max_discharge_power_w").or_else(|| dev.get("max_charge_power_w"))
+}
+
 /// Batterieprofil mit festen Wirkungsgraden und fester Leistung (Node `ohmBatteryProfile`).
 pub fn ohm_battery_profile(dev: &Value, model: &str) -> Value {
-    let p = num(to_number(dev.get("max_charge_power_w")));
-    let grid = || json!({"values": [[p.clone(), p.clone()], [p.clone(), p.clone()]]});
+    let grid = |w: Option<&Value>| {
+        let p = num(to_number(w));
+        json!({"values": [[p.clone(), p.clone()], [p.clone(), p]]})
+    };
     json!({
         "schema_version": "1.1",
         "battery_model": model,
@@ -106,8 +113,8 @@ pub fn ohm_battery_profile(dev: &Value, model: &str) -> Value {
         "interpolation": "bilinear",
         "out_of_range_behavior": "clamp_to_nearest",
         "axes": {"temperature_degC": [-50, 100], "soc_percent": [0, 100]},
-        "charge_limit_crate": grid(),
-        "discharge_limit_crate": grid(),
+        "charge_limit_crate": grid(dev.get("max_charge_power_w")),
+        "discharge_limit_crate": grid(discharge_power(dev)),
         "hard_cutoffs": {
             "charge_allowed_below_degC": -50, "charge_allowed_above_degC": 100,
             "discharge_allowed_below_degC": -50, "discharge_allowed_above_degC": 100,
@@ -169,7 +176,7 @@ fn storage_device(dev: &Value, profile: &str) -> Map<String, Value> {
     let mut adj = Map::new();
     adj.insert("nominal_capacity_wh".into(), num(round(to_number(dev.get("capacity_wh")))));
     put(&mut adj, "max_charge_power_w", dev.get("max_charge_power_w"));
-    put(&mut adj, "max_discharge_power_w", dev.get("max_charge_power_w"));
+    put(&mut adj, "max_discharge_power_w", discharge_power(dev));
     let mut out = Map::new();
     put(&mut out, "device_id", dev.get("device_id"));
     out.insert("battery_profile".into(), json!(profile));
@@ -202,7 +209,7 @@ pub struct OhmDeviceInput<'a> {
     pub direct_marketing: Option<&'a Value>,
     /// Einspeisegrenze am Netzanschluss, 0 = keine.
     pub export_limit_w: f64,
-    /// Zusatz-Felder für den Akku: Reserve (A-P09-2, [`ohm_reserve_fields`]), `adapter_supports_pv_charge_limit` (#1692).
+    /// Zusatz-Felder für den Akku: Reserve (A-P09-2, [`ohm_reserve_fields`]), `adapter_supports_pv_charge_limit` (#1692), Einspeise-Stufen (A-P09-59).
     pub reserve: Option<Map<String, Value>>,
 }
 
@@ -232,6 +239,8 @@ pub fn build_ohm_device_tasks(input: &OhmDeviceInput<'_>) -> Value {
     battery_body.insert("grid_export_rates".into(), json!(OHM_GRID_EXPORT_RATES));
     battery_body.insert("pv_charge_switchable".into(), json!(input.direct_marketing == Some(&Value::Bool(true))));
     battery_body.insert("adapter_supports_discharge_limit".into(), json!(false));
+    // Ohne Intervall plant EOS keine periodische Vollladung (T16-4): DVhub hat dafür keine Einstellung und merkt sich die
+    // letzte Vollladung nicht. Die folgenden Werte gelten erst mit einem Intervall, das jemand direkt in EOS setzt.
     battery_body.insert("full_charge_soc_percentage".into(), json!(100));
     battery_body.insert("full_charge_allow_grid".into(), json!(false));
     if let Some(Value::Object(adj)) = battery_body.get_mut("profile_adjustment") {
@@ -925,7 +934,12 @@ fn check_battery_controls<'a>(
             Some(a) => a.iter().any(|v| fin(Some(v)).is_none_or(|x| x > 0.0)),
             None => true,
         });
-    if !direct_marketing && battery_export {
+    // Ohne Einspeise-Stufen (`allowGridDischarge` aus) darf der Akku ebenso wenig verkaufen wie ohne Direktvermarktung.
+    let export_locked = !battery_ids.is_empty()
+        && battery_ids
+            .iter()
+            .all(|id| want_of(&format!("devices.batteries.{id}.grid_export_rates")).and_then(Value::as_array).is_some_and(Vec::is_empty));
+    if (!direct_marketing || export_locked) && battery_export {
         solution_mismatch(bad, "controls.battery_export", json!("kein Akku-Verkauf (Sperre)"), Some(&json!("Akku-Verkauf oder unbekannt")));
     }
     let pv_series = series("_pv_charge");

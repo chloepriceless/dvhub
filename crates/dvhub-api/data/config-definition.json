@@ -10,6 +10,9 @@
         "groups": [
           "connection",
           "sungrowEms",
+          "foxessControl",
+          "lgEssHttps",
+          "smaControl",
           "batteryLimits",
           "setpointWatchdog",
           "pv",
@@ -706,7 +709,7 @@
         "path": "paragraph14a.autoDevices",
         "label": "Geräte automatisch erkennen",
         "type": "boolean",
-        "help": "Wallbox (EOS-Steuerung), Stromspeicher (Max. Ladeleistung) und gekoppelte EEBUS-Geräte zählen als steuerbare Verbrauchseinrichtungen."
+        "help": "Wallbox (auch über evcc ohne EOS-Steuerung), Stromspeicher (Max. Ladeleistung) und gekoppelte EEBUS-Geräte zählen als steuerbare Verbrauchseinrichtungen."
       },
       {
         "section": "system",
@@ -1596,6 +1599,165 @@
           "equals": "month"
         },
         "help": "Nur bei Monatsleistungspreis: netto (z. B. Netz Leipzig 2026 NS: 3,44)."
+      },
+      {
+        "section": "victron",
+        "group": "foxessControl",
+        "groupLabel": "FoxESS-Akkusteuerung (Beta)",
+        "groupDescription": "DVhub steuert den Akku eines FoxESS H1 (Karte H1_LAN/H1_G1; AC1 nicht, dafür das lesende Profil) über die Fernsteuerung (Modbus 44000–44002). Am Gerät ungeprüft. Ab Werk aus. Voraussetzung: den Zeitplan der FoxESS-App ausschalten, er nutzt dieselbe Fernsteuerung. Fällt DVhub aus, fällt der Wechselrichter nach 40 Sekunden von selbst in seinen Work-Mode zurück. DVhub erkennt keine andere Steuerung am Gerät: beide Schalter („einschalten“ und „Ich bestätige …“) müssen bewusst gesetzt werden. Das Max-SoC der App gilt in der Fernsteuerung nicht. Abregeln über dieses Profil gibt es nicht.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "foxess-h1-steuerung"
+        },
+        "path": "foxess.controlEnabled",
+        "label": "Akku-Steuerung einschalten",
+        "type": "boolean",
+        "default": false,
+        "help": "Ab Werk aus: DVhub liest dann nur und schreibt nichts an den Wechselrichter. Eingeschaltet übernimmt DVhub den Akku, sobald ein Netz-Sollwert anliegt. Ausschalten oder ein Not-Halt geben den Akku sofort an das Gerät zurück (Fernsteuerung aus)."
+      },
+      {
+        "section": "victron",
+        "group": "foxessControl",
+        "groupLabel": "FoxESS-Akkusteuerung (Beta)",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "foxess-h1-steuerung"
+        },
+        "path": "foxess.alleinigerSteuerer",
+        "label": "Ich bestätige: Kein anderes Energiemanagement steuert diesen Akku.",
+        "type": "boolean",
+        "default": false,
+        "help": "Ab Werk aus. DVhub prüft nicht, ob am Gerät noch etwas anderes steuert (FoxESS-App-Zeitplan, Home Assistant, evcc …) und überschreibt dessen Werte. Ohne diese Bestätigung schreibt DVhub nichts."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.controlEnabled",
+        "label": "Akku-Steuerung einschalten",
+        "type": "boolean",
+        "default": false,
+        "help": "Ab Werk aus: DVhub liest dann nur (Modbus) und spricht die HTTPS-Schnittstelle gar nicht an. Eingeschaltet (und mit der Bestätigung darunter) übernimmt DVhub den Akku (Halten, Netzladen). Ausschalten oder ein Not-Halt schreiben die gesicherten LG-Einstellungen einmal zurück, danach schreibt DVhub nichts mehr. Am Gerät ungeprüft."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.alleinigerSteuerer",
+        "label": "Ich bestätige: Kein anderes Energiemanagement und keine App-Automatik steuert diesen Akku.",
+        "type": "boolean",
+        "default": false,
+        "help": "Pflicht für die Steuerung, ab Werk aus. DVhub verlässt sich auf diese Bestätigung und prüft nicht nach. Steuern zwei Systeme denselben Akku, überschreiben sie sich gegenseitig. Vorher zum Beispiel evcc, ioBroker- oder Home-Assistant-Automatiken und Zeitpläne in der LG-App für diesen Akku abschalten."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.password",
+        "label": "LG-Benutzerpasswort",
+        "type": "password",
+        "help": "Das Benutzerpasswort, mit dem man sich in der LG-App am Gerät anmeldet (kein Installateur-Passwort). Bleibt in der config.json dieser Box, in der Oberfläche geschwärzt, wird nie protokolliert."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.chargeSocPct",
+        "label": "Ladeziel beim Netzladen (%)",
+        "type": "number",
+        "min": 20,
+        "max": 100,
+        "help": "Bis zu diesem Ladestand lädt das Gerät beim Netzladen (Backup-SoC). Leer = 95 %. Netzladen beginnt nur, wenn der Akku mindestens 8 Prozentpunkte darunter liegt (sonst startet das Gerät nicht und geht in Bereitschaft)."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.httpsPort",
+        "label": "HTTPS-Port",
+        "type": "number",
+        "min": 1,
+        "max": 65535,
+        "help": "Leer = 443. Nur ändern, wenn das Gerät über eine Portweiterleitung erreichbar ist."
+      },
+      {
+        "section": "victron",
+        "group": "lgEssHttps",
+        "groupLabel": "LG-ESS-Steuerung per HTTPS (Beta)",
+        "groupDescription": "DVhub steuert den Akku des LG ESS Home über dessen lokale HTTPS-Schnittstelle (wie die LG-App): Halten (Backup-SoC = aktueller Ladestand + 1, kein Netzladen) und Netzladen bis zum Ladeziel. Eine Leistung lässt sich nicht vorgeben: Netzladen läuft mit der festen Leistung des Geräts (je nach Akku etwa 3–6 kW; DVhub lädt nur, wenn der Plan so viel Netzbezug erlaubt), Entladen regelt das Gerät selbst. DVhub steuert nur, wenn beide Schalter an sind, und prüft nicht, ob jemand anderes eingreift: Änderungen an diesen Einstellungen in der LG-App überschreibt DVhub. Vor dem ersten Befehl liest DVhub die Akku-Einstellungen (Backup-Modus, Backup-SoC, Aufladen vom Netz) und gibt sie beim Abschalten, beim Herunterfahren und beim Not-Halt aktiv zurück. Das Gerät fällt nicht von selbst zurück: Fällt DVhub aus, bleibt der letzte Zustand stehen (Halten: kein Entladen; Netzladen: lädt bis zum Ladeziel und hält dann), bis DVhub wieder läuft oder jemand in der LG-App ändert. Nötig: Firmware ab 10.05.7430 (R2155) und das Benutzerpasswort des Geräts. Am Gerät ungeprüft (Beta). Das Passwort bleibt auf dieser Box und geht nur an die hier eingetragene Adresse.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "lg-ess-home-http"
+        },
+        "path": "lgEss.certSha256",
+        "label": "Zertifikat (SHA-256-Fingerabdruck)",
+        "type": "text",
+        "help": "Leer lassen: DVhub merkt sich beim ersten Kontakt das selbstsignierte Zertifikat des Geräts und nimmt danach nur noch dieses an (ein anderes Zertifikat bricht ab, bevor das Passwort hinausgeht). Nach einem Gerätetausch oder bei der Meldung „Zertifikat weicht ab“ hier den neuen Fingerabdruck aus der Meldung eintragen."
+      },
+      {
+        "section": "victron",
+        "group": "smaControl",
+        "groupLabel": "SMA-Akkusteuerung (Beta)",
+        "groupDescription": "DVhub steuert den Akku eines SMA Sunny Boy Storage 3.7–6.0 über die externe Wirkleistungsvorgabe (Modbus, Unit-ID 3): Sollwert 40149 und Freigabe 40151. DVhub erkennt den Gerätetyp; Sunny Tripower Smart Energy, Sunny Boy Storage 1.5–2.5 und unbekannte Geräte bleiben nur lesend, auch wenn beide Schalter an sind. Am Gerät ungeprüft. Ab Werk aus. SMA lässt diese Register nur schreiben, nicht lesen: DVhub kann nicht sehen, ob ein anderes Energiemanagement denselben Akku steuert. Darum steuert DVhub nur, wenn beide Schalter an sind, und prüft an der gemessenen Akku-Leistung, ob der Akku folgt. Folgt er einige Minuten lang nicht, gibt DVhub den Akku zurück (Freigabe 803). Bringt er nur zu wenig Leistung (eigene Reserve, Kälte, fast voll), versucht DVhub es nach einer Pause neu (höchstens alle 2 Stunden, je Richtung). Läuft er in die Gegenrichtung, meldet DVhub „Akku folgt nicht – anderes Energiemanagement?“; danach erst wieder nach Aus- und Einschalten. Der Installateur stellt am Gerät das Zeitlimit 41195 ein (empfohlen 360 s, mindestens 318 s; Werk 600 s) und das Rückfallverhalten 41193 auf „Rückfallwerte“ (2507); bei „Werte halten“ (2506) übernimmt DVhub nicht. DVhub liest es nur und zeigt es an. Fällt DVhub aus, wirkt der letzte Sollwert bis zu diesem Zeitlimit nach (Werkseinstellung: bis zu 10 Minuten). SMA erlaubt nur eine Modbus-Anfrage je 10 Sekunden, darum frischt DVhub den Sollwert nur etwa alle 45–136 Sekunden auf, und neue Grenzen (auch §14a) wirken erst nach 90 bis 180 Sekunden. Steigt der Hausverbrauch kurz danach, dauert es bis etwa 6 Minuten, bis die Grenze wieder eingehalten ist. „Nur PV laden“ nicht mit einem zweiten Akku im Haus verwenden: Dessen Entladung sieht für DVhub wie PV aus. Abregeln über dieses Profil gibt es nicht.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "sma-speedwire-steuerung"
+        },
+        "path": "sma.controlEnabled",
+        "label": "Akku-Steuerung einschalten",
+        "type": "boolean",
+        "default": false,
+        "help": "Ab Werk aus: DVhub liest dann nur und schreibt nichts an das SMA-Gerät. Eingeschaltet (und mit der Bestätigung darunter) übernimmt DVhub den Akku, sobald ein Netz-Sollwert anliegt. Ausschalten oder ein Not-Halt geben den Akku an das Gerät zurück (einmal Freigabe 803). Beta, am Gerät ungeprüft."
+      },
+      {
+        "section": "victron",
+        "group": "smaControl",
+        "groupLabel": "SMA-Akkusteuerung (Beta)",
+        "groupDescription": "DVhub steuert den Akku eines SMA Sunny Boy Storage 3.7–6.0 über die externe Wirkleistungsvorgabe (Modbus, Unit-ID 3): Sollwert 40149 und Freigabe 40151. DVhub erkennt den Gerätetyp; Sunny Tripower Smart Energy, Sunny Boy Storage 1.5–2.5 und unbekannte Geräte bleiben nur lesend, auch wenn beide Schalter an sind. Am Gerät ungeprüft. Ab Werk aus. SMA lässt diese Register nur schreiben, nicht lesen: DVhub kann nicht sehen, ob ein anderes Energiemanagement denselben Akku steuert. Darum steuert DVhub nur, wenn beide Schalter an sind, und prüft an der gemessenen Akku-Leistung, ob der Akku folgt. Folgt er einige Minuten lang nicht, gibt DVhub den Akku zurück (Freigabe 803). Bringt er nur zu wenig Leistung (eigene Reserve, Kälte, fast voll), versucht DVhub es nach einer Pause neu (höchstens alle 2 Stunden, je Richtung). Läuft er in die Gegenrichtung, meldet DVhub „Akku folgt nicht – anderes Energiemanagement?“; danach erst wieder nach Aus- und Einschalten. Der Installateur stellt am Gerät das Zeitlimit 41195 ein (empfohlen 360 s, mindestens 318 s; Werk 600 s) und das Rückfallverhalten 41193 auf „Rückfallwerte“ (2507); bei „Werte halten“ (2506) übernimmt DVhub nicht. DVhub liest es nur und zeigt es an. Fällt DVhub aus, wirkt der letzte Sollwert bis zu diesem Zeitlimit nach (Werkseinstellung: bis zu 10 Minuten). SMA erlaubt nur eine Modbus-Anfrage je 10 Sekunden, darum frischt DVhub den Sollwert nur etwa alle 45–136 Sekunden auf, und neue Grenzen (auch §14a) wirken erst nach 90 bis 180 Sekunden. Steigt der Hausverbrauch kurz danach, dauert es bis etwa 6 Minuten, bis die Grenze wieder eingehalten ist. „Nur PV laden“ nicht mit einem zweiten Akku im Haus verwenden: Dessen Entladung sieht für DVhub wie PV aus. Abregeln über dieses Profil gibt es nicht.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "sma-speedwire-steuerung"
+        },
+        "path": "sma.alleinigerSteuerer",
+        "label": "Ich bestätige: Kein anderes Energiemanagement (z. B. Sunny Home Manager, evcc, Hersteller-App-Automatik) steuert diesen Akku.",
+        "type": "boolean",
+        "default": false,
+        "help": "Pflicht für die Steuerung, ab Werk aus. SMA lässt die Steuerregister nicht zurücklesen; DVhub verlässt sich auf diese Bestätigung. Steuern zwei Systeme denselben Akku, überschreiben sie sich gegenseitig. Im Sunny Home Manager bzw. Sunny Portal die Batteriesteuerung abschalten, ebenso evcc und Automatiken der Hersteller-App."
       },
       {
         "section": "victron",
@@ -3100,7 +3262,7 @@
         "label": "Default Grid Setpoint (W)",
         "type": "number",
         "empty": "null",
-        "help": "Der Netz-Sollwert, auf den die Anlage zurückfällt — negativ = kleine Einspeisung. Er ist zugleich die UNTERGRENZE für jeden anderen Sollwert: will eine Regel oder der Optimierer 0 („null am Zähler“), wird stattdessen dieser Wert gehalten. Sonst erzeugt jeder zuschaltende Verbraucher (Herd, Wärmepumpe, Wallbox) kurz Netzbezug, weil die Regelung dem Lastsprung hinterherläuft. Der kleine Dauer-Export ist reiner Regel-Puffer; nennenswert eingespeist wird dabei nichts. Richtwert: etwa so viel, wie deine größte einzelne Last zieht — typisch −100 bis −500 W. Derselbe Wert gilt auch während einer Abregelung bei negativen Preisen (dort auf 1000 W gedeckelt, damit aus dem Ausregeln kein echter Verkauf wird). Ein stärkerer Export einer Regel wird nie abgeschwächt, ein gewolltes Netzladen nie umgedreht, und der Entlade-Schutz (Mindest-SoC) hat immer Vorrang. Leer lassen, wenn gar kein Default geschrieben werden soll."
+        "help": "Der Netz-Sollwert, auf den die Anlage zurückfällt — negativ = kleine Einspeisung. Er ist zugleich die UNTERGRENZE für jeden anderen Sollwert: will eine Regel oder der Optimierer 0 („null am Zähler“), wird stattdessen dieser Wert gehalten. Sonst erzeugt jeder zuschaltende Verbraucher (Herd, Wärmepumpe, Wallbox) kurz Netzbezug, weil die Regelung dem Lastsprung hinterherläuft. Der kleine Dauer-Export ist reiner Regel-Puffer; nennenswert eingespeist wird dabei nichts. Richtwert: etwa so viel, wie deine größte einzelne Last zieht — typisch −100 bis −500 W. Derselbe Wert gilt auch während einer Abregelung bei negativen Preisen (dort auf 1000 W gedeckelt, damit aus dem Ausregeln kein echter Verkauf wird). Ein stärkerer Export einer Regel wird nie abgeschwächt, ein gewolltes Netzladen nie umgedreht, und der Entlade-Schutz (Mindest-SoC) hat immer Vorrang. Darf nicht leer sein: Ohne diesen Wert bliebe nach einer Regel deren Sollwert stehen. 0 heißt weder beziehen noch einspeisen."
       },
       {
         "section": "schedule",
@@ -6991,6 +7153,8 @@
     "multiGx",
     "vehicleEvcc",
     "luox",
+    "foxess",
+    "sma",
     "victron",
     "meter",
     "points",
@@ -7039,6 +7203,7 @@
     "influx",
     "support",
     "llm",
-    "clockCheck"
+    "clockCheck",
+    "lgEss"
   ]
 }

@@ -211,8 +211,9 @@ impl EvSocMemory {
         let checkpoint = at.is_some_and(|a| self.written_at_ms.is_none_or(|w| a - w >= CHECKPOINT_MS));
         if (changed || checkpoint)
             && let Some(p) = &self.file
-            && std::fs::write(p, crate::jsx::stringify(&self.get().unwrap_or(Value::Null))).is_ok()
         {
+            let text = crate::jsx::stringify(&self.get().unwrap_or(Value::Null));
+            dvhub_core::durable::later(p, Some(text.into_bytes()), false, dvhub_core::durable::Flush::Skip, |_| ());
             self.written_at_ms = at;
         }
     }

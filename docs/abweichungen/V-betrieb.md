@@ -32,3 +32,38 @@ Alle Punkte, bei denen 1.1 bewusst anders als Node 84694cce arbeitet, weil Node 
 - **P2-5**: `device_offline` bekommt die Geräteliste aus dem Port `device_service`.
 - **P2-6**: Versand läuft in eigener Aufgabe, die 1-s-Messwertaufnahme wartet nicht.
 - **P1-10 Schema**: `schema/routes.json` führt `/api/vpn/stop` ohne Pro (Node: `vpn-manager`).
+
+## V-T10-3: Adressen in Fehlertext, Protokoll und Diagnosepaket (abweichend von Node, 1.1.1)
+
+Fehlertexte ausgehender Anfragen nennen nur Schema, Name und Port (`https://ntfy.sh/***`), weil bei Telegram, Uptime Kuma, ntfy und
+Adressen mit Suche (`?token=`) die Adresse selbst der Zugang ist (`dvhub_core::outbound::error_text`). Das Diagnosepaket kürzt
+`monitoring.pushUrl` und das ntfy-Thema genauso, verbirgt die Benutzerkennung bei LUOX und schwärzt solche Adressen auch in
+Einträgen älterer Versionen. Die Einstellungen zeigen den vollen Wert weiter, sonst ließe er sich nicht zurückspeichern.
+
+## V-O1-4: Unklare Antworten des Lizenzservers (abweichend von Node, 1.1.1)
+
+Node wertet jede Antwort außer `valid: true` als ungültig und schaltet Pro sofort ab. Jetzt:
+
+| Antwort | Folge |
+|---|---|
+| `SUSPENDED`, `BANNED`, `EXPIRED` | wirkt sofort |
+| ohne `meta.valid`, kein JSON, HTTP-Fehler, kein Netz | wie „Server nicht erreichbar“: nichts ändert sich, nächste Prüfung nach 1 h |
+| `valid: false` mit anderem oder ohne Code | Lizenz gilt 14 Tage weiter, stündliche Prüfung, einmal Ereignis und Meldung (`license_check_unclear`), danach ungültig |
+| `NOT_FOUND` bei einem Schlüssel ohne gültige Signatur | wirkt sofort |
+
+Die 14 Tage stehen in `license_state.json` (`check_problem`: `code`, `since`), laufen über Neustarts und ohne Netz weiter und enden nach
+der vertrauenswürdigen Zeit. Nur eine gültige Antwort löscht sie. `GET /api/license/state` liefert dazu `check_problem.until`.
+Soll eine Lizenz sofort enden, muss sie im Lizenzserver gesperrt werden, nicht gelöscht.
+
+## V-O1-6: Abgelehnter Schlüssel verdrängt keine gültige Lizenz (abweichend von Node, 1.1.1)
+
+Gilt für Oberfläche, Portal und Umgebung: Wird ein neuer Schlüssel abgelehnt oder lässt er sich nicht an die Box binden, bleibt die
+bisherige gültige Lizenz (`error: key_rejected` bzw. `server_error`, `keptLicense: true`, `detail`). Der eigene, gesperrte Schlüssel
+wird weiter gesperrt.
+
+## V-O2-1: Ein 401 des Portals beendet die Kopplung erst nach Bestätigung (abweichend von Node, 1.1.1)
+
+Node setzt die Kopplung beim ersten 401 dauerhaft auf „widerrufen“; ein Lesefehler im Portal trennt so alle Anlagen. Jetzt gilt sie
+erst als beendet, wenn das Portal 24 h lang und bei mindestens zehn Abrufen hintereinander ablehnt. Bis dahin fragt die Box in
+wachsendem Abstand (30 s bis 30 min) nach und schickt nur ihre Kennung mit. Stand in der Kopplungsdatei (`authRejected`: `since`,
+`count`) und in `GET /api/installer/client/status` (dazu `endsAt`). Ein 410 mit `pairing_declined` ist eindeutig und wirkt sofort.

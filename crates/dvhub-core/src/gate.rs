@@ -158,6 +158,20 @@ pub trait GatePort: Send + Sync {
     /// Sofort sperren, ohne zu warten (vor Datei- und Protokollarbeit des Not-Halts); danach folgt [`Self::enter_halt`].
     /// Vorgabe (Test-Doubles): nichts, der Eintritt folgt ohnehin.
     fn engage_halt(&self) {}
+    /// Jemand drückt Not-Halt: sofort sperren und den Druck zählen ([`Self::halt_presses`]), auch wenn schon gesperrt ist.
+    /// Wartet auf nichts. Vorgabe (Test-Doubles): nur sperren.
+    fn request_halt(&self) {
+        self.engage_halt();
+    }
+    /// Zahl der Not-Halt-Drücke in diesem Prozess. Ein Befehl mit kleinerer Zahl ist älter als der letzte Druck.
+    fn halt_presses(&self) -> u64 {
+        0
+    }
+    /// Aufheben, außer es kam seit dem Stand `presses` ein weiterer Druck (dann `false`, das Tor bleibt zu). Vorgabe
+    /// (Test-Doubles): wie [`Self::resume`].
+    async fn resume_if(&self, by: &str, _presses: u64) -> bool {
+        self.resume(by).await
+    }
     /// Kennung des laufenden Not-Halts: je Eintritt eine andere, auch bei zurückgestellter Uhr. Vorgabe (Test-Doubles):
     /// sein Beginn.
     async fn halt_generation(&self) -> u64 {
@@ -227,6 +241,15 @@ impl<S: Sink, C: Clock + 'static> GatePort for dvhub_gate::Gate<S, C> {
     fn engage_halt(&self) {
         dvhub_gate::Gate::engage_halt(self);
     }
+    fn request_halt(&self) {
+        dvhub_gate::Gate::request_halt(self);
+    }
+    fn halt_presses(&self) -> u64 {
+        dvhub_gate::Gate::halt_presses(self)
+    }
+    async fn resume_if(&self, by: &str, presses: u64) -> bool {
+        dvhub_gate::Gate::resume_if(self, by, Some(presses)).await
+    }
     async fn halt_generation(&self) -> u64 {
         dvhub_gate::Gate::halt_generation(self)
     }
@@ -294,11 +317,29 @@ pub struct ReadOnlyGate {
     why: String,
     halted: std::sync::atomic::AtomicBool,
     halt_seq: std::sync::atomic::AtomicU64,
+    /// Not-Halt-Drücke; die Sperre macht Vergleich und Aufheben unteilbar.
+    presses: std::sync::Mutex<u64>,
 }
 
 impl ReadOnlyGate {
     pub fn new(why: impl Into<String>) -> Self {
-        Self { why: why.into(), halted: std::sync::atomic::AtomicBool::new(false), halt_seq: std::sync::atomic::AtomicU64::new(0) }
+        Self {
+            why: why.into(),
+            halted: std::sync::atomic::AtomicBool::new(false),
+            halt_seq: std::sync::atomic::AtomicU64::new(0),
+            presses: std::sync::Mutex::new(0),
+        }
+    }
+    fn presses(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.presses.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// `true` = Übergang.
+    fn engage(&self) -> bool {
+        let entered = !self.halted.swap(true, std::sync::atomic::Ordering::SeqCst);
+        if entered {
+            self.halt_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        entered
     }
 }
 
@@ -332,12 +373,23 @@ impl GatePort for ReadOnlyGate {
     async fn halt_generation(&self) -> u64 {
         self.halt_seq.load(std::sync::atomic::Ordering::SeqCst)
     }
+    fn engage_halt(&self) {
+        self.engage();
+    }
+    fn request_halt(&self) {
+        let mut p = self.presses();
+        *p += 1;
+        self.engage();
+    }
+    fn halt_presses(&self) -> u64 {
+        *self.presses()
+    }
+    async fn resume_if(&self, _by: &str, presses: u64) -> bool {
+        let p = self.presses();
+        *p == presses && self.halted.swap(false, std::sync::atomic::Ordering::SeqCst)
+    }
     async fn enter_halt(&self, _by: &str, _tick: Tick) -> HaltReport {
-        let already = self.halted.swap(true, std::sync::atomic::Ordering::SeqCst);
-        if !already {
-            self.halt_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-        HaltReport { already_halted: already, results: Vec::new() }
+        HaltReport { already_halted: !self.engage(), results: Vec::new() }
     }
     async fn resume(&self, _by: &str) -> bool {
         self.halted.swap(false, std::sync::atomic::Ordering::SeqCst)

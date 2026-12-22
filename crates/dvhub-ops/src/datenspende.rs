@@ -16,6 +16,7 @@ use crate::datenspende_history::{self as hist, HistoryDb, iso_second, round1};
 use crate::web::{json_res, parse_body, push_log, push_log_by};
 use dvhub_config::js::{num, to_js_string, to_number, truthy, utf16_prefix};
 use dvhub_core::Ctx;
+use dvhub_core::durable::Flush;
 use dvhub_core::http::{AuthClass, PathMatch, Request, Response, RouteDef, handler};
 use dvhub_core::state::Slice;
 use http::Method;
@@ -387,7 +388,7 @@ pub struct Datenspende {
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    dvhub_core::disk::lock(m)
 }
 
 fn pseudo_random() -> f64 {
@@ -458,28 +459,7 @@ impl Datenspende {
     }
 
     fn read_json(&self, name: &str) -> Option<Value> {
-        let t = std::fs::read_to_string(self.data_dir().join(name)).ok()?;
-        serde_json::from_str(&t).ok()
-    }
-
-    fn write_json(&self, name: &str, v: &Value, private: bool) -> std::io::Result<()> {
-        let p = self.data_dir().join(name);
-        let tmp = p.with_file_name(format!("{name}.tmp"));
-        {
-            use std::io::Write;
-            let mut o = std::fs::OpenOptions::new();
-            o.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            if private {
-                use std::os::unix::fs::OpenOptionsExt;
-                o.mode(0o600);
-            }
-            #[cfg(not(unix))]
-            let _ = private;
-            let mut f = o.open(&tmp)?;
-            f.write_all(serde_json::to_string(v).unwrap_or_default().as_bytes())?;
-        }
-        std::fs::rename(&tmp, &p)
+        serde_json::from_slice(&dvhub_core::durable::read(&self.data_dir().join(name)).ok()?).ok()
     }
 
     /// Sidecar, wenn verknüpft (`apiKey` und `clientId` gesetzt).
@@ -487,10 +467,15 @@ impl Datenspende {
         self.read_json(SIDECAR_NAME).filter(|s| truthy(s.get("apiKey")) && truthy(s.get("clientId")))
     }
 
+    /// Unter `sidecar_lock`. Einmal je Kopplung bzw. Schritt des Nachversands; mit fsync, sonst wäre die Kopplung nach einem Stromausfall weg.
+    fn write_sidecar(&self, sc: &Value) -> std::io::Result<()> {
+        dvhub_core::durable::replace(&self.data_dir().join(SIDECAR_NAME), sc.to_string().into_bytes(), true, Flush::File)
+    }
+
     /// Schreibt die Kopplungsdatei und meldet den Fehler weiter (Node `saveSidecar` wirft).
     fn save_sidecar(&self, sc: &Value) -> std::io::Result<()> {
         let _g = lock(&self.sidecar_lock);
-        self.write_json(SIDECAR_NAME, sc, true)
+        self.write_sidecar(sc)
     }
 
     fn same_link(a: Option<&Value>, b: Option<&Value>) -> bool {
@@ -521,7 +506,7 @@ impl Datenspende {
         if let Some(m) = fresh.as_object_mut() {
             mutate(m);
         }
-        self.write_json(SIDECAR_NAME, &fresh, true)?;
+        self.write_sidecar(&fresh)?;
         Ok(true)
     }
 
@@ -573,14 +558,16 @@ impl Datenspende {
 
     fn persist_queue(&self) {
         let j = self.with_queue(|q, _| q.to_json());
-        if let Err(e) = self.write_json(QUEUE_NAME, &j, false) {
-            self.log("datenspende_queue_write_error", json!({ "error": e.to_string() }));
-        }
+        // Alle 60–90 s, nur vormerken. Ohne fsync: verloren gingen höchstens Messwerte der letzten Minuten.
+        let ctx = self.ctx.clone();
+        dvhub_core::durable::later(&self.data_dir().join(QUEUE_NAME), Some(j.to_string().into_bytes()), false, Flush::Skip, move |e| {
+            push_log(&ctx, "datenspende_queue_write_error", json!({ "error": e }));
+        });
     }
 
     fn clear_queue(&self) {
         lock(&self.st).queue = Some(Queue::default());
-        let _ = std::fs::remove_file(self.data_dir().join(QUEUE_NAME));
+        dvhub_core::durable::later(&self.data_dir().join(QUEUE_NAME), None, false, Flush::Skip, |_| ());
     }
 
     /// Node `syncWithLink(sc)`: Warteschlange gehört zu genau einer Verknüpfung.
@@ -695,7 +682,7 @@ impl Datenspende {
 
     /// Node `ensureMeters(sc, keys)`.
     async fn ensure_meters(&self, sc: &mut Value, keys: &[String]) -> Result<(), FlushErr> {
-        if !sc.get("meters").is_some_and(|m| truthy(Some(m))) {
+        if !sc.get("meters").is_some_and(Value::is_object) {
             sc["meters"] = json!({});
         }
         let mut changed = false;
@@ -1010,7 +997,7 @@ impl Datenspende {
     /// Node `unlink()`.
     pub fn unlink(&self) -> Value {
         self.cancel_pending_link();
-        let _ = std::fs::remove_file(self.data_dir().join(SIDECAR_NAME));
+        dvhub_core::durable::later(&self.data_dir().join(SIDECAR_NAME), None, true, Flush::Skip, |_| ());
         self.clear_queue();
         lock(&self.st).meta_by_key.clear();
         self.log("datenspende_unlinked", json!({}));

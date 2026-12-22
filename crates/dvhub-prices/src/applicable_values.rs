@@ -901,14 +901,14 @@ impl ApplicableValueService {
             b["refreshState"] = g.refresh.to_json();
             b
         };
-        let r = (|| -> std::io::Result<()> {
+        let r = dvhub_core::disk::blocking(|| -> std::io::Result<()> {
             if let Some(d) = p.parent() {
                 std::fs::create_dir_all(d)?;
             }
             let tmp = p.with_extension("json.tmp");
             std::fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(&body).unwrap_or_default()))?;
             std::fs::rename(&tmp, p)
-        })();
+        });
         if let Err(e) = r {
             self.log("applicable_value_cache_write_error", json!({ "error": e.to_string() }), Severity::Warn);
         }

@@ -161,6 +161,25 @@ impl LimitStateMachine {
         self.go("init", t)
     }
 
+    /// Neustart des Hilfsprozesses, ohne dass seit `old` ein Herzschlag kam: Die Startphase zählt ab ihrem ersten Beginn
+    /// weiter, und ein schon abgelaufener Failsafe beginnt nicht von vorn. Sonst käme eine Absturzschleife nie in den
+    /// Failsafe (T11-5; Node beginnt bei jedem Start neu). Den laufenden Failsafe selbst setzt [`Self::restore`] fort.
+    pub fn carry_over(&mut self, old: &Self, t: Now) {
+        if self.state != "init" || old.heartbeat_ok {
+            return;
+        }
+        match old.state {
+            "init" => {
+                self.init_at = old.init_at;
+                self.m.init_at = old.m.init_at;
+            }
+            "unlimited_autonomous" => {
+                self.go("unlimited_autonomous", t);
+            }
+            _ => {}
+        }
+    }
+
     /// Neue Grenze der Steuerbox (`{w, durationS, active}`, Werte wie Node `Number(…)`/`=== true`).
     pub fn on_limit(&mut self, w: Option<&Value>, duration_s: Option<&Value>, active: Option<&Value>, t: Now) -> bool {
         let d = to_number(duration_s);

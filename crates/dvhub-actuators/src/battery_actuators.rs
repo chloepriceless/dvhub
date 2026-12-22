@@ -17,16 +17,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub const BATTERY_ACTUATOR_TARGETS: [&str; 4] = ["gridSetpointW", "chargeCurrentA", "minSocPct", "maxDischargeW"];
 /// emulate-Namen, die NICHT über das Verzeichnis laufen (eigener Weg in schedule-eval.js).
 pub const BUILTIN_EMULATE: [&str; 1] = ["sungrow-ems"];
-/// Alle Aktuatoren, die Node @84694cce über `actuators/index.js` anmeldet (sortiert wie `listBatteryActuators`).
-pub const KNOWN: [&str; 12] = [
+/// Alle Aktuatoren: die zwölf, die Node @84694cce über `actuators/index.js` anmeldet, dazu nur in Rust `foxess-h1`,
+/// `lg-ess-home-http` und `sma-speedwire`; sortiert wie `listBatteryActuators`.
+pub const KNOWN: [&str; 15] = [
     "alphaess-smile",
     "deye-hp3",
     "deye-lp1",
     "deye-lv",
+    "foxess-h1",
     "goodwe-et",
     "growatt-sph",
     "huawei-sun2000",
     "kostal-plenticore",
+    "lg-ess-home-http",
+    "sma-speedwire",
     "solaredge-storedge",
     "solax-g4",
     "sofar",
@@ -116,6 +120,11 @@ pub fn resolve_regulator_options(conf: Option<&Value>, vendor_defaults: &Value) 
     ] {
         m.insert(k.into(), n(k, min));
     }
+    // Rust-Zusatz (nur FoxESS): Obergrenze des Regeltakts, damit er den Geräte-Watchdog nicht überholt.
+    let cap = js_num(get(vendor_defaults, "maxRegulateEveryMs"));
+    if cap > 0.0 && m.get("regulateEveryMs").is_some_and(|v| js_num(Some(v)) > cap) {
+        m.insert("regulateEveryMs".into(), num(cap));
+    }
     let mp = js_num(get(o, "maxPowerW"));
     let bp = js_num(get(&base, "maxPowerW"));
     m.insert(
@@ -172,10 +181,26 @@ impl Class {
     }
 }
 
+/// Grenzen, unter denen der Regler den Befehl der letzten Entscheidung gebildet hat (`decide_ems_command`). Hersteller, die
+/// die Leistung selbst umrechnen (FoxESS: Wirkleistung am AC-Anschluss = PV + Entladung), wenden sie auf ihre frischere
+/// Messung noch einmal an. Rust-Zusatz, Node kennt ihn nicht.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bounds {
+    /// Laden nur aus dem PV-Überschuss (Ziel ≤ 0 oder „Netzladen gesperrt“).
+    pub charge_pv_only: bool,
+    /// Entladen nur für die Hauslast (Ziel ≥ 0, Einspeisung oder Laden gesperrt).
+    pub discharge_load_only: bool,
+    /// Hauslast der Messung, auf der die Entscheidung beruht.
+    pub load_w: Option<f64>,
+    /// Netzanschluss-Decke für den Bezug (`grid_hooks.battery_ceiling_w`); Ladung darf den Bezug nicht darüber treiben.
+    pub import_ceiling_w: Option<f64>,
+}
+
 /// `ctx` von `vendor.apply`.
 pub struct ApplyCtx<'a> {
     pub entering: bool,
     pub keepalive: bool,
+    pub bounds: Bounds,
     pub saved: &'a Value,
     pub opts: &'a Value,
 }
@@ -201,6 +226,25 @@ pub trait Vendor: Send + Sync {
     async fn rollback_entry(&self, _io: &RegIo, _saved: &Value) -> JsResult<bool> {
         Ok(false)
     }
+    /// Rust-Zusatz (nur FoxESS): der Hersteller schreibt in **jedem** Regelschritt, der Rahmen überspringt „Befehl unverändert“ nicht
+    /// (das Wort am Gerät hängt auch von der PV und den Grenzen ab, nicht nur vom Akku-Befehl).
+    fn always_apply(&self) -> bool {
+        false
+    }
+    /// Rust-Zusatz (nur FoxESS): kein Dauerspeicher. Nach einem Neustart gilt DVhub als nicht im Besitz und tritt neu ein; das
+    /// Gerät räumt selbst auf (Timeout).
+    fn persists(&self) -> bool {
+        true
+    }
+    /// Rust-Zusatz (nur FoxESS): Betreiber-Schalter, die **alle** ein echtes JSON-`true` haben müssen, sonst regelt der Aktuator nicht.
+    fn enable_switches(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// Rust-Zusatz (nur FoxESS): Die Freigabe schreibt auch dann, wenn `read_device` scheitert (bei Not-Halt und Dienstende gibt
+    /// es keinen zweiten Versuch).
+    fn release_without_read(&self) -> bool {
+        false
+    }
     fn has_cleanup(&self) -> bool {
         false
     }
@@ -221,6 +265,18 @@ pub struct RegIo {
 }
 
 impl RegIo {
+    /// Aktuelle Konfiguration (live, nicht der Schnappschuss des Schritts) – für Schalter, die vor jedem Write gelten.
+    pub fn cfg(&self) -> Value {
+        self.deps.get_cfg()
+    }
+    /// Monotone Millisekunden (für Pausen nach abgelehnten Writes).
+    pub fn mono(&self) -> f64 {
+        self.deps.mono_now()
+    }
+    /// Der laufende Write gehört zu einer Freigabe (`restore`): er darf auch bei ausgeschaltetem Schalter hinaus.
+    pub fn is_restoring(&self) -> bool {
+        self.restoring.load(Ordering::SeqCst)
+    }
     /// Das Gerät hat den letzten Write angenommen.
     pub fn note_applied(&self) {
         self.applied.fetch_add(1, Ordering::SeqCst);
@@ -318,6 +374,7 @@ struct St {
     entered_at: Value,
     released_at: Value,
     restored_after_restart: bool,
+    bounds: Bounds,
 }
 
 /// `createRegulatedBatteryActuator(deps, vendor)`.
@@ -343,7 +400,7 @@ fn same_cmd(a: Option<&Value>, b: Option<&Value>, step_w: f64) -> bool {
 impl RegulatedActuator {
     pub fn new(deps: Arc<dyn CoreDeps>, vendor: Arc<dyn Vendor>) -> Self {
         let name = vendor.name();
-        let persisted = if deps.has(Dep::Store) { deps.store_load().unwrap_or(Value::Null) } else { Value::Null };
+        let persisted = if vendor.persists() && deps.has(Dep::Store) { deps.store_load().unwrap_or(Value::Null) } else { Value::Null };
         let owned = is_true(get(&persisted, "owned"));
         let recent = if owned {
             get(&persisted, "recent").and_then(Value::as_array).map(|a| a[a.len().saturating_sub(3)..].to_vec()).unwrap_or_default()
@@ -368,6 +425,7 @@ impl RegulatedActuator {
             entered_at: Value::Null,
             released_at: Value::Null,
             restored_after_restart: owned,
+            bounds: Bounds::default(),
         };
         if owned {
             deps.push_log(
@@ -414,10 +472,24 @@ impl RegulatedActuator {
 
     /// Besitz + Sicherung ablegen; `false` = nicht gespeichert.
     fn save(&self) -> bool {
-        if !self.deps.has(Dep::Store) {
+        if !self.vendor.persists() || !self.deps.has(Dep::Store) {
             return true;
         }
-        let v = {
+        match self.deps.store_save(self.store_payload()) {
+            Ok(()) => true,
+            Err(e) => {
+                self.push_log(
+                    "battery_actuator_store_error",
+                    obj([("actuator", self.name().into()), ("error", e.message.into())]),
+                    Lv::Error,
+                );
+                false
+            }
+        }
+    }
+
+    fn store_payload(&self) -> Value {
+        {
             let s = self.s();
             if s.owned {
                 obj([
@@ -428,17 +500,6 @@ impl RegulatedActuator {
                 ])
             } else {
                 obj([("owned", false.into()), ("at", num(self.now()))])
-            }
-        };
-        match self.deps.store_save(v) {
-            Ok(()) => true,
-            Err(e) => {
-                self.push_log(
-                    "battery_actuator_store_error",
-                    obj([("actuator", self.name().into()), ("error", e.message.into())]),
-                    Lv::Error,
-                );
-                false
             }
         }
     }
@@ -494,6 +555,9 @@ impl RegulatedActuator {
 
     async fn decide(&self, cfg: &Value, opts: &Value) -> Value {
         let t = self.mono();
+        if self.vendor.enable_switches().iter().any(|sw| path(cfg, sw) != Some(&Value::Bool(true))) {
+            return obj([("mode", "self".into()), ("reason", "control_disabled".into())]);
+        }
         let (sp, mono_at, ngc, rff) = {
             let s = self.s();
             match &s.target {
@@ -525,6 +589,14 @@ impl RegulatedActuator {
         i.no_grid_charge = ngc;
         i.no_charge = charge_blocked;
         i.discharge_load_only = charge_blocked || feed_blocked;
+        // Grenzen der Entscheidung für Hersteller, die die Leistung selbst umrechnen: vor jedem Forced-Pfad gesetzt.
+        let gg = self.deps.grid_guard();
+        self.s().bounds = Bounds {
+            charge_pv_only: sp <= 0.0 || ngc,
+            discharge_load_only: sp >= 0.0 || charge_blocked || feed_blocked || gg.share_locked,
+            load_w: fin_num(get(&tel, "loadW")),
+            import_ceiling_w: gg.import_ceiling_w.filter(|c| c.is_finite()),
+        };
         let (command, power_w, reason) = match decide_ems_command(&i) {
             EmsDecision::SelfMode { reason } => return obj([("mode", "self".into()), ("reason", reason.into())]),
             EmsDecision::Forced { command, power_w, reason } => (command.as_str(), power_w, reason),
@@ -602,7 +674,11 @@ impl RegulatedActuator {
             if saved.is_null() {
                 return Err(JsError::new(format!("{}: keine gesicherten Kundenwerte — nichts zurückgestellt", self.name())));
             }
-            let dev = self.vendor.read_device(&self.io).await?;
+            let dev = match self.vendor.read_device(&self.io).await {
+                Ok(d) => d,
+                Err(_) if self.vendor.release_without_read() => Value::Null,
+                Err(e) => return Err(e),
+            };
             self.s().dev = dev.clone();
             let cls = self.vendor.classify(&dev, true);
             if cls != Class::Ours {
@@ -698,11 +774,13 @@ impl RegulatedActuator {
         };
         let keepalive_due = ka_ms > 0.0 && last_write.is_some_and(|w| self.mono() - w >= ka_ms);
         let same = same_cmd(Some(&cmd), last_cmd.as_ref(), step_w);
-        if !entering && same && !keepalive_due {
+        let always = self.vendor.always_apply();
+        if !always && !entering && same && !keepalive_due {
             return obj([("ok", true.into()), ("unchanged", true.into())]);
         }
-        let keepalive = !entering && same && keepalive_due;
-        let send_cmd = if keepalive { last_cmd.clone().unwrap_or(Value::Null) } else { cmd.clone() };
+        // Unveränderter Befehl = Lebenszeichen (eigene Klasse am Tor, kein Protokolleintrag je Takt).
+        let keepalive = !entering && same && (always || keepalive_due);
+        let send_cmd = if keepalive && !always { last_cmd.clone().unwrap_or(Value::Null) } else { cmd.clone() };
         if !keepalive {
             {
                 let mut s = self.s();
@@ -717,8 +795,11 @@ impl RegulatedActuator {
         }
         self.io.keepalive.store(keepalive, Ordering::SeqCst);
         self.io.applied.store(0, Ordering::SeqCst);
-        let saved = self.s().saved.clone();
-        let r = self.vendor.apply(&self.io, &send_cmd, ApplyCtx { entering, keepalive, saved: &saved, opts: &opts }).await;
+        let (saved, bounds) = {
+            let s = self.s();
+            (s.saved.clone(), s.bounds)
+        };
+        let r = self.vendor.apply(&self.io, &send_cmd, ApplyCtx { entering, keepalive, bounds, saved: &saved, opts: &opts }).await;
         self.io.keepalive.store(false, Ordering::SeqCst);
         match r {
             Ok(back) => self.write_applied(back, &send_cmd, keepalive, entering, &decision),
@@ -909,6 +990,8 @@ impl RegulatedActuator {
                     s.owned = false;
                     s.saved = Value::Null;
                     s.error = Some(err.clone());
+                    drop(s);
+                    self.deps.store_reverted(&|| self.store_payload());
                     return Err(obj([
                         ("ok", false.into()),
                         ("error", format!("{err}: Sicherung der Kundenwerte nicht speicherbar — keine Übernahme").into()),
@@ -1085,7 +1168,9 @@ mod tests {
         assert!(!valid_name("-x"));
         assert!(!valid_name("Gross"));
         assert!(!valid_name(&"a".repeat(42)));
-        assert_eq!(list_battery_actuators().len(), 12);
+        // Node @84694cce meldet 12 an; dazu kommen in 1.1.1 FoxESS H1, LG ESS über HTTPS und SMA Speedwire (kein Node-Vorbild).
+        assert_eq!(list_battery_actuators().len(), 15);
+        assert!(["foxess-h1", "lg-ess-home-http", "sma-speedwire"].iter().all(|n| list_battery_actuators().contains(n)));
         let cfg = json!({"controlWrite": {
             "gridSetpointW": {"enabled": true, "emulate": "sofar"},
             "minSocPct": {"enabled": true, "emulate": "sungrow-ems"},

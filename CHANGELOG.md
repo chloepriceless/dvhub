@@ -10,6 +10,69 @@ verweist hierher.
 
 ## [Unreleased]
 
+Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den Betrieb gilt die letzte Version unter
+[Releases](https://github.com/chloepriceless/dvhub/releases).
+
+### Not-Halt
+- Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
+- Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das
+  Gerät deutlich als „nicht zurückgesetzt“ da.
+- Der Not-Halt beendet auch eine Ladung, die über „Sofort laden“ in DVhub gestartet wurde. Mit Karte, am Gerät oder in der Hersteller-App
+  gestartetes Laden läuft weiter.
+- Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt.
+- Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
+  eines zweiten Victron-GX.
+- Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das
+  hängt, hält die anderen nicht auf.
+- Nach dem Not-Halt kommt keine schon wartende Einspeisevorgabe des Direktvermarkters mehr beim Wechselrichter an.
+- Startet EEBUS beim Not-Halt gerade neu, bleibt das Gerät als „noch nicht zurückgesetzt“ sichtbar, und DVhub holt die Freigabe nach.
+- Ein älteres Aufheben kann einen neueren Not-Halt nicht mehr aufheben.
+
+### Neue Akku-Steuerungen (Beta, ab Werk aus)
+- FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
+  Steuerung an, und die Bestätigung, dass kein anderes System diesen Akku steuert.
+- Zur Auswahl stehen sie nur im Kanal „dev“. Wer eine davon eingerichtet hat und zu „stable“ wechselt, behält sie samt Schaltern.
+- SMA kann das Abschalten nicht bestätigen. Nach einem Not-Halt steht dort: „Abschaltbefehl angenommen, Bestätigung ist bei SMA nicht möglich“. Bitte am
+  Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
+- Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
+
+### Zugriff
+- Für heikle Funktionen brauchst du jetzt das API-Token deiner DVhub-Box, auch zu Hause: Sicherung mit Zugangsdaten, Datenbank herunterladen und
+  wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
+  Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
+- Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
+  `docker exec <Name des Containers> grep '"apiToken"' /data/config/config.json`. (Befehle noch auf keinem Gerät ausprobiert.)
+
+### Verbindungen
+- Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
+- Große Nachrichten anderer Geräte am MQTT-Broker trennen DVhub nicht mehr.
+- Wallboxen an evcc zählen bei der Leistungsbegrenzung nach §14a mit. Ist eine Wallbox direkt und über evcc verbunden, fragt DVhub, ob es dieselbe
+  ist. Bitte beantworte die Frage: ohne Antwort kann die Box während einer Begrenzung stehen bleiben.
+- Eine Vorgabe des Direktvermarkters über LUOX gilt auch kurz vor Ablauf mindestens eine Minute.
+- Die EEBUS-Verbindung kommt nach einem Absturz des Hilfsprogramms sauber zurück.
+
+### Planung
+- Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
+  doppelt; ältere Ladevorgänge fallen innerhalb von 28 Tagen heraus.
+- EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
+- Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
+- Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
+
+### Speichern und Einstellungen
+- Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
+  Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
+- Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch wenn DVhub in der
+  Zwischenzeit neu gestartet wurde.
+- **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
+- Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
+- Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
+- Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
+
+**Bei Rückkehr auf 1.1.0:** vor dem erneuten Update die Tabelle `load_separation_since` löschen, sonst ist die Verbrauchsprognose bis zu 28 Tage ungenau.
+Wer die Akku-Steuerung für SMA, FoxESS oder LG eingerichtet hat, entfernt diese Einrichtung **vor** der Rückkehr: Steuerung ausschalten, warten, bis der Akku
+wieder selbst regelt, dann in der Konfigurationsdatei die Blöcke `sma`, `foxess` und `lgEss` löschen (bei LG samt Passwort). 1.1.0 kennt sie nicht und speichert
+sonst keine Einstellungen mehr.
+
 ## [1.1.0] - 2026-12-21
 
 DVhub 1.1 ist DVhub in Rust: ein Programm statt Node mit Hilfsprozessen, gleicher Funktionsumfang wie 1.0.12 und der

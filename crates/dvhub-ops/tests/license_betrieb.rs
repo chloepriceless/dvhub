@@ -309,3 +309,55 @@ async fn pruefung_des_verworfenen_schluessels_ersetzt_die_zurueckgeholte_lizenz_
     assert!(disk.contains("DVHB-HAND") && !disk.contains("DVHB-NEU"), "{disk}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Der Regeltakt fragt die Lizenz in jedem Durchgang. Hängt die Karte beim Speichern der Lizenz, bekommt er trotzdem Antwort, und der
+/// abgebrochene Stand landet auch später nicht auf der Platte.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn haengende_karte_haelt_die_lizenzabfrage_nicht_fest() {
+    use dvhub_core::ports::LicenseView;
+    let (svc, _http, dir) = setup("karte");
+    let (file, tmp) = (dir.join("license_state.json"), dir.join("license_state.json.tmp"));
+    let alt = br#"{"status":"none","merkmal":"alt"}"#.to_vec();
+    std::fs::write(&file, &alt).unwrap();
+    svc.load_state_from_disk();
+    assert!(std::process::Command::new("mkfifo").arg(&tmp).status().unwrap().success());
+    let fifo = tmp.clone();
+    let frei = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(6));
+        std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&fifo).unwrap());
+        std::fs::remove_file(&fifo).unwrap();
+    });
+    let s = svc.clone();
+    let entfernen = tokio::spawn(async move { s.remove_license() });
+    std::thread::sleep(Duration::from_millis(200));
+    let t = std::time::Instant::now();
+    let _ = svc.status();
+    assert!(t.elapsed() < Duration::from_secs(3), "Lizenzabfrage nach {:?}", t.elapsed());
+    let _ = entfernen.await.unwrap();
+    frei.join().unwrap();
+    assert!(dvhub_core::durable::settle(Duration::from_secs(10)));
+    assert_eq!(std::fs::read(&file).unwrap(), alt, "nicht gespeichert heißt: der alte Stand bleibt");
+}
+
+/// Eine langsame Karte (über 2 s) darf eine angenommene Lizenz nicht verlieren: Sie gilt schon und muss auch auf die Platte.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn langsame_karte_verliert_die_neue_lizenz_nicht() {
+    let (svc, _http, dir) = setup("langsam");
+    let (file, tmp) = (dir.join("license_state.json"), dir.join("license_state.json.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    assert!(std::process::Command::new("mkfifo").arg(&tmp).status().unwrap().success());
+    let frei = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&tmp).unwrap());
+        std::fs::remove_file(&tmp).unwrap();
+    });
+    let r = svc.activate_license("DVHB-AAAA-BBBB-CCCC").await;
+    assert_eq!(r["ok"], json!(true), "{r}");
+    frei.join().unwrap();
+    assert!(dvhub_core::durable::settle(Duration::from_secs(10)));
+    let disk = std::fs::read_to_string(&file).unwrap_or_default();
+    assert!(disk.contains("DVHB-AAAA-BBBB-CCCC"), "Schlüssel fehlt auf der Platte: {disk}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

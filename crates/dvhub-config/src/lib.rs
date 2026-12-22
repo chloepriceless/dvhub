@@ -18,6 +18,7 @@ pub mod effective;
 pub mod effective_pv;
 mod ev_weekly;
 pub mod ip_access;
+pub mod ipsec_profile;
 pub mod js;
 mod jspath;
 pub mod load;
@@ -29,6 +30,8 @@ pub mod pv_plants;
 pub mod sanitize;
 pub mod system_timezone;
 mod url;
+pub mod violation;
+pub mod vpn_iface;
 pub use url::{FORBIDDEN_HOST, ends_in_number, special_default_port};
 
 /// Höchstzahl weiterer E-Autos (`optimizer.evCars`): beim Speichern geprüft, von der Laufzeit gelesen.
@@ -36,7 +39,8 @@ pub const MAX_EXTRA_CARS: usize = 8;
 
 pub use effective::{EffectiveConfig, WriteBlockReason, WriteSafety};
 pub use load::{
-    LoadedConfig, ParseErrorKind, SaveError, SaveOptions, is_config_file_broken, load_config_file, load_config_file_at, save_config_file,
-    save_config_file_at, save_config_file_with,
+    Confirmed, LoadedConfig, ParseErrorKind, SaveError, SaveOptions, is_config_file_broken, load_config_file, load_config_file_at,
+    save_config_file, save_config_file_at, save_config_file_with,
 };
 pub use profile::{ManufacturerProfile, ProfileError};
+pub use violation::Violation;

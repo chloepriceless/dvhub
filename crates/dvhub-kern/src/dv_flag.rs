@@ -16,7 +16,7 @@
 //! Geschrieben wird über das Tor (Gerät `inverter`, Punkte der Schritte aus `controlWrite`), gelesen über
 //! [`crate::register_io::RegisterReader`].
 
-use crate::control_state_io::atomic_write_control_state;
+use crate::control_state_io::control_state_text;
 use crate::regeltakt::{INVERTER_DEVICE, Kern, KernState, get_num, is_true, n, obj, obj_root, transport_is_mqtt};
 use crate::register_io::{decode, encode, is_missing_register_error, is_modbus_exception, seq_read_req, words_match};
 use dvhub_config::js::truthy;
@@ -121,6 +121,9 @@ pub struct SeqError {
     pub at: Option<Box<SeqAt>>,
 }
 
+/// Grund einer Sperr-Folge, die der Not-Halt abgebrochen hat.
+const HALT_OVERTOOK: &str = "emergency_stop_active";
+
 /// Ort eines Schrittfehlers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeqAt {
@@ -142,6 +145,8 @@ pub struct SeqOpts {
     pub require_persist: bool,
     pub budgeted: bool,
     pub budget_hold_exempt: bool,
+    /// Sperr-Folge, die der Not-Halt nach dem laufenden Schritt abbricht: seine Freigabe stellt jeden ihrer Punkte zurück.
+    pub stop_on_halt: bool,
 }
 
 /// Fehler am Tor: Text und Modbus-Ausnahme.
@@ -197,8 +202,8 @@ impl Kern {
     /// Beim Start: `dv_seq_saved.json` und `dv_seq_writeday.json` laden (keine/kaputte Datei → leer), Budget zeigen.
     pub(crate) fn load_dv_seq_files(&self, st: &mut KernState) {
         let read = |name: &str| -> Option<Value> {
-            let raw = std::fs::read_to_string(self.ctx.paths.state_file(name)).ok()?;
-            serde_json::from_str::<Value>(&raw).ok().filter(Value::is_object)
+            let raw = dvhub_core::durable::read(&self.ctx.paths.state_file(name)).ok()?;
+            serde_json::from_slice::<Value>(&raw).ok().filter(Value::is_object)
         };
         if st.ctrl.get("_dvSeqSaved").is_none()
             && let Some(v) = read(DV_SEQ_SAVED_FILE)
@@ -213,10 +218,29 @@ impl Kern {
         self.publish_dv_seq_budget(st);
     }
 
-    /// Node `persistDvSeqSaved()`; `false` = nicht gespeichert (Fehler höchstens stündlich im Protokoll).
-    pub(crate) fn persist_dv_seq_saved(&self, st: &mut KernState) -> bool {
-        let saved = st.ctrl.get("_dvSeqSaved").cloned().unwrap_or(json!({}));
-        match atomic_write_control_state(&self.ctx.paths.state_file(DV_SEQ_SAVED_FILE), &saved) {
+    fn dv_seq_saved_text(st: &KernState) -> Vec<u8> {
+        control_state_text(st.ctrl.get("_dvSeqSaved").unwrap_or(&json!({}))).into_bytes()
+    }
+
+    /// Gesicherte Kundenwerte ablegen, ohne zu warten (der Aufrufer hält die Kern-Sperre).
+    pub(crate) fn persist_dv_seq_saved(&self, st: &KernState) {
+        let events = self.ctx.events.clone();
+        dvhub_core::durable::later(
+            &self.ctx.paths.state_file(DV_SEQ_SAVED_FILE),
+            Some(Self::dv_seq_saved_text(st)),
+            false,
+            dvhub_core::durable::Flush::Full,
+            move |e| {
+                events.push("dv_seq_saved_persist_error", json!({"error": e}), Severity::Info);
+            },
+        );
+    }
+
+    /// Node `persistDvSeqSaved()` vor dem Write, der die Kundenwerte überschreibt; `false` = nicht gespeichert (Fehler höchstens stündlich
+    /// im Protokoll). Wer dann verzichtet, legt den zurückgesetzten Stand mit [`Self::persist_dv_seq_saved`] ab.
+    pub(crate) fn secure_dv_seq_saved(&self, st: &mut KernState) -> bool {
+        let file = self.ctx.paths.state_file(DV_SEQ_SAVED_FILE);
+        match dvhub_core::durable::secure(&file, Self::dv_seq_saved_text(st), false, &|| self.ctx.gate.is_halted()) {
             Ok(()) => {
                 st.set_ctrl("_dvSeqSavedPending", json!(false));
                 true
@@ -225,7 +249,7 @@ impl Kern {
                 let now = self.ctx.clock.now_ms() as f64;
                 let pending = is_true(st.ctrl.get("_dvSeqSavedPending"));
                 if !pending || now - get_num(st.ctrl.get("_dvSeqSavedErrLogAt")) >= 3_600_000.0 {
-                    self.info("dv_seq_saved_persist_error", json!({"error": e.to_string()}));
+                    self.info("dv_seq_saved_persist_error", json!({"error": e}));
                     st.set_ctrl("_dvSeqSavedErrLogAt", n(now));
                 }
                 st.set_ctrl("_dvSeqSavedPending", json!(true));
@@ -272,9 +296,17 @@ impl Kern {
         b.insert("count".into(), n(c));
         self.publish_dv_seq_budget(st);
         let day = st.ctrl.get("_dvSeqWriteDay").cloned().unwrap_or(json!({}));
-        if let Err(e) = atomic_write_control_state(&self.ctx.paths.state_file(DV_SEQ_WRITEDAY_FILE), &day) {
-            self.log("dv_seq_writeday_persist_error", json!({"error": e.to_string()}), Severity::Warn);
-        }
+        let events = self.ctx.events.clone();
+        let text = control_state_text(&day).into_bytes();
+        dvhub_core::durable::later(
+            &self.ctx.paths.state_file(DV_SEQ_WRITEDAY_FILE),
+            Some(text),
+            false,
+            dvhub_core::durable::Flush::Skip,
+            move |e| {
+                events.push("dv_seq_writeday_persist_error", json!({"error": e}), Severity::Warn);
+            },
+        );
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -478,9 +510,6 @@ impl Kern {
         if st.ctrl.get("_dvSeqSaved").is_none_or(|v| !v.is_object()) {
             st.set_ctrl("_dvSeqSaved", json!({}));
         }
-        if is_true(st.ctrl.get("_dvSeqSavedPending")) {
-            self.persist_dv_seq_saved(st);
-        }
         let mut skipped_optional: Vec<String> = Vec::new();
         let mut freshly: Vec<String> = Vec::new();
         // 1. Sichern
@@ -491,16 +520,21 @@ impl Kern {
             }
             return Err(e);
         }
-        if !freshly.is_empty() && !self.persist_dv_seq_saved(st) && opts.require_persist {
+        if !freshly.is_empty() && !self.secure_dv_seq_saved(st) && opts.require_persist {
             for p in &freshly {
                 Self::saved_remove(st, p);
             }
+            self.persist_dv_seq_saved(st);
             return Err(SeqError::msg("dv_seq_saved konnte nicht gespeichert werden — Sperre nicht geschrieben"));
         }
         // 2. Schreiben
         let mut steps_written: u32 = 0;
         let mut res: Result<(), SeqError> = Ok(());
         for step in steps {
+            if opts.stop_on_halt && self.halt_overtook(st) {
+                res = Err(SeqError::msg(HALT_OVERTOOK));
+                break;
+            }
             let point = Self::seq_point(step);
             if skipped_optional.contains(&point) {
                 continue;
@@ -685,12 +719,13 @@ impl Kern {
         flag: &str,
         steps: &[Value],
         boot_release: bool,
+        stop_on_halt: bool,
         exempt: bool,
         gate: &SeqGate,
     ) -> Result<bool, SeqError> {
         let budgeted = flag == "feedExcessDcPv";
         if !boot_release {
-            let o = SeqOpts { require_persist: true, budgeted, budget_hold_exempt: exempt, ..SeqOpts::default() };
+            let o = SeqOpts { require_persist: true, budgeted, budget_hold_exempt: exempt, stop_on_halt, ..SeqOpts::default() };
             self.run_dv_control_sequence(st, cfg, steps, o, gate).await?;
             return Ok(false);
         }
@@ -767,6 +802,13 @@ impl Kern {
         }
     }
 
+    /// Wartezeit nach gescheiterten Freigaben beenden: im Not-Halt bestimmt `halt_retry` Zahl und Abstand.
+    pub(crate) fn end_release_backoff(st: &mut KernState) {
+        let b = Self::flag_state(st, "_dvReleaseBackoff", "feedExcessDcPv");
+        b.insert("fails".into(), json!(0));
+        b.insert("nextAt".into(), json!(0));
+    }
+
     fn dv_lock_refused_clear(st: &mut KernState, flag: &str) {
         if let Some(m) = st.ctrl.get_mut("_dvLockRefused").and_then(|m| m.get_mut(flag)).and_then(Value::as_object_mut) {
             m.insert("fails".into(), json!(0));
@@ -778,6 +820,18 @@ impl Kern {
     // ------------------------------------------------------------------------------------------------------------
     // applyDvVictronControl
     // ------------------------------------------------------------------------------------------------------------
+
+    /// Not-Halt gedrückt, während der Takt noch schreibt.
+    fn halt_overtook(&self, st: &KernState) -> bool {
+        !st.paused() && self.ctx.gate.is_halted()
+    }
+
+    /// Läuft die Sperre `steps` im Not-Halt nicht weiter und stellt die Freigabe von `pc` alle ihre Punkte zurück?
+    fn halt_frees_block(&self, pc: &Value, steps: &[Value], free: &str, reason: &str) -> bool {
+        let points = |s: &[Value]| s.iter().map(Self::seq_point).collect::<Vec<_>>();
+        let back = pc.get("sequence").and_then(|s| s.get(free)).and_then(Value::as_array).map(|s| points(s)).unwrap_or_default();
+        !not_halt::allows_dv_reason(reason, &self.policy) && points(steps).iter().all(|p| back.contains(p))
+    }
 
     /// Node `applyDvVictronControl(feedIn, {explicit, reason})`.
     pub async fn apply_dv_victron_control(&self, st: &mut KernState, cfg: &Value, feed_in: bool, explicit: bool, reason: Option<&str>) {
@@ -816,6 +870,9 @@ impl Kern {
         let mut direct_vals: [(&str, Option<f64>); 2] = [("feedExcessDcPv", None), ("dontFeedExcessAcPv", None)];
         let now = self.ctx.clock.now_ms() as f64;
         let x = DvApply { feed_in, explicit, gate, kind, action, mqtt, boot_release, now };
+        if !feed_in {
+            self.releases().sending(crate::halt_retry::PV_BLOCK, None);
+        }
 
         // --- feedExcessDcPv ---
         if let Some(pc) = dc.get("feedExcessDcPv").filter(|p| truthy(p.get("enabled"))) {
@@ -823,7 +880,9 @@ impl Kern {
         }
 
         // --- dontFeedExcessAcPv ---
-        if let Some(pc) = dc.get("dontFeedExcessAcPv").filter(|p| truthy(p.get("enabled"))) {
+        // Hat der Not-Halt die erste Sperre abgebrochen, beginnt die zweite nicht mehr.
+        let halted = results.values().any(|r| r.get("error").and_then(Value::as_str) == Some(HALT_OVERTOOK));
+        if let Some(pc) = dc.get("dontFeedExcessAcPv").filter(|p| truthy(p.get("enabled")) && !halted) {
             self.dv_apply_dont_feed_ac(st, cfg, pc, &x, &mut results, &mut all_ok, &mut direct_vals[1].1).await;
         }
 
@@ -889,7 +948,10 @@ impl Kern {
             *all_ok = false;
         } else {
             let r: Result<bool, SeqError> = if let Some(steps) = &seq {
-                self.run_flag_sequence(st, cfg, "feedExcessDcPv", steps, x.boot_release, !feed_in || explicit, &x.gate).await
+                let stop = !feed_in && self.halt_frees_block(pc, steps, "1", &x.gate.source);
+                // Die eine Rücknahme im Not-Halt wartet nicht auf Mitternacht.
+                let exempt = !feed_in || explicit || x.action == Action::HaltNeutralize;
+                self.run_flag_sequence(st, cfg, "feedExcessDcPv", steps, x.boot_release, stop, exempt, &x.gate).await
             } else {
                 let r = self
                     .submit_inverter(
@@ -1001,7 +1063,8 @@ impl Kern {
             *all_ok = false;
         } else {
             let r: Result<bool, SeqError> = if let Some(steps) = &seq {
-                self.run_flag_sequence(st, cfg, "dontFeedExcessAcPv", steps, x.boot_release, false, &x.gate).await
+                let stop = !feed_in && self.halt_frees_block(pc, steps, "0", &x.gate.source);
+                self.run_flag_sequence(st, cfg, "dontFeedExcessAcPv", steps, x.boot_release, stop, false, &x.gate).await
             } else {
                 let r = self
                     .submit_inverter(
@@ -1176,8 +1239,16 @@ impl Kern {
         // Lauf-Zulassung mit dem Begrenzer als Regel: auch ein Lauf im Not-Halt schreibt (Node `applyDvFeedInLimit`).
         let run = self.admit_inverter_run(st, Some("feed_in_limit_arbiter"));
         let gate = SeqGate { action, source: "feed_in_limit".into(), loop_: Loop::Event, run };
+        let left_over = !st.paused() && self.releases().open(crate::halt_retry::FEED_IN_LIMIT).is_some();
+        if let Some(w) = limit_w {
+            self.releases().sending(crate::halt_retry::FEED_IN_LIMIT, Some(w));
+        }
         let r = self.run_dv_control_sequence(st, cfg, &steps, SeqOpts::default(), &gate).await;
         if r.is_ok() {
+            self.releases().confirmed(crate::halt_retry::FEED_IN_LIMIT, limit_w, self.ctx.clock.now_ms());
+            if left_over {
+                self.persist_control_state(st);
+            }
             self.info(
                 "dv_feedin_limit_write",
                 json!({"limitW": limit_w.map_or(json!("restore"), |w| n(dvhub_types::js::math_round(w).max(0.0)))}),

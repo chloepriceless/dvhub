@@ -105,3 +105,34 @@ async fn ruecknahme_meldet_gescheiterten_slave() {
         assert_eq!(dev_regs(&r, MASTER_HOST).1, STOP, "Master trotzdem zurückgenommen");
     }
 }
+
+/// Gescheiterte Rücknahme (Entscheidung 21.12.2026): die Wiederholung schreibt nur am noch besessenen Gerät und nur den
+/// Abschaltbefehl; danach kommt nichts mehr.
+#[tokio::test]
+async fn wiederholung_der_ruecknahme_nur_am_noch_besessenen_wr() {
+    for seite in [SLAVE_HOST, MASTER_HOST] {
+        let r = rig(Opt::split());
+        setpoint(&r, -3000.0, "rule:abend").await;
+        assert_eq!(r.ems.emergency_stop_retry().await["reason"], "not_halted");
+        for a in [MODE, CMD] {
+            r.bus.with(seite, |d| d.fail_write.insert(a, SinkError::Unknown("modbus timeout".into())));
+        }
+        r.env.set_state(&["ctrl", "discretionaryWritesPaused"], json!(true));
+        r.env.set_state(&["ctrl", "pausedAt"], json!(123));
+        assert_eq!(r.ems.emergency_stop().await["ok"], false);
+        let andere = if seite == SLAVE_HOST { MASTER_HOST } else { SLAVE_HOST };
+        r.bus.with(SLAVE_HOST, |d| d.writes.clear());
+        r.bus.with(MASTER_HOST, |d| d.writes.clear());
+        assert_eq!(r.ems.emergency_stop_retry().await["ok"], false);
+        r.bus.with(seite, |d| d.fail_write.clear());
+        let out = r.ems.emergency_stop_retry().await;
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(dev_regs(&r, seite).1, STOP);
+        assert!(!r.ems.owns_control() && !r.slave.as_ref().expect("slave").owns_control());
+        let n = writes(&r, seite);
+        assert!(n.iter().all(|w| [(CMD, STOP), (MODE, 0)].contains(w)), "{n:?}");
+        assert_eq!(writes(&r, andere), [], "der schon zurückgesetzte WR bleibt unberührt");
+        r.ems.emergency_stop_retry().await;
+        assert_eq!(writes(&r, seite), n, "nach Erfolg kein weiterer Write");
+    }
+}

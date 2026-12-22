@@ -870,8 +870,7 @@ pub fn merge_mqtt(cur: &Value, b: &Value) -> Result<Value, &'static str> {
         }
     }
     let ensure_eb = |p: &mut Map<String, Value>, default: Value| {
-        let ok = p.get("embeddedBroker").is_some_and(|v| truthy(Some(v)) && (v.is_object() || v.is_array()));
-        if !ok {
+        if !p.get("embeddedBroker").is_some_and(Value::is_object) {
             p.insert("embeddedBroker".into(), default);
         }
     };

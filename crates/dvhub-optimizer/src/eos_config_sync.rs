@@ -109,7 +109,13 @@ fn battery_efficiency_curve(shape: &[(f64, f64)], eff: f64) -> Value {
     Value::Array(shape.iter().map(|(c, e)| json!([c, ((e / LFP_PEAK_ETA) * eff * 1e6).round() / 1e6])).collect())
 }
 
-/// Node `buildEosBatteries(cfg, {minSocPct})`.
+/// Akku-Leistung [W] als Betrag, `None` = nicht eingetragen (0, leer, keine Zahl).
+fn battery_power_w(cfg: &Value, key: &str) -> Option<f64> {
+    Some(number(at(cfg, &["optimizer", key])).abs()).filter(|w| w.is_finite() && *w > 0.0)
+}
+
+/// Node `buildEosBatteries(cfg, {minSocPct})`. Laden und Entladen getrennt (A-P09-56): Node gab für beides die
+/// Entladeleistung. Fehlt eine der beiden Zahlen, gilt die andere.
 pub fn build_eos_batteries(cfg: &Value, min_soc_pct: Option<f64>) -> Vec<Value> {
     let opt = |k: &str| at(cfg, &["optimizer", k]);
     let eff = split_round_trip_eff(number(opt("roundTripEfficiency")));
@@ -120,13 +126,15 @@ pub fn build_eos_batteries(cfg: &Value, min_soc_pct: Option<f64>) -> Vec<Value> 
         Some(m) => m,
         None => or(number(opt("hardFloorSocPct")), 5.0),
     };
+    let (charge_w, discharge_w) = (battery_power_w(cfg, "maxChargeW"), battery_power_w(cfg, "maxDischargeW"));
     vec![json!({
         "device_id": BATTERY_DEVICE_ID,
         "capacity_wh": jnum(or(number(opt("batteryCapacityWh")), 8000.0)),
         "charging_efficiency": eff,
         "discharging_efficiency": eff,
         "levelized_cost_of_storage_kwh": jnum(levelised),
-        "max_charge_power_w": jnum(or(or(number(opt("maxDischargeW")), number(opt("maxChargeW"))), 5000.0)),
+        "max_charge_power_w": jnum(charge_w.or(discharge_w).unwrap_or(5000.0)),
+        "max_discharge_power_w": jnum(discharge_w.or(charge_w).unwrap_or(5000.0)),
         "min_charge_power_w": 50,
         "charge_rates": rates.iter().map(|r| jnum(*r)).collect::<Vec<_>>(),
         "min_soc_percentage": jnum(min_soc),
@@ -444,7 +452,13 @@ pub const EOS_SELF_CONSUMPTION_INTERPOLATOR: &str = "numpy";
 /// Haushaltsgeräte wie Node (`homeApplianceTasks`).
 pub fn build_genetic_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>) -> Vec<Value> {
     let cfg = inp.cfg;
-    let (batteries, inverters, dm) = sync_devices(inp, held);
+    let (mut batteries, inverters, dm) = sync_devices(inp, held);
+    // GENETIC kennt nur eine Akku-Leistung und bekommt wie bisher die Entladeleistung.
+    for b in batteries.iter_mut().filter_map(Value::as_object_mut) {
+        if let Some(w) = b.remove("max_discharge_power_w") {
+            b.insert("max_charge_power_w".into(), w);
+        }
+    }
     let mut tasks = vec![
         json!({"section": "devices/max_batteries", "body": batteries.len()}),
         json!({"section": "devices/max_inverters", "body": inverters.len()}),
@@ -528,6 +542,11 @@ pub fn build_ohm_sync_tasks(inp: &SyncInput<'_>, held: &mut Option<VictronHeld>)
         // Der Planer rechnet die PV-Ladegrenze selbst (EOS v0.4.2, #1692). Ausgeführt wird sie über den Netz-Sollwert (Schreibtor,
         // `pvStretch` in der Regel).
         extra.insert("adapter_supports_pv_charge_limit".into(), json!(true));
+    }
+    // Ohne Erlaubnis verwirft der Regeltakt jeden Verkauf aus dem Akku, also plant EOS keinen (A-P09-59): keine Einspeise-Stufe für
+    // den Akku. `direct_marketing_enabled` bleibt an, daran hängt auch die PV (Abregeln bei negativem Preis, Verkauf statt Laden).
+    if dm == json!(true) && at(cfg, &["optimizer", "allowGridDischarge"]) != Some(&Value::Bool(true)) {
+        reserve.get_or_insert_default().insert("grid_export_rates".into(), json!([]));
     }
     let devices = build_ohm_device_tasks(&OhmDeviceInput {
         batteries: &batteries,

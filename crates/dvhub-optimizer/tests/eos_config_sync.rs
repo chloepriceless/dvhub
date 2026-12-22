@@ -42,6 +42,9 @@ fn aufgaben_wie_node() {
     assert!(vs.len() >= 60);
     for (i, v) in vs.iter().enumerate() {
         let mut want = v["tasks"].clone();
+        // A-P09-56: Laden und Entladen getrennt, Node gab für beides die Entladeleistung (hier nur positive Zahlen im Bestand).
+        let w = |k: &str| v["cfg"]["optimizer"][k].as_f64().filter(|w| *w > 0.0);
+        let charge = w("maxChargeW").or(w("maxDischargeW")).unwrap_or(5000.0);
         // A-P09-1: Strafe 100 statt 10 €/kWh.
         for t in want.as_array_mut().unwrap() {
             if t["section"] == "devices/grid_connection/import_limit_penalty_eur_per_kwh" {
@@ -61,12 +64,21 @@ fn aufgaben_wie_node() {
                         json!(shape.iter().map(|p| (p.1 / 0.975 * flat * 1e6).round() / 1e6).collect::<Vec<f64>>());
                 }
             }
+            if t["section"] == json!(format!("profile/battery/{}", dvhub_optimizer::eos_ohmrakel::OHM_BATTERY_PROFILE)) {
+                t["body"]["charge_limit_crate"]["values"] = json!([[charge, charge], [charge, charge]]);
+            }
+            if t["section"] == "devices/batteries" {
+                t["body"]["battery1"]["profile_adjustment"]["max_charge_power_w"] = json!(charge);
+            }
             // Abweichung (06-ohm-dienst P1-6): der Kern rechnet nur 900/3600 s, 1800 geht als 900 hinein.
             if t["section"] == "optimization/interval_sec" && t["body"] == json!(1800) {
                 t["body"] = json!(900);
             }
         }
-        let cfg = &v["cfg"];
+        // A-P09-59: Node verkaufte aus dem Akku auch ohne Erlaubnis; verglichen wird mit ihr.
+        let mut cfg = v["cfg"].clone();
+        cfg["optimizer"]["allowGridDischarge"] = json!(true);
+        let cfg = &cfg;
         let target = v["peakTargetW"].as_f64().or_else(|| dvhub_control::peak_shaving::eos_peak_shaving_target_w(Some(cfg)));
         let mut held = None;
         let got = build_ohm_sync_tasks(

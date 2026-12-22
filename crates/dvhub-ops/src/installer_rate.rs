@@ -106,7 +106,8 @@ pub fn gate(req: &Request, ctx: &Ctx) -> Option<Response> {
     let raw = socket_ip(req);
     let ip = derive_client_ip(&raw, req.headers(), &cfg);
     let support = req.extensions().get::<SupportTunnel>().is_some();
-    let lan = is_local_network(&ip, support, &cfg);
+    // Gegenstellen eines VPN-Tunnels zählen nicht als Heimnetz (SI-3), wie in `dvhub_api::auth`.
+    let lan = is_local_network(&ip, support, &cfg) && !is_vpn_peer_text(&raw, 0) && !is_vpn_peer_text(&ip, 0);
     if limiter().check(&RateLimiter::key_for(&ip), lan, Instant::now()) {
         return None;
     }
@@ -129,6 +130,7 @@ fn socket_ip(req: &Request) -> String {
 }
 
 use dvhub_config::ip_access::{ip_matches_cidr, is_default_private_addr, own_ipv6_prefixes, rate_limit_key};
+use dvhub_config::vpn_iface::is_vpn_peer_text;
 
 // ── Heimnetz-Entscheidung (Node `isLocalNetworkRequest`, routes-api.js:1496) ─────────────────────────────────────
 

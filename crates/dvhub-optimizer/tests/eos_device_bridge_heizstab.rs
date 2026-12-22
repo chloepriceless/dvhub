@@ -640,7 +640,7 @@ async fn mypv_tagesenergie_landet_in_reservierung_und_status() {
     let ctx = test_ctx(json!({"optimizer": {}}));
     let mut inbox = ctx.bus.register("devices", 4).unwrap();
     tokio::spawn(async move {
-        while let Some(Envelope { cmd, reply }) = inbox.recv().await {
+        while let Some(Envelope { cmd, reply, .. }) = inbox.recv().await {
             assert_eq!(cmd.name, "heater_energy_today");
             if let Some(tx) = reply {
                 let _ = tx.send(Ok(json!({"mypv-1": {"date": "2023-11-14", "wh": 1234.5}})));

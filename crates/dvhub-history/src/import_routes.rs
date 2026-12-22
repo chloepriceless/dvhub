@@ -213,14 +213,20 @@ impl ImportFetch for HttpImportFetch {
         if let Some(t) = timeout_ms {
             rb = rb.timeout(Duration::from_millis(t));
         }
-        let fail = |e: &dyn std::error::Error, timeout: bool| FetchFailure {
+        let fail = |text: String, timeout: bool| FetchFailure {
             code: None,
             timeout,
-            message: if timeout { "The operation was aborted due to timeout".into() } else { format!("fetch failed: {e}") },
+            message: if timeout { "The operation was aborted due to timeout".into() } else { format!("fetch failed: {text}") },
         };
-        let res = rb.send().await.map_err(|e| FetchFailure { code: io_code(&e), ..fail(&e, e.is_timeout()) })?;
+        let res = rb
+            .send()
+            .await
+            .map_err(|e| FetchFailure { code: io_code(&e), ..fail(dvhub_core::outbound::error_text(&e), e.is_timeout()) })?;
         let status = res.status().as_u16();
-        let text = res.text().await.map_err(|e| FetchFailure { code: io_code(&e), ..fail(&e, e.is_timeout()) })?;
+        let text = res
+            .text()
+            .await
+            .map_err(|e| FetchFailure { code: io_code(&e), ..fail(dvhub_core::outbound::error_text(&e), e.is_timeout()) })?;
         Ok(FetchReply { status, text })
     }
 }

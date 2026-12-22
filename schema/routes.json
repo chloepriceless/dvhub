@@ -205,7 +205,7 @@
    "method": "POST",
    "path": "/api/admin/token/revoke",
    "match": "exact",
-   "auth": "LanOrToken",
+   "auth": "TokenOnly",
    "lanGroup": null,
    "pro": null,
    "package": "P15",
@@ -217,7 +217,7 @@
    "method": "POST",
    "path": "/api/admin/token/rotate",
    "match": "exact",
-   "auth": "LanOrToken",
+   "auth": "TokenOnly",
    "lanGroup": null,
    "pro": null,
    "package": "P15",
@@ -364,7 +364,7 @@
    "method": "POST",
    "path": "/api/config/export",
    "match": "exact",
-   "auth": "LanOrToken",
+   "auth": "TokenOnly",
    "lanGroup": null,
    "pro": null,
    "package": "P15",
@@ -558,13 +558,33 @@
    "method": "GET",
    "path": "/api/db/backup",
    "match": "exact",
-   "auth": "LanOrToken",
-   "lanGroup": "history",
+   "auth": "TokenOnly",
+   "lanGroup": null,
    "pro": null,
    "package": "P11",
    "node": [
     "routes/admin-routes.js:381"
    ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/db/backup/file",
+   "match": "exact",
+   "auth": "Ticket",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": []
+  },
+  {
+   "method": "POST",
+   "path": "/api/db/backup/ticket",
+   "match": "exact",
+   "auth": "TokenOnly",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P11",
+   "node": []
   },
   {
    "method": "POST",
@@ -594,7 +614,7 @@
    "method": "POST",
    "path": "/api/db/restore",
    "match": "exact",
-   "auth": "LanOrToken",
+   "auth": "TokenOnly",
    "lanGroup": null,
    "pro": null,
    "package": "P11",
@@ -2785,6 +2805,18 @@
    ]
   },
   {
+   "method": "PUT",
+   "path": "/api/p14a/wallbox-pair",
+   "match": "exact",
+   "auth": "LanOrToken",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P04",
+   "node": [
+    "nur 1.1: Angabe, ob zwei Wege zur Wallbox dieselbe Box sind"
+   ]
+  },
+  {
    "method": "GET",
    "path": "/api/price/outlook",
    "match": "exact",
@@ -3232,7 +3264,7 @@
    "method": "POST",
    "path": "/api/vpn/config/upload",
    "match": "exact",
-   "auth": "LanOrToken",
+   "auth": "TokenOnly",
    "lanGroup": null,
    "pro": "vpn-manager",
    "package": "P16",

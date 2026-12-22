@@ -908,7 +908,7 @@ impl MarketValueStore for FakeStore {
         Self::set(
             &self.attempts,
             e["year"].to_string(),
-            json!({ "lastAttemptAt": e["attemptedAt"], "status": e["status"], "cooldownUntil": e["cooldownUntil"] }),
+            json!({ "lastAttemptAt": e["attemptedAt"], "status": e["status"], "cooldownUntil": e["cooldownUntil"], "error": e["error"] }),
         );
     }
 }
@@ -1003,4 +1003,179 @@ async fn marktwert_gleichzeitige_abfragen_desselben_jahres_rufen_einmal_ab() {
         tokio::join!(svc.get_solar_market_value_summary(Some(&jahr), false), svc.get_solar_market_value_summary(Some(&jahr), false));
     assert_eq!(a.unwrap()["monthlyCtKwhByMonth"], b.unwrap()["monthlyCtKwhByMonth"]);
     assert_eq!(f.calls().len(), einmal, "kein zweiter Abruf");
+}
+
+/// O3-5 (A-P14-28): Ein abgeschlossenes, amtliches Jahr übernimmt eine Korrektur des Servers, geprüft alle 30 Tage. Fällt der
+/// Server aus oder antwortet nur die Ersatzquelle oder unvollständig, bleibt der Stand.
+#[tokio::test]
+async fn abgeschlossenes_jahr_uebernimmt_korrektur() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Server {
+        Wrong,
+        Down,
+        Partial,
+        Right,
+    }
+    let mode = Arc::new(Mutex::new(Server::Wrong));
+    let m2 = mode.clone();
+    let f = Arc::new(ScriptedFetch::new(move |req, _| {
+        let mode = *m2.lock().unwrap();
+        if !req.url.starts_with(BASE) || mode == Server::Down {
+            return Err(FetchError::Network("weg".into()));
+        }
+        let june = if mode == Server::Wrong { 190.0 } else { 1.9 };
+        let months = if mode == Server::Partial { 6 } else { 12 };
+        let m: serde_json::Map<String, Value> =
+            (1..=months).map(|i| (format!("2025-{i:02}"), json!(if i == 6 { june } else { 5.0 }))).collect();
+        Ok(Response::json(200, &json!({"monthlyCtKwhByMonth": m, "annualCtKwhByYear": {"2025": 4.5}, "runningAnnualCtKwh": 4.4})))
+    }));
+    let now = Arc::new(AtomicI64::new(0));
+    let n2 = now.clone();
+    let store = Arc::new(FakeStore::default());
+    let svc = MarketValueService::new(
+        f.clone(),
+        f.clone(),
+        Some(store.clone()),
+        Arc::new(move || n2.load(Ordering::SeqCst)),
+        Arc::new(|| Some(BASE.to_string())),
+    );
+    // Tag, Zustand des Servers, erwarteter Juni-Wert, wird gefragt?
+    for (day, server, june, asked) in [
+        ("2026-01-10", Server::Wrong, 190.0, true),
+        ("2026-01-11", Server::Right, 190.0, false),
+        ("2026-02-08", Server::Right, 190.0, false),
+        ("2026-02-10", Server::Down, 190.0, true),
+        ("2026-02-11", Server::Right, 190.0, false),
+        ("2026-03-13", Server::Partial, 190.0, true),
+        ("2026-04-13", Server::Right, 1.9, true),
+        ("2026-04-14", Server::Right, 1.9, false),
+    ] {
+        *mode.lock().unwrap() = server;
+        now.store(date_parse(&format!("{day}T10:00:00Z")).unwrap(), Ordering::SeqCst);
+        let n = f.calls().len();
+        let s = svc.get_solar_market_value_summary(Some(&json!(2025)), true).await.unwrap();
+        assert_eq!(s["monthlyCtKwhByMonth"]["2025-06"].as_f64(), Some(june), "{day}");
+        assert_eq!(s["monthlyCtKwhByMonth"].as_object().unwrap().len(), 12, "{day}");
+        assert_eq!(f.calls().len() > n, asked, "{day}: Abruf");
+    }
+}
+
+/// Quellen für 2025: `central` = Antwort von dvhub.online (`None` = weg), `nt` = Monatswerte von netztransparenz.de. Energy-Charts
+/// nennt für jeden Monat 7 und als Jahreswert 6 ct.
+fn quellen_2025(central: Option<Value>, nt: Vec<Option<f64>>) -> Arc<ScriptedFetch> {
+    Arc::new(ScriptedFetch::new(move |req, _| {
+        if req.url.starts_with(BASE) {
+            return central.as_ref().map(|c| Response::json(200, c)).ok_or_else(|| FetchError::Network("weg".into()));
+        }
+        if req.url == NETZTRANSPARENZ_MARKET_VALUES_URL {
+            return Ok(Response::json(200, &nt_body(2025, &nt)));
+        }
+        let (name, x, data) = if req.url.contains("month_cent_kwh_") {
+            ("Marktwert Solar", (1..=12).collect::<Vec<_>>(), vec![7.0; 12])
+        } else {
+            ("Jahresmarktwert Solar", vec![2024, 2025], vec![6.0; 2])
+        };
+        Ok(Response::json(200, &json!([{ "name": [{ "de": name }], "xAxisValues": x, "data": data }])))
+    }))
+}
+
+/// Gespeichertes amtliches Jahr 2025 (Monate 5 ct, Jahr 4,508 ct), die Nachprüfung ist fällig.
+async fn nachpruefung_2025(central: Option<Value>, nt: Vec<Option<f64>>) -> (Value, Arc<FakeStore>, EventLog) {
+    let store = Arc::new(FakeStore::complete_year(2025, "netztransparenz", "official"));
+    let events = EventLog::new(50);
+    let svc = mv_service(quellen_2025(central, nt), store.clone(), Some(BASE)).with_events(events.clone());
+    let s = svc.get_solar_market_value_summary(Some(&json!(2025)), true).await.unwrap();
+    (s, store, events)
+}
+
+fn stand(store: &FakeStore) -> (Vec<f64>, f64) {
+    let ct = |k: String| store.row(&k).unwrap()["ctKwh"].as_f64().unwrap();
+    ((1..=12).map(|m| ct(format!("monthly:2025-{m:02}"))).collect(), ct("annual:2025".into()))
+}
+
+/// Gegenprüfung P2-1: Eine halbe amtliche Antwort, von Energy-Charts aufgefüllt, ersetzt kein amtlich vollständiges Jahr.
+#[tokio::test]
+async fn aufgefuellte_antwort_ersetzt_kein_amtliches_jahr() {
+    for amtlich in [1usize, 11] {
+        let nt = (0..12).map(|i| (i < amtlich).then_some(5.1)).collect();
+        let (s, store, _) = nachpruefung_2025(None, nt).await;
+        assert_eq!(stand(&store), (vec![5.0; 12], 4.508), "{amtlich} amtliche Monate");
+        assert_eq!(s["monthlyCtKwhByMonth"]["2025-01"].as_f64(), Some(5.0));
+        assert_eq!(s["annualCtKwhByYear"]["2025"].as_f64(), Some(4.508));
+    }
+}
+
+/// Zwölf amtliche Monate gelten, der Jahreswert von Energy-Charts daneben nicht.
+#[tokio::test]
+async fn amtlicher_jahreswert_nur_durch_amtlichen() {
+    let (s, store, _) = nachpruefung_2025(None, vec![Some(5.1); 12]).await;
+    assert_eq!(stand(&store), (vec![5.1; 12], 4.508));
+    assert_eq!(s["annualCtKwhByYear"]["2025"].as_f64(), Some(4.508), "auch in der Antwort");
+    // Der Abruf eines anderen Jahres bringt Jahreswerte aller Jahre mit.
+    let store = Arc::new(FakeStore::complete_year(2025, "netztransparenz", "official"));
+    let svc = mv_service(quellen_2025(None, vec![]), store.clone(), Some(BASE));
+    svc.get_solar_market_value_summary(Some(&json!(2026)), true).await.unwrap();
+    assert_eq!(store.row("annual:2025").unwrap()["ctKwh"], json!(4.508));
+    assert_eq!(store.row("annual:2024").unwrap()["ctKwh"].as_f64(), Some(6.0), "ohne amtlichen Stand wie bisher");
+}
+
+fn antwort_2025(juni: f64, jahr: f64) -> Option<Value> {
+    let m: serde_json::Map<String, Value> = (1..=12).map(|i| (format!("2025-{i:02}"), json!(if i == 6 { juni } else { 5.1 }))).collect();
+    Some(json!({"monthlyCtKwhByMonth": m, "annualCtKwhByYear": {"2025": jahr}}))
+}
+
+/// Eine amtliche Korrektur gilt, ein Ausreißer zunächst nicht: Er wird gemeldet, nur dieser eine Wert bleibt.
+#[tokio::test]
+async fn grobe_abweichung_wird_gemeldet_statt_uebernommen() {
+    let (_, store, events) = nachpruefung_2025(antwort_2025(4.2, 4.6), vec![]).await;
+    assert_eq!((stand(&store).0[5], stand(&store).1), (4.2, 4.6));
+    assert!(events.recent(9).is_empty());
+    for (juni, jahr, key) in [(50.0, 4.6, "2025-06"), (0.5, 4.6, "2025-06"), (5.1, 45.0, "2025"), (900.0, 4.6, "2025-06")] {
+        let (s, store, events) = nachpruefung_2025(antwort_2025(juni, jahr), vec![]).await;
+        let mut want = (vec![5.1; 12], 4.6);
+        if key == "2025" {
+            want.1 = 4.508
+        } else {
+            want.0[5] = 5.0
+        }
+        assert_eq!(stand(&store), want, "{juni}/{jahr}: die übrigen Werte gelten");
+        assert_eq!(s["monthlyCtKwhByMonth"]["2025-06"].as_f64(), Some(want.0[5]), "auch in der Antwort");
+        assert_eq!(s["annualCtKwhByYear"]["2025"].as_f64(), Some(want.1));
+        let e = events.recent(9);
+        assert_eq!(e.len(), 1, "{juni}/{jahr}");
+        assert_eq!((e[0].event.as_str(), e[0].details["key"].as_str()), ("market_value_correction_rejected", Some(key)));
+        assert!(matches!(e[0].severity, Severity::Warn));
+    }
+}
+
+/// N-1: War der gespeicherte Wert falsch, gilt dieselbe amtliche Antwort ab der dritten Bestätigung an verschiedenen Tagen. Jeder
+/// Abruf läuft in einem neuen Dienst (Neustart). Ein Ausfall dazwischen zählt nicht, ein anderer Wert beginnt von vorn, ein
+/// unmöglicher gilt nie.
+#[tokio::test]
+async fn dreimal_bestaetigte_korrektur_gilt() {
+    for (antworten, uebernommen_nach) in [
+        (vec![Some(1.9); 4], Some(3)),
+        (vec![Some(1.9), None, Some(1.9), Some(1.9)], Some(4)),
+        (vec![Some(1.9), Some(1.7), Some(1.7), Some(1.7)], Some(4)),
+        (vec![Some(1.9), Some(1.7), Some(1.9), Some(1.7), Some(1.9)], None),
+        (vec![Some(900.0); 6], None),
+    ] {
+        let store = Arc::new(FakeStore::complete_year(2025, "netztransparenz", "official"));
+        let events = EventLog::new(50);
+        for (i, juni) in antworten.iter().enumerate() {
+            let f = quellen_2025(juni.and_then(|j| antwort_2025(j, 4.6)), vec![]);
+            let now = now26() + i as i64 * 31 * 86_400_000;
+            let svc =
+                MarketValueService::new(f.clone(), f, Some(store.clone()), Arc::new(move || now), Arc::new(|| Some(BASE.to_string())))
+                    .with_events(events.clone());
+            // Zweite Abfrage am selben Tag zählt nicht noch einmal.
+            for _ in 0..2 {
+                svc.get_solar_market_value_summary(Some(&json!(2025)), true).await.unwrap();
+            }
+            let want = if uebernommen_nach.is_some_and(|n| i + 1 >= n) { antworten[i].unwrap() } else { 5.0 };
+            assert_eq!(stand(&store).0[5], want, "{antworten:?}, Abruf {}", i + 1);
+        }
+        let n = events.recent(50).iter().filter(|e| e.event == "market_value_correction_confirmed").count();
+        assert_eq!(n, usize::from(uebernommen_nach.is_some()), "{antworten:?}: Meldung einmal");
+    }
 }

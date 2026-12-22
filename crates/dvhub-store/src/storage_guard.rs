@@ -179,7 +179,7 @@ pub fn read_provision_status(data_dir: Option<&Path>) -> Option<Value> {
 fn fmt_day(iso: Option<&str>) -> Option<String> {
     let s = iso?;
     let b = s.as_bytes();
-    (b.len() >= 10 && b[4] == b'-' && b[7] == b'-' && s[..4].chars().all(|c| c.is_ascii_digit()))
+    (b.len() >= 10 && b[4] == b'-' && b[7] == b'-' && b[..10].is_ascii() && b[..4].iter().all(u8::is_ascii_digit))
         .then(|| format!("{}.{}.{}", &s[8..10], &s[5..7], &s[..4]))
 }
 

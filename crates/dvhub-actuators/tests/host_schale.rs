@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 use dvhub_actuators::battery_actuators::battery_telemetry;
-use dvhub_actuators::host::{BatteryActuatorHost, CtxEnv, HostEnv, unwrap_legacy_write};
+use dvhub_actuators::host::{BatteryActuatorHost, CtxEnv, HostEnv, unwrap_legacy_write, with_battery_at, with_grid_at};
 use dvhub_core::ports::{ControlFlags, ControlStateView, PortError, PortResult, RegisterRead, RegisterReadRequest};
 use dvhub_core::{GatePort, LegacyFn, LegacyRun, LegacyWire, Slice};
 use dvhub_gate::{GateOp, HaltInfo, HaltReport, PointPolicy, PolicyError, ReleaseChange, ReleaseState, SubmitResult};
@@ -256,7 +256,21 @@ async fn schale_liest_messwerte_sperren_und_register_ueber_die_ports() {
     // Scheiben victron/meter → batteryTelemetry (Zähler 15000 W, Vorzeichen Vorgabe „Einspeisung positiv“ → −15000).
     let (cfg, state) = goodwe();
     let want = battery_telemetry(&state["victron"], &state["meter"], &cfg, env.now(), 90_000.0);
-    assert_eq!(env.telemetry(Some(90_000.0)), want);
+    let got = env.telemetry(Some(90_000.0));
+    // Rust-eigen dazu: Zeitpunkte der Akku- und der Netz-Messung, sonst wie Node.
+    let mut want_at = want.clone();
+    with_battery_at(&mut want_at, &state["victron"]);
+    with_grid_at(&mut want_at, &state["meter"]);
+    assert_eq!(got, want_at);
+    assert_eq!(got["batteryAt"], state["victron"]["fieldUpdatedAt"]["batteryPowerW"], "{got}");
+    assert_eq!(got["gridAt"], state["meter"]["updatedAt"], "{got}");
+    // Quelle mit eigener Zeit (MQTT): die ältere von beiden; ohne Netzwert kein Zeitpunkt.
+    let mut t = json!({"gridImportW": 1});
+    with_grid_at(&mut t, &json!({"updatedAt": 2000, "sourceAt": 1500}));
+    assert_eq!(t["gridAt"], json!(1500));
+    let mut t = json!({"gridImportW": null});
+    with_grid_at(&mut t, &json!({"updatedAt": 2000}));
+    assert!(t.get("gridAt").is_none());
     // Config der Spur: `gridPositiveMeans: grid_import` → Bezug positiv.
     assert_eq!(cfg["gridPositiveMeans"], "grid_import");
     assert_eq!(want["gridImportW"], json!(15000));
@@ -343,6 +357,53 @@ async fn sollwert_bis_zum_tor_und_not_halt_mit_zugelassenem_lauf() {
     assert!(b.gate.calls.lock().unwrap().iter().all(|c| !matches!(c, Call::Submit { .. } | Call::Admit(..))));
 }
 
+/// P2-1: Wird der Netz-Sollwert im Betrieb abgeschaltet (Schalter aus), geht die Rückgabe (Enable 0) noch hinaus.
+#[tokio::test]
+async fn foxess_abgeschaltet_gibt_mit_enable_0_zurueck() {
+    let b = bench();
+    b.gate.deliver.store(true, Ordering::SeqCst);
+    b.regs.0.lock().unwrap().extend([(31002, 0), (31005, 0), (31009, 5001), (44000, 0), (44001, 3660), (44002, 0)]);
+    let cfg = |an: bool| {
+        let mut c = b.ctx.config.current().effective_config.clone();
+        c["controlWrite"] = json!({"gridSetpointW": {"enabled": an, "emulate": "foxess-h1"}});
+        c["foxess"] = json!({"controlEnabled": an, "alleinigerSteuerer": an});
+        c["optimizer"] = json!({"maxChargeW": 5000, "maxDischargeW": 5000});
+        let mut lc = (*b.ctx.config.current()).clone();
+        lc.effective_config = c;
+        lc
+    };
+    b.ctx.config.publish(cfg(true));
+    let host = BatteryActuatorHost::new(Arc::new(CtxEnv::new(b.ctx.clone())) as Arc<dyn HostEnv>);
+    let r = host.apply_setpoint_raw("foxess-h1", "gridSetpointW", -2000.0, "eos_optimization", &json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(b.regs.0.lock().unwrap()[&44000], 1);
+    b.ctx.config.publish(cfg(false));
+    host.tick_all().await;
+    assert_eq!(b.regs.0.lock().unwrap()[&44000], 0, "Rückgabe nach dem Abschalten");
+}
+
+struct Netz;
+impl dvhub_core::ports::GridHooks for Netz {
+    fn battery_ceiling_w(&self) -> Option<f64> {
+        Some(9000.0)
+    }
+    fn p14a_battery_grid_w(&self) -> Option<f64> {
+        Some(500.0)
+    }
+}
+
+/// §14a: bei aktiver Dimmung ist die Netzbezugs-Grenze der Treiber höchstens der Akku-Anteil am Budget (wie im Regeltakt).
+#[tokio::test]
+async fn netzgrenze_enthaelt_das_p14a_budget() {
+    let b = bench();
+    b.ctx.ports.grid_hooks.install(Arc::new(Netz));
+    let p14a = b.ctx.state.writer(Slice::P14a).unwrap();
+    let env = CtxEnv::new(b.ctx.clone());
+    assert_eq!(env.grid_guard().import_ceiling_w, Some(9000.0), "ohne Dimmung nur die Anschluss-Grenze");
+    p14a.set(json!({"active": true, "limitW": 4200}));
+    assert_eq!(env.grid_guard().import_ceiling_w, Some(500.0));
+}
+
 /// Befund Akku-Host ohne Geräteprüfung: `CtxEnv::device_gate` fragt den Port (Node `deviceGate: () => deviceWriteGate(getCfg())`),
 /// statt die stets freie Vorgabe zu übernehmen.
 #[tokio::test]
@@ -352,4 +413,12 @@ async fn schale_reicht_die_geraetesperre_des_ports_durch() {
     assert_eq!(env.device_gate(), None);
     *b.flags.0.lock().unwrap() = ControlFlags { feed_in_blocked: false, charge_blocked: false, paused_at_ms: Some(4242) };
     assert_eq!(env.device_gate().as_deref(), Some("device_not_identified"));
+}
+
+/// `pending` (Sollwert nur vorgemerkt, langsamer Aktor) kommt durch den Port zum Kern.
+#[test]
+fn vorgemerkt_kommt_durch_den_port() {
+    let a = dvhub_actuators::host::apply_out(&json!({"ok": true, "pending": true}), 3);
+    assert!(a.ok && a.pending, "{a:?}");
+    assert!(!dvhub_actuators::host::apply_out(&json!({"ok": true}), 3).pending);
 }

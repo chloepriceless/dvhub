@@ -54,7 +54,6 @@ pub const REDACTED: &str = "***";
 /// Bis zur Eintragung `(Pfad, ist_host)`: Hostfelder schwärzt `redact_host_creds`, URLs `redact_url_creds`.
 pub const URL_CRED_PATHS: &[(&str, bool)] = &[
     ("mqtt.brokerUrl", false),
-    ("monitoring.pushUrl", false),
     ("forecast.weather.mqtt.brokerUrl", false),
     ("victron.mqtt.broker", false),
     ("victron.mqttCrossCheck.broker", false),
@@ -63,9 +62,21 @@ pub const URL_CRED_PATHS: &[(&str, bool)] = &[
     ("meterSource.modbus.host", true),
 ];
 
+/// Adressen, die selbst der Zugang sind (Uptime-Kuma-Adresse, ntfy-Thema): Wer sie kennt, kann Meldungen fälschen bzw.
+/// mitlesen. Ausgeliefert wird nur der Server ([`redact_access_url`]), beim Speichern gilt das Original weiter.
+pub const ACCESS_URL_PATHS: &[&str] = &["monitoring.pushUrl", "notifications.providers.ntfy.topicUrl"];
+
+/// Geheimnis-Pfade nur in Rust (LG ESS über HTTPS, Beta) – hinter [`REDACTED_PATHS`], damit die Liste aus Node unverändert bleibt.
+pub use dvhub_config::data::RUST_REDACTED_PATHS as EXTRA_REDACTED_PATHS;
+
+/// Alle Geheimnis-Pfade: die aus Node, dann die nur in Rust.
+pub fn all_redacted_paths() -> impl Iterator<Item = &'static str> {
+    REDACTED_PATHS.iter().chain(EXTRA_REDACTED_PATHS).copied()
+}
+
 /// `isRedactedPath`.
 pub fn is_redacted_path(p: &str) -> bool {
-    REDACTED_PATHS.contains(&p)
+    all_redacted_paths().any(|x| x == p)
 }
 
 /// `getPath` (`o && typeof o === 'object' ? o[k] : undefined`; Arrays mit Index-Schlüssel wie JS).
@@ -183,6 +194,11 @@ fn secret_targets(sp: &str, c: &Value) -> Option<Vec<Option<Value>>> {
         "wallbox.openevse.username" | "wallbox.openevse.password" => vec![g("wallbox.openevse.url")],
         "wallbox.nrgkick.username" | "wallbox.nrgkick.password" => vec![g("wallbox.nrgkick.host")],
         "wallbox.wattpilot.password" => vec![g("wallbox.wattpilot.host")],
+        p if EXTRA_SECRET_TARGET_PATHS.contains(&p) => {
+            let port = get_path(c, "lgEss.httpsPort");
+            let std = Value::from(443);
+            vec![Some(host_port(get_path(c, "victron.host"), Some(if truthy(port) { port.unwrap_or(&std) } else { &std })))]
+        }
         _ => {
             let (base, f) = sp.rsplit_once('.')?;
             if f != "username" && f != "password" {
@@ -236,6 +252,15 @@ pub const SECRET_TARGET_PATHS: &[&str] = &[
     "victron.mqtt.password",
     "victron.mqttCrossCheck.password",
 ];
+
+/// Geheimnis-Pfade nur in Rust, die an ihr Ziel gebunden sind: das LG-Passwort geht nur an `victron.host` (Port
+/// `lgEss.httpsPort`, Vorgabe 443). Ändert jemand Adresse oder Port, ohne es neu einzugeben, wird es verworfen.
+pub const EXTRA_SECRET_TARGET_PATHS: &[&str] = &["lgEss.password"];
+
+/// Alle zielgebundenen Geheimnisse: Node, dann Rust.
+pub fn all_secret_target_paths() -> impl Iterator<Item = &'static str> {
+    SECRET_TARGET_PATHS.iter().chain(EXTRA_SECRET_TARGET_PATHS).copied()
+}
 
 /// Ziel eines Geheimnisses (Node `normTarget`): Host, TLS ja/nein/unbekannt, Port, Standard-Port, Schema.
 #[derive(Debug, Clone, PartialEq)]
@@ -341,7 +366,7 @@ pub fn drop_secrets_for_changed_targets(next: &mut Value, current: &Value, kept:
     while changed {
         changed = false;
         for sp in kept {
-            if !SECRET_TARGET_PATHS.contains(sp) || dropped.iter().any(|d| d == sp) {
+            if !all_secret_target_paths().any(|x| x == *sp) || dropped.iter().any(|d| d == sp) {
                 continue;
             }
             match get_path(next, sp) {
@@ -362,9 +387,7 @@ pub fn drop_secrets_for_changed_targets(next: &mut Value, current: &Value, kept:
 
 /// `unchangedSecretPaths(next, current)`.
 pub fn unchanged_secret_paths(next: &Value, current: &Value) -> Vec<&'static str> {
-    SECRET_TARGET_PATHS
-        .iter()
-        .copied()
+    all_secret_target_paths()
         .filter(|sp| matches!(get_path(next, sp), Some(Value::String(s)) if !s.is_empty() && get_path(current, sp) == Some(&Value::String(s.clone()))))
         .collect()
 }
@@ -397,6 +420,53 @@ pub fn redact_url_creds(raw: &str) -> String {
     }
 }
 
+/// Nur Schema, Name und Port einer Adresse (`https://ntfy.sh/***`), für Protokoll, Fehlertext und Diagnosepaket: Pfad
+/// und Suche können selbst der Zugang sein. Nicht für die Einstellungen – dort muss der Wert zurückgespeichert werden.
+pub fn url_host_only(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    match wurl::parse(raw) {
+        Some(u) if u.has_authority => {
+            let port = if u.port.is_empty() { String::new() } else { format!(":{}", u.port) };
+            let rest = if matches!(u.rest.as_str(), "" | "/") { "" } else { "/***" };
+            format!("{}://{}{port}{rest}", u.scheme, u.hostname)
+        }
+        _ => REDACTED.into(),
+    }
+}
+
+/// Anzeigeform einer Zugangs-Adresse in Einstellungen und Export: wie [`url_host_only`], aber immer als geschwärzt
+/// erkennbar (`https://ntfy.sh/***`). Eine reine Serveradresse bleibt, wie sie ist.
+pub fn redact_access_url(raw: &str) -> String {
+    let h = url_host_only(raw);
+    if h == raw.trim_end_matches('/') {
+        raw.to_string()
+    } else if h.is_empty() || h == REDACTED || h.ends_with("/***") {
+        h
+    } else {
+        format!("{h}/***")
+    }
+}
+
+/// Gegenstück beim Speichern: Der Platzhalter der gespeicherten Adresse (oder `***`) ergibt die gespeicherte, ein
+/// Platzhalter ohne passende Adresse `None`, alles andere ist eine neue Adresse.
+pub fn restore_access_url(incoming: &str, stored: &str) -> Option<String> {
+    let s = dvhub_config::js::trim(incoming);
+    if s != REDACTED && !s.ends_with("/***") {
+        return Some(incoming.to_string());
+    }
+    (!stored.is_empty() && (s == REDACTED || s == redact_access_url(stored))).then(|| stored.to_string())
+}
+
+/// [`redact_config`] fürs Diagnosepaket: Das Paket geht aus der Hand und wird nie zurückgespeichert, deshalb hier auch
+/// Adressen, die selbst der Zugang sind, und die Benutzerkennung beim Vermarkter.
+pub fn redact_config_for_bundle(config: &Value) -> Value {
+    let mut copy = redact_config(config);
+    redact_string_field(&mut copy, "luox.partner.userId", |s| if s.is_empty() { String::new() } else { REDACTED.into() });
+    copy
+}
+
 /// `redactHostCreds(raw)`.
 pub fn redact_host_creds(raw: &str) -> String {
     match raw.rfind('@') {
@@ -420,10 +490,27 @@ fn scrub_res() -> &'static [(regex_lite::Regex, &'static str)] {
                 )),
                 "${1}${2}***",
             ),
+            (mk(format!(r#"(?i)(\bauthorization["']?[{JS_WS}]*[:=][{JS_WS}]*["']?Basic[{JS_WS}]+)[A-Za-z0-9+/_-]+=*"#)), "${1}***"),
+            (
+                mk(format!(
+                    r#"(?i)\b((?:x-dvhub-)?push[_-]?key|private[_-]?key|pre-?shared[_-]?key)(["']?[{JS_WS}]*[:=][{JS_WS}]*["']?)[^{JS_WS}"',}}]+"#
+                )),
+                "${1}${2}***",
+            ),
+            // ipsec.secrets: Kennwort in Anführungszeichen oder kodiert (0s…/0x…).
+            (mk(format!(r#"\b((?:PSK|EAP|XAUTH|NTLM|PIN)[{JS_WS}]+\\?")[^"]*"#)), "${1}***"),
+            (mk(format!(r"\b(PSK[{JS_WS}]+0[sx])[^{JS_WS}]+")), "${1}***"),
             (mk(r"\beyJ[A-Za-z0-9._-]{20,}".into()), "***"),
             (mk(r"\b[A-Fa-f0-9]{32,}\b".into()), "***"),
             (mk(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b".into()), "***@***"),
-            (mk(format!(r"://[^/{JS_WS}:@]+:[^/{JS_WS}@]+@")), "://***:***@"),
+            // Bis zum letzten @: Kennwörter enthalten auch / und @.
+            (mk(format!(r#"://[^/{JS_WS}:@]+:[^{JS_WS}"'<>]*@"#)), "://***:***@"),
+            // Adressen, die selbst der Zugang sind (auch in Einträgen älterer Versionen).
+            (mk(r"(for url \([A-Za-z][A-Za-z0-9+.-]*://[^/?#)]*)[^)]*\)".into()), "${1}/***)"),
+            (mk(r"/bot[0-9]+(:|%3A)[A-Za-z0-9_-]+".into()), "/bot***"),
+            (mk(format!(r#"/api/push/[^{JS_WS}"'?#)]+"#)), "/api/push/***"),
+            (mk(format!(r#"(?i)(\bntfy\.sh/)[^{JS_WS}"')]+"#)), "${1}***"),
+            (mk(format!(r#"(?i)\b((?:https?|wss?)://[^{JS_WS}"'?#)]+\?)[^{JS_WS}"')]+"#)), "${1}***"),
         ]
     })
 }
@@ -482,7 +569,7 @@ pub fn scrub_deep(v: &Value) -> Value {
 
 /// `scrubStoredPlaceholders(config)` (in place).
 pub fn scrub_stored_placeholders(config: &mut Value) {
-    for p in REDACTED_PATHS {
+    for p in all_redacted_paths() {
         if let Some(v) = get_path_mut(config, p)
             && v.as_str() == Some(REDACTED)
         {
@@ -500,7 +587,7 @@ fn redact_string_field(copy: &mut Value, dot: &str, f: fn(&str) -> String) {
 /// `redactConfig(config)`.
 pub fn redact_config(config: &Value) -> Value {
     let mut copy = config.clone();
-    for p in REDACTED_PATHS {
+    for p in all_redacted_paths() {
         if let Some((m, k)) = parent_mut(&mut copy, p)
             && let Some(v) = m.get_mut(&k)
         {
@@ -509,7 +596,9 @@ pub fn redact_config(config: &Value) -> Value {
         }
     }
     redact_string_field(&mut copy, "mqtt.brokerUrl", redact_url_creds);
-    redact_string_field(&mut copy, "monitoring.pushUrl", redact_url_creds);
+    for p in ACCESS_URL_PATHS {
+        redact_string_field(&mut copy, p, redact_access_url);
+    }
     redact_string_field(&mut copy, "forecast.weather.mqtt.brokerUrl", redact_url_creds);
     // Bewusst besser als Node (docs/abweichungen/V-REST1.md): auch die Victron-Broker-URLs.
     redact_string_field(&mut copy, "victron.mqtt.broker", redact_url_creds);
@@ -527,9 +616,8 @@ pub fn looks_url_redacted(raw: &str) -> bool {
 /// `restoreRedacted(incoming, current)`.
 pub fn restore_redacted(incoming: &Value, current: &Value) -> Value {
     let mut copy = incoming.clone();
-    let kept: Vec<&str> =
-        SECRET_TARGET_PATHS.iter().copied().filter(|sp| get_path(&copy, sp).and_then(Value::as_str) == Some(REDACTED)).collect();
-    for p in REDACTED_PATHS {
+    let kept: Vec<&str> = all_secret_target_paths().filter(|sp| get_path(&copy, sp).and_then(Value::as_str) == Some(REDACTED)).collect();
+    for p in all_redacted_paths() {
         let parts: Vec<&str> = p.split('.').collect();
         let (last, head) = parts.split_last().unwrap_or((&"", &[]));
         // `source` läuft wie in Node mit `?.` über current (auch durch Arrays/Strings: dort undefined).
@@ -566,6 +654,12 @@ pub fn restore_redacted(incoming: &Value, current: &Value) -> Value {
             && let Some(c) = cur
         {
             *s = c;
+        }
+    }
+    for dot in ACCESS_URL_PATHS {
+        let cur = get_path(current, dot).and_then(Value::as_str).unwrap_or("");
+        if let Some(Value::String(s)) = get_path_mut(&mut copy, dot) {
+            *s = restore_access_url(s, cur).unwrap_or_default();
         }
     }
     drop_secrets_for_changed_targets(&mut copy, current, &kept);

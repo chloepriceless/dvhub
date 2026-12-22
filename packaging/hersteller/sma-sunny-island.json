@@ -1,0 +1,48 @@
+{
+  "label": "SMA Sunny Island (SI 4.4M / 6.0H / 8.0H) — nur Anzeige (Beta)",
+  "beta": true,
+  "readOnly": true,
+  "help": "Nur Anzeige, keine Steuerung, am Gerät ungeprüft. DVhub liest den Akku-Ladezustand (SoC) des Sunny Island über das SMA-Modbus-Profil (Modbus TCP, Port 502, Unit-ID 3; Modbus am Gerät einschalten; im Cluster nur den Master eintragen). Netz und PV kommen beim Sunny Island nicht aus dem Gerät (Sunny Home Manager bzw. PV-Wechselrichter): das Profil hat keinen Netzzähler, Netzwerte bleiben leer (kein Fehler). DVhub schreibt nie an den Sunny Island: im Inselnetz oder Generatorbetrieb könnte ein Write das Inselnetz gefährden, und die netzparallele Steuerung ist nicht genug belegt. Anleitung: docs/SMA.md.",
+  "_doc": [
+    "1.1-eigenes Leseprofil. Quelle (abgerufen 21.12.2026): SMA SI-Modbus-BA-en-12, Kap. 8.2 (https://files.sma.de/downloads/SI-Modbus-BA-en-12.pdf), gilt",
+    "für SI-13 ab FW 3.30.12.R: Unit-ID 3, nur SMA-Profil (kein SunSpec), 30845 SoC U32 %. Taktung ≥ 10 s wie die SMA-Modbus-TI (für den SI nicht",
+    "ausdrücklich, aber die vorsichtige Wahl). Akku-Leistung bewusst nicht: 31393/31395 nur aus dem openHAB-Forum (31395 liefert dort nichts), 30775 ohne",
+    "belegtes Vorzeichen, Strom × Spannung (30843 × 30851) kann die Lese-Engine nicht. Merkel: sma-sunny-island-modbus-sma-profil-unit-3-…",
+    "Kein Netzzähler (meter.absent): der Poller liest dann keinen Zähler und meldet keinen Fehler je Takt (poller.rs METER_ABSENT_REASON)."
+  ],
+  "victron": {
+    "transport": "modbus",
+    "port": 502,
+    "unitId": 3,
+    "timeoutMs": 5000,
+    "requestPacing": {
+      "_comment": "SMA-Modbus-TI §3.7: ≥ 10 s zwischen zwei Transfers, höchstens 5 Werte je Transfer. Für den Sunny Island nicht ausdrücklich genannt, darum die vorsichtige Wahl.",
+      "minRequestGapMs": 10000,
+      "maxRegistersPerRequest": 10,
+      "minPollIntervalMs": 10000
+    }
+  },
+  "meter": {
+    "absent": true
+  },
+  "points": {
+    "soc": {
+      "_comment": "Akku-Ladezustand, Register 30845 „Bat.ChaStt“ (U32 FIX0, %) [COMM evcc sma-hybrid/sma-sbs-modbus; DECOMP Plexlog]. „Kein Wert“ = U32-NaN 0xFFFFFFFF [SPEC §3.5.7]. Ohne Akku (SB/STP) liefert das Gerät NaN oder einen Fehler.",
+      "enabled": true,
+      "fc": 3,
+      "address": 30845,
+      "quantity": 2,
+      "readType": "uint32",
+      "scale": 1,
+      "offset": 0,
+      "notAvailableRaw": [
+        4294967295
+      ]
+    }
+  },
+  "controlWrite": {},
+  "dvControl": {
+    "_comment": "Keine Schreibziele: der Sunny Island wird nie beschrieben (Inselnetz).",
+    "enabled": false
+  }
+}

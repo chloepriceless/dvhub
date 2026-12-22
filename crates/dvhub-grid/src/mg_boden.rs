@@ -89,23 +89,21 @@ impl FhEnv for Env<'_> {
         true
     }
     fn store_load(&mut self) -> Result<Value, String> {
-        match std::fs::read_to_string(self.file()) {
+        match crate::text_of(&self.file()) {
             Ok(t) => serde_json::from_str(&t).map_err(|e| e.to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
             Err(e) => Err(e.to_string()),
         }
     }
     fn store_save(&mut self, v: &Value) -> Result<(), String> {
-        let file = self.file();
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, format!("{}\n", dvhub_config::js::stringify(Some(v)))).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+        crate::secure_original(self.ctx, &self.file(), v)
     }
     fn store_clear(&mut self) -> Result<(), String> {
-        match std::fs::remove_file(self.file()) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
-        }
+        let events = self.ctx.events.clone();
+        dvhub_core::durable::later(&self.file(), None, false, dvhub_core::durable::Flush::Full, move |e| {
+            events.push("multi_gx_handoff_store_error", json!({"error": e}), dvhub_core::Severity::Error);
+        });
+        Ok(())
     }
     fn transport_type(&mut self) -> String {
         if self.mqtt() { "mqtt".into() } else { "modbus".into() }

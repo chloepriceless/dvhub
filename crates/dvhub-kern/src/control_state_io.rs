@@ -10,6 +10,39 @@ use std::path::Path;
 
 /// Dateiname im Datenverzeichnis.
 pub const FILE_NAME: &str = "control_state.json";
+/// Nur 1.1, nur im Not-Halt und nur, wenn etwas offen ist: je Ziel ein Eintrag mit Wert, Stand und Versuchen (`halt_retry`). Node und ältere
+/// Stände übergehen das Feld.
+pub const RELEASE_OPEN: &str = "releaseOpen";
+
+/// Vorgemerkte Schreibvorgänge von `control_state.json`: es gilt immer der jüngste Stand.
+#[derive(Debug)]
+pub(crate) struct ControlFile {
+    queue: std::sync::Mutex<Queued>,
+    /// Nummer des zuletzt geschriebenen Stands und ob es gelang.
+    pub(crate) done: tokio::sync::watch::Sender<(u64, bool)>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Queued {
+    pub(crate) view: Value,
+    pub(crate) seq: u64,
+    /// Ein Schreiber läuft und nimmt Jüngeres mit.
+    pub(crate) writing: bool,
+    /// Wer gedrückt bzw. aufgehoben hat, bis dessen Stand geschrieben ist.
+    pub(crate) actor: Option<dvhub_core::Actor>,
+}
+
+impl Default for ControlFile {
+    fn default() -> Self {
+        Self { queue: Default::default(), done: tokio::sync::watch::Sender::new((0, true)) }
+    }
+}
+
+impl ControlFile {
+    pub(crate) fn queue(&self) -> std::sync::MutexGuard<'_, Queued> {
+        self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
 
 /// Ergebnis von [`read_control_state`] (Node `{status, saved?, error?}`).
 #[derive(Debug, Clone, PartialEq)]
@@ -44,8 +77,11 @@ pub fn atomic_write_control_state(path: &Path, obj: &Value) -> std::io::Result<(
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
-    std::fs::write(&tmp, format!("{}\n", dvhub_core::http::json_text(obj)))?;
-    std::fs::rename(&tmp, path)
+    dvhub_core::durable::replace_file(path, &tmp, control_state_text(obj), false)
+}
+
+pub(crate) fn control_state_text(obj: &Value) -> String {
+    format!("{}\n", dvhub_core::http::json_text(obj))
 }
 
 /// Der gespeicherte Ausschnitt von `state.ctrl` (Node `persistControlState`).

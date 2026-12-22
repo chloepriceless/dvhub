@@ -666,7 +666,7 @@ async fn konfig_export_und_import_tragen_die_hand_regeln() {
             json!({"id": "neu2", "target": "minSocPct", "value": 30}),
         ])
         .await;
-    assert_eq!(n, Some(2));
+    assert_eq!(n.map(|r| (r.count, r.persisted)), Some((2, true)));
     let s = l.kern.ctx.state.get(Slice::Schedule);
     let ids: Vec<&str> = s["rules"].as_array().expect("Regeln").iter().filter_map(|r| r["id"].as_str()).collect();
     assert_eq!(ids, vec!["opt-1", "neu", "neu2"], "Plan-Regeln bleiben vorn");
@@ -1234,6 +1234,40 @@ async fn luox_watchdog_und_null_prozent() {
     let r = dv(&l, "dv_limit_pct", json!({"pct": 100, "reason": "luox_holding2_100", "refW": 20000})).await;
     assert_eq!((r["mode"].clone(), r["forcedOff"].clone()), (json!("full"), json!(false)));
     assert_eq!(events(&l.kern, "ctrl_on").last().expect("ctrl_on")["reason"], "luox_holding2_100");
+}
+
+/// T11-2: Schwieg der Vermarkter länger als 15 min, bekommt seine nächste Vorgabe eine frische Frist (wie ohne je
+/// geschriebenen Watchdog) und fällt nicht im selben Takt wieder weg. Vorher gilt weiter: 15 min ab dem Watchdog, mindestens
+/// aber eine Minute, damit der Watchdog des Vermarkters noch rechtzeitig folgen kann.
+#[tokio::test]
+async fn luox_vorgabe_nach_abgelaufenem_watchdog() {
+    let teil_cfg = {
+        let mut c = grund_cfg();
+        c["controlWrite"]["dvFeedInLimitW"] = json!({"enabled": true});
+        c
+    };
+    for (pause_s, rest_s) in [(300_i64, 600_i64), (840, 60), (870, 60), (899, 60), (900, 900), (1200, 900), (86_400, 900)] {
+        for pct in [0, 40] {
+            let l = lauf(&format!("luox-pause-{pause_s}-{pct}"), teil_cfg.clone()).await;
+            dv(&l, "dv_watchdog_refresh", json!({})).await;
+            l.clock.advance(pause_s * 1000);
+            l.kern.expire_lease_if_needed().await;
+            dv(&l, "dv_limit_pct", json!({"pct": pct, "reason": "luox", "refW": 20000})).await;
+            let now = NOON + pause_s * 1000;
+            let c = ctrl(&l);
+            let until = if c["forcedOff"] == true { &c["offUntil"] } else { &c["dvLimitUntil"] };
+            assert_eq!(*until, json!(now + rest_s * 1000), "Pause {pause_s} s, Vorgabe {pct} %: {c}");
+            l.clock.advance(1000);
+            l.kern.expire_lease_if_needed().await;
+            let c = ctrl(&l);
+            assert!(c["forcedOff"] == true || c["dvLimitPct"] == pct, "Vorgabe gilt weiter: {c}");
+            // Schweigt der Vermarkter danach, endet sie nach der Frist.
+            l.clock.advance(rest_s * 1000);
+            l.kern.expire_lease_if_needed().await;
+            let c = ctrl(&l);
+            assert!(c["forcedOff"] == false && c["dvLimitPct"].is_null(), "Frist abgelaufen: {c}");
+        }
+    }
 }
 
 /// Teilvorgabe ohne Begrenzer, Steuerpunkt oder Referenzleistung: sicherheitshalber ganz abregeln.
@@ -1988,4 +2022,388 @@ async fn negativpreis_freigabe_mit_preis_meldet_preis_positiv() {
     let evs = spur.0.lock().expect("spur");
     let off = evs.iter().find(|e| e.event_type == "negative_price_protection_off").expect("Freigabe gemeldet");
     assert_eq!((off.reason.as_deref(), off.value_num), (Some("price_positive"), Some(5.0)));
+}
+
+/// T12-1: Ein geleerter Ladestrom-Standard (null) ist aufgehoben, kein Wert 0. Das Gerät behält die zuletzt geschriebene
+/// Grenze – dafür kennt DVhub keine Rücknahme –, und die Antwort sagt das.
+#[tokio::test]
+async fn geleerter_ladestrom_bleibt_am_geraet_und_die_antwort_sagt_es() {
+    // Beleg für „keine Rücknahme“: auch der Not-Halt nimmt diesen Punkt bei keinem Hersteller zurück.
+    assert_eq!(dvhub_gate::policy::inverter_point("chargeCurrentA").neutral, dvhub_gate::NeutralPolicy::Never);
+    let mut cfg = grund_cfg();
+    cfg["schedule"]["defaultChargeCurrentA"] = json!(100);
+    let l = lauf("ladestrom-leeren", cfg).await;
+    l.kern.evaluate_schedule().await;
+    assert!(l.spur.take().iter().any(|o| o.0 == "chargeCurrentA" && o.1 == 100.0));
+    let (status, r) = l.kern.set_schedule_config(&json!({"defaultChargeCurrentA": null})).await;
+    assert_eq!((status, &r["config"]["defaultChargeCurrentA"]), (200, &Value::Null), "{r}");
+    let t = r["notice"].as_str().expect("Hinweis");
+    assert!(
+        t.starts_with("Die Grenze von 100 A bleibt im Wechselrichter. Soll der Akku schneller laden, trage hier einen höheren Wert ein."),
+        "{t}"
+    );
+    for i in 1..5 {
+        l.clock.advance(i * 60_000);
+        l.kern.evaluate_schedule().await;
+        let w: Vec<_> = l.spur.take().into_iter().filter(|o| o.0.contains("chargeCurrent")).collect();
+        assert!(w.is_empty(), "{w:?}");
+    }
+    // Nie von DVhub geschrieben: kein Hinweis. Neuer Wert statt leer: auch keiner.
+    let l = lauf("ladestrom-leeren-ohne", grund_cfg()).await;
+    for body in [json!({"defaultChargeCurrentA": null}), json!({"defaultChargeCurrentA": 20})] {
+        let r = l.kern.set_schedule_config(&body).await.1;
+        assert!(!r["notice"].as_str().unwrap_or("").contains("bleibt im Wechselrichter"), "{r}");
+    }
+    for body in [json!({"defaultChargeCurrentA": ""}), json!({"defaultFeedExcessDcPv": null})] {
+        assert_eq!(l.kern.set_schedule_config(&body).await.0, 400, "{body}");
+    }
+}
+
+/// Der Netz-Standard lässt sich nicht leeren: nach einer Regel bliebe sonst ihr Sollwert am Gerät.
+#[tokio::test]
+async fn netzstandard_laesst_sich_nicht_leeren() {
+    let l = lauf("netz-leeren", grund_cfg()).await;
+    for body in [
+        json!({"defaultGridSetpointW": null}),
+        json!({"defaultGridSetpointW": " "}),
+        json!({"defaultGridSetpointW": null, "defaultChargeCurrentA": 5}),
+    ] {
+        let (s, r) = l.kern.set_schedule_config(&body).await;
+        assert_eq!((s, &r["error"]), (400, &json!("defaultGridSetpointW_required")), "{body}");
+        assert!(r["detail"].as_str().is_some_and(|d| d.contains("0")), "{r}");
+    }
+    let sc = l.kern.ctx.state.get(Slice::Schedule)["config"].clone();
+    assert_eq!((&sc["defaultGridSetpointW"], sc.get("defaultChargeCurrentA").is_none_or(Value::is_null)), (&json!(-50), true));
+    assert_eq!(l.kern.set_schedule_config(&json!({"defaultGridSetpointW": 0})).await.0, 200);
+}
+
+fn netz(l: &Lauf) -> Vec<(f64, String)> {
+    l.spur.take().into_iter().filter(|o| o.0 == "gridSetpointW").map(|o| (o.1, o.2)).collect()
+}
+
+/// Steht in einer alten oder von Hand geänderten config.json kein Netz-Standard, endet eine Regel oder Handvorgabe mit
+/// genau einem Write auf 0 W.
+#[tokio::test]
+async fn ohne_netzstandard_bleibt_nach_regelende_kein_sollwert_stehen() {
+    for (standard, wert) in [(Some(-50), 4000), (None, 4000), (None, -8000)] {
+        let mut cfg = grund_cfg();
+        cfg["schedule"]["defaultGridSetpointW"] = json!(standard);
+        cfg["schedule"]["rules"] = json!([{"id": "hand", "target": "gridSetpointW", "value": wert, "start": "11:30", "end": "12:30"}]);
+        cfg["optimizer"] = json!({"allowGridCharge": true, "allowGridDischarge": true, "gridChargeWithoutMispel": true});
+        let l = lauf(&format!("ohne-standard-{standard:?}-{wert}"), cfg).await;
+        l.kern.evaluate_schedule().await;
+        assert_eq!(netz(&l)[0].0, f64::from(wert));
+        let mut danach = vec![];
+        for min in [31, 32, 60, 300] {
+            l.clock.set(NOON + min * 60_000);
+            l.clock.advance_mono(if min == 31 { 31 * 60_000 } else { 60_000 });
+            l.victron.set(json!({"soc": 60, "fieldUpdatedAt": {"soc": NOON + min * 60_000}}));
+            l.kern.evaluate_schedule().await;
+            danach.extend(netz(&l));
+        }
+        match standard {
+            Some(s) => assert!(danach.iter().all(|w| w.0 == f64::from(s)) && !danach.is_empty(), "{danach:?}"),
+            None => assert_eq!(danach, vec![(0.0, "default_missing".to_string())]),
+        }
+    }
+    // Handvorgabe läuft ab.
+    let mut cfg = grund_cfg();
+    cfg["schedule"]["defaultGridSetpointW"] = Value::Null;
+    cfg["optimizer"] = json!({"allowGridDischarge": true});
+    let l = lauf("ohne-standard-hand", cfg).await;
+    let a = dvhub_core::Actor::default();
+    assert_eq!(l.kern.apply_manual_control_write("gridSetpointW", -3000.0, false, false, "test", &a).await.0, 200);
+    l.kern.evaluate_schedule().await;
+    netz(&l);
+    l.clock.advance(6 * 60_000);
+    l.kern.evaluate_schedule().await;
+    assert_eq!(netz(&l), vec![(0.0, "default_missing".to_string())]);
+}
+
+/// Die Rücknahme ohne Standard: bei einem Fehler begrenzt wiederholt, im Not-Halt gar nicht, ohne eigenen Write nie.
+#[tokio::test]
+async fn ruecknahme_ohne_netzstandard_begrenzt_und_nicht_im_not_halt() {
+    let mut cfg = grund_cfg();
+    cfg["schedule"]["defaultGridSetpointW"] = Value::Null;
+    cfg["optimizer"] = json!({"allowGridDischarge": true});
+    let l = lauf("ohne-standard-nie", cfg.clone()).await;
+    l.kern.evaluate_schedule().await;
+    assert!(netz(&l).is_empty(), "ohne eigenen Write nichts senden");
+
+    let a = dvhub_core::Actor::default();
+    let l = lauf("ohne-standard-fehler", cfg.clone()).await;
+    l.kern.apply_manual_control_write("gridSetpointW", -3000.0, false, false, "test", &a).await;
+    netz(&l);
+    l.clock.advance(6 * 60_000);
+    *l.spur.fail.lock().expect("Sperre") = Some("timeout".into());
+    for _ in 0..6 {
+        l.kern.evaluate_schedule().await;
+        l.clock.advance(5_000);
+    }
+    assert_eq!(netz(&l).len(), 3, "drei Versuche, dann Pause");
+    *l.spur.fail.lock().expect("Sperre") = None;
+    l.clock.advance(61_000);
+    l.kern.evaluate_schedule().await;
+    l.kern.evaluate_schedule().await;
+    assert_eq!(netz(&l).len(), 1);
+
+    let l = lauf("ohne-standard-halt", cfg).await;
+    l.kern.apply_manual_control_write("gridSetpointW", -3000.0, false, false, "test", &a).await;
+    l.kern.set_emergency_stop(true, &dvhub_kern::emergency_stop::Actor::default()).await;
+    netz(&l);
+    l.clock.advance(6 * 60_000);
+    l.kern.evaluate_schedule().await;
+    assert!(netz(&l).is_empty(), "Not-Halt: keine Writes");
+}
+
+/// Sungrow-EMS: statt 0 W die Rückgabe über den Aktuator, einmal.
+#[tokio::test]
+async fn ruecknahme_ohne_netzstandard_sungrow_gibt_zurueck() {
+    let mut cfg = sungrow_cfg();
+    cfg["optimizer"] = json!({"allowGridDischarge": true});
+    let l = lauf("ohne-standard-sungrow", cfg).await;
+    let akku = Arc::new(SungrowAttrappe::default());
+    *akku.antwort.lock().expect("Sperre") = dvhub_core::ports::ActuatorApply { ok: true, ..Default::default() };
+    *akku.ruecknahme.lock().expect("Sperre") = dvhub_core::ports::Revoke { revoked: true, idle: false };
+    l.kern.ctx.ports.battery.install(akku.clone());
+    let (s, r) = l.kern.apply_manual_control_write("gridSetpointW", -3000.0, false, false, "test", &dvhub_core::Actor::default()).await;
+    assert_eq!(s, 200, "{r}");
+    akku.rufe.lock().expect("Sperre").clear();
+    l.clock.advance(6 * 60_000);
+    l.kern.evaluate_schedule().await;
+    l.kern.evaluate_schedule().await;
+    assert_eq!(*akku.rufe.lock().expect("Sperre"), vec![json!(["revoke", "sungrow-ems", "default_missing", 7])]);
+}
+
+/// QUER-20: Lässt sich eine Datei nicht schreiben, gilt die Änderung nur bis zum Neustart – und die Antwort sagt es,
+/// auch beim zweiten Mal.
+#[tokio::test]
+async fn nicht_gespeicherte_regeln_und_standards_melden_es() {
+    let l = lauf("quer20", grund_cfg()).await;
+    let regel = |id: &str| json!({"id": id, "target": "gridSetpointW", "value": 5, "start": "10:00", "end": "11:00"});
+    let (_, r) = l.kern.set_schedule_rules(&json!({"rules": [regel("a")]})).await;
+    assert!(r.get("persisted").is_none(), "{r}");
+    let sperre = l.dir.join("schedule-rules.json.tmp");
+    let _ = std::fs::remove_file(&sperre);
+    std::fs::create_dir_all(&sperre).expect("Sperre");
+    let unsicher = |r: &Value| {
+        assert_eq!((&r["ok"], &r["persisted"]), (&json!(true), &json!(false)), "{r}");
+        assert!(r["notice"].as_str().is_some_and(|t| t.contains("bis zum Neustart")), "{r}");
+    };
+    unsicher(&l.kern.set_schedule_rules(&json!({"rules": [regel("b")]})).await.1);
+    unsicher(&l.kern.set_schedule_rules(&json!({"rules": [regel("b")]})).await.1);
+    unsicher(&l.kern.toggle_schedule_rules(&json!({"ids": ["b"], "enabled": false})).await.1);
+    let port = l.kern.ctx.ports.schedule_rules.get();
+    let r = port.replace_manual_rules(&[regel("c")]).await.expect("Dienst");
+    assert_eq!((r.count, r.persisted), (1, false));
+    std::fs::remove_dir(&sperre).expect("frei");
+    let r = port.replace_manual_rules(&[regel("c")]).await.expect("Dienst");
+    assert_eq!((r.count, r.persisted), (1, true));
+    let (_, r) = l.kern.toggle_schedule_rules(&json!({"ids": ["c"], "enabled": false})).await;
+    assert!(r.get("persisted").is_none(), "{r}");
+
+    struct Kaputt;
+    #[async_trait]
+    impl dvhub_core::ports::ConfigWriter for Kaputt {
+        async fn save_and_apply(&self, _c: &Ctx, _n: Value) -> Result<Value, String> {
+            Err("voll".into())
+        }
+    }
+    l.kern.ctx.ports.config_writer.install(Arc::new(Kaputt));
+    unsicher(&l.kern.set_schedule_config(&json!({"defaultGridSetpointW": -70})).await.1);
+}
+
+/// `chargeReserveW` (Lade-Vorrang) einer Handregel mit `dcExportMode` übersteht Speichern und Import.
+#[tokio::test]
+async fn lade_vorrang_einer_handregel_bleibt_gespeichert() {
+    let l = lauf("lade-vorrang", grund_cfg()).await;
+    let r = json!({"id": "dc", "target": "dcExportMode", "value": 1, "start": "11:00", "end": "13:00", "chargeReserveW": 2500});
+    l.kern.set_schedule_rules(&json!({"rules": [r]})).await;
+    let datei =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON") };
+    assert!(datei().to_string().contains("\"chargeReserveW\":2500"), "{}", datei());
+    let port = l.kern.ctx.ports.schedule_rules.get();
+    let export = port.manual_rules().await.expect("Regeln");
+    assert_eq!(export[0]["chargeReserveW"], 2500);
+    port.replace_manual_rules(&export).await;
+    assert!(datei().to_string().contains("\"chargeReserveW\":2500"), "{}", datei());
+}
+
+/// Hand-Regel −8000 W bis 12:30, kein Netz-Standard.
+fn regel_ohne_netzstandard() -> Value {
+    let mut cfg = grund_cfg();
+    cfg["schedule"]["defaultGridSetpointW"] = Value::Null;
+    cfg["optimizer"] = json!({"enabled": true, "allowGridCharge": true, "allowGridDischarge": true, "gridChargeWithoutMispel": true});
+    cfg["schedule"]["rules"] = json!([{"id": "a", "target": "gridSetpointW", "value": -8000, "start": "11:30", "end": "12:30"}]);
+    cfg
+}
+
+/// Takte zu den Minuten nach 12:00; alle Netz-Sollwerte, die dabei geschrieben wurden.
+async fn netz_zu(l: &Lauf, minuten: &[i64]) -> Vec<f64> {
+    let mut w = vec![];
+    for m in minuten {
+        l.clock.set(NOON + m * 60_000);
+        l.clock.advance_mono(60_000);
+        l.victron.set(json!({"soc": 60.0, "fieldUpdatedAt": {"soc": NOON + m * 60_000}}));
+        l.kern.evaluate_schedule().await;
+        w.extend(netz(l).into_iter().map(|o| o.0));
+    }
+    w
+}
+
+/// Gegenprüfung R2: Neustart, während die Regel noch läuft – danach endet sie mit einmal 0 W.
+#[tokio::test]
+async fn gegen2_neustart_in_der_regel_ohne_netzstandard() {
+    let l = lauf("g2-neustart-in-der-regel", regel_ohne_netzstandard()).await;
+    assert_eq!(netz_zu(&l, &[0]).await, [-8000.0]);
+    let dir = l.dir.clone();
+    drop(l);
+    let l = lauf_in(dir, regel_ohne_netzstandard()).await;
+    assert_eq!(netz_zu(&l, &[5]).await, [-8000.0]);
+    assert_eq!(netz_zu(&l, &[31, 32, 60]).await, [0.0]);
+}
+
+/// Gegenprüfung R2: Die Regel endet, während DVhub steht.
+#[tokio::test]
+async fn gegen2_regel_endet_im_neustart_ohne_netzstandard() {
+    let l = neustart_mit_sollwert("g2-endet-im-neustart", regel_ohne_netzstandard()).await;
+    assert_eq!(netz_zu(&l, &[31, 32, 60]).await, [0.0]);
+    // Erledigt: ein weiterer Neustart weiß nichts mehr davon.
+    warte_auf_datei(&l.dir, false).await;
+    let l = lauf_in(l.dir.clone(), regel_ohne_netzstandard()).await;
+    assert_eq!(netz_zu(&l, &[90, 91]).await, [0.0; 0]);
+}
+
+/// Ohne Netz-Standard steht der eigene Sollwert auf der Platte, aber höchstens einmal je Minute (Speicherkarte): die erste Änderung und
+/// das Ende sofort, dazwischen der jüngste Stand nach der Pause, auch ohne neuen Sollwert (der Takt ruft `persist_own_setpoint`).
+#[tokio::test]
+async fn eigener_sollwert_hoechstens_jede_minute_auf_die_platte() {
+    let mut cfg = regel_ohne_netzstandard();
+    cfg["schedule"]["rules"] = json!([]);
+    let l = lauf("sollwert-bremse", cfg).await;
+    let gemerkt = async || {
+        // Der Hintergrundfaden schreibt; ein nicht erwarteter Schreibvorgang wäre dann auch da.
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let t = std::fs::read_to_string(l.dir.join("control_state.json")).unwrap_or_else(|_| "{}".into());
+        let v: Value = serde_json::from_str(&t).expect("JSON");
+        v["releaseOpen"][0]["values"].as_array().and_then(|a| a.last()).cloned().unwrap_or(Value::Null)
+    };
+    let setze = async |w: f64| {
+        l.clock.advance(5000);
+        let mut st = l.kern.st.lock().await;
+        let r = l.kern.apply_control_target(&mut st, "gridSetpointW", w, "manual", &Default::default()).await;
+        assert_eq!(r["ok"], true, "{r}");
+    };
+    setze(1000.0).await;
+    assert_eq!(gemerkt().await, 1000.0, "die erste sofort");
+    for i in 1..=5 {
+        setze(1000.0 + f64::from(i) * 500.0).await;
+        assert_eq!(gemerkt().await, 1000.0, "gebremst");
+    }
+    l.clock.advance(60_000);
+    l.kern.persist_own_setpoint(&*l.kern.st.lock().await);
+    assert_eq!(gemerkt().await, 3500.0, "der jüngste nachgeholt");
+    setze(4000.0).await;
+    setze(0.0).await;
+    assert_eq!(gemerkt().await, Value::Null, "das Ende sofort");
+}
+
+/// Merkstand auf der Platte (`da`: mit bzw. ohne eigenen Netz-Sollwert); geschrieben wird in einem eigenen Faden.
+async fn warte_auf_datei(dir: &std::path::Path, da: bool) {
+    for _ in 0..500 {
+        let t = std::fs::read_to_string(dir.join("control_state.json")).unwrap_or_default();
+        if t.contains("gridSetpointW") == da {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("control_state.json: eigener Netz-Sollwert gemerkt = {da} erwartet");
+}
+
+/// Die Regel gibt −8000 W vor, dann startet DVhub neu.
+async fn neustart_mit_sollwert(name: &str, cfg: Value) -> Lauf {
+    let l = lauf(name, cfg.clone()).await;
+    assert_eq!(netz_zu(&l, &[0]).await, [-8000.0]);
+    warte_auf_datei(&l.dir, true).await;
+    lauf_in(l.dir.clone(), cfg).await
+}
+
+/// Register 2716 liefert einen festen Wert.
+struct Steht(i32);
+#[async_trait]
+impl dvhub_core::ports::RegisterRead for Steht {
+    async fn read(&self, _r: dvhub_core::ports::RegisterReadRequest) -> dvhub_core::ports::PortResult<Vec<u16>> {
+        Ok(vec![(self.0 >> 16) as u16, self.0 as u16])
+    }
+}
+
+/// Nach dem Neustart steht am Gerät etwas anderes: von Hand gesetzt bzw. schon 0. DVhub schreibt nicht. Der eigene Wert wird zu 0.
+#[tokio::test]
+async fn regelende_nach_neustart_nimmt_nur_den_eigenen_wert_zurueck() {
+    for (steht, soll) in [(-3000, vec![]), (0, vec![]), (-8000, vec![0.0])] {
+        let mut cfg = regel_ohne_netzstandard();
+        cfg["controlWrite"]["gridSetpointW"]["writeType"] = json!("int32");
+        cfg["controlWrite"]["gridSetpointW"]["fc"] = json!(16);
+        cfg["controlWrite"]["gridSetpointW"]["signed"] = json!(true);
+        let l = neustart_mit_sollwert(&format!("g2-steht{steht}"), cfg).await;
+        l.kern.ctx.ports.register_read.install(Arc::new(Steht(steht)));
+        assert_eq!(netz_zu(&l, &[31, 32, 60]).await, soll, "am Gerät {steht} W");
+        warte_auf_datei(&l.dir, false).await;
+    }
+}
+
+/// Mit Netz-Standard landet kein Sollwert in der Datei: der Standard löst ihn nach jedem Neustart ab.
+#[tokio::test]
+async fn mit_netzstandard_wird_kein_sollwert_gespeichert() {
+    let mut cfg = regel_ohne_netzstandard();
+    cfg["schedule"]["defaultGridSetpointW"] = json!(-50);
+    let l = lauf("g2-mit-standard-datei", cfg).await;
+    assert_eq!(netz_zu(&l, &[0]).await, [-8000.0]);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    warte_auf_datei(&l.dir, false).await;
+}
+
+/// Gegenprüfung R2: Not-Halt über das Regelende. Ob die 0 W im Halt oder nach „Fortsetzen“ kommen, ist hier offen: genau
+/// einmal, und danach steht kein alter Sollwert mehr.
+async fn not_halt_ueber_das_regelende(name: &str, cfg: Value) -> Vec<f64> {
+    let l = lauf(name, cfg).await;
+    assert_eq!(netz_zu(&l, &[0]).await, [-8000.0]);
+    let a = dvhub_kern::emergency_stop::Actor::default();
+    l.kern.set_emergency_stop(true, &a).await;
+    let mut w = netz_zu(&l, &[31]).await;
+    l.kern.set_emergency_stop(false, &a).await;
+    w.extend(netz_zu(&l, &[32, 33, 60, 600]).await);
+    w
+}
+
+#[tokio::test]
+async fn gegen2_not_halt_ueber_das_regelende_ohne_netzstandard() {
+    assert_eq!(not_halt_ueber_das_regelende("g2-halt-ohne", regel_ohne_netzstandard()).await, [0.0]);
+}
+
+/// Gegenprobe mit Netz-Standard: nach „Fortsetzen“ gilt der Standard.
+#[tokio::test]
+async fn gegen2_not_halt_ueber_das_regelende_mit_netzstandard() {
+    let mut cfg = regel_ohne_netzstandard();
+    cfg["schedule"]["defaultGridSetpointW"] = json!(-50);
+    assert_eq!(not_halt_ueber_das_regelende("g2-halt-mit", cfg).await.last(), Some(&-50.0));
+}
+
+/// Langsame Aktoren (SMA, `deferred`) nehmen den Sollwert nur an (`pending`): Der Kern führt ihn als angenommen, nicht
+/// als geschrieben (`pending: true` in Antwort und `lastWrite`, Codex 553a91ed).
+#[tokio::test]
+async fn aktor_nimmt_nur_an_und_der_kern_sagt_das() {
+    use dvhub_core::ports::ActuatorApply;
+    let l = lauf("aktor-vorgemerkt", netzladen_cfg()).await;
+    let a = Arc::new(SungrowAttrappe::default());
+    *a.antwort.lock().expect("Sperre") = ActuatorApply { ok: true, pending: true, ..Default::default() };
+    l.kern.ctx.ports.battery.install(a.clone());
+    let mut st = l.kern.st.lock().await;
+    let r = l.kern.apply_control_target(&mut st, "gridSetpointW", 2000.0, "manual", &Default::default()).await;
+    assert_eq!((r["ok"].clone(), r["pending"].clone()), (json!(true), json!(true)), "{r}");
+    assert_eq!(st.schedule["lastWrite"]["gridSetpointW"]["pending"], true, "{}", st.schedule["lastWrite"]);
+    // Gegenprobe: ein bestätigter Write trägt kein `pending`.
+    *a.antwort.lock().expect("Sperre") = ActuatorApply { ok: true, ..Default::default() };
+    let r = l.kern.apply_control_target(&mut st, "gridSetpointW", 2500.0, "manual", &Default::default()).await;
+    assert!(r.get("pending").is_none(), "{r}");
 }

@@ -78,7 +78,7 @@ pub fn http_outcome<T>(r: &Result<T, (bool, String)>) -> Result<SinkAck, SinkErr
 
 /// `reqwest`-Fehler → (nachweislich nicht gesendet?, Text).
 pub fn classify_reqwest(e: &reqwest::Error) -> (bool, String) {
-    (e.is_connect() || e.is_builder(), e.to_string())
+    (e.is_connect() || e.is_builder(), dvhub_core::outbound::error_text(e))
 }
 
 impl GateDevice {

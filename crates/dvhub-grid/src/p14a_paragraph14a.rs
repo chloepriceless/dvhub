@@ -104,6 +104,19 @@ pub trait P14aEnv {
     fn extra_cars(&mut self) -> Vec<dvhub_core::ports::ExtraCarRange> {
         Vec::new()
     }
+    /// Status von evcc, wenn DVhub evcc steuern darf (Adresse eingetragen, Brücke da), auch ohne EOS-Steuerung (1.1.1).
+    fn evcc_known(&mut self) -> Option<Value> {
+        None
+    }
+    /// Höchststrom eines evcc-Ladepunkts vor DVhub ([`dvhub_core::ports::WallboxPort::evcc_max_before`]).
+    fn evcc_max_before(&mut self, _loadpoint: f64) -> Option<Option<f64>> {
+        None
+    }
+    /// Systemhinweis zu einer offenen Frage setzen oder entfernen.
+    fn pair_warning(&mut self, _text: Option<&str>) {}
+    fn relay_broker_connected(&mut self) -> Option<bool> {
+        None
+    }
     fn bridge_steerable(&mut self) -> Result<Option<Value>, String>;
     fn bridge_tick(&mut self);
     fn bridge_limits_changed(&mut self);
@@ -120,7 +133,27 @@ pub trait P14aEnv {
     fn log(&mut self, event: &str, details: Value, level: Option<&str>);
     /// `state.ctrl.p14aBatteryGridW` / `p14aWallboxCapW`.
     fn set_ctrl(&mut self, battery_grid_w: Value, wallbox_cap_w: Value);
+    /// Anteile der weiteren evcc-Ladepunkte (`wallbox:evcc:<n>` → W); leer = keine Grenze.
+    fn set_evcc_caps(&mut self, _caps: HashMap<String, f64>) {}
 }
+
+/// Kennung weiterer evcc-Ladepunkte (wie beim Netzanschluss-Wächter): `wallbox:evcc:<n>`.
+const EVCC_ID: &str = "wallbox:evcc:";
+/// Höchster Strom je Phase einer privaten Wallbox (wie beim Netzanschluss-Wächter).
+const EVCC_MAX_A: f64 = 32.0;
+/// Vorgabe von `optimizer.evMaxChargeW`: dieser Wert sagt nichts über die Wallbox.
+const EV_MAX_CHARGE_DEFAULT_W: f64 = 5_000.0;
+/// Ab dieser Leistung lädt ein Auto.
+const CHARGING_W: f64 = 1_000.0;
+/// Schaltzeit der Wallbox, Befehl, Messung und Abfrage über evcc: So lange kann ein Messwert aus evcc überholt sein.
+const EVCC_LAG_MS: f64 = 90_000.0;
+/// Stufe und Mindestabstand, mit denen das PV-Budget während einer Dimmung steigt.
+const PV_STEP_W: f64 = 500.0;
+const PV_RISE_EVERY_MS: f64 = 300_000.0;
+/// So oft höchstens entscheidet DVhub bei einer gelockerten Vorgabe über offene Paare neu (höchstens drei Ladestarts je Stunde).
+const PAIR_REDECIDE_MS: f64 = 1_200_000.0;
+/// So lange darf eine Verbindung fehlen, bevor DVhub es als Störung meldet.
+const ISSUE_AFTER_MS: f64 = 60_000.0;
 
 // --- JS-Helfer --------------------------------------------------------------------------------------------------------
 
@@ -294,6 +327,89 @@ struct Dev {
     lpc_id: Option<Option<Value>>,
     /// Anteil der weiteren Autos an `power_w` (nur Wallbox; 0 = ein Auto).
     extra_w: f64,
+    /// Zählt nicht für Pmin,14a: dieselbe Wallbox ist vermutlich schon gezählt, oder ihre Nennleistung ist unbekannt.
+    doubtful: bool,
+    /// Ladepunkt an evcc ohne EOS-Steuerung ([`P14aService::add_evcc_loadpoints`]).
+    evcc_lp: Option<EvccLp>,
+    /// `current_w` stammt aus evcc und kann alt sein ([`P14aService::pv_credit_w`]).
+    slow: bool,
+    /// Zuordnung zu einer Wallbox auf einem anderen Weg (nur Ladepunkte an evcc).
+    pair: Option<Pair>,
+    /// Vermutlich dieselbe Wallbox wie dieses Gerät: nur dort zählen und aufteilen, hier gilt derselbe Anteil.
+    twin_of: Option<String>,
+}
+
+/// Nennleistung eines evcc-Ladepunkts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Rating {
+    /// Höchstens 4,2 kW: keine steuerbare Verbrauchseinrichtung.
+    Small,
+    Large(f64),
+    Unknown,
+}
+
+/// Ladepunkt an evcc und eine Wallbox auf einem anderen Weg: dieselbe?
+#[derive(Debug, Clone)]
+struct Pair {
+    key: String,
+    /// Kennung des anderen Geräts.
+    other: String,
+    names: [Value; 2],
+    /// Antwort des Kunden; `None` = offen.
+    same: Option<bool>,
+    /// Als offene Frage zeigen: noch keine Antwort, und sie ändert etwas.
+    ask: bool,
+    /// Die Antwort ändert Grenzen, nicht nur die Mindestleistung.
+    limits: bool,
+    /// Lädt gerade nur der Weg über evcc? Dann behält er bei einer Dimmung den Anteil.
+    evcc_first: bool,
+}
+
+impl Pair {
+    fn to_json(&self) -> Value {
+        let state = match self.same {
+            None => "unknown",
+            Some(true) => "same",
+            Some(false) => "different",
+        };
+        json!({"pair": self.key, "a": self.names[0], "b": self.names[1], "state": state, "ask": self.ask})
+    }
+}
+
+/// Zustand von [`P14aService::pv_credit_w`].
+#[derive(Debug, Default)]
+struct PvCredit {
+    /// Gewährter Überschuss (W) und wann er zuletzt stieg.
+    w: f64,
+    risen_at: Option<f64>,
+    /// Gemessene Leistung − Netzbezug je Takt der letzten Zeit.
+    seen: Vec<(f64, f64)>,
+    /// Grenzen für evcc und seit wann sie gelten.
+    caps: Vec<Option<f64>>,
+    caps_at: f64,
+    /// Vorgabe des letzten Takts und wann sie zuletzt sank.
+    limit_w: Option<f64>,
+    limit_at: f64,
+}
+
+/// Offenes Paar während einer Dimmung ([`P14aService::split_pairs`]).
+#[derive(Debug, Clone, Copy)]
+struct OpenPair {
+    since: f64,
+    /// Kleinste Vorgabe seither.
+    limit_w: f64,
+    evcc_first: bool,
+    evcc_w: f64,
+    other_w: f64,
+}
+
+#[derive(Debug, Clone)]
+struct EvccLp {
+    /// Für [`P14aService::pair_twins`]: Nummer und Titel.
+    label: String,
+    /// evcc hat den Ladepunkt schon gemeldet; sonst fehlt der Titel in `label`.
+    named: bool,
+    rating: Rating,
 }
 
 impl Dev {
@@ -400,6 +516,15 @@ struct Over {
     peak_w: f64,
 }
 
+/// Störung der §14a-Steuerung, die der Nutzer beheben muss.
+#[derive(Debug, Clone)]
+struct Issue {
+    code: &'static str,
+    text: String,
+    since: f64,
+    logged: bool,
+}
+
 #[derive(Debug, Clone)]
 struct WallboxHold {
     hold_w: f64,
@@ -457,6 +582,20 @@ pub struct P14aService {
     hold_reason: Option<&'static str>,
     /// Einfüge-Reihenfolge wie Node `Map` (`overOn.keys()`).
     over_on: Vec<(String, Over)>,
+    /// Störungen, die DVhub hier selbst erkennt (Anzeige `issues`): Kennung, Text, seit wann, gemeldet.
+    issues: Vec<Issue>,
+    /// Höchster gesehener Höchststrom je evcc-Ladepunkt (A), ohne die von DVhub gesenkten Werte.
+    evcc_max_a: HashMap<String, f64>,
+    /// Ladepunkte von evcc im letzten Durchlauf.
+    evcc_seen: Vec<String>,
+    /// Paare des letzten Durchlaufs (Anzeige).
+    pairs: Vec<Pair>,
+    open_pairs: HashMap<String, OpenPair>,
+    /// Gemeldete offene Frage.
+    asked: Option<String>,
+    pv: PvCredit,
+    /// [`Self::pv_credit_w`] dieses Takts.
+    pv_now_w: Option<f64>,
     /// Fällige Wallbox-Takte (Node `Promise.resolve().then(() => bridge.tick())`).
     pending_ticks: usize,
 }
@@ -503,6 +642,14 @@ impl P14aService {
             measured_hold_on: false,
             hold_reason: None,
             over_on: Vec::new(),
+            issues: Vec::new(),
+            evcc_max_a: HashMap::new(),
+            evcc_seen: Vec::new(),
+            pairs: Vec::new(),
+            open_pairs: HashMap::new(),
+            asked: None,
+            pv: PvCredit::default(),
+            pv_now_w: None,
             pending_ticks: 0,
         }
     }
@@ -611,9 +758,346 @@ impl P14aService {
             reserve_w: None,
             lpc_id: None,
             extra_w: 0.0,
+            doubtful: false,
+            evcc_lp: None,
+            twin_of: None,
+            pair: None,
+            slow: false,
         };
         Self::add_extra_cars(env, cfg, &mut wb);
         wb
+    }
+
+    /// Nennleistung aus Phasen und Höchststrom in evcc. Von DVhub gesenkte Werte zählen nicht, dann gilt der Wert davor; der höchste
+    /// gesehene Wert verhindert, dass eine gerade zurückgestellte Box bis zur nächsten Abfrage als klein gilt.
+    fn evcc_rating(&mut self, env: &mut dyn P14aEnv, lp: &Value, id: f64, voltage_v: f64) -> Rating {
+        let key = number_to_string(id);
+        let amps = match env.evcc_max_before(id) {
+            Some(before) => before.or_else(|| self.evcc_max_a.get(&key).copied()),
+            None => Some(to_number(prop(Some(lp), "maxCurrentA"))),
+        }
+        .filter(|a| a.is_finite() && *a > 0.0);
+        if let Some(a) = amps {
+            let m = self.evcc_max_a.entry(key.clone()).or_insert(a);
+            *m = m.max(a);
+        }
+        let conf = to_number(prop(Some(lp), "phasesConfigured"));
+        let ph = if prop(Some(lp), "phases1p3p") == Some(&Value::Bool(true)) { 3.0 } else { conf };
+        let (Some(a), Some(max), true) = (amps, self.evcc_max_a.get(&key), [1.0, 2.0, 3.0].contains(&ph)) else { return Rating::Unknown };
+        let w = |a: f64| js_round(a * voltage_v * ph);
+        if w(a) > P14A_MIN_W {
+            Rating::Large(w(a))
+        } else if ph < 3.0 && w(*max) <= P14A_MIN_W {
+            Rating::Small
+        } else {
+            // Dreiphasig mit 6 A ist eine Einstellung, keine Nennleistung.
+            Rating::Unknown
+        }
+    }
+
+    /// Wallboxen an evcc, die DVhub ohne EOS-Steuerung begrenzen kann (T15-1): der gewählte Ladepunkt, wenn ihn
+    /// [`Self::auto_wallbox`] nicht schon führt, und alle weiteren. Der Netzanschluss-Wächter begrenzt dieselben auf
+    /// demselben Weg (`evcc_cap_tick`: Höchststrom, unter dem Mindeststrom Modus aus, danach zurück).
+    ///
+    /// Nicht dabei: Ladepunkte bis 4,2 kW und Geräte, die evcc als Heizung oder fest angeschlossen führt. Mit unbekannter
+    /// Nennleistung bekommt ein Ladepunkt eine Grenze, hebt aber Pmin,14a nicht.
+    fn add_evcc_loadpoints(&mut self, env: &mut dyn P14aEnv, cfg: &Value, bc: &BridgeCfg, evcc: &Value, list: &mut Vec<Dev>) {
+        let lps = prop(Some(evcc), "loadpoints").and_then(Value::as_array).cloned().unwrap_or_default();
+        let is = |lp: &Value, k: &str| prop(Some(lp), k) == Some(&Value::Bool(true));
+        // Höchst- und Anlaufleistung des Ladepunkts.
+        let range = |lp: Option<&Value>, rating: Rating| {
+            let conf = to_number(prop(lp, "phasesConfigured"));
+            let ph = match lp {
+                None => bc.phases,
+                Some(lp) if !is(lp, "phases1p3p") && [1.0, 2.0].contains(&conf) => conf,
+                Some(_) => 3.0,
+            };
+            let lp_min = to_number(prop(lp, "minCurrentA"));
+            let min_a = if lp_min >= 6.0 { lp_min } else { bc.min_current_a };
+            let max_w = if let Rating::Large(w) = rating { w } else { js_round(EVCC_MAX_A * bc.voltage_v * ph) };
+            (max_w, js_round(min_a * bc.voltage_v * ph))
+        };
+        let own: Vec<f64> = env.extra_cars().iter().map(|x| x.loadpoint).collect();
+        let selected = |id: f64| bc.charger == "evcc" && id == bc.loadpoint;
+        if bc.charger == "evcc" && !list.iter().any(|d| d.is("wallbox")) {
+            let lp = lps.iter().find(|l| to_number(prop(Some(l), "id")) == bc.loadpoint);
+            let set_w = to_number(prop(prop(Some(cfg), "optimizer"), "evMaxChargeW"));
+            let set_large = set_w > P14A_MIN_W && set_w != EV_MAX_CHARGE_DEFAULT_W;
+            let rating = match lp.map_or(Rating::Unknown, |l| self.evcc_rating(env, l, bc.loadpoint, bc.voltage_v)) {
+                // evcc sagt klein, die Einstellung groß: begrenzen, aber nicht zählen.
+                Rating::Small if set_large => Rating::Unknown,
+                Rating::Unknown if set_large => Rating::Large(set_w),
+                x => x,
+            };
+            let mut wb = Self::auto_wallbox(env, cfg, bc);
+            if wb.extra_w > 0.0 || !(rating == Rating::Small || lp.is_some_and(|l| is(l, "heating") || is(l, "integratedDevice"))) {
+                let (max_w, start_w) = range(lp, rating);
+                wb.power_w = n(bc.max_charge_w.max(max_w) + wb.extra_w);
+                if wb.extra_w == 0.0 {
+                    wb.start_w = Some(start_w);
+                }
+                wb.doubtful = rating == Rating::Unknown;
+                wb.evcc_lp = Some(EvccLp { label: Self::lp_label(lp, bc.loadpoint), rating, named: lp.is_some() });
+                list.push(wb);
+            }
+        }
+        let fresh = Self::evcc_fresh(env, cfg).is_some();
+        for lp in &lps {
+            let id = to_number(prop(Some(lp), "id"));
+            if id.is_nan() || id < 1.0 || own.contains(&id) || selected(id) || is(lp, "heating") || is(lp, "integratedDevice") {
+                continue;
+            }
+            let rating = self.evcc_rating(env, lp, id, bc.voltage_v);
+            if rating == Rating::Small {
+                continue;
+            }
+            let measured = if fresh { fin(prop(Some(lp), "chargePowerW")) } else { None };
+            let (max_w, start_w) = range(Some(lp), rating);
+            let title = prop(Some(lp), "title");
+            list.push(Dev {
+                id: Some(json!(format!("{EVCC_ID}{}", number_to_string(id)))),
+                name: if truthy(title) { json!(to_js_string(title)) } else { json!(format!("Ladepunkt {}", number_to_string(id))) },
+                kind: json!("ladepunkt"),
+                power_w: n(max_w),
+                control: json!("ems"),
+                controllable: true,
+                current_w: measured.unwrap_or(0.0),
+                measured_w: measured,
+                start_w: Some(start_w),
+                available: !fresh || prop(Some(lp), "connected") != Some(&Value::Bool(false)),
+                source: "auto",
+                fixed_need: None,
+                unreachable: false,
+                reserve_w: None,
+                lpc_id: None,
+                extra_w: 0.0,
+                doubtful: rating == Rating::Unknown,
+                evcc_lp: Some(EvccLp { label: Self::lp_label(Some(lp), id), rating, named: true }),
+                twin_of: None,
+                pair: None,
+                slow: false,
+            });
+        }
+    }
+
+    /// Dieselbe Wallbox auf zwei Wegen: ein Ladepunkt an evcc und ein Gerät direkt, über EEBUS oder von Hand eingetragen. Ob sie es ist,
+    /// sagt nur der Kunde (`paragraph14a.wallboxPairs`). evcc nennt weder Adresse noch Seriennummer, und aus dem Ladeverhalten ist es
+    /// nicht sicher zu erkennen. Ohne Antwort zählt das Paar einmal und teilt sich einen Anteil ([`Self::split_pairs`]).
+    ///
+    /// Jedem Gerät wird höchstens ein Ladepunkt zugeordnet. Trifft es den falschen, bleibt die Summe trotzdem unter der Vorgabe: Die
+    /// doppelte Box folgt der kleineren ihrer beiden Grenzen.
+    fn pair_twins(&mut self, cfg: &Value, bc: &BridgeCfg, relay: bool, list: &mut [Dev]) {
+        let mut lps: Vec<usize> = (0..list.len()).filter(|i| list[*i].evcc_lp.is_some() && list[*i].extra_w == 0.0).collect();
+        let mut others: Vec<usize> = (0..list.len())
+            .filter(|i| {
+                let d = &list[*i];
+                d.evcc_lp.is_none() && d.kind_str() == Some("ladepunkt") && !(d.is("wallbox") && bc.charger == "evcc")
+            })
+            .collect();
+        let answers: Vec<(&str, bool)> = iter_list(prop(prop(Some(cfg), "paragraph14a"), "wallboxPairs"))
+            .filter_map(|p| Some((prop(Some(p), "pair")?.as_str()?, prop(Some(p), "same")?.as_bool()?)))
+            .collect();
+        let grid_box = iter_list(prop(prop(Some(cfg), "eebus"), "trusted")).any(|t| prop(Some(t), "role") == Some(&json!("grid")));
+        let pair = |list: &[Dev], o: usize, l: usize| {
+            let (o, l) = (&list[o], &list[l]);
+            let lp = l.evcc_lp.as_ref()?;
+            let key = format!("{}|evcc:{}", Self::box_label(cfg, bc, o), lp.label);
+            let same = answers.iter().find(|(k, _)| *k == key).map(|(_, same)| *same);
+            // Bis 4,2 kW ist es sicher nicht die große Box an evcc.
+            let small = to_number(Some(&o.power_w)) <= P14A_MIN_W && matches!(lp.rating, Rating::Large(_));
+            // Bei Direktsteuerung ändert die Antwort nur die Mindestleistung, und die gilt nur für das Relais.
+            let limits = o.controllable || o.reserve_w.is_some();
+            let ask = same.is_none() && lp.named && (relay || (grid_box && limits));
+            (!small).then(|| Pair { key, other: o.key(), names: [o.name.clone(), l.name.clone()], same, ask, limits, evcc_first: false })
+        };
+        // Antworten „dieselbe“ zuerst: Damit sind auch die übrigen Fragen zu beiden Geräten beantwortet.
+        for want in [Some(true), None] {
+            others.retain(|&o| {
+                let cand: Vec<(usize, Pair)> = lps.iter().filter_map(|&l| Some((l, pair(list, o, l)?))).collect();
+                if want.is_none() {
+                    self.pairs.extend(cand.iter().map(|(_, p)| p.clone()));
+                }
+                // Ein Ladepunkt bildet nur ein Paar; ein zweites Gerät mit derselben offenen Frage zählt für sich.
+                let free = |(l, p): &(usize, Pair)| p.same == want && list[*l].pair.is_none();
+                let Some((l, p)) = cand.into_iter().find(free) else { return true };
+                if want.is_some() {
+                    lps.retain(|x| *x != l);
+                    self.pairs.push(p.clone());
+                }
+                let several = self.pairs.iter().filter(|x| x.other == p.other && x.same.is_none()).count() > 1;
+                Self::join(list, o, l, p, several);
+                false
+            });
+        }
+    }
+
+    fn join(list: &mut [Dev], o: usize, l: usize, mut p: Pair, several: bool) {
+        let same = p.same == Some(true);
+        let charging = |d: &Dev| d.current_w >= CHARGING_W;
+        p.evcc_first = !list[o].available || (charging(&list[l]) && !charging(&list[o]));
+        list[l].doubtful = true;
+        if list[o].controllable {
+            list[l].twin_of = Some(list[o].key());
+            // Was die gemeinsame Box zieht. Meldet sie es direkt, ist das aktueller als evcc. Offen: die größere von beiden. Kommen
+            // mehrere Ladepunkte in Frage, zählt nur evcc, sonst stünde dieselbe Leistung hier und beim anderen Ladepunkt.
+            let (own, direct) = (list[l].measured_w, list[o].measured_w);
+            list[o].slow = !(same && direct.is_some());
+            let w = match (same, several) {
+                (true, _) => direct.or(own),
+                (false, true) => own,
+                (false, false) => [own, direct].into_iter().flatten().reduce(f64::max),
+            };
+            list[o].measured_w = w;
+            list[o].current_w = w.unwrap_or(0.0);
+            list[o].available |= list[l].available;
+        } else if same {
+            // DVhub erreicht die Box nur über evcc: dort begrenzen, für den anderen Weg nichts zurückhalten.
+            list[o].reserve_w = None;
+        }
+        list[l].pair = Some(p);
+    }
+
+    /// Grenzen je Gerät aus den Anteilen. Laut Kunde dieselbe Box: beide Wege bekommen den Anteil.
+    ///
+    /// Offenes Paar: Beide Wege zusammen bekommen nie mehr als einen Anteil. Reicht er für zwei, jeder die Hälfte, sonst behält ihn für
+    /// die ganze Dimmung ein Weg: der, der bei ihrem Beginn lädt, sonst der andere als evcc. Nach dem Einregeln
+    /// ([`EVCC_LAG_MS`]) sinken die Grenzen bis zum Ende der Dimmung nur noch, damit nichts pendelt.
+    /// Eine einzelne Box kann so langsamer oder gar nicht laden, bis der Kunde antwortet.
+    fn split_pairs(&mut self, env: &mut dyn P14aEnv, list: &[Dev], al: &Allocation, limit_w: f64) -> Map<String, Value> {
+        let mut caps = al.shares.clone();
+        let mut open = HashMap::new();
+        for l in list {
+            let Some(p) = &l.pair else { continue };
+            let Some(o) = list.iter().find(|d| d.key() == p.other) else { continue };
+            let share = get_f(&al.shares, l.twin_of.as_ref().unwrap_or(&l.key())).unwrap_or(0.0);
+            if p.same == Some(true) || !p.limits {
+                if l.twin_of.is_some() {
+                    set_f(&mut caps, &l.key(), share);
+                }
+                continue;
+            }
+            let now = env.now();
+            let new = OpenPair { since: now, limit_w, evcc_first: p.evcc_first, evcc_w: f64::INFINITY, other_w: f64::INFINITY };
+            // Eine lockerere Vorgabe entscheidet neu, aber nicht bei jedem Wechsel.
+            let old = self.open_pairs.get(&p.key).filter(|s| limit_w <= s.limit_w || now - s.since < PAIR_REDECIDE_MS);
+            let mut s = old.copied().unwrap_or(new);
+            s.limit_w = s.limit_w.min(limit_w);
+            let start_w = [o.start_w, l.start_w].into_iter().flatten().reduce(f64::max).unwrap_or(P14A_MIN_W);
+            let half = share / 2.0;
+            let (evcc_w, other_w) = match (o.controllable, s.evcc_first) {
+                (false, _) => (share, 0.0),
+                _ if half >= start_w => (half, half),
+                (_, true) => (share, 0.0),
+                (_, false) => (0.0, share),
+            };
+            let (evcc_w, other_w) = (s.evcc_w.min(evcc_w), s.other_w.min(other_w));
+            if now - s.since >= EVCC_LAG_MS {
+                (s.evcc_w, s.other_w) = (evcc_w, other_w);
+            }
+            set_f(&mut caps, &l.key(), evcc_w);
+            if o.controllable {
+                set_f(&mut caps, &p.other, other_w);
+            }
+            open.insert(p.key.clone(), s);
+        }
+        self.open_pairs = open;
+        caps
+    }
+
+    /// PV-Überschuss, den die steuerbaren Geräte zusätzlich zur Vorgabe nutzen dürfen, wenn Messwerte aus evcc kommen (`None` = keine).
+    /// Die sind alt, der Zähler nicht; eine gerade gesenkte Box sähe sonst wie Überschuss aus. Deshalb einseitig:
+    ///
+    /// * Sinken sofort: Bezieht das Haus mehr als die Vorgabe, ist der Überschuss mindestens um die Differenz zu groß.
+    /// * Steigen nur in Stufen, höchstens alle [`PV_RISE_EVERY_MS`], wenn die Grenzen für evcc [`EVCC_LAG_MS`] ruhig waren, und nur auf
+    ///   den kleinsten Überschuss dieser Zeit (gemessene Leistung − Netzbezug).
+    /// * Ab zwei Wallboxen gar nicht: Jede Änderung des Budgets verteilt neu und startet Autos mehrfach.
+    fn pv_credit_w(&mut self, env: &mut dyn P14aEnv, st: &P14aState, list: &[Dev], limit_w: Option<f64>) -> Option<f64> {
+        if !list.iter().any(|d| d.slow) {
+            self.pv = PvCredit::default();
+            return None;
+        }
+        let boxes = list.iter().filter(|d| d.controllable && d.twin_of.is_none() && d.kind_str() == Some("ladepunkt")).count();
+        if boxes > 1 {
+            self.pv = PvCredit::default();
+            return Some(0.0);
+        }
+        let (now, cfg) = (env.now(), env.cfg());
+        let pv = &mut self.pv;
+        let Some(grid) = meter_import_w(st, &cfg, now) else {
+            pv.seen.clear();
+            pv.w = 0.0;
+            return Some(0.0);
+        };
+        // Eine offene Box ist vielleicht einer der Ladepunkte an evcc: Es zählt nur, was evcc meldet.
+        let used_w: f64 = list
+            .iter()
+            .filter(|d| d.controllable && d.twin_of.is_none())
+            .map(|d| {
+                let twin = list.iter().find(|l| l.twin_of.as_deref() == Some(&d.key()));
+                let open = self.pairs.iter().any(|p| p.other == d.key() && p.same.is_none());
+                if open { twin.map_or(0.0, |l| l.current_w) } else { d.current_w }
+            })
+            .sum();
+        pv.seen.retain(|(t, _)| now - t <= EVCC_LAG_MS);
+        pv.seen.push((now, used_w - grid));
+        if limit_w.is_none_or(|l| pv.limit_w.is_none_or(|old| l < old)) {
+            pv.limit_at = now;
+        }
+        pv.limit_w = limit_w;
+        let quiet = now - pv.caps_at >= EVCC_LAG_MS && pv.seen.first().is_some_and(|(t, _)| now - t >= EVCC_LAG_MS - 5_000.0);
+        let least = pv.seen.iter().map(|x| x.1).fold(f64::INFINITY, f64::min).max(0.0);
+        let least = (least / PV_STEP_W).floor() * PV_STEP_W;
+        let Some(limit_w) = limit_w else {
+            // Ohne Vorgabe nur mitführen; mit ihr beginnt die Wartezeit.
+            if quiet {
+                pv.w = least;
+                pv.risen_at = Some(now);
+            }
+            return Some(pv.w);
+        };
+        // Nach einer neuen, kleineren Vorgabe ziehen die Boxen noch kurz zu viel; das ist kein fehlender Überschuss.
+        let following = now - pv.limit_at < EVCC_LAG_MS && used_w > limit_w + pv.w + CHARGING_W / 2.0;
+        if grid > limit_w && !following {
+            // Auch nicht mehr als gerade genutzt: Ungenutztes Budget würde die Senkung verzögern.
+            pv.w = (pv.w - (grid - limit_w)).min(used_w - grid).max(0.0);
+        } else if quiet && least >= pv.w + PV_STEP_W && pv.risen_at.is_none_or(|t| now - t >= PV_RISE_EVERY_MS) {
+            pv.w = least;
+            pv.risen_at = Some(now);
+        }
+        Some(pv.w)
+    }
+
+    /// Merken, seit wann die Grenzen für evcc gleich sind.
+    fn note_evcc_caps(&mut self, env: &mut dyn P14aEnv, list: &[Dev], caps: &Map<String, Value>) {
+        if !list.iter().any(|d| d.slow) {
+            return;
+        }
+        let new: Vec<Option<f64>> = list.iter().filter(|d| d.slow).map(|d| get_f(caps, &d.key())).collect();
+        if new != self.pv.caps {
+            self.pv.caps = new;
+            self.pv.caps_at = env.now();
+        }
+    }
+
+    /// Kennung eines Ladepunkts an evcc: Nummer und Titel. Wird er umbenannt, fragt DVhub neu.
+    fn lp_label(lp: Option<&Value>, id: f64) -> String {
+        format!("{}|{}", number_to_string(id), to_js_string(prop(lp, "title")))
+    }
+
+    /// Kennung einer Wallbox außerhalb von evcc für [`Self::pair_twins`]; bei der eigenen mit Adresse, damit ein Austausch auffällt.
+    fn box_label(cfg: &Value, bc: &BridgeCfg, d: &Dev) -> String {
+        if !d.is("wallbox") {
+            return d.key();
+        }
+        let sub = prop(prop(Some(cfg), "wallbox"), &bc.charger);
+        let addr = ["host", "url", "ski"].into_iter().find_map(|k| prop(sub, k).filter(|v| truthy(Some(v))));
+        let addr = addr.map_or(String::new(), |v| to_js_string(Some(v)));
+        // Nur der Rechnername: Die Adresse kann Zugangsdaten enthalten.
+        let host = addr.split_once("://").map_or(addr.as_str(), |(_, r)| r);
+        let host = host.split(['/', '?', '#']).next().unwrap_or("");
+        let host = host.rsplit('@').next().unwrap_or("");
+        let host = host.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(host, |(h, _)| h);
+        format!("{}|{}", bc.charger, host)
     }
 
     /// Der Stromspeicher als steuerbares Gerät, wenn eine Höchst-Ladeleistung eingestellt ist.
@@ -642,6 +1126,11 @@ impl P14aService {
                 reserve_w: None,
                 lpc_id: None,
                 extra_w: 0.0,
+                doubtful: false,
+                evcc_lp: None,
+                twin_of: None,
+                pair: None,
+                slow: false,
             })
         } else {
             None
@@ -692,6 +1181,11 @@ impl P14aService {
                 reserve_w: None,
                 lpc_id: None,
                 extra_w: 0.0,
+                doubtful: false,
+                evcc_lp: None,
+                twin_of: None,
+                pair: None,
+                slow: false,
             });
         }
         let lost = if env.has(Cap::EebusLost) { env.eebus_lost() } else { None };
@@ -734,19 +1228,35 @@ impl P14aService {
                 reserve_w: Some(js_min(max_w, fs)),
                 lpc_id: None,
                 extra_w: 0.0,
+                doubtful: false,
+                evcc_lp: None,
+                twin_of: None,
+                pair: None,
+                slow: false,
             });
         }
     }
 
-    fn devices(env: &mut dyn P14aEnv) -> Vec<Dev> {
+    fn devices(&mut self, env: &mut dyn P14aEnv) -> Vec<Dev> {
         let c = Self::cfg_now(env);
         let cfg = env.cfg();
         let mut list: Vec<Dev> = Vec::new();
         if c.auto_devices {
             let bc = bridge_cfg(&cfg);
             let direct = bc.charger != "evcc" && direct_wallbox_configured(&cfg);
+            let evcc = env.evcc_known();
             if bc.enabled || direct {
-                list.push(Self::auto_wallbox(env, &cfg, &bc));
+                let mut wb = Self::auto_wallbox(env, &cfg, &bc);
+                if bc.charger == "evcc" && evcc.is_some() {
+                    // Mit EOS-Steuerung bleibt alles wie in Node; nur den Abgleich mit EEBUS macht auch dieser Ladepunkt mit.
+                    let lp = iter_list(prop(evcc.as_ref(), "loadpoints")).find(|l| to_number(prop(Some(l), "id")) == bc.loadpoint);
+                    let label = Self::lp_label(lp, bc.loadpoint);
+                    wb.evcc_lp = Some(EvccLp { label, rating: Rating::Large(bc.max_charge_w), named: lp.is_some() });
+                }
+                list.push(wb);
+            }
+            if let Some(evcc) = &evcc {
+                self.add_evcc_loadpoints(env, &cfg, &bc, evcc, &mut list);
             }
             if let Some(speicher) = Self::auto_battery(env, &cfg) {
                 list.push(speicher);
@@ -772,7 +1282,18 @@ impl P14aService {
                 reserve_w: ems.then_some(d.power_w),
                 lpc_id: None,
                 extra_w: 0.0,
+                doubtful: false,
+                evcc_lp: None,
+                twin_of: None,
+                pair: None,
+                slow: false,
             });
+        }
+        self.pairs.clear();
+        if list.iter().any(|d| d.evcc_lp.is_some()) {
+            let bc = bridge_cfg(&cfg);
+            list.iter_mut().for_each(|d| d.slow = d.evcc_lp.is_some());
+            self.pair_twins(&cfg, &bc, c.relay.enabled, &mut list);
         }
         list
     }
@@ -781,7 +1302,7 @@ impl P14aService {
     fn for_pmin(env: &mut dyn P14aEnv, list: &[Dev]) -> Vec<Device> {
         let cfg = env.cfg();
         let drop_wb = bridge_cfg(&cfg).charger == "victron" && env.victron_wallbox_blocked(&cfg);
-        list.iter().filter(|d| !(drop_wb && d.is("wallbox"))).map(Dev::pmin_device).collect()
+        list.iter().filter(|d| !d.doubtful && !(drop_wb && d.is("wallbox"))).map(Dev::pmin_device).collect()
     }
 
     // --- Relais ---------------------------------------------------------------------------------------------------
@@ -1102,7 +1623,8 @@ impl P14aService {
             self.first_update_at = Some(env.now());
         }
         self.sync_relay_subscription(env, &c);
-        let list = Self::devices(env);
+        let list = self.devices(env);
+        self.evcc_seen = Self::evcc_ids(env);
         let pmin_devs = Self::for_pmin(env, &list);
         let pmin = compute_pmin14a(&pmin_devs);
         let st = env.state();
@@ -1116,7 +1638,16 @@ impl P14aService {
         };
         let lim = Limit { source, limit_w, eebus_w, relay_w, active: limit_w.is_some(), suspended: st.writes_paused };
         let until = st.eebus_limit_until.clone().filter(|v| !v.is_null()).unwrap_or(Value::Null);
+        self.check_issues(env, &c, &list, lim.active && !lim.suspended);
+        self.pv_now_w = self.pv_credit_w(env, &st, &list, limit_w.filter(|_| !lim.suspended));
         let al = self.allocate(env, &st, &list, &c, &lim, &until);
+        let caps = if lim.active && !lim.suspended {
+            self.split_pairs(env, &list, &al, limit_w.unwrap_or(0.0))
+        } else {
+            self.open_pairs.clear();
+            Map::new()
+        };
+        self.note_evcc_caps(env, &list, &caps);
         let accepted = (self.assist_requested_w > 0.0
             && self.assist_acked_w == Some(self.assist_requested_w)
             && prop(self.assist_reply.as_ref(), "ok") == Some(&Value::Bool(true)))
@@ -1132,8 +1663,14 @@ impl P14aService {
 
         let below_pmin = lim.active && pmin.pmin_w > 0.0 && limit_w.is_some_and(|l| l < pmin.pmin_w);
         self.log_limit_change(env, &lim, &pmin, below_pmin, &al);
-        let (battery_grid_w, wallbox_cap_w) = self.publish_ui(&c, &lim, &pmin, below_pmin, &list, &al, &need_by_id, assist);
+        let (battery_grid_w, wallbox_cap_w) = self.publish_ui(&c, &lim, &pmin, below_pmin, &list, &al, &caps, &need_by_id, assist);
         env.set_ctrl(battery_grid_w, wallbox_cap_w.clone());
+        let evcc_caps = if lim.active && !lim.suspended {
+            list.iter().filter(|d| d.key().starts_with(EVCC_ID)).map(|d| (d.key(), get_f(&caps, &d.key()).unwrap_or(0.0))).collect()
+        } else {
+            HashMap::new()
+        };
+        env.set_evcc_caps(evcc_caps);
         self.wallbox_hold_active = al.wallbox_hold.is_some();
         self.log_wallbox_hold(env, al.wallbox_hold.as_ref());
         self.log_consumer_hold(env, al.consumer_hold.as_ref(), &al.shares);
@@ -1147,7 +1684,86 @@ impl P14aService {
         if lim.suspended {
             return;
         }
-        Self::apply_caps(env, &list, lim.active, &al.shares, &until);
+        Self::apply_caps(env, &list, lim.active, &caps, &until);
+    }
+
+    /// Nummern der Ladepunkte, die evcc gerade nennt.
+    fn evcc_ids(env: &mut dyn P14aEnv) -> Vec<String> {
+        let evcc = env.evcc_known();
+        iter_list(prop(evcc.as_ref(), "loadpoints")).map(|l| to_js_string(prop(Some(l), "id"))).collect()
+    }
+
+    /// Störungen erkennen, bei denen eine Dimmung nicht ankäme: evcc oder der Broker des Relais antwortet länger als
+    /// [`ISSUE_AFTER_MS`] nicht.
+    fn check_issues(&mut self, env: &mut dyn P14aEnv, c: &P14aConfig, list: &[Dev], limited: bool) {
+        let mut now_on: Vec<(&'static str, String, f64)> = Vec::new();
+        let evcc_boxes = |d: &&Dev| d.key().starts_with(EVCC_ID) || d.is("wallbox");
+        if env.evcc_known().is_some() {
+            let cfg = env.cfg();
+            let via_evcc = bridge_cfg(&cfg).charger == "evcc";
+            let names: Vec<String> =
+                list.iter().filter(evcc_boxes).filter(|d| via_evcc || !d.is("wallbox")).map(|d| to_js_string(Some(&d.name))).collect();
+            if !names.is_empty() && Self::evcc_fresh(env, &cfg).is_none() {
+                let text = format!("evcc antwortet nicht. DVhub kann diese Ladepunkte gerade nicht begrenzen: {}.", names.join(", "));
+                now_on.push(("evcc_unreachable", text, ISSUE_AFTER_MS));
+            }
+        }
+        // Die Frage steht als Systemhinweis da, bis sie beantwortet ist, während einer Dimmung auch als Grund.
+        let mut open = self.pairs.iter().filter(|p| p.ask);
+        let question = open.next().map(|p| {
+            let [a, b] = p.names.each_ref().map(|x| to_js_string(Some(x)));
+            let more = match open.count() {
+                0 => String::new(),
+                k => format!(" Dort warten noch {k} weitere Fragen."),
+            };
+            format!("Bitte angeben, ob „{a}“ dieselbe Wallbox ist wie „{b}“ in evcc (Integrationen → §14a → Geräte).{more}")
+        });
+        let effect = if self.pairs.iter().any(|p| p.ask && p.limits) {
+            "Bis dahin lädt dort beim Dimmen ein Auto langsamer oder gar nicht."
+        } else {
+            "Davon hängt ab, wie weit das Relais dimmt."
+        };
+        let warning = question.map(|q| format!("§14a: {q} {effect}"));
+        if warning != self.asked {
+            env.pair_warning(warning.as_deref());
+            self.asked = warning;
+        }
+        let open = |d: &Dev| d.pair.clone().filter(|p| p.same.is_none() && p.limits);
+        if limited && let Some(p) = list.iter().find_map(open) {
+            let [a, b] = p.names.each_ref().map(|x| to_js_string(Some(x)));
+            let text = format!(
+                "Während der Dimmung lädt hier ein Auto langsamer oder gar nicht. Bitte angeben, ob „{a}“ dieselbe Wallbox ist wie „{b}“ \
+                 in evcc (Integrationen → §14a → Geräte)."
+            );
+            now_on.push(("wallbox_unclear", text, 0.0));
+        }
+        if c.relay.enabled && env.relay_broker_connected() == Some(false) {
+            let text = "Keine Verbindung zum MQTT-Broker des Relais. Eine Dimmung kommt gerade nicht an, es gilt der letzte Stand.";
+            now_on.push(("relay_broker", text.to_string(), ISSUE_AFTER_MS));
+        }
+        if now_on.is_empty() && self.issues.is_empty() {
+            return;
+        }
+        let now = env.now();
+        self.issues.retain(|i| {
+            let stays = now_on.iter().any(|(code, ..)| *code == i.code);
+            if !stays && i.logged {
+                env.log("paragraph14a_issue_cleared", json!({"code": i.code}), None);
+            }
+            stays
+        });
+        for (code, text, after) in now_on {
+            let k = self.issues.iter().position(|i| i.code == code).unwrap_or_else(|| {
+                self.issues.push(Issue { code, text: String::new(), since: now, logged: false });
+                self.issues.len() - 1
+            });
+            let i = &mut self.issues[k];
+            i.text = text;
+            if !i.logged && now - i.since >= after {
+                i.logged = true;
+                env.log("paragraph14a_issue", json!({"code": code, "text": i.text}), Some("warn"));
+            }
+        }
     }
 
     /// Wallbox, Speicher und Verbraucher auf das Budget aufteilen (Akku-Hilfe anfordern, Haltewerte der Wallbox und
@@ -1173,12 +1789,15 @@ impl P14aService {
         limit_w: f64,
         until: &Value,
     ) -> Allocation {
-        let controllable: Vec<Dev> = list.iter().filter(|d| d.controllable).cloned().collect();
+        let controllable: Vec<Dev> = list.iter().filter(|d| d.controllable && d.twin_of.is_none()).cloned().collect();
         let steuve_w: f64 = controllable.iter().map(|d| d.current_w).sum();
         let now = env.now();
         let cfg = env.cfg();
         let grid_import_w = meter_import_w(st, &cfg, now);
-        let b = budget_w(&BudgetInput { limit_w, grid_import_w, steuve_w, use_pv_surplus: c.use_pv_surplus });
+        let b = match self.pv_now_w {
+            Some(w) => limit_w + if c.use_pv_surplus { w } else { 0.0 },
+            None => budget_w(&BudgetInput { limit_w, grid_import_w, steuve_w, use_pv_surplus: c.use_pv_surplus }),
+        };
         let budget = Some(b);
         let mut free = b;
         let mut reserved = Map::new();
@@ -1367,6 +1986,7 @@ impl P14aService {
         below_pmin: bool,
         list: &[Dev],
         al: &Allocation,
+        caps: &Map<String, Value>,
         need_by_id: &Map<String, Value>,
         assist: Value,
     ) -> (Value, Value) {
@@ -1388,11 +2008,14 @@ impl P14aService {
                 m.insert("currentW".into(), if d.controllable { on(d.measured_w) } else { Value::Null });
                 m.insert("needW".into(), need_by_id.get(&d.key()).cloned().unwrap_or(Value::Null));
                 m.insert("reservedW".into(), al.reserved.get(&d.key()).cloned().unwrap_or(Value::Null));
+                if let Some(t) = &d.twin_of {
+                    m.insert("sameAs".into(), json!(t));
+                }
                 Value::Object(m)
             })
             .collect();
         let battery_grid_w = if active && !suspended { al.shares.get("speicher").cloned().unwrap_or(n(0.0)) } else { Value::Null };
-        let wallbox_cap_w = if active && !suspended { al.shares.get("wallbox").cloned().unwrap_or(Value::Null) } else { Value::Null };
+        let wallbox_cap_w = if active && !suspended { caps.get("wallbox").cloned().unwrap_or(Value::Null) } else { Value::Null };
         let u = &mut self.ui;
         u.insert("active".into(), Value::Bool(active));
         u.insert("suspended".into(), if suspended { json!("not_halt") } else { Value::Null });
@@ -1524,6 +2147,12 @@ impl P14aService {
     /// Ist die Vorgabe nach dem Start schon bekannt?
     pub fn limits_known(&mut self, env: &mut dyn P14aEnv) -> bool {
         let Some(first) = self.first_update_at else { return false };
+        // Nennt evcc während einer Dimmung einen Ladepunkt, den der letzte Durchlauf nicht kannte (kurz nach dem Start), gäbe die
+        // Brücke ihn frei: diesmal noch nicht, und gleich neu aufteilen.
+        if self.ui.get("active") == Some(&Value::Bool(true)) && Self::evcc_ids(env) != self.evcc_seen {
+            self.update(env);
+            return false;
+        }
         let c = Self::cfg_now(env);
         if c.relay.enabled && self.relay.level.is_none() && env.now() - first < RELAY_UNKNOWN_MS {
             return false;
@@ -1532,9 +2161,14 @@ impl P14aService {
         known != Some(Value::Bool(false))
     }
 
+    /// Kennungen der Paare im letzten Durchlauf.
+    pub fn pair_keys(&self) -> Vec<String> {
+        self.pairs.iter().map(|p| p.key.clone()).collect()
+    }
+
     /// Mindestleistung der aktuellen Geräteliste (für den Failsafe-Vorgabewert).
     pub fn pmin_w(&mut self, env: &mut dyn P14aEnv) -> f64 {
-        let list = Self::devices(env);
+        let list = self.devices(env);
         let devs = Self::for_pmin(env, &list);
         compute_pmin14a(&devs).pmin_w
     }
@@ -1546,15 +2180,22 @@ impl P14aService {
         let c1 = Self::cfg_now(env);
         let allocation = c1.allocation.as_str();
         let c2 = Self::cfg_now(env);
-        let issues = if env.has(Cap::EebusIssues) { env.eebus_issues() } else { None }.filter(|v| truthy(Some(v))).unwrap_or(json!([]));
-        json!({
+        let mut issues = if env.has(Cap::EebusIssues) { env.eebus_issues() } else { None }.filter(|v| truthy(Some(v))).unwrap_or(json!([]));
+        if let Some(l) = issues.as_array_mut() {
+            l.extend(self.issues.iter().filter(|i| i.logged).map(|i| json!({"code": i.code, "since": n(i.since), "text": i.text})));
+        }
+        let mut out = json!({
             "active": g("active"), "suspended": g("suspended"), "limitW": g("limitW"), "source": g("source"),
             "belowPmin": g("belowPmin"), "pminW": g("pminW"), "n": g("n"), "gzf": g("gzf"), "formula": g("formula"),
             "allocation": allocation, "demandFirst": c2.demand_first, "budgetW": g("budgetW"), "shares": g("shares"),
             "reserved": g("reserved"), "wallboxHoldW": g("wallboxHoldW"), "wallboxHoldReason": g("wallboxHoldReason"),
             "consumerHoldW": g("consumerHoldW"), "batteryAssist": g("batteryAssist"), "issues": issues,
             "devices": g("devices"), "relay": g("relay"),
-        })
+        });
+        if !self.pairs.is_empty() {
+            out["pairs"] = self.pairs.iter().map(Pair::to_json).collect();
+        }
+        out
     }
 }
 

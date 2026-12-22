@@ -164,6 +164,19 @@ impl SungrowEms {
         };
         with_slave(r.emergency_stop_own(paused_at).await, slave)
     }
+
+    /// Wiederholung nach einer gescheiterten Rücknahme (Kern `halt_retry`): Slave und Master je nur, solange DVhub sie besitzt.
+    pub async fn emergency_stop_retry(&self) -> Out {
+        {
+            let mut st = self.st.lock().await;
+            let r = Run { e: self, st: &mut st };
+            if !r.paused() {
+                return json!({ "ok": true, "skipped": true, "reason": "not_halted" });
+            }
+            r.st.neutralized_at = None;
+        }
+        self.emergency_stop().await
+    }
 }
 
 impl Run<'_> {

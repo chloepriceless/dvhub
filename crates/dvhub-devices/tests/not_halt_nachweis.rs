@@ -1,0 +1,104 @@
+//! Not-Halt: Nachweis der Treiber, dass eine Ladung von DVhub stammt (T4-1). Echte OCPP-Zentrale mit Box auf 127.0.0.1, SmartEVSE und
+//! WARP gegen aufgezeichnete Antworten.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::FakeIo;
+use dvhub_devices::ocpp::{OcppApi, create_ocpp_adapter};
+use dvhub_devices::ocpp_server::{OcppDeps, OcppServer};
+use dvhub_devices::wallbox_io::Io;
+use dvhub_devices::wallbox_smartevse::create_smartevse_adapter;
+use dvhub_devices::wallbox_steps::StepOpts;
+use dvhub_devices::wallbox_warp::create_warp_adapter;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+
+/// Die Kennung aus `StartTransaction` entscheidet; auch nach einer Neuverbindung der Box. „Unknown“ beim Löschen gilt als gelöscht.
+#[tokio::test]
+async fn ocpp_kennung_entscheidet_ueber_den_stopp() {
+    for (port, tag, erwartet, action) in [
+        (30881, "DVhub", vec!["RemoteStopTransaction", "ClearChargingProfile"], "stopped"),
+        // IdToken ist laut Norm ohne Groß-/Kleinschreibung (CiString20); manche Boxen melden ihn verändert zurück.
+        (30883, "DVHUB", vec!["RemoteStopTransaction", "ClearChargingProfile"], "stopped"),
+        (30884, "dvhub", vec!["RemoteStopTransaction", "ClearChargingProfile"], "stopped"),
+        (30882, "KARTE-1", vec!["ClearChargingProfile"], "released"),
+    ] {
+        let io: Io = Arc::new(FakeIo::new(&json!({})));
+        let srv = OcppServer::new(OcppDeps {
+            cfg: Arc::new(move || json!({"enabled": true, "host": "127.0.0.1", "port": port})),
+            log: Arc::new(|_, _| {}),
+            io: io.clone(),
+            paused: Arc::new(|| false),
+            now_ms: Arc::new(|| 1_700_000_000_000),
+            call_timeout_ms: 1500,
+        });
+        assert_eq!(srv.start().await["started"], true);
+        let api: Arc<dyn OcppApi> = srv.clone();
+        let a = create_ocpp_adapter(Arc::new(|| json!({})), io, Arc::new(move || Some(api.clone())));
+        let verbinde = || async {
+            let mut r = format!("ws://127.0.0.1:{port}/ocpp/WB1").into_client_request().unwrap();
+            r.headers_mut().insert("sec-websocket-protocol", "ocpp1.6".parse().unwrap());
+            tokio_tungstenite::connect_async(r).await.unwrap().0
+        };
+        let mut ws = verbinde().await;
+        for (n, was, p) in [
+            ("1", "StartTransaction", json!({"connectorId": 1, "idTag": tag, "meterStart": 0, "timestamp": "2026-12-21T10:00:00Z"})),
+            ("2", "StatusNotification", json!({"connectorId": 1, "status": "Charging", "errorCode": "NoError"})),
+        ] {
+            ws.send(Message::Text(json!([2, n, was, p]).to_string().into())).await.unwrap();
+            ws.next().await.unwrap().unwrap();
+        }
+        drop(ws);
+        let mut ws = verbinde().await;
+        let box_ = tokio::spawn(async move {
+            let mut seen: Vec<String> = Vec::new();
+            while let Some(Ok(Message::Text(t))) = ws.next().await {
+                let m: Value = serde_json::from_str(&t).unwrap();
+                let was = m[2].as_str().unwrap().to_string();
+                let st = if was == "ClearChargingProfile" { "Unknown" } else { "Accepted" };
+                ws.send(Message::Text(json!([3, m[1], {"status": st}]).to_string().into())).await.unwrap();
+                seen.push(was);
+                if st == "Unknown" {
+                    break;
+                }
+            }
+            seen
+        });
+        assert_eq!(a.halt_release().await, json!({"ok": true, "action": action}));
+        assert_eq!(box_.await.unwrap(), erwartet, "{tag}");
+        srv.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn smartevse_nur_eigener_strom_im_ladebetrieb_zaehlt() {
+    let lage = |mode: i64, set: i64| {
+        let d = json!({"mode_id": mode, "settings": {"current_min": 6, "current_max": 16, "override_current": set}});
+        let io: Io = Arc::new(FakeIo::new(&json!({"http": {"GET /settings": [{"status": 200, "json": d}]}})));
+        create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), io)
+    };
+    for (mode, set, active) in [(1, 160, true), (3, 160, true), (1, 100, false), (1, 0, false), (0, 160, false)] {
+        assert_eq!(lage(mode, set).dvhub_state(&[16.0]).await, json!({"known": true, "active": active}), "{mode} {set}");
+    }
+    assert_eq!(lage(1, 160).dvhub_state(&[]).await["known"], false);
+}
+
+#[tokio::test]
+async fn warp_nur_mit_eigenem_steuerplatz_und_strom() {
+    let warp = |allowed: i64| {
+        let http = json!({"GET /evse/state": [{"status": 200, "json": {"charger_state": 3, "allowed_charging_current": allowed}}],
+            "POST /evse/external_enabled": [{"status": 200, "json": null}], "POST /evse/external_current": [{"status": 200, "json": null}]});
+        let io: Io = Arc::new(FakeIo::new(&json!({"http": http})));
+        create_warp_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), io)
+    };
+    let a = warp(16_000);
+    assert_eq!(a.dvhub_state(&[16.0]).await["known"], false, "nach einem Neustart fehlt der Nachweis");
+    assert_eq!(a.charge(16.0, &StepOpts::default()).await["ok"], true);
+    assert_eq!(a.dvhub_state(&[16.0]).await, json!({"known": true, "active": true}));
+    let b = warp(10_000);
+    b.charge(16.0, &StepOpts::default()).await;
+    assert_eq!(b.dvhub_state(&[16.0]).await["known"], false, "ein anderer Platz bestimmt den Strom");
+}

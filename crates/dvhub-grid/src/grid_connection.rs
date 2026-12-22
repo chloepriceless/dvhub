@@ -339,7 +339,16 @@ impl GcService {
         let evcc_st = if truthy(Some(&evcc_st)) { evcc_st } else { Value::Null };
         let evcc_on = truthy(prop(Some(&evcc_st), "url"));
         let direct = bc.charger != "evcc" && direct_wallbox_configured(c);
-        if ((bc.charger == "evcc" && (evcc_on || via_bridge)) || direct) && has_bridge {
+        // Wie §14a (1.1.1): Was evcc als Heizung oder fest angeschlossen führt, ist kein Ladepunkt. Mit EOS-Steuerung oder laufendem
+        // „Sofort laden“ hat der Nutzer ihn selbst als Auto gewählt.
+        let no_car = |lp: &Value| ["heating", "integratedDevice"].iter().any(|k| prop(Some(lp), k) == Some(&Value::Bool(true)));
+        let selected = prop(Some(&evcc_st), "loadpoints")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|l| to_number(prop(Some(l), "id")) == bc.loadpoint);
+        let evcc_car = via_bridge || (evcc_on && !selected.is_some_and(no_car));
+        if ((bc.charger == "evcc" && evcc_car) || direct) && has_bridge {
             let release_w = if via_bridge { bc.max_charge_w } else { bc.max_charge_w.max(math_round(32.0 * 230.0 * bc.phases)) };
             let current_w = Self::wallbox_power_w(env, &bc);
             list.push(GuardDevice {
@@ -359,7 +368,7 @@ impl GcService {
             for lp in &lps {
                 let lp_id = to_number(prop(Some(lp), "id"));
                 // `!(lpId >= 1)`: auch NaN fällt heraus
-                if lp_id.partial_cmp(&1.0).is_none_or(|o| o.is_lt()) || (bc.charger == "evcc" && lp_id == bc.loadpoint) {
+                if lp_id.partial_cmp(&1.0).is_none_or(|o| o.is_lt()) || no_car(lp) || (bc.charger == "evcc" && lp_id == bc.loadpoint) {
                     continue;
                 }
                 let id = format!("wallbox:evcc:{}", js_str(&n(lp_id)));

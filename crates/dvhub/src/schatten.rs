@@ -67,7 +67,7 @@ impl SchattenEreignisse {
         let point = obj.get("point").and_then(Value::as_str).unwrap_or("?");
         let key = format!("{device}/{point}");
         let fingerprint = format!("{}|{}|{}", get("outcome"), get("detail"), get("value"));
-        let mut inner = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = dvhub_core::disk::lock(&self.inner);
         let mut repeated = 0;
         match inner.last.get_mut(&key) {
             Some(l) if l.fingerprint == fingerprint && now_ms - l.logged_at_ms < HEARTBEAT_MS => {
@@ -98,34 +98,36 @@ impl SchattenEreignisse {
     }
 
     fn append(&self, inner: &mut Inner, text: &str) {
-        let Some(path) = &self.path else {
-            tracing::debug!(target: "dvhub::schatten", "{text}");
-            return;
-        };
-        if inner.size >= self.max_bytes {
-            inner.file = None;
-            let mut old = path.clone().into_os_string();
-            old.push(".1");
-            if let Err(e) = std::fs::rename(path, PathBuf::from(old)) {
-                tracing::warn!("Schatten-Ereignisse: Rotation: {e}");
+        dvhub_core::disk::blocking(|| {
+            let Some(path) = &self.path else {
+                tracing::debug!(target: "dvhub::schatten", "{text}");
+                return;
+            };
+            if inner.size >= self.max_bytes {
+                inner.file = None;
+                let mut old = path.clone().into_os_string();
+                old.push(".1");
+                if let Err(e) = std::fs::rename(path, PathBuf::from(old)) {
+                    tracing::warn!("Schatten-Ereignisse: Rotation: {e}");
+                }
+                inner.size = 0;
             }
-            inner.size = 0;
-        }
-        if inner.file.is_none() {
-            match OpenOptions::new().create(true).append(true).open(path) {
-                Ok(f) => inner.file = Some(f),
-                Err(e) => {
-                    tracing::warn!("Schatten-Ereignisse: {}: {e}", path.display());
-                    return;
+            if inner.file.is_none() {
+                match OpenOptions::new().create(true).append(true).open(path) {
+                    Ok(f) => inner.file = Some(f),
+                    Err(e) => {
+                        tracing::warn!("Schatten-Ereignisse: {}: {e}", path.display());
+                        return;
+                    }
                 }
             }
-        }
-        if let Some(f) = inner.file.as_mut() {
-            let bytes = format!("{text}\n");
-            if f.write_all(bytes.as_bytes()).is_ok() {
-                inner.size += bytes.len() as u64;
+            if let Some(f) = inner.file.as_mut() {
+                let bytes = format!("{text}\n");
+                if f.write_all(bytes.as_bytes()).is_ok() {
+                    inner.size += bytes.len() as u64;
+                }
             }
-        }
+        })
     }
 }
 

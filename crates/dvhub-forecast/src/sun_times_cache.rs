@@ -52,10 +52,12 @@ pub fn read_sun_times_cache_store(path: &Path) -> Option<Value> {
 
 /// `writeSunTimesCacheStore(path, store)`: über `.tmp` + Umbenennen, eingerückt wie `JSON.stringify(x, null, 2)`.
 pub fn write_sun_times_cache_store(path: &Path, store: &Value) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_file_name(format!("{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("sun-times")));
-    std::fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(store).unwrap_or_default()))?;
-    std::fs::rename(tmp, path)
+    dvhub_core::disk::blocking(|| {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = path.with_file_name(format!("{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("sun-times")));
+        std::fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(store).unwrap_or_default()))?;
+        std::fs::rename(tmp, path)
+    })
 }

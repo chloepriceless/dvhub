@@ -4,13 +4,19 @@
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use crate::wallbox_adapters::Settings;
 use crate::wallbox_io::{Charger, ChargerRef, Io, js_max, n, num_of, read_only_res, setting_str};
 use crate::wallbox_steps::{StepOpts, may_proceed, step_aborted};
 
 pub const PROFILE_ID: u32 = 4711;
+/// Kennung, mit der DVhub Ladevorgänge startet; daran erkennt die Zentrale die eigenen.
+pub const ID_TAG: &str = "DVhub";
+/// So lange nach einem angenommenen `RemoteStartTransaction` kann der Vorgang noch beginnen (OCPP `ConnectionTimeOut`, üblich 60 s).
+const START_PENDING: Duration = Duration::from_secs(60);
 pub const PLUGGED: [&str; 5] = ["Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"];
 
 /// Was der Treiber von der Zentrale braucht (Node `server.callAction/chargePoint/list`).
@@ -21,16 +27,22 @@ pub trait OcppApi: Send + Sync {
     /// Ansicht eines Ladepunkts (wie Node `chargePoint(id)`), `None` = unbekannt.
     fn charge_point(&self, id: &str) -> Option<Value>;
     fn list(&self) -> Vec<Value>;
+    /// Hat DVhub den Ladevorgang `tx` gestartet ([`ID_TAG`])? `None` = unbekannt (Vorgang begann vor dem Start der Zentrale).
+    fn own_transaction(&self, _cp: &str, _connector: u32, _tx: &Value) -> Option<bool> {
+        None
+    }
 }
 
 pub struct OcppAdapter {
     s: Settings,
     io: Io,
     server: Arc<dyn Fn() -> Option<Arc<dyn OcppApi>> + Send + Sync>,
+    /// Letzter angenommener Ladestart.
+    started: Mutex<Option<Instant>>,
 }
 
 pub fn create_ocpp_adapter(s: Settings, io: Io, server: Arc<dyn Fn() -> Option<Arc<dyn OcppApi>> + Send + Sync>) -> ChargerRef {
-    Arc::new(OcppAdapter { s, io, server })
+    Arc::new(OcppAdapter { s, io, server, started: Mutex::new(None) })
 }
 
 impl OcppAdapter {
@@ -93,7 +105,7 @@ impl Charger for OcppAdapter {
         (self.server)().is_some() && !self.cp_id().is_empty()
     }
     fn has(&self, m: &str) -> bool {
-        m == "identity"
+        matches!(m, "identity" | "haltRelease")
     }
     fn identity(&self) -> Option<String> {
         let id = self.cp_id();
@@ -118,10 +130,11 @@ impl Charger for OcppAdapter {
         if let Some(c) = c {
             let plugged = c.get("status").and_then(Value::as_str).is_some_and(|s| PLUGGED.contains(&s));
             if plugged && c.get("transactionId").is_none_or(Value::is_null) {
-                let start = self.send_to(id.clone(), "RemoteStartTransaction", json!({"connectorId": cid, "idTag": "DVhub"})).await;
+                let start = self.send_to(id.clone(), "RemoteStartTransaction", json!({"connectorId": cid, "idTag": ID_TAG})).await;
                 if start.get("ok") != Some(&Value::Bool(true)) {
                     return start;
                 }
+                *self.started.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
             }
         }
         json!({"ok": true})
@@ -137,6 +150,53 @@ impl Charger for OcppAdapter {
             return read_only_res();
         }
         self.send("ClearChargingProfile", json!({"id": PROFILE_ID})).await
+    }
+    /// Eigener Vorgang: `RemoteStopTransaction`, danach das Ladeprofil löschen (sonst bliebe die Box für den Kunden gesperrt).
+    /// Fremder oder kein Vorgang: nur das Profil löschen. Unbekannter Vorgang: nichts senden – ohne Profil lüde er womöglich stärker.
+    async fn halt_release(&self) -> Value {
+        if self.io.read_only() {
+            return read_only_res();
+        }
+        let (id, cid) = (self.cp_id(), self.connector_id());
+        let srv = (self.server)();
+        let cp = srv.as_ref().and_then(|s| s.charge_point(&id)).filter(|c| c.get("connected") == Some(&Value::Bool(true)));
+        let (Some(srv), Some(cp)) = (srv, cp) else {
+            return json!({"ok": false, "error": "OCPP: Ladepunkt nicht verbunden"});
+        };
+        let c = cp.pointer(&format!("/connectors/{cid}")).cloned().unwrap_or(Value::Null);
+        let st = c.get("status").and_then(Value::as_str).unwrap_or_default();
+        let mut stopped = false;
+        match c.get("transactionId").filter(|t| !t.is_null()) {
+            Some(tx) => match srv.own_transaction(&id, cid, tx) {
+                Some(true) => {
+                    let r = self.send_to(id.clone(), "RemoteStopTransaction", json!({"transactionId": tx})).await;
+                    if r.get("ok") != Some(&Value::Bool(true)) {
+                        return r;
+                    }
+                    stopped = true;
+                }
+                Some(false) => {}
+                None => {
+                    return json!({"ok": false, "retry": false, "error": "OCPP: Herkunft des Ladevorgangs unbekannt, nichts gesendet"});
+                }
+            },
+            None if st.is_empty() => return json!({"ok": false, "error": "OCPP: Zustand der Wallbox noch unbekannt"}),
+            None if ["Charging", "SuspendedEV", "SuspendedEVSE"].contains(&st) => {
+                return json!({"ok": false, "error": "OCPP: Ladevorgang läuft, seine Nummer ist noch unbekannt"});
+            }
+            None => {
+                let started = *self.started.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if PLUGGED.contains(&st) && st != "Finishing" && started.is_some_and(|t| t.elapsed() < START_PENDING) {
+                    return json!({"ok": false, "error": "OCPP: Ladestart von DVhub noch unterwegs"});
+                }
+            }
+        }
+        let r = self.send_to(id, "ClearChargingProfile", json!({"id": PROFILE_ID})).await;
+        // „Unknown“ = die Box kennt das Profil nicht (mehr): genau das Ziel.
+        if r.get("ok") != Some(&Value::Bool(true)) && r.get("error") != Some(&json!("OCPP ClearChargingProfile: Unknown")) {
+            return r;
+        }
+        json!({"ok": true, "action": if stopped { "stopped" } else { "released" }})
     }
     async fn status(&self, _fresh: bool) -> Value {
         let id = self.cp_id();

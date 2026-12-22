@@ -74,7 +74,7 @@ pub async fn lan_request(ctx: &Ctx, call: HttpCall) -> Result<HttpReply, (bool, 
     }
     let mut res = res;
     let mut raw: Vec<u8> = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(|e| (false, e.to_string()))? {
+    while let Some(chunk) = res.chunk().await.map_err(|e| (false, dvhub_core::outbound::error_text(&e)))? {
         if raw.len() + chunk.len() > MAX_ANTWORT_BYTES {
             return Err((false, "Antwort zu groß".into()));
         }

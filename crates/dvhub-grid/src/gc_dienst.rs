@@ -227,6 +227,13 @@ impl CtxEnv<'_> {
     fn path(&self) -> PathBuf {
         self.data_dir.join(ASSIST_FILE)
     }
+    /// Merker der Akku-Hilfe nur vormerken: hier ist der Wächter gesperrt.
+    fn assist_later(&self, text: Option<String>) {
+        let events = self.ctx.events.clone();
+        dvhub_core::durable::later(&self.path(), text.map(String::into_bytes), false, dvhub_core::durable::Flush::Full, move |e| {
+            events.push("grid_connection_error", json!({"phase": "assist_persist", "error": e}), Severity::Warn);
+        });
+    }
 }
 
 impl GcEnv for CtxEnv<'_> {
@@ -331,19 +338,15 @@ impl GcEnv for CtxEnv<'_> {
         self.ctx.events.push(event, data, sev);
     }
     fn assist_read(&mut self) -> Option<String> {
-        std::fs::read_to_string(self.path()).ok()
+        crate::text_of(&self.path()).ok()
     }
     fn assist_write(&mut self, data: &Value) -> Result<(), String> {
-        let file = self.path();
-        let tmp = self.data_dir.join(format!("{ASSIST_FILE}.tmp"));
-        std::fs::write(&tmp, format!("{data}\n")).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+        self.assist_later(Some(format!("{data}\n")));
+        Ok(())
     }
     fn assist_rm(&mut self) -> Result<(), String> {
-        match std::fs::remove_file(self.path()) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
-        }
+        self.assist_later(None);
+        Ok(())
     }
 }
 

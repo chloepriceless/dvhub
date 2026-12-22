@@ -30,6 +30,9 @@
 
 use crate::decode::decode_float32;
 use crate::identity::{self, HIDDEN_REASON, IDENTITY_PROBE_RETRY_MS, ProbeState, Status};
+
+/// Zählerfehler-Text für Profile ohne Netzzähler (`meter.absent: true`).
+pub const METER_ABSENT_REASON: &str = "Profil ohne Netzzähler — Netzwerte kommen nicht aus diesem Gerät";
 use crate::plan::{PV_POINT_FIELDS, PollPlan, ReadBase, TransportKind};
 use crate::point_read::{self, Conf, ReadCtx, ReadError, is_low_word_first};
 use crate::register_identify::{self, RegisterDevice};
@@ -1419,6 +1422,12 @@ impl<S: RegisterSource, C: Clock + Clone + 'static> Poller<S, C> {
             self.meter_error(ReadError { msg: "meter nicht konfiguriert".into(), value_unknown: false });
             return MeterOutcome::Error;
         };
+        if m.get("absent") == Some(&Value::Bool(true)) {
+            // Rust-eigen (1.1-Profile wie SMA Sunny Island): das Gerät hat keinen Netzzähler, Netz misst ein anderes
+            // Gerät. Nicht lesen; Netzwerte leer wie bei E10, kein Lesefehler und kein Backoff je Takt.
+            self.meter_error(ReadError { msg: METER_ABSENT_REASON.into(), value_unknown: true });
+            return MeterOutcome::Cleared;
+        }
         let src = self.counted(stats);
         let res = self.read_meter(&m, &src, sign).await;
         match res {

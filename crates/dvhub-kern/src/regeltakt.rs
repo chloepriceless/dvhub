@@ -303,6 +303,7 @@ pub struct KernState {
     pub ctrl: Value,
     /// Monotone Marke je `lastWrite`-Ziel (Node `stampMono(lastWrite[target], 'at')`).
     pub(crate) last_write_mono: std::collections::HashMap<String, Instant>,
+    /// Netz-Sollwerte, deren Write ohne klare Antwort endete, seit dem letzten bestätigten (Not-Halt: Eigentumsnachweis).
     last_ems_flags: Option<String>,
     pub(crate) run_seq: u64,
     /// Schritt im laufenden Wechselrichter-Lauf (Node `admitInverterRun` → `run.step++` je Write).
@@ -515,12 +516,22 @@ struct WriteEnc {
     write_type: Value,
     word_order: String,
     fc: Value,
+    /// Der Aktor hat den Sollwert nur angenommen, geschrieben ist er noch nicht (langsame Geräte).
+    pending: bool,
 }
 
 impl WriteEnc {
     /// Aktuator/MQTT: Rohwert = Wert, `wordOrder: 'n/a'`, `fc: 0`.
     fn plain(value: f64, write_type: Value) -> Self {
-        Self { raw: n(value), words: json!([n(value)]), scaled: n(value), write_type, word_order: "n/a".into(), fc: json!(0) }
+        Self {
+            raw: n(value),
+            words: json!([n(value)]),
+            scaled: n(value),
+            write_type,
+            word_order: "n/a".into(),
+            fc: json!(0),
+            pending: false,
+        }
     }
 }
 
@@ -613,7 +624,7 @@ pub struct Kern {
     hooks: RwLock<Arc<dyn ControlHooks>>,
     pub(crate) policy: NotHaltPolicy,
     /// Schreibrecht der `dvhub-kern`-Scheiben; `None`, wenn schon vergeben (zweiter Kern im Test).
-    writers: Vec<dvhub_core::state::SliceWriter>,
+    pub(crate) writers: Vec<dvhub_core::state::SliceWriter>,
     /// Zuletzt gespeicherter Stand von `schedule-rules.json`.
     pub(crate) rule_store_last: crate::rule_store::LastSaved,
     /// Zuletzt gespeicherter Stand von `optimizer-rules.json` (Plan-Regeln, Node `createOptimizerRuleStore`).
@@ -621,6 +632,8 @@ pub struct Kern {
     /// Ablagen, deren letztes Speichern gescheitert ist (Node `failedRuleSaves`): nur der erste Fehler einer Störung
     /// kommt ins Protokoll, `retry_failed_rule_save` holt das Speichern nach.
     pub(crate) failed_rule_saves: std::sync::Mutex<std::collections::BTreeSet<&'static str>>,
+    /// Wann der eigene Netz-Sollwert zuletzt gespeichert wurde (`persist_own_setpoint`).
+    pub(crate) setpoint_saved: std::sync::Mutex<Option<std::time::Instant>>,
     /// Gespeicherte Config, deren Standardwerte noch nicht im Zustand stehen (gespeichert, während ein Takt lief).
     pub(crate) pending_defaults: std::sync::Mutex<Option<Value>>,
     /// Vom Bediener gesetzte Standardwerte, die noch gespeichert werden.
@@ -633,6 +646,20 @@ pub struct Kern {
     dv_snap: Arc<std::sync::Mutex<crate::dv_luox::DvSnap>>,
     /// Regeln aus der Config in die eigene Ablage übernommen, in der Config stehen sie noch.
     pub(crate) rules_migrated: std::sync::atomic::AtomicBool,
+    /// Eigene Vorgaben und der Stand ihrer Rücknahme, ohne Kern-Sperre lesbar (`halt_retry`).
+    pub(crate) halt_releases: std::sync::Mutex<crate::halt_retry::Releases>,
+    /// Lesend: laufende Wiederholungen (gleichzeitig je Gruppe); schreibend: Aufheben wartet auf sie.
+    pub(crate) halt_attempts: tokio::sync::RwLock<()>,
+    /// Je Gruppe höchstens ein Versuch zur Zeit.
+    pub(crate) halt_groups: [tokio::sync::Mutex<()>; crate::halt_retry::GROUPS.len()],
+    /// Ein Not-Halt-Durchgang bzw. ein Aufheben zur Zeit.
+    pub(crate) halt_pass: tokio::sync::Mutex<()>,
+    /// Halt-Felder von `ctrl` während eines Durchgangs: gelten für alle Leser sofort, auch wenn der Takt den Zustand noch hält.
+    halt_window: std::sync::Mutex<Value>,
+    /// Schreiber von `control_state.json` (Druck auf Not-Halt schreibt ohne die Kern-Sperre).
+    pub(crate) control_file: crate::control_state_io::ControlFile,
+    /// Für Aufgaben, die den Kern überdauern müssen.
+    pub(crate) me: std::sync::Weak<Kern>,
 }
 
 /// `ctrl`, monotone Feldtest-Frist, Marke der DV-Lease (`offUntil`).
@@ -698,7 +725,14 @@ impl Kern {
         let hooks: Arc<dyn ControlHooks> = Arc::new(PortHooks(ctx.ports.clone()));
         // Leser: Port `RegisterRead` aus `ctx.ports` (`dvhub-read` setzt ihn vom Modbus-/MQTT-Client).
         let ctx_ports_for_reader = ctx.ports.clone();
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            halt_releases: Default::default(),
+            halt_attempts: Default::default(),
+            halt_groups: Default::default(),
+            halt_pass: Default::default(),
+            halt_window: Default::default(),
+            control_file: Default::default(),
+            me: me.clone(),
             st: tokio::sync::Mutex::new(KernState::new(&cfg, now)),
             ctx,
             hooks: RwLock::new(hooks),
@@ -707,6 +741,7 @@ impl Kern {
             rule_store_last: Default::default(),
             optimizer_store_last: Default::default(),
             failed_rule_saves: Default::default(),
+            setpoint_saved: Default::default(),
             pending_defaults: Default::default(),
             unsaved_defaults: Default::default(),
             ctrl_snap: Arc::new(std::sync::Mutex::new((Value::Null, None, None))),
@@ -826,8 +861,44 @@ impl Kern {
     }
 
     /// Zustand in die Scheiben schreiben (`schedule`, `ctrl`, `emergencyStop`, `dcExportMode`).
+    fn merge_halt_window(&self, ctrl: &mut Value) {
+        let w = self.halt_window.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(w) = w.as_object() {
+            obj_root(ctrl).extend(w.clone());
+        }
+    }
+
+    /// Halt-Felder setzen und ohne die Kern-Sperre veröffentlichen.
+    pub(crate) fn open_halt_window(&self, fields: Value) {
+        *self.halt_window.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = fields;
+        self.publish_halt();
+    }
+
+    /// Durchgang vorbei; die Felder verschwinden mit dem nächsten [`Self::publish`].
+    pub(crate) fn close_halt_window(&self) {
+        *self.halt_window.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Value::Null;
+    }
+
+    /// Nur Not-Halt-Stand neu veröffentlichen (`ctrl`-Felder des Halts, Rücknahme je Gerät).
+    pub(crate) fn publish_halt(&self) {
+        let ctrl = {
+            let mut snap = self.ctrl_snap.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.merge_halt_window(&mut snap.0);
+            snap.0.clone()
+        };
+        for w in &self.writers {
+            match w.slice() {
+                Slice::Ctrl => w.set(crate::emergency_stop::ctrl_slice(&ctrl)),
+                Slice::EmergencyStop => w.set(self.emergency_slice(&ctrl)),
+                _ => {}
+            }
+        }
+    }
+
     pub fn publish(&self, st: &KernState) {
+        self.sync_releases(st);
         let mut ctrl = st.ctrl.clone();
+        self.merge_halt_window(&mut ctrl);
         self.merge_eebus_ctrl(&mut ctrl);
         // Node `state.ctrl.p14aWallboxCapW` (paragraph14a/index.js:770): Wallbox-Brücke und EEBUS lesen den §14a-Deckel hier.
         if let Some(w) = self.hooks().p14a_wallbox_cap_w() {
@@ -841,7 +912,7 @@ impl Kern {
             let v = match w.slice() {
                 Slice::Schedule => schedule_slice(&st.schedule),
                 Slice::Ctrl => crate::emergency_stop::ctrl_slice(&ctrl),
-                Slice::EmergencyStop => crate::emergency_stop::emergency_stop_slice(&ctrl, &self.policy),
+                Slice::EmergencyStop => self.emergency_slice(&ctrl),
                 Slice::DcExportMode => crate::emergency_stop::dc_export_slice(&cfg, &self.victron()),
                 _ => continue,
             };
@@ -979,13 +1050,14 @@ impl Kern {
     }
 
     /// Node `endInvalidPlanSetpoint`: ein Plan-Sollwert, dessen Freigabe weg oder dessen Plan abgelaufen ist, wird
-    /// genau dann auf 0 W zurückgenommen, wenn DVhub ihn selbst geschrieben hat (Rücklesung siehe P02-4).
-    async fn end_invalid_plan_setpoint(&self, st: &mut KernState, cfg: &Value) {
+    /// genau dann auf 0 W zurückgenommen, wenn DVhub ihn selbst geschrieben hat (Rücklesung siehe P02-4). `true` = versucht
+    /// oder nach Fehlern noch in der Pause; der Takt unternimmt dann nichts weiter.
+    async fn end_invalid_plan_setpoint(&self, st: &mut KernState, cfg: &Value) -> bool {
         let Some(held) = st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).filter(|v| truthy(Some(v))).cloned() else {
-            return;
+            return false;
         };
         if st.plan_return_in_flight || st.paused() {
-            return;
+            return false;
         }
         let mono = self.ctx.clock.mono();
         let reason = if is_true(held.get("eosGridCharge")) && !is_grid_charge_licensed(cfg) {
@@ -1000,7 +1072,7 @@ impl Kern {
         }) {
             "eos_plan_expired"
         } else {
-            return;
+            return false;
         };
         let held_v = get_num(held.get("value"));
         if let Some((v, fails, at)) = st.plan_return_fails
@@ -1008,7 +1080,7 @@ impl Kern {
             && fails >= 3
             && mono.saturating_duration_since(at).as_millis() < 60_000
         {
-            return;
+            return true;
         }
         // Eigentum: geschrieben von DVhub mit derselben Herkunft (ohne Rücklesung – P02-4)
         let lw = st.last_write("gridSetpointW").cloned();
@@ -1026,10 +1098,10 @@ impl Kern {
                 "eos_setpoint_superseded",
                 json!({"reason": reason, "value": held.get("value"), "readback": self.victron().get("gridSetpointW")}),
             );
-            return;
+            return false;
         }
         if !wrote {
-            return; // unbekannt → nichts senden
+            return false; // unbekannt → nichts senden
         }
         st.plan_return_in_flight = true;
         if sungrow_ems_conf(cfg) {
@@ -1040,7 +1112,7 @@ impl Kern {
             let r = bat.revoke("sungrow-ems", reason, bat.accept_seq("sungrow-ems")).await;
             st.plan_return_in_flight = false;
             if !r.revoked && !r.idle {
-                return;
+                return true;
             }
             st.last_write_remove("gridSetpointW");
             if let Some(m) = obj(&mut st.schedule, "active").get_mut("gridSetpointW").and_then(Value::as_object_mut) {
@@ -1054,7 +1126,7 @@ impl Kern {
                 if !is_true(res.get("blocked")) {
                     self.note_plan_return_failed(st, &held);
                 }
-                return;
+                return true;
             }
             self.remember_plan_return(st, reason, &held, lw.as_ref());
         }
@@ -1066,6 +1138,66 @@ impl Kern {
                 "Der Plan hinter der wiederhergestellten Regel ist abgelaufen — ihr Netz-Sollwert ist beendet."
             }}),
         );
+        true
+    }
+
+    /// Keine Vorgabe und kein Netz-Standard (`null` in einer alten oder von Hand geänderten config.json): der letzte
+    /// eigene Sollwert bliebe sonst am Gerät. Einmal 0 W, mit der Wiederholbremse der Plan-Rücknahme; emulierte Ziele
+    /// (Sungrow-EMS, Akku-Aktuatoren) geben die Steuerung zurück.
+    async fn end_setpoint_without_default(&self, st: &mut KernState, cfg: &Value) {
+        const REASON: &str = "default_missing";
+        if st.plan_return_in_flight || st.paused() {
+            return;
+        }
+        // Bestätigter Write dieses Laufs; sonst der Merkstand des Not-Halts: aus einem früheren Lauf, über einen Not-Halt hinweg oder
+        // ohne Antwort gesendet. Dann erst nachsehen, ob der Wert noch am Gerät steht.
+        let set = |lw: &Value| get_num(lw.get("value")) != 0.0;
+        let sure = st.last_write("gridSetpointW").filter(|lw| set(lw)).cloned();
+        let own = self.releases().entry("gridSetpointW").filter(|e| sure.is_none() && e.is_own_setpoint()).cloned();
+        let noted = own.as_ref().and_then(|e| Some(json!({"value": n(e.last_value()?), "at": e.at, "source": "restored"})));
+        let Some(lw) = sure.or(noted) else { return };
+        let v = get_num(lw.get("value"));
+        let brake = st
+            .plan_return_fails
+            .is_some_and(|(x, n, at)| x == v && n >= 3 && self.ctx.clock.mono().saturating_duration_since(at).as_millis() < 60_000);
+        if !v.is_finite() || v == 0.0 || brake {
+            return;
+        }
+        // Nicht lesbar: 0 W senden wie nach einem bestätigten Write, der auch nicht nachgelesen wird.
+        if let Some(own) = &own
+            && let Ok((neutral, ours)) = self.read_own_setpoint(own).await
+            && (neutral || !ours)
+        {
+            self.releases().confirmed("gridSetpointW", None, 0);
+            self.persist_own_setpoint(st);
+            self.info("grid_setpoint_not_ours", json!({"value": n(v), "neutral": neutral}));
+            return;
+        }
+        let conf = cfg_get(cfg, &["controlWrite", "gridSetpointW"]).filter(|c| is_true(c.get("enabled")));
+        if let Some(name) = conf.and_then(|c| c.get("emulate")).and_then(Value::as_str).filter(|e| !e.is_empty()) {
+            let bat = self.ctx.ports.battery.get();
+            let r = bat.revoke(name, REASON, bat.accept_seq(name)).await;
+            if !r.revoked && !r.idle {
+                return;
+            }
+            st.last_write_remove("gridSetpointW");
+            obj(&mut st.schedule, "active").remove("gridSetpointW");
+            // Eintrag aus der Zeit, als der Wechselrichter noch direkt geführt wurde.
+            self.releases().confirmed("gridSetpointW", None, 0);
+            self.persist_own_setpoint(st);
+        } else {
+            let held = st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).filter(|a| truthy(Some(a))).cloned();
+            let held = held.unwrap_or_else(|| lw.clone());
+            let res = Box::pin(self.apply_core(st, cfg, "gridSetpointW", 0.0, REASON, &Origin::default())).await;
+            if res.get("ok") != Some(&Value::Bool(true)) {
+                if !is_true(res.get("blocked")) {
+                    self.note_plan_return_failed(st, &lw);
+                }
+                return;
+            }
+            self.remember_plan_return(st, REASON, &held, Some(&lw));
+        }
+        self.info("grid_setpoint_ended_without_default", json!({"value": n(v)}));
     }
 
     /// Node `planReturnOf.set(now0, {held, lastWrite})`.
@@ -1161,10 +1293,28 @@ impl Kern {
 
         // === Schreiben ===
         let (action, kind) = se::control_target_action(source, paused, one_shot, unchanged.is_keepalive);
-        match self.apply_write_target(&ap, &conf, unchanged.has_emulate, run_seq, &ctl_run, kind, action).await {
-            Ok(enc) => self.apply_record_write_ok(st, &ap, &conf, unchanged, enc),
-            Err(err) => self.apply_record_write_err(&ap, err),
+        let own_setpoint = target == "gridSetpointW" && !unchanged.has_emulate;
+        if own_setpoint {
+            self.releases().sending(target, Some(ap.value));
         }
+        let r = match self.apply_write_target(&ap, &conf, unchanged.has_emulate, run_seq, &ctl_run, kind, action).await {
+            Ok(enc) => {
+                if own_setpoint {
+                    self.releases().confirmed(target, Some(ap.value), self.ctx.clock.now_ms());
+                }
+                self.apply_record_write_ok(st, &ap, &conf, unchanged, enc)
+            }
+            Err(err) => {
+                if own_setpoint && err.0 == "emergency_stop_active" {
+                    self.releases().not_sent(target, ap.value);
+                }
+                self.apply_record_write_err(&ap, err)
+            }
+        };
+        if own_setpoint {
+            self.persist_own_setpoint(st);
+        }
+        r
     }
 
     /// Ziel freigegeben, Adresse sicher (Node `applyControlTargetCore`, Kopf).
@@ -1209,6 +1359,11 @@ impl Kern {
         hooks: &dyn ControlHooks,
     ) -> Result<(bool, bool), Value> {
         let paused = st.paused();
+        // Not-Halt gedrückt, der Kern ist aber noch nicht an der Reihe: dieser Takt oder Befehl schreibt nichts mehr – auch
+        // keine Ausnahme, die erst für den vollzogenen Not-Halt gilt.
+        if !paused && self.ctx.gate.is_halted() {
+            return Err(json!({"ok": false, "blocked": true, "error": "emergency_stop_active"}));
+        }
         let lw_discharge = st.last_write("maxDischargeW").cloned();
         let peak_restore = source == "peak_shaving_restore" && target == "maxDischargeW" && value == 0.0;
         let gc_restore = source == "grid_connection_restore"
@@ -1756,7 +1911,7 @@ impl Kern {
                 // Node: `releasePending`/`deferred` melden wie ein Lesefehler selbst (kein control_write_error).
                 return Err((e, !r.blocked, r.read_error, r.release_pending || r.deferred));
             }
-            return Ok(WriteEnc::plain(value, json!(name)));
+            return Ok(WriteEnc { pending: r.pending, ..WriteEnc::plain(value, json!(name)) });
         }
         let mut legacy: Option<dvhub_core::LegacyWire> = None;
         let mut enc = if mqtt {
@@ -1778,7 +1933,15 @@ impl Kern {
                 return Err((format!("unsupported write fc: {}", dvhub_config::js::number_to_string(fc)), false, false, false));
             }
             legacy = Some(crate::dv_flag::legacy_wire(conf, words.clone(), fc == 16.0).map_err(|e| (e, false, false, false))?);
-            WriteEnc { raw: json!(raw), words: json!(words), scaled: n(scaled), write_type: json!(wt), word_order: wo, fc: n(fc) }
+            WriteEnc {
+                raw: json!(raw),
+                words: json!(words),
+                scaled: n(scaled),
+                write_type: json!(wt),
+                word_order: wo,
+                fc: n(fc),
+                pending: false,
+            }
         };
         let op = GateOp {
             device: INVERTER_DEVICE.into(),
@@ -1827,7 +1990,7 @@ impl Kern {
         let value = ap.value;
         let addr = conf.get("address");
         let Unchanged { origin_mark, ems_flags, is_keepalive, has_emulate } = u;
-        let WriteEnc { raw, words, scaled, write_type, word_order, fc } = enc;
+        let WriteEnc { raw, words, scaled, write_type, word_order, fc, pending } = enc;
         if has_emulate {
             st.last_ems_flags = ems_flags;
         }
@@ -1840,6 +2003,9 @@ impl Kern {
         for (k, v) in &origin_mark {
             lw[k] = v.clone();
             act[k] = v.clone();
+        }
+        if pending {
+            lw["pending"] = json!(true);
         }
         obj(&mut st.schedule, "lastWrite").insert(target.into(), lw);
         st.last_write_mono.insert(target.into(), self.ctx.clock.mono());
@@ -1891,10 +2057,14 @@ impl Kern {
                 addr,
             ),
         );
-        without_undefined_address(
+        let mut r = without_undefined_address(
             json!({"ok": true, "raw": raw, "words": words, "scaled": scaled, "writeType": write_type, "wordOrder": word_order, "fc": fc, "address": addr, "keepalive": is_keepalive}),
             addr,
-        )
+        );
+        if pending {
+            r["pending"] = json!(true);
+        }
+        r
     }
 
     /// Schreiben fehlgeschlagen: Fehlerlog und Ereignis, Antwort mit EMS-Kennzeichen.
@@ -2071,6 +2241,17 @@ impl Kern {
         // Node `ctx.retryFailedRuleSave?.()` am Anfang von `evaluateSchedule`: gescheitertes Speichern der Regeln
         // mit dem jetzigen Stand nachholen (nur die Regeln, nie `config.json`).
         self.retry_failed_rule_save(st);
+        self.persist_own_setpoint(st);
+
+        // FoxESS (Rust-Zusatz): abgeschalteter Netz-Sollwert (Schalter aus) hat keinen „aktiven“ Wert mehr.
+        let gs = cfg_get(&cfg, &["controlWrite", "gridSetpointW"]);
+        if gs.and_then(|g| g.get("emulate")).and_then(Value::as_str) == Some("foxess-h1")
+            && !is_true(gs.and_then(|g| g.get("enabled")))
+            && st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).is_some_and(|v| !v.is_null())
+        {
+            st.active_set("gridSetpointW", Value::Null);
+            st.last_write_remove("gridSetpointW");
+        }
 
         // Plan-Regeln aufräumen, die der Konfig widersprechen
         self.purge_plan_rules(st, &cfg, now, mono);
@@ -2400,7 +2581,10 @@ impl Kern {
                 && st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).and_then(|a| a.get("source")).and_then(Value::as_str)
                     == Some("dc_export_mode");
             if !dc_holds {
-                self.end_invalid_plan_setpoint(st, cfg).await;
+                let tried = self.end_invalid_plan_setpoint(st, cfg).await;
+                if !tried && !dc_drives && !is_true(st.ctrl_get("_pvStretchDrives")) {
+                    self.end_setpoint_without_default(st, cfg).await;
+                }
             }
             // Ohne Standardwert bliebe die letzte Einspeisung stehen und der Akku würde sie nachliefern.
             if !dc_drives && is_true(st.ctrl_get("_pvStretchDrives")) {
@@ -2655,6 +2839,7 @@ impl Kern {
                 if nh.write {
                     Box::pin(self.apply_dv_victron_control(st, cfg, nh.feed_in.unwrap_or(false), false, Some(nh.source))).await;
                 }
+                self.note_pv_decision(st, nh);
                 let v = if nh.write { nh.feed_in.unwrap_or(false) } else { st.ctrl_get("_lastDvFeedIn") != Some(&Value::Bool(false)) };
                 st.active_set("feedExcessDcPv", json!({"value": u8::from(v), "source": nh.source, "at": now}));
             } else if truthy(st.ctrl_get("forcedOff")) {
@@ -2681,8 +2866,22 @@ impl Kern {
                 }
                 Some(_) => {}
             }
+            if let Some(d) = &nh {
+                self.note_pv_decision(st, d);
+            }
             let src = nh.map_or("control_disabled_release", |d| d.source);
             st.active_set("feedExcessDcPv", json!({"value": 1, "source": src, "at": now}));
+        }
+    }
+
+    /// Ergebnis der PV-Freigabe im Not-Halt für `release`. Eine Pflicht-Sperre, die weiterläuft, ist keine offene Rücknahme.
+    fn note_pv_decision(&self, st: &KernState, d: &se::NotHaltDvDecision) {
+        if d.write && d.feed_in == Some(true) {
+            self.note_pv_release(st);
+        } else if d.write {
+            self.releases().keep_standing(crate::halt_retry::PV_BLOCK);
+        } else {
+            self.note_pv_release(st);
         }
     }
 

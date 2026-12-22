@@ -1,0 +1,146 @@
+// test/dashboard-schedule-save-guard.test.js — „Speichern“ im Zeitplan löscht
+// keine Regeln, die die Seite nicht kennt (UI-1, 21.12.2026): gesperrt nach
+// gescheitertem Laden, Rückfrage bei zwischenzeitlicher Änderung anderswo.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const APP = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const rule = (id, start, end, value, extra = {}) => ({ id, enabled: true, target: 'gridSetpointW', start, end, value, ...extra });
+const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+
+function page({ get, post = () => json(200, { ok: true }), confirm } = {}) {
+  const posts = [];
+  const questions = [];
+  const messages = [];
+  const els = { controlMsg: { classList: { add() {}, remove() {}, toggle() {} }, set textContent(v) { messages.push(v); } }, saveScheduleBtn: { disabled: false } };
+  const apiFetch = async (url, init = {}) => {
+    if (init.method === 'POST') { posts.push({ url, body: JSON.parse(init.body) }); return post(url); }
+    return get();
+  };
+  const window = { DVhubCommon: { apiFetch }, addEventListener() {}, location: { pathname: '/' } };
+  if (confirm !== undefined) window.dvConfirm = async (text) => { questions.push(text); return confirm; };
+  const sandbox = { console, Date, Math, Number, JSON, Intl, Set, Map, Promise, window, setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(APP, sandbox);
+  sandbox.document = { getElementById: (id) => els[id] || null, querySelector: () => null, querySelectorAll: () => [] };
+  return { sandbox, posts, questions, messages, els };
+}
+const rulePosts = (p) => p.posts.filter((x) => x.url === '/api/schedule/rules');
+
+test('gescheitertes Laden: ehrliche Meldung, Speichern gesperrt, nach erfolgreichem Laden wieder frei', async () => {
+  const failures = [
+    () => json(503, { ok: false, error: 'starting' }),
+    () => { throw new Error('fetch failed'); },
+    () => json(200, { ok: true }), // Antwort ohne Regelliste
+  ];
+  for (const fail of failures) {
+    let get = fail;
+    const p = page({ get: () => get() });
+    await p.sandbox.loadScheduleDash();
+    assert.match(p.messages.at(-1), /nicht geladen/);
+    assert.equal(p.els.saveScheduleBtn.disabled, true);
+    await p.sandbox.saveScheduleDash();
+    assert.deepEqual(p.posts, []);
+    assert.match(p.messages.at(-1), /^Nicht gespeichert/);
+    get = () => json(200, { rules: [rule('a', '18:00', '20:00', -8000)], config: {} });
+    await p.sandbox.loadScheduleDash();
+    assert.equal(p.els.saveScheduleBtn.disabled, false);
+    await p.sandbox.saveScheduleDash();
+    assert.equal(rulePosts(p)[0].body.rules.length, 1);
+  }
+});
+
+test('anderswo geänderte Regeln: Rückfrage nennt sie, ohne Zustimmung wird nichts ersetzt', async () => {
+  for (const confirm of [undefined, false, true]) {
+    const server = [rule('a', '18:00', '20:00', -8000)];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm });
+    await p.sandbox.loadScheduleDash();
+    server.push(rule('b', '06:00', '08:00', -5000));
+    await p.sandbox.saveScheduleDash();
+    assert.equal(rulePosts(p).length, confirm === true ? 1 : 0, String(confirm));
+    if (confirm !== undefined) assert.match(p.questions[0], /06:00–08:00/);
+    if (confirm !== true) assert.match(p.messages.at(-1), /^Nicht gespeichert.*anderswo/);
+  }
+});
+
+test('Plan-Regeln und Laufzeit-Merker zählen nicht als fremde Änderung', async () => {
+  const server = [rule('a', '18:00', '20:00', -8000)];
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+  await p.sandbox.loadScheduleDash();
+  server[0]._wasActive = true;
+  server.push(rule('opt-1', '01:00', '01:15', 0, { source: 'forecast_optimizer' }), rule('sma-1', '02:00', '02:15', 0, { source: 'small_market_automation' }));
+  await p.sandbox.saveScheduleDash();
+  assert.equal(p.questions.length, 0);
+  assert.equal(rulePosts(p).length, 1);
+});
+
+test('Stand vor dem Speichern nicht lesbar: nichts wird ersetzt', async () => {
+  let ok = true;
+  const p = page({ get: () => (ok ? json(200, { rules: [rule('a', '18:00', '20:00', -8000)], config: {} }) : json(503, {})) });
+  await p.sandbox.loadScheduleDash();
+  ok = false;
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(p.posts, []);
+  assert.match(p.messages.at(-1), /^Nicht gespeichert/);
+});
+
+test('Regeln mit Zielen ohne eigene Spalte (Mindest-SoC) überstehen das Speichern, eine gelöschte Zeile nimmt sie mit', async () => {
+  const soc = { id: 'soc', enabled: true, target: 'minSocPct', start: '18:00', end: '20:00', value: 40, _wasActive: true };
+  const solo = { ...soc, id: 'solo', enabled: false, start: '02:00', end: '04:00' };
+  const p = page({ get: () => json(200, { rules: [rule('a', '18:00', '20:00', -8000), soc, solo], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  await p.sandbox.saveScheduleDash();
+  const sent = () => rulePosts(p).at(-1).body.rules.filter((r) => r.target === 'minSocPct').sort((x, y) => x.id.localeCompare(y.id));
+  const { _wasActive, ...clean } = soc;
+  assert.deepEqual(sent(), [clean, { ...clean, id: 'solo', enabled: false, start: '02:00', end: '04:00' }]);
+  assert.match(p.messages.at(-1), /2 weitere/);
+  vm.runInContext("scheduleRowsState = scheduleRowsState.filter((s) => s.start !== '02:00')", p.sandbox);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sent().map((r) => r.id), ['soc']);
+});
+
+test('auf der Box abgelaufene Regel: keine Rückfrage, sie bleibt aus und wird nicht wieder eingeschaltet', async () => {
+  const soc = { id: 'soc', enabled: true, target: 'minSocPct', start: '18:00', end: '20:00', value: 40 };
+  const load = async () => {
+    const server = [rule('a', '18:00', '20:00', -8000), soc, rule('b', '21:00', '22:00', -3000)].map((r) => ({ ...r }));
+    delete server[0].enabled; // fehlt = an
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+    await p.sandbox.loadScheduleDash();
+    server[0].enabled = false;
+    server[1].enabled = false;
+    return { p, server };
+  };
+  const state = (p) => Object.fromEntries(rulePosts(p)[0].body.rules.map((r) => [`${r.start} ${r.target}`, r.enabled]));
+  let { p } = await load();
+  await p.sandbox.saveScheduleDash();
+  assert.equal(p.questions.length, 0);
+  assert.deepEqual(state(p), { '18:00 gridSetpointW': false, '18:00 minSocPct': false, '21:00 gridSetpointW': true });
+  // Selbst umgeschaltet oder auf ein anderes Fenster gelegt: der Bediener entscheidet.
+  ({ p } = await load());
+  vm.runInContext('scheduleRowsState[0].enabledTouched = true', p.sandbox);
+  await p.sandbox.saveScheduleDash();
+  assert.equal(state(p)['18:00 gridSetpointW'], true);
+  ({ p } = await load());
+  vm.runInContext("scheduleRowsState[0].start = '19:00'", p.sandbox);
+  await p.sandbox.saveScheduleDash();
+  assert.equal(state(p)['19:00 gridSetpointW'], true);
+  // Auf der Box eingeschaltet oder zusätzlich geändert: weiter eine Rückfrage, sie nennt nur das.
+  let server;
+  ({ p, server } = await load());
+  server[2].value = -100;
+  await p.sandbox.saveScheduleDash();
+  assert.equal(rulePosts(p).length, 0);
+  assert.match(p.questions[0], /21:00–22:00/);
+  assert.doesNotMatch(p.questions[0], /18:00/);
+});
+
+test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => {
+  const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 2500 };
+  const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  await p.sandbox.saveScheduleDash();
+  assert.equal(rulePosts(p)[0].body.rules[0].chargeReserveW, 2500);
+});
