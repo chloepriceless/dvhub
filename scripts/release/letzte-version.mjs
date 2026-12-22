@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // letzte-version.mjs <dvhub-Ordner des veröffentlichten Stands> — schreibt
 // dvhub/test/fixtures/letzte-version.json neu (Vergleich in
-// dvhub/test/rueckweg-profile.test.js). Nach jedem Release mit dem neuen Tag:
+// dvhub/test/rueckweg-profile.test.js). Fällig, sobald Cargo.toml nach einem Release auf die nächste Version geht
+// (der Test wird dann rot); mit dem Tag der veröffentlichten Version:
 //   D=$(mktemp -d) && git archive vX.Y.Z dvhub Cargo.toml crates/dvhub-api/data | tar -x -C "$D" \
 //     && node scripts/release/letzte-version.mjs "$D/dvhub"
 // Ab 1.1 nimmt der Dienst (Rust) die obersten Schlüssel aus crates/dvhub-api/data/config-definition.json an,

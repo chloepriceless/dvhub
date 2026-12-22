@@ -27,13 +27,32 @@ function box() {
   return { dir, file: path.join(dir, 'config.json'), close: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('Vergleichsdatei: gültig und von der neuesten veröffentlichten Version', () => {
+// Die zuletzt veröffentlichte Version, die nicht die eigene ist. Eigene Version = Cargo.toml ohne -dev (seit 1.1
+// maßgeblich; package.json ist der stehengebliebene Node-Stand). So stimmt der Vergleich vor und auf dem
+// Release-Commit, wo CHANGELOG den eigenen Abschnitt schon führt, die Version aber noch nicht veröffentlicht ist.
+function vergleichsVersion(cargoToml, changelog) {
+  const own = /^version = "(\d+\.\d+\.\d+)(?:-dev)?"$/m.exec(cargoToml)?.[1];
+  assert.ok(own, 'Cargo.toml nennt eine Version X.Y.Z oder X.Y.Z-dev');
+  const released = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((m) => m[1]);
+  return released.find((v) => v !== own);
+}
+
+test('Vergleichsversion: vor dem Release-Commit und auf ihm die vorige veröffentlichte', () => {
+  const log = (stand) => `## [Unreleased]\n\n## [1.1.1] - ${stand}\n\n## [1.1.0] - 2026-12-21\n\n## [1.0.12] - 2026-12-01\n`;
+  const cargo = (v) => `[workspace.package]\nversion = "${v}"\nrust-version = "1.99"\n`;
+  assert.equal(vergleichsVersion(cargo('1.1.1-dev'), log('UNVERÖFFENTLICHT')), '1.1.0', 'vor dem Release-Commit');
+  assert.equal(vergleichsVersion(cargo('1.1.1'), log('2027-01-05')), '1.1.0', 'Release-Commit');
+  // Nächste Version ohne eigenen CHANGELOG-Abschnitt: die neueste genannte.
+  assert.equal(vergleichsVersion(cargo('1.1.2-dev'), log('2027-01-05')), '1.1.1');
+});
+
+test('Vergleichsdatei: gültig und von der letzten veröffentlichten Version vor der eigenen', () => {
   assert.ok(Array.isArray(LAST.roots) && LAST.roots.length > 50 && LAST.roots.includes('epex'));
   assert.ok(Array.isArray(LAST.manufacturers) && LAST.manufacturers.includes('victron'));
-  const own = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version;
-  const released = [...fs.readFileSync(path.join(HERE, '..', '..', 'CHANGELOG.md'), 'utf8').matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((m) => m[1]);
-  assert.equal(LAST.version, released.find((v) => v !== own),
-    'letzte-version.json veraltet — nach dem Release neu erzeugen: scripts/release/letzte-version.mjs');
+  const root = path.join(HERE, '..', '..');
+  const want = vergleichsVersion(fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8'), fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'));
+  assert.equal(LAST.version, want,
+    `letzte-version.json ist von ${LAST.version}, verlangt ist ${want} — neu erzeugen: scripts/release/letzte-version.mjs (mit dem Tag v${want})`);
 });
 
 test('automatisch kommt kein oberster Schlüssel dazu, den die letzte Version nicht kennt', () => {
