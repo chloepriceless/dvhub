@@ -148,6 +148,8 @@ public enum ControlOutcome: Equatable, Sendable {
     case done
     /// Not-Halt greift, aber der Wechselrichter ließ sich nicht auf 0 W setzen.
     case stoppedButNotNeutralized(reason: String?)
+    /// Not-Halt greift, DVhub setzt die Geräte noch zurück (ab 1.1). Was offen bleibt, meldet der Kurzstatus.
+    case stoppedStillReleasing
     case boxError(String?)
     case notAllowed
     case busy
@@ -157,6 +159,7 @@ public enum ControlOutcome: Equatable, Sendable {
         switch r.status {
         case 200:
             if r.body["ok"]?.bool == false { return .boxError(r.body["error"]?.string) }
+            if r.body["releasePending"]?.bool == true { return .stoppedStillReleasing }
             if let n = r.body["neutralize"], !n.isNull, n["ok"]?.bool != true, n["skipped"]?.bool != true {
                 return .stoppedButNotNeutralized(reason: n["error"]?.string)
             }
@@ -170,7 +173,7 @@ public enum ControlOutcome: Equatable, Sendable {
     /// Die Schaltung hat gegriffen (auch wenn eine Warnung dabei ist).
     public var applied: Bool {
         switch self {
-        case .done, .stoppedButNotNeutralized: return true
+        case .done, .stoppedButNotNeutralized, .stoppedStillReleasing: return true
         default: return false
         }
     }
@@ -178,6 +181,7 @@ public enum ControlOutcome: Equatable, Sendable {
     public var message: String {
         switch self {
         case .done: return L("Erledigt.")
+        case .stoppedStillReleasing: return L("Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück.")
         case .stoppedButNotNeutralized(let reason):
             let why = reason.map { " (\($0))" } ?? ""
             return L("Not-Halt ist aktiv, aber der Wechselrichter konnte nicht auf 0 W gesetzt werden\(why). Der letzte Sollwert kann noch wirken — bitte an der Anlage prüfen.")

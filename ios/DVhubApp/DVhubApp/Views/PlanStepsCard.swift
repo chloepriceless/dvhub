@@ -73,7 +73,20 @@ struct PlanStepsCard: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return layout {
             VStack(alignment: .leading, spacing: 1) {
-                Text(s.isNow(now) ? String(localized: "bis \(Format.time(s.end))") : "\(Format.time(s.start))–\(Format.time(s.end))")
+                Group {
+                    if s.isNow(now) {
+                        Text("bis \(Format.time(s.end))")
+                    } else {
+                        // „7:00 PM–11:30 AM“ passt nicht in die Spalte: dann zweizeilig statt abgeschnitten.
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: "\(Format.time(s.start))–\(Format.time(s.end))")
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(verbatim: "\(Format.time(s.start))–")
+                                Text(verbatim: Format.time(s.end))
+                            }
+                        }
+                    }
+                }
                     .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
                 Text(s.dayText(now: now)).font(.caption).foregroundStyle(s.isNow(now) ? Brand.green : Brand.text2).minimumScaleFactor(0.85)
             }

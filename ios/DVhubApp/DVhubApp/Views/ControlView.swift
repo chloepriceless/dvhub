@@ -47,6 +47,8 @@ struct ControlView: View {
     @State private var failures = 0
 
     private var stopped: Bool { controller.displayStatus?.emergencyStop == true }
+    /// Geräte, die trotz Not-Halt noch nicht zurückgesetzt sind.
+    private var release: HaltRelease? { stopped ? controller.displayStatus?.haltRelease : nil }
 
     var body: some View {
         AuroraPage(inlineTitle: true) { _ in
@@ -64,6 +66,7 @@ struct ControlView: View {
                         }
                     }
                     .accessibilityElement(children: .combine)
+                    if let release { releaseSection(release) }
                     if stopped {
                         switchButton("Not-Halt aufheben", icon: "play.circle.fill", tint: Color(hex: 0x1a6fd0)) { confirmResume = true }
                     } else {
@@ -112,6 +115,36 @@ struct ControlView: View {
         .task(id: externalRequestKey) { applyExternalRequest() }
     }
 
+    @ViewBuilder
+    private func releaseSection(_ r: HaltRelease) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RowStack {
+                ForEach(r.devices) { d in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: d.isOpen ? "exclamationmark.triangle.fill" : (d.state == .running ? "hourglass" : "checkmark.circle.fill"))
+                            .foregroundStyle(d.isOpen ? Brand.red : (d.state == .running ? Brand.orange : Brand.green))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(d.name).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                            Text(d.text).font(.footnote).foregroundStyle(Brand.text2)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("haltRelease.device")
+                }
+            }
+            Text(r.advice).font(.footnote).foregroundStyle(Brand.text).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("haltRelease.advice")
+            // Ein erneuter Druck beginnt die Versuche neu, mit derselben Rückfrage und Bestätigung.
+            if !r.open.isEmpty, !r.isRetrying {
+                Button("Not-Halt noch einmal auslösen") { confirmStop = true }
+                    .font(.subheadline.weight(.semibold)).disabled(busy || !controller.isOnline).accessibilityIdentifier("haltRelease.again")
+            }
+        }
+    }
+
     /// Weiße Schrift auf festem Grund: in Hell und Dunkel gleich gut lesbar (mindestens 4,5:1).
     private func switchButton(_ title: LocalizedStringKey, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -148,7 +181,7 @@ struct ControlView: View {
         do {
             let outcome = ControlOutcome.from(try await controller.request("POST", path, body: [:]))
             result = outcome.message
-            if outcome == .done { successes += 1 } else { failures += 1 }
+            if outcome == .done || outcome == .stoppedStillReleasing { successes += 1 } else { failures += 1 }
         } catch {
             result = userMessage(for: error)
             failures += 1

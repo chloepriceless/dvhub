@@ -6552,6 +6552,16 @@
         }
       }
     },
+    "Not-Halt noch einmal auslösen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trigger emergency stop again"
+          }
+        }
+      }
+    },
     "Null" : {
       "localizations" : {
         "en" : {

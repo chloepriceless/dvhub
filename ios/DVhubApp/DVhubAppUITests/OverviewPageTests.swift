@@ -59,6 +59,24 @@ final class OverviewPageTests: XCTestCase {
         waitForExpectations(timeout: 20)
     }
 
+    /// Not-Halt mit offenem Gerät: Überblick und Steuern sagen es, statt nur „DVhub gibt nichts vor“.
+    func testOpenReleaseIsShownDuringEmergencyStop() throws {
+        let open = ["-DVHUB_DEMO_STOP", "on", "-DVHUB_DEMO_RELEASE", "YES"]
+        launch(["-DVHUB_TAB", "dashboard"] + open)
+        let sentence = any("statusSentence")
+        XCTAssertTrue(sentence.waitForExistence(timeout: 30))
+        expectation(for: NSPredicate(format: "label CONTAINS 'Akku nicht zurückgesetzt'"), evaluatedWith: sentence)
+        waitForExpectations(timeout: 20)
+        Shots.take("nothalt-offen-ueberblick", app: app, defaultPose: "ui")
+        launch(["-DVHUB_TAB", "control"] + open)
+        XCTAssertTrue(any("haltRelease.device").waitForExistence(timeout: 30))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "haltRelease.device").count, 3)
+        // Erneut auslösen geht nur über dieselbe Rückfrage.
+        app.buttons["haltRelease.again"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Not-Halt auslösen?"].waitForExistence(timeout: 5), "Rückfrage fehlt")
+        Shots.take("nothalt-offen-steuern", app: app, defaultPose: "ui")
+    }
+
     /// „Mehr“ ist auf jeder Seite erreichbar, kein Reiter — und alte Namen öffnen weiter ihre Bereiche.
     func testMoreIsReachableFromEveryPage() throws {
         for tab in ["dashboard", "plan", "history", "market", "news", "ev"] {

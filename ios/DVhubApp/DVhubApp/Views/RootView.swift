@@ -706,6 +706,7 @@ struct RootView: View {
     ///   -DVHUB_DEMO_SHIFT <h>     Uhr der Demo um so viele Stunden verstellen (Shared/DemoStore.swift)
     ///   -DVHUB_DEMO_EMPTY YES     die Demo antwortet wie eine Anlage ohne Werte (EmptyDemo.swift)
     ///   -DVHUB_DEMO_STOP on|off   Not-Halt der Demo auslösen bzw. aufheben (an einer echten Anlage ohne Wirkung)
+    ///   -DVHUB_DEMO_RELEASE YES   im Not-Halt der Demo sind Geräte noch nicht zurückgesetzt (EmptyDemo.swift)
     ///   -DVHUB_SCROLL bottom      Seiten am unteren Ende beginnen (Design/Theme.swift)
     ///   -DVHUB_PAIR '<QR-Text>'   beim Start koppeln
     ///   -DVHUB_TAB  dashboard|market|history|news|more|plan|ev|integrations|system|control|systems

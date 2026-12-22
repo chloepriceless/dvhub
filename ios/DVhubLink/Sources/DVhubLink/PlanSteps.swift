@@ -26,9 +26,9 @@ public struct PlanStep: Equatable, Sendable, Identifiable {
     /// Tag unter der Uhrzeit: „jetzt“, „heute“, „morgen“, „heute bis morgen“, sonst Wochentage.
     public func dayText(now: Date, calendar: Calendar = .current) -> String {
         let last = lastMoment
-        let from = isNow(now) ? L("jetzt") : Self.day(start, now, calendar)
+        let from = isNow(now) ? L("jetzt") : Self.day(start, now, calendar, short: true)
         let sameDay = calendar.isDate(isNow(now) ? now : start, inSameDayAs: last)
-        return sameDay ? from : L("\(from) bis \(Self.day(last, now, calendar))")
+        return sameDay ? from : L("\(from) bis \(Self.day(last, now, calendar, short: true))")
     }
 
     /// Für VoiceOver: „heute 19:00 bis morgen 11:30“, laufend „jetzt, bis morgen 11:30“.
@@ -45,13 +45,13 @@ public struct PlanStep: Equatable, Sendable, Identifiable {
     /// Endet ein Schritt um Mitternacht, gehört das Ende noch zum alten Tag.
     private var lastMoment: Date { max(start, end.addingTimeInterval(-1)) }
 
-    static func day(_ d: Date, _ now: Date, _ calendar: Calendar) -> String {
+    static func day(_ d: Date, _ now: Date, _ calendar: Calendar, short: Bool = false) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day
         switch days {
         case 0: return L("heute")
         case 1: return L("morgen")
         default:
-            var style = Date.FormatStyle.dateTime.weekday(.wide)
+            var style = Date.FormatStyle.dateTime.weekday(short ? .abbreviated : .wide)
             style.timeZone = calendar.timeZone
             return d.formatted(style)
         }

@@ -69,6 +69,32 @@
         }
       }
     },
+    "%@ nicht zurückgesetzt, bitte am Gerät abschalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ not reset, please switch off at the device"
+          }
+        }
+      }
+    },
+    "%@ und %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ und %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %@"
+          }
+        }
+      }
+    },
     "%@ weniger" : {
       "localizations" : {
         "en" : {
@@ -85,6 +111,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ less than in the previous period"
+          }
+        }
+      }
+    },
+    "%@: nicht feststellbar, ob zurückgesetzt, bitte am Gerät prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: unable to tell whether it was reset, please check at the device"
           }
         }
       }
@@ -125,6 +161,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cancelled."
+          }
+        }
+      }
+    },
+    "Abschaltbefehl angenommen, vom Gerät nicht bestätigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop command accepted, not confirmed by the device"
           }
         }
       }
@@ -429,6 +475,16 @@
         }
       }
     },
+    "Bitte am Gerät prüfen, ob es wieder selbst regelt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check at the device whether it is back to controlling itself."
+          }
+        }
+      }
+    },
     "Bitte die Uhrzeiten vollständig angeben." : {
       "localizations" : {
         "en" : {
@@ -465,6 +521,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "DVhub is not controlling the system"
+          }
+        }
+      }
+    },
+    "DVhub setzt die Geräte gerade zurück" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub is resetting the devices"
+          }
+        }
+      }
+    },
+    "DVhub versucht es nicht weiter. Neu versuchen: Not-Halt noch einmal auslösen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub has stopped trying. To try again, trigger the emergency stop once more."
+          }
+        }
+      }
+    },
+    "DVhub versucht es weiter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub keeps trying"
+          }
+        }
+      }
+    },
+    "DVhub versucht es weiter, nur mit dem Abschaltbefehl." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub keeps trying, with the stop command only."
           }
         }
       }
@@ -635,6 +731,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The phone app is turned off in DVhub."
+          }
+        }
+      }
+    },
+    "Die letzte Vorgabe von DVhub kann dort noch wirken. Bitte am Gerät selbst abschalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last DVhub setpoint may still be active there. Please switch it off at the device itself."
           }
         }
       }
@@ -855,6 +961,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Too many requests right now. Please try again in a moment."
+          }
+        }
+      }
+    },
+    "Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device"
           }
         }
       }
@@ -1159,6 +1275,16 @@
         }
       }
     },
+    "Neue Vorgaben sendet DVhub nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub no longer sends new setpoints."
+          }
+        }
+      }
+    },
     "Not-Halt aktiv" : {
       "localizations" : {
         "en" : {
@@ -1185,6 +1311,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emergency stop is active, but the inverter could not be set to 0 W%@. The last setpoint may still be in effect — please check at the system."
+          }
+        }
+      }
+    },
+    "Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emergency stop is active. DVhub is resetting the devices."
           }
         }
       }
@@ -1445,6 +1581,22 @@
         }
       }
     },
+    "Versuch %@ von %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Versuch %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "attempt %@ of %@"
+          }
+        }
+      }
+    },
     "Vorzeichen: + = Bezug" : {
       "localizations" : {
         "en" : {
@@ -1583,6 +1735,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "plugged in"
+          }
+        }
+      }
+    },
+    "aufgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "given up"
           }
         }
       }
@@ -1773,6 +1935,36 @@
         }
       }
     },
+    "nicht feststellbar, ob zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unable to tell whether it was reset"
+          }
+        }
+      }
+    },
+    "nicht zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not reset"
+          }
+        }
+      }
+    },
+    "nicht zurückgesetzt, Befehl kam nicht an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not reset, command did not arrive"
+          }
+        }
+      }
+    },
     "normal" : {
       "localizations" : {
         "en" : {
@@ -1839,6 +2031,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "set manually"
+          }
+        }
+      }
+    },
+    "wird zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "being reset"
+          }
+        }
+      }
+    },
+    "zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reset"
           }
         }
       }

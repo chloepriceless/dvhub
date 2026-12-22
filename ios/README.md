@@ -499,7 +499,7 @@ Flächen des iPhone Duo, `-navPlacement side|bottom` erzwingt die Leistenlage.
 `-DVHUB_DEMO on|off` startet bzw. beendet die Demo, `-DVHUB_DEMO_SHIFT <Stunden>` verstellt
 ihre Uhr (nachts den Mittag der Beispielanlage fotografieren), `-DVHUB_DEMO_STOP on|off` setzt ihren Not-Halt,
 `-DVHUB_EXPAND net|gross|revenue|…` klappt eine Karte der Historie auf, `-DVHUB_SCROLL bottom` rollt ans Ende,
-`-DVHUB_DEMO_EMPTY YES` lässt sie antworten wie eine Anlage ohne Werte.
+`-DVHUB_DEMO_EMPTY YES` lässt sie antworten wie eine Anlage ohne Werte, `-DVHUB_DEMO_RELEASE YES` meldet im Not-Halt Geräte, die noch nicht zurückgesetzt sind.
 
 Ohne Gegenstelle laufen die Tests der Demo: `DVhubAppTests/DemoModeTests` (im Prozess der App: Demo als eigener
 Eintrag, Bedienen ohne Bestätigung am Gerät, kein Weg zu einer gekoppelten Anlage, Quellenwechsel von Markt und

@@ -102,7 +102,7 @@ public struct PlantSentence: Equatable, Sendable {
         // 1. Not-Halt — auch der zuletzt gemeldete, wenn die Verbindung fehlt.
         if s?.emergencyStop == true {
             return PlantSentence(level: .emergencyStop, headline: L("Not-Halt aktiv"),
-                                 reason: i.online ? L("DVhub gibt der Anlage nichts vor") : [L("keine Verbindung"), stand].compactMap { $0 }.joined(separator: ", "), next: nil)
+                                 reason: i.online ? s?.haltRelease?.headline ?? L("DVhub gibt der Anlage nichts vor") : [L("keine Verbindung"), stand].compactMap { $0 }.joined(separator: ", "), next: nil)
         }
         // 2. Keine Verbindung oder eingefrorene Werte: Über „jetzt“ lässt sich nichts sagen.
         guard i.online, let s else {

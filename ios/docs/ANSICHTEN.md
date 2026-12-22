@@ -63,6 +63,24 @@ dazu „Haus am Netz“ oder „Überschuss ins Netz“. Ohne Akkuwert zählt nu
 Regel in `schedule.rules`. Eine unbekannte Quelle ergibt keinen Grund. **Satz und Liste nennen immer denselben Grund:** den des laufenden
 Schritts (`PlanSteps.currentOrigin`, siehe unten).
 
+## Not-Halt: Geräte noch nicht zurückgesetzt
+
+DVhub 1.1 nimmt im Not-Halt die letzten Vorgaben an den Geräten zurück. Ist etwas offen oder läuft der erste Durchgang, trägt der Kurzstatus
+`emergencyStopRelease` (Form wie `/api/status` → `emergencyStop.release`). Dann sagt die App nie nur „DVhub gibt der Anlage nichts vor“.
+Logik: `HaltRelease`, Fälle in `HaltReleaseTests.swift`. Gezeigt wird es nur bei aktivem Not-Halt, im Statussatz und je Gerät unter „Steuern“.
+
+| Gerät | Anzeige |
+|---|---|
+| `running` / `released` | „wird zurückgesetzt“ / „zurückgesetzt“ |
+| `retrying` | „nicht zurückgesetzt · Versuch 2 von 5“ |
+| `failed` oder unbekannter Zustand | „nicht zurückgesetzt · aufgegeben“ |
+| `outcome: notDelivered` | „nicht zurückgesetzt, Befehl kam nicht an“ |
+| `outcome: accepted` | „Abschaltbefehl angenommen, vom Gerät nicht bestätigt“ |
+| `outcome: unknown` | „nicht feststellbar, ob zurückgesetzt“ |
+
+Darunter steht, was zu tun ist. Versucht DVhub es nicht weiter, lässt sich der Not-Halt noch einmal auslösen, mit derselben Rückfrage und Bestätigung.
+Antwortet DVhub beim Auslösen mit `releasePending: true`, ist das kein Fehler: „DVhub setzt die Geräte gerade zurück.“
+
 ## Nächste Schritte (oben auf „Plan“, breit auch auf dem Überblick)
 
 Liste aus Uhrzeit, was geschieht und Grund. Logik: `PlanSteps` im Paket. **Der Statussatz nennt immer den ersten kommenden Schritt
@@ -82,7 +100,7 @@ derselben Liste**, höchstens einen Tag voraus.
   etwas anderes (von Hand gesetzt, gesperrte Regel), stehen Text und Grund der Box da, ohne Preis und Ladestand des Plans. Ist die Meldung
   älter als der Beginn des Schritts, zählt sie nicht.
 - **Zeit:** der laufende Schritt „bis 18:15 · jetzt“, die übrigen „18:15–19:00“ mit „heute“, „morgen“ oder Wochentag. Über Mitternacht stehen beide
-  Tage da: „heute bis morgen“, laufend „jetzt bis morgen“; VoiceOver sagt „heute 19:00 bis morgen 11:30“. Im Statussatz heißt es „ab morgen 09:00 …“.
+  Tage da: „heute bis morgen“ (Wochentage sichtbar kurz: „morgen bis Do“), laufend „jetzt bis morgen“; VoiceOver sagt „heute 19:00 bis morgen 11:30“. Im Statussatz heißt es „ab morgen 09:00 …“.
 - **Grund:** wer es vorgibt, dazu aus dem Plan der mittlere Preis („geschätzt“, sobald eine Viertelstunde geschätzt ist; ohne Angabe, wenn einer fehlt) und der
   Ladestand am Ende („Akku bis 70 %“).
 

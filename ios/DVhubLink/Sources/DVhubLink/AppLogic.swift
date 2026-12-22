@@ -97,6 +97,8 @@ public struct LiveStatus: Equatable, Sendable {
     public var alarmsSeverity: Int?
     public var alarmsStale: Bool?
     public var emergencyStop: Bool?
+    /// Im Not-Halt noch nicht zurückgesetzte Geräte (ab DVhub 1.1); nil: nichts Offenes gemeldet.
+    public var haltRelease: HaltRelease?
     public var telemetryFrozen: Bool?
     public var todayNetEur: Double?
     public var todayRevenueEur: Double?
@@ -133,6 +135,7 @@ public struct LiveStatus: Equatable, Sendable {
         s.alarmsSeverity = int(v["alarmsSeverity"])
         s.alarmsStale = bool(v["alarmsStale"])
         s.emergencyStop = bool(v["emergencyStop"])
+        s.haltRelease = HaltRelease.from(v["emergencyStopRelease"])
         s.telemetryFrozen = bool(v["telemetryFrozen"])
         s.todayNetEur = num(v["todayNetEur"])
         s.todayRevenueEur = num(v["todayRevenueEur"])

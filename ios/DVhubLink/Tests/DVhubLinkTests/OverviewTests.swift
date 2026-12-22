@@ -219,7 +219,10 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(step(at(10), at(12)), ["jetzt", "jetzt, bis 12:00"])
         XCTAssertEqual(step(at(10), at(6, day: 23)), ["jetzt bis morgen", "jetzt, bis morgen 06:00"])
         XCTAssertEqual(step(at(9, day: 23), at(12, day: 23)), ["morgen", "morgen 09:00 bis 12:00"])
-        XCTAssertTrue(step(at(20, day: 23), at(6, day: 24))[0].hasPrefix("morgen bis "))
+        // Sichtbar kurz („morgen bis Do“), sonst schneidet die schmale Spalte ab; VoiceOver sagt den ganzen Namen.
+        let far = step(at(20, day: 23), at(6, day: 24))
+        let short = at(6, day: 24).formatted(.dateTime.weekday(.abbreviated)), wide = at(6, day: 24).formatted(.dateTime.weekday(.wide))
+        XCTAssertEqual(far, ["morgen bis \(short)", "morgen 20:00 bis \(wide) 06:00"])
     }
 
     func testNextStepTomorrowSaysSo() {
