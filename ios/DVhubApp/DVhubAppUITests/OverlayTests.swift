@@ -246,7 +246,9 @@ final class OverlayTests: XCTestCase {
         // Der Text steht bei großer Schrift in voller Breite unter der Marke: nie eingeengt und abgeschnitten („nichts wir…“).
         let stripText = strip.staticTexts["Beispielanlage · nichts wird geschaltet"].firstMatch
         XCTAssertTrue(stripText.exists, "Text des Demo-Bands fehlt")
-        XCTAssertGreaterThan(stripText.frame.width, strip.frame.width * 0.75,
+        // Breit passt er in eine Zeile und braucht die volle Breite nicht: Dann bleibt rechts sichtbar Platz.
+        let room = strip.frame.width - stripText.frame.width > 200 && stripText.frame.height < 50
+        XCTAssertTrue(room || stripText.frame.width > strip.frame.width * 0.75,
                              "Text des Demo-Bands eingeengt: \(stripText.frame.width) von \(strip.frame.width)")
         // Die Kacheln entstehen erst beim Rollen (LazyVGrid).
         reveal(imported, tries: 24)

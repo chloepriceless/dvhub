@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "%@ mehr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more"
+          }
+        }
+      }
+    },
+    "%@ mehr als im vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more than in the previous period"
+          }
+        }
+      }
+    },
+    "%@ weniger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ less"
+          }
+        }
+      }
+    },
+    "%@ weniger als im vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ less than in the previous period"
+          }
+        }
+      }
+    },
     "%lld Alarme aktiv" : {
       "localizations" : {
         "en" : {
@@ -231,12 +271,12 @@
         }
       }
     },
-    "An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Leitstand." : {
+    "An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Überblick." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On sunny days the day-ahead price drops below zero around midday. The demo system then charges the battery and pauses feed-in – visible under Market and on the Dashboard."
+            "value" : "On sunny days the day-ahead price drops below zero around midday. The demo system then charges the battery and pauses feed-in – see Market and Overview."
           }
         }
       }
@@ -581,22 +621,22 @@
         }
       }
     },
-    "Dieses Gerät darf das nicht. Die Freigabe „Steuern“ vergibst du in DVhub unter „Handy-App“." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device is not allowed to do that. You grant “Control” in DVhub under “Mobile app”."
-          }
-        }
-      }
-    },
     "Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This device is not allowed to control. Allow it in DVhub under “Phone app”."
+          }
+        }
+      }
+    },
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
           }
         }
       }
@@ -1503,6 +1543,16 @@
         }
       }
     },
+    "besser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "better"
+          }
+        }
+      }
+    },
     "die Werte unten können veraltet sein" : {
       "localizations" : {
         "en" : {
@@ -1613,6 +1663,16 @@
         }
       }
     },
+    "schlechter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "worse"
+          }
+        }
+      }
+    },
     "teuer" : {
       "localizations" : {
         "en" : {
@@ -1629,6 +1689,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "unverändert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unchanged"
+          }
+        }
+      }
+    },
+    "unverändert zum vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unchanged from the previous period"
           }
         }
       }

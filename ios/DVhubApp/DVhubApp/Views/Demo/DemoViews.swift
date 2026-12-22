@@ -158,7 +158,37 @@ struct DemoStrip: View {
     }
 }
 
-/// Die Demo in Listen („Mehr“, Seitenleiste): Hinweis, Beenden, eigene Anlage koppeln.
+/// Die Demo auf den Karten-Seiten („Mehr“, „Anlagen“): Hinweis, Beenden, eigene Anlage koppeln.
+struct DemoCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var ending = false
+
+    var body: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        DemoTag()
+                        Text("Du siehst die Demo").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                    }
+                    Text("Beispielanlage mit Beispielwerten. Alles lässt sich bedienen – geschaltet wird nichts.")
+                        .font(.caption).foregroundStyle(Brand.text2).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                RowStack {
+                    Button { model.pendingOpen = "pair" } label: { RowLabel(title: String(localized: "Eigene Anlage koppeln"), icon: "qrcode.viewfinder") }
+                        .accessibilityIdentifier("demoPair")
+                    Button { ending = true } label: { RowLabel(title: String(localized: "Demo beenden"), icon: "xmark.circle.fill", tint: Brand.red) }
+                        .accessibilityIdentifier("demoEnd")
+                        .demoEndDialog($ending)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Die Demo in Listen (Seitenleiste): Hinweis, Beenden, eigene Anlage koppeln.
 struct DemoSection: View {
     @Environment(AppModel.self) private var model
     @State private var ending = false

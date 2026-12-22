@@ -261,6 +261,58 @@ struct EmptyState: View {
     }
 }
 
+// MARK: Zeilen in Karten
+
+/// Karte mit Überzeile und Zeilen darunter — der Ersatz für die Abschnitte einer Systemliste.
+struct RowCard<Content: View>: View {
+    let title: LocalizedStringKey
+    var icon: String? = nil
+    var tint: Color = Brand.cyan
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow(text: title, icon: icon, tint: tint).accessibilityAddTraits(.isHeader)
+                RowStack { content }.padding(.bottom, -8)
+            }
+        }
+    }
+}
+
+/// Inhalt einer antippbaren Zeile: Symbol, Titel, Zusatz.
+struct RowLabel<Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    let icon: String
+    var tint: Color = Brand.cyan
+    var titleColor: Color = Brand.text
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.body).foregroundStyle(tint).frame(width: iconWidth).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(titleColor)
+                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Brand.text2) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            trailing
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+extension RowLabel where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil, icon: String, tint: Color = Brand.cyan, titleColor: Color = Brand.text) {
+        self.init(title: title, subtitle: subtitle, icon: icon, tint: tint, titleColor: titleColor) { EmptyView() }
+    }
+}
+
 // MARK: Seite
 
 /// Rollbare Seite auf dem Aurora-Hintergrund. `width` meldet die Inhaltsbreite,

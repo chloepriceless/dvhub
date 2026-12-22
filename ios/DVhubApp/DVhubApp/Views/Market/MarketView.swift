@@ -43,7 +43,7 @@ struct MarketView: View {
     }
 
     var body: some View {
-        AuroraPage { width in
+        AuroraPage(inlineTitle: true) { width in
             let days = self.days
             if let err = market.priceError, market.prices.isEmpty { NoticeBanner(text: err, icon: "wifi.slash") }
             if !days.isEmpty {
@@ -135,7 +135,7 @@ struct MarketView: View {
         if boxPrices.contains(where: { $0.importCtKwh != nil }) { return nil }
         guard let controller else { return String(localized: "Den Bezugstarif zeigt das Diagramm, sobald eine Anlage gekoppelt ist.") }
         if !controller.isOnline { return String(localized: "Der Bezugstarif kommt von der Anlage – sie ist gerade nicht verbunden.") }
-        return boxLoaded ? String(localized: "In DVhub ist kein Bezugstarif eingerichtet (Einstellungen → Strompreise).") : nil
+        return boxLoaded ? String(localized: "Kein Bezugstarif eingerichtet. Das geht nur in DVhub unter „Strompreise“.") : nil
     }
 
     /// Warum (noch) keine Energiemengen im Diagramm stehen — nil, wenn sie da sind oder noch laden.
@@ -344,9 +344,18 @@ private struct DayStrip: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(days) { tile($0).frame(width: tileWidth).id($0.key) } }
-                            .padding(.horizontal, 16)
+                            .scrollTargetLayout()
                     }
-                    .padding(.horizontal, -16)
+                    .scrollTargetBehavior(.viewAligned)
+                    // Die Leiste endet an derselben Kante wie die Karten darunter: Zugeklappt liegen rechts daneben die
+                    // Leiste des Systems und ihre Knöpfe. Der weiche Rand zeigt, dass es weitergeht.
+                    .mask {
+                        HStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
+                        }
+                    }
+                    .accessibilityIdentifier("dayStrip")
                     .onChange(of: selected) { _, k in withAnimation { proxy.scrollTo(k, anchor: .center) } }
                 }
             }

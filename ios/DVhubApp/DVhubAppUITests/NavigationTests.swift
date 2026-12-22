@@ -44,9 +44,9 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Haus"].waitForExistence(timeout: 5), "Detailansicht Haus fehlt")
         app.goBack(to: "Überblick")
 
-        app.buttons["Markt"].firstMatch.tap()
+        app.openArea("Markt", side: "market")
         XCTAssertTrue(app.navigationBars["Markt"].waitForExistence(timeout: 5))
-        app.buttons["Historie"].firstMatch.tap()
+        app.openArea("Historie", side: "history")
         XCTAssertTrue(app.staticTexts["historyNet"].waitForExistence(timeout: 20), "Historie lädt nicht")
         // Woche: die Gegenstelle liefert Tageszeilen.
         app.segmentedControls.buttons["Woche"].tap()
@@ -56,6 +56,7 @@ final class NavigationTests: XCTestCase {
     /// Erzwungene Seitenleiste: Reiter rechts, keine Leiste unten; die Verbindung bleibt beim Wechsel.
     func testSideRailReplacesTabBar() throws {
         let app = try launch(["-navPlacement", "side"])
+        if Sidebar(app: app).item("dashboard").exists { throw XCTSkip("Breite Fläche: Seitenleiste statt Reiter, die Einstellung gilt nur schmal") }
         let market = app.buttons["rail.market"].firstMatch
         XCTAssertTrue(market.waitForExistence(timeout: 10), "Seitenleiste fehlt")
         XCTAssertFalse(app.tabBars.firstMatch.isHittable, "Leiste unten sollte ausgeblendet sein")

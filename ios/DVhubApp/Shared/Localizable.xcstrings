@@ -297,6 +297,26 @@
         }
       }
     },
+    "%@ entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        }
+      }
+    },
+    "%@ geschätzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ estimated"
+          }
+        }
+      }
+    },
     "%@ gespart" : {
       "localizations" : {
         "en" : {
@@ -412,22 +432,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · demo active"
-          }
-        }
-      }
-    },
-    "%@ · Kennung %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · Kennung %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · ID %@"
           }
         }
       }
@@ -1226,6 +1230,16 @@
         }
       }
     },
+    "Akku bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery to %@"
+          }
+        }
+      }
+    },
     "Akku entlädt" : {
       "localizations" : {
         "en" : {
@@ -1362,6 +1376,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All"
+          }
+        }
+      }
+    },
+    "Alle %lld Schritte im Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld steps in the plan"
+          }
+        }
+      }
+    },
+    "Alle %lld Schritte zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all %lld steps"
           }
         }
       }
@@ -2214,6 +2248,16 @@
         }
       }
     },
+    "Börsenpreise" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange prices"
+          }
+        }
+      }
+    },
     "Börsenpreise (Day-Ahead DE-LU) und Prognose: dvhub.online%@. Einspeisung zum Börsenpreis, wie DVhub die Erlöse rechnet – ohne Marktprämie. Bezug: dein Tarif aus DVhub mit Netzentgelten, Abgaben und Steuern. Prognose ohne Gewähr." : {
       "localizations" : {
         "en" : {
@@ -2240,16 +2284,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exchange prices in detail"
-          }
-        }
-      }
-    },
-    "Börsenpreise in DVhub" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exchange prices in DVhub"
           }
         }
       }
@@ -2454,12 +2488,12 @@
         }
       }
     },
-    "Dafür braucht DVhub eine Wallbox, die es steuern kann. Eingerichtet wird sie in der Weboberfläche." : {
+    "Dafür braucht DVhub eine Wallbox, die es steuern kann." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This needs a wallbox DVhub can control. It is set up in the web interface."
+            "value" : "For this, DVhub needs a wallbox it can control."
           }
         }
       }
@@ -2915,12 +2949,12 @@
         }
       }
     },
-    "Der letzte Befehl an die Wallbox ist fehlgeschlagen. Einzelheiten stehen in der Weboberfläche." : {
+    "Der letzte Befehl an die Wallbox ist fehlgeschlagen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last command to the wallbox failed. Details are in the web interface."
+            "value" : "The last command to the wallbox failed."
           }
         }
       }
@@ -3031,12 +3065,12 @@
         }
       }
     },
-    "Die E-Auto-Planung baut auf EOS auf und braucht in DVhub Pro. Fahrzeug und Wallbox richtest du in der Weboberfläche ein." : {
+    "Die E-Auto-Planung baut auf EOS auf und braucht DVhub Pro. Fahrzeug und Wallbox richtest du in DVhub ein." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "EV planning builds on EOS and needs Pro in DVhub. You set up vehicle and wallbox in the web interface."
+            "value" : "EV planning builds on EOS and needs DVhub Pro. Set up the vehicle and wallbox in DVhub."
           }
         }
       }
@@ -3217,6 +3251,16 @@
         }
       }
     },
+    "Die nächsten Schritte kommen von der Anlage – sie ist gerade nicht verbunden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The next steps come from the system – it is not connected right now."
+          }
+        }
+      }
+    },
     "Die nächsten Tage" : {
       "localizations" : {
         "en" : {
@@ -3277,12 +3321,12 @@
         }
       }
     },
-    "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe „Anzeigen und steuern“ vergeben." : {
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device may only view. To make changes, grant “View and control” in DVhub under “Mobile app”."
+            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
           }
         }
       }
@@ -3713,12 +3757,12 @@
         }
       }
     },
-    "Einrichten und Ändern der Anbindungen geht in der DVhub-Weboberfläche unter „Integrationen“. Adressen und Zugangsdaten zeigt die App nicht – sie verlassen die Anlage nicht.%@" : {
+    "Einrichten geht in DVhub unter „Integrationen“. Adressen und Zugangsdaten bleiben auf der Anlage." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Integrations are set up and changed in the DVhub web interface under “Integrations”. The app does not show addresses or credentials – they never leave the system.%@"
+            "value" : "Set these up in DVhub under “Integrationen”. Addresses and credentials stay on the system."
           }
         }
       }
@@ -3883,12 +3927,12 @@
         }
       }
     },
-    "Entfernen löscht die Zugangsdaten nur auf diesem Gerät. In DVhub unter Einstellungen → „Handy-App“ die Kopplung ebenfalls entfernen." : {
+    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removing deletes the credentials on this device only. Also remove the pairing in DVhub under Settings → “Phone app”."
+            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under “Handy-App”."
           }
         }
       }
@@ -4965,16 +5009,6 @@
         }
       }
     },
-    "In DVhub ist kein Bezugstarif eingerichtet (Einstellungen → Strompreise)." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No import tariff is set up in DVhub (Settings → Electricity prices)."
-          }
-        }
-      }
-    },
     "In den Akku" : {
       "localizations" : {
         "en" : {
@@ -5132,6 +5166,16 @@
         }
       }
     },
+    "Kein Bezugstarif eingerichtet. Das geht nur in DVhub unter „Strompreise“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No import tariff set up. This is only possible in DVhub under “Strompreise”."
+          }
+        }
+      }
+    },
     "Kein EOS-Plan verfügbar." : {
       "localizations" : {
         "en" : {
@@ -5152,12 +5196,32 @@
         }
       }
     },
-    "Kein Vergleichspreis eingetragen (in DVhub: Einstellungen → Strompreise)." : {
+    "Kein Plan und keine Regel für die nächsten 24 Stunden. Es gilt die Grundeinstellung." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No comparison price entered (in DVhub: Einstellungen → Strompreise)."
+            "value" : "No plan and no rule for the next 24 hours. The default setting applies."
+          }
+        }
+      }
+    },
+    "Kein Schritt geplant: Der EOS-Plan ist nur eine Vorschau, er steuert die Anlage gerade nicht. Es gilt die Grundeinstellung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No step planned: The EOS plan is only a preview and is not controlling the system right now. The default setting applies."
+          }
+        }
+      }
+    },
+    "Kein Vergleichspreis eingetragen. Das geht nur in DVhub unter „Strompreise“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No comparison price entered. This is only possible in DVhub under “Strompreise”."
           }
         }
       }
@@ -5962,16 +6026,6 @@
         }
       }
     },
-    "Nachrichten im Browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "News in the browser"
-          }
-        }
-      }
-    },
     "Navigation" : {
       "localizations" : {
         "en" : {
@@ -6258,6 +6312,16 @@
         }
       }
     },
+    "Nicht verbunden – zuletzt geladener Stand." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected – last loaded state."
+          }
+        }
+      }
+    },
     "Noch kein Plan: %@" : {
       "localizations" : {
         "en" : {
@@ -6364,6 +6428,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emergency stop active"
+          }
+        }
+      }
+    },
+    "Not-Halt aktiv: Davon wird gerade nichts ausgeführt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emergency stop active: None of this is being carried out."
           }
         }
       }
@@ -6534,12 +6608,32 @@
         }
       }
     },
+    "Nur zum Ansehen. Einrichten geht in DVhub unter „Einstellungen“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View only. Set up in DVhub under “Einstellungen”."
+          }
+        }
+      }
+    },
     "Nächste Abfahrt" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next departure"
+          }
+        }
+      }
+    },
+    "Nächste Schritte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next steps"
           }
         }
       }
@@ -7744,6 +7838,16 @@
         }
       }
     },
+    "Tagesverlauf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Course of the day"
+          }
+        }
+      }
+    },
     "Tageswerte nach den Zählern und Preisen in DVhub; die Abrechnung des Direktvermarkters kann abweichen." : {
       "localizations" : {
         "en" : {
@@ -7856,16 +7960,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lower bound (10%)"
-          }
-        }
-      }
-    },
-    "Unterschied zum vorigen Zeitraum %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Change from the previous period %@"
           }
         }
       }
@@ -8380,16 +8474,6 @@
         }
       }
     },
-    "Was der Plan vorgibt" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What the plan sets"
-          }
-        }
-      }
-    },
     "Was die Anlage heute verdient oder gekostet hat." : {
       "localizations" : {
         "en" : {
@@ -8476,6 +8560,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep charging when it is cheap"
+          }
+        }
+      }
+    },
+    "Weniger zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show less"
           }
         }
       }
@@ -9260,6 +9354,16 @@
         }
       }
     },
+    "bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until %@"
+          }
+        }
+      }
+    },
     "bis zum Abstecken" : {
       "localizations" : {
         "en" : {
@@ -9523,6 +9627,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "disconnected"
+          }
+        }
+      }
+    },
+    "gewählt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "selected"
           }
         }
       }
@@ -10262,16 +10376,6 @@
         }
       }
     },
-    "Ändern geht in der DVhub-Weboberfläche unter „Einstellungen“. Die App liest hier nur mit." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Changes are made in the DVhub web interface under “Settings”. The app only reads here."
-          }
-        }
-      }
-    },
     "Ändern geht nur, wenn die Anlage verbunden ist." : {
       "localizations" : {
         "en" : {
@@ -10308,6 +10412,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens DVhub with the confirmation to trigger or release the emergency stop."
+          }
+        }
+      }
+    },
+    "Öffnet den Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the plan"
           }
         }
       }

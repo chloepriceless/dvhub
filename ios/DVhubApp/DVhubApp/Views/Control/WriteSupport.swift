@@ -70,7 +70,7 @@ struct ControlHint: View {
 
     var body: some View {
         if !controller.canControl {
-            NoticeBanner(text: "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe „Anzeigen und steuern“ vergeben.", icon: "lock", tint: Brand.cyan)
+            NoticeBanner(text: "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“.", icon: "lock", tint: Brand.cyan)
         } else if !controller.isOnline {
             NoticeBanner(text: "Ändern geht nur, wenn die Anlage verbunden ist.")
         }

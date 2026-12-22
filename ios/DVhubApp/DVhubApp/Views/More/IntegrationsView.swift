@@ -36,8 +36,8 @@ struct IntegrationsView: View {
                 NoticeBanner(text: "Was eingerichtet ist, zeigt die App ab einem neueren DVhub-Stand.", icon: "info.circle", tint: Brand.cyan)
             }
             if let d = data["dataflow"] { dataflowCard(d) }
-            Text("Einrichten und Ändern der Anbindungen geht in der DVhub-Weboberfläche unter „Integrationen“. Adressen und Zugangsdaten zeigt die App nicht – sie verlassen die Anlage nicht.\(loadedAt.map { " Stand \(Format.time($0))." } ?? "")")
-                .font(.caption2).foregroundStyle(Brand.dim)
+            Text("Einrichten geht in DVhub unter „Integrationen“. Adressen und Zugangsdaten bleiben auf der Anlage.").font(.caption).foregroundStyle(Brand.text2)
+            if let loadedAt { Text("Stand \(Format.time(loadedAt))").font(.caption).monospacedDigit().foregroundStyle(Brand.text2) }
         }
         .navigationTitle("Integrationen")
         .screenActions(nil, [
@@ -300,16 +300,16 @@ struct IntegrationsView: View {
 
     private func setupCard(_ c: JSONValue, columns: Int) -> some View {
         let rows = Self.setupRows(c)
-        return GlassCard(tint: Brand.violet) {
+        return GlassCard(tint: Brand.cyan) {
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow(text: "Eingerichtet", icon: "checklist", tint: Brand.violet)
+                Eyebrow(text: "Eingerichtet", icon: "checklist", tint: Brand.cyan)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: columns), spacing: 0) {
                     ForEach(rows) { r in
                         VStack(spacing: 0) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(r.title).font(.subheadline).foregroundStyle(Brand.text)
-                                    if let d = r.detail { Text(d).font(.caption2).foregroundStyle(Brand.dim).fixedSize(horizontal: false, vertical: true) }
+                                    if let d = r.detail { Text(d).font(.caption).foregroundStyle(Brand.text2).fixedSize(horizontal: false, vertical: true) }
                                 }
                                 Spacer(minLength: 8)
                                 Text(r.state).font(.footnote.weight(.semibold)).foregroundStyle(r.tint).multilineTextAlignment(.trailing)

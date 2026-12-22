@@ -63,7 +63,7 @@ final class OverviewPageTests: XCTestCase {
     func testMoreIsReachableFromEveryPage() throws {
         for tab in ["dashboard", "plan", "history", "market", "news", "ev"] {
             launch(["-DVHUB_TAB", tab])
-            if Sidebar(app: app).item("market").waitForExistence(timeout: 3) { throw XCTSkip("Breite Fläche: Die Bereiche stehen in der Seitenleiste") }
+            if Sidebar(app: app).isShown { throw XCTSkip("Breite Fläche: Die Bereiche stehen in der Seitenleiste") }
             let more = app.buttons["moreButton"].firstMatch
             XCTAssertTrue(more.waitForExistence(timeout: 20), "„Mehr“ fehlt auf \(tab)")
             more.tap()
@@ -75,6 +75,51 @@ final class OverviewPageTests: XCTestCase {
             launch(["-DVHUB_TAB", name])
             XCTAssertTrue(app.navigationBars[title].firstMatch.waitForExistence(timeout: 20), "\(name) öffnet nicht mehr")
         }
+    }
+
+    /// „Plan“ beginnt mit den nächsten Schritten; der erste kommende ist derselbe wie im Statussatz.
+    func testPlanStartsWithTheNextStepsOfTheSentence() throws {
+        launch(["-DVHUB_TAB", "dashboard", "-DVHUB_DEMO_STOP", "off"])
+        let sentence = any("statusSentence")
+        XCTAssertTrue(sentence.waitForExistence(timeout: 30))
+        expectation(for: NSPredicate(format: "label CONTAINS ', ab '"), evaluatedWith: sentence)
+        waitForExpectations(timeout: 30)
+        // „…, ab 18:15 Akku ins Netz“
+        let next = sentence.label.components(separatedBy: ", ab ").last ?? ""
+        let time = String(next.prefix(5)), what = String(next.dropFirst(6))
+        launch(["-DVHUB_TAB", "plan", "-DVHUB_DEMO_STOP", "off"])
+        let steps = app.descendants(matching: .any).matching(identifier: "planStep")
+        XCTAssertTrue(steps.firstMatch.waitForExistence(timeout: 30), "Liste der Schritte fehlt")
+        let labels = steps.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(labels.contains { $0.contains(time + "–") && $0.contains(what) }, "„\(next)“ fehlt in \(labels)")
+        XCTAssertTrue(labels.allSatisfy { $0.contains("EOS-Plan") }, "Schritt ohne Grund: \(labels)")
+        let chart = any("eosPlanCard")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        XCTAssertLessThan(steps.firstMatch.frame.maxY, chart.frame.minY, "die Schritte stehen nicht über dem Diagramm")
+    }
+
+    /// Im Not-Halt sagt die Liste, dass nichts davon ausgeführt wird.
+    func testPlanSaysThatNothingRunsDuringEmergencyStop() throws {
+        launch(["-DVHUB_TAB", "plan", "-DVHUB_DEMO_STOP", "on"])
+        XCTAssertTrue(any("planSteps.stopped").waitForExistence(timeout: 30))
+    }
+
+    /// Die Tageskarten enden vor der Leiste am Rand; der Knopf zum Neuladen liegt auf keiner Karte.
+    func testMarketDaysStayClearOfBarsAndButtons() throws {
+        launch(["-DVHUB_TAB", "market"])
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'marketDay.'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 30))
+        let strip = any("dayStrip"), chart = any("priceChart")
+        guard strip.exists else { throw XCTSkip("Breite Fläche: alle Tage stehen nebeneinander, nichts rollt") }
+        let reload = app.buttons["Aktualisieren"].firstMatch
+        XCTAssertTrue(reload.exists)
+        XCTAssertFalse(strip.frame.intersects(reload.frame), "Neu laden \(reload.frame) liegt auf den Tageskarten \(strip.frame)")
+        for name in ["Überblick", "Plan", "Historie", "Markt", "Nachrichten"] {
+            let tab = app.tabBars.buttons[name].firstMatch
+            if tab.exists { XCTAssertFalse(strip.frame.intersects(tab.frame), "Reiter \(name) \(tab.frame) liegt auf \(strip.frame)") }
+        }
+        XCTAssertTrue(chart.exists)
+        XCTAssertLessThanOrEqual(strip.frame.maxX, app.windows.firstMatch.frame.maxX - 15, "die Karten laufen in den Rand")
     }
 
     /// Karten klappen auf; ein laufender Zeitraum nennt den Abschnitt, mit dem er verglichen wird.
@@ -92,6 +137,11 @@ final class OverviewPageTests: XCTestCase {
             let note = any("historyComparison")
             XCTAssertTrue(note.waitForExistence(timeout: 30), "Vergleich fehlt")
             XCTAssertTrue(note.label.contains("Vorjahr, beide"), "Der laufende Zeitraum nennt seinen Abschnitt nicht: \(note.label)")
+            // Netzbezug: mehr ist schlechter, weniger besser — VoiceOver sagt es dazu.
+            let imports = app.buttons["history.card.imports"].firstMatch.label
+            XCTAssertTrue(imports.contains("im vorigen Zeitraum") || imports.contains("unverändert"), imports)
+            if imports.contains(" mehr als") { XCTAssertTrue(imports.contains("schlechter"), imports) }
+            if imports.contains(" weniger als") { XCTAssertTrue(imports.contains("besser"), imports) }
         }
     }
 }

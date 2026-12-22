@@ -119,8 +119,66 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(make(status(), schedule: ["rules": []], plan: p).next, nil, "steuert EOS nicht, ist sein Plan nur eine Vorschau")
         let old = try plan([(10, 0, nil, "Eigenverbrauch"), (12, 0, nil, "Netzbezug")])
         XCTAssertEqual(make(status(), schedule: eosRules, plan: old).next, "ab 12:00 Netzbezug", "ohne zeitplanAction gilt das Etikett")
-        let same = try plan([(10, 0, "hold", nil), (12, 0, "hold", nil)])
+        let same = try plan([(10, 0, "hold", nil), (10, 15, "hold", nil)])
         XCTAssertEqual(make(status(), schedule: eosRules, plan: same).next, "ab 11:00 mit \(PlantSentence.kw(5000)) aus dem Netz", "der Plan ändert nichts mehr: dann die nächste Regel")
+    }
+
+    // MARK: Liste der nächsten Schritte
+
+    private func steps(_ schedule: JSONValue?, _ plan: EosPlan? = nil, now: Date? = nil) -> [String] {
+        PlanSteps.list(schedule: schedule, plan: plan, now: now ?? self.now, calendar: cal).map { "\(hhmm($0.start))–\(hhmm($0.end)) \($0.text) (\($0.origin.title))" }
+    }
+
+    func testStepsMergeEqualPlanRowsAndStartWithTheCurrentOne() throws {
+        let p = try plan([(9, 45, "charge", nil), (10, 0, "hold", nil), (10, 15, "hold", nil), (10, 30, "grid_charge", nil), (10, 45, "grid_charge", nil),
+                          (11, 0, "unknown", nil), (11, 15, "grid_charge", nil)])
+        XCTAssertEqual(steps(eosRules, p), ["10:00–10:30 Eigenverbrauch (EOS-Plan)", "10:30–11:00 Akku aus dem Netz laden (EOS-Plan)", "11:15–11:30 Akku aus dem Netz laden (EOS-Plan)"])
+        XCTAssertEqual(PlanSteps.list(schedule: eosRules, plan: p, now: now, calendar: cal).map { $0.isNow(now) }, [true, false, false])
+        XCTAssertEqual(PlanSteps.list(schedule: eosRules, plan: p, now: now, calendar: cal).last?.socPct, 50)
+        XCTAssertNil(PlanSteps.list(schedule: eosRules, plan: p, now: now, calendar: cal).last?.averageCt, "ohne Preis im Plan kein Mittel")
+        // Der Statussatz nennt genau den ersten kommenden Schritt der Liste.
+        XCTAssertEqual(make(status(), schedule: eosRules, plan: p).next, "ab 10:30 Akku aus dem Netz laden")
+    }
+
+    func testStepsIgnoreAPlanThatDoesNotSteer() throws {
+        let p = try plan([(10, 0, "hold", nil), (12, 0, "grid_charge", nil)])
+        XCTAssertEqual(steps(["rules": []], p), [])
+        XCTAssertEqual(steps(nil, p), [])
+    }
+
+    func testStepsFromRulesRepeatDailyAndMergeSlots() {
+        let kw4 = PlantSentence.kw(4000), kw3 = PlantSentence.kw(3000)
+        func slot(_ m: Int) -> JSONValue {
+            ["id": .string("sma-\(m)"), "enabled": true, "target": "gridSetpointW", "source": "small_market_automation", "start": .string("18:\(String(format: "%02d", m))"),
+             "end": .string(m == 45 ? "19:00" : "18:\(m + 15)"), "value": -4000, "slotTs": .double(at(18, m).timeIntervalSince1970 * 1000)]
+        }
+        let schedule: JSONValue = ["rules": [slot(0), slot(15), slot(30), slot(45),
+                                             ["id": "a", "enabled": true, "target": "gridSetpointW", "start": "10:00", "end": "10:30", "value": 3000],
+                                             ["id": "n", "enabled": true, "target": "gridSetpointW", "start": "23:00", "end": "01:00", "value": 0]]]
+        XCTAssertEqual(steps(schedule), [
+            "10:00–10:30 mit \(kw3) aus dem Netz (Zeitplan)", "18:00–19:00 mit \(kw4) einspeisen (Börsenautomatik)",
+            "23:00–01:00 Eigenverbrauch (Zeitplan)", "10:00–10:30 mit \(kw3) aus dem Netz (Zeitplan)",
+        ])
+        XCTAssertEqual(steps(schedule, now: at(0, 30)).first, "23:00–01:00 Eigenverbrauch (Zeitplan)", "die Regel von gestern Abend läuft noch")
+    }
+
+    /// Wie die Box: Je Zeitpunkt gilt eine Regel, von Hand vor Automatik, sonst die erste der Liste.
+    func testOverlappingRulesFollowTheOrderOfTheBox() throws {
+        func rule(_ id: String, _ start: String, _ end: String, _ w: Double) -> JSONValue {
+            ["id": .string(id), "enabled": true, "target": "gridSetpointW", "start": .string(start), "end": .string(end), "value": .double(w)]
+        }
+        let (kw2, kw3, kw4) = (PlantSentence.kw(2000), PlantSentence.kw(3000), PlantSentence.kw(4000))
+        XCTAssertEqual(steps(["rules": [rule("sma-1", "18:00", "19:00", -4000), rule("hand", "18:30", "20:00", 2000)]]), [
+            "18:00–18:30 mit \(kw4) einspeisen (Börsenautomatik)", "18:30–20:00 mit \(kw2) aus dem Netz (Zeitplan)",
+        ])
+        XCTAssertEqual(steps(["rules": [rule("a", "18:00", "20:00", -3000), rule("b", "18:30", "19:00", 2000)]]), ["18:00–20:00 mit \(kw3) einspeisen (Zeitplan)"])
+        XCTAssertEqual(steps(["rules": [rule("leer", "18:00", "18:00", -3000)]]), [], "Ende = Beginn: gilt in der Box nie")
+        // Auch der EOS-Plan weicht einer Regel von Hand.
+        let p = try plan([(10, 0, "hold", nil), (10, 15, "hold", nil), (10, 30, "grid_charge", nil), (10, 45, "grid_charge", nil)])
+        let eos = try XCTUnwrap(eosRules["rules"]?.array)
+        XCTAssertEqual(steps(["rules": .array(eos + [rule("hand", "10:15", "10:45", 2000)])], p).prefix(3), [
+            "10:00–10:15 Eigenverbrauch (EOS-Plan)", "10:15–10:45 mit \(kw2) aus dem Netz (Zeitplan)", "10:45–11:00 Akku aus dem Netz laden (EOS-Plan)",
+        ])
     }
 
     func testNextStepFromScheduleRules() {

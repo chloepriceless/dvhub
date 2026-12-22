@@ -252,8 +252,7 @@ struct HistoryView: View {
         var valueColor: Color = Brand.text
         /// Zweite Größe derselben Karte, z. B. die Energie zum Betrag.
         var note: String? = nil
-        var delta: String? = nil
-        var deltaSpoken: String? = nil
+        var change: FigureChange? = nil
         let items: [Item]
     }
 
@@ -309,42 +308,39 @@ struct HistoryView: View {
     private static func negative(_ v: Double?) -> Double? { v.map { -$0 } }
 
     private func card(_ id: Figure, _ title: String, _ tint: Color, _ value: String, valueColor: Color = Brand.text, note: String? = nil,
-                      delta: Double?, format: (Double?) -> String, items: [Item]) -> Card {
-        // Ein Unterschied unterhalb der angezeigten Stelle ist keiner.
-        let text = delta.map { format(abs($0)) == format(0) ? "±\(format(0))" : ($0 > 0 ? "+" : "−") + format(abs($0)) }
-        return Card(id: id, title: title, tint: tint, value: value, valueColor: valueColor, note: note, delta: text,
-                    deltaSpoken: text.map { String(localized: "Unterschied zum vorigen Zeitraum \($0)") }, items: items)
+                      change: FigureChange?, items: [Item]) -> Card {
+        Card(id: id, title: title, tint: tint, value: value, valueColor: valueColor, note: note, change: change, items: items)
     }
 
     private func moneyCards(_ f: HistoryFigures, _ c: HistoryComparison?) -> [Card] {
         func sign(_ v: Double?) -> Color { v.map { $0 >= 0 ? Brand.money : Brand.red } ?? Brand.text }
         let split = f.importSplit
         return [
-            card(.net, String(localized: "Netto"), sign(f.netEur), Format.signedEuro(f.netEur), valueColor: sign(f.netEur), delta: c?.delta(\.netEur), format: Format.euro, items: [
+            card(.net, String(localized: "Netto"), sign(f.netEur), Format.signedEuro(f.netEur), valueColor: sign(f.netEur), change: c?.change(\.netEur, format: Format.euro), items: [
                 Item(name: String(localized: "Einnahmen"), value: Format.signedEuro(f.revenueEur)),
                 Item(name: String(localized: "Netzbezug"), value: Format.signedEuro(Self.negative(f.importCostEur))),
             ]),
-            card(.gross, String(localized: "Gesamtbilanz"), sign(f.grossReturnEur), Format.signedEuro(f.grossReturnEur), valueColor: sign(f.grossReturnEur), delta: c?.delta(\.grossReturnEur), format: Format.euro, items: [
+            card(.gross, String(localized: "Gesamtbilanz"), sign(f.grossReturnEur), Format.signedEuro(f.grossReturnEur), valueColor: sign(f.grossReturnEur), change: c?.change(\.grossReturnEur, format: Format.euro), items: [
                 Item(name: String(localized: "Netto"), value: Format.signedEuro(f.netEur)),
                 Item(name: String(localized: "Vermiedene Kosten"), value: Format.signedEuro(f.avoidedEur)),
                 Item(name: String(localized: "Gestehungskosten"), value: Format.signedEuro(Self.negative(f.generationCostEur))),
             ]),
-            card(.revenue, String(localized: "Einnahmen"), Brand.money, Format.euro(f.revenueEur), note: Format.energy(f.exportKwh), delta: c?.delta(\.revenueEur), format: Format.euro, items: [
+            card(.revenue, String(localized: "Einnahmen"), Brand.money, Format.euro(f.revenueEur), note: Format.energy(f.exportKwh), change: c?.change(\.revenueEur, format: Format.euro), items: [
                 Item(name: String(localized: "Solar"), value: Format.euro(f.exportPvRevenueEur), hint: Format.energy(f.exportFromPvKwh)),
                 Item(name: String(localized: "Akku"), value: Format.euro(f.exportBatteryRevenueEur), hint: Format.energy(f.exportFromBatteryKwh)),
             ]),
             card(.imports, String(localized: "Netzbezug"), Brand.red, Format.signedEuro(Self.negative(f.importCostEur)), note: Format.energy(f.importKwh),
-                 delta: c?.delta(\.importCostEur).map { -$0 }, format: Format.euro, items: [
+                 change: c?.change(\.importCostEur, format: Format.euro), items: [
                 Item(name: String(localized: "Fürs Haus"), value: Format.energy(split?.homeKwh)),
                 Item(name: String(localized: "In den Akku"), value: Format.energy(split?.batteryKwh)),
                 Item(name: String(localized: "Übriger Bezug"), value: Format.energy(split?.restKwh)),
             ]),
-            card(.avoided, String(localized: "Vermiedene Kosten"), Brand.cyan, Format.signedEuro(f.avoidedEur), delta: c?.delta(\.avoidedEur), format: Format.euro, items: [
+            card(.avoided, String(localized: "Vermiedene Kosten"), Brand.cyan, Format.signedEuro(f.avoidedEur), change: c?.change(\.avoidedEur, format: Format.euro), items: [
                 Item(name: String(localized: "Solar"), value: Format.euro(f.avoidedPvEur), hint: Format.energy(f.loadFromPvKwh)),
                 Item(name: String(localized: "Akku"), value: Format.euro(f.avoidedBatteryEur), hint: Format.energy(f.loadFromBatteryKwh)),
             ]),
             card(.generation, String(localized: "Gestehungskosten"), Brand.orange, Format.signedEuro(Self.negative(f.generationCostEur)),
-                 delta: c?.delta(\.generationCostEur).map { -$0 }, format: Format.euro, items: [
+                 change: c?.change(\.generationCostEur, format: Format.euro), items: [
                 Item(name: String(localized: "Solar"), value: Format.signedEuro(Self.negative(f.pvCostEur))),
                 Item(name: String(localized: "Akku"), value: Format.signedEuro(Self.negative(f.batteryCostEur))),
             ]),
@@ -353,22 +349,21 @@ struct HistoryView: View {
 
     private func plantCards(_ f: HistoryFigures, _ c: HistoryComparison?) -> [Card] {
         [
-            card(.autarky, String(localized: "Autarkie"), Brand.green, Format.percent(f.autarkyPct), delta: c?.delta(\.autarkyPct),
-                 format: { String(localized: "\(Format.number($0, digits: 0)) Punkte", comment: "Unterschied zweier Prozentwerte in Prozentpunkten") }, items: [
+            card(.autarky, String(localized: "Autarkie"), Brand.green, Format.percent(f.autarkyPct), change: c?.change(\.autarkyPct, format: { String(localized: "\(Format.number($0, digits: 0)) Punkte", comment: "Unterschied zweier Prozentwerte in Prozentpunkten") }), items: [
                 Item(name: String(localized: "Verbrauch"), value: Format.energy(f.loadKwh)),
                 Item(name: String(localized: "davon aus dem Netz"), value: Format.energy(f.loadFromGridKwh)),
             ]),
-            card(.loss, String(localized: "Akku-Verlust"), Brand.battery, Format.energy(f.batteryLossKwh), delta: c?.delta(\.batteryLossKwh), format: Format.energy, items: [
+            card(.loss, String(localized: "Akku-Verlust"), Brand.battery, Format.energy(f.batteryLossKwh), change: c?.change(\.batteryLossKwh, format: Format.energy), items: [
                 Item(name: String(localized: "Geladen"), value: Format.energy(f.batteryChargeKwh)),
                 Item(name: String(localized: "Entladen"), value: Format.energy(f.batteryDischargeKwh)),
                 Item(name: String(localized: "Mehr im Akku als zu Beginn"), value: Format.energy(f.batteryStoredDeltaKwh),
                      hint: f.batteryStoredDeltaKwh == nil && f.batteryLossKwh != nil ? String(localized: "unbekannt, im Verlust noch enthalten") : nil),
                 Item(name: String(localized: "Wirkungsgrad"), value: Format.percent(f.batteryEfficiencyPct)),
             ]),
-            card(.cycles, String(localized: "Zyklen"), Brand.battery, Format.number(f.cycles, digits: 2), delta: c?.delta(\.cycles), format: { Format.number($0, digits: 2) }, items: [
+            card(.cycles, String(localized: "Zyklen"), Brand.battery, Format.number(f.cycles, digits: 2), change: c?.change(\.cycles, format: { Format.number($0, digits: 2) }), items: [
                 Item(name: String(localized: "Entladen"), value: Format.energy(f.batteryDischargeKwh)),
             ]),
-            card(.hours, String(localized: "Volllaststunden"), Brand.pv, f.fullLoadHours == nil ? Format.none : Format.number(f.fullLoadHours) + " h", delta: c?.delta(\.fullLoadHours), format: { Format.number($0) + " h" }, items: [
+            card(.hours, String(localized: "Volllaststunden"), Brand.pv, f.fullLoadHours == nil ? Format.none : Format.number(f.fullLoadHours) + " h", change: c?.change(\.fullLoadHours, format: { Format.number($0) + " h" }), items: [
                 Item(name: String(localized: "Erzeugt"), value: Format.energy(f.pvKwh)),
             ]),
         ]
@@ -382,7 +377,7 @@ struct HistoryView: View {
         if let v = f.curtailedPerHourKwh { items.append(Item(name: String(localized: "Je Stunde"), value: Format.energy(v))) }
         if let v = f.fullLoadQuarterHours { items.append(Item(name: String(localized: "Volllast-Viertelstunden"), value: Format.number(v, digits: 0))) }
         if let v = f.extensionMonths { items.append(Item(name: String(localized: "Förderung verlängert um"), value: String(localized: "\(Format.number(v)) Monate"))) }
-        return card(.curtailed, String(localized: "Abgeregelt"), Brand.orange, Format.energy(f.curtailedKwh), delta: c?.delta(\.curtailedKwh), format: Format.energy, items: items)
+        return card(.curtailed, String(localized: "Abgeregelt"), Brand.orange, Format.energy(f.curtailedKwh), change: c?.change(\.curtailedKwh, format: Format.energy), items: items)
     }
 
     private func marketingCard(_ f: HistoryFigures, _ c: HistoryComparison?) -> Card {
@@ -398,7 +393,7 @@ struct HistoryView: View {
         if let v = f.dvCostEur, abs(v) > 0.004 { items.append(Item(name: String(localized: "Kosten der Direktvermarktung"), value: Format.signedEuro(-v))) }
         if let v = f.dvAdvantageEur ?? f.dvExcessEur { items.append(Item(name: String(localized: "Vorteil gegenüber fester Vergütung"), value: Format.signedEuro(v))) }
         return card(.marketing, String(localized: "Direktvermarktung"), Brand.violet, Format.euro(f.dvRevenueEur), note: f.dvRevenueCt.map(Format.ctPerKwh),
-                    delta: c?.delta(\.dvRevenueEur), format: Format.euro, items: items)
+                    change: c?.change(\.dvRevenueEur, format: Format.euro), items: items)
     }
 
     /// Karten in Zeilen; die Posten der aufgeklappten stehen in voller Breite unter ihrer Zeile.
@@ -428,12 +423,19 @@ struct HistoryView: View {
                     Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Brand.dim)
                         .rotationEffect(.degrees(expanded == c.id ? 180 : 0)).accessibilityHidden(true)
                 }
-                MetricValue(value: c.value, style: .title3, color: c.valueColor, id: c.id == .net ? "historyNet" : "history.value.\(c.id.rawValue)")
-                HStack(spacing: 4) {
-                    if let n = c.note { Text(n) }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    MetricValue(value: c.value, style: .title3, color: c.valueColor, id: c.id == .net ? "historyNet" : "history.value.\(c.id.rawValue)").layoutPriority(1)
                     Spacer(minLength: 0)
-                    if let d = c.delta { Text(d).accessibilityLabel(c.deltaSpoken ?? d) }
+                    if let n = c.note {
+                        // Passt der Zusatz nicht ganz hin, fällt er weg statt abgeschnitten zu werden: Die Mengen stehen auch in der Energiebilanz.
+                        ViewThatFits(in: .horizontal) {
+                            Text(n).font(.caption).monospacedDigit().foregroundStyle(Brand.text2).lineLimit(1).fixedSize()
+                            Text(n).font(.caption2).monospacedDigit().foregroundStyle(Brand.text2).lineLimit(1).fixedSize()
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                    }
                 }
+                Group { if let d = c.change { ChangeLabel(change: d) } else { Text(verbatim: " ").accessibilityHidden(true) } }
                 // Ohne Vergleich bleibt die Zeile leer stehen: Die Karten sind gleich hoch, nichts springt, wenn er nachkommt.
                 .font(.caption).monospacedDigit().foregroundStyle(Brand.text2).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(minHeight: 14)
@@ -466,14 +468,12 @@ struct HistoryView: View {
     // MARK: Energiebilanz
 
     private func energyCard(_ f: HistoryFigures, _ c: HistoryComparison?) -> some View {
-        func delta(_ k: KeyPath<HistoryFigures, Double?>) -> String? {
-            c?.delta(k).map { Format.energy(abs($0)) == Format.energy(0) ? "±\(Format.energy(0))" : ($0 > 0 ? "+" : "−") + Format.energy(abs($0)) }
-        }
-        let cells: [(String, Color, Double?, String?)] = [
-            (String(localized: "Erzeugt"), Brand.pv, f.pvKwh, delta(\.pvKwh)),
-            (String(localized: "Verbraucht"), Brand.home, f.loadKwh, delta(\.loadKwh)),
-            (String(localized: "Bezug"), Brand.red, f.importKwh, delta(\.importKwh)),
-            (String(localized: "Eingespeist"), Brand.grid, f.exportKwh, delta(\.exportKwh)),
+        func change(_ k: KeyPath<HistoryFigures, Double?>) -> FigureChange? { c?.change(k, format: Format.energy) }
+        let cells: [(String, Color, Double?, FigureChange?)] = [
+            (String(localized: "Erzeugt"), Brand.pv, f.pvKwh, change(\.pvKwh)),
+            (String(localized: "Verbraucht"), Brand.home, f.loadKwh, change(\.loadKwh)),
+            (String(localized: "Bezug"), Brand.red, f.importKwh, change(\.importKwh)),
+            (String(localized: "Eingespeist"), Brand.grid, f.exportKwh, change(\.exportKwh)),
         ]
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .leading), count: typeSize.isAccessibilitySize ? 1 : (typeSize > .xLarge ? 2 : 4))
         return VStack(spacing: 8) {
@@ -486,15 +486,15 @@ struct HistoryView: View {
                             .rotationEffect(.degrees(expanded == .energy ? 180 : 0)).accessibilityHidden(true)
                     }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-                        ForEach(cells, id: \.0) { name, tint, value, delta in
+                        ForEach(cells, id: \.0) { name, tint, value, change in
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 4) {
                                     Circle().fill(tint).frame(width: 7, height: 7)
                                     Text(name).font(.caption)
                                 }
                                 Text(Format.energy(value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
-                                Text(delta ?? " ").font(.caption).monospacedDigit()
-                                    .accessibilityLabel(delta.map { String(localized: "Unterschied zum vorigen Zeitraum \($0)") } ?? "")
+                                // Vier Spalten: nur Pfeil und Menge, das Wort „mehr“ passt nicht daneben.
+                                Group { if let change { ChangeLabel(change: change, short: true) } else { Text(verbatim: " ").accessibilityHidden(true) } }.font(.caption).monospacedDigit()
                             }
                             .foregroundStyle(Brand.text2).lineLimit(1).minimumScaleFactor(0.7)
                         }
@@ -523,10 +523,10 @@ struct HistoryView: View {
         }
     }
 
-    /// Woher der Verbrauch kam, als Balken mit Prozenten. Fehlt ein Anteil, fehlt der ganze Balken.
+    /// Woher der Verbrauch kam, als Balken mit Prozenten, die zusammen 100 ergeben. Fehlt ein Anteil, fehlt der ganze Balken.
     @ViewBuilder
     private func originBar(_ f: HistoryFigures) -> some View {
-        if let pv = f.loadFromPvKwh, let battery = f.loadFromBatteryKwh, let grid = f.loadFromGridKwh, pv + battery + grid > 0 {
+        if let pv = f.loadFromPvKwh, let battery = f.loadFromBatteryKwh, let grid = f.loadFromGridKwh, let shares = Shares.percent([pv, battery, grid]) {
             let total = pv + battery + grid
             let parts: [(String, Double, Color)] = [(String(localized: "Solar"), pv, Brand.pv), (String(localized: "Akku"), battery, Brand.battery), (String(localized: "Netz"), grid, Brand.grid)]
             VStack(alignment: .leading, spacing: 4) {
@@ -539,7 +539,7 @@ struct HistoryView: View {
                 }
                 .frame(height: 8)
                 .accessibilityHidden(true)
-                Text("Verbrauch aus \(parts.map { "\($0.0) \(Format.percent($0.1 / total * 100))" }.joined(separator: " · "))")
+                Text("Verbrauch aus \(zip(parts, shares).map { "\($0.0) \(Format.percent(Double($1)))" }.joined(separator: " · "))")
                     .font(.caption).monospacedDigit().foregroundStyle(Brand.text2).multilineTextAlignment(.leading)
             }
         }
@@ -694,6 +694,38 @@ struct HistoryView: View {
 // MARK: - Bausteine
 
 /// Linien über einen Tag (Zeitstempel aus der Historie), mit Ablesen.
+/// Unterschied zum vorigen Zeitraum: Pfeil und Menge, dazu Daumen hoch oder runter in Grün oder Rot, wenn sich sagen
+/// lässt, ob das gut ist (`FigureChange` im Paket). Der Text bleibt neutral, damit er immer genug Kontrast hat.
+struct ChangeLabel: View {
+    let change: FigureChange
+    /// Nur Pfeil und Menge, ohne „mehr“ oder „weniger“.
+    var short = false
+
+    private var tint: Color {
+        switch change.verdict {
+        case .better: return Brand.green
+        case .worse: return Brand.red
+        case .none: return Brand.text2
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            switch change.direction {
+            case .up: Image(systemName: "arrow.up").fontWeight(.bold).foregroundStyle(tint)
+            case .down: Image(systemName: "arrow.down").fontWeight(.bold).foregroundStyle(tint)
+            case .same: Image(systemName: "equal").foregroundStyle(tint)
+            }
+            Text(short ? change.amount : change.text).foregroundStyle(Brand.text2)
+            if change.verdict != .none {
+                Image(systemName: change.verdict == .better ? "hand.thumbsup.fill" : "hand.thumbsdown.fill").imageScale(.small).foregroundStyle(tint)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(change.spoken)
+    }
+}
+
 struct SlotChartCard: View {
     struct Line: Identifiable {
         let name: String

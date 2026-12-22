@@ -149,7 +149,9 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   (`costs`), nie gegeneinander verrechnet; ohne Zählerwert steht „–“. Verläufe, Zustand und Meldungen öffnen sich
   beim Antippen. Ist die Anlage nicht erreichbar, zeigt die App den letzten Stand
   aus dem Briefkasten mit Uhrzeit.
-- **Plan:** EOS-Plan (`/api/eos/plan`, lesend), der Weg zum E-Auto und der Zeitplan der
+  Breit stehen darunter zwei Spalten mit Tagesverlauf und nächsten Schritten.
+- **Plan:** oben die **nächsten Schritte** mit Uhrzeit, was geschieht und Grund (`PlanSteps`, dieselbe Liste wie im
+  Statussatz), darunter der EOS-Plan (`/api/eos/plan`, lesend), der Weg zum E-Auto und der Zeitplan der
   Steuerung zum Bedienen: Regeln von Hand anlegen, ändern, löschen (Netz-Sollwert
   mit Richtung „Einspeisen/Beziehen“ und optionalem Stopp bei einem Akku-Stand,
   Ladestrom), jede Regel – auch die vom Optimierer – einzeln aus- und
@@ -187,7 +189,7 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   Kosten, Gestehungskosten, Energiebilanz mit Herkunft, Autarkie, Akku-Verlust, Zyklen, Volllaststunden; Abregelung und
   Direktvermarktung nur mit Werten. Antippen klappt die Einzelposten auf. Der **Vergleich** zum vorigen Zeitraum
   (`HistoryComparison`) stellt einen laufenden Zeitraum nur demselben Abschnitt gegenüber und sagt das dazu; lässt sich eine
-  Zahl für den Abschnitt nicht summieren, steht dort kein Vergleich. Ein kleines Diagramm bleibt, die übrigen gibt es
+  Zahl für den Abschnitt nicht summieren, steht dort kein Vergleich. Pfeil und Daumen zeigen Richtung und Wertung (`FigureChange`). Ein kleines Diagramm bleibt, die übrigen gibt es
   im Browser. „Tage einzeln“ bzw. „Monate einzeln“ führt in den Tag bzw. Monat. Woche, Monat und Jahr zeigen den
   **Arbeitspreis**: Durchschnitt je kWh, Lastverschiebung, Vergleich mit einem Festpreis (auch
   „mehr bezahlt“), geschätzter Anteil, Grundgebühr und Marktprämie getrennt. Woche/Monat/Jahr brauchen in DVhub Pro.
@@ -316,9 +318,10 @@ Was Apple vorgibt, und wie die App es umsetzt:
 - **Aufgeklappt quer** (951 × 669 pt, Breite regular): geprüft mit `DuoTests` und `WideTests` – Seitenleiste links
   für alle Bereiche, Karten zweispaltig, Aktionen und Zurück-Knopf legt das System in seine Leiste am rechten Rand.
   **Aufgeklappt hochkant ist nicht geprüft:** Der aufgeklappte Simulator nahm die andere Ausrichtung nicht ein.
-  Auf- und Zuklappen geht nur in Device Hub (Inspektor → *Device Configuration*), nicht mit `simctl`. Die Tests
-  prüfen und fotografieren die Pose, in der der Simulator gerade steht (`TEST_RUNNER_DVHUB_POSE=auf` benennt die
-  Bilder; aufgeklappt liegt die App auf dem zweiten Bildschirm, die Bilder kommen im Hochformat des Panels heraus).
+  Auf- und Zuklappen geht in Device Hub (Inspektor → *Device Configuration*) und seit 22.12.2026 auch aus einem
+  UI-Test (`XCUIDevice.shared.hinge`, `Hinge` in `TestSupport.swift`), aber nur im Simulator ab iOS 27.3, nicht mit
+  `simctl`. `DuoTests` prüft dort beide Posen, `WideTests` klappt selbst auf und wieder zu
+  (`TEST_RUNNER_DVHUB_POSE=auf` benennt die Bilder; sie kommen im Hochformat des Panels heraus).
 - **Falz.** Das System meldet ihn als reservierte Fläche (`GeometryProxy.reservedRegions(kind: .division)`,
   iOS 27.1+). Meldet es einen aktiven senkrechten Falz und bleibt der Inhalt danach zweispaltig, rückt `AuroraPage`
   ihn so ein, dass seine Mitte auf dem Falz liegt – der Spaltenabstand liegt dann dort, keine Karte darüber
@@ -482,6 +485,10 @@ xcodebuild test -project ios/DVhubApp/DVhubApp.xcodeproj -scheme DVhubApp \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
+Ein Bau ganz ohne Signatur (`CODE_SIGNING_ALLOWED=NO`) hat im Simulator keinen Schlüsselbund (Fehler −34018): Koppeln geht dann
+nicht, nur die Demo. Für die Tests gegen die Gegenstelle reicht die Ad-hoc-Signatur, ohne Konto und Zertifikat:
+`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=`.
+
 Nur im Debug-Build gibt es Startargumente für Simulator-Tests und Bildschirmfotos:
 `-DVHUB_PAIR '<QR-Text>'` koppelt beim Start,
 `-DVHUB_TAB dashboard|market|history|news|more|plan|ev|integrations|system|control|systems`
@@ -505,7 +512,8 @@ die Werte), EOS-Plan, Prognosekarte, Ladeplan und Arbeitspreis. Mit `TEST_RUNNER
 Bildschirmfotos ab.
 
 `OverviewPageTests` prüft an der Demo: Überblick ganz auf einem Bildschirm, Not-Halt zuerst im Statussatz, „Mehr“ auf jeder
-Seite, Karten der Historie klappen auf und nennen ihren Vergleich.
+Seite, Karten der Historie klappen auf und nennen ihren Vergleich samt Wertung, der Plan beginnt mit dem Schritt aus dem
+Statussatz, und die Tageskarten im Markt liegen unter keinem Knopf.
 
 `ControlPagesTests` prüft die Bedien-Seiten in der Pose, in der der Simulator steht: Überblick (Anordnung wie
 im Web-Leitstand, Momentanwerte nur im Energiefluss), Markt (Einspeisung und Bezug in einem Diagramm, aktueller
@@ -515,7 +523,7 @@ Schreib-Tests brauchen `HARNESS_PERMS=read,control`, eingeschriebene Biometrie u
 (iPhone Duo: `com.apple.BiometricKit_Sim.fingerTouch.match`).
 
 Weitere Oberflächentests: (`NavigationTests`, `AccessibilityTests`, `DuoTests` und `WideTests` laufen ohne QR-Code an der Demo) `AccessibilityTests` (Schriftgröße accessibility-XL: Karten einspaltig, nichts
-abgeschnitten), `DuoTests` (nur im iPhone-Duo-Simulator, in der Pose, in der er steht: Leisten des Systems bzw.
+abgeschnitten), `DuoTests` (nur im iPhone-Duo-Simulator, zu- und aufgeklappt: Leisten des Systems bzw.
 Seitenleiste, Ersatz aus, Artikel-Vorschau im Bild) und `WideTests` (breite Fläche – iPhone Duo aufgeklappt oder
 iPad: eine Seitenleiste für alle Bereiche, keine zweite Navigation, Artikel-Vorschau neben der Seitenleiste;
 schmal übersprungen):

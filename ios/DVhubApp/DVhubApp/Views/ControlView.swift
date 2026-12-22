@@ -49,56 +49,52 @@ struct ControlView: View {
     private var stopped: Bool { controller.displayStatus?.emergencyStop == true }
 
     var body: some View {
-        Form {
-            SwiftUI.Section {
-                HStack {
-                    Image(systemName: stopped ? "exclamationmark.octagon.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(stopped ? Brand.red : Brand.green)
-                        .font(.title2)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading) {
-                        Text(stopped ? "Not-Halt ist aktiv" : "Regelung läuft").font(.headline)
-                        Text(stopped ? "DVhub schreibt keine Sollwerte an die Anlage." : "DVhub regelt die Anlage normal.")
-                            .font(.footnote).foregroundStyle(.secondary)
+        AuroraPage(inlineTitle: true) { _ in
+            GlassCard(tint: stopped ? Brand.red : Brand.green) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Image(systemName: stopped ? "exclamationmark.octagon.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(stopped ? Brand.red : Brand.green)
+                            .font(.title2)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stopped ? "Not-Halt ist aktiv" : "Regelung läuft").font(.headline).foregroundStyle(Brand.text)
+                            Text(stopped ? "DVhub schreibt keine Sollwerte an die Anlage." : "DVhub regelt die Anlage normal.")
+                                .font(.footnote).foregroundStyle(Brand.text2)
+                        }
                     }
-                }
-                .accessibilityElement(children: .combine)
-            } header: { Text("Not-Halt") }
-
-            SwiftUI.Section {
-                if stopped {
-                    Button { confirmResume = true } label: {
-                        Label("Not-Halt aufheben", systemImage: "play.circle")
+                    .accessibilityElement(children: .combine)
+                    if stopped {
+                        switchButton("Not-Halt aufheben", icon: "play.circle.fill", tint: Color(hex: 0x1a6fd0)) { confirmResume = true }
+                    } else {
+                        switchButton("Not-Halt auslösen", icon: "stop.circle.fill", tint: Color(hex: 0xc43a3a)) { confirmStop = true }
                     }
-                    .disabled(busy || !controller.isOnline)
-                } else {
-                    Button(role: .destructive) { confirmStop = true } label: {
-                        Label("Not-Halt auslösen", systemImage: "stop.circle")
-                            .foregroundStyle(.red)
+                    if busy { ProgressView() }
+                    if let result { Text(result).font(.footnote).foregroundStyle(Brand.text) }
+                    Group {
+                        if controller.isDemo {
+                            Text("In der Demo ändert sich nur die Beispielanlage. An einer gekoppelten Anlage bestätigst du jede Schaltung mit \(DeviceAuth.methodName).")
+                        } else {
+                            Text("Jede Schaltung bestätigst du mit \(DeviceAuth.methodName). Sie steht mit dem Namen dieses Geräts im DVhub-Protokoll.")
+                        }
                     }
-                    .disabled(busy || !controller.isOnline)
-                }
-                if busy { ProgressView() }
-                if let result { Text(result).font(.footnote) }
-            } footer: {
-                if controller.isDemo {
-                    Text("In der Demo ändert sich nur die Beispielanlage. An einer gekoppelten Anlage bestätigst du jede Schaltung mit \(DeviceAuth.methodName).")
-                } else {
-                    Text("Jede Schaltung bestätigst du mit \(DeviceAuth.methodName). Sie steht mit dem Namen dieses Geräts im DVhub-Protokoll.")
+                    .font(.caption).foregroundStyle(Brand.text2)
                 }
             }
             if !controller.isOnline {
-                SwiftUI.Section { Text("Schalten geht nur, wenn die Anlage verbunden ist.").foregroundStyle(.secondary) }
+                NoticeBanner(text: "Schalten geht nur, wenn die Anlage verbunden ist.", icon: "wifi.slash")
             }
-            SwiftUI.Section {
-                Label("Kontrollzentrum: Knopf „Not-Halt“ hinzufügen – er öffnet diese Rückfrage.", systemImage: "switch.2")
-                Label("Kurzbefehle und Siri: „Not-Halt auslösen“ fragt nach und verlangt das entsperrte iPhone.", systemImage: "mic")
-            } header: { Text("Schneller Zugriff") }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Eyebrow(text: "Schneller Zugriff", icon: "bolt", tint: Brand.cyan)
+                    Label("Kontrollzentrum: Knopf „Not-Halt“ hinzufügen – er öffnet diese Rückfrage.", systemImage: "switch.2")
+                    Label("Kurzbefehle und Siri: „Not-Halt auslösen“ fragt nach und verlangt das entsperrte iPhone.", systemImage: "mic")
+                }
+                .font(.footnote)
+                .foregroundStyle(Brand.text2)
+            }
         }
         .navigationTitle("Steuern")
-        .auroraList()
         .confirmationDialog("Not-Halt auslösen?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Not-Halt auslösen", role: .destructive) { Task { await send("/api/control/stop", String(localized: "Not-Halt auslösen")) } }
         } message: { Text("DVhub hört auf, Sollwerte an die Anlage zu schreiben.") }
@@ -114,6 +110,19 @@ struct ControlView: View {
         // Live-Zustand — der Knopf im Kontrollzentrum kennt nur den gespeicherten
         // Stand (ohne App-Gruppe gar keinen), und der kann veraltet sein.
         .task(id: externalRequestKey) { applyExternalRequest() }
+    }
+
+    /// Weiße Schrift auf festem Grund: in Hell und Dunkel gleich gut lesbar (mindestens 4,5:1).
+    private func switchButton(_ title: LocalizedStringKey, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(.white)
+                .background(tint.opacity(busy || !controller.isOnline ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(CardButtonStyle())
+        .disabled(busy || !controller.isOnline)
     }
 
     private var externalRequestKey: String {

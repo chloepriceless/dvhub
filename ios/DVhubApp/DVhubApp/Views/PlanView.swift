@@ -1,6 +1,7 @@
-// PlanView.swift — Fahrplan: EOS-Plan aus /api/eos/plan (Pro, nur lesend) und
-// der Zeitplan der Steuerung aus /api/schedule — den bedient man hier auch
-// (ScheduleSection: Regeln, Grundwerte, Börsenautomatik).
+// PlanView.swift — Plan: oben die nächsten Schritte (PlanStepsCard), darunter der
+// EOS-Plan aus /api/eos/plan (Pro, nur lesend), das E-Auto und der Zeitplan der
+// Steuerung aus /api/schedule — den bedient man hier auch (ScheduleSection:
+// Regeln, Grundwerte, Börsenautomatik).
 
 import SwiftUI
 import Charts
@@ -16,6 +17,7 @@ struct PlanView: View {
 
     var body: some View {
         AuroraPage(inlineTitle: true) { width in
+            PlanStepsCard(controller: controller, schedule: schedule ?? controller.statusRaw?["schedule"])
             if rows.isEmpty { powerCard } else {
                 if Layout.isWide(width) {
                     HStack(alignment: .top, spacing: 14) { powerCard; socCard }
@@ -23,7 +25,6 @@ struct PlanView: View {
                     powerCard
                     socCard
                 }
-                stepsCard
             }
             evLink
             if let s = schedule {
@@ -118,28 +119,6 @@ struct PlanView: View {
                         yTitle: String(localized: "Cent je Kilowattstunde"),
                         series: [.init(name: String(localized: "Preis"), points: rows.compactMap { r in r.priceCt.map { (r.start, $0) } })],
                         format: Format.ct))
-                }
-            }
-        }
-    }
-
-    /// Die nächsten Schritte, in denen der Plan etwas vorgibt.
-    @ViewBuilder
-    private var stepsCard: some View {
-        let steps = rows.filter { $0.label != nil && $0.end > Date() }
-        // Aufeinanderfolgende gleiche Vorgaben zusammenfassen.
-        let merged: [(EosPlan.Row, Date)] = steps.reduce(into: []) { acc, r in
-            if let last = acc.last, last.0.label == r.label, abs(r.start.timeIntervalSince(last.1)) < 1 { acc[acc.count - 1].1 = r.end } else { acc.append((r, r.end)) }
-        }
-        if !merged.isEmpty {
-            GlassCard {
-                VStack(alignment: .leading, spacing: 0) {
-                    Eyebrow(text: "Was der Plan vorgibt", icon: "list.bullet.rectangle", tint: Brand.violet)
-                    RowStack {
-                        ForEach(Array(merged.prefix(10).enumerated()), id: \.offset) { _, m in
-                            ValueRow(label: m.0.label ?? "", value: String(localized: "\(Format.dateTime(m.0.start))–\(Format.time(m.1))"))
-                        }
-                    }
                 }
             }
         }

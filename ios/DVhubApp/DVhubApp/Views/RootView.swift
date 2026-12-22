@@ -304,6 +304,7 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage("navPlacement") private var placementRaw = Chrome.Placement.auto.rawValue
     @State private var columns: NavigationSplitViewVisibility = .all
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chrome = Chrome()
     @State private var tab: AppTab = .dashboard
     @State private var dashboardPath: [DetailKind] = []
@@ -445,7 +446,8 @@ struct RootView: View {
     private var split: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(selection: sidebarSelection, newsBadge: news.unseenCount)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 280)
+                // Bei sehr großer Schrift breiter, sonst brechen die Bereiche mitten im Wort um.
+                .navigationSplitViewColumnWidth(min: 200, ideal: typeSize.isAccessibilitySize ? 330 : 236, max: typeSize.isAccessibilitySize ? 360 : 280)
         } detail: {
             if chrome.moreOpen {
                 NavigationStack {
@@ -600,6 +602,7 @@ struct RootView: View {
                 case .market: tab = .market
                 case .ev: open("ev")
                 case .control: open("control")
+                case .plan: openPlan(); tab = .plan
                 }
             })
                 .id(c.credentials.boxId)

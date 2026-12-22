@@ -4,12 +4,40 @@
 //   TEST_RUNNER_DVHUB_QR="$(cat qr.txt)" TEST_RUNNER_DVHUB_SHOTS=/pfad TEST_RUNNER_DVHUB_POSE=auf \
 //   xcodebuild test -scheme DVhubApp -destination 'platform=iOS Simulator,name=iPhone Duo' \
 //     -only-testing:DVhubAppUITests/WideTests
-// Den iPhone-Duo-Simulator vorher in Device Hub aufklappen (Inspektor → Device Configuration).
+// Das iPhone Duo klappt der Test selbst auf und danach wieder zu (Hinge in TestSupport.swift).
 
 import XCTest
 
 final class WideTests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() async throws {
+        continueAfterFailure = false
+        await Hinge.unfold()
+    }
+    // Die übrigen Tests erwarten das iPhone Duo zugeklappt.
+    override func tearDown() async throws { await Hinge.fold() }
+
+    /// Aufgeklappt bleibt unter dem Überblick keine leere Fläche: Tagesverlauf und nächste Schritte stehen nebeneinander.
+    @MainActor
+    func testOverviewFillsTheWidePageInTwoColumns() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-navPlacement", "auto", "-DVHUB_DEMO", "on", "-DVHUB_TAB", "dashboard"]
+        app.launch()
+        guard Sidebar(app: app).isShown else {
+            Shots.take("schmal", app: app, defaultPose: "breit")
+            throw XCTSkip("Schmale Fläche (\(Int(app.windows.firstMatch.frame.width)) pt)")
+        }
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        let course = any("dayCourse"), steps = any("planSteps"), money = any("moneyCard")
+        for _ in 0..<4 where !(course.exists && steps.exists) {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72))
+                .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(course.waitForExistence(timeout: 20), "Tagesverlauf fehlt")
+        XCTAssertTrue(steps.waitForExistence(timeout: 10), "nächste Schritte fehlen")
+        XCTAssertLessThan(course.frame.maxX, steps.frame.minX, "die Karten stehen nicht nebeneinander")
+        XCTAssertGreaterThan(course.frame.minY, money.frame.maxY)
+        Shots.take("ueberblick-breit", app: app, defaultPose: "breit")
+    }
 
     func testOneSidebarForAllAreasAndArticleStaysOnScreen() throws {
         let app = XCUIApplication()

@@ -19,6 +19,7 @@
 		2C438DEF5EC581EC8B56CD02 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 19DE8A490A17E431BBCE61E0 /* Localizable.xcstrings */; };
 		2FDD236D0AE8E0938420372C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 904B1EDD47978A058C8E7D1D /* PrivacyInfo.xcprivacy */; };
 		31F4E58E474E776AC1077772 /* SystemInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300A0166D732DBCC96CC77C8 /* SystemInfoView.swift */; };
+		348F9F663906A2ED5100952F /* PlanStepsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDBAC70F78C0FBA668C0A1A8 /* PlanStepsCard.swift */; };
 		37555C87B5DCCB7ECC225849 /* DVhubLink in Frameworks */ = {isa = PBXBuildFile; productRef = 8F30040ED9C49179AD560377 /* DVhubLink */; };
 		380B954B17207B75F5A24EBB /* AccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7060F9DE5F61F47A01B4B16 /* AccessibilityTests.swift */; };
 		3D2C2AA3B04482514A8969CC /* BackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3188EDED0D71651934E7ABC2 /* BackgroundRefresh.swift */; };
@@ -191,6 +192,7 @@
 		E1CF7FADFACEF58A30B904B4 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		E491BD43EA9B37E1976FDF9F /* OnlineService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineService.swift; sourceTree = "<group>"; };
 		E94A3B1225D71FC32B44975E /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		EDBAC70F78C0FBA668C0A1A8 /* PlanStepsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanStepsCard.swift; sourceTree = "<group>"; };
 		EDE7DF52DEC7E806D405A43B /* DVhubApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DVhubApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F1DD0B712AEA313D509E08A7 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		F52D1434DB04842E1760E446 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -433,6 +435,7 @@
 				F6EBBC678DB61E25C7776D48 /* ControlView.swift */,
 				D4E4EC06B57D64066DB97C3A /* EosPlanCard.swift */,
 				AB1B999E6833677D04CEB6C2 /* PairView.swift */,
+				EDBAC70F78C0FBA668C0A1A8 /* PlanStepsCard.swift */,
 				C3B202121B0C31FA6AFEDD76 /* PlanView.swift */,
 				E94A3B1225D71FC32B44975E /* RootView.swift */,
 				991F9D5F0708F9B5C486C79A /* SystemsView.swift */,
@@ -681,6 +684,7 @@
 				FF188F53A75B3DD6AED29D29 /* NewsView.swift in Sources */,
 				E3E9CEA136081AEC5BC94579 /* OnlineService.swift in Sources */,
 				257F89170B64FA018863425D /* PairView.swift in Sources */,
+				348F9F663906A2ED5100952F /* PlanStepsCard.swift in Sources */,
 				C67E035ABCF3F5E8C39A7771 /* PlanView.swift in Sources */,
 				85BC80B21F1A86D44C1DE817 /* PriceEnergyChart.swift in Sources */,
 				5D1066386219E953F283BC9E /* RootView.swift in Sources */,

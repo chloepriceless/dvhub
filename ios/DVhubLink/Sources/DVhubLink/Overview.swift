@@ -171,33 +171,11 @@ public struct PlantSentence: Equatable, Sendable {
 
     // MARK: Was als Nächstes kommt
 
-    /// Weiter als einen Tag im Voraus sagt der Satz nichts an.
-    static let horizon: TimeInterval = 24 * 3600
-
+    /// Der nächste Schritt der Liste (`PlanSteps`), höchstens einen Tag voraus. Der Statussatz und die Seite „Plan“ sagen so immer dasselbe.
     static func nextStep(_ i: Input, now: Date, calendar: Calendar, time: (Date) -> String) -> String? {
-        let rules = i.schedule?["rules"]?.array ?? []
-        func from(_ d: Date, _ what: String) -> String { L("ab \(time(d)) \(what)") }
-        // Der EOS-Plan zählt nur, wenn er wirklich im Zeitplan steht — sonst ist er bloß eine Vorschau.
-        let steersByPlan = rules.contains { $0["enabled"]?.bool != false && SetpointOrigin.from(rule: $0) == .eos }
-        if steersByPlan, let plan = i.plan, let step = planStep(plan, now: now) { return from(step.start, step.text) }
-        let steps = ScheduleEdit.rules(from: i.schedule ?? .null).filter { $0.enabled && $0.target == "gridSetpointW" }.compactMap { r -> (Date, String)? in
-            guard let start = start(of: r, now: now, calendar: calendar), start.timeIntervalSince(now) <= horizon, let text = ruleText(r) else { return nil }
-            return (start, text)
-        }
-        return steps.min { $0.0 < $1.0 }.map { from($0.0, $0.1) }
-    }
-
-    /// Der nächste Abschnitt, in dem der Plan etwas anderes vorgibt als jetzt.
-    static func planStep(_ plan: EosPlan, now: Date) -> (start: Date, text: String)? {
-        let current = plan.rows.first { $0.contains(now) }.flatMap(planText)
-        var before = current
-        for r in plan.rows where r.start > now && r.start.timeIntervalSince(now) <= horizon {
-            let text = planText(r)
-            if let text, text != before { return (r.start, text) }
-            // Eine Pause dazwischen: Danach ist dieselbe Vorgabe wieder ein neuer Schritt.
-            before = text
-        }
-        return nil
+        PlanSteps.list(schedule: i.schedule, plan: i.plan, now: now, calendar: calendar)
+            .first { $0.start > now && $0.start.timeIntervalSince(now) <= PlanSteps.horizon }
+            .map { L("ab \(time($0.start)) \($0.text)") }
     }
 
     /// Vorgabe eines Abschnitts in Worten. Bekannte Arten haben einen festen Text, sonst gilt das Etikett der Box.
@@ -216,22 +194,11 @@ public struct PlantSentence: Equatable, Sendable {
         }
     }
 
-    private static func ruleText(_ r: ScheduleRule) -> String? {
+    static func ruleText(_ r: ScheduleRule) -> String? {
         guard let w = r.value, w.isFinite else { return nil }
         if w >= 300 { return L("mit \(kw(w)) aus dem Netz") }
         if w <= -300 { return L("mit \(kw(w)) einspeisen") }
         return L("Eigenverbrauch")
-    }
-
-    /// Nächster Beginn einer Regel: der feste Zeitpunkt der Automatik, sonst die Uhrzeit heute oder morgen.
-    private static func start(of r: ScheduleRule, now: Date, calendar: Calendar) -> Date? {
-        if let ms = PriceSeries.timestampMs(r.raw["slotTs"]) {
-            let d = Date(timeIntervalSince1970: Double(ms) / 1000)
-            return d > now ? d : nil
-        }
-        guard let t = ScheduleEdit.normalizeTime(r.start) else { return nil }
-        let p = t.split(separator: ":").compactMap { Int($0) }
-        return calendar.nextDate(after: now, matching: DateComponents(hour: p[0], minute: p[1]), matchingPolicy: .nextTime)
     }
 
     // MARK: Zahlen

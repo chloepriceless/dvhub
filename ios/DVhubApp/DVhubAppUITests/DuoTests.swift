@@ -4,9 +4,8 @@
 //   TEST_RUNNER_DVHUB_QR="$(cat qr.txt)" TEST_RUNNER_DVHUB_SHOTS=/pfad \
 //   xcodebuild test -scheme DVhubApp -destination 'platform=iOS Simulator,name=iPhone Duo' \
 //     -only-testing:DVhubAppUITests/DuoTests
-// Auf- und Zuklappen geht nur in Device Hub (Inspektor → Device Configuration),
-// nicht von der Kommandozeile: Der Test prüft und fotografiert die Pose, in
-// der der Simulator gerade steht (TEST_RUNNER_DVHUB_POSE benennt die Bilder).
+// Der Test läuft in beiden Posen: zugeklappt und aufgeklappt (Hinge in
+// TestSupport.swift; TEST_RUNNER_DVHUB_POSE benennt die Bilder).
 
 import XCTest
 
@@ -16,7 +15,21 @@ final class DuoTests: XCTestCase {
     private var app = XCUIApplication()
     private func shot(_ name: String) { Shots.take(name, app: app, defaultPose: "duo") }
 
+    @MainActor
     func testSystemPlacesBars() throws {
+        Hinge.fold()
+        try checkBars()
+    }
+
+    @MainActor
+    func testSystemPlacesBarsUnfolded() throws {
+        guard Hinge.works else { throw XCTSkip("Dieser Simulator lässt sich nicht aufklappen (nur iPhone Duo ab iOS 27.3)") }
+        Hinge.unfold()
+        defer { Hinge.fold() }
+        try checkBars()
+    }
+
+    private func checkBars() throws {
         guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else {
             throw XCTSkip("Nur im iPhone-Duo-Simulator")
         }

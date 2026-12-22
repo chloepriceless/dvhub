@@ -8,10 +8,10 @@ enum Shots {
     static func take(_ name: String, app: XCUIApplication, defaultPose: String) {
         guard let dir = ProcessInfo.processInfo.environment["DVHUB_SHOTS"] else { return }
         let pose = ProcessInfo.processInfo.environment["DVHUB_POSE"] ?? defaultPose
-        // iPhone Duo: zwei Bildschirme, einer davon dunkel (aufgeklappt das Außendisplay).
-        // Ein einfarbiges Bild ist winzig — das inhaltsreichste ist das mit der App.
-        guard let png = XCUIScreen.screens.map({ $0.screenshot().pngRepresentation }).max(by: { $0.count < $1.count }) else { return }
-        print("DVHUB_DUO_DIAG Bild \(name): \(XCUIScreen.screens.count) Bildschirme, \(png.count) Bytes")
+        // iPhone Duo: zwei Bildschirme, einer davon aus. `main` ist der, auf dem die App gerade steht; den anderen
+        // abzufragen lässt den Test ab iOS 27.3 scheitern.
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        print("DVHUB_DUO_DIAG Bild \(name): Fenster \(app.windows.firstMatch.frame.size), \(png.count) Bytes")
         try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(pose)-\(name).png"))
     }
 }
@@ -30,6 +30,24 @@ enum Demo {
     static var connected: String { hasQR ? "Verbunden" : "Demo läuft" }
 }
 
+/// Scharnier des iPhone Duo. Ein UI-Test kann es bewegen (`XCUIDevice.hinge`), im Simulator ab iOS 27.3 auch aus der
+/// zugeklappten Stellung. Unter 27.2 gibt es die Eigenschaft, aber schon das Lesen lässt den Test scheitern.
+@MainActor
+enum Hinge {
+    static var works: Bool {
+        guard #available(iOS 27.3, *) else { return false }
+        return XCUIDevice.shared.hinge != nil
+    }
+    static func unfold() { set(.pi) }
+    static func fold() { set(0) }
+    private static func set(_ angle: CGFloat) {
+        guard works, let hinge = XCUIDevice.shared.hinge, abs(hinge.angle - angle) > 0.01 else { return }
+        hinge.angle = angle
+        sleep(3)
+        print("DVHUB_DUO_DIAG Scharnier \(hinge.angle)")
+    }
+}
+
 /// Seitenleiste der breiten Fläche (iPhone Duo aufgeklappt, iPad).
 struct Sidebar {
     let app: XCUIApplication
@@ -41,7 +59,8 @@ struct Sidebar {
         return named.exists ? named : app.collectionViews.firstMatch
     }
 
-    var isShown: Bool { item("market").waitForExistence(timeout: 4) }
+    /// „Überblick“ steht immer im sichtbaren Teil; tiefere Einträge entstehen auf niedriger Fläche erst beim Rollen.
+    var isShown: Bool { item("dashboard").waitForExistence(timeout: 4) }
 
     /// Eintrag antippen; liegt er außerhalb des sichtbaren Teils (niedrige Fläche), vorher rollen.
     func open(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -55,6 +74,12 @@ struct Sidebar {
 }
 
 extension XCUIApplication {
+    /// Bereich öffnen: schmal über den Reiter, breit über die Seitenleiste.
+    func openArea(_ title: String, side id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let sidebar = Sidebar(app: self)
+        if sidebar.item("dashboard").exists { sidebar.open(id, file: file, line: line) } else { buttons[title].firstMatch.tap() }
+    }
+
     /// Das Blatt „Mehr“ schließen, falls es offen ist (schmal liegt es über den Reitern).
     func closeMore() {
         let close = buttons["moreClose"].firstMatch

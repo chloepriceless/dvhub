@@ -3,7 +3,8 @@
 //   • Statussatz (PlantSentence im Paket): Störungen und Vorgaben zuerst,
 //   • Energiefluss mit Ladestand (jetzt),
 //   • Heute: Ergebnis und die vier Energiemengen,
-//   • Preis und nächstes günstiges Fenster, E-Auto, Not-Halt.
+//   • Preis und nächstes günstiges Fenster, E-Auto, Not-Halt,
+//   • nur breit: Tagesverlauf und nächste Schritte in zwei Spalten.
 // Verläufe und Diagramme stehen eine Ebene tiefer: Jede Zeile öffnet ihre Seite.
 //
 // Der Energiefluss bekommt die Höhe, die die übrigen Karten lassen. So passt
@@ -28,7 +29,7 @@ enum DetailKind: String, Hashable, CaseIterable {
 
 struct DashboardView: View {
     /// Ziele außerhalb der eigenen Detailseiten.
-    enum Destination { case market, ev, control }
+    enum Destination { case market, ev, control, plan }
 
     let controller: SystemController
     var open: (DetailKind) -> Void
@@ -46,11 +47,17 @@ struct DashboardView: View {
         AuroraPage(spacing: Self.gap, inlineTitle: true) { width in
             if let s = controller.displayStatus {
                 if Layout.isWide(width) {
-                    statusCard
+                    statusCard.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { above = $0 }
+                    // Zwei Spalten ohne Lücken: links, was fließt und floss, rechts die Zahlen und was als Nächstes kommt.
                     HStack(alignment: .top, spacing: 14) {
-                        // So hoch wie die Karten daneben, mindestens aber gut lesbar.
-                        flowCard(s, height: max(300, below))
-                        lowerCards.frame(maxWidth: .infinity)
+                        VStack(spacing: Self.gap) {
+                            flowCard(s, height: wideFlowHeight)
+                            courseCard
+                        }
+                        VStack(spacing: Self.gap) {
+                            lowerCards
+                            PlanStepsCard(controller: controller, schedule: controller.statusRaw?["schedule"], limit: max(4, Int((wideRest - 90) / 56))) { go(.plan) }
+                        }
                     }
                 } else {
                     statusCard.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { above = $0 }
@@ -101,6 +108,15 @@ struct DashboardView: View {
         let rest = viewport.height - strip - above - below - 2 * Self.gap - 24
         // Größere Schrift braucht mehr Abstand zwischen den Beschriftungen.
         return min(360, max(typeSize > .large ? 290 : 196, rest))
+    }
+
+    /// Breit: so hoch wie die Karten daneben, auf hohen Flächen (iPad) mehr.
+    private var wideFlowHeight: CGFloat { max(260, below, min(420, viewport.height * 0.32)) }
+
+    /// Breit: was unter dem Energiefluss für Tagesverlauf und nächste Schritte bleibt. Zu wenig: Dann rollt die Seite.
+    private var wideRest: CGFloat {
+        let strip: CGFloat = controller.isDemo ? 40 : 0
+        return min(480, max(290, viewport.height - strip - above - wideFlowHeight - 2 * Self.gap - 24))
     }
 
     private var lowerCards: some View {
@@ -174,6 +190,22 @@ struct DashboardView: View {
             .frame(height: height)
             .frame(maxWidth: .infinity)
             .background(CardBackground(tint: Brand.cyan))
+    }
+
+    // MARK: Breit: Tagesverlauf
+
+    private var courseCard: some View {
+        func line(_ name: String, _ key: String, _ c: Color, area: Bool = false) -> SlotChartCard.Line {
+            .init(name: name, color: c, points: Thinning.thin(controller.todayValues(key), to: 144).map { ($0.date, $0.value / 1000) }, area: area)
+        }
+        let load = controller.todayValues("load_power_w").isEmpty ? "self_consumption_w" : "load_power_w"
+        return SlotChartCard(title: String(localized: "Tagesverlauf"), unit: "kW", tint: Brand.pv,
+                             lines: [line("PV", "pv_total_w", Brand.pv, area: true), line(String(localized: "Haus"), load, Brand.home),
+                                     line(String(localized: "Bezug"), "grid_import_w", Brand.red), line(String(localized: "Einspeisung"), "grid_export_w", Brand.cyan)]
+                                .filter { !$0.points.isEmpty },
+                             day: Date(), height: wideRest - 90)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dayCourse")
     }
 
     // MARK: Heute

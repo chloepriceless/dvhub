@@ -75,7 +75,7 @@ struct TariffCard: View {
             switch report.compareState {
             case .fixedOnly: Text("Im Zeitraum galt nur ein Festtarif – kein Vergleich.")
             case .noPrices: Text("Für den dynamischen Tarif fehlen Preise – kein Vergleich möglich.")
-            case .noReference: Text("Kein Vergleichspreis eingetragen (in DVhub: Einstellungen → Strompreise).")
+            case .noReference: Text("Kein Vergleichspreis eingetragen. Das geht nur in DVhub unter „Strompreise“.")
             case .noImport: Text("Kein Netzbezug im dynamischen Tarif – nichts zu vergleichen.")
             case .compared:
                 if let c = report.comparison {

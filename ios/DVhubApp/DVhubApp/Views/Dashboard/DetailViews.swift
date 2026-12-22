@@ -543,6 +543,7 @@ struct ShareBar: View {
         let vals = parts.map { max(0, $0.value ?? 0) }
         // Fehlt ein Anteil, sind auch die Prozente der anderen unbekannt.
         let total = parts.contains { $0.value == nil } ? 0 : vals.reduce(0, +)
+        let shares = Shares.percent(vals) ?? []
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { g in
                 HStack(spacing: 2) {
@@ -565,7 +566,7 @@ struct ShareBar: View {
                     Circle().fill(p.color).frame(width: 8, height: 8)
                     Text(p.name).font(.subheadline).foregroundStyle(Brand.text2)
                     Spacer()
-                    if total > 0 { Text(Format.percent(vals[i] / total * 100)).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
+                    if total > 0, shares.indices.contains(i) { Text(Format.percent(Double(shares[i]))).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
                     Text(format(p.value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
                         .frame(minWidth: 72, alignment: .trailing)
                 }

@@ -31,6 +31,84 @@ Er wird nie 0 und nie überbrückt. Eine gemessene 0 bleibt 0.
   Lücke.
 - **Anteilsbalken:** Fehlt ein Teil, erscheinen keine Prozentwerte.
 
+## Statussatz (Überblick)
+
+Ein Satz über allem: was die Anlage tut, warum und was als Nächstes kommt. Vorbild für Android ist `PlantSentence` in
+`ios/DVhubLink/Sources/DVhubLink/Overview.swift`, die Fälle stehen in `OverviewTests.swift`. **Grundsatz:** Der Satz sagt nur, was
+gemessen ist oder was die Box ausdrücklich meldet. Fehlt der Grund oder der nächste Schritt, fehlt er auch im Satz.
+
+**Daten:** Kurzstatus (Leistungen, Not-Halt, Alarme, `controls`), `/api/status` → `schedule.active.gridSetpointW.source` und
+`schedule.rules` (nur, wenn höchstens drei Minuten alt), `/api/eos/plan`.
+
+**Vorrang** (der erste zutreffende Fall gewinnt):
+
+| Rang | Fall | Hauptzeile | Zusatz |
+|---|---|---|---|
+| 1 | Not-Halt, auch der zuletzt gemeldete ohne Verbindung | „Not-Halt aktiv“ | „DVhub gibt der Anlage nichts vor“ bzw. „keine Verbindung, Stand …“; kein nächster Schritt |
+| 2 | keine Verbindung | „Verbinde …“ / „Keine Verbindung zur Anlage“ | „Stand …“; nichts über „jetzt“ |
+| 3 | `telemetryFrozen` | „Messwerte eingefroren“ | „die Werte unten können veraltet sein“ |
+| 4 | Alarme | Zahl der Alarme | erster Alarmtext, nächster Schritt |
+| 5 | Direktvermarkter (`curtailed` oder `limitPct` < 100) | „Direktvermarkter begrenzt auf … %“ | was geschieht, nächster Schritt |
+| 6 | §14a aktiv | „§14a: höchstens … kW“ | wie 5 |
+| 7 | Negativpreis-Schutz aktiv | „Negativer Preis: Einspeisung aus“ | wie 5 |
+| 8 | Einspeisung gesperrt | „Einspeisung gesperrt“ | wie 5 |
+| 9 | Normalbetrieb | was messbar geschieht | Grund, nächster Schritt |
+
+**Was messbar geschieht:** Akku + heißt laden, Beträge unter der Ruheschwelle des Energieflusses (`FlowEdge.idleW`) zählen als 0. Woraus der Akku
+lädt, steht nur da, wenn eine Quelle mindestens 80 % deckt: „Akku lädt mit Solarstrom“, „Akku lädt aus dem Netz“, sonst „Akku lädt“.
+Entladen: „Akku versorgt das Haus“, bei Einspeisung ohne passenden Solarüberschuss „Akku speist ins Netz ein“. Ruht er: „Akku hält“,
+dazu „Haus am Netz“ oder „Überschuss ins Netz“. Ohne Akkuwert zählt nur das Netz.
+
+**Grund** (`SetpointOrigin`): EOS-Plan, Optimierer, Börsenautomatik, Zeitplan, von Hand gesetzt, Grundeinstellung. `rule:<id>` verweist auf eine
+Regel in `schedule.rules`. Eine unbekannte Quelle ergibt keinen Grund.
+
+## Nächste Schritte (oben auf „Plan“, breit auch auf dem Überblick)
+
+Liste aus Uhrzeit, was geschieht und Grund. Logik: `PlanSteps` im Paket. **Der Statussatz nennt immer den ersten kommenden Schritt
+derselben Liste**, höchstens einen Tag voraus.
+
+- **Quelle:** der EOS-Plan, aber nur, wenn im Zeitplan mindestens eine eingeschaltete Regel von EOS steht. Sonst ist er eine Vorschau und zählt nicht. Gibt er nach
+  dem laufenden Schritt nichts mehr vor, gelten die eingeschalteten Regeln mit Ziel `gridSetpointW` der nächsten 24 Stunden (täglich,
+  über Mitternacht erlaubt).
+- **Vorrang wie in der Box** (`schedule-eval.js`, `effectiveTargetValue`): je Zeitpunkt genau eine Vorgabe. Regeln von Hand gehen vor EOS-Plan und
+  Automatik, sonst gilt die erste der Liste. Überschneidungen werden an den Grenzen geteilt. Ende = Beginn gilt nie; Regeln mit `slotTs` gelten nur bis
+  `slotEndTs` (sonst 15 Minuten).
+- **Text** nach `zeitplanAction` (`PlantSentence.planText`), sonst das Etikett der Box; `unknown` ist kein Schritt. Regeln: ab 300 W „mit … kW aus dem
+  Netz“ bzw. „mit … kW einspeisen“, sonst „Eigenverbrauch“.
+- **Zusammenfassen:** Gleiche Schritte hintereinander sind einer. Nach einer Pause (`unknown`) beginnt ein neuer.
+- **Zeit:** der laufende Schritt „bis 18:15 · jetzt“, die übrigen „18:15–19:00“ mit „heute“, „morgen“ oder Wochentag.
+- **Grund:** wer es vorgibt, dazu aus dem Plan der mittlere Preis („geschätzt“, sobald eine Viertelstunde geschätzt ist; ohne Angabe, wenn einer fehlt) und der
+  Ladestand am Ende („Akku bis 70 %“).
+
+| Zustand | Anzeige |
+|---|---|
+| Not-Halt aktiv | Hinweis „Davon wird gerade nichts ausgeführt“, die Liste bleibt |
+| EOS-Plan da, steuert aber nicht, keine Regeln | „nur eine Vorschau“, es gilt die Grundeinstellung |
+| weder Plan noch Regel | „Kein Plan und keine Regel für die nächsten 24 Stunden“ |
+| nicht verbunden | letzter Stand mit Hinweis; ohne Stand der Hinweis allein |
+
+Reihenfolge auf der Seite: nächste Schritte, EOS-Diagramme, E-Auto, Zeitplan, Börsenautomatik.
+
+## Historie: Vergleich zum vorigen Zeitraum
+
+Womit verglichen wird, regelt „Historie, Vergleich“ oben. So sieht es aus (`FigureChange` im Paket, `FigureChangeTests.swift`):
+
+- **Pfeil** hoch oder runter und der Betrag mit „mehr“ oder „weniger“. Gemeint ist immer die Größe selbst, nie das Vorzeichen auf der Karte: Netzbezug −46,84 € und
+  „0,31 € mehr“ heißt höhere Kosten. Was auf der Karte zu 0 gerundet würde, ist „unverändert“ (Gleichheitszeichen).
+- **Wertung** als Daumen hoch (grün) oder runter (rot), also durch Form und Farbe. VoiceOver sagt „0,31 € mehr als im vorigen Zeitraum, schlechter“.
+  Der Text selbst bleibt in der neutralen Schriftfarbe (Kontrast).
+
+| Größe | mehr ist |
+|---|---|
+| Netto, Gesamtbilanz, Einnahmen, vermiedene Kosten, Autarkie, Erzeugung, Volllaststunden, Erlös der Direktvermarktung | gut |
+| Netzbezug (€ und kWh), Akku-Verlust, Abgeregelt | schlecht |
+| Verbrauch, Einspeisung (kWh), Zyklen, Gestehungskosten | ohne Wertung, neutraler Pfeil |
+
+Gestehungskosten bleiben ohne Wertung, weil sie mit jeder erzeugten Kilowattstunde steigen.
+
+- **Anteile ergeben 100 %** (`Shares.percent`): erst abrunden, dann die fehlenden Punkte an die größten Reste geben, bei Gleichstand an den größeren Anteil.
+  42,5 / 28,5 / 29 wird 43 / 28 / 29. Gilt für jede Aufteilung in ganzen Prozent.
+
 ## Bezugspreis-Prognose (Markt, Karte „Preisprognose“)
 
 Sie ergänzt die vorhandene Karte mit der Börsenpreis-Prognose. Die Karte bleibt vom Diagramm mit Preis und Energie

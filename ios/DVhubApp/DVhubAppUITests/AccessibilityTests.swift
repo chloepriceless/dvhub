@@ -46,7 +46,7 @@ final class AccessibilityTests: XCTestCase {
         shot("ax-haus")
         app.goBack(to: "Überblick")
 
-        app.buttons["Markt"].firstMatch.tap()
+        app.openArea("Markt", side: "market")
         XCTAssertTrue(app.staticTexts["marketNowPrice"].waitForExistence(timeout: 15))
         shot("ax-markt")
     }
