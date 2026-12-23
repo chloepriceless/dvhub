@@ -22,7 +22,7 @@ use crate::sql::{Pool, iso};
 use crate::storage_guard::{GuardHooks, StorageGuard};
 use crate::storage_mounts::{SysStatfs, read_pg_data_directory};
 use crate::storage_profile::startup_profile;
-use crate::telemetry_store_pg::{ControlEventRow, Store, WriteOpts, ensure_pg_schema, run_pending_migrations};
+use crate::telemetry_store_pg::{AuditWrite, ControlEventRow, Store, WriteOpts, ensure_pg_schema, run_pending_migrations};
 use crate::telemetry_tiers::TelemetryTiers;
 use async_trait::async_trait;
 use dvhub_core::ports::{ControlEvent, TelemetrySink};
@@ -555,10 +555,21 @@ fn spawn_audit_mirror(ctx: &Ctx, store: Arc<Store>) {
                 },
                 _ = sd.wait() => return,
             };
-            if let Some((ev, payload, actor, sev)) = audit_row(&e) {
-                let _ = store
-                    .write_audit_entry(&ev, &payload, [actor[0].as_deref(), actor[1].as_deref(), actor[2].as_deref()], Some(&sev))
-                    .await;
+            let Some((ev, payload, actor, sev)) = audit_row(&e) else { continue };
+            let actor = [actor[0].as_deref(), actor[1].as_deref(), actor[2].as_deref()];
+            // Keine freie Verbindung (lange Abfragen auf kleinen Geräten): warten statt verwerfen. Die Anweisung lief dann
+            // noch nicht, doppelte Zeilen gibt es also nicht. Andere Fehler meldet und verwirft der Schreiber wie bisher.
+            let mut wait_s = 0;
+            loop {
+                let ts = (wait_s > 0).then_some(e.ts_ms);
+                if store.write_audit_entry_at(ts, &ev, &payload, actor, Some(&sev)).await != AuditWrite::NoConnection {
+                    break;
+                }
+                if wait_s == 0 {
+                    tracing::warn!("[audit] keine freie Datenbankverbindung, die Meldungen warten");
+                }
+                wait_s = (wait_s * 2).clamp(1, 30);
+                tokio::select! { _ = tokio::time::sleep(Duration::from_secs(wait_s)) => {}, _ = sd.wait() => return }
             }
         }
     });
@@ -998,6 +1009,56 @@ mod tests {
         assert_eq!(log[0].1[5], json!("critical"));
         assert_eq!(log[1].1[0], json!("config_saved"));
         assert_eq!(log[1].1[5], json!("warn"));
+    }
+
+    /// Lange Historie-Abfragen belegen auf kleinen Geräten alle Verbindungen: Die Meldung wartet dann auf eine freie und
+    /// behält Zeitpunkt und Reihenfolge. Andere Fehler (die Datenbank lehnt ab) werden nicht wiederholt.
+    #[tokio::test(start_paused = true)]
+    async fn audit_spiegel_wartet_auf_eine_freie_verbindung() {
+        struct Besetzt(RecSql, std::sync::atomic::AtomicUsize);
+        #[async_trait]
+        impl crate::sql::Sql for Besetzt {
+            async fn query(&self, sql: &str, params: &[Value]) -> crate::sql::DbResult<crate::sql::Rows> {
+                if self.1.load(Ordering::SeqCst) > 0 {
+                    self.1.fetch_sub(1, Ordering::SeqCst);
+                    return Err(crate::sql::DbError::with_code(crate::db_client::NO_CONNECTION, "keine Datenbankverbindung: Timeout"));
+                }
+                self.0.query(sql, params).await
+            }
+            async fn batch(&self, sql: &str) -> crate::sql::DbResult<()> {
+                self.0.batch(sql).await
+            }
+        }
+        #[async_trait]
+        impl Pool for Besetzt {
+            async fn connect_sql<'a>(&'a self) -> crate::sql::DbResult<Box<dyn crate::sql::Sql + 'a>> {
+                self.0.connect_sql().await
+            }
+        }
+        let db = Arc::new(Besetzt(RecSql::default(), std::sync::atomic::AtomicUsize::new(3)));
+        let store =
+            Arc::new(Store::new(db.clone(), Arc::new(crate::live_minutes::NoPackCodec), false, Arc::new(|| 1_796_724_000_000), 45.0));
+        let ctx = Ctx::for_tests(
+            dvhub_core::empty_config("/x/config.json"),
+            Arc::new(dvhub_core::FakeClock::new(1_796_724_000_000)),
+            dvhub_core::Paths::for_tests(std::env::temp_dir()),
+        );
+        spawn_audit_mirror(&ctx, store);
+        let vorher = now_ms();
+        ctx.events.push("emergency_stop", json!({}), Severity::Critical);
+        ctx.events.push("fail", json!({}), Severity::Info);
+        ctx.events.push("config_saved", json!({}), Severity::Warn);
+        for _ in 0..600 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if db.0.log.lock().unwrap().len() >= 3 {
+                break;
+            }
+        }
+        let log = db.0.take();
+        assert_eq!(log.iter().map(|l| l.1[0].clone()).collect::<Vec<_>>(), [json!("emergency_stop"), json!("fail"), json!("config_saved")]);
+        let ts = log[0].1[6].as_i64().expect("Zeitpunkt der Meldung");
+        assert!((vorher..=now_ms()).contains(&ts), "{ts}");
+        assert_eq!(log[2].1[6], Value::Null, "ohne Warten schreibt die Datenbank die Zeit");
     }
 
     /// V-DB P2: die erste Probe nach dem Start trägt den Pollabstand (Node `capture({resolutionSeconds})`), nicht eine Sekunde.
