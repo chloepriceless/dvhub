@@ -199,7 +199,9 @@ public struct HistoryComparison: Equatable, Sendable {
     }
 
     /// nil: Es gibt keinen ehrlichen Vergleich (noch nichts abgeschlossen, Lücken, anderer Zeitraum).
+    /// Abgeschlossen ist, was es schon war, als die Zahlen geholt wurden (`current.loadedAt`), nicht erst jetzt.
     public static func make(current: HistorySummary, previous: HistorySummary, now: Date, calendar: Calendar = .current) -> HistoryComparison? {
+        let now = min(now, current.loadedAt ?? now)
         guard current.view == previous.view,
               let a = HistorySummary.interval(current.view, date: current.date, calendar: calendar),
               let b = HistorySummary.interval(previous.view, date: previous.date, calendar: calendar),
@@ -278,6 +280,12 @@ public struct HistoryComparison: Equatable, Sendable {
 }
 
 extension HistorySummary {
+    /// Ändert sich nicht mehr: nach dem Ende des Zeitraums geholt.
+    public func isFinal(calendar: Calendar = .current) -> Bool {
+        guard let loadedAt, let period = Self.interval(view, date: date, calendar: calendar) else { return true }
+        return loadedAt >= period.end
+    }
+
     /// Der Zeitraum im Kalender (Wochen beginnen wie auf der Box am Montag).
     public static func interval(_ view: HistoryPeriod, date: String, calendar: Calendar = .current) -> DateInterval? {
         guard let d = localDate(date, calendar: calendar) else { return nil }

@@ -287,6 +287,8 @@ public struct HistorySummary: Equatable, Sendable {
     public var tariff: TariffReport? = nil
     /// So viele Viertelstunden hat die Box ausgewertet (`meta.unresolved.slotCount`); nil: ältere Version.
     public var slotCount: Int? = nil
+    /// Wann die App diesen Stand bei der Anlage geholt hat; nil: unbekannt.
+    public var loadedAt: Date? = nil
 
     public func kpi(_ k: String) -> Double? { kpis[k] }
 

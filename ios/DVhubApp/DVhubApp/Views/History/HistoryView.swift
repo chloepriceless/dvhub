@@ -49,7 +49,8 @@ final class HistoryLoader {
             if shown == nil { message = String(localized: "Die Historie braucht eine Verbindung zur Anlage.") }
             return
         }
-        if !force, shown != nil, !Calendar.current.isDateInToday(date) {
+        // Ein laufender Zeitraum wird neu geholt, auch wenn das gewählte Datum nicht „heute“ ist (Monat aus der Jahrestabelle).
+        if !force, shown?.isFinal() == true {
             // Eine abgebrochene Ladung eines anderen Zeitraums darf den Kreis nicht stehen lassen.
             loading = false
             await loadPrevious(controller, period: period, date: date, run: mine)
@@ -107,6 +108,8 @@ struct HistoryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var date: Date
     @State private var loader = HistoryLoader()
+    /// Zählt hoch, wenn die App zurückkommt und die gezeigten Zahlen noch wachsen.
+    @State private var wake = 0
     @State private var expanded: Figure?
     @State private var showRows = false
     @State private var showPicker = false
@@ -125,6 +128,9 @@ struct HistoryView: View {
     private func followToday() {
         if chrome.historyDate == nil, !Calendar.current.isDateInToday(date) { date = Date() }
     }
+
+    /// Wann die Ansicht von selbst lädt.
+    private struct Trigger: Equatable { let key: HistoryLoader.Key; let wake: Int }
 
     private var key: HistoryLoader.Key { HistoryLoader.Key(period: period, day: HistorySummary.dateParam(date), online: controller.isOnline) }
 
@@ -165,13 +171,17 @@ struct HistoryView: View {
             ScreenAction(id: "today", title: String(localized: "Heute"), icon: "calendar.badge.clock", disabled: Calendar.current.isDateInToday(date)) { date = Date() },
         ])
         .refreshable { await load(force: true) }
-        .task(id: key) { await load(force: false) }
+        .task(id: Trigger(key: key, wake: wake)) { await load(force: false) }
         .onChange(of: period) { _, p in chrome.historyPeriod = p }
         .onChange(of: date) { _, d in chrome.historyDate = Calendar.current.isDateInToday(d) ? nil : d }
         .onChange(of: metric) { _, m in chrome.historyMetric = m }
         // Stand die Historie auf „heute“ und der Tag hat gewechselt: wieder heute zeigen — beim
         // Zurückkommen in die App, beim Öffnen des Reiters und um Mitternacht bei offener App.
-        .onChange(of: scenePhase) { _, phase in if phase == .active { followToday() } }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            followToday()
+            if !loader.loading, shown?.isFinal() == false { wake += 1 }
+        }
         .onAppear { followToday() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in followToday() }
         #if DEBUG

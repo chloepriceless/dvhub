@@ -135,6 +135,25 @@ final class HistoryFiguresTests: XCTestCase {
         XCTAssertEqual(c.current.cycles ?? 0, 10.5, accuracy: 1e-9)
     }
 
+    /// Die Zahlen sind von gestern 10 Uhr: Der 22. war damals nicht abgeschlossen, auch wenn er es jetzt ist.
+    func testComparisonCountsOnlyWhatWasClosedWhenLoaded() throws {
+        var cur = month(2026, 12, days: 22, revenue: 3, slotCount: 21 * 96 + 40)
+        cur.loadedAt = at(2026, 12, 22, 10, 0)
+        let c = try XCTUnwrap(HistoryComparison.make(current: cur, previous: month(2026, 11, days: 30, revenue: 2),
+                                                     now: at(2026, 12, 23, 10, 0), calendar: cal))
+        XCTAssertEqual(c.scope, .first(21))
+    }
+
+    /// Fertig ist ein Stand erst, wenn er nach dem Ende seines Zeitraums geholt wurde.
+    func testASummaryIsFinalOnlyIfLoadedAfterItsPeriod() {
+        var s = month(2026, 11, days: 30, revenue: 1)
+        XCTAssertTrue(s.isFinal(calendar: cal), "ohne Zeitpunkt wie bisher")
+        s.loadedAt = at(2026, 11, 30, 23, 59)
+        XCTAssertFalse(s.isFinal(calendar: cal))
+        s.loadedAt = at(2026, 12, 1)
+        XCTAssertTrue(s.isFinal(calendar: cal))
+    }
+
     func testMissingDayPreventsComparison() {
         let now = at(2026, 12, 22, 10, 0)
         XCTAssertNil(HistoryComparison.make(current: month(2026, 12, days: 22, revenue: 3), previous: month(2026, 11, days: 30, revenue: 2, skip: [7]), now: now, calendar: cal))

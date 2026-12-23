@@ -527,4 +527,22 @@ final class HistoryLoadingTests: XCTestCase {
         for _ in 0..<4 { await plant.release() }
         for task in tasks { await task.value }
     }
+
+    /// Der laufende Zeitraum wächst weiter, auch wenn das gewählte Datum nicht „heute“ ist (Monat aus der
+    /// Jahrestabelle: Datum = Monatserster). Ein abgeschlossener wird nicht noch einmal geholt.
+    func testARunningPeriodIsLoadedAgainAFinishedOneIsNot() async throws {
+        let (c, plant) = try await connected([empty])
+        let loader = HistoryLoader()
+        let year = Calendar.current.component(.year, from: Date())
+        func asked(_ date: Date) async -> Int {
+            let param = "date=\(HistorySummary.dateParam(date))&"
+            return await history(plant).filter { $0.path.contains(param) }.count
+        }
+        for (date, expected) in [(day(year, 1), 2), (day(year - 2, 1), 1)] {
+            await loader.load(c, period: .year, date: date, force: false)
+            await loader.load(c, period: .year, date: date, force: false)
+            let count = await asked(date)
+            XCTAssertEqual(count, expected, "\(date)")
+        }
+    }
 }
