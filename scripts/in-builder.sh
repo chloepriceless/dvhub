@@ -52,7 +52,7 @@ if [ "${DVHUB_RS_WEGWERF:-1}" != 0 ]; then
   wc="pg-wegwerf-$wb"
   docker network inspect rs-wegwerf >/dev/null 2>&1 || docker network create rs-wegwerf >/dev/null
   if [ "$(docker inspect -f '{{.State.Running}}' "$wc" 2>/dev/null)" != true ]; then
-    docker rm -f "$wc" >/dev/null 2>&1 || true
+    docker rm -f -v "$wc" >/dev/null 2>&1 || true   # -v: das namenlose Daten-Volume mit, sonst bleibt je Neuanlage eines liegen
     docker run -d --name "$wc" --network rs-wegwerf --memory 512m -e POSTGRES_HOST_AUTH_METHOD=trust \
       "${DVHUB_RS_WEGWERF_IMAGE:-timescale/timescaledb:2.30.2-pg17}" >/dev/null
     i=0; until docker exec "$wc" pg_isready -q -U postgres 2>/dev/null || [ $i -ge 60 ]; do sleep 1; i=$((i+1)); done
