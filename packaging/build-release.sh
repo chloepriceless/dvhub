@@ -48,6 +48,9 @@ BINS=bench-out/p19/ctx-$SHA/bins
 echo "build-release: $VERSION ($SHA, Kanal $CHANNEL), Node-Dateien $NODE_REF, $ARCHS -> $OUT"
 ARTEFAKTE="$OUT/.artefakte.jsonl"; : > "$ARTEFAKTE"
 ZU_SIGNIEREN=()
+# Arbeitsordner: Hakt nur das Löschen (macOS legt nebenher .DS_Store an, „Directory not empty“), ist der Bau trotzdem gut.
+T=""; weg() { [ -z "$T" ] || rm -rf "$T" || echo "build-release: Hinweis: Arbeitsordner $T nicht ganz gelöscht" >&2; T=""; }
+trap weg EXIT
 for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
@@ -110,7 +113,7 @@ with open(out, "wb") as fh:
 print(json.dumps({"arch": arch, "file": os.path.basename(out), "sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(), "size": os.path.getsize(out), "files": len(files)}))
 PY
   ZU_SIGNIEREN+=("$F")
-  rm -rf "$T"
+  weg
 done
 # Alle Pakete in EINEM ssh-keygen-Aufruf: mit 1Password nur eine Freigabe statt einer je Paket.
 [ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n "$NS" "${ZU_SIGNIEREN[@]}" >/dev/null
