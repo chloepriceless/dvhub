@@ -29,6 +29,9 @@ bash "$ROOT/packaging/test/armv6.sh"
 step "IPsec-Helfer: geprüfte Kopie, gefährliche Einstellungen in jeder Schreibweise (im Bau-Container, als root)"
 "$ROOT/scripts/in-builder.sh" bash packaging/test/ipsec-link.sh
 
+step "CPUWeight für DVhub und lokale Datenbank (post-update.sh, im Bau-Container als root)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/cpu-vorrang.sh
+
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'

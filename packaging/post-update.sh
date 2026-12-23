@@ -3,6 +3,7 @@
 # Neustart) und bei jedem Start als ExecStartPre der Unit. Macht nur das, was 1.1 braucht, und nur, wenn es fehlt:
 #   1. /usr/local/libexec/dvhub-start (Starthilfe für 1.1 UND 1.0.x)
 #   2. Drop-in <unit>.d/50-dvhub-start.conf: ExecStart → dvhub-start
+#      und CPUWeight für DVhub und die lokale Datenbank (10-dvhub-cpu.conf)
 #   3. Box-Ausstattung wie der Node-Installer (P19-10): Hilfsskripte, dvhub-release (bash), Vertrauensanker, sudoers, Fern-Support;
 #      alles nur, wenn es fehlt – eine 1.0.x-Box behält ihr Eingerichtetes, so bleibt der Rückweg ein reines Umschalten.
 #   4. Herstellerprofile neben der Config abgleichen, Rechte der Config und ihrer Sicherungen (0600)
@@ -102,6 +103,22 @@ printf '%s\n' "# DVhub 1.1 (post-update.sh): Start über dvhub-start, startet 1.
 # wenn die Unit das nicht schon tut (1.0.x-Units haben es, frische 1.1-Units auch).
 grep -qE '^ExecStartPre=.*post-update\.sh' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || printf '%s\n' "ExecStartPre=-+/usr/bin/bash $INSTALL_DIR/current/post-update.sh" >> "$t"
 setze "$UNIT_DIR/$SERVICE_NAME.service.d/50-dvhub-start.conf" 644 "$t" || { log "FEHLER: Drop-in nicht geschrieben"; exit 1; }
+
+# Rechenzeit bei Engpass (Volllast-Messung auf einem Gerät mit einem Kern): DVhub vor der Datenbank, sonst wartet die Regelung auf
+# sie. Ohne Engpass wirkungslos. Nur wenn die Datenbank auf diesem Rechner als eigener Dienst läuft. Bei Debian liegen alle
+# Cluster in system-postgresql.slice; das Gewicht muss an die Scheibe, am Dienst gälte es nur innerhalb von ihr. „10-“: jedes
+# Drop-in des Betreibers (auch aus systemctl set-property) kommt danach und gewinnt.
+PG_UNIT=${DVHUB_PG_UNIT:-/lib/systemd/system/postgresql@.service}
+dbjson() { "$HERE/libexec/dvhub-json" "$CONFIG_PATH" "telemetry.$1" 2>/dev/null; }
+if [ -f "$PG_UNIT" ] && [ "$(dbjson enabled)" = b:true ]; then
+  case "$(dbjson database.host)" in ''|0:|s:|s:127.*|s:localhost|s:::1|s:/*)
+    grep -q '^CPUWeight=' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || {
+      printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit vor der Datenbank." "[Service]" "CPUWeight=400" > "$t"
+      setze "$UNIT_DIR/$SERVICE_NAME.service.d/10-dvhub-cpu.conf" 644 "$t" || log "WARNUNG: CPUWeight für DVhub nicht gesetzt"; }
+    printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit nach DVhub." "[Slice]" "CPUWeight=20" > "$t"
+    setze "$UNIT_DIR/system-postgresql.slice.d/10-dvhub-cpu.conf" 644 "$t" || log "WARNUNG: CPUWeight für die Datenbank nicht gesetzt" ;;
+  esac
+fi
 
 # ── Box-Ausstattung wie der Node-Installer (P19-10): Hilfsskripte, dvhub-release, Vertrauensanker, sudoers, Fern-Support ──
 # Nur, was fehlt oder von uns stammt; ein vorhandener Node-dvhub-release (1.0.x-Box) bleibt, solange Node da ist,
