@@ -4421,6 +4421,13 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     return false;
   }
 
+  // Die Antwort enthält nur „***“: Ein neu eingegebenes (oder gelöschtes) Token merkt sich der Browser aus der Eingabe,
+  // sonst zeigte „Zugang“ weiter das alte.
+  if (payload.changedPaths?.includes('apiToken') && typeof config?.apiToken === 'string' && config.apiToken !== '***') {
+    common.setStoredApiToken?.(config.apiToken);
+    window.dispatchEvent?.(new CustomEvent('dvhub:token-changed'));
+  }
+
   confirmedFields.clear();
   applyConfigPayload({
     ok: true,
