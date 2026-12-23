@@ -16,8 +16,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
   liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.
-- Die Meldung nennt jetzt den Absender. Versucht ein fremdes Gerät etwas zu schreiben, sagt sie das ausdrücklich.
+- Die Meldung nennt den Absender und sagt, ob DVhub den Befehl umgesetzt hat. Bisher stand dort immer „nicht umgesetzt“.
+- Erkennt DVhub keinen Direktvermarkter und fragt ein Gerät regelmäßig Unpassendes ab, weist DVhub auf ein möglicherweise falsches Profil hin.
+- Schaltet ein anderes Gerät im Netz die Abregelung, wirkt das wie bisher. DVhub zeigt es jetzt aber mit Absender an.
+- Eine wiederholte Gerätesuche gilt nicht mehr als Direktvermarkter. Unpassende Werte erscheinen nicht mehr als Netzleistung. Viele offene
+  Verbindungen legen die Schnittstelle nicht mehr lahm.
 - Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
+- Kam eine Teilgrenze des Direktvermarkters nicht sicher beim Wechselrichter an, wird sie bei der Freigabe auf 100 % jetzt zurückgestellt. Bisher
+  konnte die Anlage begrenzt bleiben.
 
 ### Strompreis
 - Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
@@ -37,6 +43,16 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Nach dem Not-Halt kommt keine schon wartende Einspeisevorgabe des Direktvermarkters mehr beim Wechselrichter an.
 - Startet EEBUS beim Not-Halt gerade neu, bleibt das Gerät als „noch nicht zurückgesetzt“ sichtbar, und DVhub holt die Freigabe nach.
 - Ein älteres Aufheben kann einen neueren Not-Halt nicht mehr aufheben.
+- Antwortet evcc beim Not-Halt nicht, zeigt DVhub den Ladepunkt als „nicht zurückgesetzt“ und versucht es erneut. Bisher stand dort „erledigt“,
+  obwohl der Ladepunkt aus oder die Phasen umgestellt blieben.
+- WARP und SmartEVSE: Scheitert das Zurücksetzen einmal, klappt es jetzt beim nächsten Versuch. Die SmartEVSE steht danach wieder in deinem
+  Modus, zum Beispiel „Solar“.
+- Eine Wallbox, die DVhub nicht zurücksetzen kann, verhindert nicht mehr den neuen Versuch bei einer anderen.
+- Antwortet der Wechselrichter beim Setzen einer Einspeisegrenze nicht, nimmt DVhub die Grenze beim Not-Halt trotzdem zurück.
+- Ein noch offener Netz-Sollwert bleibt nach dem Fortsetzen vorgemerkt, bis der Wechselrichter einen neuen Wert bestätigt hat.
+- Bleibt die Rücknahme einer PV-Abregelung oder Nulleinspeisung aus, wiederholt DVhub sie nach etwa einer Minute und zeigt es an.
+- Der Sollwert am zweiten Victron-GX wird auch nach vielen Schreibfehlern zurückgenommen. Bei EEBUS-Geräten bleibt die Grenze der
+  Wallbox-Steuerung auch bei einer Wiederholung bestehen.
 
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
@@ -45,14 +61,21 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - SMA kann das Abschalten nicht bestätigen. Nach einem Not-Halt steht dort: „Abschaltbefehl angenommen, Bestätigung ist bei SMA nicht möglich“. Bitte am
   Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
 - Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
+- LG ESS: Neue IP-Adresse? Deine eigenen Akku-Einstellungen bleiben gesichert. DVhub verwechselt sie nicht mehr mit seinen eigenen.
+- LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
+- LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut.
+- LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast.
+- SMA: Der Akku zählt erst als steuerbar, wenn beide Schalter an sind. Gleiche Warnungen stehen nur noch einmal im Protokoll.
 
 ### Zugriff
 - Für heikle Funktionen brauchst du jetzt das API-Token deiner DVhub-Box, auch zu Hause: Sicherung mit Zugangsdaten, Datenbank herunterladen und
   wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
   Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
-  `docker exec <Name des Containers> grep '"apiToken"' /data/config/config.json`, beim Debian-Paket (`apt`)
-  `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
+  `docker exec <Name des Containers> grep '"apiToken"' /etc/dvhub/config.json` (Kombi-Container: `/data/config/config.json`),
+  beim Debian-Paket (`apt`) `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
+- Nach einer Token-Änderung zeigt „Zugang“ das neue Token.
+- Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
@@ -65,15 +88,26 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   ist. Bitte beantworte die Frage: ohne Antwort kann die Box während einer Begrenzung stehen bleiben.
 - Eine Vorgabe des Direktvermarkters über LUOX gilt auch kurz vor Ablauf mindestens eine Minute.
 - Die EEBUS-Verbindung kommt nach einem Absturz des Hilfsprogramms sauber zurück.
+- EEBUS: Hängt das Hilfsprogramm schon beim Start, startet DVhub es neu.
+- §14a: Ab zwei Wallboxen, davon mindestens eine über evcc, zählt PV-Überschuss während einer Begrenzung nicht mehr mit. Die Autos laden dann
+  langsamer.
+- Der Schutz des Hausanschlusses begrenzt Wärmepumpen und Heizstäbe an evcc nicht mehr, außer du hast das Gerät selbst als Auto gewählt.
+  **Bitte prüfen**, wenn dein Anschluss knapp ist.
+- E3/DC-Farm-Skript: Die Akkugröße darf ein Komma haben (13,5). Bei einer ungültigen Angabe nennt das Skript Name und Beispiel.
 
 ### PV-Prognose
 - Forecast.Solar rechnet wieder mit bei Dächern, die in verschiedene Richtungen zeigen. DVhub fragt jede Fläche einzeln ab und addiert sie
   (höchstens vier Abfragen; fast gleich ausgerichtete Flächen zählen als eine). Es zählt nur eine vollständige Summe.
 - DVhub hält die Grenze des kostenlosen Zugangs ein (12 Abfragen je Stunde), auch über Neustarts, und pausiert nach einer Ablehnung eine Stunde.
+  Die Pause gilt auch dann weiter, wenn die Datenbank nach einem Neustart kurz nicht antwortet.
+- Die Aktualisierung alle 6 Stunden fällt nicht mehr aus, wenn DVhub gerade Nebel oder neues Wetter auswertet. Vorher konnte die Prognose bis zu
+  12 Stunden alt werden.
 
 ### Planung
 - Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
   doppelt. Plant DVhub dein Auto, lässt die Prognose auch das Laden aus der Zeit vor dem Update weg (auffällig hoher Verbrauch).
+- Startet ein Gerät nach dem Update mit falscher, alter Uhrzeit, wird die Verbrauchsprognose dadurch nicht mehr zu niedrig.
+- Zeitplan: Ist nur die Lade- oder nur die Entladeleistung eingetragen, zeigt der Plan jetzt die richtige Leistung.
 - EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
 - Neu: Nebelmodus. Ist Nebel gemeldet, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt
@@ -85,6 +119,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   morgen danach noch, gehen die neuen Preise sofort an den Planer; der nächste Planlauf rechnet damit. Bisher konnten
   vorläufige, falsche Preise stundenlang gelten; das betraf auch 1.1.0. Kommt bis 23 Uhr keine Bestätigung, gelten die vorläufigen Preise,
   damit um Mitternacht welche da sind.
+- Vorläufige Börsenpreise ersetzen keine bestätigten mehr, auch nicht nach Mitternacht. Solange nur vorläufige Preise da sind, fragt DVhub alle
+  15 Minuten nach. Kommen andere Preise, auch für heute, plant DVhub neu.
+- Auch in Zeitzonen westlich von Deutschland plant DVhub neu, sobald die Preise für morgen da sind.
+- Fällt die monatliche Prüfung der Marktwerte aus, holt DVhub sie am nächsten Tag nach.
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
@@ -114,16 +152,35 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
   tatsächlich fehlt.
 - Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
+- Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen.
+- Wächst deine Datenbank plötzlich schnell, warnt dich DVhub ab dem dritten Tag. Nach einem Uhrensprung funktioniert die Warnung vor vollem
+  Speicher wieder von selbst.
+
+### Historie und Protokoll
+- Die Monats- und Jahresansicht merkt sich keine Beträge, die kurz nach einem Neustart ohne die Preise deines Stromanbieters gerechnet wurden.
+- Am Monatswechsel siehst du nachgetragene Werte auch im neuen Monat sofort.
+- Im Protokoll steht bei jedem Eintrag die Zeit, zu der er passiert ist, auch wenn die Datenbank gerade beschäftigt war.
+
+### Updates
+- Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.
+- Nach einem Release wird dir keine ältere Testversion mehr als Update angeboten.
+- Ist der Speicher voll, bleiben beim Update die alten Startdateien erhalten.
 
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
-- Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch wenn DVhub in der
-  Zwischenzeit neu gestartet wurde.
+- Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch nach einem normalen
+  Neustart. Ausnahme: Bei Stromausfall oder Absturz bis zu einer Minute nach einer Änderung kann der letzte Sollwert stehen bleiben.
+  Auch ein Import mit Regeln leert den Netz-Standard nicht.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
+- Zeitplan: Wer eine Zeile mit Teileinspeisung bearbeitet, behält die Teileinspeisung. Schaltet die Box eine Regel ab, bleiben die anderen
+  Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert.
+- Eine alte ntfy-Adresse auf der Box selbst verhindert das Speichern nicht mehr.
+- Warnungen zu einem ganzen Einstellungs-Abschnitt lassen sich mit „Wert übernehmen“ bestätigen.
+- Die Schalter der Akku-Steuerung für SMA, FoxESS und LG nehmen nur true oder false an. Anderes wird abgelehnt.
 
 **Bei Rückkehr auf 1.1.0:** vor dem erneuten Update die Tabelle `load_separation_since` löschen, sonst ist die Verbrauchsprognose bis zu 28 Tage ungenau.
 Wer die Akku-Steuerung für SMA, FoxESS oder LG eingerichtet hat, entfernt diese Einrichtung **vor** der Rückkehr: Steuerung ausschalten, warten, bis der Akku
