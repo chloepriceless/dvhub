@@ -74,7 +74,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
   `docker exec <Name des Containers> grep '"apiToken"' /etc/dvhub/config.json` (Kombi-Container: `/data/config/config.json`),
   beim Debian-Paket (`apt`) `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
-- Nach einer Token-Änderung zeigt „Zugang“ das neue Token.
+- Nach einer Token-Änderung zeigt „Zugang“ das neue Token. Nach einem Geräte-Tausch hat die Box das Token der alten Box: Der Browser vergisst sein
+  altes, sagt das beim Import und fragt bei Bedarf nach dem neuen.
 - Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
 ### Verbindungen

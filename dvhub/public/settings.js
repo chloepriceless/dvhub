@@ -4380,6 +4380,8 @@ function showFieldErrors(fields) {
 let lastSaveError = null;
 // Hinweis der Box zum letzten erfolgreichen saveConfig, wenn ein Teil nicht dauerhaft gespeichert ist (persisted: false).
 let lastSaveNotice = '';
+// Das Token der Box hat sich geändert, ohne dass dieser Browser das neue kennt (Geräte-Tausch).
+let lastSaveTokenForgotten = false;
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -4394,6 +4396,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   if (typeof opts.bootstrapToken === 'string' && opts.bootstrapToken) headers['x-bootstrap-token'] = opts.bootstrapToken;
   lastSaveError = null;
   lastSaveNotice = '';
+  lastSaveTokenForgotten = false;
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
   const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
@@ -4422,10 +4425,13 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   }
 
   // Die Antwort enthält nur „***“: Ein neu eingegebenes (oder gelöschtes) Token merkt sich der Browser aus der Eingabe,
-  // sonst zeigte „Zugang“ weiter das alte.
-  if (payload.changedPaths?.includes('apiToken') && typeof config?.apiToken === 'string' && config.apiToken !== '***') {
-    common.setStoredApiToken?.(config.apiToken);
+  // sonst zeigte „Zugang“ weiter das alte. Kennt er das neue nicht (Geräte-Tausch: es kam aus dem verschlüsselten Teil
+  // der Sicherung, in der Datei steht „***“), vergisst er das alte: es gilt nicht mehr.
+  if (payload.changedPaths?.includes('apiToken')) {
+    const known = typeof config?.apiToken === 'string' && config.apiToken !== '***';
+    common.setStoredApiToken?.(known ? config.apiToken : '');
     window.dispatchEvent?.(new CustomEvent('dvhub:token-changed'));
+    lastSaveTokenForgotten = !known;
   }
 
   confirmedFields.clear();
@@ -4727,7 +4733,9 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+        : 'Config importiert und angewendet — Werte oben aktualisiert.')
+        + (lastSaveTokenForgotten ? ' Das API-Token dieser Box ist jetzt das der alten Box. Dieser Browser kennt es noch nicht und fragt bei Bedarf danach.' : '')
+        + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
       ok && !lastSaveNotice ? 'success' : 'error'
     );
   } catch (error) {

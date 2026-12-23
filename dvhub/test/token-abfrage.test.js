@@ -168,9 +168,34 @@ test('Speichern eines neuen Sicherungsziels fragt nach dem Token und nennt den G
   assert.match(c.configTokenAction({ path: 'dbBackup' }), /Ziel der automatischen Sicherung/);
   assert.match(c.configTokenAction({ path: 'security' }), /Zugriffsschutz/);
   assert.match(c.configTokenAction({}), /API-Token/);
-  assert.match(src('setup.js'), /if \(savedToken !== '\*\*\*'\) setStoredApiToken/, 'Assistent überschreibt das Token nicht mit ***');
   for (const n of ['settings.js', 'setup.js']) assert.match(src(n), /await tokenFetch\(source === 'import'[^;]*common\.configTokenAction\)/, n);
   assert.match(banner.textContent, /API-Token/);
+});
+
+// R2-2-3: Der Assistent zeigt kein Token-Feld, aber sein Import kann das Token der Box ändern.
+test('Assistent: nach einer Token-Änderung kennt der Browser das neue Token und schreibt nie „***“', async () => {
+  const NEU = 'Ab7#kq2Lm9Pz4Rt8Vb3Nc6Hd1Fg5Js0Zz';
+  const run = async (changedPaths, config, boxToken = '***') => {
+    const stored = [];
+    const events = [];
+    const answer = { ok: true, changedPaths, config: { apiToken: boxToken }, effectiveConfig: { apiToken: boxToken }, meta: {} };
+    const window = {
+      DVhubCommon: { apiFetch: async () => res(200, answer), setStoredApiToken: (t) => stored.push(t) },
+      addEventListener() {}, setTimeout() {}, location: {}, dispatchEvent: (e) => events.push(e.type),
+    };
+    const sandbox = { console, window, document: { getElementById: () => null }, CustomEvent: class { constructor(type) { this.type = type; } } };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(src('setup.js'), sandbox);
+    sandbox.__config = config;
+    assert.equal(await vm.runInContext('saveSetup(__config, "import")', sandbox), true);
+    return { stored, events };
+  };
+  assert.deepEqual(await run(['apiToken'], { apiToken: NEU }), { stored: [NEU], events: ['dvhub:token-changed'] });
+  // Token aus dem verschlüsselten Teil einer Sicherung: unbekannt, das alte wird vergessen.
+  assert.deepEqual(await run(['apiToken'], { apiToken: '***' }), { stored: [''], events: ['dvhub:token-changed'] });
+  // Unverändert: nichts anfassen. Box ohne Token: ein altes gemerktes wird wie bisher entfernt.
+  assert.deepEqual(await run(['meterPollMs'], { apiToken: '***' }), { stored: [], events: [] });
+  assert.deepEqual(await run([], {}, ''), { stored: [''], events: [] });
 });
 
 test('Lizenz: vorübergehendes Prüfproblem und abgelehnter neuer Schlüssel', () => {

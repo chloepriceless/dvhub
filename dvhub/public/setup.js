@@ -873,9 +873,15 @@ async function saveSetup(config, source = 'setup', { overwriteBrokenConfig = fal
     return false;
   }
 
-  // Die Box schickt ein vorhandenes Token nur als *** zurück; das gespeicherte bleibt.
-  const savedToken = payload.effectiveConfig?.apiToken || '';
-  if (savedToken !== '***') setStoredApiToken(savedToken);
+  // Die Box schickt ein vorhandenes Token nur als *** zurück. Hat es sich geändert (Import), merkt sich der Browser das
+  // eingetragene wie in den Einstellungen; kennt er das neue nicht, vergisst er das alte. Sonst bleibt das gespeicherte,
+  // nur bei einer Box ganz ohne Token wird ein altes entfernt.
+  if (payload.changedPaths?.includes('apiToken')) {
+    setStoredApiToken(typeof config?.apiToken === 'string' && config.apiToken !== '***' ? config.apiToken : '');
+    window.dispatchEvent?.(new CustomEvent('dvhub:token-changed'));
+  } else if (!payload.effectiveConfig?.apiToken) {
+    setStoredApiToken('');
+  }
   hydrateSetupWizardState({
     config: payload.config,
     effectiveConfig: payload.effectiveConfig,
