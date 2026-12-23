@@ -62,6 +62,7 @@
         "endDate": "2026-12-31",
         "mode": "dynamic",
         "dynamicComponents": {
+          "energyMarkupPct": 0,
           "energyMarkupCtKwh": 0,
           "gridChargesCtKwh": 8.5,
           "leviesAndFeesCtKwh": 3,
@@ -70,6 +71,7 @@
       }
     ],
     "dynamicComponents": {
+      "energyMarkupPct": 0,
       "energyMarkupCtKwh": 0,
       "gridChargesCtKwh": 8.5,
       "leviesAndFeesCtKwh": 3,

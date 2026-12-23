@@ -1117,6 +1117,12 @@ fn sanitize_dynamic_components(value: Option<&Value>, warnings: &mut Vec<String>
     for key in ["energyMarkupCtKwh", "gridChargesCtKwh", "leviesAndFeesCtKwh", "vatPct"] {
         sanitize_pricing_number_field(&mut next, key, prefix, warnings);
     }
+    // Rust-eigen: Aufschlag auf den Börsenpreis in Prozent (0–100, fehlt = 0); nie Pflichtfeld.
+    sanitize_pricing_number_field(&mut next, "energyMarkupPct", prefix, warnings);
+    if next.get("energyMarkupPct").map(|v| to_number(Some(v))).is_some_and(|n| !(0.0..=100.0).contains(&n)) {
+        warnings.push(format!("{prefix}.energyMarkupPct: out of range, field was reset"));
+        next.shift_remove("energyMarkupPct");
+    }
     next
 }
 

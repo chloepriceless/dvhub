@@ -19,6 +19,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Die Meldung nennt jetzt den Absender. Versucht ein fremdes Gerät etwas zu schreiben, sagt sie das ausdrücklich.
 - Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
 
+### Strompreis
+- Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
+  Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
+
 ### Not-Halt
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
 - Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das

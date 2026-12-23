@@ -5203,6 +5203,23 @@
         "group": "dynamic",
         "groupLabel": "Dynamische Preisbestandteile",
         "groupDescription": "Diese Bestandteile werden auf den EPEX-Preis pro Slot addiert und anschließend mit MwSt beaufschlagt.",
+        "path": "userEnergyPricing.dynamicComponents.energyMarkupPct",
+        "label": "Aufschlag auf den Börsenpreis (%)",
+        "type": "number",
+        "step": 0.01,
+        "min": 0,
+        "max": 100,
+        "visibleWhenPath": {
+          "path": "userEnergyPricing.mode",
+          "equals": "dynamic"
+        },
+        "help": "Manche Tarife rechnen Börsenpreis plus 3 %. Dann hier 3 eintragen. Leer = 0."
+      },
+      {
+        "section": "pricing",
+        "group": "dynamic",
+        "groupLabel": "Dynamische Preisbestandteile",
+        "groupDescription": "Diese Bestandteile werden auf den EPEX-Preis pro Slot addiert und anschließend mit MwSt beaufschlagt.",
         "path": "userEnergyPricing.dynamicComponents.energyMarkupCtKwh",
         "label": "Energie-Aufschlag (ct/kWh)",
         "type": "number",
