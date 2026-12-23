@@ -5,6 +5,7 @@
 
 use crate::env::{Bump, DbFn, Env, SharedState, lock};
 use crate::forecast_store::ForecastStore;
+use crate::house_load::HouseLoad;
 use crate::js;
 use crate::load_bias_corrector::LoadBiasCorrector;
 use crate::tz;
@@ -46,35 +47,22 @@ pub fn next_load_forecast_state(current: &Value, source: &str, now_ms: i64) -> V
 }
 
 /// Mittlere Last je Wochentag und Stunde der letzten 28 Tage, beides in der Zone der Anlage (`$1`), Stand `$2`. Node
-/// mittelte nur den heutigen Wochentag (A-P13-48). `$3`: die Lasten abziehen, die DVhub selbst plant (A-P13-49) – je
-/// Viertelstunde der Unterschied der eigenen Reihen `load_power_w` und `load_power_w_ex_managed`; ohne beide Werte
-/// bleibt die gemessene Last.
-pub const LOAD_FORECAST_QUERY: &str = "
+/// mittelte nur den heutigen Wochentag (A-P13-48). Was als Last zählt, entscheidet [`HouseLoad`].
+pub fn load_forecast_query(load: HouseLoad) -> String {
+    let house = load.sql("$2::timestamptz", "$2::timestamptz - INTERVAL '28 days'", "$2::timestamptz");
+    format!(
+        "
     SELECT
       EXTRACT(DOW FROM l.slot_start_utc AT TIME ZONE $1) AS day_of_week,
       EXTRACT(HOUR FROM l.slot_start_utc AT TIME ZONE $1) AS hour_of_day,
-      AVG(GREATEST(l.value_num - COALESCE(p.kwh, 0), 0) * 4000) AS avg_power_w,
+      AVG(GREATEST(l.value_num, 0) * 4000) AS avg_power_w,
       COUNT(*) AS sample_count
-    FROM energy_slots_15m l
-    LEFT JOIN (
-      SELECT a.slot_start_utc, GREATEST(a.value_num - b.value_num, 0) AS kwh
-      FROM energy_slots_15m a
-      JOIN energy_slots_15m b ON b.slot_start_utc = a.slot_start_utc
-      WHERE a.series_key = 'load_power_w' AND b.series_key = 'load_power_w_ex_managed'
-        AND a.source_kind = 'local_live' AND b.source_kind = 'local_live'
-        AND a.unit = 'kWh' AND b.unit = 'kWh'
-        AND a.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-        AND b.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-        AND b.slot_start_utc >= (SELECT since FROM load_separation_since)
-    ) p ON $3::boolean AND p.slot_start_utc = l.slot_start_utc
-    WHERE l.series_key = 'load_power_w'
-      AND l.source_kind IN ('vrm_import', 'local_live')
-      AND l.unit = 'kWh'
-      AND l.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-      AND l.slot_start_utc < $2::timestamptz
+    FROM ({house}) l
     GROUP BY 1, 2
     ORDER BY 1, 2
-  ";
+  "
+    )
+}
 
 /// Steht in `load_power_w_ex_managed`, was DVhub selbst plant (A-P13-49)? Mit E-Auto-Planung ja. Ohne sie nur mit einem
 /// geplanten Gerät – und nicht mit TeslaMate: Bis 1.1.0 zog die Reihe auch ein Auto ab, das DVhub nicht plant.
@@ -390,7 +378,7 @@ impl LoadForecast {
             self.env.log("load_separation_mark_error", json!({ "error": e.message }));
         }
         let rows: Vec<Value> = db
-            .query(LOAD_FORECAST_QUERY, &[json!(site_tz(&cfg)), json!(js::iso(now)), json!(planned_loads_separated(&cfg))])
+            .query(&load_forecast_query(HouseLoad::for_config(&cfg)), &[json!(site_tz(&cfg)), json!(js::iso(now))])
             .await
             .map_err(|e| e.message)?
             .rows

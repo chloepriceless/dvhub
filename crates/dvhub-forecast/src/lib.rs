@@ -52,6 +52,7 @@ pub mod forecast;
 pub mod forecast_snapshots;
 pub mod forecast_solar;
 pub mod forecast_store;
+pub mod house_load;
 pub mod inspector;
 pub mod js;
 pub mod load_bias_corrector;

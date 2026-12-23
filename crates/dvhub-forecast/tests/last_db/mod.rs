@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
 pub const TAG: i64 = 86_400_000;
-const VIERTEL: i64 = 900_000;
+pub const VIERTEL: i64 = 900_000;
 
 pub fn ms(s: &str) -> i64 {
     dvhub_types::jsdate::date_parse(s).unwrap()
@@ -82,6 +82,13 @@ impl Db {
         Some(Self(Arc::new(ClientSql(c))))
     }
 
+    /// Vorhandene Datenbank, unverändert.
+    pub async fn vorhanden(spec: &str) -> Self {
+        let c = connect(spec).await;
+        c.batch_execute("SET TIME ZONE 'UTC'").await.unwrap();
+        Self(Arc::new(ClientSql(c)))
+    }
+
     /// Viertelstunden `[von, bis)` mit Leistung in W füllen.
     pub async fn fuellen(&self, series: &str, source: &str, von: i64, bis: i64, f: impl Fn(i64) -> Option<f64>) {
         let mut werte = Vec::new();
@@ -119,5 +126,31 @@ impl Db {
             .iter()
             .map(|s| (ms(s["ts_utc"].as_str().unwrap()), s["power_w"].as_f64().unwrap(), s["confidence"].as_f64().unwrap()))
             .collect()
+    }
+
+    /// Beliebige Abfrage.
+    pub async fn sql(&self, sql: &str, params: &[Value]) -> Vec<serde_json::Map<String, Value>> {
+        self.0.query(sql, params).await.unwrap().rows
+    }
+
+    /// Tagesauswertung der Verbrauchsprognose für gestern (Berlin): `(MAE in W, Zahl der Werte)`; `None` = nicht bewertet.
+    pub async fn genauigkeit(&self, cfg: Value, now: i64, prognose_w: f64) -> Option<(f64, i64)> {
+        use dvhub_forecast::accuracy_tracker::AccuracyTracker;
+        let env = Env { get_cfg: Arc::new(move || cfg.clone()), ..Env::fixed(Value::Null, now) };
+        let store = Arc::new(ForecastStore::new(env.clone()));
+        store.ensure_schema(self.0.clone()).await.unwrap();
+        self.0.batch("DELETE FROM load_forecasts; DELETE FROM forecast_accuracy").await.unwrap();
+        let mut t = AccuracyTracker::new(env, Arc::clone(&store), Arc::new(|| true), Arc::new(|_, _| {}));
+        t.tz = "Europe/Berlin".into();
+        let (von, bis, _) = t.yesterday_range();
+        for h in (ms(&von)..ms(&bis)).step_by(3_600_000) {
+            let row =
+                serde_json::json!({"model": "sql_weekday", "ts_utc": dvhub_forecast::js::iso(h), "power_w": prognose_w, "confidence": 0.7});
+            store.insert_load_forecast(&row).await.unwrap();
+        }
+        t.evaluate_accuracy("load").await;
+        let r =
+            self.sql("SELECT mae::float8 AS mae, sample_count::int AS n FROM forecast_accuracy WHERE forecast_type = 'load'", &[]).await;
+        r.first().map(|r| ((r["mae"].as_f64().unwrap() * 1e6).round() / 1e6, r["n"].as_i64().unwrap()))
     }
 }
