@@ -165,6 +165,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 
 ### Historie und Protokoll
 - Die Monats- und Jahresansicht merkt sich keine Beträge, die kurz nach einem Neustart ohne die Preise deines Stromanbieters gerechnet wurden.
+  Hast du einen Anbieter-Tarif, rechnet DVhub die abgeschlossenen Monate nach dem Update einmal neu. So verschwinden auch solche Beträge, die
+  sich 1.1.0 schon gemerkt hatte. Das erste Öffnen von Monat, Jahr und „Alle“ dauert deshalb einmal länger.
 - Am Monatswechsel siehst du nachgetragene Werte auch im neuen Monat sofort.
 - Im Protokoll steht bei jedem Eintrag die Zeit, zu der er passiert ist, auch wenn die Datenbank gerade beschäftigt war.
 
