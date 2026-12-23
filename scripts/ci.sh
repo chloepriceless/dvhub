@@ -35,6 +35,9 @@ step "IPsec-Helfer: geprüfte Kopie, gefährliche Einstellungen in jeder Schreib
 step "CPUWeight für DVhub und lokale Datenbank (post-update.sh, im Bau-Container als root)"
 "$ROOT/scripts/in-builder.sh" bash packaging/test/cpu-vorrang.sh
 
+step "post-update.sh bei vollem Datenträger: alte Startdatei und Drop-ins bleiben (im Bau-Container)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/voller-datentraeger.sh
+
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'
