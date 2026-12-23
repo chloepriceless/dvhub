@@ -78,11 +78,15 @@ pub fn resolve_battery_lever(cfg: Option<&Value>) -> BatteryLever {
         let set = |k: &str| !matches!(prop(c, k), None | Some(Value::Null));
         mqtt || set("address") || set("sunspec") || set("emulate")
     };
-    // LG ESS über HTTPS (DVhub 1.1): ohne beide Schalter des Betreibers schreibt der Treiber nichts – dann ist dieser Sollwert
-    // kein Hebel. Entscheidend ist der Treiber (`emulate`), nicht der Herstellername.
-    let on = |k: &str| prop(prop(cfg, "lgEss"), k) == Some(&Value::Bool(true));
-    let lg = prop(prop(prop(cfg, "controlWrite"), "gridSetpointW"), "emulate").and_then(Value::as_str) == Some("lg-ess-home-http");
-    let setpoint = writable("gridSetpointW") && (!lg || (on("controlEnabled") && on("alleinigerSteuerer")));
+    // LG ESS über HTTPS und SMA Speedwire (DVhub 1.1): ohne beide Schalter des Betreibers schreibt der Treiber nichts – dann ist
+    // dieser Sollwert kein Hebel. Entscheidend ist der Treiber (`emulate`), nicht der Herstellername.
+    let switches = match prop(prop(prop(cfg, "controlWrite"), "gridSetpointW"), "emulate").and_then(Value::as_str) {
+        Some("lg-ess-home-http") => Some("lgEss"),
+        Some("sma-speedwire") => Some("sma"),
+        _ => None,
+    };
+    let on = |s: &str, k: &str| prop(prop(cfg, s), k) == Some(&Value::Bool(true));
+    let setpoint = writable("gridSetpointW") && switches.is_none_or(|s| on(s, "controlEnabled") && on(s, "alleinigerSteuerer"));
     let discharge = writable("maxDischargeW");
     if !setpoint && !discharge {
         return BatteryLever {
@@ -754,6 +758,29 @@ mod tests {
                     assert!(!l.setpoint && l.kind == LeverKind::None, "{c}");
                 }
             }
+        }
+    }
+
+    /// SMA Speedwire: wie beim LG kein Hebel, solange der Betreiber nicht beide Schalter gesetzt hat.
+    #[test]
+    fn sma_hebel_nur_mit_beiden_schaltern() {
+        let cfg = |name: &str, on: Value, allein: Value| {
+            serde_json::json!({"manufacturer": name, "sma": {"controlEnabled": on, "alleinigerSteuerer": allein},
+                "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "sma-speedwire"}}})
+        };
+        let t = Value::Bool(true);
+        for name in ["sma-speedwire-steuerung", "mein-sma"] {
+            assert!(resolve_battery_lever(Some(&cfg(name, t.clone(), t.clone()))).setpoint, "{name}");
+            for off in [Value::Bool(false), Value::Null, Value::from("true"), Value::from(1)] {
+                for c in [cfg(name, off.clone(), t.clone()), cfg(name, t.clone(), off.clone())] {
+                    let l = resolve_battery_lever(Some(&c));
+                    assert!(!l.setpoint && l.kind == LeverKind::None, "{c}");
+                }
+            }
+            // Die Schalter des LG zählen hier nicht.
+            let mut c = cfg(name, Value::Null, Value::Null);
+            c["lgEss"] = serde_json::json!({"controlEnabled": true, "alleinigerSteuerer": true});
+            assert!(!resolve_battery_lever(Some(&c)).setpoint);
         }
     }
 
