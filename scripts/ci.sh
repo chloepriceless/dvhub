@@ -26,6 +26,9 @@ step "Updatehelfer: Manifest mit Symlinks (GNU-Werkzeuge, im Bau-Container)"
 step "Updatehelfer: ARMv6 bekommt kein 1.1, behält den Rückweg 1.0.x"
 bash "$ROOT/packaging/test/armv6.sh"
 
+step "Updatehelfer: Kanalwechsel stuft nie auf eine niedrigere Grundversion zurück (im Bau-Container)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/kanalwechsel.sh
+
 step "IPsec-Helfer: geprüfte Kopie, gefährliche Einstellungen in jeder Schreibweise (im Bau-Container, als root)"
 "$ROOT/scripts/in-builder.sh" bash packaging/test/ipsec-link.sh
 
