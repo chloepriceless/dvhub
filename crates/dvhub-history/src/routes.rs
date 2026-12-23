@@ -177,6 +177,9 @@ impl dvhub_core::ports::TariffModel for SlotTariff {
         let t = self.0.ports.tariff_model.get();
         t.when_provider_prices_loaded().await;
     }
+    fn provider_prices_loaded(&self) -> bool {
+        self.0.ports.tariff_model.get().provider_prices_loaded()
+    }
     fn first_provider_slot_ms(&self) -> Option<i64> {
         self.0.ports.tariff_model.get().first_provider_slot_ms()
     }
@@ -768,4 +771,31 @@ pub fn routes_of(pkg: &Arc<HistoryPackage>) -> Vec<RouteDef> {
             r(|p, q| Box::pin(p.pv_mppt_export(q))),
         ),
     ]
+}
+
+#[cfg(test)]
+mod slot_tarif_tests {
+    use super::*;
+    use dvhub_core::ports::TariffModel;
+
+    struct NochNichtGeladen;
+    impl TariffModel for NochNichtGeladen {
+        fn provider_prices_loaded(&self) -> bool {
+            false
+        }
+    }
+
+    /// F2-3: Im Betrieb läuft die Historie über diese Hülle. Reicht sie die Frage nicht durch, gilt still „geladen“.
+    #[test]
+    fn huelle_reicht_den_ladestand_durch() {
+        let dir = std::env::temp_dir().join(format!("dvhub-slot-tarif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("Ordner");
+        let ctx = Ctx::for_tests(
+            dvhub_core::empty_config(dir.join("config.json")),
+            Arc::new(dvhub_core::FakeClock::new(0)),
+            dvhub_core::Paths::for_tests(dir),
+        );
+        ctx.ports.tariff_model.install(Arc::new(NochNichtGeladen));
+        assert!(!SlotTariff(ctx).provider_prices_loaded());
+    }
 }

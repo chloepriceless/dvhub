@@ -148,3 +148,62 @@ async fn laufender_monat_wird_nicht_abgelegt() {
     let _ = summary(&rt, "month", "2026-05-01").await;
     assert_eq!(s.cache.lock().unwrap().len(), 0);
 }
+
+/// Preisdatenbank mit 55 ct Anbieterpreis je Stunde (für den April).
+struct Anbieterpreise;
+
+#[async_trait]
+impl dvhub_core::ports::PriceStore for Anbieterpreise {
+    async fn write_samples(&self, _rows: Vec<Value>) -> dvhub_core::ports::PortResult<()> {
+        Ok(())
+    }
+    async fn list_series_samples(
+        &self,
+        _k: &str,
+        _s: Option<&str>,
+        _a: Option<&str>,
+        _b: Option<&str>,
+    ) -> dvhub_core::ports::PortResult<Vec<Value>> {
+        let start = ms("2026-03-31T00:00:00.000Z");
+        Ok((0..32 * 24)
+            .map(|h| json!({ "ts": iso(start + h * 3_600_000), "value": 55.0, "source": "tibber", "resolutionSeconds": 3600 }))
+            .collect())
+    }
+    async fn list_price_slots(&self, _a: &str, _b: &str, _n: i64) -> dvhub_core::ports::PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+}
+
+/// F2-3: Solange die gespeicherten Anbieterpreise nicht geladen sind, rechnet die Historie mit Ersatzpreisen. So ein
+/// Ergebnis darf nicht in die Monatsablage, sonst bleibt es auch nach dem Laden stehen.
+#[tokio::test]
+async fn ohne_geladene_anbieterpreise_wird_nichts_abgelegt() {
+    for view in ["month", "year"] {
+        let (rt, s, _alt) = lauf(json!([]));
+        let dir = std::env::temp_dir().join(format!("dvhub-anbieter-{view}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let jetzt = ms("2026-05-08T10:00:00.000Z");
+        let ctx = Ctx::for_tests(dvhub_core::empty_config(dir.join("config.json")), Arc::new(FakeClock::new(jetzt)), Paths::for_tests(dir));
+        let no_net = Arc::new(ScriptedFetch::new(|r, _| Err(FetchError::Network(format!("kein Netz: {}", r.url)))));
+        let prt = Arc::new(PricesRuntime::new(&ctx, no_net, Some(Arc::new(Anbieterpreise))));
+        let mut d = HistoryDeps::new(s.clone(), Arc::new(RuntimeTariffModel(Arc::downgrade(&prt))));
+        let pricing = json!({ "mode": "provider", "validFrom": "2026-01-01", "pvPlants": [] });
+        d.pricing = Arc::new(move || pricing.clone());
+        d.now_ms = Arc::new(move || jetzt);
+        d.current_date = Arc::new(|| "2026-05-08".into());
+        drop(rt);
+        let rt = HistoryRuntime::new(d);
+        let date = if view == "month" { "2026-04-01" } else { "2026-01-01" };
+        let april =
+            |v: &Value| v["slots"].as_array().unwrap().iter().filter(|s| s["ts"].as_str().unwrap().starts_with("2026-04-1")).count();
+        let vorher = summary(&rt, view, date).await;
+        assert!(view == "year" || april(&vorher) > 0);
+        assert_eq!(s.cache.lock().unwrap().len(), 0, "{view}: ohne Anbieterpreise gerechnet und abgelegt");
+        prt.tariff.load_from_db().await;
+        let nachher = summary(&rt, view, date).await;
+        assert_ne!(vorher["kpis"]["importCostEur"], nachher["kpis"]["importCostEur"], "{view}");
+        assert!(!s.cache.lock().unwrap().is_empty(), "{view}: mit Anbieterpreisen wird abgelegt");
+        let wieder = summary(&rt, view, date).await;
+        assert_eq!(nachher["kpis"]["importCostEur"], wieder["kpis"]["importCostEur"], "{view}");
+    }
+}

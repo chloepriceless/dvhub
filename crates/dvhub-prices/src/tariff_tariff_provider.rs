@@ -450,6 +450,11 @@ impl TariffProviderService {
         }
     }
 
+    /// Sind die gespeicherten Preise im Speicher? Ohne Preis-Ablage gibt es nichts zu laden.
+    pub fn stored_prices_loaded(&self) -> bool {
+        self.store.is_none() || self.lock().db_loaded
+    }
+
     async fn load_from_db_bounded(&self) {
         if self.store.is_none() || self.lock().db_loaded {
             return;

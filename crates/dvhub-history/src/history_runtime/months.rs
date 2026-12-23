@@ -43,7 +43,8 @@ impl HistoryRuntime {
             return Ok(probe.curtail);
         }
         self.process_range(c, r.0, r.1, hour_based).await?;
-        if let (Some(month), Some(Some(fp)), Some(false)) = (months.first(), probe.chain.first(), probe.empty.first())
+        if c.cacheable
+            && let (Some(month), Some(Some(fp)), Some(false)) = (months.first(), probe.chain.first(), probe.empty.first())
             && let Some(gz) = pack_month(c, 0).await
         {
             let _ = self.deps.store.put_history_cache_entry(&format!("{prefix}{}", month.key), fp, &gz).await;
@@ -255,6 +256,7 @@ impl HistoryRuntime {
             let neg = c.neg_price_affected_for(&ms, &index);
             accumulate_slots(c, ms, &index, &neg).await?;
             if i < complete
+                && c.cacheable
                 && let Some(fp) = chain[i].as_ref()
                 && !empty[i]
                 && let Some(gz) = pack_month(c, before).await
