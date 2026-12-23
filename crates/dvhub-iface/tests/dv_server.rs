@@ -118,11 +118,22 @@ fn norm(v: &Value) -> Value {
     }
 }
 
-/// Bewusste Abweichungen (P18-13, P18-16) auf beiden Seiten herausnehmen: Die abgelaufene Frist nimmt der Kern selbst
-/// zurück (kein Aufruf je Rahmen), und Merker, die nichts mehr unterdrücken (älter als 1 h), wirft Rust weg.
+/// Bewusste Abweichungen (P18-13, P18-16, P18-18) auf beiden Seiten herausnehmen: Die abgelaufene Frist nimmt der Kern
+/// selbst zurück (kein Aufruf je Rahmen), Merker, die nichts mehr unterdrücken (älter als 1 h), wirft Rust weg. Der
+/// Systemhinweis zu unbekannten Befehlen sowie Stufe und Herkunft seines Protokolls sind neu geregelt
+/// (eigene Tests unten).
 fn bewusst_anders(mut v: Value, jetzt: f64) -> Value {
     if let Some(c) = v["calls"].as_array_mut() {
         c.retain(|c| c[0] != "expireLeaseIfNeeded");
+    }
+    if let Some(w) = v["warnings"].as_array_mut() {
+        w.retain(|w| w["id"] != "dv_unknown_command");
+    }
+    if let Some(logs) = v["logs"].as_array_mut() {
+        for l in logs.iter_mut().filter(|l| l[0] == "dv_unknown_command") {
+            l[1].as_object_mut().expect("Daten").remove("foreign");
+            l[2] = Value::Null;
+        }
     }
     if let Some(seen) = v["dvUnknown"]["seen"].as_object_mut() {
         seen.retain(|_, at| jetzt - at.as_f64().expect("Zeit") < 3_600_000.0);
@@ -420,4 +431,183 @@ async fn netzwert_stammt_aus_einer_messung() {
     }
     ende.store(true, std::sync::atomic::Ordering::Relaxed);
     t.join().expect("Thread");
+}
+
+// ---- Fremde Gegenstellen (P18-18) ---------------------------------------------------------------------------------
+
+const T0: f64 = 1_796_000_000_000.0;
+const H2: f64 = 7_200_000.0;
+const DV: &str = "10.12.0.13:40001";
+const FREMD: &str = "192.168.1.137:50000";
+
+fn anlage() -> (Arc<Fake>, Arc<DvServer>) {
+    let fake = Arc::new(Fake {
+        cfg: Mutex::new(json!({})),
+        t: Mutex::new(T0),
+        paused: Mutex::new(false),
+        forced_off: Mutex::new(false),
+        state: Value::Null,
+        calls: Mutex::default(),
+        logs: Mutex::default(),
+        warnings: Mutex::default(),
+    });
+    let srv = DvServer::new(fake.clone());
+    (fake, srv)
+}
+
+/// Rahmen mit Adresse und zweitem Wort (FC3/4: Anzahl, FC6: Wert).
+fn rahmen(fc: u8, addr: u16, wort: u16) -> Vec<u8> {
+    let mut f = vec![0, 1, 0, 0, 0, 6, 1, fc];
+    f.extend(addr.to_be_bytes());
+    f.extend(wort.to_be_bytes());
+    f
+}
+
+impl Fake {
+    fn warte(&self, ms: f64) {
+        *self.t.lock().expect("Sperre") += ms;
+    }
+    fn warnung(&self) -> Option<String> {
+        let w = self.warnings.lock().expect("Sperre");
+        w.iter().find(|x| x["id"] == "dv_unknown_command").map(|x| x["message"].as_str().expect("Text").to_owned())
+    }
+    /// `(Daten, Stufe)` aller `dv_unknown_command`.
+    fn unbekannt(&self) -> Vec<(Value, Value)> {
+        let l = self.logs.lock().expect("Sperre");
+        l.iter().filter(|e| e[0] == "dv_unknown_command").map(|e| (e[1].clone(), e[2].clone())).collect()
+    }
+}
+
+/// Gültige Lesungen im Abstand `schritt_ms`.
+async fn gueltig(env: &Fake, srv: &DvServer, remote: &str, anzahl: usize, schritt_ms: f64) {
+    for i in 0..anzahl {
+        if i > 0 {
+            env.warte(schritt_ms);
+        }
+        srv.process_frame(&rahmen(3, 0, 2), remote).await;
+    }
+}
+
+/// Vorfall 23.12.2026: Gerätesuche aus dem Heimnetz mit zwölf Lesungen auf fremde Adressen.
+#[tokio::test]
+async fn fremde_lese_abfragen_ohne_systemmeldung() {
+    let (env, srv) = anlage();
+    let suche: [(u8, u16); 12] =
+        [(3, 129), (3, 7), (3, 2305), (3, 2818), (4, 10), (4, 12), (4, 55), (4, 64001), (4, 1056), (4, 32768), (4, 32771), (4, 33024)];
+    for (fc, addr) in suche {
+        env.warte(80.0);
+        srv.process_frame(&rahmen(fc, addr, 1), FREMD).await;
+    }
+    assert_eq!(env.warnung(), None);
+    let logs = env.unbekannt();
+    assert_eq!(logs.len(), 12);
+    for (d, stufe) in logs {
+        assert_eq!((d["remote"].clone(), d["foreign"].clone(), stufe), (json!(FREMD), json!(true), json!("info")));
+    }
+}
+
+#[tokio::test]
+async fn erkannter_direktvermarkter_bekommt_systemmeldung_mit_absender() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 3, 30_000.0).await;
+    srv.process_frame(&rahmen(4, 33024, 1), DV).await;
+    assert_eq!(
+        env.warnung().expect("Meldung"),
+        "Der Direktvermarkter (10.12.0.13) hat etwas gesendet, das nicht zum Profil „Plexlog“ passt: Lesen FC4 ab Adresse 33024, 1 Register (außerhalb der Belegung) (30.11.2026, 01:54:20). DVhub hat es nicht umgesetzt. Bitte mit dem Direktvermarkter klären."
+    );
+    let (d, stufe) = env.unbekannt().remove(0);
+    assert_eq!((d.get("foreign"), stufe), (None, json!("warn")));
+}
+
+#[tokio::test]
+async fn suchlauf_mit_gueltigen_adressen_ist_kein_direktvermarkter() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, FREMD, 30, 30.0).await;
+    srv.process_frame(&rahmen(4, 33024, 1), FREMD).await;
+    assert_eq!(env.warnung(), None);
+}
+
+#[tokio::test]
+async fn schwelle_braucht_drei_abfragen_und_60_sekunden() {
+    for (anzahl, schritt, erkannt) in [(2, 120_000.0, false), (3, 29_999.0, false), (3, 30_000.0, true)] {
+        let (env, srv) = anlage();
+        gueltig(&env, &srv, DV, anzahl, schritt).await;
+        srv.process_frame(&rahmen(3, 129, 1), DV).await;
+        assert_eq!(env.warnung().is_some(), erkannt, "{anzahl} × {schritt}");
+    }
+}
+
+#[tokio::test]
+async fn fremder_schreibversuch_meldet_mit_absender() {
+    let (env, srv) = anlage();
+    srv.process_frame(&rahmen(6, 100, 7), FREMD).await;
+    assert_eq!(
+        env.warnung().expect("Meldung"),
+        "Ein Gerät im Netz (192.168.1.137) wollte per Modbus etwas schreiben, das nicht zum Profil „Plexlog“ passt: Adresse 100 mit Wert 7 (30.11.2026, 01:53:20). DVhub hat es nicht umgesetzt. Es ist nicht der Direktvermarkter."
+    );
+    let (d, stufe) = env.unbekannt().remove(0);
+    assert_eq!((d["foreign"].clone(), stufe), (json!(true), json!("warn")));
+}
+
+#[tokio::test]
+async fn meldung_verschwindet_nach_zwei_stunden_trotz_nur_gueltiger_abfragen() {
+    let (env, srv) = anlage();
+    srv.process_frame(&rahmen(6, 100, 7), FREMD).await;
+    env.warte(H2 - 1.0);
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    assert!(env.warnung().is_some(), "noch keine zwei Stunden");
+    // Fremde Lesungen verlängern die Frist nicht.
+    srv.process_frame(&rahmen(3, 129, 1), "192.168.1.140:1").await;
+    env.warte(2.0);
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    assert_eq!(env.warnung(), None);
+}
+
+#[tokio::test]
+async fn port_der_gegenstelle_zaehlt_nicht_auch_bei_ipv6() {
+    for (ip, anzeige) in [("10.12.0.13", "10.12.0.13"), ("fd00::13", "fd00::13"), ("::ffff:10.12.0.13", "10.12.0.13")] {
+        let (env, srv) = anlage();
+        for port in [1001, 1002, 1003] {
+            gueltig(&env, &srv, &format!("{ip}:{port}"), 1, 0.0).await;
+            env.warte(31_000.0);
+        }
+        srv.process_frame(&rahmen(3, 129, 1), &format!("{ip}:1004")).await;
+        let m = env.warnung().expect("Meldung");
+        assert!(m.starts_with(&format!("Der Direktvermarkter ({anzeige}) ")), "{m}");
+    }
+}
+
+/// Nach dem Protokoll einer fremden Lesung bekommt dieselbe Abfrage des Direktvermarkters ihren eigenen Eintrag.
+#[tokio::test]
+async fn fremder_eintrag_unterdrueckt_den_des_direktvermarkters_nicht() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 3, 30_000.0).await;
+    srv.process_frame(&rahmen(3, 129, 1), FREMD).await;
+    srv.process_frame(&rahmen(3, 129, 1), DV).await;
+    assert_eq!(env.unbekannt().iter().map(|x| x.1.clone()).collect::<Vec<_>>(), vec![json!("info"), json!("warn")]);
+}
+
+/// Höchstens 16 Gegenstellen; wer regelmäßig fragt, bleibt, der am längsten stille fliegt raus.
+#[tokio::test]
+async fn gemerkte_gegenstellen_sind_begrenzt() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 3, 30_000.0).await;
+    for i in 0..15 {
+        env.warte(10.0);
+        gueltig(&env, &srv, &format!("192.168.1.{i}:1"), 1, 0.0).await;
+    }
+    env.warte(10.0);
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    env.warte(10.0);
+    gueltig(&env, &srv, "192.168.3.1:1", 1, 0.0).await; // 17.: verdrängt 192.168.1.0
+    srv.process_frame(&rahmen(3, 129, 1), DV).await;
+    assert!(env.warnung().is_some(), "der Direktvermarkter bleibt gemerkt");
+    // 20 weitere, ohne dass er fragt: dann ist er vergessen.
+    env.warnings.lock().expect("Sperre").clear();
+    for i in 0..20 {
+        env.warte(10.0);
+        gueltig(&env, &srv, &format!("192.168.4.{i}:1"), 1, 0.0).await;
+    }
+    srv.process_frame(&rahmen(3, 130, 1), DV).await;
+    assert_eq!(env.warnung(), None);
 }

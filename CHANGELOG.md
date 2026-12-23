@@ -13,6 +13,12 @@ verweist hierher.
 Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den Betrieb gilt die letzte Version unter
 [Releases](https://github.com/chloepriceless/dvhub/releases).
 
+### Direktvermarkter (Modbus)
+- Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
+  liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.
+- Die Meldung nennt jetzt den Absender. Versucht ein fremdes Gerät etwas zu schreiben, sagt sie das ausdrücklich.
+- Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
+
 ### Not-Halt
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
 - Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das

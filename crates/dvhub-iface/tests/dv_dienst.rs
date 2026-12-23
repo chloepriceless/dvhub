@@ -283,3 +283,35 @@ async fn poll_takt_setzt_dv_register_wie_node() {
     assert_eq!(*c.state.get(Slice::DvRegs), json!({"0": 65136, "1": 65535, "3": 0, "4": 0}));
     d.stop().await;
 }
+
+/// Die Systemmeldung läuft im 1-s-Takt des Dienstes ab, auch wenn keine Abfrage mehr kommt; sie ist ein Hinweis (gelb).
+#[tokio::test]
+async fn systemmeldung_laeuft_ohne_weitere_abfrage_ab() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let port = freier_port();
+    let (mut c, _s) = ctx("ablauf", json!({"modbusListenHost": "127.0.0.1", "modbusListenPort": port}));
+    let uhr = Arc::new(FakeClock::new(NOW));
+    c.clock = uhr.clone();
+    let lizenz = Arc::new(Lizenz::default());
+    lizenz.pro.store(true, Ordering::SeqCst);
+    c.license = lizenz;
+    let d = Arc::new(DvDienst::default());
+    d.clone().start(c.clone()).await.expect("Start");
+    assert!(warte_offen(port, true).await);
+    let mut sock = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.expect("verbinden");
+    sock.write_all(&fc6(100, 7)).await.expect("senden");
+    let mut antwort = [0u8; 12];
+    sock.read_exact(&mut antwort).await.expect("Antwort");
+    let meldungen = || c.state.warnings_json();
+    assert_eq!(meldungen()[0]["id"], "dv_unknown_command");
+    assert_eq!(meldungen()[0].get("severity"), None, "Hinweis, kein Fehler");
+    uhr.advance(7_200_001);
+    for _ in 0..300 {
+        if meldungen() == json!([]) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(meldungen(), json!([]));
+    d.stop().await;
+}

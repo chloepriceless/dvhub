@@ -5,8 +5,9 @@
 //! * Profil LUOX/Lumenaza: getrennte Input- (FC4) und Holding-Register (FC3/6/16), Vorgabe in Prozent und Watchdog
 //!   ([`crate::dv_interface_luox`]).
 //! * Not-Halt: Schreibbefehle (FC 5, 6, 15, 16, 22, 23) bekommen Ausnahme 0x04, nichts wird übernommen; Lesen bleibt.
-//! * Was nicht zum Profil passt, kommt ins Protokoll (je Muster höchstens stündlich) und als Systemwarnung (bis 24 h
-//!   nach dem letzten Mal) – [`crate::dv_profile_check`].
+//! * Was nicht zum Profil passt, kommt ins Protokoll (je Muster höchstens stündlich) – [`crate::dv_profile_check`].
+//!   Als Systemhinweis (bis 2 h nach dem letzten Mal) erscheint es nur beim Direktvermarkter und bei fremden
+//!   Schreibversuchen. Direktvermarkter ist, wer passende Abfragen regelmäßig stellt (P18-18).
 //! * Nur LAN: Positivliste `modbusAllowedClients`, sonst Loopback und RFC 1918.
 //! * Port nicht zu öffnen (belegt, < 1024 ohne Recht): Ersatzport 1502, sonst melden.
 //!
@@ -34,7 +35,12 @@ const EXCEPTION_DEVICE_FAILURE: u8 = 0x04;
 const DV_UNKNOWN_LOG_MS: f64 = 60.0 * 60.0 * 1000.0;
 /// So viele verschiedene Meldungen merkt sich der Server höchstens.
 const DV_UNKNOWN_MAX: usize = 200;
-const DV_UNKNOWN_WARN_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+const DV_UNKNOWN_WARN_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
+/// Direktvermarkter: so viele passende Abfragen, erste und letzte mindestens so weit auseinander.
+const DV_CLIENT_MIN_REQUESTS: u32 = 3;
+const DV_CLIENT_MIN_SPAN_MS: f64 = 60.0 * 1000.0;
+/// So viele Gegenstellen merkt sich der Server höchstens.
+const DV_CLIENT_MAX: usize = 16;
 
 /// So lange darf ein Schreibbefehl auf den Kern warten, danach Ausnahme 0x04.
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -119,6 +125,7 @@ pub struct DvServer {
     env: Arc<dyn DvEnv>,
     shared: Mutex<DvShared>,
     net: Mutex<Netz>,
+    peers: Mutex<Gegenstellen>,
     /// Schreibbefehle mehrerer Verbindungen nacheinander: Register und Kern bleiben in derselben Reihenfolge.
     writing: tokio::sync::Mutex<()>,
     me: Weak<DvServer>,
@@ -128,6 +135,50 @@ pub struct DvServer {
 struct Netz {
     listener: Option<AbortHandle>,
     sockets: Vec<AbortHandle>,
+}
+
+/// Wer passende Abfragen gestellt hat, und seit wann der Systemhinweis steht. Nur im Arbeitsspeicher.
+#[derive(Default)]
+struct Gegenstellen {
+    gueltig: Vec<Gegenstelle>,
+    gemeldet_um: Option<f64>,
+    /// Meldung → fremde IP, die ihren letzten Protokolleintrag ausgelöst hat.
+    fremd_protokolliert: BTreeMap<String, String>,
+}
+
+struct Gegenstelle {
+    ip: String,
+    erste: f64,
+    letzte: f64,
+    anzahl: u32,
+}
+
+impl Gegenstellen {
+    /// Eine passende Abfrage merken; ist die Liste voll, fliegt die am längsten stille Gegenstelle raus.
+    fn merke(&mut self, ip: &str, now: f64) {
+        if let Some(g) = self.gueltig.iter_mut().find(|g| g.ip == ip) {
+            g.letzte = now;
+            g.anzahl = g.anzahl.saturating_add(1);
+            return;
+        }
+        if self.gueltig.len() >= DV_CLIENT_MAX
+            && let Some(i) = (0..self.gueltig.len()).min_by(|&a, &b| self.gueltig[a].letzte.total_cmp(&self.gueltig[b].letzte))
+        {
+            self.gueltig.swap_remove(i);
+        }
+        self.gueltig.push(Gegenstelle { ip: ip.to_owned(), erste: now, letzte: now, anzahl: 1 });
+    }
+
+    fn ist_direktvermarkter(&self, ip: &str) -> bool {
+        self.gueltig.iter().any(|g| g.ip == ip && g.anzahl >= DV_CLIENT_MIN_REQUESTS && g.letzte - g.erste >= DV_CLIENT_MIN_SPAN_MS)
+    }
+}
+
+/// `IP:Port` → `IP` (IPv6 ohne Klammern wie Node, IPv4-in-IPv6 als IPv4).
+fn peer_ip(remote: &str) -> &str {
+    let ip = remote.rsplit_once(':').map_or(remote, |(ip, _)| ip);
+    let ip = ip.strip_prefix('[').and_then(|i| i.strip_suffix(']')).unwrap_or(ip);
+    ip.strip_prefix("::ffff:").unwrap_or(ip)
 }
 
 fn be16(f: &[u8], i: usize) -> u16 {
@@ -215,6 +266,7 @@ impl DvServer {
             env,
             shared: Mutex::new(DvShared::default()),
             net: Mutex::default(),
+            peers: Mutex::default(),
             writing: tokio::sync::Mutex::default(),
             me: me.clone(),
         })
@@ -222,6 +274,20 @@ impl DvServer {
 
     fn with<R>(&self, f: impl FnOnce(&mut DvShared) -> R) -> R {
         f(&mut self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    fn peers(&self) -> std::sync::MutexGuard<'_, Gegenstellen> {
+        self.peers.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Den Systemhinweis 2 h nach dem letzten Vorkommen löschen; läuft bei jeder Abfrage und im Takt des Dienstes.
+    pub fn expire_warning(&self) {
+        let now = self.env.now_ms();
+        let mut p = self.peers();
+        if p.gemeldet_um.is_some_and(|at| now - at > DV_UNKNOWN_WARN_MS) {
+            p.gemeldet_um = None;
+            self.env.set_warning("dv_unknown_command", None);
+        }
     }
 
     /// Momentaufnahme der Server-Zustände.
@@ -246,22 +312,27 @@ impl DvServer {
 
     /// Node `checkDvRequest(profile, req, remote)`.
     fn check_dv_request(&self, profile: &str, req: &DvRequest, req_json: &Map<String, Value>, remote: &str) {
+        self.expire_warning();
         let now = self.env.now_ms();
-        let expired = self.with(|s| {
-            let st = s.dv_unknown.get_or_insert_with(|| json!({"count": 0, "seen": {}, "last": null}));
-            st["last"]["at"].as_f64().is_some_and(|at| now - at > DV_UNKNOWN_WARN_MS)
+        let ip = peer_ip(remote);
+        // Node legt `state.dvUnknown` schon bei der ersten passenden Abfrage an.
+        self.with(|s| {
+            s.dv_unknown.get_or_insert_with(|| json!({"count": 0, "seen": {}, "last": null}));
         });
-        if expired {
-            self.env.set_warning("dv_unknown_command", None);
-        }
-        let Some(reason) = classify_dv_request(profile, req) else { return };
+        let Some(reason) = classify_dv_request(profile, req) else {
+            self.peers().merke(ip, now);
+            return;
+        };
+        let dv = self.peers().ist_direktvermarkter(ip);
+        // Ein fremder Eintrag unterdrückt den des Direktvermarkters nicht.
+        let nach_fremdem = dv && self.peers().fremd_protokolliert.get(&reason).is_some_and(|fremd| fremd != ip);
         let log_it = self.with(|s| {
             let st = s.dv_unknown.as_mut().expect("angelegt");
             let count = st["count"].as_f64().unwrap_or(0.0) + 1.0;
             st["count"] = dvhub_config::js::num(count);
             st["last"] = json!({"at": dvhub_config::js::num(now), "reason": reason, "remote": remote, "profile": profile});
             let seen = st["seen"].get(&reason).and_then(Value::as_f64).unwrap_or(0.0);
-            if now - seen >= DV_UNKNOWN_LOG_MS {
+            if nach_fremdem || now - seen >= DV_UNKNOWN_LOG_MS {
                 if let Some(seen) = st["seen"].as_object_mut() {
                     // Node behält jeden Eintrag für immer; abgelaufene unterdrücken nichts mehr.
                     seen.retain(|_, at| at.as_f64().is_some_and(|at| now - at < DV_UNKNOWN_LOG_MS));
@@ -279,6 +350,16 @@ impl DvServer {
             }
         });
         if log_it {
+            let mut p = self.peers();
+            if dv {
+                p.fremd_protokolliert.remove(&reason);
+            } else {
+                if p.fremd_protokolliert.len() >= DV_UNKNOWN_MAX {
+                    p.fremd_protokolliert.clear();
+                }
+                p.fremd_protokolliert.insert(reason.clone(), ip.to_owned());
+            }
+            drop(p);
             let mut d = Map::new();
             d.insert("profile".into(), json!(profile));
             d.insert("remote".into(), json!(remote));
@@ -288,7 +369,15 @@ impl DvServer {
                     d.insert(k.clone(), v.clone());
                 }
             }
-            self.env.log("dv_unknown_command", Value::Object(d), Some("warn"));
+            if !dv {
+                d.insert("foreign".into(), json!(true));
+            }
+            let write = DV_WRITE_FUNCTION_CODES.contains(&req.fc);
+            self.env.log("dv_unknown_command", Value::Object(d), Some(if dv || write { "warn" } else { "info" }));
+        }
+        // Fremde Lesungen (Gerätesuche im Heimnetz) stehen nur im Protokoll.
+        if !dv && !DV_WRITE_FUNCTION_CODES.contains(&req.fc) {
+            return;
         }
         let cfg = self.env.cfg();
         let tz = cfg.get("timeZone").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Europe/Berlin");
@@ -297,12 +386,18 @@ impl DvServer {
             _ => PROFILE_LABEL_PLEXLOG,
         };
         let time = de_locale_string(now, tz);
-        self.env.set_warning(
-            "dv_unknown_command",
-            Some(format!(
-                "Direktvermarkter hat etwas gesendet, das nicht zum Profil „{label}“ passt: {reason} ({time}). DVhub hat es nicht umgesetzt — bitte mit dem Direktvermarkter klären."
-            )),
-        );
+        let message = if dv {
+            format!(
+                "Der Direktvermarkter ({ip}) hat etwas gesendet, das nicht zum Profil „{label}“ passt: {reason} ({time}). DVhub hat es nicht umgesetzt. Bitte mit dem Direktvermarkter klären."
+            )
+        } else {
+            format!(
+                "Ein Gerät im Netz ({ip}) wollte per Modbus etwas schreiben, das nicht zum Profil „{label}“ passt: {reason} ({time}). DVhub hat es nicht umgesetzt. Es ist nicht der Direktvermarkter."
+            )
+        };
+        let mut p = self.peers();
+        p.gemeldet_um = Some(now);
+        self.env.set_warning("dv_unknown_command", Some(message));
     }
 
     /// Node `parseForCheck(frame, fc, len)`: `None` = kaputter Rahmen (Ausnahme folgt wie bisher).

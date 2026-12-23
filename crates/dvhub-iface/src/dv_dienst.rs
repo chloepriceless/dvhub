@@ -229,6 +229,8 @@ impl Service for DvDienst {
         let (c, s, stop) = (ctx.clone(), server, ctx.shutdown.clone());
         tasks.push(tokio::spawn(async move {
             loop {
+                // Systemhinweis des DV-Servers läuft auch ohne weitere Abfrage ab.
+                s.expire_warning();
                 if let Some(w) = &writers.0 {
                     w.set(dv_regs_slice(&s));
                 }
