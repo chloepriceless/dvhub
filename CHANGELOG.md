@@ -62,8 +62,6 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
-- EOS-Vergleich (ab Werk aus): Der Dienst `tools/eos-vergleich` rechnet jeden EOS-Lauf mit denselben Eingaben auf bis zu fünf anderen Geräten nach
-  und vergleicht Rechenzeit, Zielwert, Arbeitsspeicher und CPU-Last. DVhub plant dabei unverändert selbst ([Anleitung](docs/EOS-VERGLEICH.md)).
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen

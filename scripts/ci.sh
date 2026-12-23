@@ -137,9 +137,8 @@ step "Lieferkette: cargo deny + cargo audit"
 step "Geheimnis-Prüfung"
 (cd "$ROOT" && bash scripts/check-secrets.sh)
 
-step "Werkzeug-Tests (Python, Host): Schatten-Vergleich, EOS-Vergleich"
+step "Werkzeug-Tests (Python, Host): Schatten-Vergleich"
 python3 -I "$ROOT/tools/prod-shadow/test_compare.py"
-python3 -I "$ROOT/tools/eos-vergleich/test_eos_vergleich.py"
 python3 -I "$ROOT/scripts/test_profile_einhaengen.py"   # 1.1-eigene Profile: Hash-Historie
 
 step "Prüfstand-Werkzeuge (P20, Host, Node 22): Werkzeug-Tests + Replay-Korpus aktuell zum Pin"
