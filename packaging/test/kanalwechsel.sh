@@ -47,4 +47,27 @@ lauf 1.1.0 stable $R install latest dev;  geholt $R "install latest dev: 1.1.1-d
 lauf $R dev 1.1.0 install latest stable;  geholt "" "install latest stable: 1.1.0 von 1.1.1-dev aus nicht geholt"
 lauf 1.1.0 stable $N install $N dev;      geholt $N "ausdrücklich genannte ältere Version bleibt möglich"
 lauf 1.1.0 stable $N rollback $N dev;     geholt $N "Rückweg (rollback) bleibt möglich"
+# Ganzer Weg über main: der Dienst (sudo als Dienstbenutzer, so ruft die Oberfläche) startet „install latest <kanal>“ erst,
+# nachdem sie den Rückschritt geprüft bzw. der Nutzer ihn bestätigt hat (allowDowngrade). Von Hand bleibt die Sperre.
+# ueber_main <SUDO_USER oder -> <installiert> <Kanal> <neueste> install latest <kanal>
+ueber_main() {
+  local wer=$1 von=$2 kanal=$3 neueste=$4; shift 4
+  rm -rf "$T/opt" "$T/state" "$T/geholt" "$T/job"; mkdir -p "$T/opt/releases/$von" "$T/state" "$T/etc"; ln -s "releases/$von" "$T/opt/current"
+  printf '{\n  "format": 1,\n  "name": "dvhub",\n  "version": "%s",\n  "channel": "%s",\n  "files": [\n  ]\n}\n' "$von" "$kanal" > "$T/opt/releases/$von/.dvhub-release.json"
+  (
+    if [ "$wer" = - ]; then unset SUDO_USER; else export SUDO_USER=$wer; fi
+    . "$T/helfer.sh"
+    id() { echo 0; }; systemctl() { return 3; }; lock_held() { return 1; }; lock_take() { :; }
+    systemd-run() { while [ $# -gt 0 ] && [ "$1" != _job ]; do shift; done; printf '%s\n' "$@" > "$T/job"; }
+    get_index() { INDEX_TSV=$(printf 'R\t%s\nA\t%s\t%s\tu\ts\t1\tg\n' "$neueste" "$neueste" "$ARCH"); IDX_LATEST=$neueste; }
+    fetch_and_unpack() { MAN_VERSION=$2; echo "$MAN_VERSION" > "$T/geholt"; }
+    refusal() { :; }; update_trust() { :; }; prune_releases() { :; }; switch_and_verify() { SV_OUT=ok; }
+    main "$@" || exit 1
+    auftrag=(); while IFS= read -r z; do auftrag+=("$z"); done < "$T/job"
+    main "${auftrag[@]}"
+  ) > "$T/aus" 2>&1
+}
+ueber_main dvhub $R dev 1.1.0 install latest stable; geholt 1.1.0 "Oberfläche, bestätigt: 1.1.1-dev -> stable 1.1.0 wird installiert"
+ueber_main -     $R dev 1.1.0 install latest stable; geholt ""    "von Hand als root: weiter gesperrt"
+ueber_main admin $R dev 1.1.0 install latest stable; geholt ""    "von Hand mit sudo (anderer Benutzer): weiter gesperrt"
 [ $F = 0 ] && echo "ERGEBNIS kanalwechsel.sh: OK" || { echo "ERGEBNIS kanalwechsel.sh: ROT"; exit 1; }

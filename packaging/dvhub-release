@@ -16,7 +16,7 @@
 # dvhub-release-index[-dev]; ohne vertrauten Schlüssel nichts), dann Größe und sha256, dann Manifest (Format, Name,
 # Version, Architektur, Kanal) und jede Datei gegen das Manifest (Hash, Modus, nichts zusätzlich, Links bleiben im
 # Paket), Sperre gegen ältere Stände im selben Kanal und gegen eine niedrigere Grundversion beim Kanalwechsel (dafür
-# gibt es „rollback“), Herstellerprofil des Ziels, Umschalten,
+# gibt es „rollback“; aus der Oberfläche bestätigt geht der Kanalwechsel auch zurück), Herstellerprofil des Ziels, Umschalten,
 # post-update.sh, Neustart, Gesundheitsprobe (zweimal, Version stimmt, keine Absturzschleife) und bei Misserfolg
 # automatisch zurück. Bewusste Abweichungen: docs/abweichungen/P19.md (P19-10). Nur Bordmittel: bash, tar, sha256sum,
 # ssh-keygen, systemctl, systemd-run, curl oder wget, awk, sed.
@@ -615,7 +615,7 @@ settle_interrupted() { # Rückgabe 0 = weitermachen, 1 = Auftrag beendet (Status
   return 0
 }
 
-job_install() { # <version|latest> <kanal> [rollback]
+job_install() { # <version|latest> <kanal> [rollback|dienst]
   local version=$1 ch=$2 how=${3:-install} from target cm_ch refused
   settle_interrupted || return 1
   st_load; from=$(current_version) || die 3 "keine Paket-Installation"
@@ -631,7 +631,8 @@ job_install() { # <version|latest> <kanal> [rollback]
   if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ] && [ $legacy_ok = 0 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
   # Kanalwechsel: „latest“ stuft nie auf eine niedrigere Grundversion zurück (dev bot nach 1.1.0 noch 1.0.13-dev an,
   # 23.12.2026). Ausdrücklich genannte Version und rollback bleiben möglich.
-  if [ "$version" = latest ] && base_lower "$target" "$from"; then
+  # „dienst“: Die Oberfläche hat den Rückschritt selbst geprüft und nur mit Bestätigung (allowDowngrade) gestartet.
+  if [ "$version" = latest ] && [ "$how" != dienst ] && base_lower "$target" "$from"; then
     die 3 "das neueste Paket im Kanal $ch ($target) ist älter als $from — nicht installiert (zurück nur mit „rollback“ oder ausdrücklich genannter Version)"
   fi
   fetch_and_unpack "$ch" "$target"
@@ -795,13 +796,15 @@ main() {
       assert_idle
       local before=""; [ -f "$STATUS_FILE" ] && before=$(cat "$STATUS_FILE")
       write_queued "$action" "$([ "$action" = install ] && [ "$1" != latest ] && echo "$1")"
-      if [ "$action" = install ]; then spawn_job install "$1" "$2"; else spawn_job rollback; fi
+      # Aufruf des DVhub-Dienstes (sudo als Dienstbenutzer)? Nur er prüft Rückschritte vorher und fragt den Nutzer.
+      local dienst=""; [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" = "$SERVICE_USER" ] && dienst=dienst
+      if [ "$action" = install ]; then spawn_job install "$1" "$2" $dienst; else spawn_job rollback; fi
       printf '{"ok":true,"started":true,"job":"%s"}\n' "$action" ;;
     _job)
       local job=${1:-}; shift || true; local rc=0
       lock_take; trap job_exit EXIT
       case "$job" in
-        install) [ $# = 2 ] || usage; chk_version "$1"; chk_channel "$2"; j_start install "$([ "$1" != latest ] && echo "$1")"; job_install "$1" "$2" || rc=$? ;;
+        install) [ $# = 2 ] || { [ $# = 3 ] && [ "$3" = dienst ]; } || usage; chk_version "$1"; chk_channel "$2"; j_start install "$([ "$1" != latest ] && echo "$1")"; job_install "$@" || rc=$? ;;
         rollback) j_start rollback ""; job_rollback || rc=$? ;;
         local) [ $# = 1 ] || usage; chk_version "$1"; j_start install "$1"; job_local "$1" || rc=$? ;;
         resume) j_start resume ""; job_resume || rc=$? ;;
