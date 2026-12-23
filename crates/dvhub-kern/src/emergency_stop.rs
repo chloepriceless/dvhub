@@ -296,6 +296,7 @@ impl Kern {
                 // Sonst vermisst die Rücklese-Prüfung den alten Wert im Not-Halt.
                 st.last_write_remove(crate::halt_grid_setpoint::TARGET);
             }
+            self.limit_wait_for_tick(st, now);
             // Noch unter der Kern-Sperre: das entwertet wartende Aufträge des Schiedsrichters. Danach käme einer davon dran und schriebe.
             let stop = self.ctx.ports.feed_in_limit.get().emergency_stop_feed_in_limit();
             self.publish(st);
