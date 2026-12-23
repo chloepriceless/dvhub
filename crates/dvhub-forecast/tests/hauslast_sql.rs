@@ -164,10 +164,10 @@ async fn wie_das_vergleichsskript() {
 /// (`load_power_w` und `load_power_w_ex_managed` als `local_live`, letztere über die ganze Zeit = Ziel „Haus ohne Auto“).
 /// `DVHUB_LAST_ECHT_STARTS` = gedachte Update-Zeitpunkte (Komma). Schreibt nichts: Der Zeitpunkt steht in einer temporären Tabelle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "nur von Hand: braucht eine eigene Datenbank (DVHUB_LAST_ECHT, DVHUB_LAST_ECHT_STARTS)"]
 async fn eigene_datenbank_heute_gegen_neu() {
     let (Ok(spec), Ok(starts)) = (std::env::var("DVHUB_LAST_ECHT"), std::env::var("DVHUB_LAST_ECHT_STARTS")) else {
-        eprintln!("ÜBERSPRUNGEN: DVHUB_LAST_ECHT fehlt");
-        return;
+        panic!("DVHUB_LAST_ECHT oder DVHUB_LAST_ECHT_STARTS fehlt: nichts geprüft");
     };
     let db = Db::vorhanden(&spec).await;
     db.sql("CREATE TEMP TABLE load_separation_since (since TIMESTAMPTZ NOT NULL)", &[]).await;

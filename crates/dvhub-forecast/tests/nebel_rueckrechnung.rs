@@ -1,7 +1,8 @@
 //! Rechnet `fog_mode` dasselbe wie die Rückrechnung, aus der die Regel stammt? Die Prüfdatei entsteht außerhalb des Repos aus echten
-//! Tagen einer Anlage und bleibt privat; ihr Pfad kommt aus `DVHUB_NEBEL_PRUEF`, ohne ihn ist der Test übersprungen. Die Meldungen
-//! nennen deshalb weder Ort noch Sonnenhöhe.
-#![allow(clippy::unwrap_used)] // Testfälle
+//! Tagen einer Anlage und bleibt privat; ihr Pfad kommt aus `DVHUB_NEBEL_PRUEF`. Der Test ist deshalb ausgelassen
+//! („ignored“) und läuft nur von Hand: `DVHUB_NEBEL_PRUEF=… cargo test -p dvhub-forecast --test nebel_rueckrechnung -- --ignored`.
+//! Die Meldungen nennen weder Ort noch Sonnenhöhe.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Testfälle
 
 use dvhub_forecast::fog_mode as fm;
 use serde_json::Value;
@@ -19,11 +20,9 @@ fn power(v: &Value) -> BTreeMap<i64, f64> {
 }
 
 #[test]
+#[ignore = "braucht die private Prüfdatei (DVHUB_NEBEL_PRUEF)"]
 fn faktoren_wie_in_der_rueckrechnung() {
-    let Ok(path) = std::env::var("DVHUB_NEBEL_PRUEF") else {
-        eprintln!("PRUEF-NEBEL: übersprungen, DVHUB_NEBEL_PRUEF ist nicht gesetzt");
-        return;
-    };
+    let path = std::env::var("DVHUB_NEBEL_PRUEF").expect("DVHUB_NEBEL_PRUEF ist nicht gesetzt: nichts geprüft");
     let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let (zone, lat) = (file["zone"].as_str().unwrap(), num(&file["breite"]));
     let mut wrong: Vec<String> = Vec::new();
