@@ -23,6 +23,10 @@ auflöst, und im Sommer gar nicht. Danach lernt DVhub aus den letzten Nebeltagen
 weniger als die Hälfte der PV-Leistung begrenzt (auch bei Nulleinspeisung), lernt DVhub nicht: Bei vollem Akku wird die PV
 dann gedrosselt, und die Messwerte sind zu niedrig.
 
+DVhub kennt dafür nur die Grenze, die in DVhub eingetragen ist (**Einspeisegrenze der Anlage**). Ist die Einspeisung nur im
+Wechselrichter begrenzt oder abgeschaltet, trag die Grenze auch in DVhub ein. Sonst lernt der Nebelmodus aus gedrosselten
+Messwerten und senkt die Prognose zu stark.
+
 **Und wenn doch die Sonne kommt?** DVhub vergleicht am laufenden Tag Prognose und Messung. Liefert die Anlage mehr als
 erwartet, wird die Senkung verringert oder ganz zurückgenommen.
 
