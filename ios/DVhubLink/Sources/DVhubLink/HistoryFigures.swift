@@ -149,7 +149,8 @@ public struct HistoryFigures: Equatable, Sendable {
     public var marketValueCt: Double? { v("periodMarketValueCtKwh") }
     public var applicableValueCt: Double? { v("weightedApplicableValueCtKwh") }
     public var exportPvRevenueEur: Double? { v("exportPvRevenueEur") }
-    public var exportBatteryRevenueEur: Double? { v("exportBatteryRevenueEur") }
+    /// Schließt wie die Menge (`exportFromBatteryKwh`) einen zweiten Akku ein.
+    public var exportBatteryRevenueEur: Double? { v("exportBatteryRevenueEur").map { Self.round2($0 + (v("exportSecondBatteryRevenueEur") ?? 0)) } }
     /// Was die feste Einspeisevergütung gebracht hätte: Überschuss- bzw. Volleinspeisung.
     public var fixedSurplusEur: Double? { v("hypSurplusFeedInEur") }
     public var fixedFullEur: Double? { v("hypFullFeedInEur") }

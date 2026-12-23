@@ -67,6 +67,15 @@ final class HistoryFiguresTests: XCTestCase {
         XCTAssertEqual(f.autarkyPct ?? 0, 70, accuracy: 1e-9)
     }
 
+    /// Die Einnahmen enthalten den zweiten Akku: Die Zeile „Akku“ auch, sonst ergibt Solar + Akku sie nicht.
+    func testSecondBatteryCountsInTheBatteryRevenue() throws {
+        let f = HistoryFigures(values: ["exportRevenueEur": 3, "exportPvRevenueEur": 1, "exportBatteryRevenueEur": 1, "exportSecondBatteryRevenueEur": 1])
+        XCTAssertEqual(f.exportBatteryRevenueEur, 2)
+        XCTAssertEqual(try XCTUnwrap(f.exportPvRevenueEur) + XCTUnwrap(f.exportBatteryRevenueEur), try XCTUnwrap(f.revenueEur))
+        XCTAssertEqual(HistoryFigures(values: ["exportBatteryRevenueEur": 1]).exportBatteryRevenueEur, 1, "ohne zweiten Akku")
+        XCTAssertNil(HistoryFigures(values: ["exportSecondBatteryRevenueEur": 1]).exportBatteryRevenueEur)
+    }
+
     func testCurtailmentAndMarketing() {
         let f = HistoryFigures(values: ["curtailedPvKwh": 4, "negPriceQuarterHourCount": 8, "avgSpotPriceCtKwh": 5, "dvRevenueEur": 3])
         XCTAssertTrue(f.hasCurtailment)
