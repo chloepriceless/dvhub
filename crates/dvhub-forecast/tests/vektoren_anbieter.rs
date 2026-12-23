@@ -82,9 +82,22 @@ fn forecast_solar_parameter() {
     const M: &str = "services/forecast/forecast-solar.js";
     replay(M, "forecastSolarLocation", 30, |v| ok(fs::forecast_solar_location(arg(v, 0).unwrap_or(&Value::Null)).unwrap_or(Value::Null)));
     replay(M, "forecastSolarKwp", 29, |v| ok(dvhub_forecast::js::jopt(fs::forecast_solar_kwp(arg(v, 0).unwrap_or(&Value::Null)))));
-    replay(M, "resolveForecastSolarParams", 20, |v| {
-        ok(fs::resolve_forecast_solar_params(arg(v, 0).unwrap_or(&Value::Null)).unwrap_or(Value::Null))
+    // Gewollte Abweichung: Node antwortet bei verschieden ausgerichteten Flächen mit `skip` (kostenloser Zugang: eine
+    // Fläche je Abruf). DVhub liefert stattdessen je Fläche eine Abfrage, die kWp-Summe bleibt die der Anlage.
+    let mut split = 0;
+    replay(M, "resolveForecastSolarParams", 5, |v| {
+        let cfg = arg(v, 0).unwrap_or(&Value::Null);
+        let got = fs::resolve_forecast_solar_params(cfg).unwrap_or(Value::Null);
+        if matches!(&v.outcome, dvhub_vectors::Outcome::Returns(w) if w.get("skip").is_some()) {
+            let planes = got["planes"].as_array().unwrap_or_else(|| panic!("{}: {got}", v.src));
+            let sum: f64 = planes.iter().map(|p| dvhub_forecast::js::number(p.get("kwp"))).sum();
+            assert!((sum - fs::forecast_solar_kwp(cfg).unwrap()).abs() < 0.01, "{}: {got}", v.src);
+            split += 1;
+            return None;
+        }
+        ok(got)
     });
+    assert!(split >= 10, "{split}");
 }
 
 /// Antwortformen: `watts` direkt, sonst `watt_hours_period` (Wh je Abstand → W); Zeiten ohne Zone = Ortszeit.

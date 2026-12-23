@@ -140,6 +140,7 @@ async fn sitzungen_wie_node() {
     for v in load(M, "createPvForecast").iter().filter(|v| v.replayable()) {
         let all: Vec<_> = v.events.as_ref().unwrap().iter().flat_map(|e| e.ext.clone()).collect();
         let feed = Feed::of(&all);
+        multi_plane_allowed_in_logs(&feed); // gewollte Abweichung, siehe tests/support
         let ctx = arg(v, 0).unwrap();
         let deps = arg(v, 1).unwrap();
         let has = |k: &str| deps.get(k).is_some_and(|x| x.is_object());

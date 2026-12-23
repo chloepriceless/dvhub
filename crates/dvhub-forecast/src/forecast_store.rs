@@ -109,6 +109,24 @@ impl ForecastStore {
         pool.query(sql, &[now]).await.map(|_| ())
     }
 
+    /// Stand und Abrufzählung von Forecast.Solar ([`crate::forecast_solar`]); `None` = noch nie gespeichert.
+    pub async fn forecast_solar_state(&self) -> DbResult<Option<Value>> {
+        self.pool()?
+            .batch(
+                "CREATE TABLE IF NOT EXISTS forecast_solar_state (one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), state TEXT NOT NULL)",
+            )
+            .await?;
+        let r = self.q("SELECT state FROM forecast_solar_state WHERE one", &[]).await?;
+        Ok(r.rows.first().and_then(|r| r.get("state")).and_then(Value::as_str).and_then(|s| js::json_parse(s).ok()))
+    }
+
+    pub async fn set_forecast_solar_state(&self, state: &Value) -> DbResult<()> {
+        let sql = "
+      INSERT INTO forecast_solar_state (one, state) VALUES (TRUE, $1)
+      ON CONFLICT (one) DO UPDATE SET state = EXCLUDED.state";
+        self.q(sql, &[json!(js::stringify(state))]).await.map(|_| ())
+    }
+
     /// `isReady()`.
     pub fn is_ready(&self) -> bool {
         self.pool.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()
