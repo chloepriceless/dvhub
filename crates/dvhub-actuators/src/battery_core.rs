@@ -463,6 +463,8 @@ struct St {
     checked_at: f64,
     halt_done: bool,
     blocked_reason: Value,
+    /// Kennung des zuletzt protokollierten Grundes, bis zur nächsten Übernahme ([`BatteryCore::log_blocked`]).
+    blocked_logged: Option<String>,
     telemetry: Value,
     updated_at: Value,
     endpoint_key: Option<String>,
@@ -534,6 +536,7 @@ impl St {
             checked_at: f64::NEG_INFINITY,
             halt_done: false,
             blocked_reason: Value::Null,
+            blocked_logged: None,
             telemetry: Value::Null,
             updated_at: Value::Null,
             endpoint_key: None,
@@ -2724,7 +2727,7 @@ impl Inner {
                         if !self.s().owns && e.code_is("blocked") {
                             self.s().blocked_reason = e.message.clone().into();
                             self.set_error(Some(&e));
-                            ctx.log("blocked", obj([("error", e.message.clone().into())]), Lv::Warn);
+                            self.log_blocked(&ctx, &e.message);
                             return Plan::Result(res([("ok", false.into()), ("blocked", true.into()), ("error", e.message.into())]));
                         }
                         obj([("maxChargeW", Value::Null), ("maxDischargeW", Value::Null)])
@@ -2847,6 +2850,22 @@ impl Inner {
         Plan::P(PlanP { ctx, cmd, s, t, read_err })
     }
 
+    /// Verweigerte Übernahme melden. Treiber mit eigenem Takt ([`DriverP::deferred`], SMA) versuchen es jede Regelrunde wieder und melden
+    /// nur einen neuen Grund; die übrigen melden wie Node jeden Versuch. Verglichen wird die Kennung vor dem Doppelpunkt, denn der Text
+    /// dahinter kann Restzeiten nennen. Der Status zeigt immer den vollen Text.
+    fn log_blocked(&self, ctx: &PCtx, reason: &str) {
+        let code = reason.split(':').next().unwrap_or(reason).to_string();
+        let new = {
+            let mut s = self.s();
+            let new = s.blocked_logged.as_ref() != Some(&code);
+            s.blocked_logged = Some(code);
+            new
+        };
+        if new || !self.p().is_some_and(|d| d.deferred()) {
+            ctx.log("blocked", obj([("error", reason.into())]), Lv::Warn);
+        }
+    }
+
     async fn enter_p(self: &Arc<Self>, plan: &PlanP, cfg: &Value, opts: &Value, reason: &str) -> JsResult<Option<Value>> {
         let Some(d) = self.p().cloned() else { return Ok(None) };
         let ctx = &plan.ctx;
@@ -2873,7 +2892,7 @@ impl Inner {
             let br = get(&pr, "error").filter(|v| js_truthy(Some(v))).map_or("prepare_failed".to_string(), |v| to_js_string(Some(v)));
             self.s().blocked_reason = br.clone().into();
             self.set_error(Some(&JsError::coded("blocked", br.clone())));
-            ctx.log("blocked", obj([("error", br.clone().into())]), Lv::Warn);
+            self.log_blocked(ctx, &br);
             return Ok(Some(res([("ok", false.into()), ("blocked", is_true(get(&pr, "blocked")).into()), ("error", br.into())])));
         }
         ctx.claim()?;
@@ -2882,6 +2901,7 @@ impl Inner {
             let mut s = self.s();
             s.checked_at = m;
             s.blocked_reason = Value::Null;
+            s.blocked_logged = None;
         }
         ctx.log("takeover", obj([("reason", reason.into())]), Lv::Undef);
         Ok(None)
