@@ -195,6 +195,18 @@ async fn unbekannter_schaltertext_und_leerer_netzstandard_werden_abgelehnt() {
     assert_eq!(s, StatusCode::OK, "{b}");
 }
 
+/// D1-7: Auch ein Import mit Handregeln leert den Netz-Standard nicht.
+#[tokio::test]
+async fn import_mit_handregeln_leert_den_netzstandard_nicht() {
+    let dir = tmp("import-standard");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": -50} }));
+    for leer in [json!(null), json!("")] {
+        let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": leer, "rules": []}}})).await;
+        assert_eq!((s, &b["fields"][0]["path"]), (StatusCode::BAD_REQUEST, &json!("schedule.defaultGridSetpointW")), "{b}");
+        assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -50);
+    }
+}
+
 /// D1-5: Die Meldung nennt, was bei einem Steuerschalter erlaubt ist.
 #[tokio::test]
 async fn steuerschalter_als_text_wird_mit_klarer_meldung_abgelehnt() {

@@ -268,11 +268,11 @@ fn refuse_invalid(ctx: &Ctx, actor: &Value, config: &Value, raw_cur: &Value, rul
         checked["schedule"]["rules"] = Value::Array(rules.to_vec());
     }
     let mut v = dvhub_config::load::save_violations(&checked, dvhub_config::load::now_ms()).unwrap_or_default();
-    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren. Ein Bestand ohne Standard
-    // bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
+    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren, auch nicht durch einen
+    // Import mit Handregeln. Ein Bestand ohne Standard bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
     let grid = |c: &Value| c.pointer("/schedule/defaultGridSetpointW").cloned();
     let blank = |x: &Value| x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty());
-    if rules.is_none() && grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
+    if grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
         v.push(dvhub_config::Violation {
             path: "schedule.defaultGridSetpointW".into(),
             value: None,
