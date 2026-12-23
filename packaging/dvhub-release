@@ -15,7 +15,8 @@
 # Prüfungen wie Node: Signatur des Index UND des Pakets zuerst (ssh-keygen -Y verify, Namensräume dvhub-release[-dev],
 # dvhub-release-index[-dev]; ohne vertrauten Schlüssel nichts), dann Größe und sha256, dann Manifest (Format, Name,
 # Version, Architektur, Kanal) und jede Datei gegen das Manifest (Hash, Modus, nichts zusätzlich, Links bleiben im
-# Paket), Sperre gegen ältere Stände im selben Kanal (dafür gibt es „rollback“), Herstellerprofil des Ziels, Umschalten,
+# Paket), Sperre gegen ältere Stände im selben Kanal und gegen eine niedrigere Grundversion beim Kanalwechsel (dafür
+# gibt es „rollback“), Herstellerprofil des Ziels, Umschalten,
 # post-update.sh, Neustart, Gesundheitsprobe (zweimal, Version stimmt, keine Absturzschleife) und bei Misserfolg
 # automatisch zurück. Bewusste Abweichungen: docs/abweichungen/P19.md (P19-10). Nur Bordmittel: bash, tar, sha256sum,
 # ssh-keygen, systemctl, systemd-run, curl oder wget, awk, sed.
@@ -99,6 +100,12 @@ surely_newer() { # <to> <from>: höhere Grundversion oder jüngerer dev-Stand de
   [ "$mi" -ne "$mib" ] && { [ "$mi" -gt "$mib" ]; return; }
   [ "$pa" -ne "$pb" ] && { [ "$pa" -gt "$pb" ]; return; }
   [ -n "$pre_a" ] && [ -n "$pre_b" ] && [ "$(vcmp "$1" "$2")" = 1 ]
+}
+base_lower() { # <to> <from>: Grundversion X.Y.Z von <to> niedriger (dev-Zusatz zählt nicht)
+  local a b a1 a2 a3 b1 b2 b3
+  a=$(parse_v "$1") && b=$(parse_v "$2") || return 1
+  read -r a1 a2 a3 _ <<<"$a"; read -r b1 b2 b3 _ <<<"$b"
+  [ "$(vcmp "$a1.$a2.$a3" "$b1.$b2.$b3")" = -1 ]
 }
 label_version() { local v=${1#v}; echo "${v%%+*}"; }
 
@@ -622,6 +629,11 @@ job_install() { # <version|latest> <kanal> [rollback]
   # nie für „latest“: ein veralteter Index darf eine Box nicht still auf 1.0.x zurücksetzen.
   local legacy_ok=0; { [ "$how" = rollback ] || [ "$version" != latest ]; } && [ "$target" = "$(legacy_target "$from")" ] && legacy_ok=1
   if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ] && [ $legacy_ok = 0 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
+  # Kanalwechsel: „latest“ stuft nie auf eine niedrigere Grundversion zurück (dev bot nach 1.1.0 noch 1.0.13-dev an,
+  # 23.12.2026). Ausdrücklich genannte Version und rollback bleiben möglich.
+  if [ "$version" = latest ] && base_lower "$target" "$from"; then
+    die 3 "das neueste Paket im Kanal $ch ($target) ist älter als $from — nicht installiert (zurück nur mit „rollback“ oder ausdrücklich genannter Version)"
+  fi
   fetch_and_unpack "$ch" "$target"
   refused=$(refusal "$MAN_VERSION" "$from")
   if [ -n "$refused" ]; then
@@ -715,14 +727,14 @@ action_check() {
     [ -n "$(idx_art "$v")" ] || continue
     inlist=1
     if [ -n "$cur" ]; then
-      if [ "$cm_ch" = "$ch" ]; then [ "$(vcmp "$v" "$cur")" = 1 ] || inlist=0; else [ "$v" != "$cur" ] || inlist=0; fi
+      if [ "$cm_ch" = "$ch" ]; then [ "$(vcmp "$v" "$cur")" = 1 ] || inlist=0; else [ "$v" != "$cur" ] && ! base_lower "$v" "$cur" || inlist=0; fi
     fi
     avail="$avail $v"
     if [ $inlist = 1 ]; then
       while IFS= read -r c; do [ $nchg -lt 60 ] && { changelog="${changelog:+$changelog,}\"$(jstr "$v: $c")\""; nchg=$((nchg + 1)); }; done < <(awk -F'\t' -v v="$v" '$1=="H"&&$2==v{print $3}' <<<"$INDEX_TSV")
     fi
   done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
-  [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
+  [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && ! base_lower "$latest_v" "$cur" && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
   local vl="" cnt=0 x; for x in $avail; do [ $cnt -lt 10 ] && { vl="${vl:+$vl,}\"$x\""; cnt=$((cnt + 1)); }; done
   local gsha date; gsha=$(awk -F'\t' -v v="$latest_v" '$1=="G"&&$2==v{print $3; exit}' <<<"$INDEX_TSV"); date=$(awk -F'\t' -v v="$latest_v" '$1=="D"&&$2==v{print $3; exit}' <<<"$INDEX_TSV")
   prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
