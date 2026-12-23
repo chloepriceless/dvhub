@@ -171,7 +171,8 @@ impl HistoryRuntime {
         AppliedValues { wav, auto_av, weighted_av, aw_full, ev_full, ev_partial }
     }
 
-    /// Verarbeitet die Viertelstunden: Jahr/Alle Monat für Monat mit Ablage, sonst der ganze Bereich. Liefert die
+    /// Verarbeitet die Viertelstunden: Jahr/Alle Monat für Monat mit Ablage, sonst der ganze Bereich (ein abgeschlossener
+    /// Monat ebenfalls mit Ablage). Liefert die
     /// abgeschlossenen Monate für die Abregelung (`curtailSections`).
     async fn process_slots(&self, c: &mut Calc<'_>, r: &Resolved, view: &str, hour_based: bool) -> Result<Option<Value>, HistoryError> {
         let d = &self.deps;
@@ -186,9 +187,10 @@ impl HistoryRuntime {
                 c.last_neg_hour = None;
                 self.process_whole_range(c, raw, start, end, hour_based).await?;
             }
+        } else if view == "month" && start_of_month(current_date).is_some_and(|m| r.range.end_date_exclusive <= m) {
+            self.process_closed_month(c, (start, end), pricing, hour_based, current_date).await?;
         } else {
-            let slots = self.list_energy_slots_for_range(start, end).await?;
-            self.process_whole_range(c, slots, start, end, hour_based).await?;
+            self.process_range(c, start, end, hour_based).await?;
         }
         Ok(curtail_sections)
     }

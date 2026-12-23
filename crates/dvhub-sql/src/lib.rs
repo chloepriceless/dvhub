@@ -81,6 +81,13 @@ impl From<tokio_postgres::Error> for DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
+/// Wartezeit des Verbindungsvorrats abgelaufen (Texte von `deadpool`), auch hinter einem Port, der nur den Text weitergibt:
+/// Die Abfrage ist nicht gelaufen, die Datenbank ist da, aber überlastet.
+pub fn pool_timeout(message: &str) -> bool {
+    message.contains("Timeout occurred while waiting for a slot to become available")
+        || message.contains("Timeout occurred while creating a new object")
+}
+
 /// Eine Verbindung oder ein Pool, an dem Abfragen laufen (Node `pool.query` bzw. `client.query`).
 #[async_trait]
 pub trait Sql: Send + Sync {
@@ -93,6 +100,10 @@ pub trait Sql: Send + Sync {
     /// Platz zugleich (S13-A5); sonst `None` = sofort, ohne Warten. Der Platz gilt, bis der Rückgabewert fällt.
     async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         None
+    }
+    /// `true`: [`Self::heavy_slot`] vergibt nur einen Platz zugleich (Kleinstgerät).
+    fn heavy_one_at_a_time(&self) -> bool {
+        false
     }
 }
 

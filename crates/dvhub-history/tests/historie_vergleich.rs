@@ -114,8 +114,12 @@ async fn historie_wie_node_an_echter_db() {
     let Ok(spec) = std::env::var("DVHUB_P12_PG") else { return };
     let out_file = std::env::var("DVHUB_P12_OUT").expect("DVHUB_P12_OUT");
     let mode = std::env::var("DVHUB_P12_MODE").unwrap_or_else(|_| "kalt".into());
-    let cfg: Value = serde_json::from_str(include_str!("fixtures/historie-config.json")).unwrap();
-    let db = PgDb::new(db_config(&spec), 4).unwrap();
+    // DVHUB_P12_CONFIG: andere Anfragen/Preis-Einstellung (z. B. Stundenregel, laufender Monat); DVHUB_P12_POOL: Poolgröße,
+    // „klein“ = Pool und Sperre wie im Profil „winzig“ (3 Verbindungen, schwere Abfragen einzeln).
+    let cfg_text = std::env::var("DVHUB_P12_CONFIG").map(|p| std::fs::read_to_string(p).unwrap());
+    let cfg: Value = serde_json::from_str(cfg_text.as_deref().unwrap_or(include_str!("fixtures/historie-config.json"))).unwrap();
+    let klein = std::env::var("DVHUB_P12_POOL").as_deref() == Ok("klein");
+    let db = PgDb::new(db_config(&spec), if klein { 3 } else { 4 }).unwrap().with_heavy_gate(klein);
     if mode == "kalt" {
         dvhub_history::pg::Sql::batch(db.as_ref(), "TRUNCATE history_summary_cache").await.unwrap();
     }

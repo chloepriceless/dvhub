@@ -3,6 +3,58 @@
 use super::*;
 
 impl HistoryRuntime {
+    /// Zeitraum am Stück laden und rechnen (Tag, Woche, Monat). Die Stundenregel braucht den Vortag: Er kommt mit derselben
+    /// Abfrage, jede Viertelstunde und jeder Preis wird nur einmal geladen.
+    pub(super) async fn process_range(&self, c: &mut Calc<'_>, start: &str, end: &str, hour_based: bool) -> Result<(), HistoryError> {
+        let store = &self.deps.store;
+        let slot = store.heavy_slot().await;
+        if !hour_based {
+            let energy = self.list_energy_slots_for_range(start, end).await?;
+            let index = PriceIndex::new(store.list_price_slots(start, end).await?);
+            drop(slot);
+            let neg = c.neg_price_affected_for(&energy, &index);
+            return accumulate_slots(c, energy, &index, &neg).await;
+        }
+        let lb_utc = local_midnight_iso(&add_days(&c.range.start_date, -1).unwrap_or_default()).unwrap_or_default();
+        let from = parse_ms(start).unwrap_or(0);
+        let in_view = |s: &Value| parse_ms(&to_js_string(s.get("ts"))).unwrap_or(0) >= from;
+        let with_day_before = store.list_materialized_energy_slots(&lb_utc, end).await?;
+        if !with_day_before.iter().any(in_view) {
+            // Nur Einzelwerte vorhanden: eigene Zusammenfassung für Zeitraum und Vortag.
+            let raw = store.list_aggregated_energy_slots(start, end).await?.unwrap_or_default();
+            drop(slot);
+            return self.process_whole_range(c, raw, start, end, true).await;
+        }
+        let index = PriceIndex::new(store.list_price_slots(&lb_utc, end).await?);
+        drop(slot);
+        let neg = c.neg_price_affected_for(&with_day_before, &index);
+        accumulate_slots(c, with_day_before.into_iter().filter(in_view).collect(), &index, &neg).await
+    }
+
+    /// Abgeschlossener Monat (Monatsansicht): aus der Ablage, sonst rechnen und ablegen.
+    pub(super) async fn process_closed_month(
+        &self,
+        c: &mut Calc<'_>,
+        r: (&str, &str),
+        pricing: &Value,
+        hour_based: bool,
+        current_date: &str,
+    ) -> Result<(), HistoryError> {
+        let months = month_chunks(&c.range);
+        let prefix = format!("v{SUMMARY_CACHE_VERSION}|{}|{}|", c.view, c.range.start_date);
+        let mut probe = self.probe_month_cache(c, &months, &prefix, hour_based, pricing, current_date).await;
+        if restore_from_cache(c, &months, &mut probe, &prefix).await >= 0 {
+            return Ok(());
+        }
+        self.process_range(c, r.0, r.1, hour_based).await?;
+        if let (Some(month), Some(Some(fp)), Some(false)) = (months.first(), probe.chain.first(), probe.empty.first())
+            && let Some(gz) = pack_month(c, 0).await
+        {
+            let _ = self.deps.store.put_history_cache_entry(&format!("{prefix}{}", month.key), fp, &gz).await;
+        }
+        Ok(())
+    }
+
     /// `processWholeRange(energySlots)`.
     pub(super) async fn process_whole_range(
         &self,
@@ -29,15 +81,7 @@ impl HistoryRuntime {
         } else {
             c.neg_price_affected_for(&energy, &index)
         };
-        for s in energy {
-            let m = as_obj(s);
-            if !c.in_range(ms_of(&m)) {
-                continue;
-            }
-            let e = c.enrich(m, &index, &neg);
-            c.accumulate(e);
-        }
-        Ok(())
+        accumulate_slots(c, energy, &index, &neg).await
     }
 
     /// `processByMonth()`; liefert die abgeschlossenen Monate für die Abregelung (`curtailSections`).
@@ -53,7 +97,7 @@ impl HistoryRuntime {
         let view = c.view.clone();
         let prefix = format!("v{SUMMARY_CACHE_VERSION}|{view}|{}|", c.range.start_date);
         let mut probe = self.probe_month_cache(c, &months, &prefix, hour_based, pricing, current_date).await;
-        probe.restore = restore_from_cache(c, &months, &probe, &prefix);
+        probe.restore = restore_from_cache(c, &months, &mut probe, &prefix).await;
         if probe.restore < 0 && hour_based {
             self.warm_up_neg_streak(c, start).await?;
         }
@@ -188,11 +232,14 @@ impl HistoryRuntime {
         let (chain, empty, complete) = (&probe.chain, &probe.empty, probe.complete);
         let key_of = |m: &MonthChunk| format!("{prefix}{}", m.key);
         // Messlatte (`dvhub-history`): Die Abfragen des nächsten Monats laufen, während dieser Monat gerechnet wird, und die
-        // Ablage schreibt im Hintergrund – Reihenfolge der Rechnung und Ergebnis wie Node.
+        // Ablage schreibt im Hintergrund – Reihenfolge der Rechnung und Ergebnis wie Node. Auf Kleinstgeräten dagegen
+        // nacheinander: zwei Monate zugleich verdrängten sich auf einem Kern und lagen beide im Speicher.
+        let one_by_one = d.store.heavy_one_at_a_time();
         let load = |m: &MonthChunk| {
             let store = d.store.clone();
             let (s, e) = (m.start_utc.clone(), m.end_utc.clone());
             tokio::spawn(async move {
+                let _slot = store.heavy_slot().await;
                 let energy = store.list_materialized_energy_slots(&s, &e).await?;
                 if energy.is_empty() {
                     return Ok::<_, crate::pg::DbError>((energy, Vec::new()));
@@ -205,10 +252,10 @@ impl HistoryRuntime {
             r.map_err(|e| HistoryError(e.to_string()))?.map_err(HistoryError::from)
         };
         let mut writes = Vec::new();
-        let mut next = months.get(first).map(load);
+        let mut next = None;
         for (i, month) in months.iter().enumerate().skip(first) {
-            let Some(pending) = next.take() else { break };
-            next = months.get(i + 1).map(load);
+            let pending = next.take().unwrap_or_else(|| load(month));
+            next = months.get(i + 1).filter(|_| !one_by_one).map(load);
             let before = c.slots.len();
             let (ms, prices) = joined(pending.await)?;
             if ms.is_empty() {
@@ -216,29 +263,21 @@ impl HistoryRuntime {
             }
             let index = PriceIndex::new(prices);
             let neg = c.neg_price_affected_for(&ms, &index);
-            for s in ms {
-                let m = as_obj(s);
-                if !c.in_range(ms_of(&m)) {
-                    continue;
-                }
-                let e = c.enrich(m, &index, &neg);
-                c.accumulate(e);
-            }
+            accumulate_slots(c, ms, &index, &neg).await?;
             if i < complete
                 && let Some(fp) = chain[i].as_ref()
                 && !empty[i]
+                && let Some(gz) = pack_month(c, before).await
             {
-                let payload = json!({
-                    "state": c.snapshot_state(),
-                    "slots": c.slots[before..].iter().cloned().map(Value::Object).collect::<Vec<_>>(),
-                });
-                let text = stringify(Some(&payload));
                 let (store, key, fp) = (d.store.clone(), key_of(month), fp.clone());
-                writes.push(tokio::spawn(async move {
-                    if let Some(gz) = gzip(text.as_bytes()) {
-                        let _ = store.put_history_cache_entry(&key, &fp, &gz).await;
-                    }
-                }));
+                let write = tokio::spawn(async move {
+                    let _ = store.put_history_cache_entry(&key, &fp, &gz).await;
+                });
+                if one_by_one {
+                    let _ = write.await;
+                } else {
+                    writes.push(write);
+                }
             }
             tokio::task::yield_now().await;
         }
@@ -295,30 +334,50 @@ pub(super) struct CacheProbe {
     pub(super) curtail: Option<Value>,
 }
 
-/// Stand aus der Ablage wiederherstellen; liefert den letzten wiederhergestellten Monat (`-1` = keiner oder kaputt).
-fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &CacheProbe, prefix: &str) -> i64 {
-    let (empty, entries, mut restore) = (&probe.empty, &probe.entries, probe.restore);
-    let key_of = |m: &MonthChunk| format!("{prefix}{}", m.key);
-    if restore >= 0 {
-        // Monate parallel entpacken und lesen (Node nacheinander); den Rechenstand braucht nur der letzte Monat.
-        let last = restore as usize;
-        let jobs: Vec<(usize, &[u8])> = (0..=last)
-            .filter(|i| !empty[*i])
-            .filter_map(|i| entries.as_ref().and_then(|e| e.get(&key_of(&months[i]))).map(|e| (i, e.payload.as_slice())))
-            .collect();
-        let wanted = (0..=last).filter(|i| !empty[*i]).count();
-        let parsed = if jobs.len() == wanted { parse_cache_payloads(&jobs, last) } else { None };
-        match parsed {
-            Some((slots, Some(st))) => {
-                // Ohne `normalize_numbers`: die Ablage schreibt JS-`stringify` (ganze Zahlen ohne `.0`), also
-                // liest serde dieselben Zahlen-Arten, die `jn` erzeugt (Vergleichslauf bytegleich).
-                c.restore_state(&st);
-                c.slots.extend(slots);
-            }
-            _ => restore = -1,
+/// Viertelstunden anreichern und summieren. Gibt zwischendurch ab: auf einem Kern dauert ein Monat viele Sekunden, die
+/// Regelung läuft auf denselben Threads.
+async fn accumulate_slots(
+    c: &mut Calc<'_>,
+    energy: Vec<Value>,
+    index: &PriceIndex,
+    neg: &HashMap<String, bool>,
+) -> Result<(), HistoryError> {
+    for (i, s) in energy.into_iter().enumerate() {
+        if i % SLOTS_PER_TURN == SLOTS_PER_TURN - 1 {
+            tokio::task::yield_now().await;
         }
+        let m = as_obj(s);
+        if !c.in_range(ms_of(&m)) {
+            continue;
+        }
+        let e = c.enrich(m, index, neg);
+        c.accumulate(e);
     }
-    restore
+    Ok(())
+}
+
+/// Stand aus der Ablage wiederherstellen; liefert den letzten wiederhergestellten Monat (`-1` = keiner oder kaputt).
+async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut CacheProbe, prefix: &str) -> i64 {
+    let mut entries = probe.entries.take().unwrap_or_default();
+    let Ok(last) = usize::try_from(probe.restore) else { return -1 };
+    // Monate parallel entpacken und lesen (Node nacheinander); den Rechenstand braucht nur der letzte Monat.
+    let wanted: Vec<usize> = (0..=last).filter(|i| !probe.empty[*i]).collect();
+    let jobs: Vec<(usize, Vec<u8>)> =
+        wanted.iter().filter_map(|i| entries.remove(&format!("{prefix}{}", months[*i].key)).map(|e| (*i, e.payload))).collect();
+    if jobs.len() != wanted.len() {
+        return -1;
+    }
+    // Eigener Thread: ein voller Monat braucht auf kleinen Geräten Sekunden.
+    match tokio::task::spawn_blocking(move || parse_cache_payloads(&jobs, last)).await {
+        Ok(Some((slots, Some(st)))) => {
+            // Ohne `normalize_numbers`: die Ablage schreibt JS-`stringify` (ganze Zahlen ohne `.0`), also
+            // liest serde dieselben Zahlen-Arten, die `jn` erzeugt (Vergleichslauf bytegleich).
+            c.restore_state(&st);
+            c.slots.extend(slots);
+            probe.restore
+        }
+        _ => -1,
+    }
 }
 
 #[cfg(test)]

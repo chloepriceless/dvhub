@@ -288,6 +288,9 @@ impl Sql for PgDb {
     async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         self.heavy_slot_inner().await
     }
+    fn heavy_one_at_a_time(&self) -> bool {
+        self.heavy.is_some()
+    }
 }
 
 #[async_trait]
@@ -308,6 +311,9 @@ impl DbPort for PgDb {
     }
     async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         self.heavy_slot_inner().await
+    }
+    fn heavy_one_at_a_time(&self) -> bool {
+        self.heavy.is_some()
     }
 }
 
@@ -430,5 +436,18 @@ mod tests {
         let db = Flaky(AtomicU32::new(0), 99);
         let r = connect_with_retry(&db, &[1, 2], |_| async {}, |_, _, _| {}).await;
         assert_eq!(r.map_err(|e| e.message), Err("weg 3".to_string()), "nach dem letzten Versuch der letzte Fehler");
+    }
+
+    /// `pool_timeout` erkennt die Wartezeit am Text von deadpool: Ändert ein Update den Text, fällt es hier auf.
+    #[tokio::test]
+    async fn text_der_abgelaufenen_wartezeit_wird_erkannt() {
+        // Nimmt an und antwortet nie, wie eine völlig überlastete Datenbank.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cfg = DbConfig::from_json(&json!({"host": "127.0.0.1", "port": l.local_addr().unwrap().port()}));
+        let db = PgDb::new(cfg, 1).unwrap();
+        let Err(e) = db.connect().await else { panic!("verbunden?") };
+        assert!(crate::sql::pool_timeout(&e.message), "{e}");
+        assert_eq!(e.code.as_deref(), Some(NO_CONNECTION));
+        assert!(crate::sql::pool_timeout(&deadpool_postgres::PoolError::Timeout(deadpool_postgres::TimeoutType::Wait).to_string()));
     }
 }

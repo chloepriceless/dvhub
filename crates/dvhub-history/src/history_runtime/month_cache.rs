@@ -10,9 +10,22 @@ pub(super) struct MonthChunk {
     pub(super) end_utc: String,
 }
 
-pub(super) fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
+/// So viele Viertelstunden am Stück, dann gibt die Rechnung den Thread kurz frei.
+pub(super) const SLOTS_PER_TURN: usize = 32;
+
+/// Rechenstand und Viertelstunden ab `from` als `{"state":…,"slots":[…]}` (JS-`stringify`), gepackt. Stück für Stück: der
+/// ganze Text eines vollen Monats (mehrere MB) liegt nie im Speicher.
+pub(super) async fn pack_month(c: &Calc<'_>, from: usize) -> Option<Vec<u8>> {
     let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    e.write_all(bytes).ok()?;
+    write!(e, "{{\"state\":{},\"slots\":[", stringify(Some(&c.snapshot_state()))).ok()?;
+    for (i, s) in c.slots.get(from..)?.iter().enumerate() {
+        if i % SLOTS_PER_TURN == SLOTS_PER_TURN - 1 {
+            tokio::task::yield_now().await;
+        }
+        let sep = if i == 0 { "" } else { "," };
+        write!(e, "{sep}{}", stringify(Some(&Value::Object(s.clone())))).ok()?;
+    }
+    e.write_all(b"]}").ok()?;
     e.finish().ok()
 }
 
@@ -31,9 +44,9 @@ pub(super) struct CachedMonth {
 
 /// Ablage-Einträge entpacken und lesen (parallel); `None`, wenn einer kaputt ist (Node: `restoreUpTo = -1`).
 /// Liefert die Viertelstunden in Monatsreihenfolge und den Rechenstand des Monats `last`.
-pub(super) fn parse_cache_payloads(jobs: &[(usize, &[u8])], last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
+pub(super) fn parse_cache_payloads(jobs: &[(usize, Vec<u8>)], last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4).min(jobs.len().max(1));
-    let parse = |(i, bytes): &(usize, &[u8])| -> Option<(Vec<Obj>, Option<Value>)> {
+    let parse = |(i, bytes): &(usize, Vec<u8>)| -> Option<(Vec<Obj>, Option<Value>)> {
         let raw = gunzip(bytes)?;
         if *i == last {
             let m: CachedMonth = serde_json::from_slice(&raw).ok()?;
