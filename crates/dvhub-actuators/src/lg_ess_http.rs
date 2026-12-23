@@ -25,7 +25,8 @@
 //!   Scheitert das, bleibt sie gespeichert, und DVhub wiederholt mit wachsendem Abstand (im Not-Halt höchstens fünfmal, gezählt in `dvhub-kern` `halt_retry`).
 //! * **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Dasselbe Zertifikat ist dasselbe Gerät, auch unter einer neuen
 //!   Adresse ([`same_device`]); seine alte Sicherung gilt weiter. Ist auch das Zertifikat neu, verrät sich das Gerät an den Werten:
-//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht.
+//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht. Gleichen sie
+//!   den Kundenwerten, gelten sie als die des Kunden.
 //! * **Bestätigte Rückgabe:** „success“ genügt nicht. Die Sicherung bleibt (`Ds::confirm`), bis das Rücklesen nach der
 //!   Einschwingzeit die Kundenwerte zeigt; ein Wiedereintritt bis dahin nutzt sie weiter. Bei Abweichung meldet DVhub und wiederholt.
 //! * **Unerreichbares Gerät:** nach einem Fehler fragt DVhub erst nach 30 s wieder, dann mit wachsendem Abstand ([`Mem::quiet_until`]).
@@ -294,9 +295,10 @@ impl Backup {
         Some(Self { settings: parse_settings(v)?, device: device_of(v)?, own })
     }
     /// Könnte das am Gerät Gelesene von DVhub stammen? Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß es nicht; dann
-    /// gilt jedes Netzladen als eigenes.
+    /// gilt jedes Netzladen als eigenes. Was den Kundenwerten gleicht, zählt nie als eigenes: Es zu sichern ist dem Wert nach richtig,
+    /// gleich wer es geschrieben hat (Halten gleicht bei hoher Reserve des Kunden genau seinen Werten).
     fn may_be_ours(&self, got: Triple) -> bool {
-        self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2)
+        !self.restored(got) && (self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2))
     }
     /// Untergrenze für DVhubs eigene Zustände: der Backup-SoC des Kunden, wenn sein Backup-Modus an war.
     fn floor(&self) -> u8 {
@@ -1297,6 +1299,12 @@ mod tests {
         let neu = Backup::parse(&v).unwrap();
         assert!(neu.may_be_ours((true, 31, false)) && !neu.may_be_ours((true, 95, true)));
         assert_eq!(Backup::parse(&neu.to_value()), Some(neu), "übersteht das Speichern");
+        // Die Kundenwerte selbst sind nie „eigene“, auch wenn DVhub sie als Halten gesendet oder der Kunde selbst Netzladen eingestellt hat.
+        v["own"] = json!([settings(true, 20, false), settings(true, 95, true)]);
+        assert!(!Backup::parse(&v).unwrap().may_be_ours((true, 20, false)));
+        let mut laden = settings(true, 95, true);
+        laden["device"] = json!({"endpoint": "a:1", "cert": "x"});
+        assert!(!Backup::parse(&laden).unwrap().may_be_ours((true, 95, true)));
     }
 
     #[test]

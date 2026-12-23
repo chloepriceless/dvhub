@@ -1524,6 +1524,29 @@ async fn ablehnungen_bremsen_das_beenden_des_netzladens_hoechstens_eine_minute()
     }
 }
 
+/// R2-1-1: Gleichen die Kundenwerte zufällig DVhubs Halten (Backup an, 50 %, kein Netzladen; Akku bei 30 %), bleiben sie nach
+/// einem Zertifikatswechsel die Kundenwerte. DVhub sperrt nicht dauerhaft, sondern sichert sie und steuert wieder.
+#[tokio::test]
+async fn kundenwerte_die_dvhubs_halten_gleichen_sperren_nicht() {
+    let (sim, env, host) = setup_stored(SimState { backup_soc: 50, ..SimState::default() }, "gleich").await;
+    hold(&host).await;
+    assert_eq!(env.calls(), vec![(settings(true, 50, false), "command".into())], "Halten = Reserve des Kunden");
+    sim.lock().cert = 1;
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+    set_switch(&env, false);
+    minutes(&env, &host, 3).await;
+    set_switch(&env, true);
+    for _ in 0..3 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert!(!has_log(&env, "battery_actuator_entry_blocked"), "{:?}", env.logs.lock().unwrap());
+    assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 50, false));
+}
+
 // ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------
 
 /// Neustart, während noch Netzladen läuft oder die Rückgabe unbestätigt ist, und das Profil heißt jetzt anders (Anzeige-Profil oder

@@ -62,6 +62,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
 - Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
 - LG ESS: Neue IP-Adresse? Deine eigenen Akku-Einstellungen bleiben gesichert. DVhub verwechselt sie nicht mehr mit seinen eigenen.
+  Das gilt auch, wenn deine Werte zufällig denen gleichen, die DVhub beim Halten setzt.
 - LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
 - LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut, dann in wachsenden Abständen. Soll der Befehl
   das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute.
