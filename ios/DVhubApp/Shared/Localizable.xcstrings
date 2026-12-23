@@ -2959,6 +2959,16 @@
         }
       }
     },
+    "Beim ersten Mal kann das ein paar Minuten dauern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first time this can take a few minutes."
+          }
+        }
+      }
+    },
     "Die Abfahrt muss in der Zukunft liegen." : {
       "localizations" : {
         "en" : {
@@ -2975,6 +2985,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The alarm query is out of date – the last data is not reliable."
+          }
+        }
+      }
+    },
+    "Die Anlage braucht für diese Auswertung länger, als die Verbindung wartet. Mit einem neueren DVhub-Stand klappt es." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system needs longer for this report than the connection waits. A newer DVhub version will manage it."
           }
         }
       }
@@ -3021,6 +3041,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The system is unreachable right now."
+          }
+        }
+      }
+    },
+    "Die Anlage rechnet noch. Bitte später noch einmal öffnen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system is still calculating. Please open this again later."
+          }
+        }
+      }
+    },
+    "Die Anlage rechnet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system is calculating …"
           }
         }
       }

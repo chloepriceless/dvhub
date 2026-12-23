@@ -69,7 +69,12 @@ struct HistoryView: View {
                     rowsTable(s)
                 }
             } else if loading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+                VStack(spacing: 12) {
+                    ProgressView()
+                    ComputingHint(year: period == .year)
+                        .id("\(period.rawValue) \(HistorySummary.dateParam(date))")
+                }
+                .frame(maxWidth: .infinity, minHeight: 240)
             }
         }
         .navigationTitle("Historie")
@@ -140,7 +145,8 @@ struct HistoryView: View {
         .tint(Brand.cyan)
         .padding(.horizontal, 4)
         .background(CardBackground(radius: 16))
-        .overlay(alignment: .bottom) { if loading { ProgressView().controlSize(.mini).padding(.bottom, 2) } }
+        // Ohne Zahlen steht schon der große Kreis da.
+        .overlay(alignment: .bottom) { if loading, shown != nil { ProgressView().controlSize(.mini).padding(.bottom, 2) } }
     }
 
     private var isCurrent: Bool {
@@ -191,11 +197,18 @@ struct HistoryView: View {
             if shown == nil { message = String(localized: "Die Historie braucht eine Verbindung zur Anlage.") }
             return
         }
-        if !force, shown != nil, !Calendar.current.isDateInToday(date) { return }
         let want = key
+        if !force, shown != nil, !Calendar.current.isDateInToday(date) {
+            // Eine abgebrochene Ladung eines anderen Zeitraums darf den Kreis nicht stehen lassen.
+            loading = false
+            await loadPrevious(for: want)
+            return
+        }
         loading = true
         defer { if want == key { loading = false } }
-        let result = await BoxData.history(controller, view: want.period, date: date)
+        // Meldungen des vorigen Zeitraums nicht über der neuen Rechnung stehen lassen.
+        if shown == nil { message = nil; proRequired = false }
+        let result = await BoxData.history(controller, view: want.period, date: date) { want == key }
         // Inzwischen anderer Zeitraum gewählt: Antwort verwerfen.
         guard want == key, !Task.isCancelled else { return }
         switch result {
@@ -210,6 +223,8 @@ struct HistoryView: View {
         case .failed(let m):
             proRequired = false
             message = m
+        case .abandoned:
+            return
         }
         loading = false
         guard case .ok = result else { return }
@@ -222,7 +237,8 @@ struct HistoryView: View {
         // Schon da: Abgeschlossene Zeiträume ändern sich nicht mehr.
         if let p = previous, p.view == want.period, p.date == HistorySummary.dateParam(before) { return }
         previous = nil
-        guard case .ok(let p) = await BoxData.history(controller, view: want.period, date: before), want == key, !Task.isCancelled else { return }
+        guard case .ok(let p) = await BoxData.history(controller, view: want.period, date: before, wanted: { want == key }),
+              want == key, !Task.isCancelled else { return }
         previous = p
     }
 
@@ -886,5 +902,31 @@ private struct PeriodBarChart: View {
         guard let selection, let r = rows.first(where: { $0.key == selection }) else { return readoutSum }
         let v = metric.value(r)
         return "\(longLabel(r)) · " + (metric.isMoney ? Format.signedEuro(v) : Format.energy(v))
+    }
+}
+
+/// Unter dem Ladekreis, wenn die Anlage länger als ein paar Sekunden rechnet. Der Platz ist von Anfang an
+/// belegt, damit nichts springt.
+private struct ComputingHint: View {
+    let year: Bool
+    @State private var visible = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text("Die Anlage rechnet\u{00A0}…")
+            if year { Text("Beim ersten Mal kann das ein paar Minuten dauern.") }
+        }
+        .font(.footnote)
+        .foregroundStyle(Brand.text2)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal)
+        .opacity(visible ? 1 : 0)
+        .accessibilityHidden(!visible)
+        .accessibilityIdentifier("historyComputing")
+        .task {
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            visible = true
+        }
     }
 }

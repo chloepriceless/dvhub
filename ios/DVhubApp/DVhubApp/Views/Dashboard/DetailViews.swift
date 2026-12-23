@@ -31,9 +31,13 @@ struct DetailView: View {
             }
         }
         .navigationTitle(title)
+        // Die Historie für sich: Rechnet die Anlage lange, laufen die Live-Werte trotzdem.
         .task(id: controller.isOnline) {
             guard controller.isOnline else { return }
             if case .ok(let s) = await BoxData.history(controller, view: .day, date: Date()) { day = s }
+        }
+        .task(id: controller.isOnline) {
+            guard controller.isOnline else { return }
             await controller.refreshToday()
             while !Task.isCancelled && controller.isOnline {
                 await controller.refreshDetail()

@@ -1,6 +1,7 @@
 // EmptyDemo.swift — nur im Debug-Build: die Demo antwortet wie eine Anlage ohne
 // Werte (`-DVHUB_DEMO_EMPTY YES`) oder meldet im Not-Halt Geräte, die noch nicht
-// zurückgesetzt sind (`-DVHUB_DEMO_RELEASE YES`). Für Tests und Bildschirmfotos der Zustände
+// zurückgesetzt sind (`-DVHUB_DEMO_RELEASE YES`) oder an der Historie endlos rechnet
+// (`-DVHUB_DEMO_COMPUTING YES`). Für Tests und Bildschirmfotos der Zustände
 // „kein Wert“, die die Beispielanlage sonst nie zeigt. Nur für die Demo: Sie
 // hüllt ausschließlich deren Verbindung ein.
 
@@ -9,7 +10,8 @@ import Foundation
 import DVhubLink
 
 actor EmptyDemoConnection: PlantConnection {
-    static var isWanted: Bool { isEmpty || hasOpenRelease }
+    static var isWanted: Bool { isEmpty || hasOpenRelease || isComputing }
+    private static var isComputing: Bool { UserDefaults.standard.bool(forKey: "DVHUB_DEMO_COMPUTING") }
     private static var isEmpty: Bool { UserDefaults.standard.bool(forKey: "DVHUB_DEMO_EMPTY") }
     private static var hasOpenRelease: Bool { UserDefaults.standard.bool(forKey: "DVHUB_DEMO_RELEASE") }
 
@@ -55,6 +57,7 @@ actor EmptyDemoConnection: PlantConnection {
     func close() async { await inner.close() }
 
     func request(_ method: String, _ path: String, body: JSONValue?, timeout: TimeInterval) async throws -> LinkResponse {
+        if Self.isComputing, path.hasPrefix("/api/history/") { return LinkResponse(status: 202, body: ["ok": false, "error": "computing"]) }
         let answer = try await inner.request(method, path, body: body, timeout: timeout)
         guard Self.isEmpty, method == "GET", var o = answer.body.object else { return answer }
         switch path.split(separator: "?").first.map(String.init) {
