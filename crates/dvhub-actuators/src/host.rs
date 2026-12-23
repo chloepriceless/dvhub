@@ -740,23 +740,28 @@ impl BatteryActuatorHost {
                 continue;
             }
             let ek = get(&v, "endpointKey").and_then(Value::as_str).filter(|s| !s.is_empty());
-            if get(cfg, "manufacturer").and_then(Value::as_str) == Some(n) && ek.is_none_or(|k| k == key) {
+            // LG ESS: Die Sicherung nennt ihr Gerät selbst. Ist dessen Adresse noch eingetragen, geht die Rückgabe dorthin, gleich wie das
+            // Profil heißt; der Schreibweg prüft vorher das Zertifikat. Das Gerät fällt von selbst nie zurück.
+            let lg = (n == crate::lg_ess_http::NAME).then(|| get(&v, "driverState").and_then(crate::lg_ess_http::stored_backup)).flatten();
+            let same_lg = lg.as_ref().is_some_and(|(e, _)| lgess_sig(cfg).is_ok_and(|s| *e == s.endpoint()));
+            if same_lg || (get(cfg, "manufacturer").and_then(Value::as_str) == Some(n) && ek.is_none_or(|k| k == key)) {
                 self.instance(n);
                 continue;
             }
             if !self.orphan_logged.lock().unwrap_or_else(PoisonError::into_inner).insert(n.to_string()) {
                 continue;
             }
+            let text = match &lg {
+                Some((_, values)) => format!(
+                    "DVhub hatte den Akku über „{n}“ gesteuert, das LG ESS ist nicht mehr eingetragen. DVhub kann ihm nichts zurückgeben. Bitte in der LG-App einstellen: {values}."
+                ),
+                None => format!(
+                    "DVhub hatte den Akku über „{n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App)."
+                ),
+            };
             self.env.push_log(
                 "battery_actuator_orphan",
-                obj([
-                    ("actuator", n.into()),
-                    ("endpointKey", ek.map_or(Value::Null, Value::from)),
-                    (
-                        "text",
-                        format!("DVhub hatte den Akku über „{n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App).").into(),
-                    ),
-                ]),
+                obj([("actuator", n.into()), ("endpointKey", ek.map_or(Value::Null, Value::from)), ("text", text.into())]),
                 Lv::Warn,
             );
         }
@@ -1207,6 +1212,12 @@ struct LgEssSig {
     pin: Option<String>,
 }
 
+impl LgEssSig {
+    fn endpoint(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+}
+
 impl std::fmt::Debug for LgEssSig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("LgEssSig(***)")
@@ -1250,16 +1261,14 @@ fn lgess_device(c: &dvhub_io::lgess::client::LgEssClient) -> Value {
 /// Fehlercode: das eingetragene LG-Gerät ist nicht das, zu dem die Sicherung gehört.
 pub const OTHER_DEVICE: &str = "lgess_other_device";
 
-fn lgess_same_endpoint(c: &dvhub_io::lgess::client::LgEssClient, bound: &Value) -> bool {
-    get(&lgess_device(c), "endpoint").and_then(Value::as_str) == get(bound, "endpoint").and_then(Value::as_str)
-}
-
-/// Passt das gebundene Gerät (`{endpoint, cert}` aus der Sicherung) zu diesem Client? Sonst Text ohne Geheimnisse.
+/// Passt das gebundene Gerät (`{endpoint, cert}` aus der Sicherung) zu diesem Client ([`crate::lg_ess_http::same_device`])? Sonst Text
+/// ohne Geheimnisse.
 fn lgess_device_matches(c: &dvhub_io::lgess::client::LgEssClient, bound: &Value) -> Result<(), String> {
-    let now = lgess_device(c);
-    let ok = get(bound, "endpoint").and_then(Value::as_str).is_some_and(|e| Some(e) == get(&now, "endpoint").and_then(Value::as_str))
-        && get(bound, "cert").and_then(Value::as_str).is_some_and(|e| Some(e) == get(&now, "cert").and_then(Value::as_str));
-    if ok { Ok(()) } else { Err("LG ESS: anderes Gerät als beim Sichern (Adresse/Port/Zertifikat) – nichts gesendet".into()) }
+    if crate::lg_ess_http::same_device(bound, &lgess_device(c)) {
+        Ok(())
+    } else {
+        Err("LG ESS: anderes Gerät als beim Sichern (Zertifikat) – nichts gesendet".into())
+    }
 }
 
 /// Richtlinie des LG-Punkts: wie [`gate_policy`], Ziel-Art HTTP.
@@ -1428,18 +1437,26 @@ impl HostEnv for CtxEnv {
         let restore = is_true(get(&op, "x-lgessRestore"));
         let not_sent = |m: String| Ok(json!({"outcome": "error", "error": m, "delivery": "notSent"}));
         let other = |m: String| Ok(json!({"outcome": "error", "error": {"code": OTHER_DEVICE, "message": m}, "delivery": "notSent"}));
-        // Schon vor der Anmeldung: ein bekannt anderes Gerät bekommt weder Passwort noch Sicherung.
-        if (client.pinned_fingerprint().is_some() || !lgess_same_endpoint(&client, &bound))
-            && let Err(m) = lgess_device_matches(&client, &bound)
+        // Schon vor der Anmeldung: ein anderes Gerät bekommt weder Passwort noch Sicherung. An einer neuen Adresse zeigt erst der
+        // TLS-Handschlag, wer dort antwortet.
+        let to = if is_true(get(&op, "x-lgessQuick")) { LGESS_SHUTDOWN_TIMEOUT } else { LGESS_REQUEST_TIMEOUT };
+        let until = tokio::time::Instant::now() + to;
+        if client.pinned_fingerprint().is_none()
+            && let Err(e) = client.learn_certificate(to).await
         {
+            return not_sent(e.msg);
+        }
+        if let Err(m) = lgess_device_matches(&client, &bound) {
             return other(m);
         }
         // Anmelden außerhalb des Tors (nur Lesen); im Tor geht dann genau ein PUT hinaus (keine Neuanmeldung mit zweitem PUT
         // im selben Sendeaufruf – ein Not-Halt dazwischen muss wirken).
         // Vor einer Rückgabe die Sitzung frisch bestätigen; das ist kein Schreibversuch.
-        let to = if is_true(get(&op, "x-lgessQuick")) { LGESS_SHUTDOWN_TIMEOUT } else { LGESS_REQUEST_TIMEOUT };
-        if let Err(e) = if restore { client.refresh_session(to).await } else { client.ensure_session().await } {
-            return not_sent(e.msg);
+        let session = async { if restore { client.refresh_session(to).await } else { client.ensure_session().await } };
+        match tokio::time::timeout_at(until, session).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return not_sent(e.msg),
+            Err(_) => return not_sent("LG ESS: Anmeldung: Zeitüberschreitung".into()),
         }
         // Gerät des Treibers (beim Sichern beobachtet) = Gerät dieses Clients, sonst nichts senden.
         if let Err(m) = lgess_device_matches(&client, &bound) {

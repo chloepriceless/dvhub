@@ -2050,3 +2050,22 @@ async fn uebernahme_teilfehler_laesst_keinen_halben_zustand_alle_regler_herstell
         assert!(hit > 0, "{name}: Fehlerweg nie geprüft");
     }
 }
+
+/// Eine verweigerte Übernahme steht einmal im Protokoll, nicht bei jedem Versuch (alle 50 s), auch wenn der Text eine laufende
+/// Restzeit nennt. Nach einer gelungenen Übernahme zählt derselbe Grund wieder als neu (Gegenprüfung 23.12.2026, A-6).
+#[tokio::test]
+async fn sma_verweigerte_uebernahme_meldet_nur_neue_gruende() {
+    let blocked = |sim: &Sim| sim.logs().iter().filter(|l| l.contains("blocked")).count();
+    let sim = sma_sim();
+    let c = sma_core(&sim);
+    put32(&mut sim.st.lock().unwrap().img, 30053, 12345);
+    sma_seconds(&c, &sim, 3600, Some(3000.0)).await;
+    assert_eq!(blocked(&sim), 1, "1 h falscher Typ: {:?}", sim.logs());
+    put32(&mut sim.st.lock().unwrap().img, 30053, 9358);
+    sma_seconds(&c, &sim, 300, Some(3000.0)).await;
+    assert!(c.owns(), "{}", c.status());
+    assert_eq!(c.release("test").await["ok"], true);
+    put32(&mut sim.st.lock().unwrap().img, 30053, 12345);
+    sma_seconds(&c, &sim, 1800, Some(3000.0)).await;
+    assert_eq!(blocked(&sim), 2, "neuer Anlass: {:?}", sim.logs());
+}

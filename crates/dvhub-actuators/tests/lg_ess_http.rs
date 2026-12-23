@@ -4,13 +4,14 @@
 #![allow(clippy::unwrap_used)]
 
 use async_trait::async_trait;
-use dvhub_actuators::battery_core::Lv;
+use dvhub_actuators::battery_core::{GridGuard, Lv};
 use dvhub_actuators::host::{BatteryActuatorHost, HostEnv};
 use dvhub_actuators::js::{JsError, JsResult};
-use dvhub_actuators::lg_ess_http::{NAME, settings};
-use dvhub_io::lgess::client::{BattSettings, LgEssClient, LgEssConfig, Secret};
+use dvhub_actuators::lg_ess_http::{NAME, same_device, settings};
+use dvhub_io::lgess::client::{BattSettings, ErrorKind, LgEssClient, LgEssConfig, Secret};
 use dvhub_io::lgess::sim::{self, Sim, SimState};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,6 +36,8 @@ struct Env {
     disable_in_send: Mutex<Option<&'static str>>,
     /// Kam die Absicht mit Richtlinie ans Tor (`x-devicePolicies`)? Je Aufruf.
     policies: Mutex<Vec<bool>>,
+    /// Decke für den Netzbezug (Netzanschluss, §14a).
+    guard: Mutex<GridGuard>,
 }
 
 fn cfg(port: u16) -> Value {
@@ -62,6 +65,7 @@ impl Env {
             state_file: Mutex::new(None),
             disable_in_send: Mutex::new(None),
             policies: Mutex::new(Vec::new()),
+            guard: Mutex::new(GridGuard::default()),
         })
     }
     fn client(&self) -> Arc<LgEssClient> {
@@ -116,11 +120,15 @@ impl HostEnv for Env {
     fn charge_blocked(&self) -> bool {
         false
     }
+    fn grid_guard(&self) -> GridGuard {
+        *self.guard.lock().unwrap()
+    }
     fn push_log(&self, event: &str, data: Value, _level: Lv) {
         self.logs.lock().unwrap().push(format!("{event} {data}"));
     }
-    fn state_path_for(&self, _name: &str) -> Option<std::path::PathBuf> {
-        self.state_file.lock().unwrap().clone()
+    fn state_path_for(&self, name: &str) -> Option<std::path::PathBuf> {
+        // Je Aktuator eine Datei; die übrigen haben keine.
+        self.state_file.lock().unwrap().clone().map(|f| if name == NAME { f } else { f.with_file_name(format!("{name}.json")) })
     }
     async fn read(&self, _fc: u8, _address: u32, _count: u32, _unit: Option<u16>) -> JsResult<Vec<u16>> {
         Err(JsError::new("kein Modbus in diesem Test"))
@@ -158,7 +166,12 @@ impl HostEnv for Env {
             return Ok(json!({"outcome": "blocked_nothalt", "detail": "not_halt", "opId": "t"}));
         }
         // Wie der Host: nur an das beim Sichern gebundene Gerät, und direkt vor dem PUT Schalter und Gerät erneut.
-        if op["x-lgessDevice"] != self.device() {
+        if self.client().pinned_fingerprint().is_none()
+            && let Err(e) = self.client().learn_certificate(Duration::from_millis(1500)).await
+        {
+            return Ok(json!({"outcome": "error", "error": e.msg, "delivery": "notSent"}));
+        }
+        if !same_device(&op["x-lgessDevice"], &self.device()) {
             let e = json!({"code": "lgess_other_device", "message": "anderes Gerät"});
             return Ok(json!({"outcome": "error", "error": e, "delivery": "notSent"}));
         }
@@ -171,7 +184,12 @@ impl HostEnv for Env {
         match self.client().set_batt(&BattSettings { backup_mode: st.0, backup_soc: st.1, auto_charge: st.2 }).await {
             Ok(()) => Ok(json!({"outcome": "ok", "result": null, "delivery": "acked"})),
             Err(e) => {
-                let d = if e.maybe_sent { "unknown" } else { "notSent" };
+                // Wie das Tor: eine eindeutige Ablehnung ist kein unklarer Ausgang.
+                let d = match e.kind {
+                    ErrorKind::Device => "rejected",
+                    _ if e.maybe_sent => "unknown",
+                    _ => "notSent",
+                };
                 Ok(json!({"outcome": "error", "error": e.msg, "delivery": d}))
             }
         }
@@ -411,12 +429,12 @@ async fn schalter_wird_direkt_vor_dem_write_geprueft() {
     assert!(sets.is_empty(), "{sets:?}");
 }
 
-/// Anderer HTTPS-Port = anderes Gerät: die Sicherung des ersten geht nie an das zweite.
+/// Anderes Zertifikat = anderes Gerät: die Sicherung des ersten geht nie an das zweite.
 #[tokio::test]
 async fn sicherung_gehoert_zum_https_ziel() {
     let (_sim, env, host) = setup(SimState::default()).await;
     grid_charge(&host).await;
-    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    let b = sim::start(SimState { backup_soc: 55, cert: 1, ..SimState::default() }).await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
     for _ in 0..3 {
         env.advance(70_000.0);
@@ -516,7 +534,7 @@ async fn eigenes_profil_und_anderes_geraet_bekommen_keine_alte_sicherung() {
     let (_sim, env, host) = setup(SimState::default()).await;
     env.cfg.lock().unwrap()["manufacturer"] = "mein-lg".into();
     grid_charge(&host).await;
-    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    let b = sim::start(SimState { backup_soc: 55, cert: 1, ..SimState::default() }).await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
     for _ in 0..3 {
         env.advance(70_000.0);
@@ -793,7 +811,7 @@ async fn sicherung_uebersteht_eine_geaenderte_modbus_verbindung() {
 async fn rueckgabe_wartet_auf_das_richtige_geraet() {
     let (sim, env, host) = setup_stored(SimState::default(), "wechsel").await;
     grid_charge(&host).await;
-    let b = sim::start(SimState { backup_soc: 55, ..SimState::default() }).await.unwrap();
+    let b = sim::start(SimState { backup_soc: 55, cert: 1, ..SimState::default() }).await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
     for _ in 0..30 {
         env.advance(10_000.0);
@@ -815,7 +833,7 @@ async fn rueckgabe_wartet_auf_das_richtige_geraet() {
 async fn geraetetausch_nach_aus_und_einschalten() {
     let (sim, env, host) = setup_stored(SimState::default(), "tausch").await;
     grid_charge(&host).await;
-    let b = sim::start(SimState { backup_soc: 25, ..SimState::default() }).await.unwrap();
+    let b = sim::start(SimState { backup_soc: 25, cert: 1, ..SimState::default() }).await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
     env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = false.into();
     env.advance(130_000.0);
@@ -949,13 +967,24 @@ async fn gp_g_haengendes_geraet_blockiert_jeden_aufruf() {
     let (_sim, env, host) = setup(SimState::default()).await;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = l.local_addr().unwrap().port().into();
-    let t = std::time::Instant::now();
+    // Das Gerät nimmt Verbindungen an und schweigt. Jeder Versuch wartet eine volle Frist, also zählen die Versuche.
+    let versuche = Arc::new(AtomicUsize::new(0));
+    let n = Arc::clone(&versuche);
+    tokio::spawn(async move {
+        let mut offen = Vec::new();
+        while let Ok((c, _)) = l.accept().await {
+            n.fetch_add(1, Ordering::SeqCst);
+            offen.push(c);
+        }
+    });
     for _ in 0..4 {
         env.advance(1_000.0);
         hold(&host).await;
     }
-    let ms = t.elapsed().as_millis();
-    assert!(ms < 2_500, "4 Aufrufe im Sekundenabstand blockieren {ms} ms (Frist im Test 1500 ms, echt 8000 ms)");
+    assert_eq!(versuche.load(Ordering::SeqCst), 1, "4 Aufrufe im Sekundenabstand: nur der erste wartet auf das Gerät");
+    env.advance(30_000.0);
+    hold(&host).await;
+    assert_eq!(versuche.load(Ordering::SeqCst), 2, "nach der Pause ein neuer Versuch");
 }
 #[tokio::test]
 async fn gp_h_reserve_leer_rueckgabe_bis_mitternacht_gesperrt() {
@@ -1213,4 +1242,302 @@ async fn fuehrung_nach_nicht_gesendetem_not_halt_sendet_nach() {
     assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
     release(&host).await;
     assert_eq!(sim_settings(&sim), settings(true, 20, false));
+}
+
+// ---- Umzug und Zertifikatswechsel (Gegenprüfung 23.12.2026, A-1) ----------------------------------------------------------
+
+/// Zweite Adresse desselben Geräts (neue IP): leitet jede Verbindung unverändert weiter.
+async fn neue_adresse(sim: &Sim) -> u16 {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (port, ziel) = (l.local_addr().unwrap().port(), sim.addr);
+    tokio::spawn(async move {
+        while let Ok((mut a, _)) = l.accept().await {
+            tokio::spawn(async move {
+                if let Ok(mut b) = tokio::net::TcpStream::connect(ziel).await {
+                    let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+                }
+            });
+        }
+    });
+    port
+}
+fn set_switch(env: &Env, on: bool) {
+    env.cfg.lock().unwrap()["lgEss"]["controlEnabled"] = on.into();
+}
+async fn minutes(env: &Env, host: &BatteryActuatorHost, n: usize) {
+    for _ in 0..n * 6 {
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+}
+
+/// Das LG bekommt eine neue Adresse, während DVhub führt: Nach Aus und Ein stehen am Ende die Werte des Kunden, nie DVhubs
+/// eigene. Mit der Adresse ändert sich im Betrieb auch die Modbus-Verbindung.
+#[tokio::test]
+async fn neue_adresse_desselben_geraets_behaelt_die_kundenwerte() {
+    for modbus_auch in [false, true] {
+        let (sim, env, host) = setup_stored(SimState::default(), &format!("umzug{modbus_auch}")).await;
+        grid_charge(&host).await;
+        env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+        if modbus_auch {
+            env.cfg.lock().unwrap()["victron"]["port"] = 6503.into();
+        }
+        env.advance(10_000.0);
+        host.tick_all().await;
+        set_switch(&env, false);
+        minutes(&env, &host, 3).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "ausgeschaltet: zurückgegeben: {:?}", env.calls());
+        set_switch(&env, true);
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        assert_eq!(sim_settings(&sim), settings(true, 95, true), "DVhub führt an der neuen Adresse weiter");
+        env.advance(30_000.0);
+        release(&host).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "modbus_auch={modbus_auch}: {:?}", env.calls());
+    }
+}
+
+/// Neue Adresse mitten in der Führung, ohne Aus und Ein: DVhub führt weiter und gibt auch im Not-Halt die Kundenwerte zurück.
+#[tokio::test]
+async fn neue_adresse_not_halt_gibt_die_kundenwerte_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "umzughalt").await;
+    grid_charge(&host).await;
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+    *env.halted.lock().unwrap() = true;
+    host.emergency_stop().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Eine vor dem Umzug beiseitegelegte Sicherung gilt an der neuen Adresse desselben Geräts.
+#[tokio::test]
+async fn beiseitegelegte_sicherung_gilt_nach_dem_umzug() {
+    let (sim, env, host) = setup_stored(SimState::default(), "umzugpark").await;
+    grid_charge(&host).await;
+    let b = sim::start(SimState { backup_soc: 25, cert: 1, ..SimState::default() }).await.unwrap();
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = b.addr.port().into();
+    set_switch(&env, false);
+    minutes(&env, &host, 3).await;
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+    set_switch(&env, true);
+    env.advance(10_000.0);
+    hold(&host).await;
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// Auch das Zertifikat ist neu (Firmware, Zurücksetzen): DVhub kann das Gerät nicht wiedererkennen, dort stehen aber genau seine
+/// eigenen Werte. Es sichert sie nicht, steuert nicht und nennt die Kundenwerte. Sind die eingestellt, geht es weiter.
+#[tokio::test]
+async fn eigene_werte_nie_als_kundenwerte_gesichert() {
+    // `alt`: das letzte Halten kam nicht mehr an, am Gerät steht noch das Netzladen davor.
+    for alt in [false, true] {
+        let (sim, env, host) = setup_stored(SimState::default(), &format!("zert{alt}")).await;
+        grid_charge(&host).await;
+        if alt {
+            env.advance(30_000.0);
+            sim.lock().ignore_set = true;
+            hold(&host).await;
+            sim.lock().ignore_set = false;
+        }
+        assert_eq!(sim_settings(&sim), settings(true, 95, true));
+        sim.lock().cert = 1;
+        env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+        set_switch(&env, false);
+        minutes(&env, &host, 3).await;
+        set_switch(&env, true);
+        let n = sets(&sim).len();
+        for _ in 0..12 {
+            env.advance(10_000.0);
+            grid_charge(&host).await;
+        }
+        assert_eq!(sets(&sim).len(), n, "alt={alt}: nichts gesendet");
+        assert!(!owns(&host));
+        let logs = env.logs.lock().unwrap().clone();
+        let own: Vec<_> = logs.iter().filter(|l| l.starts_with("battery_actuator_entry_blocked")).collect();
+        assert!(own.len() == 1 && own[0].contains("Backup-SoC 20 %") && own[0].contains("LG-App"), "Kundenwerte nennen: {logs:?}");
+        // Der Betreiber stellt seine Werte in der LG-App ein: DVhub übernimmt wieder und gibt genau diese zurück.
+        (sim.lock().backup_soc, sim.lock().auto_charge) = (20, false);
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+        env.advance(30_000.0);
+        release(&host).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false));
+    }
+}
+
+// ---- Netzladen mit Hysterese, Telemetrie-Lücke, Ablehnung (Gegenprüfung 23.12.2026, A-2/A-3) ------------------------------
+
+async fn plan(host: &BatteryActuatorHost, w: f64, source: &str) -> Value {
+    host.apply_setpoint_raw(NAME, "gridSetpointW", w, source, &json!({})).await
+}
+fn set_load(env: &Env, w: f64) {
+    env.tel.lock().unwrap()["loadW"] = w.into();
+}
+
+/// Schwankt die Last um die feste Ladeleistung (6500 W Soll, 400/600 W Last), läuft das Netzladen durch.
+#[tokio::test]
+async fn netzladen_uebersteht_lastschwankungen() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    for i in 0..60 {
+        set_load(&env, if i % 2 == 0 { 400.0 } else { 600.0 });
+        plan(&host, 6500.0, "eos").await;
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+    assert!(sets(&sim).len() <= 2, "10 min: {:?}", env.calls());
+    // Der Start braucht weiter die volle Ladeleistung.
+    release(&host).await;
+    env.advance(10_000.0);
+    set_load(&env, 600.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_ne!(sim_settings(&sim), settings(true, 95, true), "5900 W geplant: kein Start");
+    // Läuft es und bleibt vom Plan deutlich weniger übrig, endet es.
+    set_load(&env, 400.0);
+    env.advance(310_000.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    set_load(&env, 4000.0);
+    env.advance(10_000.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "2500 W geplant: Ende");
+}
+
+/// Echte Grenzen kennen keine Hysterese: Netzanschluss/§14a (Decke) und Pflicht-Quellen beenden das Netzladen sofort.
+#[tokio::test]
+async fn echte_grenzen_beenden_das_netzladen_sofort() {
+    for (name, decke, quelle) in
+        [("Decke", Some(6500.0), "eos"), ("Akku-Hilfe Netzanschluss", None, "grid_connection_assist"), ("§14a", None, "paragraph14a_limit")]
+    {
+        let (sim, env, host) = setup(SimState::default()).await;
+        env.guard.lock().unwrap().import_ceiling_w = decke;
+        set_load(&env, 400.0);
+        plan(&host, 6500.0, "eos").await;
+        assert_eq!(sim_settings(&sim), settings(true, 95, true), "{name}");
+        env.advance(10_000.0);
+        set_load(&env, 600.0);
+        plan(&host, 6500.0, quelle).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "{name}: 600 W Last + 6000 W über 6500 W");
+    }
+}
+
+/// Eine kurze Telemetrie-Lücke ändert nichts, eine längere gibt zurück. Ohne Führung beginnt DVhub in der Lücke nichts.
+#[tokio::test]
+async fn telemetrie_luecke_gibt_nicht_sofort_zurueck() {
+    let leer = json!({"gridImportW": null, "batteryW": null, "pvW": null, "loadW": null, "socPct": null});
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    let voll = env.tel.lock().unwrap().clone();
+    for _ in 0..3 {
+        // Einzelne Lücke.
+        *env.tel.lock().unwrap() = leer.clone();
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        *env.tel.lock().unwrap() = voll.clone();
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sets(&sim).len(), 1, "{:?}", env.calls());
+    // In der Lücke gelten Planwechsel und Grenzen weiter.
+    *env.tel.lock().unwrap() = leer.clone();
+    env.advance(10_000.0);
+    env.guard.lock().unwrap().import_ceiling_w = Some(3000.0);
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Grenze in der Lücke");
+
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    *env.tel.lock().unwrap() = leer.clone();
+    for _ in 0..3 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "nach 30 s ohne Werte zurückgegeben");
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(sets(&sim).len(), 2, "kein Eintritt ohne Messwerte");
+}
+
+/// Das Gerät lehnt den Wechsel auf Halten ab: Er gilt nicht als geschrieben, der nächste Takt versucht es wieder.
+#[tokio::test]
+async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    sim.lock().reject_set = true;
+    assert_ne!(hold(&host).await["ok"], true);
+    sim.lock().reject_set = false;
+    env.advance(10_000.0);
+    hold(&host).await;
+    assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
+    // Lehnt es dauernd ab, kostet das nicht in Minuten das Tagesbudget, und die Rückgabe bleibt möglich.
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    for _ in 0..60 {
+        env.advance(10_000.0);
+        hold(&host).await;
+        host.tick_all().await;
+    }
+    let n = sets(&sim).len();
+    assert!((4..=9).contains(&n), "10 min Ablehnung: {n} PUTs");
+    sim.lock().reject_set = false;
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+// ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------
+
+/// Neustart, während noch Netzladen läuft oder die Rückgabe unbestätigt ist, und das Profil heißt jetzt anders (Anzeige-Profil oder
+/// eigenes): Dieselbe Adresse, dasselbe Gerät, also gibt DVhub zurück. Das LG fällt von selbst nie zurück.
+#[tokio::test]
+async fn offene_rueckgabe_uebersteht_den_profilwechsel() {
+    for (name, unbestaetigt, modbus) in
+        [("lg-ess-home", false, false), ("lg-ess-home", true, false), ("mein-lg", false, false), ("lg-ess-home", false, true)]
+    {
+        let (sim, env, host) = setup_stored(SimState::default(), &format!("profil{name}{unbestaetigt}{modbus}")).await;
+        grid_charge(&host).await;
+        if unbestaetigt {
+            env.advance(30_000.0);
+            sim.lock().ignore_set = true;
+            release(&host).await;
+            sim.lock().ignore_set = false;
+        }
+        assert_eq!(sim_settings(&sim), settings(true, 95, true));
+        drop(host);
+        {
+            let mut c = env.cfg.lock().unwrap();
+            c["manufacturer"] = name.into();
+            c["controlWrite"]["gridSetpointW"]["enabled"] = false.into();
+            if modbus {
+                c["victron"]["port"] = 6503.into();
+            }
+        }
+        let host = host_for(&env);
+        minutes(&env, &host, 5).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "{name}, {unbestaetigt}, {modbus}: {:?}", env.logs.lock().unwrap());
+        assert!(!has_log(&env, "battery_actuator_orphan"));
+    }
+}
+
+/// Ist das LG gar nicht mehr eingetragen, schreibt DVhub nichts und nennt die Werte zum Zurückstellen.
+#[tokio::test]
+async fn profilwechsel_auf_ein_anderes_geraet_nennt_die_kundenwerte() {
+    let (sim, env, host) = setup_stored(SimState::default(), "profilfremd").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    let host = host_for(&env);
+    minutes(&env, &host, 5).await;
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
+    let logs = env.logs.lock().unwrap().clone();
+    let own: Vec<_> = logs.iter().filter(|l| l.starts_with("battery_actuator_orphan")).collect();
+    assert!(own.len() == 1 && own[0].contains("Backup-SoC 20 %") && own[0].contains("LG-App"), "{logs:?}");
 }
