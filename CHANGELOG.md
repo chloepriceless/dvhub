@@ -100,7 +100,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Der Schutz des Hausanschlusses begrenzt Wärmepumpen und Heizstäbe an evcc nicht mehr, außer du hast das Gerät selbst als Auto gewählt.
   **Bitte prüfen**, wenn dein Anschluss knapp ist.
 - E3/DC-Farm-Skript: Die Akkugröße darf ein Komma haben (13,5). Bei einer ungültigen Angabe nennt das Skript Name und Beispiel.
-- Fern-Support: War der Speicher beim ersten Start voll, blieb ein leerer Schlüssel liegen und der Fern-Support ging danach nie mehr auf. DVhub legt so einen Rest jetzt von selbst neu an.
+- Fern-Support: War der Speicher beim ersten Start voll, blieb ein leerer Schlüssel liegen und der Fern-Support ging danach nie mehr auf. DVhub legt so einen Rest jetzt von selbst neu an, auch wenn er nach einem Stromausfall neben dem öffentlichen Teil liegt.
 
 ### PV-Prognose
 - Forecast.Solar rechnet wieder mit bei Dächern, die in verschiedene Richtungen zeigen. DVhub fragt jede Fläche einzeln ab und addiert sie

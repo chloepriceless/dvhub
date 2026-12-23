@@ -323,6 +323,34 @@ fn abgeschnittener_schluessel_ohne_pub_wird_neu_erzeugt() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// R2-4-6: Bis 1.1.0 schrieb DVhub den privaten Schlüssel ohne `sync`, die `.pub` direkt danach mit. Fällt kurz nach dem ersten
+/// Start der Strom aus, kann der private Teil leer oder abgeschnitten sein, obwohl die `.pub` dasteht. `support-prep` meldete
+/// dann „ok“, und der Fern-Support ging nie auf. Der Rest ist kein Schlüssel: Das Paar wird neu erzeugt, die alte `.pub` ersetzt.
+#[test]
+fn schluesselrest_neben_vorhandener_pub_wird_neu_erzeugt() {
+    let root = unique_root("rest-mit-pub");
+    let data = root.join("data");
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    let sup = data.join("support");
+    let alt = |base: &str| std::fs::read_to_string(sup.join(format!("{base}.pub"))).unwrap();
+    let (alt_relay, alt_host) = (alt("relay_id_ed25519"), alt("sshd_host_ed25519"));
+    let ganz = std::fs::read(sup.join("sshd_host_ed25519")).unwrap();
+    std::fs::write(sup.join("relay_id_ed25519"), b"").unwrap();
+    std::fs::write(sup.join("sshd_host_ed25519"), &ganz[..ganz.len() / 2]).unwrap();
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    pruefe_paar(&sup, "relay_id_ed25519");
+    pruefe_paar(&sup, "sshd_host_ed25519");
+    assert_ne!(alt("relay_id_ed25519"), alt_relay, "neues Paar");
+    assert_ne!(alt("sshd_host_ed25519"), alt_host, "neues Paar");
+    // Danach wieder ruhig.
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Grenze von G-9: Ein vollständiger Schlüssel, den DVhub nur nicht lesen kann (anderes Format), wird nie ersetzt.
 #[test]
 fn vollstaendiger_fremder_schluessel_bleibt_unangetastet() {
