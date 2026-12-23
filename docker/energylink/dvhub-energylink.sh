@@ -200,7 +200,7 @@ PG_PROFIL_WINZIG=(
   -c max_connections=12
   -c max_worker_processes=6
   -c autovacuum_max_workers=1
-  -c timescaledb.max_background_workers=3
+  -c timescaledb.max_background_workers=4
   -c max_parallel_workers_per_gather=0
   -c max_parallel_maintenance_workers=0
 )
