@@ -143,6 +143,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Auswertungen der Historie, die länger als 20 Sekunden rechnen, können jetzt auch in der Handy-App ankommen: DVhub rechnet weiter, während die App
   wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
 - Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
+- Hängt die Speicherkarte, während du die Datenspende trennst, bleibt sie getrennt. Bisher konnte die alte Verknüpfung danach wieder auftauchen.
 - Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
   verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
