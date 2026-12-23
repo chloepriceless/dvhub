@@ -5,7 +5,7 @@
     scripts/ci-check.py --wait 900      # bis zu 15 Minuten auf das Ergebnis warten
     scripts/ci-check.py --wait 900 <sha>
 
-Rückgabe: 0 = grün, 1 = rot, 3 = läuft noch / kein Lauf gefunden, 4 = Abfrage
+Rückgabe: 0 = grün, 1 = rot, 3 = läuft noch / abgebrochen / kein Lauf gefunden, 4 = Abfrage
 nicht möglich (kein Zugang, kein Netz).
 
 Anlass (08.10.2026): die CI war eine Woche lang über rund 50 Pushes rot, ohne
@@ -108,6 +108,9 @@ def check(sha=None, wait_s=0, quiet=False):
         return 3, f"CI {short}: läuft noch — {run['html_url']}"
     if run.get("conclusion") == "success":
         return 0, f"CI {short}: grün — {run['html_url']}"
+    if run.get("conclusion") == "cancelled":
+        # Von einem neueren Lauf oder von Hand abgebrochen: es gibt kein Ergebnis, also auch kein „rot“.
+        return 3, f"CI {short}: abgebrochen, kein Ergebnis (Lauf neu starten) — {run['html_url']}"
     try:
         jobs = failed_jobs(slug, run, tok)
     except Exception:
