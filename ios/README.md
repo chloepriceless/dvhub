@@ -60,12 +60,15 @@ Ein bezahlter Entwickler-Account ist dafür nicht nötig.
   die App beim Öffnen über den Briefkasten am Relay.
 - Kein TestFlight, höchstens 3 eigene Apps gleichzeitig.
 
-**Exportkontrolle (Verschlüsselung):** Die App bringt eine eigene
-Ende-zu-Ende-Verschlüsselung mit. Deshalb steht `ITSAppUsesNonExemptEncryption`
-bewusst **nicht** in der Info.plist. Beim ersten Hochladen nach App Store
-Connect/TestFlight fragt Apple die Einstufung ab; die Antwort ist dann dort zu
-geben (ggf. mit Selbsteinstufung nach US-Exportrecht). Beim Aufspielen über
-Xcode spielt das keine Rolle.
+**Exportkontrolle (Verschlüsselung):** Die App verschlüsselt Ende-zu-Ende,
+benutzt dafür aber nur die Verfahren, die iOS selbst mitbringt (CryptoKit und
+Security: ChaCha20-Poly1305, X25519, HKDF-SHA256, P-256-Signaturen). Eigene oder
+mitgebrachte Verschlüsselung gibt es nicht. Deshalb steht
+`ITSAppUsesNonExemptEncryption` = `false` in der Info.plist, und App Store
+Connect fragt beim Hochladen nicht mehr nach. Das entspricht dort der Antwort
+„Keinen der oben genannten Algorithmen“. Kommt je eine fremde Krypto-Bibliothek
+oder ein selbst gebautes Verfahren dazu, muss der Eintrag wieder raus, und die
+Einstufung ist neu zu beantworten.
 
 ## Koppeln
 
