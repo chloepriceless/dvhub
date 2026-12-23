@@ -18,10 +18,6 @@ pub trait DbPort: Send + Sync {
     async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         None
     }
-    /// `true`: [`Self::heavy_slot`] vergibt nur einen Platz zugleich (Kleinstgerät).
-    fn heavy_one_at_a_time(&self) -> bool {
-        false
-    }
 }
 
 /// Die Datenbank, wie Dienste sie halten.

@@ -32,9 +32,6 @@ impl Sql for PortDb {
     async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         self.0.heavy_slot().await
     }
-    fn heavy_one_at_a_time(&self) -> bool {
-        self.0.heavy_one_at_a_time()
-    }
 }
 
 /// Eine typisierte Verbindung (Abfragen über [`typed_client_query`]); wie `dvhub_sql::PgConn`, nur dass

@@ -1,5 +1,5 @@
-//! Historie auf kleinen Geräten: jede Viertelstunde wird je Anfrage nur einmal geladen, abgeschlossene Monate kommen aus
-//! der Monatsablage, und wo schwere Abfragen einzeln laufen, folgt ein Monat erst auf den vorigen.
+//! Historie ohne doppelte Arbeit: jede Viertelstunde wird je Anfrage nur einmal geladen, abgeschlossene Monate kommen aus
+//! der Monatsablage.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use async_trait::async_trait;
@@ -11,10 +11,8 @@ use dvhub_prices::fetch::{FetchError, ScriptedFetch};
 use dvhub_prices::runtime::{PricesRuntime, RuntimeTariffModel, install_ports};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-
-const TAG: i64 = 86_400_000;
 
 fn ms(ts: &str) -> i64 {
     dvhub_history::pg::parse_iso_ms(ts).unwrap()
@@ -29,11 +27,10 @@ struct Speicher {
     energy: Vec<Value>,
     prices: Vec<Value>,
     cache: Mutex<HashMap<String, CacheEntry>>,
-    /// Zeiträume der Energie-Abfragen und wie viele Monate da schon abgelegt waren.
-    geladen: Mutex<Vec<(i64, i64, usize)>>,
+    /// Zeiträume der Energie- und Preis-Abfragen.
+    geladen: Mutex<Vec<(i64, i64)>>,
     preise_geladen: Mutex<Vec<(i64, i64)>>,
     stand: Mutex<String>,
-    einzeln: AtomicBool,
 }
 
 fn between(list: &[Value], s: i64, e: i64) -> Vec<Value> {
@@ -43,8 +40,7 @@ fn between(list: &[Value], s: i64, e: i64) -> Vec<Value> {
 #[async_trait]
 impl HistoryStore for Speicher {
     async fn list_materialized_energy_slots(&self, s: &str, e: &str) -> DbResult<Vec<Value>> {
-        let abgelegt = self.cache.lock().unwrap().len();
-        self.geladen.lock().unwrap().push((ms(s), ms(e), abgelegt));
+        self.geladen.lock().unwrap().push((ms(s), ms(e)));
         Ok(between(&self.energy, ms(s), ms(e)))
     }
     async fn list_price_slots(&self, s: &str, e: &str) -> DbResult<Vec<Value>> {
@@ -69,9 +65,6 @@ impl HistoryStore for Speicher {
     }
     async fn get_series_boundary_values(&self, _k: &str, _s: &str, _e: &str) -> DbResult<(Option<f64>, Option<f64>)> {
         Ok((None, None))
-    }
-    fn heavy_one_at_a_time(&self) -> bool {
-        self.einzeln.load(Ordering::SeqCst)
     }
 }
 
@@ -124,7 +117,7 @@ async fn stundenregel_laedt_jede_viertelstunde_nur_einmal() {
             l.sort_unstable();
             l.windows(2).any(|w| w[1].0 < w[0].1)
         };
-        let energie: Vec<(i64, i64)> = s.geladen.lock().unwrap().iter().map(|g| (g.0, g.1)).collect();
+        let energie = s.geladen.lock().unwrap().clone();
         assert!(!doppelt(energie.clone()), "{view}: {energie:?}");
         let preise = s.preise_geladen.lock().unwrap().clone();
         assert!(!doppelt(preise.clone()), "{view}: {preise:?}");
@@ -154,20 +147,4 @@ async fn laufender_monat_wird_nicht_abgelegt() {
     let (rt, s, _p) = lauf(json!([]));
     let _ = summary(&rt, "month", "2026-05-01").await;
     assert_eq!(s.cache.lock().unwrap().len(), 0);
-}
-
-/// Kleines Gerät: Monate nacheinander – beim Laden des nächsten ist der vorige gerechnet und abgelegt.
-#[tokio::test]
-async fn kleines_geraet_laedt_monate_nacheinander() {
-    let (rt, s, _p) = lauf(json!([]));
-    s.einzeln.store(true, Ordering::SeqCst);
-    let klein = summary(&rt, "year", "2026-01-01").await;
-    let monate: Vec<(i64, usize)> = s.geladen.lock().unwrap().iter().filter(|g| g.1 - g.0 > 27 * TAG).map(|g| (g.0, g.2)).collect();
-    for start in ["2026-03-31T22:00:00.000Z", "2026-04-30T22:00:00.000Z"] {
-        let i = monate.iter().position(|m| m.0 == ms(start)).expect(start);
-        // Januar ist leer (keine Ablage); Februar, März … sind vor dem nächsten Laden abgelegt.
-        assert_eq!(monate[i].1, i - 1, "{monate:?}");
-    }
-    let (rt2, _s2, _p2) = lauf(json!([]));
-    assert_eq!(dvhub_config::js::stringify(Some(&klein)), dvhub_config::js::stringify(Some(&summary(&rt2, "year", "2026-01-01").await)));
 }

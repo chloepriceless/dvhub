@@ -228,9 +228,7 @@ impl HistoryRuntime {
         let (chain, empty, complete) = (&probe.chain, &probe.empty, probe.complete);
         let key_of = |m: &MonthChunk| format!("{prefix}{}", m.key);
         // Messlatte (`dvhub-history`): Die Abfragen des nächsten Monats laufen, während dieser Monat gerechnet wird, und die
-        // Ablage schreibt im Hintergrund – Reihenfolge der Rechnung und Ergebnis wie Node. Auf Kleinstgeräten dagegen
-        // nacheinander: zwei Monate zugleich verdrängten sich auf einem Kern und lagen beide im Speicher.
-        let one_by_one = d.store.heavy_one_at_a_time();
+        // Ablage schreibt im Hintergrund – Reihenfolge der Rechnung und Ergebnis wie Node.
         let load = |m: &MonthChunk| {
             let store = d.store.clone();
             let (s, e) = (m.start_utc.clone(), m.end_utc.clone());
@@ -247,10 +245,10 @@ impl HistoryRuntime {
             r.map_err(|e| HistoryError(e.to_string()))?.map_err(HistoryError::from)
         };
         let mut writes = Vec::new();
-        let mut next = None;
+        let mut next = months.get(first).map(load);
         for (i, month) in months.iter().enumerate().skip(first) {
-            let pending = next.take().unwrap_or_else(|| load(month));
-            next = months.get(i + 1).filter(|_| !one_by_one).map(load);
+            let Some(pending) = next.take() else { break };
+            next = months.get(i + 1).map(load);
             let before = c.slots.len();
             let (ms, prices) = joined(pending.await)?;
             if ms.is_empty() {
@@ -265,14 +263,9 @@ impl HistoryRuntime {
                 && let Some(gz) = pack_month(c, before).await
             {
                 let (store, key, fp) = (d.store.clone(), key_of(month), fp.clone());
-                let write = tokio::spawn(async move {
+                writes.push(tokio::spawn(async move {
                     let _ = store.put_history_cache_entry(&key, &fp, &gz).await;
-                });
-                if one_by_one {
-                    let _ = write.await;
-                } else {
-                    writes.push(write);
-                }
+                }));
             }
             tokio::task::yield_now().await;
         }

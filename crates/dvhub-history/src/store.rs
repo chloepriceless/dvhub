@@ -57,8 +57,6 @@ const TIER_15M_TABLE: &str = "timeseries_samples_15m";
 const TIERS_MISSING_RETRY_MS: i64 = 10 * 60_000;
 const FINGERPRINT_MEMO_TTL_MS: i64 = 6 * 3_600_000;
 const FINGERPRINT_MEMO_MAX: usize = 512;
-/// So oft stellt sich eine Abfrage auf Kleinstgeräten bei vollem Verbindungsvorrat an (je bis 30 s).
-const POOL_WAIT_TRIES: u32 = 10;
 const BOUNDARY_START_MEMO_TTL_MS: i64 = 10 * 60_000;
 const BOUNDARY_START_MEMO_MAX: usize = 64;
 
@@ -96,10 +94,6 @@ pub trait HistoryStore: Send + Sync {
     async fn put_history_cache_entry(&self, key: &str, fingerprint: &str, payload: &[u8]) -> DbResult<()>;
     /// `getSeriesBoundaryValues({seriesKey, start, end})` → (Anfangswert, Endwert).
     async fn get_series_boundary_values(&self, series_key: &str, start: &str, end: &str) -> DbResult<(Option<f64>, Option<f64>)>;
-    /// Schwere Abfragen laufen einzeln (Kleinstgerät): Monate dann nacheinander laden und rechnen.
-    fn heavy_one_at_a_time(&self) -> bool {
-        false
-    }
 }
 
 /// Uhr der Ablage (ms seit Epoche).
@@ -258,31 +252,9 @@ impl PgHistoryStore {
     /// Eine Abfrage mit Zeitlimit (eigene Transaktion, `SET LOCAL`). BEGIN und SET in einem Text (einfaches
     /// Protokoll, ein Hin und Her) – die Messlatte zählt jede Runde.
     async fn q(&self, sql: &str, params: Vec<Value>) -> DbResult<Vec<crate::pg::Row>> {
-        self.when_free(|| async {
-            match &self.raw {
-                Some(raw) => unnamed_query(raw, sql, &params).await,
-                None => timed_query(self.db.as_ref(), sql, &params).await,
-            }
-        })
-        .await
-    }
-
-    /// Kleinstgerät: Sind alle Verbindungen länger belegt, als der Vorrat wartet, erneut anstellen (die Abfrage lief noch
-    /// nicht) – sonst wäre die ganze Rechnung über Monate verloren. Alles andere sofort melden.
-    async fn when_free<T, F, Fut>(&self, f: F) -> DbResult<T>
-    where
-        F: Fn() -> Fut + Send + Sync,
-        Fut: std::future::Future<Output = DbResult<T>> + Send,
-    {
-        let mut tries = if self.db.heavy_one_at_a_time() { POOL_WAIT_TRIES } else { 1 };
-        loop {
-            tries -= 1;
-            match f().await {
-                Err(e) if tries > 0 && crate::pg::pool_timeout(&e.message) => {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                }
-                r => return r,
-            }
+        match &self.raw {
+            Some(raw) => unnamed_query(raw, sql, &params).await,
+            None => timed_query(self.db.as_ref(), sql, &params).await,
         }
     }
 
@@ -308,7 +280,7 @@ impl PgHistoryStore {
         let last = bounds[bounds.len() - 1].clone();
         let b: Vec<Value> = bounds.iter().map(|s| json!(s)).collect();
         let series: Vec<Value> = MATERIALIZED_ENERGY_SERIES.iter().map(|s| json!(s)).collect();
-        let (energy, prices) = (
+        let (energy, prices) = tokio::try_join!(
             self.q(
                 "
         SELECT width_bucket(slot_start_utc, $1::timestamptz[]) AS section,
@@ -335,11 +307,8 @@ impl PgHistoryStore {
         GROUP BY 1
       ",
                 vec![Value::Array(b), json!(first), json!(last)],
-            ),
-        );
-        // Kleinstgerät: nacheinander, damit die Prüfung nur eine der wenigen Verbindungen belegt.
-        let (energy, prices) =
-            if self.db.heavy_one_at_a_time() { (energy.await?, prices.await?) } else { tokio::try_join!(energy, prices)? };
+            )
+        )?;
         let mut out: Vec<SectionFp> = (0..sections).map(|_| SectionFp { slot_rows: 0.0, fp: "0||0||".into() }).collect();
         let mut parts: Vec<(String, String)> = (0..sections).map(|_| ("0|".to_string(), "0||".to_string())).collect();
         let text = |v: Option<&Value>| match v {
@@ -465,11 +434,11 @@ fn iso_ts(s: &str) -> DbResult<String> {
 #[async_trait]
 impl HistoryStore for PgHistoryStore {
     async fn list_materialized_energy_slots(&self, start: &str, end: &str) -> DbResult<Vec<Value>> {
-        self.when_free(|| async { (self.prices)().list_materialized_energy_slots(start, end).await.map_err(err) }).await
+        (self.prices)().list_materialized_energy_slots(start, end).await.map_err(err)
     }
 
     async fn list_price_slots(&self, start: &str, end: &str) -> DbResult<Vec<Value>> {
-        self.when_free(|| async { (self.prices)().list_price_slots(start, end, 900).await.map_err(err) }).await
+        (self.prices)().list_price_slots(start, end, 900).await.map_err(err)
     }
 
     /// Node `listAggregatedEnergySlots({start, end, bucketSeconds: 900, scopes: ['history', 'live']})` (1339–1420):
@@ -550,10 +519,6 @@ impl HistoryStore for PgHistoryStore {
             out.insert(key, CacheEntry { fingerprint, payload });
         }
         Ok(out)
-    }
-
-    fn heavy_one_at_a_time(&self) -> bool {
-        self.db.heavy_one_at_a_time()
     }
 
     async fn put_history_cache_entry(&self, key: &str, fingerprint: &str, payload: &[u8]) -> DbResult<()> {
@@ -668,7 +633,7 @@ mod tests {
         assert_eq!(m.boundary_start.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), vec!["a"]);
         assert_eq!(m.fingerprint.len(), 1);
         drop(m);
-        // Eine Zeile vor dem Fingerabdruck-Ende: alles weg.
+        // Eine Zeile im gemerkten Abschnitt: dessen Prüfwert weg.
         let s = store();
         s.note_history_write(&[row(NOW - 30 * 60_000), row(NOW - 6 * 3_600_000)]);
         let m = s.lock();
@@ -731,47 +696,5 @@ mod tests {
         a.dedup();
         assert_eq!(a, vec![(g[1].clone(), g[2].clone())]);
         Ok(())
-    }
-
-    /// Alle Verbindungen belegt (kleines Gerät): Eine Jahresansicht rechnet viele Minuten, ein einzelnes Warten über die
-    /// Frist des Verbindungsvorrats darf sie nicht verwerfen. Größere Geräte melden den Fehler sofort.
-    #[tokio::test(start_paused = true)]
-    async fn voller_verbindungsvorrat_verwirft_die_historie_nicht() {
-        struct Voll(std::sync::atomic::AtomicUsize, bool, &'static str);
-        #[async_trait::async_trait]
-        impl crate::pg::Sql for Voll {
-            async fn query(&self, _sql: &str, _params: &[Value]) -> DbResult<crate::pg::Rows> {
-                Err(DbError::msg("nur über eine Verbindung"))
-            }
-            async fn batch(&self, _sql: &str) -> DbResult<()> {
-                Ok(())
-            }
-            fn heavy_one_at_a_time(&self) -> bool {
-                self.1
-            }
-        }
-        #[async_trait::async_trait]
-        impl Pool for Voll {
-            async fn connect_sql<'a>(&'a self) -> DbResult<Box<dyn crate::pg::Sql + 'a>> {
-                use std::sync::atomic::Ordering::SeqCst;
-                if self.0.load(SeqCst) > 0 {
-                    self.0.fetch_sub(1, SeqCst);
-                    return Err(DbError::msg(self.2));
-                }
-                Ok(Box::new(Zaehler::default()))
-            }
-        }
-        let voll = "keine Datenbankverbindung: Timeout occurred while waiting for a slot to become available";
-        for (klein, text, geht) in
-            [(true, voll, true), (false, voll, false), (true, "keine Datenbankverbindung: connection refused", false)]
-        {
-            let s = PgHistoryStore::new(
-                Arc::new(Voll(std::sync::atomic::AtomicUsize::new(3), klein, text)),
-                Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn PriceStore>),
-                Arc::new(|| NOW),
-            );
-            let r = s.q("SELECT 1", vec![json!("a"), json!("b")]).await;
-            assert_eq!(r.is_ok(), geht, "{klein} {text}: {r:?}");
-        }
     }
 }
