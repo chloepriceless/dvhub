@@ -40,7 +40,8 @@ fn label_unit(label: &str) -> (&str, Option<&str>) {
 fn field_json(v: &Violation, cfg: &Value) -> Value {
     let def = config_model::config_definition();
     let field = def["fields"].as_array().and_then(|a| a.iter().find(|f| f["path"].as_str() == Some(v.path.as_str())).cloned());
-    let boolean = v.reason == dvhub_config::sanitize::NOT_A_BOOLEAN;
+    let strict = v.reason == dvhub_config::sanitize::NOT_A_STRICT_BOOLEAN;
+    let boolean = strict || v.reason == dvhub_config::sanitize::NOT_A_BOOLEAN;
     let Some(field) = field else {
         if boolean {
             let given = clip(&to_js_string(v.value.as_ref()));
@@ -77,6 +78,7 @@ fn field_json(v: &Violation, cfg: &Value) -> Value {
             out["options"] = json!(o);
             format!("Erlaubt: {}.", o.iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(", "))
         }
+        _ if strict => "Erlaubt: nur true oder false (Schalter an oder aus).".to_string(),
         _ if boolean => "Erlaubt: ja oder nein.".to_string(),
         _ => format!("({})", v.reason),
     };

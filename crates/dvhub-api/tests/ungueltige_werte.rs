@@ -194,3 +194,15 @@ async fn unbekannter_schaltertext_und_leerer_netzstandard_werden_abgelehnt() {
             .await;
     assert_eq!(s, StatusCode::OK, "{b}");
 }
+
+/// D1-5: Die Meldung nennt, was bei einem Steuerschalter erlaubt ist.
+#[tokio::test]
+async fn steuerschalter_als_text_wird_mit_klarer_meldung_abgelehnt() {
+    let dir = tmp("steuerschalter");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    for wert in [json!("true"), json!(1)] {
+        let (s, b) = post(&app, "/api/config", json!({"config": {"apiToken": TOKEN, "sma": {"controlEnabled": wert}}})).await;
+        assert_eq!((s, &b["fields"][0]["path"]), (StatusCode::BAD_REQUEST, &json!("sma.controlEnabled")), "{b}");
+        assert!(b["fields"][0]["message"].as_str().is_some_and(|m| m.contains("nur true oder false")), "{b}");
+    }
+}
