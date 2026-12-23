@@ -492,3 +492,26 @@ async fn erstes_token_bekommt_nur_einer() {
     }
     assert_eq!(tokens, [ctx.config.current().raw_config["apiToken"].clone()]);
 }
+
+/// D1-3: Eine gespeicherte ntfy-Adresse auf der Box selbst blockiert das Speichern anderer Einstellungen nicht; neu
+/// eingegebene Werte werden weiter geprüft.
+#[tokio::test]
+async fn alte_melde_adresse_sperrt_das_speichern_nicht() {
+    for (i, alt) in ["http://127.0.0.1:2586/thema", "http://localhost:2586/thema", "nur-ein-thema"].into_iter().enumerate() {
+        let mut cfg = sec("open");
+        cfg["notifications"] = json!({ "providers": { "ntfy": { "enabled": true, "topicUrl": alt } } });
+        let (_d, ctx, app) = setup(&format!("ntfy-alt-{i}"), cfg);
+        let (_, g) = call(&app, "GET", "/api/config", LAN, &[], json!({})).await;
+        let mut neu = g["config"].clone();
+        neu["meterPollMs"] = json!(3000);
+        let auth = bearer();
+        for pfad in ["/api/config", "/api/config/import"] {
+            let (s, b) = call(&app, "POST", pfad, LAN, &[("authorization", auth.as_str())], json!({ "config": neu })).await;
+            assert_eq!(s, StatusCode::OK, "{pfad} {alt}: {b}");
+            assert_eq!(ctx.config.current().raw_config.pointer("/notifications/providers/ntfy/topicUrl"), Some(&json!(alt)), "{pfad}");
+        }
+        neu["notifications"]["providers"]["ntfy"]["topicUrl"] = json!("http://127.0.0.1:9/anderes");
+        let (s, b) = call(&app, "POST", "/api/config", LAN, &[], json!({ "config": neu })).await;
+        assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_ntfy_topic_url")), "{b}");
+    }
+}
