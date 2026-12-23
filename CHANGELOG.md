@@ -72,6 +72,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   aus („Missing or invalid PV“).
 - Die Monatsansicht der Historie öffnet abgeschlossene Monate beim nächsten Mal schneller: DVhub rechnet sie nur noch einmal. Ändern sich ihre
   Daten, rechnet es sie neu. Die Jahresansicht prüft jeden Monat einzeln, auf langsamen Geräten läuft das nicht mehr in die Zeitgrenze.
+- Auswertungen der Historie, die länger als 20 Sekunden rechnen, können jetzt auch in der Handy-App ankommen: DVhub rechnet weiter, während die App
+  wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
 - Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
 - Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
   verschoben wird.
