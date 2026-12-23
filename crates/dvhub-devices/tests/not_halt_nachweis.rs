@@ -179,3 +179,30 @@ async fn smartevse_verlorene_antwort_laesst_keinen_alten_modus_zurueck() {
     let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
     assert_eq!(letzter, "/settings?disable_override_current=1", "der Modus des Kunden bleibt");
 }
+
+/// Die Box steht im Modus des Kunden, trägt aber noch den Strom von DVhub: der Merker bleibt, Freigeben schaltet das Laden nicht ein.
+#[tokio::test]
+async fn smartevse_freigeben_laesst_aus_und_pause_des_kunden_stehen() {
+    for (kunde, dvhub_stoppt) in [(0, true), (4, false)] {
+        let lage = |m: i64, set: i64| json!({"status": 200, "json": {"mode_id": m, "settings": {"current_min": 6, "current_max": 16, "override_current": set}}});
+        let gut = json!([{"status": 200, "json": {}}]);
+        // Aus: DVhub stoppt selbst. Pause: der Kunde stellt sie während der Ladung an der Box ein.
+        let mut gets = vec![lage(kunde, 0)];
+        if dvhub_stoppt {
+            gets.push(lage(1, 100));
+        }
+        gets.push(lage(kunde, 100));
+        let http = json!({"GET /settings": gets, "POST /settings?mode=1&override_current=100": gut, "POST /settings?mode=0": gut,
+            "POST /settings?disable_override_current=1": gut, "POST /settings?disable_override_current=1&mode=1": gut});
+        let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+        let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+        assert_eq!(a.charge(10.0, &StepOpts::default()).await["ok"], true);
+        if dvhub_stoppt {
+            assert_eq!(a.stop(&StepOpts::default()).await["ok"], true);
+        }
+        assert_eq!(a.dvhub_state(&[10.0]).await, json!({"known": true, "active": false}));
+        assert_eq!(a.release().await["ok"], true);
+        let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+        assert_eq!(letzter, "/settings?disable_override_current=1", "Modus {kunde} des Kunden");
+    }
+}

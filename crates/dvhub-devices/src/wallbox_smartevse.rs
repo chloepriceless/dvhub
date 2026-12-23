@@ -111,13 +111,14 @@ impl Charger for Smartevse {
         if !m.is_finite() || !set.is_finite() || currents.is_empty() {
             return json!({"known": false});
         }
-        // Die Box steht im Modus des Kunden (auch nach einem Freigeben, dessen Antwort verloren ging): nichts mehr zurückzugeben.
-        if *self.prev() == Some(m) {
-            *self.prev() = None;
-        }
         let lo = or_dflt(num_of(d.pointer("/settings/current_min")), 6.0);
         let hi = or_dflt(num_of(d.pointer("/settings/current_max")), 16.0);
         let ours = currents.iter().filter(|a| a.is_finite()).any(|a| js_min(hi, js_max(lo, a.floor())) * 10.0 == set);
+        // Modus des Kunden und kein Strom von DVhub mehr (auch nach einem Freigeben, dessen Antwort verloren ging): nichts mehr
+        // zurückzugeben. Steht der Strom noch, braucht das Freigeben den Modus.
+        if !ours && *self.prev() == Some(m) {
+            *self.prev() = None;
+        }
         json!({"known": true, "active": (m == 1.0 || m == 3.0) && ours})
     }
     async fn charge(&self, a: f64, o: &StepOpts) -> Value {
