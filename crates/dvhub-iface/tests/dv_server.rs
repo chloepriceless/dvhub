@@ -5,6 +5,7 @@
 
 use dvhub_iface::modbus_server::{DvEnv, DvReject, DvServer, DvStep};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -127,7 +128,7 @@ fn bewusst_anders(mut v: Value, jetzt: f64) -> Value {
         c.retain(|c| c[0] != "expireLeaseIfNeeded");
     }
     if let Some(w) = v["warnings"].as_array_mut() {
-        w.retain(|w| w["id"] != "dv_unknown_command");
+        w.retain(|w| w["id"] != "dv_unknown_command" && w["id"] != "dv_foreign_write");
     }
     if let Some(logs) = v["logs"].as_array_mut() {
         for l in logs.iter_mut().filter(|l| l[0] == "dv_unknown_command") {
@@ -139,6 +140,42 @@ fn bewusst_anders(mut v: Value, jetzt: f64) -> Value {
         seen.retain(|_, at| jetzt - at.as_f64().expect("Zeit") < 3_600_000.0);
     }
     v
+}
+
+/// Register nach P18-18: ein Plexlog-Befehl belegt nur die Wörter, die er auswertet; alles andere bleibt draußen. Gelesen aus Nodes
+/// eigenem Protokoll (`modbus_fc6`/`modbus_fc16`), unabhängig von der Umsetzung.
+fn soll_register(soll: &mut BTreeMap<u64, u64>, logs: &Value) {
+    for l in logs.as_array().expect("Protokoll") {
+        let d = &l[1];
+        if d["profile"] == "luox" || (l[0] != "modbus_fc6" && l[0] != "modbus_fc16") {
+            continue;
+        }
+        let werte: Vec<u64> = match d["values"].as_array() {
+            Some(v) => v.iter().map(|x| x.as_u64().expect("Wert")).collect(),
+            None => vec![d["value"].as_u64().expect("Wert")],
+        };
+        match (d["addr"].as_u64().expect("Adresse"), werte.as_slice()) {
+            (0, [a, b, ..]) if a == b && [0, 255, 65535].contains(a) => soll.extend([(0, *a), (1, *b)]),
+            (3, [a, ..]) if *a <= 1 => {
+                soll.insert(3, *a);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Inhalt der FC3-Antworten ausblenden (Aufbau und Länge bleiben).
+fn ohne_fc3_inhalt(resp: &Value) -> Value {
+    let mut b = hex(resp.as_str().expect("hex"));
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        let ende = (i + 6 + usize::from(u16::from_be_bytes([b[i + 4], b[i + 5]]))).min(b.len());
+        if b[i + 7] == 3 {
+            b[(i + 9).min(ende)..ende].fill(0);
+        }
+        i = ende;
+    }
+    json!(to_hex(&b))
 }
 
 fn freier_port() -> u16 {
@@ -209,6 +246,8 @@ async fn lauf(n: usize, case: &Value) -> Option<String> {
     tokio::time::sleep(Duration::from_millis(30)).await;
     let mut zu = false;
     let mut fehler = None;
+    let mut soll = BTreeMap::new();
+    let mut vorher_anders = false;
     for (k, (st, want)) in sc["steps"].as_array().expect("steps").iter().zip(case["out"].as_array().expect("out")).enumerate() {
         match st["do"].as_str().unwrap_or_default() {
             "advance" => *env.t.lock().expect("Sperre") += st["ms"].as_f64().expect("ms"),
@@ -256,7 +295,18 @@ async fn lauf(n: usize, case: &Value) -> Option<String> {
             "listen": sh.listen.as_ref().map_or(Value::Null, |l| json!({"ok": l["ok"], "fallback": l["fallback"]})),
         });
         let jetzt = env.now_ms();
-        let (g, w) = (bewusst_anders(norm(&got), jetzt), bewusst_anders(norm(want), jetzt));
+        let (mut g, mut w) = (bewusst_anders(norm(&got), jetzt), bewusst_anders(norm(want), jetzt));
+        soll_register(&mut soll, &want["logs"]);
+        let regs = norm(&Value::Object(soll.iter().map(|(a, v)| (a.to_string(), json!(v))).collect()));
+        let anders = w["dvRegs"] != regs;
+        w["dvRegs"] = regs;
+        // Solange (oder bis eben) Node Unpassendes in den Registern hat, liest FC3 dort anderes.
+        if anders || vorher_anders {
+            for v in [&mut g, &mut w] {
+                v["resp"] = ohne_fc3_inhalt(&v["resp"]);
+            }
+        }
+        vorher_anders = anders;
         if g != w {
             let mut diff = Vec::new();
             for (key, wv) in w.as_object().expect("obj") {
@@ -540,10 +590,11 @@ async fn schwelle_braucht_drei_abfragen_und_60_sekunden() {
 #[tokio::test]
 async fn fremder_schreibversuch_meldet_mit_absender() {
     let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 3, 30_000.0).await;
     srv.process_frame(&rahmen(6, 100, 7), FREMD).await;
     assert_eq!(
         env.warnung().expect("Meldung"),
-        "Ein Gerät im Netz (192.168.1.137) wollte per Modbus etwas schreiben, das nicht zum Profil „Plexlog“ passt: Adresse 100 mit Wert 7 (30.11.2026, 01:53:20). DVhub hat es nicht umgesetzt. Es ist nicht der Direktvermarkter."
+        "Ein Gerät im Netz (192.168.1.137) wollte per Modbus etwas schreiben, das nicht zum Profil „Plexlog“ passt: Adresse 100 mit Wert 7 (30.11.2026, 01:54:20). DVhub hat es nicht umgesetzt. Es ist nicht der erkannte Direktvermarkter (10.12.0.13)."
     );
     let (d, stufe) = env.unbekannt().remove(0);
     assert_eq!((d["foreign"].clone(), stufe), (json!(true), json!("warn")));
@@ -610,4 +661,279 @@ async fn gemerkte_gegenstellen_sind_begrenzt() {
     }
     srv.process_frame(&rahmen(3, 130, 1), DV).await;
     assert_eq!(env.warnung(), None);
+}
+
+// ---- Befunde F1-1, F1-2, F1-4, F1-10, F1-11 (Gegenprüfung 23.12.2026) ----------------------------------------------
+
+/// FC16 ab `addr` mit `werte`.
+fn fc16(addr: u16, werte: &[u16]) -> Vec<u8> {
+    let n = werte.len() as u16;
+    let mut f = vec![0, 1, 0, 0];
+    f.extend((7 + 2 * n).to_be_bytes());
+    f.extend([1, 16]);
+    f.extend(addr.to_be_bytes());
+    f.extend(n.to_be_bytes());
+    f.push((2 * n) as u8);
+    f.extend(werte.iter().flat_map(|w| w.to_be_bytes()));
+    f
+}
+
+impl Fake {
+    fn profil(&self, p: &str) {
+        *self.cfg.lock().expect("Sperre") = json!({"dvInterface": {"profile": p, "luox": {}}});
+    }
+    fn fremd_geschaltet(&self) -> Option<String> {
+        let w = self.warnings.lock().expect("Sperre");
+        w.iter().find(|x| x["id"] == "dv_foreign_write").map(|x| x["message"].as_str().expect("Text").to_owned())
+    }
+    fn aufrufe(&self) -> usize {
+        self.calls.lock().expect("Sperre").len()
+    }
+}
+
+/// F1-1: Was DVhub ausführt, steht auch so in der Meldung – vom Direktvermarkter wie von fremden Geräten. Ausgeführt wird wie bisher.
+#[tokio::test]
+async fn meldung_sagt_was_wirklich_geschah() {
+    let faelle: [(&str, Vec<u8>, &str); 6] = [
+        ("plexlog", fc16(0, &[0, 0, 0]), "umgesetzt: Abregelung eingeschaltet."),
+        ("plexlog", fc16(0, &[255, 255, 0]), "umgesetzt: Abregelung aufgehoben."),
+        ("plexlog", fc16(3, &[1, 0]), "umgesetzt: Abregelung eingeschaltet."),
+        ("luox", fc16(2, &[50, 0, 1, 7]), "umgesetzt: Vorgabe 50 %."),
+        ("luox", fc16(4, &[1, 7]), "umgesetzt: Frist der Vorgabe verlängert."),
+        ("plexlog", fc16(0, &[0, 7]), "nicht umgesetzt."),
+    ];
+    for (profil, befehl, text) in faelle {
+        for remote in [DV, FREMD] {
+            let (env, srv) = anlage();
+            env.profil(profil);
+            for i in 0..3 {
+                env.warte(if i > 0 { 30_000.0 } else { 0.0 });
+                srv.process_frame(&rahmen(4, 0, 7), DV).await;
+            }
+            let ack = srv.process_frame(&befehl, remote).await.expect("Antwort");
+            assert_eq!(ack[7], 16, "quittiert wie bisher");
+            let m = env.warnung().expect("Meldung");
+            assert!(m.contains(text), "{profil} {remote}: {m}");
+            assert_eq!(m.contains("nicht umgesetzt"), env.aufrufe() == 0, "{m}");
+        }
+    }
+    // Im Not-Halt geschieht nichts, auch wenn der Befehl sonst wirkte.
+    let (env, srv) = anlage();
+    *env.paused.lock().expect("Sperre") = true;
+    srv.process_frame(&fc16(0, &[0, 0, 0]), FREMD).await;
+    assert!(env.warnung().expect("Meldung").contains("nicht umgesetzt"));
+    assert_eq!(env.aufrufe(), 0);
+}
+
+/// F1-1: Unpassendes wird quittiert, der Direktvermarkter liest es aber nicht als Netzleistung zurück.
+#[tokio::test]
+async fn unpassendes_steht_nicht_in_den_registern() {
+    let (_, srv) = anlage();
+    srv.set_poll_regs([2000, 0, 0, 11, 12]);
+    let lesen = async || srv.process_frame(&rahmen(3, 0, 5), DV).await.expect("Antwort")[9..].to_vec();
+    let vorher = lesen().await;
+    for befehl in [rahmen(6, 1, 7), rahmen(6, 0, 5), rahmen(6, 4, 9), fc16(0, &[1, 2]), fc16(1, &[1, 2, 3, 4])] {
+        assert!(srv.process_frame(&befehl, FREMD).await.expect("Antwort")[7] < 0x80, "quittiert wie bisher");
+        assert_eq!(lesen().await, vorher, "{befehl:?}");
+    }
+    // Ausgeführt mit überzähligen Werten: nur die ausgewerteten Register.
+    srv.process_frame(&fc16(3, &[1, 77]), DV).await;
+    assert_eq!(lesen().await[6..], [0, 1, 0, 12]);
+    srv.process_frame(&fc16(0, &[0, 0, 5, 6, 7]), DV).await;
+    assert_eq!(lesen().await, [0, 0, 0, 0, 0, 0, 0, 1, 0, 12]);
+}
+
+/// F1-2 A: falsches Profil. Niemand ist erkannt, also keine Behauptung über die Herkunft, dafür der Hinweis aufs Profil.
+#[tokio::test]
+async fn falsches_profil_wird_als_moeglichkeit_genannt() {
+    let (env, srv) = anlage();
+    env.profil("luox");
+    let ip = "10.12.0.13";
+    for i in 0..10 {
+        env.warte(60_000.0);
+        srv.process_frame(&rahmen(3, 0, 5), DV).await;
+        assert!(i > 2 || env.warnung().is_none(), "zu früh");
+    }
+    env.warte(60_000.0);
+    srv.process_frame(&rahmen(3, 0, 5), DV).await;
+    let m = env.warnung().expect("Hinweis nach 10 Minuten");
+    assert!(m.contains(ip) && m.contains("regelmäßig") && m.contains("Profil") && !m.contains("nicht der"), "{m}");
+    srv.process_frame(&fc16(0, &[0, 0]), DV).await;
+    let m = env.warnung().expect("Meldung");
+    assert!(m.contains(ip) && m.contains("nicht umgesetzt") && m.contains("passt das gewählte Profil nicht"), "{m}");
+    assert!(!m.contains("nicht der"), "{m}");
+    assert_eq!(env.aufrufe(), 0);
+    // Die nächste Lesung verdrängt den nicht umgesetzten Befehl nicht gleich wieder.
+    env.warte(60_000.0);
+    srv.process_frame(&rahmen(3, 0, 5), DV).await;
+    assert_eq!(env.warnung(), Some(m));
+    // Richtiges Profil gewählt: Er wird erkannt, der Hinweis ist weg.
+    env.profil("plexlog");
+    gueltig(&env, &srv, DV, 3, 60_000.0).await;
+    assert_eq!(env.warnung(), None);
+}
+
+/// F1-2 B: kurz nach dem Neustart ist noch niemand erkannt.
+#[tokio::test]
+async fn direkt_nach_dem_neustart_keine_aussage_zur_herkunft() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 2, 10_000.0).await;
+    srv.process_frame(&fc16(0, &[0, 7]), DV).await;
+    let m = env.warnung().expect("Meldung");
+    assert!(m.contains("10.12.0.13") && !m.contains("nicht der"), "{m}");
+}
+
+/// Der Hinweis aufs Profil ist gedrosselt und bleibt aus, wenn der Direktvermarkter schon erkannt ist oder nur gesucht wird.
+#[tokio::test]
+async fn hinweis_aufs_profil_ist_gedrosselt() {
+    let (env, srv) = anlage();
+    let mut texte = std::collections::BTreeSet::new();
+    for _ in 0..180 {
+        env.warte(60_000.0);
+        srv.process_frame(&rahmen(3, 100, 5), FREMD).await;
+        texte.extend(env.warnung());
+    }
+    assert!((1..=3).contains(&texte.len()), "in drei Stunden höchstens stündlich: {texte:?}");
+    // Erkannter Direktvermarkter: fremdes Gerät liest regelmäßig, keine Meldung.
+    let (env, srv) = anlage();
+    for _ in 0..60 {
+        env.warte(60_000.0);
+        gueltig(&env, &srv, DV, 1, 0.0).await;
+        srv.process_frame(&rahmen(3, 100, 5), FREMD).await;
+        assert_eq!(env.warnung(), None);
+    }
+    // Tägliche Gerätesuche ohne Direktvermarkter: keine Meldung.
+    let (env, srv) = anlage();
+    for _ in 0..10 {
+        env.warte(86_400_000.0);
+        srv.process_frame(&rahmen(3, 100, 5), FREMD).await;
+        assert_eq!(env.warnung(), None);
+    }
+}
+
+/// F1-4: Tägliche Gerätesuche wird nie zum Direktvermarkter, auch nicht mit mehreren passenden Abfragen je Lauf.
+#[tokio::test]
+async fn wiederholte_geraetesuche_ist_kein_direktvermarkter() {
+    let (env, srv) = anlage();
+    for _ in 0..5 {
+        env.warte(86_400_000.0);
+        srv.process_frame(&rahmen(3, 0, 1), FREMD).await;
+        srv.process_frame(&rahmen(4, 0, 1), FREMD).await;
+        srv.process_frame(&rahmen(3, 129, 1), FREMD).await;
+        assert_eq!(env.warnung(), None);
+    }
+}
+
+/// F1-4: Ein Scanner liest alle Register einzeln; auch über 60 s fragt er nichts wiederholt ab.
+#[tokio::test]
+async fn scanner_ueber_alle_register_ist_kein_direktvermarkter() {
+    let (env, srv) = anlage();
+    for fc in [3, 4] {
+        for addr in 0..1000 {
+            env.warte(80.0);
+            srv.process_frame(&rahmen(fc, addr, 1), FREMD).await;
+        }
+    }
+    assert_eq!(env.warnung(), None);
+}
+
+/// F1-4, Gegenprobe: Wer regelmäßig dasselbe Passende fragt, wird erkannt – auch wenn er beim Verbinden Unpassendes liest oder hinter
+/// derselben Adresse (NAT, VPN) noch ein anderes Gerät sucht. Auch bei einer Abfrage je Viertelstunde.
+#[tokio::test]
+async fn direktvermarkter_wird_trotz_unpassendem_erkannt() {
+    for (takt_ms, stoerung_je_takt) in [(5_000.0, 0), (60_000.0, 1), (60_000.0, 40), (900_000.0, 1)] {
+        let (env, srv) = anlage();
+        srv.process_frame(&rahmen(3, 40_000, 2), DV).await;
+        for i in 0..14 {
+            env.warte(takt_ms);
+            srv.process_frame(&rahmen(4, 0, 7), DV).await;
+            srv.process_frame(&rahmen(3, 0, 5), DV).await;
+            for k in 0..stoerung_je_takt {
+                srv.process_frame(&rahmen(3, 200 + i * 40 + k, 1), "10.12.0.13:50999").await;
+            }
+        }
+        srv.process_frame(&rahmen(3, 129, 1), DV).await;
+        let m = env.warnung().expect("Meldung");
+        assert!(m.starts_with("Der Direktvermarkter (10.12.0.13) "), "{takt_ms}/{stoerung_je_takt}: {m}");
+    }
+}
+
+/// F1-10: Ein passender Befehl von einer anderen Adresse wirkt wie bisher, steht aber als Hinweis da.
+#[tokio::test]
+async fn wirksamer_fremder_befehl_wird_gemeldet() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, DV, 3, 30_000.0).await;
+    srv.process_frame(&rahmen(6, 3, 1), DV).await;
+    assert_eq!(env.fremd_geschaltet(), None, "der Direktvermarkter selbst");
+    srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
+    assert_eq!(env.calls.lock().expect("Sperre").last(), Some(&json!(["clearForcedOff", "fc16_addr3_0000"])));
+    assert_eq!(
+        env.fremd_geschaltet().expect("Hinweis"),
+        "Ein Gerät im Netz (192.168.1.137) hat per Modbus einen Befehl an DVhub geschickt (30.11.2026, 01:54:20). DVhub hat ihn umgesetzt: Abregelung aufgehoben. Es ist nicht der erkannte Direktvermarkter (10.12.0.13). Bitte prüfen, welches Gerät das ist."
+    );
+    // Regelmäßiges Schreiben macht das Gerät nicht zum Direktvermarkter.
+    for _ in 0..5 {
+        env.warte(60_000.0);
+        gueltig(&env, &srv, DV, 1, 0.0).await;
+        env.warnings.lock().expect("Sperre").clear();
+        srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
+        assert!(env.fremd_geschaltet().is_some());
+    }
+    env.warte(H2 + 1.0);
+    srv.expire_warning();
+    assert_eq!(env.fremd_geschaltet(), None);
+    // Im Not-Halt wirkt nichts, also auch kein Hinweis.
+    *env.paused.lock().expect("Sperre") = true;
+    srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
+    assert_eq!(env.fremd_geschaltet(), None);
+}
+
+/// F1-10 nach dem Neustart: Der Direktvermarkter schreibt, bevor er erkannt ist → kein Fehlalarm; bleibt der Absender unbekannt,
+/// kommt der Hinweis nach fünf Minuten.
+#[tokio::test]
+async fn befehl_vor_der_erkennung_wartet_auf_die_zuordnung() {
+    let (env, srv) = anlage();
+    srv.process_frame(&rahmen(6, 3, 1), DV).await;
+    for _ in 0..600 {
+        env.warte(1_000.0);
+        srv.expire_warning();
+        if env.now_ms() % 60_000.0 == 0.0 {
+            gueltig(&env, &srv, DV, 1, 0.0).await;
+        }
+        assert_eq!(env.fremd_geschaltet(), None);
+    }
+    let (env, srv) = anlage();
+    srv.process_frame(&rahmen(6, 3, 1), FREMD).await;
+    env.warte(299_000.0);
+    srv.expire_warning();
+    assert_eq!(env.fremd_geschaltet(), None);
+    env.warte(2_000.0);
+    srv.expire_warning();
+    let m = env.fremd_geschaltet().expect("Hinweis");
+    assert!(m.contains("192.168.1.137") && m.contains("Abregelung eingeschaltet") && m.contains("(30.11.2026, 01:53:20)"), "{m}");
+    assert!(m.contains("erkennt gerade keinen Direktvermarkter") && !m.contains("nicht der"), "{m}");
+}
+
+/// F1-11: Ein Gerät öffnet Verbindungen und schließt sie nie → die am längsten untätigen gehen zu, der Server antwortet weiter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn verbindungen_sind_begrenzt() {
+    let (env, _) = anlage();
+    let port = freier_port();
+    *env.cfg.lock().expect("Sperre") = json!({"modbusListenPort": port, "modbusListenHost": "127.0.0.1"});
+    let srv = DvServer::new(env.clone());
+    srv.start().await;
+    let mut offen = Vec::new();
+    for _ in 0..80 {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.expect("verbinden");
+        assert!(!tausch(&mut s, &[]).await.1, "neue Verbindung wird bedient");
+        // Die erste bleibt tätig und darum bestehen.
+        offen.push(s);
+        assert!(!tausch(&mut offen[0], &[]).await.1, "tätige Verbindung bleibt");
+    }
+    let mut lebt = 0;
+    for s in &mut offen {
+        lebt += usize::from(!tausch(s, &[]).await.1);
+    }
+    assert!((2..=32).contains(&lebt), "{lebt} offen");
+    srv.close();
 }
