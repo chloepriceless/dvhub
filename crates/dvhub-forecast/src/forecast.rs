@@ -129,6 +129,8 @@ pub struct Hooks {
     /// Bau einer Prognose-Antwort setzen; `dvhub-api` (über `serve`) liefert die Umsetzung,
     /// [`dvhub_core::ports::NoForecastAgeSink`] sonst.
     pub forecast_age: Arc<dyn dvhub_core::ports::ForecastAgeSink>,
+    /// Port `EosReplan`: neuen Plan anstoßen (Anlass).
+    pub replan: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 /// `recalibrate(calFrom, calTo)` → Ergebnis in Node-Form (`{ok, trustedBins, sampleCount}`) oder Fehlertext.
@@ -146,6 +148,7 @@ impl Default for Hooks {
             recalibrate: None,
             slot_store: no_slot_store(),
             forecast_age: Arc::new(dvhub_core::ports::NoForecastAgeSink),
+            replan: Arc::new(|_| {}),
         }
     }
 }
@@ -348,6 +351,15 @@ impl ForecastRuntime {
                 Err(e) => self.env.log("forecast_schema_error", json!({ "error": e.message })),
             }
         }
+        let (pv, replan) = (Arc::clone(&self.pv), Arc::clone(&self.hooks.replan));
+        self.weather.on_fetched(Arc::new(move || {
+            let (pv, replan) = (Arc::clone(&pv), Arc::clone(&replan));
+            tokio::spawn(async move {
+                if pv.rerun_after_weather().await {
+                    replan("pv_forecast");
+                }
+            });
+        }));
         self.weather.start();
         self.mqtt.start();
         self.pv.start().await;
@@ -776,6 +788,10 @@ pub fn hooks_from_ctx(ctx: &dvhub_core::Ctx) -> Hooks {
             })
         },
         forecast_age: Arc::new(PortForecastAge(ctx.ports.forecast_age.clone())),
+        replan: {
+            let slot = ctx.ports.eos_replan.clone();
+            Arc::new(move |reason: &str| slot.get().request_replan(reason))
+        },
     }
 }
 

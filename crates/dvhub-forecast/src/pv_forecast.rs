@@ -367,6 +367,19 @@ fn weather_to_input(rows: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Rohreihen eines Laufs je Dienst.
+struct Series {
+    vrm: Vec<Value>,
+    fsolar: Vec<Value>,
+    ometeo: Vec<Value>,
+    pvnode: Vec<Value>,
+    solcast: Vec<Value>,
+    pvlib: Vec<Value>,
+}
+
+/// So weit muss die veröffentlichte PV-Prognose mindestens reichen, sonst fehlt dem Planer etwas.
+const PV_COVER_MS: i64 = 24 * 3_600_000;
+
 #[derive(Default)]
 struct Inner {
     last_provider_slots: Option<Map<String, Value>>,
@@ -498,7 +511,12 @@ impl PvForecast {
         let pvnode = run_provider(&self.env, &self.p.pvnode, want("pvnode"), "pv_pvnode_error").await;
         let solcast = run_provider(&self.env, &self.p.solcast, want("solcast"), "pv_solcast_error").await;
         let pvlib = self.run_pvlib(&cfg, want("pvlib")).await;
+        self.merge_and_publish(&plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
+    }
 
+    /// Mischt die Reihen der Dienste, speichert und veröffentlicht sie.
+    async fn merge_and_publish(&self, plan: &PvPlan, series: Series) -> Result<(), String> {
+        let Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib } = series;
         let slots: Vec<(&str, Vec<Value>)> = vec![
             ("pvnode", resample(&pvnode)),
             ("solcast", resample(&solcast)),
@@ -694,6 +712,63 @@ impl PvForecast {
         self.running.store(false, Ordering::SeqCst);
     }
 
+    /// Endet die veröffentlichte PV-Prognose zu früh (oder fehlt sie)?
+    fn pv_gap(&self) -> bool {
+        let last = lock(&self.state)
+            .pointer("/pv/data")
+            .and_then(Value::as_array)
+            .and_then(|a| a.last())
+            .and_then(|r| ["ts_utc", "ts"].iter().find_map(|k| js::ts_of(r.get(*k))));
+        last.is_none_or(|t| t < self.env.now() + PV_COVER_MS)
+    }
+
+    /// Nach einem Wetterabruf (abweichend von Node): Beim Start rechnet die PV-Prognose, bevor Wetterdaten da sind, und bliebe
+    /// bis zum nächsten 6-h-Lauf leer. Fehlt noch etwas, rechnen hier nur die Dienste neu, die aus den gespeicherten Wetterdaten
+    /// rechnen (pvlib, Open-Meteo); die Reihen der anderen bleiben, es geht keine Anfrage hinaus. `true`, wenn die Prognose
+    /// vorher zu kurz war und jetzt reicht.
+    pub async fn rerun_after_weather(&self) -> bool {
+        let cfg = self.env.cfg();
+        let plan = self.current_plan(&cfg);
+        if !plan.wants("pvlib") && !plan.wants("open_meteo") {
+            return false;
+        }
+        // Der erste Lauf kann noch auf einen anderen Dienst warten; danach steht fest, was fehlt.
+        while self.running.swap(true, Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        let r = self.rerun_from_weather(&cfg, &plan).await;
+        self.running.store(false, Ordering::SeqCst);
+        r.unwrap_or_else(|e| {
+            self.env.log("pv_forecast_interval_error", json!({ "error": e }));
+            false
+        })
+    }
+
+    async fn rerun_from_weather(&self, cfg: &Value, plan: &PvPlan) -> Result<bool, String> {
+        let last = self.inner().last_provider_slots.clone().unwrap_or_default();
+        let kept = |k: &str| last.get(k).filter(|_| plan.wants(k)).and_then(Value::as_array).cloned().unwrap_or_default();
+        let gap = self.pv_gap();
+        if !gap && ["pvlib", "open_meteo"].iter().all(|k| !plan.wants(k) || !kept(k).is_empty()) {
+            return Ok(false);
+        }
+        let ometeo = run_provider(&self.env, &self.p.open_meteo, plan.wants("open_meteo"), "pv_open_meteo_solar_error").await;
+        let pvlib = self.run_pvlib(cfg, plan.wants("pvlib")).await;
+        if ometeo.is_empty() && pvlib.is_empty() {
+            return Ok(false);
+        }
+        self.env.log("pv_forecast_after_weather", json!({ "pvlibCount": pvlib.len(), "openMeteoCount": ometeo.len() }));
+        let series = Series {
+            vrm: kept("vrm"),
+            fsolar: kept("forecast_solar"),
+            pvnode: kept("pvnode"),
+            solcast: kept("solcast"),
+            ometeo,
+            pvlib,
+        };
+        self.merge_and_publish(plan, series).await?;
+        Ok(gap && !self.pv_gap())
+    }
+
     /// `refreshPvnodeOnly()`: alle 15 min nur pvnode neu holen und – wenn sich etwas geändert hat – neu mischen.
     pub async fn refresh_pvnode_only(&self) -> Result<(), String> {
         if self.running.load(Ordering::SeqCst) || self.inner().last_provider_slots.is_none() {
@@ -799,9 +874,11 @@ impl PvForecast {
 
     /// `start()`: erster Lauf sofort, dann alle 6 h; pvnode-Nachzug alle 15 min.
     pub async fn start(self: &Arc<Self>) {
+        self.running.store(true, Ordering::SeqCst);
         if let Err(e) = self.run_forecast().await {
             self.env.log("pv_forecast_first_run_error", json!({ "error": e }));
         }
+        self.running.store(false, Ordering::SeqCst);
         let me = Arc::clone(self);
         self.tasks.push(spawn_every(FORECAST_INTERVAL_MS, move || {
             let me = Arc::clone(&me);

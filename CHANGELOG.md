@@ -69,6 +69,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
   vor, der Plan selbst bleibt gleich.
 - Der Leitstand fragt Historie und Prognose erst wieder ab, wenn die vorige Antwort da ist. Hängende Anfragen bricht er nach einer Minute ab.
+- Nach dem ersten Start ist die PV-Prognose da, sobald die Wetterdaten geladen sind, und EOS plant gleich damit. Vorher blieb der Plan oft lange
+  aus („Missing or invalid PV“).
 
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
