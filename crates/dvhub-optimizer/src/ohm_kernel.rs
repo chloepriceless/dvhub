@@ -37,7 +37,7 @@ pub struct KernelRequest {
     pub search_space: SearchSpace,
     pub start: Option<Plan>,
     pub affected: Vec<DeviceRef>,
-    /// Höchstzahl Such-Threads; `None` = einer je Startplan.
+    /// Höchstzahl Such-Threads; `None` = einer je Startplan, ohne Zeitbudget höchstens so viele wie Kerne.
     pub threads: Option<usize>,
 }
 

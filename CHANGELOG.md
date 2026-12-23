@@ -65,6 +65,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - EOS-Vergleich (ab Werk aus): Der Dienst `tools/eos-vergleich` rechnet jeden EOS-Lauf mit denselben Eingaben auf bis zu fünf anderen Geräten nach
   und vergleicht Rechenzeit, Zielwert, Arbeitsspeicher und CPU-Last. DVhub plant dabei unverändert selbst ([Anleitung](docs/EOS-VERGLEICH.md)).
 
+### Schwache Geräte
+- Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
+  vor, der Plan selbst bleibt gleich.
+
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.

@@ -97,6 +97,7 @@ pub mod ohm_kernel;
 pub mod optimizer;
 pub mod optimizer_plan;
 pub mod plan_age;
+pub mod plan_thread;
 pub mod routes;
 pub mod rule_store;
 pub mod schedule_builder;

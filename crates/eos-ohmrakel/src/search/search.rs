@@ -179,7 +179,8 @@ pub struct DeviceSearch<'a> {
     pub objective: &'a Objective,
     pub space: SearchSpace,
     pub settings: SearchSettings,
-    /// Höchstzahl der Threads für die Startpläne. `None`: einer je Startplan wie im Original.
+    /// Höchstzahl der Threads für die Startpläne. `None`: einer je Startplan wie im Original, ohne Zeitbudget höchstens
+    /// so viele wie Kerne.
     /// Ohne Zeitbudget hängt das Ergebnis nicht davon ab; mit Budget bestimmt die Zahl, wie viele
     /// Startpläne vor der gemeinsamen Frist an die Reihe kommen.
     pub threads: Option<usize>,
@@ -421,7 +422,8 @@ impl<'a> DeviceSearch<'a> {
     /// Startpläne, unabhängig davon, welcher Thread zuerst fertig ist.
     fn search_all(&self, moves: &MoveContext<'_>, starts: &[Start<'_>], deadline: Option<Instant>) -> Result<Vec<Outcome>, String> {
         let search = |start: &Start<'_>| Run::search_from(moves, &self.space, start, deadline);
-        let workers = self.threads.unwrap_or(starts.len()).clamp(1, starts.len().max(1));
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let workers = search_workers(self.threads, starts.len(), deadline.is_some(), cores);
         if workers == 1 {
             return starts.iter().map(search).collect();
         }
@@ -474,6 +476,13 @@ impl<'a> DeviceSearch<'a> {
         let first = ordered.first().ok_or("The search has no start.")?;
         Ok(((*first).clone(), false))
     }
+}
+
+/// Zahl der Such-Threads. Ohne Zeitbudget hängt das Ergebnis nicht davon ab, mehr als Kerne lohnen sich also nie. Mit Zeitbudget
+/// bestimmt die Zahl, welche Startpläne vor der Frist an die Reihe kommen: dort bleibt es bei einem Thread je Startplan.
+fn search_workers(threads: Option<usize>, starts: usize, budget: bool, cores: usize) -> usize {
+    let most = if budget { starts } else { starts.min(cores) };
+    threads.unwrap_or(most).clamp(1, starts.max(1))
 }
 
 /// `planner.devices_of`: Geräte zu ihren Kennungen, jedes nur einmal, sonst ein Fehler.

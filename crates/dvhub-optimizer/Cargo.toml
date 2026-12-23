@@ -19,6 +19,8 @@ tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
 tracing.workspace = true
 axum.workspace = true
 http.workspace = true
+# Priorität des Plan-Threads (setpriority), unsafe nur in der Bibliothek
+rustix = { workspace = true, features = ["process"] }
 microlp.workspace = true
 reqwest.workspace = true
 tokio-postgres.workspace = true

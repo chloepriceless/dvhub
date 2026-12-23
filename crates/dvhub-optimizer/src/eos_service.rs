@@ -307,7 +307,7 @@ pub struct EosService {
     mono_base: Instant,
     writer: Mutex<Option<SliceWriter>>,
     wake: tokio::sync::Notify,
-    /// Kern rechnet gerade (`spawn_blocking`); bleibt nach einer Zeitüberschreitung gesetzt, bis der Kern fertig ist.
+    /// Kern rechnet gerade (eigener Thread); bleibt nach einer Zeitüberschreitung gesetzt, bis der Kern fertig ist.
     kernel_busy: Arc<AtomicBool>,
     /// MiSpeL-Jahreszähler (Node `mispelTracker`, `state.optimizer.mispel`) und Zeitpunkt der letzten Erfassung.
     mispel: Mutex<(crate::internal_planner::MispelState, Option<f64>)>,
@@ -1754,7 +1754,8 @@ impl RunDeps for EosService {
         // Abbruchmarke für GENETIC: nach der Frist (Lauf gilt als gescheitert) legt der Kern sein Ergebnis nicht mehr ab.
         let abandoned = Arc::new(AtomicBool::new(false));
         let abandoned_job = abandoned.clone();
-        let job = tokio::task::spawn_blocking(move || {
+        // Eigener Thread mit niedriger Priorität, damit Regelung und Gerätelesen auf schwachen Geräten vorgehen.
+        let job = crate::plan_thread::spawn(move || {
             let _guard = guard;
             if genetic {
                 gen_engine.optimize_abandonable(body, now, &abandoned_job)
@@ -1764,14 +1765,14 @@ impl RunDeps for EosService {
         });
         let r = if timeout_ms.is_finite() {
             match tokio::time::timeout(Duration::from_secs_f64(timeout_ms.max(0.0) / 1000.0), job).await {
-                Ok(j) => j.map_err(|e| e.to_string())?,
+                Ok(j) => j?,
                 Err(_) => {
                     abandoned.store(true, Ordering::SeqCst);
                     return Ok(json!({"ok": false, "error": EOS_RUN_TIMED_OUT}));
                 }
             }
         } else {
-            job.await.map_err(|e| e.to_string())?
+            job.await?
         };
         if (200..300).contains(&r.status) {
             if !genetic {

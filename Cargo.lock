@@ -1135,6 +1135,7 @@ dependencies = [
  "http",
  "microlp",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",

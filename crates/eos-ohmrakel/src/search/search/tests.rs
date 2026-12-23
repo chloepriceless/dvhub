@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::{DeviceRef, DeviceSearch, check_finite, devices_of, first_changed_slot, run_planning};
+use super::{DeviceRef, DeviceSearch, check_finite, devices_of, first_changed_slot, run_planning, search_workers};
 use crate::io;
 use crate::kernel::problem::{Plan, PlanningProblem};
 use crate::objective::Objective;
@@ -116,6 +116,18 @@ fn same(got: f64, want: &Value, worst: &mut f64) -> bool {
         *worst = worst.max((got - want).abs());
     }
     got == want
+}
+
+/// Mehr Such-Threads als Kerne bringen nichts und halten auf einem Gerät mit einem Kern alles andere auf. Mit Zeitbudget
+/// bestimmt die Zahl, welche Startpläne vor der Frist an die Reihe kommen: dort bleibt es bei einem je Startplan.
+#[test]
+fn such_threads_hoechstens_so_viele_wie_kerne() {
+    assert_eq!(search_workers(None, 9, false, 1), 1);
+    assert_eq!(search_workers(None, 9, false, 4), 4);
+    assert_eq!(search_workers(None, 3, false, 8), 3);
+    assert_eq!(search_workers(None, 9, true, 1), 9, "mit Zeitbudget unverändert");
+    assert_eq!(search_workers(Some(3), 9, false, 1), 3, "ausdrücklich gesetzt gilt");
+    assert_eq!(search_workers(None, 0, false, 4), 1);
 }
 
 #[test]
