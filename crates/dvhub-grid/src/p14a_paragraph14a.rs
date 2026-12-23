@@ -1248,7 +1248,7 @@ impl P14aService {
             if bc.enabled || direct {
                 let mut wb = Self::auto_wallbox(env, &cfg, &bc);
                 if bc.charger == "evcc" && evcc.is_some() {
-                    // Mit EOS-Steuerung bleibt alles wie in Node; nur den Abgleich mit EEBUS macht auch dieser Ladepunkt mit.
+                    // Mit EOS-Steuerung wie in Node, bis auf den Abgleich mit EEBUS und den PV-Überschuss ab zwei Wallboxen (`pv_credit_w`).
                     let lp = iter_list(prop(evcc.as_ref(), "loadpoints")).find(|l| to_number(prop(Some(l), "id")) == bc.loadpoint);
                     let label = Self::lp_label(lp, bc.loadpoint);
                     wb.evcc_lp = Some(EvccLp { label, rating: Rating::Large(bc.max_charge_w), named: lp.is_some() });
