@@ -149,6 +149,7 @@ python3 -I "$ROOT/scripts/test_profile_einhaengen.py"   # 1.1-eigene Profile: Ha
 
 step "Auslieferung: Paketbau, CI-Abfrage, Bau-Helfer, Installer (Host, ohne Docker und Netz)"
 bash "$ROOT/packaging/test/bau-aufraeumen.sh"
+bash "$ROOT/packaging/test/image-bau-unversioniert.sh"
 python3 -I "$ROOT/scripts/test_ci_check.py"
 sh "$ROOT/scripts/test-in-builder.sh"
 # Nicht hier (Minuten statt Sekunden): test/release-build, release-helper, release-dev-worker.
