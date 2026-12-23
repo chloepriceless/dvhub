@@ -97,13 +97,22 @@ final class OverviewPageTests: XCTestCase {
 
     /// „Plan“ beginnt mit den nächsten Schritten; der erste kommende ist derselbe wie im Statussatz.
     func testPlanStartsWithTheNextStepsOfTheSentence() throws {
+        // Beide Seiten müssen dieselbe Viertelstunde sehen: kurz vor dem Wechsel erst ihn abwarten.
+        let into = Int(Date().timeIntervalSince1970) % 900
+        if into > 840 { sleep(UInt32(905 - into)) }
         launch(["-DVHUB_TAB", "dashboard", "-DVHUB_DEMO_STOP", "off"])
         let sentence = any("statusSentence")
         XCTAssertTrue(sentence.waitForExistence(timeout: 30))
         expectation(for: NSPredicate(format: "label CONTAINS ', ab '"), evaluatedWith: sentence)
         waitForExpectations(timeout: 30)
         // „…, ab 18:15 Akku ins Netz“ oder „…, ab morgen 11:30 Akku ins Netz“
-        let reason = sentence.label.components(separatedBy: ", ").dropFirst().first ?? ""
+        // Die Überschrift kann selbst ein Komma tragen („Akku hält, Überschuss ins Netz“): Der Grund steht zuletzt vor „, ab “.
+        let head = sentence.label.components(separatedBy: ", ab ").first ?? ""
+        let reason = head.components(separatedBy: ", ").last ?? ""
+        // Unter einem negativen Preis (Demo: an sonnigen Mittagen) ist der Grund das, was messbar geschieht.
+        let limited = head.hasPrefix("Negativer Preis")
+        // Die Box der Demo meldet als Quelle den Plan, unter der Begrenzung auch die Grundeinstellung.
+        let origins = ["EOS-Plan", "Grundeinstellung"]
         let next = sentence.label.components(separatedBy: ", ab ").last?.replacingOccurrences(of: "morgen ", with: "") ?? ""
         let time = String(next.prefix(5)), what = String(next.dropFirst(6))
         launch(["-DVHUB_TAB", "plan", "-DVHUB_DEMO_STOP", "off"])
@@ -112,8 +121,11 @@ final class OverviewPageTests: XCTestCase {
         let labels = steps.allElementsBoundByIndex.map(\.label)
         XCTAssertTrue(labels.contains { $0.contains(time + " bis ") && $0.contains(what) }, "„\(next)“ fehlt in \(labels)")
         let current = labels.first { $0.hasPrefix("jetzt") } ?? ""
-        XCTAssertTrue(current.contains(reason), "Statussatz nennt „\(reason)“, der laufende Schritt: \(current)")
-        XCTAssertTrue(labels.allSatisfy { $0.contains("EOS-Plan") }, "Schritt ohne Grund: \(labels)")
+        if !limited {
+            XCTAssertTrue(origins.contains(reason) && current.contains(reason), "Statussatz nennt „\(reason)“, der laufende Schritt: \(current)")
+        }
+        XCTAssertTrue(origins.contains { current.contains($0) }, "laufender Schritt ohne Grund: \(current)")
+        XCTAssertTrue(labels.filter { !$0.hasPrefix("jetzt") }.allSatisfy { $0.contains("EOS-Plan") }, "Schritt ohne Grund: \(labels)")
         let chart = any("eosPlanCard")
         XCTAssertTrue(chart.waitForExistence(timeout: 10))
         XCTAssertLessThan(steps.firstMatch.frame.maxY, chart.frame.minY, "die Schritte stehen nicht über dem Diagramm")
