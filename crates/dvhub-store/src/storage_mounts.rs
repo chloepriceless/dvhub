@@ -381,6 +381,8 @@ fn day_ms(d: &str) -> Option<f64> {
 const JUMP_MIN_MB: f64 = 1024.0;
 /// … und nur, wenn er je Tag mehr als das Fünffache der üblichen Tagesänderung beträgt.
 const JUMP_FACTOR: f64 = 5.0;
+/// Ab so vielen großen Änderungen in Folge ist es kein einmaliges Ereignis mehr, sondern Wachstum.
+const SUSTAINED_DAYS: usize = 3;
 
 fn median(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
@@ -396,12 +398,20 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
 /// Sicherung, große Kopie); ohne Sprung 0. `pts`: (Tag in ms, belegt in MB), aufsteigend.
 ///
 /// Üblich ist der Median der Beträge der übrigen Tagesänderungen. Gibt es keine, belegt eine einzelne große Änderung kein
-/// anhaltendes Wachstum und gilt als Sprung. Rückgänge (Kompression) sind nie ein Neubeginn.
+/// anhaltendes Wachstum und gilt als Sprung. Rückgänge (Kompression) sind nie ein Neubeginn. Ebenso wenig ein Anstieg, der
+/// zu [`SUSTAINED_DAYS`] oder mehr großen Anstiegen in Folge gehört: Sonst gälte plötzlich einsetzendes schnelles Wachstum
+/// als Sprung, solange die ruhigen Tage im Fenster überwiegen.
 fn start_after_jump(pts: &[(f64, f64)]) -> usize {
     let per_day: Vec<f64> = pts.windows(2).map(|w| (w[1].1 - w[0].1) / ((w[1].0 - w[0].0) / 86_400_000.0).max(1.0)).collect();
+    let big = |i: usize| pts[i + 1].1 - pts[i].1 > JUMP_MIN_MB;
+    let sustained = |i: usize| {
+        let before = (0..i).rev().take_while(|k| big(*k)).count();
+        let after = (i + 1..per_day.len()).take_while(|k| big(*k)).count();
+        before + 1 + after >= SUSTAINED_DAYS
+    };
     let is_jump = |i: usize| {
         let others = per_day.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, d)| d.abs()).collect();
-        pts[i + 1].1 - pts[i].1 > JUMP_MIN_MB && median(others).is_none_or(|usual| per_day[i] > JUMP_FACTOR * usual)
+        big(i) && !sustained(i) && median(others).is_none_or(|usual| per_day[i] > JUMP_FACTOR * usual)
     };
     (0..per_day.len()).rev().find(|i| is_jump(*i)).map_or(0, |i| i + 1)
 }
@@ -577,6 +587,19 @@ mod tests {
         assert_eq!(growth_mb_per_day(&p, "db"), Some(154.9));
         let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 1025.0, 10.0, 10.0, 10.0]);
         assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+    }
+
+    /// F2-8: Beginnt schnelles Wachstum plötzlich, gilt es ab dem dritten großen Tag in Folge als Wachstum. Ein oder zwei
+    /// große Tage (Umzug, danach noch eine Sicherung) bleiben ein Sprung.
+    #[test]
+    fn drei_grosse_tage_in_folge_sind_wachstum() {
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 10.0, 3000.0, 3000.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(1291.4), "(4*10+3*3000)/7");
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 10.0, 10.0, 13_000.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), None);
+        // Zwei einzelne Sprünge mit ruhigem Tag dazwischen sind keine Folge.
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 3000.0, 10.0, 3000.0, 10.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), None);
     }
 
     /// Fehlende Tage: das Übliche wird je Tag gerechnet, sonst sähe eine Messlücke wie ein Sprung aus.
