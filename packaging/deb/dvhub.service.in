@@ -21,9 +21,6 @@ Environment=DVHUB_DB_MIN_FREE_MB=600
 Environment=DV_APP_CONFIG=/data/config/config.json DV_DATA_DIR=/data/app
 Environment=DVHUB_PUBLIC_DIR=/opt/dvhub/dvhub/public DVHUB_PROFILES_DIR=/opt/dvhub/dvhub/hersteller
 EnvironmentFile=-/etc/default/dvhub
-# Falls dvhub-netzdateien beim ersten Versuch scheitert: die Kopien selbst anlegen („+“: auf dem Geraet, nicht im
-# RootDirectory). Fehlten sie beim Start, bliebe der Dienst bis zum naechsten Neustart ohne Namensaufloesung.
-ExecStartPre=-+/usr/libexec/dvhub-netzdateien einmal
 ExecStart=/sbin/tini -s -- /usr/local/bin/dvhub-energylink
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_SETFCAP CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_CHROOT CAP_AUDIT_WRITE
 MemoryMax=476M

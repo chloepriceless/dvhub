@@ -38,9 +38,6 @@ step "CPUWeight für DVhub und lokale Datenbank (post-update.sh, im Bau-Containe
 step "post-update.sh bei vollem Datenträger: alte Startdatei und Drop-ins bleiben (im Bau-Container)"
 "$ROOT/scripts/in-builder.sh" bash packaging/test/voller-datentraeger.sh
 
-step ".deb: Namensauflösung auch, wenn dvhub-netzdateien beim ersten Versuch scheitert"
-bash "$ROOT/packaging/test/netzdateien-start.sh"
-
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'
