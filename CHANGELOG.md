@@ -73,6 +73,16 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
   dem Update von selbst; eigene Vorgaben in systemd bleiben. Beim Debian-Paket und im Kombi-Container ändert sich nichts.
 
+### Speicherplatz
+- **Aus Platzmangel löscht DVhub alte Messwerte nur noch, wenn wirklich wenig Platz frei ist.** Bisher reichte eine Hochrechnung: Nach dem Umzug auf eine
+  andere Box oder Karte, einer eingespielten Sicherung oder einer großen Kopie hielt DVhub den Sprung für tägliches Wachstum, meldete „Speicher kritisch“ und
+  löschte alte 5-Sekunden-Werte, obwohl viel Platz frei war. Das betraf auch 1.1.0. Schon gelöschte 5-Sekunden-Werte kommen nicht zurück, die
+  15-Minuten-Werte sind erhalten.
+- Ein einmaliger Sprung zählt nicht mehr als Wachstum. Nach dem Update stimmt die Anzeige auf betroffenen Anlagen sofort wieder.
+- Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
+  tatsächlich fehlt.
+- Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
+
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
