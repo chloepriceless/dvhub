@@ -165,6 +165,13 @@ class HistoryFiguresTest {
         assertClose(10.5, c.current.cycles)
     }
 
+    /** Die Zahlen sind von gestern 10 Uhr: Der 22. war damals nicht abgeschlossen, auch wenn er es jetzt ist. */
+    @Test
+    fun comparisonCountsOnlyWhatWasClosedWhenLoaded() {
+        val cur = month(2026, 12, 22, 3.0, slotCount = 21 * 96 + 40).copy(loadedAt = local(2026, 12, 22, 10))
+        assertEquals(Scope.First(21), make(cur, november, local(2026, 12, 23, 10))!!.scope)
+    }
+
     @Test
     fun missingDayPreventsComparison() {
         assertNull(make(december, month(2026, 11, 30, 2.0, skip = 7), tenOClock))

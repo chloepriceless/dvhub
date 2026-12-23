@@ -445,6 +445,19 @@ class SystemControllerTest {
         assertEquals(12.5, c.state.value.extras.pvKwh(start))
     }
 
+    /** Am Zeitpunkt des Abrufs hängt, was der Vergleich als abgeschlossen nimmt. */
+    @Test
+    fun historyKeepsWhenItWasAsked() = runTest {
+        val conn = FakeConnection(lan).also { it.emit(connected()) }
+        conn.answers["/api/history/summary"] = { LinkResponse(200, jsonOf("kpis" to jsonOf("pvKwh" to 1.0))) }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        advanceTimeBy(5_000)
+        val answer = c.history(HistoryPeriod.DAY, "2026-12-22", zone) as HistoryAnswer.Ok
+        assertEquals(start.plusSeconds(5), answer.summary.loadedAt)
+    }
+
     /** Ohne Verbindung darf die E-Auto-Zeile nicht stundenlang den alten Stand als jetzigen zeigen. */
     @Test
     fun anOldCarStandIsNotShownAsNow() = runTest {

@@ -48,6 +48,8 @@ data class HistorySummary(
     val tariff: TariffReport? = null,
     /** Viertelstunden mit Messwerten. null: Ältere DVhub-Versionen nennen die Zahl nicht. */
     val slotCount: Int? = null,
+    /** Wann die App diesen Stand bei der Anlage geholt hat; null: unbekannt. */
+    val loadedAt: Instant? = null,
 ) {
     /**
      * Grenzen eines Tagesdiagramms, wie die Box den Tag rechnet (23 bis 25 Stunden). Nicht

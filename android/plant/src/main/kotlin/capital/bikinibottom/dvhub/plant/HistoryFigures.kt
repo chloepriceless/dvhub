@@ -229,9 +229,13 @@ data class HistoryComparison(val scope: Scope, val current: HistoryFigures, val 
         /** So viel eines Zeitraums muss gemessen sein, damit ein Vergleich etwas aussagt. */
         private const val MIN_COVERAGE = 0.95
 
-        /** null: Es gibt keinen ehrlichen Vergleich (noch nichts abgeschlossen, Lücken, anderer Zeitraum). */
+        /**
+         * null: Es gibt keinen ehrlichen Vergleich (noch nichts abgeschlossen, Lücken, anderer Zeitraum).
+         * Abgeschlossen ist, was es schon war, als die Zahlen geholt wurden (`current.loadedAt`), nicht erst jetzt.
+         */
         fun make(current: HistorySummary, previous: HistorySummary, now: Instant, zone: ZoneId): HistoryComparison? {
             if (current.view != previous.view) return null
+            val now = current.loadedAt?.let { minOf(it, now) } ?: now
             val a = current.interval(zone) ?: return null
             val b = previous.interval(zone) ?: return null
             if (b.endInclusive != a.start || a.start > now) return null

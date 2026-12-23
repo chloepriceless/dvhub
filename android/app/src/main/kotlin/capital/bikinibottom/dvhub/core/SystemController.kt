@@ -483,11 +483,16 @@ class SystemController(
      * gefragt, bis der Aufrufer abbricht (Historie). Ohne bleibt es bei einer Anfrage (Markt, Details).
      */
     suspend fun history(view: HistoryPeriod, date: String, zone: ZoneId, repeat: Boolean = false): HistoryAnswer = try {
+        // Stand der Zahlen: bei Beginn der Abfrage, auch wenn die Anlage lange rechnet.
+        val asked = now()
         val outcome = HistoryFetch.load(HistoryAnswer.path(view, date), retry = repeat, now = elapsed) { path, timeoutMs ->
             get(path, timeoutMs)
         }
         when (outcome) {
-            is HistoryFetch.Outcome.Response -> HistoryAnswer.from(outcome.response, view, date, zone)
+            is HistoryFetch.Outcome.Response -> when (val answer = HistoryAnswer.from(outcome.response, view, date, zone)) {
+                is HistoryAnswer.Ok -> HistoryAnswer.Ok(answer.summary.copy(loadedAt = asked))
+                else -> answer
+            }
             HistoryFetch.Outcome.StillComputing -> HistoryAnswer.stillComputing()
             // Nur mit `wanted`: Hier beendet der Abbruch der Coroutine die Wiederholung.
             HistoryFetch.Outcome.Abandoned -> throw CancellationException()
