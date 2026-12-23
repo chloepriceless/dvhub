@@ -4,6 +4,7 @@
 
 use crate::env::Env;
 use crate::forecast_store::ForecastStore;
+use crate::house_load::HouseLoad;
 use crate::js;
 use crate::tz;
 use serde_json::{Map, Value, json};
@@ -247,12 +248,9 @@ impl AccuracyTracker {
             self.env.log("accuracy_skip", json!({ "forecastType": ft, "reason": "no_forecast_data", "date": date }));
             return Ok(());
         }
-        let series = if ft == "pv" { "pv_total_w" } else { "load_power_w" };
-        let actual = self
-            .store
-            .query(
-                &format!(
-                    "
+        let actual = if ft == "pv" {
+            let sql = format!(
+                "
         SELECT slot_start_utc AS ts_utc, {ACTUAL_POWER_W_SQL} AS value_num
         FROM energy_slots_15m
         WHERE series_key = $1
@@ -261,11 +259,29 @@ impl AccuracyTracker {
           AND slot_start_utc < $3
         ORDER BY slot_start_utc ASC
       "
-                ),
-                &[json!(series), s.clone(), e.clone()],
-            )
-            .await
-            .map_err(|e| e.message)?;
+            );
+            self.store.query(&sql, &[json!("pv_total_w"), s.clone(), e.clone()]).await
+        } else {
+            // Dieselbe Hauslast wie die Prognose: ohne Lasten, die DVhub plant (A-P13-54).
+            let load = HouseLoad::for_config(&self.env.cfg());
+            if load != HouseLoad::Measured
+                && let Err(e) = self.store.mark_load_separation().await
+            {
+                self.env.log("load_separation_mark_error", json!({ "error": e.message }));
+            }
+            let house = load.sql("$3::timestamptz", "$1::timestamptz", "$2::timestamptz");
+            // Alle drei Werte in jeder Form der Abfrage binden.
+            let sql = format!(
+                "
+        SELECT slot_start_utc AS ts_utc, value_num * 4000 AS value_num
+        FROM ({house}) l
+        WHERE $3::timestamptz IS NOT NULL
+        ORDER BY slot_start_utc ASC
+      "
+            );
+            self.store.query(&sql, &[s.clone(), e.clone(), json!(js::iso(self.env.now()))]).await
+        }
+        .map_err(|e| e.message)?;
         let actuals: Vec<Value> = actual.rows.into_iter().map(Value::Object).collect();
         if actuals.is_empty() {
             self.env.log("accuracy_skip", json!({ "forecastType": ft, "reason": "no_actual_data", "date": date }));

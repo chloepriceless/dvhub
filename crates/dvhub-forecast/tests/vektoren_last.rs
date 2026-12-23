@@ -55,6 +55,20 @@ fn nacht_korrektur_reine_funktionen() {
     });
 }
 
+/// Vergleicht die Nacht-Abfrage mit dem Text aus Node; nur die Quelle der Last weicht ab (A-P13-54, Test `hauslast_sql.rs`).
+struct NachtSql(FeedSql);
+#[async_trait::async_trait]
+impl dvhub_forecast::sql::Sql for NachtSql {
+    async fn query(&self, sql: &str, params: &[Value]) -> dvhub_forecast::sql::DbResult<dvhub_forecast::sql::Rows> {
+        let source = lb::night_source(dvhub_forecast::house_load::HouseLoad::Measured);
+        assert!(sql.contains(&source), "{sql}");
+        self.0.query(&sql.replace(&source, lb::NIGHT_SOURCE), params).await
+    }
+    async fn batch(&self, sql: &str) -> dvhub_forecast::sql::DbResult<()> {
+        self.0.batch(sql).await
+    }
+}
+
 #[tokio::test]
 async fn nacht_korrektur_sitzungen() {
     let list = load(LB, "createLoadBiasCorrector");
@@ -65,7 +79,8 @@ async fn nacht_korrektur_sitzungen() {
             let feed = Feed::of(&e.ext);
             let has_db = ctx.get("db").is_some_and(|d| !d.is_null());
             let f2 = Arc::clone(&feed);
-            let db: DbFn = Arc::new(move || has_db.then(|| Arc::new(FeedSql(Arc::clone(&f2))) as Arc<dyn dvhub_forecast::sql::Sql>));
+            let db: DbFn =
+                Arc::new(move || has_db.then(|| Arc::new(NachtSql(FeedSql(Arc::clone(&f2)))) as Arc<dyn dvhub_forecast::sql::Sql>));
             let c = lb::LoadBiasCorrector::new(feed_env(&feed), db);
             let mut slots = e.args.first().and_then(Value::as_array).cloned().unwrap_or_default();
             let got = if e.args.first().is_some_and(Value::is_array) {
