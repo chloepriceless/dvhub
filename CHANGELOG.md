@@ -46,7 +46,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Antwortet evcc beim Not-Halt nicht, zeigt DVhub den Ladepunkt als „nicht zurückgesetzt“ und versucht es erneut. Bisher stand dort „erledigt“,
   obwohl der Ladepunkt aus oder die Phasen umgestellt blieben.
 - WARP und SmartEVSE: Scheitert das Zurücksetzen einmal, klappt es jetzt beim nächsten Versuch. Die SmartEVSE steht danach wieder in deinem
-  Modus, zum Beispiel „Solar“.
+  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen.
 - Eine Wallbox, die DVhub nicht zurücksetzen kann, verhindert nicht mehr den neuen Versuch bei einer anderen.
 - Antwortet der Wechselrichter beim Setzen einer Einspeisegrenze nicht, nimmt DVhub die Grenze beim Not-Halt trotzdem zurück.
 - Ein noch offener Netz-Sollwert bleibt nach dem Fortsetzen vorgemerkt, bis der Wechselrichter einen neuen Wert bestätigt hat.
