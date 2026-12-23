@@ -39,7 +39,9 @@ data class HistoryFigures(
     val importCostEur: Double? get() = importCostRaw?.let(::round2)
     val revenueEur: Double? get() = r("exportRevenueEur")
     val exportPvRevenueEur: Double? get() = v("exportPvRevenueEur")
-    val exportBatteryRevenueEur: Double? get() = v("exportBatteryRevenueEur")
+    /** Schließt wie die Menge (`exportFromBatteryKwh`) einen zweiten Akku ein. */
+    val exportBatteryRevenueEur: Double?
+        get() = v("exportBatteryRevenueEur")?.let { round2(it + (v("exportSecondBatteryRevenueEur") ?: 0.0)) }
 
     /** „Netto Cashflow“: Einnahmen minus Netzbezug, ohne Gestehungskosten (`cashNetEur`). */
     val netEur: Double? get() = combine(v("exportRevenueEur"), importCostEur) { a, b -> round2(a - b) }

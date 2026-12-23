@@ -67,6 +67,18 @@ class HistoryFiguresTest {
         )
     }
 
+    /** Die Einnahmen enthalten den zweiten Akku: Die Zeile „Akku“ auch, sonst ergibt Solar + Akku sie nicht. */
+    @Test
+    fun secondBatteryCountsInTheBatteryRevenue() {
+        val f = figures(
+            "exportRevenueEur" to 3, "exportPvRevenueEur" to 1, "exportBatteryRevenueEur" to 1, "exportSecondBatteryRevenueEur" to 1,
+        )
+        assertClose(2.0, f.exportBatteryRevenueEur)
+        assertClose(f.revenueEur!!, f.exportPvRevenueEur!! + f.exportBatteryRevenueEur!!)
+        assertClose(1.0, figures("exportBatteryRevenueEur" to 1).exportBatteryRevenueEur, message = "ohne zweiten Akku")
+        assertNull(figures("exportSecondBatteryRevenueEur" to 1).exportBatteryRevenueEur)
+    }
+
     @Test
     fun batteryLossSubtractsStoredEnergy() {
         val f = figures(
