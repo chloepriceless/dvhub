@@ -7,11 +7,9 @@ impl HistoryRuntime {
     /// Abfrage, jede Viertelstunde und jeder Preis wird nur einmal geladen.
     pub(super) async fn process_range(&self, c: &mut Calc<'_>, start: &str, end: &str, hour_based: bool) -> Result<(), HistoryError> {
         let store = &self.deps.store;
-        let slot = store.heavy_slot().await;
         if !hour_based {
             let energy = self.list_energy_slots_for_range(start, end).await?;
             let index = PriceIndex::new(store.list_price_slots(start, end).await?);
-            drop(slot);
             let neg = c.neg_price_affected_for(&energy, &index);
             return accumulate_slots(c, energy, &index, &neg).await;
         }
@@ -22,11 +20,9 @@ impl HistoryRuntime {
         if !with_day_before.iter().any(in_view) {
             // Nur Einzelwerte vorhanden: eigene Zusammenfassung für Zeitraum und Vortag.
             let raw = store.list_aggregated_energy_slots(start, end).await?.unwrap_or_default();
-            drop(slot);
             return self.process_whole_range(c, raw, start, end, true).await;
         }
         let index = PriceIndex::new(store.list_price_slots(&lb_utc, end).await?);
-        drop(slot);
         let neg = c.neg_price_affected_for(&with_day_before, &index);
         accumulate_slots(c, with_day_before.into_iter().filter(in_view).collect(), &index, &neg).await
     }
@@ -239,7 +235,6 @@ impl HistoryRuntime {
             let store = d.store.clone();
             let (s, e) = (m.start_utc.clone(), m.end_utc.clone());
             tokio::spawn(async move {
-                let _slot = store.heavy_slot().await;
                 let energy = store.list_materialized_energy_slots(&s, &e).await?;
                 if energy.is_empty() {
                     return Ok::<_, crate::pg::DbError>((energy, Vec::new()));

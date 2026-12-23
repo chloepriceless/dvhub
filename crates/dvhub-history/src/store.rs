@@ -96,10 +96,6 @@ pub trait HistoryStore: Send + Sync {
     async fn put_history_cache_entry(&self, key: &str, fingerprint: &str, payload: &[u8]) -> DbResult<()>;
     /// `getSeriesBoundaryValues({seriesKey, start, end})` → (Anfangswert, Endwert).
     async fn get_series_boundary_values(&self, series_key: &str, start: &str, end: &str) -> DbResult<(Option<f64>, Option<f64>)>;
-    /// Platz für eine schwere Abfrage ([`Sql::heavy_slot`](crate::pg::Sql::heavy_slot)); gilt, bis der Rückgabewert fällt.
-    async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
-        None
-    }
     /// Schwere Abfragen laufen einzeln (Kleinstgerät): Monate dann nacheinander laden und rechnen.
     fn heavy_one_at_a_time(&self) -> bool {
         false
@@ -519,9 +515,7 @@ impl HistoryStore for PgHistoryStore {
                 out.push(v);
                 continue;
             }
-            let slot = self.db.heavy_slot().await;
             let value = self.query_fingerprints(w, 1).await?.pop().unwrap_or(SectionFp { slot_rows: 0.0, fp: "0||0||".into() });
-            drop(slot);
             let mut m = self.lock();
             // Während der Abfrage in die Vergangenheit geschrieben: nicht merken, der Wert kann schon alt sein.
             if m.history_write_gen == write_gen {
@@ -556,10 +550,6 @@ impl HistoryStore for PgHistoryStore {
             out.insert(key, CacheEntry { fingerprint, payload });
         }
         Ok(out)
-    }
-
-    async fn heavy_slot(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
-        self.db.heavy_slot().await
     }
 
     fn heavy_one_at_a_time(&self) -> bool {
