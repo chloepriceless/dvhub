@@ -541,8 +541,9 @@ impl Releases {
         }
     }
 
-    /// Aufgehoben, aber der eigene Netz-Sollwert steht noch und kein Standard löst ihn ab: der Takt nimmt ihn zurück
-    /// (`end_setpoint_without_default`).
+    /// Aufgehoben, aber der eigene Netz-Sollwert steht vielleicht noch am Gerät: Er bleibt eigene Vorgabe, bis der erste Write bestätigt ist
+    /// ([`Self::confirmed`]; danach gilt der alte Nachweis nicht mehr). Diesen Write macht der Takt: Netz-Standard oder Regel, ohne
+    /// beides 0 W (`end_setpoint_without_default`).
     pub(crate) fn keep_setpoint(&mut self, e: Entry) {
         self.remove(SETPOINT);
         self.entries.push(Entry { state: State::Standing, ..e });

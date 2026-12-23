@@ -141,6 +141,11 @@ fn rufe(ctx: &Ctx, name: &str, body: Value) -> tokio::task::JoinHandle<CommandRe
 fn hand(ctx: &Ctx, v: i64) -> tokio::task::JoinHandle<CommandReply> {
     rufe(ctx, "control_write", json!({"target": "gridSetpointW", "value": v}))
 }
+/// Die Handvorgabe endet: ab dem nächsten Takt gilt wieder der Netz-Standard.
+async fn hand_ende(ctx: &Ctx) {
+    let r = rufe(ctx, "control_write", json!({"target": "gridSetpointW", "clear": true})).await.unwrap().unwrap();
+    assert_eq!(r["body"]["cleared"], true, "{r}");
+}
 async fn schlafe(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
@@ -503,6 +508,56 @@ async fn n7_alter_stand_nach_dem_aufheben() {
     halt(&b).await;
     schlafe(300_000).await;
     assert_eq!(b.dev.writes().len(), n, "N7: fremder Wert mit altem Eigentumsnachweis genullt");
+}
+
+/// C-1: Gerät weg vom ersten Druck bis nach dem zweiten, dazwischen Fortsetzen. Der Netz-Standard kam nie an; der eigene Wert von
+/// vorher steht noch dort und wird zurückgenommen.
+#[tokio::test(start_paused = true)]
+async fn offener_sollwert_uebersteht_fortsetzen_ohne_bestaetigten_write() {
+    for (name, standard) in [("c1", -40), ("c1-null", 0)] {
+        let mut c = cfg();
+        c["schedule"]["defaultGridSetpointW"] = json!(standard);
+        let a = start_mit(c, &ordner(name), 0, Some(Arc::new(Leer))).await;
+        let r = register(&a);
+        assert_eq!(hand(&a.ctx, -2000).await.unwrap().unwrap()["status"], 200);
+        *r.hand.lock().unwrap() = Some(-2000.0); // was am Gerät steht, solange nichts ankommt
+        r.lesbar.store(false, SeqCst);
+        a.dev.stumm.store(true, SeqCst);
+        hand_ende(&a.ctx).await;
+        halt(&a).await;
+        assert_eq!(rel(&a)["open"], true, "Vorbedingung");
+        rufe(&a.ctx, "emergency_resume", json!({})).await.unwrap().unwrap();
+        let n = a.dev.writes().len();
+        schlafe(8_000).await;
+        assert!(a.dev.writes()[n..].contains(&("gridSetpointW".into(), f64::from(standard))), "Vorbedingung: Standard versucht");
+        halt(&a).await;
+        r.lesbar.store(true, SeqCst);
+        a.dev.stumm.store(false, SeqCst);
+        let n = a.dev.writes().len();
+        schlafe(300_000).await;
+        assert_eq!(a.dev.writes()[n..], [("gridSetpointW".to_string(), 0.0)], "Standard {standard}: {}", rel(&a));
+        assert_eq!(rel(&a)["open"], false);
+    }
+}
+
+/// Gegenstück zu N7 ohne Neustart: Ist der Standard nach dem Fortsetzen angekommen, gilt der alte Nachweis nicht mehr.
+#[tokio::test(start_paused = true)]
+async fn bestaetigter_standard_beendet_den_alten_nachweis() {
+    let a = start(&ordner("c1-n7"), 0, Some(Arc::new(Leer))).await;
+    let r = register(&a);
+    assert_eq!(hand(&a.ctx, -2000).await.unwrap().unwrap()["status"], 200);
+    r.lesbar.store(false, SeqCst);
+    hand_ende(&a.ctx).await;
+    halt(&a).await;
+    rufe(&a.ctx, "emergency_resume", json!({})).await.unwrap().unwrap();
+    schlafe(8_000).await;
+    assert_eq!(a.dev.writes().last(), Some(&("gridSetpointW".into(), -40.0)), "Vorbedingung: Standard angekommen");
+    *r.hand.lock().unwrap() = Some(-2000.0); // inzwischen von Hand
+    r.lesbar.store(true, SeqCst);
+    let n = a.dev.writes().len();
+    halt(&a).await;
+    schlafe(300_000).await;
+    assert_eq!(a.dev.writes()[n..], [], "fremder Wert mit altem Nachweis genullt");
 }
 
 /// Echte Zeit: ein hängender Schreib-Faden hielte die virtuelle Uhr an.

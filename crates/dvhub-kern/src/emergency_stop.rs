@@ -502,7 +502,7 @@ impl Kern {
         let left = self.readopt_open(st, &self.ctx.config.effective_resolved());
         let setpoint = self.releases().open(crate::halt_grid_setpoint::TARGET).cloned();
         self.releases().resume(left);
-        if let Some(e) = setpoint.filter(|_| crate::halt_grid_setpoint::default_missing(st)) {
+        if let Some(e) = setpoint {
             self.releases().keep_setpoint(e);
         }
         if let (Some(_), Some(kern)) = (left, self.me.upgrade()) {
