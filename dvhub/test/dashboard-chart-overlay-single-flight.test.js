@@ -9,12 +9,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
-function load(apiFetch) {
+function load(apiFetch, globals = { AbortController }) {
   const appPath = fileURLToPath(new URL('../public/app.js', import.meta.url));
   const timers = new Map();
   let id = 0;
   const sandbox = {
-    console, Date, Math, Number, JSON, Intl, Set, Map, AbortController,
+    console, Date, Math, Number, JSON, Intl, Set, Map, ...globals,
     setTimeout: (fn, ms) => { timers.set(++id, { fn, ms }); return id; },
     clearTimeout: (t) => timers.delete(t),
     setInterval() {}, clearInterval() {},
@@ -99,4 +99,16 @@ test('Zeitgrenze gilt auch für Status und Protokoll', async () => {
   const src = fs.readFileSync(fileURLToPath(new URL('../public/app.js', import.meta.url)), 'utf8');
   assert.match(src, /fetchStatus: \(\) => fetchJsonWithin\('\/api\/status'\)/);
   assert.match(src, /fetchLog: \(\) => fetchJsonWithin\(getDashboardLogUrl\(\)\)/);
+});
+
+test('Ohne AbortController (ältere Browser) gilt die Zeitgrenze trotzdem', async () => {
+  const { api, timers } = load(() => new Promise(() => {}), {});
+  const drawn = [];
+  const loader = api.createChartOverlayLoader();
+  loader.run(['/a'], (parts) => drawn.push([...parts]));
+  await settle();
+  const [t] = timers.values();
+  t.fn();
+  await settle();
+  assert.deepEqual(drawn, [[null]]);
 });

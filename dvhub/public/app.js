@@ -521,11 +521,18 @@ const DASHBOARD_FETCH_LIMIT_MS = 60_000;
 
 /** JSON einer GET-Anfrage; bricht nach limitMs ab und wirft dann. */
 async function fetchJsonWithin(url, limitMs = DASHBOARD_FETCH_LIMIT_MS) {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), limitMs);
+  // Ohne AbortController (ältere Browser) bleibt die Anfrage offen, der Leitstand wartet aber nicht mehr auf sie.
+  const abort = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Zeitgrenze überschritten: ' + url));
+      if (abort) abort.abort();
+    }, limitMs);
+  });
+  const load = async () => (await apiFetch(url, abort ? { signal: abort.signal } : {})).json();
   try {
-    const res = await apiFetch(url, { signal: abort.signal });
-    return await res.json();
+    return await Promise.race([load(), limit]);
   } finally {
     clearTimeout(timer);
   }
