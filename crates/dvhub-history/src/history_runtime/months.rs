@@ -345,7 +345,7 @@ async fn accumulate_slots(
 async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut CacheProbe, prefix: &str) -> i64 {
     let mut entries = probe.entries.take().unwrap_or_default();
     let Ok(last) = usize::try_from(probe.restore) else { return -1 };
-    // Monate parallel entpacken und lesen (Node nacheinander); den Rechenstand braucht nur der letzte Monat.
+    // Den Rechenstand braucht nur der letzte Monat.
     let wanted: Vec<usize> = (0..=last).filter(|i| !probe.empty[*i]).collect();
     let jobs: Vec<(usize, Vec<u8>)> =
         wanted.iter().filter_map(|i| entries.remove(&format!("{prefix}{}", months[*i].key)).map(|e| (*i, e.payload))).collect();
@@ -353,7 +353,7 @@ async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut
         return -1;
     }
     // Eigener Thread: ein voller Monat braucht auf kleinen Geräten Sekunden.
-    match tokio::task::spawn_blocking(move || parse_cache_payloads(&jobs, last)).await {
+    match tokio::task::spawn_blocking(move || parse_cache_payloads(jobs, last)).await {
         Ok(Some((slots, Some(st)))) => {
             // Ohne `normalize_numbers`: `jn` legt ganze Zahlen schon als Ganzzahl an, serde liest dieselben Zahlen-Arten zurück
             // (auch aus älteren Einträgen mit JS-Zahlentext; Vergleichslauf bytegleich).

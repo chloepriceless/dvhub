@@ -72,8 +72,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   aus („Missing or invalid PV“).
 - Die Monatsansicht der Historie öffnet abgeschlossene Monate beim nächsten Mal schneller: DVhub rechnet sie nur noch einmal. Ändern sich ihre
   Daten, rechnet es sie neu. Die Jahresansicht prüft jeden Monat einzeln, auf langsamen Geräten läuft das nicht mehr in die Zeitgrenze.
-- Die Historie braucht weniger Rechenzeit: Die Jahresansicht rechnet die Abregelung abgeschlossener Monate nicht mehr jeden Tag neu. Preise und
-  Ladestände sucht DVhub nur noch im passenden Zeitraum, das beschleunigt auch Tag und Monat.
+- Die Jahresansicht der Historie öffnet auf schwachen Geräten deutlich schneller, vor allem beim ersten Aufruf am Tag: DVhub rechnet die
+  Abregelung abgeschlossener Monate nicht mehr täglich neu und liest weniger aus der Datenbank. Auch Tag und Monat kommen etwas schneller.
 - Auswertungen der Historie, die länger als 20 Sekunden rechnen, können jetzt auch in der Handy-App ankommen: DVhub rechnet weiter, während die App
   wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
 - Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
