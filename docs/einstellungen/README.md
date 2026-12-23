@@ -10,6 +10,7 @@ Die Seiten liegen als Markdown im DVhub-Repository unter `docs/einstellungen/`. 
 
 - [Akku und Reserve](akku.md)
 - [Tarife und Strompreise](tarife.md)
+- [PV-Prognose](prognose.md)
 
 Weitere Bereiche folgen: Netz und Netzbetreiber, EOS und Planer, Geräte, Sicherheit.
 

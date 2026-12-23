@@ -23,6 +23,7 @@ http.workspace = true
 reqwest.workspace = true
 rumqttc.workspace = true
 dvhub-config.workspace = true
+dvhub-control.workspace = true
 bytes.workspace = true
 
 [dev-dependencies]

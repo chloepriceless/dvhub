@@ -71,6 +71,7 @@ pub fn defaults() -> Value {
 ///   Planers #1692 ersetzt. Alte Configs mit dem Schlüssel bleiben gültig, er wird ignoriert.)
 /// - `userEnergyPricing.timeBands` (Liste `{id, label, start, end, priceCtKwh, days?, months?}`, auch je
 ///   `periods[]`): zeitvariabler Festpreis (Octopus Heat/Go), nur im Modus `fixed`, höchstens 24 (A-P14-22).
+/// - `forecast.pv.fogMode`: `auto` (Vorgabe auch ohne das Feld) oder `off`: Nebelmodus der PV-Prognose (A-P13-51).
 /// - `foxess.controlEnabled` und `foxess.alleinigerSteuerer`: die zwei Schalter der FoxESS-Akkusteuerung (Beta, Treiber `foxess-h1`,
 ///   Profil `foxess-h1-steuerung`), beide ab Werk aus. Typ `strictBoolean`: beim Laden wird alles außer einem echten JSON-`true` zu
 ///   `false` (keine Node-Wandlung von "ja"/1/Text). Der Treiber schreibt nur, wenn beide an sind.
@@ -90,6 +91,7 @@ const RUST_FIELDS_JSON: &str = r#"[
   {"path": "optimizer.eosReserveValueCtKwh", "type": "number", "min": 0},
   {"path": "optimizer.eosReserveWindows", "type": "array"},
   {"path": "userEnergyPricing.timeBands", "type": "array"},
+  {"path": "forecast.pv.fogMode", "type": "select", "options": ["auto", "off"]},
   {"path": "foxess.controlEnabled", "type": "strictBoolean"},
   {"path": "foxess.alleinigerSteuerer", "type": "strictBoolean"},
   {"path": "lgEss.controlEnabled", "type": "strictBoolean"},

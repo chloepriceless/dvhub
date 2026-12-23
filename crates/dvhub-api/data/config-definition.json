@@ -5608,6 +5608,27 @@
         "group": "pv",
         "groupLabel": "PV-Anlage",
         "groupDescription": "PV-Konfiguration für die Ertragsprognose.",
+        "path": "forecast.pv.fogMode",
+        "label": "Nebelmodus",
+        "type": "select",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Automatisch (empfohlen)"
+          },
+          {
+            "value": "off",
+            "label": "Aus"
+          }
+        ],
+        "help": "Meldet der Wetterdienst Nebel oder Hochnebel, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt aus den letzten Nebeltagen deiner Anlage. Kommt doch die Sonne, nimmt DVhub die Senkung im Lauf des Tages zurück."
+      },
+      {
+        "section": "forecast",
+        "group": "pv",
+        "groupLabel": "PV-Anlage",
+        "groupDescription": "PV-Konfiguration für die Ertragsprognose.",
         "path": "forecast.pv.strings",
         "label": "PV-Strings",
         "type": "array",

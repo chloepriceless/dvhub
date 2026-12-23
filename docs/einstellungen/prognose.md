@@ -1,0 +1,39 @@
+# PV-Prognose
+
+Die Einstellungen dieser Seite stehen in den Einstellungen unter **Preise & Daten → Vorhersage & PV**. Die PV-Prognose sagt dem
+Planer, wie viel Sonnenstrom in den nächsten Tagen zu erwarten ist.
+
+Zurück zur [Übersicht](README.md).
+
+<a id="forecast.pv.fogMode"></a>
+## Nebelmodus
+
+- **Konfig-Pfad:** `forecast.pv.fogMode`
+- **Werte:**
+  - **Automatisch** (`auto`): Ist für mindestens 3 Stunden zwischen 8 und 17 Uhr Nebel gemeldet, senkt DVhub die
+    PV-Prognose für diesen Tag.
+  - **Aus** (`off`): Die Prognose bleibt, wie die Prognosedienste sie liefern.
+- **Vorgabe:** Automatisch
+
+An Tagen mit Nebel oder Hochnebel sagen alle Prognosedienste zu viel voraus. Der Akku ist dann abends leerer als geplant.
+Der Nebelmodus rechnet das vorher ein.
+
+**Wie stark wird gesenkt?** Im Winter anfangs um etwa die Hälfte. Im Frühherbst weniger, weil sich der Nebel dann meist
+auflöst, und im Sommer gar nicht. Danach lernt DVhub aus den letzten Nebeltagen deiner Anlage. Ist deine Einspeisung auf
+weniger als die Hälfte der PV-Leistung begrenzt (auch bei Nulleinspeisung), lernt DVhub nicht: Bei vollem Akku wird die PV
+dann gedrosselt, und die Messwerte sind zu niedrig.
+
+DVhub kennt dafür nur die Grenze, die in DVhub eingetragen ist (**Einspeisegrenze der Anlage**). Ist die Einspeisung nur im
+Wechselrichter begrenzt oder abgeschaltet, trag die Grenze auch in DVhub ein. Sonst lernt der Nebelmodus aus gedrosselten
+Messwerten und senkt die Prognose zu stark.
+
+**Und wenn doch die Sonne kommt?** DVhub vergleicht am laufenden Tag Prognose und Messung. Liefert die Anlage mehr als
+erwartet, wird die Senkung verringert oder ganz zurückgenommen.
+
+**Beispiel:** Für morgen sind 6 Stunden Nebel gemeldet. Im Leitstand steht bei der PV-Tagesprognose „Nebel erwartet:
+PV-Prognose für morgen um 45 % gesenkt“. Statt 20 kWh plant DVhub mit 11 kWh.
+
+**Was wird dafür gebraucht?** Der Standort der Anlage und die Datenbank. Fehlt eines davon oder das Wetter, bleibt die
+Prognose unverändert.
+
+**Wann ausschalten?** Wenn deine Anlage oft über dem Nebel liegt, zum Beispiel am Berg.
