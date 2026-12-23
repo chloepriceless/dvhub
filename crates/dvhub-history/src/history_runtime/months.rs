@@ -370,8 +370,8 @@ async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut
     // Eigener Thread: ein voller Monat braucht auf kleinen Geräten Sekunden.
     match tokio::task::spawn_blocking(move || parse_cache_payloads(&jobs, last)).await {
         Ok(Some((slots, Some(st)))) => {
-            // Ohne `normalize_numbers`: die Ablage schreibt JS-`stringify` (ganze Zahlen ohne `.0`), also
-            // liest serde dieselben Zahlen-Arten, die `jn` erzeugt (Vergleichslauf bytegleich).
+            // Ohne `normalize_numbers`: `jn` legt ganze Zahlen schon als Ganzzahl an, serde liest dieselben Zahlen-Arten zurück
+            // (auch aus älteren Einträgen mit JS-Zahlentext; Vergleichslauf bytegleich).
             c.restore_state(&st);
             c.slots.extend(slots);
             probe.restore

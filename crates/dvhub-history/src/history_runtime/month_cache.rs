@@ -13,19 +13,27 @@ pub(super) struct MonthChunk {
 /// So viele Viertelstunden am Stück, dann gibt die Rechnung den Thread kurz frei.
 pub(super) const SLOTS_PER_TURN: usize = 32;
 
-/// Rechenstand und Viertelstunden ab `from` als `{"state":…,"slots":[…]}` (JS-`stringify`), gepackt. Stück für Stück: der
-/// ganze Text eines vollen Monats (mehrere MB) liegt nie im Speicher.
+/// Rechenstand und Viertelstunden ab `from` als `{"state":…,"slots":[…]}`, gepackt. Stück für Stück: der ganze Text eines
+/// vollen Monats (8 MB) liegt nie im Speicher. Zahlen direkt mit `serde_json` statt als JS-Text: ein voller Monat hat rund
+/// 300 000 davon, der JS-Text kostete mehr Zeit als alles andere daran. Packstufe 3: halbe Rechenzeit, ein Zehntel größer.
 pub(super) async fn pack_month(c: &Calc<'_>, from: usize) -> Option<Vec<u8>> {
-    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    write!(e, "{{\"state\":{},\"slots\":[", stringify(Some(&c.snapshot_state()))).ok()?;
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(3));
+    let mut text = b"{\"state\":".to_vec();
+    serde_json::to_writer(&mut text, &c.snapshot_state()).ok()?;
+    text.extend_from_slice(b",\"slots\":[");
     for (i, s) in c.slots.get(from..)?.iter().enumerate() {
+        if i > 0 {
+            text.push(b',');
+        }
+        serde_json::to_writer(&mut text, s).ok()?;
         if i % SLOTS_PER_TURN == SLOTS_PER_TURN - 1 {
+            e.write_all(&text).ok()?;
+            text.clear();
             tokio::task::yield_now().await;
         }
-        let sep = if i == 0 { "" } else { "," };
-        write!(e, "{sep}{}", stringify(Some(&Value::Object(s.clone())))).ok()?;
     }
-    e.write_all(b"]}").ok()?;
+    text.extend_from_slice(b"]}");
+    e.write_all(&text).ok()?;
     e.finish().ok()
 }
 
