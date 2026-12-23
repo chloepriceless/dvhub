@@ -56,6 +56,7 @@ const TIER_1M_TABLE: &str = "timeseries_samples_1m";
 const TIER_15M_TABLE: &str = "timeseries_samples_15m";
 const TIERS_MISSING_RETRY_MS: i64 = 10 * 60_000;
 const FINGERPRINT_MEMO_TTL_MS: i64 = 6 * 3_600_000;
+const FINGERPRINT_MEMO_MAX: usize = 512;
 const BOUNDARY_START_MEMO_TTL_MS: i64 = 10 * 60_000;
 const BOUNDARY_START_MEMO_MAX: usize = 64;
 
@@ -100,8 +101,8 @@ pub type NowFn = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 #[derive(Default)]
 struct Memos {
-    fingerprint: HashMap<String, (i64, Vec<SectionFp>)>,
-    fingerprint_end_ms: i64,
+    /// (Beginn, Ende) in ms → (geprüft um, Prüfwert), je Abschnitt.
+    fingerprint: HashMap<(i64, i64), (i64, SectionFp)>,
     /// key → (at, value, foundMs); Reihenfolge = zuletzt benutzt hinten.
     boundary_start: Vec<(String, i64, f64, i64)>,
     history_write_gen: u64,
@@ -271,14 +272,7 @@ impl PgHistoryStore {
             m.history_write_gen += 1;
         }
         m.boundary_start.retain(|(_, _, _, found)| earliest > *found);
-        if m.fingerprint.is_empty() {
-            return;
-        }
-        let end = m.fingerprint_end_ms;
-        if times.iter().flatten().any(|t| *t < end) {
-            m.fingerprint.clear();
-            m.fingerprint_end_ms = 0;
-        }
+        m.fingerprint.retain(|(s, e), _| !times.iter().flatten().any(|t| (*s..*e).contains(t)));
     }
 
     async fn query_fingerprints(&self, bounds: &[String], sections: usize) -> DbResult<Vec<SectionFp>> {
@@ -476,22 +470,32 @@ impl HistoryStore for PgHistoryStore {
         if sections == 0 {
             return Ok(Vec::new());
         }
-        let key = format!("{}|vrm_import,local_live", bounds.join(","));
-        let now = (self.now)();
-        if let Some((at, v)) = self.lock().fingerprint.get(&key)
-            && now - at < FINGERPRINT_MEMO_TTL_MS
-        {
-            return Ok(v.clone());
+        // Je Abschnitt (Monat) eine Abfrage und ein Merker: über ein ganzes Jahr am Stück lief sie auf kleinen Geräten in
+        // die Zeitgrenze, und jedes Schreiben in einen Monat verwarf die Prüfwerte aller anderen.
+        let mut out = Vec::with_capacity(sections);
+        for w in bounds.windows(2) {
+            let key = (parse_iso_ms(&w[0]).unwrap_or(0), parse_iso_ms(&w[1]).unwrap_or(0));
+            let now = (self.now)();
+            let (known, write_gen) = {
+                let m = self.lock();
+                (m.fingerprint.get(&key).filter(|(at, _)| now - at < FINGERPRINT_MEMO_TTL_MS).map(|(_, v)| v.clone()), m.history_write_gen)
+            };
+            if let Some(v) = known {
+                out.push(v);
+                continue;
+            }
+            let value = self.query_fingerprints(w, 1).await?.pop().unwrap_or(SectionFp { slot_rows: 0.0, fp: "0||0||".into() });
+            let mut m = self.lock();
+            // Während der Abfrage in die Vergangenheit geschrieben: nicht merken, der Wert kann schon alt sein.
+            if m.history_write_gen == write_gen {
+                if m.fingerprint.len() >= FINGERPRINT_MEMO_MAX {
+                    m.fingerprint.clear();
+                }
+                m.fingerprint.insert(key, (now, value.clone()));
+            }
+            out.push(value);
         }
-        let value = self.query_fingerprints(&bounds, sections).await?;
-        let mut m = self.lock();
-        if m.fingerprint.len() >= 32 {
-            m.fingerprint.clear();
-        }
-        m.fingerprint.insert(key, (now, value.clone()));
-        let last = parse_iso_ms(&bounds[bounds.len() - 1]).unwrap_or(0);
-        m.fingerprint_end_ms = m.fingerprint_end_ms.max(last);
-        Ok(value)
+        Ok(out)
     }
 
     async fn get_history_cache_entries(&self, prefix: &str) -> DbResult<HashMap<String, CacheEntry>> {
@@ -602,8 +606,7 @@ mod tests {
         {
             let mut m = s.lock();
             m.boundary_start = vec![("a".into(), 0, 1.0, NOW - 10 * 3_600_000), ("b".into(), 0, 2.0, NOW - 2 * 3_600_000)];
-            m.fingerprint.insert("k".into(), (0, Vec::new()));
-            m.fingerprint_end_ms = NOW - 5 * 3_600_000;
+            m.fingerprint.insert((0, NOW - 5 * 3_600_000), (0, SectionFp { slot_rows: 0.0, fp: String::new() }));
         }
         s
     }
@@ -613,7 +616,7 @@ mod tests {
     }
 
     /// Verwerf-Regeln wie Node `noteHistoryWrite` (`telemetry-store-pg.js` 1446): Zähler nur bei Schreiben älter als 1 h,
-    /// Anfangswerte mit `earliest <= foundMs` weg, Fingerabdrücke weg, sobald eine Zeile vor dem gemerkten Ende liegt.
+    /// Anfangswerte mit `earliest <= foundMs` weg, Fingerabdrücke weg, sobald eine Zeile in ihrem Abschnitt liegt.
     #[test]
     fn merkspeicher_verwerfen_wie_node() {
         // Live-Schreiben (jüngste Stunde): nichts verworfen, Zähler bleibt.
@@ -628,18 +631,70 @@ mod tests {
         let m = s.lock();
         assert_eq!(m.history_write_gen, 1);
         assert_eq!(m.boundary_start.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), vec!["a"]);
-        assert_eq!((m.fingerprint.len(), m.fingerprint_end_ms), (1, NOW - 5 * 3_600_000));
+        assert_eq!(m.fingerprint.len(), 1);
         drop(m);
-        // Eine Zeile vor dem Fingerabdruck-Ende: alles weg.
+        // Eine Zeile im gemerkten Abschnitt: dessen Prüfwert weg.
         let s = store();
         s.note_history_write(&[row(NOW - 30 * 60_000), row(NOW - 6 * 3_600_000)]);
         let m = s.lock();
-        assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len(), m.fingerprint_end_ms), (1, 1, 0, 0));
+        assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len()), (1, 1, 0));
         drop(m);
         // Ungültige Zeitpunkte zählen nicht (Node NaN): nichts verworfen.
         let s = store();
         s.note_history_write(&[json!({ "ts": "kaputt" }), json!({})]);
         let m = s.lock();
         assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len()), (0, 2, 1));
+    }
+
+    /// Zählt die Abfragen und merkt sich deren Zeitraum (letzte zwei Zeitwerte der Parameter).
+    #[derive(Clone, Default)]
+    struct Zaehler(Arc<Mutex<Vec<(String, String)>>>);
+    #[async_trait::async_trait]
+    impl crate::pg::Sql for Zaehler {
+        async fn query(&self, _sql: &str, params: &[Value]) -> DbResult<crate::pg::Rows> {
+            let zeit: Vec<String> = params.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((zeit[0].clone(), zeit[1].clone()));
+            Ok(crate::pg::Rows::default())
+        }
+        async fn batch(&self, _sql: &str) -> DbResult<()> {
+            Ok(())
+        }
+    }
+    #[async_trait::async_trait]
+    impl Pool for Zaehler {
+        async fn connect_sql<'a>(&'a self) -> DbResult<Box<dyn crate::pg::Sql + 'a>> {
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    /// Kleine Geräte: eine Prüfabfrage über das ganze Jahr lief dort in die Zeitgrenze (120 s), dann galt kein Monat der
+    /// Ablage. Je Monat eine eigene Abfrage, jeder Monat bleibt für sich gemerkt.
+    #[tokio::test]
+    async fn gueltigkeit_je_monat_geprueft_und_gemerkt() -> DbResult<()> {
+        let db = Zaehler::default();
+        let s = PgHistoryStore::new(
+            Arc::new(db.clone()),
+            Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn PriceStore>),
+            Arc::new(|| NOW),
+        );
+        let g: Vec<String> =
+            ["2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01"].iter().map(|d| format!("{d}T00:00:00.000Z")).collect();
+        let abfragen = || std::mem::take(&mut *db.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        assert_eq!(s.history_section_fingerprints(&g[..3]).await?.len(), 2);
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[0].clone(), g[1].clone()), (g[1].clone(), g[2].clone())]);
+        // Ein Monat mehr: nur der neue wird geprüft.
+        assert_eq!(s.history_section_fingerprints(&g).await?.len(), 3);
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[2].clone(), g[3].clone())]);
+        // Schreiben in den Februar: nur der Februar wird neu geprüft.
+        s.note_history_write(&[json!({ "ts": "2025-02-10T00:00:00.000Z" })]);
+        s.history_section_fingerprints(&g).await?;
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[1].clone(), g[2].clone())]);
+        Ok(())
     }
 }

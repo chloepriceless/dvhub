@@ -975,28 +975,38 @@ impl Store {
             .map(|_| ())
     }
 
-    /// Prüfprotokoll (Node `writeAuditEntry`): `Some(true)` gespeichert, `Some(false)` gescheitert.
-    pub async fn write_audit_entry(
+    /// Prüfprotokoll (Node `writeAuditEntry`). `ts_ms`: Zeitpunkt der Meldung, `None` = jetzt.
+    pub async fn write_audit_entry_at(
         &self,
+        ts_ms: Option<i64>,
         event_type: &str,
         payload: &Value,
         actor: [Option<&str>; 3],
         severity: Option<&str>,
-    ) -> Option<bool> {
+    ) -> AuditWrite {
         let p = if payload.is_null() { json!({}) } else { payload.clone() };
         let r = self
             .db
             .query(
                 "INSERT INTO audit_log (ts_utc, event_type, payload, actor_ip, actor_ua, actor_session, severity)
-         VALUES (NOW(), $1, $2::jsonb, $3, $4, $5, COALESCE($6, 'info'))",
-                &[json!(event_type), crate::rows::json_param(&p), json!(actor[0]), json!(actor[1]), json!(actor[2]), json!(severity)],
+         VALUES (COALESCE(to_timestamp($7::float8 / 1000), NOW()), $1, $2::jsonb, $3, $4, $5, COALESCE($6, 'info'))",
+                &[
+                    json!(event_type),
+                    crate::rows::json_param(&p),
+                    json!(actor[0]),
+                    json!(actor[1]),
+                    json!(actor[2]),
+                    json!(severity),
+                    json!(ts_ms),
+                ],
             )
             .await;
         match r {
-            Ok(_) => Some(true),
+            Ok(_) => AuditWrite::Saved,
+            Err(e) if e.code.as_deref() == Some(crate::db_client::NO_CONNECTION) => AuditWrite::NoConnection,
             Err(e) => {
                 tracing::error!("[audit] writeAuditEntry failed {}", e.message);
-                Some(false)
+                AuditWrite::Failed
             }
         }
     }
@@ -1280,6 +1290,16 @@ impl From<dvhub_core::ports::ControlEvent> for ControlEventRow {
     }
 }
 
+/// Ergebnis von [`Store::write_audit_entry_at`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditWrite {
+    Saved,
+    /// Die Datenbank hat abgelehnt (gemeldet).
+    Failed,
+    /// Keine Verbindung bekommen, die Anweisung lief nicht: später erneut versuchen.
+    NoConnection,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1323,8 +1343,8 @@ mod tests {
         let _ = store.write_control_events(&[ev]).await;
         check("write_control_events", rec.take());
 
-        let _ = store.write_audit_entry("x", &big, [None, None, None], None).await;
-        check("write_audit_entry", rec.take());
+        let _ = store.write_audit_entry_at(None, "x", &big, [None, None, None], None).await;
+        check("write_audit_entry_at", rec.take());
         let _ = store.write_schedule_snapshot(1_796_724_000_000, &json!([big.clone()]), None, None, None).await;
         check("write_schedule_snapshot", rec.take());
         let _ = store.write_optimizer_run(&json!({ "inputJson": big.clone() })).await;

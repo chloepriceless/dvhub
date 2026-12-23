@@ -134,6 +134,9 @@ pub fn pool_size(cfg: &DbConfig, budget_mb: u64) -> usize {
 /// Historie Hunderte Chunks, 30–60 MB) und gibt das erst beim Schließen frei.
 pub const MAX_CONNECTION_AGE: Duration = Duration::from_secs(600);
 
+/// Fehlerkennung „keine Verbindung bekommen“ (SQLSTATE-Klasse 08): Die Anweisung ist nicht gelaufen.
+pub const NO_CONNECTION: &str = "08001";
+
 /// Der Pool samt Zustand „Schema bereit“ (Node `telemetryReady`).
 pub struct PgDb {
     pool: deadpool_postgres::Pool,
@@ -247,7 +250,7 @@ impl PgDb {
     /// Eine Verbindung (für Transaktionen: alle Abfragen über dieselbe).
     pub async fn connect(&self) -> DbResult<PgConn> {
         self.reap_idle();
-        self.pool.get().await.map(PgConn::new).map_err(|e| DbError::msg(format!("keine Datenbankverbindung: {e}")))
+        self.pool.get().await.map(PgConn::new).map_err(|e| DbError::with_code(NO_CONNECTION, format!("keine Datenbankverbindung: {e}")))
     }
 
     fn note_large(&self, sql_text: &str, n: usize, took: Duration) {

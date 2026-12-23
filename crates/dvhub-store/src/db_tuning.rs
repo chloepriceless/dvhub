@@ -33,7 +33,7 @@ pub fn memory_profile(budget_mb: u64) -> (&'static str, Vec<(&'static str, &'sta
                 ("max_connections", "12"),
                 ("max_worker_processes", "6"),
                 ("autovacuum_max_workers", "1"),
-                ("timescaledb.max_background_workers", "3"),
+                ("timescaledb.max_background_workers", "4"),
                 ("max_parallel_workers_per_gather", "0"),
                 ("max_parallel_maintenance_workers", "0"),
             ],
@@ -558,9 +558,11 @@ mod tests {
         assert_eq!(get("max_connections"), "12");
         assert_eq!(get("maintenance_work_mem"), "8MB");
         assert_eq!(get("autovacuum_max_workers"), "1");
-        // Mindestens 3: TimescaleDB zählt den Planer der Datenbank mit; bei 2 bleibt kein Arbeiter für die Jobs übrig
-        // (Kompression, Aufbewahrung, Cagg-Aktualisierung liefen auf dem Autarq nie: „out of background workers“, 14.12.).
-        assert_eq!(get("timescaledb.max_background_workers"), "3");
+        // TimescaleDB zählt Starter und Planer der Datenbank mit. Bei 2 bleibt kein Arbeiter für die Jobs übrig (Autarq,
+        // 14.12.), bei 3 nur einer: Sind zwei zugleich fällig, meldet sie „out of background workers“ und verschiebt einen.
+        assert_eq!(get("timescaledb.max_background_workers"), "4");
+        // Dazu ein Platz für die logische Replikation, die PostgreSQL immer startet.
+        assert_eq!(get("max_worker_processes"), "6");
     }
 
     #[test]

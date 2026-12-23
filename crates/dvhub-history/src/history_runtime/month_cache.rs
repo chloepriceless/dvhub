@@ -10,9 +10,30 @@ pub(super) struct MonthChunk {
     pub(super) end_utc: String,
 }
 
-pub(super) fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
-    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    e.write_all(bytes).ok()?;
+/// So viele Viertelstunden am Stück, dann gibt die Rechnung den Thread kurz frei.
+pub(super) const SLOTS_PER_TURN: usize = 32;
+
+/// Rechenstand und Viertelstunden ab `from` als `{"state":…,"slots":[…]}`, gepackt. Stück für Stück: der ganze Text eines
+/// vollen Monats (8 MB) liegt nie im Speicher. Zahlen direkt mit `serde_json` statt als JS-Text: ein voller Monat hat rund
+/// 300 000 davon, der JS-Text kostete mehr Zeit als alles andere daran. Packstufe 3: halbe Rechenzeit, ein Zehntel größer.
+pub(super) async fn pack_month(c: &Calc<'_>, from: usize) -> Option<Vec<u8>> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(3));
+    let mut text = b"{\"state\":".to_vec();
+    serde_json::to_writer(&mut text, &c.snapshot_state()).ok()?;
+    text.extend_from_slice(b",\"slots\":[");
+    for (i, s) in c.slots.get(from..)?.iter().enumerate() {
+        if i > 0 {
+            text.push(b',');
+        }
+        serde_json::to_writer(&mut text, s).ok()?;
+        if i % SLOTS_PER_TURN == SLOTS_PER_TURN - 1 {
+            e.write_all(&text).ok()?;
+            text.clear();
+            tokio::task::yield_now().await;
+        }
+    }
+    text.extend_from_slice(b"]}");
+    e.write_all(&text).ok()?;
     e.finish().ok()
 }
 
@@ -31,9 +52,9 @@ pub(super) struct CachedMonth {
 
 /// Ablage-Einträge entpacken und lesen (parallel); `None`, wenn einer kaputt ist (Node: `restoreUpTo = -1`).
 /// Liefert die Viertelstunden in Monatsreihenfolge und den Rechenstand des Monats `last`.
-pub(super) fn parse_cache_payloads(jobs: &[(usize, &[u8])], last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
+pub(super) fn parse_cache_payloads(jobs: &[(usize, Vec<u8>)], last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4).min(jobs.len().max(1));
-    let parse = |(i, bytes): &(usize, &[u8])| -> Option<(Vec<Obj>, Option<Value>)> {
+    let parse = |(i, bytes): &(usize, Vec<u8>)| -> Option<(Vec<Obj>, Option<Value>)> {
         let raw = gunzip(bytes)?;
         if *i == last {
             let m: CachedMonth = serde_json::from_slice(&raw).ok()?;

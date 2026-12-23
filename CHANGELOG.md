@@ -75,6 +75,11 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Der Leitstand fragt Historie und Prognose erst wieder ab, wenn die vorige Antwort da ist. Hängende Anfragen bricht er nach einer Minute ab.
 - Nach dem ersten Start ist die PV-Prognose da, sobald die Wetterdaten geladen sind, und EOS plant gleich damit. Vorher blieb der Plan oft lange
   aus („Missing or invalid PV“).
+- Die Monatsansicht der Historie öffnet abgeschlossene Monate beim nächsten Mal schneller: DVhub rechnet sie nur noch einmal. Ändern sich ihre
+  Daten, rechnet es sie neu. Die Jahresansicht prüft jeden Monat einzeln, auf langsamen Geräten läuft das nicht mehr in die Zeitgrenze.
+- Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
+- Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
+  verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
   dem Update von selbst; eigene Vorgaben in systemd bleiben. Beim Debian-Paket und im Kombi-Container ändert sich nichts.
 
