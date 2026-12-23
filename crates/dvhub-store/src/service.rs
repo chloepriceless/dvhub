@@ -559,10 +559,11 @@ fn spawn_audit_mirror(ctx: &Ctx, store: Arc<Store>) {
             let actor = [actor[0].as_deref(), actor[1].as_deref(), actor[2].as_deref()];
             // Keine freie Verbindung (lange Abfragen auf kleinen Geräten): warten statt verwerfen. Die Anweisung lief dann
             // noch nicht, doppelte Zeilen gibt es also nicht. Andere Fehler meldet und verwirft der Schreiber wie bisher.
+            // Immer mit dem Zeitpunkt der Meldung: Auch wer nur hinter einer wartenden in der Schlange stand, wird spät
+            // geschrieben, die Datenbankzeit wäre dann falsch.
             let mut wait_s = 0;
             loop {
-                let ts = (wait_s > 0).then_some(e.ts_ms);
-                if store.write_audit_entry_at(ts, &ev, &payload, actor, Some(&sev)).await != AuditWrite::NoConnection {
+                if store.write_audit_entry_at(Some(e.ts_ms), &ev, &payload, actor, Some(&sev)).await != AuditWrite::NoConnection {
                     break;
                 }
                 if wait_s == 0 {
@@ -1045,7 +1046,8 @@ mod tests {
         let vorher = now_ms();
         ctx.events.push("emergency_stop", json!({}), Severity::Critical);
         ctx.events.push("fail", json!({}), Severity::Info);
-        ctx.events.push("config_saved", json!({}), Severity::Warn);
+        // Entsteht, während die erste noch wartet; fester Zeitpunkt, damit die Prüfung eindeutig ist.
+        ctx.events.push_at(1_796_724_180_000, "config_saved", json!({}), Severity::Warn);
         for _ in 0..600 {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if db.0.log.lock().unwrap().len() >= 3 {
@@ -1056,7 +1058,7 @@ mod tests {
         assert_eq!(log.iter().map(|l| l.1[0].clone()).collect::<Vec<_>>(), [json!("emergency_stop"), json!("fail"), json!("config_saved")]);
         let ts = log[0].1[6].as_i64().expect("Zeitpunkt der Meldung");
         assert!((vorher..=now_ms()).contains(&ts), "{ts}");
-        assert_eq!(log[2].1[6], Value::Null, "ohne Warten schreibt die Datenbank die Zeit");
+        assert_eq!(log[2].1[6], json!(1_796_724_180_000_i64), "auch wer nur dahinter stand, behält seinen Zeitpunkt");
     }
 
     /// V-DB P2: die erste Probe nach dem Start trägt den Pollabstand (Node `capture({resolutionSeconds})`), nicht eine Sekunde.

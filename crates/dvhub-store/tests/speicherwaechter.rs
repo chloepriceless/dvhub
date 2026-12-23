@@ -33,6 +33,8 @@ const VORFALL: [(&str, i64); 12] = [
 struct Db {
     log: Mutex<Vec<String>>,
     big_mb: f64,
+    /// Wie weit die Uhr der Box vorgeht (ms). Die echte Datenbank läuft auf derselben Box mit derselben Uhr.
+    vor: AtomicI64,
 }
 
 impl Db {
@@ -53,7 +55,7 @@ fn antwort(sql: &str, big_mb: f64) -> Rows {
         one(json!({"b": big_mb * 1_048_576.0}))
     } else if sql.contains("telemetry_tier_state") {
         one(json!({"done_until": "2026-12-22T00:00:00.000Z", "started_from": "2025-11-18T00:00:00.000Z", "dirty_n": 0}))
-    } else if sql.contains("AS d") {
+    } else if sql.ends_with("86400 AS d") {
         one(json!({"d": 400.0}))
     } else if sql.contains("min(ts_utc) AS t") {
         one(json!({"t": "2025-11-18T00:00:00.000Z"}))
@@ -66,8 +68,20 @@ fn antwort(sql: &str, big_mb: f64) -> Rows {
 
 #[async_trait]
 impl Sql for Db {
-    async fn query(&self, sql: &str, _p: &[Value]) -> DbResult<Rows> {
+    async fn query(&self, sql: &str, p: &[Value]) -> DbResult<Rows> {
         self.log.lock().unwrap().push(sql.to_string());
+        // 15-Minuten-Werte gibt es vom 18.11.2025 bis zum 23.12.2026.
+        if sql.starts_with("SELECT 1 FROM timeseries_samples_15m WHERE bucket_ts >=") {
+            let ms = |i: usize| p[i].as_str().and_then(parse_iso_ms).unwrap();
+            let da = ms(0) <= parse_iso_ms("2026-12-23T12:00:00Z").unwrap() && ms(1) > parse_iso_ms("2025-11-18T00:00:00Z").unwrap();
+            let rows: Vec<Row> = da.then(|| json!({"x": 1}).as_object().unwrap().clone()).into_iter().collect();
+            let row_count = rows.len() as u64;
+            return Ok(Rows { rows, row_count });
+        }
+        if sql.ends_with("86400 AS d") {
+            let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
+            return Ok(Rows { rows: vec![json!({"d": d}).as_object().unwrap().clone()], row_count: 1 });
+        }
         Ok(antwort(sql, self.big_mb))
     }
     async fn batch(&self, sql: &str) -> DbResult<()> {
@@ -126,7 +140,7 @@ impl GuardHooks for Hooks {
         Some(self.dir.clone())
     }
     fn now(&self) -> i64 {
-        parse_iso_ms("2026-12-23T12:00:00Z").unwrap()
+        parse_iso_ms("2026-12-23T12:00:00Z").unwrap() + self.db.vor.load(Ordering::SeqCst)
     }
     fn is_container(&self) -> bool {
         true
@@ -163,7 +177,7 @@ impl Anlage {
         let state = json!({"version": 1, "mode": "fixed", "base": base, "origin": "install", "decidedAt": null, "effective": base});
         std::fs::write(dir.join("storage-profile.json"), state.to_string()).unwrap();
         let hooks = Arc::new(Hooks {
-            db: Arc::new(Db { log: Mutex::default(), big_mb }),
+            db: Arc::new(Db { log: Mutex::default(), big_mb, vor: AtomicI64::new(0) }),
             dir,
             warn: Mutex::default(),
             logs: Mutex::default(),
@@ -301,4 +315,36 @@ async fn aus_hochrechnung_wird_gemessener_mangel() {
     let r = a.lauf().await;
     assert_eq!((&r["level"], &r["measuredLevel"]), (&json!("wenig"), &json!("ok")), "{r}");
     assert_eq!(r["profile"]["effective"], "mittel");
+}
+
+/// F2-4: Springt die Uhr zwei Jahre vor, sehen alle Werte uralt aus. Nach Alter gelöscht wird dann nicht: Zu dieser Uhr
+/// gibt es keine Messwerte von vor einer Woche. Mit richtiger Uhr räumt das Profil wie bisher.
+#[tokio::test]
+async fn uhr_in_der_zukunft_loescht_nichts_nach_alter() {
+    for (name, vor, loescht) in [("uhr-richtig", 0, true), ("uhr-vor", 2 * 365 * DAY, false)] {
+        let a = Anlage::neu(name, &stetig(20_000, 10), "klein", 59_788.0, 40_000, 50.0);
+        a.hooks.db.vor.store(vor, Ordering::SeqCst);
+        let r = a.lauf().await;
+        assert_eq!(r["level"], "ok", "{r}");
+        let sql = a.hooks.db.deletes();
+        assert_eq!(!sql.is_empty(), loescht, "{name}: {sql:?}");
+        assert_eq!(a.ereignis("storage_retention_deferred_clock"), !loescht, "{name}");
+    }
+}
+
+/// F2-9: Ein Messpunkt aus der Zukunft (Uhr sprang kurz vor) sortiert sich für immer ans Ende, das Wachstum blieb dann
+/// für immer unbekannt. Beim nächsten Lauf fliegt er hinaus.
+#[tokio::test]
+async fn messpunkt_aus_der_zukunft_verschwindet() {
+    let mut samples = stetig(35_153, 2000);
+    samples.push(("2036-01-01".into(), 100));
+    // Heute fehlt noch, wie beim ersten Lauf des Tages.
+    samples.retain(|s| s.0 != "2026-12-23");
+    let a = Anlage::neu("zukunft", &samples, "gross", 59_788.0, 24_635, 50.0);
+    let r = a.lauf().await;
+    let datei: Value = serde_json::from_str(&std::fs::read_to_string(a.hooks.dir.join("storage-samples.json")).unwrap()).unwrap();
+    let tage: Vec<&str> = datei["samples"].as_array().unwrap().iter().map(|s| s["day"].as_str().unwrap()).collect();
+    assert_eq!(tage.last(), Some(&"2026-12-23"), "{tage:?}");
+    assert!(tage.contains(&"2026-12-22"), "die echten Messpunkte bleiben: {tage:?}");
+    assert!(r["growthMbPerDay"].is_number(), "{r}");
 }

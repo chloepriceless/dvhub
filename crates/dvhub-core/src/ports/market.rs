@@ -187,6 +187,11 @@ pub trait TariffModel: Send + Sync {
     }
     /// `await whenProviderPricesLoaded()` (Node wartet höchstens 15 s).
     async fn when_provider_prices_loaded(&self) {}
+    /// Liegen die gespeicherten Anbieterpreise im Speicher? Vorher gerechnete Beträge gelten nur für diese Antwort und
+    /// dürfen nicht abgelegt werden.
+    fn provider_prices_loaded(&self) -> bool {
+        true
+    }
     /// `firstProviderSlotMs()`.
     fn first_provider_slot_ms(&self) -> Option<i64> {
         None

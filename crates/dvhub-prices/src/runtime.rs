@@ -436,6 +436,9 @@ impl dvhub_core::ports::TariffModel for RuntimeTariffModel {
             rt.prices.when_loaded(std::time::Duration::from_millis(15_000)).await;
         }
     }
+    fn provider_prices_loaded(&self) -> bool {
+        self.0.upgrade().is_some_and(|rt| rt.tariff.stored_prices_loaded())
+    }
     fn first_provider_slot_ms(&self) -> Option<i64> {
         self.0.upgrade()?.prices.first_slot_ms()
     }
