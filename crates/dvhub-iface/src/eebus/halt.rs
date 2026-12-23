@@ -115,7 +115,8 @@ impl EebusService {
                 if Self::unreached(&i, &entity, t).is_some() {
                     continue;
                 }
-                let opts = match rec.w.filter(|_| rec.active && rec.owner == "ems") {
+                // Wie im ersten Durchgang: Die Grenze der Wallbox-Steuerung bleibt, nur der §14a-Anteil fällt weg.
+                let opts = match i.ems_limits.get(&ski).copied().or(rec.w.filter(|_| rec.active && rec.owner == "ems")) {
                     Some(w) => WriteOpts { w: Some(w), duration_s: 0.0, active: true, owner: "ems", expires_at: None },
                     None => WriteOpts::free(),
                 };
