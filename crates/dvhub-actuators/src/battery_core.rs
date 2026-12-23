@@ -668,6 +668,10 @@ impl Io {
     pub async fn lgess_set(&self, point: &str, settings: Value, device: Value, restore: bool, quick: bool) -> JsResult<Value> {
         self.c.send_lgess(point, settings, device, restore, quick).await
     }
+    /// Netz-Schutz zum Zeitpunkt der Entscheidung.
+    pub fn grid_guard(&self) -> GridGuard {
+        self.c.deps.grid_guard()
+    }
     /// Gespeicherte Sicherung des Kerns (`saved`), `Null` ohne Besitz.
     pub fn saved(&self) -> Value {
         self.c.s().saved.clone()

@@ -29,6 +29,14 @@ Die lokale HTTPS-Schnittstelle des LG ESS (dieselbe, die die LG-App nutzt) kennt
   schaltet Netzladen nur ein, wenn der Plan mindestens `gridChargeW` (Vorgabe 6000 W) Netzbezug für den Akku erlaubt und die
   Ladegrenze das zulässt. So überschreitet das Gerät weder den Plan noch eine Netzanschluss-Grenze. Wer die echte Leistung
   seines Geräts kennt, setzt `gridChargeW` im Profil niedriger.
+- **Laufendes Netzladen übersteht Lastschwankungen:** Es endet erst, wenn der Plan weniger als die Hälfte von `gridChargeW` für den
+  Akku übrig lässt. In dieser Spanne kann der Bezug über dem Plan liegen, nie über einer echten Grenze: Passen Last und volle
+  Ladeleistung nicht mehr unter die Netzanschluss- oder §14a-Grenze oder greift die Akku-Hilfe (auch für Peak Shaving), endet es im
+  nächsten Takt.
+- **Kurze Lücke in den Messwerten:** Fehlen PV, Last oder Ladestand weniger als 30 s, führt DVhub mit den letzten Werten weiter.
+  Danach gibt es zurück. Neu beginnen kann es ohne Messwerte nicht.
+- **Lehnt das Gerät einen Befehl ab,** gilt er nicht als geschrieben. DVhub versucht es nach 10 s erneut, dann mit wachsendem
+  Abstand bis 5 min (jeder Versuch zählt zum Tagesbudget).
 - **Halten = Ladestand + 1 %:** Ein Backup-SoC über dem Ladestand stoppt das Entladen. Ein höherer Wert (z. B. 100 %) ließe
   das Gerät laut Community weiter aus dem Netz laden, auch mit „Aufladen vom Netz“ aus. Darum setzt DVhub wie evcc den
   Ladestand + 1. Steigt der Ladestand durch PV, zieht DVhub den Wert erst nach, wenn der Ladestand 5 Prozentpunkte darüber
@@ -37,7 +45,7 @@ Die lokale HTTPS-Schnittstelle des LG ESS (dieselbe, die die LG-App nutzt) kennt
 - **Notstrom-Reserve des Kunden:** War der Backup-Modus vor DVhub an, setzt DVhub nie einen kleineren Backup-SoC als den
   gesicherten, weder beim Halten noch als Ladeziel. Liegt der Ladestand unter dieser Reserve, lädt das Gerät eventuell bis
   dorthin, wie es das auch ohne DVhub täte.
-- Ohne frischen Ladestand setzt DVhub keinen eigenen Zustand.
+- Ohne frischen Ladestand beginnt DVhub keinen eigenen Zustand.
 
 ## Zwei Schalter
 

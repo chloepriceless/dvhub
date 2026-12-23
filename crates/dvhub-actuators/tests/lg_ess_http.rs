@@ -4,13 +4,14 @@
 #![allow(clippy::unwrap_used)]
 
 use async_trait::async_trait;
-use dvhub_actuators::battery_core::Lv;
+use dvhub_actuators::battery_core::{GridGuard, Lv};
 use dvhub_actuators::host::{BatteryActuatorHost, HostEnv};
 use dvhub_actuators::js::{JsError, JsResult};
 use dvhub_actuators::lg_ess_http::{NAME, same_device, settings};
-use dvhub_io::lgess::client::{BattSettings, LgEssClient, LgEssConfig, Secret};
+use dvhub_io::lgess::client::{BattSettings, ErrorKind, LgEssClient, LgEssConfig, Secret};
 use dvhub_io::lgess::sim::{self, Sim, SimState};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,6 +36,8 @@ struct Env {
     disable_in_send: Mutex<Option<&'static str>>,
     /// Kam die Absicht mit Richtlinie ans Tor (`x-devicePolicies`)? Je Aufruf.
     policies: Mutex<Vec<bool>>,
+    /// Decke für den Netzbezug (Netzanschluss, §14a).
+    guard: Mutex<GridGuard>,
 }
 
 fn cfg(port: u16) -> Value {
@@ -62,6 +65,7 @@ impl Env {
             state_file: Mutex::new(None),
             disable_in_send: Mutex::new(None),
             policies: Mutex::new(Vec::new()),
+            guard: Mutex::new(GridGuard::default()),
         })
     }
     fn client(&self) -> Arc<LgEssClient> {
@@ -115,6 +119,9 @@ impl HostEnv for Env {
     }
     fn charge_blocked(&self) -> bool {
         false
+    }
+    fn grid_guard(&self) -> GridGuard {
+        *self.guard.lock().unwrap()
     }
     fn push_log(&self, event: &str, data: Value, _level: Lv) {
         self.logs.lock().unwrap().push(format!("{event} {data}"));
@@ -176,7 +183,12 @@ impl HostEnv for Env {
         match self.client().set_batt(&BattSettings { backup_mode: st.0, backup_soc: st.1, auto_charge: st.2 }).await {
             Ok(()) => Ok(json!({"outcome": "ok", "result": null, "delivery": "acked"})),
             Err(e) => {
-                let d = if e.maybe_sent { "unknown" } else { "notSent" };
+                // Wie das Tor: eine eindeutige Ablehnung ist kein unklarer Ausgang.
+                let d = match e.kind {
+                    ErrorKind::Device => "rejected",
+                    _ if e.maybe_sent => "unknown",
+                    _ => "notSent",
+                };
                 Ok(json!({"outcome": "error", "error": e.msg, "delivery": d}))
             }
         }
@@ -954,13 +966,24 @@ async fn gp_g_haengendes_geraet_blockiert_jeden_aufruf() {
     let (_sim, env, host) = setup(SimState::default()).await;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = l.local_addr().unwrap().port().into();
-    let t = std::time::Instant::now();
+    // Das Gerät nimmt Verbindungen an und schweigt. Jeder Versuch wartet eine volle Frist, also zählen die Versuche.
+    let versuche = Arc::new(AtomicUsize::new(0));
+    let n = Arc::clone(&versuche);
+    tokio::spawn(async move {
+        let mut offen = Vec::new();
+        while let Ok((c, _)) = l.accept().await {
+            n.fetch_add(1, Ordering::SeqCst);
+            offen.push(c);
+        }
+    });
     for _ in 0..4 {
         env.advance(1_000.0);
         hold(&host).await;
     }
-    let ms = t.elapsed().as_millis();
-    assert!(ms < 2_500, "4 Aufrufe im Sekundenabstand blockieren {ms} ms (Frist im Test 1500 ms, echt 8000 ms)");
+    assert_eq!(versuche.load(Ordering::SeqCst), 1, "4 Aufrufe im Sekundenabstand: nur der erste wartet auf das Gerät");
+    env.advance(30_000.0);
+    hold(&host).await;
+    assert_eq!(versuche.load(Ordering::SeqCst), 2, "nach der Pause ein neuer Versuch");
 }
 #[tokio::test]
 async fn gp_h_reserve_leer_rueckgabe_bis_mitternacht_gesperrt() {
@@ -1341,4 +1364,125 @@ async fn eigene_werte_nie_als_kundenwerte_gesichert() {
         release(&host).await;
         assert_eq!(sim_settings(&sim), settings(true, 20, false));
     }
+}
+
+// ---- Netzladen mit Hysterese, Telemetrie-Lücke, Ablehnung (Gegenprüfung 23.12.2026, A-2/A-3) ------------------------------
+
+async fn plan(host: &BatteryActuatorHost, w: f64, source: &str) -> Value {
+    host.apply_setpoint_raw(NAME, "gridSetpointW", w, source, &json!({})).await
+}
+fn set_load(env: &Env, w: f64) {
+    env.tel.lock().unwrap()["loadW"] = w.into();
+}
+
+/// Schwankt die Last um die feste Ladeleistung (6500 W Soll, 400/600 W Last), läuft das Netzladen durch.
+#[tokio::test]
+async fn netzladen_uebersteht_lastschwankungen() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    for i in 0..60 {
+        set_load(&env, if i % 2 == 0 { 400.0 } else { 600.0 });
+        plan(&host, 6500.0, "eos").await;
+        env.advance(10_000.0);
+        host.tick_all().await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+    assert!(sets(&sim).len() <= 2, "10 min: {:?}", env.calls());
+    // Der Start braucht weiter die volle Ladeleistung.
+    release(&host).await;
+    env.advance(10_000.0);
+    set_load(&env, 600.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_ne!(sim_settings(&sim), settings(true, 95, true), "5900 W geplant: kein Start");
+    // Läuft es und bleibt vom Plan deutlich weniger übrig, endet es.
+    set_load(&env, 400.0);
+    env.advance(310_000.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_eq!(sim_settings(&sim), settings(true, 95, true));
+    set_load(&env, 4000.0);
+    env.advance(10_000.0);
+    plan(&host, 6500.0, "eos").await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "2500 W geplant: Ende");
+}
+
+/// Echte Grenzen kennen keine Hysterese: Netzanschluss/§14a (Decke) und Pflicht-Quellen beenden das Netzladen sofort.
+#[tokio::test]
+async fn echte_grenzen_beenden_das_netzladen_sofort() {
+    for (name, decke, quelle) in
+        [("Decke", Some(6500.0), "eos"), ("Akku-Hilfe Netzanschluss", None, "grid_connection_assist"), ("§14a", None, "paragraph14a_limit")]
+    {
+        let (sim, env, host) = setup(SimState::default()).await;
+        env.guard.lock().unwrap().import_ceiling_w = decke;
+        set_load(&env, 400.0);
+        plan(&host, 6500.0, "eos").await;
+        assert_eq!(sim_settings(&sim), settings(true, 95, true), "{name}");
+        env.advance(10_000.0);
+        set_load(&env, 600.0);
+        plan(&host, 6500.0, quelle).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "{name}: 600 W Last + 6000 W über 6500 W");
+    }
+}
+
+/// Eine kurze Telemetrie-Lücke ändert nichts, eine längere gibt zurück. Ohne Führung beginnt DVhub in der Lücke nichts.
+#[tokio::test]
+async fn telemetrie_luecke_gibt_nicht_sofort_zurueck() {
+    let leer = json!({"gridImportW": null, "batteryW": null, "pvW": null, "loadW": null, "socPct": null});
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    let voll = env.tel.lock().unwrap().clone();
+    for _ in 0..3 {
+        // Einzelne Lücke.
+        *env.tel.lock().unwrap() = leer.clone();
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+        *env.tel.lock().unwrap() = voll.clone();
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sets(&sim).len(), 1, "{:?}", env.calls());
+    // In der Lücke gelten Planwechsel und Grenzen weiter.
+    *env.tel.lock().unwrap() = leer.clone();
+    env.advance(10_000.0);
+    env.guard.lock().unwrap().import_ceiling_w = Some(3000.0);
+    grid_charge(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Grenze in der Lücke");
+
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    *env.tel.lock().unwrap() = leer.clone();
+    for _ in 0..3 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "nach 30 s ohne Werte zurückgegeben");
+    env.advance(10_000.0);
+    grid_charge(&host).await;
+    assert_eq!(sets(&sim).len(), 2, "kein Eintritt ohne Messwerte");
+}
+
+/// Das Gerät lehnt den Wechsel auf Halten ab: Er gilt nicht als geschrieben, der nächste Takt versucht es wieder.
+#[tokio::test]
+async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    sim.lock().reject_set = true;
+    assert_ne!(hold(&host).await["ok"], true);
+    sim.lock().reject_set = false;
+    env.advance(10_000.0);
+    hold(&host).await;
+    assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
+    // Lehnt es dauernd ab, kostet das nicht in Minuten das Tagesbudget, und die Rückgabe bleibt möglich.
+    let (sim, env, host) = setup(SimState::default()).await;
+    grid_charge(&host).await;
+    sim.lock().reject_set = true;
+    for _ in 0..60 {
+        env.advance(10_000.0);
+        hold(&host).await;
+        host.tick_all().await;
+    }
+    let n = sets(&sim).len();
+    assert!((4..=9).contains(&n), "10 min Ablehnung: {n} PUTs");
+    sim.lock().reject_set = false;
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
 }

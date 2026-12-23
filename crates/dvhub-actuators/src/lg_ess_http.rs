@@ -44,6 +44,7 @@ use crate::a_util::f;
 use crate::battery_core::{AMethod, DriverA, Io, Lv};
 use crate::js::{JsError, JsResult, fin_num, get, is_true, num, obj, path};
 use async_trait::async_trait;
+use dvhub_control::schedule_eval::CONTROL_PROTECTIVE_SOURCES;
 use dvhub_core::ports::actuators::{RELEASE_NOT_APPLIED, RELEASE_OUTCOME_UNKNOWN, RELEASE_UNCONFIRMED};
 use serde_json::Value;
 use std::sync::{Mutex, PoisonError};
@@ -87,6 +88,12 @@ const SYSTEM_CACHE_MS: f64 = 600_000.0;
 const HALT_REREAD_MS: f64 = 60_000.0;
 /// Frisch geschriebene Einstellungen erst nach dieser Zeit zurücklesen (das Gerät übernimmt sie mit Verzug).
 const SETTLE_MS: f64 = 20_000.0;
+/// So lange dürfen Messwerte fehlen, bevor DVhub zurückgibt. Kurz gehalten: Eine Lücke verdeckt auch steigende Last, und der letzte
+/// Wert darf selbst schon 20 s alt sein (`telemetryMaxAgeMs`).
+const TELEMETRY_GAP_MS: f64 = 30_000.0;
+/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min.
+const REJECT_RETRY_MS: f64 = 10_000.0;
+const REJECT_RETRY_MAX_MS: f64 = 300_000.0;
 
 /// Fortsetzung einer Meldung „Rückgabe gescheitert“ im Not-Halt.
 const HALT_NEXT: &str = "Im Not-Halt versucht DVhub es höchstens fünfmal erneut, danach wieder nach dem Aufheben";
@@ -148,6 +155,10 @@ fn mode_of(v: &Value) -> Option<&str> {
 /// Feste Netzladeleistung des Geräts, wenn `gridChargeW` fehlt: obere Grenze der Berichte (4–6 kW, ioBroker #49).
 pub const DEFAULT_GRID_CHARGE_W: f64 = 6000.0;
 
+/// Ein laufendes Netzladen bleibt, solange der Plan noch diesen Anteil der festen Ladeleistung will (starten: die volle). Sonst
+/// beendete jede Lastschwankung es, und Stunden- und Tagesgrenze wären in Minuten verbraucht.
+const KEEP_CHARGE_SHARE: f64 = 0.5;
+
 /// Zielzustand aus Sollwert und Messwerten (rein, ohne E/A). Geplante Akku-Leistung (+ = Laden) aus der Energiebilanz:
 /// `PV + Netz-Soll − Last`. Ohne frischen SoC kein eigener Zustand.
 ///
@@ -155,6 +166,9 @@ pub const DEFAULT_GRID_CHARGE_W: f64 = 6000.0;
 ///   (`gridChargeW`, Vorgabe 6 kW, und `chargeMinW`) in den Akku gehen darf – sonst überschritte das Gerät den geplanten bzw.
 ///   von der Netzanschluss-Grenze geklemmten Bezug –, die Ladegrenze (`lim.maxChargeW`) sie zulässt, Netzladen erlaubt ist
 ///   (`noGridCharge`/`noCharge` nicht gesetzt) und der SoC weit genug unter dem Ziel liegt; sonst Halten.
+/// * Läuft das Netzladen, genügt dem Plan [`KEEP_CHARGE_SHARE`] davon. Echte Grenzen kennen diesen Spielraum nicht und beenden es
+///   sofort: Last − PV + feste Ladeleistung über der Decke für den Netzbezug (`lgess.importCeilingW`: Netzanschluss, §14a) oder ein
+///   Sollwert aus einer Schutz-Quelle (§14a, Akku-Hilfe des Netzanschlusses, auch für Peak Shaving).
 /// * Halten, wenn der Akku weder laden noch entladen soll (|geplant| < `holdBandW`) und es etwas zu halten gibt (Last über PV);
 ///   ein bestehendes Halten bleibt, bis der Plan deutlich (`holdBandW` + 200 W) Entladen will. Backup-SoC = SoC + 1 beim
 ///   Eintritt (wie evcc; ein höherer Backup-SoC ließe das Gerät weiter aus dem Netz laden, ioBroker #49); nachgezogen erst,
@@ -197,7 +211,10 @@ pub fn decide_mode(args: &Value, writes_today: u32) -> Value {
     let target_soc = charge_soc(cfg).max(floor);
     let grid_ok = !is_true(get(target, "noGridCharge")) && !is_true(get(target, "noCharge"));
     let lim_ok = fin_num(path(args, "lim.maxChargeW")).is_none_or(|m| m <= 0.0 || m >= grid_charge);
-    let wants_charge = grid_ok && lim_ok && setpoint > band && planned >= charge_min.max(grid_charge);
+    let protective = get(target, "source").and_then(Value::as_str).is_some_and(|s| CONTROL_PROTECTIVE_SOURCES.contains(&s));
+    let fits = fin_num(path(args, "lgess.importCeilingW")).is_none_or(|c| load - pv + grid_charge <= c);
+    let share = if prev == Some("charge") && !protective { KEEP_CHARGE_SHARE } else { 1.0 };
+    let wants_charge = grid_ok && lim_ok && fits && setpoint > band && planned >= charge_min.max(grid_charge * share);
     let (mode, reason) = if wants_charge {
         if prev != Some("charge") && soc >= f64::from(target_soc) - START_GAP_PCT {
             ("hold", "charge_target_near")
@@ -378,6 +395,11 @@ struct Mem {
     system: Option<(Value, f64)>,
     /// Eintritte (monoton, ms) für die Stundengrenze.
     entries: Vec<f64>,
+    /// Letzte vollständige Messwerte (PV, Last, SoC) und Zeitpunkt (monoton), für kurze Lücken.
+    last_tel: Option<(Value, f64)>,
+    /// Vom Gerät abgelehnte Befehle in Folge und frühester nächster Versuch (monoton).
+    rejects: u32,
+    next_put: f64,
 }
 
 impl Mem {
@@ -390,6 +412,7 @@ impl Mem {
             quiet_until: m.quiet_until,
             quiet_why: m.quiet_why,
             system: m.system,
+            last_tel: m.last_tel,
             ..Self::default()
         };
     }
@@ -432,6 +455,11 @@ fn definitely_not_sent(e: &JsError) -> bool {
     crate::battery_core::is_blocked_error(e)
         || ["not_sent", "lgess_control_disabled", "config_unsafe", "endpoint_changed"].iter().any(|c| e.code_is(c))
         || e.extra.get("delivery").and_then(Value::as_str) == Some("notSent")
+}
+
+/// Hat das Gerät den Befehl eindeutig abgelehnt?
+fn rejected(e: &JsError) -> bool {
+    e.extra.get("delivery").and_then(Value::as_str) == Some("rejected")
 }
 
 fn not_sent(msg: impl Into<String>) -> JsError {
@@ -522,8 +550,15 @@ impl LgEssHttp {
                     self.note_unreachable(io, &e.message);
                 }
             }
+            // Eindeutig abgelehnt: am Gerät gilt weiter das Alte, der nächste Takt versucht es wieder, dann mit wachsendem Abstand.
+            Err(e) if !restore && rejected(e) => {
+                let mut m = self.mem();
+                m.rejects = m.rejects.saturating_add(1);
+                m.next_put = io.mono_now() + backoff(REJECT_RETRY_MS, m.rejects, REJECT_RETRY_MAX_MS);
+            }
             _ => {
                 let mut m = self.mem();
+                (m.rejects, m.next_put) = (0, 0.0);
                 m.last_put = Some((target, io.mono_now()));
                 m.resend = false;
                 if restore {
@@ -758,9 +793,21 @@ impl DriverA for LgEssHttp {
         if !leading && self.quiet(io) {
             return Ok(selfr("device_unreachable"));
         }
-        if let Value::Object(m) = &mut args {
+        if let Value::Object(a) = &mut args {
             let floor = ds.backup.as_ref().map_or(0, Backup::floor);
-            m.insert("lgess".into(), obj([("entriesLastHour", Value::from(entries)), ("floorSoc", Value::from(floor))]));
+            let mut lg = obj([("entriesLastHour", Value::from(entries)), ("floorSoc", Value::from(floor))]);
+            if let Some(c) = io.grid_guard().import_ceiling_w {
+                lg["importCeilingW"] = num(c);
+            }
+            a.insert("lgess".into(), lg);
+            // Kurze Lücke in den Messwerten: solange DVhub führt, gelten die letzten vollständigen weiter (mit heutigem Plan und Grenzen).
+            let now = io.mono_now();
+            let mut m = self.mem();
+            if ["pvW", "loadW", "socPct"].iter().all(|k| fin_num(a.get("tel").and_then(|t| get(t, k))).is_some()) {
+                m.last_tel = a.get("tel").map(|t| (t.clone(), now));
+            } else if let Some((t, _)) = m.last_tel.as_ref().filter(|(_, at)| leading && now - at < TELEMETRY_GAP_MS) {
+                a.insert("tel".into(), t.clone());
+            }
         }
         let writes = ds.writes_today(io.now());
         let mut d = decide_mode(&args, writes);
@@ -946,8 +993,8 @@ impl DriverA for LgEssHttp {
             m.last_put.is_some_and(|p| p.0 == target) && !m.resend
         };
         if !done {
-            if self.quiet(io) {
-                // Gerade nicht zu erreichen: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
+            if self.quiet(io) || io.mono_now() < self.mem().next_put {
+                // Gerade nicht zu erreichen oder eben abgelehnt: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
                 return Ok(obj([("written", false.into())]));
             }
             self.put(io, target, false, max_writes(&io.cfg()), false).await.inspect_err(|e| {
