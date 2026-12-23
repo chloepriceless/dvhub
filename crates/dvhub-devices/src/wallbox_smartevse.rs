@@ -77,8 +77,11 @@ impl Smartevse {
             Q::Query(_) => json!({"ok": true}),
         }
     }
+    fn prev(&self) -> std::sync::MutexGuard<'_, Option<f64>> {
+        self.prev_mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     fn remember(&self, m: f64) {
-        let mut p = self.prev_mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut p = self.prev();
         if p.is_none() && m.is_finite() && m.fract() == 0.0 {
             *p = Some(m);
         }
@@ -107,6 +110,10 @@ impl Charger for Smartevse {
         let (m, set) = (num_of(d.get("mode_id")), num_of(d.pointer("/settings/override_current")));
         if !m.is_finite() || !set.is_finite() || currents.is_empty() {
             return json!({"known": false});
+        }
+        // Die Box steht im Modus des Kunden (auch nach einem Freigeben, dessen Antwort verloren ging): nichts mehr zurückzugeben.
+        if *self.prev() == Some(m) {
+            *self.prev() = None;
         }
         let lo = or_dflt(num_of(d.pointer("/settings/current_min")), 6.0);
         let hi = or_dflt(num_of(d.pointer("/settings/current_max")), 16.0);
@@ -146,17 +153,23 @@ impl Charger for Smartevse {
         .await
     }
     async fn release(&self) -> Value {
-        self.guarded(|d| {
-            let m = num_of(d.get("mode_id"));
-            let prev = self.prev_mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-            let back = prev.unwrap_or(if m == 0.0 || m == 4.0 { 1.0 } else { m });
-            Q::Query(Some(if m == back {
-                "disable_override_current=1".into()
-            } else {
-                format!("disable_override_current=1&mode={}", n(back))
-            }))
-        })
-        .await
+        let prev = *self.prev();
+        let r = self
+            .guarded(|d| {
+                let m = num_of(d.get("mode_id"));
+                let back = prev.unwrap_or(if m == 0.0 || m == 4.0 { 1.0 } else { m });
+                Q::Query(Some(if m == back {
+                    "disable_override_current=1".into()
+                } else {
+                    format!("disable_override_current=1&mode={}", n(back))
+                }))
+            })
+            .await;
+        // Erst vergessen, wenn die Box den Modus angenommen hat: eine Wiederholung braucht ihn noch.
+        if is_ok(&r) {
+            *self.prev() = None;
+        }
+        r
     }
     async fn status(&self, _fresh: bool) -> Value {
         if self.host().is_empty() {

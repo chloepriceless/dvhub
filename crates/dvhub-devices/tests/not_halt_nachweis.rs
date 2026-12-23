@@ -138,3 +138,44 @@ async fn warp_nach_unklarem_freigeben_gilt_der_strom_auch_nach_dem_einschalten()
     let wege: Vec<Value> = fake.trace.lock().unwrap().iter().map(|e| e["path"].clone()).collect();
     assert_eq!(wege, ["/evse/external_current", "/evse/external_enabled", "/evse/external_current"]);
 }
+
+/// SmartEVSE, vom Kunden auf `kunde` gestellt, von DVhub auf Normal; `posts` = Antworten auf „Freigeben“, `danach` = Modus der Box beim
+/// zweiten Versuch.
+fn smartevse_mit_modus(kunde: i64, danach: &[i64], posts: Value) -> (Arc<FakeIo>, dvhub_devices::wallbox_io::ChargerRef) {
+    let lage = |m: i64| json!({"status": 200, "json": {"mode_id": m, "settings": {"current_min": 6, "current_max": 16, "override_current": if m == 1 { 100 } else { 0 }}}});
+    let mut gets = vec![lage(kunde), lage(1)];
+    gets.extend(danach.iter().map(|m| lage(*m)));
+    let gut = json!([{"status": 200, "json": {}}]);
+    let http = json!({"GET /settings": gets, "POST /settings?mode=1&override_current=100": gut,
+        "POST /settings?disable_override_current=1": gut, "POST /settings?disable_override_current=1&mode=2": posts,
+        "POST /settings?disable_override_current=1&mode=3": gut});
+    let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+    let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+    (fake, a)
+}
+
+/// Einmal gescheitertes Freigeben: die Wiederholung stellt den Modus des Kunden trotzdem her.
+#[tokio::test]
+async fn smartevse_gescheitertes_freigeben_behaelt_den_modus_des_kunden() {
+    let (fake, a) = smartevse_mit_modus(2, &[1, 1], json!([{"status": 500, "text": ""}, {"status": 200, "json": {}}]));
+    assert_eq!(a.charge(10.0, &StepOpts::default()).await["ok"], true);
+    assert_eq!(a.release().await["ok"], false);
+    assert_eq!(a.dvhub_state(&[10.0]).await, json!({"known": true, "active": true}));
+    assert_eq!(a.release().await["ok"], true);
+    let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+    assert_eq!(letzter, "/settings?disable_override_current=1&mode=2", "zurück auf „Solar“");
+}
+
+/// Freigeben kam an, nur die Antwort ging verloren: die Box steht wieder im Modus des Kunden, der Merker ist erledigt. Sonst stellte ein
+/// späteres Freigeben auf einen längst überholten Modus.
+#[tokio::test]
+async fn smartevse_verlorene_antwort_laesst_keinen_alten_modus_zurueck() {
+    // Danach stellt der Kunde auf „Smart“ (3); DVhub lädt dort und gibt frei.
+    let (fake, a) = smartevse_mit_modus(2, &[2, 3], json!([{"destroy": true}]));
+    assert_eq!(a.charge(10.0, &StepOpts::default()).await["ok"], true);
+    assert_eq!(a.release().await["ok"], false);
+    assert_eq!(a.dvhub_state(&[10.0]).await, json!({"known": true, "active": false}));
+    assert_eq!(a.release().await["ok"], true);
+    let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+    assert_eq!(letzter, "/settings?disable_override_current=1", "der Modus des Kunden bleibt");
+}
