@@ -10,7 +10,7 @@ use crate::pv_provider_setup::{PvPlan, plan_pv_providers};
 use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const FORECAST_INTERVAL_MS: u64 = 6 * 60 * 60 * 1000;
@@ -436,7 +436,12 @@ pub struct PvForecast {
     snapshots: Mutex<Option<Arc<dyn SnapshotSink>>>,
     fog: std::sync::OnceLock<Arc<FogGuard>>,
     inner: Mutex<Inner>,
-    running: AtomicBool,
+    /// Ein Lauf zur Zeit. Wer es hält, ruft nie selbst einen Weg, der darauf wartet; bei Abbruch oder Absturz wird es frei.
+    running: tokio::sync::Mutex<()>,
+    /// Laufende Nummer der Anlässe für einen vollen Lauf.
+    wanted: AtomicU64,
+    /// Bis zu dieser Nummer sind die Anlässe durch einen vollen Lauf erledigt, der nach ihnen begonnen hat.
+    covered: AtomicU64,
     tasks: Tasks,
 }
 
@@ -462,7 +467,9 @@ impl PvForecast {
             snapshots: Mutex::new(None),
             fog: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner::default()),
-            running: AtomicBool::new(false),
+            running: tokio::sync::Mutex::new(()),
+            wanted: AtomicU64::new(0),
+            covered: AtomicU64::new(0),
             tasks: Tasks::default(),
         })
     }
@@ -496,12 +503,8 @@ impl PvForecast {
     pub async fn refresh_fog(&self) -> bool {
         let Some(fog) = self.fog.get() else { return false };
         fog.daily().await;
-        while self.running.swap(true, Ordering::SeqCst) {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        let changed = self.republish().await;
-        self.running.store(false, Ordering::SeqCst);
-        changed
+        let _running = self.running.lock().await;
+        self.republish().await
     }
 
     async fn republish(&self) -> bool {
@@ -814,13 +817,28 @@ impl PvForecast {
     /// noch einmal rechnen, damit sie nicht bis zum nächsten 6-h-Lauf auf einer leeren VRM-Tabelle sitzt.
     pub async fn rerun_after_vrm_import(&self) {
         let plan = self.current_plan(&self.env.cfg());
-        if !plan.wants("vrm") || self.running.swap(true, Ordering::SeqCst) {
-            return;
+        if plan.wants("vrm") {
+            self.full_run("pv_forecast_interval_error").await;
         }
+    }
+
+    /// Voller Lauf für einen Anlass (Start, 6-h-Takt, VRM-Import). Rechnet gerade ein anderer, wartet der Anlass, statt
+    /// auszufallen (abweichend von Node). Warten mehrere, rechnet nur der erste: Sein Lauf beginnt nach allen und erledigt sie mit.
+    async fn full_run(&self, err_event: &str) {
+        let ticket = self.wanted.fetch_add(1, Ordering::SeqCst) + 1;
+        let _running = self.running.lock().await;
+        if self.covered.load(Ordering::SeqCst) < ticket {
+            self.run_locked(err_event).await;
+        }
+    }
+
+    /// Voller Lauf; der Aufrufer hält `running`. Erledigt sind die Anlässe erst am Ende: Bricht der Lauf ab, rechnet der nächste.
+    async fn run_locked(&self, err_event: &str) {
+        let upto = self.wanted.load(Ordering::SeqCst);
         if let Err(e) = self.run_forecast().await {
-            self.env.log("pv_forecast_interval_error", json!({ "error": e }));
+            self.env.log(err_event, json!({ "error": e }));
         }
-        self.running.store(false, Ordering::SeqCst);
+        self.covered.store(upto, Ordering::SeqCst);
     }
 
     /// Endet die veröffentlichte PV-Prognose zu früh (oder fehlt sie)?
@@ -844,12 +862,8 @@ impl PvForecast {
             return false;
         }
         // Der erste Lauf kann noch auf einen anderen Dienst warten; danach steht fest, was fehlt.
-        while self.running.swap(true, Ordering::SeqCst) {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        let r = self.rerun_from_weather(&cfg, &plan).await;
-        self.running.store(false, Ordering::SeqCst);
-        r.unwrap_or_else(|e| {
+        let _running = self.running.lock().await;
+        self.rerun_from_weather(&cfg, &plan).await.unwrap_or_else(|e| {
             self.env.log("pv_forecast_interval_error", json!({ "error": e }));
             false
         })
@@ -875,35 +889,30 @@ impl PvForecast {
     }
 
     /// `refreshPvnodeOnly()`: alle 15 min nur pvnode neu holen und – wenn sich etwas geändert hat – neu mischen.
+    /// Rechnet gerade ein anderer, wartet der Nachzug; war das ein voller Lauf, ist pvnode schon gefragt.
     pub async fn refresh_pvnode_only(&self) -> Result<(), String> {
-        if self.running.load(Ordering::SeqCst) || self.inner().last_provider_slots.is_none() {
+        if self.inner().last_provider_slots.is_none() {
             return Ok(());
         }
+        let covered = self.covered.load(Ordering::SeqCst);
+        let _running = self.running.lock().await;
         let cfg = self.env.cfg();
         let plan = self.current_plan(&cfg);
         let key = plan.fetch.join(",");
         let last = self.inner().last_plan_key.clone();
         if Some(&key) != last.as_ref() {
-            if self.running.swap(true, Ordering::SeqCst) {
-                return Ok(());
-            }
             let before: Vec<String> = last.filter(|l| !l.is_empty()).map(|l| l.split(',').map(String::from).collect()).unwrap_or_default();
             self.env.log("pv_forecast_setup_changed", json!({ "before": before, "after": plan.fetch }));
-            if let Err(e) = self.run_forecast().await {
-                self.env.log("pv_forecast_interval_error", json!({ "error": e }));
-            }
-            self.running.store(false, Ordering::SeqCst);
+            self.run_locked("pv_forecast_interval_error").await;
+            return Ok(());
+        }
+        if self.covered.load(Ordering::SeqCst) != covered {
             return Ok(());
         }
         let Some(client) = self.p.pvnode.as_ref().filter(|_| plan.wants("pvnode")) else { return Ok(()) };
-        if self.running.swap(true, Ordering::SeqCst) {
-            return Ok(());
-        }
-        let r = self.refresh_inner(client.as_ref(), &plan).await;
-        if let Err(e) = r {
+        if let Err(e) = self.refresh_inner(client.as_ref(), &plan).await {
             self.env.log("ensemble_merge_error", json!({ "error": e }));
         }
-        self.running.store(false, Ordering::SeqCst);
         Ok(())
     }
 
@@ -971,23 +980,11 @@ impl PvForecast {
 
     /// `start()`: erster Lauf sofort, dann alle 6 h; pvnode-Nachzug alle 15 min.
     pub async fn start(self: &Arc<Self>) {
-        self.running.store(true, Ordering::SeqCst);
-        if let Err(e) = self.run_forecast().await {
-            self.env.log("pv_forecast_first_run_error", json!({ "error": e }));
-        }
-        self.running.store(false, Ordering::SeqCst);
+        self.full_run("pv_forecast_first_run_error").await;
         let me = Arc::clone(self);
         self.tasks.push(spawn_every(FORECAST_INTERVAL_MS, move || {
             let me = Arc::clone(&me);
-            async move {
-                if me.running.swap(true, Ordering::SeqCst) {
-                    return;
-                }
-                if let Err(e) = me.run_forecast().await {
-                    me.env.log("pv_forecast_interval_error", json!({ "error": e }));
-                }
-                me.running.store(false, Ordering::SeqCst);
-            }
+            async move { me.full_run("pv_forecast_interval_error").await }
         }));
         let me = Arc::clone(self);
         self.tasks.push(spawn_every(PVNODE_REFRESH_TICK_MS, move || {
