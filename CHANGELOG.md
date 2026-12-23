@@ -68,6 +68,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
   vor, der Plan selbst bleibt gleich.
+- Der Leitstand fragt Historie und Prognose erst wieder ab, wenn die vorige Antwort da ist. Hängende Anfragen bricht er nach einer Minute ab.
 
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer

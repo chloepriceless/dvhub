@@ -516,6 +516,43 @@ function createRefreshCoordinator({ refreshTask }) {
   };
 }
 
+// Grenze für hängende Anfragen des Leitstands. Großzügig, weil ein kleines Gerät für die Historie viele Sekunden braucht.
+const DASHBOARD_FETCH_LIMIT_MS = 60_000;
+
+/** JSON einer GET-Anfrage; bricht nach limitMs ab und wirft dann. */
+async function fetchJsonWithin(url, limitMs = DASHBOARD_FETCH_LIMIT_MS) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), limitMs);
+  try {
+    const res = await apiFetch(url, { signal: abort.signal });
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Lädt Historie und Prognose für die Preiskurve, höchstens eine Abfrage zugleich: Der 3-s-Takt stapelte auf langsamen
+ * Geräten sonst Anfragen, bis nichts mehr durchkam. Ein Takt während der Abfrage ersetzt nur, womit gezeichnet wird.
+ */
+function createChartOverlayLoader() {
+  let running = false;
+  let draw = null;
+  return {
+    run(urls, onLoaded) {
+      draw = onLoaded;
+      if (running) return;
+      running = true;
+      Promise.all(urls.map((url) => fetchJsonWithin(url).catch(() => null)))
+        .then((parts) => draw(parts))
+        .catch((err) => console.error('[preiskurve]', err))
+        .finally(() => { running = false; });
+    }
+  };
+}
+
+const chartOverlayLoader = createChartOverlayLoader();
+
 const CHART_DEFAULT_SLOT_MS = 60 * 60 * 1000;
 const chartSelectionState = {
   data: [],
@@ -3035,19 +3072,21 @@ function renderDashboardStatus(status) {
     const sunTimes = (smaPlan?.sunsetTs || smaPlan?.sunriseTs)
       ? { sunsetTs: smaPlan.sunsetTs ?? null, sunriseTs: smaPlan.sunriseTs ?? null }
       : null;
-    Promise.all([
-      apiFetch('/api/forecast').then(r => r.json()).catch(() => null),
-      apiFetch(`/api/history/summary?view=day&date=${yesterday}`).then(r => r.json()).catch(() => null),
-      apiFetch(`/api/history/summary?view=day&date=${today}`).then(r => r.json()).catch(() => null),
+    chartOverlayLoader.run([
+      '/api/forecast',
+      `/api/history/summary?view=day&date=${yesterday}`,
+      `/api/history/summary?view=day&date=${today}`,
       // Preisprognose hinter den festen Börsenpreisen (1.0.11).
-      apiFetch('/api/price/outlook').then(r => r.json()).catch(() => null)
-    ]).then(([fc, histYesterday, histToday, outlook]) => {
+      '/api/price/outlook'
+    ], ([fc, histYesterday, histToday, outlook]) => {
       const mergedSlots = [...(histYesterday?.slots || []), ...(histToday?.slots || [])];
       lastPriceOutlook = outlook?.ok ? outlook : null;
-      drawPriceChart(...baseChartArgs, fc?.ok ? fc : null, mergedSlots, userSlotTimestamps, sunTimes, optimizerSlotTimestamps, lastPriceOutlook);
+      try {
+        drawPriceChart(...baseChartArgs, fc?.ok ? fc : null, mergedSlots, userSlotTimestamps, sunTimes, optimizerSlotTimestamps, lastPriceOutlook);
+      } catch {
+        drawPriceChart(...baseChartArgs, null, [], userSlotTimestamps, sunTimes, optimizerSlotTimestamps);
+      }
       setText('chartMeta', priceChartMetaText(status, lastPriceOutlook));
-    }).catch(() => {
-      drawPriceChart(...baseChartArgs, null, [], userSlotTimestamps, sunTimes, optimizerSlotTimestamps);
     });
     setText('chartMeta', priceChartMetaText(status, lastPriceOutlook));
   }, { placeholderTarget: document.getElementById('priceChartContainer') });
@@ -3185,8 +3224,8 @@ function createDashboardRefreshTask({
 }
 
 const refreshDashboardTask = createDashboardRefreshTask({
-  fetchStatus: () => apiFetch('/api/status'),
-  fetchLog: () => apiFetch(getDashboardLogUrl()),
+  fetchStatus: () => fetchJsonWithin('/api/status'),
+  fetchLog: () => fetchJsonWithin(getDashboardLogUrl()),
   applyStatus: async (status) => renderDashboardStatus(status),
   applyLog: async (logs) => renderDashboardLog(logs)
 });
@@ -5086,6 +5125,8 @@ const dashboardApi = {
   createMinSocPendingState,
   createDashboardRefreshTask,
   createRefreshCoordinator,
+  createChartOverlayLoader,
+  fetchJsonWithin,
   formatChartCentValue,
   getDashboardLogUrl,
   getChartHighlightSets,
