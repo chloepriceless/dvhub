@@ -140,6 +140,11 @@
     "bzn": "DE-LU",
     "timezone": "Europe/Berlin"
   },
+  "forecast": {
+    "pv": {
+      "fogMode": "auto"
+    }
+  },
   "optimizer": {},
   "vpn": {
     "enabled": false,

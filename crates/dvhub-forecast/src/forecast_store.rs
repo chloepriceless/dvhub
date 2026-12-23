@@ -95,6 +95,11 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Tabellen des Nebelmodus und des pvnode-Wetters (nur 1.1, getrennt vom Node-Schema).
+    pub async fn ensure_fog_schema(&self) -> DbResult<()> {
+        self.pool()?.batch(crate::fog_guard::FOG_SCHEMA_SQL).await
+    }
+
     /// Ersten Start mit 1.1.1 merken: Erst ab hier enthält `load_power_w_ex_managed` genau das, was DVhub selbst plant (A-P13-50).
     /// Ein Zeitpunkt in der Zukunft (Uhr ging vor) wird auf jetzt gesetzt, aber nie auf eine offensichtlich zu alte Uhrzeit.
     pub async fn mark_load_separation(&self) -> DbResult<()> {
@@ -356,6 +361,8 @@ impl ForecastStore {
                 &[],
             )
             .await?;
+        // Nur 1.1; fehlt die Tabelle noch, ist nichts zu löschen.
+        let _ = self.q("DELETE FROM pvnode_weather WHERE ts_utc < NOW() - INTERVAL '30 days'", &[]).await;
         let deleted = json!({ "weather_rows": weather.row_count, "telemetry_rows": 0 });
         self.env.log("retention_compress", json!({ "freePct": js::jnum(free), "minFree": min_free, "deleted": deleted }));
         Ok(json!({ "action": "compressed", "freePct": js::jnum(free), "deleted": deleted }))

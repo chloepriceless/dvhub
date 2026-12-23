@@ -61,6 +61,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   doppelt; ältere Ladevorgänge fallen innerhalb von 28 Tagen heraus.
 - EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
+- Neu: Nebelmodus. Ist Nebel gemeldet, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt
+  aus den letzten Nebeltagen deiner Anlage und nimmt die Senkung zurück, wenn doch die Sonne kommt. Ausschalten: Einstellungen →
+  Preise & Daten → Vorhersage & PV → „Nebelmodus“.
+- Mit pvnode speichert DVhub jetzt auch das Wetter von dort. Das kostet keinen zusätzlichen Abruf.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
 
 ### Schwache Geräte

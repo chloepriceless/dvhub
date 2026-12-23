@@ -1105,8 +1105,13 @@
       title: ENERGY_BALANCE_TITLE,
     };
   }
+  // Nebelmodus: fertiger Satz vom Server (meta.nebel.hinweis), sonst nichts.
+  function nebelHint(meta) {
+    var text = meta && meta.nebel && meta.nebel.hinweis;
+    return typeof text === 'string' && text ? text : null;
+  }
   window.DVhubLeitstand = Object.assign(window.DVhubLeitstand || {}, {
-    loadForecastHint: loadForecastHint, eosPlanSeries: eosPlanSeries, eosPlanTicks: eosPlanTicks,
+    nebelHint: nebelHint, loadForecastHint: loadForecastHint, eosPlanSeries: eosPlanSeries, eosPlanTicks: eosPlanTicks,
     energyBalanceSummary: energyBalanceSummary, energyBalanceView: energyBalanceView, restKwhFrom: restKwhFrom, seriesCoversToday: seriesCoversToday, seriesCoversUntil: seriesCoversUntil, berlinMidnightAfter: berlinMidnightAfter,
   });
 
@@ -1223,6 +1228,15 @@
       if (pvKwhTomorrow > 0) pvParts.push('Morgen: ' + pvKwhTomorrow.toFixed(1) + ' kWh');
       detailEl.innerHTML = '<span class="leitstand-forecast-detail">' + pvParts.join(' · ') + '</span>';
       detailEl.firstChild.style.color = _dimColor;
+      var nebel = nebelHint(forecastData.meta);
+      if (nebel) {
+        var nebelEl = document.createElement('div');
+        nebelEl.className = 'leitstand-forecast-detail';
+        nebelEl.id = 'pv-nebel-hint';
+        nebelEl.textContent = nebel;
+        nebelEl.style.color = _dimColor;
+        detailEl.appendChild(nebelEl);
+      }
     }
 
     // Load detail: warn if flat baseload

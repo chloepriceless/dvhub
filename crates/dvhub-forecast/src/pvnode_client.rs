@@ -5,6 +5,7 @@
 use crate::effective_pv::{effective_pv_kwp, forecast_plants};
 use crate::env::Env;
 use crate::fetch::{Fetch, FetchError, Request};
+use crate::fog_guard::{FogGuard, PvnodeHour};
 use crate::forecast_store::ForecastStore;
 use crate::js;
 use crate::pvnode_plans::resolve_pvnode_plan;
@@ -97,6 +98,47 @@ pub fn extract_values(body: &Value) -> Vec<Value> {
             Some(json!({ "ts_utc": iso, "power_w": js::jnum(power) }))
         })
         .collect()
+}
+
+/// Stündliches Wetter aus der Antwort mit `include=weather` (nur 1.1). Code = häufigster der Viertelstunden, bei Gleichstand
+/// der frühere; Temperatur, Wind und Feuchte gemittelt, Niederschlag summiert. Ohne Wetterfelder leer.
+pub fn extract_weather(body: &Value) -> Vec<PvnodeHour> {
+    let zone = body.get("timezone").and_then(Value::as_str);
+    let Some(values) = body.get("values").and_then(Value::as_array) else { return Vec::new() };
+    let mut by: std::collections::BTreeMap<i64, Vec<&Value>> = std::collections::BTreeMap::new();
+    for v in values {
+        let Some(t) = local_wall_clock_to_utc_iso(v.get("timestamp"), zone).and_then(|t| js::ts_of(Some(&json!(t)))) else { continue };
+        by.entry(t.div_euclid(3_600_000) * 3_600_000).or_default().push(v);
+    }
+    by.into_iter()
+        .filter_map(|(ts_ms, rows)| {
+            let mut codes: Vec<(i64, usize)> = Vec::new();
+            for c in rows.iter().filter_map(|r| r.get("weather_code")?.as_f64()).filter(|c| (0.0..=99.0).contains(c)) {
+                match codes.iter_mut().find(|(k, _)| *k == c as i64) {
+                    Some(e) => e.1 += 1,
+                    None => codes.push((c as i64, 1)),
+                }
+            }
+            let most = codes.iter().map(|c| c.1).max()?;
+            let nums = |k: &str| rows.iter().filter_map(|r| r.get(k)?.as_f64()).collect::<Vec<f64>>();
+            let round = |v: f64| (v * 10.0).round() / 10.0;
+            let mean = |k: &str| Some(nums(k)).filter(|n| !n.is_empty()).map(|n| round(n.iter().sum::<f64>() / n.len() as f64));
+            Some(PvnodeHour {
+                ts_ms,
+                weather_code: codes.iter().find(|c| c.1 == most).map(|c| c.0),
+                temperature_c: mean("temp"),
+                wind_speed_ms: mean("wind_speed"),
+                humidity_pct: mean("relative_humidity"),
+                precipitation_mm: Some(nums("precipitation_mm")).filter(|n| !n.is_empty()).map(|n| round(n.iter().sum())),
+            })
+        })
+        .collect()
+}
+
+/// Lehnt pvnode die Anfrage selbst ab (4xx)? Schlüssel falsch (401), Anlage unbekannt (404) und Kontingent (429) haben nichts
+/// mit dem Wetter zu tun; 403 kann „in diesem Tarif nicht enthalten“ heißen.
+fn may_be_weather(message: &str) -> bool {
+    message == "pvnode_auth_403" || (message.starts_with("pvnode_http_4") && message != "pvnode_http_404")
 }
 
 /// `clampForecastDays(v, fallback)` (1…7).
@@ -254,6 +296,8 @@ struct ClientState {
     reported_error: Option<String>,
     /// Wofür `cached` gilt (Zugang, Standort-ID oder Standort mit Flächen).
     cache_key: Option<String>,
+    /// Bis dahin ohne Wetter anfragen (pvnode hat die Anfrage mit Wetter abgelehnt).
+    no_weather_until: i64,
 }
 
 pub struct PvnodeClient {
@@ -262,13 +306,46 @@ pub struct PvnodeClient {
     store: Arc<ForecastStore>,
     quota: Option<Arc<PvnodeQuota>>,
     st: Mutex<ClientState>,
+    /// Nimmt das Wetter der Antwort; nur dann wird es angefordert.
+    weather: std::sync::OnceLock<Arc<FogGuard>>,
     /// Grundabstand der Wiederholungen (Node 1000 ms); Tests setzen 0.
     pub retry_base_ms: u64,
 }
 
 impl PvnodeClient {
     pub fn new(env: Env, fetch: Arc<dyn Fetch>, store: Arc<ForecastStore>, quota: Option<Arc<PvnodeQuota>>) -> Self {
-        Self { env, fetch, store, quota, st: Mutex::new(ClientState::default()), retry_base_ms: 1000 }
+        Self { env, fetch, store, quota, st: Mutex::new(ClientState::default()), weather: std::sync::OnceLock::new(), retry_base_ms: 1000 }
+    }
+
+    /// Wetter mit anfordern und dorthin geben (einmal beim Bau). Zählt bei pvnode nicht als weiterer Abruf.
+    pub fn set_weather_sink(&self, f: Arc<FogGuard>) {
+        let _ = self.weather.set(f);
+    }
+
+    /// Ein Prognoseabruf, wenn möglich mit Wetter. Lehnt pvnode das ab, sofort noch einmal ohne und das eine Woche lang merken
+    /// (einen Tag, wenn es auch ohne Wetter nicht ging: dann lag es an etwas anderem).
+    async fn fetch_with_weather(&self, key: &str, req: PvnodeRequest) -> Result<Value, PvnodeError> {
+        const DAY_MS: i64 = 86_400_000;
+        let now = self.env.now();
+        let Some(sink) = self.weather.get().filter(|_| now >= self.st().no_weather_until) else {
+            return pvnode_fetch(self.fetch.as_ref(), key, &req, self.retry_base_ms).await;
+        };
+        let with = PvnodeRequest { url: format!("{}&include=default&include=weather", req.url), ..req.clone() };
+        match pvnode_fetch(self.fetch.as_ref(), key, &with, self.retry_base_ms).await {
+            Ok(d) => {
+                sink.note_pvnode(extract_weather(&d));
+                Ok(d)
+            }
+            Err(e) if may_be_weather(&e.message) => {
+                let r = pvnode_fetch(self.fetch.as_ref(), key, &req, self.retry_base_ms).await;
+                self.st().no_weather_until = now + if r.is_ok() { 7 * DAY_MS } else { DAY_MS };
+                if r.is_ok() {
+                    self.env.log("pvnode_weather_unavailable", json!({ "error": e.message }));
+                }
+                r
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn st(&self) -> std::sync::MutexGuard<'_, ClientState> {
@@ -345,7 +422,7 @@ impl PvnodeClient {
             build_request("forecast", None, &loc["lat"], &loc["lon"], &Value::Array(plants), &query, 20_000)
         };
         let mode = if site.is_empty() { "inline" } else { "site" };
-        let data = match pvnode_fetch(self.fetch.as_ref(), &key, &req, self.retry_base_ms).await {
+        let data = match self.fetch_with_weather(&key, req).await {
             Ok(d) => match self.bump_quota().await {
                 Ok(()) => {
                     self.env.log("pvnode_ok", json!({ "mode": mode }));
