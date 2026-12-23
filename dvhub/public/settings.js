@@ -491,6 +491,7 @@ function removePricingPeriod(periods = [], periodId) {
 }
 
 const DYNAMIC_COMPONENT_LABELS = {
+  energyMarkupPct: 'Aufschlag auf den Börsenpreis',
   energyMarkupCtKwh: 'Energie-Aufschlag',
   gridChargesCtKwh: 'Netzentgelte',
   leviesAndFeesCtKwh: 'Umlagen & Abgaben',
@@ -559,7 +560,14 @@ function validatePricingPeriods(periods = []) {
     }
     if (period.mode === 'dynamic') {
       const components = period.dynamicComponents || {};
-      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS).filter((key) => components[key] === undefined);
+      // Der Prozentaufschlag ist freiwillig (fehlt = 0), aber nur von 0 bis 100.
+      const pct = components.energyMarkupPct;
+      if (pct !== undefined && (pct < 0 || pct > 100)) {
+        messages.push(`Zeitraum ${period.label || period.id}: Der Aufschlag auf den Börsenpreis muss zwischen 0 und 100 % liegen.`);
+        continue;
+      }
+      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS)
+        .filter((key) => key !== 'energyMarkupPct' && components[key] === undefined);
       if (missing.length) {
         messages.push(`Zeitraum ${period.label || period.id}: Dynamische Preisbestandteile sind unvollständig, es fehlt: `
           + `${missing.map((key) => DYNAMIC_COMPONENT_LABELS[key]).join(', ')}. Fällt nichts an, bitte 0 eintragen.`);
@@ -2184,6 +2192,7 @@ const HIDDEN_FIELD_PATHS = [
   'userEnergyPricing.validFrom',
   'userEnergyPricing.baseFeeEurMonth',
   'userEnergyPricing.comparisonFixedBaseFeeEurMonth',
+  'userEnergyPricing.dynamicComponents.energyMarkupPct',
   'userEnergyPricing.dynamicComponents.energyMarkupCtKwh',
   'userEnergyPricing.dynamicComponents.gridChargesCtKwh',
   'userEnergyPricing.dynamicComponents.leviesAndFeesCtKwh',
@@ -3521,6 +3530,17 @@ function renderPricingPeriodsEditor() {
     </div>
     <div class="svc-meta">Ein dynamischer Tarif zählt erst ab diesem Tag. Davor rechnet DVhub an Tagen ohne eigenen Zeitraum mit dem festen Bruttopreis davor, nie rückwirkend dynamisch. Leer = automatisch: ab dem ersten gespeicherten Anbieterpreis bzw. ab dem Tag nach dem letzten Festpreis-Zeitraum (die Historie nennt das Datum).</div>
   `;
+  // Aufschlag in Prozent nur beim eigenen dynamischen Tarif: beim Anbieterpreis rechnet DVhub ihn nicht.
+  const marketPctHint = 'Manche Tarife rechnen Börsenpreis plus 3 %. Dann hier 3 eintragen. Leer = kein Aufschlag in Prozent.';
+  const stdPctHtml = stdMode !== 'dynamic' ? '' : `
+    <div class="config-row-grid">
+      <div class="config-row">
+        <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupPct', 'Aufschlag auf den Börsenpreis (%)')}</span>
+        <input class="config-input sa-w-num" data-std-path="dynamicComponents.energyMarkupPct" type="number" step="0.01" min="0" max="100" value="${escapeHtml(stdDc.energyMarkupPct ?? '')}" />
+      </div>
+    </div>
+    <div class="svc-meta">${marketPctHint}</div>
+  `;
   const stdFieldsHtml = stdMode === 'fixed' ? `
     <div class="config-row-grid">
       <div class="config-row">
@@ -3528,7 +3548,7 @@ function renderPricingPeriodsEditor() {
         <input class="config-input sa-w-num" data-std-path="fixedGrossImportCtKwh" type="number" step="0.01" value="${escapeHtml(uep.fixedGrossImportCtKwh ?? '')}" />
       </div>
     </div>
-  ` : `
+  ` : `${stdPctHtml}
     <div class="config-row-grid">
       <div class="config-row">
         <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupCtKwh', 'Energie-Aufschlag (ct/kWh)')}</span>
@@ -3662,7 +3682,14 @@ function renderPricingPeriodsEditor() {
               <input class="config-input sa-w-num" data-period-id="${escapeHtml(period.id)}" data-period-path="fixedGrossImportCtKwh" type="number" step="0.01" value="${escapeHtml(period.fixedGrossImportCtKwh ?? '')}" />
             </div>
           </div>
-        ` : `
+        ` : `${period.mode !== 'dynamic' ? '' : `
+          <div class="config-row-grid">
+            <div class="config-row">
+              <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupPct', 'Aufschlag auf den Börsenpreis (%)')}</span>
+              <input class="config-input sa-w-num" data-period-id="${escapeHtml(period.id)}" data-period-path="dynamicComponents.energyMarkupPct" type="number" step="0.01" min="0" max="100" value="${escapeHtml(period.dynamicComponents?.energyMarkupPct ?? '')}" />
+            </div>
+          </div>
+          <div class="svc-meta">${marketPctHint}</div>`}
           <div class="config-row-grid">
             <div class="config-row">
               <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupCtKwh', 'Energie-Aufschlag (ct/kWh)')}</span>

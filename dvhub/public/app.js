@@ -469,6 +469,8 @@ function hhmmToMinutes(value) {
 function computeDynamicGrossImportCtKwh({ marketCtKwh = 0, components = {} } = {}) {
   const base =
     Number(marketCtKwh || 0)
+    // Prozentaufschlag auf den Börsenpreis, vom Betrag (wie im Dienst).
+    + Math.abs(Number(marketCtKwh || 0)) * Number(components.energyMarkupPct || 0) / 100
     + Number(components.energyMarkupCtKwh || 0)
     + Number(components.gridChargesCtKwh || 0)
     + Number(components.leviesAndFeesCtKwh || 0);

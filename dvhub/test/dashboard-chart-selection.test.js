@@ -115,6 +115,13 @@ test('dashboard helpers compute dynamic gross import prices from market price an
   );
 });
 
+test('dashboard helpers add the percentage surcharge on the magnitude of the market price', () => {
+  const { computeDynamicGrossImportCtKwh } = loadDashboardHelpers();
+  const components = { energyMarkupPct: 3, energyMarkupCtKwh: 2.739, gridChargesCtKwh: 8.5, leviesAndFeesCtKwh: 3, vatPct: 19 };
+  assert.equal(computeDynamicGrossImportCtKwh({ marketCtKwh: 7.97, components }), 26.71);
+  assert.equal(computeDynamicGrossImportCtKwh({ marketCtKwh: -5, components: { energyMarkupPct: 3, vatPct: 0 } }), -4.85);
+});
+
 test('dashboard helpers mark schedule windows as expired based on the current local time', () => {
   const helpers = loadDashboardHelpers();
 

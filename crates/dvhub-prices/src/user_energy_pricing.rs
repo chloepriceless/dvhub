@@ -121,10 +121,18 @@ fn c_num(components: Option<&Value>, k: &str) -> f64 {
 
 use dvhub_types::js::nan_to_zero as or0;
 
+/// Prozentualer Aufschlag auf den Börsenpreis (`energyMarkupPct`, 0–100, fehlt = 0; Rust-eigen). Vom Betrag, wie bei LUOX
+/// (`luox_end_customer_gross_ct_kwh`): ein negativer Börsenpreis wird dadurch nicht noch negativer.
+fn market_markup_ct(market_ct: f64, components: Option<&Value>) -> f64 {
+    let pct = c_num(components, "energyMarkupPct");
+    if pct > 0.0 && pct <= 100.0 { pct / 100.0 * or0(market_ct).abs() } else { 0.0 }
+}
+
 /// `computeDynamicGrossImportCtKwh` (`round`: `roundCtKwh` der jeweiligen Node-Datei – server-utils rundet über
 /// `toFixed(2)`, config-model über `Math.round((v + EPSILON) · 100) / 100`; beide weichen bei x,xx5 voneinander ab).
 pub fn dynamic_gross_import(market_ct: f64, components: Option<&Value>, round: fn(f64) -> f64) -> f64 {
     let base = or0(market_ct)
+        + market_markup_ct(market_ct, components)
         + c_num(components, "energyMarkupCtKwh")
         + c_num(components, "gridChargesCtKwh")
         + c_num(components, "leviesAndFeesCtKwh");
@@ -133,7 +141,10 @@ pub fn dynamic_gross_import(market_ct: f64, components: Option<&Value>, round: f
 
 /// `computeDynamicGrossImportWithModule3CtKwh`: Fensterpreis (brutto) ersetzt das Netzentgelt.
 pub fn dynamic_gross_import_module3(market_ct: f64, components: Option<&Value>, window_gross: f64, round: fn(f64) -> f64) -> f64 {
-    let base = or0(market_ct) + c_num(components, "energyMarkupCtKwh") + c_num(components, "leviesAndFeesCtKwh");
+    let base = or0(market_ct)
+        + market_markup_ct(market_ct, components)
+        + c_num(components, "energyMarkupCtKwh")
+        + c_num(components, "leviesAndFeesCtKwh");
     round(base * (1.0 + c_num(components, "vatPct") / 100.0) + or0(window_gross))
 }
 
@@ -278,6 +289,19 @@ pub fn deep_merge(base: &Value, over: &Value) -> Value {
     }
 }
 
+/// Zeitraum über den Standard-Tarif gelegt. Ein dynamischer Zeitraum ohne `energyMarkupPct` erbt den Prozentsatz des
+/// Standard-Tarifs nicht: fehlt = 0, sonst änderte ein neuer Standard-Wert rückwirkend alte Zeiträume.
+fn merge_period(pricing: &Value, period: &Value) -> Value {
+    let mut out = deep_merge(&build_effective(pricing), period);
+    if period.get("mode").and_then(Value::as_str) == Some("dynamic")
+        && period.get("dynamicComponents").and_then(|d| d.get("energyMarkupPct")).is_none()
+        && let Some(Value::Object(dc)) = out.get_mut("dynamicComponents")
+    {
+        dc.shift_remove("energyMarkupPct");
+    }
+    out
+}
+
 fn base_tariff_starts_after(pricing: &Value, local_date: Option<&str>) -> bool {
     let mode = pricing.get("mode").and_then(Value::as_str);
     if mode != Some("dynamic") && mode != Some("provider") {
@@ -328,7 +352,7 @@ pub fn resolve_active_for_timestamp(ts: Option<&Value>, pricing: &Value, time_zo
     let local = local_date_of_value(ts, time_zone)?;
     match matching_period(pricing, &local) {
         None => base_tariff_starts_after(pricing, Some(&local)).then(|| before_valid_from_pricing(pricing)),
-        Some((_, p)) => Some(deep_merge(&build_effective(pricing), p)),
+        Some((_, p)) => Some(merge_period(pricing, p)),
     }
 }
 
@@ -491,13 +515,7 @@ impl CompiledPricing {
                 } else {
                     format!("Zeitraum {}–{}", js::to_js_string(p.get("startDate")), js::to_js_string(p.get("endDate")))
                 };
-                Some(TariffContext::new(
-                    deep_merge(&build_effective(&pricing), p),
-                    key,
-                    label,
-                    finite_fee_or_null(p.get("baseFeeEurMonth")),
-                    false,
-                ))
+                Some(TariffContext::new(merge_period(&pricing, p), key, label, finite_fee_or_null(p.get("baseFeeEurMonth")), false))
             })
             .collect::<Vec<Option<TariffContext>>>();
         let any_bands = !base.bands.is_empty() || periods.iter().flatten().any(|c| !c.bands.is_empty());
@@ -947,7 +965,7 @@ pub fn user_energy_pricing_summary(
         let n = js::number(v);
         if n.is_finite() { jnum(js::round_ct_kwh(n)) } else { Value::Null }
     };
-    json!({
+    let mut out = json!({
         "configured": configured,
         "mode": pricing.get("mode").filter(|m| truthy(Some(m))).cloned().unwrap_or_else(|| json!("fixed")),
         "usesParagraph14aModule3": pricing.get("usesParagraph14aModule3") == Some(&Value::Bool(true)),
@@ -966,5 +984,13 @@ pub fn user_energy_pricing_summary(
         },
         "current": current,
         "slots": slots,
-    })
+    });
+    // Nur wenn gesetzt: ohne das Feld bleibt die Ausgabe wie bisher.
+    let pct = pricing.get("dynamicComponents").and_then(|d| d.get("energyMarkupPct"));
+    if num_or0(pct) > 0.0
+        && let Some(Value::Object(dc_out)) = out.get_mut("dynamicComponents")
+    {
+        dc_out.insert("energyMarkupPct".into(), dc("energyMarkupPct"));
+    }
+    out
 }
