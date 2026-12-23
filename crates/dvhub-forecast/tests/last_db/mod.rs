@@ -69,6 +69,8 @@ impl Db {
         let admin = connect(&libpq(&spec, "postgres")).await;
         admin.batch_execute(&format!("DROP DATABASE IF EXISTS last_{name} WITH (FORCE)")).await.unwrap();
         admin.batch_execute(&format!("CREATE DATABASE last_{name}")).await.unwrap();
+        // Je Test nur eine Verbindung: Die Wegwerf-Datenbank erlaubt 25.
+        drop(admin);
         // Angaben wie `host=… port=5432 db=postgres user=postgres`: nur Rechner, Port und Nutzer übernehmen.
         let c = connect(&libpq(&spec, &format!("last_{name}"))).await;
         c.batch_execute(

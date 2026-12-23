@@ -109,6 +109,9 @@ fn site_tz(cfg: &Value) -> &str {
 const SOLID_SAMPLES: f64 = 7.0;
 /// Mindestens eine volle Stunde Messwerte.
 const HOUR_SAMPLES: f64 = 4.0;
+/// So viele Stunden am Stück werden aus den Nachbarstunden gefüllt: Länger kann weggelassenes Laden nicht sein (höchstens ein
+/// Fünftel der Werte, `house_load.rs`).
+const MAX_GAP_HOURS: usize = 5;
 
 /// Gemessenes Lastprofil: Summe und Anzahl je Wochentag (0 = Sonntag) und Stunde, Ortszeit.
 pub struct LoadProfile([[(f64, f64); 24]; 7]);
@@ -154,6 +157,26 @@ impl LoadProfile {
             .or_else(|| Some(self.mean(&[0, 1, 2, 3, 4, 5, 6], hour)).filter(|m| m.1 > 0.0))
             .map(|m| (m.0, 0.3))
     }
+
+    /// Wie [`Self::power`] für die Wochenstunde (0 = Sonntag 0 Uhr). Eine leere oder dünn belegte Stunde zwischen belastbaren
+    /// Nachbarn ist kein Zeichen für zu wenig Daten (täglich zur selben Zeit geladen, A-P13-54): Sie behält ihren Messwert,
+    /// ohne eine volle Stunde Messwerte liegt sie geradlinig zwischen den Nachbarn.
+    fn power_or_neighbours(&self, week_hour: usize) -> Option<(f64, f64)> {
+        let at = |h: usize| self.power(h % 168 / 24, h % 24);
+        let own = at(week_hour);
+        let solid = |m: &(f64, f64)| m.1 >= 0.5;
+        if own.as_ref().is_some_and(solid) {
+            return own;
+        }
+        let next = |step: usize| (1..=MAX_GAP_HOURS).find_map(|k| at(week_hour + k * step).filter(solid).map(|m| (k, m.0)));
+        // 167 Stunden vor = eine zurück.
+        let (Some((before, a)), Some((after, b))) = (next(167), next(1)) else { return own };
+        if before + after > MAX_GAP_HOURS + 1 {
+            return own;
+        }
+        let measured = own.filter(|_| self.mean(&[0, 1, 2, 3, 4, 5, 6], week_hour % 24).1 >= HOUR_SAMPLES);
+        Some((measured.map_or(a + (b - a) * before as f64 / (before + after) as f64, |m| m.0), 0.5))
+    }
 }
 
 /// Stundenslots ab der vollen Stunde, jeder mit dem Profil seines Wochentags in Ortszeit (`tz`). Weniger als sieben
@@ -178,7 +201,7 @@ pub fn format_load_slots(
             // Der 01.01.1970 war ein Donnerstag (4).
             let (dow, hour) = ((local_hours.div_euclid(24) + 4).rem_euclid(7), local_hours.rem_euclid(24));
             let (power, confidence) =
-                (!cold).then_some(profile).and_then(|p| p.power(dow as usize, hour as usize)).unwrap_or((default, 0.3));
+                (!cold).then_some(profile).and_then(|p| p.power_or_neighbours((dow * 24 + hour) as usize)).unwrap_or((default, 0.3));
             json!({ "ts_utc": js::iso(ts), "power_w": js::jnum(dvhub_types::js::math_round(power * 100.0) / 100.0), "confidence": js::jnum(confidence) })
         })
         .collect()

@@ -109,7 +109,7 @@ async fn nacht_ohne_auto_planung_dieselben_zeilen() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wie_das_vergleichsskript() {
     let faelle: Vec<Value> = serde_json::from_str(include_str!("daten/hauslast.json")).unwrap();
-    assert_eq!(faelle.len(), 9);
+    assert_eq!(faelle.len(), 10);
     let mut verglichen = 0;
     for (i, f) in faelle.iter().enumerate() {
         let zeit = |k: &str| ms(f[k].as_str().unwrap());
@@ -145,9 +145,19 @@ async fn wie_das_vergleichsskript() {
             assert!((n("avg_power_w") - p[2].as_f64().unwrap()).abs() <= 0.01, "{name} {p}: {}", n("avg_power_w"));
             verglichen += 1;
         }
+        // Täglich zur selben Zeit geladen: leere Stunden wie im Skript aus den Nachbarstunden.
+        if let Some(woche) = f["woche"].as_array() {
+            assert!(zeilen.len() < 168, "{name}: keine leere Stunde");
+            let profil = LoadProfile::from_rows(&zeilen.into_iter().map(Value::Object).collect::<Vec<_>>());
+            for s in format_load_slots(&profil, Some(&json!(800)), now, Some(&json!(168)), tz) {
+                let t = ms(s["ts_utc"].as_str().unwrap());
+                let soll = woche[(dow(t, tz) * 24 + stunde(t, tz)) as usize].as_f64().unwrap();
+                assert!((s["power_w"].as_f64().unwrap() - soll).abs() <= 0.02, "{name} {s}: {soll}");
+            }
+        }
     }
     eprintln!("{} Reihen, {verglichen} Profilwerte gegen das Skript geprüft", faelle.len());
-    assert_eq!(verglichen, 9 * 168);
+    assert_eq!(verglichen, 9 * 168 + 147);
 }
 
 /// Nur von Hand: Vergleich heute gegen neu auf einer eigenen Datenbank. `DVHUB_LAST_ECHT` = Zugang, Reihen wie im Betrieb

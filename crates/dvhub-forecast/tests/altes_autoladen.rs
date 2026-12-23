@@ -168,19 +168,41 @@ async fn auto_wochenlang_weg() {
     }
 }
 
-// ── Fälle, die die Regel nicht ideal behandelt (Bericht); festgehalten ist das Verhalten des freigegebenen Entwurfs ──
-
-/// Jede Nacht zur selben Uhrzeit geladen: Für diese Stunden bleibt kein einziger Wert, es gilt die Standardlast mit Konfidenz 0,3.
+/// Jede Nacht zur selben Uhrzeit geladen: Die leeren Stunden liegen zwischen ihren Nachbarn, die Reihe ist kein Kaltstart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn grenzfall_taeglich_dieselbe_ladezeit() {
+async fn taeglich_dieselbe_ladezeit() {
     let now = ms("2026-12-17T11:00:00Z");
-    let auto = |t: i64| if (1..4).contains(&stunde(t, TZ)) { 11_000.0 } else { 0.0 };
-    let Some(db) = anlage("alt_taeglich", now, now, |t| HAUS + auto(t), |_| 0.0).await else { return };
-    for (t, w, c) in db.prognose(cfg(true), now).await {
-        let leer = (1..4).contains(&stunde(t, TZ));
-        assert_eq!((w, c <= 0.3), if leer { (800.0, true) } else { (HAUS, false) }, "{}", dvhub_forecast::js::iso(t));
+    // 0 Uhr 600 W, 4 Uhr 1000 W: dazwischen 700, 800, 900 W. Auch über Mitternacht.
+    let haus = |t: i64| HAUS + 100.0 * stunde(t, TZ).min(4) as f64;
+    for (name, ab, ausnahme) in [("alt_taeglich", 1, false), ("alt_ausnahme", 1, true), ("alt_mitternacht", 23, false)] {
+        // Mit Ausnahme: In einer Nacht wurde nicht geladen, es bleiben vier Messwerte je Stunde.
+        let laden = |t: i64| (stunde(t, TZ) - ab).rem_euclid(24) < 3 && !(ausnahme && (now - 8 * TAG..now - 7 * TAG).contains(&t));
+        let Some(db) = anlage(name, now, now, |t| haus(t) + if laden(t) { 11_000.0 } else { 0.0 }, |_| 0.0).await else { return };
+        for (t, w, c) in db.prognose(cfg(true), now).await {
+            let soll = match (ab, stunde(t, TZ)) {
+                // 22 Uhr 1000 W, 2 Uhr 800 W.
+                (23, h @ (23 | 0 | 1)) => 1_000.0 - 50.0 * ((h + 2) % 24) as f64,
+                _ => haus(t),
+            };
+            assert_eq!((w, c >= 0.5), (soll, true), "{name} {}", dvhub_forecast::js::iso(t));
+        }
     }
 }
+
+/// Wenige Daten bleiben ein Kaltstart: neue Anlage mit zehn Stunden Messung, und eine Lücke, die kein Laden erklärt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wenige_daten_bleiben_kaltstart() {
+    let now = ms("2026-12-17T20:00:00Z");
+    for (name, tage, von, bis) in [("alt_kalt_neu", 1, 9, 19), ("alt_kalt_luecke", 28, 6, 23)] {
+        let Some(db) = Db::neu(name).await else { return };
+        db.fuellen("load_power_w", "local_live", now - tage * TAG, now, |t| (von..bis).contains(&stunde(t, TZ)).then_some(HAUS)).await;
+        for (t, w, c) in db.prognose(cfg(true), now).await.into_iter().filter(|s| !(von..bis).contains(&stunde(s.0, TZ))) {
+            assert_eq!((w, c), (800.0, 0.3), "{name} {}", dvhub_forecast::js::iso(t));
+        }
+    }
+}
+
+// ── Fälle, die die Regel nicht ideal behandelt (Bericht); festgehalten ist das Verhalten des freigegebenen Entwurfs ──
 
 /// Eine nur teilweise gemessene eigene Viertelstunde gilt vor dem vollständigen VRM-Wert (die Historie nimmt dort VRM).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
