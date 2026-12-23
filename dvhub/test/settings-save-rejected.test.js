@@ -128,3 +128,22 @@ test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {
   assert.match(p.banner.textContent, /nur bis zum Neustart/);
   assert.match(p.banner.className, /error|warn/);
 });
+
+test('Hinweis zu einem ganzen Abschnitt mit falschem Typ lässt sich bestätigen', async () => {
+  for (const [section, fieldPath] of [['security', 'security.lanTrust'], ['gridConnection', 'gridConnection.limitKw'],
+    ['peakShaving', 'peakShaving.gridImportLimitW'], ['feedInCap', 'feedInCap.mode']]) {
+    const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {} });
+    const row = makeElement('div');
+    const input = makeElement('input');
+    input.closest = () => row;
+    p.inputs.set(vm.runInContext(`fieldId(${JSON.stringify(fieldPath)})`, p.context), input);
+    p.context.__payload = { config: {}, effectiveConfig: {}, definition: { fields: [{ path: fieldPath, type: 'text', label: 'x' }], areas: [] },
+      meta: { review: [{ path: section, message: `Abschnitt ${section} ist unlesbar.` }] } };
+    vm.runInContext('loadConfigPayloadState(__payload); showOpenFields()', p.context);
+    const note = row.children.find((c) => c.className.includes('config-field-open'));
+    assert.ok(note, `${section}: Hinweis mit Knopf am ersten Feld des Abschnitts`);
+    note.children.find((c) => c.type === 'button').listeners.click[0]();
+    await vm.runInContext('saveConfig({}, "settings")', p.context);
+    assert.deepEqual(p.sent[0].body.confirmFields, [section]);
+  }
+});
