@@ -938,7 +938,6 @@ impl OhmConfigSync {
 
     fn run_on(&self, genetic: Option<&GeneticEngine>) -> Value {
         let cfg = self.ctx.config.effective();
-        self.engine.set_compare(crate::routes::compare_enabled(&cfg));
         if !truthy(at(&cfg, &["optimizer", "eosProxy", "enabled"])) {
             return json!({"ok": true, "applied": [], "errors": {}, "skipped": "eosProxy.enabled=false"});
         }

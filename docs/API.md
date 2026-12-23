@@ -406,7 +406,6 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/storage/status` | LAN·`status` | Speicherplatz des Datenträgers: frei/belegt, Stufe, DB-Größe, letzte Maßnahmen |
 | GET | `/api/inverter-efficiency/curve` | LAN·`status` | Selbst kalibrierte Wirkungsgradkurve des Wechselrichters; `applied` sagt, ob EOS sie bekommt |
 | GET | `/api/eos/plan` | LAN·`status`, *Pro* | EOS-Plan für Leitstand („Laut EOS-Plan“), mit Preisgrundlage; seit 1.0.11 `priceTail` (Quelle und Stand des Preisschwanzes, Vorausschau, „nicht verfügbar seit“) und je Zeile `priceSource: 'residual_load'` ab dem ersten Prognose-Slot |
-| GET | `/api/eos/vergleichspaket` | nur Token (auch im Heimnetz) | Eingaben und Ergebnis des letzten EOS-Laufs für den Dienst `tools/eos-vergleich`, siehe [EOS-VERGLEICH.md](EOS-VERGLEICH.md). `?kennung=` eines schon bekannten Pakets liefert nur dessen Ergebnis. `409` = Schalter `optimizer.eosCompareEnabled` aus (ab Werk) |
 | POST | `/api/eos/solution-ready` | nur Box selbst | Fertig-Meldung des EOS-Laufs (vom EOS-Dienst) |
 
 ### 3.23 Installateurs-Portal
