@@ -146,7 +146,6 @@ pub fn fallback_thresholds(total_mb: f64) -> (f64, f64, f64) {
 }
 pub const REACH_DAYS_KNAPP: f64 = 180.0;
 pub const REACH_DAYS_WENIG: f64 = 60.0;
-pub const REACH_DAYS_KRITISCH: f64 = 14.0;
 
 /// Reserve höchstens 8 % der Platte (Node `cappedReserveMb`).
 pub fn capped_reserve_mb(reserve_mb: f64, total_mb: f64) -> f64 {
@@ -166,6 +165,8 @@ pub struct StageInput {
     pub growth_known: bool,
 }
 
+/// Die Reichweite ist eine Hochrechnung und hebt höchstens auf „wenig“. „kritisch“ gibt es nur aus gemessenem freiem Platz,
+/// denn daran hängt das Löschen von Messwerten (Abweichung A-P11-34 von Node).
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // wie JS: `!(x > 0)` ist auch für NaN wahr
 fn raw_stage(i: &StageInput, f: f64) -> &'static str {
     if !i.free_mb.is_finite() || !(i.total_mb > 0.0) {
@@ -178,7 +179,6 @@ fn raw_stage(i: &StageInput, f: f64) -> &'static str {
     if i.growth_known {
         return match i.days_left {
             None => "ok",
-            Some(d) if d < REACH_DAYS_KRITISCH * f => "kritisch",
             Some(d) if d < REACH_DAYS_WENIG * f => "wenig",
             Some(d) if d < REACH_DAYS_KNAPP * f => "knapp",
             Some(_) => "ok",
@@ -204,6 +204,13 @@ pub fn storage_stage(i: &StageInput, prev: &str) -> &'static str {
     }
     let relaxed = raw_stage(i, 1.25);
     STAGE_ORDER[stage_rank(now).max(stage_rank(prev).min(stage_rank(relaxed)))]
+}
+
+/// Der gemessene Anteil einer Stufe: so weit trägt sie der freie Platz allein, ohne Hochrechnung. Nie höher als `level`.
+/// Alles, was Daten entfernt oder die Aufbewahrung verkürzt, richtet sich hiernach (A-P11-34). `prev`: voriger Anteil.
+pub fn measured_stage(i: &StageInput, level: &'static str, prev: &str) -> &'static str {
+    let by_space = storage_stage(&StageInput { days_left: None, growth_known: false, ..*i }, prev);
+    if stage_rank(by_space) < stage_rank(level) { by_space } else { level }
 }
 
 /// Ergebnis von [`decide_profile`].
@@ -336,6 +343,29 @@ mod tests {
         let g = StageInput { free_mb: 10_000.0, total_mb: 60_000.0, days_left: Some(30.0), reserve_mb: 0.0, growth_known: true };
         assert_eq!(storage_stage(&g, "ok"), "wenig");
         assert_eq!(capped_reserve_mb(1500.0, 2300.0), 184.0);
+    }
+
+    /// Die Hochrechnung hebt höchstens auf „wenig“, „kritisch“ kommt nur aus dem freien Platz (A-P11-34).
+    #[test]
+    fn kritisch_nur_aus_gemessenem_platz() {
+        let i = |free: f64, days: Option<f64>| StageInput {
+            free_mb: free,
+            total_mb: 59_788.0,
+            days_left: days,
+            reserve_mb: 2790.0,
+            growth_known: true,
+        };
+        for d in [0.1, 5.0, 11.3, 13.9, 59.0] {
+            assert_eq!(storage_stage(&i(24_635.0, Some(d)), "ok"), "wenig", "{d} Tage");
+        }
+        assert_eq!(storage_stage(&i(24_635.0, Some(100.0)), "ok"), "knapp");
+        assert_eq!(storage_stage(&i(2_789.0, None), "ok"), "kritisch", "unter der Reserve");
+        assert_eq!(storage_stage(&StageInput { reserve_mb: 0.0, ..i(2_047.0, None) }, "ok"), "kritisch", "unter der festen Schwelle");
+        // Altzustand „kritisch“ aus der Hochrechnung: sofort herunter; echter Mangel hält bis 25 % über der Grenze.
+        assert_eq!(storage_stage(&i(24_635.0, Some(11.3)), "kritisch"), "wenig");
+        assert_eq!(storage_stage(&i(24_635.0, None), "kritisch"), "ok");
+        assert_eq!(storage_stage(&i(3_000.0, Some(11.3)), "kritisch"), "kritisch");
+        assert_eq!(storage_stage(&i(3_500.0, Some(11.3)), "kritisch"), "wenig");
     }
 
     #[test]

@@ -168,6 +168,14 @@ test('Karte „Speicher“: kritisch rot, ohne Kompression benannt, ohne Daten a
   assert.match(storageCardView({ ...ST, level: 'ok', daysLeft: null, growthMbPerDay: null }).bannerHtml, /sa-text-ok.*Wachstum wird noch gemessen/);
 });
 
+test('Karte „Speicher“: Stufe nur aus der Hochrechnung nennt sich Hochrechnung', () => {
+  const { storageCardView } = loadStorage();
+  const v = storageCardView({ ...ST, freeMb: 24635, totalMb: 59788, daysLeft: 10.9, growthMbPerDay: 2000, measuredLevel: 'ok' });
+  assert.match(v.bannerHtml, /sa-text-warn.*Speicher: bei gleichem Zuwachs voll in etwa 11 Tagen \(wächst 2,0 GB pro Tag\), 24,1 GB frei von 58,4 GB/);
+  assert.doesNotMatch(v.bannerHtml, /Speicher wenig|sa-text-err/);
+  assert.match(storageCardView({ ...ST, measuredLevel: 'wenig' }).bannerHtml, /Speicher wenig: 900 MB frei/);
+});
+
 // Codex 246e360a (P2): ein Fehler beim Übernehmen bleibt sichtbar (die Karte lädt vorher neu).
 test('„Vorschlag übernehmen“ scheitert → Fehler bleibt nach dem Neuladen der Karte stehen', async () => {
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../public/settings.js'), 'utf8');

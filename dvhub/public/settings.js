@@ -4955,9 +4955,13 @@ function storageCardView(st) {
   const reach = days != null ? `voll in etwa ${days} Tagen` + (Number(st.growthMbPerDay) > 0 ? ` (wächst ${fmtMb(st.growthMbPerDay)} pro Tag)` : '')
     : (st.growthMbPerDay === 0 ? 'wächst gerade nicht' : 'Wachstum wird noch gemessen (ab 2 Tagen)');
   const free = `${fmtMb(st.freeMb)} frei von ${fmtMb(st.totalMb)}`;
+  const stages = ['ok', 'knapp', 'wenig', 'kritisch'];
+  const forecast = days != null && stages.includes(st.measuredLevel) && stages.indexOf(lvl) > stages.indexOf(st.measuredLevel);
   let bannerHtml;
   if (st.dbUnmeasured) bannerHtml = '<span class="sa-text-warn">Die Platte der Datenbank ist nicht messbar — DVhub räumt in der Datenbank nichts auf.</span>';
   else if (lvl === 'kritisch') bannerHtml = `<strong class="sa-text-err">Speicher kritisch: ${free}, ${reach}.</strong> Alte 5-s-Rohwerte werden stufenweise entfernt; die 15-min-Werte bleiben.`;
+  // Stufe nur aus der Hochrechnung (measuredLevel = Stufe aus dem freien Platz): kein „Speicher wenig“ bei viel freiem Platz.
+  else if (forecast) bannerHtml = `<strong class="sa-text-warn">Speicher: bei gleichem Zuwachs ${reach}, ${free}.</strong>`;
   else if (lvl === 'wenig' || lvl === 'knapp') bannerHtml = `<strong class="sa-text-warn">Speicher ${lvl}: ${free}, ${reach}.</strong>`;
   else if (lvl === 'ok') bannerHtml = `<span class="sa-text-ok">Speicher ok: ${free}, ${reach}.</span>`;
   else bannerHtml = '<span class="sa-text-warn">Speicher nicht messbar.</span>';
@@ -5000,7 +5004,7 @@ function storageCardView(st) {
   if (st.logMode === 'full') {
     hints.push('Datenvorhaltung „Vollständig“ kostet etwa 15–20 MB pro Tag zusätzlich'
       + (days != null ? `; Reichweite heute etwa ${days} Tage` : '')
-      + '. Bei „wenig“ Speicher gilt automatisch Standard, bis wieder Platz ist.');
+      + '. Ist wirklich wenig Platz frei, gilt automatisch Standard, bis wieder Platz ist.');
   }
   if (st.container) {
     hints.push('Docker: Alte Images nach Updates belegen oft mehrere GB. Auf dem Host prüfen mit „docker system df“, aufräumen mit „docker image prune“.');

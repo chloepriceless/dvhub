@@ -803,9 +803,8 @@ impl StoreRuntime {
     fn start_tiers_and_guard_timers(self: &Arc<Self>, ctx: &Ctx, guard: Arc<StorageGuard>) {
         // Datenstufen.
         let me_t = self.clone();
-        let paused: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
-            me_t.guard.get().is_some_and(|g| g.is_critical() || g.status().is_some_and(|s| s.get("level") == Some(&json!("kritisch"))))
-        });
+        let paused: Arc<dyn Fn() -> bool + Send + Sync> =
+            Arc::new(move || me_t.guard.get().is_some_and(|g| g.is_critical() || g.measured_level().as_deref() == Some("kritisch")));
         let tiers = Arc::new(TelemetryTiers::new(self.db.clone().map(|d| d as Arc<dyn Pool>).expect("db"), Arc::new(now_ms), paused));
         let _ = self.tiers.set(tiers.clone());
         {
@@ -855,9 +854,8 @@ impl StoreRuntime {
             // Node `installerPortalClient?.errorAckId()` → `dvhub-ops` (Port `ops_control`).
             Arc::new(move || ports.ops_control.get().error_ack_id().and_then(|s| s.trim().parse::<f64>().ok())),
             Arc::new(now_ms),
-            Arc::new(move || {
-                me_g.guard.get().and_then(|g| g.status()).and_then(|s| s.get("level").and_then(Value::as_str).map(str::to_string))
-            }),
+            // Setzt „Vollständig“ aus und löscht dann alte Protokolle: nur bei gemessenem Mangel (A-P11-34).
+            Arc::new(move || me_g.guard.get().and_then(|g| g.measured_level())),
         ));
         let _ = self.log_retention.set(lr.clone());
         {

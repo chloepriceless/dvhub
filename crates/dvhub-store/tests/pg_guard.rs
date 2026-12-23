@@ -219,6 +219,42 @@ async fn kritisch_wenig_platz_je_edition() {
     }
 }
 
+/// Vorfall 23.12.2026 gegen die echte Datenbank: Umzug (einmaliger Sprung) und stetiges Wachstum bei 41 % freiem Platz
+/// entfernen keine einzige Zeile (A-P11-34). Nur Community: ohne Kompression gilt
+/// unabhängig vom Platz mindestens „winzig“ mit 30 Tagen Rohwerten. Basisprofil „mittel“: eine Stufe härter würde nach 365 Tagen löschen.
+#[tokio::test]
+async fn hochrechnung_entfernt_keine_messwerte() {
+    let Some(db) = fresh("DVHUB_TEST_PG", "sg_hoch").await else {
+        eprintln!("DVHUB_TEST_PG fehlt – übersprungen");
+        return;
+    };
+    seed(&db).await;
+    let dir = std::env::temp_dir().join(format!("dvhub-pg-hochrechnung-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let minuten = |db: Arc<PgDb>| async move {
+        db.query("SELECT count(*)::int AS n FROM timeseries_samples_1m", &[]).await.unwrap().rows[0]["n"].clone()
+    };
+    let before = (counts(db.as_ref(), 0).await, minuten(db.clone()).await);
+    let umzug = [21_547, 21_846, 21_941, 35_194, 34_842, 34_982, 35_054, 35_089];
+    let stetig = [21_153, 23_153, 25_153, 27_153, 29_153, 31_153, 33_153, 35_153];
+    for (reihe, stufe) in [(umzug, "ok"), (stetig, "wenig")] {
+        let samples: Vec<Value> = reihe
+            .iter()
+            .zip((0..8).rev())
+            .map(|(u, d)| json!({"day": dvhub_store::sql::iso(now_ms() - d * DAY)[..10], "used": {"db": u, "data": u}}))
+            .collect();
+        std::fs::write(dir.join("storage-samples.json"), json!({"version": 1, "samples": samples}).to_string()).unwrap();
+        std::fs::write(dir.join("storage-profile.json"), r#"{"version":1,"mode":"fixed","base":"mittel","origin":"install"}"#).unwrap();
+        let hooks = Arc::new(Hooks { db: Some(db.clone()), dir: Some(dir.clone()), ..Default::default() });
+        let r = StorageGuard::new(hooks.clone(), fs_mb(59_788.0, 1.0, 24_635.0), None).check().await.expect("lauf");
+        assert_eq!((&r["level"], &r["measuredLevel"]), (&json!(stufe), &json!("ok")), "{r}");
+        assert_eq!((counts(db.as_ref(), 0).await, minuten(db.clone()).await), before, "{stufe}: {}", r["actions"]);
+        assert!(hooks.warn.lock().unwrap()["storage"].1 != "error");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    db.close();
+}
+
 /// Kompression nicht eingerichtet + Profil-Haken: Neuversuch beim ersten Lauf (Node `retuneAt = -Infinity`), danach
 /// höchstens stündlich. Fund der Vergleichsbank 08.12.: `now - i64::MIN` lief über (Panik, Platz-Wache ohne Stand).
 #[tokio::test]
