@@ -171,3 +171,44 @@ test('Zeile im Editor bearbeiten und „Übernehmen“: der Lade-Vorrang bleibt'
   assert.equal(sent.end, '14:00');
   assert.equal(sent.chargeReserveW, 3000);
 });
+
+// D1-2: Der Aus-Zustand gehört zur Regel, nicht zur Zeile.
+const WINDOW_RULES = [
+  rule('grid', '18:00', '22:00', -8000, { stopSocPct: 30 }),
+  { id: 'charge', enabled: true, target: 'chargeCurrentA', start: '18:00', end: '22:00', value: 20 },
+  { id: 'dc', enabled: true, target: 'dcExportMode', start: '18:00', end: '22:00', value: 1 },
+];
+const sentState = (p) => Object.fromEntries(rulePosts(p).at(-1).body.rules.map((r) => [r.target, r.enabled]));
+
+for (const [name, offBeforeLoad] of [['nach dem Laden', false], ['vor dem Laden', true]]) {
+  for (const off of ['gridSetpointW', 'chargeCurrentA', 'dcExportMode']) {
+    test(`Box schaltet ${name} nur die Regel ${off} ab: die anderen Regeln des Fensters bleiben an`, async () => {
+      const server = WINDOW_RULES.map((r) => ({ ...r }));
+      const switchOff = () => { server.find((r) => r.target === off).enabled = false; };
+      if (offBeforeLoad) switchOff();
+      const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+      await p.sandbox.loadScheduleDash();
+      if (!offBeforeLoad) switchOff();
+      await p.sandbox.saveScheduleDash();
+      assert.equal(p.questions.length, 0);
+      assert.deepEqual(sentState(p), Object.fromEntries(WINDOW_RULES.map((r) => [r.target, r.target !== off])));
+    });
+  }
+}
+
+test('eine abgeschaltete Regel: Zeile bleibt an, die Regel ist als „aus“ erkennbar, Umschalten gilt für alle', async () => {
+  const server = [{ ...WINDOW_RULES[0], enabled: false }, WINDOW_RULES[1]];
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const row = () => vm.runInContext('scheduleRowsState[0]', p.sandbox);
+  assert.equal(row().enabled, true);
+  assert.equal(p.sandbox.describeSlotControl(row()), 'Einspeisen 8.000 W (aus) · Laden 20 A · Stop-SoC 30% (aus)');
+  // Eine abgeschaltete Netz-Regel bringt keinen Erlös.
+  assert.equal(p.sandbox.estimateSlotEconomics({ ...row(), slotTs: 0, slotEndTs: 900000 }, [{ ts: 0, ct_kwh: 10 }]).eur, null);
+  const toggle = (checked) => p.sandbox.handleRowEnabledToggle(row(), { checked }, { querySelector: () => null, dataset: {}, classList: { toggle() {} }, style: {} });
+  await toggle(false);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sentState(p), { gridSetpointW: false, chargeCurrentA: false });
+  await toggle(true);
+  assert.doesNotMatch(p.sandbox.describeSlotControl(row()), /\(aus\)/);
+});
