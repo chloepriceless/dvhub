@@ -86,17 +86,7 @@ struct DashboardView: View {
             }
         }
         .animation(.default, value: controller.displayStatus)
-        .task(id: controller.isOnline) {
-            // Grund der Vorgabe, Plan und E-Auto jede Minute, die Tageswerte alle zehn Minuten.
-            while !Task.isCancelled && controller.isOnline {
-                await controller.refreshDetail(maxAge: 50)
-                await controller.refreshEosPlan()
-                await controller.refreshEV()
-                await controller.refreshToday()
-                await controller.refreshEnergy()
-                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
-            }
-        }
+        .task(id: controller.isOnline) { await controller.keepOverviewFresh() }
         // Neue Vorgabe oder Not-Halt: den Grund gleich mitlesen, sonst stünde der alte daneben.
         .onChange(of: controller.displayStatus?.gridSetpointW) { _, _ in Task { await controller.refreshDetail(maxAge: 5) } }
         .task { await market.refresh() }

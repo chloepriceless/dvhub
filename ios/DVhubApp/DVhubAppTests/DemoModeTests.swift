@@ -548,6 +548,27 @@ final class HistoryLoadingTests: XCTestCase {
 
     // MARK: Überblick (SystemController)
 
+    /// Die Historie von heute rechnet lange: Status, Plan und E-Auto kommen trotzdem jede Minute.
+    func testASlowHistoryDoesNotHoldUpStatus() async throws {
+        let (c, plant) = try await connected([empty])
+        await plant.hold(true)
+        var now = Date()
+        c.clock = { now }
+        let loop = Task {
+            await c.keepOverviewFresh(pause: {
+                now += 61
+                try? await Task.sleep(for: .milliseconds(30))
+            })
+        }
+        try await until("Status kommt weiter") { await plant.asked.filter { $0.path == "/api/status" }.count >= 4 }
+        let history = await history(plant)
+        XCTAssertEqual(history.count, 1, "die hängende Historie wird nicht ein zweites Mal gefragt")
+        loop.cancel()
+        await plant.hold(false)
+        await plant.release()
+        await loop.value
+    }
+
     /// Ohne Verbindung darf die E-Auto-Zeile nicht stundenlang „lädt mit 11 kW“ behaupten.
     func testAnOldCarStandIsNotShownAsNow() async throws {
         let (c, _) = try await connected([empty])
