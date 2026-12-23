@@ -337,7 +337,7 @@ impl LgEssClient {
             Ok(Err(e)) => return Err(LgEssError::new(ErrorKind::Io, format!("LG ESS {addr} {method} {path}: {e}"), write)),
             Ok(Ok(r)) => r,
         };
-        let _ = tls.shutdown().await;
+        close(&mut tls, until).await;
         Ok(res)
     }
 
@@ -509,10 +509,37 @@ impl LgEssClient {
     }
 }
 
+/// Verbindung bis `until` schließen. Die Antwort ist schon da; ein Fehler dabei ändert nichts.
+async fn close<S: tokio::io::AsyncWrite + Unpin>(s: &mut S, until: tokio::time::Instant) {
+    let _ = tokio::time::timeout_at(until, s.shutdown()).await;
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// Gegenstelle, die das Schließen nie abschließt.
+    struct Haengt;
+    impl tokio::io::AsyncWrite for Haengt {
+        fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, b: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(b.len()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn schliessen_haelt_die_gesamtfrist_ein() {
+        let t = tokio::time::Instant::now();
+        let to = Duration::from_secs(8);
+        let r = tokio::time::timeout(Duration::from_secs(60), close(&mut Haengt, t + to)).await;
+        assert!(r.is_ok() && t.elapsed() <= to + Duration::from_millis(5), "hängt {:?} statt höchstens {to:?}", t.elapsed());
+    }
 
     #[test]
     fn felder_tolerant_lesen() {
