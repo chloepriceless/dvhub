@@ -34,10 +34,54 @@ final class HistoryFetchTests: XCTestCase {
         XCTAssertEqual(Set(asked.map(\.path)).count, 1, "derselbe Abruf, damit die Anlage ihre laufende Rechnung erkennt")
     }
 
-    /// Antwortet eine Anlage sofort mit 202, darf die App sie nicht bestürmen.
-    func testLeavesAGapBetweenAttempts() async throws {
-        _ = try await load([computing, done], took: 0)
-        XCTAssertEqual(asked.map(\.at), [0, 2])
+    private func computing(retryAfter: JSONValue) -> LinkResponse {
+        LinkResponse(status: 202, body: ["ok": false, "error": "computing", "retryAfterS": retryAfter])
+    }
+
+    /// Pause zwischen zwei Versuchen, wenn die erste Antwort `first` ist und `took` Sekunden braucht.
+    private func gap(_ first: LinkResponse, took: TimeInterval = 120) async throws -> TimeInterval {
+        asked = []
+        clock = 0
+        _ = try await load([first, done], took: took)
+        XCTAssertEqual(asked.count, 2)
+        return asked[1].at - asked[0].at - took
+    }
+
+    func testThePauseIsWhatThePlantAsksFor() async throws {
+        let pause = try await gap(computing(retryAfter: 10))
+        XCTAssertEqual(pause, 10, accuracy: 0.001)
+    }
+
+    func testThePauseStaysBetweenTwoAndThirtySeconds() async throws {
+        for (field, expected) in [(JSONValue.int(9999), 30.0), (.int(0), 2), (.int(-5), 2), (.string("bald"), 2), (.null, 2)] {
+            let pause = try await gap(computing(retryAfter: field))
+            XCTAssertEqual(pause, expected, accuracy: 0.001, "\(field)")
+        }
+    }
+
+    func testWithoutTheFieldThePauseIsTwoSeconds() async throws {
+        let pause = try await gap(computing)
+        XCTAssertEqual(pause, 2, accuracy: 0.001)
+    }
+
+    /// Antwortet eine Anlage sofort mit 202, darf die App sie nicht im 2-s-Takt befragen (60 Anfragen je Minute).
+    func testAQuickAnswerIsNotAskedAgainForTenSeconds() async throws {
+        for (answer, expected) in [(computing, 10.0), (computing(retryAfter: 2), 10), (computing(retryAfter: 20), 20)] {
+            let pause = try await gap(answer, took: 0)
+            XCTAssertEqual(pause, expected, accuracy: 0.001)
+        }
+        let slowEnough = try await gap(computing, took: 5)
+        XCTAssertEqual(slowEnough, 2, accuracy: 0.001)
+    }
+
+    func testAnotherPeriodDuringThePauseAsksNoMore() async throws {
+        var shown = true
+        let outcome = try await HistoryFetch.load(path: path, now: { self.clock }, pause: { self.clock += $0; shown = false }, wanted: { shown }) { path, timeout in
+            self.asked.append((path, timeout, self.clock))
+            return self.computing(retryAfter: 10)
+        }
+        XCTAssertEqual(outcome, .abandoned)
+        XCTAssertEqual(asked.count, 1)
     }
 
     func testAnotherPeriodEndsTheRepetition() async throws {
