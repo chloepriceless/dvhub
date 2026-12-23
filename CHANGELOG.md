@@ -160,7 +160,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
   tatsächlich fehlt.
 - Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
-- Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen.
+- Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen. Das
+  gilt jetzt auch für das Protokoll: Es wird dann nicht mehr zusammengefasst und gekürzt.
 - Wächst deine Datenbank plötzlich schnell, rechnet DVhub das ab dem vierten Tag hoch. Bis dahin warnt es wie immer, sobald wirklich wenig
   Platz frei ist. Nach einem Uhrensprung funktioniert die Warnung vor vollem Speicher wieder von selbst.
 
