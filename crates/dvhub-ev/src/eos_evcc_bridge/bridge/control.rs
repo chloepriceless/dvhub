@@ -84,6 +84,12 @@ impl Inner {
         self.s().halt_open.push((text.into(), again));
     }
 
+    /// Not-Halt: das Gerät hat die Rücknahme mit einem Fehler beantwortet.
+    pub(super) fn halt_error(&self, acc: &mut Acc, e: String, again: bool) {
+        self.halt_open(e.clone(), again);
+        acc.errors.push(e);
+    }
+
     /// Ein Ziel (`r`) von `neutralize_all`: freigeben oder Wallbox stoppen; `Ok` ohne Wirkung = übersprungen (Grund in `acc`).
     async fn neutralize_target(
         &self,
@@ -121,8 +127,7 @@ impl Inner {
             let res = charger.raw.halt_release().await?;
             if !ok(&res) {
                 let e = to_js_string(Some(&err_text(&res, "wallbox write failed")));
-                self.halt_open(e.clone(), res.get("retry") != Some(&Value::Bool(false)));
-                acc.errors.push(e);
+                self.halt_error(acc, e, res.get("retry") != Some(&Value::Bool(false)));
                 return Ok(());
             }
             self.set_owned(&tk_bc(&bc), None);
@@ -192,7 +197,7 @@ impl Inner {
                 charger.release().await?
             };
             if !ok(&res) {
-                acc.errors.push(to_js_string(Some(&err_text(&res, "wallbox release failed"))));
+                self.halt_error(acc, to_js_string(Some(&err_text(&res, "wallbox release failed"))), true);
                 return Ok(());
             }
             self.set_owned(&tk_bc(&bc), None);
@@ -209,7 +214,7 @@ impl Inner {
         }
         let res = self.hard_stop(cfg, &bc, Some(&charger)).await?;
         if !ok(&res) {
-            acc.errors.push(to_js_string(Some(&err_text(&res, "wallbox write failed"))));
+            self.halt_error(acc, to_js_string(Some(&err_text(&res, "wallbox write failed"))), true);
             return Ok(());
         }
         stopped.push(format!("{}:{}", bc.charger, ns(bc.loadpoint)));
