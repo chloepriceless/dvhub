@@ -311,3 +311,80 @@ impl dvhub_forecast::forecast_store::PvForecastWriter for FeedWriter {
         }
     }
 }
+
+// ── Gewollte Abweichung: Forecast.Solar bei mehreren Dachflächen ────────────────────────────────────────────────
+// Node setzte den Dienst bei verschieden ausgerichteten Flächen aus (`multi_plane_detailed`), weil der kostenlose
+// Zugang je Abruf nur eine Fläche rechnet. DVhub fragt jetzt jede Fläche einzeln ab; er ist damit eingerichtet wie jeder
+// andere. Die Node-Aufnahmen bleiben, nur diese eine Aussage wird hier umgeschrieben.
+
+pub const NODE_SKIP: &str = "multi_plane_detailed";
+
+/// Fügt `forecast_solar` an seiner Stelle in eine Liste von Diensten ein.
+fn add_forecast_solar(list: &mut Value) {
+    let Value::Array(a) = list else { return };
+    let order = dvhub_forecast::pv_provider_setup::PV_PROVIDERS;
+    let rank = |v: &Value| order.iter().position(|p| v == p);
+    let me = Value::from("forecast_solar");
+    let at = a.iter().position(|v| rank(v) > rank(&me)).unwrap_or(a.len());
+    a.insert(at, me);
+}
+
+/// `pvProviderSetup` / `planPvProviders` aus Node so, wie DVhub es jetzt sagt.
+pub fn multi_plane_allowed(want: &Value) -> Value {
+    let mut w = want.clone();
+    let label = w.get("modelLabel").and_then(Value::as_str).unwrap_or_default().to_string();
+    let top = if w.get("providers").is_some() { "/providers/forecast_solar" } else { "/forecast_solar" };
+    let Some(Value::Object(fs)) = w.pointer_mut(top) else { return w };
+    if fs.get("reason") != Some(&Value::from(NODE_SKIP)) {
+        return w;
+    }
+    fs.insert("eligible".into(), true.into());
+    fs.insert("reason".into(), Value::Null);
+    fs.insert("hint".into(), Value::Null);
+    match fs.get("selected").and_then(Value::as_bool) {
+        Some(true) => {
+            fs.insert("willFetch".into(), true.into());
+            add_forecast_solar(&mut w["fetch"]);
+        }
+        Some(false) => {
+            fs.insert("reason".into(), "mode_excludes".into());
+            fs.insert(
+                "hint".into(),
+                format!("nicht Teil der gewählten PV-Prognose-Quelle {label} (Einstellungen → Meine Anlage → PV-Prognose-Quelle)").into(),
+            );
+        }
+        None => {}
+    }
+    w
+}
+
+/// Dieselbe Abweichung in den aufgezeichneten Protokollzeilen einer Sitzung.
+pub fn multi_plane_allowed_in_logs(feed: &Feed) {
+    let mut fetched = false;
+    for (label, args, _) in feed.callbacks.lock().unwrap().iter_mut() {
+        if !label.ends_with("pushLog") || args.len() < 2 {
+            continue;
+        }
+        let event = args[0].as_str().unwrap_or_default().to_string();
+        let details = &mut args[1];
+        if event == "pv_forecast_providers" {
+            let excluded = details["excluded"].as_object_mut().unwrap();
+            fetched = false;
+            if excluded.get("forecast_solar") == Some(&Value::from(NODE_SKIP)) {
+                if excluded.values().any(|r| r == "mode_excludes") {
+                    excluded.insert("forecast_solar".into(), "mode_excludes".into());
+                } else {
+                    excluded.remove("forecast_solar");
+                    add_forecast_solar(&mut details["active"]);
+                    fetched = true;
+                }
+            }
+        } else if event == "pv_forecast_complete" && fetched {
+            add_forecast_solar(&mut details["providers"]);
+        } else if event == "pv_forecast_setup_changed" && fetched {
+            // Wechselt ein anderer Dienst, war Forecast.Solar vorher wie nachher dabei.
+            add_forecast_solar(&mut details["before"]);
+            add_forecast_solar(&mut details["after"]);
+        }
+    }
+}

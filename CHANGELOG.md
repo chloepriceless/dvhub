@@ -56,6 +56,11 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Eine Vorgabe des Direktvermarkters über LUOX gilt auch kurz vor Ablauf mindestens eine Minute.
 - Die EEBUS-Verbindung kommt nach einem Absturz des Hilfsprogramms sauber zurück.
 
+### PV-Prognose
+- Forecast.Solar rechnet wieder mit bei Dächern, die in verschiedene Richtungen zeigen. DVhub fragt jede Fläche einzeln ab und addiert sie
+  (höchstens vier Abfragen; fast gleich ausgerichtete Flächen zählen als eine). Es zählt nur eine vollständige Summe.
+- DVhub hält die Grenze des kostenlosen Zugangs ein (12 Abfragen je Stunde), auch über Neustarts, und pausiert nach einer Ablehnung eine Stunde.
+
 ### Planung
 - Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
   doppelt; ältere Ladevorgänge fallen innerhalb von 28 Tagen heraus.
