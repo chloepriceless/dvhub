@@ -710,6 +710,43 @@ async fn not_halt_meldet_ein_getrenntes_geraet() {
     assert_eq!((r[7].0.clone(), limits(8)), (Value::Null, 0), "{r:?}");
 }
 
+/// F1-5: Hat die Wallbox-Steuerung eine eigene Grenze gesetzt, stellt auch die Wiederholung diese wieder her, statt ganz freizugeben.
+#[tokio::test(flavor = "current_thread")]
+async fn not_halt_wiederholung_stellt_die_grenze_der_wallbox_steuerung_her() {
+    let mut c: Value = serde_json::from_str(DATA.lines().nth(52).expect("Lauf 52")).expect("Zeile");
+    let k = c["steps"].as_array().expect("steps").iter().position(|s| s["fn"] == "applyConsumptionShares").expect("Anteil") + 1;
+    c["steps"].as_array_mut().expect("steps").truncate(k);
+    c["out"].as_array_mut().expect("out").truncate(k);
+    let ev = |e: Value| json!({"do": "ev", "ev": e, "ohneNode": true});
+    let call = |f: &str| json!({"do": "call", "fn": f, "args": [], "ohneNode": true});
+    for s in [
+        json!({"do": "call", "fn": "setEmsLimit", "args": [SKI_HP, 8000], "ohneNode": true}),
+        json!({"do": "ctrl", "set": {"discretionaryWritesPaused": true, "_notHaltNeutralizing": true}, "ohneNode": true}),
+        ev(json!({"ev": "disconnected", "ski": SKI_HP})),
+        call("emergencyStop"),
+        ev(json!({"ev": "connected", "ski": SKI_HP})),
+        ev(json!({"ev": "device_added", "uc": "lpc", "ski": SKI_HP, "entity": "d:_n:HP/1"})),
+        json!({"do": "fail", "cmd": "device_limit", "n": 1, "ohneNode": true}),
+        call("emergencyStopRetry"),
+        call("emergencyStopRetry"),
+        call("haltUnreached"),
+        call("emergencyStopRetry"),
+    ] {
+        c["steps"].as_array_mut().expect("steps").push(s);
+        c["out"].as_array_mut().expect("out").push(Value::Null);
+    }
+    assert_eq!(lauf(20_003, &c).await, None);
+    let r = ohne_node(20_003);
+    let limits = |n: usize| {
+        let l = r[n].1.as_array().expect("Liste").iter().filter(|c| c["cmd"] == "device_limit");
+        l.map(|c| (c["active"].clone(), c["w"].clone())).collect::<Vec<_>>()
+    };
+    let ems = vec![(json!(true), json!(8000))];
+    assert_eq!((r[7].0["ok"].clone(), limits(7)), (json!(false), ems.clone()), "{r:?}");
+    assert_eq!((r[8].0.clone(), limits(8)), (json!({"ok": true, "released": 1}), ems), "{r:?}");
+    assert_eq!((r[9].0.clone(), limits(10)), (Value::Null, vec![]), "{r:?}");
+}
+
 /// Der Dienst startet beim Druck gerade neu: Eine geltende eigene Vorgabe ist offen, bis das Gerät wieder da ist und die Freigabe genau
 /// einmal bekommt. Ohne eigene Vorgabe bleibt es still.
 #[tokio::test(flavor = "current_thread")]
@@ -888,6 +925,31 @@ async fn haengender_hilfsprozess_wird_beendet() {
         sekunde(&f);
     }
     assert_eq!((lpc(&svc).as_str(), grenze(&f)), ("failsafe", json!(4200)));
+}
+
+/// F1-6: Der Hilfsprozess hängt schon beim Start und meldet nie `ready` → ebenso beenden und neu starten.
+#[tokio::test(flavor = "current_thread")]
+async fn beim_start_haengender_hilfsprozess_wird_beendet() {
+    let (f, svc) = neu("starthaenger", json!({"feedInWritable": true, "pvKwp": 10, "wache": true}));
+    svc.start().await;
+    settle(&f, &svc).await;
+    f.ctl.lock().expect("Sperre").hold = u64::MAX;
+    for runde in 0..3 {
+        assert_eq!(svc.status()["status"], "starting", "Runde {runde}");
+        let mut s = 0;
+        while svc.status()["status"] == "starting" && s < 600 {
+            sekunde(&f);
+            settle(&f, &svc).await;
+            s += 1;
+        }
+        assert_eq!(svc.status()["status"], "restarting", "Runde {runde}");
+        assert!((30..=90).contains(&s), "nach {s} s erkannt");
+        neustart(&f, &svc, || ()).await;
+    }
+    // Danach startet er normal.
+    f.ctl.lock().expect("Sperre").hold = 0;
+    zeile(&f, &svc, json!({"ev":"ready","ski":"dddddddddddddddddddddddddddddddddddddddd","ship_id":"x","qr":"x","port":4799})).await;
+    assert_eq!(svc.status()["status"], "running");
 }
 
 /// Gegenprobe: Er meldet von sich aus nichts, beantwortet aber die Nachfrage → bleibt stehen.

@@ -110,13 +110,42 @@ struct Side {
     ac_in_w: Option<f64>,
 }
 
+/// So viele verschiedene unbestätigte Sollwerte merkt sich DVhub (nach drei Fehlern gilt der zweite GX als weg, das Ziel ist dann 0 W).
+const MAX_UNCONFIRMED: usize = 8;
+
+/// Eigene Sollwerte, die am zweiten GX stehen können; für den Not-Halt.
+#[derive(Debug, Clone)]
+struct Own {
+    /// Verbindung, an die sie gingen.
+    conn: String,
+    /// Zuletzt bestätigter Wert.
+    confirmed: Option<f64>,
+    /// Danach gesendet, ohne Bestätigung: Jeder davon kann trotzdem angekommen sein.
+    unconfirmed: Vec<f64>,
+}
+
+impl Own {
+    fn values(&self) -> impl Iterator<Item = f64> + '_ {
+        self.confirmed.iter().chain(&self.unconfirmed).copied()
+    }
+
+    fn sent(&mut self, w: f64) {
+        if self.unconfirmed.contains(&w) {
+            return;
+        }
+        if self.unconfirmed.len() >= MAX_UNCONFIRMED {
+            self.unconfirmed.remove(0);
+        }
+        self.unconfirmed.push(w);
+    }
+}
+
 /// Zustand (Node-Closure von `createMultiGx`).
 #[derive(Debug, Default)]
 pub struct MultiGx {
     gate_seq: u64,
     last_written_w: Option<f64>,
-    /// Eigene Sollwerte, die am zweiten GX stehen können (bestätigt und danach gesendet), samt Verbindung; für den Not-Halt.
-    own: Option<(String, Vec<f64>)>,
+    own: Option<Own>,
     unsafe_alarm: Option<String>,
     controller: Option<FollowerController>,
     controller_key: String,
@@ -196,16 +225,14 @@ impl MultiGx {
                 "values": int32_words(value), "timeoutMs": TIMEOUT_MS}});
         self.last_written_w = None;
         let conn = Self::conn(c);
-        match &mut self.own {
-            Some((at, values)) if *at == conn => {
-                values.push(eng);
-                let old = values.len().saturating_sub(8);
-                values.drain(..old);
-            }
-            own => *own = Some((conn.clone(), vec![eng])),
+        if self.own.as_ref().is_none_or(|o| o.conn != conn) {
+            self.own = Some(Own { conn: conn.clone(), confirmed: None, unconfirmed: Vec::new() });
+        }
+        if let Some(o) = &mut self.own {
+            o.sent(eng);
         }
         env.submit(op).await?;
-        self.own = Some((conn, vec![eng]));
+        self.own = Some(Own { conn, confirmed: Some(eng), unconfirmed: Vec::new() });
         self.last_written_w = Some(eng);
         Ok(())
     }
@@ -218,8 +245,8 @@ impl MultiGx {
     /// schon 0 bleiben). `Null` = nichts Eigenes. `submit` von `env` muss den Rücknahme-Lauf tragen.
     pub async fn emergency_stop(&mut self, env: &mut dyn MgEnv) -> Value {
         let c = mg_conf(&env.cfg());
-        let Some((at, values)) = self.own.clone().filter(|(_, v)| v.iter().any(|x| *x != 0.0)) else { return Value::Null };
-        if at != Self::conn(&c) {
+        let Some(own) = self.own.clone().filter(|o| o.values().any(|x| x != 0.0)) else { return Value::Null };
+        if own.conn != Self::conn(&c) {
             return json!({"ok": false, "retry": false, "error": "Verbindung zum zweiten GX wurde geändert, der alte Sollwert kann dort noch stehen"});
         }
         let regs = match env.read(&c, 3, REG_SETPOINT, 2).await {
@@ -229,7 +256,7 @@ impl MultiGx {
         let shows = |v: f64| regs == json!(int32_words(v));
         let reason = if shows(0.0) {
             "already_neutral"
-        } else if values.iter().any(|v| shows(*v)) {
+        } else if own.values().any(shows) {
             self.gate_seq += 1;
             let op = json!({"device": MULTI_GX_GATE_DEVICE, "point": "gridSetpointW", "value": 0, "source": "emergency_stop",
                 "kind": "restore", "action": "safetyRelease", "tick": {"loop": "multigx", "seq": self.gate_seq}, "step": 0,

@@ -6,8 +6,11 @@
 //!   ([`crate::dv_interface_luox`]).
 //! * Not-Halt: Schreibbefehle (FC 5, 6, 15, 16, 22, 23) bekommen Ausnahme 0x04, nichts wird übernommen; Lesen bleibt.
 //! * Was nicht zum Profil passt, kommt ins Protokoll (je Muster höchstens stündlich) – [`crate::dv_profile_check`].
-//!   Als Systemhinweis (bis 2 h nach dem letzten Mal) erscheint es nur beim Direktvermarkter und bei fremden
-//!   Schreibversuchen. Direktvermarkter ist, wer passende Abfragen regelmäßig stellt (P18-18).
+//!   Als Systemhinweis (bis 2 h nach dem letzten Mal) erscheint es beim Direktvermarkter und bei fremden
+//!   Schreibversuchen; solange niemand als Direktvermarkter erkannt ist, auch bei regelmäßigen fremden Lesungen (falsches
+//!   Profil?). Direktvermarkter ist, wer dieselbe passende Abfrage regelmäßig wiederholt (P18-18). Ein passender Befehl von
+//!   einer anderen Adresse wirkt, bekommt aber einen eigenen Hinweis.
+//! * Höchstens [`MAX_CONNECTIONS`] offene Verbindungen; darüber geht die am längsten untätige zu.
 //! * Nur LAN: Positivliste `modbusAllowedClients`, sonst Loopback und RFC 1918.
 //! * Port nicht zu öffnen (belegt, < 1024 ohne Recht): Ersatzport 1502, sonst melden.
 //!
@@ -36,11 +39,28 @@ const DV_UNKNOWN_LOG_MS: f64 = 60.0 * 60.0 * 1000.0;
 /// So viele verschiedene Meldungen merkt sich der Server höchstens.
 const DV_UNKNOWN_MAX: usize = 200;
 const DV_UNKNOWN_WARN_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
-/// Direktvermarkter: so viele passende Abfragen, erste und letzte mindestens so weit auseinander.
+/// Direktvermarkter: so oft dieselbe passende Abfrage, erste und letzte mindestens so weit auseinander.
 const DV_CLIENT_MIN_REQUESTS: u32 = 3;
 const DV_CLIENT_MIN_SPAN_MS: f64 = 60.0 * 1000.0;
+/// Nach so langer Pause zählt eine Wiederholung nicht mehr als regelmäßig (Abfrage je Viertelstunde ja, tägliche Gerätesuche nein).
+const DV_REPEAT_GAP_MS: f64 = 20.0 * 60.0 * 1000.0;
+/// So lange muss dieselbe unpassende Abfrage wiederkehren, bevor der Hinweis aufs Profil kommt.
+const DV_PROFILE_HINT_SPAN_MS: f64 = 10.0 * 60.0 * 1000.0;
 /// So viele Gegenstellen merkt sich der Server höchstens.
 const DV_CLIENT_MAX: usize = 16;
+/// So viele verschiedene passende bzw. unpassende Abfragen merkt er sich je Gegenstelle höchstens.
+const DV_CLIENT_PATTERNS: usize = 64;
+/// So lange wartet der Hinweis auf einen fremden Befehl, solange noch niemand als Direktvermarkter erkannt ist.
+const DV_FOREIGN_WAIT_MS: f64 = 5.0 * 60.0 * 1000.0;
+/// So viele Verbindungen hält der Server höchstens offen.
+const MAX_CONNECTIONS: usize = 32;
+/// Pause nach einem Fehler beim Annehmen einer Verbindung.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
+
+/// Hinweis zu Unpassendem.
+const WARN_UNKNOWN: &str = "dv_unknown_command";
+/// Hinweis zu einem wirksamen Befehl von einer anderen Adresse als der des Direktvermarkters.
+const WARN_FOREIGN: &str = "dv_foreign_write";
 
 /// So lange darf ein Schreibbefehl auf den Kern warten, danach Ausnahme 0x04.
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -56,6 +76,23 @@ pub enum DvStep {
     WatchdogRefresh,
     /// `ctx.setDvLimitPct(pct, reason)`
     LimitPct { pct: u16, reason: String },
+}
+
+impl DvStep {
+    /// Was der Auftrag bewirkt, für die Meldung.
+    fn effect(&self) -> String {
+        match self {
+            Self::ForcedOff(_) => "Abregelung eingeschaltet".into(),
+            Self::ForcedOn(_) => "Abregelung aufgehoben".into(),
+            Self::WatchdogRefresh => "Frist der Vorgabe verlängert".into(),
+            Self::LimitPct { pct, .. } => format!("Vorgabe {pct} %"),
+        }
+    }
+}
+
+/// Wirkung eines Rahmens; eine Vorgabe steht für sich, die verlängerte Frist gehört dazu.
+fn effect(done: &[DvStep]) -> String {
+    done.iter().find(|s| **s != DvStep::WatchdogRefresh).or(done.first()).map(DvStep::effect).unwrap_or_default()
 }
 
 /// Der Kern hat den Rahmen nicht übernommen.
@@ -134,43 +171,153 @@ pub struct DvServer {
 #[derive(Default)]
 struct Netz {
     listener: Option<AbortHandle>,
-    sockets: Vec<AbortHandle>,
+    sockets: Vec<Verbindung>,
+    /// Letzter Protokolleintrag zur vollen Verbindungsliste.
+    voll_protokolliert: Option<f64>,
 }
 
-/// Wer passende Abfragen gestellt hat, und seit wann der Systemhinweis steht. Nur im Arbeitsspeicher.
-#[derive(Default)]
-struct Gegenstellen {
-    gueltig: Vec<Gegenstelle>,
-    gemeldet_um: Option<f64>,
-    /// Meldung → fremde IP, die ihren letzten Protokolleintrag ausgelöst hat.
-    fremd_protokolliert: BTreeMap<String, String>,
-}
-
-struct Gegenstelle {
+struct Verbindung {
     ip: String,
+    task: AbortHandle,
+    /// Seit wann untätig; `None` = bearbeitet gerade einen Rahmen.
+    untaetig_seit: Arc<Mutex<Option<Instant>>>,
+}
+
+impl Netz {
+    /// Platz für eine weitere Verbindung schaffen: Bei der Adresse mit den meisten Verbindungen geht die am längsten untätige zu. So
+    /// verdrängt ein Gerät, das nie schließt, nicht den Direktvermarkter. `false` = alle arbeiten gerade.
+    fn platz_schaffen(&mut self) -> bool {
+        while self.sockets.len() >= MAX_CONNECTIONS {
+            let kandidat = self.sockets.iter().enumerate().filter_map(|(i, v)| {
+                let seit = (*v.untaetig_seit.lock().unwrap_or_else(std::sync::PoisonError::into_inner))?;
+                let gleiche = self.sockets.iter().filter(|x| x.ip == v.ip).count();
+                Some((std::cmp::Reverse(gleiche), seit, i))
+            });
+            let Some((.., i)) = kandidat.min() else { return false };
+            self.sockets.remove(i).task.abort();
+        }
+        true
+    }
+}
+
+/// Eine Abfrage ohne ihre Werte: Funktionscode, Adresse, Anzahl.
+type Muster = (u8, u16, u16);
+
+/// Dieselbe Abfrage derselben Gegenstelle, ohne lange Pause wiederholt.
+struct Reihe {
+    muster: Muster,
     erste: f64,
     letzte: f64,
     anzahl: u32,
 }
 
-impl Gegenstellen {
-    /// Eine passende Abfrage merken; ist die Liste voll, fliegt die am längsten stille Gegenstelle raus.
-    fn merke(&mut self, ip: &str, now: f64) {
-        if let Some(g) = self.gueltig.iter_mut().find(|g| g.ip == ip) {
-            g.letzte = now;
-            g.anzahl = g.anzahl.saturating_add(1);
-            return;
-        }
-        if self.gueltig.len() >= DV_CLIENT_MAX
-            && let Some(i) = (0..self.gueltig.len()).min_by(|&a, &b| self.gueltig[a].letzte.total_cmp(&self.gueltig[b].letzte))
+impl Reihe {
+    fn regelmaessig(&self, dauer_ms: f64) -> bool {
+        self.anzahl >= DV_CLIENT_MIN_REQUESTS && self.letzte - self.erste >= dauer_ms
+    }
+}
+
+/// Eine Abfrage mitzählen; ist die Liste voll, fliegt die am längsten nicht wiederholte raus.
+fn mitzaehlen(reihen: &mut Vec<Reihe>, muster: Muster, now: f64) -> &Reihe {
+    let i = reihen.iter().position(|r| r.muster == muster).unwrap_or_else(|| {
+        if reihen.len() >= DV_CLIENT_PATTERNS
+            && let Some(i) = (0..reihen.len()).min_by(|&a, &b| reihen[a].letzte.total_cmp(&reihen[b].letzte))
         {
-            self.gueltig.swap_remove(i);
+            reihen.swap_remove(i);
         }
-        self.gueltig.push(Gegenstelle { ip: ip.to_owned(), erste: now, letzte: now, anzahl: 1 });
+        reihen.push(Reihe { muster, erste: now, letzte: now, anzahl: 0 });
+        reihen.len() - 1
+    });
+    let r = &mut reihen[i];
+    if now - r.letzte > DV_REPEAT_GAP_MS {
+        (r.erste, r.anzahl) = (now, 0);
+    }
+    r.letzte = now;
+    r.anzahl = r.anzahl.saturating_add(1);
+    r
+}
+
+struct Gegenstelle {
+    ip: String,
+    letzte: f64,
+    passend: Vec<Reihe>,
+    unpassend: Vec<Reihe>,
+    /// Als Direktvermarkter erkannt; bleibt, bis die Gegenstelle vergessen ist.
+    erkannt: bool,
+}
+
+/// Ein gezeigter Systemhinweis.
+struct Hinweis {
+    um: f64,
+    ip: String,
+    /// Beim Anzeigen war niemand als Direktvermarkter erkannt; wird es dieser Absender, ist der Hinweis hinfällig.
+    niemand: bool,
+}
+
+/// Ein wirksamer Befehl von einer Adresse, die (noch) nicht als Direktvermarkter erkannt ist.
+struct FremderBefehl {
+    ip: String,
+    seit: f64,
+    um: f64,
+    wirkung: String,
+}
+
+/// Wer was gefragt hat und welche Hinweise stehen. Nur im Arbeitsspeicher.
+#[derive(Default)]
+struct Gegenstellen {
+    liste: Vec<Gegenstelle>,
+    unpassend: Option<Hinweis>,
+    fremd: Option<Hinweis>,
+    /// Noch nicht gezeigte fremde Befehle, je Adresse der letzte.
+    wartend: Vec<FremderBefehl>,
+    /// Meldung → fremde IP, die ihren letzten Protokolleintrag ausgelöst hat.
+    fremd_protokolliert: BTreeMap<String, String>,
+}
+
+impl Gegenstellen {
+    /// Eintrag der Gegenstelle; ist die Liste voll, fliegt die am längsten stille raus.
+    fn gegenstelle(&mut self, ip: &str, now: f64) -> &mut Gegenstelle {
+        let i = self.liste.iter().position(|g| g.ip == ip).unwrap_or_else(|| {
+            if self.liste.len() >= DV_CLIENT_MAX
+                && let Some(i) = (0..self.liste.len()).min_by(|&a, &b| self.liste[a].letzte.total_cmp(&self.liste[b].letzte))
+            {
+                self.liste.swap_remove(i);
+            }
+            self.liste.push(Gegenstelle { ip: ip.to_owned(), letzte: now, passend: vec![], unpassend: vec![], erkannt: false });
+            self.liste.len() - 1
+        });
+        self.liste[i].letzte = now;
+        &mut self.liste[i]
     }
 
-    fn ist_direktvermarkter(&self, ip: &str) -> bool {
-        self.gueltig.iter().any(|g| g.ip == ip && g.anzahl >= DV_CLIENT_MIN_REQUESTS && g.letzte - g.erste >= DV_CLIENT_MIN_SPAN_MS)
+    /// Eine passende Abfrage merken. `true` = die Gegenstelle ist damit neu als Direktvermarkter erkannt.
+    ///
+    /// Gezählt wird je Abfrage: Der Direktvermarkter wiederholt dieselbe in kurzem Takt, eine Gerätesuche fragt jedes Register nur einmal
+    /// je Lauf. Unpassendes dazwischen stört nicht (Lesen beim Verbinden, ein zweites Gerät hinter derselben Adresse).
+    fn merke_passend(&mut self, ip: &str, muster: Muster, now: f64) -> bool {
+        // Neben einem erkannten Direktvermarkter wird niemand allein durch Schreiben zu einem.
+        if DV_WRITE_FUNCTION_CODES.contains(&muster.0) && !self.erkannt(ip) && !self.andere_erkannte(ip, now).is_empty() {
+            return false;
+        }
+        let g = self.gegenstelle(ip, now);
+        let neu = mitzaehlen(&mut g.passend, muster, now).regelmaessig(DV_CLIENT_MIN_SPAN_MS) && !g.erkannt;
+        g.erkannt |= neu;
+        neu
+    }
+
+    /// Eine unpassende Abfrage merken. `true` = sie kehrt schon länger regelmäßig wieder.
+    fn merke_unpassend(&mut self, ip: &str, muster: Muster, now: f64) -> bool {
+        mitzaehlen(&mut self.gegenstelle(ip, now).unpassend, muster, now).regelmaessig(DV_PROFILE_HINT_SPAN_MS)
+    }
+
+    fn erkannt(&self, ip: &str) -> bool {
+        self.liste.iter().any(|g| g.erkannt && g.ip == ip)
+    }
+
+    /// Andere erkannte Direktvermarkter, die sich in den letzten zwei Stunden gemeldet haben.
+    fn andere_erkannte(&self, ip: &str, now: f64) -> String {
+        let ips = self.liste.iter().filter(|g| g.erkannt && g.ip != ip && now - g.letzte <= DV_UNKNOWN_WARN_MS).map(|g| g.ip.as_str());
+        ips.collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -280,14 +427,65 @@ impl DvServer {
         self.peers.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Den Systemhinweis 2 h nach dem letzten Vorkommen löschen; läuft bei jeder Abfrage und im Takt des Dienstes.
+    /// Systemhinweise 2 h nach dem letzten Vorkommen löschen und wartende zeigen; läuft bei jeder Abfrage und im Takt des Dienstes.
     pub fn expire_warning(&self) {
         let now = self.env.now_ms();
         let mut p = self.peers();
-        if p.gemeldet_um.is_some_and(|at| now - at > DV_UNKNOWN_WARN_MS) {
-            p.gemeldet_um = None;
-            self.env.set_warning("dv_unknown_command", None);
+        if p.unpassend.as_ref().is_some_and(|h| now - h.um > DV_UNKNOWN_WARN_MS) {
+            p.unpassend = None;
+            self.env.set_warning(WARN_UNKNOWN, None);
         }
+        if p.fremd.as_ref().is_some_and(|h| now - h.um > DV_UNKNOWN_WARN_MS) {
+            p.fremd = None;
+            self.env.set_warning(WARN_FOREIGN, None);
+        }
+        self.show_foreign(&mut p, now);
+    }
+
+    /// Fremde Befehle zeigen: sofort, wenn der Direktvermarkter bekannt ist, sonst nach [`DV_FOREIGN_WAIT_MS`]. Nach einem Neustart
+    /// schreibt der Direktvermarkter vielleicht, bevor er erkannt ist.
+    fn show_foreign(&self, p: &mut Gegenstellen, now: f64) {
+        for f in std::mem::take(&mut p.wartend) {
+            let andere = p.andere_erkannte(&f.ip, now);
+            if andere.is_empty() && now - f.seit < DV_FOREIGN_WAIT_MS {
+                p.wartend.push(f);
+                continue;
+            }
+            let herkunft = if andere.is_empty() {
+                "DVhub erkennt gerade keinen Direktvermarkter. Ist es nicht dein Direktvermarkter, bitte prüfen, welches Gerät das ist."
+                    .to_owned()
+            } else {
+                format!("Es ist nicht der erkannte Direktvermarkter ({andere}). Bitte prüfen, welches Gerät das ist.")
+            };
+            let message = format!(
+                "Ein Gerät im Netz ({}) hat per Modbus einen Befehl an DVhub geschickt ({}). DVhub hat ihn umgesetzt: {}. {herkunft}",
+                f.ip,
+                self.local_time(f.um),
+                f.wirkung
+            );
+            p.fremd = Some(Hinweis { um: f.um, ip: f.ip, niemand: andere.is_empty() });
+            self.env.set_warning(WARN_FOREIGN, Some(message));
+        }
+    }
+
+    /// Ein Absender ist neu als Direktvermarkter erkannt: Hinweise, die ihn noch nicht zuordnen konnten, sind hinfällig.
+    fn recognized(&self, p: &mut Gegenstellen, ip: &str) {
+        p.wartend.retain(|f| f.ip != ip);
+        let hinfaellig = |h: &Option<Hinweis>| h.as_ref().is_some_and(|h| h.niemand && h.ip == ip);
+        if hinfaellig(&p.unpassend) {
+            p.unpassend = None;
+            self.env.set_warning(WARN_UNKNOWN, None);
+        }
+        if hinfaellig(&p.fremd) {
+            p.fremd = None;
+            self.env.set_warning(WARN_FOREIGN, None);
+        }
+    }
+
+    /// Zeitpunkt für einen Hinweis, in der Zeitzone der Anlage.
+    fn local_time(&self, ms: f64) -> String {
+        let cfg = self.env.cfg();
+        de_locale_string(ms, cfg.get("timeZone").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Europe/Berlin"))
     }
 
     /// Momentaufnahme der Server-Zustände.
@@ -310,8 +508,9 @@ impl DvServer {
         self.with(|s| s.dv_regs.extend(regs));
     }
 
-    /// Node `checkDvRequest(profile, req, remote)`.
-    fn check_dv_request(&self, profile: &str, req: &DvRequest, req_json: &Map<String, Value>, remote: &str) {
+    /// Node `checkDvRequest(profile, req, remote)`, Teil vor der Ausführung: mitzählen und protokollieren. Liefert, was nicht passt; den
+    /// Systemhinweis setzt danach [`Self::report`].
+    fn check_dv_request(&self, profile: &str, req: &DvRequest, req_json: &Map<String, Value>, remote: &str) -> Option<String> {
         self.expire_warning();
         let now = self.env.now_ms();
         let ip = peer_ip(remote);
@@ -319,11 +518,15 @@ impl DvServer {
         self.with(|s| {
             s.dv_unknown.get_or_insert_with(|| json!({"count": 0, "seen": {}, "last": null}));
         });
+        let muster = (req.fc, req.addr, req.qty);
         let Some(reason) = classify_dv_request(profile, req) else {
-            self.peers().merke(ip, now);
-            return;
+            let mut p = self.peers();
+            if p.merke_passend(ip, muster, now) {
+                self.recognized(&mut p, ip);
+            }
+            return None;
         };
-        let dv = self.peers().ist_direktvermarkter(ip);
+        let dv = self.peers().erkannt(ip);
         // Ein fremder Eintrag unterdrückt den des Direktvermarkters nicht.
         let nach_fremdem = dv && self.peers().fremd_protokolliert.get(&reason).is_some_and(|fremd| fremd != ip);
         let log_it = self.with(|s| {
@@ -375,29 +578,60 @@ impl DvServer {
             let write = DV_WRITE_FUNCTION_CODES.contains(&req.fc);
             self.env.log("dv_unknown_command", Value::Object(d), Some(if dv || write { "warn" } else { "info" }));
         }
-        // Fremde Lesungen (Gerätesuche im Heimnetz) stehen nur im Protokoll.
-        if !dv && !DV_WRITE_FUNCTION_CODES.contains(&req.fc) {
+        Some(reason)
+    }
+
+    /// Systemhinweis zu einem Rahmen, nachdem feststeht, was DVhub daraus gemacht hat (`done`).
+    fn report(&self, profile: &str, req: &DvRequest, reason: Option<String>, remote: &str, done: &[DvStep]) {
+        let now = self.env.now_ms();
+        let ip = peer_ip(remote);
+        let mut p = self.peers();
+        let dv = p.erkannt(ip);
+        let Some(reason) = reason else {
+            if !dv && !done.is_empty() {
+                let seit = p.wartend.iter().find(|f| f.ip == ip).map_or(now, |f| f.seit);
+                p.wartend.retain(|f| f.ip != ip);
+                if p.wartend.len() >= DV_CLIENT_MAX {
+                    p.wartend.remove(0);
+                }
+                p.wartend.push(FremderBefehl { ip: ip.to_owned(), seit, um: now, wirkung: effect(done) });
+                self.show_foreign(&mut p, now);
+            }
+            return;
+        };
+        let write = DV_WRITE_FUNCTION_CODES.contains(&req.fc);
+        let regelmaessig = p.merke_unpassend(ip, (req.fc, req.addr, req.qty), now);
+        let andere = p.andere_erkannte(ip, now);
+        let niemand = !dv && andere.is_empty();
+        // Fremde Lesungen (Gerätesuche im Heimnetz) stehen nur im Protokoll. Ausnahme: Niemand ist erkannt und eine Adresse fragt
+        // regelmäßig dasselbe; das kann der Direktvermarkter mit falschem Profil sein. Höchstens stündlich.
+        if !dv && !write && !(niemand && regelmaessig && p.unpassend.as_ref().is_none_or(|h| now - h.um >= DV_UNKNOWN_LOG_MS)) {
             return;
         }
-        let cfg = self.env.cfg();
-        let tz = cfg.get("timeZone").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Europe/Berlin");
         let label = match profile {
             "luox" => PROFILE_LABEL_LUOX,
             _ => PROFILE_LABEL_PLEXLOG,
         };
-        let time = de_locale_string(now, tz);
-        let message = if dv {
-            format!(
-                "Der Direktvermarkter ({ip}) hat etwas gesendet, das nicht zum Profil „{label}“ passt: {reason} ({time}). DVhub hat es nicht umgesetzt. Bitte mit dem Direktvermarkter klären."
-            )
+        let was = format!("das nicht zum Profil „{label}“ passt: {reason} ({}).", self.local_time(now));
+        let ergebnis = if done.is_empty() {
+            "DVhub hat es nicht umgesetzt.".to_owned()
         } else {
-            format!(
-                "Ein Gerät im Netz ({ip}) wollte per Modbus etwas schreiben, das nicht zum Profil „{label}“ passt: {reason} ({time}). DVhub hat es nicht umgesetzt. Es ist nicht der Direktvermarkter."
-            )
+            format!("DVhub hat es trotzdem umgesetzt: {}.", effect(done))
         };
-        let mut p = self.peers();
-        p.gemeldet_um = Some(now);
-        self.env.set_warning("dv_unknown_command", Some(message));
+        let profil = format!(
+            "DVhub erkennt gerade keinen Direktvermarkter. Ist {ip} dein Direktvermarkter, passt das gewählte Profil nicht zu ihm. Bitte prüfen: Einstellungen → System → „Direktvermarkter-Schnittstelle“."
+        );
+        let message = if dv {
+            format!("Der Direktvermarkter ({ip}) hat etwas gesendet, {was} {ergebnis} Bitte mit dem Direktvermarkter klären.")
+        } else if !write {
+            format!("Ein Gerät im Netz ({ip}) fragt per Modbus regelmäßig etwas ab, {was} {profil}")
+        } else {
+            let versuch = if done.is_empty() { "wollte per Modbus etwas schreiben" } else { "hat per Modbus etwas geschrieben" };
+            let herkunft = if niemand { profil } else { format!("Es ist nicht der erkannte Direktvermarkter ({andere}).") };
+            format!("Ein Gerät im Netz ({ip}) {versuch}, {was} {ergebnis} {herkunft}")
+        };
+        p.unpassend = Some(Hinweis { um: now, ip: ip.to_owned(), niemand });
+        self.env.set_warning(WARN_UNKNOWN, Some(message));
     }
 
     /// Node `parseForCheck(frame, fc, len)`: `None` = kaputter Rahmen (Ausnahme folgt wie bisher).
@@ -434,26 +668,35 @@ impl DvServer {
         }
     }
 
-    /// Node `handleWriteSignal(addr, values)`: was der Befehl im Plexlog-Profil auslöst.
-    fn write_signal(addr: u16, values: &[u16]) -> Option<DvStep> {
-        if addr == 0 && values.len() >= 2 {
-            match (values[0], values[1]) {
-                (0, 0) => return Some(DvStep::ForcedOff("fc16_addr0_0000")),
-                (0xffff, 0xffff) => return Some(DvStep::ForcedOn("fc16_addr0_ffff")),
-                (0x00ff, 0x00ff) => return Some(DvStep::ForcedOn("fc16_addr0_00ff")),
-                _ => {}
-            }
-        }
-        match (addr, values.first()) {
-            (3, Some(1)) => Some(DvStep::ForcedOff("fc16_addr3_0001")),
-            (3, Some(0)) => Some(DvStep::ForcedOn("fc16_addr3_0000")),
+    /// Node `handleWriteSignal(addr, values)`: was der Befehl im Plexlog-Profil auslöst, und wie viele der Werte er dafür auswertet.
+    fn write_signal(addr: u16, values: &[u16]) -> Option<(DvStep, usize)> {
+        match (addr, values) {
+            (0, [0, 0, ..]) => Some((DvStep::ForcedOff("fc16_addr0_0000"), 2)),
+            (0, [0xffff, 0xffff, ..]) => Some((DvStep::ForcedOn("fc16_addr0_ffff"), 2)),
+            (0, [0x00ff, 0x00ff, ..]) => Some((DvStep::ForcedOn("fc16_addr0_00ff"), 2)),
+            (3, [1, ..]) => Some((DvStep::ForcedOff("fc16_addr3_0001"), 1)),
+            (3, [0, ..]) => Some((DvStep::ForcedOn("fc16_addr3_0000"), 1)),
             _ => None,
         }
     }
 
-    /// Aufträge an den Kern; ohne Aufträge nur der Stand fürs Protokoll.
-    async fn commit(&self, steps: &[DvStep], until: Instant) -> Result<Value, DvReject> {
-        if steps.is_empty() { Ok(self.env.forced_off()) } else { self.env.commit(steps, until).await }
+    /// Plexlog-Schreibbefehl ausführen; liefert `forcedOff` danach. In die Register kommt nur, was der Befehl auswertet: Alles andere läse
+    /// der Direktvermarkter dort als Messwert.
+    async fn plexlog_write(&self, addr: u16, values: &[u16], until: Instant, done: &mut Vec<DvStep>) -> Result<Value, DvReject> {
+        let (step, used) = Self::write_signal(addr, values).unzip();
+        let forced = self.commit(step.into_iter().collect(), until, done).await?;
+        self.set_regs(values.iter().take(used.unwrap_or(0)).enumerate().map(|(i, &v)| (u32::from(addr) + i as u32, v)));
+        Ok(forced)
+    }
+
+    /// Aufträge an den Kern; ohne Aufträge nur der Stand fürs Protokoll. Übernommene stehen danach in `done`.
+    async fn commit(&self, steps: Vec<DvStep>, until: Instant, done: &mut Vec<DvStep>) -> Result<Value, DvReject> {
+        if steps.is_empty() {
+            return Ok(self.env.forced_off());
+        }
+        let forced = self.env.commit(&steps, until).await?;
+        *done = steps;
+        Ok(forced)
     }
 
     /// Ausnahme 0x04 für einen nicht übernommenen Schreibbefehl, im Not-Halt mit Protokoll.
@@ -478,23 +721,36 @@ impl DvServer {
         if frame.len() < 8 {
             return None;
         }
-        let tid = be16(frame, 0);
         let pid = be16(frame, 2);
         let len = usize::from(be16(frame, 4));
         if pid != 0 || len < 2 || frame.len() < 6 + len {
             return None;
         }
-        let unit = frame[6];
         let fc = frame[7];
 
         let cfg = self.env.cfg();
         let profile = dv_interface_profile(&cfg);
         let req = Self::parse_for_check(frame, fc, len);
-        if let Some((r, j)) = &req {
-            self.check_dv_request(profile, r, j, remote);
+        let reason = req.as_ref().and_then(|(r, j)| self.check_dv_request(profile, r, j, remote));
+        let mut done = Vec::new();
+        let resp = self.answer(frame, remote, &cfg, profile, req.as_ref().map(|(_, j)| j), &mut done).await;
+        if let Some((r, _)) = &req {
+            self.report(profile, r, reason, remote, &done);
         }
+        resp
+    }
 
-        let j = req.as_ref().map(|(_, j)| j);
+    /// Rahmen ausführen und beantworten; `done` = was der Kern übernommen hat.
+    async fn answer(
+        &self,
+        frame: &[u8],
+        remote: &str,
+        cfg: &Value,
+        profile: &str,
+        j: Option<&Map<String, Value>>,
+        done: &mut Vec<DvStep>,
+    ) -> Option<Vec<u8>> {
+        let (tid, len, unit, fc) = (be16(frame, 0), usize::from(be16(frame, 4)), frame[6], frame[7]);
         let write = DV_WRITE_FUNCTION_CODES.contains(&fc);
         let until = Instant::now() + COMMIT_TIMEOUT;
         let _writing = if write { Some(self.writing.lock().await) } else { None };
@@ -503,7 +759,7 @@ impl DvServer {
         }
 
         if profile == "luox" {
-            return Some(match self.process_luox_frame(frame, remote, tid, unit, fc, len, &cfg, until).await {
+            return Some(match self.process_luox_frame(frame, remote, tid, unit, fc, len, cfg, until, done).await {
                 Ok(resp) => resp,
                 Err(r) => self.rejected(r, tid, unit, fc, remote, profile, j),
             });
@@ -519,7 +775,7 @@ impl DvServer {
                     return Some(exception(tid, unit, fc, 3));
                 }
                 let regs = if fc == 4 {
-                    window(&luox_input_registers(&self.env.state_view(), &cfg), addr, qty)
+                    window(&luox_input_registers(&self.env.state_view(), cfg), addr, qty)
                 } else {
                     self.with(|s| (0..u32::from(qty)).map(|i| s.dv_regs.get(&(u32::from(addr) + i)).copied().unwrap_or(0)).collect())
                 };
@@ -531,11 +787,10 @@ impl DvServer {
                     return Some(exception(tid, unit, fc, 3));
                 }
                 let (addr, v) = (be16(frame, 8), be16(frame, 10));
-                let forced = match self.commit(Self::write_signal(addr, &[v]).as_slice(), until).await {
+                let forced = match self.plexlog_write(addr, &[v], until, done).await {
                     Ok(f) => f,
                     Err(r) => return Some(self.rejected(r, tid, unit, fc, remote, profile, j)),
                 };
-                self.set_regs([(u32::from(addr), v)]);
                 self.env.log("modbus_fc6", json!({"remote": remote, "addr": addr, "value": v, "forcedOff": forced}), None);
                 Some(frame[..12].to_vec())
             }
@@ -550,11 +805,10 @@ impl DvServer {
                     return Some(exception(tid, unit, fc, 3));
                 }
                 let values: Vec<u16> = (0..usize::from(qty)).map(|i| be16(frame, 13 + i * 2)).collect();
-                let forced = match self.commit(Self::write_signal(addr, &values).as_slice(), until).await {
+                let forced = match self.plexlog_write(addr, &values, until, done).await {
                     Ok(f) => f,
                     Err(r) => return Some(self.rejected(r, tid, unit, fc, remote, profile, j)),
                 };
-                self.set_regs(values.iter().enumerate().map(|(i, &v)| (u32::from(addr) + i as u32, v)));
                 self.env.log(
                     "modbus_fc16",
                     json!({"remote": remote, "addr": addr, "qty": qty, "values": values, "forcedOff": forced}),
@@ -577,6 +831,7 @@ impl DvServer {
         len: usize,
         cfg: &Value,
         until: Instant,
+        done: &mut Vec<DvStep>,
     ) -> Result<Vec<u8>, DvReject> {
         let luox = self.luox();
         if fc == 3 || fc == 4 {
@@ -624,7 +879,7 @@ impl DvServer {
         if let Some(sp) = change.setpoint_pct {
             steps.push(DvStep::LimitPct { pct: sp, reason: format!("luox_holding2_{sp}") });
         }
-        let forced = self.commit(&steps, until).await?;
+        let forced = self.commit(steps, until, done).await?;
         self.with(|s| {
             let l = s.dv_luox.get_or_insert_with(luox_default);
             if let Some(wd) = change.watchdog {
@@ -715,11 +970,15 @@ impl DvServer {
         self.env.on_listen(requested, port, fallback);
         let me = self.me.clone();
         let h = tokio::spawn(async move {
-            loop {
-                let Ok((sock, addr)) = l.accept().await else { continue };
-                let Some(s) = me.upgrade() else { break };
-                s.connection(sock, addr);
-            }
+            accept_loop(
+                || l.accept(),
+                |(sock, addr)| {
+                    let Some(s) = me.upgrade() else { return false };
+                    s.connection(sock, addr);
+                    true
+                },
+            )
+            .await;
         });
         self.net.lock().unwrap_or_else(std::sync::PoisonError::into_inner).listener = Some(h.abort_handle());
     }
@@ -734,8 +993,23 @@ impl DvServer {
             drop(sock);
             return;
         }
+        let mut net = self.net.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = self.env.now_ms();
+        net.sockets.retain(|v| !v.task.is_finished());
+        let voll = net.sockets.len() >= MAX_CONNECTIONS;
+        let platz = net.platz_schaffen();
+        if voll && net.voll_protokolliert.is_none_or(|at| now - at >= DV_UNKNOWN_LOG_MS) {
+            net.voll_protokolliert = Some(now);
+            self.env.log("modbus_connections_full", json!({"remote": ip, "max": MAX_CONNECTIONS}), Some("warn"));
+        }
+        if !platz {
+            return;
+        }
         let remote = format!("{ip}:{}", addr.port());
         let me = self.me.clone();
+        let untaetig_seit = Arc::new(Mutex::new(Some(Instant::now())));
+        let seit = untaetig_seit.clone();
+        let setze = move |t: Option<Instant>| *seit.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = t;
         let h = tokio::spawn(async move {
             let mut buf: Vec<u8> = Vec::new();
             let mut chunk = vec![0u8; 4096];
@@ -746,6 +1020,7 @@ impl DvServer {
                 };
                 buf.extend_from_slice(&chunk[..n]);
                 let Some(s) = me.upgrade() else { break };
+                setze(None);
                 while buf.len() >= 7 {
                     let total = 6 + usize::from(be16(&buf, 4));
                     if buf.len() < total {
@@ -758,11 +1033,10 @@ impl DvServer {
                         return;
                     }
                 }
+                setze(Some(Instant::now()));
             }
         });
-        let mut net = self.net.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        net.sockets.retain(|h| !h.is_finished());
-        net.sockets.push(h.abort_handle());
+        net.sockets.push(Verbindung { ip, task: h.abort_handle(), untaetig_seit });
     }
 
     /// Node `close()`: nicht mehr lauschen und offene Verbindungen trennen.
@@ -771,8 +1045,8 @@ impl DvServer {
         if let Some(h) = net.listener.take() {
             h.abort();
         }
-        for h in net.sockets.drain(..) {
-            h.abort();
+        for v in net.sockets.drain(..) {
+            v.task.abort();
         }
     }
 }
@@ -780,6 +1054,20 @@ impl DvServer {
 impl Drop for DvServer {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+/// Verbindungen annehmen, bis `take` `false` meldet. Nach einem Fehler (etwa: keine Dateinummern mehr frei) kurz warten: `accept`
+/// liefert ihn sonst sofort wieder.
+async fn accept_loop<T, F: Future<Output = std::io::Result<T>>>(mut accept: impl FnMut() -> F, mut take: impl FnMut(T) -> bool) {
+    loop {
+        let Ok(c) = accept().await else {
+            tokio::time::sleep(ACCEPT_PAUSE).await;
+            continue;
+        };
+        if !take(c) {
+            break;
+        }
     }
 }
 
@@ -853,5 +1141,18 @@ mod tests {
         assert_eq!(de_locale_string(1_796_000_000_000.0, "Europe/Berlin"), "30.11.2026, 01:53:20");
         assert_eq!(de_locale_string(1_796_000_000_000.0, "UTC"), "30.11.2026, 00:53:20");
         assert_eq!(de_locale_string(1_782_000_000_000.0, "Europe/Berlin"), "21.6.2026, 02:00:00");
+    }
+
+    /// F1-11: Scheitert die Annahme (keine Dateinummern mehr), wartet die Schleife kurz, statt leer zu drehen.
+    #[tokio::test(start_paused = true)]
+    async fn annahme_wartet_nach_einem_fehler() {
+        let n = std::cell::Cell::new(0_u32);
+        let accept = || {
+            n.set(n.get() + 1);
+            let voll = n.get() < 100_000;
+            async move { if voll { Err(std::io::Error::other("too many open files")) } else { Ok(()) } }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(10), accept_loop(accept, |()| false)).await;
+        assert!((10..=200).contains(&n.get()), "{} Versuche in 10 s", n.get());
     }
 }

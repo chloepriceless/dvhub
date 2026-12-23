@@ -293,14 +293,14 @@ impl EebusService {
 
     /// Hängt der Hilfsprozess? Er meldet nur Änderungen, Stille allein heißt also nichts: nach [`HELPER_QUIET_MS`] fragt
     /// DVhub nach, und bleibt auch das [`HELPER_REPLY_MS`] ohne jede Zeile, wird er beendet. `on_exit` startet ihn neu; ohne
-    /// neuen Herzschlag der Steuerbox gilt danach der Failsafe (T11-4).
+    /// neuen Herzschlag der Steuerbox gilt danach der Failsafe (T11-4). Das gilt auch, wenn er schon beim Start hängt und nie `ready` meldet.
     pub(super) fn check_helper(&self) {
         if !self.env.watch_helper() {
             return;
         }
         let now = self.env.now().mono;
         let mut i = self.lock();
-        if i.ui.status != "running" || i.stopping {
+        if !matches!(i.ui.status, "starting" | "running") || i.stopping {
             return;
         }
         match i.probed_at {

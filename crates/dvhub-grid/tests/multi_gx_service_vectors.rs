@@ -197,3 +197,79 @@ async fn not_halt_nimmt_nur_den_eigenen_sollwert_zurueck() {
         }
     }
 }
+
+/// Zweiter GX mit einem Ziel, das der Test vorgibt: Lesen geht, die ersten `ok` Schreibversuche gelingen, die übrigen scheitern.
+struct Strecke {
+    cfg: Value,
+    t: f64,
+    ziel_w: f64,
+    ok: usize,
+    ops: Vec<Value>,
+}
+#[async_trait::async_trait]
+impl MgEnv for Strecke {
+    fn now(&mut self) -> f64 {
+        self.t
+    }
+    fn mono(&mut self) -> f64 {
+        self.t
+    }
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
+    }
+    fn state(&mut self) -> Value {
+        json!({"victron": {"batteryPowerW": self.ziel_w, "soc": 50, "minSocPct": 10, "gridSetpointW": 0}, "ctrl": {},
+            "meter": {"ok": true, "grid_total_w": 0}})
+    }
+    fn battery_power_stamp(&mut self) -> Option<f64> {
+        None
+    }
+    async fn read(&mut self, _c: &MgConf, _fc: u8, address: u16, quantity: u16) -> Result<Value, String> {
+        Ok(match address {
+            843 => json!([50]),
+            2901 => json!([100]),
+            _ => json!(vec![0; usize::from(quantity)]),
+        })
+    }
+    fn sync_release(&mut self, _cfg: &Value) {}
+    async fn submit(&mut self, op: Value) -> Result<(), String> {
+        self.ops.push(op["args"]["values"].clone());
+        if self.ops.len() > self.ok { Err("timeout".into()) } else { Ok(()) }
+    }
+    fn on_availability(&mut self, _included: bool) {}
+    fn publish(&mut self, _v: Value) {}
+    fn log(&mut self, _event: &str, _data: Value, _level: Option<&str>) {}
+}
+
+/// F1-3: Nach vielen gescheiterten Schreibversuchen erkennt der Not-Halt den eigenen Sollwert immer noch: den bestätigten, und einen, der
+/// ohne Antwort doch angekommen ist.
+#[tokio::test]
+async fn not_halt_kennt_den_eigenen_sollwert_nach_vielen_fehlern() {
+    let cfg = json!({"_updateChannel": "dev", "updateChannel": "dev", "gridPositiveMeans": "grid_import",
+        "multiGx": {"enabled": true, "host": "192.0.2.7", "batteryCapacityWh": 20000, "maxChargeW": 20000, "maxDischargeW": 20000, "rampWPerS": 5000, "deadbandW": 0},
+        "optimizer": {"batteryCapacityWh": 20000, "maxChargeW": 20000, "maxDischargeW": 20000}});
+    for stehen_geblieben in [0, 1] {
+        let mut mg = MultiGx::new();
+        let mut e = Strecke { cfg: cfg.clone(), t: 1_796_000_000_000.0, ziel_w: 6000.0, ok: usize::MAX, ops: vec![] };
+        // Bis ein Sollwert steht; danach scheitert jeder Versuch.
+        for _ in 0..5 {
+            e.t += 5000.0;
+            mg.tick(&mut e).await.expect("Takt");
+        }
+        let bestaetigt = e.ops.last().cloned().expect("geschrieben");
+        assert_ne!(bestaetigt, json!([0, 0]), "Sollwert steht");
+        e.ok = 0;
+        let ab = e.ops.len();
+        for i in 0..40 {
+            e.t += 5000.0;
+            e.ziel_w = 6500.0 + 100.0 * f64::from(i);
+            mg.tick(&mut e).await.expect("Takt");
+        }
+        let versucht = &e.ops[ab..];
+        assert!(versucht.len() > 8 && !versucht[8..].contains(&versucht[0]), "alte Werte wären verdrängt: {versucht:?}");
+        let regs = if stehen_geblieben == 0 { bestaetigt } else { versucht[0].clone() };
+        let mut h = Halt { cfg: cfg.clone(), regs: Some(regs), fail: 0, ops: vec![] };
+        let r = mg.emergency_stop(&mut h).await;
+        assert_eq!((r, h.ops), (json!({"ok": true, "value": 0}), vec![json!([0, 0])]), "Fall {stehen_geblieben}");
+    }
+}
