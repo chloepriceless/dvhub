@@ -30,6 +30,8 @@ pub const RETRY_AFTER: [Duration; 5] =
 pub const MAX_ATTEMPTS: u32 = 1 + RETRY_AFTER.len() as u32;
 /// Kennung des Systemhinweises.
 pub const WARNING_ID: &str = "emergency_stop_release_open";
+/// So lange (und mindestens zwei Takte) wartet eine Rücknahme höchstens auf den Regeltakt.
+const TICK_WAIT: Duration = Duration::from_secs(60);
 /// Beim Beenden bekommt ein letzter Versuch höchstens so lange.
 const LAST_ATTEMPT: Duration = Duration::from_secs(4);
 
@@ -63,7 +65,7 @@ pub(crate) enum State {
     /// Kein Not-Halt: DVhub gibt das gerade vor.
     #[default]
     Standing,
-    /// Not-Halt: den ersten Versuch macht der nächste Takt (`halt_inverter`).
+    /// Not-Halt: den ersten Versuch macht der nächste Takt (`halt_inverter`), höchstens bis [`TICK_WAIT`].
     Tick,
     /// Ein Versuch läuft oder beginnt gleich.
     Running,
@@ -541,8 +543,9 @@ impl Releases {
         }
     }
 
-    /// Aufgehoben, aber der eigene Netz-Sollwert steht noch und kein Standard löst ihn ab: der Takt nimmt ihn zurück
-    /// (`end_setpoint_without_default`).
+    /// Aufgehoben, aber der eigene Netz-Sollwert steht vielleicht noch am Gerät: Er bleibt eigene Vorgabe, bis der erste Write bestätigt ist
+    /// ([`Self::confirmed`]; danach gilt der alte Nachweis nicht mehr). Diesen Write macht der Takt: Netz-Standard oder Regel, ohne
+    /// beides 0 W (`end_setpoint_without_default`).
     pub(crate) fn keep_setpoint(&mut self, e: Entry) {
         self.remove(SETPOINT);
         self.entries.push(Entry { state: State::Standing, ..e });
@@ -621,6 +624,33 @@ impl Kern {
             let r = result.map_or_else(|e| json!({"ok": false, "error": e}), |()| json!({"ok": true, "value": 0}));
             self.release_result(target, &r);
         }
+    }
+
+    /// Frist für [`State::Tick`]: Übergeht der Takt eine Vorgabe (Einstellung inzwischen geändert), gilt sein Versuch als gescheitert. Damit
+    /// wird sie wie jede andere wiederholt und angezeigt, statt still auf „läuft“ zu bleiben. `paused_at` kennzeichnet diesen Halt.
+    pub(crate) fn limit_wait_for_tick(&self, st: &KernState, paused_at: i64) {
+        if !TICK_TARGETS.iter().any(|t| self.releases().waits_for_tick(t)) {
+            return;
+        }
+        debug_assert!(st.paused());
+        let Some(kern) = self.me.upgrade() else { return };
+        let ticks = Duration::from_millis(2 * crate::service::evaluate_interval_ms(&self.ctx.config.effective_resolved()));
+        tokio::spawn(async move {
+            tokio::select! {
+                () = tokio::time::sleep(ticks.max(TICK_WAIT)) => {}
+                () = kern.ctx.shutdown.wait() => return,
+            }
+            // Unter der Kern-Sperre: kein Takt ist gerade mitten in dieser Rücknahme.
+            let st = kern.st.lock().await;
+            if !st.paused() || st.ctrl_get("pausedAt") != Some(&json!(paused_at)) {
+                return;
+            }
+            for t in TICK_TARGETS {
+                kern.tick_result(t, Err("vom Regeltakt nicht zurückgenommen (Einstellung geändert oder Gerät nicht bereit)".into()));
+            }
+            kern.persist_control_state(&st);
+            kern.publish(&st);
+        });
     }
 
     /// Schleife einer Gruppe: läuft höchstens einmal und endet, wenn nichts mehr zu wiederholen ist oder ein neuer Durchgang beginnt.

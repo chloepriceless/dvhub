@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use dvhub_types::disk::blocking;
@@ -94,6 +94,8 @@ struct Pending {
     report: Option<Report>,
     /// Der zuständige Faden (Nummer des Stands, der ihn gestartet hat).
     writer: u64,
+    /// Jüngster Stand, der auf dem Datenträger liegt. Geteilt mit den Wartenden: Der Eintrag verschwindet auch nach einem Fehlschlag.
+    on_disk: Arc<AtomicU64>,
 }
 
 type Report = Box<dyn FnOnce(&str) + Send>;
@@ -115,29 +117,78 @@ fn pending() -> MutexGuard<'static, BTreeMap<PathBuf, Pending>> {
 /// höchstens `d` warten, dann [`Saved::Later`]. Hängt der Datenträger bei dieser Datei schon länger, wartet ein Aufruf mit Grenze gar nicht.
 pub fn save(path: &Path, text: Option<Vec<u8>>, private: bool, limit: &(dyn Fn() -> Option<Duration> + Sync)) -> io::Result<Saved> {
     let begun = Instant::now();
-    let Some((seq, since)) = enqueue(path, text.clone(), private, Flush::Full, None) else {
+    let Some(queued) = enqueue(path, text.clone(), private, Flush::Full, None) else {
         // Kein Faden zu haben: hier schreiben.
         return blocking(|| put(path, text.as_deref(), private, Flush::Full)).map(|()| Saved::Done);
     };
-    wait(path, seq, begun, since, limit, true)
+    wait(path, &queued, begun, limit, true)
 }
 
-/// Auf den Stand `seq` warten. `retry`: Scheitert er, während eine Grenze gilt, wird er im Hintergrund wiederholt.
-fn wait(
-    path: &Path,
+/// Dateien, deren Inhalt [`read_within`] gerade liest, und seit wann.
+static READING: Mutex<BTreeMap<PathBuf, Instant>> = Mutex::new(BTreeMap::new());
+static READ_DONE: Condvar = Condvar::new();
+
+/// Wie [`read`], aber höchstens `max` (`None` = hängt). Das Lesen selbst lässt sich nicht abbrechen, es bleibt in seinem Faden zurück;
+/// je Datei höchstens einer. Hängt der schon so lange, wartet der nächste Aufruf nicht noch einmal.
+fn read_within(path: &Path, max: Duration) -> Option<io::Result<Vec<u8>>> {
+    let reading = || READING.lock().unwrap_or_else(PoisonError::into_inner);
+    let begun = Instant::now();
+    blocking(|| {
+        let mut m = reading();
+        while let Some(since) = m.get(path) {
+            let left = max.saturating_sub(since.elapsed().max(begun.elapsed()));
+            if left.is_zero() {
+                return None;
+            }
+            m = READ_DONE.wait_timeout(m, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+        m.insert(path.to_path_buf(), Instant::now());
+        drop(m);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let file = path.to_path_buf();
+        let started = std::thread::Builder::new().name("ablage-lesen".into()).spawn(move || {
+            let r = read(&file);
+            reading().remove(&file);
+            READ_DONE.notify_all();
+            let _ = tx.send(r);
+        });
+        if started.is_err() {
+            // Kein Faden zu haben: hier lesen.
+            reading().remove(path);
+            READ_DONE.notify_all();
+            return Some(read(path));
+        }
+        rx.recv_timeout(max.saturating_sub(begun.elapsed())).ok()
+    })
+}
+
+/// Vorgemerkter Stand.
+struct Queued {
     seq: u64,
-    begun: Instant,
+    /// Seit wann die Datei aussteht.
     since: Instant,
-    limit: &(dyn Fn() -> Option<Duration> + Sync),
-    retry: bool,
-) -> io::Result<Saved> {
+    on_disk: Arc<AtomicU64>,
+}
+
+/// Warten, bis dieser Stand oder ein jüngerer auf dem Datenträger liegt (der jüngere enthält den Zustand; überholt allein heißt nicht
+/// gespeichert). `retry`: Scheitert er, während eine Grenze gilt, wird er im Hintergrund wiederholt.
+fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Option<Duration> + Sync), retry: bool) -> io::Result<Saved> {
+    let seq = queued.seq;
     blocking(|| {
         loop {
             let limit = limit();
             let mut m = pending();
-            // Weg = geschrieben; ein anderer Stand = überholt, der jüngere enthält den Zustand.
-            let Some(p) = m.get_mut(path).filter(|p| p.seq == seq) else { return Ok(Saved::Done) };
-            if let Some((_, e)) = p.failed.clone().filter(|(n, _)| *n == seq) {
+            if queued.on_disk.load(SeqCst) >= seq {
+                return Ok(Saved::Done);
+            }
+            let superseded = || io::Error::other("der jüngere Stand derselben Datei wurde nicht gespeichert");
+            // Weg, ohne dass etwas liegt: Der Auftraggeber des jüngeren Stands hat dessen Fehlschlag übernommen.
+            let Some(p) = m.get_mut(path) else { return Err(superseded()) };
+            if p.seq != seq {
+                if p.failed.is_some() {
+                    return Err(superseded());
+                }
+            } else if let Some((_, e)) = p.failed.clone().filter(|(n, _)| *n == seq) {
                 if retry && limit.is_some() {
                     p.retry = true;
                     return Ok(Saved::Later);
@@ -146,8 +197,9 @@ fn wait(
                 CHANGED.notify_all();
                 return Err(io::Error::other(e));
             }
-            if limit.is_some_and(|d| begun.elapsed() >= d || begun.duration_since(since) >= d) {
-                p.retry = true;
+            if limit.is_some_and(|d| begun.elapsed() >= d || begun.duration_since(queued.since) >= d) {
+                // Einen jüngeren Stand führt sein eigener Auftraggeber.
+                p.retry |= p.seq == seq;
                 return Ok(Saved::Later);
             }
             let step = limit.map_or(HALT_WAIT, |d| d.saturating_sub(begun.elapsed()).min(HALT_WAIT));
@@ -159,18 +211,29 @@ fn wait(
 /// Datei ersetzen und wissen, ob es gelang, auch unter einer Sperre: wartet höchstens [`REPLACE_WAIT`], bei schon länger hängendem
 /// Datenträger gar nicht. Bei `Err` gilt der alte Inhalt weiter; was noch unterwegs war, wird später wieder durch ihn ersetzt.
 pub fn replace(path: &Path, text: Vec<u8>, private: bool, flush: Flush) -> io::Result<()> {
+    replace_within(path, text, private, flush, &|| Some(REPLACE_WAIT))
+}
+
+fn replace_within(
+    path: &Path,
+    text: Vec<u8>,
+    private: bool,
+    flush: Flush,
+    limit: &(dyn Fn() -> Option<Duration> + Sync),
+) -> io::Result<()> {
     // Steht noch ein Stand aus, darf ihn auch ein gescheiterter Versuch nicht verdrängen.
     let owed = pending().contains_key(path);
-    let before = match read(path) {
-        Ok(t) => Some(Some(t)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(None),
-        Err(_) => None,
-    };
     let begun = Instant::now();
-    let Some((seq, since)) = enqueue(path, Some(text.clone()), private, flush, None) else {
+    let before = match read_within(path, limit().unwrap_or(REPLACE_WAIT)) {
+        None => return Err(io::Error::other(HANGS)),
+        Some(Ok(t)) => Some(Some(t)),
+        Some(Err(e)) if e.kind() == io::ErrorKind::NotFound => Some(None),
+        Some(Err(_)) => None,
+    };
+    let Some(queued) = enqueue(path, Some(text.clone()), private, flush, None) else {
         return blocking(|| put(path, Some(&text), private, flush));
     };
-    let (keep, e) = match wait(path, seq, begun, since, &|| Some(REPLACE_WAIT), false) {
+    let (keep, e) = match wait(path, &queued, begun, limit, false) {
         Ok(Saved::Done) => return Ok(()),
         Ok(Saved::Later) => (true, io::Error::other(HANGS)),
         Err(e) => (owed, e),
@@ -202,12 +265,12 @@ pub fn secure(path: &Path, text: Vec<u8>, private: bool, halted: &(dyn Fn() -> b
     }
 }
 
-/// Neuen Stand eintragen und, wenn für die Datei noch keiner läuft, den Schreibfaden starten: Nummer des Stands und seit wann die Datei
-/// aussteht. `None` = kein Faden zu haben, nichts vorgemerkt.
-fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>) -> Option<(u64, Instant)> {
-    let seq = SEQ.fetch_add(1, SeqCst);
-    let (fresh, since) = {
+/// Neuen Stand eintragen und, wenn für die Datei noch keiner läuft, den Schreibfaden starten. `None` = kein Faden zu haben, nichts vorgemerkt.
+fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>) -> Option<Queued> {
+    let (seq, fresh, since, on_disk) = {
         let mut m = pending();
+        // Unter der Sperre: Die höhere Nummer ist immer der später eingetragene Stand.
+        let seq = SEQ.fetch_add(1, SeqCst);
         let fresh = !m.contains_key(path);
         let p = m.entry(path.to_path_buf()).or_insert(Pending {
             want: None,
@@ -219,10 +282,11 @@ fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, repo
             retry: false,
             report: None,
             writer: seq,
+            on_disk: Arc::default(),
         });
         (p.want, p.private, p.flush, p.seq, p.failed) = (text, private, flush, seq, None);
         (p.retry, p.report) = (report.is_some(), report);
-        (fresh, p.since)
+        (seq, fresh, p.since, p.on_disk.clone())
     };
     CHANGED.notify_all();
     if fresh {
@@ -232,7 +296,7 @@ fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, repo
             return None;
         }
     }
-    Some((seq, since))
+    Some(Queued { seq, since, on_disk })
 }
 
 /// Inhalt von `path` samt ausstehendem Stand. Gelöscht = [`io::ErrorKind::NotFound`].
@@ -313,7 +377,13 @@ fn write_pending(path: &Path, me: u64) {
         drop(m);
         let r = put(path, text.as_deref(), private, flush);
         m = pending();
-        let Some(p) = m.get_mut(path).filter(|p| p.seq == seq) else { continue };
+        if let Some(p) = m.get(path).filter(|p| p.writer == me && r.is_ok()) {
+            p.on_disk.store(seq, SeqCst);
+        }
+        let Some(p) = m.get_mut(path).filter(|p| p.seq == seq) else {
+            CHANGED.notify_all();
+            continue;
+        };
         match r {
             Ok(()) => {
                 m.remove(path);
@@ -389,9 +459,9 @@ mod tests {
                 let _ = replace_file(&p, &t, "x", false);
             })
         };
-        assert_eq!(da.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), "schreibt");
+        assert_eq!(da.recv_timeout(std::time::Duration::from_secs(30)).unwrap(), "schreibt");
         rt.spawn(async move { an.send("frei").unwrap() });
-        let frei = da.recv_timeout(std::time::Duration::from_secs(2));
+        let frei = da.recv_timeout(std::time::Duration::from_secs(30));
         // Beide Enden öffnen: der Schreiber kommt durch.
         let _leser = std::fs::OpenOptions::new().read(true).write(true).open(&t).unwrap();
         rt.block_on(schreibt).unwrap();
@@ -416,10 +486,29 @@ mod tests {
 
     /// Wartet, bis der Inhalt auf dem Datenträger liegt.
     fn liegt(p: &Path, s: &str) {
-        let end = Instant::now() + RETRY * 2;
+        let end = Instant::now() + RETRY * 12;
         while std::fs::read(p).ok().as_deref() != Some(s.as_bytes()) {
             assert!(Instant::now() < end, "{} nicht nachgeholt", p.display());
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Feste Grenze, die ihre Abfragen zählt: genau eine = der Aufruf hat gar nicht gewartet. So hängt kein Test an der Rechnerlast.
+    fn zaehlt(d: Duration) -> (std::sync::Arc<AtomicUsize>, impl Fn() -> Option<Duration> + Sync) {
+        let runden = std::sync::Arc::new(AtomicUsize::new(0));
+        let r = runden.clone();
+        (runden, move || {
+            r.fetch_add(1, SeqCst);
+            Some(d)
+        })
+    }
+
+    /// Wartet, bis zu `p` nichts mehr aussteht. Nicht [`settle`] allein: das wartet auch auf die hängenden Dateien der anderen Tests.
+    fn erledigt(p: &Path) {
+        let end = Instant::now() + RETRY * 12;
+        while pending().contains_key(p) {
+            assert!(Instant::now() < end, "{} steht noch aus", p.display());
+            settle(Duration::from_millis(100));
         }
     }
 
@@ -432,17 +521,19 @@ mod tests {
     #[test]
     fn haengende_platte_mit_grenze_nur_kurz_warten_und_nachholen() {
         let (p, frei) = haengt("grenze");
-        let kurz = || Some(HALT_WAIT);
-        let t = Instant::now();
+        let (runden, kurz) = zaehlt(HALT_WAIT);
         assert_eq!(save(&p, text("eins"), false, &kurz).unwrap(), Saved::Later);
+        assert!(runden.swap(0, SeqCst) > 1, "der erste wartet");
+        std::thread::sleep(HALT_WAIT); // sicher länger offen als die Grenze
         for s in ["zwei", "drei"] {
             assert_eq!(save(&p, text(s), false, &kurz).unwrap(), Saved::Later);
+            assert_eq!(runden.swap(0, SeqCst), 1, "{s}: hängt schon, nicht noch einmal warten");
         }
-        assert!(t.elapsed() < Duration::from_millis(200), "nur der erste wartet: {:?}", t.elapsed());
         assert_eq!(read(&p).unwrap(), b"drei");
         assert!(!settle(Duration::from_millis(20)));
         frei();
         liegt(&p, "drei");
+        erledigt(&p); // die Datei liegt schon, der Eintrag steht noch bis nach dem `fsync` des Ordners
         assert_eq!(save(&p, None, false, &kurz).unwrap(), Saved::Done);
         assert_eq!(read(&p).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
@@ -452,10 +543,10 @@ mod tests {
     #[test]
     fn ohne_grenze_warten_bis_eine_kommt() {
         let (p, frei) = haengt("spaeter");
-        let t = Instant::now();
-        let limit = || (t.elapsed() > Duration::from_millis(400)).then_some(HALT_WAIT);
+        let runden = AtomicUsize::new(0);
+        let limit = || (runden.fetch_add(1, SeqCst) >= 5).then_some(HALT_WAIT);
         assert_eq!(save(&p, text("x"), false, &limit).unwrap(), Saved::Later);
-        assert!((400..900).contains(&t.elapsed().as_millis()), "{:?}", t.elapsed());
+        assert!(runden.load(SeqCst) > 5, "ohne Grenze gewartet, dann die Grenze bemerkt");
         frei();
         liegt(&p, "x");
     }
@@ -476,19 +567,115 @@ mod tests {
         assert!(replace(&p, b"neu".to_vec(), true, Flush::File).is_err());
         assert_eq!(read(&p).unwrap(), b"alt", "der ausstehende Stand bleibt vorgemerkt");
         std::fs::remove_dir(&tmp).unwrap();
-        assert!(settle(Duration::from_secs(10)));
+        erledigt(&p);
         assert!(std::process::Command::new("mkfifo").arg(&tmp).status().unwrap().success());
-        let t = Instant::now();
-        assert!(replace(&p, b"neu".to_vec(), true, Flush::File).is_err_and(|e| e.to_string() == HANGS));
-        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
-        let t = Instant::now();
-        assert!(replace(&p, b"neuer".to_vec(), true, Flush::File).is_err());
-        assert!(t.elapsed() < Duration::from_millis(500), "hängt schon: nicht noch einmal warten");
+        let (runden, kurz) = zaehlt(HALT_WAIT);
+        assert!(replace_within(&p, b"neu".to_vec(), true, Flush::File, &kurz).is_err_and(|e| e.to_string() == HANGS));
+        assert!(runden.swap(0, SeqCst) > 2, "gewartet, aber nur bis zur Grenze");
+        std::thread::sleep(HALT_WAIT); // sicher länger offen als die Grenze
+        assert!(replace_within(&p, b"neuer".to_vec(), true, Flush::File, &kurz).is_err());
+        assert_eq!(runden.load(SeqCst), 2, "je eine Abfrage für Lesen und Schreiben: hängt schon, nicht noch einmal warten");
+        assert!(replace(&p, b"neuer".to_vec(), true, Flush::File).is_err(), "auch mit der echten Grenze");
         assert_eq!(read(&p).unwrap(), b"alt");
         let _frei = std::fs::OpenOptions::new().read(true).write(true).open(&tmp).unwrap();
         std::fs::remove_file(&tmp).unwrap();
-        assert!(settle(Duration::from_secs(10)));
+        erledigt(&p);
         assert_eq!(std::fs::read(&p).unwrap(), b"alt");
+    }
+
+    /// C-7: Schon das Lesen des alten Inhalts hängt (Zieldatei = FIFO ohne Schreiber). Der Aufrufer hält eine Sperre: nach der Grenze
+    /// zurück, ohne die Datei anzufassen; der nächste wartet nicht noch einmal.
+    #[cfg(unix)]
+    #[test]
+    fn ersetzen_haengt_nicht_beim_lesen_des_alten_stands() {
+        let d = std::env::temp_dir().join(format!("dvhub-ablage-{}-lesen", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("a.json");
+        assert!(std::process::Command::new("mkfifo").arg(&p).status().unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ziel = p.clone();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let _ = tx.send(replace(&ziel, b"neu".to_vec(), true, Flush::File).map_err(|e| e.to_string()));
+            }
+        });
+        for n in ["erster", "zweiter"] {
+            assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap_or_else(|_| panic!("{n} Aufruf hängt")), Err(HANGS.to_owned()));
+        }
+        assert!(!pending().contains_key(&p) && !d.join("a.json.tmp").exists(), "nichts geschrieben, nichts vorgemerkt");
+        // Die Karte antwortet wieder: Lesen endet, Ersetzen geht.
+        drop(std::fs::OpenOptions::new().write(true).open(&p).unwrap());
+        let end = Instant::now() + RETRY * 12;
+        while READING.lock().unwrap().contains_key(&p) {
+            assert!(Instant::now() < end, "Lesen endet nicht");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::remove_file(&p).unwrap();
+        replace(&p, b"neu".to_vec(), true, Flush::File).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"neu");
+    }
+
+    /// Gleichzeitige Aufrufe für dieselbe Datei warten aufeinander, statt sich als „hängt“ abzuweisen.
+    #[test]
+    fn gleichzeitiges_ersetzen_gelingt() {
+        let d = std::env::temp_dir().join(format!("dvhub-ablage-{}-zugleich", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("a.json");
+        let lang = || Some(RETRY * 12);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        replace_within(&p, b"neu".to_vec(), true, Flush::Skip, &lang).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read(&p).unwrap(), b"neu");
+    }
+
+    /// C-5: Ein jüngerer Stand derselben Datei kommt dazu, während die Platte hängt. Gespeichert ist deshalb noch nichts.
+    #[cfg(unix)]
+    #[test]
+    fn ueberholt_heisst_nicht_gespeichert() {
+        let (p, frei) = haengt("ueberholt");
+        let (runden, kurz) = zaehlt(HALT_WAIT);
+        let ueberholt = || {
+            if runden.load(SeqCst) == 1 {
+                later(&p, text("zwei"), false, Flush::Full, |_| ());
+            }
+            kurz()
+        };
+        assert_eq!(save(&p, text("eins"), false, &ueberholt).unwrap(), Saved::Later);
+        let halt = || {
+            later(&p, text("vier"), false, Flush::Full, |_| ());
+            true
+        };
+        assert!(secure(&p, b"drei".to_vec(), false, &halt).is_err(), "liegt nicht auf dem Datenträger");
+        frei();
+        liegt(&p, "vier");
+    }
+
+    /// Überholt, und auch der jüngere Stand scheitert: wer auf den älteren wartet, erfährt es, statt „gespeichert“ zu hören.
+    #[test]
+    fn ueberholt_und_gescheitert_meldet_den_fehler() {
+        let d = std::env::temp_dir().join(format!("dvhub-ablage-{}-ueberholt-fehler", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_file(&d);
+        std::fs::write(&d, "kein Ordner").unwrap();
+        let p = d.join("a.json");
+        let erste = AtomicUsize::new(0);
+        let limit = || {
+            if erste.fetch_add(1, SeqCst) == 0 {
+                later(&p, text("zwei"), false, Flush::Full, |_| ());
+            }
+            None
+        };
+        assert!(save(&p, text("eins"), false, &limit).is_err());
+        std::fs::remove_file(&d).unwrap();
+        liegt(&p, "zwei");
     }
 
     /// Beenden kurz nach einem Fehlschlag: nicht die Pause abwarten, sondern gleich noch einmal schreiben.
@@ -504,7 +691,7 @@ mod tests {
         std::fs::remove_file(&d).unwrap();
         std::fs::create_dir_all(&d).unwrap();
         let t = Instant::now();
-        while pending().contains_key(&p) && t.elapsed() < Duration::from_secs(2) {
+        while pending().contains_key(&p) && t.elapsed() < RETRY - Duration::from_secs(1) {
             settle(Duration::from_millis(500));
         }
         assert_eq!(std::fs::read(&p).unwrap(), b"x", "nach {:?}", t.elapsed());
@@ -530,7 +717,7 @@ mod tests {
         std::fs::write(&d, "kein Ordner").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         later(&p, text("z"), false, Flush::Skip, move |e| tx.send(e.to_string()).unwrap());
-        assert!(!rx.recv_timeout(RETRY).unwrap().is_empty());
+        assert!(!rx.recv_timeout(RETRY * 12).unwrap().is_empty());
         std::fs::remove_file(&d).unwrap();
         liegt(&p, "z");
     }

@@ -13,7 +13,7 @@
 //! (`dvhub-read`), die Kreuzprobe braucht den MQTT-Client (`dvhub-read`) – beide Pakete binden die Typen aus diesem Crate ein.
 
 use crate::feed_in_cap::{FeedInCap, FeedInCapEnv, LoopState, MeterView};
-use crate::feed_in_limit_arbiter::{ApplyLimit, FeedInLimitArbiter};
+use crate::feed_in_limit_arbiter::{ApplyError, ApplyLimit, FeedInLimitArbiter};
 use crate::js::MonoMs;
 use async_trait::async_trait;
 use dvhub_core::service::{Phase, Service};
@@ -216,8 +216,8 @@ impl Service for FeedInCapService {
                 };
                 match port {
                     Ok(()) => Ok(()),
-                    Err(e) if !matches!(e, dvhub_core::PortError::NotYet(_)) => Err(e.to_string()),
-                    Err(_) => {
+                    Err(e) if !matches!(e, dvhub_core::PortError::NotYet(_)) => Err(e.into()),
+                    Err(e) => {
                         // Wie ein gesperrter Write im Nur-Lese-Betrieb: nichts geschrieben, einmal protokolliert (kein
                         // Fehler alle 5 s). Abweichung P03-10.
                         if !told.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -226,7 +226,7 @@ impl Service for FeedInCapService {
                         }
                         // Nicht „geschrieben“ melden: der Begrenzer merkte sich die Grenze sonst als gesetzt und
                         // schriebe sie nach dem Einsetzen des Schreibwegs nie (gleicher Wert = nichts zu tun).
-                        Err(crate::feed_in_limit_arbiter::UNWIRED.to_string())
+                        Err(ApplyError { message: crate::feed_in_limit_arbiter::UNWIRED.to_string(), ..e.into() })
                     }
                 }
             })

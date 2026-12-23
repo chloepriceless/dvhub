@@ -360,7 +360,7 @@ async fn kreuzprobe_ohne_client_meldet_einmal_mit_client_vergleicht_sie() {
 fn arbiter(fail: bool) -> (FeedInLimitArbiter, Arc<Mutex<Vec<J>>>) {
     let log = Arc::new(Mutex::new(Vec::new()));
     let l2 = log.clone();
-    let apply: ApplyLimit = Arc::new(move |_, _| Box::pin(async move { if fail { Err("nope".to_string()) } else { Ok(()) } }));
+    let apply: ApplyLimit = Arc::new(move |_, _| Box::pin(async move { if fail { Err("nope".to_string().into()) } else { Ok(()) } }));
     let a = FeedInLimitArbiter::new(apply, Some(Arc::new(move |e, d, _| l2.lock().expect("l").push(json!([e, d])))), None);
     (a, log)
 }

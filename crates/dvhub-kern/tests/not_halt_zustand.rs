@@ -651,9 +651,8 @@ async fn antwort_wartet_nicht_auf_die_platte() {
     let a = start(&dir, 0, None).await;
     let fifo = dir.join("control_state.json.tmp");
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
-    let t = std::time::Instant::now();
-    let r = halt(&a).await;
-    let dauer = t.elapsed();
+    // Der FIFO bleibt bis unten zu: Wer auf die Platte wartet, wird nie fertig. Die Grenze hängt deshalb nicht an der Rechnerlast.
+    let r = tokio::time::timeout(Duration::from_secs(20), halt(&a)).await;
     let halted = a.ctx.gate.is_halted();
     // Beide Enden öffnen, damit jeder Schreibversuch und das Beenden durchkommen (`fsync` auf den FIFO scheitert, er bleibt liegen).
     let mut leser = std::fs::OpenOptions::new().read(true).write(true).open(fifo).unwrap();
@@ -662,7 +661,8 @@ async fn antwort_wartet_nicht_auf_die_platte() {
     let mut puffer = vec![0; 65536];
     let n = std::io::Read::read(&mut leser, &mut puffer).unwrap();
     let text = String::from_utf8_lossy(&puffer[..n]).into_owned();
-    assert!(halted && dauer < Duration::from_millis(500), "{dauer:?}");
+    let r = r.expect("Antwort wartet auf die Platte");
+    assert!(halted);
     assert_eq!((r["ok"].clone(), r["persisted"].clone()), (json!(true), Value::Null), "{r}");
     assert!(text.contains("\"discretionaryWritesPaused\":true"), "vor dem Ende geschrieben: {text}");
 }

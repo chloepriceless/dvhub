@@ -31,6 +31,8 @@ Wallbox, Heizstab, Geräte, EEBUS, PV-Abregelung (2707), Nulleinspeise-Deckel, f
 Direktvermarkters, zweites Victron-GX.
 * Er entsteht **vor** dem Write und verschwindet erst mit dem Nachweis, dass dort nichts mehr von DVhub steht. Ausnahme: Was die
   Geräte-Dienste steuern (Akku-Treiber, Wallbox, Heizstab, Geräte, EEBUS, zweites GX), wissen nur sie; ihr Eintrag entsteht beim Druck.
+* Einspeisegrenze: Endet ein Write ohne Nachweis, gilt der Stand des Begrenzers als unbekannt. Der Not-Halt nimmt die Grenze dann immer
+  zurück. Nur wenn nachweislich nichts am Gerät ankam, bleibt der alte Stand gültig.
 * Im Normalbetrieb steht er nur im Speicher (kein Write auf die SD-Karte je Sollwert), ab dem Druck in `control_state.json`.
 * Der Zustand des Regeltakts (`_zfi`, `_fic`, `_lastDvFeedIn`) bleibt wie in Node; daraus wird der Eintrag nur abgeleitet.
   `dv_seq_saved.json` wird beim Start gelesen und beim Zurücklesen verglichen (Kundenwert), nicht als Stand der Rücknahme geführt.
@@ -52,6 +54,10 @@ Direktvermarkters, zweites Victron-GX.
   gefragt). Eine halb zurückgestellte Schrittfolge nimmt nur den Rest zurück; hat jemand anderes einen Teil verstellt, wird nur angezeigt.
 * **Aufheben** wartet auf einen laufenden Versuch, aber höchstens 50 ms auf die Platte und nie unter der Kern-Sperre. Eine offene feste
   Einspeisegrenze, die keine Quelle mehr verlangt, wird danach einmal zurückgestellt; misslingt das, bleibt sie angezeigt.
+  Ein offener Netz-Sollwert bleibt eigene Vorgabe, bis der erste neue Write bestätigt ist (Netz-Standard, Regel oder 0 W); danach gilt
+  der alte Nachweis nicht mehr.
+* **Frist für den Takt:** PV-Abregelung und Deckel nimmt der nächste Takt zurück. Tut er es nach 60 s (mindestens zwei Takten) nicht, etwa
+  weil die Einstellung inzwischen aus ist, zählt das als Fehlschlag: wiederholen und anzeigen wie bei allen anderen.
 * **Tagesbudget** für Schrittfolgen: gilt nicht für die Rücknahme im Not-Halt, sonst unverändert.
 * Eine Schicht für alle: `BatteryActuator::emergency_stop_retry()` liefert dasselbe Format wie `emergency_stop()`. Ein
   Treiber im gemeinsamen Rahmen braucht nichts Eigenes.

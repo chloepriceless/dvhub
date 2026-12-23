@@ -144,7 +144,7 @@ impl Kern {
     }
 
     /// Vor dem Beenden: alles Vorgemerkte ist geschrieben.
-    pub(crate) async fn flush_control_state(&self) {
+    pub async fn flush_control_state(&self) {
         let seq = self.control_file.queue().seq;
         self.saved(seq).await;
     }
@@ -296,6 +296,7 @@ impl Kern {
                 // Sonst vermisst die Rücklese-Prüfung den alten Wert im Not-Halt.
                 st.last_write_remove(crate::halt_grid_setpoint::TARGET);
             }
+            self.limit_wait_for_tick(st, now);
             // Noch unter der Kern-Sperre: das entwertet wartende Aufträge des Schiedsrichters. Danach käme einer davon dran und schriebe.
             let stop = self.ctx.ports.feed_in_limit.get().emergency_stop_feed_in_limit();
             self.publish(st);
@@ -502,7 +503,7 @@ impl Kern {
         let left = self.readopt_open(st, &self.ctx.config.effective_resolved());
         let setpoint = self.releases().open(crate::halt_grid_setpoint::TARGET).cloned();
         self.releases().resume(left);
-        if let Some(e) = setpoint.filter(|_| crate::halt_grid_setpoint::default_missing(st)) {
+        if let Some(e) = setpoint {
             self.releases().keep_setpoint(e);
         }
         if let (Some(_), Some(kern)) = (left, self.me.upgrade()) {

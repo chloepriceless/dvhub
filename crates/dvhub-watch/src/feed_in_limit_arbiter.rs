@@ -46,7 +46,28 @@ pub use dvhub_core::ports::StillValid;
 
 /// Schreibt die wirksame Grenze in W; `None` = Wert vor der ersten Begrenzung zurückschreiben. Der Schreibweg fragt
 /// [`StillValid`] unter seiner Sperre unmittelbar vor dem Write: `false` = vom Not-Halt überholt, nichts schreiben.
-pub type ApplyLimit = Arc<dyn Fn(Option<f64>, StillValid) -> BoxFut<'static, Result<(), String>> + Send + Sync>;
+pub type ApplyLimit = Arc<dyn Fn(Option<f64>, StillValid) -> BoxFut<'static, Result<(), ApplyError>> + Send + Sync>;
+
+/// Gescheiterter Write. Ohne nähere Angabe kann er trotzdem am Gerät angekommen sein (Zeitüberschreitung).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplyError {
+    pub message: String,
+    /// Nachweislich ohne Wirkung: am Gerät gilt weiter der Stand von vorher.
+    pub not_sent: bool,
+}
+
+impl From<String> for ApplyError {
+    fn from(message: String) -> Self {
+        Self { message, not_sent: false }
+    }
+}
+
+impl From<dvhub_core::PortError> for ApplyError {
+    fn from(e: dvhub_core::PortError) -> Self {
+        use dvhub_core::PortError::{NotYet, Rejected};
+        Self { message: e.node_text(), not_sent: matches!(e, NotYet(_) | Rejected { .. }) }
+    }
+}
 /// Protokoll (Ereignis, Daten, Stufe – `None` = Info).
 pub type PushLog = Arc<dyn Fn(&str, J, Option<&str>) + Send + Sync>;
 /// Not-Halt aktiv (`state.ctrl.discretionaryWritesPaused`).
@@ -66,7 +87,7 @@ enum Applied {
     Never,
     /// Zuletzt geschrieben; `None` = zurückgeschrieben.
     Value(Option<f64>),
-    /// Beim Not-Halt-Eintritt war ein Auftrag unterwegs: der nächste Vergleich schreibt immer.
+    /// Ein Write endete ohne Nachweis, oder beim Not-Halt-Eintritt war einer unterwegs: der nächste Vergleich schreibt immer.
     Unknown,
 }
 
@@ -134,6 +155,12 @@ impl State {
     /// Gilt `target` laut letztem fertigen Write schon?
     fn unchanged(&self, target: Option<f64>) -> bool {
         Applied::Value(target) == self.applied || (target.is_none() && self.applied == Applied::Never)
+    }
+    /// Ein Write scheiterte: Kann er trotzdem angekommen sein, gilt der alte Stand nicht mehr.
+    fn write_failed(&mut self, e: &ApplyError) {
+        if !e.not_sent {
+            self.applied = Applied::Unknown;
+        }
     }
     fn sources_json(&self) -> J {
         J::Object(self.sources.iter().map(|(k, w)| (k.clone(), js_num(*w))).collect::<Map<_, _>>())
@@ -287,7 +314,10 @@ impl FeedInLimitArbiter {
                         }
                         Ok(J::Null)
                     }
-                    Err(e) if current => Err(e),
+                    Err(e) if current => {
+                        st.write_failed(&e);
+                        Err(e.message)
+                    }
                     Err(_) => Ok(J::Null),
                 }
             })
@@ -317,8 +347,12 @@ impl FeedInLimitArbiter {
                 if Applied::Value(kept) == applied || (kept.is_none() && applied == Applied::Never) {
                     return Ok(json!({ "ok": true, "skipped": "unchanged" }));
                 }
-                apply(kept, Arc::new(|| true)).await?;
+                let r = apply(kept, Arc::new(|| true)).await;
                 let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Err(e) = r {
+                    st.write_failed(&e);
+                    return Err(e.message);
+                }
                 log("feed_in_limit", json!({ "limitW": opt_num(kept), "sources": st.sources_json(), "reason": "emergency_stop" }), None);
                 st.applied = Applied::Value(kept);
                 Ok(json!({ "ok": true, "limitW": opt_num(kept) }))
@@ -362,7 +396,11 @@ impl FeedInLimitArbiter {
                 s.applied = Applied::Value(kept);
                 json!({ "ok": true, "limitW": opt_num(kept) })
             }
-            Err(e) => json!({ "ok": false, "error": e }),
+            Err(e) => {
+                // Die Rücknahme kann angekommen sein: dieselbe Vorgabe nach dem Aufheben nicht als „gilt schon“ auslassen.
+                s.applied = Applied::Unknown;
+                json!({ "ok": false, "error": e })
+            }
         })
     }
 

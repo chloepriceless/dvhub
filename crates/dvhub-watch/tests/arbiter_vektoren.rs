@@ -8,7 +8,7 @@
 //! die Protokollzeilen (als Menge) und die Anzahl der `isPaused`-Abfragen.
 
 use dvhub_gate::sinks::BoxFut;
-use dvhub_watch::feed_in_limit_arbiter::{FeedInLimitArbiter, RunResult};
+use dvhub_watch::feed_in_limit_arbiter::{ApplyError, FeedInLimitArbiter, RunResult};
 use serde_json::{Value as J, json};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -114,16 +114,17 @@ async fn abspielen(v: &J, nr: usize) -> Result<(usize, usize), String> {
     let (uhr_tx, uhr_rx) = watch::channel(0u64);
     let antworten = Arc::new(Mutex::new(applies.clone()));
     let sp = spur.clone();
-    let apply: dvhub_watch::feed_in_limit_arbiter::ApplyLimit = Arc::new(move |w: Option<f64>, _| -> BoxFut<'static, Result<(), String>> {
-        sp.lock().expect("l").apply.push(w.map_or(J::Null, dvhub_watch::feed_in_limit_arbiter::js_num));
-        let mut a = antworten.lock().expect("l");
-        let (bei, _, r) = if a.is_empty() { (0, J::Null, Err("unerwarteter applyLimit".into())) } else { a.remove(0) };
-        let mut rx = uhr_rx.clone();
-        Box::pin(async move {
-            let _ = rx.wait_for(|t| *t >= bei).await;
-            r
-        })
-    });
+    let apply: dvhub_watch::feed_in_limit_arbiter::ApplyLimit =
+        Arc::new(move |w: Option<f64>, _| -> BoxFut<'static, Result<(), ApplyError>> {
+            sp.lock().expect("l").apply.push(w.map_or(J::Null, dvhub_watch::feed_in_limit_arbiter::js_num));
+            let mut a = antworten.lock().expect("l");
+            let (bei, _, r) = if a.is_empty() { (0, J::Null, Err("unerwarteter applyLimit".into())) } else { a.remove(0) };
+            let mut rx = uhr_rx.clone();
+            Box::pin(async move {
+                let _ = rx.wait_for(|t| *t >= bei).await;
+                r.map_err(ApplyError::from)
+            })
+        });
     let sp = spur.clone();
     let log = opts.get("pushLog").map(|_| -> dvhub_watch::feed_in_limit_arbiter::PushLog {
         Arc::new(move |ev: &str, data: J, stufe: Option<&str>| {
