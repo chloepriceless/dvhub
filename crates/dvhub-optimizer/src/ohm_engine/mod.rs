@@ -19,6 +19,7 @@
 //! | `GET /v1/energy-management/{plan, optimization/solution, optimization/solution/OHMRAKEL42}` | letzter Lauf |
 
 pub mod appliances;
+mod aufwand;
 pub mod heat_hold;
 pub mod heatpump;
 pub mod linalg;
@@ -28,6 +29,7 @@ pub mod presence;
 pub mod resolve;
 pub mod soft_reserve;
 pub mod thermal;
+mod vergleich;
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -301,6 +303,8 @@ pub struct OhmEngine {
     /// Ein Lauf zur Zeit. Nimmt nur [`OhmEngine::optimize`].
     running: Mutex<()>,
     started_at: String,
+    /// Mitschnitt für den EOS-Vergleich (`optimizer.eosCompareEnabled`, ab Werk aus).
+    recorder: vergleich::Recorder,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -320,7 +324,12 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
 
 impl OhmEngine {
     pub fn new(now_ms: i64) -> Self {
-        OhmEngine { state: Mutex::new(State::default()), running: Mutex::new(()), started_at: crate::jsdate::iso(now_ms) }
+        OhmEngine {
+            state: Mutex::new(State::default()),
+            running: Mutex::new(()),
+            started_at: crate::jsdate::iso(now_ms),
+            recorder: vergleich::Recorder::default(),
+        }
     }
 
     /// Wirksame Konfiguration: Vorgaben + gesendete Pfade (in Eingangsreihenfolge).
@@ -342,6 +351,17 @@ impl OhmEngine {
             st.history.remove(&key);
             st.store.measurements.remove(&key);
         }
+    }
+
+    /// Mitschnitt für den EOS-Vergleich an oder aus; aus verwirft auch das gehaltene Paket.
+    pub fn set_compare(&self, on: bool) {
+        self.recorder.set_on(on);
+    }
+
+    /// Paket des letzten Laufs für `GET /api/eos/vergleichspaket`; `None` = aus oder noch kein Lauf seit dem Einschalten.
+    /// `known`: Kennung, die der Aufrufer schon hat (dann nur Kennung und Ergebnis).
+    pub fn compare_packet(&self, known: Option<&str>) -> Option<Value> {
+        self.recorder.packet(known)
     }
 
     pub fn set_vehicle_away(&self, away: Map<String, Value>) {
@@ -627,11 +647,15 @@ impl OhmEngine {
             return Reply::detail(422, format!("soc.{id}: Input should be between 0 and 100 (got {v})"));
         }
         let _one = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let input = {
+        let (recorded, input) = {
             let st = lock(&self.state);
-            Self::resolve_with(&st, &soc, now_ms).map(|task| (task, st.warm.clone(), st.mark_reserve))
+            let recorded = self.recorder.begin(&st, &soc, now_ms);
+            (recorded, Self::resolve_with(&st, &soc, now_ms).map(|task| (task, st.warm.clone(), st.mark_reserve)))
         };
         let result = input.and_then(|(task, warm, mark_reserve)| Self::run(task, warm.as_ref(), mark_reserve, now_ms));
+        if let Some(run) = recorded {
+            self.recorder.finish(run, result.as_ref().map(|(out, ..)| &out.native));
+        }
         let mut st = lock(&self.state);
         match result {
             Ok((out, warm, soft_memory)) => {

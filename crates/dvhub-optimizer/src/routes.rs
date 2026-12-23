@@ -12,6 +12,7 @@
 //! | `GET /api/optimizer/runs/latest` | 3713 `telemetryStore.getLatestOptimizerRun` | `ctx.db` (SQL wie `telemetry-store-pg.js`) |
 //! | `GET /api/eos/status` | 6046 `eosMonitor.status()` | [`monitor_status`] (Kern im Prozess, A-P09-21) |
 //! | `GET /api/eos/plan` | 7271 `eosMonitor.displayPlan()` | letzte Lösung (`latest_solution`) |
+//! | `GET /api/eos/vergleichspaket` | nur Rust | [`compare_packet`] |
 //! | `POST /api/eos/sync-from-dvhub` | 7351 (Zweig OHMRAKEL42) | `EosService::config_sync` |
 //! | `GET /api/integrations/dveos`, `POST …` | 5904, 6081 | Konfig, [`monitor_status`] |
 //! | `GET /api/integration/eos`, `…/emhass` | 7245 `eosState()`, 7477 `emhassState()` | Scheiben `victron`, `meter`, `epex` |
@@ -886,6 +887,37 @@ async fn remote_debug(_req: Request, ctx: Ctx) -> Response {
     resp
 }
 
+/// `optimizer.eosCompareEnabled`: nur ein echtes `true` zählt.
+pub(crate) fn compare_enabled(cfg: &Value) -> bool {
+    at(Some(cfg), &["optimizer", "eosCompareEnabled"]) == Some(&Value::Bool(true))
+}
+
+/// `GET /api/eos/vergleichspaket` (nur Rust, docs/EOS-VERGLEICH.md): Eingaben und Ergebnis des letzten OHMRAKEL-Laufs für den
+/// Dienst `tools/eos-vergleich`; mit `?kennung=` des schon bekannten Pakets nur dessen Ergebnis. Nur mit Token, auch
+/// aus dem Heimnetz: Verbrauch, Ladestände und Abfahrtszeiten stehen darin.
+async fn compare_packet(req: Request, ctx: Ctx) -> Response {
+    let engine = lookup(&ctx).and_then(|s| s.engine.lock().unwrap_or_else(PoisonError::into_inner).clone());
+    let on = compare_enabled(&ctx.config.effective());
+    if let Some(e) = &engine {
+        // Der Schalter wirkt sonst erst mit dem nächsten Abgleich; hier gilt er sofort in beide Richtungen.
+        e.set_compare(on);
+    }
+    let (status, body) = if !on {
+        let hint = "Der EOS-Vergleich ist aus. Einschalten: Einstellungen, EOS-Optimierung, „EOS-Vergleich: Rechenpaket bereithalten“ (optimizer.eosCompareEnabled).";
+        (StatusCode::CONFLICT, json!({"ok": false, "error": "eos_compare_disabled", "detail": hint}))
+    } else if let Some(Value::Object(packet)) = engine.and_then(|e| e.compare_packet(query(&req, "kennung").as_deref())) {
+        let mut out = Map::new();
+        out.insert("ok".into(), json!(true));
+        out.extend(packet);
+        (StatusCode::OK, Value::Object(out))
+    } else {
+        (StatusCode::OK, json!({"ok": true, "paket": null, "hinweis": "Seit dem Einschalten gab es noch keinen EOS-Lauf."}))
+    };
+    let mut resp = json(status, &body);
+    resp.headers_mut().insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp
+}
+
 async fn inspector_eos_route(req: Request, ctx: Ctx) -> Response {
     let (from, to) = (query(&req, "from"), query(&req, "to"));
     let parsed = |s: &Option<String>| s.as_deref().filter(|s| !s.is_empty()).and_then(crate::jsdate::date_parse);
@@ -989,6 +1021,7 @@ pub fn all() -> Vec<RouteDef> {
         route(Method::GET, "/api/optimizer/runs/latest", runs_latest),
         route(Method::GET, "/api/eos/status", |_r, c| eos_status(c)).lan_group("status"),
         route(Method::GET, "/api/eos/plan", eos_plan).lan_group("status").pro("forecast-inspector-eos"),
+        route_with(Method::GET, "/api/eos/vergleichspaket", AuthClass::TokenOnly, compare_packet),
         route(Method::POST, "/api/eos/sync-from-dvhub", |_r, c| sync_from_dvhub(c)),
         route(Method::GET, "/api/integrations/dveos", |_r, c| dveos_get(c)),
         route(Method::POST, "/api/integrations/dveos", dveos_post),

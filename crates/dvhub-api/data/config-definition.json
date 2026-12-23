@@ -3574,6 +3574,18 @@
         "groupLabel": "EOS-Optimierung",
         "groupDescription": "Takt und Feinwerte des EOS-Planers. Gilt in der Betriebsart „EOS“.",
         "groupOrder": 10,
+        "path": "optimizer.eosCompareEnabled",
+        "label": "EOS-Vergleich: Rechenpaket bereithalten",
+        "type": "boolean",
+        "default": false,
+        "help": "Ab Werk aus. Eingeschaltet hält DVhub die Eingaben und das Ergebnis des letzten EOS-Laufs im Arbeitsspeicher bereit. Der Dienst „eos-vergleich“ holt sie ab (nur mit API-Token), rechnet sie auf anderen Geräten nach und vergleicht die Zeiten. Das Paket enthält Verbrauch, Prognosen, Preise, Ladestände und Abfahrtszeiten, aber keine Zugangsdaten und keinen Standort. Der Plan von DVhub ändert sich dadurch nicht."
+      },
+      {
+        "section": "schedule",
+        "group": "optimization",
+        "groupLabel": "EOS-Optimierung",
+        "groupDescription": "Takt und Feinwerte des EOS-Planers. Gilt in der Betriebsart „EOS“.",
+        "groupOrder": 10,
         "path": "optimizer.eosEmsIntervalSec",
         "label": "EOS Re-Planungs-Intervall",
         "type": "select",

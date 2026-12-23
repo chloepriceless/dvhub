@@ -143,7 +143,7 @@ fn expect(r: &R, scen: &str) -> Vec<StatusCode> {
 #[tokio::test]
 async fn alle_routen_wie_ihre_auth_klasse() {
     let all = routes();
-    assert_eq!(all.len(), 278, "routes.json geändert – Matrix prüfen");
+    assert_eq!(all.len(), 279, "routes.json geändert – Matrix prüfen");
     let mut gs: Vec<String> = all.iter().filter_map(|r| r.group.clone()).collect();
     gs.sort();
     gs.dedup();
