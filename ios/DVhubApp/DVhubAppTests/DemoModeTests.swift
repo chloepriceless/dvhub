@@ -351,3 +351,109 @@ final class DemoModeTests: XCTestCase {
         XCTAssertEqual(news.unseenCount, 0)
     }
 }
+
+
+/// Historie gegen eine nachgestellte Anlage: Sie verhält sich wie die Demo, beantwortet aber die Historie
+/// mit den vorgegebenen Antworten (die letzte gilt weiter).
+private actor ScriptedPlant: PlantConnection {
+    private let inner: DemoConnection
+    private var answers: [LinkResponse]
+    private(set) var asked: [(path: String, timeout: TimeInterval)] = []
+    nonisolated let events: AsyncStream<LinkEvent>
+    nonisolated let route: LinkRoute
+
+    init(_ inner: DemoConnection, _ answers: [LinkResponse]) {
+        self.inner = inner
+        self.answers = answers
+        events = inner.events
+        route = inner.route
+    }
+
+    var isSessionReady: Bool { get async { await inner.isSessionReady } }
+    func subscribe(live: Bool, intervalMs: Int) async throws { await inner.subscribe(live: live, intervalMs: intervalMs) }
+    func fetchMailbox(timeout: TimeInterval) async throws -> [MailboxItem] { [] }
+    func ackMailbox(_ ids: [String]) async throws {}
+    func close() async { await inner.close() }
+
+    func request(_ method: String, _ path: String, body: JSONValue?, timeout: TimeInterval) async throws -> LinkResponse {
+        asked.append((path, timeout))
+        guard path.hasPrefix("/api/history/") else { return try await inner.request(method, path, body: body, timeout: timeout) }
+        return answers.count > 1 ? answers.removeFirst() : answers[0]
+    }
+}
+
+private struct ScriptedDialer: PlantDialer {
+    let plant: ScriptedPlant
+    let confirmsOnDevice = false
+    func routes(for credentials: LinkCredentials) -> [LinkRoute] { [plant.route] }
+    func prepare(_ credentials: LinkCredentials) throws -> (LinkRoute) async throws -> any PlantConnection {
+        let plant = plant
+        return { _ in plant }
+    }
+}
+
+@MainActor
+final class HistoryLoadingTests: XCTestCase {
+    private let computing = LinkResponse(status: 202, body: ["ok": false, "error": "computing"])
+    private let empty = LinkResponse(status: 200, body: ["ok": true, "view": "day", "date": "2026-12-23", "kpis": [:], "charts": [:], "rows": []])
+    private var controller: SystemController?
+
+    override func tearDown() async throws {
+        controller?.stop()
+        SystemController.forgetMailbox(DemoPlant.boxId)
+    }
+
+    private func connected(_ answers: [LinkResponse]) async throws -> (SystemController, ScriptedPlant) {
+        let box = DemoBox(state: .init(startedAt: Date()), clock: { Date() }, onChange: { _ in })
+        let plant = ScriptedPlant(DemoConnection(box: box, name: "Probe"), answers)
+        let c = SystemController(credentials: .demo(name: "Probe"), dialer: ScriptedDialer(plant: plant))
+        controller = c
+        c.start()
+        let deadline = Date().addingTimeInterval(5)
+        while !c.isOnline, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssert(c.isOnline)
+        return (c, plant)
+    }
+
+    private func history(_ plant: ScriptedPlant) async -> [(path: String, timeout: TimeInterval)] {
+        await plant.asked.filter { $0.path.hasPrefix("/api/history/") }
+    }
+
+    func testHistoryWaitsForThePlantOtherRequestsDoNot() async throws {
+        let (c, plant) = try await connected([empty])
+        _ = await BoxData.history(c, view: .day, date: Date())
+        _ = try await c.request("GET", "/api/status")
+        let asked = await plant.asked
+        let history = try XCTUnwrap(asked.first { $0.path.hasPrefix("/api/history/") })
+        XCTAssert(history.path.hasSuffix("&wait=120"), history.path)
+        XCTAssertEqual(history.timeout, 130)
+        let status = try XCTUnwrap(asked.last { $0.path == "/api/status" })
+        XCTAssertEqual(status.timeout, 20)
+    }
+
+    func testResultArrivesAfterThePlantWasStillComputing() async throws {
+        let (c, plant) = try await connected([computing, computing, empty])
+        let result = await BoxData.history(c, view: .day, date: Date()) { true }
+        guard case .ok = result else { return XCTFail("\(result)") }
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 3)
+    }
+
+    func testAnOlderPlantIsAskedOnceAndTheMessageIsUnderstandable() async throws {
+        let (c, plant) = try await connected([LinkResponse(status: 502, body: ["error": "loopback_timeout"])])
+        let result = await BoxData.history(c, view: .year, date: Date())
+        guard case .failed(let message) = result else { return XCTFail("\(result)") }
+        XCTAssertFalse(message.contains("502"), message)
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    /// Markt und Details fragen einmal; der Markt darf an einer rechnenden Anlage nicht hängen bleiben.
+    func testMarketDoesNotRepeatWhileThePlantIsComputing() async throws {
+        let (c, plant) = try await connected([computing])
+        await c.refreshEnergy(maxAge: 0)
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertNotNil(c.energy.error)
+    }
+}

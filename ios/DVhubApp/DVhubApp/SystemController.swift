@@ -331,9 +331,9 @@ final class SystemController {
     }
 
     /// Anfrage an die Box (nur bei bestehender Sitzung).
-    func request(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> LinkResponse {
+    func request(_ method: String, _ path: String, body: JSONValue? = nil, timeout: TimeInterval = 20) async throws -> LinkResponse {
         guard let connection, isOnline else { throw LinkError.boxOffline }
-        return try await connection.request(method, path, body: body)
+        return try await connection.request(method, path, body: body, timeout: timeout)
     }
 
     // MARK: Zusatzdaten
@@ -386,6 +386,8 @@ final class SystemController {
             energyAt = Date()
         case .proRequired:
             energy = MarketEnergy(key: nil, slots: [], error: String(localized: "Die Energiemengen des Tages gibt diese Anlage nicht frei."))
+        case .abandoned:
+            break
         case .failed(let message):
             // Werte desselben Tages bleiben stehen, die eines alten Tages nicht.
             energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message, pvKwh: energy.pvKwh, loadKwh: energy.loadKwh) : MarketEnergy(key: nil, slots: [], error: message)

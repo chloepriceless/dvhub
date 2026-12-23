@@ -92,8 +92,8 @@ struct DashboardView: View {
                 await controller.refreshDetail(maxAge: 50)
                 await controller.refreshEosPlan()
                 await controller.refreshEV()
-                await controller.refreshEnergy()
                 await controller.refreshToday()
+                await controller.refreshEnergy()
                 try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
             }
         }

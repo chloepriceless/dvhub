@@ -84,8 +84,8 @@ struct MarketView: View {
         .task(id: BoxKey(system: systemID, online: controller?.isOnline)) {
             // Die Historie wächst alle Viertelstunde um einen Slot — solange die Seite offen ist, nachladen.
             while !Task.isCancelled {
-                await controller?.refreshEnergy()
                 await loadImportOutlook()
+                await controller?.refreshEnergy()
                 try? await Task.sleep(for: .seconds(300))
             }
         }
@@ -118,9 +118,9 @@ struct MarketView: View {
     /// Beide Wege zum Aktualisieren (Knopf und Herunterziehen) laden alles neu.
     private func refreshAll() async {
         await market.refresh(force: true)
-        await controller?.refreshEnergy(maxAge: 0)
         await loadBoxPrices()
         await loadImportOutlook()
+        await controller?.refreshEnergy(maxAge: 0)
     }
 
     /// Heute, morgen (sobald fest) und die Prognosetage (Aufbau im Paket, dort getestet).
