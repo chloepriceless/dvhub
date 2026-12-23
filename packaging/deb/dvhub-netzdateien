@@ -18,9 +18,9 @@ while :; do
       # Fehlt die Datei des Geraets (wird gerade ersetzt), gilt der letzte Stand weiter.
       [ -r "/etc/$d" ] || continue
       cmp -s "/etc/$d" "$Z/$d" && continue
-      { cat "/etc/$d" > "$Z/neu" && cat "$Z/neu" > "$Z/$d"; } 2>/dev/null || stand=
+      { cat "/etc/$d" > "$Z/neu.$$" && cat "$Z/neu.$$" > "$Z/$d"; } 2>/dev/null || stand=
     done
-    rm -f "$Z/neu"
+    rm -f "$Z/neu.$$"
   fi
   [ "${1:-}" != einmal ] || exit 0
   sleep 3
