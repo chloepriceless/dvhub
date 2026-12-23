@@ -107,6 +107,16 @@ base_lower() { # <to> <from>: Grundversion X.Y.Z von <to> niedriger (dev-Zusatz 
   read -r a1 a2 a3 _ <<<"$a"; read -r b1 b2 b3 _ <<<"$b"
   [ "$(vcmp "$a1.$a2.$a3" "$b1.$b2.$b3")" = -1 ]
 }
+# Kanalwechsel-Rückschritt: niedrigere Grundversion, oder vom Release X.Y.Z auf einen X.Y.Z-dev.… (er stammt von vor
+# dem Release), außer es ist genau der Release-Commit. <from_sha> aus dem Manifest, das Ziel aus dem geladenen Index.
+rueckschritt() { # <to> <from> <from_sha>
+  base_lower "$1" "$2" && return 0
+  local a b a1 a2 a3 ap b1 b2 b3 bp
+  a=$(parse_v "$1") && b=$(parse_v "$2") || return 1
+  read -r a1 a2 a3 ap <<<"$a"; read -r b1 b2 b3 bp <<<"$b"
+  [ "$a1.$a2.$a3" = "$b1.$b2.$b3" ] && [ -z "$bp" ] && [[ "$ap" == dev.* ]] || return 1
+  [ -z "$3" ] || [ "$3" != "$(awk -F'\t' -v v="$1" '$1=="G"&&$2==v{print $3; exit}' <<<"$INDEX_TSV")" ]
+}
 label_version() { local v=${1#v}; echo "${v%%+*}"; }
 
 # ── Zustand (state.json, status.json: gleiches Format wie Node) ─────────────────────────────────────────────────────
@@ -624,15 +634,17 @@ job_install() { # <version|latest> <kanal> [rollback|dienst]
   j_phase index "Kanal-Index $ch laden"; get_index "$ch"
   target=$version; [ "$version" = latest ] && target=$IDX_LATEST
   if [ "$target" = "$from" ]; then j_finish ok "$from ist bereits aktuell" up_to_date "$from"; return 0; fi
-  cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)")
+  local from_man from_sha
+  from_man=$(man_tsv "$INSTALL_DIR/releases/$from/$MANIFEST" 2>/dev/null)
+  cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$from_man"); from_sha=$(awk -F'\t' '$1=="M"&&$2=="git_sha"{print $3}' <<<"$from_man")
   # Ausnahme von der Sperre nur für den Rückweg auf das neueste 1.0.x, ausdrücklich verlangt (Version oder rollback),
   # nie für „latest“: ein veralteter Index darf eine Box nicht still auf 1.0.x zurücksetzen.
   local legacy_ok=0; { [ "$how" = rollback ] || [ "$version" != latest ]; } && [ "$target" = "$(legacy_target "$from")" ] && legacy_ok=1
   if [ "$cm_ch" = "$ch" ] && [ "$(vcmp "$target" "$from")" = -1 ] && [ $legacy_ok = 0 ]; then die 3 "$target ist älter als $from — dafür gibt es „rollback“"; fi
-  # Kanalwechsel: „latest“ stuft nie auf eine niedrigere Grundversion zurück (dev bot nach 1.1.0 noch 1.0.13-dev an,
+  # Kanalwechsel: „latest“ stuft nie zurück, weder auf eine niedrigere Grundversion (dev bot nach 1.1.0 noch 1.0.13-dev an,
   # 23.12.2026). Ausdrücklich genannte Version und rollback bleiben möglich.
   # „dienst“: Die Oberfläche hat den Rückschritt selbst geprüft und nur mit Bestätigung (allowDowngrade) gestartet.
-  if [ "$version" = latest ] && [ "$how" != dienst ] && base_lower "$target" "$from"; then
+  if [ "$version" = latest ] && [ "$how" != dienst ] && rueckschritt "$target" "$from" "$from_sha"; then
     die 3 "das neueste Paket im Kanal $ch ($target) ist älter als $from — nicht installiert (zurück nur mit „rollback“ oder ausdrücklich genannter Version)"
   fi
   fetch_and_unpack "$ch" "$target"
@@ -723,26 +735,26 @@ action_check() {
   cm_ch=""; [ -n "$cur" ] && cm_ch=$(awk -F'\t' '$1=="M"&&$2=="channel"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
   get_index "$ch"
   latest_v=$IDX_LATEST; latest_ok=false; [ -n "$(idx_art "$latest_v")" ] && latest_ok=true
+  local cursha=""; [ -n "$cur" ] && cursha=$(awk -F'\t' '$1=="M"&&$2=="git_sha"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
   local v first=1 nchg=0 inlist
   while IFS= read -r v; do
     [ -n "$(idx_art "$v")" ] || continue
     inlist=1
     if [ -n "$cur" ]; then
-      if [ "$cm_ch" = "$ch" ]; then [ "$(vcmp "$v" "$cur")" = 1 ] || inlist=0; else [ "$v" != "$cur" ] && ! base_lower "$v" "$cur" || inlist=0; fi
+      if [ "$cm_ch" = "$ch" ]; then [ "$(vcmp "$v" "$cur")" = 1 ] || inlist=0; else [ "$v" != "$cur" ] && ! rueckschritt "$v" "$cur" "$cursha" || inlist=0; fi
     fi
     avail="$avail $v"
     if [ $inlist = 1 ]; then
       while IFS= read -r c; do [ $nchg -lt 60 ] && { changelog="${changelog:+$changelog,}\"$(jstr "$v: $c")\""; nchg=$((nchg + 1)); }; done < <(awk -F'\t' -v v="$v" '$1=="H"&&$2==v{print $3}' <<<"$INDEX_TSV")
     fi
   done < <(awk -F'\t' '$1=="R"{print $2}' <<<"$INDEX_TSV")
-  [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && ! base_lower "$latest_v" "$cur" && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
+  [ -n "$cur" ] && [ "$latest_ok" = true ] && [ "$latest_v" != "$cur" ] && ! rueckschritt "$latest_v" "$cur" "$cursha" && { [ "$cm_ch" != "$ch" ] || [ "$(vcmp "$latest_v" "$cur")" = 1 ]; } && upd=true
   local vl="" cnt=0 x; for x in $avail; do [ $cnt -lt 10 ] && { vl="${vl:+$vl,}\"$x\""; cnt=$((cnt + 1)); }; done
   local gsha date; gsha=$(awk -F'\t' -v v="$latest_v" '$1=="G"&&$2==v{print $3; exit}' <<<"$INDEX_TSV"); date=$(awk -F'\t' -v v="$latest_v" '$1=="D"&&$2==v{print $3; exit}' <<<"$INDEX_TSV")
   prev=$ST_PREVIOUS; [ -n "$prev" ] && ! prev_usable "$prev" "$cur" && prev=""
   # Ohne vermerkten vorigen Stand bietet die Oberfläche als Rückweg das neueste 1.0.x des eigenen Kanals an (job_rollback);
   # ein vermerkter, aber unbrauchbarer Stand wird nicht still ersetzt (rollback lehnt ihn ab).
   if [ -z "$ST_PREVIOUS" ] && [ -n "$cur" ] && { [ "$cm_ch" = "$ch" ] || [ -z "$cm_ch" ]; }; then prev=$(legacy_target "$cur"); fi
-  local cursha=""; [ -n "$cur" ] && cursha=$(awk -F'\t' '$1=="M"&&$2=="git_sha"{print $3}' <<<"$(man_tsv "$INSTALL_DIR/releases/$cur/$MANIFEST" 2>/dev/null)")
   printf '{"ok":true,"mode":"%s","channel":"%s","arch":"%s","current":%s,"previous":%s,"latest":{"version":"%s","git_sha":%s,"date":%s,"available":%s},"updateAvailable":%s,"availableVersions":[%s],"changelog":[%s]}\n' \
     "$([ -n "$cur" ] && echo package || echo git)" "$ch" "$ARCH" \
     "$([ -n "$cur" ] && printf '{"version":"%s","git_sha":%s,"channel":%s}' "$cur" "$([ -n "$cursha" ] && printf '"%s"' "$cursha" || echo null)" "$([ -n "$cm_ch" ] && printf '"%s"' "$cm_ch" || echo null)" || echo null)" \
