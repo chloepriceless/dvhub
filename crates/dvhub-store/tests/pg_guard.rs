@@ -306,6 +306,15 @@ async fn profil_winzig_entfernt_rohwerte_ueber_30_tage() {
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_winzig_{edition}")).await else { continue };
         seed(&db).await;
+        // 15-Minuten-Werte von vor gut einer Woche, wie sie jede Anlage nach den Datenstufen hat: ohne sie wird nach Alter
+        // nicht gelöscht (Uhr-Prüfung).
+        db.query(
+            "INSERT INTO timeseries_samples_15m (series_key, scope, source, bucket_ts, n, res_min)
+          VALUES ('pv_total_w', 'live', 'test', date_bin('15 minutes', now() - INTERVAL '8 days', TIMESTAMPTZ '2000-01-01'), 180, 5)",
+            &[],
+        )
+        .await
+        .expect("15m");
         let before = counts(db.as_ref(), 31 + 7).await;
         let hooks = Arc::new(Hooks { db: Some(db.clone()), ..Default::default() });
         let g = StorageGuard::new(hooks.clone(), fs_mb(100_000.0, 1.0, 90_000.0), Some("winzig".into()));

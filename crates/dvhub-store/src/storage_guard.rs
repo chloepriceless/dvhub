@@ -39,6 +39,9 @@ const RETUNE_EVERY_MS: i64 = 3_600_000;
 const EMERGENCY_BUDGET_MS: i64 = 4 * 60_000;
 const EMERGENCY_MAX_UNITS: usize = 400;
 const EMERGENCY_KEEP_DAYS: i64 = 30;
+/// Uhr-Prüfung vor dem Löschen nach Alter: Messwerte zwischen 9 und 7 Tagen vor „jetzt“.
+const CLOCK_PROOF_FROM_DAYS: i64 = 9;
+const CLOCK_PROOF_TO_DAYS: i64 = 7;
 const EMERGENCY_LOW_SPACE_MB: f64 = 64.0;
 
 /// Node `storageLevel`.
@@ -1005,7 +1008,16 @@ impl StorageGuard {
         }
         if let Some(keep) = tier1m.filter(|k| *k > 0.0 && self.lock().retention_day.as_deref() != Some(day) && !db_unmeasured) {
             self.lock().retention_day = Some(day.to_string());
-            match prune_one_minute_tier(db, Some(h.now() - (keep * 86_400_000.0) as i64), 20_000, 500).await {
+            let older_than = Some(h.now() - (keep * 86_400_000.0) as i64);
+            let pruned = match self.clock_fits_data(db).await {
+                Ok(true) => prune_one_minute_tier(db, older_than, 20_000, 500).await.map_err(|e| e.message),
+                Ok(false) => {
+                    push_action(out, json!({"action": "retain_1m", "deferred": "clock"}));
+                    return;
+                }
+                Err(e) => Err(e),
+            };
+            match pruned {
                 Ok(r) => {
                     let dropped = r["droppedChunks"].as_f64().unwrap_or(0.0) + r["deletedRows"].as_f64().unwrap_or(0.0);
                     if !r["cutoff"].is_null() && dropped > 0.0 {
@@ -1017,8 +1029,8 @@ impl StorageGuard {
                     }
                 }
                 Err(e) => {
-                    push_action(out, json!({"action": "retain_1m", "error": err_text(&e.message)}));
-                    self.log_guard_error(&e.message);
+                    push_action(out, json!({"action": "retain_1m", "error": err_text(&e)}));
+                    self.log_guard_error(&e);
                 }
             }
         }
@@ -1195,6 +1207,24 @@ impl StorageGuard {
         Ok(())
     }
 
+    /// Passt die Uhr zu den Messwerten? Nach Alter gelöscht wird nur, wenn es zu „jetzt“ auch Werte von vor gut einer
+    /// Woche gibt (A-P11-35). Springt die Uhr vor, sehen sonst alle Werte uralt aus und gingen bei viel freiem Platz weg.
+    /// Ohne Stand der Datenstufen löscht ohnehin nichts.
+    async fn clock_fits_data(&self, db: &dyn Pool) -> Result<bool, String> {
+        if raw_compacted_until(db).await.map_err(|e| e.message)?.is_none() {
+            return Ok(true);
+        }
+        let now = self.hooks.now();
+        let r = db
+            .query(
+                "SELECT 1 FROM timeseries_samples_15m WHERE bucket_ts >= $1 AND bucket_ts < $2 LIMIT 1",
+                &[json!(iso(now - CLOCK_PROOF_FROM_DAYS * 86_400_000)), json!(iso(now - CLOCK_PROOF_TO_DAYS * 86_400_000))],
+            )
+            .await
+            .map_err(|e| e.message)?;
+        Ok(!r.rows.is_empty())
+    }
+
     async fn profile_retention(&self, db: &dyn Pool, ts: bool, keep: f64, prof: String, out: &mut Value) -> Result<(), String> {
         let now = self.hooks.now();
         let Some(cutoff) = raw_prune_cutoff(keep, now, raw_compacted_until(db).await.map_err(|e| e.message)?) else { return Ok(()) };
@@ -1202,6 +1232,11 @@ impl StorageGuard {
         match oldest {
             Some(o) if (now as f64 - o * 86_400_000.0) < cutoff as f64 => {}
             _ => return Ok(()),
+        }
+        if !self.clock_fits_data(db).await? {
+            push_action(out, json!({"action": "retain_raw", "deferred": "clock"}));
+            self.hooks.log("storage_retention_deferred_clock", json!({"profile": prof, "now": iso(now)}), "warn");
+            return Ok(());
         }
         let r = prune_raw_before(db, cutoff, ts, false).await.map_err(|e| e.message)?;
         let mut a = json!({"action": "retain_raw", "keepDays": js_num(keep), "before": r["before"], "mode": r["mode"]});
