@@ -212,3 +212,44 @@ test('eine abgeschaltete Regel: Zeile bleibt an, die Regel ist als „aus“ erk
   await toggle(true);
   assert.doesNotMatch(p.sandbox.describeSlotControl(row()), /\(aus\)/);
 });
+
+// R2-2-1: Wer eine von der Box abgeschaltete Regel im Editor ändert, will sie benutzen. Was er nicht anfasst, bleibt aus.
+function editRow(p, changes) {
+  const host = fakeElement('div');
+  p.els.schedEditorHost = host;
+  p.sandbox.document.createElement = fakeElement;
+  p.sandbox.openSlotEditor(0);
+  for (const [className, value] of Object.entries(changes)) findAll(host, (e) => e.className === className)[0].value = value;
+  findAll(host, (e) => e.textContent === 'Übernehmen')[0].listeners.click();
+}
+
+test('Editor: eine geänderte Regel gilt wieder, unberührte bleiben aus, ein verlegtes Fenster gilt für alle', async () => {
+  const cases = [
+    ['Stop-SoC gesenkt (gehört zur Netz-Regel)', { 'sched-stop-soc-val': '20' }, { gridSetpointW: true, chargeCurrentA: false }],
+    ['Netz-Sollwert geändert', { 'sched-grid-val': '-5000' }, { gridSetpointW: true, chargeCurrentA: false }],
+    ['Ladestrom geändert', { 'sched-charge-val': '25' }, { gridSetpointW: false, chargeCurrentA: true }],
+    ['nichts geändert', {}, { gridSetpointW: false, chargeCurrentA: false }],
+    ['Fenster verlegt', { 'sched-end': '23:00' }, { gridSetpointW: true, chargeCurrentA: true }],
+  ];
+  for (const [name, changes, expected] of cases) {
+    const server = [{ ...WINDOW_RULES[0], enabled: false }, { ...WINDOW_RULES[1], enabled: false }, WINDOW_RULES[2]];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+    await p.sandbox.loadScheduleDash();
+    editRow(p, changes);
+    // Die Zeile zeigt, was gespeichert wird.
+    const shown = p.sandbox.describeSlotControl(vm.runInContext('scheduleRowsState[0]', p.sandbox));
+    assert.equal(/W \(aus\)/.test(shown), !expected.gridSetpointW, `${name}: ${shown}`);
+    assert.equal(/A \(aus\)/.test(shown), !expected.chargeCurrentA, `${name}: ${shown}`);
+    await p.sandbox.saveScheduleDash();
+    assert.deepEqual(sentState(p), { ...expected, dcExportMode: true }, name);
+  }
+});
+
+test('Editor: eine ganz ausgeschaltete Zeile bleibt aus, bis der Bediener sie einschaltet', async () => {
+  const p = page({ get: () => json(200, { rules: [{ ...WINDOW_RULES[0], enabled: false }], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  editRow(p, { 'sched-stop-soc-val': '20' });
+  assert.equal(vm.runInContext('scheduleRowsState[0].enabled', p.sandbox), false);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sentState(p), { gridSetpointW: false });
+});

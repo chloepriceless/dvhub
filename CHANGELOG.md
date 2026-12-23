@@ -186,7 +186,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
 - Zeitplan: Wer eine Zeile mit Teileinspeisung bearbeitet, behält die Teileinspeisung. Schaltet die Box eine Regel ab, bleiben die anderen
-  Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert.
+  Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert. Wer eine solche Regel bearbeitet (Wert, Stop-SoC oder Zeitfenster), schaltet
+  sie damit wieder ein.
 - Eine alte ntfy-Adresse auf der Box selbst verhindert das Speichern nicht mehr.
 - Warnungen zu einem ganzen Einstellungs-Abschnitt lassen sich mit „Wert übernehmen“ bestätigen.
 - Die Schalter der Akku-Steuerung für SMA, FoxESS und LG nehmen nur true oder false an. Anderes wird abgelehnt.
