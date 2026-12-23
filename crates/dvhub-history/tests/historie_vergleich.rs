@@ -198,6 +198,29 @@ async fn historie_wie_node_an_echter_db() {
             eprintln!("Teile: Monat rechnen {t1:?}, json_text {t3:?} ({} B), stringify {:?} ({} B)", txt.len(), t4.elapsed(), txt2.len());
         }
     }
+    // DVHUB_P12_LAST: Dauerlast am selben Verbindungsvorrat wie im Betrieb (Schreiber alle 5 s, ein Leser alle 20 s) – zum
+    // Nachstellen kleiner Geräte an einer gedrosselten Datenbank. Meldet, wie oft keine Verbindung zu bekommen war.
+    if std::env::var("DVHUB_P12_LAST").is_ok() {
+        for (name, pause_s, sql) in [
+            ("Schreiber", 5, "INSERT INTO audit_log (ts_utc, event_type, payload, severity) VALUES (now(), 'last', '{}', 'info')"),
+            (
+                "Leser",
+                20,
+                "SELECT count(*) FROM timeseries_samples WHERE ts_utc > (SELECT max(ts_utc) FROM timeseries_samples) - interval '1 day'",
+            ),
+        ] {
+            let db = db.clone();
+            tokio::spawn(async move {
+                loop {
+                    let t0 = std::time::Instant::now();
+                    if let Err(e) = dvhub_history::pg::Sql::query(db.as_ref(), sql, &[]).await {
+                        eprintln!("  {name} nach {} s: {e}", t0.elapsed().as_secs());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(pause_s)).await;
+                }
+            });
+        }
+    }
     let defs = routes_of(&pkg);
     let call = |uri: String| {
         let ctx = ctx.clone();
@@ -230,6 +253,9 @@ async fn historie_wie_node_an_echter_db() {
         let body = body.replace(&format!("\"app\":{app}"), "\"app\":\"vergleich\"");
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!("{f} {} {status} {ms:.0} ms", serde_json::to_string(&q["args"]).unwrap());
+        if status != 200 {
+            eprintln!("  {body}");
+        }
         let head = dvhub_config::js::stringify(Some(&json!({ "fn": f, "args": q["args"], "ms": ms.round() as i64, "status": status })));
         out.push(format!("{},\"body\":{body}}}", &head[..head.len() - 1]));
     }
