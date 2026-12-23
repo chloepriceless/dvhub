@@ -264,13 +264,53 @@ pub fn round2(x: f64) -> f64 {
     dvhub_types::js::math_round(x * 100.0) / 100.0
 }
 
-/// `computeCurtailmentRaw(...)`: abgeregelte Energie über die Viertelstunden mit negativem Preis; Stufen: vertrauter
-/// Bin → gewichtete globale Steigung → übersprungen. Ungerundet (Monate lassen sich addieren).
+/// `computeCurtailmentRaw(...)`: abgeregelte Energie über die Viertelstunden mit negativem Preis.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_curtailment_raw(
     price_rows: &[(f64, f64)],
     actual_by_ts: &[(f64, f64)],
     ghi: &GhiIndex,
+    bins: &OrdMap<Bin>,
+    p_ac_rated: Option<f64>,
+    kwp: f64,
+    lat: f64,
+    lon: f64,
+) -> Curtailment {
+    curtailment_of_slots(&negative_slots(price_rows, actual_by_ts, ghi), bins, p_ac_rated, kwp, lat, lon)
+}
+
+/// Viertelstunde mit negativem Preis und die Messwerte dazu: alles, was die Rechnung aus der Datenbank braucht. Hängt nicht an
+/// der Kalibrierung.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NegativeSlot {
+    pub ts: f64,
+    pub ghi: Option<f64>,
+    pub temp: Option<f64>,
+    pub actual_kwh: f64,
+}
+
+/// Messwerte eines Zeitraums auf die Viertelstunden mit negativem Preis eindampfen.
+pub fn negative_slots(price_rows: &[(f64, f64)], actual_by_ts: &[(f64, f64)], ghi: &GhiIndex) -> Vec<NegativeSlot> {
+    let actual: HashMap<i64, f64> = actual_by_ts.iter().map(|(t, v)| (key(*t), *v)).collect();
+    price_rows
+        .iter()
+        .filter(|(_, price)| *price < 0.0)
+        .map(|(ts, _)| {
+            let g = resolve_ghi(ghi, *ts);
+            NegativeSlot {
+                ts: *ts,
+                ghi: g.and_then(|g| g.ghi),
+                temp: g.and_then(|g| g.temp),
+                actual_kwh: actual.get(&key(*ts)).copied().unwrap_or(0.0),
+            }
+        })
+        .collect()
+}
+
+/// Abgeregelte Energie dieser Viertelstunden; Stufen: vertrauter Bin → gewichtete globale Steigung → übersprungen.
+/// Ungerundet (Monate lassen sich addieren).
+pub fn curtailment_of_slots(
+    slots: &[NegativeSlot],
     bins: &OrdMap<Bin>,
     p_ac_rated: Option<f64>,
     kwp: f64,
@@ -287,27 +327,19 @@ pub fn compute_curtailment_raw(
         }
     }
     let global = (nsum > 0.0).then(|| wsum / nsum);
-    let actual: HashMap<i64, f64> = actual_by_ts.iter().map(|(t, v)| (key(*t), *v)).collect();
     let mut c = Curtailment::default();
-    for (ts, price) in price_rows {
-        if price.is_nan() || *price >= 0.0 {
-            continue;
-        }
+    for s in slots {
         c.neg_slots += 1;
-        let Some(g) = resolve_ghi(ghi, *ts) else {
+        let Some(ghi) = s.ghi else {
             c.skipped_slots += 1;
             continue;
         };
-        let Some(gv) = g.ghi else {
-            c.skipped_slots += 1;
-            continue;
-        };
-        let band = elevation_band(solar_elevation_deg(lat, lon, *ts));
+        let band = elevation_band(solar_elevation_deg(lat, lon, s.ts));
         if band < 0 {
             c.skipped_slots += 1;
             continue;
         }
-        let bin = bins.get(&bin_key(ARRAY_ID, utc_month(*ts), band));
+        let bin = bins.get(&bin_key(ARRAY_ID, utc_month(s.ts), band));
         let slope = match bin.filter(|b| b.trusted).and_then(|b| b.slope) {
             Some(s) => {
                 c.computed_slots += 1;
@@ -324,14 +356,13 @@ pub fn compute_curtailment_raw(
             c.skipped_slots += 1;
             continue;
         };
-        let Some(w) = estimate_would_have_w(gv, slope, kwp, g.temp, p_ac_rated) else {
+        let Some(w) = estimate_would_have_w(ghi, slope, kwp, s.temp, p_ac_rated) else {
             c.skipped_slots += 1;
             continue;
         };
         let would = w / 4000.0;
-        let act = actual.get(&key(*ts)).copied().unwrap_or(0.0);
         c.expected_kwh += would;
-        c.curtailed_kwh += (would - act).max(0.0);
+        c.curtailed_kwh += (would - s.actual_kwh).max(0.0);
     }
     c
 }

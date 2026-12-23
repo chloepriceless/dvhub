@@ -566,10 +566,17 @@ async fn jahresansicht_reicht_abgeschlossene_monate_an_den_abregel_dienst() {
     assert_eq!(list[0]["startUtc"], json!("2025-12-31T23:00:00.000Z"));
     assert_eq!(list[0]["endUtc"], json!("2026-01-31T23:00:00.000Z"));
     assert_eq!(list[4]["endUtc"], json!("2026-05-31T22:00:00.000Z"));
-    assert!(list.iter().all(|m| m["dataFp"].as_str().is_some_and(|f| f.len() == 64)), "{sections}");
-    // Tagesansicht: keine Abschnitte.
+    assert_eq!(list[4]["dataFp"], json!("fp-2026-04-30T22:00:00.000Z"), "Prüfwert des Mai allein, ohne Tarif und Vormonate");
+    // Ein abgeschlossener Monat nennt denselben Abschnitt und teilt sich so die Ablage mit der Jahresansicht.
     seen.lock().unwrap().clear();
+    let (s, _) = get(&pkg, "/api/history/summary?view=month&date=2026-05-10").await;
+    assert_eq!(s, 200);
+    assert_eq!(*seen.lock().unwrap(), vec![Some(json!([list[4]]))]);
+    // Laufender Monat und Tag: keine Abschnitte.
+    seen.lock().unwrap().clear();
+    let (s, _) = get(&pkg, "/api/history/summary?view=month&date=2026-06-15").await;
+    assert_eq!(s, 200);
     let (s, _) = get(&pkg, "/api/history/summary?view=day&date=2026-06-15").await;
     assert_eq!(s, 200);
-    assert_eq!(*seen.lock().unwrap(), vec![None]);
+    assert_eq!(*seen.lock().unwrap(), vec![None, None]);
 }
