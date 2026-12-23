@@ -27,6 +27,9 @@ const SUPPLEMENT_MINUTE: i64 = 14 * 60 + 30;
 const SUPPLEMENT_SPREAD_MIN: i64 = 30;
 /// Abstand zweier Nachfragen bei der Ersatzquelle.
 const SUPPLEMENT_SPACING_MS: i64 = 60 * 60 * 1000;
+/// Ab dann (Marktzeit) gelten auch unbestätigte Preise für morgen: Heute kommt nichts Besseres mehr, und ab Mitternacht sind es
+/// ohnehin die Werte von „heute“. So steht der Tageswechsel nie ohne Preise da.
+const UNVERIFIED_ACCEPT_MINUTE: i64 = 23 * 60;
 const STALE_MS: i64 = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS: u64 = 15_000;
 pub const DEFAULT_PRICE_API: &str = "https://dvhub.online";
@@ -137,6 +140,17 @@ fn market_day(rows: &[Value], mday: &str, (from, to): (i64, i64)) -> (Vec<Value>
     (own, complete)
 }
 
+/// Unterschied zweier Reihen desselben Tages: Anzahl der Zeitpunkte mit anderem oder nur einseitig vorhandenem Preis und die
+/// größte Preisdifferenz [€/MWh] der gemeinsamen Zeitpunkte. `None` = gleich.
+fn price_changes(old: &[Value], new: &[Value]) -> Option<(usize, f64)> {
+    let by_ts =
+        |rows: &[Value]| -> BTreeMap<i64, f64> { rows.iter().filter_map(|r| Some((r["ts"].as_i64()?, r["eur_mwh"].as_f64()?))).collect() };
+    let (old, new) = (by_ts(old), by_ts(new));
+    let diffs: Vec<f64> = new.iter().filter_map(|(t, n)| old.get(t).map(|o| (n - o).abs())).collect();
+    let changed = old.len() + new.len() - 2 * diffs.len() + diffs.iter().filter(|d| **d > 0.0).count();
+    (changed > 0).then(|| (changed, diffs.into_iter().fold(0.0, f64::max)))
+}
+
 /// `dayComplete(rows, day, timeZone)`: lückenloser 15- oder 60-min-Takt von Ortsmitternacht bis Ortsmitternacht.
 pub fn day_complete(rows: &[Value], day: &str, time_zone: &str) -> bool {
     if rows.is_empty() {
@@ -182,7 +196,7 @@ pub trait LuoxDayAhead: Send + Sync {
 /// Rückmeldungen nach außen (Node: EOS-Brücke anstoßen, Laufzeit-Schnappschuss, Gesundheit).
 #[derive(Clone, Default)]
 pub struct EpexHooks {
-    /// Morgen ist zum ersten Mal da (Node `eosForecastBridge.push()` + `requestEosReplanIfSparse('dayahead')`).
+    /// Morgen ist zum ersten Mal da oder hat andere Preise als bisher (A-P14-29) (Node `eosForecastBridge.push()` + `requestEosReplanIfSparse('dayahead')`).
     pub tomorrow_arrived: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     /// Neuer Stand (Scheibe `epex` veröffentlichen).
     pub changed: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
@@ -203,6 +217,8 @@ pub struct EpexFetcher {
     last_luox_error: Mutex<Option<String>>,
     /// Zuletzt gemeldete unmögliche Preise je Quelle (nicht bei jedem Abruf dieselbe Meldung).
     last_impossible: Mutex<Map<String, Value>>,
+    /// Zuletzt gemeldete unbestätigte Folgetagspreise (ebenso).
+    last_unverified: Mutex<Option<Value>>,
     /// Letzte Nachfrage bei der Ersatzquelle [ms] und Versatz dieser Box [min].
     supplement_at: Mutex<Option<i64>>,
     supplement_offset_min: std::sync::atomic::AtomicI64,
@@ -241,6 +257,7 @@ impl EpexFetcher {
             state: Mutex::new(initial_state()),
             last_luox_error: Mutex::new(None),
             last_impossible: Mutex::new(Map::new()),
+            last_unverified: Mutex::new(None),
             supplement_at: Mutex::new(None),
             supplement_offset_min: std::sync::atomic::AtomicI64::new(random_offset_min()),
             inflight: tokio::sync::Mutex::new(()),
@@ -314,6 +331,29 @@ impl EpexFetcher {
         ok
     }
 
+    /// Vom Preisserver nicht bestätigte Zeilen (`verified: false`) ab der nächsten Markt-Mitternacht verwerfen und melden
+    /// (A-P14-29): Sie sind vorläufig, solange heute noch die bestätigten kommen können. Fehlt das Feld, gilt die Zeile als
+    /// bestätigt (ältere und eigene Preisserver).
+    fn drop_unverified(&self, rows: Vec<(Value, bool)>) -> Vec<Value> {
+        let now = (self.now)();
+        let tomorrow = add_days(&local_date_of(now, MARKET_TZ), 1);
+        let midnight = local_midnight(&tomorrow, MARKET_TZ).map_or(i64::MAX, |(t, _)| t);
+        let accept = local_minute_of_day(now, MARKET_TZ) >= UNVERIFIED_ACCEPT_MINUTE;
+        let total = rows.len();
+        let ok: Vec<Value> = rows
+            .into_iter()
+            .filter(|(r, unverified)| accept || !unverified || r["ts"].as_i64().is_some_and(|t| t < midnight))
+            .map(|(r, _)| r)
+            .collect();
+        let details = (ok.len() < total).then(|| json!({ "date": tomorrow, "slots": total - ok.len() }));
+        let mut last = self.last_unverified.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(d) = details.as_ref().filter(|_| *last != details) {
+            self.log("epex_dayahead_unverified", d.clone(), Severity::Info);
+        }
+        *last = details;
+        ok
+    }
+
     async fn fetch_dvhub_api(&self, day: &str, day2: &str, bzn: &str, cfg: &Value) -> Result<Option<Vec<Value>>, String> {
         let tz = tz_of(cfg);
         let base = cfg
@@ -331,10 +371,10 @@ impl EpexFetcher {
                 let eur = price_number(e.get("price")?)?;
                 let r = row(ts, eur, &tz);
                 let d = r["day"].as_str().unwrap_or("").to_string();
-                (d == day || d == day2).then_some(r)
+                (d == day || d == day2).then_some((r, e.get("verified") == Some(&Value::Bool(false))))
             })
             .collect();
-        Ok(Some(self.drop_impossible("dvhub", rows)))
+        Ok(Some(self.drop_impossible("dvhub", self.drop_unverified(rows))))
     }
 
     async fn fetch_energy_charts(&self, day: &str, day2: &str, bzn: &str, cfg: &Value) -> Result<Vec<Value>, String> {
@@ -578,6 +618,7 @@ impl EpexFetcher {
                 let mut merged = Vec::new();
                 let mut samples = Vec::new();
                 let mut has_tomorrow_now = false;
+                let mut tomorrow_changes = None;
                 for d in [&day, &day2] {
                     let mut fresh = for_day(&data, d);
                     fresh.sort_by_key(|r| r["ts"].as_i64());
@@ -606,6 +647,9 @@ impl EpexFetcher {
                     }
                     if d == &day2 {
                         has_tomorrow_now = day_complete(&fresh, d, &tz);
+                        if had_tomorrow {
+                            tomorrow_changes = price_changes(&for_day(held, d), &fresh);
+                        }
                     }
                     samples.extend(build_price_telemetry_samples(&fresh, "price_api", "forecast", interval_ms(&fresh) / 1000));
                     merged.extend(fresh);
@@ -635,6 +679,17 @@ impl EpexFetcher {
                 {
                     self.log("epex_dayahead_arrived", json!({ "date": day2, "triggering": "eos_bridge_push" }), Severity::Info);
                     f(&day2);
+                }
+                // Andere Preise für einen schon vollständigen Folgetag: sofort neu planen (A-P14-29).
+                if let Some((slots, max_diff)) = tomorrow_changes {
+                    self.log(
+                        "epex_dayahead_changed",
+                        json!({ "date": day2, "slots": slots, "maxDiffEurMwh": jnum(dvhub_types::js::round_fixed(max_diff, 2)) }),
+                        Severity::Info,
+                    );
+                    if let Some(f) = &self.hooks.tomorrow_arrived {
+                        f(&day2);
+                    }
                 }
                 if let Some(h) = &self.hooks.health {
                     h(true, t0.elapsed().as_millis() as i64);

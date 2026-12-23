@@ -62,6 +62,9 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
+- DVhub übernimmt Preise für morgen erst, wenn der Preisserver sie bestätigt hat, und fragt bis dahin weiter nach. Ändern sich die Preise für
+  morgen danach noch, plant DVhub sofort neu. Bisher konnten vorläufige, falsche Preise stundenlang gelten; das betraf auch 1.1.0. Kommt bis
+  23 Uhr keine Bestätigung, gelten die vorläufigen Preise, damit um Mitternacht welche da sind.
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
