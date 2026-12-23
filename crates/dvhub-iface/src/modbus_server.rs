@@ -50,7 +50,7 @@ const DV_PROFILE_HINT_SPAN_MS: f64 = 10.0 * 60.0 * 1000.0;
 const DV_CLIENT_MAX: usize = 16;
 /// So viele verschiedene passende bzw. unpassende Abfragen merkt er sich je Gegenstelle höchstens.
 const DV_CLIENT_PATTERNS: usize = 64;
-/// So lange wartet der Hinweis auf einen fremden Befehl, solange noch niemand als Direktvermarkter erkannt ist.
+/// So lange wartet der Hinweis auf einen fremden Befehl: In der Zeit kann der Absender noch als Direktvermarkter erkannt werden.
 const DV_FOREIGN_WAIT_MS: f64 = 5.0 * 60.0 * 1000.0;
 /// So viele Verbindungen hält der Server höchstens offen.
 const MAX_CONNECTIONS: usize = 32;
@@ -250,8 +250,9 @@ struct Gegenstelle {
 struct Hinweis {
     um: f64,
     ip: String,
-    /// Beim Anzeigen war niemand als Direktvermarkter erkannt; wird es dieser Absender, ist der Hinweis hinfällig.
-    niemand: bool,
+    /// Der Hinweis nennt den Absender als Direktvermarkter. Sonst nennt er ihn als fremdes Gerät und ist hinfällig, sobald der
+    /// Absender als Direktvermarkter erkannt wird.
+    als_dv: bool,
 }
 
 /// Ein wirksamer Befehl von einer Adresse, die (noch) nicht als Direktvermarkter erkannt ist.
@@ -442,15 +443,16 @@ impl DvServer {
         self.show_foreign(&mut p, now);
     }
 
-    /// Fremde Befehle zeigen: sofort, wenn der Direktvermarkter bekannt ist, sonst nach [`DV_FOREIGN_WAIT_MS`]. Nach einem Neustart
-    /// schreibt der Direktvermarkter vielleicht, bevor er erkannt ist.
+    /// Fremde Befehle zeigen, [`DV_FOREIGN_WAIT_MS`] nach dem ersten noch nicht gezeigten Befehl des Absenders. Nach einem Neustart
+    /// schreibt der Direktvermarkter vielleicht, bevor er erkannt ist. Das gilt auch, wenn schon ein anderes Gerät als
+    /// Direktvermarkter gilt (R2-2-2: eine Hausautomatik, die öfter abfragt, ist früher erkannt).
     fn show_foreign(&self, p: &mut Gegenstellen, now: f64) {
         for f in std::mem::take(&mut p.wartend) {
-            let andere = p.andere_erkannte(&f.ip, now);
-            if andere.is_empty() && now - f.seit < DV_FOREIGN_WAIT_MS {
+            if now - f.seit < DV_FOREIGN_WAIT_MS {
                 p.wartend.push(f);
                 continue;
             }
+            let andere = p.andere_erkannte(&f.ip, now);
             let herkunft = if andere.is_empty() {
                 "DVhub erkennt gerade keinen Direktvermarkter. Ist es nicht dein Direktvermarkter, bitte prüfen, welches Gerät das ist."
                     .to_owned()
@@ -463,15 +465,16 @@ impl DvServer {
                 self.local_time(f.um),
                 f.wirkung
             );
-            p.fremd = Some(Hinweis { um: f.um, ip: f.ip, niemand: andere.is_empty() });
+            p.fremd = Some(Hinweis { um: f.um, ip: f.ip, als_dv: false });
             self.env.set_warning(WARN_FOREIGN, Some(message));
         }
     }
 
-    /// Ein Absender ist neu als Direktvermarkter erkannt: Hinweise, die ihn noch nicht zuordnen konnten, sind hinfällig.
+    /// Ein Absender ist neu als Direktvermarkter erkannt: Hinweise, die ihn als fremdes Gerät nennen, sind hinfällig, auch wenn
+    /// beim Anzeigen schon ein anderes Gerät als Direktvermarkter galt.
     fn recognized(&self, p: &mut Gegenstellen, ip: &str) {
         p.wartend.retain(|f| f.ip != ip);
-        let hinfaellig = |h: &Option<Hinweis>| h.as_ref().is_some_and(|h| h.niemand && h.ip == ip);
+        let hinfaellig = |h: &Option<Hinweis>| h.as_ref().is_some_and(|h| !h.als_dv && h.ip == ip);
         if hinfaellig(&p.unpassend) {
             p.unpassend = None;
             self.env.set_warning(WARN_UNKNOWN, None);
@@ -630,7 +633,7 @@ impl DvServer {
             let herkunft = if niemand { profil } else { format!("Es ist nicht der erkannte Direktvermarkter ({andere}).") };
             format!("Ein Gerät im Netz ({ip}) {versuch}, {was} {ergebnis} {herkunft}")
         };
-        p.unpassend = Some(Hinweis { um: now, ip: ip.to_owned(), niemand });
+        p.unpassend = Some(Hinweis { um: now, ip: ip.to_owned(), als_dv: dv });
         self.env.set_warning(WARN_UNKNOWN, Some(message));
     }
 

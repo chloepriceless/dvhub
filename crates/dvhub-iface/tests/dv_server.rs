@@ -858,7 +858,8 @@ async fn direktvermarkter_wird_trotz_unpassendem_erkannt() {
     }
 }
 
-/// F1-10: Ein passender Befehl von einer anderen Adresse wirkt wie bisher, steht aber als Hinweis da.
+/// F1-10: Ein passender Befehl von einer anderen Adresse wirkt wie bisher, steht aber als Hinweis da. Der Hinweis kommt nach
+/// fünf Minuten (R2-2-2): So lange kann der Absender noch als Direktvermarkter erkannt werden.
 #[tokio::test]
 async fn wirksamer_fremder_befehl_wird_gemeldet() {
     let (env, srv) = anlage();
@@ -867,24 +868,38 @@ async fn wirksamer_fremder_befehl_wird_gemeldet() {
     assert_eq!(env.fremd_geschaltet(), None, "der Direktvermarkter selbst");
     srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
     assert_eq!(env.calls.lock().expect("Sperre").last(), Some(&json!(["clearForcedOff", "fc16_addr3_0000"])));
+    assert_eq!(env.fremd_geschaltet(), None, "noch in der Wartezeit");
+    env.warte(299_000.0);
+    srv.expire_warning();
+    assert_eq!(env.fremd_geschaltet(), None, "noch in der Wartezeit");
+    env.warte(1_000.0);
+    srv.expire_warning();
     assert_eq!(
         env.fremd_geschaltet().expect("Hinweis"),
         "Ein Gerät im Netz (192.168.1.137) hat per Modbus einen Befehl an DVhub geschickt (30.11.2026, 01:54:20). DVhub hat ihn umgesetzt: Abregelung aufgehoben. Es ist nicht der erkannte Direktvermarkter (10.12.0.13). Bitte prüfen, welches Gerät das ist."
     );
-    // Regelmäßiges Schreiben macht das Gerät nicht zum Direktvermarkter.
-    for _ in 0..5 {
+    // Regelmäßiges Schreiben macht das Gerät nicht zum Direktvermarkter. Der nächste Hinweis kommt fünf Minuten nach dem ersten
+    // neuen Befehl (02:00:20) und nennt den letzten bis dahin (02:04:20; die Abfrage des Direktvermarkters um 02:05:20 zeigt ihn).
+    for _ in 0..6 {
         env.warte(60_000.0);
         gueltig(&env, &srv, DV, 1, 0.0).await;
-        env.warnings.lock().expect("Sperre").clear();
         srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
-        assert!(env.fremd_geschaltet().is_some());
     }
+    let m = env.fremd_geschaltet().expect("Hinweis");
+    assert!(m.contains("(30.11.2026, 02:04:20)") && m.contains("nicht der erkannte Direktvermarkter (10.12.0.13)"), "{m}");
+    // Der Befehl von 02:05:20 wartet wieder fünf Minuten; der Takt des Dienstes zeigt ihn dann.
+    env.warte(300_000.0);
+    srv.expire_warning();
+    let m = env.fremd_geschaltet().expect("Hinweis");
+    assert!(m.contains("(30.11.2026, 02:05:20)") && m.contains("nicht der erkannte Direktvermarkter (10.12.0.13)"), "{m}");
     env.warte(H2 + 1.0);
     srv.expire_warning();
     assert_eq!(env.fremd_geschaltet(), None);
     // Im Not-Halt wirkt nichts, also auch kein Hinweis.
     *env.paused.lock().expect("Sperre") = true;
     srv.process_frame(&rahmen(6, 3, 0), FREMD).await;
+    env.warte(301_000.0);
+    srv.expire_warning();
     assert_eq!(env.fremd_geschaltet(), None);
 }
 
@@ -912,6 +927,77 @@ async fn befehl_vor_der_erkennung_wartet_auf_die_zuordnung() {
     let m = env.fremd_geschaltet().expect("Hinweis");
     assert!(m.contains("192.168.1.137") && m.contains("Abregelung eingeschaltet") && m.contains("(30.11.2026, 01:53:20)"), "{m}");
     assert!(m.contains("erkennt gerade keinen Direktvermarkter") && !m.contains("nicht der"), "{m}");
+}
+
+const HAUS: &str = "192.168.1.50:50100";
+
+/// Eine Sekunde im Neustart-Ablauf von R2-2-2: Die Hausautomatik fragt alle 5 s passend ab, der Direktvermarkter alle `takt_s`
+/// (zuerst bei Sekunde 10) und schickt bei Sekunde 30 einen Befehl.
+async fn neustart_sekunde(env: &Fake, srv: &DvServer, s: u32, takt_s: u32) {
+    if s.is_multiple_of(5) {
+        gueltig(env, srv, HAUS, 1, 0.0).await;
+    }
+    if s % takt_s == 10 {
+        gueltig(env, srv, DV, 1, 0.0).await;
+    }
+    if s == 30 {
+        srv.process_frame(&rahmen(6, 3, 1), DV).await;
+    }
+    srv.expire_warning();
+}
+
+/// R2-2-2: Nach einem Neustart gilt ein Gerät, das oft passend abfragt, vor dem Direktvermarkter als erkannt. Dessen Befehl aus
+/// dieser Zeit darf nicht als „nicht der erkannte Direktvermarkter“ dastehen, weder vor noch nach seiner eigenen Erkennung.
+#[tokio::test]
+async fn befehl_des_direktvermarkters_neben_einem_frueher_erkannten_geraet() {
+    let (env, srv) = anlage();
+    for s in 0..=600 {
+        neustart_sekunde(&env, &srv, s, 60).await;
+        assert_eq!(env.fremd_geschaltet(), None, "Sekunde {s}");
+        env.warte(1_000.0);
+    }
+}
+
+/// R2-2-2, langsamer Direktvermarkter (alle 5 min): Er ist erst nach 10 min erkannt, der Hinweis kommt also nach der Wartezeit.
+/// Mit der Erkennung verschwindet er, auch wenn beim Anzeigen schon ein anderes Gerät als Direktvermarkter galt.
+#[tokio::test]
+async fn hinweis_verschwindet_wenn_der_absender_spaeter_erkannt_wird() {
+    let (env, srv) = anlage();
+    for s in 0..=700 {
+        neustart_sekunde(&env, &srv, s, 300).await;
+        match s {
+            0..330 | 610.. => assert_eq!(env.fremd_geschaltet(), None, "Sekunde {s}"),
+            _ => {
+                let m = env.fremd_geschaltet().unwrap_or_else(|| panic!("Hinweis fehlt, Sekunde {s}"));
+                assert!(
+                    m.contains("Ein Gerät im Netz (10.12.0.13)") && m.contains("nicht der erkannte Direktvermarkter (192.168.1.50)"),
+                    "{m}"
+                );
+            }
+        }
+        env.warte(1_000.0);
+    }
+}
+
+/// R2-2-2 beim Unpassenden: Der Hinweis nennt den Absender als fremdes Gerät neben einem erkannten. Wird er selbst erkannt, ist
+/// der Hinweis hinfällig.
+#[tokio::test]
+async fn unpassender_schreibversuch_wird_mit_der_erkennung_des_absenders_hinfaellig() {
+    let (env, srv) = anlage();
+    gueltig(&env, &srv, HAUS, 3, 30_000.0).await;
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    srv.process_frame(&rahmen(6, 7, 1), DV).await;
+    let m = env.warnung().expect("Hinweis");
+    assert!(m.contains("Ein Gerät im Netz (10.12.0.13)") && m.contains("nicht der erkannte Direktvermarkter (192.168.1.50)"), "{m}");
+    env.warte(30_000.0);
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    assert!(env.warnung().is_some(), "noch nicht erkannt");
+    env.warte(30_000.0);
+    gueltig(&env, &srv, DV, 1, 0.0).await;
+    assert_eq!(env.warnung(), None, "der Absender ist jetzt selbst der Direktvermarkter");
+    // Unpassendes vom erkannten Direktvermarkter steht wie bisher da.
+    srv.process_frame(&rahmen(6, 7, 1), DV).await;
+    assert!(env.warnung().expect("Hinweis").starts_with("Der Direktvermarkter (10.12.0.13)"));
 }
 
 /// F1-11: Ein Gerät öffnet Verbindungen und schließt sie nie → die am längsten untätigen gehen zu, der Server antwortet weiter.

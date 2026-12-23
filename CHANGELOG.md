@@ -18,7 +18,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.
 - Die Meldung nennt den Absender und sagt, ob DVhub den Befehl umgesetzt hat. Bisher stand dort immer „nicht umgesetzt“.
 - Erkennt DVhub keinen Direktvermarkter und fragt ein Gerät regelmäßig Unpassendes ab, weist DVhub auf ein möglicherweise falsches Profil hin.
-- Schaltet ein anderes Gerät im Netz die Abregelung, wirkt das wie bisher. DVhub zeigt es jetzt aber mit Absender an.
+- Schaltet ein anderes Gerät im Netz die Abregelung, wirkt das wie bisher. DVhub zeigt es jetzt aber mit Absender an, fünf Minuten nach
+  dem Befehl. Erkennt DVhub den Absender als Direktvermarkter, zum Beispiel kurz nach einem Neustart, entfällt der Hinweis.
 - Eine wiederholte Gerätesuche gilt nicht mehr als Direktvermarkter. Unpassende Werte erscheinen nicht mehr als Netzleistung. Viele offene
   Verbindungen legen die Schnittstelle nicht mehr lahm.
 - Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
