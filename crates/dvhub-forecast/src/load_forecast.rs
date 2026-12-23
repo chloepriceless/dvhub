@@ -104,20 +104,12 @@ pub fn compute_load_confidence(sample_count: f64) -> f64 {
     }
 }
 
-/// `loadForecastHours(cfg)`: Horizont folgt dem EOS-Vorhersagehorizont (72…169 h).
+/// `loadForecastHours(cfg)`: der gemeinsame Zeitraum, über 72 h eine Stunde mehr (72…169 h).
 pub fn load_forecast_hours(cfg: &Value) -> f64 {
-    let opt = cfg.get("optimizer").filter(|v| js::truthy(Some(v)));
-    let mut p = js::number(opt.and_then(|o| o.get("eosPredictionHours"))).floor();
-    if p.is_nan() || p <= 0.0 {
-        let h = opt.and_then(|o| o.get("eosControlHorizonMaxHours"));
-        if js::to_js_string(h).trim().to_lowercase() == "forecast" {
-            p = LOAD_FORECAST_MAX_HOURS - 1.0;
-        }
-    }
-    if !p.is_finite() || p <= LOAD_FORECAST_HOURS {
-        return LOAD_FORECAST_HOURS;
-    }
-    LOAD_FORECAST_MAX_HOURS.min(p + 1.0)
+    // Wie bisher: Der Text „Infinity“ gilt hier als „keine Angabe“, auch mit Steuerzeitraum „forecast“ (EOS: 168 h).
+    let endless = js::number(cfg.pointer("/optimizer/eosPredictionHours")) == f64::INFINITY;
+    let window = dvhub_config::forecast_window::forecast_window_hours(Some(cfg));
+    if endless || window <= LOAD_FORECAST_HOURS { LOAD_FORECAST_HOURS } else { LOAD_FORECAST_MAX_HOURS.min(window + 1.0) }
 }
 
 /// Zone der Anlage (`schedule.timezone`), sonst Berlin.

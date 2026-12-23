@@ -18,12 +18,10 @@ pub const SLOT_MS_15MIN: i64 = 15 * 60_000;
 pub const CONTROL_HORIZON_ABS_MAX_H: f64 = 48.0;
 /// Node `CONTROL_HORIZON_FORECAST_MAX_H`.
 pub const CONTROL_HORIZON_FORECAST_MAX_H: f64 = 120.0;
-/// Node `EOS_TAIL_HOURS`.
-pub const EOS_TAIL_HOURS: f64 = 48.0;
 /// Node `EOS_PREDICTION_HOURS_MAX`.
 pub const EOS_PREDICTION_HOURS_MAX: f64 = 72.0;
 /// Node `EOS_PREDICTION_HOURS_LIMIT`.
-pub const EOS_PREDICTION_HOURS_LIMIT: f64 = 168.0;
+pub use dvhub_config::forecast_window::EOS_PREDICTION_HOURS_LIMIT;
 /// Node `EOS_MIN_TAIL_HOURS`.
 pub const EOS_MIN_TAIL_HOURS: f64 = 12.0;
 /// Node `AUTO_CONTROL_MIN_HOURS`.
@@ -335,18 +333,9 @@ pub fn control_horizon_mode(cfg: &Value) -> &'static str {
     }
 }
 
-/// Node `resolveEosPredictionHours(cfg)`.
+/// Node `resolveEosPredictionHours(cfg)`; eine Rechnung mit den Prognose-Diensten.
 pub fn resolve_eos_prediction_hours(cfg: &Value) -> f64 {
-    if let Some(fixed) = positive_int(crate::jsv::at(Some(cfg), &["optimizer", "eosPredictionHours"])) {
-        return fixed.min(EOS_PREDICTION_HOURS_LIMIT);
-    }
-    if control_horizon_mode(cfg) == "forecast" {
-        return EOS_PREDICTION_HOURS_LIMIT;
-    }
-    let ctrl = positive_int(crate::jsv::at(Some(cfg), &["optimizer", "eosControlHorizonMaxHours"]))
-        .unwrap_or(CONTROL_HORIZON_ABS_MAX_H)
-        .min(CONTROL_HORIZON_ABS_MAX_H);
-    (ctrl + EOS_TAIL_HOURS).min(EOS_PREDICTION_HOURS_MAX)
+    dvhub_config::forecast_window::eos_prediction_hours(Some(cfg))
 }
 
 /// Node `resolveControlHorizonMaxHours(cfg)`.

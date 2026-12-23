@@ -17,9 +17,7 @@ const HOUR_MS: f64 = 3_600_000.0;
 // eos-forecast-bridge.js
 pub const CONTROL_HORIZON_ABS_MAX_H: f64 = 48.0;
 pub const CONTROL_HORIZON_FORECAST_MAX_H: f64 = 120.0;
-pub const EOS_TAIL_HOURS: f64 = 48.0;
 pub const EOS_PREDICTION_HOURS_MAX: f64 = 72.0;
-pub const EOS_PREDICTION_HOURS_LIMIT: f64 = 168.0;
 pub const EOS_MIN_TAIL_HOURS: f64 = 12.0;
 pub const CONTROL_HORIZON_AUTO: &str = "auto";
 pub const CONTROL_HORIZON_FORECAST: &str = "forecast";
@@ -53,19 +51,8 @@ pub fn control_horizon_mode(cfg: Option<&Value>) -> &'static str {
     if positive_int(v).is_some() { "cap" } else { "full" }
 }
 
-/// Node `resolveEosPredictionHours(cfg)` (lokales EOS).
-pub fn resolve_eos_prediction_hours(cfg: Option<&Value>) -> f64 {
-    if let Some(fixed) = positive_int(at(cfg, &["optimizer", "eosPredictionHours"])) {
-        return fixed.min(EOS_PREDICTION_HOURS_LIMIT);
-    }
-    if control_horizon_mode(cfg) == "forecast" {
-        return EOS_PREDICTION_HOURS_LIMIT;
-    }
-    let ctrl = positive_int(at(cfg, &["optimizer", "eosControlHorizonMaxHours"]))
-        .unwrap_or(CONTROL_HORIZON_ABS_MAX_H)
-        .min(CONTROL_HORIZON_ABS_MAX_H);
-    (ctrl + EOS_TAIL_HOURS).min(EOS_PREDICTION_HOURS_MAX)
-}
+/// Node `resolveEosPredictionHours(cfg)` (lokales EOS); eine Rechnung mit den Prognose-Diensten.
+pub use dvhub_config::forecast_window::eos_prediction_hours as resolve_eos_prediction_hours;
 
 /// Node `resolveControlHorizonMaxHours(cfg)`.
 pub fn resolve_control_horizon_max_hours(cfg: Option<&Value>) -> f64 {
