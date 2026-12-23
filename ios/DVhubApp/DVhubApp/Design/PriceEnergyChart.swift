@@ -18,7 +18,10 @@ import DVhubLink
 enum PriceEnergyColors {
     static let solar = Brand.adaptive(0xb99b10, 0x967800)
     static let battery = Brand.adaptive(0x0e957a, 0x017a5d)
-    static let grid = Brand.adaptive(0x4d8deb, 0x3675ec)
+    /// Ins Netz (blau) und aus dem Netz (rot) sind zwei Reihen. Das Warnrot der App selbst liegt bei
+    /// Farbfehlsichtigkeit zu nah an Solar und Akku, deshalb ein eigener Ton derselben Familie (ChartColorTests).
+    static let gridExport = Brand.adaptive(0x4d8deb, 0x3675ec)
+    static let gridImport = Brand.adaptive(0xff8b8b, 0xc31d41)
     static let home = Brand.adaptive(0xda5e1c, 0x784100)
     static let exchange = Brand.adaptive(0x34dbff, 0x2a5089)
     static let imported = Brand.adaptive(0xff7ac6, 0xce4791)
@@ -29,12 +32,28 @@ enum PriceEnergyColors {
     /// Feld sicher ab, die Farben selbst bleiben (Entscheidung 06.12.).
     static let legendEdge = Brand.text
 
-    static func color(_ p: EnergyParty) -> Color {
-        switch p {
+    static func color(_ s: EnergySeries) -> Color {
+        switch s {
         case .solar: return solar
-        case .battery: return battery
-        case .grid: return grid
         case .home: return home
+        case .battery: return battery
+        case .gridImport: return gridImport
+        case .gridExport: return gridExport
+        }
+    }
+}
+
+/// Die fünf Energiereihen in der Reihenfolge der Ablesung. Das Netz zählt doppelt: Bezug und Einspeisung.
+enum EnergySeries: CaseIterable {
+    case solar, home, battery, gridImport, gridExport
+
+    /// Das Netz als Quelle (über null) ist Bezug, als Ziel (darunter) Einspeisung.
+    init(_ party: EnergyParty, isSource: Bool) {
+        switch party {
+        case .solar: self = .solar
+        case .home: self = .home
+        case .battery: self = .battery
+        case .grid: self = isSource ? .gridImport : .gridExport
         }
     }
 }
@@ -74,7 +93,7 @@ struct PriceEnergyChart: View {
                 ForEach(s.bars) { b in
                     RectangleMark(xStart: .value("Beginn", b.start.addingTimeInterval(gap)), xEnd: .value("Ende", b.end.addingTimeInterval(-gap)),
                                   yStart: .value("von", axis.plot(kw: b.fromKw)), yEnd: .value("bis", axis.plot(kw: b.toKw)))
-                        .foregroundStyle(PriceEnergyColors.color(b.party))
+                        .foregroundStyle(PriceEnergyColors.color(EnergySeries(b.party, isSource: b.isSource)))
                 }
                 // Schmaler Abstand zwischen den Teilen eines Stapels.
                 ForEach(Self.seams(s.bars.map(\.fromKw)), id: \.self) { kw in
@@ -266,7 +285,7 @@ struct PriceEnergyReadout: View {
             if !energy.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: typeSize.isAccessibilitySize ? 1 : 2),
                           alignment: .leading, spacing: 4) {
-                    ForEach(Self.energyValues(slot), id: \.party) { v in energyValue(v) }
+                    ForEach(Self.energyValues(slot), id: \.series) { v in energyValue(v) }
                 }
             }
         }
@@ -297,7 +316,7 @@ struct PriceEnergyReadout: View {
 
     private func energyValue(_ v: EnergyValue) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            LegendSwatch(color: PriceEnergyColors.color(v.party), size: swatch)
+            LegendSwatch(color: PriceEnergyColors.color(v.series), size: swatch)
             VStack(alignment: .leading, spacing: 0) {
                 Text(v.name).foregroundStyle(Brand.text2)
                 Text(v.text).foregroundStyle(Brand.text).monospacedDigit()
@@ -308,7 +327,7 @@ struct PriceEnergyReadout: View {
     }
 
     struct EnergyValue {
-        let party: EnergyParty
+        let series: EnergySeries
         let name: String
         let kw: Double?
         let kwh: Double?
@@ -321,15 +340,16 @@ struct PriceEnergyReadout: View {
 
     static func energyValues(_ s: EnergySlot?) -> [EnergyValue] {
         let battery = s.map { $0.sinkKwh(.battery) - $0.sourceKwh(.battery) }
-        let grid = s.map { $0.sourceKwh(.grid) - $0.sinkKwh(.grid) }
-        func value(_ p: EnergyParty, _ name: String, _ kwh: Double?) -> EnergyValue {
-            EnergyValue(party: p, name: name, kw: kwh.flatMap { k in s?.kw(k) }, kwh: kwh)
+        func value(_ series: EnergySeries, _ name: String, _ kwh: Double?) -> EnergyValue {
+            EnergyValue(series: series, name: name, kw: kwh.flatMap { k in s?.kw(k) }, kwh: kwh)
         }
         return [
             value(.solar, String(localized: "Solar"), s?.sourceKwh(.solar)),
             value(.home, String(localized: "Haus"), s?.sinkKwh(.home)),
             value(.battery, (battery ?? 0) > 0 ? String(localized: "Akku lädt") : ((battery ?? 0) < 0 ? String(localized: "Akku entlädt") : String(localized: "Akku")), battery),
-            value(.grid, (grid ?? 0) > 0 ? String(localized: "Netzbezug") : ((grid ?? 0) < 0 ? String(localized: "Einspeisung") : String(localized: "Netz")), grid),
+            // Zählerwerte je Richtung, nie gegeneinander verrechnet.
+            value(.gridImport, String(localized: "Netzbezug"), s?.sourceKwh(.grid)),
+            value(.gridExport, String(localized: "Einspeisung"), s?.sinkKwh(.grid)),
         ]
     }
 
