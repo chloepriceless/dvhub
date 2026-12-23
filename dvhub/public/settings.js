@@ -4382,6 +4382,8 @@ let lastSaveError = null;
 let lastSaveNotice = '';
 // Das Token der Box hat sich geändert, ohne dass dieser Browser das neue kennt (Geräte-Tausch).
 let lastSaveTokenForgotten = false;
+// Hinweis der Box zum letzten erfolgreichen saveConfig, der kein Fehler ist (Import: Sicherung ohne Netz-Standard).
+let lastSaveHint = '';
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -4397,6 +4399,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   lastSaveError = null;
   lastSaveNotice = '';
   lastSaveTokenForgotten = false;
+  lastSaveHint = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
   const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
@@ -4444,16 +4447,18 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     referenceData: payload.referenceData
   });
 
+  lastSaveHint = typeof payload.hint === 'string' ? payload.hint.trim() : '';
+  const hintText = lastSaveHint ? ` ${lastSaveHint}` : '';
   if (payload.restartRequired) {
-    setBanner(`Konfiguration gespeichert. Neustart empfohlen für: ${payload.restartRequiredPaths.join(', ')}`, 'warn');
+    setBanner(`Konfiguration gespeichert. Neustart empfohlen für: ${payload.restartRequiredPaths.join(', ')}${lastSaveHint ? `.${hintText}` : ''}`, 'warn');
     showSettingsRestartButton();
   } else {
-    setBanner('Konfiguration gespeichert.', 'success');
+    setBanner(`Konfiguration gespeichert.${hintText}`, lastSaveHint ? 'warn' : 'success');
   }
   // Import: die Einstellungen sind gespeichert, die Zeitplan-Regeln gelten aber nur bis zum Neustart.
   if (payload.persisted === false) {
     lastSaveNotice = payload.notice || 'Ein Teil gilt nur bis zum Neustart.';
-    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}`, 'error');
+    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}${hintText}`, 'error');
   }
   await loadHistoryImportStatus();
   tariffProviderStatsCache = null;   // Anbieter oder Lesart evtl. geändert
@@ -4735,8 +4740,9 @@ async function importConfigFromFile(file) {
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
         : 'Config importiert und angewendet — Werte oben aktualisiert.')
         + (lastSaveTokenForgotten ? ' Das API-Token dieser Box ist jetzt das der alten Box. Dieser Browser kennt es noch nicht und fragt bei Bedarf danach.' : '')
-        + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
-      ok && !lastSaveNotice ? 'success' : 'error'
+        + (lastSaveNotice ? ` ${lastSaveNotice}` : '')
+        + (lastSaveHint ? ` ${lastSaveHint}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+      !ok || lastSaveNotice ? 'error' : lastSaveHint ? 'warn' : 'success'
     );
   } catch (error) {
     setImportBanner(`Import fehlgeschlagen: ${error.message}`, 'error');

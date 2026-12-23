@@ -190,7 +190,9 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
 - Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch nach einem normalen
   Neustart. Ausnahme: Bei Stromausfall oder Absturz bis zu einer Minute nach einer Änderung kann der letzte Sollwert stehen bleiben.
-  Auch ein Import mit Regeln leert den Netz-Standard nicht.
+  Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung, kommt sie trotzdem an, zum Beispiel beim
+  Geräte-Tausch: Es bleibt der Wert der Box, auf einer frischen Box gilt die Werksvorgabe von -40 W. DVhub sagt dir nach dem Import, welcher
+  Wert gilt.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.

@@ -454,13 +454,16 @@ function buildSetupSaveOutcome(payload, source = 'setup') {
   const warnings = Array.isArray(payload?.meta?.warnings) ? payload.meta.warnings : [];
   const restartItems = Array.from(new Set((Array.isArray(payload?.restartRequiredPaths) ? payload.restartRequiredPaths : []).map(describeRestartPath)));
   const title = source === 'import' ? 'Config importiert' : 'Setup gespeichert';
-  const kind = payload?.restartRequired || warnings.length ? 'warn' : 'success';
+  // Hinweis der Box zum Import, kein Fehler (z. B. Sicherung ohne Netz-Standard: welcher Wert jetzt gilt).
+  const hint = typeof payload?.hint === 'string' ? payload.hint.trim() : '';
+  const kind = payload?.restartRequired || warnings.length || hint ? 'warn' : 'success';
   const summary = payload?.restartRequired
     ? 'Ein Teil der Änderungen ist gespeichert, wird aber erst nach einem Dienst-Neustart oder einer neuen Verbindung wirksam.'
     : 'Die Kernkonfiguration ist gespeichert und die naechsten Schritte liegen jetzt in der Einrichtung.';
   const bannerParts = [title];
   if (payload?.restartRequired) bannerParts.push('Einige Einstellungen werden erst nach einem Dienst-Neustart aktiv.');
   if (warnings.length) bannerParts.push(`Bitte ${warnings.length === 1 ? 'die Warnung' : 'die Warnungen'} unten prüfen.`);
+  if (hint) bannerParts.push(hint);
   bannerParts.push('Weiterleitung zum Leitstand...');
   const nextSteps = payload?.restartRequired
     ? ['Im Leitstand prüfen, ob alle Verbindungswerte aktiv sind.', 'Danach den DVhub-Dienst oder die betroffene Verbindung neu starten.']
@@ -473,8 +476,10 @@ function buildSetupSaveOutcome(payload, source = 'setup') {
     warnings,
     restartItems,
     nextSteps,
+    hint,
     redirectUrl: '/',
-    redirectDelayMs: payload?.restartRequired || warnings.length ? 2600 : 1800
+    // Mit Hinweis länger warten: Nach der Weiterleitung ist er nicht mehr zu sehen.
+    redirectDelayMs: hint ? 9000 : payload?.restartRequired || warnings.length ? 2600 : 1800
   };
 }
 

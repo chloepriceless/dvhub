@@ -195,16 +195,54 @@ async fn unbekannter_schaltertext_und_leerer_netzstandard_werden_abgelehnt() {
     assert_eq!(s, StatusCode::OK, "{b}");
 }
 
-/// D1-7: Auch ein Import mit Handregeln leert den Netz-Standard nicht.
+fn datei(dir: &std::path::Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).expect("Datei")).expect("JSON")
+}
+
+/// D1-7: Auch ein Import mit Handregeln leert den Netz-Standard nicht. R2-2-5: Er scheitert aber auch nicht mehr an einer
+/// Sicherung ohne ihn. Der leere Wert der Datei gilt als nicht vorhanden, der Wert der Box bleibt, und die Antwort sagt das.
 #[tokio::test]
 async fn import_mit_handregeln_leert_den_netzstandard_nicht() {
     let dir = tmp("import-standard");
     let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": -50} }));
     for leer in [json!(null), json!("")] {
-        let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": leer, "rules": []}}})).await;
-        assert_eq!((s, &b["fields"][0]["path"]), (StatusCode::BAD_REQUEST, &json!("schedule.defaultGridSetpointW")), "{b}");
+        let sicherung = json!({"meterPollMs": 3000, "schedule": {"defaultGridSetpointW": leer, "rules": []}});
+        let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
         assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -50);
+        assert_eq!(datei(&dir)["schedule"]["defaultGridSetpointW"], -50);
+        assert!(b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("bleibt") && h.contains("-50 W")), "{b}");
     }
+}
+
+/// R2-2-5: Geräte-Tausch. Die alte Box hatte keinen Netz-Standard, die neue ist frisch. Bisher: 400, nichts kam an, auch
+/// Lizenz, Schlüssel und VPN-Profile nicht. Jetzt gilt die Werksvorgabe, mit Hinweis.
+#[tokio::test]
+async fn sicherung_ohne_netzstandard_laesst_sich_auf_frischer_box_einspielen() {
+    let dir = tmp("import-frisch");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let sicherung = json!({"meterPollMs": 3000, "schedule": {"defaultGridSetpointW": null, "rules": []}});
+    let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(ctx.config.effective()["meterPollMs"], 3000, "der Rest der Sicherung kommt an");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -40, "Werksvorgabe");
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_none(), "{}", datei(&dir)["schedule"]);
+    assert!(b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("Werksvorgabe") && h.contains("-40 W")), "{b}");
+    // Eine Sicherung mit Netz-Standard kommt ohne Hinweis an.
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": -120, "rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -120);
+}
+
+/// Ein Bestand ohne Netz-Standard bleibt beim Import, wie er ist: Es ändert sich nichts, also auch kein Hinweis.
+#[tokio::test]
+async fn import_in_bestand_ohne_netzstandard_aendert_nichts() {
+    let dir = tmp("import-bestand-null");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": null} }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": null, "rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    let d = datei(&dir);
+    assert!(d["schedule"].get("defaultGridSetpointW").is_some_and(Value::is_null), "{}", d["schedule"]);
 }
 
 /// D1-5: Die Meldung nennt, was bei einem Steuerschalter erlaubt ist.

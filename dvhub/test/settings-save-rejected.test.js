@@ -130,6 +130,31 @@ test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {
   assert.match(p.banner.className, /error|warn/);
 });
 
+// R2-2-5: Ein Hinweis der Box zum Import ist kein Fehler. Er steht im Banner und in der Import-Meldung.
+test('Import: Hinweis der Box steht in beiden Meldungen, als Hinweis und nicht als Fehler', async () => {
+  const hint = 'In der Sicherung fehlt der Netz-Standard. Der Wert dieser Box bleibt: -50 W.';
+  const run = async (answer) => {
+    const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {}, ...answer });
+    const importBanner = makeElement('div');
+    p.inputs.set('importBanner', importBanner);
+    Object.assign(p.context.window, { dvPrompt: async () => 'eingabe', dvConfirm: async () => true, dispatchEvent() {} });
+    p.context.__file = { text: async () => JSON.stringify({ meterPollMs: 3000 }) };
+    await vm.runInContext('importConfigFromFile(__file)', p.context);
+    return { banner: p.banner, importBanner };
+  };
+  const mit = await run({ hint });
+  assert.match(mit.banner.textContent, /^Konfiguration gespeichert\. In der Sicherung fehlt der Netz-Standard.*-50 W\.$/);
+  assert.match(mit.banner.className, /warn/);
+  assert.match(mit.importBanner.textContent, /^Config importiert.*Der Wert dieser Box bleibt: -50 W\.$/);
+  assert.match(mit.importBanner.className, /warn/);
+  const ohne = await run({});
+  assert.match(ohne.importBanner.className, /success/);
+  // Zusammen mit nicht gespeicherten Regeln bleibt es ein Fehler, der Hinweis steht trotzdem da.
+  const beides = await run({ hint, persisted: false, notice: 'Die Regeln gelten nur bis zum Neustart.' });
+  assert.match(beides.importBanner.textContent, /nur bis zum Neustart.*Netz-Standard/);
+  assert.match(beides.importBanner.className, /error/);
+});
+
 test('Hinweis zu einem ganzen Abschnitt mit falschem Typ lässt sich bestätigen', async () => {
   for (const [section, fieldPath] of [['security', 'security.lanTrust'], ['gridConnection', 'gridConnection.limitKw'],
     ['peakShaving', 'peakShaving.gridImportLimitW'], ['feedInCap', 'feedInCap.mode']]) {
