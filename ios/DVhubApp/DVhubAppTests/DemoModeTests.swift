@@ -501,4 +501,30 @@ final class HistoryLoadingTests: XCTestCase {
         await second.value
         await third.value
     }
+
+    /// Viermal schnell „Zurück“: Die Anlage bekommt nur den Zeitraum, bei dem man stehen bleibt. Jede Abfrage
+    /// belegt an älteren Anlagen 20 s lang einen der vier Plätze, die auch Status und Bedienung brauchen.
+    func testQuickBrowsingAsksOnlyForThePeriodOneStaysOn() async throws {
+        let (c, plant) = try await connected([empty])
+        let loader = HistoryLoader()
+        await loader.load(c, period: .month, date: day(2025, 8), force: false)
+        let before = await history(plant).count
+        await plant.hold(true)
+        var tasks: [Task<Void, Never>] = []
+        for month in [7, 6, 5, 4] {
+            tasks.last?.cancel()
+            let date = day(2025, month)
+            tasks.append(Task { await loader.load(c, period: .month, date: date, force: false) })
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        try await Task.sleep(for: .milliseconds(1200))
+        let asked = await history(plant).dropFirst(before).map(\.path)
+        XCTAssertEqual(asked.count, 1, "\(asked)")
+        XCTAssert(asked.last?.contains("date=2025-04-01") == true, "\(asked)")
+        XCTAssert(loader.loading)
+        tasks.last?.cancel()
+        await plant.hold(false)
+        for _ in 0..<4 { await plant.release() }
+        for task in tasks { await task.value }
+    }
 }

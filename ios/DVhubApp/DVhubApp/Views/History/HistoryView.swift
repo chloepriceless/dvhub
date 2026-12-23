@@ -24,6 +24,11 @@ final class HistoryLoader {
     /// Nummer der jüngsten Ladung. Nicht der Zeitraum: Nach Jahr → Monat → Jahr gleicht er dem der abgebrochenen
     /// ersten Ladung, und die schaltete den Ladekreis der dritten aus.
     private var run = 0
+    /// Beim Blättern erst so lange warten, dann fragen (die Weboberfläche wartet ebenso): Die Anlage erfährt
+    /// vom Weiterblättern nichts und rechnete jeden übersprungenen Zeitraum mit, ältere sperren dabei für Status
+    /// und Bedienung.
+    private static let settle = Duration.milliseconds(500)
+    private var asked: (period: HistoryPeriod, day: String)?
 
     /// Nur zeigen, was zum gewählten Zeitraum gehört — nie Werte eines anderen.
     func shown(period: HistoryPeriod, date: Date) -> HistorySummary? {
@@ -34,6 +39,10 @@ final class HistoryLoader {
     func load(_ controller: SystemController, period: HistoryPeriod, date: Date, force: Bool) async {
         run += 1
         let mine = run
+        let day = HistorySummary.dateParam(date)
+        // Nicht beim ersten Öffnen und nicht, wenn nur die Verbindung wiederkommt.
+        let browsing = !force && asked.map { $0 != (period, day) } == true
+        asked = (period, day)
         let shown = shown(period: period, date: date)
         guard controller.isOnline else {
             loading = false
@@ -50,6 +59,10 @@ final class HistoryLoader {
         defer { if mine == run { loading = false } }
         // Meldungen des vorigen Zeitraums nicht über der neuen Rechnung stehen lassen.
         if shown == nil { message = nil; proRequired = false }
+        if browsing {
+            try? await Task.sleep(for: Self.settle)
+            guard mine == run, !Task.isCancelled else { return }
+        }
         let result = await BoxData.history(controller, view: period, date: date) { mine == self.run }
         // Inzwischen anderer Zeitraum gewählt: Antwort verwerfen.
         guard mine == run, !Task.isCancelled else { return }
