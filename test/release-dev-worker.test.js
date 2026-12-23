@@ -528,3 +528,14 @@ test('GitHub liefert kurz noch den alten Index → nachsehen, kein Fehlversuch',
   assert.equal(w.state(`fails-${w.sha}`), '');
   assert.match(w.state('published'), / worker$/m);
 });
+
+test('Klon neu angelegt, Bau-Checkout des alten liegt noch da → wird ersetzt, kein Fehlversuch', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({}, ['--dry-run', '--sha', w.oldSha])).code, 0, w.log());
+  fs.rmSync(w.dwHome, { recursive: true, force: true });
+  const r = await w.run();
+  assert.equal(r.code, 0, r.err + w.log());
+  assert.equal(w.state(`fails-${w.sha}`), '');
+  assert.equal(sh('git', ['-C', path.join(w.root, 'bau'), 'rev-parse', 'HEAD']), w.sha);
+  assert.match(w.state('published'), / worker$/m);
+});
