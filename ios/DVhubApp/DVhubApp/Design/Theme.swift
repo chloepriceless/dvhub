@@ -62,6 +62,7 @@ struct Eyebrow: View {
     private let label: Text
     var icon: String? = nil
     var tint: Color = Brand.dim
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(text: LocalizedStringKey, icon: String? = nil, tint: Color = Brand.dim) {
         label = Text(text); self.icon = icon; self.tint = tint
@@ -78,8 +79,10 @@ struct Eyebrow: View {
             label
                 .textCase(.uppercase)
                 .tracking(1.4)
-                .lineLimit(1)
+                // Bedienungshilfen-Größen: umbrechen statt mit „…“ abschneiden.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
         }
         .font(.caption2.monospaced().weight(.semibold))
         .foregroundStyle(tint)

@@ -550,6 +550,8 @@ private struct ExchangeCard: View {
     @State private var shownKey: String?
     @State private var selection: Date?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var day: MarketDay? { days.first { $0.key == shownKey } ?? days.first }
 
     var body: some View {
@@ -603,14 +605,20 @@ private struct ExchangeCard: View {
     private func nowLine(_ points: [TariffPoint]) -> some View {
         if let now {
             let importNow = (PriceSeries.current(box)?.importCtKwh) ?? points.first { $0.contains(Date()) }?.importCt
-            HStack(spacing: 4) {
+            // Bedienungshilfen-Größen: untereinander und umbrechend, sonst endet die Zeile in „…“.
+            let large = typeSize.isAccessibilitySize
+            let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+            row {
                 Text("Gerade gilt:")
-                Text(verbatim: MarketStyle.ct1(now.ctKwh)).accessibilityIdentifier("marketNowPrice")
-                Text(importNow.map { String(localized: "ct Einspeisung · \(MarketStyle.ct1($0)) ct Bezug") } ?? String(localized: "ct/kWh an der Börse"))
+                // Zahl und Einheit bleiben in einer Zeile beisammen.
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(verbatim: MarketStyle.ct1(now.ctKwh)).accessibilityIdentifier("marketNowPrice")
+                    Text(importNow.map { String(localized: "ct Einspeisung · \(MarketStyle.ct1($0)) ct Bezug") } ?? String(localized: "ct/kWh an der Börse"))
+                }
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(Brand.text2)
-            .lineLimit(1)
+            .lineLimit(large ? nil : 1)
             .minimumScaleFactor(0.7)
             .accessibilityElement(children: .combine)
         }

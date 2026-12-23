@@ -557,8 +557,11 @@ struct ShareBar: View {
     struct Part: Identifiable { let name: String; let value: Double?; let color: Color; var id: String { name } }
     let parts: [Part]
     let format: (Double?) -> String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Bedienungshilfen-Größen: Name über Anteil und Wert, sonst bräche „382 W“ mitten auseinander.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
         let vals = parts.map { max(0, $0.value ?? 0) }
         // Fehlt ein Anteil, sind auch die Prozente der anderen unbekannt.
         let total = parts.contains { $0.value == nil } ? 0 : vals.reduce(0, +)
@@ -570,13 +573,18 @@ struct ShareBar: View {
                 Capsule().fill(Brand.hairline).frame(height: 12).accessibilityHidden(true)
             }
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                HStack {
-                    Circle().fill(p.color).frame(width: 8, height: 8)
-                    Text(p.name).font(.subheadline).foregroundStyle(Brand.text2)
-                    Spacer()
-                    if total > 0, shares.indices.contains(i) { Text(Format.percent(Double(shares[i]))).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
-                    Text(format(p.value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
-                        .frame(minWidth: 72, alignment: .trailing)
+                row {
+                    HStack {
+                        Circle().fill(p.color).frame(width: 8, height: 8)
+                        Text(p.name).font(.subheadline).foregroundStyle(Brand.text2)
+                        Spacer(minLength: 0)
+                    }
+                    HStack {
+                        if total > 0, shares.indices.contains(i) { Text(Format.percent(Double(shares[i]))).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
+                        Text(format(p.value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
+                            .frame(minWidth: 72, alignment: .trailing)
+                    }
+                    .fixedSize()
                 }
                 .accessibilityElement(children: .combine)
             }
