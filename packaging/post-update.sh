@@ -105,7 +105,8 @@ grep -qE '^ExecStartPre=.*post-update\.sh' "$UNIT_DIR/$SERVICE_NAME.service" 2>/
 setze "$UNIT_DIR/$SERVICE_NAME.service.d/50-dvhub-start.conf" 644 "$t" || { log "FEHLER: Drop-in nicht geschrieben"; exit 1; }
 
 # Rechenzeit bei Engpass (Volllast-Messung auf einem Gerät mit einem Kern): DVhub vor der Datenbank, sonst wartet die Regelung auf
-# sie. Ohne Engpass wirkungslos. Nur wenn die Datenbank auf diesem Rechner als eigener Dienst läuft. Bei Debian liegen alle
+# sie. Ohne Engpass wirkungslos. Nicht schärfer als 4:1: bei 20:1 kam die Datenbank während der Planrechnung (sie zählt zu DVhub)
+# kaum noch dran, Verbindungen liefen in die Zeitgrenze. Nur wenn die Datenbank auf diesem Rechner als eigener Dienst läuft. Bei Debian liegen alle
 # Cluster in system-postgresql.slice; das Gewicht muss an die Scheibe, am Dienst gälte es nur innerhalb von ihr. „10-“: jedes
 # Drop-in des Betreibers (auch aus systemctl set-property) kommt danach und gewinnt.
 PG_UNIT=${DVHUB_PG_UNIT:-/lib/systemd/system/postgresql@.service}
@@ -113,9 +114,9 @@ dbjson() { "$HERE/libexec/dvhub-json" "$CONFIG_PATH" "telemetry.$1" 2>/dev/null;
 if [ -f "$PG_UNIT" ] && [ "$(dbjson enabled)" = b:true ]; then
   case "$(dbjson database.host)" in ''|0:|s:|s:127.*|s:localhost|s:::1|s:/*)
     grep -q '^CPUWeight=' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || {
-      printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit vor der Datenbank." "[Service]" "CPUWeight=400" > "$t"
+      printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit vor der Datenbank." "[Service]" "CPUWeight=200" > "$t"
       setze "$UNIT_DIR/$SERVICE_NAME.service.d/10-dvhub-cpu.conf" 644 "$t" || log "WARNUNG: CPUWeight für DVhub nicht gesetzt"; }
-    printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit nach DVhub." "[Slice]" "CPUWeight=20" > "$t"
+    printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit nach DVhub." "[Slice]" "CPUWeight=50" > "$t"
     setze "$UNIT_DIR/system-postgresql.slice.d/10-dvhub-cpu.conf" 644 "$t" || log "WARNUNG: CPUWeight für die Datenbank nicht gesetzt" ;;
   esac
 fi

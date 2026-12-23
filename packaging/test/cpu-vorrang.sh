@@ -23,9 +23,9 @@ APP=dvhub.service.d/10-dvhub-cpu.conf; DB=system-postgresql.slice.d/10-dvhub-cpu
 AN='{"telemetry":{"enabled":true,"database":{"host":"127.0.0.1"}}}'
 
 fall lokal "$AN"
-hat "$U/$APP" CPUWeight=400 && ok "DVhub 400" || { no "DVhub ohne CPUWeight"; tail -5 "$B/out"; }
+hat "$U/$APP" CPUWeight=200 && ok "DVhub 200" || { no "DVhub ohne CPUWeight"; tail -5 "$B/out"; }
 # Alle PostgreSQL-Cluster liegen in system-postgresql.slice; am Dienst selbst gälte das Gewicht nur innerhalb dieser Scheibe.
-hat "$U/$DB" CPUWeight=20 && hat "$U/$DB" '\[Slice\]' && ok "Datenbank 20 an der Scheibe" || no "Datenbank ohne CPUWeight"
+hat "$U/$DB" CPUWeight=50 && hat "$U/$DB" '\[Slice\]' && ok "Datenbank 50 an der Scheibe" || no "Datenbank ohne CPUWeight"
 a=$(find "$U" -type f -exec stat -c '%n %Y %i' {} + | sort); lauf
 [ "$a" = "$(find "$U" -type f -exec stat -c '%n %Y %i' {} + | sort)" ] && ok "zweiter Lauf schreibt nichts" || no "zweiter Lauf schreibt"
 
@@ -35,6 +35,6 @@ fall ohne '{"telemetry":{"enabled":false}}'
 [ ! -e "$U/$DB" ] && [ ! -e "$U/$APP" ] && ok "ohne Aufzeichnung: nichts" || no "ohne Aufzeichnung"
 fall kaputt '{"telemetry":'
 [ ! -e "$U/$DB" ] && [ ! -e "$U/$APP" ] && ok "Config nicht lesbar: nichts" || no "Config nicht lesbar"
-fall eigen "$AN" CPUWeight=50
-[ ! -e "$U/$APP" ] && hat "$U/$DB" CPUWeight=20 && ok "CPUWeight in der Unit des Betreibers gilt weiter" || no "eigene Vorgabe überschrieben"
+fall eigen "$AN" CPUWeight=70
+[ ! -e "$U/$APP" ] && hat "$U/$DB" CPUWeight=50 && ok "CPUWeight in der Unit des Betreibers gilt weiter" || no "eigene Vorgabe überschrieben"
 exit $rot
