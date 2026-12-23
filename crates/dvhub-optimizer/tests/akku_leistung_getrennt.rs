@@ -4,7 +4,7 @@
 
 use dvhub_core::{Ctx, FakeClock, Paths, Service};
 use dvhub_optimizer::eos_config_sync::{SyncInput, build_genetic_sync_tasks, build_ohm_sync_tasks};
-use dvhub_optimizer::eos_run::{EosRunState, ForecastInput, run_ohm};
+use dvhub_optimizer::eos_run::{EosRunState, ForecastInput, convert_eos_plan_to_slots, run_ohm};
 use dvhub_optimizer::optimizer::{OptimizerHandle, OptimizerService};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -72,6 +72,15 @@ fn laden_und_entladen_getrennt() {
         let p = body(&t, &format!("profile/battery/{}", dvhub_optimizer::eos_ohmrakel::OHM_BATTERY_PROFILE));
         assert_eq!(p["charge_limit_crate"]["values"], json!([[want.0, want.0], [want.0, want.0]]), "{charge}/{discharge}");
         assert_eq!(p["discharge_limit_crate"]["values"], json!([[want.1, want.1], [want.1, want.1]]), "{charge}/{discharge}");
+        // E-8: Der Zeitplan rechnet die Faktoren mit denselben Leistungen in Watt um.
+        let at = |h: i64, mode: &str| {
+            json!({"type": "FRBCInstruction", "actuator_id": "battery1", "operation_mode_id": mode,
+            "operation_mode_factor": 1.0, "execution_time": dvhub_optimizer::jsdate::iso(DAY0 + h * HOUR)})
+        };
+        let plan = [at(0, "GRID_SUPPORT_IMPORT"), at(1, "GRID_SUPPORT_EXPORT")];
+        let slots = convert_eos_plan_to_slots(&plan, &cfg(charge.clone(), discharge.clone()), None, None);
+        let watts = (slots[0]["powerW"].as_f64(), slots[4]["powerW"].as_f64());
+        assert_eq!(watts, (Some(f64::from(want.0)), Some(-f64::from(want.1))), "Zeitplan bei {charge}/{discharge}");
     }
 }
 
