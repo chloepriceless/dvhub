@@ -17,6 +17,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+/// Die Tests hier legen je 500 Tage Daten in Hypertabellen an (hunderte Chunks). Zehn davon gleichzeitig sprengen die
+/// Sperrtabelle der Wegwerf-Datenbank („out of shared memory“, 53200). Darum laufen sie in diesem Programm nacheinander,
+/// egal mit wie vielen Threads der Aufrufer testet (23.12.2026; vorher ging es nur mit `--test-threads=1` gut).
+static EINZELN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const DAY: i64 = 86_400_000;
 
 fn env(name: &str) -> Option<(String, u16, String)> {
@@ -159,6 +164,7 @@ fn editions() -> Vec<(&'static str, &'static str)> {
 
 #[tokio::test]
 async fn kritisch_wenig_platz_je_edition() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_krit_{edition}")).await else {
             eprintln!("{var} fehlt – übersprungen");
@@ -217,6 +223,7 @@ async fn kritisch_wenig_platz_je_edition() {
 /// höchstens stündlich. Fund der Vergleichsbank 08.12.: `now - i64::MIN` lief über (Panik, Platz-Wache ohne Stand).
 #[tokio::test]
 async fn neuversuch_kompression_beim_ersten_lauf() {
+    let _einzeln = EINZELN.lock().await;
     let Some(db) = fresh("DVHUB_TEST_PG", "sg_retune").await else { return };
     seed(&db).await;
     db.batch(
@@ -237,6 +244,7 @@ async fn neuversuch_kompression_beim_ersten_lauf() {
 
 #[tokio::test]
 async fn pausierter_kompressions_job() {
+    let _einzeln = EINZELN.lock().await;
     let Some(db) = fresh("DVHUB_TEST_PG", "sg_pause").await else { return };
     seed(&db).await;
     let hooks = Arc::new(Hooks { db: Some(db.clone()), ..Default::default() });
@@ -258,6 +266,7 @@ async fn pausierter_kompressions_job() {
 
 #[tokio::test]
 async fn profil_winzig_entfernt_rohwerte_ueber_30_tage() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_winzig_{edition}")).await else { continue };
         seed(&db).await;
@@ -284,6 +293,7 @@ async fn profil_winzig_entfernt_rohwerte_ueber_30_tage() {
 
 #[tokio::test]
 async fn reines_postgres_ohne_kompression_loescht_mit_vacuum() {
+    let _einzeln = EINZELN.lock().await;
     let Some(db) = fresh("DVHUB_TEST_PG", "sg_plain").await else { return };
     // Das Image legt timescaledb schon in template1 an: für „reines PostgreSQL“ wieder entfernen.
     db.batch("DROP EXTENSION IF EXISTS timescaledb CASCADE").await.unwrap();
@@ -344,6 +354,7 @@ async fn reines_postgres_ohne_kompression_loescht_mit_vacuum() {
 
 #[tokio::test]
 async fn has15m_je_reihe_und_ganze_einheit() {
+    let _einzeln = EINZELN.lock().await;
     let Some(db) = fresh("DVHUB_TEST_PG", "sg_has15").await else { return };
     ensure_pg_schema(db.as_ref()).await.unwrap();
     db.batch(mig("027")).await.unwrap();
@@ -374,6 +385,7 @@ async fn has15m_je_reihe_und_ganze_einheit() {
 
 #[tokio::test]
 async fn zusammenlegen_verliert_nichts_und_prune_behaelt_grobe() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_merge_{edition}")).await else { continue };
         ensure_pg_schema(db.as_ref()).await.unwrap();
@@ -423,6 +435,7 @@ async fn zusammenlegen_verliert_nichts_und_prune_behaelt_grobe() {
 /// V-DB P1: scheitert das Zurückschreiben der Preise/Importe, darf das Löschen nicht bestehen bleiben.
 #[tokio::test]
 async fn notbereinigung_rollt_loeschen_zurueck_wenn_rueckschreiben_scheitert() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_notrb_{edition}")).await else { continue };
         ensure_pg_schema(db.as_ref()).await.unwrap();
@@ -480,6 +493,7 @@ impl Sql for ErkennungKaputt {
 /// über gleiche `ctid` in anderen Blöcken mitgelöscht werden.
 #[tokio::test]
 async fn minutenstufe_loescht_bei_erkennungsfehler_keine_jungen_zeilen() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_ctid_{edition}")).await else { continue };
         seed(db.as_ref()).await;
@@ -507,6 +521,7 @@ async fn minutenstufe_loescht_bei_erkennungsfehler_keine_jungen_zeilen() {
 /// V-DB P2: TimescaleDB installiert, die Rohwerttabelle aber gewöhnlich (Migration 014 nie gelaufen): bereinigt wird normal.
 #[tokio::test]
 async fn bereinigung_gewoehnliche_tabelle_trotz_erweiterung() {
+    let _einzeln = EINZELN.lock().await;
     for (edition, var) in editions() {
         let Some(db) = fresh(var, &format!("sg_plain_{edition}")).await else { continue };
         ensure_pg_schema(db.as_ref()).await.unwrap();
