@@ -331,3 +331,20 @@ async fn uhr_in_der_zukunft_loescht_nichts_nach_alter() {
         assert_eq!(a.ereignis("storage_retention_deferred_clock"), !loescht, "{name}");
     }
 }
+
+/// F2-9: Ein Messpunkt aus der Zukunft (Uhr sprang kurz vor) sortiert sich für immer ans Ende, das Wachstum blieb dann
+/// für immer unbekannt. Beim nächsten Lauf fliegt er hinaus.
+#[tokio::test]
+async fn messpunkt_aus_der_zukunft_verschwindet() {
+    let mut samples = stetig(35_153, 2000);
+    samples.push(("2036-01-01".into(), 100));
+    // Heute fehlt noch, wie beim ersten Lauf des Tages.
+    samples.retain(|s| s.0 != "2026-12-23");
+    let a = Anlage::neu("zukunft", &samples, "gross", 59_788.0, 24_635, 50.0);
+    let r = a.lauf().await;
+    let datei: Value = serde_json::from_str(&std::fs::read_to_string(a.hooks.dir.join("storage-samples.json")).unwrap()).unwrap();
+    let tage: Vec<&str> = datei["samples"].as_array().unwrap().iter().map(|s| s["day"].as_str().unwrap()).collect();
+    assert_eq!(tage.last(), Some(&"2026-12-23"), "{tage:?}");
+    assert!(tage.contains(&"2026-12-22"), "die echten Messpunkte bleiben: {tage:?}");
+    assert!(r["growthMbPerDay"].is_number(), "{r}");
+}

@@ -363,7 +363,9 @@ pub fn record_sample(samples: &[Value], day: &str, mounts: &[Mount], db_mb: Opti
         }
     }
     let entry = json!({"day": day, "used": used, "dbMb": db_mb.filter(|x| x.is_finite()).map(crate::rows::js_num)});
-    let mut rest: Vec<Value> = samples.iter().filter(|s| s.get("day").and_then(Value::as_str) != Some(day)).cloned().collect();
+    // Nur frühere Tage behalten: Ein Punkt aus der Zukunft (Uhr sprang vor) stünde sonst für immer am Ende, und das
+    // Wachstum bliebe unbekannt. Geht die Uhr einmal nach, fehlen nur Messpunkte der Hochrechnung.
+    let mut rest: Vec<Value> = samples.iter().filter(|s| s.get("day").and_then(Value::as_str).is_some_and(|d| d < day)).cloned().collect();
     rest.push(entry);
     rest.sort_by(|a, b| {
         let (x, y) = (a["day"].as_str().unwrap_or_default(), b["day"].as_str().unwrap_or_default());
