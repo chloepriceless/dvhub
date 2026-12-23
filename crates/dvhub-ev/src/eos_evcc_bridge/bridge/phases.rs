@@ -185,6 +185,7 @@ impl Inner {
             }
             let st = raw.status(true).await.ok().filter(ok);
             let Some(st) = st else {
+                self.halt_open("evcc nicht erreichbar, umgeschaltete Phasen nicht zurückgestellt", true);
                 acc.skipped.push("phases_state_unknown".into());
                 continue;
             };
@@ -196,7 +197,10 @@ impl Inner {
             }
             let found = configured_phases_of(st.get("raw").and_then(|r| r.get("phasesConfigured")));
             match Self::phase_restore_state(&cur, found) {
-                "wait" => acc.skipped.push("phases_state_unknown".into()),
+                "wait" => {
+                    self.halt_open("Phasen in evcc nicht lesbar, umgeschaltete Phasen nicht zurückgestellt", true);
+                    acc.skipped.push("phases_state_unknown".into());
+                }
                 "done" => self.set_owned(&key, Some(spread(&cur, phases_cleared()))),
                 "foreign" => {
                     let t = self.now();
@@ -219,7 +223,7 @@ impl Inner {
                     if ok(&r) {
                         acc.restored_phases.push(format!("evcc:{}", ns(bc.loadpoint)));
                     } else {
-                        acc.errors.push(to_js_string(Some(&err_text(&r, "phases restore failed"))));
+                        self.halt_error(acc, to_js_string(Some(&err_text(&r, "phases restore failed"))), true);
                     }
                 }
             }

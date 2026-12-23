@@ -58,6 +58,9 @@ Direktvermarkters, zweites Victron-GX.
 * Netz-Sollwert am Wechselrichter (Victron, NH1 b): einmal 0 W, nur wenn das Gerät noch DVhubs letzten Wert zeigt.
 * Wallbox: dieselbe Wiederholung. OCPP beendet nur eigene Vorgänge und löscht das eigene Ladeprofil (auch 0 A), die Box ist danach
   wie ohne DVhub. Kann ein Treiber nicht nachweisen, dass die Ladung von DVhub stammt, geht nichts hinaus; die Anzeige sagt das.
+  Eine von DVhub gesteuerte Ladung bekommt an den übrigen Boxen genau einmal „aus“, danach schreibt DVhub nichts mehr (Christin,
+  06.11.2026); die Box bleibt aus. Ob sich eine WARP danach ohne DVhub wieder freigeben lässt (ihr Steuerplatz für DVhub bleibt mit
+  0 A belegt), ist am Gerät zu prüfen: offen bis zum Gerätetest.
 
 ## Anzeige
 `emergencyStop.release = {open, pending?, devices:[{device,label,kind,state,…}]}`; `retrying`/`failed` zusätzlich mit

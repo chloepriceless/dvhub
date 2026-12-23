@@ -377,9 +377,11 @@ async fn run_file(path: &std::path::Path, port: bool) -> Result<usize, String> {
                 }
                 if is_stop {
                     let mut r = ctx.ports.evcc_bridge.get().emergency_stop().await;
-                    // Eigenes Feld von 1.1 (A-P10-9), Node kennt es nicht.
-                    if let Some(m) = r.as_object_mut() {
-                        m.shift_remove("retry");
+                    // Eigenes Feld von 1.1 (A-P10-9), Node kennt es nicht. Nur die gesperrte Victron-Box fasst auch eine
+                    // Wiederholung nicht an.
+                    let retry = r.as_object_mut().and_then(|m| m.shift_remove("retry"));
+                    if retry != (sc["name"] == json!("victron_gesperrt")).then_some(json!(false)) {
+                        return Err(format!("Schritt {i} ({st}): retry {retry:?} bei {r}"));
                     }
                     r
                 } else {

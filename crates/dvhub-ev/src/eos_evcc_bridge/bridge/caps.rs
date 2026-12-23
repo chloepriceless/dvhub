@@ -257,7 +257,7 @@ impl Inner {
             }
             let r = charger.unlimit(opt_num(g(&e, "origMaxCurrentA"))).await?;
             if !ok(&r) {
-                acc.errors.push(to_js_string(Some(&err_text(&r, "wallbox unlimit failed"))));
+                self.halt_error(acc, to_js_string(Some(&err_text(&r, "wallbox unlimit failed"))), true);
                 continue;
             }
             self.set_owned(&key, None);
@@ -432,7 +432,7 @@ impl Inner {
                 };
                 if !ok(&r) {
                     all_ok = false;
-                    acc.errors.push(to_js_string(Some(&err_text(&r, "maxcurrent failed"))));
+                    self.halt_error(acc, to_js_string(Some(&err_text(&r, "maxcurrent failed"))), true);
                 }
             }
             let mut mode_done = !off;
@@ -442,7 +442,10 @@ impl Inner {
                 let found = st.as_ref().filter(|s| ok(s)).map(|s| s.get("raw").and_then(|r| r.get("mode")).cloned().unwrap_or(Value::Null));
                 let modes = modes_of(self.owned(&key).as_ref());
                 match found {
-                    None => acc.skipped.push("state_unknown".into()),
+                    None => {
+                        self.halt_open("evcc nicht erreichbar, von DVhub abgeschalteter Ladepunkt nicht zurückgestellt", true);
+                        acc.skipped.push("state_unknown".into());
+                    }
                     Some(f) if f == rmode => mode_done = true,
                     Some(f) if !modes.contains(&f) => mode_done = true,
                     Some(_) => {
@@ -452,7 +455,7 @@ impl Inner {
                             mode_done = true;
                         } else {
                             all_ok = false;
-                            acc.errors.push(to_js_string(Some(&err_text(&r, "mode restore failed"))));
+                            self.halt_error(acc, to_js_string(Some(&err_text(&r, "mode restore failed"))), true);
                         }
                     }
                 }
