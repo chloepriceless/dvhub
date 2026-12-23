@@ -223,8 +223,9 @@ async fn umzug_auf_andere_box_loescht_nichts() {
     let r = a.lauf().await;
     assert_eq!(r["reserveMb"], 2790);
     assert_eq!(aktionen(&r, &LOESCHEND), Vec::<Value>::new(), "{} · Wachstum {}", r["level"], r["growthMbPerDay"]);
-    assert_eq!(r["level"], "ok", "41 % frei, seit dem Umzug kein Wachstum: {r}");
-    assert_eq!((&r["growthMbPerDay"], &r["daysLeft"]), (&json!(0), &Value::Null));
+    assert_eq!(r["level"], "ok", "41 % frei, der Umzug zählt nicht als Wachstum: {r}");
+    // Die Tage vor und nach dem Umzug: (299+95-352+140+72+35)/6 MB je Tag, (24 635 - 2790) / 48,2 Tage.
+    assert_eq!((&r["growthMbPerDay"], &r["daysLeft"]), (&json!(48.2), &json!(453.2)));
     assert_eq!(a.hooks.db.deletes(), Vec::<String>::new());
     assert_eq!(r["profile"]["effective"], "gross");
     assert_eq!(a.warnung(), None);

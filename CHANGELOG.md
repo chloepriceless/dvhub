@@ -155,13 +155,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   andere Box oder Karte, einer eingespielten Sicherung oder einer großen Kopie hielt DVhub den Sprung für tägliches Wachstum, meldete „Speicher kritisch“ und
   löschte alte 5-Sekunden-Werte, obwohl viel Platz frei war. Das betraf auch 1.1.0. Schon gelöschte 5-Sekunden-Werte kommen nicht zurück, die
   15-Minuten-Werte sind erhalten.
-- Ein einmaliger Sprung zählt nicht mehr als Wachstum. Nach dem Update stimmt die Anzeige auf betroffenen Anlagen sofort wieder.
+- Ein einmaliger Sprung zählt nicht mehr als Wachstum, auch nicht mit Nacharbeit an den Tagen danach. Nach dem Update stimmt die Anzeige auf
+  betroffenen Anlagen sofort wieder.
 - Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
   tatsächlich fehlt.
 - Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
 - Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen.
-- Wächst deine Datenbank plötzlich schnell, warnt dich DVhub ab dem dritten Tag. Nach einem Uhrensprung funktioniert die Warnung vor vollem
-  Speicher wieder von selbst.
+- Wächst deine Datenbank plötzlich schnell, rechnet DVhub das ab dem vierten Tag hoch. Bis dahin warnt es wie immer, sobald wirklich wenig
+  Platz frei ist. Nach einem Uhrensprung funktioniert die Warnung vor vollem Speicher wieder von selbst.
 
 ### Historie und Protokoll
 - Die Monats- und Jahresansicht merkt sich keine Beträge, die kurz nach einem Neustart ohne die Preise deines Stromanbieters gerechnet wurden.
