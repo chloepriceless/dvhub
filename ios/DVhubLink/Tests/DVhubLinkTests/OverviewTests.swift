@@ -315,6 +315,35 @@ final class OverviewTests: XCTestCase {
         XCTAssertTrue(reasons.contains("EOS-Plan"), "\(reasons)")
         XCTAssertGreaterThan(nexts, 48)
     }
+
+    /// Satz und Liste sagen zu jeder Uhrzeit dasselbe: derselbe Grund wie der laufende Schritt, derselbe nächste
+    /// Schritt. Mit fester Uhr, denn die Oberflächentests sehen nur die Stunde, zu der sie laufen.
+    func testDemoSentenceAndPlanAgreeAroundTheClock() throws {
+        var limited = 0, commas = 0
+        // Ein Winter- und ein Sommertag im Stundenraster, jedes Mal eine frisch gestartete Demo wie im Oberflächentest.
+        for (year, month, day) in [(2026, 12, 23), (2027, 6, 21)] {
+            for hour in 0..<24 {
+                let t = demoDate(year, month, day, hour, 7)
+                var p = DemoPlant(state: .init(startedAt: t), calendar: demoCalendar())
+                let raw = p.respond("GET", "/api/status", now: t).body
+                let eos = p.respond("GET", "/api/eos/plan?rows=192", now: t)
+                var plan: EosPlan?
+                if case .plan(let x) = EosPlan.answer(status: eos.status, body: eos.body) { plan = x }
+                let s = PlantSentence.make(.init(status: LiveStatus.from(p.compactStatus(at: t)), statusAt: t, online: true, detail: StatusDetail.from(status: raw), schedule: raw["schedule"], plan: plan),
+                                           now: t, calendar: cal, time: hhmm)
+                let steps = PlanSteps.list(schedule: raw["schedule"], plan: plan, now: t, calendar: cal)
+                let current = try XCTUnwrap(steps.first { $0.isNow(t) }, "\(t)")
+                // Unter einer Begrenzung nennt der Satz als Grund, was messbar geschieht, nicht die Quelle.
+                if s.level == .limited { limited += 1 } else { XCTAssertEqual(s.reason, current.origin?.title, "\(t): \(s.spoken)") }
+                let next = try XCTUnwrap(steps.first { $0.start > t }, "\(t)")
+                XCTAssertTrue(s.next?.hasSuffix("\(hhmm(next.start)) \(next.text)") == true, "\(t): \(s.spoken) / \(next)")
+                if s.headline.contains(", ") { commas += 1 }
+            }
+        }
+        // Beide Fälle, an denen der Oberflächentest je nach Uhrzeit scheiterte, kommen vor.
+        XCTAssertGreaterThan(limited, 0)
+        XCTAssertGreaterThan(commas, 0)
+    }
 }
 
 private extension LiveStatus.Controls {
