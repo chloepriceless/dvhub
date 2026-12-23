@@ -165,6 +165,27 @@ async fn unbestaetigt_gilt_erst_ab_23_uhr() {
     assert_eq!(w.hooks(), ["2026-12-24"]);
 }
 
+/// c) Unbestätigt füllt nur eine Lücke: Hält die Box morgen schon von Energy-Charts, bleibt es auch nach 23 Uhr dabei.
+#[tokio::test]
+async fn unbestaetigt_ersetzt_auch_nach_23_uhr_nichts_vollstaendiges() {
+    let w = World::new("ersetzt", "Europe/Berlin");
+    w.charts.store(true, SeqCst);
+    w.serve(TODAY, 50.0, Some(true));
+    w.serve(TOMORROW, 78.0, Some(false));
+    // Erster Abruf 17:00, der nächste nach dem 6-h-Grundtakt um 23:15.
+    w.run(17 * H, 23 * H + 15).await;
+    let before = w.epex.state();
+    assert_eq!(before["updatedAt"], json!(t0() + 17 * H * 60_000));
+    w.run(23 * H + 15, 24 * H).await;
+    let after = w.epex.state();
+    assert_eq!(after["updatedAt"], json!(t0() + (23 * H + 15) * 60_000), "nach 23 Uhr wurde wirklich abgerufen");
+    assert_eq!(w.held(), both(50.0, 70.0));
+    assert_eq!(after["sourceByDay"], json!({"2026-12-23": "dvhub", "2026-12-24": "energy_charts"}));
+    assert_eq!(after["sourceByDay"], before["sourceByDay"]);
+    assert_eq!(w.events("epex_dayahead_changed"), Vec::<Value>::new());
+    assert_eq!(w.hooks(), ["2026-12-24"], "nur das Eintreffen um 17 Uhr");
+}
+
 /// d) Unbestätigte Zeilen von heute bleiben (19.12.2026: nur eine Quelle).
 #[tokio::test]
 async fn unbestaetigter_heutiger_tag_bleibt() {

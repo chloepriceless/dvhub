@@ -331,14 +331,23 @@ impl EpexFetcher {
         ok
     }
 
+    /// Gehaltene Zeilen, leer nach einem Wechsel der Preiszone.
+    fn held_rows(&self, bzn: &str) -> Vec<Value> {
+        let held = self.state();
+        let same_zone = held.get("bzn").filter(|v| truthy(Some(v))).is_none_or(|v| js::to_js_string(Some(v)) == bzn);
+        held.get("data").and_then(Value::as_array).filter(|_| same_zone).cloned().unwrap_or_default()
+    }
+
     /// Vom Preisserver nicht bestätigte Zeilen (`verified: false`) ab der nächsten Markt-Mitternacht verwerfen und melden
     /// (A-P14-29): Sie sind vorläufig, solange heute noch die bestätigten kommen können. Fehlt das Feld, gilt die Zeile als
-    /// bestätigt (ältere und eigene Preisserver).
-    fn drop_unverified(&self, rows: Vec<(Value, bool)>) -> Vec<Value> {
+    /// bestätigt (ältere und eigene Preisserver). Ab [`UNVERIFIED_ACCEPT_MINUTE`] gelten sie, wenn der Folgetag noch fehlt:
+    /// Unbestätigt füllt nur eine Lücke, ersetzt aber nichts Vollständiges.
+    fn drop_unverified(&self, rows: Vec<(Value, bool)>, window: Option<(i64, i64)>, bzn: &str) -> Vec<Value> {
         let now = (self.now)();
         let tomorrow = add_days(&local_date_of(now, MARKET_TZ), 1);
         let midnight = local_midnight(&tomorrow, MARKET_TZ).map_or(i64::MAX, |(t, _)| t);
-        let accept = local_minute_of_day(now, MARKET_TZ) >= UNVERIFIED_ACCEPT_MINUTE;
+        let accept = local_minute_of_day(now, MARKET_TZ) >= UNVERIFIED_ACCEPT_MINUTE
+            && !window.is_some_and(|w| market_day(&self.held_rows(bzn), &tomorrow, w).1);
         let total = rows.len();
         let ok: Vec<Value> = rows
             .into_iter()
@@ -374,7 +383,8 @@ impl EpexFetcher {
                 (d == day || d == day2).then_some((r, e.get("verified") == Some(&Value::Bool(false))))
             })
             .collect();
-        Ok(Some(self.drop_impossible("dvhub", self.drop_unverified(rows))))
+        let window = local_midnight(day, &tz).zip(local_midnight(&add_days(day2, 1), &tz)).map(|((from, _), (to, _))| (from, to));
+        Ok(Some(self.drop_impossible("dvhub", self.drop_unverified(rows, window, bzn))))
     }
 
     async fn fetch_energy_charts(&self, day: &str, day2: &str, bzn: &str, cfg: &Value) -> Result<Vec<Value>, String> {
@@ -426,9 +436,7 @@ impl EpexFetcher {
         let window = (from, to);
         let mday = local_date_of(now, MARKET_TZ);
         let mday2 = add_days(&mday, 1);
-        let held = self.state();
-        let same_zone = held.get("bzn").filter(|v| truthy(Some(v))).is_none_or(|v| js::to_js_string(Some(v)) == bzn);
-        let held = held.get("data").and_then(Value::as_array).filter(|_| same_zone).cloned().unwrap_or_default();
+        let held = self.held_rows(bzn);
         let missing: Vec<&str> = [(mday.as_str(), 0), (mday2.as_str(), SUPPLEMENT_MINUTE)]
             .into_iter()
             .filter(|(d, from)| minutes >= *from && ![&rows[..], &held].iter().any(|r| market_day(r, d, window).1))
