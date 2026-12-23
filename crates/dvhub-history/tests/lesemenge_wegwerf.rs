@@ -1,5 +1,6 @@
-//! Wie viel die Datenbank für eine Antwort der Historie lesen muss (`DVHUB_P12_WEGWERF`). Auf kleinen Geräten entscheidet das
-//! über die Wartezeit: Randwerte öffnen nur Tagesblöcke am Rand, Prüfwerte lesen jede Seite einmal. Die Werte bleiben gleich.
+//! Was eine Antwort der Historie die Datenbank kostet (`DVHUB_P12_WEGWERF`). Auf kleinen Geräten entscheidet das über die
+//! Wartezeit: Randwerte öffnen nur Tagesblöcke am Rand, Prüfwerte lesen jede Seite und jede Monatsgrenze einmal. Die Werte
+//! bleiben gleich.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use async_trait::async_trait;
@@ -78,18 +79,27 @@ async fn mit_ladestand(name: &str) -> Arc<PgDb> {
     db
 }
 
-/// Je Abfrage: geöffnete Datenblöcke (Planen sperrt jeden bis zum Ende der Transaktion) und in `energy_slots_15m` gelesene Seiten.
-type Lesemenge = Arc<Mutex<Vec<(i64, i64)>>>;
+/// Was eine Abfrage kostet.
+#[derive(Clone, Copy, Debug, Default)]
+struct Kosten {
+    /// Geöffnete Datenblöcke; Planen sperrt jeden bis zum Ende der Transaktion.
+    bloecke: i64,
+    /// In `energy_slots_15m` gelesene Seiten.
+    seiten: i64,
+    /// Stellen im Plan, die Text für jede Zeile neu in Zeiten umwandeln.
+    umwandeln: usize,
+}
+type Kostenliste = Arc<Mutex<Vec<Kosten>>>;
 
-/// Datenbank, die zu jeder Abfrage die Lesemenge festhält.
+/// Datenbank, die zu jeder Abfrage die Kosten festhält.
 struct Messend {
     db: PortDb,
-    gelesen: Lesemenge,
+    kosten: Kostenliste,
 }
 
 struct Verbindung<'a> {
     innen: Box<dyn Sql + 'a>,
-    gelesen: Lesemenge,
+    kosten: Kostenliste,
 }
 
 impl Verbindung<'_> {
@@ -105,10 +115,13 @@ impl Verbindung<'_> {
 #[async_trait]
 impl Sql for Verbindung<'_> {
     async fn query(&self, sql: &str, params: &[Value]) -> DbResult<Rows> {
+        let plan = self.innen.query(&format!("EXPLAIN (VERBOSE, COSTS OFF) {sql}"), params).await?.rows;
+        let je_zeile = |z: &str| z.contains("width_bucket(") && z.contains("::text[]");
+        let umwandeln = plan.iter().filter(|z| z["QUERY PLAN"].as_str().is_some_and(je_zeile)).count();
         let vorher = self.stand().await?;
         let r = self.innen.query(sql, params).await?;
         let nachher = self.stand().await?;
-        self.gelesen.lock().unwrap().push((nachher.0, nachher.1 - vorher.1));
+        self.kosten.lock().unwrap().push(Kosten { bloecke: nachher.0, seiten: nachher.1 - vorher.1, umwandeln });
         Ok(r)
     }
     async fn batch(&self, sql: &str) -> DbResult<()> {
@@ -129,21 +142,25 @@ impl Sql for Messend {
 #[async_trait]
 impl Pool for Messend {
     async fn connect_sql<'a>(&'a self) -> DbResult<Box<dyn Sql + 'a>> {
-        Ok(Box::new(Verbindung { innen: self.db.connect_sql().await?, gelesen: self.gelesen.clone() }))
+        Ok(Box::new(Verbindung { innen: self.db.connect_sql().await?, kosten: self.kosten.clone() }))
     }
 }
 
 /// Datenzugriff der Historie über die messende Datenbank.
-fn speicher(db: &Arc<PgDb>) -> (Arc<PgHistoryStore>, Lesemenge) {
-    let gelesen = Lesemenge::default();
-    let messend = Messend { db: PortDb(db.clone() as dvhub_core::Db), gelesen: gelesen.clone() };
+fn speicher(db: &Arc<PgDb>) -> (Arc<PgHistoryStore>, Kostenliste) {
+    let kosten = Kostenliste::default();
+    let messend = Messend { db: PortDb(db.clone() as dvhub_core::Db), kosten: kosten.clone() };
     let preise = Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn dvhub_core::ports::PriceStore>);
-    (PgHistoryStore::new(Arc::new(messend), preise, Arc::new(|| ms(JETZT))), gelesen)
+    (PgHistoryStore::new(Arc::new(messend), preise, Arc::new(|| ms(JETZT))), kosten)
 }
 
-/// Meiste geöffnete Datenblöcke und meiste gelesene Seiten einer Abfrage seit dem letzten Aufruf.
-fn hoechstens(gelesen: &Lesemenge) -> (i64, i64) {
-    std::mem::take(&mut *gelesen.lock().unwrap()).iter().fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)))
+/// Teuerste Abfrage, je Größe einzeln.
+fn hoechstens(kosten: &Kostenliste) -> Kosten {
+    kosten.lock().unwrap().iter().fold(Kosten::default(), |a, b| Kosten {
+        bloecke: a.bloecke.max(b.bloecke),
+        seiten: a.seiten.max(b.seiten),
+        umwandeln: a.umwandeln.max(b.umwandeln),
+    })
 }
 
 /// Die Randwerte so, wie sie über den ganzen Zeitraum am Stück gesucht werden.
@@ -190,18 +207,19 @@ async fn ueber_alles(db: &PortDb, serie: &str, start: i64, ende: i64) -> (Option
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jahr_oeffnet_nur_bloecke_am_rand() {
     let db = mit_ladestand("p12_lesen_rand").await;
-    let (store, gelesen) = speicher(&db);
+    let (store, kosten) = speicher(&db);
     let (a, b) = store.get_series_boundary_values("battery_soc_pct", "2025-12-31T23:00:00Z", "2026-12-31T23:00:00Z").await.unwrap();
     assert_eq!(a, Some(ms("2025-12-31T23:00:00Z") as f64 / 60_000.0));
     assert!(b.is_some_and(|b| ms(JETZT) as f64 / 60_000.0 - b < 8.0), "letzter Einzelwert: {b:?}");
-    let (bloecke, _) = hoechstens(&gelesen);
+    let bloecke = hoechstens(&kosten).bloecke;
     assert!(bloecke <= 4, "geöffnete Datenblöcke einer Abfrage: {bloecke}");
 }
 
 /// Prüfwert eines Monats: Auf der Anlage lagen die 30 Reihen eines Tages nacheinander in der Tabelle. Über den Index nach der Zeit
-/// fasste die Datenbank dieselben Seiten zigfach an; zwölf Monate kosteten auf einem eHive 32 statt 16 s.
+/// fasste die Datenbank dieselben Seiten zigfach an; zwölf Monate kosteten auf einem eHive 32 statt 16 s. Die Monatsgrenzen
+/// kommen als Text; für jede Zeile neu umgewandelt, kostete ein Monat mit 13 Grenzen dort 4,8 statt 0,6 s.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pruefwert_liest_jede_seite_einmal() {
+async fn pruefwert_liest_seiten_und_grenzen_einmal() {
     let db = datenbank("p12_lesen_pruefwert").await;
     let reihen = dvhub_store::telemetry_store_pg::materialized_energy_series();
     let liste = reihen.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(",");
@@ -216,11 +234,12 @@ async fn pruefwert_liest_jede_seite_einmal() {
     db.batch("VACUUM ANALYZE energy_slots_15m").await.unwrap();
     let seiten =
         db.query("SELECT (pg_relation_size('energy_slots_15m') / 8192)::int AS n", &[]).await.unwrap().rows[0]["n"].as_i64().unwrap();
-    let (store, gelesen) = speicher(&db);
+    let (store, kosten) = speicher(&db);
     let fp = store.history_section_fingerprints(&["2026-03-31T22:00:00Z".into(), "2026-04-30T22:00:00Z".into()]).await.unwrap();
     assert_eq!(fp[0].slot_rows, (30 * 96 * reihen.len()) as f64);
-    let (_, gelesen) = hoechstens(&gelesen);
-    assert!(gelesen < seiten / 2, "gelesene Seiten für einen von drei Monaten: {gelesen}, Tabelle: {seiten}");
+    let k = hoechstens(&kosten);
+    assert_eq!(k.umwandeln, 0, "Monatsgrenzen je Zeile umgewandelt");
+    assert!(k.seiten < seiten / 2, "gelesene Seiten für einen von drei Monaten: {}, Tabelle: {seiten}", k.seiten);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

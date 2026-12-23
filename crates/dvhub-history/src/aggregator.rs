@@ -963,8 +963,9 @@ impl VizAggregator {
         let sections = boundaries.len() - 1;
         let (first, last) = (json!(boundaries[0]), json!(boundaries[sections]));
         let b = json!(boundaries);
+        // Grenzen im SELECT: einmal umwandeln, nicht je Zeile (wie `query_fingerprints` in store.rs).
         let tier_sql = "
-        SELECT width_bucket(bucket_ts, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+        SELECT width_bucket(bucket_ts, (SELECT $1::timestamptz[])) AS section, COUNT(*)::bigint AS n,
                SUM(n_num)::bigint AS samples, SUM(value_sum::numeric)::text AS total,
                SUM((value_sum * EXTRACT(EPOCH FROM bucket_ts))::numeric)::text AS weighted
         FROM timeseries_samples_15m
@@ -972,7 +973,7 @@ impl VizAggregator {
         GROUP BY 1
       ";
         let roll_sql = "
-        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+        SELECT width_bucket(ts_utc, (SELECT $1::timestamptz[])) AS section, COUNT(*)::bigint AS n,
                SUM(value_num::numeric)::text AS total,
                SUM((value_num * EXTRACT(EPOCH FROM ts_utc))::numeric)::text AS weighted
         FROM timeseries_samples

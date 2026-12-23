@@ -864,11 +864,12 @@ const SQL_BINS: &str = "SELECT array_id, month::int4 AS month, elev_band::int4 A
           sample_count::int8 AS sample_count, trusted, p_ac_rated::float8 AS p_ac_rated, inputs_hash, computed_from, computed_to,
           (EXTRACT(EPOCH FROM updated_at) * 1000)::float8 AS updated_ms
    FROM pv_calibration WHERE array_id = $1 ORDER BY month, elev_band";
-const SQL_FP_OBS: &str = "SELECT width_bucket(ts_utc, $1::text[]::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+// Grenzen im SELECT: Als Text übergeben, wandelte PostgreSQL sie sonst für jede Zeile neu um.
+const SQL_FP_OBS: &str = "SELECT width_bucket(ts_utc, (SELECT $1::text[]::timestamptz[])) AS section, COUNT(*)::bigint AS n,
           md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(source, '~'), COALESCE(resolution_seconds::text, '~')),
                          ',' ORDER BY ts_utc, source)) AS h
      FROM weather_observed WHERE ts_utc >= $2::text::timestamptz AND ts_utc < $3::text::timestamptz GROUP BY 1";
-const SQL_FP_FC: &str = "SELECT width_bucket(ts_utc, $1::text[]::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+const SQL_FP_FC: &str = "SELECT width_bucket(ts_utc, (SELECT $1::text[]::timestamptz[])) AS section, COUNT(*)::bigint AS n,
           md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(provider, '~')),
                          ',' ORDER BY ts_utc, provider)) AS h
      FROM weather_forecasts WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $2::text::timestamptz AND ts_utc < $3::text::timestamptz GROUP BY 1";

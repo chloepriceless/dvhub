@@ -302,13 +302,15 @@ impl PgHistoryStore {
         let last = bounds[bounds.len() - 1].clone();
         let b: Vec<Value> = bounds.iter().map(|s| json!(s)).collect();
         let series: Vec<Value> = MATERIALIZED_ENERGY_SERIES.iter().map(|s| json!(s)).collect();
+        // `(SELECT $1::timestamptz[])`: Die Grenzen kommen als Text. Ohne das SELECT wandelt PostgreSQL sie für jede Zeile neu um,
+        // auf einem eHive 4,8 statt 0,6 s für einen Monat mit 13 Grenzen.
         let (energy, prices) = tokio::try_join!(
             // Alle Zeilen des Monats: über den Index gesammelt jede Seite einmal lesen (Bitmap). Zeile für Zeile fasste PostgreSQL
             // dieselben Seiten zigfach an, weil es die Reihenfolge in der Tabelle für besser hält, als sie ist (eHive: doppelt so lang).
             self.q_set(
                 "SET LOCAL enable_indexscan = off",
                 "
-        SELECT width_bucket(slot_start_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(slot_start_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                (EXTRACT(EPOCH FROM MAX(updated_at)) * 1000000)::bigint AS last_us
         FROM energy_slots_15m
@@ -321,7 +323,7 @@ impl PgHistoryStore {
             ),
             self.q(
                 "
-        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(ts_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                SUM(value_num::numeric)::text AS total,
                (EXTRACT(EPOCH FROM MAX(created_at)) * 1000000)::bigint AS last_us
