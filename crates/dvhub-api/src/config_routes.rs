@@ -260,6 +260,54 @@ fn violations_body(v: Vec<dvhub_config::Violation>, cfg: &Value) -> Option<Box<V
     (!v.is_empty()).then(|| Box::new(crate::config_violations::invalid_values_body(&v, cfg)))
 }
 
+/// Leer im Sinn des Netz-Standards: `null` oder ein leerer Text.
+fn blank_setpoint(x: &Value) -> bool {
+    x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty())
+}
+
+/// Was aus einem leeren Netz-Standard der Importdatei wurde.
+#[derive(Clone, Copy)]
+enum GridDefault {
+    /// Der Wert dieser Box bleibt.
+    Box,
+    /// Die Box hat keinen eigenen: Es gilt die Werksvorgabe.
+    Factory,
+}
+
+/// Import ohne Netz-Standard (R2-2-5): Eine Sicherung, in der er leer ist, bleibt einspielbar, etwa beim Geräte-Tausch auf
+/// eine frische Box. Der leere Wert gilt als nicht vorhanden: Es bleibt der Wert dieser Box, sonst gilt die Werksvorgabe.
+/// Hat die Box selbst keinen (Bestand), ändert sich nichts. Geleert wird der Netz-Standard so nie (D1-7).
+fn keep_grid_default(config: &mut Map<String, Value>, raw_cur: &Value) -> Option<GridDefault> {
+    const KEY: &str = "defaultGridSetpointW";
+    let schedule = config.get_mut("schedule")?.as_object_mut()?;
+    if !schedule.get(KEY).is_some_and(blank_setpoint) {
+        return None;
+    }
+    match raw_cur.pointer("/schedule/defaultGridSetpointW") {
+        Some(own) if blank_setpoint(own) => None,
+        Some(own) => {
+            schedule.insert(KEY.into(), own.clone());
+            Some(GridDefault::Box)
+        }
+        None => {
+            schedule.remove(KEY);
+            Some(GridDefault::Factory)
+        }
+    }
+}
+
+/// Hinweis an den Kunden zu [`keep_grid_default`], mit dem Wert, der jetzt gilt.
+fn grid_default_hint(kind: GridDefault, effective: &Value) -> String {
+    let now = effective.pointer("/schedule/defaultGridSetpointW").and_then(Value::as_f64).map(crate::config_violations::de_number);
+    let value = now.map_or_else(String::new, |n| format!(": {n} W"));
+    match kind {
+        GridDefault::Box => format!("In der Sicherung fehlt der Netz-Standard. Der Wert dieser Box bleibt{value}."),
+        GridDefault::Factory => format!(
+            "In der Sicherung fehlt der Netz-Standard. Es gilt die Werksvorgabe{value}. Du kannst ihn im Leitstand unter „Standards“ ändern (Feld „Grid“)."
+        ),
+    }
+}
+
 /// Ablehnung ungültiger Werte. Importierte Handregeln gehen einen eigenen Weg; geprüft wird alles zusammen, damit nichts
 /// halb ankommt.
 fn refuse_invalid(ctx: &Ctx, actor: &Value, config: &Value, raw_cur: &Value, rules: Option<&[Value]>) -> Option<Response> {
@@ -268,11 +316,11 @@ fn refuse_invalid(ctx: &Ctx, actor: &Value, config: &Value, raw_cur: &Value, rul
         checked["schedule"]["rules"] = Value::Array(rules.to_vec());
     }
     let mut v = dvhub_config::load::save_violations(&checked, dvhub_config::load::now_ms()).unwrap_or_default();
-    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren, auch nicht durch einen
-    // Import mit Handregeln. Ein Bestand ohne Standard bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
+    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren. Ein Bestand ohne Standard
+    // bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück). Ein Import kommt hier nie leer an
+    // ([`keep_grid_default`]).
     let grid = |c: &Value| c.pointer("/schedule/defaultGridSetpointW").cloned();
-    let blank = |x: &Value| x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty());
-    if grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
+    if grid(&checked).is_some_and(|x| blank_setpoint(&x)) && !grid(raw_cur).is_some_and(|x| blank_setpoint(&x)) {
         v.push(dvhub_config::Violation {
             path: "schedule.defaultGridSetpointW".into(),
             value: None,
@@ -651,6 +699,7 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     };
     let Some(Value::Object(config)) = b.get_mut("config") else { return bad("config object required") };
     let mut config = std::mem::take(config);
+    let grid_default = if is_import { keep_grid_default(&mut config, &raw_cur) } else { None };
     let carried = pk::protect_own_route_keys(&mut config, &raw_cur, is_import);
     let mut migration_files: Option<Map<String, Value>> = None;
     if let Err(r) = import_encrypted_secrets(&ctx, &actor, &mut config, &password, migrate, &carried, &mut migration_files).await {
@@ -796,6 +845,9 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
             "migration": migration,
             "referenceData": { "applicableValues": ctx.ports.market_values.get().applicable_value_status() },
     });
+    if let Some(kind) = grid_default {
+        out["hint"] = json!(grid_default_hint(kind, &c.effective_config));
+    }
     if rules_unsaved {
         out["persisted"] = json!(false);
         out["notice"] = json!(

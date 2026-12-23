@@ -177,3 +177,13 @@ wirksame Stand: Weglassen (zurück auf die Vorgabe) ist eine Änderung, ausgefü
 
 `POST /api/admin/token/rotate` und `/revoke` prüfen das Token unter der Schreibsperre noch einmal: Beim gleichzeitigen Erzeugen des ersten Tokens
 bekommt genau ein Aufruf eins, die übrigen 401.
+
+## R2-2-5: Import einer Sicherung ohne Netz-Standard (nur Rust)
+
+`POST /api/config` lehnt das Leeren von `schedule.defaultGridSetpointW` ab (400, D1-7). Beim Import (`/api/config/import`) gilt ein leerer Wert
+der Datei (`null` oder leerer Text) als nicht vorhanden, sonst ließe sich die Sicherung einer alten Box ohne Netz-Standard beim Geräte-Tausch
+nicht einspielen: Hat die Box einen eigenen Wert, bleibt er; hat sie keinen Eintrag, gilt die Werksvorgabe; steht bei ihr selbst `null`
+(Bestand), bleibt es dabei. In den ersten beiden Fällen nennt die Antwort im Feld `hint` den Wert, der jetzt gilt. `hint` ist kein Fehler
+(anders als `notice` mit `persisted: false`); Einstellungen und Assistent zeigen ihn gelb, der Assistent wartet damit 9 s vor der Weiterleitung.
+Stelle: `keep_grid_default` in `crates/dvhub-api/src/config_routes.rs`. Tests: `ungueltige_werte.rs`, `settings-save-rejected.test.js`,
+`setup-wizard.test.js`.

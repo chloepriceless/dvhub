@@ -1472,7 +1472,8 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
     env.advance(10_000.0);
     hold(&host).await;
     assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
-    // Lehnt es dauernd ab, kostet das nicht in Minuten das Tagesbudget, und die Rückgabe bleibt möglich.
+    // Lehnt es dauernd ab, versucht DVhub das Beenden des Netzladens nach 10, 20 und 40 s, dann jede Minute (nie in jedem Takt), und
+    // die Rückgabe bleibt möglich.
     let (sim, env, host) = setup(SimState::default()).await;
     grid_charge(&host).await;
     sim.lock().reject_set = true;
@@ -1482,10 +1483,112 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
         host.tick_all().await;
     }
     let n = sets(&sim).len();
-    assert!((4..=9).contains(&n), "10 min Ablehnung: {n} PUTs");
+    assert!((10..=14).contains(&n), "10 min Ablehnung: {n} PUTs");
     sim.lock().reject_set = false;
     release(&host).await;
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// R2-1-3: Läuft am Gerät womöglich Netzladen, wartet DVhub nach Ablehnungen mit dem Beenden höchstens 60 s (wie bei der
+/// Rückgabe), nicht bis zu 5 min. `halten`: abgelehnt wurde Halten selbst, sonst das Nachsenden des Netzladens.
+#[tokio::test]
+async fn ablehnungen_bremsen_das_beenden_des_netzladens_hoechstens_eine_minute() {
+    for halten in [false, true] {
+        let (sim, env, host) = setup(SimState::default()).await;
+        grid_charge(&host).await;
+        if !halten {
+            // In der LG-App geändert, Netzladen läuft weiter: DVhub sendet neu.
+            sim.lock().backup_soc = 60;
+        }
+        sim.lock().reject_set = true;
+        for _ in 0..40 {
+            env.advance(10_000.0);
+            if halten {
+                hold(&host).await;
+            } else {
+                grid_charge(&host).await;
+            }
+        }
+        let abgelehnt = env.calls().len() - 1;
+        assert!((4..=12).contains(&abgelehnt), "halten={halten}: Ablehnungen mit Pause: {abgelehnt}");
+        assert!(sim.lock().auto_charge, "halten={halten}: Netzladen läuft am Gerät weiter");
+        // Der Plan lädt wieder, das Gerät nimmt wieder an. Dann begrenzt §14a den Bezug auf die Hauslast.
+        grid_charge(&host).await;
+        sim.lock().reject_set = false;
+        set_load(&env, 600.0);
+        for _ in 0..6 {
+            env.advance(10_000.0);
+            plan(&host, 600.0, "paragraph14a_limit").await;
+        }
+        assert!(!sim.lock().auto_charge, "halten={halten}: Netzladen nach 60 s nicht beendet: {:?}", sets(&sim));
+    }
+}
+
+/// R2-1-1: Gleichen die Kundenwerte zufällig DVhubs Halten (Backup an, 50 %, kein Netzladen; Akku bei 30 %), bleiben sie nach
+/// einem Zertifikatswechsel die Kundenwerte. DVhub sperrt nicht dauerhaft, sondern sichert sie und steuert wieder.
+#[tokio::test]
+async fn kundenwerte_die_dvhubs_halten_gleichen_sperren_nicht() {
+    let (sim, env, host) = setup_stored(SimState { backup_soc: 50, ..SimState::default() }, "gleich").await;
+    hold(&host).await;
+    assert_eq!(env.calls(), vec![(settings(true, 50, false), "command".into())], "Halten = Reserve des Kunden");
+    sim.lock().cert = 1;
+    env.cfg.lock().unwrap()["lgEss"]["httpsPort"] = neue_adresse(&sim).await.into();
+    set_switch(&env, false);
+    minutes(&env, &host, 3).await;
+    set_switch(&env, true);
+    for _ in 0..3 {
+        env.advance(10_000.0);
+        grid_charge(&host).await;
+    }
+    assert!(!has_log(&env, "battery_actuator_entry_blocked"), "{:?}", env.logs.lock().unwrap());
+    assert_eq!(sim_settings(&sim), settings(true, 95, true), "{:?}", env.calls());
+    env.advance(30_000.0);
+    release(&host).await;
+    assert_eq!(sim_settings(&sim), settings(true, 50, false));
+}
+
+/// R2-1-6: Not-Halt vor dem ersten Takt (etwa der gespeicherte beim Start), das Profil heißt inzwischen anders: Die offene
+/// Rückgabe geht trotzdem hinaus. Ist das LG gar nicht mehr eingetragen, nennt DVhub die Kundenwerte auch im Not-Halt.
+#[tokio::test]
+async fn not_halt_vor_dem_ersten_takt_nimmt_verwaisten_besitz_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-verwaist").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "lg-ess-home".into();
+        c["controlWrite"]["gridSetpointW"]["enabled"] = false.into();
+    }
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    let r = host.emergency_stop().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{r} {:?}", env.logs.lock().unwrap());
+
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-fremd").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    host.emergency_stop().await;
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
+    let logs = env.logs.lock().unwrap().clone();
+    assert!(logs.iter().any(|l| l.starts_with("battery_actuator_orphan") && l.contains("Backup-SoC 20 %")), "{logs:?}");
+
+    // Start im gespeicherten Not-Halt (kein neuer Druck): DVhub schreibt nichts, zeigt den offenen Besitz aber an.
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-start").await;
+    grid_charge(&host).await;
+    drop(host);
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    host.tick_all().await;
+    assert_eq!(sets(&sim).len(), 1, "im Not-Halt nichts gesendet");
+    assert!(owns(&host), "offener Besitz sichtbar: {}", host.status_value());
 }
 
 // ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------

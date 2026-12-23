@@ -3819,6 +3819,25 @@ function isOptimizerSlot(slot) {
     || (typeof slot?.ruleId === 'string' && slot.ruleId.startsWith(OPT_ID_PREFIX));
 }
 
+/**
+ * Aus-Merker der Regeln einer Zeile nach dem Bearbeiten im Editor (R2-2-1). Eine Regel, die der Bediener geändert hat,
+ * gilt wieder: er will sie benutzen. Ein verlegtes Fenster gilt für alle (wie adoptSwitchedOffRules). Was er nicht
+ * anfasst, bleibt so, wie die Box es geschaltet hat. Der Stop-SoC gehört zur Netz-Regel.
+ */
+function ruleOffAfterEdit(before, after) {
+  if (!before?.ruleOff) return before?.ruleOff;
+  if (before.start !== after.start || before.end !== after.end) return undefined;
+  const differs = (a, b) => (a == null || b == null ? (a == null) !== (b == null) : Number(a) !== Number(b));
+  const changed = {
+    gridSetpointW: differs(before.grid, after.grid) || differs(before.stopSocPct, after.stopSocPct),
+    chargeCurrentA: differs(before.charge, after.charge),
+    dcExportMode: (before.dcExport === true) !== (after.dcExport === true)
+  };
+  const off = { ...before.ruleOff };
+  for (const target of Object.keys(off)) if (changed[target]) off[target] = false;
+  return off;
+}
+
 /** Nur diese Regel der sonst eingeschalteten Zeile ist aus (D1-2). */
 function isRuleShownOff(slot, target) {
   return slot?.enabled !== false && slot?.enabledTouched !== true && slot?.ruleOff?.[target] === true;
@@ -4322,7 +4341,6 @@ function openSlotEditor(idx = null) {
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
       otherRules: slot?.otherRules,
-      ruleOff: slot?.ruleOff,
       enabledTouched: slot?.enabledTouched === true,
       enabled: slot ? slot.enabled !== false : true,
       ruleId: slot?.ruleId || '',
@@ -4334,6 +4352,7 @@ function openSlotEditor(idx = null) {
       autoManaged: slot?.autoManaged === true,
       activeDate: slot?.activeDate || ''
     };
+    next.ruleOff = ruleOffAfterEdit(slot, next);
     if (idx != null) scheduleRowsState[idx] = next;
     else scheduleRowsState.push(next);
     closeSlotEditor();

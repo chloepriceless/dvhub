@@ -18,6 +18,8 @@ struct Resolved {
     year_of_date: Option<i64>,
     /// Beträge dürfen in die Monatsablage (kein Anbieter-Tarif, oder dessen Preise sind geladen).
     cacheable: bool,
+    /// Ein Anbieter-Tarif wird benutzt.
+    provider_tariff: bool,
 }
 
 /// Anzulegende Werte und die daraus folgenden Vergleichswerte (Einspeisevergütung voll/Überschuss).
@@ -152,7 +154,18 @@ impl HistoryRuntime {
         };
         let year_of_date =
             start_of_year(date).and_then(|s| parse_date_only(&s)).map(|p| p.0).or_else(|| parse_date_only(&today_wall).map(|p| p.0));
-        Ok(Resolved { range, start, end, tariff, current_date, valid_from, pricing, year_of_date, cacheable })
+        Ok(Resolved {
+            range,
+            start,
+            end,
+            tariff,
+            current_date,
+            valid_from,
+            pricing,
+            year_of_date,
+            cacheable,
+            provider_tariff: provider_in_use,
+        })
     }
 
     /// Anzulegende Werte (je Anfrage geladen), gewichteter Wert, Wert für Volleinspeisung und die Vergleichsvergütungen.
@@ -510,6 +523,7 @@ fn new_calc<'a>(
     let capacity_fallback = fin(optimizer.get("batteryCapacityWh"));
     Calc {
         cacheable: r.cacheable,
+        provider_tariff: r.provider_tariff,
         _deps: d,
         view: view.to_string(),
         range: range.clone(),

@@ -152,7 +152,7 @@ bash "$ROOT/packaging/test/bau-aufraeumen.sh"
 bash "$ROOT/packaging/test/image-bau-unversioniert.sh"
 python3 -I "$ROOT/scripts/test_ci_check.py"
 sh "$ROOT/scripts/test-in-builder.sh"
-# Nicht hier (Minuten statt Sekunden): test/release-build, release-helper, release-dev-worker.
+# Nicht hier (Minuten statt Sekunden): test/release-build, release-helper, release-dev-worker. Sie laufen im vollen Lauf, siehe unten.
 (cd "$ROOT" && "$NODE" --test test/check-secrets.test.js test/install-script.test.js test/readme-installation.test.js)
 
 step "Prüfstand-Werkzeuge (P20, Host, Node 22): Werkzeug-Tests + Replay-Korpus aktuell zum Pin"
@@ -183,6 +183,14 @@ json.dump({"format":"dvhub-sbom/1","packages":pk},open(sys.argv[1],"w"),indent=1
 print(len(pk),"Pakete")' "$ROOT/bench-out/sbom.json"
 
 [ "$MODE" = schnell ] && { echo; echo "CI (schnell) grün"; exit 0; }
+
+# R2-4-2: Diese drei Dateien liefen in keiner CI. Sie prüfen den Paketbau, den Updatehelfer und den dev-Worker (unter anderem die
+# Heilung des Bau-Checkouts) und brauchen Minuten statt Sekunden, deshalb nur hier und nicht im schnellen Lauf.
+step "Release-Werkzeuge: Paketbau, Updatehelfer, dev-Worker (Host, Node)"
+mkdir -p "$ROOT/target"
+(cd "$ROOT" && "$NODE" --test test/release-build.test.js test/release-helper.test.js test/release-dev-worker.test.js > "$ROOT/target/ci-release.log" 2>&1) || {
+  grep -E '^not ok|^# (pass|fail)' "$ROOT/target/ci-release.log" | head -30; exit 1; }
+grep -E "^# (pass|fail)" "$ROOT/target/ci-release.log" | tr '\n' ' '; echo
 
 step "Cross-Builds armv7/aarch64/x86_64 (musl, statisch)"
 "$ROOT/scripts/cross-build.sh"

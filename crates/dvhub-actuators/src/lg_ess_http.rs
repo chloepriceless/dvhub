@@ -25,7 +25,8 @@
 //!   Scheitert das, bleibt sie gespeichert, und DVhub wiederholt mit wachsendem Abstand (im Not-Halt höchstens fünfmal, gezählt in `dvhub-kern` `halt_retry`).
 //! * **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Dasselbe Zertifikat ist dasselbe Gerät, auch unter einer neuen
 //!   Adresse ([`same_device`]); seine alte Sicherung gilt weiter. Ist auch das Zertifikat neu, verrät sich das Gerät an den Werten:
-//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht.
+//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht. Gleichen sie
+//!   den Kundenwerten, gelten sie als die des Kunden.
 //! * **Bestätigte Rückgabe:** „success“ genügt nicht. Die Sicherung bleibt (`Ds::confirm`), bis das Rücklesen nach der
 //!   Einschwingzeit die Kundenwerte zeigt; ein Wiedereintritt bis dahin nutzt sie weiter. Bei Abweichung meldet DVhub und wiederholt.
 //! * **Unerreichbares Gerät:** nach einem Fehler fragt DVhub erst nach 30 s wieder, dann mit wachsendem Abstand ([`Mem::quiet_until`]).
@@ -91,7 +92,8 @@ const SETTLE_MS: f64 = 20_000.0;
 /// So lange dürfen Messwerte fehlen, bevor DVhub zurückgibt. Kurz gehalten: Eine Lücke verdeckt auch steigende Last, und der letzte
 /// Wert darf selbst schon 20 s alt sein (`telemetryMaxAgeMs`).
 const TELEMETRY_GAP_MS: f64 = 30_000.0;
-/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min.
+/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min. Soll der Befehl ein womöglich
+/// laufendes Netzladen beenden, höchstens [`CHARGING_RETRY_MAX_MS`] ([`Mem::next_put`]).
 const REJECT_RETRY_MS: f64 = 10_000.0;
 const REJECT_RETRY_MAX_MS: f64 = 300_000.0;
 
@@ -293,9 +295,10 @@ impl Backup {
         Some(Self { settings: parse_settings(v)?, device: device_of(v)?, own })
     }
     /// Könnte das am Gerät Gelesene von DVhub stammen? Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß es nicht; dann
-    /// gilt jedes Netzladen als eigenes.
+    /// gilt jedes Netzladen als eigenes. Was den Kundenwerten gleicht, zählt nie als eigenes: Es zu sichern ist dem Wert nach richtig,
+    /// gleich wer es geschrieben hat (Halten gleicht bei hoher Reserve des Kunden genau seinen Werten).
     fn may_be_ours(&self, got: Triple) -> bool {
-        self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2)
+        !self.restored(got) && (self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2))
     }
     /// Untergrenze für DVhubs eigene Zustände: der Backup-SoC des Kunden, wenn sein Backup-Modus an war.
     fn floor(&self) -> u8 {
@@ -403,9 +406,9 @@ struct Mem {
     entries: Vec<f64>,
     /// Letzte vollständige Messwerte (PV, Last, SoC) und Zeitpunkt (monoton), für kurze Lücken.
     last_tel: Option<(Value, f64)>,
-    /// Vom Gerät abgelehnte Befehle in Folge und frühester nächster Versuch (monoton).
+    /// Vom Gerät abgelehnte Befehle in Folge und Zeitpunkt der letzten Ablehnung (monoton).
     rejects: u32,
-    next_put: f64,
+    rejected_at: f64,
 }
 
 impl Mem {
@@ -426,6 +429,16 @@ impl Mem {
     fn restore_wait(&self) -> f64 {
         let max = if self.charging.unwrap_or(true) { CHARGING_RETRY_MAX_MS } else { RESTORE_RETRY_MAX_MS };
         backoff(RESTORE_RETRY_MS, self.restore_fails, max)
+    }
+    /// Frühester nächster Befehl `target` nach Ablehnungen (monoton). Beendet er ein womöglich laufendes Netzladen, wartet DVhub
+    /// höchstens so lange wie bei der Rückgabe: Eine Grenze (§14a, Netzanschluss) darf nicht 5 min hinter alten Ablehnungen stehen.
+    fn next_put(&self, target: Triple) -> f64 {
+        if self.rejects == 0 {
+            return 0.0;
+        }
+        let ends_charging = !target.2 && self.charging.unwrap_or(true);
+        let max = if ends_charging { CHARGING_RETRY_MAX_MS } else { REJECT_RETRY_MAX_MS };
+        self.rejected_at + backoff(REJECT_RETRY_MS, self.rejects, max)
     }
 }
 
@@ -560,11 +573,11 @@ impl LgEssHttp {
             Err(e) if !restore && rejected(e) => {
                 let mut m = self.mem();
                 m.rejects = m.rejects.saturating_add(1);
-                m.next_put = io.mono_now() + backoff(REJECT_RETRY_MS, m.rejects, REJECT_RETRY_MAX_MS);
+                m.rejected_at = io.mono_now();
             }
             _ => {
                 let mut m = self.mem();
-                (m.rejects, m.next_put) = (0, 0.0);
+                (m.rejects, m.rejected_at) = (0, 0.0);
                 m.last_put = Some((target, io.mono_now()));
                 m.resend = false;
                 if restore {
@@ -999,7 +1012,7 @@ impl DriverA for LgEssHttp {
             m.last_put.is_some_and(|p| p.0 == target) && !m.resend
         };
         if !done {
-            if self.quiet(io) || io.mono_now() < self.mem().next_put {
+            if self.quiet(io) || io.mono_now() < self.mem().next_put(target) {
                 // Gerade nicht zu erreichen oder eben abgelehnt: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
                 return Ok(obj([("written", false.into())]));
             }
@@ -1286,6 +1299,12 @@ mod tests {
         let neu = Backup::parse(&v).unwrap();
         assert!(neu.may_be_ours((true, 31, false)) && !neu.may_be_ours((true, 95, true)));
         assert_eq!(Backup::parse(&neu.to_value()), Some(neu), "übersteht das Speichern");
+        // Die Kundenwerte selbst sind nie „eigene“, auch wenn DVhub sie als Halten gesendet oder der Kunde selbst Netzladen eingestellt hat.
+        v["own"] = json!([settings(true, 20, false), settings(true, 95, true)]);
+        assert!(!Backup::parse(&v).unwrap().may_be_ours((true, 20, false)));
+        let mut laden = settings(true, 95, true);
+        laden["device"] = json!({"endpoint": "a:1", "cert": "x"});
+        assert!(!Backup::parse(&laden).unwrap().may_be_ours((true, 95, true)));
     }
 
     #[test]

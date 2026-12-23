@@ -14,6 +14,8 @@ struct Welt {
     limit_kaputt: bool,
     /// Der Stopp der go-e bricht mit einer Ausnahme ab.
     goe_kaputt: bool,
+    /// evcc nimmt den Modus nicht an.
+    modus_kaputt: bool,
     mode: String,
     phasen: Value,
     gesendet: Vec<String>,
@@ -56,6 +58,9 @@ impl ChargerAdapter for Box_ {
         let mut w = lk(&self.w);
         if self.art == "goe" && w.goe_kaputt {
             return Err("Ausnahme im Treiber".into());
+        }
+        if self.art == "evcc" && w.modus_kaputt {
+            return Ok(json!({"ok": false, "error": "evcc HTTP 500"}));
         }
         w.gesendet.push(format!("{} stop {}", self.art, self.stop_mode));
         if self.art == "evcc" {
@@ -162,4 +167,50 @@ async fn box_ohne_nachweis_verhindert_die_wiederholung_der_anderen_nicht() {
         // Jetzt ist nur noch die KEBA offen; bei ihr ändert Wiederholen nichts.
         assert_eq!((&r["ok"], &r["retry"]), (&json!(false), &json!(false)), "{r}");
     }
+}
+
+/// Der Deckel hatte erst den Strom gesenkt (8 statt 16 A) und den Ladepunkt dann ausgeschaltet (Modus des Kunden: „pv“).
+fn gesenkt_und_aus() -> Value {
+    json!([{"charger": "evcc", "loadpoint": 1, "identity": "evcc|http://evcc.test", "cmd": "limit", "confirmed": true, "gridCap": true,
+        "limitA": 8, "origMaxCurrentA": 16, "limitOff": true, "restore": {"mode": "pv", "reason": "grid_cap"}, "dvhubModes": ["off"]}])
+}
+
+/// R2-1-5: Jeder Teil der Rücknahme ist erledigt, sobald er angekommen ist. Hier kommt der Strom an; der Modus ist nicht lesbar (evcc
+/// startet gerade neu) oder lässt sich nicht stellen. Die Wiederholung schreibt den Strom nicht noch einmal: Der Kunde kann ihn
+/// inzwischen selbst geändert haben.
+#[tokio::test]
+async fn angekommenen_strom_schreibt_die_wiederholung_nicht_noch_einmal() {
+    for lesbar in [false, true] {
+        let w: W = Arc::new(Mutex::new(Welt { evcc_weg: !lesbar, modus_kaputt: lesbar, mode: "off".into(), ..Welt::default() }));
+        let b = bruecke(&w, gesenkt_und_aus());
+        wiederholbar(&b.emergency_stop_checked().await);
+        assert_eq!(lk(&w).gesendet, ["evcc limit 16"], "Modus lesbar: {lesbar}");
+
+        {
+            let mut g = lk(&w);
+            g.evcc_weg = false;
+            g.modus_kaputt = false;
+        }
+        let r = b.emergency_stop_checked().await;
+        assert_eq!(r["ok"], true, "Modus lesbar: {lesbar}: {r}");
+        assert_eq!(lk(&w).gesendet, ["evcc limit 16", "evcc stop pv"], "Modus lesbar: {lesbar}: der Strom nur einmal");
+    }
+}
+
+/// Umgekehrt: Der Modus kommt an, der Strom nicht. Danach schaltet der Kunde den Ladepunkt selbst aus; das bleibt stehen.
+#[tokio::test]
+async fn angekommenen_modus_schreibt_die_wiederholung_nicht_noch_einmal() {
+    let w: W = Arc::new(Mutex::new(Welt { limit_kaputt: true, mode: "off".into(), ..Welt::default() }));
+    let b = bruecke(&w, gesenkt_und_aus());
+    wiederholbar(&b.emergency_stop_checked().await);
+    assert_eq!(lk(&w).gesendet, ["evcc stop pv"]);
+
+    {
+        let mut g = lk(&w);
+        g.limit_kaputt = false;
+        g.mode = "off".into();
+    }
+    let r = b.emergency_stop_checked().await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(lk(&w).gesendet, ["evcc stop pv", "evcc limit 16"], "der Modus nur einmal");
 }

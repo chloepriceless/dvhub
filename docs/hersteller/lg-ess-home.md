@@ -13,8 +13,9 @@ belegt.
 einer Referenzimplementierung, nicht aus einer Herstellerdoku. Adresse, Skala und Vorzeichen des Akkus sind am Gerät
 noch nicht bestätigt (siehe „Am Gerät prüfen“, Schritte 5 und 6).
 
-**Akku steuern:** Dafür gibt es seit DVhub 1.1 ein eigenes Profil, `lg-ess-home-http` (Beta, ab Werk aus). Es steuert den Akku über die
-lokale HTTPS-Schnittstelle, siehe [LG-ESS-HTTPS.md](../LG-ESS-HTTPS.md). Diese Seite gilt nur für das Anzeige-Profil.
+**Akku steuern:** Dafür gibt es ab DVhub 1.1.1 ein eigenes Profil, `lg-ess-home-http` (Beta, ab Werk aus, vorerst nur im Kanal „dev“ zur
+Auswahl; DVhub 1.1.0 kennt es nicht). Es steuert den Akku über die lokale HTTPS-Schnittstelle, siehe
+[LG-ESS-HTTPS.md](../LG-ESS-HTTPS.md). Diese Seite gilt nur für das Anzeige-Profil.
 
 ## Geräte
 

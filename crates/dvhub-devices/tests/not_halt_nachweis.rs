@@ -206,3 +206,45 @@ async fn smartevse_freigeben_laesst_aus_und_pause_des_kunden_stehen() {
         assert_eq!(letzter, "/settings?disable_override_current=1", "Modus {kunde} des Kunden");
     }
 }
+
+/// R2-1-4: Steht die Box nicht mehr in einem Modus, den DVhub gesetzt hat, hat der Kunde inzwischen selbst gewählt. Ein späteres
+/// Freigeben lässt diese Wahl stehen und holt nicht den früher gemerkten Modus zurück.
+#[tokio::test]
+async fn smartevse_spaetere_wahl_des_kunden_bleibt_stehen() {
+    let lage = |m: i64, set: i64| json!({"status": 200, "json": {"mode_id": m, "settings": {"current_min": 6, "current_max": 16, "override_current": set}}});
+    let gut = json!([{"status": 200, "json": {}}]);
+    let box_mit = |gets: Value, zurueck: Value| {
+        let http = json!({"GET /settings": gets, "POST /settings?mode=1&override_current=100": gut, "POST /settings?override_current=100": gut,
+            "POST /settings?mode=0": [{"status": 500, "text": ""}], "POST /settings?disable_override_current=1&mode=2": zurueck,
+            "POST /settings?disable_override_current=1": gut});
+        let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+        let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+        (fake, a)
+    };
+    let letzter = |fake: &FakeIo| fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+    let o = StepOpts::default();
+
+    // Kunde „Solar“ (2), DVhub lädt (Normal), Freigeben scheitert. Der Kunde stellt auf „Smart“ (3), DVhub lädt dort nur über den Strom.
+    let (fake, a) = box_mit(
+        json!([lage(2, 0), lage(1, 100), lage(3, 0), lage(3, 100)]),
+        json!([{"status": 500, "text": ""}, {"status": 200, "json": {}}]),
+    );
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.release().await["ok"], false);
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(letzter(&fake), "/settings?disable_override_current=1", "„Smart“ des Kunden bleibt");
+
+    // Der Kunde pausiert (4) während der Ladung: Freigeben schaltet weder „Solar“ noch das Laden ein.
+    let (fake, a) = box_mit(json!([lage(2, 0), lage(4, 100)]), gut.clone());
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(letzter(&fake), "/settings?disable_override_current=1", "Pause des Kunden bleibt");
+
+    // DVhubs Stopp kommt nicht an, die Box bleibt auf Normal: Der Merker „Solar“ gilt weiter.
+    let (fake, a) = box_mit(json!([lage(2, 0), lage(1, 100), lage(1, 100)]), gut.clone());
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.stop(&o).await["ok"], false);
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(letzter(&fake), "/settings?disable_override_current=1&mode=2", "zurück auf „Solar“");
+}

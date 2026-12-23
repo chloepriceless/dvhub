@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 pub const REQUIRED: &str = "required";
 
 /// `10000000` → `10.000.000`, `0.5` → `0,5`.
-fn de_number(n: f64) -> String {
+pub(crate) fn de_number(n: f64) -> String {
     let s = number_to_string(n);
     let (int, frac) = s.split_once('.').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
     let (sign, digits) = int.strip_prefix('-').map_or(("", int), |d| ("-", d));

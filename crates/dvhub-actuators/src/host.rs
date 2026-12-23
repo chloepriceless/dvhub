@@ -767,8 +767,22 @@ impl BatteryActuatorHost {
         }
     }
 
+    /// Legt an, was DVhub kennen muss: jeden eingestellten Aktuator und Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr
+    /// eingestellt ist ([`Self::adopt_orphans`]). Schreibt nichts. Gilt auch im Not-Halt: Sonst ginge nach einem Neustart oder vor dem
+    /// ersten Takt keine Rückgabe hinaus, und der offene Besitz stünde nirgends.
+    fn ensure_instances(&self) {
+        self.reconcile();
+        let cfg = self.env.cfg();
+        for n in configured_battery_actuators(&cfg) {
+            self.instance(&n);
+        }
+        self.adopt_orphans(&cfg);
+        self.reconcile();
+    }
+
     /// Takt: Regeln, Lebenszeichen, Freigabe abgelaufener Sollwerte.
     pub async fn tick_all(&self) {
+        self.ensure_instances();
         if self.env.halted() {
             // Im Not-Halt schreibt niemand; eine Rückgabe ohne Bestätigung wird nur gelesen und gemeldet (LG ESS).
             let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
@@ -779,12 +793,6 @@ impl BatteryActuatorHost {
             self.publish();
             return;
         }
-        self.reconcile();
-        for n in configured_battery_actuators(&self.env.cfg()) {
-            self.instance(&n);
-        }
-        self.adopt_orphans(&self.env.cfg());
-        self.reconcile();
         let gate_err = self.env.device_gate();
         let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
         for inst in insts {
@@ -840,10 +848,7 @@ impl BatteryActuatorHost {
     }
 
     async fn release_for_halt(&self, retry: bool) -> Value {
-        self.reconcile();
-        for n in configured_battery_actuators(&self.env.cfg()) {
-            self.instance(&n);
-        }
+        self.ensure_instances();
         let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
         if insts.is_empty() {
             self.publish();

@@ -207,3 +207,50 @@ async fn ohne_geladene_anbieterpreise_wird_nichts_abgelegt() {
         assert_eq!(nachher["kpis"]["importCostEur"], wieder["kpis"]["importCostEur"], "{view}");
     }
 }
+
+/// Tarifmodell mit zwei Schaltern: ob ein Anbieter-Tarif benutzt wird, und welcher Bezugspreis gerade gilt.
+struct Schaltbar {
+    anbieter: std::sync::atomic::AtomicBool,
+    ct: Mutex<f64>,
+}
+
+impl dvhub_core::ports::TariffModel for Schaltbar {
+    fn provider_mode_in_use(&self, _pricing: &Value) -> bool {
+        self.anbieter.load(Ordering::SeqCst)
+    }
+    fn resolve_user_import_price_ct_kwh_for_slot(&self, _ts: &str, _market: Option<f64>, _pricing: &Value) -> Option<f64> {
+        Some(*self.ct.lock().unwrap())
+    }
+}
+
+/// R2-3-1: 1.1.0 legte Monate auch ab, wenn die Anbieterpreise nach einem Neustart noch nicht geladen waren, und der Prüfwert war
+/// derselbe wie mit geladenen Preisen. Diese Einträge gelten bei Anbieter-Tarif nach dem Update nicht mehr, sonst bleiben die
+/// Bezugskosten aus Ersatzpreisen stehen.
+#[tokio::test]
+async fn alte_eintraege_gelten_bei_anbieter_tarif_nicht_mehr() {
+    for view in ["month", "year"] {
+        let (rt, s, _prt) = lauf(json!([]));
+        drop(rt);
+        let modell = Arc::new(Schaltbar { anbieter: false.into(), ct: Mutex::new(10.0) });
+        let mut d = HistoryDeps::new(s.clone(), modell.clone());
+        let pricing = json!({ "mode": "provider", "validFrom": "2026-01-01", "pvPlants": [] });
+        d.pricing = Arc::new(move || pricing.clone());
+        d.now_ms = Arc::new(|| ms("2026-05-08T10:00:00.000Z"));
+        d.current_date = Arc::new(|| "2026-05-08".into());
+        let rt = HistoryRuntime::new(d);
+        let date = if view == "month" { "2026-04-01" } else { "2026-01-01" };
+        // So schrieb der alte Stand: Der Prüfwert wusste nichts vom Anbieter-Tarif, gerechnet war mit Ersatzpreisen (hier 10 ct).
+        let alt = summary(&rt, view, date).await;
+        assert!(!s.cache.lock().unwrap().is_empty(), "{view}: der alte Stand legte ab");
+
+        modell.anbieter.store(true, Ordering::SeqCst);
+        *modell.ct.lock().unwrap() = 55.0;
+        let neu = summary(&rt, view, date).await;
+        assert_ne!(alt["kpis"]["importCostEur"], neu["kpis"]["importCostEur"], "{view}: Bezugskosten aus dem alten Eintrag");
+        // Der neu gerechnete Stand kommt danach wieder aus der Ablage.
+        s.geladen.lock().unwrap().clear();
+        let wieder = summary(&rt, view, date).await;
+        assert_eq!(neu["kpis"]["importCostEur"], wieder["kpis"]["importCostEur"], "{view}");
+        assert!(view == "year" || s.geladen.lock().unwrap().is_empty(), "{view}: der April wurde noch einmal gerechnet");
+    }
+}

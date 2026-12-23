@@ -209,7 +209,8 @@ fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Optio
 }
 
 /// Datei ersetzen und wissen, ob es gelang, auch unter einer Sperre: wartet höchstens [`REPLACE_WAIT`], bei schon länger hängendem
-/// Datenträger gar nicht. Bei `Err` gilt der alte Inhalt weiter; was noch unterwegs war, wird später wieder durch ihn ersetzt.
+/// Datenträger gar nicht. Bei `Err` gilt der alte Inhalt weiter; was noch unterwegs war, wird später wieder durch ihn ersetzt. Hat
+/// inzwischen ein anderer Auftraggeber einen jüngeren Stand vorgemerkt, gilt stattdessen der.
 pub fn replace(path: &Path, text: Vec<u8>, private: bool, flush: Flush) -> io::Result<()> {
     replace_within(path, text, private, flush, &|| Some(REPLACE_WAIT))
 }
@@ -239,7 +240,8 @@ fn replace_within(
         Err(e) => (owed, e),
     };
     if let Some(before) = before.filter(|_| keep) {
-        later(path, before, private, flush, |_| ());
+        // Nur solange der eigene Stand der jüngste ist: Den jüngeren eines anderen (etwa ein Löschen) verdrängt der alte Inhalt nicht.
+        later_after(path, before, private, flush, Box::new(|_| ()), Some(queued.seq));
     }
     Err(e)
 }
@@ -247,7 +249,12 @@ fn replace_within(
 /// `text` zum Schreiben vormerken, ohne zu warten; auch unter einer Sperre erlaubt. Es wird wiederholt, bis der jüngste Stand liegt;
 /// `failed` bekommt den ersten Fehlschlag.
 pub fn later(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, failed: impl FnOnce(&str) + Send + 'static) {
-    if enqueue(path, text.clone(), private, flush, Some(Box::new(failed))).is_none()
+    later_after(path, text, private, flush, Box::new(failed), None);
+}
+
+/// Wie [`later`]. Mit `own`: nur, wenn seit dem eigenen Stand dieser Nummer niemand einen jüngeren eingetragen hat.
+fn later_after(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, failed: Report, own: Option<u64>) {
+    if matches!(enqueue_after(path, text.clone(), private, flush, Some(failed), own), Entered::NoThread)
         && let Err(e) = blocking(|| put(path, text.as_deref(), private, flush))
     {
         tracing::warn!("{}: Zustand nicht gespeichert ({e})", path.display());
@@ -265,10 +272,31 @@ pub fn secure(path: &Path, text: Vec<u8>, private: bool, halted: &(dyn Fn() -> b
     }
 }
 
+/// Ausgang von [`enqueue_after`].
+enum Entered {
+    Queued(Queued),
+    /// Kein Faden zu haben, nichts vorgemerkt.
+    NoThread,
+    /// Ein anderer hat inzwischen einen jüngeren Stand eingetragen: der gilt, nichts vorgemerkt.
+    Newer,
+}
+
 /// Neuen Stand eintragen und, wenn für die Datei noch keiner läuft, den Schreibfaden starten. `None` = kein Faden zu haben, nichts vorgemerkt.
 fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>) -> Option<Queued> {
+    match enqueue_after(path, text, private, flush, report, None) {
+        Entered::Queued(q) => Some(q),
+        Entered::NoThread | Entered::Newer => None,
+    }
+}
+
+/// Wie [`enqueue`]. Mit `own` nur, wenn der ausstehende Stand der Datei noch der eigene mit dieser Nummer ist oder keiner mehr
+/// aussteht; Prüfen und Eintragen geschehen unter derselben Sperre.
+fn enqueue_after(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>, own: Option<u64>) -> Entered {
     let (seq, fresh, since, on_disk) = {
         let mut m = pending();
+        if own.is_some_and(|own| m.get(path).is_some_and(|p| p.seq != own)) {
+            return Entered::Newer;
+        }
         // Unter der Sperre: Die höhere Nummer ist immer der später eingetragene Stand.
         let seq = SEQ.fetch_add(1, SeqCst);
         let fresh = !m.contains_key(path);
@@ -293,10 +321,10 @@ fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, repo
         let file = path.to_path_buf();
         if std::thread::Builder::new().name("ablage".into()).spawn(move || write_pending(&file, seq)).is_err() {
             pending().remove(path);
-            return None;
+            return Entered::NoThread;
         }
     }
-    Some(Queued { seq, since, on_disk })
+    Entered::Queued(Queued { seq, since, on_disk })
 }
 
 /// Inhalt von `path` samt ausstehendem Stand. Gelöscht = [`io::ErrorKind::NotFound`].
@@ -581,6 +609,53 @@ mod tests {
         std::fs::remove_file(&tmp).unwrap();
         erledigt(&p);
         assert_eq!(std::fs::read(&p).unwrap(), b"alt");
+    }
+
+    /// R2-1-2: Die Platte hängt, ein Ersetzen läuft in die Frist, und inzwischen hat ein anderer Auftraggeber einen jüngeren Stand
+    /// vorgemerkt (hier: löschen, wie beim Trennen der Datenspende). Der gilt; der alte Inhalt kommt nicht zurück.
+    #[cfg(unix)]
+    #[test]
+    fn abgelaufenes_ersetzen_laesst_den_juengeren_stand() {
+        let (p, frei) = haengt("juenger");
+        let (runden, kurz) = zaehlt(HALT_WAIT);
+        assert_eq!(save(&p, text("alt"), true, &kurz).unwrap(), Saved::Later);
+        std::thread::sleep(HALT_WAIT * 4); // der Schreibfaden hängt jetzt sicher an der Platte
+        runden.store(0, SeqCst);
+        let trennt = || {
+            if runden.load(SeqCst) == 1 {
+                later(&p, None, true, Flush::File, |_| ());
+            }
+            kurz()
+        };
+        let r = replace_within(&p, b"neu".to_vec(), true, Flush::File, &trennt);
+        assert_eq!(r.map_err(|e| e.to_string()), Err(HANGS.to_owned()));
+        assert_eq!(read(&p).unwrap_err().kind(), io::ErrorKind::NotFound, "der jüngere Stand gilt");
+        frei();
+        erledigt(&p);
+        assert!(!p.exists(), "die Datei bleibt gelöscht");
+    }
+
+    /// R2-1-2, zweiter Weg: Es stand schon ein Stand aus, das Ersetzen scheitert, und inzwischen hat ein anderer einen jüngeren
+    /// vorgemerkt. Der bleibt; der ältere ausstehende verdrängt ihn nicht.
+    #[test]
+    fn gescheitertes_ersetzen_verdraengt_keinen_juengeren_stand() {
+        let d = std::env::temp_dir().join(format!("dvhub-ablage-{}-juenger-fehler", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (p, tmp) = (d.join("a.json"), d.join("a.json.tmp"));
+        std::fs::create_dir(&tmp).unwrap();
+        later(&p, text("alt"), true, Flush::File, |_| ());
+        let (runden, lang) = zaehlt(RETRY * 12);
+        let juenger = || {
+            if runden.load(SeqCst) == 1 {
+                later(&p, text("jung"), true, Flush::File, |_| ());
+            }
+            lang()
+        };
+        assert!(replace_within(&p, b"neu".to_vec(), true, Flush::File, &juenger).is_err());
+        assert_eq!(read(&p).unwrap(), b"jung", "der jüngere Stand bleibt vorgemerkt");
+        std::fs::remove_dir(&tmp).unwrap();
+        liegt(&p, "jung");
     }
 
     /// C-7: Schon das Lesen des alten Inhalts hängt (Zieldatei = FIFO ohne Schreiber). Der Aufrufer hält eine Sperre: nach der Grenze

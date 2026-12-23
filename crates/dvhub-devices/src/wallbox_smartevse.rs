@@ -11,11 +11,19 @@ use crate::wallbox_io::{
 };
 use crate::wallbox_steps::{StepOpts, below_min};
 
+/// Merker für „Freigeben“.
+struct Kept {
+    /// Modus des Kunden vor der ersten DVhub-Vorgabe.
+    customer: f64,
+    /// Modi, auf die DVhub seitdem gestellt hat. Alle, weil nach einer verlorenen oder abgelehnten Antwort offen ist, welcher an der Box
+    /// steht. Steht sie in keinem davon, hat der Kunde inzwischen selbst gewählt.
+    ours: Vec<f64>,
+}
+
 pub struct Smartevse {
     s: Settings,
     io: Io,
-    /// Modus vor der ersten DVhub-Vorgabe — für „Freigeben“.
-    prev_mode: Mutex<Option<f64>>,
+    prev_mode: Mutex<Option<Kept>>,
 }
 
 pub fn create_smartevse_adapter(s: Settings, io: Io) -> ChargerRef {
@@ -77,15 +85,30 @@ impl Smartevse {
             Q::Query(_) => json!({"ok": true}),
         }
     }
-    fn prev(&self) -> std::sync::MutexGuard<'_, Option<f64>> {
+    fn prev(&self) -> std::sync::MutexGuard<'_, Option<Kept>> {
         self.prev_mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn remember(&self, m: f64) {
-        let mut p = self.prev();
-        if p.is_none() && m.is_finite() && m.fract() == 0.0 {
-            *p = Some(m);
+    /// Den gelesenen Modus `m` mit dem Merker abgleichen: Steht die Box in keinem Modus, den DVhub gesetzt hat, hat der Kunde gewählt.
+    /// `m` ist ab jetzt sein Modus; der früher gemerkte ist überholt (sonst nähme ihm ein späteres Freigeben die neue Wahl wieder weg).
+    fn observe(&self, m: f64) {
+        if let Some(k) = self.prev().as_mut().filter(|k| is_mode(m) && !k.ours.contains(&m)) {
+            *k = Kept { customer: m, ours: Vec::new() };
         }
     }
+    /// DVhub stellt gleich von `m` auf `ours` um: den Modus des Kunden festhalten (den schon gemerkten, sonst `m`).
+    fn remember(&self, m: f64, ours: f64) {
+        let mut p = self.prev();
+        match p.as_mut() {
+            Some(k) if !k.ours.contains(&ours) => k.ours.push(ours),
+            Some(_) => {}
+            None if is_mode(m) => *p = Some(Kept { customer: m, ours: vec![ours] }),
+            None => {}
+        }
+    }
+}
+
+fn is_mode(m: f64) -> bool {
+    m.is_finite() && m.fract() == 0.0
 }
 
 fn or_dflt(x: f64, d: f64) -> f64 {
@@ -116,9 +139,11 @@ impl Charger for Smartevse {
         let ours = currents.iter().filter(|a| a.is_finite()).any(|a| js_min(hi, js_max(lo, a.floor())) * 10.0 == set);
         // Modus des Kunden und kein Strom von DVhub mehr (auch nach einem Freigeben, dessen Antwort verloren ging): nichts mehr
         // zurückzugeben. Steht der Strom noch, braucht das Freigeben den Modus.
-        if !ours && *self.prev() == Some(m) {
-            *self.prev() = None;
+        let mut p = self.prev();
+        if !ours && p.as_ref().is_some_and(|k| k.customer == m) {
+            *p = None;
         }
+        drop(p);
         json!({"known": true, "active": (m == 1.0 || m == 3.0) && ours})
     }
     async fn charge(&self, a: f64, o: &StepOpts) -> Value {
@@ -130,6 +155,7 @@ impl Charger for Smartevse {
             let hi = or_dflt(num_of(d.pointer("/settings/current_max")), 16.0);
             let da = js_min(hi, js_max(lo, a.floor())) * 10.0;
             let m = num_of(d.get("mode_id"));
+            self.observe(m);
             if m == 1.0 || m == 3.0 {
                 return Q::Query(if num_of(d.pointer("/settings/override_current")) == da {
                     None
@@ -137,7 +163,7 @@ impl Charger for Smartevse {
                     Some(format!("override_current={}", n(da)))
                 });
             }
-            self.remember(m);
+            self.remember(m, 1.0);
             Q::Query(Some(format!("mode=1&override_current={}", n(da))))
         })
         .await
@@ -145,20 +171,28 @@ impl Charger for Smartevse {
     async fn stop(&self, _o: &StepOpts) -> Value {
         self.guarded(|d| {
             let m = num_of(d.get("mode_id"));
+            self.observe(m);
             if m == 0.0 {
                 return Q::Query(None);
             }
-            self.remember(m);
+            self.remember(m, 0.0);
             Q::Query(Some("mode=0".into()))
         })
         .await
     }
     async fn release(&self) -> Value {
-        let prev = *self.prev();
         let r = self
             .guarded(|d| {
                 let m = num_of(d.get("mode_id"));
-                let back = prev.unwrap_or(if m == 0.0 || m == 4.0 { 1.0 } else { m });
+                let back = match self.prev().as_ref() {
+                    // Die Box steht noch in einem Modus von DVhub: zurück zu dem des Kunden.
+                    Some(k) if k.ours.contains(&m) => k.customer,
+                    // Der Kunde hat inzwischen selbst gewählt (auch Aus oder Pause): stehen lassen.
+                    Some(_) => m,
+                    // Kein Merker (etwa nach einem Neustart): eine ausgeschaltete Box lädt wieder normal.
+                    None if m == 0.0 || m == 4.0 => 1.0,
+                    None => m,
+                };
                 Q::Query(Some(if m == back {
                     "disable_override_current=1".into()
                 } else {

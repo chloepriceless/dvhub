@@ -39,9 +39,10 @@ const RETUNE_EVERY_MS: i64 = 3_600_000;
 const EMERGENCY_BUDGET_MS: i64 = 4 * 60_000;
 const EMERGENCY_MAX_UNITS: usize = 400;
 const EMERGENCY_KEEP_DAYS: i64 = 30;
-/// Uhr-Prüfung vor dem Löschen nach Alter: Messwerte zwischen 9 und 7 Tagen vor „jetzt“.
-const CLOCK_PROOF_FROM_DAYS: i64 = 9;
-const CLOCK_PROOF_TO_DAYS: i64 = 7;
+/// Uhr-Prüfung vor dem Löschen nach Alter: Messwerte zwischen 9 und 7 Tagen vor „jetzt“. Die Protokoll-Aufbewahrung
+/// nimmt dasselbe Fenster (`log_retention::CLOCK_PROOF_SQL`).
+pub(crate) const CLOCK_PROOF_FROM_DAYS: i64 = 9;
+pub(crate) const CLOCK_PROOF_TO_DAYS: i64 = 7;
 const EMERGENCY_LOW_SPACE_MB: f64 = 64.0;
 
 /// Node `storageLevel`.

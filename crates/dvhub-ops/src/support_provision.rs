@@ -210,14 +210,16 @@ fn is_aborted_key(text: &str) -> bool {
 /// ist es da, bleiben beide Dateien inhaltlich, nur die Rechte werden durchgesetzt. Fehlt nach einem Abbruch
 /// nur die `.pub`, wird sie aus dem privaten Schlüssel abgeleitet (Node bliebe hier dauerhaft hängen:
 /// `[ -f privat ] || ssh-keygen` legt nichts an, die Prüfung auf die `.pub` scheitert jedes Mal).
-/// Liegt ohne `.pub` nur der Rest eines abgebrochenen Schreibens ([`is_aborted_key`]), gilt der Schlüssel als fehlend
-/// (P19-25).
+/// Liegt nur der Rest eines abgebrochenen Schreibens ([`is_aborted_key`]), gilt der Schlüssel als fehlend, mit oder ohne
+/// `.pub` (P19-25).
 fn ensure_key_pair(sup: &Path, base: &str, comment: &str) -> Result<bool, Value> {
     dvhub_core::disk::blocking(|| {
         let priv_path = sup.join(base);
         let pub_path = sup.join(format!("{base}.pub"));
-        // Nur ohne `.pub`: Die entsteht erst nach dem privaten Schlüssel, ein Rest hat also nie eine.
-        let aborted = !pub_path.exists() && std::fs::read(&priv_path).is_ok_and(|b| is_aborted_key(&String::from_utf8_lossy(&b)));
+        // Auch neben einer `.pub` (R2-4-6): Bis 1.1.0 wurde der private Schlüssel ohne `sync` geschrieben, die `.pub` danach
+        // mit. Nach einem Stromausfall kann der private Teil leer sein und die `.pub` trotzdem dastehen. Der Rest ist kein
+        // Schlüssel, die alte `.pub` gehört dann zu nichts mehr und wird mit ersetzt.
+        let aborted = std::fs::read(&priv_path).is_ok_and(|b| is_aborted_key(&String::from_utf8_lossy(&b)));
         if !priv_path.exists() || aborted {
             let (priv_bytes, pub_line) = ed25519_keypair(comment)?;
             // Über Nachbardatei und Umbenennen (Rechte von Anfang an 0600): Scheitert das Schreiben, bleibt kein halber

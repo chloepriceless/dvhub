@@ -155,6 +155,9 @@ impl HistoryRuntime {
             if let (Some(rev), Value::Object(m)) = (tou_cache_revision(pricing), &mut head) {
                 m.insert("touRev".into(), rev);
             }
+            if c.provider_tariff {
+                head["providerRev"] = json!(PROVIDER_CACHE_REVISION);
+            }
             // Alte Monatsstände ohne letzte geprüfte Stunde sind für
             // stundenbasierte Regeln an Lücken nicht zuverlässig fortsetzbar.
             if hour_based {
@@ -277,6 +280,11 @@ impl HistoryRuntime {
         Ok(())
     }
 }
+
+/// Rechenstufe für Anlagen mit Anbieter-Tarif im Kopf der Monatsablage; andere Anlagen rechnen nichts neu.
+/// 1: 1.1.0 legte Monate auch ab, wenn die Anbieterpreise nach einem Neustart noch nicht geladen waren (gerechnet mit
+/// Ersatzpreisen), unter demselben Prüfwert wie mit geladenen Preisen. Diese Einträge gelten nicht mehr.
+pub(super) const PROVIDER_CACHE_REVISION: u32 = 1;
 
 /// Rechenstufe der Zeitzonen-Auswertung (A-P14-23) im Kopf der Monatsablage. Erhöhen, wenn sich die Rechnung für
 /// Tarife mit Bändern ändert; vor Z5 abgelegte Monate (Bänder als Festpreis gerechnet) werden so neu gerechnet.
