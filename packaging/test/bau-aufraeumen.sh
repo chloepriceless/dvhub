@@ -29,4 +29,8 @@ PATH=$T/bin:$PATH bau "$T/o1"; rc=$?
 OHNE_EEBUS=1 bau "$T/o2"; rc=$?
 [ $rc != 0 ] && ok "echter Fehler bleibt ein Fehler" || rot "fehlendes Programm nicht bemerkt"
 [ -z "$(ls "$T/tmp")" ] && ok "nach dem Abbruch kein Arbeitsordner übrig" || rot "liegen geblieben: $(ls "$T/tmp")"
+# Nicht eingecheckte Dateien sieht „git diff“ nicht: Ein liegengebliebenes Profil käme sonst signiert ins Paket.
+echo '{}' > "$T/repo/packaging/hersteller/xyz-halbfertig.json"
+bau "$T/o3"; rc=$?
+[ $rc != 0 ] && grep -q "xyz-halbfertig" "$T/bau.txt" && ok "nicht eingechecktes Profil: Bau bricht ab und nennt es" || rot "nicht eingechecktes Profil gebaut (rc=$rc): $(tail -n 1 "$T/bau.txt")"
 [ $F = 0 ] && echo "ERGEBNIS bau-aufraeumen.sh: OK" || { echo "ERGEBNIS bau-aufraeumen.sh: ROT"; exit 1; }

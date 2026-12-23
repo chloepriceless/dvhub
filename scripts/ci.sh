@@ -35,6 +35,9 @@ step "IPsec-Helfer: geprüfte Kopie, gefährliche Einstellungen in jeder Schreib
 step "CPUWeight für DVhub und lokale Datenbank (post-update.sh, im Bau-Container als root)"
 "$ROOT/scripts/in-builder.sh" bash packaging/test/cpu-vorrang.sh
 
+step "post-update.sh bei vollem Datenträger: alte Startdatei und Drop-ins bleiben (im Bau-Container)"
+"$ROOT/scripts/in-builder.sh" bash packaging/test/voller-datentraeger.sh
+
 step "Werkzeuge"
 echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
 "$ROOT/scripts/in-builder.sh" sh -c 'echo "nofile=$(ulimit -n)"; rustc --version; cargo --version; cargo deny --version; cargo audit --version; python3 -m ziglang version; qemu-arm-static --version | head -1'
@@ -143,6 +146,13 @@ step "Geheimnis-Prüfung"
 step "Werkzeug-Tests (Python, Host): Schatten-Vergleich"
 python3 -I "$ROOT/tools/prod-shadow/test_compare.py"
 python3 -I "$ROOT/scripts/test_profile_einhaengen.py"   # 1.1-eigene Profile: Hash-Historie
+
+step "Auslieferung: Paketbau, CI-Abfrage, Bau-Helfer, Installer (Host, ohne Docker und Netz)"
+bash "$ROOT/packaging/test/bau-aufraeumen.sh"
+python3 -I "$ROOT/scripts/test_ci_check.py"
+sh "$ROOT/scripts/test-in-builder.sh"
+# Nicht hier (Minuten statt Sekunden): test/release-build, release-helper, release-dev-worker.
+(cd "$ROOT" && "$NODE" --test test/check-secrets.test.js test/install-script.test.js test/readme-installation.test.js)
 
 step "Prüfstand-Werkzeuge (P20, Host, Node 22): Werkzeug-Tests + Replay-Korpus aktuell zum Pin"
 if [ "${DVHUB_CI_PARITY:-1}" = 0 ]; then echo "übersprungen (DVHUB_CI_PARITY=0)"; else

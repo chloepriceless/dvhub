@@ -21,6 +21,9 @@ while [ $# -gt 0 ]; do case "$1" in
 case "$CHANNEL" in dev) NS=dvhub-release-dev ;; stable) NS=dvhub-release ;; *) echo "build-release: --channel dev|stable" >&2; exit 2 ;; esac
 [ "$SIGN" = 0 ] || [ -f "$KEY" ] || { echo "build-release: Schlüssel fehlt (--key PFAD oder --no-sign)" >&2; exit 2; }
 git diff --quiet HEAD -- || { echo "build-release: ungesicherte Änderungen — erst committen" >&2; exit 1; }
+# Neue Dateien sieht „git diff“ nicht; Profile, Skripte und Oberfläche kommen aber ordnerweise ins Paket.
+NEU=$(git ls-files --others --exclude-standard -- crates docker packaging scripts ui-1.1 Cargo.toml Cargo.lock)
+[ -z "$NEU" ] || { printf 'build-release: nicht eingecheckte Dateien — erst committen oder wegräumen:\n%s\n' "$NEU" >&2; exit 1; }
 SHA=$(git rev-parse HEAD); CT=$(git show -s --format=%ct HEAD)
 BASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 source packaging/version.sh

@@ -366,8 +366,17 @@ checkout() {  # $1 = SHA; nur im eigenen Klon
 build_checkout() {  # $1 = SHA
   local common own i
   git -C "$REPO" worktree prune
+  own="$(cd "$REPO/.git" && pwd -P)"
+  # Klon neu angelegt, Bau-Checkout des alten ist noch da: Sein .git zeigt in DIESEN Klon auf einen Eintrag, den es
+  # nicht mehr gibt. Er ist unser eigener — wegräumen und neu anlegen (sonst drei Fehlversuche je Commit, für immer).
+  if [[ -f "$DW_BUILD/.git" ]]; then
+    common="$(sed -n 's/^gitdir: //p' "$DW_BUILD/.git")"
+    if [[ "$common" == "$own/worktrees/"* && ! -e "$common" ]]; then
+      log "Bau-Checkout $DW_BUILD stammt vom früheren Klon — lege ihn neu an"
+      rm_tree "$DW_BUILD" || return 1
+    fi
+  fi
   if [[ -e "$DW_BUILD/.git" ]]; then
-    own="$(cd "$REPO/.git" && pwd -P)"
     common="$(cd "$DW_BUILD" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)"
     [[ "$common" == "$own" ]] || { log "Bau-Checkout $DW_BUILD gehört nicht zu diesem Worker (DVHUB_DW_BUILD setzen)"; return 1; }
     rm -f "$(git -C "$DW_BUILD" rev-parse --absolute-git-dir)/index.lock"   # Rest eines abgebrochenen Laufs; die Sperre halten wir
