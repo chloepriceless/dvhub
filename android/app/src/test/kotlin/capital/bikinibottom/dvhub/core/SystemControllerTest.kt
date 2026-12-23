@@ -49,6 +49,7 @@ class SystemControllerTest {
         private val sink = Channel<LinkEvent>(Channel.UNLIMITED)
         override val events = sink.receiveAsFlow()
         val sent = ArrayList<String>()
+        val timeouts = ArrayList<Pair<String, Long>>()
         val acked = ArrayList<String>()
         var items = emptyList<MailboxItem>()
         var closed = false
@@ -68,6 +69,7 @@ class SystemControllerTest {
             if (closed) throw LinkException.BoxOffline()
             if (gate != null && !gate.pass()) throw LinkException.NotSent()
             sent += "$method $path"
+            timeouts += path to timeoutMs
             return (answers[path.substringBefore("?")] ?: answer)()
         }
         override suspend fun close() {
@@ -452,7 +454,7 @@ class SystemControllerTest {
         runCurrent()
         conn.answers["/api/history/summary"] = { LinkResponse(403, jsonOf("error" to "pro_required")) }
         assertEquals(HistoryAnswer.ProRequired, c.history(HistoryPeriod.MONTH, "2026-12-22", zone))
-        assertTrue("GET /api/history/summary?view=month&date=2026-12-22&lean=1" in conn.sent)
+        assertTrue("GET /api/history/summary?view=month&date=2026-12-22&lean=1&wait=120" in conn.sent)
         conn.answers["/api/history/summary"] = { LinkResponse(503, jsonOf()) }
         assertEquals(
             HistoryAnswer.Failed("Die Anlage hat keine Messwert-Datenbank."), c.history(HistoryPeriod.DAY, "2026-12-22", zone),
@@ -491,5 +493,110 @@ class SystemControllerTest {
         assertNull(c.state.value.extras.energyError)
         assertNull("ohne Freigabe keine Prognose", c.state.value.extras.importOutlook)
         assertTrue("morgen nie die Werte von heute", c.state.value.extras.energySlots(at.plusSeconds(86_400)).isEmpty())
+    }
+
+    private val computing = LinkResponse(202, jsonOf("ok" to false, "error" to "computing"))
+    private val emptyDay = LinkResponse(200, jsonOf("ok" to true, "view" to "day", "kpis" to jsonOf("pvKwh" to 1.0)))
+
+    private fun TestScope.online(answers: List<LinkResponse>): Pair<SystemController, FakeConnection> {
+        val left = answers.toMutableList()
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/history/summary"] = { if (left.size > 1) left.removeAt(0) else left[0] }
+            it.emit(connected())
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        return c to conn
+    }
+
+    private fun FakeConnection.historyRequests() = sent.count { it.startsWith("GET /api/history/") }
+
+    @Test
+    fun historyWaitsForThePlantOtherRequestsDoNot() = runTest {
+        val (c, conn) = online(listOf(emptyDay))
+        c.history(HistoryPeriod.DAY, "2026-12-22", zone)
+        c.get("/api/status")
+        assertEquals(130_000L, conn.timeouts.first { it.first.startsWith("/api/history/") }.second)
+        assertEquals(20_000L, conn.timeouts.last { it.first == "/api/status" }.second)
+    }
+
+    @Test
+    fun resultArrivesAfterThePlantWasStillComputing() = runTest {
+        val (c, conn) = online(listOf(computing, computing, emptyDay))
+        val started = testScheduler.currentTime
+        assertTrue(c.history(HistoryPeriod.DAY, "2026-12-22", zone, repeat = true) is HistoryAnswer.Ok)
+        assertEquals(3, conn.historyRequests())
+        assertEquals("zweimal zehn Sekunden, weil das 202 sofort kam", 20_000L, testScheduler.currentTime - started)
+    }
+
+    @Test
+    fun anEndlesslyComputingPlantEndsAfterTenMinutesWithAHint() = runTest {
+        val (c, _) = online(listOf(computing))
+        val started = testScheduler.currentTime
+        assertEquals(
+            HistoryAnswer.Failed("Die Anlage rechnet noch. Bitte später noch einmal öffnen."),
+            c.history(HistoryPeriod.YEAR, "2026-12-22", zone, repeat = true),
+        )
+        assertEquals(600_000L, testScheduler.currentTime - started)
+    }
+
+    @Test
+    fun aCancelledHistoryAsksNoMore() = runTest {
+        val (c, conn) = online(listOf(computing))
+        val loading = async { c.history(HistoryPeriod.YEAR, "2026-12-22", zone, repeat = true) }
+        runCurrent()
+        loading.cancel()
+        advanceTimeBy(60_000)
+        assertEquals(1, conn.historyRequests())
+    }
+
+    @Test
+    fun anOlderPlantIsAskedOnceAndTheMessageIsUnderstandable() = runTest {
+        val (c, conn) = online(listOf(LinkResponse(502, jsonOf("error" to "loopback_timeout"))))
+        assertEquals(
+            HistoryAnswer.Failed(
+                "Die Anlage braucht für diese Auswertung länger, als die Verbindung wartet. " +
+                    "Mit einem neueren DVhub-Stand klappt es.",
+            ),
+            c.history(HistoryPeriod.YEAR, "2026-12-22", zone, repeat = true),
+        )
+        assertEquals(1, conn.historyRequests())
+    }
+
+    /** Markt, Überblick und Details fragen einmal; sie dürfen an einer rechnenden Anlage nicht hängen. */
+    @Test
+    fun marketDoesNotRepeatWhileThePlantIsComputing() = runTest {
+        val (c, conn) = online(listOf(computing))
+        c.refreshMarketExtras()
+        assertEquals(1, conn.historyRequests())
+        assertEquals("Die Anlage rechnet noch. Bitte später noch einmal öffnen.", c.state.value.extras.energyError)
+    }
+
+    @Test
+    fun aSlowHistoryHoldsNothingElseUp() = runTest {
+        val outlook = LinkResponse(200, jsonOf("ok" to true, "status" to "live", "importSlots" to emptyList<Any>()))
+        val slow = CompletableDeferred<LinkResponse>()
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/eos/plan"] = { LinkResponse(200, jsonOf("available" to false)) }
+            it.answers["/api/history/summary"] = { slow.await() }
+            it.answers["/api/price/outlook"] = { outlook }
+            it.emit(connected())
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        val extras = async { c.refreshExtras(zone) }
+        runCurrent()
+        assertTrue("EOS-Plan steht, bevor die Historie da ist", c.state.value.extras.eosPlan != null)
+        val market = async { c.refreshMarketExtras() }
+        runCurrent()
+        assertTrue("die Prognose wartet nicht auf die Historie", c.state.value.extras.importOutlook != null)
+        slow.complete(emptyDay)
+        extras.await()
+        market.await()
+        assertEquals(1.0, c.state.value.extras.pvKwh(start))
+        assertTrue("die Energie überschreibt nichts anderes", c.state.value.extras.importOutlook != null)
+        assertTrue(c.state.value.extras.eosPlan != null)
     }
 }

@@ -3,6 +3,7 @@
 
 package capital.bikinibottom.dvhub.plant
 
+import capital.bikinibottom.dvhub.link.HistoryFetch
 import capital.bikinibottom.dvhub.link.LinkResponse
 import capital.bikinibottom.dvhub.link.array
 import capital.bikinibottom.dvhub.link.bool
@@ -54,8 +55,10 @@ sealed interface HistoryAnswer {
 
     companion object {
         /** `date`: YYYY-MM-DD, irgendein Tag des Zeitraums. */
-        fun path(view: HistoryPeriod, date: String): String =
-            "/api/history/summary?view=${view.param}&date=$date&lean=1"
+        fun path(view: HistoryPeriod, date: String): String = HistoryFetch.path(view.param, date)
+
+        /** Die Anlage rechnet noch und die App fragt nicht weiter. */
+        fun stillComputing(): HistoryAnswer = Failed(tr("Die Anlage rechnet noch. Bitte später noch einmal öffnen."))
 
         fun from(response: LinkResponse, view: HistoryPeriod, date: String, zone: ZoneId): HistoryAnswer = when {
             HistorySummary.isProRequired(response.status, response.body) -> ProRequired
@@ -67,6 +70,10 @@ sealed interface HistoryAnswer {
                 tr("Die Auswertung ist für die Übertragung zu groß. Ein neuerer DVhub-Stand schickt sie schlanker."),
             )
             response.status == 429 -> Failed(tr("Gerade zu viele Anfragen. Bitte gleich noch einmal."))
+            // Ältere DVhub-Stände kennen wait nicht und geben nach 20 s auf.
+            response.status == 502 && response.body["error"].string == "loopback_timeout" -> Failed(
+                tr("Die Anlage braucht für diese Auswertung länger, als die Verbindung wartet. Mit einem neueren DVhub-Stand klappt es."),
+            )
             else -> Failed(tr("Historie nicht verfügbar (HTTP %@).", response.status))
         }
     }

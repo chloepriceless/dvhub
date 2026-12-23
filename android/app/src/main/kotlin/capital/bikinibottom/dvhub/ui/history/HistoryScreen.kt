@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -44,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -94,6 +97,7 @@ import capital.bikinibottom.dvhub.ui.design.figureColumns
 import capital.bikinibottom.dvhub.ui.design.isLargeText
 import capital.bikinibottom.dvhub.ui.design.tabular
 import capital.bikinibottom.dvhub.ui.rememberNow
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -145,13 +149,18 @@ fun HistoryScreen(
     var loading by remember { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Heute wächst weiter: der offene Tag lädt alle fünf Minuten neu.
-    val round = if (period == HistoryPeriod.DAY && date == today) now.epochSecond / 300 else 0
+    // Heute wächst weiter: der offene Tag lädt alle fünf Minuten neu. Während des Ladens nicht: Das
+    // bräche das Warten auf die Anlage ab.
+    val tick = if (period == HistoryPeriod.DAY && date == today) now.epochSecond / 300 else 0
+    var round by remember { mutableLongStateOf(tick) }
+    if (!loading) round = tick
     LaunchedEffect(controller, period, date, state.isOnline, refresh, round) {
         if (!state.isOnline) return@LaunchedEffect
+        // Meldungen nicht über der neuen Rechnung stehen lassen, dann steht wieder der Ladekreis da.
+        if (loaded?.answer !is HistoryAnswer.Ok) loaded = null
         loading = true
         try {
-            val answer = controller.history(period, date.toString(), zone)
+            val answer = controller.history(period, date.toString(), zone, repeat = true)
             loaded = Loaded(period, date, answer)
         } finally {
             loading = false
@@ -160,14 +169,15 @@ fun HistoryScreen(
         val before = HistoryText.shift(period, HistoryText.first(period, date), -1)
         if (previous?.view == period && previous?.date == before.toString()) return@LaunchedEffect
         previous = null
-        previous = (controller.history(period, before.toString(), zone) as? HistoryAnswer.Ok)?.summary
+        previous = (controller.history(period, before.toString(), zone, repeat = true) as? HistoryAnswer.Ok)?.summary
     }
 
     // Nur zeigen, was zum gewählten Zeitraum gehört, nie Werte eines anderen.
     val answer = loaded?.takeIf { it.period == period && it.date == date }?.answer
     AuroraPage(padding, spacing = 10.dp) { wide ->
         PeriodPicker(period) { selection.period = it }
-        Navigator(period, date, today, loading) { selection.choose(it, today) }
+        // Ohne Zahlen steht schon der große Kreis da.
+        Navigator(period, date, today, loading && answer != null) { selection.choose(it, today) }
         when (answer) {
             is HistoryAnswer.Ok -> {
                 val s = answer.summary
@@ -191,10 +201,41 @@ fun HistoryScreen(
             )
             is HistoryAnswer.Failed -> NoticeBanner(answer.message)
             null -> if (state.isOnline) {
-                Box(Modifier.fillMaxWidth().padding(80.dp), Alignment.Center) { CircularProgressIndicator() }
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 80.dp, horizontal = 16.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                    key(period, date) { ComputingHint(period == HistoryPeriod.YEAR) }
+                }
             } else {
                 NoticeBanner(tr("Die Historie braucht eine Verbindung zur Anlage."), icon = Symbols.NoLink)
             }
+        }
+    }
+}
+
+/**
+ * Unter dem Ladekreis, wenn die Anlage länger als ein paar Sekunden rechnet. Der Platz ist von Anfang
+ * an belegt, damit nichts springt.
+ */
+@Composable
+private fun ComputingHint(year: Boolean) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(4_000)
+        visible = true
+    }
+    Column(
+        Modifier.alpha(if (visible) 1f else 0f)
+            .then(if (visible) Modifier.testTag("historyComputing") else Modifier.clearAndSetSemantics {}),
+        Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+    ) {
+        val lines = listOfNotNull(
+            tr("Die Anlage rechnet\u00A0…"), if (year) tr("Beim ersten Mal kann das ein paar Minuten dauern.") else null,
+        )
+        lines.forEach {
+            Text(it, color = Brand.colors.text2, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
 }

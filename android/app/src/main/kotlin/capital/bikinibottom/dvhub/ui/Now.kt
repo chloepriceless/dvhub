@@ -31,7 +31,14 @@ fun rememberNow(): State<Instant> {
 fun KeepExtras(controller: SystemController, online: Boolean) {
     LaunchedEffect(controller, online) {
         while (online) {
-            controller.refreshExtras(ZoneId.systemDefault())
+            controller.refreshExtras(ZoneId.systemDefault(), energy = false)
+            delay(60_000)
+        }
+    }
+    // Für sich: Rechnet die Anlage lange an der Historie, läuft alles andere weiter.
+    LaunchedEffect(controller, online) {
+        while (online) {
+            controller.refreshEnergy()
             delay(60_000)
         }
     }

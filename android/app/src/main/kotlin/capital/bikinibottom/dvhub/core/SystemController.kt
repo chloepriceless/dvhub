@@ -6,6 +6,7 @@
 
 package capital.bikinibottom.dvhub.core
 
+import capital.bikinibottom.dvhub.link.HistoryFetch
 import capital.bikinibottom.dvhub.link.LinkCredentials
 import capital.bikinibottom.dvhub.link.LinkEvent
 import capital.bikinibottom.dvhub.link.LinkException
@@ -397,12 +398,30 @@ class SystemController(
 
     private val extrasTurn = Mutex()
 
-    /** EOS-Plan, E-Auto, Energie und Verlauf von heute, jedes nur, wenn es alt genug ist. */
-    suspend fun refreshExtras(zone: ZoneId, force: Boolean = false) = extrasTurn.withLock {
+    /**
+     * EOS-Plan, E-Auto, Verlauf und (mit `energy`) Energie von heute, jedes nur, wenn es alt genug ist.
+     * Die Energie kommt zuletzt: Rechnet die Anlage lange an der Historie, steht alles andere schon da.
+     */
+    suspend fun refreshExtras(zone: ZoneId, force: Boolean = false, energy: Boolean = true) {
+        extrasTurn.withLock {
+            if (!current.isOnline) return@withLock
+            val before = evGeneration
+            val next = current.extras.refreshed(this, now(), zone, force)
+            mutable.update {
+                val merged = next.withEnergyOf(it.extras)
+                it.copy(extras = if (before == evGeneration) merged else merged.withEvOf(it.extras))
+            }
+        }
+        if (energy) refreshEnergy(force)
+    }
+
+    /** Die Historie von heute hat ihre eigene Reihe, damit sie nichts anderes aufhält. */
+    private val energyTurn = Mutex()
+
+    suspend fun refreshEnergy(force: Boolean = false) = energyTurn.withLock {
         if (!current.isOnline) return@withLock
-        val before = evGeneration
-        val next = current.extras.refreshed(this, now(), zone, force)
-        mutable.update { it.copy(extras = if (before == evGeneration) next else next.withEvOf(it.extras)) }
+        val next = current.extras.withEnergy(this, now(), force)
+        mutable.update { it.copy(extras = it.extras.withEnergyOf(next)) }
     }
 
     /**
@@ -450,15 +469,29 @@ class SystemController(
     }
 
     /** Energie je Viertelstunde und Prognose des Bezugspreises für den Markt. */
-    suspend fun refreshMarketExtras(force: Boolean = false) = extrasTurn.withLock {
-        if (!current.isOnline) return@withLock
-        val next = current.extras.refreshedForMarket(this, now(), force)
-        mutable.update { it.copy(extras = next) }
+    suspend fun refreshMarketExtras(force: Boolean = false) {
+        extrasTurn.withLock {
+            if (!current.isOnline) return@withLock
+            val next = current.extras.refreshedForMarket(this, now(), force)
+            mutable.update { it.copy(extras = it.extras.withOutlookOf(next)) }
+        }
+        refreshEnergy(force)
     }
 
-    /** `date`: YYYY-MM-DD, irgendein Tag des Zeitraums. */
-    suspend fun history(view: HistoryPeriod, date: String, zone: ZoneId): HistoryAnswer = try {
-        HistoryAnswer.from(get(HistoryAnswer.path(view, date)), view, date, zone)
+    /**
+     * `date`: YYYY-MM-DD, irgendein Tag des Zeitraums. `repeat`: Rechnet die Anlage noch, wird weiter
+     * gefragt, bis der Aufrufer abbricht (Historie). Ohne bleibt es bei einer Anfrage (Markt, Details).
+     */
+    suspend fun history(view: HistoryPeriod, date: String, zone: ZoneId, repeat: Boolean = false): HistoryAnswer = try {
+        val outcome = HistoryFetch.load(HistoryAnswer.path(view, date), retry = repeat, now = elapsed) { path, timeoutMs ->
+            get(path, timeoutMs)
+        }
+        when (outcome) {
+            is HistoryFetch.Outcome.Response -> HistoryAnswer.from(outcome.response, view, date, zone)
+            HistoryFetch.Outcome.StillComputing -> HistoryAnswer.stillComputing()
+            // Nur mit `wanted`: Hier beendet der Abbruch der Coroutine die Wiederholung.
+            HistoryFetch.Outcome.Abandoned -> throw CancellationException()
+        }
     } catch (e: LinkException) {
         HistoryAnswer.Failed(userMessage(e))
     }
@@ -466,7 +499,8 @@ class SystemController(
     private var openRequests = 0
 
     /** Lesende Anfrage. */
-    suspend fun get(path: String): LinkResponse = exchange("GET", path, null)
+    suspend fun get(path: String, timeoutMs: Long = REQUEST_TIMEOUT_MS): LinkResponse =
+        exchange("GET", path, null, timeoutMs = timeoutMs)
 
     /**
      * Schaltbefehl, genau einmal gesendet. Wirft `LinkException`, wenn er sicher nie hinausging
@@ -489,11 +523,12 @@ class SystemController(
         path: String,
         body: JsonElement?,
         gate: SendGate? = null,
+        timeoutMs: Long = REQUEST_TIMEOUT_MS,
     ): LinkResponse {
         val conn = connection?.takeIf { current.isOnline } ?: throw LinkException.BoxOffline()
         openRequests++
         try {
-            return conn.request(method, path, body, gate = gate)
+            return conn.request(method, path, body, timeoutMs, gate)
         } finally {
             openRequests--
         }
@@ -501,6 +536,7 @@ class SystemController(
 
     private companion object {
         const val LIVE_INTERVAL_MS = 2000
+        const val REQUEST_TIMEOUT_MS = 20_000L
         const val LAN_PROBE_MS = 30_000L
         const val DETAIL_INTERVAL_MS = 60_000L
     }

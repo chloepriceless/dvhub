@@ -98,9 +98,13 @@ fun DetailScreen(
     val zone = ZoneId.systemDefault()
     val date = now.atZone(zone).toLocalDate()
     var day by remember(controller, date) { mutableStateOf<HistorySummary?>(null) }
+    // Die Historie für sich: Rechnet die Anlage lange, laufen die Live-Werte trotzdem.
     LaunchedEffect(controller, date, state.isOnline) {
         if (!state.isOnline) return@LaunchedEffect
         (controller.history(HistoryPeriod.DAY, date.toString(), zone) as? HistoryAnswer.Ok)?.let { day = it.summary }
+    }
+    LaunchedEffect(controller, date, state.isOnline) {
+        if (!state.isOnline) return@LaunchedEffect
         while (true) {
             controller.refreshDetail(maxAgeSeconds = 4)
             delay(5_000)

@@ -69,6 +69,14 @@ data class PlantExtras(
 
     internal fun withEvOf(other: PlantExtras) = copy(ev = other.ev, evAt = other.evAt, evError = other.evError)
 
+    internal fun withEnergyOf(other: PlantExtras) = copy(
+        energyDay = other.energyDay, energyPvKwh = other.energyPvKwh, energyLoadKwh = other.energyLoadKwh,
+        energySlots = other.energySlots, energyError = other.energyError, energyAt = other.energyAt,
+    )
+
+    internal fun withOutlookOf(other: PlantExtras) =
+        copy(importOutlook = other.importOutlook, importOutlookAt = other.importOutlookAt)
+
     /** Holt nacheinander, was älter ist als sein Höchstalter. Misslingt etwas, bleibt der letzte Stand. */
     internal suspend fun refreshed(controller: SystemController, now: Instant, zone: ZoneId, force: Boolean): PlantExtras {
         var next = this
@@ -86,7 +94,6 @@ data class PlantExtras(
             // Ohne Antwort bleibt der letzte Stand nur kurz stehen.
             else if (evAt != null && evAt.plusSeconds(300) < now) next = next.copy(ev = null)
         }
-        next = next.withEnergy(controller, now, force)
         val today = now.atZone(zone).toLocalDate()
         if (courseDay != today || due(courseAt, 600, now, force)) {
             val points = quietly { loadCourse(controller, today, zone) }
@@ -95,18 +102,17 @@ data class PlantExtras(
         return next
     }
 
-    /** Was der Markt von der Anlage braucht: Energie je Viertelstunde und die Prognose des Bezugspreises. */
+    /** Prognose des Bezugspreises für den Markt. Die Energie dazu holt `withEnergy`. */
     internal suspend fun refreshedForMarket(controller: SystemController, now: Instant, force: Boolean): PlantExtras {
-        val next = withEnergy(controller, now, force)
-        if (!due(importOutlookAt, 290, now, force)) return next
+        if (!due(importOutlookAt, 290, now, force)) return this
         // Eine kurze Störung lässt die letzte Prognose stehen. Ältere Versionen antworten mit 403: Dann gibt es keine.
         val answer = quietly { controller.get("/api/price/outlook") }?.takeIf { it.status == 200 || it.status == 403 }
-            ?: return next
-        return next.copy(importOutlook = ImportOutlook.from(answer), importOutlookAt = now)
+            ?: return this
+        return copy(importOutlook = ImportOutlook.from(answer), importOutlookAt = now)
     }
 
     /** Energie des laufenden Börsentags. Werte desselben Tages bleiben bei einem Fehler stehen, die eines alten nicht. */
-    private suspend fun withEnergy(controller: SystemController, now: Instant, force: Boolean): PlantExtras {
+    internal suspend fun withEnergy(controller: SystemController, now: Instant, force: Boolean): PlantExtras {
         val day = MarketTime.key(now)
         if (energyDay == day && energyError == null && !due(energyAt, 240, now, force)) return this
         return when (val answer = controller.history(HistoryPeriod.DAY, day, MarketTime.zone)) {
