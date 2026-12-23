@@ -109,7 +109,7 @@ async fn nacht_ohne_auto_planung_dieselben_zeilen() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wie_das_vergleichsskript() {
     let faelle: Vec<Value> = serde_json::from_str(include_str!("daten/hauslast.json")).unwrap();
-    assert_eq!(faelle.len(), 8);
+    assert_eq!(faelle.len(), 9);
     let mut verglichen = 0;
     for (i, f) in faelle.iter().enumerate() {
         let zeit = |k: &str| ms(f[k].as_str().unwrap());
@@ -147,7 +147,7 @@ async fn wie_das_vergleichsskript() {
         }
     }
     eprintln!("{} Reihen, {verglichen} Profilwerte gegen das Skript geprüft", faelle.len());
-    assert_eq!(verglichen, 8 * 168);
+    assert_eq!(verglichen, 9 * 168);
 }
 
 /// Nur von Hand: Vergleich heute gegen neu auf einer eigenen Datenbank. `DVHUB_LAST_ECHT` = Zugang, Reihen wie im Betrieb

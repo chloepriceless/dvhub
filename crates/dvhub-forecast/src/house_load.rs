@@ -81,7 +81,8 @@ fn without_planned(from: &str, to: &str) -> String {
 }
 
 /// Alle Viertelstunden bis `now` mit Urteil: `slot_start_utc, value_num, boundary, dropped`. `boundary` ist die erste Viertelstunde
-/// der letzten 28 Tage, in der DVhub mindestens 1 kW geplante Last abgezogen hat, sonst `now`. Davor fällt weg, was über dem
+/// der letzten 56 Tage, in der DVhub mindestens 1 kW geplante Last abgezogen hat, sonst `now`: Nach vier Wochen ohne Auto (Urlaub)
+/// bleibt hohe Hauslast so drin, ein nie gemessenes Auto fällt trotzdem weg. Davor fällt weg, was über dem
 /// mittleren Wert der 28 Tage vor `boundary` plus 3 kW liegt, samt je einer Viertelstunde davor und danach. `MATERIALIZED`: Ohne
 /// Statistik (frische Tabelle) rechnete PostgreSQL den mittleren Wert sonst je Viertelstunde neu.
 pub fn judged_sql(now: &str, from: &str) -> String {
@@ -89,7 +90,7 @@ pub fn judged_sql(now: &str, from: &str) -> String {
     format!(
         "WITH house AS MATERIALIZED (SELECT * FROM ({slots}) h WHERE value_num IS NOT NULL),
       first_measured AS MATERIALIZED (
-        SELECT COALESCE(MIN(slot_start_utc) FILTER (WHERE planned >= {MEASURED_KWH} AND slot_start_utc >= {now} - INTERVAL '28 days'), {now})
+        SELECT COALESCE(MIN(slot_start_utc) FILTER (WHERE planned >= {MEASURED_KWH} AND slot_start_utc >= {now} - INTERVAL '56 days'), {now})
           AS boundary FROM house),
       threshold AS MATERIALIZED (
         SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY value_num) + {HIGH_KWH} AS high_kwh

@@ -155,20 +155,20 @@ async fn leere_datenbank_und_fehlende_tabelle() {
     assert_eq!(bereich(&db.prognose(cfg(true), now).await), (HAUS, HAUS));
 }
 
-// ── Fälle, die die Regel nicht ideal behandelt (Bericht); festgehalten ist das Verhalten des freigegebenen Entwurfs ──
-
-/// Seit über 28 Tagen keine geplante Last (Urlaub, Auto weg): Der Filter gilt wieder für das ganze Fenster, hohe Hauslast fällt weg.
+/// Auto wochenlang weg (Urlaub, Werkstatt): Solange die letzte geplante Ladung keine 56 Tage her ist, bleibt hohe Hauslast drin.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn grenzfall_auto_ueber_vier_wochen_weg() {
+async fn auto_wochenlang_weg() {
     let (update, now) = (ms("2026-12-01T11:07:00Z"), ms("2027-03-01T11:00:00Z"));
-    let weg_ab = now - 29 * TAG;
-    let auto = |t: i64| if t < weg_ab && laedt(t, 18, 21) { 11_000.0 } else { 0.0 };
     let sauna = |t: i64| if stunde(t, TZ) == 17 + dow(t, TZ) % 4 { 6_000.0 } else { 0.0 };
-    let Some(db) = anlage("alt_urlaub", update, now, |t| HAUS + auto(t) + sauna(t), auto).await else { return };
-    assert_eq!(bereich(&db.prognose(cfg(true), now).await), (HAUS, HAUS), "Sauna weggelassen");
-    // Drei Tage früher lag die letzte Ladung noch im Fenster.
-    assert_eq!(bereich(&db.prognose(cfg(true), now - 3 * TAG).await).1, HAUS + 6_000.0);
+    for (name, tage, hoch) in [("alt_weg_29", 29, HAUS + 6_000.0), ("alt_weg_52", 52, HAUS + 6_000.0), ("alt_weg_57", 57, HAUS)] {
+        let auto = |t: i64| if t < now - tage * TAG && laedt(t, 18, 21) { 11_000.0 } else { 0.0 };
+        let Some(db) = anlage(name, update, now, |t| HAUS + auto(t) + sauna(t), auto).await else { return };
+        // Nach 56 Tagen gilt das Auto als nie gemessen: Der Filter schützt wieder vor ungemessenem Laden.
+        assert_eq!(bereich(&db.prognose(cfg(true), now).await).1, hoch, "{name}");
+    }
 }
+
+// ── Fälle, die die Regel nicht ideal behandelt (Bericht); festgehalten ist das Verhalten des freigegebenen Entwurfs ──
 
 /// Jede Nacht zur selben Uhrzeit geladen: Für diese Stunden bleibt kein einziger Wert, es gilt die Standardlast mit Konfidenz 0,3.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
