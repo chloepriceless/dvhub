@@ -462,7 +462,7 @@ pub fn raw_json(status: StatusCode, body: &Value, extra: &[(&'static str, &'stat
 }
 
 /// Hinweis für Aufrufe mit Tokenpflicht.
-pub const TOKEN_REQUIRED_HINT: &str = "Dafür ist das API-Token dieser DVhub-Box nötig, auch im Heimnetz. Es steht unter „apiToken“ in der Konfigurationsdatei der Box (/etc/dvhub/config.json, im Container /data/config/config.json).";
+pub const TOKEN_REQUIRED_HINT: &str = "Dafür ist das API-Token dieser DVhub-Box nötig, auch im Heimnetz. Es steht unter „apiToken“ in der Konfigurationsdatei der Box (/etc/dvhub/config.json, auch bei Docker; Debian-Paket /var/lib/dvhub/config/config.json, Kombi-Container /data/config/config.json).";
 /// Hinweis, wenn die Box noch kein Token hat.
 pub const TOKEN_MISSING_HINT: &str = "Diese DVhub-Box hat noch kein API-Token. Bitte zuerst im Heimnetz unter „Werkzeuge“ ein neues API-Token erzeugen, dann erneut versuchen.";
 

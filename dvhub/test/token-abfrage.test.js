@@ -241,3 +241,16 @@ test('Zugriff ganz abgelehnt: Die Einstellungen fragen nach dem Token, keine Sei
   assert.match(src('settings.js'), /tokenFetch\('\/api\/config', \{\}, 'Einstellungen öffnen'\)/);
   for (const n of ['app.js', 'setup.js', 'settings.js', 'tools.js']) assert.doesNotMatch(src(n), /\?token=(DEIN_TOKEN|…)/, n);
 });
+
+// G-3: Der genannte Pfad muss zum Image passen. Das Docker-Image (install.sh, compose.yml) entsteht mit DB=extern.
+test('„Token vergessen“: der genannte Pfad stimmt für Docker, Debian-Paket und Kombi-Container', () => {
+  const repo = (n) => fs.readFileSync(new URL(`../../${n}`, import.meta.url), 'utf8');
+  const docker = /DB=extern --build-arg APP_CONFIG=(\S+)/.exec(repo('docker/energylink/build.sh'))[1];
+  const kombi = /^ARG APP_CONFIG=(\S+)/m.exec(repo('docker/energylink/Dockerfile'))[1];
+  for (const [name, text] of [['common.js', src('common.js')], ['auth.rs', repo('crates/dvhub-api/src/auth.rs')]]) {
+    const hint = text.split('\n').find((line) => line.includes('unter „apiToken“'));
+    assert.ok(hint.includes(`${docker}`) && hint.includes('auch bei Docker'), `${name}: ${hint}`);
+    assert.ok(hint.includes(`Kombi-Container ${kombi}`), `${name}: ${hint}`);
+    assert.ok(hint.includes('Debian-Paket /var/lib/dvhub/config/config.json'), `${name}: ${hint}`);
+  }
+});
