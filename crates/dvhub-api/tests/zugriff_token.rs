@@ -515,3 +515,22 @@ async fn alte_melde_adresse_sperrt_das_speichern_nicht() {
         assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_ntfy_topic_url")), "{b}");
     }
 }
+
+/// D1-6: Ohne Token und bei eingeschränktem Heimnetz nennt der Hinweis einen Weg, der wirklich geht.
+#[tokio::test]
+async fn box_ohne_token_nennt_bei_eingeschraenktem_heimnetz_den_weg_auf_der_box() {
+    for mode in ["restricted", "strict"] {
+        let mut cfg = sec(mode);
+        cfg["apiToken"] = json!("");
+        let (_d, _c, app) = setup(&format!("ohne-{mode}"), cfg);
+        for (pfad, body) in [("/api/config/export", json!({ "password": PW })), ("/api/admin/token/rotate", json!({}))] {
+            let (s, b) = call(&app, "POST", pfad, LAN, &[], body).await;
+            assert_eq!((s, &b["error"]), (StatusCode::SERVICE_UNAVAILABLE, &json!("api_token_not_configured")), "{mode} {pfad}: {b}");
+            let text = b["detail"].as_str().unwrap_or("");
+            assert!(text.contains("127.0.0.1") && !text.contains("Heimnetz unter „Werkzeuge“"), "{mode} {pfad}: {b}");
+        }
+        // Der genannte Weg geht.
+        let (s, b) = call(&app, "POST", "/api/admin/token/rotate", BOX, &[], json!({})).await;
+        assert_eq!(s, StatusCode::OK, "{mode}: {b}");
+    }
+}

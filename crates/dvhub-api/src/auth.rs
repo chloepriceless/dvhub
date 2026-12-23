@@ -466,6 +466,9 @@ pub const TOKEN_REQUIRED_HINT: &str = "Dafür ist das API-Token dieser DVhub-Box
 /// Hinweis, wenn die Box noch kein Token hat.
 pub const TOKEN_MISSING_HINT: &str = "Diese DVhub-Box hat noch kein API-Token. Bitte zuerst im Heimnetz unter „Werkzeuge“ ein neues API-Token erzeugen, dann erneut versuchen.";
 
+/// Wie [`TOKEN_MISSING_HINT`], wenn der Zugriffsschutz auch das Erzeugen aus dem Heimnetz sperrt (`restricted`, `strict`).
+pub const TOKEN_MISSING_HINT_LOCKED: &str = "Diese DVhub-Box hat noch kein API-Token, und bei diesem Zugriffsschutz lässt sich aus dem Heimnetz keines erzeugen. Bitte auf der Box selbst eines erzeugen (POST http://127.0.0.1:<Port>/api/admin/token/rotate) oder „apiToken“ in der Konfigurationsdatei eintragen und DVhub neu starten.";
+
 /// 401 für Aufrufe mit Tokenpflicht: verständliche Aufforderung statt nur `unauthorized`.
 pub fn token_required(reason: &str) -> Response {
     let detail = if reason == "bearer_invalid" {
@@ -841,9 +844,11 @@ impl ApiAuthorizer {
                     return Err(raw_json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "config_broken", "detail": detail }), &[]));
                 }
                 if token_only {
+                    let open = matches!(cfg.pointer("/security/lanTrust").and_then(Value::as_str), None | Some("open"));
+                    let detail = if open { TOKEN_MISSING_HINT } else { TOKEN_MISSING_HINT_LOCKED };
                     return Err(node_json(
                         StatusCode::SERVICE_UNAVAILABLE,
-                        &json!({ "ok": false, "error": "api_token_not_configured", "detail": TOKEN_MISSING_HINT }),
+                        &json!({ "ok": false, "error": "api_token_not_configured", "detail": detail }),
                     ));
                 }
                 return Err(raw_json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "api_token_not_configured" }), &[]));
