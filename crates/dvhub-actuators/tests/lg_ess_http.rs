@@ -126,8 +126,9 @@ impl HostEnv for Env {
     fn push_log(&self, event: &str, data: Value, _level: Lv) {
         self.logs.lock().unwrap().push(format!("{event} {data}"));
     }
-    fn state_path_for(&self, _name: &str) -> Option<std::path::PathBuf> {
-        self.state_file.lock().unwrap().clone()
+    fn state_path_for(&self, name: &str) -> Option<std::path::PathBuf> {
+        // Je Aktuator eine Datei; die übrigen haben keine.
+        self.state_file.lock().unwrap().clone().map(|f| if name == NAME { f } else { f.with_file_name(format!("{name}.json")) })
     }
     async fn read(&self, _fc: u8, _address: u32, _count: u32, _unit: Option<u16>) -> JsResult<Vec<u16>> {
         Err(JsError::new("kein Modbus in diesem Test"))
@@ -1485,4 +1486,58 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
     sim.lock().reject_set = false;
     release(&host).await;
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+// ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------
+
+/// Neustart, während noch Netzladen läuft oder die Rückgabe unbestätigt ist, und das Profil heißt jetzt anders (Anzeige-Profil oder
+/// eigenes): Dieselbe Adresse, dasselbe Gerät, also gibt DVhub zurück. Das LG fällt von selbst nie zurück.
+#[tokio::test]
+async fn offene_rueckgabe_uebersteht_den_profilwechsel() {
+    for (name, unbestaetigt, modbus) in
+        [("lg-ess-home", false, false), ("lg-ess-home", true, false), ("mein-lg", false, false), ("lg-ess-home", false, true)]
+    {
+        let (sim, env, host) = setup_stored(SimState::default(), &format!("profil{name}{unbestaetigt}{modbus}")).await;
+        grid_charge(&host).await;
+        if unbestaetigt {
+            env.advance(30_000.0);
+            sim.lock().ignore_set = true;
+            release(&host).await;
+            sim.lock().ignore_set = false;
+        }
+        assert_eq!(sim_settings(&sim), settings(true, 95, true));
+        drop(host);
+        {
+            let mut c = env.cfg.lock().unwrap();
+            c["manufacturer"] = name.into();
+            c["controlWrite"]["gridSetpointW"]["enabled"] = false.into();
+            if modbus {
+                c["victron"]["port"] = 6503.into();
+            }
+        }
+        let host = host_for(&env);
+        minutes(&env, &host, 5).await;
+        assert_eq!(sim_settings(&sim), settings(true, 20, false), "{name}, {unbestaetigt}, {modbus}: {:?}", env.logs.lock().unwrap());
+        assert!(!has_log(&env, "battery_actuator_orphan"));
+    }
+}
+
+/// Ist das LG gar nicht mehr eingetragen, schreibt DVhub nichts und nennt die Werte zum Zurückstellen.
+#[tokio::test]
+async fn profilwechsel_auf_ein_anderes_geraet_nennt_die_kundenwerte() {
+    let (sim, env, host) = setup_stored(SimState::default(), "profilfremd").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    let host = host_for(&env);
+    minutes(&env, &host, 5).await;
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
+    let logs = env.logs.lock().unwrap().clone();
+    let own: Vec<_> = logs.iter().filter(|l| l.starts_with("battery_actuator_orphan")).collect();
+    assert!(own.len() == 1 && own[0].contains("Backup-SoC 20 %") && own[0].contains("LG-App"), "{logs:?}");
 }

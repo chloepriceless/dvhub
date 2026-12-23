@@ -93,6 +93,8 @@ Das LG ESS fällt nicht von selbst zurück. Darum ist die Rückgabe Pflicht.
    - **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Hat das Gerät ein neues Zertifikat und stehen dort noch genau
      Werte, die DVhub selbst gesetzt hat, sichert und steuert DVhub nicht. Die Meldung `own_values_on_device` nennt die Werte von
      vor DVhub. Diese in der LG-App einstellen; danach steuert DVhub von selbst weiter.
+   - **Anderes Profil gewählt, Rückgabe noch offen** (zum Beispiel das Anzeige-Profil nach einem Absturz): Solange Adresse und Passwort
+     des LG noch eingetragen sind, gibt DVhub zurück. Sonst nennt die Meldung `battery_actuator_orphan` die Werte für die LG-App.
 8. **Tagesbudget:** höchstens 24 gewöhnliche Schreibversuche am Tag (`maxWritesPerDay`), gezählt direkt am Schreibbefehl und über
    Neustarts hinweg. Rückgaben zählen mit, haben aber 10 Versuche Reserve darüber hinaus. Ist auch die leer, versucht
    DVhub die Rückgabe noch einmal je Stunde. Der Tag wechselt um 0 Uhr UTC.
@@ -173,6 +175,9 @@ Das LG ESS hat ein selbstsigniertes Zertifikat. DVhub nimmt nicht einfach alles 
 - **Ist das Zertifikat je Gerät einmalig?** Davon geht DVhub aus (Punkt 7). Hätten alle LG ESS dasselbe, hielte DVhub ein getauschtes
   Gerät an einer neuen Adresse für das alte und gäbe ihm dessen Werte zurück. Vor der Freigabe die Fingerabdrücke zweier Geräte
   vergleichen. Sind sie gleich, zusätzlich die Seriennummer prüfen (laut Community `pms.serialno` in `systeminfo`).
+- **Kommt DVhub überhaupt auf das Gerät?** Vor dem Gerätetest das Zertifikat eines echten LG ESS ansehen (Version, Schlüsselart und
+  -länge). DVhub prüft die Signatur im TLS-Handschlag mit rustls/webpki. Ein Zertifikat nach X.509 v1 oder mit RSA unter 2048 Bit
+  lehnt das vermutlich ab, bevor der Fingerabdruck zählt. Dann sendet DVhub nichts und kann nicht steuern.
 - Ob es neue Einstellungen in 20 s übernimmt und danach zurückliest.
 - **Standby-Eigenheit** (ioBroker #49, Community): Hat der Akku den Backup-SoC erreicht, entlädt er nach dem Senken teils
   erst nach etwas Laden oder Stopp/Start wieder. evcc schickt dafür einen kurzen Ladepuls. DVhub tut das bewusst nicht, weil

@@ -252,6 +252,12 @@ pub fn decide_mode(args: &Value, writes_today: u32) -> Value {
     ])
 }
 
+/// Gerät und Klartext der gespeicherten Sicherung aus dem dauerhaften Zustand (`driverState`), für den Rahmen nach einem Profilwechsel.
+pub fn stored_backup(driver_state: &Value) -> Option<(String, String)> {
+    let b = get(driver_state, "backup").and_then(Backup::parse)?;
+    Some((get(&b.device, "endpoint").and_then(Value::as_str)?.to_string(), b.text()))
+}
+
 type Triple = (bool, u8, bool);
 
 fn tv(t: Triple) -> Value {

@@ -740,23 +740,28 @@ impl BatteryActuatorHost {
                 continue;
             }
             let ek = get(&v, "endpointKey").and_then(Value::as_str).filter(|s| !s.is_empty());
-            if get(cfg, "manufacturer").and_then(Value::as_str) == Some(n) && ek.is_none_or(|k| k == key) {
+            // LG ESS: Die Sicherung nennt ihr Gerät selbst. Ist dessen Adresse noch eingetragen, geht die Rückgabe dorthin, gleich wie das
+            // Profil heißt; der Schreibweg prüft vorher das Zertifikat. Das Gerät fällt von selbst nie zurück.
+            let lg = (n == crate::lg_ess_http::NAME).then(|| get(&v, "driverState").and_then(crate::lg_ess_http::stored_backup)).flatten();
+            let same_lg = lg.as_ref().is_some_and(|(e, _)| lgess_sig(cfg).is_ok_and(|s| *e == s.endpoint()));
+            if same_lg || (get(cfg, "manufacturer").and_then(Value::as_str) == Some(n) && ek.is_none_or(|k| k == key)) {
                 self.instance(n);
                 continue;
             }
             if !self.orphan_logged.lock().unwrap_or_else(PoisonError::into_inner).insert(n.to_string()) {
                 continue;
             }
+            let text = match &lg {
+                Some((_, values)) => format!(
+                    "DVhub hatte den Akku über „{n}“ gesteuert, das LG ESS ist nicht mehr eingetragen. DVhub kann ihm nichts zurückgeben. Bitte in der LG-App einstellen: {values}."
+                ),
+                None => format!(
+                    "DVhub hatte den Akku über „{n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App)."
+                ),
+            };
             self.env.push_log(
                 "battery_actuator_orphan",
-                obj([
-                    ("actuator", n.into()),
-                    ("endpointKey", ek.map_or(Value::Null, Value::from)),
-                    (
-                        "text",
-                        format!("DVhub hatte den Akku über „{n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App).").into(),
-                    ),
-                ]),
+                obj([("actuator", n.into()), ("endpointKey", ek.map_or(Value::Null, Value::from)), ("text", text.into())]),
                 Lv::Warn,
             );
         }
@@ -1205,6 +1210,12 @@ struct LgEssSig {
     port: u16,
     password: String,
     pin: Option<String>,
+}
+
+impl LgEssSig {
+    fn endpoint(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
 }
 
 impl std::fmt::Debug for LgEssSig {
