@@ -248,6 +248,9 @@ trotzdem über die LAN-Adresse des Macs erreichbar. Modbus zeigt auf freie lokal
 waren in diesem Lauf übersprungen, zuletzt liefen sie am 29.11. gegen DVhub 1.0. Das Internet war dabei gesperrt
 (`sandbox-exec`, ausgehend nur localhost).
 
+**Stand 23.12.2026:** Markt zeigt Netzbezug und Einspeisung als zwei eigene Werte. 386 JVM-Tests (Debug), keiner rot:
+`:link` 82 (davon 10 übersprungen: Gegenstelle und echte Box), `:plant` 164, `:shared` 9, `:app` 131.
+
 **Ansichten im Emulator (22.12., Demo, Debug-Build):** Überblick, Detailseiten, Historie, Plan mit Zeitplan, Markt, Nachrichten, E-Auto, Steuern, Integrationen, System und Über auf einem
 Handy mit 1080 × 2400, Überblick und Historie dazu in Hell, mit 200 % Schrift, aufgeklappt und breit. Der Überblick passt bei
 normaler Schrift auf einen Bildschirm (411 × 914 dp). Bei 360 × 720 dp muss man etwas rollen.

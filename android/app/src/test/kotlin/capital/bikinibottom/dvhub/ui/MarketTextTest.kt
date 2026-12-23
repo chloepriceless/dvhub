@@ -46,13 +46,33 @@ class MarketTextTest {
     fun hourlyPriceAndQuarterHourEnergyAreNamedSeparately() {
         val r = PriceEnergyReading(prices, listOf(slot), now, now)
         assertEquals("Preis 12:00–13:00 · Energie 12:15–12:30 · läuft noch", r.title)
-        assertEquals(listOf("Solar", "Haus", "Akku lädt", "Netz"), r.values.map { it.name })
+        assertEquals(listOf("Solar", "Haus", "Akku lädt", "Netzbezug", "Einspeisung"), r.values.map { it.name })
         assertEquals("3,0 kW · 0,75 kWh", r.values.first().text)
         assertTrue(r.spoken(true).contains("Bezug 31,2"))
         val later = PriceEnergyReading(prices, listOf(slot), hour.plusSeconds(1800), now)
         assertEquals("12:00–13:00", later.title)
-        assertEquals("ohne Messwert nie 0", listOf("–", "–", "–", "–"), later.values.map { it.text })
+        assertEquals("ohne Messwert nie 0", listOf("–", "–", "–", "–", "–"), later.values.map { it.text })
         assertEquals("Für diese Zeit gibt es keine Werte.", PriceEnergyReading(prices, emptyList(), hour.minusSeconds(1), now).title)
+    }
+
+    private fun readingOf(s: EnergySlot) = PriceEnergyReading(prices, listOf(s), s.start, now)
+    private fun texts(s: EnergySlot) = readingOf(s).values.associate { it.name to it.text }
+
+    @Test
+    fun gridImportAndExportAreTwoValuesThatAreNeverNettedOut() {
+        val both = texts(slot.copy(gridToHomeKwh = 0.9, solarToGridKwh = 0.3))
+        assertEquals("3,6 kW · 0,90 kWh", both["Netzbezug"])
+        assertEquals("1,2 kW · 0,30 kWh", both["Einspeisung"])
+        for (s in listOf(slot.copy(gridToHomeKwh = 0.9), slot.copy(solarToGridKwh = 0.3), slot, EnergySlot(slot.start, slot.end))) {
+            assertEquals(listOf("Netzbezug", "Einspeisung"), readingOf(s).values.takeLast(2).map { it.name })
+        }
+        assertEquals("ohne Fluss 0", "0,0 kW · 0,00 kWh", texts(slot.copy(gridToHomeKwh = 0.9))["Einspeisung"])
+        assertEquals("ohne Fluss 0", "0,0 kW · 0,00 kWh", texts(slot.copy(solarToGridKwh = 0.3))["Netzbezug"])
+        val missing = texts(EnergySlot(slot.start, slot.end))
+        assertEquals("–", missing["Netzbezug"])
+        assertEquals("–", missing["Einspeisung"])
+        val spoken = readingOf(slot.copy(gridToHomeKwh = 0.9)).spoken(true)
+        assertTrue(spoken, spoken.contains("Netzbezug 3,6 kW · 0,90 kWh, Einspeisung 0,0 kW · 0,00 kWh"))
     }
 
     @Test

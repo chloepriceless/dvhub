@@ -103,6 +103,10 @@ Beide Ansichten nutzen denselben Baustein.
 - Die Preise können 15 oder 60 Minuten lang gelten, die Energie kommt immer je Viertelstunde. Für den Bezugspreis zählt
   der Abschnitt, in dem die Zeit liegt. Fehlt er, bleibt eine Lücke.
 - Energie gibt es nur für die Vergangenheit. Für morgen entfallen die Balken und die rechte Achse.
+- Die Werte stehen in fester Reihenfolge: **Solar, Haus, Akku, Netzbezug, Einspeisung**. Alle fünf sind immer da.
+  Netzbezug und Einspeisung sind zwei eigene Werte und werden nicht gegeneinander verrechnet; die Richtung ohne Fluss
+  zeigt 0, ohne Messwerte steht „–“. VoiceOver und TalkBack nennen beide. *(Beide Apps seit
+  23.12.2026.)*
 - Beim Antippen: Zeitraum, beide Preise und je Seite kW **und** kWh. „Jetzt“ ist eine Linie. Reihen unterscheiden sich
   immer auch durch Form oder Strich, nicht nur durch Farbe.
 - **Achsen (Regel der Apps, `DualAxis`):** links ct/kWh, rechts kW, mit gemeinsamer Nulllinie und gemeinsamem Raster.
@@ -119,7 +123,8 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
 |---|---|---|
 | Solar (Balken) | `#967800` | `#B99B10` |
 | Akku (Balken) | `#017A5D` | `#0E957A` |
-| Netz (Balken) | `#3675EC` | `#4D8DEB` |
+| Netzbezug (Balken über null) | `#C31D41` | `#FF8B8B` |
+| Einspeisung (Balken unter null) | `#3675EC` | `#4D8DEB` |
 | Haus (Balken) | `#784100` | `#DA5E1C` |
 | Börse (Linie, durchgezogen) | `#2A5089` | `#34DBFF` |
 | Bezug (Linie, gestrichelt) | `#CE4791` | `#FF7AC6` |
@@ -129,10 +134,10 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
   Teilen eines Stapels und an der Nulllinie liegt ein schmaler Abstand. Der Saum der „jetzt“-Linie liegt unter den
   Preislinien, sonst sieht er wie eine Datenlücke aus.
 - **Nie nur Farbe:** Preise sind Linien (durchgezogen/gestrichelt), Energie sind Balken. Quellen stehen über null (Solar,
-  Akku, Netz), Ziele darunter (Haus, Akku, Netz). Das steht auch als Text an der Karte. Die Legende zeigt Form und Namen,
+  Akku, Netzbezug), Ziele darunter (Haus, Akku, Einspeisung). Das steht auch als Text an der Karte. Die Legende zeigt Form und Namen,
   die Werte des gewählten Abschnitts stehen als Text da, auch für VoiceOver und TalkBack. Text hat die normale Textfarbe,
   die Serienfarbe steht nur im Zeichen daneben. Die Zeichen wachsen mit der Schrift.
-- **Rand der Legendenfelder:** Jedes Farbfeld der Legende (Solar, Akku, Netz, Haus) hat einen 1 pt (Android 1 dp) breiten
+- **Rand der Legendenfelder:** Jedes Farbfeld der Legende (Solar, Haus, Akku, Netzbezug, Einspeisung) hat einen 1 pt (Android 1 dp) breiten
   Rand in der normalen Textfarbe (iOS hell `#0D1933`, dunkel `#EAF2FF`), innen gezeichnet, gleiche Ecken wie das Feld.
   Grund: Hinter der Legende wird die Karte heller als hinter dem Diagramm (dunkel bis `#303C4E`); dort erreichen Akku und
   Haus allein nur 2,97:1. Mit dem Rand hebt sich jedes Feld ab; die Farben bleiben (entschieden 06.12.2026).
@@ -145,6 +150,11 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
   an Bildern. Eine Stelle unter 3:1 ist ein Stopp.
   Entscheidend sind die Bilder: hell, dunkel, große Schrift, „Transparenz reduzieren“ und die Karte an verschiedenen Stellen
   des Hintergrunds. Beide Karten mit dem Diagramm sind blau getönt.
+- **Netzbezug (23.12.2026):** rot, aber nicht das Warnrot der App (`#C43A3A`/`#FF5D5D`). Das liegt bei
+  Farbfehlsichtigkeit unter 6 an Solar (beide Themen) und Akku (dunkel) und dunkel nur 9,3 von Haus. Die eigenen Töne
+  halten gegen jeden Balken mindestens 15 (bei Farbfehlsichtigkeit 6,5), gegen beide Preislinien mindestens 8, und auf
+  den Karten mindestens 4,2:1; `ChartColorTests` (iOS) und `PriceEnergyColorTest` (Android) prüfen das. Die knappsten Paare (Solar, Akku, Haus unter 8) haben als
+  zweites Merkmal Legende und Werte als Text.
 - **Bekannte Grenzen:**
   - Die beiden Linien im dunklen Thema sind heller, als der Prüfer erlaubt. Das ist bewusst so, nach Ansicht der Bilder
     entschieden: Ihr Kontrast zur Karte reicht, und der Saum trennt sie von den Balken.

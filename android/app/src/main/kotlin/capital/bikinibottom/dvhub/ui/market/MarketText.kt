@@ -64,8 +64,23 @@ object MarketText {
     ).joinToString(", ")
 }
 
-/** Eine Seite des Energieflusses im gewählten Abschnitt. */
-data class EnergyValue(val party: EnergyParty, val name: String, val kwh: Double?, val kw: Double?) {
+/** Die fünf Energiereihen. Das Netz zählt doppelt: Bezug und Einspeisung. */
+enum class EnergySeries {
+    SOLAR, HOME, BATTERY, GRID_IMPORT, GRID_EXPORT;
+
+    companion object {
+        /** Das Netz als Quelle (über null) ist Bezug, als Ziel (darunter) Einspeisung. */
+        fun of(party: EnergyParty, isSource: Boolean): EnergySeries = when (party) {
+            EnergyParty.SOLAR -> SOLAR
+            EnergyParty.HOME -> HOME
+            EnergyParty.BATTERY -> BATTERY
+            EnergyParty.GRID -> if (isSource) GRID_IMPORT else GRID_EXPORT
+        }
+    }
+}
+
+/** Ein Wert der Ablesung im gewählten Abschnitt. */
+data class EnergyValue(val series: EnergySeries, val name: String, val kwh: Double?, val kw: Double?) {
     /** „1,2 kW · 0,30 kWh“. Ohne Messwert „–“, nicht 0. */
     val text: String
         get() = if (kwh == null || kw == null) Format.NONE
@@ -95,14 +110,19 @@ class PriceEnergyReading(points: List<TariffPoint>, energy: List<EnergySlot>, pr
         get() {
             fun net(plus: Double?, minus: Double?) = if (plus == null || minus == null) null else plus - minus
             val battery = slot?.let { net(it.sinkKwh(EnergyParty.BATTERY), it.sourceKwh(EnergyParty.BATTERY)) }
-            val grid = slot?.let { net(it.sourceKwh(EnergyParty.GRID), it.sinkKwh(EnergyParty.GRID)) }
-            fun value(p: EnergyParty, name: String, kwh: Double?) = EnergyValue(p, name, kwh, kwh?.let { slot?.kw(it) })
-            fun named(v: Double?, up: String, down: String, none: String) = if (v == null || v == 0.0) none else if (v > 0) up else down
+            fun value(s: EnergySeries, name: String, kwh: Double?) = EnergyValue(s, name, kwh, kwh?.let { slot?.kw(it) })
+            val charging = when {
+                battery == null || battery == 0.0 -> tr("Akku")
+                battery > 0 -> tr("Akku lädt")
+                else -> tr("Akku entlädt")
+            }
             return listOf(
-                value(EnergyParty.SOLAR, tr("Solar"), slot?.sourceKwh(EnergyParty.SOLAR)),
-                value(EnergyParty.HOME, tr("Haus"), slot?.sinkKwh(EnergyParty.HOME)),
-                value(EnergyParty.BATTERY, named(battery, tr("Akku lädt"), tr("Akku entlädt"), tr("Akku")), battery),
-                value(EnergyParty.GRID, named(grid, tr("Netzbezug"), tr("Einspeisung"), tr("Netz")), grid),
+                value(EnergySeries.SOLAR, tr("Solar"), slot?.sourceKwh(EnergyParty.SOLAR)),
+                value(EnergySeries.HOME, tr("Haus"), slot?.sinkKwh(EnergyParty.HOME)),
+                value(EnergySeries.BATTERY, charging, battery),
+                // Zählerwerte je Richtung, nie gegeneinander verrechnet.
+                value(EnergySeries.GRID_IMPORT, tr("Netzbezug"), slot?.sourceKwh(EnergyParty.GRID)),
+                value(EnergySeries.GRID_EXPORT, tr("Einspeisung"), slot?.sinkKwh(EnergyParty.GRID)),
             )
         }
 

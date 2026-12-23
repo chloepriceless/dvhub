@@ -49,7 +49,6 @@ import capital.bikinibottom.dvhub.link.tr
 import capital.bikinibottom.dvhub.plant.AxisTicks
 import capital.bikinibottom.dvhub.plant.DualAxis
 import capital.bikinibottom.dvhub.plant.EnergyDay
-import capital.bikinibottom.dvhub.plant.EnergyParty
 import capital.bikinibottom.dvhub.plant.EnergySlot
 import capital.bikinibottom.dvhub.plant.MarketTime
 import capital.bikinibottom.dvhub.plant.TariffPoint
@@ -72,16 +71,16 @@ import java.time.Instant
 
 /** Farben nur für dieses Diagramm samt Legende, in beiden Apps gleich und auf Kontrast geprüft. */
 object PriceEnergyColors {
-    private val dark = mapOf(
-        EnergyParty.SOLAR to Color(0xFFB99B10), EnergyParty.BATTERY to Color(0xFF0E957A),
-        EnergyParty.GRID to Color(0xFF4D8DEB), EnergyParty.HOME to Color(0xFFDA5E1C),
-    )
-    private val light = mapOf(
-        EnergyParty.SOLAR to Color(0xFF967800), EnergyParty.BATTERY to Color(0xFF017A5D),
-        EnergyParty.GRID to Color(0xFF3675EC), EnergyParty.HOME to Color(0xFF784100),
-    )
+    // Ins Netz (blau) und aus dem Netz (rot) sind zwei Reihen. Das Warnrot der App liegt bei Farbfehlsichtigkeit zu
+    // nah an Solar und Akku, deshalb ein eigener Ton derselben Familie (PriceEnergyColorTest).
+    fun series(s: EnergySeries, isDark: Boolean): Color = when (s) {
+        EnergySeries.SOLAR -> Color(if (isDark) 0xFFB99B10 else 0xFF967800)
+        EnergySeries.HOME -> Color(if (isDark) 0xFFDA5E1C else 0xFF784100)
+        EnergySeries.BATTERY -> Color(if (isDark) 0xFF0E957A else 0xFF017A5D)
+        EnergySeries.GRID_IMPORT -> Color(if (isDark) 0xFFFF8B8B else 0xFFC31D41)
+        EnergySeries.GRID_EXPORT -> Color(if (isDark) 0xFF4D8DEB else 0xFF3675EC)
+    }
 
-    fun party(p: EnergyParty, isDark: Boolean): Color = (if (isDark) dark else light).getValue(p)
     fun exchange(isDark: Boolean) = if (isDark) Color(0xFF34DBFF) else Color(0xFF2A5089)
     fun imported(isDark: Boolean) = if (isDark) Color(0xFFFF7AC6) else Color(0xFFCE4791)
 }
@@ -167,7 +166,8 @@ fun PriceEnergyChart(
                 for (bar in slot.bars) {
                     val a = y(bar.fromKw, Unit)
                     val b = y(bar.toKw, Unit)
-                    drawRect(PriceEnergyColors.party(bar.party, c.isDark), Offset(from + width * 0.08f, minOf(a, b)), Size(width * 0.84f, kotlin.math.abs(a - b)))
+                    val color = PriceEnergyColors.series(EnergySeries.of(bar.party, bar.isSource), c.isDark)
+                    drawRect(color, Offset(from + width * 0.08f, minOf(a, b)), Size(width * 0.84f, kotlin.math.abs(a - b)))
                 }
                 // Schmaler Abstand zwischen den Teilen eines Stapels.
                 for (bar in slot.bars) if (bar.fromKw != 0.0) {
@@ -225,7 +225,7 @@ fun PriceEnergyReadout(points: List<TariffPoint>, energy: List<EnergySlot>, at: 
         if (energy.isNotEmpty()) {
             EqualGrid(r.values, if (isLargeText()) 1 else 2) { v, cell ->
                 Row(cell, Arrangement.spacedBy(6.dp)) {
-                    LegendSwatch(PriceEnergyColors.party(v.party, c.isDark))
+                    LegendSwatch(PriceEnergyColors.series(v.series, c.isDark))
                     Column {
                         Text(v.name, color = c.text2, style = small)
                         Text(v.text, color = c.text, style = small)
