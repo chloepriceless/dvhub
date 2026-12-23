@@ -115,7 +115,7 @@ async fn wie_das_vergleichsskript() {
         let zeit = |k: &str| ms(f[k].as_str().unwrap());
         let (name, now, beginn, tz) = (&f["name"], zeit("jetzt"), zeit("beginn"), f["zone"].as_str().unwrap());
         let Some(db) = Db::roh(&format!("sql_skript_{i}")).await else { return };
-        db.prognose(json!({}), zeit("trennung")).await;
+        db.getrennt_seit(zeit("trennung")).await;
         let last: Vec<f64> = f["last_w"].as_array().unwrap().iter().map(|w| w.as_f64().unwrap()).collect();
         let mut haus = last.clone();
         for g in f["geplant_w"].as_array().unwrap() {

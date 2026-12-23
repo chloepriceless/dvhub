@@ -55,8 +55,16 @@ impl Db {
     /// Anlage, die schon lange mit 1.1.1 läuft (die bereinigte Reihe gilt durchgehend).
     pub async fn neu(name: &str) -> Option<Self> {
         let db = Self::roh(name).await?;
-        db.prognose(serde_json::json!({}), 0).await;
+        db.getrennt_seit(0).await;
         Some(db)
+    }
+
+    /// Erster Start mit 1.1.1 zu einem beliebigen Zeitpunkt, auch vor dem Erscheinen von 1.1.1 (nachgestellte Reihen).
+    pub async fn getrennt_seit(&self, t: i64) {
+        self.prognose(serde_json::json!({}), t).await;
+        let sql =
+            "INSERT INTO load_separation_since (since) VALUES ($1::timestamptz) ON CONFLICT (one) DO UPDATE SET since = EXCLUDED.since";
+        self.sql(sql, &[serde_json::json!(dvhub_forecast::js::iso(t))]).await;
     }
 
     /// Datenbank vor dem ersten Start.
