@@ -9,6 +9,96 @@ import SwiftUI
 import Charts
 import DVhubLink
 
+/// Laden der Historie, getrennt von der Ansicht, damit Tests es prüfen.
+@MainActor
+@Observable
+final class HistoryLoader {
+    struct Key: Equatable { let period: HistoryPeriod; let day: String; let online: Bool }
+
+    private(set) var summary: HistorySummary?
+    /// Voriger Zeitraum — nur für den Vergleich, er kommt nach den Hauptzahlen.
+    private(set) var previous: HistorySummary?
+    private(set) var loading = false
+    private(set) var message: String?
+    private(set) var proRequired = false
+    /// Nummer der jüngsten Ladung. Nicht der Zeitraum: Nach Jahr → Monat → Jahr gleicht er dem der abgebrochenen
+    /// ersten Ladung, und die schaltete den Ladekreis der dritten aus.
+    private var run = 0
+    /// Beim Blättern erst so lange warten, dann fragen (die Weboberfläche wartet ebenso): Die Anlage erfährt
+    /// vom Weiterblättern nichts und rechnete jeden übersprungenen Zeitraum mit, ältere sperren dabei für Status
+    /// und Bedienung.
+    private static let settle = Duration.milliseconds(500)
+    private var asked: (period: HistoryPeriod, day: String)?
+
+    /// Nur zeigen, was zum gewählten Zeitraum gehört — nie Werte eines anderen.
+    func shown(period: HistoryPeriod, date: Date) -> HistorySummary? {
+        guard let s = summary, s.view == period, s.date == HistorySummary.dateParam(date) else { return nil }
+        return s
+    }
+
+    func load(_ controller: SystemController, period: HistoryPeriod, date: Date, force: Bool) async {
+        run += 1
+        let mine = run
+        let day = HistorySummary.dateParam(date)
+        // Nicht beim ersten Öffnen und nicht, wenn nur die Verbindung wiederkommt.
+        let browsing = !force && asked.map { $0 != (period, day) } == true
+        asked = (period, day)
+        let shown = shown(period: period, date: date)
+        guard controller.isOnline else {
+            loading = false
+            if shown == nil { message = String(localized: "Die Historie braucht eine Verbindung zur Anlage.") }
+            return
+        }
+        // Ein laufender Zeitraum wird neu geholt, auch wenn das gewählte Datum nicht „heute“ ist (Monat aus der Jahrestabelle).
+        if !force, shown?.isFinal() == true {
+            // Eine abgebrochene Ladung eines anderen Zeitraums darf den Kreis nicht stehen lassen.
+            loading = false
+            await loadPrevious(controller, period: period, date: date, run: mine)
+            return
+        }
+        loading = true
+        defer { if mine == run { loading = false } }
+        // Meldungen des vorigen Zeitraums nicht über der neuen Rechnung stehen lassen.
+        if shown == nil { message = nil; proRequired = false }
+        if browsing {
+            try? await Task.sleep(for: Self.settle)
+            guard mine == run, !Task.isCancelled else { return }
+        }
+        let result = await BoxData.history(controller, view: period, date: date) { mine == self.run }
+        // Inzwischen anderer Zeitraum gewählt: Antwort verwerfen.
+        guard mine == run, !Task.isCancelled else { return }
+        switch result {
+        case .ok(let s):
+            summary = s
+            proRequired = false
+            message = s.kpis.isEmpty ? String(localized: "Für diesen Zeitraum liegen keine Werte vor.") : nil
+        case .proRequired:
+            summary = nil
+            proRequired = true
+            message = nil
+        case .failed(let m):
+            proRequired = false
+            message = m
+        case .abandoned:
+            return
+        }
+        loading = false
+        guard case .ok = result else { return }
+        await loadPrevious(controller, period: period, date: date, run: mine)
+    }
+
+    /// Voriger Zeitraum, erst wenn die Hauptzahlen stehen. Scheitert das, fehlt nur der Vergleich.
+    private func loadPrevious(_ controller: SystemController, period: HistoryPeriod, date: Date, run mine: Int) async {
+        let before = HistoryComparison.previousDate(date, view: period)
+        // Schon da: Abgeschlossene Zeiträume ändern sich nicht mehr.
+        if let p = previous, p.view == period, p.date == HistorySummary.dateParam(before) { return }
+        previous = nil
+        guard case .ok(let p) = await BoxData.history(controller, view: period, date: before, wanted: { mine == self.run }),
+              mine == run, !Task.isCancelled else { return }
+        previous = p
+    }
+}
+
 struct HistoryView: View {
     let controller: SystemController
 
@@ -17,14 +107,11 @@ struct HistoryView: View {
     @Environment(Chrome.self) private var chrome
     @Environment(\.scenePhase) private var scenePhase
     @State private var date: Date
-    @State private var summary: HistorySummary?
-    /// Voriger Zeitraum — nur für den Vergleich, er kommt nach den Hauptzahlen.
-    @State private var previous: HistorySummary?
+    @State private var loader = HistoryLoader()
+    /// Zählt hoch, wenn die App zurückkommt und die gezeigten Zahlen noch wachsen.
+    @State private var wake = 0
     @State private var expanded: Figure?
     @State private var showRows = false
-    @State private var loading = false
-    @State private var message: String?
-    @State private var proRequired = false
     @State private var showPicker = false
     @State private var metric: Metric
 
@@ -42,8 +129,10 @@ struct HistoryView: View {
         if chrome.historyDate == nil, !Calendar.current.isDateInToday(date) { date = Date() }
     }
 
-    struct Key: Equatable { let period: HistoryPeriod; let day: String; let online: Bool }
-    private var key: Key { Key(period: period, day: HistorySummary.dateParam(date), online: controller.isOnline) }
+    /// Wann die Ansicht von selbst lädt.
+    private struct Trigger: Equatable { let key: HistoryLoader.Key; let wake: Int }
+
+    private var key: HistoryLoader.Key { HistoryLoader.Key(period: period, day: HistorySummary.dateParam(date), online: controller.isOnline) }
 
     var body: some View {
         AuroraPage(spacing: 10, inlineTitle: true) { width in
@@ -56,9 +145,9 @@ struct HistoryView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("historyPeriod")
             navigator
-            if proRequired {
+            if loader.proRequired {
                 NoticeBanner(text: "Woche, Monat und Jahr gibt es mit DVhub Pro. Die Tagesansicht ist frei.", icon: "lock.fill", tint: Brand.violet)
-            } else if let message {
+            } else if let message = loader.message {
                 NoticeBanner(text: message)
             }
             if let s = shown {
@@ -68,7 +157,7 @@ struct HistoryView: View {
                     if let tariff = s.tariff { TariffCard(report: tariff) }
                     rowsTable(s)
                 }
-            } else if loading {
+            } else if loader.loading {
                 VStack(spacing: 12) {
                     ProgressView()
                     ComputingHint(year: period == .year)
@@ -82,13 +171,17 @@ struct HistoryView: View {
             ScreenAction(id: "today", title: String(localized: "Heute"), icon: "calendar.badge.clock", disabled: Calendar.current.isDateInToday(date)) { date = Date() },
         ])
         .refreshable { await load(force: true) }
-        .task(id: key) { await load(force: false) }
+        .task(id: Trigger(key: key, wake: wake)) { await load(force: false) }
         .onChange(of: period) { _, p in chrome.historyPeriod = p }
         .onChange(of: date) { _, d in chrome.historyDate = Calendar.current.isDateInToday(d) ? nil : d }
         .onChange(of: metric) { _, m in chrome.historyMetric = m }
         // Stand die Historie auf „heute“ und der Tag hat gewechselt: wieder heute zeigen — beim
         // Zurückkommen in die App, beim Öffnen des Reiters und um Mitternacht bei offener App.
-        .onChange(of: scenePhase) { _, phase in if phase == .active { followToday() } }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            followToday()
+            if !loader.loading, shown?.isFinal() == false { wake += 1 }
+        }
         .onAppear { followToday() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in followToday() }
         #if DEBUG
@@ -114,10 +207,7 @@ struct HistoryView: View {
     }
 
     /// Nur zeigen, was zum gewählten Zeitraum gehört — nie Werte eines anderen.
-    private var shown: HistorySummary? {
-        guard let s = summary, s.view == period, s.date == HistorySummary.dateParam(date) else { return nil }
-        return s
-    }
+    private var shown: HistorySummary? { loader.shown(period: period, date: date) }
 
     // MARK: Zeitraum
 
@@ -146,7 +236,7 @@ struct HistoryView: View {
         .padding(.horizontal, 4)
         .background(CardBackground(radius: 16))
         // Ohne Zahlen steht schon der große Kreis da.
-        .overlay(alignment: .bottom) { if loading, shown != nil { ProgressView().controlSize(.mini).padding(.bottom, 2) } }
+        .overlay(alignment: .bottom) { if loader.loading, shown != nil { ProgressView().controlSize(.mini).padding(.bottom, 2) } }
     }
 
     private var isCurrent: Bool {
@@ -193,58 +283,12 @@ struct HistoryView: View {
     // MARK: Laden
 
     private func load(force: Bool) async {
-        guard controller.isOnline else {
-            if shown == nil { message = String(localized: "Die Historie braucht eine Verbindung zur Anlage.") }
-            return
-        }
-        let want = key
-        if !force, shown != nil, !Calendar.current.isDateInToday(date) {
-            // Eine abgebrochene Ladung eines anderen Zeitraums darf den Kreis nicht stehen lassen.
-            loading = false
-            await loadPrevious(for: want)
-            return
-        }
-        loading = true
-        defer { if want == key { loading = false } }
-        // Meldungen des vorigen Zeitraums nicht über der neuen Rechnung stehen lassen.
-        if shown == nil { message = nil; proRequired = false }
-        let result = await BoxData.history(controller, view: want.period, date: date) { want == key }
-        // Inzwischen anderer Zeitraum gewählt: Antwort verwerfen.
-        guard want == key, !Task.isCancelled else { return }
-        switch result {
-        case .ok(let s):
-            summary = s
-            proRequired = false
-            message = s.kpis.isEmpty ? String(localized: "Für diesen Zeitraum liegen keine Werte vor.") : nil
-        case .proRequired:
-            summary = nil
-            proRequired = true
-            message = nil
-        case .failed(let m):
-            proRequired = false
-            message = m
-        case .abandoned:
-            return
-        }
-        loading = false
-        guard case .ok = result else { return }
-        await loadPrevious(for: want)
-    }
-
-    /// Voriger Zeitraum, erst wenn die Hauptzahlen stehen. Scheitert das, fehlt nur der Vergleich.
-    private func loadPrevious(for want: Key) async {
-        let before = HistoryComparison.previousDate(date, view: want.period)
-        // Schon da: Abgeschlossene Zeiträume ändern sich nicht mehr.
-        if let p = previous, p.view == want.period, p.date == HistorySummary.dateParam(before) { return }
-        previous = nil
-        guard case .ok(let p) = await BoxData.history(controller, view: want.period, date: before, wanted: { want == key }),
-              want == key, !Task.isCancelled else { return }
-        previous = p
+        await loader.load(controller, period: period, date: date, force: force)
     }
 
     /// Gehört die Antwort nicht zum direkt vorigen Zeitraum, gibt `make` nil zurück.
     private func comparison(_ s: HistorySummary) -> HistoryComparison? {
-        previous.flatMap { HistoryComparison.make(current: s, previous: $0, now: Date()) }
+        loader.previous.flatMap { HistoryComparison.make(current: s, previous: $0, now: Date()) }
     }
 
     // MARK: Zahlenkarten

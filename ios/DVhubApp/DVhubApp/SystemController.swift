@@ -112,7 +112,7 @@ final class SystemController {
     private var eosPlanLoading = false
 
     /// Stand des E-Autos für den Überblick; nil = noch nicht geladen oder keins.
-    private(set) var ev: EVState?
+    private var lastEV: EVState?
     private var evAt: Date?
 
     private let dialer: any PlantDialer
@@ -338,17 +338,48 @@ final class SystemController {
 
     // MARK: Zusatzdaten
 
+    /// Uhr für das Alter der Zusatzdaten; Tests stellen sie vor.
+    var clock: () -> Date = { Date() }
+
+    /// Hält den Überblick aktuell, solange die Verbindung steht: Grund der Vorgabe, Plan und E-Auto jede Minute,
+    /// die Tageswerte alle zehn Minuten.
+    func keepOverviewFresh(pause: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(60)) }) async {
+        // Die Historie von heute hat ihre eigene Schleife: Rechnet die Anlage lange daran, läuft alles andere weiter.
+        async let energy: Void = repeatWhileOnline(pause) { await self.refreshEnergy() }
+        await repeatWhileOnline(pause) {
+            await self.refreshDetail(maxAge: 50)
+            await self.refreshEosPlan()
+            await self.refreshEV()
+            await self.refreshToday()
+        }
+        await energy
+    }
+
+    private func repeatWhileOnline(_ pause: @MainActor () async -> Void, _ step: @MainActor () async -> Void) async {
+        while !Task.isCancelled && isOnline {
+            await step()
+            await pause()
+        }
+    }
+
+    /// Stand des E-Autos, so wie er jetzt noch gezeigt werden darf.
+    /// Nach fünf Minuten ohne Antwort ist es keiner mehr — auch ohne Verbindung, wo niemand neu fragt.
+    func ev(at now: Date) -> EVState? {
+        guard let evAt, now.timeIntervalSince(evAt) <= 300 else { return nil }
+        return lastEV
+    }
+
     /// Vollen Status holen, wenn der letzte älter als `maxAge` Sekunden ist.
     func refreshDetail(maxAge: TimeInterval = 4) async {
         guard isOnline, !detailLoading else { return }
-        if let detailAt, Date().timeIntervalSince(detailAt) < maxAge { return }
+        if let detailAt, clock().timeIntervalSince(detailAt) < maxAge { return }
         detailLoading = true
         defer { detailLoading = false }
         guard let r = try? await request("GET", "/api/status"), r.status == 200,
               let d = StatusDetail.from(status: r.body) else { return }
         detail = d
         statusRaw = r.body
-        detailAt = Date()
+        detailAt = clock()
     }
 
     /// Heutigen Verlauf holen (höchstens alle `maxAge` Sekunden).
@@ -415,11 +446,9 @@ final class SystemController {
     func refreshEV(maxAge: TimeInterval = 50) async {
         guard isOnline else { return }
         if let evAt, Date().timeIntervalSince(evAt) < maxAge { return }
-        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else {
-            if let evAt, Date().timeIntervalSince(evAt) > 300 { ev = nil }
-            return
-        }
-        ev = s
+        // Ohne Antwort bleibt der letzte Stand nur kurz stehen (`ev(at:)`).
+        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else { return }
+        lastEV = s
         evAt = Date()
     }
 

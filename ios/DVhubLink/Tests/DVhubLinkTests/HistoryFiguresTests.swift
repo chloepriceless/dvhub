@@ -67,6 +67,15 @@ final class HistoryFiguresTests: XCTestCase {
         XCTAssertEqual(f.autarkyPct ?? 0, 70, accuracy: 1e-9)
     }
 
+    /// Die Einnahmen enthalten den zweiten Akku: Die Zeile „Akku“ auch, sonst ergibt Solar + Akku sie nicht.
+    func testSecondBatteryCountsInTheBatteryRevenue() throws {
+        let f = HistoryFigures(values: ["exportRevenueEur": 3, "exportPvRevenueEur": 1, "exportBatteryRevenueEur": 1, "exportSecondBatteryRevenueEur": 1])
+        XCTAssertEqual(f.exportBatteryRevenueEur, 2)
+        XCTAssertEqual(try XCTUnwrap(f.exportPvRevenueEur) + XCTUnwrap(f.exportBatteryRevenueEur), try XCTUnwrap(f.revenueEur))
+        XCTAssertEqual(HistoryFigures(values: ["exportBatteryRevenueEur": 1]).exportBatteryRevenueEur, 1, "ohne zweiten Akku")
+        XCTAssertNil(HistoryFigures(values: ["exportSecondBatteryRevenueEur": 1]).exportBatteryRevenueEur)
+    }
+
     func testCurtailmentAndMarketing() {
         let f = HistoryFigures(values: ["curtailedPvKwh": 4, "negPriceQuarterHourCount": 8, "avgSpotPriceCtKwh": 5, "dvRevenueEur": 3])
         XCTAssertTrue(f.hasCurtailment)
@@ -124,6 +133,25 @@ final class HistoryFiguresTests: XCTestCase {
         XCTAssertEqual(c.delta(\.netEur) ?? 0, 21, accuracy: 1e-9)
         XCTAssertEqual(c.delta(\.autarkyPct) ?? -1, 0, accuracy: 1e-9)
         XCTAssertEqual(c.current.cycles ?? 0, 10.5, accuracy: 1e-9)
+    }
+
+    /// Die Zahlen sind von gestern 10 Uhr: Der 22. war damals nicht abgeschlossen, auch wenn er es jetzt ist.
+    func testComparisonCountsOnlyWhatWasClosedWhenLoaded() throws {
+        var cur = month(2026, 12, days: 22, revenue: 3, slotCount: 21 * 96 + 40)
+        cur.loadedAt = at(2026, 12, 22, 10, 0)
+        let c = try XCTUnwrap(HistoryComparison.make(current: cur, previous: month(2026, 11, days: 30, revenue: 2),
+                                                     now: at(2026, 12, 23, 10, 0), calendar: cal))
+        XCTAssertEqual(c.scope, .first(21))
+    }
+
+    /// Fertig ist ein Stand erst, wenn er nach dem Ende seines Zeitraums geholt wurde.
+    func testASummaryIsFinalOnlyIfLoadedAfterItsPeriod() {
+        var s = month(2026, 11, days: 30, revenue: 1)
+        XCTAssertTrue(s.isFinal(calendar: cal), "ohne Zeitpunkt wie bisher")
+        s.loadedAt = at(2026, 11, 30, 23, 59)
+        XCTAssertFalse(s.isFinal(calendar: cal))
+        s.loadedAt = at(2026, 12, 1)
+        XCTAssertTrue(s.isFinal(calendar: cal))
     }
 
     func testMissingDayPreventsComparison() {

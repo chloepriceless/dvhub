@@ -86,17 +86,7 @@ struct DashboardView: View {
             }
         }
         .animation(.default, value: controller.displayStatus)
-        .task(id: controller.isOnline) {
-            // Grund der Vorgabe, Plan und E-Auto jede Minute, die Tageswerte alle zehn Minuten.
-            while !Task.isCancelled && controller.isOnline {
-                await controller.refreshDetail(maxAge: 50)
-                await controller.refreshEosPlan()
-                await controller.refreshEV()
-                await controller.refreshToday()
-                await controller.refreshEnergy()
-                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
-            }
-        }
+        .task(id: controller.isOnline) { await controller.keepOverviewFresh() }
         // Neue Vorgabe oder Not-Halt: den Grund gleich mitlesen, sonst stünde der alte daneben.
         .onChange(of: controller.displayStatus?.gridSetpointW) { _, _ in Task { await controller.refreshDetail(maxAge: 5) } }
         .task { await market.refresh() }
@@ -289,21 +279,26 @@ struct DashboardView: View {
     // MARK: Preis, E-Auto, Steuern
 
     private var linksCard: some View {
+        // Jede Minute neu: Ohne Verbindung verfällt der Stand des Autos, ohne dass sich sonst etwas ändert.
+        TimelineView(.everyMinute) { _ in linksContent(controller.ev(at: Date())) }
+    }
+
+    private func linksContent(_ car: EVState?) -> some View {
         GlassCard(padding: 0) {
             RowStack {
                 priceRow
                 // E-Auto und Not-Halt teilen sich eine Zeile; bei großer Schrift stehen sie untereinander.
                 if typeSize > .xLarge {
-                    if let ev = controller.ev, ev.isPresent { evRow(ev) }
+                    if let ev = car, ev.isPresent { evRow(ev) }
                     if controller.canControl { stopRow }
                 } else {
                     HStack(spacing: 0) {
-                        if let ev = controller.ev, ev.isPresent {
+                        if let ev = car, ev.isPresent {
                             evRow(ev)
                             if controller.canControl { Rectangle().fill(Brand.hairline).frame(width: 1, height: 30) }
                         }
                         // Schmal wie sein Text: Den Platz braucht das Auto (Name, Ladestand, Ladeleistung).
-                        if controller.canControl { stopRow.fixedSize(horizontal: controller.ev?.isPresent == true, vertical: false) }
+                        if controller.canControl { stopRow.fixedSize(horizontal: car?.isPresent == true, vertical: false) }
                     }
                 }
             }

@@ -91,6 +91,8 @@ enum BoxData {
     static func history(_ c: SystemController, view: HistoryPeriod, date: Date, day: String? = nil,
                         wanted: (() -> Bool)? = nil) async -> HistoryResult {
         let param = day ?? HistorySummary.dateParam(date)
+        // Stand der Zahlen: bei Beginn der Abfrage, auch wenn die Anlage lange rechnet.
+        let asked = Date()
         do {
             let outcome = try await HistoryFetch.load(path: HistoryFetch.path(view: view, date: param), retry: wanted != nil,
                                                       wanted: { wanted?() ?? true }) { path, timeout in
@@ -105,7 +107,8 @@ enum BoxData {
             if HistorySummary.isProRequired(status: r.status, body: r.body) { return .proRequired }
             switch r.status {
             case 200:
-                guard let s = HistorySummary.from(r.body, view: view, date: param) else { return .failed(String(localized: "Unerwartete Antwort der Anlage.")) }
+                guard var s = HistorySummary.from(r.body, view: view, date: param) else { return .failed(String(localized: "Unerwartete Antwort der Anlage.")) }
+                s.loadedAt = asked
                 return .ok(s)
             case 503: return .failed(String(localized: "Die Anlage hat keine Messwert-Datenbank."))
             // Ältere DVhub-Stände kennen lean=1 nicht und schicken alles.
