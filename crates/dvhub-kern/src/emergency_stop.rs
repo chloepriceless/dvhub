@@ -144,7 +144,7 @@ impl Kern {
     }
 
     /// Vor dem Beenden: alles Vorgemerkte ist geschrieben.
-    pub(crate) async fn flush_control_state(&self) {
+    pub async fn flush_control_state(&self) {
         let seq = self.control_file.queue().seq;
         self.saved(seq).await;
     }

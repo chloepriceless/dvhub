@@ -577,16 +577,16 @@ async fn n8_aufheben_bei_haengender_platte() {
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let k = kern.clone();
     let auf = tokio::spawn(async move { k.set_emergency_stop(false, &Default::default()).await });
-    let warte = || async { tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1_500))).await.unwrap() };
-    warte().await;
-    assert!(!a.ctx.gate.is_halted() && auf.is_finished(), "Aufheben wartet auf die Platte");
+    // Der FIFO bleibt bis unten zu: Wer auf die Platte wartet, wird nie fertig. Die Grenze hängt deshalb nicht an der Rechnerlast.
+    let grenze = Duration::from_secs(20);
+    let auf = tokio::time::timeout(grenze, auf).await;
+    assert!(!a.ctx.gate.is_halted() && auf.is_ok(), "Aufheben wartet auf die Platte");
     let k = kern.clone();
     let neu = tokio::spawn(async move { k.set_emergency_stop(true, &Default::default()).await });
-    warte().await;
-    let (tor, durch) = (a.ctx.gate.is_halted(), neu.is_finished());
+    let neu = tokio::time::timeout(grenze, neu).await;
+    let (tor, durch) = (a.ctx.gate.is_halted(), neu.is_ok());
     // Beide Enden offen lassen: kein Schreiber hängt mehr, auch nicht beim Ende der Laufzeit (`fsync` auf den FIFO scheitert, er bleibt).
     std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&fifo).unwrap());
-    warte().await;
     assert!(tor && durch, "N8: Platte hängt, zweiter Not-Halt nimmt nichts zurück");
 }
 
