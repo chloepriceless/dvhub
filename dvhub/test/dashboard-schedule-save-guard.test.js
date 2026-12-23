@@ -144,3 +144,71 @@ test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => 
   await p.sandbox.saveScheduleDash();
   assert.equal(rulePosts(p)[0].body.rules[0].chargeReserveW, 2500);
 });
+
+// Nur so viel DOM, wie der Zeilen-Editor braucht.
+function fakeElement(tag) {
+  return {
+    tag, children: [], listeners: {}, textContent: '', classList: { add() {}, toggle() {} },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    setAttribute() {}, scrollIntoView() {}, focus() {},
+  };
+}
+const findAll = (el, pred) => [...(pred(el) ? [el] : []), ...el.children.flatMap((c) => findAll(c, pred))];
+
+test('Zeile im Editor bearbeiten und „Übernehmen“: der Lade-Vorrang bleibt', async () => {
+  const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 3000 };
+  const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const host = fakeElement('div');
+  p.els.schedEditorHost = host;
+  p.sandbox.document.createElement = fakeElement;
+  p.sandbox.openSlotEditor(0);
+  findAll(host, (e) => e.className === 'sched-end')[0].value = '14:00';
+  findAll(host, (e) => e.textContent === 'Übernehmen')[0].listeners.click();
+  await p.sandbox.saveScheduleDash();
+  const [sent] = rulePosts(p)[0].body.rules;
+  assert.equal(sent.end, '14:00');
+  assert.equal(sent.chargeReserveW, 3000);
+});
+
+// D1-2: Der Aus-Zustand gehört zur Regel, nicht zur Zeile.
+const WINDOW_RULES = [
+  rule('grid', '18:00', '22:00', -8000, { stopSocPct: 30 }),
+  { id: 'charge', enabled: true, target: 'chargeCurrentA', start: '18:00', end: '22:00', value: 20 },
+  { id: 'dc', enabled: true, target: 'dcExportMode', start: '18:00', end: '22:00', value: 1 },
+];
+const sentState = (p) => Object.fromEntries(rulePosts(p).at(-1).body.rules.map((r) => [r.target, r.enabled]));
+
+for (const [name, offBeforeLoad] of [['nach dem Laden', false], ['vor dem Laden', true]]) {
+  for (const off of ['gridSetpointW', 'chargeCurrentA', 'dcExportMode']) {
+    test(`Box schaltet ${name} nur die Regel ${off} ab: die anderen Regeln des Fensters bleiben an`, async () => {
+      const server = WINDOW_RULES.map((r) => ({ ...r }));
+      const switchOff = () => { server.find((r) => r.target === off).enabled = false; };
+      if (offBeforeLoad) switchOff();
+      const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+      await p.sandbox.loadScheduleDash();
+      if (!offBeforeLoad) switchOff();
+      await p.sandbox.saveScheduleDash();
+      assert.equal(p.questions.length, 0);
+      assert.deepEqual(sentState(p), Object.fromEntries(WINDOW_RULES.map((r) => [r.target, r.target !== off])));
+    });
+  }
+}
+
+test('eine abgeschaltete Regel: Zeile bleibt an, die Regel ist als „aus“ erkennbar, Umschalten gilt für alle', async () => {
+  const server = [{ ...WINDOW_RULES[0], enabled: false }, WINDOW_RULES[1]];
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const row = () => vm.runInContext('scheduleRowsState[0]', p.sandbox);
+  assert.equal(row().enabled, true);
+  assert.equal(p.sandbox.describeSlotControl(row()), 'Einspeisen 8.000 W (aus) · Laden 20 A · Stop-SoC 30% (aus)');
+  // Eine abgeschaltete Netz-Regel bringt keinen Erlös.
+  assert.equal(p.sandbox.estimateSlotEconomics({ ...row(), slotTs: 0, slotEndTs: 900000 }, [{ ts: 0, ct_kwh: 10 }]).eur, null);
+  const toggle = (checked) => p.sandbox.handleRowEnabledToggle(row(), { checked }, { querySelector: () => null, dataset: {}, classList: { toggle() {} }, style: {} });
+  await toggle(false);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sentState(p), { gridSetpointW: false, chargeCurrentA: false });
+  await toggle(true);
+  assert.doesNotMatch(p.sandbox.describeSlotControl(row()), /\(aus\)/);
+});

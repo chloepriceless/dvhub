@@ -56,7 +56,11 @@ fn known_boolean(s: &str) -> Option<bool> {
 /// Grund für unbekannten Text in einem Ja/Nein-Feld.
 pub const NOT_A_BOOLEAN: &str = "not a boolean";
 
-/// Ja/Nein-Felder mit Text, den niemand als ja oder nein lesen kann (DA-2). Nur für das Speichern: beim Laden bliebe
+/// Grund für einen Steuerschalter (`strictBoolean`), der weder `true` noch `false` ist.
+pub const NOT_A_STRICT_BOOLEAN: &str = "not true or false";
+
+/// Ja/Nein-Felder mit Text, den niemand als ja oder nein lesen kann (DA-2), und Steuerschalter mit anderem als `true` oder
+/// `false` (D1-5). Nur für das Speichern: beim Laden bliebe
 /// sonst eine Box mit so einem Bestandswert nicht mehr beim gewohnten Verhalten.
 pub fn boolean_violations(raw: &Value) -> Vec<Violation> {
     let bad = |v: Option<&Value>| matches!(v, Some(Value::String(s)) if !js::trim(s).is_empty() && known_boolean(s).is_none());
@@ -70,9 +74,13 @@ pub fn boolean_violations(raw: &Value) -> Vec<Violation> {
     paths.sort();
     paths.dedup();
     paths.retain(|p| bad(jspath::get(raw, p)));
+    let strict = data::fields().iter().filter(|f| f.kind == "strictBoolean").map(|f| f.path.clone());
+    let strict = strict.filter(|p| !matches!(jspath::get(raw, p), None | Some(Value::Null | Value::Bool(_))));
     paths
         .into_iter()
-        .map(|p| Violation { value: jspath::get(raw, &p).cloned(), path: p, reason: NOT_A_BOOLEAN.into(), protected: false })
+        .map(|p| (p, NOT_A_BOOLEAN))
+        .chain(strict.map(|p| (p, NOT_A_STRICT_BOOLEAN)))
+        .map(|(p, reason)| Violation { value: jspath::get(raw, &p).cloned(), path: p, reason: reason.into(), protected: false })
         .collect()
 }
 

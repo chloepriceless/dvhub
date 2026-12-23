@@ -3454,6 +3454,9 @@ function collectScheduleRulesFromRowState(rows) {
     }
 
     const rowEnabled = row?.rowEnabled ?? row?.enabled ?? true;
+    // Der Aus-Zustand gehört zur Regel (D1-2): schaltet die Box nur eine Regel des Fensters ab, bleiben die anderen an.
+    // Ein ausdrückliches Umschalten der Zeile gilt für alle.
+    const ruleEnabled = (target) => rowEnabled && (row?.dcFeedRowToggled === true || !row?.ruleOff?.[target]);
     const gridEnabled = row?.gridEnabled ?? row?.grid != null;
     const chargeEnabled = row?.chargeEnabled ?? row?.charge != null;
     const stopSocEnabled = row?.stopSocEnabled ?? row?.stopSocPct != null;
@@ -3465,7 +3468,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (gridEnabled && Number.isFinite(gridVal)) {
       const gridRule = {
         id: `grid_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('gridSetpointW'),
         target: 'gridSetpointW',
         start,
         end,
@@ -3484,7 +3487,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (chargeEnabled && Number.isFinite(chargeVal)) {
       const chargeRule = {
         id: `charge_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('chargeCurrentA'),
         target: 'chargeCurrentA',
         start,
         end,
@@ -3501,7 +3504,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (row?.dcExportEnabled) {
       rules.push({
         id: `dcexport_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('dcExportMode'),
         target: 'dcExportMode',
         start,
         end,
@@ -3694,8 +3697,7 @@ function groupScheduleRulesForDashboard(rules) {
         grid: null,
         charge: null,
         stopSocPct: null,
-        dcExport: false,
-        enabled: rule.enabled !== false
+        dcExport: false
       });
     }
     const slot = timeSlots.get(key);
@@ -3728,7 +3730,11 @@ function groupScheduleRulesForDashboard(rules) {
       delete copy._wasActive;
       slot.otherRules.push(copy);
     }
-    if (rule.enabled === false) slot.enabled = false;
+    if (rule.enabled === false) slot.anyOff = true;
+    else slot.anyOn = true;
+    if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
+      slot.ruleOff = { ...slot.ruleOff, [rule.target]: rule.enabled === false };
+    }
     if (!slot.ruleId && rule.id) slot.ruleId = rule.id;
     // All rule ids of the window — the optimizer slot-disable toggle must flip
     // EVERY rule sharing the window (grid + dcExport can coexist).
@@ -3748,6 +3754,15 @@ function groupScheduleRulesForDashboard(rules) {
     if (!slot.activeDate) {
       slot.activeDate = rule.activeDate || formatSlotDate(rule.slotTs) || '';
     }
+  }
+
+  for (const slot of timeSlots.values()) {
+    // Hand-Zeile: aus erst, wenn keine Regel mehr an ist. Plan-Zeilen schalten immer alle Regeln zusammen.
+    const planned = isOptimizerSlot(slot) || isSmaSlot(slot);
+    slot.enabled = planned ? !slot.anyOff : slot.anyOn === true;
+    if (planned) delete slot.ruleOff;
+    delete slot.anyOn;
+    delete slot.anyOff;
   }
 
   return coalesceScheduleSlots(Array.from(timeSlots.values()));
@@ -3804,27 +3819,35 @@ function isOptimizerSlot(slot) {
     || (typeof slot?.ruleId === 'string' && slot.ruleId.startsWith(OPT_ID_PREFIX));
 }
 
+/** Nur diese Regel der sonst eingeschalteten Zeile ist aus (D1-2). */
+function isRuleShownOff(slot, target) {
+  return slot?.enabled !== false && slot?.enabledTouched !== true && slot?.ruleOff?.[target] === true;
+}
+
 function describeSlotControl(slot) {
   const parts = [];
+  const off = (isOff) => (isOff ? ' (aus)' : '');
+  const gridOff = off(isRuleShownOff(slot, 'gridSetpointW'));
+  const ownOff = (r) => off(slot?.enabled !== false && slot?.enabledTouched !== true && r?.enabled === false);
   if (slot?.grid != null && Number.isFinite(Number(slot.grid))) {
     const g = Number(slot.grid);
-    if (g < 0) parts.push(`Einspeisen ${Math.abs(g).toLocaleString('de-DE')} W`);
-    else if (g > 0) parts.push(`Netzbezug ${g.toLocaleString('de-DE')} W`);
-    else parts.push('Halten (0 W)');
+    if (g < 0) parts.push(`Einspeisen ${Math.abs(g).toLocaleString('de-DE')} W${gridOff}`);
+    else if (g > 0) parts.push(`Netzbezug ${g.toLocaleString('de-DE')} W${gridOff}`);
+    else parts.push(`Halten (0 W)${gridOff}`);
   }
   if (slot?.charge != null && Number.isFinite(Number(slot.charge))) {
-    parts.push(`Laden ${Number(slot.charge).toLocaleString('de-DE')} A`);
+    parts.push(`Laden ${Number(slot.charge).toLocaleString('de-DE')} A${off(isRuleShownOff(slot, 'chargeCurrentA'))}`);
   }
   if (slot?.stopSocPct != null && Number.isFinite(Number(slot.stopSocPct))) {
-    parts.push(`Stop-SoC ${Number(slot.stopSocPct)}%`);
+    parts.push(`Stop-SoC ${Number(slot.stopSocPct)}%${gridOff}`);
   }
   // M20: DC-Einspeise-Regeln (feedExcessDcPv) — vorher zeigte die Zeile nur „—“.
   for (const r of Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : []) {
-    const text = Number(r?.value) === 1 ? 'DC-Einspeisung erlaubt' : 'DC-Einspeisung aus';
+    const text = `${Number(r?.value) === 1 ? 'DC-Einspeisung erlaubt' : 'DC-Einspeisung aus'}${ownOff(r)}`;
     if (!parts.includes(text)) parts.push(text);
   }
   for (const r of Array.isArray(slot?.otherRules) ? slot.otherRules : []) {
-    parts.push(r.target === 'minSocPct' ? `Mindest-SoC ${Number(r.value)}%` : `${r.target}: ${r.value}`);
+    parts.push(`${r.target === 'minSocPct' ? `Mindest-SoC ${Number(r.value)}%` : `${r.target}: ${r.value}`}${ownOff(r)}`);
   }
   // dcExport (Voll-/Teileinspeisung) wird in renderScheduleTable als eigenes
   // Badge gerendert (sched-feedin-badge), nicht mehr als Inline-Text.
@@ -3877,7 +3900,7 @@ function estimateSlotEconomics(slot, epexData, nowTs = Date.now()) {
   }
   if (!coveredMs) return null;
   const avgCt = weightedCt / coveredMs;
-  const gridW = Number(slot?.grid);
+  const gridW = isRuleShownOff(slot, 'gridSetpointW') ? NaN : Number(slot?.grid);
   if (!Number.isFinite(gridW) || gridW === 0) return { avgCt, kwh: null, eur: null };
   const hours = (win.endMs - win.startMs) / 3600000;
   const kwh = Math.abs(gridW) * hours / 1000;
@@ -3938,9 +3961,10 @@ function updateScheduleEconomicsCells(nowTs = lastStatusNow || Date.now()) {
 async function handleRowEnabledToggle(slot, cb, tr) {
   if (!isOptimizerSlot(slot)) {
     slot.enabled = cb.checked;
-    slot.enabledTouched = true; // M20: ausdrücklich umgeschaltet → gilt auch für die DC-Regeln der Zeile
+    slot.enabledTouched = true; // M20: ausdrücklich umgeschaltet → gilt für alle Regeln der Zeile
     updateScheduleRowVisualState(tr);
     updateScheduleEconomicsCells();
+    renderScheduleTable(); // „(aus)“ an einzelnen Regeln gilt jetzt nicht mehr
     setControlMsg('Aktiv-Status geändert — mit „Speichern“ übernehmen.');
     return;
   }
@@ -4105,7 +4129,7 @@ function renderScheduleTable() {
       const partial = reserveW > 0;
       const feedBadge = document.createElement('span');
       feedBadge.className = `sched-feedin-badge${partial ? ' sched-feedin-partial' : ''}`;
-      feedBadge.textContent = partial ? 'Teileinspeisung' : '100% Einspeisung';
+      feedBadge.textContent = `${partial ? 'Teileinspeisung' : '100% Einspeisung'}${isRuleShownOff(slot, 'dcExportMode') ? ' (aus)' : ''}`;
       feedBadge.title = partial
         ? `Teileinspeisung — EOS lädt in diesem Slot den Akku und speist nur den Überschuss oberhalb der Ladereserve ein (≈ ${Math.round(reserveW).toLocaleString('de-DE')} W Reserve).`
         : 'Volleinspeisung — der gesamte PV-Überschuss (PV − Hausverbrauch − Puffer) wird eingespeist, Akku-Nettostrom ~0.';
@@ -4293,9 +4317,12 @@ function openSlotEditor(idx = null) {
       charge: chargeEn.checked ? num(chargeVal) : null,
       stopSocPct: stopSocEn.checked ? num(stopSocVal) : null,
       dcExport: dcExportEn.checked,
+      // Lade-Vorrang (Teileinspeisung) hat kein Feld im Editor und bleibt deshalb erhalten.
+      chargeReserveW: slot?.chargeReserveW,
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
       otherRules: slot?.otherRules,
+      ruleOff: slot?.ruleOff,
       enabledTouched: slot?.enabledTouched === true,
       enabled: slot ? slot.enabled !== false : true,
       ruleId: slot?.ruleId || '',
@@ -4384,6 +4411,7 @@ function collectScheduleRows() {
       chargeReserveW: slot.chargeReserveW,
       dcFeedRules: Array.isArray(slot.dcFeedRules) ? slot.dcFeedRules : [],
       otherRules: slot.otherRules,
+      ruleOff: slot.ruleOff,
       dcFeedRowToggled: slot.enabledTouched === true,
       source: slot.source || '',
       displayTone: slot.displayTone || '',
@@ -4422,8 +4450,14 @@ function adoptSwitchedOffRules(rules) {
     const slot = scheduleRowsState.find((s) => Array.isArray(s.ruleIds) && s.ruleIds.includes(rule.id)
       && s.start === rule.start && s.end === rule.end && s.enabledTouched !== true);
     if (!slot) continue;
-    slot.enabled = false;
-    for (const own of [...(slot.dcFeedRules || []), ...(slot.otherRules || [])]) if (own.id === rule.id) own.enabled = false;
+    const own = [...(slot.dcFeedRules || []), ...(slot.otherRules || [])];
+    for (const r of own) if (r.id === rule.id) r.enabled = false;
+    if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
+      slot.ruleOff = { ...slot.ruleOff, [rule.target]: true };
+    }
+    const tableRuleOn = [['gridSetpointW', slot.grid != null], ['chargeCurrentA', slot.charge != null], ['dcExportMode', slot.dcExport === true]]
+      .some(([target, present]) => present && !slot.ruleOff?.[target]);
+    slot.enabled = tableRuleOn || own.some((r) => r.enabled !== false);
   }
 }
 

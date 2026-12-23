@@ -212,3 +212,30 @@ fn unbekannter_text_fuer_schalter_wird_nur_beim_speichern_abgelehnt() {
     assert_eq!((&l.effective_config["peakShaving"]["enabled"], l.violations.len()), (&json!(true), 0));
     assert!(save_config_file_at(&p, &json!({"peakShaving": {"enabled": "aus"}}), NOW).is_err());
 }
+
+/// D1-5: Die Schalter, die das Steuern eines Akkus freigeben, nehmen beim Speichern nur echtes `true`/`false` – nichts
+/// wird still zu „aus“.
+#[test]
+fn steuerschalter_nehmen_beim_speichern_nur_true_und_false() {
+    let pfade = |c: &Value| save_violations(c, NOW).expect("prüfen").into_iter().map(|v| v.path).collect::<Vec<_>>();
+    for pfad in [
+        "foxess.controlEnabled",
+        "foxess.alleinigerSteuerer",
+        "lgEss.controlEnabled",
+        "lgEss.alleinigerSteuerer",
+        "sma.controlEnabled",
+        "sma.alleinigerSteuerer",
+    ] {
+        let mit = |w: Value| {
+            let mut c = json!({});
+            put(&mut c, pfad, w);
+            c
+        };
+        for w in [json!("true"), json!(1), json!(0), json!("false"), json!("ja"), json!("")] {
+            assert_eq!(pfade(&mit(w.clone())), [pfad], "{w}");
+        }
+        for w in [json!(true), json!(false), json!(null)] {
+            assert!(pfade(&mit(w.clone())).is_empty(), "{pfad} {w}");
+        }
+    }
+}

@@ -172,7 +172,7 @@
       (storedWrong ? 'Das in diesem Browser gespeicherte API-Token stimmt nicht (mehr). ' : '')
       + `Für „${what}“ brauchst du das API-Token dieser DVhub-Box, auch im Heimnetz. `
       + 'Du findest es in dem Browser, mit dem DVhub eingerichtet wurde, unter Einstellungen → System → Zugang, '
-      + 'oder auf der Box in der Datei /etc/dvhub/config.json unter „apiToken“ (Docker: /data/config/config.json). '
+      + 'oder auf der Box in der Datei /etc/dvhub/config.json unter „apiToken“ (auch bei Docker; Debian-Paket /var/lib/dvhub/config/config.json, Kombi-Container /data/config/config.json). '
       + 'Stimmt es, merkt sich dieser Browser das Token.',
       { title: 'API-Token eingeben', okLabel: 'Weiter', inputType: 'password' }
     );

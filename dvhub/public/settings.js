@@ -4034,7 +4034,12 @@ function renderSettingsShell() {
 const confirmedFields = new Set();
 function showOpenFields() {
   for (const item of Array.isArray(currentMeta?.review) ? currentMeta.review : []) {
-    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const path = String(item?.path || '');
+    // Ein ganzer Abschnitt mit falschem Typ („security“) hat kein eigenes Feld: Hinweis und Knopf an sein erstes Feld.
+    const input = document.getElementById(fieldId(path)) || (definition?.fields || [])
+      .filter((field) => path && field.path.startsWith(`${path}.`))
+      .map((field) => document.getElementById(fieldId(field.path)))
+      .find(Boolean);
     const row = input?.closest?.('.config-row') || input?.parentElement;
     if (!row) continue;
     const note = document.createElement('p');
@@ -4414,6 +4419,13 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     setBanner(`Speichern fehlgeschlagen: ${payload.detail || payload.error || res.status}`, 'error');
     if (source !== 'import') showFieldErrors(payload.fields);
     return false;
+  }
+
+  // Die Antwort enthält nur „***“: Ein neu eingegebenes (oder gelöschtes) Token merkt sich der Browser aus der Eingabe,
+  // sonst zeigte „Zugang“ weiter das alte.
+  if (payload.changedPaths?.includes('apiToken') && typeof config?.apiToken === 'string' && config.apiToken !== '***') {
+    common.setStoredApiToken?.(config.apiToken);
+    window.dispatchEvent?.(new CustomEvent('dvhub:token-changed'));
   }
 
   confirmedFields.clear();

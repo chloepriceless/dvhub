@@ -6,7 +6,7 @@
 //! Neuplan, SMA-Regeln, Zeitplan-Regeln von Hand), geht über die Ports in `ctx.ports` (`config_saved`, `schedule_rules`, `eos_replan`, `market_values`, `market_automation`) und `ctx.license.kwp()` – die Entscheidung, *ob*, fällt hier.
 
 use crate::auth::{actor_context, derive_client_ip, infer_severity, socket_ip};
-use crate::config_redaction::{REDACTED, all_redacted_paths, is_redacted_path, redact_config, restore_redacted};
+use crate::config_redaction::{REDACTED, all_redacted_paths, is_redacted_path, redact_config, restore_access_url, restore_redacted};
 use crate::config_secrets_crypto::{self as sc, CryptoError, MigrationDirs};
 use crate::host_address::{HostKind, classify_host, is_allowed_outbound_url, is_internal_host, is_private_or_loopback_host};
 use crate::server_utils::{download_json, json, read_json_body};
@@ -268,11 +268,11 @@ fn refuse_invalid(ctx: &Ctx, actor: &Value, config: &Value, raw_cur: &Value, rul
         checked["schedule"]["rules"] = Value::Array(rules.to_vec());
     }
     let mut v = dvhub_config::load::save_violations(&checked, dvhub_config::load::now_ms()).unwrap_or_default();
-    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren. Ein Bestand ohne Standard
-    // bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
+    // Wie `POST /api/schedule/config`: der Netz-Standard lässt sich ändern, aber nicht leeren, auch nicht durch einen
+    // Import mit Handregeln. Ein Bestand ohne Standard bleibt speicherbar (der Takt nimmt den Sollwert dann selbst zurück).
     let grid = |c: &Value| c.pointer("/schedule/defaultGridSetpointW").cloned();
     let blank = |x: &Value| x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty());
-    if rules.is_none() && grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
+    if grid(&checked).is_some_and(|x| blank(&x)) && !grid(raw_cur).is_some_and(|x| blank(&x)) {
         v.push(dvhub_config::Violation {
             path: "schedule.defaultGridSetpointW".into(),
             value: None,
@@ -1080,7 +1080,10 @@ fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
     if let Some(n) = set("notifications.providers.ntfy.topicUrl") {
         let stored = get_own(raw_cur, "notifications.providers.ntfy.topicUrl");
         let stored_s = if matches!(stored, None | Some(Value::Null)) { String::new() } else { js_str(stored) };
-        if dvhub_config::js::trim(&js_str(Some(n))) != dvhub_config::js::trim(&stored_s) && !is_allowed_outbound_url(&js_str(Some(n))) {
+        // D1-3: Die Oberfläche schickt die gespeicherte Adresse geschwärzt zurück – geprüft wird, was gespeichert würde.
+        // Ein Platzhalter ohne passende Adresse wird beim Speichern geleert.
+        let next = restore_access_url(&js_str(Some(n)), &stored_s).unwrap_or_default();
+        if !next.is_empty() && dvhub_config::js::trim(&next) != dvhub_config::js::trim(&stored_s) && !is_allowed_outbound_url(&next) {
             return Some(bad("invalid_ntfy_topic_url"));
         }
     }

@@ -4,6 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import vm from 'node:vm';
 import { loadSettingsPage, makeElement } from './helpers/settings-page.js';
 
@@ -127,4 +128,62 @@ test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {
   await vm.runInContext("saveConfig({}, 'import')", p.context);
   assert.match(p.banner.textContent, /nur bis zum Neustart/);
   assert.match(p.banner.className, /error|warn/);
+});
+
+test('Hinweis zu einem ganzen Abschnitt mit falschem Typ lässt sich bestätigen', async () => {
+  for (const [section, fieldPath] of [['security', 'security.lanTrust'], ['gridConnection', 'gridConnection.limitKw'],
+    ['peakShaving', 'peakShaving.gridImportLimitW'], ['feedInCap', 'feedInCap.mode']]) {
+    const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {} });
+    const row = makeElement('div');
+    const input = makeElement('input');
+    input.closest = () => row;
+    p.inputs.set(vm.runInContext(`fieldId(${JSON.stringify(fieldPath)})`, p.context), input);
+    p.context.__payload = { config: {}, effectiveConfig: {}, definition: { fields: [{ path: fieldPath, type: 'text', label: 'x' }], areas: [] },
+      meta: { review: [{ path: section, message: `Abschnitt ${section} ist unlesbar.` }] } };
+    vm.runInContext('loadConfigPayloadState(__payload); showOpenFields()', p.context);
+    const note = row.children.find((c) => c.className.includes('config-field-open'));
+    assert.ok(note, `${section}: Hinweis mit Knopf am ersten Feld des Abschnitts`);
+    note.children.find((c) => c.type === 'button').listeners.click[0]();
+    await vm.runInContext('saveConfig({}, "settings")', p.context);
+    assert.deepEqual(p.sent[0].body.confirmFields, [section]);
+  }
+});
+
+test('nach einer Token-Änderung kennt der Browser das neue Token, die Karte „Zugang“ wird neu geladen', async () => {
+  const NEU = 'Ab7#kq2Lm9Pz4Rt8Vb3Nc6Hd1Fg5Js0Zz';
+  const answer = (changedPaths) => ({ ok: true, changedPaths, config: { apiToken: '***' }, effectiveConfig: { apiToken: '***' }, meta: {} });
+  const run = async (status, body, config) => {
+    const p = page(status, body);
+    const stored = [];
+    const events = [];
+    p.context.window.DVhubCommon.setStoredApiToken = (t) => stored.push(t);
+    p.context.window.dispatchEvent = (e) => events.push(e.type);
+    p.context.CustomEvent = class { constructor(type) { this.type = type; } };
+    p.context.__config = config;
+    await vm.runInContext('saveConfig(__config)', p.context);
+    return { stored, events };
+  };
+  assert.deepEqual(await run(200, answer(['apiToken']), { apiToken: NEU }), { stored: [NEU], events: ['dvhub:token-changed'] });
+  assert.deepEqual(await run(200, answer(['apiToken']), { apiToken: '' }), { stored: [''], events: ['dvhub:token-changed'] });
+  // Unverändert zurückgeschickt, von der Box nicht übernommen oder abgelehnt: nichts merken.
+  for (const [status, body, config] of [[200, answer(['meterPollMs']), { apiToken: '***' }], [200, answer([]), { apiToken: NEU }],
+    [400, REJECT, { apiToken: NEU }]]) {
+    assert.deepEqual(await run(status, body, config), { stored: [], events: [] });
+  }
+});
+
+test('Karte „Zugang“ liest das Token nach der Änderung neu', () => {
+  const listeners = {};
+  const field = { value: '', dataset: {}, type: 'password' };
+  let token = 'alt';
+  const sandbox = {
+    console,
+    window: { DVhubCommon: { getStoredApiToken: () => token, apiFetch: () => new Promise(() => {}) }, addEventListener: (type, fn) => { listeners[type] = fn; } },
+    document: { getElementById: (id) => (id === 'accessTokenField' ? field : null), querySelector: () => null, addEventListener() {} },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(new URL('../public/tools.js', import.meta.url), 'utf8'), sandbox);
+  token = 'neu';
+  listeners['dvhub:token-changed']();
+  assert.equal(field.value, 'neu');
 });
