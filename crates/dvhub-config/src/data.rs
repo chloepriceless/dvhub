@@ -84,6 +84,8 @@ pub fn defaults() -> Value {
 ///   wird alles außer einem echten JSON-`true` zu `false` (keine Node-Wandlung von "ja"/1/Text).
 /// - `sma.alleinigerSteuerer`: Bestätigung des Betreibers, dass kein anderes Energiemanagement den SMA-Akku steuert
 ///   (zweiter Schalter, ebenfalls `strictBoolean`). Erst beide echten `true` geben Writes frei.
+/// - `optimizer.eosCompareEnabled`: hält das letzte EOS-Rechenpaket für `GET /api/eos/vergleichspaket` bereit
+///   (docs/EOS-VERGLEICH.md). Fehlt = aus; `strictBoolean`, weil das Paket Verbrauch und Abfahrtszeiten enthält.
 const RUST_FIELDS_JSON: &str = r#"[
   {"path": "optimizer.eosReserveSocPct", "type": "number", "min": 0, "max": 100},
   {"path": "optimizer.eosReserveMode", "type": "select", "options": ["soft", "window", "load_margin"]},
@@ -99,7 +101,8 @@ const RUST_FIELDS_JSON: &str = r#"[
   {"path": "lgEss.certSha256", "type": "text"},
   {"path": "lgEss.chargeSocPct", "type": "number", "min": 20, "max": 100},
   {"path": "sma.controlEnabled", "type": "strictBoolean"},
-  {"path": "sma.alleinigerSteuerer", "type": "strictBoolean"}
+  {"path": "sma.alleinigerSteuerer", "type": "strictBoolean"},
+  {"path": "optimizer.eosCompareEnabled", "type": "strictBoolean"}
 ]"#;
 
 /// Geheimnis-Pfade, die es nur in Rust gibt (hinter `REDACTED_PATHS` aus Node; `constants.json` wird erzeugt und bleibt

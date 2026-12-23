@@ -1,0 +1,10 @@
+{
+  "dvhub": {"url": "http://dvhub.local:8080", "token_datei": "dvhub-token", "abfrage_s": 5},
+  "ziele": [
+    {"name": "Pi 1", "url": "http://pi1.local:8503", "messung": {"art": "ssh", "ziel": "benutzer@pi1.local", "prozess": "eos", "takt_s": 2}},
+    {"name": "Mac", "url": "http://127.0.0.1:8503", "messung": {"art": "docker", "container": "eos", "prozess": "eos"}},
+    {"name": "Pi Zero", "url": "http://zero.local:8503"}
+  ],
+  "protokoll": "laeufe.jsonl",
+  "seite_port": 18610
+}

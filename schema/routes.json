@@ -820,6 +820,16 @@
   },
   {
    "method": "GET",
+   "path": "/api/eos/vergleichspaket",
+   "match": "exact",
+   "auth": "TokenOnly",
+   "lanGroup": null,
+   "pro": null,
+   "package": "P09",
+   "node": []
+  },
+  {
+   "method": "GET",
    "path": "/api/eos/remote/debug",
    "match": "exact",
    "auth": "LanOrToken",
