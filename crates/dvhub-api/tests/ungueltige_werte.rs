@@ -72,7 +72,7 @@ async fn ungueltige_schutzgrenzen_werden_abgelehnt() {
     let datei = std::fs::read(dir.join("config.json")).expect("Datei");
     let neu = json!({ "apiToken": TOKEN, "peakShaving": {"enabled": true, "gridImportLimitW": 25}, "gridConnection": {"limitKw": 1.5, "phaseLimitA": 5},
         "optimizer": {"hardFloorSocPct": 120}, "security": {"lanTrust": "Strict"}, "feedInCap": {"mode": "watts", "watts": -1}, "scan": {"port": 503} });
-    let vorher = ctx.config.effective().clone();
+    let vorher = ctx.config.effective().to_value();
     for uri in ["/api/config", "/api/config/import"] {
         let (s, b) = post(&app, uri, json!({"config": neu})).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{uri}: {b}");
@@ -100,7 +100,7 @@ async fn ungueltige_schutzgrenzen_werden_abgelehnt() {
         );
         assert!(b["detail"].as_str().is_some_and(|d| d.contains("nichts gespeichert") && d.contains(m)), "{b}");
         // Nichts halb gespeichert: auch der gültige Wert daneben nicht.
-        assert_eq!(ctx.config.effective(), vorher, "{uri}");
+        assert_eq!(*ctx.config.effective(), vorher, "{uri}");
         assert_eq!(std::fs::read(dir.join("config.json")).expect("Datei"), datei, "{uri}");
     }
 }

@@ -92,8 +92,8 @@ impl Env {
 
 #[async_trait]
 impl HostEnv for Env {
-    fn cfg(&self) -> Value {
-        self.cfg.lock().unwrap().clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.lock().unwrap().clone().into()
     }
     fn now(&self) -> f64 {
         1_796_731_200_000.0

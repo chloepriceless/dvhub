@@ -106,8 +106,8 @@ impl VecSources {
 }
 
 impl EvSources for VecSources {
-    fn cfg(&self) -> Value {
-        self.call("getCfg", &[]).unwrap_or(Value::Null)
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.call("getCfg", &[]).unwrap_or(Value::Null).into()
     }
     fn optimizer_state(&self) -> Value {
         self.plain("state.optimizer")

@@ -108,7 +108,7 @@ pub fn endpoint_key_of(v: Option<&Value>) -> String {
 
 /// Vorgaben eines Takts nach den Vorpruefungen (`zfi_tick_inner`).
 struct Zfi {
-    cfg: Value,
+    cfg: dvhub_core::SharedConfig,
     zc: Value,
     pct: Value,
     ena_conf: Option<Value>,

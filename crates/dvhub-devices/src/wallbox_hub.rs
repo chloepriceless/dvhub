@@ -110,7 +110,7 @@ pub fn build_adapter(
 impl WallboxHub {
     pub fn new(ctx: &Ctx, io: Io) -> Arc<Self> {
         let c = ctx.config.clone();
-        let cfg: CfgFn = Arc::new(move || c.current().effective_config.clone());
+        let cfg: CfgFn = Arc::new(move || c.effective().to_value());
         let ev = ctx.events.clone();
         let log: PushLog = Arc::new(move |e: &str, d: Value| ev.push(e, d, Severity::Info));
         let profiles = ctx.paths.profiles_dir.clone();
@@ -169,7 +169,7 @@ impl WallboxHub {
         DeviceWallboxPort {
             unsupported: Arc::new(move || unsupported_profile_ids(&profiles)),
             main: Arc::clone(&self.main),
-            cfg: Arc::new(move || c.current().effective_config.clone()),
+            cfg: Arc::new(move || c.effective().to_value()),
             get_adapter: Arc::new(move |t| k.get(t)),
             io: Arc::clone(&self.io),
             evcc: Some(Arc::clone(&self.evcc) as Arc<dyn EvccApi>),

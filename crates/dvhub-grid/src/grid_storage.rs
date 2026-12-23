@@ -222,7 +222,7 @@ impl Service for StandbyTakt {
             loop {
                 tokio::select! {
                     _ = iv.tick() => {
-                        let cfg = ctx.config.current().effective_config.clone();
+                        let cfg = ctx.config.effective();
                         let state = crate::netz::node_state(&ctx);
                         sample_standby(&mut est.lock().unwrap_or_else(std::sync::PoisonError::into_inner), &cfg, &state);
                     }

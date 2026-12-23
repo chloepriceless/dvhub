@@ -35,8 +35,8 @@ impl MgEnv for CtxEnv<'_> {
     fn mono(&mut self) -> f64 {
         self.base.elapsed().as_secs_f64() * 1000.0
     }
-    fn cfg(&mut self) -> Value {
-        self.ctx.config.current().effective_config.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.ctx.config.effective()
     }
     fn state(&mut self) -> Value {
         let mut s = node_state(self.ctx);
@@ -177,7 +177,7 @@ impl Service for MgTakt {
         let Ok(slice) = ctx.state.writer(Slice::MultiGx) else { return Ok(()) };
         let stop = ctx.shutdown.clone();
         {
-            let cfg = ctx.config.current().effective_config.clone();
+            let cfg = ctx.config.effective();
             let c = crate::multi_gx_multi_gx::mg_conf(&cfg);
             slice.set(json!({"enabled": c.enabled, "online": null, "socPct": null, "batteryPowerW": null, "acInW": null,
                 "minSocPct": null, "setpointW": 0, "desiredBatteryW": 0, "sharePct": null, "totalBatteryW": null,

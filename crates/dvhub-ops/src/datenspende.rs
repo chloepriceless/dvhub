@@ -446,7 +446,7 @@ impl Datenspende {
         self.ctx.clock.now_ms()
     }
 
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
 

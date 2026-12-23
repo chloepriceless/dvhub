@@ -91,7 +91,7 @@ pub trait FhEnv: Send {
     /// Monotone Uhr.
     fn mono(&mut self) -> f64;
     /// `getCfg() || {}`
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// Node-`state` (`victron`, `multiGx`, `ctrl`, `schedule`; `multiGxHandoff` schreibt die Übergabe).
     fn state(&mut self) -> &mut Value;
     /// `monoStampOf(container, key, mono)`: monotone Erzeuger-Marke des Stempels `key` im Behälter unter `container`
@@ -278,11 +278,12 @@ impl FloorHandoff {
 
     /// `state.multiGxHandoff` (Node `publish(cfg)`).
     fn publish(&mut self, env: &mut dyn FhEnv, cfg: Option<&Value>) {
-        let cfg = cfg.cloned().unwrap_or_else(|| env.cfg());
+        let own = cfg.is_none().then(|| env.cfg());
+        let cfg = cfg.or(own.as_deref()).unwrap_or(&Value::Null);
         let blocked = if self.phase == "active" {
-            self.lock_confirmed(env, &cfg)
+            self.lock_confirmed(env, cfg)
         } else {
-            self.phase == "restoring" && self.main_max_discharge_w(env, &cfg) == Some(0.0) && Self::sent_after(env, self.restore_stamp())
+            self.phase == "restoring" && self.main_max_discharge_w(env, cfg) == Some(0.0) && Self::sent_after(env, self.restore_stamp())
         };
         let v = json!({"phase": self.phase, "savedMaxDischargeW": self.saved_json(), "since": num(self.since),
             "reason": self.last_reason, "mainDischargeBlocked": blocked});

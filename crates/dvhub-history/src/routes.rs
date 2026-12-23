@@ -256,7 +256,7 @@ impl HistoryPackage {
             db: viz_db,
             raw: viz_raw,
             store: store.clone().map(|s| s as Arc<dyn crate::store::HistoryStore>),
-            cfg: Arc::new(move || c.config.effective().clone()),
+            cfg: Arc::new(move || c.config.effective().to_value()),
             now_ms: Arc::new(move || c2.clock.now_ms()),
             log: Arc::new(move |ev: &str, details: Value| c3.events.push(ev, details, dvhub_core::Severity::Info)),
         });

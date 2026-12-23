@@ -137,7 +137,7 @@ impl CtxEmsEnv {
 }
 
 impl EmsEnv for CtxEmsEnv {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
     fn state(&self) -> Value {

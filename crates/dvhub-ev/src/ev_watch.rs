@@ -89,7 +89,7 @@ impl EvWatch {
     }
 
     async fn save_once_patch_locked(&mut self, host: &dyn EvWatchHost, patch: &(dyn Fn(Value) -> Value + Sync), event: &str) -> bool {
-        let patch = &patch(host.once_cfg().unwrap_or_else(|| host.sources().cfg()));
+        let patch = &patch(host.once_cfg().unwrap_or_else(|| host.sources().cfg().to_value()));
         let Some(p) = patch.as_object().filter(|p| !p.is_empty()) else {
             self.last_once_key.remove(event);
             return false;

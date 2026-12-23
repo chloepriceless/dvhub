@@ -161,8 +161,8 @@ impl CoreDeps for RecordedDeps {
     fn mono_now(&self) -> f64 {
         self.num("monoNow")
     }
-    fn get_cfg(&self) -> Value {
-        self.call("getCfg", &[]).unwrap_or(Value::Null)
+    fn get_cfg(&self) -> dvhub_core::SharedConfig {
+        self.call("getCfg", &[]).unwrap_or(Value::Null).into()
     }
     fn is_halted(&self) -> JsResult<Value> {
         self.call("isHalted", &[])

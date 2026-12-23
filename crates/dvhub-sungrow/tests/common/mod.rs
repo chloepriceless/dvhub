@@ -369,8 +369,8 @@ impl Env {
 }
 
 impl EmsEnv for Env {
-    fn cfg(&self) -> Value {
-        self.cfg.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()
     }
     fn state(&self) -> Value {
         self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()

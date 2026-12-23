@@ -462,7 +462,7 @@ impl LicenseService {
     }
 
     fn cfg(&self) -> Value {
-        self.ctx.config.effective().clone()
+        self.ctx.config.effective().to_value()
     }
 
     fn appliance_id(&self) -> Option<String> {

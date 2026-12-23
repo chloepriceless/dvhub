@@ -297,7 +297,7 @@ impl dvhub_core::Service for FamilyServiceRunner {
                 let sh = crate::family_routes::shared(&c);
                 if sh.family.in_demand(c.clock.now_ms()) {
                     let svc = app_services(&c);
-                    sh.family.refresh_today_kpis(svc.as_ref(), &|| c.config.effective(), c.clock.now_ms()).await;
+                    sh.family.refresh_today_kpis(svc.as_ref(), &|| c.config.effective().to_value(), c.clock.now_ms()).await;
                 }
             }
         });

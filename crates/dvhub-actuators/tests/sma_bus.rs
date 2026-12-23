@@ -63,13 +63,14 @@ impl Env {
 }
 #[async_trait]
 impl HostEnv for Env {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         json!({
             "victron": {"host": "127.0.0.1", "port": 502, "unitId": 3, "timeoutMs": 5000, "requestPacing": {"minRequestGapMs": 10000}},
             "optimizer": {"maxChargeW": 5000, "maxDischargeW": 5000},
             "sma": {"controlEnabled": true, "alleinigerSteuerer": true},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "sma-speedwire",
                 "batteryLoop": self.gain.map_or(json!({}), |g| json!({"gain": g}))}}})
+        .into()
     }
     fn now(&self) -> f64 {
         1_796_731_200_000.0 + self.mono_now()

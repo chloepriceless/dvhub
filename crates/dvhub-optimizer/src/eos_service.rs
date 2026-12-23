@@ -460,7 +460,7 @@ impl EosService {
         self.ctx.clock.mono().saturating_duration_since(self.mono_base).as_millis() as f64
     }
 
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
 

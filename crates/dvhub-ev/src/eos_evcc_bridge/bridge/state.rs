@@ -15,9 +15,9 @@ impl Inner {
         iso(self.now().trunc() as i64)
     }
 
-    pub(super) fn cfg(&self) -> Value {
+    pub(super) fn cfg(&self) -> dvhub_core::SharedConfig {
         let c = (self.d.get_cfg)();
-        if truthy(Some(&c)) { c } else { json!({}) }
+        if truthy(Some(&c)) { c } else { json!({}).into() }
     }
 
     pub(super) fn log(&self, ev: &str, data: Value) {

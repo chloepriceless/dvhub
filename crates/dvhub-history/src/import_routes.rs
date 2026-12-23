@@ -342,7 +342,7 @@ impl HistoryPackage {
     /// `POST /api/history/import`.
     pub(crate) async fn import_post(self: Arc<Self>, req: Request) -> Response {
         let Some(m) = self.import.clone() else { return crate::routes::disabled() };
-        let cfg = self.ctx.config.effective().clone();
+        let cfg = self.ctx.config.effective();
         let audit = Audit::of(&req, &cfg);
         let body = match read_json_body(req).await {
             Ok((_, b)) => b,
@@ -444,7 +444,7 @@ impl HistoryPackage {
     /// `POST /api/history/backfill/vrm`.
     pub(crate) async fn backfill_vrm(self: Arc<Self>, req: Request) -> Response {
         let Some(m) = self.import.clone() else { return crate::routes::disabled() };
-        let cfg = self.ctx.config.effective().clone();
+        let cfg = self.ctx.config.effective();
         let audit = Audit::of(&req, &cfg);
         let body = match read_json_body(req).await {
             Ok((_, b)) => b,
@@ -500,7 +500,7 @@ impl HistoryPackage {
         if !port.available() {
             return dh::json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "pvnode_backfill_service_unavailable" }));
         }
-        let cfg = self.ctx.config.effective().clone();
+        let cfg = self.ctx.config.effective();
         let audit = Audit::of(&req, &cfg);
         let bad = || dh::json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_json_body" }));
         let Ok(bytes) = axum::body::to_bytes(req.into_body(), 4096).await else { return bad() };
@@ -557,7 +557,7 @@ impl HistoryPackage {
     /// `POST /api/history/backfill/prices` (+ `historyApi.postPriceBackfill`).
     pub(crate) async fn backfill_prices(self: Arc<Self>, req: Request) -> Response {
         let Some(m) = self.import.clone() else { return crate::routes::disabled() };
-        let cfg = self.ctx.config.effective().clone();
+        let cfg = self.ctx.config.effective();
         let audit = Audit::of(&req, &cfg);
         let body = match read_json_body(req).await {
             Ok((_, b)) => b,

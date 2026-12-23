@@ -307,7 +307,7 @@ fn mit_begrenzer(fall: &str) -> bool {
 struct KeinCapEnv(dvhub_core::ConfigHandle);
 impl dvhub_watch::feed_in_cap::FeedInCapEnv for KeinCapEnv {
     fn config(&self) -> Value {
-        self.0.effective()
+        self.0.effective().to_value()
     }
     fn transport_type(&self) -> Option<String> {
         Some("modbus".into())

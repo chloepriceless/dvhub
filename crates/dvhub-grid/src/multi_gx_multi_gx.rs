@@ -84,7 +84,7 @@ pub trait MgEnv: Send {
     fn now(&mut self) -> f64;
     fn mono(&mut self) -> f64;
     /// `ctx.getCfg() || {}`
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// Node-`state` (gelesen: `victron`, `meter`, `ctrl`, `multiGxHandoff`).
     fn state(&mut self) -> Value;
     /// `monoStampOf(state.victron.fieldUpdatedAt, 'batteryPowerW', mono)`

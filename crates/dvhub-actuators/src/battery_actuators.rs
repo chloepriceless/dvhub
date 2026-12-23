@@ -266,7 +266,7 @@ pub struct RegIo {
 
 impl RegIo {
     /// Aktuelle Konfiguration (live, nicht der Schnappschuss des Schritts) – für Schalter, die vor jedem Write gelten.
-    pub fn cfg(&self) -> Value {
+    pub fn cfg(&self) -> dvhub_core::SharedConfig {
         self.deps.get_cfg()
     }
     /// Monotone Millisekunden (für Pausen nach abgelehnten Writes).

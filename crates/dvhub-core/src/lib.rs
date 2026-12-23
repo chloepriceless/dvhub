@@ -53,7 +53,7 @@ pub mod wurl;
 use std::sync::Arc;
 
 pub use bus::{Command, CommandBus, CommandError, CommandInbox, CommandOrigin, CommandReply};
-pub use config::ConfigHandle;
+pub use config::{ConfigHandle, SharedConfig};
 pub use dvhub_types::disk;
 pub use dvhub_types::{Clock, EpochMs, FakeClock, SystemClock};
 pub use events::{Actor, EventLog, LogEntry, Severity};

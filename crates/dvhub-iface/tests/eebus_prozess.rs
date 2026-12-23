@@ -24,8 +24,8 @@ impl EebusEnv for Umgebung {
     fn now(&self) -> Now {
         self.p.now()
     }
-    fn cfg(&self) -> Value {
-        self.cfg.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn ctrl_get(&self, key: &str) -> Option<Value> {
         self.ctrl.lock().expect("Sperre").get(key).cloned()

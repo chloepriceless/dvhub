@@ -50,7 +50,7 @@ fn step_json(s: &DvStep, cfg: &Value) -> Value {
 
 #[async_trait]
 impl DvEnv for CtxDvEnv {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
     fn now_ms(&self) -> f64 {

@@ -34,7 +34,7 @@ use dvhub_core::ports::EvccStepOpts;
 /// Abhängigkeiten wie Node `deps` (Vorgaben = Node-Vorgaben).
 #[derive(Clone)]
 pub struct BridgeDeps {
-    pub get_cfg: Arc<dyn Fn() -> Value + Send + Sync>,
+    pub get_cfg: Arc<dyn Fn() -> dvhub_core::SharedConfig + Send + Sync>,
     /// `eosAdapter.getOptimizationSolution(limit)`; `Err`/`None` = keine Lösung.
     pub get_solution: Arc<dyn Fn(usize) -> BoxFut<Result<Option<Value>, String>> + Send + Sync>,
     /// Roh-Adapter für `(cfg, bc)` (Node `getCharger`).
@@ -87,7 +87,7 @@ pub struct CarPower {
 impl BridgeDeps {
     /// Pflichtteile wie Node; alles andere mit Node-Vorgaben.
     pub fn new(
-        get_cfg: Arc<dyn Fn() -> Value + Send + Sync>,
+        get_cfg: Arc<dyn Fn() -> dvhub_core::SharedConfig + Send + Sync>,
         get_solution: Arc<dyn Fn(usize) -> BoxFut<Result<Option<Value>, String>> + Send + Sync>,
         get_charger: Arc<dyn Fn(&Value, &BridgeConfig) -> Option<Arc<dyn ChargerAdapter>> + Send + Sync>,
     ) -> Self {

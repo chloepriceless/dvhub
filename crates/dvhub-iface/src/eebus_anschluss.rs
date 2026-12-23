@@ -75,7 +75,7 @@ impl EebusEnv for CtxEebusEnv {
     fn now(&self) -> Now {
         Now { wall: self.ctx.clock.now_ms() as f64, mono: self.p.now().mono }
     }
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
     fn ctrl_get(&self, key: &str) -> Option<Value> {

@@ -127,7 +127,7 @@ pub trait GcEnv {
     fn mono(&mut self) -> f64;
     /// Echtes `Date.now()` (nur `assistRestore.at`).
     fn wall(&mut self) -> f64;
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// Node `ctx.state` (Laufzeitzustand in Node-Form).
     fn state(&mut self) -> Value;
     fn has(&self, cap: GcCap) -> bool;
@@ -225,7 +225,7 @@ struct Pending {
 
 /// Konfig und Zustand eines Einstiegs (Node liest `getCfg()`/`ctx.state` ohne Seiteneffekt).
 struct Snap {
-    cfg: Value,
+    cfg: dvhub_core::SharedConfig,
     state: Value,
 }
 
@@ -255,7 +255,7 @@ pub struct GcService {
 
 fn snap(env: &mut dyn GcEnv) -> Snap {
     let cfg = env.cfg();
-    let cfg = if truthy(Some(&cfg)) { cfg } else { json!({}) };
+    let cfg = if truthy(Some(&cfg)) { cfg } else { json!({}).into() };
     let state = env.state();
     Snap { cfg, state }
 }

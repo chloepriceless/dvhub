@@ -70,7 +70,7 @@ impl CtxCapEnv {
 impl FeedInCapEnv for CtxCapEnv {
     fn config(&self) -> J {
         // Mit den am Gerät gefundenen Schreibadressen, wie der Schreibweg sie nimmt.
-        self.ctx.config.effective_resolved()
+        self.ctx.config.effective_resolved().to_value()
     }
     fn transport_type(&self) -> Option<String> {
         // Node `transport.type`; der Transport (`dvhub-read`) richtet sich nach `victron.transport`, Vorgabe Modbus.

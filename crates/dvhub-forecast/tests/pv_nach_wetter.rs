@@ -103,9 +103,7 @@ impl Sql for Db {
             self.0.store(true, Ordering::SeqCst);
         }
         if sql.contains("SELECT * FROM weather_forecasts") && self.0.load(Ordering::SeqCst) {
-            let row = |i: i64| {
-                json!({ "provider": "open_meteo", "ts_utc": iso(NOW + i * H), "ghi_wm2": 500, "dni_wm2": 300, "dhi_wm2": 200, "temperature_c": 10 })
-            };
+            let row = |i: i64| json!({ "provider": "open_meteo", "ts_utc": iso(NOW + i * H), "ghi_wm2": 500, "dni_wm2": 300, "dhi_wm2": 200, "temperature_c": 10 });
             return Ok(Rows { rows: (0..72).map(|i| row(i).as_object().unwrap().clone()).collect(), ..Rows::default() });
         }
         Ok(Rows::default())

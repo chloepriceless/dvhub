@@ -9,7 +9,7 @@ use serde_json::Value;
 
 pub trait EvSources: Send + Sync {
     /// `ctx.getCfg()` (wirksame Config).
-    fn cfg(&self) -> Value;
+    fn cfg(&self) -> dvhub_core::SharedConfig;
     /// `ctx.state.optimizer` (Scheibe von `dvhub-optimizer`); fehlt → `Null`.
     fn optimizer_state(&self) -> Value {
         Value::Null
@@ -90,8 +90,8 @@ pub struct StaticSources {
 }
 
 impl EvSources for StaticSources {
-    fn cfg(&self) -> Value {
-        self.cfg.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn optimizer_state(&self) -> Value {
         self.optimizer.clone()

@@ -244,7 +244,7 @@ async fn save_and_apply_locked(
     ctx.config.publish(loaded);
     crate::support_audit::record_changed_paths(&changed);
     let (restart_required, restart_required_paths) = config_model::detect_restart_required(&changed);
-    let effective = ctx.config.current().effective_config.clone();
+    let effective = ctx.config.effective();
     for svc in ctx.ports.config_saved.all() {
         svc.after_save(&changed, &effective);
     }

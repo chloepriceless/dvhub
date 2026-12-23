@@ -65,7 +65,7 @@ pub trait PsEnv {
     /// `deps.monoNow()` (monotone Uhr, ms).
     fn mono(&mut self) -> f64;
     /// `ctx.getCfg()`.
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// `ctx.state` in Node-Form (`victron`, `meter`, `ctrl`, `schedule`, `sungrowSecond`).
     fn state(&mut self) -> Value;
     fn has(&self, cap: PsCap) -> bool;
@@ -257,7 +257,7 @@ impl Default for PsService {
 /// Auftrag einer Spitzen-Abfrage (zwischen [`PsService::refresh_begin`] und [`PsService::refresh_end`]).
 #[derive(Debug, Clone)]
 pub struct RefreshJob {
-    pub cfg: Value,
+    pub cfg: dvhub_core::SharedConfig,
     pub now_ms: f64,
     billing: bool,
 }
@@ -537,7 +537,7 @@ impl PsService {
     }
 
     /// Node `control(c = cfg(), t = now())`.
-    pub fn control(&mut self, env: &mut dyn PsEnv, c: Option<Value>, t: Option<f64>) -> Ctl {
+    pub fn control(&mut self, env: &mut dyn PsEnv, c: Option<dvhub_core::SharedConfig>, t: Option<f64>) -> Ctl {
         let c = c.unwrap_or_else(|| env.cfg());
         let t = t.unwrap_or_else(|| env.now());
         let state = env.state();
@@ -545,7 +545,7 @@ impl PsService {
     }
 
     /// Node `eosTargetW(c = cfg())`.
-    pub fn eos_target_w(&mut self, env: &mut dyn PsEnv, c: Option<Value>) -> Option<f64> {
+    pub fn eos_target_w(&mut self, env: &mut dyn PsEnv, c: Option<dvhub_core::SharedConfig>) -> Option<f64> {
         let c = c.unwrap_or_else(|| env.cfg());
         let r = resolve_peak_shaving(Some(&c));
         if !r.active {
@@ -573,12 +573,10 @@ impl PsService {
             self.assist_log_key = None;
             return;
         };
-        let c = match c {
-            Some(c) => c.clone(),
-            None => env.cfg(),
-        };
+        let own = c.is_none().then(|| env.cfg());
+        let c = c.or(own.as_deref()).unwrap_or(&Value::Null);
         let state = env.state();
-        let tel = Self::tel(&state, &c, &ctl.r, t);
+        let tel = Self::tel(&state, c, &ctl.r, t);
         let target = ctl.r.target_w.unwrap_or(0.0);
         let res = if tel.soc_ok {
             let v = env.assist_request(
@@ -914,8 +912,8 @@ mod tests {
         fn mono(&mut self) -> f64 {
             0.0
         }
-        fn cfg(&mut self) -> Value {
-            self.cfg.clone()
+        fn cfg(&mut self) -> dvhub_core::SharedConfig {
+            self.cfg.clone().into()
         }
         fn state(&mut self) -> Value {
             self.state.clone()
@@ -964,7 +962,7 @@ mod tests {
         let mut svc = PsService::new();
         // ohne Datenbank: Fehler wie Node; mit Spitzen-Abfrage direkt über den Auftrag
         assert!(svc.refresh_begin(&mut env, None).is_none());
-        let job = RefreshJob { cfg: env.cfg.clone(), now_ms: T, billing: false };
+        let job = RefreshJob { cfg: env.cfg.clone().into(), now_ms: T, billing: false };
         let res = job.run(&Spitze).await;
         svc.refresh_end(res);
         let a = svc.summary(&mut env);

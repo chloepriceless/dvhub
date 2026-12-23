@@ -801,7 +801,7 @@ impl dvhub_core::Service for CurtailmentServiceRunner {
         let (c1, c2, c3) = (ctx.clone(), ctx.clone(), ctx.clone());
         let svc = CurtailmentService::new(
             store,
-            Arc::new(move || c1.config.effective()),
+            Arc::new(move || c1.config.effective().to_value()),
             Arc::new(move || c2.clock.now_ms() as f64),
             Arc::new(move |e: &str, d: Value, sev: Severity| c3.events.push(e, d, sev)),
         );

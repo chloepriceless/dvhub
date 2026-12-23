@@ -757,14 +757,8 @@ impl PvForecast {
             return Ok(false);
         }
         self.env.log("pv_forecast_after_weather", json!({ "pvlibCount": pvlib.len(), "openMeteoCount": ometeo.len() }));
-        let series = Series {
-            vrm: kept("vrm"),
-            fsolar: kept("forecast_solar"),
-            pvnode: kept("pvnode"),
-            solcast: kept("solcast"),
-            ometeo,
-            pvlib,
-        };
+        let series =
+            Series { vrm: kept("vrm"), fsolar: kept("forecast_solar"), pvnode: kept("pvnode"), solcast: kept("solcast"), ometeo, pvlib };
         self.merge_and_publish(plan, series).await?;
         Ok(gap && !self.pv_gap())
     }

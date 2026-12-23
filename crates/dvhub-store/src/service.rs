@@ -839,7 +839,7 @@ impl StoreRuntime {
         let ports = ctx.ports.clone();
         let lr = Arc::new(LogRetention::new(
             Arc::new(move || db_f.clone().map(|d| d as Arc<dyn Pool>)),
-            Arc::new(move || cfg_h.effective()),
+            Arc::new(move || cfg_h.effective().to_value()),
             Arc::new(move |e: &str, d: Value| ev.push(e, d, Severity::Info)),
             // Node `installerPortalClient?.errorAckId()` → `dvhub-ops` (Port `ops_control`).
             Arc::new(move || ports.ops_control.get().error_ack_id().and_then(|s| s.trim().parse::<f64>().ok())),
@@ -910,7 +910,7 @@ impl Service for StoreService {
                 })
             });
         let sched = DbBackupScheduler::new(
-            Arc::new(move || cfg_h.effective()),
+            Arc::new(move || cfg_h.effective().to_value()),
             Arc::new(move |e: &str, d: Value, l: &str| ev.push(e, d, sev(l))),
             Arc::new(now_ms),
             Some(storage),

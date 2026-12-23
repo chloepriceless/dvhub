@@ -24,7 +24,7 @@ pub trait BiEnv: Send {
     /// `monoNow()`.
     fn mono(&mut self) -> f64;
     /// `getCfg() || {}`.
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// `state.ctrl?.discretionaryWritesPaused === true`.
     fn paused(&mut self) -> bool;
     /// `deviceWriteGate(cfg)`: Sperrgrund oder `None`.
@@ -601,8 +601,8 @@ impl BiEnv for CtxBiEnv<'_> {
     fn mono(&mut self) -> f64 {
         self.ctx.clock.mono().saturating_duration_since(self.base).as_secs_f64() * 1000.0
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn paused(&mut self) -> bool {
         self.kern.ctrl_get("discretionaryWritesPaused") == Some(Value::Bool(true))

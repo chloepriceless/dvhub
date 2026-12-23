@@ -92,8 +92,8 @@ impl Replay {
 
 #[async_trait]
 impl HostEnv for Replay {
-    fn cfg(&self) -> Value {
-        self.cfg.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn now(&self) -> f64 {
         *self.now.lock().unwrap()

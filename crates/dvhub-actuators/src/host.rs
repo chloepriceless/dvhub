@@ -62,7 +62,7 @@ pub const LGESS_FN: &str = "lgessSetBatt";
 /// Was die Schale dem Rahmen liefert.
 #[async_trait]
 pub trait HostEnv: Send + Sync {
-    fn cfg(&self) -> Value;
+    fn cfg(&self) -> dvhub_core::SharedConfig;
     fn now(&self) -> f64;
     fn mono_now(&self) -> f64;
     /// `state.ctrl.discretionaryWritesPaused === true`.
@@ -324,7 +324,7 @@ impl CoreDeps for InstDeps {
     fn mono_now(&self) -> f64 {
         self.env.mono_now()
     }
-    fn get_cfg(&self) -> Value {
+    fn get_cfg(&self) -> dvhub_core::SharedConfig {
         self.env.cfg()
     }
     fn is_halted(&self) -> JsResult<Value> {
@@ -1294,8 +1294,8 @@ fn port_error(e: dvhub_core::PortError) -> JsError {
 
 #[async_trait]
 impl HostEnv for CtxEnv {
-    fn cfg(&self) -> Value {
-        self.ctx.config.current().effective_config.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.ctx.config.effective()
     }
     fn now(&self) -> f64 {
         self.ctx.clock.now_ms() as f64
@@ -1535,8 +1535,8 @@ mod instanz_tests {
     struct Leer;
     #[async_trait]
     impl HostEnv for Leer {
-        fn cfg(&self) -> Value {
-            json!({"victron": {"host": "127.0.0.1", "port": 502, "unitId": 1}})
+        fn cfg(&self) -> dvhub_core::SharedConfig {
+            json!({"victron": {"host": "127.0.0.1", "port": 502, "unitId": 1}}).into()
         }
         fn now(&self) -> f64 {
             1.0

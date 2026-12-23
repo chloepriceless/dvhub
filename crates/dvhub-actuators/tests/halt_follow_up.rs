@@ -81,8 +81,8 @@ impl CoreDeps for Deps {
     fn mono_now(&self) -> f64 {
         0.0
     }
-    fn get_cfg(&self) -> Value {
-        json!({})
+    fn get_cfg(&self) -> dvhub_core::SharedConfig {
+        json!({}).into()
     }
     fn is_halted(&self) -> JsResult<Value> {
         Ok(json!(true))

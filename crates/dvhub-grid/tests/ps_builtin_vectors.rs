@@ -46,8 +46,8 @@ impl BiEnv for Env {
     fn mono(&mut self) -> f64 {
         self.mono
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn paused(&mut self) -> bool {
         self.paused

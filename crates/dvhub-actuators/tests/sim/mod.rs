@@ -207,8 +207,8 @@ impl CoreDeps for Sim {
     fn mono_now(&self) -> f64 {
         self.st.lock().unwrap().mono
     }
-    fn get_cfg(&self) -> Value {
-        self.cfg.lock().unwrap().clone()
+    fn get_cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.lock().unwrap().clone().into()
     }
     fn is_halted(&self) -> JsResult<Value> {
         Ok(self.st.lock().unwrap().halted.into())

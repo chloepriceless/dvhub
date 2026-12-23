@@ -172,8 +172,8 @@ impl crate::eos_threshold_assist::EtEnv for EtCtxEnv<'_> {
     fn now(&mut self) -> f64 {
         self.ctx.clock.now_ms() as f64
     }
-    fn cfg(&mut self) -> Value {
-        self.ctx.config.current().effective_config.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.ctx.config.effective()
     }
     fn paused(&mut self) -> bool {
         self.ctx.state.get(Slice::Ctrl).get("discretionaryWritesPaused") == Some(&Value::Bool(true))
@@ -288,12 +288,12 @@ impl GridHooks for NetzHooks {
     /// die Sicht des Aufrufers (Takt-Kopie), der Rest des Zustands kommt aus den Scheiben.
     fn planning_soc_pct(&self, victron: &Value) -> Option<Value> {
         let state = with_victron(node_state(&self.ctx), victron);
-        let cfg = self.ctx.config.current().effective_config.clone();
+        let cfg = self.ctx.config.effective();
         crate::multi_gx_planning::planning_soc_pct(&state, Some(&cfg)).or_else(|| victron.get("soc").cloned())
     }
     /// Node `planningMinSocPct(ctx, primary)`, Folge-GX-Zweig.
     fn planning_min_soc_pct(&self, primary: f64) -> f64 {
-        let cfg = self.ctx.config.current().effective_config.clone();
+        let cfg = self.ctx.config.effective();
         crate::multi_gx_planning::planning_min_soc_pct(&node_state(&self.ctx), Some(&cfg), &dvhub_config::js::num(primary))
             .map_or(primary, |v| v.as_f64().unwrap_or(f64::NAN))
     }

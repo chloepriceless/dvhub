@@ -55,7 +55,7 @@ impl Env {
         let c3 = ctx.clone();
         let c4 = ctx.clone();
         Self {
-            get_cfg: Arc::new(move || c1.config.current().effective_config.clone()),
+            get_cfg: Arc::new(move || c1.config.effective().to_value()),
             now: Arc::new(move || c2.clock.now_ms()),
             log: Arc::new(move |e, d, lvl| {
                 let sev = match lvl {

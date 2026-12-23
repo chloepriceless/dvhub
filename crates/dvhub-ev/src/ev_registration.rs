@@ -127,7 +127,7 @@ pub fn ev_soc_for_eos(ctx: &dyn EvSources, now_ms: f64) -> Option<Value> {
         && resolve_ev_plugged(ctx) != Some(true)
     {
         let cfg = ctx.cfg();
-        let cfg = if truthy_undef_marke(Some(&cfg)) { cfg } else { json!({}) };
+        let cfg = if truthy_undef_marke(Some(&cfg)) { cfg } else { json!({}).into() };
         let arrival = resolve_ev_arrival(ctx, &cfg, &Value::Bool(false), now_ms, None);
         if arrival.get("pct").is_some_and(|p| !p.is_null()) {
             let src = dvhub_config::js::to_js_string(arrival.get("source"));

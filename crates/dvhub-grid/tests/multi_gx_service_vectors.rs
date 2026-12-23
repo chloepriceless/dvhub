@@ -34,8 +34,8 @@ impl MgEnv for Env {
     fn mono(&mut self) -> f64 {
         self.t["mono"].as_f64().expect("mono")
     }
-    fn cfg(&mut self) -> Value {
-        self.t["cfg"].clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.t["cfg"].clone().into()
     }
     fn state(&mut self) -> Value {
         self.t["state"].clone()
@@ -131,8 +131,8 @@ impl MgEnv for Halt {
     fn mono(&mut self) -> f64 {
         0.0
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn state(&mut self) -> Value {
         Value::Null

@@ -988,6 +988,6 @@ pub fn gather_inputs(
         rules: schedule.get("rules").cloned().unwrap_or(Value::Null),
         weather: get(&forecast_slice, &["weather", "data"]).cloned().unwrap_or(Value::Null),
         status: Value::Object(status),
-        cfg,
+        cfg: cfg.to_value(),
     }
 }

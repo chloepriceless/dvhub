@@ -64,7 +64,7 @@ pub enum DvReject {
 #[async_trait::async_trait]
 pub trait DvEnv: Send + Sync {
     /// Ganze Konfig (`getCfg()`).
-    fn cfg(&self) -> Value;
+    fn cfg(&self) -> dvhub_core::SharedConfig;
     /// `Date.now()`.
     fn now_ms(&self) -> f64;
     /// `state` mit `meter` und `victron` (für die LUOX-Input-Register).

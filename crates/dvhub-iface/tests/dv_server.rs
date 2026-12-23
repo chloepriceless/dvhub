@@ -25,8 +25,8 @@ struct Fake {
 
 #[async_trait::async_trait]
 impl DvEnv for Fake {
-    fn cfg(&self) -> Value {
-        self.cfg.lock().expect("Sperre").clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.lock().expect("Sperre").clone().into()
     }
     fn now_ms(&self) -> f64 {
         *self.t.lock().expect("Sperre")
@@ -286,7 +286,7 @@ async fn belegter_port_weicht_auf_ersatz_aus() {
     struct E(Fake, u16);
     #[async_trait::async_trait]
     impl DvEnv for E {
-        fn cfg(&self) -> Value {
+        fn cfg(&self) -> dvhub_core::SharedConfig {
             self.0.cfg()
         }
         fn now_ms(&self) -> f64 {

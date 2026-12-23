@@ -40,8 +40,8 @@ impl FhEnv for Env {
     fn mono(&mut self) -> f64 {
         self.t["mono"].as_f64().expect("mono")
     }
-    fn cfg(&mut self) -> Value {
-        self.t["cfg"].clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.t["cfg"].clone().into()
     }
     fn state(&mut self) -> &mut Value {
         &mut self.state

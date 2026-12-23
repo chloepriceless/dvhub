@@ -195,7 +195,7 @@ fn caps_for(h: &Sh, kind: &str) -> AdapterCaps {
 fn deps(h: &Sh) -> BridgeDeps {
     let (a, b, c) = (h.clone(), h.clone(), h.clone());
     let mut d = BridgeDeps::new(
-        Arc::new(move || wget(&a, "cfg")),
+        Arc::new(move || wget(&a, "cfg").into()),
         Arc::new(move |_n| {
             let s = wget(&b, "solution");
             Box::pin(async move { Ok(if s.is_null() { None } else { Some(s) }) })

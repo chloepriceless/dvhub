@@ -141,7 +141,7 @@ fn p14a_wallbox_cap_w(c: &Ctx) -> Option<f64> {
 /// `ctx.ports.p14a_view` (`dvhub-grid`). Fehlt ein Dienst, gilt Node ohne ihn (kein Treiber = die Brücke sendet nichts).
 pub fn build_bridge(ctx: &Ctx, rt: &Arc<EvRuntime>) -> EosEvccBridge {
     let c = ctx.clone();
-    let get_cfg = Arc::new(move || c.config.current().effective_config.clone());
+    let get_cfg = Arc::new(move || c.config.effective());
     let c = ctx.clone();
     let get_solution = Arc::new(move |_limit: usize| {
         let s = c.ports.eos_solution.get();
@@ -458,8 +458,8 @@ impl CtxSources {
 }
 
 impl EvSources for CtxSources {
-    fn cfg(&self) -> Value {
-        self.ctx.config.current().effective_config.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.ctx.config.effective()
     }
     fn optimizer_state(&self) -> Value {
         (*self.ctx.state.get(Slice::Optimizer)).clone()
@@ -661,7 +661,7 @@ impl EvWatchHost for CarWatchHost {
             .unwrap_or_else(|| self.src.inner.car_loadpoints());
         let mut v = match &def {
             Some(d) => car_cfg(&self.src.inner.cfg(), d, &lps),
-            None => self.src.inner.cfg(),
+            None => self.src.inner.cfg().to_value(),
         };
         let polled = poll_ok && def.is_some_and(|d| lps.iter().any(|l| l.get("id").and_then(Value::as_f64) == Some(d.loadpoint)));
         if let Some(o) = v.get_mut("optimizer").and_then(Value::as_object_mut) {
@@ -885,10 +885,10 @@ impl CarSources {
 }
 
 impl EvSources for CarSources {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         let base = self.inner.cfg();
         let Some(def) = self.def() else { return base };
-        car_cfg(&base, &def, &self.inner.car_loadpoints())
+        car_cfg(&base, &def, &self.inner.car_loadpoints()).into()
     }
     fn optimizer_state(&self) -> Value {
         let mut st = self.inner.optimizer_state();
@@ -915,8 +915,8 @@ struct MaxStopSources {
 }
 
 impl EvSources for MaxStopSources {
-    fn cfg(&self) -> Value {
-        json!({"wallbox": {"type": "evcc"}, "optimizer": {"evEvccLoadpoint": self.loadpoint, "evSocSource": "evcc"}})
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        json!({"wallbox": {"type": "evcc"}, "optimizer": {"evEvccLoadpoint": self.loadpoint, "evSocSource": "evcc"}}).into()
     }
     fn optimizer_state(&self) -> Value {
         let st = (*self.ctx.state.get(Slice::Optimizer)).clone();
@@ -1248,7 +1248,7 @@ impl ExtraBridges {
                 Some(def) if !ret.load(Ordering::SeqCst) => {
                     let v = car_cfg(&base, &def, &lps);
                     *lock(&last) = Some(v.clone());
-                    v
+                    v.into()
                 }
                 _ => {
                     // Auto entfallen: Steuerung aus (wie `evEvccControl=false` beim ersten Auto) auf der letzten Sicht des Autos.
@@ -1256,7 +1256,7 @@ impl ExtraBridges {
                         car_cfg(&base, &CarDef { id: car_id.clone(), loadpoint, settings: serde_json::Map::new() }, &lps)
                     });
                     v["optimizer"]["evEvccControl"] = Value::Bool(false);
-                    v
+                    v.into()
                 }
             }
         });

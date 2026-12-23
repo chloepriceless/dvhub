@@ -121,7 +121,7 @@ impl EfficiencyJobs {
 
     /// `runInverterEfficiencyDaily()`.
     pub async fn run(&self, ctx: &dvhub_core::Ctx, db: Option<&dyn Sql>, live_ready: bool) {
-        let cfg = ctx.config.effective().clone();
+        let cfg = ctx.config.effective();
         let now = ctx.clock.now_ms();
         let ev = ctx.events.clone();
         let log = move |e: &str, d: Value| ev.push(e, d, dvhub_core::http::infer_severity(e));

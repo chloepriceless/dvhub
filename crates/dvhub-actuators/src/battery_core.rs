@@ -194,7 +194,7 @@ pub trait CoreDeps: Send + Sync {
     fn has(&self, d: Dep) -> bool;
     fn now(&self) -> f64;
     fn mono_now(&self) -> f64;
-    fn get_cfg(&self) -> Value;
+    fn get_cfg(&self) -> dvhub_core::SharedConfig;
     /// `deps.isHalted()` (Wert, wie geliefert).
     fn is_halted(&self) -> JsResult<Value>;
     /// `deps.telemetry(opts)` → `{ gridImportW, batteryW, pvW, loadW, socPct }` oder `null`.
@@ -623,7 +623,7 @@ impl Io {
     pub fn mono_now(&self) -> f64 {
         self.c.mono()
     }
-    pub fn cfg(&self) -> Value {
+    pub fn cfg(&self) -> dvhub_core::SharedConfig {
         self.c.get_cfg()
     }
     pub fn persistent(&self) -> bool {
@@ -748,7 +748,7 @@ impl WriteSpec {
 /// `ctx` für Vertrag-P-Treiber (`ctxOf(cfg, opts)`).
 pub struct PCtx {
     c: Arc<Inner>,
-    pub cfg: Value,
+    pub cfg: dvhub_core::SharedConfig,
     pub opts: Value,
 }
 
@@ -838,7 +838,7 @@ impl PCtx {
         self.c.s().restoring
     }
     /// Die Config jetzt (für Schalter, die zwischen zwei langsamen Transfers umgelegt werden können).
-    pub fn live_cfg(&self) -> Value {
+    pub fn live_cfg(&self) -> dvhub_core::SharedConfig {
         self.c.get_cfg()
     }
     /// Messwerte dieses Schritts (`{ gridW, batteryW, batteryAt, pvW, loadW, socPct, at }`, `null` ohne Messung).
@@ -964,8 +964,8 @@ impl Inner {
             mono_ms()
         }
     }
-    fn get_cfg(&self) -> Value {
-        if self.deps.has(Dep::GetCfg) { self.deps.get_cfg() } else { Value::Object(Map::new()) }
+    fn get_cfg(&self) -> dvhub_core::SharedConfig {
+        if self.deps.has(Dep::GetCfg) { self.deps.get_cfg() } else { Value::Object(Map::new()).into() }
     }
     fn push_log(&self, event: &str, data: Value, level: Lv) {
         if self.deps.has(Dep::PushLog) {
@@ -1310,7 +1310,7 @@ impl Inner {
         }
     }
 
-    fn ctx_of(self: &Arc<Self>, cfg: Value, opts: Value) -> PCtx {
+    fn ctx_of(self: &Arc<Self>, cfg: dvhub_core::SharedConfig, opts: Value) -> PCtx {
         PCtx { c: Arc::clone(self), cfg, opts }
     }
 
@@ -2690,7 +2690,7 @@ impl Inner {
 
     async fn plan_p(self: &Arc<Self>, cfg: &Value, opts: &Value, target: &Target) -> Plan {
         let Some(d) = self.p().cloned() else { return Plan::Result(ok_idle()) };
-        let ctx = self.ctx_of(cfg.clone(), opts.clone());
+        let ctx = self.ctx_of(cfg.clone().into(), opts.clone());
         let m = self.mono();
         self.s().last_regulate_at = m;
         let (t, read_err) = match self.telemetry_p(cfg, opts).await {

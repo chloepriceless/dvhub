@@ -227,7 +227,7 @@ pub struct PlanningView(pub dvhub_core::Ctx);
 
 impl dvhub_core::ports::PlanningBatteryView for PlanningView {
     fn planning_battery(&self) -> Option<dvhub_core::ports::PlanningBattery> {
-        let cfg = self.0.config.current().effective_config.clone();
+        let cfg = self.0.config.effective();
         energy_balance_battery(&crate::netz::node_state(&self.0), &cfg)
     }
 }

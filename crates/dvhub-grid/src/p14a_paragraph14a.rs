@@ -85,7 +85,7 @@ pub struct P14aState {
 pub trait P14aEnv {
     fn now(&mut self) -> f64;
     /// `getCfg()` (wirksame Konfiguration).
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     fn state(&mut self) -> P14aState;
     fn has(&self, cap: Cap) -> bool;
     /// Mit diesem Herstellerprofil ist die Victron-Wallbox nicht steuerbar (`victronWallboxBlocked(cfg)`).
@@ -2285,8 +2285,8 @@ mod tests {
         fn now(&mut self) -> f64 {
             self.now
         }
-        fn cfg(&mut self) -> Value {
-            self.cfg.clone()
+        fn cfg(&mut self) -> dvhub_core::SharedConfig {
+            self.cfg.clone().into()
         }
         fn state(&mut self) -> P14aState {
             P14aState::default()

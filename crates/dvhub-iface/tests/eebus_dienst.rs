@@ -117,8 +117,8 @@ impl EebusEnv for Fake {
         let t = *self.t.lock().expect("Sperre");
         Now { wall: t, mono: t }
     }
-    fn cfg(&self) -> Value {
-        self.cfg.lock().expect("Sperre").clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.lock().expect("Sperre").clone().into()
     }
     fn ctrl_get(&self, key: &str) -> Option<Value> {
         self.ctrl.lock().expect("Sperre").get(key).cloned()
