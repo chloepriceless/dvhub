@@ -50,16 +50,20 @@ struct PlanView: View {
 
     /// Führt zum E-Auto. Die Zeile steht immer da: Auch ohne Fahrzeug sagt die Seite, was dafür fehlt.
     private var evLink: some View {
+        TimelineView(.everyMinute) { _ in evButton(controller.ev(at: Date())) }
+    }
+
+    private func evButton(_ car: EVState?) -> some View {
         Button(action: openEV) {
             GlassCard(tint: Brand.green) {
                 HStack(spacing: 10) {
                     Image(systemName: "car.fill").foregroundStyle(Brand.green)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("E-Auto").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
-                        Text(controller.ev?.glance ?? String(localized: "Laden planen, Ziele setzen")).font(.caption).foregroundStyle(Brand.text2)
+                        Text(car?.glance ?? String(localized: "Laden planen, Ziele setzen")).font(.caption).foregroundStyle(Brand.text2)
                     }
                     Spacer(minLength: 8)
-                    if let soc = controller.ev?.vehicle.socPct { Text(Format.percent(soc)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text) }
+                    if let soc = car?.vehicle.socPct { Text(Format.percent(soc)).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text) }
                     Chevron()
                 }
             }

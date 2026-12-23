@@ -545,4 +545,16 @@ final class HistoryLoadingTests: XCTestCase {
             XCTAssertEqual(count, expected, "\(date)")
         }
     }
+
+    // MARK: Überblick (SystemController)
+
+    /// Ohne Verbindung darf die E-Auto-Zeile nicht stundenlang „lädt mit 11 kW“ behaupten.
+    func testAnOldCarStandIsNotShownAsNow() async throws {
+        let (c, _) = try await connected([empty])
+        await c.refreshEV()
+        XCTAssertNotNil(c.ev(at: Date()))
+        c.stop()
+        XCTAssertNotNil(c.ev(at: Date().addingTimeInterval(240)), "kurz bleibt der Stand stehen")
+        XCTAssertNil(c.ev(at: Date().addingTimeInterval(600)))
+    }
 }

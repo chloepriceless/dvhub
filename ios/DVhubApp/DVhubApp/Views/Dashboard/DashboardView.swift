@@ -289,21 +289,26 @@ struct DashboardView: View {
     // MARK: Preis, E-Auto, Steuern
 
     private var linksCard: some View {
+        // Jede Minute neu: Ohne Verbindung verfällt der Stand des Autos, ohne dass sich sonst etwas ändert.
+        TimelineView(.everyMinute) { _ in linksContent(controller.ev(at: Date())) }
+    }
+
+    private func linksContent(_ car: EVState?) -> some View {
         GlassCard(padding: 0) {
             RowStack {
                 priceRow
                 // E-Auto und Not-Halt teilen sich eine Zeile; bei großer Schrift stehen sie untereinander.
                 if typeSize > .xLarge {
-                    if let ev = controller.ev, ev.isPresent { evRow(ev) }
+                    if let ev = car, ev.isPresent { evRow(ev) }
                     if controller.canControl { stopRow }
                 } else {
                     HStack(spacing: 0) {
-                        if let ev = controller.ev, ev.isPresent {
+                        if let ev = car, ev.isPresent {
                             evRow(ev)
                             if controller.canControl { Rectangle().fill(Brand.hairline).frame(width: 1, height: 30) }
                         }
                         // Schmal wie sein Text: Den Platz braucht das Auto (Name, Ladestand, Ladeleistung).
-                        if controller.canControl { stopRow.fixedSize(horizontal: controller.ev?.isPresent == true, vertical: false) }
+                        if controller.canControl { stopRow.fixedSize(horizontal: car?.isPresent == true, vertical: false) }
                     }
                 }
             }

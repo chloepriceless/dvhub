@@ -112,7 +112,7 @@ final class SystemController {
     private var eosPlanLoading = false
 
     /// Stand des E-Autos für den Überblick; nil = noch nicht geladen oder keins.
-    private(set) var ev: EVState?
+    private var lastEV: EVState?
     private var evAt: Date?
 
     private let dialer: any PlantDialer
@@ -338,6 +338,13 @@ final class SystemController {
 
     // MARK: Zusatzdaten
 
+    /// Stand des E-Autos, so wie er jetzt noch gezeigt werden darf.
+    /// Nach fünf Minuten ohne Antwort ist es keiner mehr — auch ohne Verbindung, wo niemand neu fragt.
+    func ev(at now: Date) -> EVState? {
+        guard let evAt, now.timeIntervalSince(evAt) <= 300 else { return nil }
+        return lastEV
+    }
+
     /// Vollen Status holen, wenn der letzte älter als `maxAge` Sekunden ist.
     func refreshDetail(maxAge: TimeInterval = 4) async {
         guard isOnline, !detailLoading else { return }
@@ -415,11 +422,9 @@ final class SystemController {
     func refreshEV(maxAge: TimeInterval = 50) async {
         guard isOnline else { return }
         if let evAt, Date().timeIntervalSince(evAt) < maxAge { return }
-        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else {
-            if let evAt, Date().timeIntervalSince(evAt) > 300 { ev = nil }
-            return
-        }
-        ev = s
+        // Ohne Antwort bleibt der letzte Stand nur kurz stehen (`ev(at:)`).
+        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else { return }
+        lastEV = s
         evAt = Date()
     }
 
