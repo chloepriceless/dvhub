@@ -162,6 +162,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Am Monatswechsel siehst du nachgetragene Werte auch im neuen Monat sofort.
 - Im Protokoll steht bei jedem Eintrag die Zeit, zu der er passiert ist, auch wenn die Datenbank gerade beschäftigt war.
 
+### Handy-App (iPhone)
+- Die Historie zeigt den laufenden Monat und das laufende Jahr wieder aktuell, und der Vergleich zählt nur ganze Tage.
+- Beim schnellen Blättern durch die Historie lädt die App nur noch den Zeitraum, bei dem du stehen bleibst.
+- Der Ladekreis in der Historie verschwindet nicht mehr, während noch geladen wird.
+- Bei zwei Akkus siehst du beim Börsenerlös jetzt beide zusammen.
+- Ohne Verbindung zeigt dir der Überblick keinen veralteten Ladezustand deines E-Autos mehr an.
+- Dauert die Historie auf deiner Anlage länger, bleiben Status, Plan und E-Auto trotzdem aktuell.
+
 ### Updates
 - Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.
 - Nach einem Release wird dir keine ältere Testversion mehr als Update angeboten.
