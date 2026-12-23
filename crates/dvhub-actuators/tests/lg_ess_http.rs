@@ -1472,7 +1472,8 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
     env.advance(10_000.0);
     hold(&host).await;
     assert_eq!(sim_settings(&sim), hold30(), "{:?}", env.calls());
-    // Lehnt es dauernd ab, kostet das nicht in Minuten das Tagesbudget, und die Rückgabe bleibt möglich.
+    // Lehnt es dauernd ab, versucht DVhub das Beenden des Netzladens nach 10, 20 und 40 s, dann jede Minute (nie in jedem Takt), und
+    // die Rückgabe bleibt möglich.
     let (sim, env, host) = setup(SimState::default()).await;
     grid_charge(&host).await;
     sim.lock().reject_set = true;
@@ -1482,10 +1483,45 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
         host.tick_all().await;
     }
     let n = sets(&sim).len();
-    assert!((4..=9).contains(&n), "10 min Ablehnung: {n} PUTs");
+    assert!((10..=14).contains(&n), "10 min Ablehnung: {n} PUTs");
     sim.lock().reject_set = false;
     release(&host).await;
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
+}
+
+/// R2-1-3: Läuft am Gerät womöglich Netzladen, wartet DVhub nach Ablehnungen mit dem Beenden höchstens 60 s (wie bei der
+/// Rückgabe), nicht bis zu 5 min. `halten`: abgelehnt wurde Halten selbst, sonst das Nachsenden des Netzladens.
+#[tokio::test]
+async fn ablehnungen_bremsen_das_beenden_des_netzladens_hoechstens_eine_minute() {
+    for halten in [false, true] {
+        let (sim, env, host) = setup(SimState::default()).await;
+        grid_charge(&host).await;
+        if !halten {
+            // In der LG-App geändert, Netzladen läuft weiter: DVhub sendet neu.
+            sim.lock().backup_soc = 60;
+        }
+        sim.lock().reject_set = true;
+        for _ in 0..40 {
+            env.advance(10_000.0);
+            if halten {
+                hold(&host).await;
+            } else {
+                grid_charge(&host).await;
+            }
+        }
+        let abgelehnt = env.calls().len() - 1;
+        assert!((4..=12).contains(&abgelehnt), "halten={halten}: Ablehnungen mit Pause: {abgelehnt}");
+        assert!(sim.lock().auto_charge, "halten={halten}: Netzladen läuft am Gerät weiter");
+        // Der Plan lädt wieder, das Gerät nimmt wieder an. Dann begrenzt §14a den Bezug auf die Hauslast.
+        grid_charge(&host).await;
+        sim.lock().reject_set = false;
+        set_load(&env, 600.0);
+        for _ in 0..6 {
+            env.advance(10_000.0);
+            plan(&host, 600.0, "paragraph14a_limit").await;
+        }
+        assert!(!sim.lock().auto_charge, "halten={halten}: Netzladen nach 60 s nicht beendet: {:?}", sets(&sim));
+    }
 }
 
 // ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------

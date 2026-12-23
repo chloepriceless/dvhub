@@ -91,7 +91,8 @@ const SETTLE_MS: f64 = 20_000.0;
 /// So lange dürfen Messwerte fehlen, bevor DVhub zurückgibt. Kurz gehalten: Eine Lücke verdeckt auch steigende Last, und der letzte
 /// Wert darf selbst schon 20 s alt sein (`telemetryMaxAgeMs`).
 const TELEMETRY_GAP_MS: f64 = 30_000.0;
-/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min.
+/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min. Soll der Befehl ein womöglich
+/// laufendes Netzladen beenden, höchstens [`CHARGING_RETRY_MAX_MS`] ([`Mem::next_put`]).
 const REJECT_RETRY_MS: f64 = 10_000.0;
 const REJECT_RETRY_MAX_MS: f64 = 300_000.0;
 
@@ -403,9 +404,9 @@ struct Mem {
     entries: Vec<f64>,
     /// Letzte vollständige Messwerte (PV, Last, SoC) und Zeitpunkt (monoton), für kurze Lücken.
     last_tel: Option<(Value, f64)>,
-    /// Vom Gerät abgelehnte Befehle in Folge und frühester nächster Versuch (monoton).
+    /// Vom Gerät abgelehnte Befehle in Folge und Zeitpunkt der letzten Ablehnung (monoton).
     rejects: u32,
-    next_put: f64,
+    rejected_at: f64,
 }
 
 impl Mem {
@@ -426,6 +427,16 @@ impl Mem {
     fn restore_wait(&self) -> f64 {
         let max = if self.charging.unwrap_or(true) { CHARGING_RETRY_MAX_MS } else { RESTORE_RETRY_MAX_MS };
         backoff(RESTORE_RETRY_MS, self.restore_fails, max)
+    }
+    /// Frühester nächster Befehl `target` nach Ablehnungen (monoton). Beendet er ein womöglich laufendes Netzladen, wartet DVhub
+    /// höchstens so lange wie bei der Rückgabe: Eine Grenze (§14a, Netzanschluss) darf nicht 5 min hinter alten Ablehnungen stehen.
+    fn next_put(&self, target: Triple) -> f64 {
+        if self.rejects == 0 {
+            return 0.0;
+        }
+        let ends_charging = !target.2 && self.charging.unwrap_or(true);
+        let max = if ends_charging { CHARGING_RETRY_MAX_MS } else { REJECT_RETRY_MAX_MS };
+        self.rejected_at + backoff(REJECT_RETRY_MS, self.rejects, max)
     }
 }
 
@@ -560,11 +571,11 @@ impl LgEssHttp {
             Err(e) if !restore && rejected(e) => {
                 let mut m = self.mem();
                 m.rejects = m.rejects.saturating_add(1);
-                m.next_put = io.mono_now() + backoff(REJECT_RETRY_MS, m.rejects, REJECT_RETRY_MAX_MS);
+                m.rejected_at = io.mono_now();
             }
             _ => {
                 let mut m = self.mem();
-                (m.rejects, m.next_put) = (0, 0.0);
+                (m.rejects, m.rejected_at) = (0, 0.0);
                 m.last_put = Some((target, io.mono_now()));
                 m.resend = false;
                 if restore {
@@ -999,7 +1010,7 @@ impl DriverA for LgEssHttp {
             m.last_put.is_some_and(|p| p.0 == target) && !m.resend
         };
         if !done {
-            if self.quiet(io) || io.mono_now() < self.mem().next_put {
+            if self.quiet(io) || io.mono_now() < self.mem().next_put(target) {
                 // Gerade nicht zu erreichen oder eben abgelehnt: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
                 return Ok(obj([("written", false.into())]));
             }
