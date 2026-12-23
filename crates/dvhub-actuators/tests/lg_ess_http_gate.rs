@@ -291,3 +291,19 @@ async fn schweigendes_geraet_haelt_nur_kurz_auf() {
         assert!(t.elapsed().as_millis() < max, "quick={quick}: {} ms", t.elapsed().as_millis());
     }
 }
+
+/// Das Gerät hat eine neue Adresse: dasselbe Zertifikat bekommt seinen Befehl, ein fremdes nicht einmal die Anmeldung.
+#[tokio::test]
+async fn neue_adresse_zaehlt_nur_mit_demselben_zertifikat() {
+    for (name, cert, ok) in [("umzug", 0, true), ("fremd", 1, false)] {
+        let a = aufbau(name, false).await;
+        a.sim.lock().cert = cert;
+        // Gesichert unter der alten Adresse, eingetragen ist die neue.
+        let r = a.env.lgess_write(op((true, 20, false), "autoRestore", "neutralize", 1, 1), (true, 20, false), false).await.unwrap();
+        assert_eq!(r["outcome"] == "ok", ok, "{name}: {r}");
+        if !ok {
+            assert_eq!(r["error"]["code"], "lgess_other_device", "{r}");
+            assert!(a.sim.lock().requests.is_empty(), "kein Passwort an ein fremdes Gerät: {:?}", a.sim.lock().requests);
+        }
+    }
+}

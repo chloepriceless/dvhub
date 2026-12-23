@@ -1,6 +1,6 @@
 # LG ESS Home: Akku-Steuerung über HTTPS (Beta, am Gerät ungeprüft)
 
-Stand 21.12.2026, DVhub 1.1. Profil `lg-ess-home-http`, Treiber `crates/dvhub-actuators/src/lg_ess_http.rs`, Client
+Stand 23.12.2026, DVhub 1.1. Profil `lg-ess-home-http`, Treiber `crates/dvhub-actuators/src/lg_ess_http.rs`, Client
 `crates/dvhub-io/src/lgess/`. **Am Gerät ungeprüft**: Es gab kein LG ESS zum Testen. Alles beruht auf fremdem Quellcode und
 Berichten aus der Community (Quellen unten) und auf Tests gegen ein nachgebautes Gerät.
 
@@ -55,7 +55,7 @@ Beispiel evcc, ioBroker- oder Home-Assistant-Automatiken und Zeitpläne in der L
 Das LG ESS fällt nicht von selbst zurück. Darum ist die Rückgabe Pflicht.
 
 1. **Vor dem ersten Befehl** prüft DVhub die Firmware (ab 10.05.7430 / R2155), liest die drei Akku-Einstellungen und speichert
-   sie mit dem Gerät (Adresse, Port, Zertifikats-Fingerabdruck) im Datenordner. Lassen sie sich nicht lesen oder nicht
+   sie mit dem Gerät (Zertifikats-Fingerabdruck, dazu die Adresse) im Datenordner. Lassen sie sich nicht lesen oder nicht
    speichern, steuert DVhub nicht.
 2. **Solange diese Sicherung gespeichert ist, steht die Rückgabe aus**, auch über einen Neustart. DVhub überschreibt eine
    vorhandene Sicherung nie mit neu gelesenen Werten (am Gerät stehen dann ja DVhubs eigene).
@@ -73,12 +73,18 @@ Das LG ESS fällt nicht von selbst zurück. Darum ist die Rückgabe Pflicht.
 6. **Not-Halt:** DVhub schreibt nur noch die Rückgabe. Sie gilt als „nicht zurückgesetzt“, bis das Rücklesen die Kundenwerte zeigt.
    Kommt sie nicht an oder übernimmt das Gerät sie nicht, wiederholt DVhub höchstens fünfmal innerhalb von zwei Minuten; ein
    erneuter Druck beginnt neu. Danach liest DVhub nur noch. Bleibt sie offen, folgt sie, sobald der Not-Halt aufgehoben ist.
-   Ist unter der Adresse ein anderes Gerät eingetragen und die Steuerung ausgeschaltet, zeigt DVhub „nicht feststellbar“ und hebt die
+   Ist ein anderes Gerät eingetragen und die Steuerung ausgeschaltet, zeigt DVhub „nicht feststellbar“ und hebt die
    Kundenwerte des alten Geräts auf.
-7. **Nur ans richtige Gerät:** Ist ein anderes Gerät eingetragen (Adresse, Port oder Zertifikat), schreibt DVhub dort nichts, auch
-   keinen Befehl. Nach einem Gerätetausch die Akku-Steuerung einmal aus- und nach etwa einer Minute wieder einschalten. Dann
-   sichert DVhub die Werte des neuen Geräts. Die alten Werte stehen im Protokoll und bleiben gespeichert; kommt das alte Gerät
-   wieder, gelten sie dort.
+7. **Nur ans richtige Gerät:** DVhub erkennt das Gerät am Zertifikat, nicht an der Adresse.
+   - **Neue Adresse, gleiches Zertifikat** (zum Beispiel neue IP vom Router): dasselbe Gerät. Einfach die neue Adresse eintragen. Die
+     Sicherung gilt weiter, auch eine beiseitegelegte, und DVhub gibt sie dort zurück.
+   - **Anderes Zertifikat:** für DVhub ein anderes Gerät. Es schreibt dort nichts und schickt auch kein Passwort. Nach einem Tausch
+     zuerst am neuen Gerät in der LG-App die eigenen Einstellungen prüfen, dann die Akku-Steuerung aus- und nach etwa einer Minute
+     wieder einschalten. Dann sichert DVhub die Werte des neuen Geräts. Die alten Werte stehen im Protokoll und bleiben gespeichert;
+     kommt das alte Gerät wieder, gelten sie dort.
+   - **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Hat das Gerät ein neues Zertifikat und stehen dort noch genau
+     Werte, die DVhub selbst gesetzt hat, sichert und steuert DVhub nicht. Die Meldung `own_values_on_device` nennt die Werte von
+     vor DVhub. Diese in der LG-App einstellen; danach steuert DVhub von selbst weiter.
 8. **Tagesbudget:** höchstens 24 gewöhnliche Schreibversuche am Tag (`maxWritesPerDay`), gezählt direkt am Schreibbefehl und über
    Neustarts hinweg. Rückgaben zählen mit, haben aber 10 Versuche Reserve darüber hinaus. Ist auch die leer, versucht
    DVhub die Rückgabe noch einmal je Stunde. Der Tag wechselt um 0 Uhr UTC.
@@ -156,6 +162,9 @@ Das LG ESS hat ein selbstsigniertes Zertifikat. DVhub nimmt nicht einfach alles 
 ## Offene Punkte (am Gerät zu klären)
 
 - Ob das Gerät immer in 2,5 s antwortet (mit TLS-Aufbau). Ist es langsamer, meldet DVhub „nicht erreichbar“ und steuert nicht.
+- **Ist das Zertifikat je Gerät einmalig?** Davon geht DVhub aus (Punkt 7). Hätten alle LG ESS dasselbe, hielte DVhub ein getauschtes
+  Gerät an einer neuen Adresse für das alte und gäbe ihm dessen Werte zurück. Vor der Freigabe die Fingerabdrücke zweier Geräte
+  vergleichen. Sind sie gleich, zusätzlich die Seriennummer prüfen (laut Community `pms.serialno` in `systeminfo`).
 - Ob es neue Einstellungen in 20 s übernimmt und danach zurückliest.
 - **Standby-Eigenheit** (ioBroker #49, Community): Hat der Akku den Backup-SoC erreicht, entlädt er nach dem Senken teils
   erst nach etwas Laden oder Stopp/Start wieder. evcc schickt dafür einen kurzen Ladepuls. DVhub tut das bewusst nicht, weil

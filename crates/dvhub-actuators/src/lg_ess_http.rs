@@ -20,9 +20,12 @@
 //! * **Kein Besitznachweis (Entscheidung 21.12.2026):** Der Betreiber bestätigt mit `lgEss.alleinigerSteuerer`, dass niemand sonst
 //!   den Akku steuert. DVhub prüft nicht, von wem eine Einstellung stammt; Änderungen in der LG-App überschreibt es.
 //! * **Kein Rückfall im Gerät (kein Decay), darum ist die Rückgabe Pflicht:** Vor dem ersten PUT speichert DVhub die gelesenen
-//!   Einstellungen mit dem Gerät (Adresse, Port, Zertifikat) dauerhaft. Solange sie gespeichert sind, steht die Rückgabe aus –
+//!   Einstellungen mit dem Gerät (Zertifikat, dazu die Adresse) dauerhaft. Solange sie gespeichert sind, steht die Rückgabe aus –
 //!   auch über einen Neustart. Freigabe, Schalter aus, 2 min ohne Sollwert, Herunterfahren und Not-Halt schreiben sie zurück.
 //!   Scheitert das, bleibt sie gespeichert, und DVhub wiederholt mit wachsendem Abstand (im Not-Halt höchstens fünfmal, gezählt in `dvhub-kern` `halt_retry`).
+//! * **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Dasselbe Zertifikat ist dasselbe Gerät, auch unter einer neuen
+//!   Adresse ([`same_device`]); seine alte Sicherung gilt weiter. Ist auch das Zertifikat neu, verrät sich das Gerät an den Werten:
+//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht.
 //! * **Bestätigte Rückgabe:** „success“ genügt nicht. Die Sicherung bleibt (`Ds::confirm`), bis das Rücklesen nach der
 //!   Einschwingzeit die Kundenwerte zeigt; ein Wiedereintritt bis dahin nutzt sie weiter. Bei Abweichung meldet DVhub und wiederholt.
 //! * **Unerreichbares Gerät:** nach einem Fehler fragt DVhub erst nach 30 s wieder, dann mit wachsendem Abstand ([`Mem::quiet_until`]).
@@ -244,16 +247,32 @@ fn device_of(v: &Value) -> Option<Value> {
     (get(d, "endpoint").and_then(Value::as_str).is_some() && get(d, "cert").and_then(Value::as_str).is_some()).then(|| d.clone())
 }
 
+/// Ist `now` das Gerät, zu dem die Sicherung gehört? Es zählt nur das Zertifikat: Die Adresse kann sich ändern (DHCP, neuer Router),
+/// und wer sie für ein Merkmal des Geräts hielte, sicherte danach DVhubs eigene Werte als Kundenwerte.
+pub fn same_device(bound: &Value, now: &Value) -> bool {
+    let cert = |d| get(d, "cert").and_then(Value::as_str);
+    cert(bound).is_some_and(|c| cert(now) == Some(c))
+}
+
 /// Akku-Einstellungen vor DVhub und das Gerät, zu dem sie gehören.
 #[derive(Clone, Debug, PartialEq)]
 struct Backup {
     settings: Triple,
     device: Value,
+    /// Alles, was DVhub seit dieser Sicherung als eigenen Zustand gesendet hat (ohne Wiederholungen). Welcher davon am Gerät steht, ist
+    /// nach einem nicht übernommenen Befehl offen, darum alle.
+    own: Vec<Triple>,
 }
 
 impl Backup {
     fn parse(v: &Value) -> Option<Self> {
-        Some(Self { settings: parse_settings(v)?, device: device_of(v)? })
+        let own = get(v, "own").and_then(Value::as_array).map(|a| a.iter().filter_map(parse_settings).collect()).unwrap_or_default();
+        Some(Self { settings: parse_settings(v)?, device: device_of(v)?, own })
+    }
+    /// Könnte das am Gerät Gelesene von DVhub stammen? Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß es nicht; dann
+    /// gilt jedes Netzladen als eigenes.
+    fn may_be_ours(&self, got: Triple) -> bool {
+        self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2)
     }
     /// Untergrenze für DVhubs eigene Zustände: der Backup-SoC des Kunden, wenn sein Backup-Modus an war.
     fn floor(&self) -> u8 {
@@ -268,6 +287,7 @@ impl Backup {
     fn to_value(&self) -> Value {
         let mut v = tv(self.settings);
         v["device"] = self.device.clone();
+        v["own"] = self.own.iter().map(|t| tv(*t)).collect();
         v
     }
     /// Klartext für Meldungen, damit sich die Werte auch von Hand in der LG-App zurückstellen lassen.
@@ -478,9 +498,13 @@ impl LgEssHttp {
     async fn put(&self, io: &Io, target: Triple, restore: bool, limit: f64, quick: bool) -> JsResult<()> {
         let before = Ds::load(io);
         let mut ds = before.clone();
-        let Some(device) = ds.backup.as_ref().map(|b| b.device.clone()) else {
+        let Some(b) = ds.backup.as_mut() else {
             return Err(not_sent("LG ESS: keine Sicherung gespeichert – nichts gesendet"));
         };
+        if !restore && !b.own.contains(&target) {
+            b.own.push(target);
+        }
+        let device = b.device.clone();
         let n = ds.writes_today(io.now());
         if f64::from(n) >= limit {
             return Err(not_sent("LG ESS: Tagesbudget für Schreibbefehle erschöpft – nichts gesendet"));
@@ -536,7 +560,7 @@ impl LgEssHttp {
 
     fn log_restore_failed(&self, io: &Io, b: &Backup, why: &str, next: &str, other: bool) {
         let swap = if other {
-            " Wurde das Gerät getauscht, die Akku-Steuerung einmal aus- und nach einer Minute wieder einschalten."
+            " Am eingetragenen Gerät ist das Zertifikat ein anderes (neues Gerät oder neues Zertifikat). Zuerst dort in der LG-App die eigenen Akku-Einstellungen prüfen, danach die Akku-Steuerung aus- und nach einer Minute wieder einschalten."
         } else {
             ""
         };
@@ -620,7 +644,7 @@ impl DriverA for LgEssHttp {
                 return None;
             }
         };
-        if device.as_ref() != Some(&b.device) {
+        if !device.is_some_and(|d| same_device(&b.device, &d)) {
             if !halt && !control_enabled(&io.cfg()) {
                 self.park(io, ds, &b);
             } else {
@@ -682,10 +706,10 @@ impl DriverA for LgEssHttp {
             Ok(x) => x,
             Err(e) => return open(true, RELEASE_UNCONFIRMED, format!("Rückgabe gesendet, aber nicht nachprüfbar ({})", e.message)),
         };
-        if device.as_ref() != Some(&b.device) && !control_enabled(&io.cfg()) {
-            return Some(old_device_gone());
-        }
-        if device.as_ref() != Some(&b.device) {
+        if !device.is_some_and(|d| same_device(&b.device, &d)) {
+            if !control_enabled(&io.cfg()) {
+                return Some(old_device_gone());
+            }
             return open(true, RELEASE_UNCONFIRMED, "Rückgabe nicht nachprüfbar: anderes Gerät als beim Sichern".into());
         }
         if b.restored(got) {
@@ -830,15 +854,33 @@ impl DriverA for LgEssHttp {
             return Ok(read_err(JsError::new("Gerät (Adresse/Port/Zertifikat) unbekannt oder gewechselt")));
         };
         // Eine vorhandene Sicherung dieses Geräts geht vor: am Gerät stehen dann womöglich noch DVhubs eigene Werte.
-        if ds.backup.as_ref().is_some_and(|b| b.device != device) {
+        if let Some(b) = ds.backup.as_ref().filter(|b| !same_device(&b.device, &device)) {
             return refuse(
                 "other_device",
-                "LG ESS (HTTPS): Die Rückgabe an ein anderes Gerät steht noch aus oder ist noch nicht bestätigt — DVhub schreibt nichts."
-                    .into(),
+                format!(
+                    "LG ESS (HTTPS): Die Rückgabe an ein anderes Gerät ({}) steht noch aus oder ist noch nicht bestätigt — DVhub schreibt nichts.",
+                    b.text()
+                ),
             );
         }
-        let old = ds.backup.into_iter().chain(ds.parked).find(|b| b.device == device);
-        let b = old.unwrap_or(Backup { settings: got, device });
+        let known: Vec<Backup> = ds.backup.into_iter().chain(ds.parked).collect();
+        let old = known.iter().find(|b| b.device == device).or_else(|| known.iter().find(|b| same_device(&b.device, &device)));
+        let b = match old {
+            // Umgezogen: dieselbe Sicherung, neue Adresse.
+            Some(b) => Backup { device, ..b.clone() },
+            None => {
+                if let Some(b) = known.iter().find(|b| b.may_be_ours(got)) {
+                    return refuse(
+                        "own_values_on_device",
+                        format!(
+                            "LG ESS (HTTPS): Am Gerät stehen Akku-Einstellungen, die DVhub selbst gesetzt hat, aber sein Zertifikat ist neu. DVhub sichert sie nicht als Ihre Werte und steuert nicht. Bitte in der LG-App die Werte von vor DVhub einstellen: {}. Danach steuert DVhub von selbst weiter. (Ist es ein anderes Gerät und sind die Werte dort gewollt, den Backup-SoC um 1 % ändern.)",
+                            b.text()
+                        ),
+                    );
+                }
+                Backup { settings: got, device, own: Vec::new() }
+            }
+        };
         let info = obj([
             ("protocol", "https".into()),
             ("firmware", fw.into()),
@@ -872,7 +914,7 @@ impl DriverA for LgEssHttp {
         // Sicherung und Kennzeichen dauerhaft vor dem ersten PUT.
         let before = Ds::load(io);
         let mut ds = before.clone();
-        ds.parked.retain(|p| p.device != b.device);
+        ds.parked.retain(|p| !same_device(&p.device, &b.device));
         ds.backup = Some(b);
         ds.confirm = None;
         if !ds.save(io) {
@@ -915,7 +957,7 @@ impl DriverA for LgEssHttp {
         Ok(obj([("written", true.into())]))
     }
     /// Rückgabe: die Sicherung zurück, ohne vorher zu lesen. Nimmt das Gerät sie an, wartet sie auf die Bestätigung
-    /// ([`Self::follow_up`]). Nur ans Gerät der Sicherung (prüft der Host bis zum PUT). Gelingt sie
+    /// ([`Self::follow_up`]). Nur ans Gerät der Sicherung (Zertifikat; prüft der Host bis zum PUT). Gelingt sie
     /// nicht, bleibt alles gespeichert, und der Kern ruft wieder ([`DriverA::release_wait`]). Im Not-Halt gilt sie bis zum Rücklesen als offen.
     async fn exit(&self, io: &Io, ctx: Value) -> JsResult<Value> {
         let mut ds = Ds::load_leading(io);
@@ -979,7 +1021,8 @@ impl DriverA for LgEssHttp {
     async fn verify(&self, io: &Io, _expected: Value, _ctx: Value) -> JsResult<Value> {
         let ours = || Ok(obj([("state", "ours".into())]));
         let Some((want, at)) = self.mem().last_put else { return ours() };
-        let Some(b) = Ds::load(io).backup else { return ours() };
+        let mut ds = Ds::load(io);
+        let Some(b) = ds.backup.as_mut() else { return ours() };
         if io.mono_now() - at < SETTLE_MS {
             return ours();
         }
@@ -987,9 +1030,14 @@ impl DriverA for LgEssHttp {
             return Err(JsError::coded("lgess_quiet", self.mem().quiet_why.clone()));
         }
         let (got, device) = self.guarded(io, Self::read(io)).await?;
-        if device.as_ref() != Some(&b.device) {
+        let Some(device) = device.filter(|d| same_device(&b.device, d)) else {
             self.mem().other_device = true;
-            return Err(JsError::coded(crate::host::OTHER_DEVICE, "LG ESS: anderes Gerät als beim Sichern (Adresse/Port/Zertifikat)"));
+            return Err(JsError::coded(crate::host::OTHER_DEVICE, "LG ESS: anderes Gerät als beim Sichern (Zertifikat)"));
+        };
+        if b.device != device {
+            // Umgezogen: die Sicherung wandert an die neue Adresse.
+            b.device = device;
+            ds.save(io);
         }
         let differs = got != want;
         {
@@ -1172,6 +1220,19 @@ mod tests {
         let mut a = args(6000.0, 0.0, 500.0, 30.0, json!({"mode": "charge", "settings": settings(true, 95, true)}));
         a["lgess"] = json!({"entriesLastHour": 6});
         assert_eq!(mode(&decide_mode(&a, 0)), "charge");
+    }
+
+    /// Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß nicht, was DVhub geschrieben hat: Netzladen gilt dann als eigenes.
+    #[test]
+    fn eigene_werte_erkennen() {
+        let mut v = settings(true, 20, false);
+        v["device"] = json!({"endpoint": "a:1", "cert": "x"});
+        let alt = Backup::parse(&v).unwrap();
+        assert!(alt.may_be_ours((true, 95, true)) && !alt.may_be_ours((true, 31, false)));
+        v["own"] = json!([settings(true, 31, false)]);
+        let neu = Backup::parse(&v).unwrap();
+        assert!(neu.may_be_ours((true, 31, false)) && !neu.may_be_ours((true, 95, true)));
+        assert_eq!(Backup::parse(&neu.to_value()), Some(neu), "übersteht das Speichern");
     }
 
     #[test]
