@@ -13,6 +13,9 @@ belegt.
 einer Referenzimplementierung, nicht aus einer Herstellerdoku. Adresse, Skala und Vorzeichen des Akkus sind am Gerät
 noch nicht bestätigt (siehe „Am Gerät prüfen“, Schritte 5 und 6).
 
+**Akku steuern:** Dafür gibt es seit DVhub 1.1 ein eigenes Profil, `lg-ess-home-http` (Beta, ab Werk aus). Es steuert den Akku über die
+lokale HTTPS-Schnittstelle, siehe [LG-ESS-HTTPS.md](../LG-ESS-HTTPS.md). Diese Seite gilt nur für das Anzeige-Profil.
+
 ## Geräte
 
 | Geräte | Passt? |
@@ -28,8 +31,8 @@ noch nicht bestätigt (siehe „Am Gerät prüfen“, Schritte 5 und 6).
 - Anlagenadresse in DVhub = IP des LG ESS im Heimnetz.
 - **Modbus am Gerät freischalten:** im Installateur-Menü [PCS] die externe Kommunikation bzw. Modbus aktivieren. Der
   genaue Menüpunkt hängt von Modell und Firmware ab (ungeprüft).
-- Die lokale HTTPS-Schnittstelle (Weboberfläche des Geräts, Steuerung per SoC-Ziel) nutzt DVhub nicht. Zum Lesen ist
-  sie nicht nötig.
+- Die lokale HTTPS-Schnittstelle (Weboberfläche des Geräts, Steuerung per SoC-Ziel) nutzt dieses
+  Profil nicht; zum Lesen ist sie nicht nötig. Das Steuerprofil `lg-ess-home-http` nutzt sie ([LG-ESS-HTTPS.md](../LG-ESS-HTTPS.md)).
 
 ## Was gelesen wird
 

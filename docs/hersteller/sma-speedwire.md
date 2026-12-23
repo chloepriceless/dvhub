@@ -86,8 +86,8 @@ Zusammenfassung in `.planning/docs/research/2026-11-15-sma-modbus-control-spec.m
 | ennexOS-Geräte | nicht abgedeckt | eigenes Profil mit eigener Karte |
 
 **Flash:** SMA warnt, dass zyklisches Schreiben normaler RW-Parameter den Flash-Speicher zerstört (§2); nur die
-Netzmanagement-Vorgaben dürfen zyklisch geschrieben werden. Für dieses Profil ohne Bedeutung (kein Write) — wichtig,
-sobald ein SMA-Profil steuern soll.
+Netzmanagement-Vorgaben dürfen zyklisch geschrieben werden. Für dieses Profil ohne Bedeutung (kein Write). Gesteuert
+wird mit dem eigenen Profil `sma-speedwire-steuerung` (Beta, ab Werk aus); wie es schreibt, steht in [SMA.md](../SMA.md).
 
 ## Am Gerät prüfen (Feldtest)
 
