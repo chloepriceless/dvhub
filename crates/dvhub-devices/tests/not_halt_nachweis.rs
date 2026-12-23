@@ -102,3 +102,39 @@ async fn warp_nur_mit_eigenem_steuerplatz_und_strom() {
     b.charge(16.0, &StepOpts::default()).await;
     assert_eq!(b.dvhub_state(&[16.0]).await["known"], false, "ein anderer Platz bestimmt den Strom");
 }
+
+/// Einmal gescheitertes Freigeben: der Nachweis bleibt, die Wiederholung gibt den Steuerplatz frei.
+#[tokio::test]
+async fn warp_gescheitertes_freigeben_laesst_sich_wiederholen() {
+    let http = json!({"GET /evse/state": [{"status": 200, "json": {"charger_state": 3, "allowed_charging_current": 10_000}}],
+        "POST /evse/external_enabled": [{"status": 200, "json": null}, {"status": 500, "text": ""}, {"status": 200, "json": null}],
+        "POST /evse/external_current": [{"status": 200, "json": null}]});
+    let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+    let a = create_warp_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+    let limited = StepOpts { limited: true, ..StepOpts::default() };
+    assert_eq!(a.charge(10.0, &limited).await["ok"], true);
+    assert_eq!(a.release().await["ok"], false);
+    assert_eq!(a.dvhub_state(&[10.0]).await, json!({"known": true, "active": true}), "die Vorgabe steht noch");
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(a.dvhub_state(&[10.0]).await["known"], false, "freigegeben: nichts mehr von DVhub");
+    let platz: Vec<Value> =
+        fake.trace.lock().unwrap().iter().filter(|e| e["path"] == "/evse/external_enabled").map(|e| e["body"].clone()).collect();
+    assert_eq!(platz, [json!({"enabled": true}), json!({"enabled": false}), json!({"enabled": false})]);
+}
+
+/// Nach einem gescheiterten Freigeben ist offen, ob der Steuerplatz noch belegt ist (Antwort verloren): die nächste begrenzte Ladung
+/// setzt den Strom wie beim ersten Belegen auch nach dem Einschalten.
+#[tokio::test]
+async fn warp_nach_unklarem_freigeben_gilt_der_strom_auch_nach_dem_einschalten() {
+    let http = json!({"POST /evse/external_enabled": [{"status": 200, "json": null}, {"destroy": true}, {"status": 200, "json": null}],
+        "POST /evse/external_current": [{"status": 200, "json": null}]});
+    let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+    let a = create_warp_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+    let limited = StepOpts { limited: true, ..StepOpts::default() };
+    assert_eq!(a.charge(10.0, &limited).await["ok"], true);
+    assert_eq!(a.release().await["ok"], false);
+    fake.trace.lock().unwrap().clear();
+    assert_eq!(a.charge(8.0, &limited).await["ok"], true);
+    let wege: Vec<Value> = fake.trace.lock().unwrap().iter().map(|e| e["path"].clone()).collect();
+    assert_eq!(wege, ["/evse/external_current", "/evse/external_enabled", "/evse/external_current"]);
+}
