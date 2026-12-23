@@ -79,6 +79,38 @@ class Rueckgabe(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("abgebrochen", text)
 
+    def test_wartet_nach_abbruch_auf_den_handlauf(self):
+        # R2-4-1: Mit Wartezeit endete die Abfrage sofort mit 3, sobald der Push-Lauf abgebrochen war,
+        # auch wenn der Handlauf noch lief. Ein späteres Rot erfuhr so niemand.
+        def warten(ergebnis):
+            blicke = []
+            ci.repo_slug = lambda: "o/r"
+            ci.token = lambda: None
+            ci.find_run = lambda *_: lauf(1, "cancelled")
+            ci.failed_jobs = lambda *_: []
+
+            def antwort(path, _tok):
+                assert "event=workflow_dispatch" in path, path
+                blicke.append(1)
+                fertig = len(blicke) > 1
+                return {"workflow_runs": [lauf(2, ergebnis if fertig else None, status="completed" if fertig else "in_progress",
+                                               event="workflow_dispatch")]}
+
+            ci.api = antwort
+            pausen = []
+            echt = ci.time.sleep
+            ci.time.sleep = pausen.append
+            try:
+                return ci.check(SHA, wait_s=60, quiet=True), len(pausen)
+            finally:
+                ci.time.sleep = echt
+
+        (code, text), pausen = warten("success")
+        self.assertEqual((code, pausen), (0, 1), text)
+        self.assertIn("Handlauf", text)
+        (code, text), _ = warten("failure")
+        self.assertEqual(code, 1, text)
+
     def test_abgebrochen_und_nachfrage_scheitert(self):
         def kaputt(*_):
             raise OSError("kein Netz")

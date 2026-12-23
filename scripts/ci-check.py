@@ -97,6 +97,14 @@ def nach_abbruch(slug, run, sha, tok):
     return None, None
 
 
+def stand_des_commits(slug, sha, tok):
+    """Gibt (push_lauf, art, anderer) zurück. Nach einem Abbruch des Push-Laufs sagt `art`, was an seine Stelle tritt."""
+    run = find_run(slug, sha, tok)
+    if run and run.get("status") == "completed" and run.get("conclusion") == "cancelled":
+        return (run, *nach_abbruch(slug, run, sha, tok))
+    return run, None, None
+
+
 def failed_jobs(slug, run, tok):
     lines = []
     for job in api(f"/repos/{slug}/actions/runs/{run['id']}/jobs?per_page=50", tok).get("jobs", []):
@@ -117,11 +125,13 @@ def check(sha=None, wait_s=0, quiet=False):
     short = sha[:8]
     tok = token()
     deadline = time.time() + max(0, wait_s)
-    run = None
+    run = art = anderer = None
     try:
         while True:
-            run = find_run(slug, sha, tok)
-            if run and run.get("status") == "completed":
+            run, art, anderer = stand_des_commits(slug, sha, tok)
+            # Nach einem Abbruch zählt der Handlauf: Auf ihn wird genauso gewartet wie auf den Push-Lauf.
+            offen = anderer if art == "ersatz" else run
+            if offen and offen.get("status") == "completed":
                 break
             if time.time() >= deadline:
                 break
@@ -138,10 +148,6 @@ def check(sha=None, wait_s=0, quiet=False):
     if run.get("conclusion") == "success":
         return 0, f"CI {short}: grün — {run['html_url']}"
     if run.get("conclusion") == "cancelled":
-        try:
-            art, anderer = nach_abbruch(slug, run, sha, tok)
-        except (urllib.error.URLError, OSError, ValueError) as error:
-            return 4, f"CI {short}: Abfrage nicht möglich ({error})."
         if art == "ueberholt":
             return 3, f"CI {short}: abgebrochen, die CI prüft schon einen neueren Commit — kein Ergebnis für diesen ({anderer['html_url']})"
         if art != "ersatz":
