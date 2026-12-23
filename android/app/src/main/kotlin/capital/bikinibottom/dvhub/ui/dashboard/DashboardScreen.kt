@@ -345,7 +345,7 @@ fun LegendText(text: String, tint: Color) {
 private fun LinksCard(state: PlantUiState, market: MarketState, now: Instant, zone: ZoneId, open: (Area) -> Unit) {
     val c = Brand.colors
     val glance = PriceGlance.make(state.detail?.prices.orEmpty(), market.upcoming(now), now)
-    val ev = state.extras.ev?.takeIf(EVState::isPresent)
+    val ev = state.extras.ev(now)?.takeIf(EVState::isPresent)
     val stop: @Composable (Modifier) -> Unit = { modifier ->
         LinkRow(
             tr("Not-Halt"), tr("aktiv").takeIf { state.displayStatus?.emergencyStop == true }, Symbols.Stop, c.red,

@@ -445,6 +445,22 @@ class SystemControllerTest {
         assertEquals(12.5, c.state.value.extras.pvKwh(start))
     }
 
+    /** Ohne Verbindung darf die E-Auto-Zeile nicht stundenlang den alten Stand als jetzigen zeigen. */
+    @Test
+    fun anOldCarStandIsNotShownAsNow() = runTest {
+        val conn = FakeConnection(lan).also {
+            it.answers["/api/ev"] = { LinkResponse(200, jsonOf("vehicle" to jsonOf("socPct" to 61, "connected" to true))) }
+            it.emit(connected())
+        }
+        val c = controller { conn }
+        c.start()
+        runCurrent()
+        c.refreshExtras(zone, energy = false)
+        c.stop()
+        assertEquals("kurz bleibt der Stand stehen", 61.0, c.state.value.extras.ev(start.plusSeconds(240))?.vehicle?.socPct)
+        assertNull(c.state.value.extras.ev(start.plusSeconds(600)))
+    }
+
     @Test
     fun historyNamesWhatIsMissing() = runTest {
         val conn = FakeConnection(lan).also { it.emit(connected()) }

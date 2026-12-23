@@ -86,7 +86,7 @@ fun PlanScreen(
             },
         )
         // Immer da: Auch ohne Fahrzeug sagt die Seite, was dafür fehlt.
-        val ev = state.extras.ev
+        val ev = state.extras.ev(now)
         GlassCard(Modifier.testTag("plan.ev"), tint = Brand.colors.green, onClick = { open(Area.EV) }, padding = 12.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ValueRow(

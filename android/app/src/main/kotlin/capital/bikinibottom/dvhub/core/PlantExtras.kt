@@ -67,6 +67,9 @@ data class PlantExtras(
     fun loadKey(today: LocalDate): String =
         if (course(DayCourse.LOAD, today).isEmpty()) DayCourse.LOAD_OLD else DayCourse.LOAD
 
+    /** Stand des E-Autos für die Übersichten: nach fünf Minuten ohne Antwort keiner mehr, auch ohne Verbindung. */
+    fun ev(now: Instant): EVState? = ev.takeIf { evAt != null && !evAt.plusSeconds(300).isBefore(now) }
+
     internal fun withEvOf(other: PlantExtras) = copy(ev = other.ev, evAt = other.evAt, evError = other.evError)
 
     internal fun withEnergyOf(other: PlantExtras) = copy(
