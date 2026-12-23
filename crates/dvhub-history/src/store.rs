@@ -297,6 +297,13 @@ impl PgHistoryStore {
         m.fingerprint.retain(|(s, e), _| !times.iter().flatten().any(|t| (*s..*e).contains(t)));
     }
 
+    /// Ein Nachtrag hat den UTC-Tag ab `from` neu geschrieben (Node `noteHistoryRangeChanged`).
+    pub fn note_history_day(&self, from: &str) {
+        // Erste und letzte Millisekunde: Am Monatswechsel liegt der Tag in zwei Abschnitten.
+        let last = parse_iso_ms(from).map(|t| json!({ "ts": iso(t + 86_400_000 - 1) })).unwrap_or(Value::Null);
+        self.note_history_write(&[json!({ "ts": from }), last]);
+    }
+
     async fn query_fingerprints(&self, bounds: &[String], sections: usize) -> DbResult<Vec<SectionFp>> {
         let first = bounds[0].clone();
         let last = bounds[bounds.len() - 1].clone();
@@ -532,8 +539,9 @@ impl HistoryStore for PgHistoryStore {
             }
             let value = self.query_fingerprints(w, 1).await?.pop().unwrap_or(SectionFp { slot_rows: 0.0, fp: "0||0||".into() });
             let mut m = self.lock();
-            // Während der Abfrage in die Vergangenheit geschrieben: nicht merken, der Wert kann schon alt sein.
-            if m.history_write_gen == write_gen {
+            // Während der Abfrage in die Vergangenheit geschrieben: nicht merken, der Wert kann schon alt sein. Der Zähler
+            // zählt nur Schreiben älter als eine Stunde, darum auch keinen Abschnitt merken, der erst kürzlich endete.
+            if m.history_write_gen == write_gen && key.1 <= now - 3_600_000 {
                 if m.fingerprint.len() >= FINGERPRINT_MEMO_MAX {
                     m.fingerprint.clear();
                 }
@@ -726,6 +734,42 @@ mod tests {
         let mut a = abfragen();
         a.dedup();
         assert_eq!(a, vec![(g[1].clone(), g[2].clone())]);
+        Ok(())
+    }
+
+    /// F2-7: Der letzte UTC-Tag eines Monats enthält schon die ersten Ortsstunden des nächsten. Ein Nachtrag dort muss
+    /// beide Prüfwerte verwerfen.
+    #[test]
+    fn nachtrag_am_monatswechsel_verwirft_beide_monate() {
+        let ms = |t: &str| parse_iso_ms(t).unwrap_or(0);
+        let s = store();
+        let nov = (ms("2025-10-31T23:00:00.000Z"), ms("2025-11-30T23:00:00.000Z"));
+        let dez = (ms("2025-11-30T23:00:00.000Z"), ms("2025-12-31T23:00:00.000Z"));
+        {
+            let mut m = s.lock();
+            m.fingerprint.clear();
+            for k in [nov, dez] {
+                m.fingerprint.insert(k, (NOW, SectionFp { slot_rows: 0.0, fp: String::new() }));
+            }
+        }
+        s.note_history_day("2025-11-30T00:00:00.000Z");
+        assert_eq!(s.lock().fingerprint.len(), 0);
+    }
+
+    /// F2-7: Endete der Abschnitt vor weniger als einer Stunde, kann ein laufendes Schreiben ihn noch treffen, ohne den
+    /// Zähler zu erhöhen. So ein Prüfwert wird nicht gemerkt.
+    #[tokio::test]
+    async fn frisch_beendeter_abschnitt_wird_nicht_gemerkt() -> DbResult<()> {
+        let db = Zaehler::default();
+        let s = PgHistoryStore::new(
+            Arc::new(db.clone()),
+            Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn PriceStore>),
+            Arc::new(|| NOW),
+        );
+        let g: Vec<String> = [NOW - 40 * 86_400_000, NOW - 2 * 3_600_000, NOW - 10 * 60_000].iter().map(|t| iso(*t)).collect();
+        s.history_section_fingerprints(&g).await?;
+        let gemerkt: Vec<i64> = s.lock().fingerprint.keys().map(|k| k.1).collect();
+        assert_eq!(gemerkt, vec![NOW - 2 * 3_600_000]);
         Ok(())
     }
 }
