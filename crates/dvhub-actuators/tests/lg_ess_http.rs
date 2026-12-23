@@ -1547,6 +1547,50 @@ async fn kundenwerte_die_dvhubs_halten_gleichen_sperren_nicht() {
     assert_eq!(sim_settings(&sim), settings(true, 50, false));
 }
 
+/// R2-1-6: Not-Halt vor dem ersten Takt (etwa der gespeicherte beim Start), das Profil heißt inzwischen anders: Die offene
+/// Rückgabe geht trotzdem hinaus. Ist das LG gar nicht mehr eingetragen, nennt DVhub die Kundenwerte auch im Not-Halt.
+#[tokio::test]
+async fn not_halt_vor_dem_ersten_takt_nimmt_verwaisten_besitz_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-verwaist").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "lg-ess-home".into();
+        c["controlWrite"]["gridSetpointW"]["enabled"] = false.into();
+    }
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    let r = host.emergency_stop().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{r} {:?}", env.logs.lock().unwrap());
+
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-fremd").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    host.emergency_stop().await;
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
+    let logs = env.logs.lock().unwrap().clone();
+    assert!(logs.iter().any(|l| l.starts_with("battery_actuator_orphan") && l.contains("Backup-SoC 20 %")), "{logs:?}");
+
+    // Start im gespeicherten Not-Halt (kein neuer Druck): DVhub schreibt nichts, zeigt den offenen Besitz aber an.
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-start").await;
+    grid_charge(&host).await;
+    drop(host);
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    host.tick_all().await;
+    assert_eq!(sets(&sim).len(), 1, "im Not-Halt nichts gesendet");
+    assert!(owns(&host), "offener Besitz sichtbar: {}", host.status_value());
+}
+
 // ---- Profilwechsel mit offener Rückgabe (Gegenprüfung 23.12.2026, A-4) ----------------------------------------------------
 
 /// Neustart, während noch Netzladen läuft oder die Rückgabe unbestätigt ist, und das Profil heißt jetzt anders (Anzeige-Profil oder

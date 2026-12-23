@@ -35,7 +35,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Gerät deutlich als „nicht zurückgesetzt“ da.
 - Der Not-Halt beendet auch eine Ladung, die über „Sofort laden“ in DVhub gestartet wurde. Mit Karte, am Gerät oder in der Hersteller-App
   gestartetes Laden läuft weiter.
-- Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt.
+- Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt, auch ein Akku, den DVhub noch führt.
 - Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
   eines zweiten Victron-GX.
 - Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das
@@ -66,7 +66,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
 - LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut, dann in wachsenden Abständen. Soll der Befehl
   das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute.
-- LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast.
+- LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast. Das gilt auch, wenn
+  du den Not-Halt gleich nach dem Start drückst.
 - SMA: Der Akku zählt erst als steuerbar, wenn beide Schalter an sind. Gleiche Warnungen stehen nur noch einmal im Protokoll.
 
 ### Zugriff
