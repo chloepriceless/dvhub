@@ -31,6 +31,8 @@ Wallbox, Heizstab, Geräte, EEBUS, PV-Abregelung (2707), Nulleinspeise-Deckel, f
 Direktvermarkters, zweites Victron-GX.
 * Er entsteht **vor** dem Write und verschwindet erst mit dem Nachweis, dass dort nichts mehr von DVhub steht. Ausnahme: Was die
   Geräte-Dienste steuern (Akku-Treiber, Wallbox, Heizstab, Geräte, EEBUS, zweites GX), wissen nur sie; ihr Eintrag entsteht beim Druck.
+* Einspeisegrenze: Endet ein Write ohne Nachweis, gilt der Stand des Begrenzers als unbekannt. Der Not-Halt nimmt die Grenze dann immer
+  zurück. Nur wenn nachweislich nichts am Gerät ankam, bleibt der alte Stand gültig.
 * Im Normalbetrieb steht er nur im Speicher (kein Write auf die SD-Karte je Sollwert), ab dem Druck in `control_state.json`.
 * Der Zustand des Regeltakts (`_zfi`, `_fic`, `_lastDvFeedIn`) bleibt wie in Node; daraus wird der Eintrag nur abgeleitet.
   `dv_seq_saved.json` wird beim Start gelesen und beim Zurücklesen verglichen (Kundenwert), nicht als Stand der Rücknahme geführt.

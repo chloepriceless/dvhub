@@ -631,6 +631,6 @@ struct KernDvFeedInLimit(Arc<crate::regeltakt::Kern>);
 #[async_trait::async_trait]
 impl dvhub_core::ports::DvFeedInLimit for KernDvFeedInLimit {
     async fn apply(&self, limit_w: Option<f64>, still_valid: dvhub_core::ports::StillValid) -> dvhub_core::ports::PortResult<()> {
-        self.0.apply_dv_feed_in_limit_if(limit_w, still_valid).await.map_err(|e| dvhub_core::PortError::Other(e.message))
+        self.0.apply_dv_feed_in_limit_if(limit_w, still_valid).await.map_err(Into::into)
     }
 }

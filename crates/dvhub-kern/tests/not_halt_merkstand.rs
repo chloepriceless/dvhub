@@ -270,7 +270,7 @@ impl dvhub_watch::feed_in_cap::FeedInCapEnv for KeinCapEnv {
 fn begrenzer(a: &Anlage, kern: Arc<dvhub_kern::regeltakt::Kern>) -> Arc<dvhub_watch::feed_in_limit_arbiter::FeedInLimitArbiter> {
     let apply: dvhub_watch::feed_in_limit_arbiter::ApplyLimit = Arc::new(move |w, valid| {
         let k = kern.clone();
-        Box::pin(async move { k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| e.message) })
+        Box::pin(async move { k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| dvhub_core::PortError::from(e).into()) })
     });
     let arb = Arc::new(dvhub_watch::feed_in_limit_arbiter::FeedInLimitArbiter::new(apply, None, None));
     let cap = Arc::new(dvhub_watch::feed_in_cap::FeedInCap::new(Arc::new(KeinCapEnv), Some(arb.clone()), Arc::new(FakeClock::new(NOON))));

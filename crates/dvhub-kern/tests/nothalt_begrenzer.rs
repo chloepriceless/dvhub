@@ -48,7 +48,7 @@ async fn anlage(name: &str, nachlauf: Duration) -> (Lauf, Arc<FeedInLimitArbiter
     let apply: ApplyLimit = Arc::new(move |w, valid| {
         let k = k.clone();
         Box::pin(async move {
-            let r = k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| e.message);
+            let r = k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| dvhub_core::PortError::from(e).into());
             tokio::time::sleep(nachlauf).await;
             r
         })
@@ -177,4 +177,67 @@ async fn erneut_angeforderte_strenge_grenze_schreibt_im_not_halt_nicht() {
     locker.await.expect("locker");
     streng.await.expect("streng");
     assert_eq!(grenzen(&l), vec![6000.0], "nur die Rücknahme des Not-Halts");
+}
+
+fn unklar(l: &Lauf, an: bool) {
+    let mut f = l.spur.fail.lock().expect("Sperre");
+    f.clear();
+    if an {
+        f.insert("dvFeedInLimitW".into(), ("modbus timeout".into(), None));
+    }
+}
+
+/// C-2: Das Gerät übernimmt 3000 W, die Antwort kommt nicht. Der Not-Halt nimmt die Grenze trotzdem zurück.
+#[tokio::test]
+async fn grenze_ohne_antwort_wird_im_not_halt_zurueckgenommen() {
+    let (l, arb) = anlage("begrenzer-unklar", Duration::ZERO).await;
+    unklar(&l, true);
+    arb.set("dv", Some(3000.0)).await.expect_err("Zeitüberschreitung");
+    l.leser.set(2706, &[30]);
+    unklar(&l, false);
+    assert_eq!(grenzen(&l), vec![3000.0]);
+    let (_, r) = l.kern.set_emergency_stop(true, &Actor::default()).await;
+    assert_eq!(grenzen(&l), vec![9000.0], "Kundenwert nicht zurückgestellt: {r}");
+    assert_eq!(r["release"]["open"], false, "{r}");
+}
+
+/// Gegenstück: Scheitert schon das Sichern des Kundenwerts, ging nichts hinaus; der Not-Halt schreibt nichts.
+#[tokio::test]
+async fn nie_gesendete_grenze_loest_im_not_halt_keinen_write_aus() {
+    let (l, arb) = anlage("begrenzer-ungesendet", Duration::ZERO).await;
+    arb.set("fixed", Some(6000.0)).await.expect("feste Grenze");
+    grenzen(&l);
+    let cfg = l.kern.st.lock().await.ctrl["_dvSeqSaved"].take();
+    assert_eq!(cfg["dvFeedInLimitW"], 9000);
+    l.leser.fail.lock().expect("Sperre").insert(2706, "timeout".into());
+    arb.set("dv", Some(3000.0)).await.expect_err("nicht lesbar");
+    let (_, r) = l.kern.set_emergency_stop(true, &Actor::default()).await;
+    assert_eq!(grenzen(&l), Vec::<f64>::new(), "{r}");
+    assert_eq!(r["devices"]["feedInLimit"]["skipped"], "unchanged", "{r}");
+}
+
+/// C-2, ohne Not-Halt: Teilgrenze ohne Antwort, DVhub regelt ersatzweise ganz ab. Gibt der Vermarkter dann 100 % frei, darf keine Grenze
+/// stehen bleiben.
+#[tokio::test]
+async fn teilgrenze_ohne_antwort_wird_bei_100_prozent_zurueckgestellt() {
+    let (l, arb) = anlage("begrenzer-frei", Duration::ZERO).await;
+    unklar(&l, true);
+    let dv = |pct: i64| json!({"pct": pct, "reason": "luox", "refW": 10_000});
+    let r = l.kern.dv_command("dv_limit_pct", &dv(30)).await.expect("Befehl");
+    assert_eq!(r["mode"], "limit", "{r}");
+    for _ in 0..500 {
+        if l.kern.st.lock().await.ctrl["forcedOff"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(l.kern.st.lock().await.ctrl["forcedOff"], true, "Ersatz: ganz abregeln");
+    l.leser.set(2706, &[30]);
+    unklar(&l, false);
+    let r = l.kern.dv_command("dv_limit_pct", &dv(100)).await.expect("Befehl");
+    assert_eq!((r["mode"].clone(), r["forcedOff"].clone()), (json!("full"), json!(false)));
+    // Takt der festen Einspeisegrenze (alle 5 s, hier ohne feste Grenze).
+    arb.set("fixed", None).await.expect("Takt");
+    assert_eq!(arb.sources(), json!({}), "Vorgabe des Vermarkters gilt noch");
+    assert_eq!(grenzen(&l).last(), Some(&9000.0), "Kundenwert zurückgestellt");
 }
