@@ -64,6 +64,7 @@ kopieren. Am Skript selbst wird nichts geändert: Alle Einstellungen und der Pus
 
    - `E3DC_MASTER`, `E3DC_SLAVE`: IP-Adressen der beiden Hauskraftwerke (optional mit Port, z. B. `192.168.1.50:502`)
    - `E3DC_MASTER_KWH`, `E3DC_SLAVE_KWH`: nutzbare Akkugröße je Gerät, nur für den gemeinsamen Ladestand
+     (Zahl in kWh ohne Einheit, Komma oder Punkt: `13,5` oder `13.5`)
    - `DVHUB_URL`: Adresse von DVhub, wie im Browser, z. B. `http://192.168.1.10`
    - `DVHUB_PUSH_KEY`: der Schlüssel aus Schritt 2, ohne Anführungszeichen
 
