@@ -144,3 +144,30 @@ test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => 
   await p.sandbox.saveScheduleDash();
   assert.equal(rulePosts(p)[0].body.rules[0].chargeReserveW, 2500);
 });
+
+// Nur so viel DOM, wie der Zeilen-Editor braucht.
+function fakeElement(tag) {
+  return {
+    tag, children: [], listeners: {}, textContent: '', classList: { add() {}, toggle() {} },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    setAttribute() {}, scrollIntoView() {}, focus() {},
+  };
+}
+const findAll = (el, pred) => [...(pred(el) ? [el] : []), ...el.children.flatMap((c) => findAll(c, pred))];
+
+test('Zeile im Editor bearbeiten und „Übernehmen“: der Lade-Vorrang bleibt', async () => {
+  const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 3000 };
+  const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const host = fakeElement('div');
+  p.els.schedEditorHost = host;
+  p.sandbox.document.createElement = fakeElement;
+  p.sandbox.openSlotEditor(0);
+  findAll(host, (e) => e.className === 'sched-end')[0].value = '14:00';
+  findAll(host, (e) => e.textContent === 'Übernehmen')[0].listeners.click();
+  await p.sandbox.saveScheduleDash();
+  const [sent] = rulePosts(p)[0].body.rules;
+  assert.equal(sent.end, '14:00');
+  assert.equal(sent.chargeReserveW, 3000);
+});

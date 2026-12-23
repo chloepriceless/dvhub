@@ -4293,6 +4293,8 @@ function openSlotEditor(idx = null) {
       charge: chargeEn.checked ? num(chargeVal) : null,
       stopSocPct: stopSocEn.checked ? num(stopSocVal) : null,
       dcExport: dcExportEn.checked,
+      // Lade-Vorrang (Teileinspeisung) hat kein Feld im Editor und bleibt deshalb erhalten.
+      chargeReserveW: slot?.chargeReserveW,
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
       otherRules: slot?.otherRules,
