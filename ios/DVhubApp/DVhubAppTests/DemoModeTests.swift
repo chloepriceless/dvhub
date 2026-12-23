@@ -359,6 +359,12 @@ private actor ScriptedPlant: PlantConnection {
     private let inner: DemoConnection
     private var answers: [LinkResponse]
     private(set) var asked: [(path: String, timeout: TimeInterval)] = []
+    /// Angehalten: Historie-Abfragen warten auf `release` — wie bei der echten Anlage nicht abbrechbar.
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    func hold(_ on: Bool) { holding = on }
+    /// Die älteste wartende Abfrage beantworten.
+    func release() { if !held.isEmpty { held.removeFirst().resume() } }
     nonisolated let events: AsyncStream<LinkEvent>
     nonisolated let route: LinkRoute
 
@@ -378,6 +384,7 @@ private actor ScriptedPlant: PlantConnection {
     func request(_ method: String, _ path: String, body: JSONValue?, timeout: TimeInterval) async throws -> LinkResponse {
         asked.append((path, timeout))
         guard path.hasPrefix("/api/history/") else { return try await inner.request(method, path, body: body, timeout: timeout) }
+        if holding { await withCheckedContinuation { held.append($0) } }
         return answers.count > 1 ? answers.removeFirst() : answers[0]
     }
 }
@@ -455,5 +462,43 @@ final class HistoryLoadingTests: XCTestCase {
         let asked = await history(plant)
         XCTAssertEqual(asked.count, 1)
         XCTAssertNotNil(c.energy.error)
+    }
+
+    // MARK: Laden der Ansicht (HistoryLoader)
+
+    private func day(_ y: Int, _ m: Int, _ d: Int = 1) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+    }
+
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !(await condition()), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let ok = await condition()
+        XCTAssert(ok, what, file: file, line: line)
+    }
+
+    /// Jahr → Monat → Jahr, während das erste Jahr noch rechnet: Endet die erste, abgebrochene Ladung,
+    /// bleibt der Ladekreis der dritten stehen.
+    func testAnOldLoadDoesNotTurnOffTheSpinnerOfTheNewOne() async throws {
+        let (c, plant) = try await connected([empty])
+        await plant.hold(true)
+        let loader = HistoryLoader()
+        let year = day(2025, 1), month = day(2025, 3)
+        let first = Task { await loader.load(c, period: .year, date: year, force: false) }
+        try await until("erste Abfrage") { await self.history(plant).count == 1 }
+        first.cancel()
+        let second = Task { await loader.load(c, period: .month, date: month, force: false) }
+        try await until("zweite Abfrage") { await self.history(plant).count == 2 }
+        second.cancel()
+        let third = Task { await loader.load(c, period: .year, date: year, force: false) }
+        try await until("dritte Abfrage") { await self.history(plant).count == 3 }
+        await plant.release()
+        await first.value
+        XCTAssert(loader.loading, "die dritte Ladung läuft noch")
+        third.cancel()
+        await plant.release()
+        await plant.release()
+        await second.value
+        await third.value
     }
 }
