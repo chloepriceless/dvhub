@@ -200,7 +200,19 @@ async fn historie_wie_node_an_echter_db() {
     }
     // DVHUB_P12_LAST: Dauerlast am selben Verbindungsvorrat wie im Betrieb (Schreiber alle 5 s, ein Leser alle 20 s) – zum
     // Nachstellen kleiner Geräte an einer gedrosselten Datenbank. Meldet, wie oft keine Verbindung zu bekommen war.
-    if std::env::var("DVHUB_P12_LAST").is_ok() {
+    // `voll` belegt stattdessen drei Verbindungen je 40 s am Stück, länger als der Vorrat wartet.
+    if std::env::var("DVHUB_P12_LAST").is_ok_and(|v| v == "voll") {
+        for _ in 0..3 {
+            let db = db.clone();
+            tokio::spawn(async move {
+                loop {
+                    let _ = dvhub_history::pg::Sql::query(db.as_ref(), "SELECT pg_sleep(40)", &[]).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    } else if std::env::var("DVHUB_P12_LAST").is_ok() {
         for (name, pause_s, sql) in [
             ("Schreiber", 5, "INSERT INTO audit_log (ts_utc, event_type, payload, severity) VALUES (now(), 'last', '{}', 'info')"),
             (
