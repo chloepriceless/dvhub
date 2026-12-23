@@ -109,18 +109,21 @@ async fn bereinigte_reihe_gilt_erst_ab_dem_update() {
 /// N-4: Ging die Uhr beim ersten Start vor, läge der Zeitpunkt in der Zukunft und nichts würde abgezogen. Eine Uhr weit in der
 /// Vergangenheit (Gerät ohne Uhrenbatterie beim Hochfahren) verschiebt ihn nicht.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn zeitpunkt_in_der_zukunft_wird_berichtigt() {
-    let Some(db) = Db::roh("ev_uhr").await else { return };
-    let update = ms("2026-12-10T11:07:00Z");
-    let c = || cfg(true, false, json!({}));
-    db.prognose(c(), update + 400 * TAG).await;
-    db.prognose(c(), update).await;
-    db.prognose(c(), ms("2020-01-01T00:00:00Z")).await;
-    let now = update + 14 * TAG;
-    let von = update - 13 * TAG;
-    db.fuellen("load_power_w", "local_live", von, now, |_| Some(2_600.0)).await;
-    db.fuellen("load_power_w_ex_managed", "local_live", von, now, |t| Some(if t < update { 600.0 } else { 2_000.0 })).await;
-    let p = db.prognose(c(), now).await;
-    let (lo, hi) = p.iter().fold((f64::MAX, 0.0_f64), |(l, h), s| (l.min(s.1), h.max(s.1)));
-    assert!(lo >= 1_999.0 && hi <= 2_601.0 && lo < 2_400.0, "{lo} bis {hi} W");
+async fn falsche_uhr_beim_ersten_start() {
+    let (update, alt) = (ms("2026-12-10T11:07:00Z"), ms("2020-01-01T00:00:00Z"));
+    // E-3: Die alte Uhr kann auch beim allerersten Start laufen; dann zählt der erste Start mit richtiger Zeit.
+    for (name, starts) in [("ev_uhr", vec![update + 400 * TAG, update, alt]), ("ev_uhr_alt", vec![alt, update, alt])] {
+        let Some(db) = Db::roh(name).await else { return };
+        let c = || cfg(true, false, json!({}));
+        for start in starts {
+            db.prognose(c(), start).await;
+        }
+        let now = update + 14 * TAG;
+        let von = update - 13 * TAG;
+        db.fuellen("load_power_w", "local_live", von, now, |_| Some(2_600.0)).await;
+        db.fuellen("load_power_w_ex_managed", "local_live", von, now, |t| Some(if t < update { 600.0 } else { 2_000.0 })).await;
+        let p = db.prognose(c(), now).await;
+        let (lo, hi) = p.iter().fold((f64::MAX, 0.0_f64), |(l, h), s| (l.min(s.1), h.max(s.1)));
+        assert!(lo >= 1_999.0 && hi <= 2_601.0 && lo < 2_400.0, "{name}: {lo} bis {hi} W");
+    }
 }

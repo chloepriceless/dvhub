@@ -181,9 +181,19 @@ fn play(case: &Value, rec_dirs: &[PathBuf]) -> Vec<String> {
             "eosUnknownPlanCutoffs": o.get("eosUnknownPlanCutoffs").cloned().unwrap_or(Value::Null),
         },
     });
+    // Gewollte Abweichung A-P09-56: Fehlt die Entladeleistung, gilt die Ladeleistung. Node nahm im Zeitplan fest 5000 W.
+    let mut want = case.clone();
+    let power = |k: &str| cfg["optimizer"][k].as_f64().filter(|w| *w != 0.0);
+    if let (Some(charge), None) = (power("maxChargeW"), power("maxDischargeW")) {
+        for slot in want["schedule"].as_array_mut().into_iter().flatten() {
+            if let Some(w) = slot["powerW"].as_f64().filter(|w| *w < 0.0) {
+                slot["powerW"] = json!(w / 5000.0 * charge);
+            }
+        }
+    }
     let mut out = Vec::new();
     for key in ["solution", "schedule", "setpoints", "released", "releasedOff", "logs", "after"] {
-        diff(&format!("{name}/v{}/{key}", case["variant"]), &got[key], &case[key], &mut out);
+        diff(&format!("{name}/v{}/{key}", case["variant"]), &got[key], &want[key], &mut out);
     }
     out
 }

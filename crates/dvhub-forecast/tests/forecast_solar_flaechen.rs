@@ -10,9 +10,9 @@ use dvhub_forecast::forecast_solar::{ForecastSolar, resolve_forecast_solar_param
 use dvhub_forecast::forecast_store::ForecastStore;
 use dvhub_forecast::js;
 use dvhub_forecast::pv_provider_setup::plan_pv_providers;
-use dvhub_forecast::sql::{DbResult, Rows, Sql};
+use dvhub_forecast::sql::{DbError, DbResult, Rows, Sql};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 const NOW: i64 = 1_780_293_600_000; // 2026-06-01 06:00:00 UTC
@@ -35,6 +35,8 @@ fn north_south() -> Value {
 struct MemSql {
     state: Mutex<Option<String>>,
     pv_rows: Mutex<Vec<Value>>,
+    /// So viele Lesezugriffe auf den Zwischenstand scheitern noch.
+    read_errors: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -43,6 +45,9 @@ impl Sql for MemSql {
         if sql.contains("INSERT INTO forecast_solar_state") {
             *self.state.lock().unwrap() = params[0].as_str().map(String::from);
         } else if sql.contains("FROM forecast_solar_state") {
+            if self.read_errors.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                return Err(DbError::msg("canceling statement due to statement timeout"));
+            }
             if let Some(s) = self.state.lock().unwrap().clone() {
                 let row = json!({ "state": s }).as_object().cloned().unwrap();
                 return Ok(Rows { rows: vec![row], row_count: 1 });
@@ -292,6 +297,24 @@ async fn nach_429_eine_stunde_pause_auch_ueber_den_neustart() {
     fs.fetch_forecast().await.unwrap();
     assert_eq!(lab.urls().len(), 5);
     assert!(lab.logs.lock().unwrap().iter().any(|e| e == "forecast_solar_rate_limited"));
+}
+
+/// E-5: Scheitert nach dem Neustart das Lesen des Zwischenstands einmal, gelten Pause und letzter Stand trotzdem.
+#[tokio::test(start_paused = true)]
+async fn pause_nach_429_uebersteht_einen_lesefehler_nach_dem_neustart() {
+    let limited = Lab::new(north_south(), Box::new(|_, _| Ok(Response::json(429, &json!({ "message": { "code": 429 } })))));
+    limited.start().await.fetch_forecast().await;
+    assert_eq!(limited.urls().len(), 1);
+    limited.advance(10 * MIN);
+    limited.sql.read_errors.store(1, Ordering::SeqCst);
+    let fs = limited.start().await;
+    fs.fetch_forecast().await;
+    limited.advance(10 * MIN);
+    fs.fetch_forecast().await;
+    assert_eq!(limited.urls().len(), 1, "während der Pause kein Abruf");
+    limited.advance(41 * MIN);
+    fs.fetch_forecast().await;
+    assert_eq!(limited.urls().len(), 2);
 }
 
 #[tokio::test]

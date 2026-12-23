@@ -26,7 +26,7 @@ fn bereich(slots: &[(i64, f64, f64)]) -> (f64, f64) {
 /// Trennung seit `update`; die Last kommt aus `last`, die geplante Last ab dem Update aus `geplant`.
 async fn anlage(name: &str, update: i64, now: i64, last: impl Fn(i64) -> f64, geplant: impl Fn(i64) -> f64) -> Option<Db> {
     let db = Db::roh(name).await?;
-    db.prognose(cfg(true), update).await;
+    db.getrennt_seit(update).await;
     db.fuellen("load_power_w", "local_live", now - 57 * TAG, now, |t| Some(last(t))).await;
     db.fuellen("load_power_w_ex_managed", "local_live", update, now, |t| Some(last(t) - geplant(t))).await;
     Some(db)

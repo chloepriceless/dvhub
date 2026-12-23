@@ -331,11 +331,19 @@ impl ForecastSolar {
         if let Some(s) = self.memory().clone() {
             return s;
         }
-        match self.store.forecast_solar_state().await {
-            Ok(v) => v.map(|v| State::from_json(&v)).unwrap_or_default(),
-            Err(e) => {
-                self.env.log("forecast_solar_state_error", json!({ "error": e.message }));
-                State::default()
+        // Ein leerer Stand überschriebe Abrufzählung und Pause: einen Lesefehler (Datenbank beim Start ausgelastet) erst wiederholen.
+        let mut retries = if self.store.is_ready() { 2 } else { 0 };
+        loop {
+            match self.store.forecast_solar_state().await {
+                Ok(v) => return v.map(|v| State::from_json(&v)).unwrap_or_default(),
+                Err(_) if retries > 0 => {
+                    retries -= 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                Err(e) => {
+                    self.env.log("forecast_solar_state_error", json!({ "error": e.message }));
+                    return State::default();
+                }
             }
         }
     }
