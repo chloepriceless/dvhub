@@ -20,8 +20,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Erkennt DVhub keinen Direktvermarkter und fragt ein Gerät regelmäßig Unpassendes ab, weist DVhub auf ein möglicherweise falsches Profil hin.
 - Schaltet ein anderes Gerät im Netz die Abregelung, wirkt das wie bisher. DVhub zeigt es jetzt aber mit Absender an, fünf Minuten nach
   dem Befehl. Erkennt DVhub den Absender als Direktvermarkter, zum Beispiel kurz nach einem Neustart, entfällt der Hinweis.
-- Eine wiederholte Gerätesuche gilt nicht mehr als Direktvermarkter. Unpassende Werte erscheinen nicht mehr als Netzleistung. Viele offene
-  Verbindungen legen die Schnittstelle nicht mehr lahm.
+- Eine Gerätesuche, die in Abständen über 20 Minuten wiederkommt (zum Beispiel täglich), gilt nicht mehr als Direktvermarkter. Unpassende
+  Werte erscheinen nicht mehr als Netzleistung. Viele offene Verbindungen legen die Schnittstelle nicht mehr lahm.
 - Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
 - Kam eine Teilgrenze des Direktvermarkters nicht sicher beim Wechselrichter an, wird sie bei der Freigabe auf 100 % jetzt zurückgestellt. Bisher
   konnte die Anlage begrenzt bleiben.

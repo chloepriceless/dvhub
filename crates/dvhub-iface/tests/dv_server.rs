@@ -824,6 +824,23 @@ async fn wiederholte_geraetesuche_ist_kein_direktvermarkter() {
     }
 }
 
+/// R2-4-3, dokumentierte Grenze von F1-4: Eine Gerätesuche, die in Abständen bis 20 min wiederkommt und ein passendes Register liest,
+/// sieht aus wie ein langsamer Direktvermarkter (eine Abfrage je Viertelstunde muss erkannt werden) und gilt ab dem dritten Lauf als
+/// solcher. Erst über 20 min Abstand zählt jeder Lauf für sich. Erkannt heißt hier: Unpassendes von ihr wird gemeldet.
+#[tokio::test]
+async fn geraetesuche_gilt_nur_bei_abstaenden_ueber_20_minuten_nie_als_direktvermarkter() {
+    for (abstand_ms, erkannt_ab) in [(600_000.0, Some(3)), (1_200_000.0, Some(3)), (1_200_001.0, None), (3_600_000.0, None)] {
+        let (env, srv) = anlage();
+        for lauf in 1..=6u16 {
+            env.warte(abstand_ms);
+            srv.process_frame(&rahmen(3, 0, 2), FREMD).await;
+            // Je Lauf eine andere unpassende Adresse: Dieselbe über 10 min brächte den Hinweis aufs Profil, um den es hier nicht geht.
+            srv.process_frame(&rahmen(3, 200 + lauf, 1), FREMD).await;
+            assert_eq!(env.warnung().is_some(), erkannt_ab.is_some_and(|n| lauf >= n), "Abstand {abstand_ms} ms, Lauf {lauf}");
+        }
+    }
+}
+
 /// F1-4: Ein Scanner liest alle Register einzeln; auch über 60 s fragt er nichts wiederholt ab.
 #[tokio::test]
 async fn scanner_ueber_alle_register_ist_kein_direktvermarkter() {
