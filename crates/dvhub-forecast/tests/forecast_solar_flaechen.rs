@@ -175,6 +175,16 @@ fn gleich_ausgerichtete_flaechen_bleiben_ein_abruf_wie_bisher() {
 }
 
 #[test]
+fn neigung_und_richtung_stehen_als_ganze_zahlen_in_der_abfrage() {
+    // Die API nimmt für Neigung und Richtung nur ganze Zahlen (doc.forecast.solar/api:estimate: „integer“).
+    let p = resolve_forecast_solar_params(&strings_cfg(&[(8.0, 22.5, 187.4), (4.0, 12.4, 0.6)])).unwrap();
+    assert_eq!(p["planes"], json!([{ "dec": 23, "az": 7, "kwp": 8 }, { "dec": 12, "az": -179, "kwp": 4 }]));
+    let one = json!({ "forecast": { "location": { "latitude": 50, "longitude": 10 },
+                                    "pv": { "totalKwp": 5, "tiltDeg": 22.5, "azimuthDeg": 187.4 } } });
+    assert_eq!(resolve_forecast_solar_params(&one).unwrap(), json!({ "lat": 50, "lon": 10, "dec": 23, "az": 7, "kwp": 5 }));
+}
+
+#[test]
 fn mehr_als_vier_gruppen_werden_zusammengelegt_ohne_kwp_zu_verlieren() {
     let cfg =
         strings_cfg(&[(6.0, 35.0, 180.0), (5.0, 35.0, 90.0), (4.0, 35.0, 270.0), (3.0, 35.0, 0.0), (0.7, 35.0, 200.0), (0.4, 35.0, 110.0)]);

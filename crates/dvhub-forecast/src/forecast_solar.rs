@@ -91,6 +91,11 @@ fn group_planes(mut faces: Vec<Plane>) -> Vec<Plane> {
     groups
 }
 
+/// Neigung und Richtung nimmt die API nur als ganze Zahlen.
+fn whole(x: f64) -> f64 {
+    if x.is_finite() { dvhub_types::js::math_round(x) } else { x }
+}
+
 /// `resolveForecastSolarParams(cfg)` → `{lat, lon, dec, az, kwp}` (eine Abfrage), `{lat, lon, kwp, planes: [{dec, az,
 /// kwp}]}` (mehrere) oder `None`.
 pub fn resolve_forecast_solar_params(cfg: &Value) -> Option<Value> {
@@ -120,7 +125,7 @@ pub fn resolve_forecast_solar_params(cfg: &Value) -> Option<Value> {
     if groups.len() > 1 {
         let planes: Vec<Value> = groups
             .iter()
-            .map(|g| json!({ "dec": js::jnum(g.tilt), "az": js::jnum(g.azimuth - 180.0), "kwp": js::jnum(dvhub_config::pv_plants::clean_kwp(g.kwp)) }))
+            .map(|g| json!({ "dec": js::jnum(whole(g.tilt)), "az": js::jnum(whole(g.azimuth - 180.0)), "kwp": js::jnum(dvhub_config::pv_plants::clean_kwp(g.kwp)) }))
             .collect();
         return Some(json!({ "lat": loc["lat"], "lon": loc["lon"], "kwp": js::jnum(kwp), "planes": planes }));
     }
@@ -132,7 +137,10 @@ pub fn resolve_forecast_solar_params(cfg: &Value) -> Option<Value> {
             az_raw = js::jnum(g.azimuth);
         }
     }
-    let az = js::number(Some(&az_raw)) - 180.0;
+    let az = whole(js::number(Some(&az_raw)) - 180.0);
+    if js::number(Some(&dec)).is_finite() {
+        dec = js::jnum(whole(js::number(Some(&dec))));
+    }
     Some(json!({ "lat": loc["lat"], "lon": loc["lon"], "dec": dec, "az": js::jnum(az), "kwp": js::jnum(kwp) }))
 }
 
