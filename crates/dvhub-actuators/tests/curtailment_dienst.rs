@@ -302,6 +302,35 @@ async fn monatsablage_gleiches_ergebnis_weniger_lesen_neu_bei_anderem_pruefwert(
     assert_eq!(*store.reads.lock().unwrap() - before, 1, "ein Fenster frisch");
 }
 
+/// Der Tageslauf kalibriert über ein wanderndes Fenster, jeden Tag ändern sich also Steigungen. Die abgelegten Monate bleiben
+/// gültig, und die Zahlen folgen trotzdem der neuen Kalibrierung – auch wenn ein Monat ganz aus dem Fenster gefallen ist
+/// und mit der mittleren Steigung rechnet.
+#[tokio::test]
+async fn neue_kalibrierung_rechnet_keinen_abgelegten_monat_neu() {
+    let (from, to) = ("2026-05-20T00:00:00Z", "2026-06-29T00:00:00Z");
+    let secs = vec![
+        Section { start_utc: from.into(), end_utc: "2026-06-01T00:00:00Z".into(), data_fp: "a".into() },
+        Section { start_utc: "2026-06-01T00:00:00Z".into(), end_utc: "2026-06-15T00:00:00Z".into(), data_fp: "b".into() },
+    ];
+    let store = filled_store();
+    let (svc, _) = service(Arc::clone(&store), cfg(24.2));
+    svc.run_recalibration(window(), false).await.unwrap();
+    let cache = Cache::default();
+    let mut vorher = svc.compute_for_range(from, to, Some(&secs), Some(&cache)).await.unwrap();
+    assert_eq!(*cache.puts.lock().unwrap(), 2);
+    for cal_from in ["2026-05-21", "2026-06-02"] {
+        svc.run_recalibration(Window { cal_from: cal_from.into(), cal_to: "2026-06-29".into() }, false).await.unwrap();
+        let reads = *store.reads.lock().unwrap();
+        let r = svc.compute_for_range(from, to, Some(&secs), Some(&cache)).await.unwrap();
+        let neu_gelesen = *store.reads.lock().unwrap() - reads;
+        assert_ne!(r["expectedKwh"], vorher["expectedKwh"], "{cal_from}: die Kalibrierung hat sich geändert");
+        assert_eq!(r, svc.compute_for_range(from, to, None, None).await.unwrap(), "{cal_from}: Zahlen wie ohne Ablage");
+        assert_eq!((neu_gelesen, *cache.puts.lock().unwrap()), (1, 2), "{cal_from}: nur der offene Rest wird gelesen");
+        vorher = r;
+    }
+    assert!(vorher["fallbackSlots"].as_f64().unwrap() > 0.0, "der Mai ist aus dem Fenster gefallen: {vorher}");
+}
+
 fn test_ctx(cfg_v: Value) -> dvhub_core::Ctx {
     let mut lc = dvhub_core::empty_config("/x/config.json");
     lc.effective_config = cfg_v;

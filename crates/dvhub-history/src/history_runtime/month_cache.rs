@@ -50,36 +50,20 @@ pub(super) struct CachedMonth {
     pub(super) state: Option<Value>,
 }
 
-/// Ablage-Einträge entpacken und lesen (parallel); `None`, wenn einer kaputt ist (Node: `restoreUpTo = -1`).
-/// Liefert die Viertelstunden in Monatsreihenfolge und den Rechenstand des Monats `last`.
-pub(super) fn parse_cache_payloads(jobs: &[(usize, Vec<u8>)], last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4).min(jobs.len().max(1));
-    let parse = |(i, bytes): &(usize, Vec<u8>)| -> Option<(Vec<Obj>, Option<Value>)> {
-        let raw = gunzip(bytes)?;
-        if *i == last {
+/// Ablage-Einträge entpacken und lesen; `None`, wenn einer kaputt ist (Node: `restoreUpTo = -1`). Liefert die Viertelstunden
+/// in Monatsreihenfolge und den Rechenstand des Monats `last`. Bewusst nacheinander: musl legt Speicher unter einer gemeinsamen
+/// Sperre an, mehrere Threads warteten nur aufeinander und hielten mehrere entpackte Monate zugleich im Speicher.
+pub(super) fn parse_cache_payloads(jobs: Vec<(usize, Vec<u8>)>, last: usize) -> Option<(Vec<Obj>, Option<Value>)> {
+    let (mut slots, mut state) = (Vec::new(), None);
+    for (i, bytes) in jobs {
+        let raw = gunzip(&bytes)?;
+        if i == last {
             let m: CachedMonth = serde_json::from_slice(&raw).ok()?;
-            Some((m.slots, m.state))
+            slots.extend(m.slots);
+            state = m.state;
         } else {
             let m: CachedSlots = serde_json::from_slice(&raw).ok()?;
-            Some((m.slots, None))
-        }
-    };
-    let results: Vec<Option<(Vec<Obj>, Option<Value>)>> = if threads <= 1 {
-        jobs.iter().map(parse).collect()
-    } else {
-        let chunk = jobs.len().div_ceil(threads);
-        std::thread::scope(|sc| {
-            let handles: Vec<_> = jobs.chunks(chunk).map(|part| sc.spawn(move || part.iter().map(parse).collect::<Vec<_>>())).collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|_| vec![None])).collect()
-        })
-    };
-    let mut slots = Vec::new();
-    let mut state = None;
-    for r in results {
-        let (s, st) = r?;
-        slots.extend(s);
-        if st.is_some() {
-            state = st;
+            slots.extend(m.slots);
         }
     }
     Some((slots, state))

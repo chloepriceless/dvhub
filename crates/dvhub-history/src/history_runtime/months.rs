@@ -27,7 +27,7 @@ impl HistoryRuntime {
         accumulate_slots(c, with_day_before.into_iter().filter(in_view).collect(), &index, &neg).await
     }
 
-    /// Abgeschlossener Monat (Monatsansicht): aus der Ablage, sonst rechnen und ablegen.
+    /// Abgeschlossener Monat (Monatsansicht): aus der Ablage, sonst rechnen und ablegen; liefert ihn für die Abregelung.
     pub(super) async fn process_closed_month(
         &self,
         c: &mut Calc<'_>,
@@ -35,12 +35,12 @@ impl HistoryRuntime {
         pricing: &Value,
         hour_based: bool,
         current_date: &str,
-    ) -> Result<(), HistoryError> {
+    ) -> Result<Option<Value>, HistoryError> {
         let months = month_chunks(&c.range);
         let prefix = format!("v{SUMMARY_CACHE_VERSION}|{}|{}|", c.view, c.range.start_date);
         let mut probe = self.probe_month_cache(c, &months, &prefix, hour_based, pricing, current_date).await;
         if restore_from_cache(c, &months, &mut probe, &prefix).await >= 0 {
-            return Ok(());
+            return Ok(probe.curtail);
         }
         self.process_range(c, r.0, r.1, hour_based).await?;
         if let (Some(month), Some(Some(fp)), Some(false)) = (months.first(), probe.chain.first(), probe.empty.first())
@@ -48,7 +48,7 @@ impl HistoryRuntime {
         {
             let _ = self.deps.store.put_history_cache_entry(&format!("{prefix}{}", month.key), fp, &gz).await;
         }
-        Ok(())
+        Ok(probe.curtail)
     }
 
     /// `processWholeRange(energySlots)`.
@@ -160,20 +160,17 @@ impl HistoryRuntime {
                 head["negHourRev"] = json!(1);
             }
             let mut link = sha256(&stringify(Some(&head)));
+            let mut sections = Vec::with_capacity(complete);
             for i in 0..complete {
                 let fp = fps.get(i + offset).cloned().unwrap_or(crate::store::SectionFp { slot_rows: 0.0, fp: String::new() });
                 empty[i] = fp.slot_rows == 0.0;
                 let mv = c.smv_monthly.get(&months[i].key).cloned().unwrap_or(Value::Null);
                 link = sha256(&format!("{link}|{}|{}|{}", months[i].key, fp.fp, stringify(Some(&mv))));
                 chain[i] = Some(link.clone());
+                // Die Abregelung hängt nur an den Messwerten des Monats, nicht an Tarif, Ansicht oder Vormonaten.
+                sections.push(json!({ "startUtc": months[i].start_utc, "endUtc": months[i].end_utc, "dataFp": fp.fp }));
             }
-            curtail = Some(Value::Array(
-                months[..complete]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, m)| json!({ "startUtc": m.start_utc, "endUtc": m.end_utc, "dataFp": chain[i] }))
-                    .collect(),
-            ));
+            curtail = Some(Value::Array(sections));
             let e = d.store.get_history_cache_entries(prefix).await?;
             for i in 0..complete {
                 if empty[i] {
@@ -348,7 +345,7 @@ async fn accumulate_slots(
 async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut CacheProbe, prefix: &str) -> i64 {
     let mut entries = probe.entries.take().unwrap_or_default();
     let Ok(last) = usize::try_from(probe.restore) else { return -1 };
-    // Monate parallel entpacken und lesen (Node nacheinander); den Rechenstand braucht nur der letzte Monat.
+    // Den Rechenstand braucht nur der letzte Monat.
     let wanted: Vec<usize> = (0..=last).filter(|i| !probe.empty[*i]).collect();
     let jobs: Vec<(usize, Vec<u8>)> =
         wanted.iter().filter_map(|i| entries.remove(&format!("{prefix}{}", months[*i].key)).map(|e| (*i, e.payload))).collect();
@@ -356,7 +353,7 @@ async fn restore_from_cache(c: &mut Calc<'_>, months: &[MonthChunk], probe: &mut
         return -1;
     }
     // Eigener Thread: ein voller Monat braucht auf kleinen Geräten Sekunden.
-    match tokio::task::spawn_blocking(move || parse_cache_payloads(&jobs, last)).await {
+    match tokio::task::spawn_blocking(move || parse_cache_payloads(jobs, last)).await {
         Ok(Some((slots, Some(st)))) => {
             // Ohne `normalize_numbers`: `jn` legt ganze Zahlen schon als Ganzzahl an, serde liest dieselben Zahlen-Arten zurück
             // (auch aus älteren Einträgen mit JS-Zahlentext; Vergleichslauf bytegleich).

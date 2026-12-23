@@ -59,6 +59,10 @@ const FINGERPRINT_MEMO_TTL_MS: i64 = 6 * 3_600_000;
 const FINGERPRINT_MEMO_MAX: usize = 512;
 const BOUNDARY_START_MEMO_TTL_MS: i64 = 10 * 60_000;
 const BOUNDARY_START_MEMO_MAX: usize = 64;
+/// So weit ab vom Rand werden Randwerte zuerst gesucht.
+const BOUNDARY_NEAR_MS: i64 = 86_400_000;
+/// Raster der Viertelstunden-Stufe.
+const QUARTER_MS: i64 = 900_000;
 
 /// Prüfwert eines Abschnitts.
 #[derive(Debug, Clone, PartialEq)]
@@ -130,8 +134,17 @@ fn err(e: dvhub_core::ports::PortError) -> DbError {
 /// [`PortDb`](crate::pg::PortDb) als [`Pool`] gehen sie über [`typed_client_query`](crate::pg::typed_client_query)
 /// als echte Typen raus.
 pub async fn timed_query(db: &dyn Pool, sql: &str, params: &[Value]) -> DbResult<Vec<crate::pg::Row>> {
+    timed_query_set(db, "", sql, params).await
+}
+
+/// Beginn der eigenen Transaktion: Zeitlimit und weitere Einstellungen (`set`) für diese eine Abfrage.
+fn begin(set: &str) -> String {
+    format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}; {set}")
+}
+
+async fn timed_query_set(db: &dyn Pool, set: &str, sql: &str, params: &[Value]) -> DbResult<Vec<crate::pg::Row>> {
     let c = db.connect_sql().await?;
-    c.batch(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch(&begin(set)).await?;
     match c.query(sql, params).await {
         Ok(r) => {
             c.batch("COMMIT").await?;
@@ -150,8 +163,12 @@ pub async fn timed_query(db: &dyn Pool, sql: &str, params: &[Value]) -> DbResult
 /// `query` über `dvhub-sql` bereitet erst eine benannte Anweisung vor; an der DB-Kopie kosteten die Hypertabellen-
 /// Abfragen so bis doppelt so lang wie in Node. Zeilen bleiben `tokio_postgres::Row`.
 pub async fn unnamed_rows(db: &dvhub_core::ports::Db, sql: &str, params: &[Value]) -> DbResult<Vec<tokio_postgres::Row>> {
+    unnamed_rows_set(db, "", sql, params).await
+}
+
+async fn unnamed_rows_set(db: &dvhub_core::ports::Db, set: &str, sql: &str, params: &[Value]) -> DbResult<Vec<tokio_postgres::Row>> {
     let c = db.conn().await.map_err(err)?;
-    c.batch_execute(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch_execute(&begin(set)).await?;
     let tp = crate::pg::typed_params(params);
     let typed: Vec<(&(dyn ToSql + Sync), Type)> = crate::pg::typed_refs(&tp);
     match c.query_typed(sql, &typed).await {
@@ -181,7 +198,7 @@ pub async fn unnamed_each(
 ) -> DbResult<()> {
     use futures_util::TryStreamExt;
     let c = db.conn().await.map_err(err)?;
-    c.batch_execute(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch_execute(&begin("")).await?;
     let tp = crate::pg::typed_params(params);
     let run = async {
         let typed: Vec<(&(dyn ToSql + Sync), Type)> = crate::pg::typed_refs(&tp);
@@ -252,9 +269,14 @@ impl PgHistoryStore {
     /// Eine Abfrage mit Zeitlimit (eigene Transaktion, `SET LOCAL`). BEGIN und SET in einem Text (einfaches
     /// Protokoll, ein Hin und Her) – die Messlatte zählt jede Runde.
     async fn q(&self, sql: &str, params: Vec<Value>) -> DbResult<Vec<crate::pg::Row>> {
+        self.q_set("", sql, params).await
+    }
+
+    /// Wie [`Self::q`] mit weiteren `SET LOCAL` für diese eine Abfrage.
+    async fn q_set(&self, set: &str, sql: &str, params: Vec<Value>) -> DbResult<Vec<crate::pg::Row>> {
         match &self.raw {
-            Some(raw) => unnamed_query(raw, sql, &params).await,
-            None => timed_query(self.db.as_ref(), sql, &params).await,
+            Some(raw) => crate::pg::rows_to_json(&unnamed_rows_set(raw, set, sql, &params).await?),
+            None => timed_query_set(self.db.as_ref(), set, sql, &params).await,
         }
     }
 
@@ -280,10 +302,15 @@ impl PgHistoryStore {
         let last = bounds[bounds.len() - 1].clone();
         let b: Vec<Value> = bounds.iter().map(|s| json!(s)).collect();
         let series: Vec<Value> = MATERIALIZED_ENERGY_SERIES.iter().map(|s| json!(s)).collect();
+        // `(SELECT $1::timestamptz[])`: Die Grenzen kommen als Text. Ohne das SELECT wandelt PostgreSQL sie für jede Zeile neu um,
+        // auf einem eHive 4,8 statt 0,6 s für einen Monat mit 13 Grenzen.
         let (energy, prices) = tokio::try_join!(
-            self.q(
+            // Alle Zeilen des Monats: über den Index gesammelt jede Seite einmal lesen (Bitmap). Zeile für Zeile fasste PostgreSQL
+            // dieselben Seiten zigfach an, weil es die Reihenfolge in der Tabelle für besser hält, als sie ist (eHive: doppelt so lang).
+            self.q_set(
+                "SET LOCAL enable_indexscan = off",
                 "
-        SELECT width_bucket(slot_start_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(slot_start_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                (EXTRACT(EPOCH FROM MAX(updated_at)) * 1000000)::bigint AS last_us
         FROM energy_slots_15m
@@ -296,7 +323,7 @@ impl PgHistoryStore {
             ),
             self.q(
                 "
-        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(ts_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                SUM(value_num::numeric)::text AS total,
                (EXTRACT(EPOCH FROM MAX(created_at)) * 1000000)::bigint AS last_us
@@ -391,28 +418,9 @@ impl PgHistoryStore {
             }
         }
         let write_gen = self.lock().history_write_gen;
-        let rows = self
-            .q(
-                "SELECT value_num, ts_utc FROM timeseries_samples
-       WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc ASC LIMIT 1",
-                vec![json!(series), json!(start), json!(end)],
-            )
-            .await?;
-        let r = rows.first();
-        let start_ms = parse_iso_ms(start).unwrap_or(0);
-        let end_ms = parse_iso_ms(end).unwrap_or(0);
-        let first_raw = r.and_then(|r| ts_ms(r.get("ts_utc")));
-        let mut value = r.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
-        let mut found = first_raw;
-        if first_raw.is_none_or(|f| f - start_ms >= 60_000) {
-            let until = first_raw.unwrap_or(end_ms);
-            if let Some((v, ms)) = self.tier_edge_value(true, series, start, &iso(until)).await {
-                value = Some(v);
-                found = Some(ms + 900_000);
-            }
-        }
+        let hit = self.edge(true, series, parse_iso_ms(start).unwrap_or(0), parse_iso_ms(end).unwrap_or(0)).await?;
         let now = (self.now)();
-        if let (Some(v), Some(f)) = (value, found) {
+        if let Some((v, f)) = hit {
             let mut m = self.lock();
             if f < now - 3_600_000 && write_gen == m.history_write_gen {
                 m.boundary_start.retain(|e| e.0 != key);
@@ -422,7 +430,45 @@ impl PgHistoryStore {
                 }
             }
         }
-        Ok(value)
+        Ok(hit.map(|(v, _)| v))
+    }
+
+    /// Erster (`first`) oder letzter Wert einer Reihe im Zeitraum, dazu die Zeit, bis zu der ein Nachtrag ihn ändern kann.
+    /// Sucht zuerst nur am Rand: Über ein Jahr plant TimescaleDB sonst jeden Tagesblock durch, auf einem eHive 6 s für
+    /// eine Zeile. Das Ergebnis ist dasselbe, denn alles außerhalb des Fensters liegt weiter vom Rand weg.
+    async fn edge(&self, first: bool, series: &str, start: i64, end: i64) -> DbResult<Option<(f64, i64)>> {
+        let near = if first {
+            // Auf der Viertelstunde enden, damit das Fenster keinen Eimer der Stufen-Tabellen durchschneidet.
+            (start, end.min((start + BOUNDARY_NEAR_MS).div_euclid(QUARTER_MS) * QUARTER_MS))
+        } else {
+            (start.max(end.min((self.now)()) - BOUNDARY_NEAR_MS), end)
+        };
+        if near != (start, end)
+            && let Some(hit) = self.edge_within(first, series, near.0, near.1).await?
+        {
+            return Ok(Some(hit));
+        }
+        self.edge_within(first, series, start, end).await
+    }
+
+    /// Einzelwert am Rand; liegt er eine Minute oder weiter davon weg, zählt der Wert der Stufen-Tabellen dazwischen.
+    async fn edge_within(&self, first: bool, series: &str, start: i64, end: i64) -> DbResult<Option<(f64, i64)>> {
+        let sql = format!(
+            "SELECT value_num, ts_utc FROM timeseries_samples
+       WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc {} LIMIT 1",
+            if first { "ASC" } else { "DESC" }
+        );
+        let rows = self.q(&sql, vec![json!(series), json!(iso(start)), json!(iso(end))]).await?;
+        let raw = rows.first();
+        let at = raw.and_then(|r| ts_ms(r.get("ts_utc")));
+        let value = raw.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
+        let (from, until) = if first { (start, at.unwrap_or(end)) } else { (at.map_or(start, |t| t + 1), end) };
+        if at.is_none_or(|t| if first { t - start } else { end - t } >= 60_000)
+            && let Some((v, bucket)) = self.tier_edge_value(first, series, &iso(from), &iso(until)).await
+        {
+            return Ok(Some((v, bucket + QUARTER_MS)));
+        }
+        Ok(value.zip(at))
     }
 }
 
@@ -534,27 +580,12 @@ impl HistoryStore for PgHistoryStore {
     }
 
     async fn get_series_boundary_values(&self, series_key: &str, start: &str, end: &str) -> DbResult<(Option<f64>, Option<f64>)> {
-        let start = iso_ts(start)?;
-        let end = iso_ts(end)?;
-        let (start_value, end_rows) = tokio::try_join!(
+        let (start, end) = (iso_ts(start)?, iso_ts(end)?);
+        let (start_value, last) = tokio::try_join!(
             self.boundary_start(series_key, &start, &end),
-            self.q(
-                "SELECT value_num, ts_utc FROM timeseries_samples
-         WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc DESC LIMIT 1",
-                vec![json!(series_key), json!(start), json!(end)],
-            )
+            self.edge(false, series_key, parse_iso_ms(&start).unwrap_or(0), parse_iso_ms(&end).unwrap_or(0))
         )?;
-        let end_row = end_rows.first();
-        let mut end_value = end_row.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
-        let end_ms = parse_iso_ms(&end).unwrap_or(0);
-        let last_raw = end_row.and_then(|r| ts_ms(r.get("ts_utc")));
-        if last_raw.is_none_or(|l| end_ms - l >= 60_000) {
-            let from = last_raw.map_or(start.clone(), |l| iso(l + 1));
-            if let Some((v, _)) = self.tier_edge_value(false, series_key, &from, &end).await {
-                end_value = Some(v);
-            }
-        }
-        Ok((start_value, end_value))
+        Ok((start_value, last.map(|(v, _)| v)))
     }
 }
 

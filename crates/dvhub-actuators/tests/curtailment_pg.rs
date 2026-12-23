@@ -1,11 +1,5 @@
-//! `PgStore` gegen eine echte PostgreSQL/TimescaleDB (eigener Container `pg-06` im Bau-VM-Netz `p06-net`, nie die
-//! Prod-DB). Tabellen wie Node @84694cce (`telemetry-store-pg.js`, `services/forecast/forecast-store.js`), Daten = die
-//! Node-Referenz. Läuft nur ausdrücklich:
-//!
-//! ```text
-//! DVHUB_RS_DOCKER_ARGS="… --network p06-net -e DVHUB_PG_06_URL=postgres://postgres:<passwort>@pg-06/dvhub_p06" \
-//!   scripts/in-builder.sh cargo test -p dvhub-actuators --test curtailment_pg -- --ignored
-//! ```
+//! `PgStore` gegen eine echte TimescaleDB (`DVHUB_P12_WEGWERF`, startet `scripts/in-builder.sh` selbst). Tabellen wie Node
+//! @84694cce (`telemetry-store-pg.js`, `services/forecast/forecast-store.js`), Daten = die Node-Referenz.
 #![allow(clippy::unwrap_used)]
 
 use async_trait::async_trait;
@@ -26,16 +20,35 @@ impl DbPort for TestDb {
     }
 }
 
+/// Frische Datenbank auf dem Wegwerf-Server.
+async fn datenbank(name: &str, verbindungen: usize) -> deadpool_postgres::Pool {
+    let spec = std::env::var("DVHUB_P12_WEGWERF").expect("DVHUB_P12_WEGWERF fehlt – scripts/in-builder.sh startet die Datenbank selbst");
+    let host = spec.split_whitespace().find_map(|p| p.strip_prefix("host=")).unwrap().to_string();
+    assert!(host.contains("wegwerf"), "nur gegen den Wegwerf-Server");
+    let pool = |db: &str, n: usize| {
+        let mut cfg = deadpool_postgres::Config::new();
+        cfg.url = Some(format!("postgres://postgres@{host}:5432/{db}"));
+        cfg.pool = Some(deadpool_postgres::PoolConfig::new(n));
+        cfg.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap()
+    };
+    let admin = pool("postgres", 1).get().await.unwrap();
+    admin.batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await.unwrap();
+    admin.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    let pool = pool(name, verbindungen);
+    pool.get().await.unwrap().batch_execute(DDL).await.unwrap();
+    pool
+}
+
 const DDL: &str = "
-DROP TABLE IF EXISTS energy_slots_15m, timeseries_samples, weather_observed, weather_forecasts, pv_calibration;
 CREATE TABLE energy_slots_15m (id BIGSERIAL PRIMARY KEY, slot_start_utc TIMESTAMPTZ NOT NULL, series_key TEXT NOT NULL,
   source_kind TEXT NOT NULL, quality TEXT NOT NULL, value_num DOUBLE PRECISION, unit TEXT, meta_json TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(slot_start_utc, series_key, source_kind));
-CREATE TABLE timeseries_samples (id BIGSERIAL PRIMARY KEY, series_key TEXT NOT NULL, scope TEXT NOT NULL, source TEXT NOT NULL,
+CREATE TABLE timeseries_samples (id BIGSERIAL, series_key TEXT NOT NULL, scope TEXT NOT NULL, source TEXT NOT NULL,
   quality TEXT NOT NULL, ts_utc TIMESTAMPTZ NOT NULL, resolution_seconds INTEGER NOT NULL, value_num DOUBLE PRECISION,
   value_text TEXT, unit TEXT, meta_json TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(series_key, scope, source, quality, ts_utc, resolution_seconds));
+SELECT create_hypertable('timeseries_samples', 'ts_utc', chunk_time_interval => INTERVAL '1 day');
 CREATE TABLE weather_observed (id BIGSERIAL PRIMARY KEY, source TEXT NOT NULL, ts_utc TIMESTAMPTZ NOT NULL,
   ghi_wm2 DOUBLE PRECISION, temperature_c DOUBLE PRECISION, resolution_seconds INTEGER,
   observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(source, ts_utc));
@@ -138,15 +151,30 @@ async fn fill(c: &deadpool_postgres::Object) -> MemStore {
     mem
 }
 
+/// Die Messwerte liegen in Tagesblöcken. Wer sie mit einer Zeit abfragt, die die Datenbank beim Planen noch nicht kennt, plant
+/// alle Blöcke durch; auf einem eHive dauerte so die Preisabfrage der Abregelung 1,6 bis 3 s je Ansicht.
 #[tokio::test]
-#[ignore = "braucht pg-06 (DVHUB_PG_06_URL)"]
-async fn pg_speicher_wie_node_und_wie_der_arbeitsspeicher() {
-    let url = std::env::var("DVHUB_PG_06_URL").expect("DVHUB_PG_06_URL");
-    let mut cfg = deadpool_postgres::Config::new();
-    cfg.url = Some(url);
-    let pool = cfg.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+async fn preisabfrage_sieht_nur_die_passenden_bloecke() {
+    let pool = datenbank("abregelung_bloecke", 1).await;
     let c = pool.get().await.unwrap();
-    c.batch_execute(DDL).await.unwrap();
+    fill(&c).await;
+    // Planen sperrt jeden betrachteten Block bis zum Ende der Transaktion.
+    c.batch_execute("BEGIN").await.unwrap();
+    drop(c);
+    let pg = PgStore { db: Arc::new(TestDb(pool.clone())) };
+    let rows = pg.read_window("2026-06-10T00:00:00.000Z", "2026-06-11T00:00:00.000Z", true).await.unwrap();
+    assert!(!rows.price.is_empty());
+    let c = pool.get().await.unwrap();
+    let bloecke = "SELECT count(DISTINCT c.oid) FROM pg_class c JOIN pg_locks l ON l.relation = c.oid AND l.pid = pg_backend_pid()
+                   WHERE c.relname LIKE '%hyper%chunk'";
+    let n: i64 = c.query_one(bloecke, &[]).await.unwrap().get(0);
+    assert_eq!(n, 1, "ein Tag liegt in einem Block");
+}
+
+#[tokio::test]
+async fn pg_speicher_wie_node_und_wie_der_arbeitsspeicher() {
+    let pool = datenbank("abregelung", 4).await;
+    let c = pool.get().await.unwrap();
     let mem = fill(&c).await;
     let pg = Arc::new(PgStore { db: Arc::new(TestDb(pool.clone())) });
 

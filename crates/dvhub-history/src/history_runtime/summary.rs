@@ -188,7 +188,7 @@ impl HistoryRuntime {
                 self.process_whole_range(c, raw, start, end, hour_based).await?;
             }
         } else if view == "month" && start_of_month(current_date).is_some_and(|m| r.range.end_date_exclusive <= m) {
-            self.process_closed_month(c, (start, end), pricing, hour_based, current_date).await?;
+            curtail_sections = self.process_closed_month(c, (start, end), pricing, hour_based, current_date).await?;
         } else {
             self.process_range(c, start, end, hour_based).await?;
         }
