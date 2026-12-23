@@ -28,8 +28,8 @@ const START_WEIGHT: f64 = 3.0;
 pub const LEARN_DAYS: i64 = 30;
 const LEARN_MAX: usize = 8;
 const Q_MIN: f64 = 0.15;
-/// Rücknahme: 6 abgeschlossene Viertelstunden (90 min). Rückrechnung über 2/4/6/8/12: Nutzen gleich, aber bei 6 nur 1,2
-/// Wechsel je Nebeltag statt 2,5 (2) bzw. 1,7 (4); 12 ist träger, ohne genauer zu sein.
+/// Rücknahme: 6 abgeschlossene Viertelstunden (90 min). Rückrechnung über 2/4/6/8/12: Tagesfehler fast gleich (6,2 bis 6,4 statt
+/// 7,5 kWh), Wechsel je Nebeltag 3,3 / 2,2 / 1,7 / 1,7 / 1,1. Kürzer schwankt mehr, länger ist träger, ohne genauer zu sein.
 pub const WINDOW_SLOTS: i64 = 6;
 const MIN_WINDOW_SLOTS: usize = 3;
 /// Nur messen, wenn die Prognose im Fenster im Mittel mindestens diesen Anteil der Tagesspitze hat.

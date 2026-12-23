@@ -19,7 +19,9 @@ An Tagen mit Nebel oder Hochnebel sagen alle Prognosedienste zu viel voraus. Der
 Der Nebelmodus rechnet das vorher ein.
 
 **Wie stark wird gesenkt?** Im Winter anfangs um etwa die Hälfte. Im Frühherbst weniger, weil sich der Nebel dann meist
-auflöst, und im Sommer gar nicht. Danach lernt DVhub aus den letzten Nebeltagen deiner Anlage.
+auflöst, und im Sommer gar nicht. Danach lernt DVhub aus den letzten Nebeltagen deiner Anlage. Ist deine Einspeisung auf
+weniger als die Hälfte der PV-Leistung begrenzt (auch bei Nulleinspeisung), lernt DVhub nicht: Bei vollem Akku wird die PV
+dann gedrosselt, und die Messwerte sind zu niedrig.
 
 **Und wenn doch die Sonne kommt?** DVhub vergleicht am laufenden Tag Prognose und Messung. Liefert die Anlage mehr als
 erwartet, wird die Senkung verringert oder ganz zurückgenommen.

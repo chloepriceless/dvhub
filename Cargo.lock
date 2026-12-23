@@ -881,6 +881,7 @@ dependencies = [
  "axum",
  "bytes",
  "dvhub-config",
+ "dvhub-control",
  "dvhub-core",
  "dvhub-iface",
  "dvhub-read",

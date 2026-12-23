@@ -27,6 +27,10 @@ const NO_DAMPING: f64 = 0.995;
 const MIN_COVERAGE: f64 = 0.7;
 const MIN_RAW_KWH: f64 = 0.1;
 pub const PVNODE_WEATHER_KEEP_DAYS: i64 = 400;
+/// Gelernt wird nur, wenn die Anlage mindestens diesen Anteil ihrer PV-Leistung (in %) einspeisen darf.
+const MIN_EXPORT_PCT: i64 = 50;
+const NOT_LEARNING: &str = "DVhub lernt nicht aus deinen Nebeltagen, weil deine Einspeisung auf weniger als die Hälfte der eingetragenen \
+     PV-Leistung begrenzt ist: Bei vollem Akku wird die PV dann gedrosselt, und die Messwerte sind zu niedrig.";
 
 /// Zeile `pv_fog_days`.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -333,6 +337,14 @@ fn percent(f: f64) -> i64 {
     dvhub_types::js::math_round(f * 100.0) as i64
 }
 
+/// Taugen die Messwerte zum Lernen? Bei kleiner Einspeisegrenze ist die PV mit vollem Akku gedrosselt: Ein Nebeltag, an dem doch die
+/// Sonne kam, sähe dunkel aus, und der Fehler verstärkte sich selbst (weniger PV erwartet, mehr Netzladen, Akku früher voll).
+fn may_learn(cfg: &Value) -> bool {
+    let Some(limit_w) = dvhub_control::feed_in_cap::export_limit_w(cfg) else { return true };
+    // Ganze Prozent, weil Grenze und Anlagengröße verschieden gerundet sind. Größe unbekannt: im Zweifel nicht lernen.
+    crate::effective_pv::effective_pv_kwp(cfg).is_some_and(|kwp| percent(limit_w / (kwp * 1000.0)) >= MIN_EXPORT_PCT)
+}
+
 impl FogGuard {
     pub fn new(env: Env, data: Arc<dyn FogData>) -> Arc<Self> {
         Arc::new(Self { env, data, inner: Mutex::new(Inner::default()) })
@@ -479,7 +491,7 @@ impl FogGuard {
                 last_light.insert(day, *t);
             }
         }
-        let base_today = self.decide(&last_light, lat, &zone, &today);
+        let base_today = self.decide(&last_light, lat, &zone, &today, may_learn(&cfg));
         self.follow_today(base_today, &series, peak_today, &today, now).await;
         let save_until = tz::add_days(&today, 1).unwrap_or_default();
         let open: Vec<FogDay> = {
@@ -499,7 +511,7 @@ impl FogGuard {
     }
 
     /// Nebeltage bestimmen. Liefert den Faktor für heute.
-    fn decide(&self, light: &BTreeMap<String, i64>, lat: f64, zone: &str, today: &str) -> Option<f64> {
+    fn decide(&self, light: &BTreeMap<String, i64>, lat: f64, zone: &str, today: &str, learn: bool) -> Option<f64> {
         let mut i = self.inner();
         let om = fm::count_fog_hours(&i.open_meteo, zone);
         let pn = fm::count_fog_hours(&i.pvnode, zone);
@@ -525,7 +537,8 @@ impl FogGuard {
             i.missing = None;
             let fog = hours >= fm::MIN_FOG_HOURS;
             let start = fog.then(|| fm::noon_height_deg(lat, day).map(fm::start_value)).flatten();
-            let factor = start.map(|s| fm::learned_factor(s, day, i.learned.as_deref().unwrap_or_default()));
+            let learned = i.learned.as_deref().filter(|_| learn).unwrap_or_default();
+            let factor = start.map(|s| fm::learned_factor(s, day, learned));
             let new = FogDay {
                 day: day.clone(),
                 hours_open_meteo: hours_om,
@@ -760,6 +773,7 @@ impl FogGuard {
             None if sun => Some("Nebel war gemeldet, aber die Sonne kommt durch: PV-Prognose für heute nicht mehr gesenkt".to_string()),
             None => None,
         };
-        Some(json!({ "tage": days, "hinweis": hint, "grund": i.missing }))
+        let no_learning = (!may_learn(&cfg)).then_some(NOT_LEARNING);
+        Some(json!({ "tage": days, "hinweis": hint, "grund": i.missing, "lernhinweis": no_learning }))
     }
 }

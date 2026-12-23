@@ -145,9 +145,14 @@ struct Rig {
     now: Arc<AtomicI64>,
     logs: Arc<Mutex<Vec<(String, Value)>>>,
     provs: Vec<Arc<Prov>>,
+    cfg: Arc<Mutex<Value>>,
 }
 
 impl Rig {
+    fn set(&self, path: &str, v: Value) {
+        let mut c = self.cfg.lock().unwrap();
+        *path.split('.').fold(&mut *c, |c, k| &mut c[k]) = v;
+    }
     fn power(&self, day: i64, hour: i64) -> f64 {
         let t = json!(iso(DAY0 + (day * 24 + hour) * H));
         let s = self.state.lock().unwrap();
@@ -172,16 +177,16 @@ fn cfg() -> Value {
 fn rig_with(cfg: Value, both: bool, attach: bool) -> Rig {
     let now = Arc::new(AtomicI64::new(DAY0 + H));
     let logs: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
-    let (mut env, l2, n2) = (Env::fixed(cfg, 0), logs.clone(), now.clone());
+    let solcast = cfg.pointer("/forecast/solcast").is_some();
+    let cfg = Arc::new(Mutex::new(cfg));
+    let (mut env, l2, n2, c2) = (Env::fixed(Value::Null, 0), logs.clone(), now.clone(), cfg.clone());
+    env.get_cfg = Arc::new(move || c2.lock().unwrap().clone());
     env.now = Arc::new(move || n2.load(Ordering::SeqCst));
     env.log = Arc::new(move |e: &str, v: Value, _l: &str| l2.lock().unwrap().push((e.into(), v)));
     let provs: Vec<Arc<Prov>> =
         (0..if both { 2 } else { 1 }).map(|_| Arc::new(Prov(Mutex::new(series(1000.0)), AtomicUsize::new(0)))).collect();
-    let p = pf::PvProviders {
-        pvnode: Some(provs[0].clone()),
-        open_meteo: provs.get(1).map(|p| p.clone() as Arc<dyn pf::PvProvider>),
-        ..Default::default()
-    };
+    let mut p = pf::PvProviders { open_meteo: provs.get(1).map(|p| p.clone() as Arc<dyn pf::PvProvider>), ..Default::default() };
+    *(if solcast { &mut p.solcast } else { &mut p.pvnode }) = Some(provs[0].clone());
     let state = Arc::new(Mutex::new(initial_forecast_state(0)));
     let sink = Arc::new(Sink::default());
     let mem = Arc::new(Mem::default());
@@ -191,7 +196,7 @@ fn rig_with(cfg: Value, both: bool, attach: bool) -> Rig {
     if attach {
         pv.set_fog(fog.clone());
     }
-    Rig { pv, fog, mem, sink, state, now, logs, provs }
+    Rig { pv, fog, mem, sink, state, now, logs, provs, cfg }
 }
 
 fn rig(both: bool) -> Rig {
@@ -438,35 +443,177 @@ async fn pvnode_wetter_wird_sparsam_mitgeschrieben() {
 
 #[tokio::test]
 async fn vergangene_tage_lehren_den_faktor() {
-    let r = rig(true);
-    let day = |d: &str| FogDay {
-        day: d.into(),
+    for limited in [false, true] {
+        let r = rig(true);
+        if limited {
+            r.set("feedInCap", json!({ "mode": "watts", "watts": 0 }));
+        }
+        r.mem.days.lock().unwrap().insert("2026-12-07".into(), FogDay { raw_kwh: None, actual_kwh: None, ..dark_day("2026-12-07") });
+        let past = |w: f64, key: &str| -> Vec<Value> {
+            series(w)
+                .iter()
+                .map(|x| json!({ "ts_utc": iso(dvhub_forecast::js::ts_of(x.get("ts_utc")).unwrap() - 24 * H), key: x["power_w"] }))
+                .collect()
+        };
+        *r.mem.raw.lock().unwrap() = past(1000.0, "power_w");
+        *r.mem.actual.lock().unwrap() = past(200.0, "value_num");
+        // Negativpreis von 8 bis 10 Uhr: dieselben Viertelstunden fehlen auf beiden Seiten.
+        *r.mem.negative.lock().unwrap() = (32..40).map(|i| iso(DAY0 - 24 * H + i * Q)).collect();
+        r.fog.note_open_meteo(codes([0, 9, 0]));
+        r.pv.run_forecast().await.unwrap();
+        assert_eq!(r.power(1, 12), 500.0, "noch nichts gelernt");
+        assert_eq!(r.pv.refresh_fog().await, !limited);
+        let d = r.mem.days.lock().unwrap()["2026-12-07"].clone();
+        assert_eq!((d.raw_kwh, d.actual_kwh), (Some(6.0), Some(1.2)), "gespeichert wird immer");
+        assert_eq!(r.power(1, 12), if limited { 500.0 } else { 425.0 }, "(3 · 0,5 + 0,2) / 4");
+        assert!(!r.pv.refresh_fog().await, "nur einmal am Tag");
+    }
+}
+
+/// Ausgewerteter Nebeltag mit gemessen / Prognose = 0,2.
+fn dark_day(day: &str) -> FogDay {
+    FogDay {
+        day: day.into(),
         hours_open_meteo: Some(6),
         source: Some("open_meteo".into()),
         fog: true,
         start_factor: Some(0.5),
         factor: Some(0.5),
+        raw_kwh: Some(10.0),
+        actual_kwh: Some(2.0),
         ..Default::default()
-    };
-    r.mem.days.lock().unwrap().insert("2026-12-07".into(), day("2026-12-07"));
-    let past = |w: f64, key: &str| -> Vec<Value> {
-        series(w)
-            .iter()
-            .map(|x| json!({ "ts_utc": iso(dvhub_forecast::js::ts_of(x.get("ts_utc")).unwrap() - 24 * H), key: x["power_w"] }))
-            .collect()
-    };
-    *r.mem.raw.lock().unwrap() = past(1000.0, "power_w");
-    *r.mem.actual.lock().unwrap() = past(200.0, "value_num");
-    // Negativpreis von 8 bis 10 Uhr: dieselben Viertelstunden fehlen auf beiden Seiten.
-    *r.mem.negative.lock().unwrap() = (32..40).map(|i| iso(DAY0 - 24 * H + i * Q)).collect();
+    }
+}
+
+/// Fünf dunkle Nebeltage in der Ablage, morgen Nebel. Gelernt: (3 · 0,5 + 5 · 0,2) / 8 = 0,3125.
+fn rig_with_history() -> Rig {
+    let r = rig(true);
+    *r.mem.days.lock().unwrap() = (1..=5).map(|n| format!("2026-12-{n:02}")).map(|d| (d.clone(), dark_day(&d))).collect();
     r.fog.note_open_meteo(codes([0, 9, 0]));
+    r
+}
+
+#[tokio::test]
+async fn unter_halber_einspeisung_gilt_nur_der_startwert() {
+    let cap = |mode: &str, key: &str, v: f64| ("feedInCap", json!({ "mode": mode, key: v }));
+    let line = |w: i64| ("system.power.gridConnectionExportLimitW", json!(w));
+    for (changes, learns) in [
+        (vec![], true),
+        (vec![("feedInCap", json!({ "mode": "none" }))], true),
+        (vec![("feedInCap", json!({ "mode": "pct70" }))], true),
+        (vec![("feedInCap", json!({ "mode": "pct60" }))], true),
+        (vec![cap("pct", "percent", 50.0)], true),
+        (vec![cap("watts", "watts", 5000.0)], true),
+        (vec![cap("watts", "watts", 4900.0)], false),
+        (vec![cap("pct", "percent", 30.0)], false),
+        (vec![cap("watts", "watts", 0.0)], false),
+        // Netzanschluss: die kleinere Grenze zählt, 0 heißt dort „nicht eingetragen“.
+        (vec![line(8000)], true),
+        (vec![line(0)], true),
+        (vec![line(3000)], false),
+        (vec![("feedInCap", json!({ "mode": "pct70" })), line(3000)], false),
+        // Grenze (3 Stellen) und Größe (2 Stellen) sind verschieden gerundet: 4998 W von 10,00 kWp sind die eingestellten 50 %.
+        (vec![("userEnergyPricing.pvPlants", json!([{ "kwp": 9.996 }])), cap("pct", "percent", 50.0)], true),
+        // Größe unbekannt: im Zweifel nicht lernen.
+        (vec![("forecast.pv", json!({})), cap("watts", "watts", 5000.0)], false),
+    ] {
+        let r = rig_with_history();
+        for (path, v) in &changes {
+            r.set(path, v.clone());
+        }
+        // Ohne Anlagengröße rechnet Open-Meteo nicht mit, pvnode liefert trotzdem.
+        r.pv.run_forecast().await.unwrap();
+        assert_eq!(r.power(1, 12), if learns { 312.5 } else { 500.0 }, "{changes:?}");
+        let d = r.mem.days.lock().unwrap()["2026-12-09"].clone();
+        assert_eq!((d.start_factor, d.factor), (Some(0.5), Some(if learns { 0.3125 } else { 0.5 })), "{changes:?}");
+        let s = r.fog.status().unwrap();
+        assert_eq!(
+            s["lernhinweis"].as_str().is_none_or(|t| !t.starts_with("DVhub lernt nicht aus deinen Nebeltagen, weil")),
+            learns,
+            "{s}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn einspeisegrenze_umschalten_wirkt_beim_naechsten_lauf() {
+    let r = rig_with_history();
     r.pv.run_forecast().await.unwrap();
-    assert_eq!(r.power(1, 12), 500.0, "noch nichts gelernt");
+    assert_eq!(r.power(1, 12), 312.5);
+    for (cap, want) in [(json!({ "mode": "watts", "watts": 0 }), 500.0), (json!({ "mode": "none" }), 312.5)] {
+        r.set("feedInCap", cap);
+        assert!(r.pv.refresh_fog().await);
+        assert_eq!(r.power(1, 12), want);
+        assert!(!r.pv.refresh_fog().await);
+    }
+}
+
+#[tokio::test]
+async fn ruecknahme_gilt_auch_bei_nulleinspeisung() {
+    let r = rig(true);
+    r.set("feedInCap", json!({ "mode": "watts", "watts": 0 }));
+    r.fog.note_open_meteo(codes([9, 0, 0]));
+    r.pv.run_forecast().await.unwrap();
+    assert_eq!(r.power(0, 14), 500.0);
+    *r.mem.actual.lock().unwrap() = (0..96).map(|i| json!({ "ts_utc": iso(DAY0 + i * Q), "value_num": 800 })).collect();
+    r.now.store(DAY0 + 10 * H, Ordering::SeqCst);
     assert!(r.pv.refresh_fog().await);
-    let d = r.mem.days.lock().unwrap()["2026-12-07"].clone();
-    assert_eq!((d.raw_kwh, d.actual_kwh), (Some(6.0), Some(1.2)));
-    assert_eq!(r.power(1, 12), 425.0, "(3 · 0,5 + 0,2) / 4");
-    assert!(!r.pv.refresh_fog().await, "nur einmal am Tag");
+    assert_eq!(r.power(0, 14), 800.0);
+}
+
+/// Solcast liefert halbe Stunden und nur ab der laufenden. Bis drei Viertelstunden der Reihe vorbei sind, fehlt der Vergleich.
+#[tokio::test]
+async fn solcast_allein_beginnt_erst_ab_jetzt() {
+    let mut c = cfg();
+    let f = c["forecast"].as_object_mut().unwrap();
+    f.remove("pvnode");
+    f.insert("solcast".into(), json!({ "enabled": true, "apiKey": "k", "siteId": "s" }));
+    f["pv"]["model"] = json!("solcast");
+    let r = rig_with(c, false, true);
+    let minute = |m: i64| r.now.store(DAY0 + m * 60_000, Ordering::SeqCst);
+    let fetch = |m: i64| {
+        minute(m);
+        let rows =
+            (m / 30..144).map(|i| json!({ "ts": iso(DAY0 + i * 2 * Q), "powerW": if (16..32).contains(&(i % 48)) { 1000 } else { 0 } }));
+        *r.provs[0].0.lock().unwrap() = rows.collect();
+    };
+    *r.mem.actual.lock().unwrap() = (0..96).map(|i| json!({ "ts_utc": iso(DAY0 + i * Q), "value_num": 900 })).collect();
+    r.fog.note_open_meteo(codes([9, 0, 0]));
+
+    // Abruf 9:07 Uhr, die Reihe beginnt um 9:00.
+    fetch(9 * 60 + 7);
+    r.pv.run_forecast().await.unwrap();
+    assert_eq!(r.state.lock().unwrap().pointer("/pv/model"), Some(&json!("solcast")));
+    assert_eq!(r.power(0, 14), 500.0);
+    for m in [16, 31] {
+        minute(9 * 60 + m);
+        assert!(!r.pv.refresh_fog().await, "9:{m}: noch kein Vergleich");
+    }
+    assert_eq!(r.power(0, 14), 500.0);
+    minute(9 * 60 + 46);
+    assert!(r.pv.refresh_fog().await, "drei Viertelstunden vorbei");
+    assert_eq!((r.power(0, 9), r.power(0, 14)), (500.0, 900.0), "Vergangenes bleibt wie ausgeliefert");
+
+    // Neuer Abruf um 12:07 Uhr: wieder kein Vergleich möglich, der Stand bleibt.
+    for m in [10 * 60 + 1, 11 * 60 + 1, 12 * 60 + 1] {
+        minute(m);
+        assert!(!r.pv.refresh_fog().await);
+    }
+    fetch(12 * 60 + 7);
+    r.pv.run_forecast().await.unwrap();
+    assert_eq!(r.power(0, 14), 900.0);
+    for m in [16, 31, 46, 61, 76] {
+        minute(12 * 60 + m);
+        assert!(!r.pv.refresh_fog().await, "12 Uhr + {m} min: kein Hin und Her");
+    }
+    // Abends reicht die Reihe erst ab Dunkelheit, nachts beginnt der nächste Tag.
+    for m in [18 * 60 + 7, 24 * 60 + 7] {
+        fetch(m);
+        r.pv.run_forecast().await.unwrap();
+        r.pv.refresh_fog().await;
+        assert_eq!(r.power(1, 12), 1000.0);
+    }
+    assert_eq!(r.count("pv_fog_mode"), 2, "gesenkt und einmal zurückgenommen");
 }
 
 #[tokio::test]
