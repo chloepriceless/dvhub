@@ -38,7 +38,7 @@
     "highs": "^1.15.3",
     "mqtt": "^5.16.1",
     "multicast-dns": "^7.2.5",
-    "p-retry": "^8.0.1",
+    "p-retry": "^9.0.0",
     "pg": "^8.23.1",
     "pg-cursor": "^2.22.1",
     "prom-client": "^15.1.3",
