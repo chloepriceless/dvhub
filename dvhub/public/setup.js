@@ -456,11 +456,13 @@ function buildSetupSaveOutcome(payload, source = 'setup') {
   const title = source === 'import' ? 'Config importiert' : 'Setup gespeichert';
   // Hinweis der Box zum Import, kein Fehler (z. B. Sicherung ohne Netz-Standard: welcher Wert jetzt gilt).
   const hint = typeof payload?.hint === 'string' ? payload.hint.trim() : '';
-  const kind = payload?.restartRequired || warnings.length || hint ? 'warn' : 'success';
+  // Nicht dauerhaft gespeichert (Import: Zeitplan-Regeln gelten nur bis zum Neustart): ein Fehler, wie in den Einstellungen.
+  const notice = payload?.persisted === false ? payload.notice || 'Ein Teil gilt nur bis zum Neustart.' : '';
+  const kind = notice ? 'error' : payload?.restartRequired || warnings.length || hint ? 'warn' : 'success';
   const summary = payload?.restartRequired
     ? 'Ein Teil der Änderungen ist gespeichert, wird aber erst nach einem Dienst-Neustart oder einer neuen Verbindung wirksam.'
     : 'Die Kernkonfiguration ist gespeichert und die naechsten Schritte liegen jetzt in der Einrichtung.';
-  const bannerParts = [title];
+  const bannerParts = notice ? [`${title}.`, notice] : [title];
   if (payload?.restartRequired) bannerParts.push('Einige Einstellungen werden erst nach einem Dienst-Neustart aktiv.');
   if (warnings.length) bannerParts.push(`Bitte ${warnings.length === 1 ? 'die Warnung' : 'die Warnungen'} unten prüfen.`);
   if (hint) bannerParts.push(hint);
@@ -478,8 +480,8 @@ function buildSetupSaveOutcome(payload, source = 'setup') {
     nextSteps,
     hint,
     redirectUrl: '/',
-    // Mit Hinweis länger warten: Nach der Weiterleitung ist er nicht mehr zu sehen.
-    redirectDelayMs: hint ? 9000 : payload?.restartRequired || warnings.length ? 2600 : 1800
+    // Mit Meldung oder Hinweis länger warten: Nach der Weiterleitung sind sie nicht mehr zu sehen.
+    redirectDelayMs: notice || hint ? 9000 : payload?.restartRequired || warnings.length ? 2600 : 1800
   };
 }
 
