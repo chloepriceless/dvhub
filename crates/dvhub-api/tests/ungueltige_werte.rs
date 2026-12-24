@@ -215,6 +215,40 @@ async fn import_mit_handregeln_leert_den_netzstandard_nicht() {
     }
 }
 
+/// R3-2-4: Fehlt der Netz-Standard in der Sicherung ganz (die andere Box hatte nie einen gesetzt), gilt dasselbe wie für einen
+/// leeren: Der Eintrag dieser Box bleibt, wie er ist, und die Antwort sagt es. Bisher ersetzte still die Werksvorgabe von -40 W den
+/// Wert der Box, obwohl das Änderungsprotokoll „es bleibt der Wert der Box“ verspricht.
+#[tokio::test]
+async fn import_ohne_netzstandard_feld_laesst_den_eintrag_der_box() {
+    let sicherungen = [("feld", json!({"meterPollMs": 3000, "schedule": {"rules": []}})), ("abschnitt", json!({"meterPollMs": 3000}))];
+    for (name, sicherung) in sicherungen {
+        let dir = tmp(&format!("import-fehlt-{name}"));
+        let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": -50} }));
+        let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+        assert_eq!(s, StatusCode::OK, "{name}: {b}");
+        assert_eq!(ctx.config.effective()["meterPollMs"], 3000, "{name}: der Rest der Sicherung kommt an");
+        assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -50, "{name}");
+        assert_eq!(datei(&dir)["schedule"]["defaultGridSetpointW"], -50, "{name}");
+        assert!(
+            b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("bleibt") && h.contains("-50 W")),
+            "{name}: {b}"
+        );
+    }
+    // Ein Bestand ohne Netz-Standard bleibt ebenfalls, wie er ist: Es ändert sich nichts, also kein Hinweis.
+    let dir = tmp("import-fehlt-bestand");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": null} }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"meterPollMs": 3000, "schedule": {"rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_some_and(Value::is_null), "{}", datei(&dir)["schedule"]);
+    // Frische Box: Es galt die Werksvorgabe und gilt weiter, kein Hinweis.
+    let dir = tmp("import-fehlt-frisch");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"meterPollMs": 3000, "schedule": {"rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -40);
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_none(), "{}", datei(&dir)["schedule"]);
+}
+
 /// R2-2-5: Geräte-Tausch. Die alte Box hatte keinen Netz-Standard, die neue ist frisch. Bisher: 400, nichts kam an, auch
 /// Lizenz, Schlüssel und VPN-Profile nicht. Jetzt gilt die Werksvorgabe, mit Hinweis.
 #[tokio::test]
