@@ -268,6 +268,52 @@ fn pruefe_paar(sup: &Path, base: &str) {
     assert_eq!(mode_of(&sup.join(format!("{base}.pub"))), 0o644, "{base}");
 }
 
+/// R3-2-6: Bricht das Neuerzeugen zwischen den beiden Dateien ab (Datenträger voll, Strom weg), liegt ein neuer, vollständiger
+/// privater Schlüssel neben der alten `.pub`. Ob beide zusammengehören, prüfte niemand: `support-prep` meldete „ok“, die Box
+/// nannte dem Relay den alten öffentlichen Teil, und der Fern-Support ging nie auf. Die `.pub` gehört zum privaten Schlüssel und
+/// wird aus ihm abgeleitet, wenn sie einen anderen trägt.
+#[test]
+fn pub_eines_anderen_schluessels_wird_aus_dem_privaten_abgeleitet() {
+    let prep = dvhub_ops::support_provision::support_prep;
+    let (root, root2) = (unique_root("fremde-pub"), unique_root("fremde-pub-quelle"));
+    let (data, andere) = (root.join("data"), root2.join("data"));
+    for d in [&data, &andere] {
+        let r = prep(d);
+        assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    }
+    let sup = data.join("support");
+    // Zustand nach dem Abbruch: die `.pub` eines anderen Paars neben dem privaten Schlüssel.
+    for base in ["relay_id_ed25519", "sshd_host_ed25519"] {
+        std::fs::copy(andere.join("support").join(format!("{base}.pub")), sup.join(format!("{base}.pub"))).unwrap();
+    }
+    let privat = std::fs::read(sup.join("relay_id_ed25519")).unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    pruefe_paar(&sup, "relay_id_ed25519");
+    pruefe_paar(&sup, "sshd_host_ed25519");
+    assert_eq!(std::fs::read(sup.join("relay_id_ed25519")).unwrap(), privat, "der private Schlüssel bleibt");
+    // Danach wieder ruhig.
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    // Derselbe Schlüssel mit anderem Kommentar ist kein Unterschied: Die Datei bleibt, wie sie ist.
+    let pub_path = sup.join("relay_id_ed25519.pub");
+    let zeile = std::fs::read_to_string(&pub_path).unwrap();
+    let eigene = format!("{} mein-kommentar\n", zeile.split_whitespace().take(2).collect::<Vec<_>>().join(" "));
+    std::fs::write(&pub_path, &eigene).unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    assert_eq!(std::fs::read_to_string(&pub_path).unwrap(), eigene);
+    // Eine leere `.pub` (abgebrochenes Schreiben vor 1.1.0) trägt keinen Schlüssel und wird ebenso ersetzt.
+    std::fs::write(&pub_path, "").unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(std::fs::read_to_string(&pub_path).unwrap(), zeile);
+    for r in [&root, &root2] {
+        std::fs::remove_dir_all(r).ok();
+    }
+}
+
 /// G-9: Scheiterte das erste Schreiben (voller Datenträger), blieb eine leere private Schlüsseldatei ohne `.pub`
 /// liegen. Sie galt als vorhanden, der öffentliche Teil ließ sich nicht ableiten: dauerhaft `pubkey_missing`, der
 /// Fern-Support ging auch nach dem Aufräumen nicht. Eine leere Datei ist kein Schlüssel und wird neu erzeugt.

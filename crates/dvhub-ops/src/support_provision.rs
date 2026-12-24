@@ -212,6 +212,11 @@ fn is_aborted_key(text: &str) -> bool {
 /// `[ -f privat ] || ssh-keygen` legt nichts an, die Prüfung auf die `.pub` scheitert jedes Mal).
 /// Liegt nur der Rest eines abgebrochenen Schreibens ([`is_aborted_key`]), gilt der Schlüssel als fehlend, mit oder ohne
 /// `.pub` (P19-25).
+///
+/// Die `.pub` gehört zum privaten Schlüssel (R3-2-6): Trägt sie einen anderen, wird sie aus ihm abgeleitet. So heilt auch ein
+/// Abbruch zwischen den beiden Dateien beim Neuerzeugen; sonst nennt die Box dem Relay einen Schlüssel, den sie nicht hat. Der
+/// Kommentar zählt dabei nicht; eine leere `.pub` trägt keinen Schlüssel und wird ebenso ersetzt. Lässt sich der private
+/// Schlüssel nicht lesen, bleibt eine vorhandene `.pub` unangetastet.
 fn ensure_key_pair(sup: &Path, base: &str, comment: &str) -> Result<bool, Value> {
     dvhub_core::disk::blocking(|| {
         let priv_path = sup.join(base);
@@ -231,11 +236,15 @@ fn ensure_key_pair(sup: &Path, base: &str, comment: &str) -> Result<bool, Value>
             return Ok(true); // ein neues Schlüsselpaar ist immer eine Änderung
         }
         let mut changed = false;
-        if !pub_path.exists() {
-            let line = std::fs::read_to_string(&priv_path)
-                .ok()
-                .and_then(|t| derive_pub_line(&t))
-                .ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
+        let derived = std::fs::read_to_string(&priv_path).ok().and_then(|t| derive_pub_line(&t));
+        let key_of = |line: &str| line.split_whitespace().nth(1).map(str::to_string);
+        let fits = match (&derived, std::fs::read(&pub_path)) {
+            (Some(own), Ok(on_disk)) => key_of(own) == key_of(&String::from_utf8_lossy(&on_disk)),
+            (Some(_), Err(_)) => false,
+            (None, _) => pub_path.exists(),
+        };
+        if !fits {
+            let line = derived.ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
             let r = put_file_if_changed(&pub_path, &line, PUB_MODE);
             lifted(&pub_path, &r)?;
             changed = true;
