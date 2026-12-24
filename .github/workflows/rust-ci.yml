@@ -101,14 +101,14 @@ jobs:
         if: ${{ inputs.voll && matrix.arch == 'arm64' }}
         run: scripts/ci.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rust-ci-protokolle-${{ matrix.arch }}-${{ github.sha }}
           if-no-files-found: ignore
           path: target/ci-*.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ always() && inputs.voll && matrix.arch == 'arm64' }}
         with:
           name: dvhub-rs-${{ github.sha }}
