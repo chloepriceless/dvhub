@@ -150,6 +150,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
 - Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
 - Hängt die Speicherkarte, während du die Datenspende trennst, bleibt sie getrennt. Bisher konnte die alte Verknüpfung danach wieder auftauchen.
+  Das gilt jetzt auch, wenn DVhub im selben Moment seinen Fortschritt speichert oder eine neue Verknüpfung anlegt.
 - Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
   verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach

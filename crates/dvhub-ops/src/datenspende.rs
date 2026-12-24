@@ -336,6 +336,9 @@ struct Inner {
     meta_by_key: HashMap<String, Value>,
     last_measured_at: HashMap<String, String>,
     link_gen: u64,
+    /// Wie oft die Spende getrennt wurde. Wer die Kopplungsdatei schreibt, merkt sich den Wert vor dem Lesen und trägt nur ein, wenn er
+    /// noch stimmt ([`Datenspende::write_sidecar`]).
+    unlinked: u64,
 }
 
 enum FlushErr {
@@ -468,14 +471,22 @@ impl Datenspende {
     }
 
     /// Unter `sidecar_lock`. Einmal je Kopplung bzw. Schritt des Nachversands; mit fsync, sonst wäre die Kopplung nach einem Stromausfall weg.
-    fn write_sidecar(&self, sc: &Value) -> std::io::Result<()> {
-        dvhub_core::durable::replace(&self.data_dir().join(SIDECAR_NAME), sc.to_string().into_bytes(), true, Flush::File)
+    ///
+    /// „Trennen“ wartet nicht auf `sidecar_lock` (dieses Schreiben kann Sekunden dauern) und kann darum nach dem Lesen kommen.
+    /// `unlinked` ist der Zähler von vor dem Lesen: Eingetragen wird nur, wenn seither nicht getrennt wurde (sonst `Ok(false)`), und
+    /// zwar unter der Zustandssperre, unter der auch „Trennen“ zählt und löscht. Das Löschen ist damit entweder schon geschehen, dann
+    /// wird nichts eingetragen, oder es ist der jüngere Stand und gilt (R3-1-7).
+    fn write_sidecar(&self, sc: &Value, unlinked: u64) -> std::io::Result<bool> {
+        dvhub_core::durable::replace_under(&self.data_dir().join(SIDECAR_NAME), sc.to_string().into_bytes(), true, Flush::File, || {
+            let st = lock(&self.st);
+            (st.unlinked == unlinked).then_some(st)
+        })
     }
 
-    /// Schreibt die Kopplungsdatei und meldet den Fehler weiter (Node `saveSidecar` wirft).
-    fn save_sidecar(&self, sc: &Value) -> std::io::Result<()> {
+    /// Schreibt eine neue Kopplung und meldet den Fehler weiter (Node `saveSidecar` wirft). `false` = inzwischen getrennt.
+    fn save_sidecar(&self, sc: &Value, unlinked: u64) -> std::io::Result<bool> {
         let _g = lock(&self.sidecar_lock);
-        self.write_sidecar(sc)
+        self.write_sidecar(sc, unlinked)
     }
 
     fn same_link(a: Option<&Value>, b: Option<&Value>) -> bool {
@@ -499,6 +510,7 @@ impl Datenspende {
     /// Wie [`Self::commit_sidecar`], ein Schreibfehler kommt als `Err` heraus.
     fn commit_sidecar_io(&self, expected: &Value, mutate: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<bool> {
         let _g = lock(&self.sidecar_lock);
+        let unlinked = lock(&self.st).unlinked;
         let Some(mut fresh) = self.load_sidecar() else { return Ok(false) };
         if !Self::same_link(Some(&fresh), Some(expected)) {
             return Ok(false);
@@ -506,8 +518,7 @@ impl Datenspende {
         if let Some(m) = fresh.as_object_mut() {
             mutate(m);
         }
-        self.write_sidecar(&fresh)?;
-        Ok(true)
+        self.write_sidecar(&fresh, unlinked)
     }
 
     /// Node `settings()`.
@@ -908,14 +919,19 @@ impl Datenspende {
         lock(&self.st).link_gen += 1;
     }
 
-    fn next_gen(&self) -> u64 {
+    /// Neue Einrichtung beginnen: ihre Nummer und der Zähler der Trennungen von jetzt.
+    fn next_gen(&self) -> (u64, u64) {
         let mut st = lock(&self.st);
         st.link_gen += 1;
-        st.link_gen
+        (st.link_gen, st.unlinked)
     }
 
     fn gen_is(&self, g: u64) -> bool {
         lock(&self.st).link_gen == g
+    }
+
+    fn link_cancelled() -> DsError {
+        DsError::request("Einrichtung abgebrochen (Spende inzwischen beendet)", "link_cancelled")
     }
 
     /// Node `link({ mode, username, password, email, secret, consent, household })`.
@@ -923,7 +939,7 @@ impl Datenspende {
         if !a.consent {
             return Err(DsError::auth("Ohne Einwilligung keine Teilnahme", "consent_required"));
         }
-        let g = self.next_gen();
+        let (g, unlinked) = self.next_gen();
         let user = dvhub_config::js::trim(&a.username).to_string();
         if user.is_empty() || a.password.is_empty() {
             return Err(DsError::request("Benutzername und Passwort nötig", "missing_fields"));
@@ -944,15 +960,17 @@ impl Datenspende {
         let _ = self.client.sign_out(&token).await;
         let (api_key, client_id, household_id) = creds?;
         if !self.gen_is(g) {
-            return Err(DsError::request("Einrichtung abgebrochen (Spende inzwischen beendet)", "link_cancelled"));
+            return Err(Self::link_cancelled());
         }
         let at = crate::jsdate::iso(self.now());
         self.clear_queue();
-        self.save_sidecar(&json!({
+        let sc = json!({
             "apiKey": api_key, "clientId": client_id, "householdId": household_id, "userId": auth.user_id, "username": user,
             "linkedAt": at, "consentAt": at, "meters": {}, "donated": 0,
-        }))
-        .map_err(|e| sidecar_write_err(e).into_ds())?;
+        });
+        if !self.save_sidecar(&sc, unlinked).map_err(|e| sidecar_write_err(e).into_ds())? {
+            return Err(Self::link_cancelled());
+        }
         self.log("datenspende_linked", json!({ "clientId": client_id, "mode": if signin { "signin" } else { "signup" } }));
         Ok(self.status())
     }
@@ -996,8 +1014,15 @@ impl Datenspende {
 
     /// Node `unlink()`.
     pub fn unlink(&self) -> Value {
-        self.cancel_pending_link();
-        dvhub_core::durable::later(&self.data_dir().join(SIDECAR_NAME), None, true, Flush::Skip, |_| ());
+        let file = self.data_dir().join(SIDECAR_NAME);
+        {
+            // Zählen und Löschen unter einer Sperre: Wer die Kopplungsdatei schreibt, trägt unter derselben ein, und nur bei
+            // unverändertem Zähler ([`Self::write_sidecar`]). Auf `sidecar_lock` wartet „Trennen“ nicht.
+            let mut st = lock(&self.st);
+            st.link_gen += 1;
+            st.unlinked += 1;
+            dvhub_core::durable::later(&file, None, true, Flush::Skip, |_| ());
+        }
         self.clear_queue();
         lock(&self.st).meta_by_key.clear();
         self.log("datenspende_unlinked", json!({}));
@@ -1014,7 +1039,7 @@ impl Datenspende {
         if !(16..=512).contains(&n) || !key.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
             return Err(DsError::request("API-Key-Format ungültig", "invalid_api_key"));
         }
-        let g = self.next_gen();
+        let (g, unlinked) = self.next_gen();
         let secrets = [Some(key.clone())];
         let client_id = self
             .client
@@ -1023,15 +1048,17 @@ impl Datenspende {
             .and_then(|c| require_setup_id(c, "api-key-check", "Client-ID"))
             .map_err(|e| tag_setup_error(e, "api-key-check", &secrets))?;
         if !self.gen_is(g) {
-            return Err(DsError::request("Einrichtung abgebrochen (Spende inzwischen beendet)", "link_cancelled"));
+            return Err(Self::link_cancelled());
         }
         let at = crate::jsdate::iso(self.now());
         self.clear_queue();
-        self.save_sidecar(&json!({
+        let sc = json!({
             "apiKey": key, "clientId": client_id, "username": null, "via": "api_key", "linkedAt": at, "consentAt": at,
             "meters": {}, "donated": 0,
-        }))
-        .map_err(|e| sidecar_write_err(e).into_ds())?;
+        });
+        if !self.save_sidecar(&sc, unlinked).map_err(|e| sidecar_write_err(e).into_ds())? {
+            return Err(Self::link_cancelled());
+        }
         self.log("datenspende_linked", json!({ "clientId": client_id, "mode": "api_key" }));
         Ok(self.status())
     }
@@ -1767,5 +1794,59 @@ impl dvhub_core::Service for DatenspendeDienst {
         if let Some(d) = lock(&self.0).take() {
             d.stop();
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use dvhub_core::{FakeClock, Paths};
+
+    fn dienst(name: &str) -> (Arc<Datenspende>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("dvhub-ds-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let clock = Arc::new(FakeClock::new(1_700_000_000_000));
+        let ctx = Ctx::for_tests(dvhub_core::empty_config(dir.join("config.json")), clock, Paths::for_tests(&dir));
+        (Datenspende::new(ctx), dir)
+    }
+
+    fn kopplung() -> Value {
+        json!({"apiKey": "k".repeat(20), "clientId": "c1", "meters": {}, "donated": 0})
+    }
+
+    /// R3-1-7: „Trennen“ wartet nicht auf die Sperre der Kopplungsdatei und kann zwischen Lesen und Speichern kommen. Sein Löschen
+    /// wäre dann der ältere Stand; die Datei mit dem Zugangsschlüssel bleibt trotzdem weg.
+    #[test]
+    fn trennen_zwischen_lesen_und_speichern_bleibt_getrennt() {
+        let (d, dir) = dienst("trennen");
+        let sc = kopplung();
+        assert!(d.save_sidecar(&sc, 0).unwrap());
+        let r = d.commit_sidecar_io(&sc, |f| {
+            d.unlink();
+            f.insert("donated".into(), json!(1));
+        });
+        assert!(!r.unwrap(), "nicht gespeichert: inzwischen getrennt");
+        assert!(d.load_sidecar().is_none(), "zu keinem Zeitpunkt wieder als verknüpft lesbar");
+        dvhub_core::durable::outcome(&dir.join(SIDECAR_NAME), Duration::from_secs(10)).unwrap();
+        assert!(!dir.join(SIDECAR_NAME).exists(), "die Datei bleibt gelöscht");
+    }
+
+    /// Dieselbe Regel beim Anlegen einer Kopplung: Wird getrennt, nachdem die Einrichtung ihre letzte Prüfung bestanden hat, bleibt
+    /// die Spende getrennt. Ein bloßer Abbruch der Einrichtung löscht dagegen nichts.
+    #[test]
+    fn neue_kopplung_nach_trennen_bleibt_getrennt() {
+        let (d, dir) = dienst("neu-nach-trennen");
+        let (_, unlinked) = d.next_gen();
+        d.unlink();
+        assert!(!d.save_sidecar(&kopplung(), unlinked).unwrap());
+        dvhub_core::durable::outcome(&dir.join(SIDECAR_NAME), Duration::from_secs(10)).unwrap();
+        assert!(!dir.join(SIDECAR_NAME).exists(), "die Datei bleibt gelöscht");
+
+        let (_, unlinked) = d.next_gen();
+        d.cancel_pending_link();
+        assert!(d.save_sidecar(&kopplung(), unlinked).unwrap(), "Abbruch allein trennt nicht");
+        assert!(d.load_sidecar().is_some());
     }
 }
