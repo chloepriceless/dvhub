@@ -51,7 +51,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   obwohl der Ladepunkt aus oder die Phasen umgestellt blieben. Was bei evcc schon angekommen ist (Ladestrom oder Modus), schreibt der neue
   Versuch nicht noch einmal: Eine Einstellung, die du inzwischen selbst geändert hast, bleibt stehen.
 - WARP und SmartEVSE: Scheitert das Zurücksetzen einmal, klappt es jetzt beim nächsten Versuch. Die SmartEVSE steht danach wieder in deinem
-  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen.
+  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen,
+  auch wenn DVhub sie davor selbst gestoppt hatte. Meldet die Box ihren Modus nicht, schreibt DVhub keinen ungültigen Modus mehr.
 - Eine Wallbox, die DVhub nicht zurücksetzen kann, verhindert nicht mehr den neuen Versuch bei einer anderen.
 - Antwortet der Wechselrichter beim Setzen einer Einspeisegrenze nicht, nimmt DVhub die Grenze beim Not-Halt trotzdem zurück.
 - Ein noch offener Netz-Sollwert bleibt nach dem Fortsetzen vorgemerkt, bis der Wechselrichter einen neuen Wert bestätigt hat.

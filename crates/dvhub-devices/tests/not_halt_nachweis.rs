@@ -248,3 +248,63 @@ async fn smartevse_spaetere_wahl_des_kunden_bleibt_stehen() {
     assert_eq!(a.release().await["ok"], true);
     assert_eq!(letzter(&fake), "/settings?disable_override_current=1&mode=2", "zurück auf „Solar“");
 }
+
+/// R3-1-3: Nach einer bestätigten Vorgabe steht die Box in genau diesem Modus. Ein früherer Modus von DVhub (hier der eigene Stopp)
+/// zählt dann nicht mehr als „von DVhub“: Schaltet der Kunde die Box während der Ladung aus, bleibt sie beim Freigeben aus.
+#[tokio::test]
+async fn smartevse_aus_des_kunden_nach_eigenem_stopp_bleibt_stehen() {
+    let lage = |m: i64, set: i64| json!({"status": 200, "json": {"mode_id": m, "settings": {"current_min": 6, "current_max": 16, "override_current": set}}});
+    let gut = json!([{"status": 200, "json": {}}]);
+    // Kunde „Solar“ (2): DVhub stoppt (0), lädt wieder (1), dann schaltet der Kunde an der Box aus (0).
+    let http = json!({"GET /settings": [lage(2, 0), lage(0, 0), lage(0, 100)], "POST /settings?mode=0": gut,
+        "POST /settings?mode=1&override_current=100": gut, "POST /settings?disable_override_current=1": gut,
+        "POST /settings?disable_override_current=1&mode=2": gut});
+    let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+    let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+    let o = StepOpts::default();
+    assert_eq!(a.stop(&o).await["ok"], true);
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.release().await["ok"], true);
+    let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+    assert_eq!(letzter, "/settings?disable_override_current=1", "„Aus“ des Kunden bleibt, kein „Solar“");
+
+    // Absicherung: Kam DVhubs Stopp an und nur die Antwort fehlt, ist „Aus“ weiter der Modus von DVhub (beide bleiben offen).
+    let http = json!({"GET /settings": [lage(2, 0), lage(1, 100), lage(0, 100)], "POST /settings?mode=0": [{"status": 500, "text": ""}],
+        "POST /settings?mode=1&override_current=100": gut, "POST /settings?disable_override_current=1&mode=2": gut});
+    let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+    let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+    assert_eq!(a.charge(10.0, &o).await["ok"], true);
+    assert_eq!(a.stop(&o).await["ok"], false);
+    assert_eq!(a.release().await["ok"], true);
+    let letzter = fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+    assert_eq!(letzter, "/settings?disable_override_current=1&mode=2", "zurück auf „Solar“");
+}
+
+/// R3-1-4: Fehlt der Modus in der Antwort der Box, schreibt das Freigeben nie `mode=null`. Mit Merker geht es zurück auf den Modus des
+/// Kunden, ohne Merker bleibt der Modus unberührt. Ein Merker bleibt, bis die Box ihn angenommen hat.
+#[tokio::test]
+async fn smartevse_freigeben_ohne_lesbaren_modus_schreibt_keinen_unsinn() {
+    let lage = |m: i64, set: i64| json!({"status": 200, "json": {"mode_id": m, "settings": {"current_min": 6, "current_max": 16, "override_current": set}}});
+    let ohne = json!({"status": 200, "json": {"settings": {}}});
+    let gut = json!([{"status": 200, "json": {}}]);
+    let box_mit = |gets: Value| {
+        let http = json!({"GET /settings": gets, "POST /settings?mode=1&override_current=100": gut,
+            "POST /settings?disable_override_current=1": gut, "POST /settings?disable_override_current=1&mode=2": gut,
+            "POST /settings?disable_override_current=1&mode=null": gut});
+        let fake = Arc::new(FakeIo::new(&json!({"http": http})));
+        let a = create_smartevse_adapter(Arc::new(|| json!({"host": "127.0.0.1"})), fake.clone());
+        (fake, a)
+    };
+    let letzter = |fake: &FakeIo| fake.trace.lock().unwrap().last().unwrap()["path"].clone();
+
+    // Kunde „Solar“ (2), DVhub lädt (Normal); beim Freigeben fehlt der Modus.
+    let (fake, a) = box_mit(json!([lage(2, 0), ohne]));
+    assert_eq!(a.charge(10.0, &StepOpts::default()).await["ok"], true);
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(letzter(&fake), "/settings?disable_override_current=1&mode=2", "zurück auf „Solar“");
+
+    // Kein Merker (etwa nach einem Neustart): nur der Strom geht zurück.
+    let (fake, a) = box_mit(json!([ohne]));
+    assert_eq!(a.release().await["ok"], true);
+    assert_eq!(letzter(&fake), "/settings?disable_override_current=1", "Modus bleibt unberührt");
+}
