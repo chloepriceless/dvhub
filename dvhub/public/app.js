@@ -4465,11 +4465,14 @@ function manualRuleText(rule) {
   return JSON.stringify(Object.keys(full).filter((key) => !key.startsWith('_')).sort().map((key) => [key, full[key]]));
 }
 
-/** Regeln, die die Box seit dem Laden nur ausgeschaltet hat (abgelaufenes Fenster): das übernimmt die Seite still. */
+/**
+ * Regeln, die die Box seit dem Laden nur ausgeschaltet hat (abgelaufenes Fenster): das übernimmt die Seite still.
+ * Ohne Kennung findet sie die Zeile dazu nicht, dann gilt es als Änderung von anderswo und es wird nachgefragt.
+ */
 function rulesSwitchedOffOnBox(before, now) {
   const known = comparableManualRules(before);
   return [...comparableManualRules(now).values()]
-    .filter((rule) => rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
+    .filter((rule) => rule.id && rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
 }
 
 // Nur für Regeln, die der Bediener nicht selbst geändert hat. Das Fenster gehört zur Zuordnung: gleiche Kennung, gleiche Zeit.
