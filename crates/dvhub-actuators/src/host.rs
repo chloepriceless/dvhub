@@ -15,6 +15,7 @@ use crate::battery_core::{BatteryCore, CoreDeps, Dep, Driver, Lv};
 use crate::deye_lp1::DeyeLp1;
 use crate::js::{JsError, JsResult, get, is_true, js_num, num, obj, path, to_js_string};
 use async_trait::async_trait;
+use dvhub_core::ports::actuators::{RELEASE_OUTCOME_UNKNOWN, RELEASE_UNCONFIRMED};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -550,8 +551,17 @@ pub struct BatteryActuatorHost {
     instances: Mutex<BTreeMap<String, Arc<Inst>>>,
     halt_done_for: Mutex<Option<f64>>,
     orphan_logged: Mutex<BTreeSet<String>>,
-    /// Einstellungen, für die die Suche nach Besitz aus einem früheren Lauf zu Ende ist ([`Self::adopt_orphans`]).
-    orphans_sought: Mutex<Option<String>>,
+    /// Ergebnis der letzten zu Ende gebrachten Suche nach Besitz aus einem früheren Lauf ([`Self::adopt_orphans`]).
+    orphans: Mutex<Option<Orphans>>,
+}
+
+/// Suche nach Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr eingestellt ist.
+#[derive(Clone)]
+struct Orphans {
+    /// Die Einstellungen, für die gesucht wurde.
+    sought: String,
+    /// Besitz, den DVhub nicht zurückgeben kann, weil das Gerät nicht mehr eingetragen ist: Treiber und Hinweis für den Betreiber.
+    lost: Vec<(String, String)>,
 }
 
 /// So lange sieht DVhub in einem Zug höchstens in der Ablage nach Besitz aus einem früheren Lauf (Takt und Not-Halt). Antwortet sie
@@ -608,7 +618,7 @@ impl BatteryActuatorHost {
             instances: Mutex::new(BTreeMap::new()),
             halt_done_for: Mutex::new(None),
             orphan_logged: Mutex::new(BTreeSet::new()),
-            orphans_sought: Mutex::new(None),
+            orphans: Mutex::new(None),
         }
     }
 
@@ -751,30 +761,31 @@ impl BatteryActuatorHost {
         Value::Object(m)
     }
 
-    /// Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr konfiguriert ist. `false` = die Suche ist nicht zu Ende, der nächste
-    /// Aufruf setzt sie fort.
+    /// Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr konfiguriert ist: übernimmt, was DVhub zurückgeben kann, und nennt
+    /// den Rest (Treiber, Hinweis). `None` = die Suche ist nicht zu Ende, der nächste Aufruf setzt sie fort.
     ///
     /// Gesucht wird einmal je Einstellung, nicht in jedem Takt: Die Dateien ändert nur ein lebender Aktuator, und den führt die Liste.
     /// Gelesen wird mit Frist (`within` für alle Dateien zusammen): Eine Ablage, die nicht antwortet, hält weder den Takt noch den
     /// Not-Halt auf.
-    fn adopt_orphans(&self, cfg: &Value, within: Duration) -> bool {
+    fn adopt_orphans(&self, cfg: &Value, within: Duration) -> Option<Vec<(String, String)>> {
         let wanted: BTreeSet<String> = configured_battery_actuators(cfg).into_iter().collect();
         let key = endpoint_key(cfg);
         let manufacturer = get(cfg, "manufacturer").and_then(Value::as_str);
         let lg_endpoint = lgess_sig(cfg).ok().map(|s| s.endpoint());
         // Alles, wovon das Ergebnis abhängt (unten wird nichts anderes aus der Einstellung gelesen).
         let sought = format!("{wanted:?} {key} {manufacturer:?} {lg_endpoint:?}");
-        let done = || self.orphans_sought.lock().unwrap_or_else(PoisonError::into_inner);
-        if done().as_deref() == Some(sought.as_str()) {
-            return true;
+        let done = || self.orphans.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(o) = done().as_ref().filter(|o| o.sought == sought) {
+            return Some(o.lost.clone());
         }
         let end = Instant::now() + within;
+        let mut lost = Vec::new();
         for n in list_battery_actuators() {
             if wanted.contains(n) || self.map().contains_key(n) {
                 continue;
             }
-            let Some(file) = self.env.state_path_for(n) else { return true };
-            let Some(read) = read_until(&file, end) else { return false };
+            let Some(file) = self.env.state_path_for(n) else { return Some(lost) };
+            let read = read_until(&file, end)?;
             let v: Value = read.as_ref().ok().and_then(|t| serde_json::from_slice(t).ok()).unwrap_or(Value::Null);
             if !v.is_object()
                 || !(is_true(get(&v, "owns"))
@@ -793,9 +804,6 @@ impl BatteryActuatorHost {
                 self.instance_with(n, Some(read));
                 continue;
             }
-            if !self.orphan_logged.lock().unwrap_or_else(PoisonError::into_inner).insert(n.to_string()) {
-                continue;
-            }
             let text = match &lg {
                 Some((_, values)) => format!(
                     "DVhub hatte den Akku über „{n}“ gesteuert, das LG ESS ist nicht mehr eingetragen. DVhub kann ihm nichts zurückgeben. Bitte in der LG-App einstellen: {values}."
@@ -804,14 +812,18 @@ impl BatteryActuatorHost {
                     "DVhub hatte den Akku über „{n}“ gesteuert, das Profil ist jetzt ein anderes. DVhub schreibt keine Register eines anderen Herstellers. Bitte am Gerät prüfen, ob es wieder selbst regelt (Hersteller-App)."
                 ),
             };
-            self.env.push_log(
-                "battery_actuator_orphan",
-                obj([("actuator", n.into()), ("endpointKey", ek.map_or(Value::Null, Value::from)), ("text", text.into())]),
-                Lv::Warn,
-            );
+            // Ins Protokoll einmal je Lauf, auch wenn nach einer geänderten Einstellung neu gesucht wird.
+            if self.orphan_logged.lock().unwrap_or_else(PoisonError::into_inner).insert(n.to_string()) {
+                self.env.push_log(
+                    "battery_actuator_orphan",
+                    obj([("actuator", n.into()), ("endpointKey", ek.map_or(Value::Null, Value::from)), ("text", text.clone().into())]),
+                    Lv::Warn,
+                );
+            }
+            lost.push((n.to_string(), text));
         }
-        *done() = Some(sought);
-        true
+        *done() = Some(Orphans { sought, lost: lost.clone() });
+        Some(lost)
     }
 
     /// Legt an, was DVhub kennen muss: jeden eingestellten Aktuator und Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr
@@ -943,7 +955,7 @@ impl BatteryActuatorHost {
                 Some(None) => unread.push(n),
             }
         }
-        let searched = self.adopt_orphans(&cfg, end.saturating_duration_since(Instant::now()));
+        let orphans = self.adopt_orphans(&cfg, end.saturating_duration_since(Instant::now()));
         self.reconcile();
         let late: Vec<Arc<Inst>> = self.map().values().filter(|i| !known.iter().any(|k| Arc::ptr_eq(k, i))).cloned().collect();
         for inst in &late {
@@ -955,12 +967,29 @@ impl BatteryActuatorHost {
             results.insert(n, open(format!("{hangs}, der gespeicherte Stand dieses Akkus ist nicht lesbar")));
             ok = false;
         }
-        if !searched {
-            results.insert(
-                WHOLE.into(),
-                open(format!("{hangs}: Ob aus einem früheren Lauf noch ein Akku gesteuert wird, ließ sich nicht nachsehen")),
-            );
-            ok = false;
+        match orphans {
+            None => {
+                results.insert(
+                    WHOLE.into(),
+                    open(format!("{hangs}: Ob aus einem früheren Lauf noch ein Akku gesteuert wird, ließ sich nicht nachsehen")),
+                );
+                ok = false;
+            }
+            // Das Gerät ist nicht mehr eingetragen: DVhub schreibt dort nichts, und Wiederholen erreichte es nicht. Der Akku steht
+            // als offen da, mit dem Hinweis, was am Gerät einzustellen ist (wie beim LG nach einem Gerätetausch).
+            Some(lost) => {
+                for (n, text) in lost {
+                    results.entry(n).or_insert_with(|| {
+                        obj([
+                            ("ok", true.into()),
+                            ("release", RELEASE_UNCONFIRMED.into()),
+                            ("retry", false.into()),
+                            ("outcome", RELEASE_OUTCOME_UNKNOWN.into()),
+                            ("error", text.into()),
+                        ])
+                    });
+                }
+            }
         }
         if results.is_empty() {
             self.publish();

@@ -37,6 +37,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Der Not-Halt beendet auch eine Ladung, die über „Sofort laden“ in DVhub gestartet wurde. Mit Karte, am Gerät oder in der Hersteller-App
   gestartetes Laden läuft weiter.
 - Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt, auch ein Akku, den DVhub noch führt.
+- Hat DVhub früher einen Akku gesteuert, dessen Gerät inzwischen nicht mehr eingetragen ist, nennt der Not-Halt ihn als „nicht
+  zurückgesetzt“, mit dem Hinweis, was am Gerät einzustellen ist. Bisher stand das nur im Protokoll, und der Not-Halt meldete nichts Offenes.
 - Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
   eines zweiten Victron-GX.
 - Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das

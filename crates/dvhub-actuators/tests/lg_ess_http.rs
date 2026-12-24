@@ -1575,10 +1575,24 @@ async fn not_halt_vor_dem_ersten_takt_nimmt_verwaisten_besitz_zurueck() {
     }
     *env.halted.lock().unwrap() = true;
     let host = host_for(&env);
-    host.emergency_stop().await;
+    let r = host.emergency_stop().await;
     assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
     let logs = env.logs.lock().unwrap().clone();
     assert!(logs.iter().any(|l| l.starts_with("battery_actuator_orphan") && l.contains("Backup-SoC 20 %")), "{logs:?}");
+    // R3-1-5: Der Not-Halt selbst nennt den Akku als offen, mit den Werten zum Zurückstellen. Wiederholen erreichte das Gerät nicht.
+    let offen = &r["actuators"][NAME];
+    assert!(dvhub_core::ports::actuators::release_is_open(offen), "{r}");
+    assert_eq!(offen["retry"], false, "{r}");
+    assert_eq!(offen["outcome"], dvhub_core::ports::actuators::RELEASE_OUTCOME_UNKNOWN, "{r}");
+    assert!(offen["error"].as_str().unwrap_or_default().contains("Backup-SoC 20 %"), "{r}");
+    // Auch wenn ein Takt den Hinweis schon ins Protokoll geschrieben hat und der Druck erst danach kommt.
+    *env.halted.lock().unwrap() = false;
+    let host = host_for(&env);
+    host.tick_all().await;
+    *env.halted.lock().unwrap() = true;
+    let r = host.emergency_stop().await;
+    assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains("Backup-SoC 20 %"), "{r}");
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
 
     // Start im gespeicherten Not-Halt (kein neuer Druck): DVhub schreibt nichts, zeigt den offenen Besitz aber an.
     let (sim, env, host) = setup_stored(SimState::default(), "halt-start").await;
