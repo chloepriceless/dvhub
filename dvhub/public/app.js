@@ -3455,8 +3455,8 @@ function collectScheduleRulesFromRowState(rows) {
 
     const rowEnabled = row?.rowEnabled ?? row?.enabled ?? true;
     // Der Aus-Zustand gehört zur Regel (D1-2): schaltet die Box nur eine Regel des Fensters ab, bleiben die anderen an.
-    // Ein ausdrückliches Umschalten der Zeile gilt für alle.
-    const ruleEnabled = (target) => rowEnabled && (row?.dcFeedRowToggled === true || !row?.ruleOff?.[target]);
+    // Was der Bediener selbst geändert hat, gilt als eingeschaltet (isRuleTouched).
+    const ruleEnabled = (target) => rowEnabled && !isRuleOffByBox(row, target);
     const gridEnabled = row?.gridEnabled ?? row?.grid != null;
     const chargeEnabled = row?.chargeEnabled ?? row?.charge != null;
     const stopSocEnabled = row?.stopSocEnabled ?? row?.stopSocPct != null;
@@ -3518,11 +3518,11 @@ function collectScheduleRulesFromRowState(rows) {
     // unverändert mit — nur Zeitfenster und Aktiv-Schalter der Zeile gelten auch für
     // sie. Vorher fielen sie hier weg, der Server behielt sie, und eine im Leitstand
     // gelöschte Zeile („abregel-sperre“) blieb stehen.
-    // Den Aktiv-Schalter der Zeile bekommt sie nur, wenn der Operator ihn umgeschaltet hat (Codex c49d6e82 und
-    // e245fe0a P2): eine Zeile ist „aus“, sobald eine ihrer Regeln aus ist — ohne Umschalten behält jede DC-Regel
+    // Den Aktiv-Schalter der Zeile bekommt sie nur, wenn der Operator ihn umgeschaltet oder das Fenster verlegt hat
+    // (Codex c49d6e82 und e245fe0a P2): eine Zeile ist „aus“, sobald eine ihrer Regeln aus ist — ohne Umschalten behält jede DC-Regel
     // ihren eigenen Schalter (sonst schaltete eine ausgeschaltete Netz-Regel im selben Fenster sie still aus);
     // umgeschaltet gilt der Endstand, auch nach an → aus.
-    const keepOwnEnabled = row?.dcFeedRowToggled !== true;
+    const keepOwnEnabled = row?.enabledTouched !== true;
     for (const dcRule of Array.isArray(row?.dcFeedRules) ? row.dcFeedRules : []) {
       if (!dcRule || typeof dcRule !== 'object') continue;
       const enabled = keepOwnEnabled ? dcRule.enabled !== false : rowEnabled;
@@ -3820,27 +3820,35 @@ function isOptimizerSlot(slot) {
 }
 
 /**
- * Aus-Merker der Regeln einer Zeile nach dem Bearbeiten im Editor (R2-2-1). Eine Regel, die der Bediener geändert hat,
- * gilt wieder: er will sie benutzen. Ein verlegtes Fenster gilt für alle (wie adoptSwitchedOffRules). Was er nicht
- * anfasst, bleibt so, wie die Box es geschaltet hat. Der Stop-SoC gehört zur Netz-Regel.
+ * Merker des Bedieners nach „Übernehmen“ im Editor (R3-2-1). Eine Regel für alles: Was er seit dem Laden geändert hat,
+ * gilt als eingeschaltet, alles andere behält den Zustand der Box, egal wann sie abgeschaltet hat. Ein verlegtes Fenster
+ * betrifft wie der Haken die ganze Zeile (`enabledTouched`), sonst zählt die einzelne Regel (`touchedRules`). Der Stop-SoC
+ * gehört zur Netz-Regel. Neu laden baut die Zeilen neu auf, damit verfallen die Merker.
  */
-function ruleOffAfterEdit(before, after) {
-  if (!before?.ruleOff) return before?.ruleOff;
-  if (before.start !== after.start || before.end !== after.end) return undefined;
+function touchedAfterEdit(before, after) {
+  if (!before) return {};
   const differs = (a, b) => (a == null || b == null ? (a == null) !== (b == null) : Number(a) !== Number(b));
-  const changed = {
-    gridSetpointW: differs(before.grid, after.grid) || differs(before.stopSocPct, after.stopSocPct),
-    chargeCurrentA: differs(before.charge, after.charge),
-    dcExportMode: (before.dcExport === true) !== (after.dcExport === true)
-  };
-  const off = { ...before.ruleOff };
-  for (const target of Object.keys(off)) if (changed[target]) off[target] = false;
-  return off;
+  const touched = new Set(before.touchedRules);
+  if (differs(before.grid, after.grid) || differs(before.stopSocPct, after.stopSocPct)) touched.add('gridSetpointW');
+  if (differs(before.charge, after.charge)) touched.add('chargeCurrentA');
+  if ((before.dcExport === true) !== (after.dcExport === true)) touched.add('dcExportMode');
+  const moved = before.start !== after.start || before.end !== after.end;
+  return { enabledTouched: before.enabledTouched === true || moved, touchedRules: [...touched] };
+}
+
+/** Hat der Bediener diese Regel seit dem Laden selbst geändert (allein oder mit der ganzen Zeile)? */
+function isRuleTouched(slot, target) {
+  return slot?.enabledTouched === true || slot?.touchedRules?.includes(target) === true;
+}
+
+/** Von der Box abgeschaltet und vom Bediener nicht angefasst. `ruleOff` hält nur den Zustand der Box fest. */
+function isRuleOffByBox(slot, target) {
+  return !isRuleTouched(slot, target) && slot?.ruleOff?.[target] === true;
 }
 
 /** Nur diese Regel der sonst eingeschalteten Zeile ist aus (D1-2). */
 function isRuleShownOff(slot, target) {
-  return slot?.enabled !== false && slot?.enabledTouched !== true && slot?.ruleOff?.[target] === true;
+  return slot?.enabled !== false && isRuleOffByBox(slot, target);
 }
 
 function describeSlotControl(slot) {
@@ -3980,7 +3988,7 @@ function updateScheduleEconomicsCells(nowTs = lastStatusNow || Date.now()) {
 async function handleRowEnabledToggle(slot, cb, tr) {
   if (!isOptimizerSlot(slot)) {
     slot.enabled = cb.checked;
-    slot.enabledTouched = true; // M20: ausdrücklich umgeschaltet → gilt für alle Regeln der Zeile
+    slot.enabledTouched = true; // M20: vom Bediener entschieden → gilt für alle Regeln der Zeile
     updateScheduleRowVisualState(tr);
     updateScheduleEconomicsCells();
     renderScheduleTable(); // „(aus)“ an einzelnen Regeln gilt jetzt nicht mehr
@@ -4341,7 +4349,7 @@ function openSlotEditor(idx = null) {
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
       otherRules: slot?.otherRules,
-      enabledTouched: slot?.enabledTouched === true,
+      ruleOff: slot?.ruleOff,
       enabled: slot ? slot.enabled !== false : true,
       ruleId: slot?.ruleId || '',
       ruleIds: slot?.ruleIds,
@@ -4352,7 +4360,7 @@ function openSlotEditor(idx = null) {
       autoManaged: slot?.autoManaged === true,
       activeDate: slot?.activeDate || ''
     };
-    next.ruleOff = ruleOffAfterEdit(slot, next);
+    Object.assign(next, touchedAfterEdit(slot, next));
     if (idx != null) scheduleRowsState[idx] = next;
     else scheduleRowsState.push(next);
     closeSlotEditor();
@@ -4431,7 +4439,8 @@ function collectScheduleRows() {
       dcFeedRules: Array.isArray(slot.dcFeedRules) ? slot.dcFeedRules : [],
       otherRules: slot.otherRules,
       ruleOff: slot.ruleOff,
-      dcFeedRowToggled: slot.enabledTouched === true,
+      enabledTouched: slot.enabledTouched === true,
+      touchedRules: slot.touchedRules,
       source: slot.source || '',
       displayTone: slot.displayTone || '',
       autoManaged: slot.autoManaged === true,
@@ -4463,19 +4472,19 @@ function rulesSwitchedOffOnBox(before, now) {
     .filter((rule) => rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
 }
 
-// Nicht, wenn der Bediener die Zeile selbst umgeschaltet oder auf ein anderes Fenster gelegt hat: das ist seine Entscheidung.
+// Nur für Regeln, die der Bediener nicht selbst geändert hat. Das Fenster gehört zur Zuordnung: gleiche Kennung, gleiche Zeit.
 function adoptSwitchedOffRules(rules) {
   for (const rule of rules) {
     const slot = scheduleRowsState.find((s) => Array.isArray(s.ruleIds) && s.ruleIds.includes(rule.id)
-      && s.start === rule.start && s.end === rule.end && s.enabledTouched !== true);
-    if (!slot) continue;
+      && s.start === rule.start && s.end === rule.end);
+    if (!slot || isRuleTouched(slot, rule.target)) continue;
     const own = [...(slot.dcFeedRules || []), ...(slot.otherRules || [])];
     for (const r of own) if (r.id === rule.id) r.enabled = false;
     if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
       slot.ruleOff = { ...slot.ruleOff, [rule.target]: true };
     }
     const tableRuleOn = [['gridSetpointW', slot.grid != null], ['chargeCurrentA', slot.charge != null], ['dcExportMode', slot.dcExport === true]]
-      .some(([target, present]) => present && !slot.ruleOff?.[target]);
+      .some(([target, present]) => present && !isRuleOffByBox(slot, target));
     slot.enabled = tableRuleOn || own.some((r) => r.enabled !== false);
   }
 }
