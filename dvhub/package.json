@@ -32,11 +32,11 @@
     "epex"
   ],
   "dependencies": {
-    "@dsnp/parquetjs": "^1.8.8",
+    "@dsnp/parquetjs": "^1.9.4",
     "aedes": "^1.2.0",
     "franc": "^6.2.0",
-    "highs": "^1.15.3",
-    "mqtt": "^5.16.1",
+    "highs": "^1.16.1",
+    "mqtt": "^5.18.0",
     "multicast-dns": "^7.2.5",
     "p-retry": "^8.0.1",
     "pg": "^8.23.1",
@@ -47,8 +47,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.64.1",
-    "eslint": "^10.12.0",
-    "globals": "^17.13.0"
+    "@playwright/test": "^1.66.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
   }
 }
