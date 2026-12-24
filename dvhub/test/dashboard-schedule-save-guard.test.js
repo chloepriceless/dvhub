@@ -137,6 +137,21 @@ test('auf der Box abgelaufene Regel: keine Rückfrage, sie bleibt aus und wird n
   assert.doesNotMatch(p.questions[0], /18:00/);
 });
 
+// Leitstand und App vergeben immer eine Kennung, fremde Programme an der offenen Schnittstelle müssen das nicht.
+test('auf der Box abgeschaltete Regel ohne Kennung: Rückfrage statt stillem Einschalten', async () => {
+  const { id: _, ...noId } = rule('', '18:00', '19:00', -5000);
+  for (const [bare, confirm] of [[noId, false], [noId, true], [{ ...noId, id: '' }, false]]) {
+    let server = [bare];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm });
+    await p.sandbox.loadScheduleDash();
+    server = [{ ...bare, enabled: false }];
+    await p.sandbox.saveScheduleDash();
+    assert.equal(p.questions.length, 1);
+    assert.match(p.questions[0], /18:00–19:00/);
+    assert.equal(rulePosts(p).length, confirm ? 1 : 0);
+  }
+});
+
 test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => {
   const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 2500 };
   const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
