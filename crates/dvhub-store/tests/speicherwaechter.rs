@@ -232,6 +232,20 @@ async fn umzug_auf_andere_box_loescht_nichts() {
     assert!(a.hooks.notes.lock().unwrap().is_empty());
 }
 
+/// R3-2-2: Neue Box, am zweiten Tag die Sicherung eingespielt (+13 GB), am dritten Nacharbeit (+1,1 GB). Aus drei Tagen wird nicht
+/// hochgerechnet: keine Meldung „voll in etwa 39 Tagen“, es gelten nur die festen Schwellen für freien Platz.
+#[tokio::test]
+async fn umzug_in_den_ersten_tagen_gibt_keinen_alarm() {
+    let samples = [("2026-12-20", 21_043), ("2026-12-21", 21_053), ("2026-12-22", 34_053)].map(|(d, u)| (d.to_string(), u));
+    let a = Anlage::neu("erste-tage", &samples, "gross", 59_788.0, 24_635, 50.0);
+    let r = a.lauf().await;
+    assert_eq!((&r["growthMbPerDay"], &r["daysLeft"]), (&Value::Null, &Value::Null), "{r}");
+    assert_eq!((&r["level"], &r["measuredLevel"]), (&json!("ok"), &json!("ok")), "{r}");
+    assert_eq!(a.warnung(), None);
+    assert!(a.hooks.notes.lock().unwrap().is_empty());
+    assert_eq!(a.hooks.db.deletes(), Vec::<String>::new());
+}
+
 /// Reichweite 10 Tage bei 24 GB frei, Basisprofil „mittel“: „klein“ (eine Stufe härter) würde nach 365 Tagen löschen.
 #[tokio::test]
 async fn hochrechnung_allein_warnt_nur() {
