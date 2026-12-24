@@ -60,6 +60,7 @@ fn now_ms() -> i64 {
 async fn seed(db: &PgDb) {
     ensure_pg_schema(db).await.expect("schema");
     db.batch(mig("014")).await.expect("014");
+    db.batch(mig("015")).await.expect("015"); // Protokoll: Beleg für die Uhr
     let now = now_ms();
     db.query(
         "INSERT INTO timeseries_samples (series_key, scope, source, quality, ts_utc, resolution_seconds, value_num)
@@ -343,6 +344,7 @@ async fn reines_postgres_ohne_kompression_loescht_mit_vacuum() {
     // Das Image legt timescaledb schon in template1 an: für „reines PostgreSQL“ wieder entfernen.
     db.batch("DROP EXTENSION IF EXISTS timescaledb CASCADE").await.unwrap();
     ensure_pg_schema(db.as_ref()).await.unwrap();
+    db.batch(mig("015")).await.unwrap(); // Protokoll: Beleg für die Uhr
     db.batch(mig("027")).await.unwrap();
     let now = now_ms();
     db.query(

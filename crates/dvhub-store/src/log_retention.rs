@@ -8,11 +8,11 @@
 //! Abweichung: den lokalen Kalendertag des Stichtags rechnet PostgreSQL (`AT TIME ZONE`), Node `Intl.DateTimeFormat`
 //! – gleiches Ergebnis, ohne Zeitzonen-Crate.
 //!
-//! Abweichung A-P11-35: Vor jedem Lauf wird geprüft, ob die Uhr zu den Daten passt ([`CLOCK_PROOF_SQL`]). Sonst setzt der
+//! Abweichung A-P11-35: Vor jedem Lauf wird geprüft, ob die Uhr zu den Daten passt (`clock_proof`). Sonst setzt der
 //! Lauf aus und meldet `log_retention_deferred_clock`.
 
+use crate::clock_proof::clock_fits;
 use crate::sql::{DbResult, Pool, Sql, iso, num};
-use crate::storage_guard::{CLOCK_PROOF_FROM_DAYS, CLOCK_PROOF_TO_DAYS};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -152,14 +152,6 @@ pub fn log_sql() -> LogSql {
     }
 }
 
-/// Beleg für die Uhr (A-P11-35): Gab es im gefragten Fenster ein Lebenszeichen der Anlage, also Messwerte, Protokoll-Einträge
-/// oder Schaltbefehle? Messwerte allein genügten nicht: Ist das Gerät wochenlang nicht erreichbar, gibt es keine, während
-/// sich das Protokoll mit Fehlern füllt.
-pub const CLOCK_PROOF_SQL: &str = "SELECT (
-      EXISTS (SELECT 1 FROM timeseries_samples_15m WHERE bucket_ts >= $1 AND bucket_ts < $2)
-      OR EXISTS (SELECT 1 FROM audit_log WHERE ts_utc >= $1 AND ts_utc < $2)
-      OR EXISTS (SELECT 1 FROM control_events WHERE ts_utc >= $1 AND ts_utc < $2)) AS ok";
-
 /// Node `SERIES_RETENTION_SQL.oldestMultiRunDay`.
 pub const OLDEST_MULTI_RUN_DAY_SQL: &str = "SELECT day::text AS day FROM (
       SELECT (ts_utc AT TIME ZONE $1)::date AS day
@@ -261,7 +253,7 @@ impl LogRetention {
         let day = 86_400_000.0;
         let cut = |days: f64| iso((t0 as f64 - days * day) as i64);
         let (detail, aggregate, error_detail) = (cut(detail_days), cut(aggregate_days), cut(error_detail_days));
-        match clock_fits_log(db.as_ref(), t0).await {
+        match clock_fits(db.as_ref(), t0).await {
             Ok(true) => {}
             Ok(false) => {
                 (self.log)("log_retention_deferred_clock", json!({"now": iso(t0)}));
@@ -380,15 +372,6 @@ impl LogRetention {
         out["done"] = json!(budget_left());
         Ok(out)
     }
-}
-
-/// Passt die Uhr zu den Daten? Alles hier verdichtet und löscht nach Alter („jetzt“ minus N Tage). Springt die Uhr vor, sähe
-/// das ganze Protokoll uralt aus. Gearbeitet wird deshalb nur, wenn es zu „jetzt“ auch ein Lebenszeichen von vor gut einer
-/// Woche gibt (A-P11-35, dasselbe Fenster wie beim Speicherwächter).
-async fn clock_fits_log(db: &dyn Sql, now: i64) -> DbResult<bool> {
-    let at = |days: i64| json!(iso(now - days * 86_400_000));
-    let r = db.query(CLOCK_PROOF_SQL, &[at(CLOCK_PROOF_FROM_DAYS), at(CLOCK_PROOF_TO_DAYS)]).await?;
-    Ok(r.scalar("ok").and_then(Value::as_bool).unwrap_or(false))
 }
 
 /// Lokaler Kalendertag (`YYYY-MM-DD`) eines Zeitpunkts in `tz` (Node `Intl.DateTimeFormat('en-CA', {timeZone})`).

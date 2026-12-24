@@ -7,6 +7,7 @@
 //! Zwei Stufen je Lauf (A-P11-34): `level` ist die angezeigte und darf aus der Hochrechnung kommen, `measuredLevel` ist der
 //! Teil davon, den der freie Platz allein trägt. Löschen und kürzere Aufbewahrung hängen nur an `measuredLevel`.
 
+use crate::clock_proof::clock_fits;
 use crate::raw_retention::{
     PRUNE_CHUNKS_PER_TX, has_15m_for, merge_small_chunks, oldest_live_raw_days, oldest_raw_unit, prune_raw_before, raw_compacted_until,
     raw_prune_cutoff, small_chunks_before,
@@ -39,10 +40,6 @@ const RETUNE_EVERY_MS: i64 = 3_600_000;
 const EMERGENCY_BUDGET_MS: i64 = 4 * 60_000;
 const EMERGENCY_MAX_UNITS: usize = 400;
 const EMERGENCY_KEEP_DAYS: i64 = 30;
-/// Uhr-Prüfung vor dem Löschen nach Alter: Messwerte zwischen 9 und 7 Tagen vor „jetzt“. Die Protokoll-Aufbewahrung
-/// nimmt dasselbe Fenster (`log_retention::CLOCK_PROOF_SQL`).
-pub(crate) const CLOCK_PROOF_FROM_DAYS: i64 = 9;
-pub(crate) const CLOCK_PROOF_TO_DAYS: i64 = 7;
 const EMERGENCY_LOW_SPACE_MB: f64 = 64.0;
 
 /// Node `storageLevel`.
@@ -1208,22 +1205,12 @@ impl StorageGuard {
         Ok(())
     }
 
-    /// Passt die Uhr zu den Messwerten? Nach Alter gelöscht wird nur, wenn es zu „jetzt“ auch Werte von vor gut einer
-    /// Woche gibt (A-P11-35). Springt die Uhr vor, sehen sonst alle Werte uralt aus und gingen bei viel freiem Platz weg.
-    /// Ohne Stand der Datenstufen löscht ohnehin nichts.
+    /// Passt die Uhr zu den Daten ([`clock_fits`], A-P11-35)? Ohne Stand der Datenstufen löscht ohnehin nichts.
     async fn clock_fits_data(&self, db: &dyn Pool) -> Result<bool, String> {
         if raw_compacted_until(db).await.map_err(|e| e.message)?.is_none() {
             return Ok(true);
         }
-        let now = self.hooks.now();
-        let r = db
-            .query(
-                "SELECT 1 FROM timeseries_samples_15m WHERE bucket_ts >= $1 AND bucket_ts < $2 LIMIT 1",
-                &[json!(iso(now - CLOCK_PROOF_FROM_DAYS * 86_400_000)), json!(iso(now - CLOCK_PROOF_TO_DAYS * 86_400_000))],
-            )
-            .await
-            .map_err(|e| e.message)?;
-        Ok(!r.rows.is_empty())
+        clock_fits(db, self.hooks.now()).await.map_err(|e| e.message)
     }
 
     async fn profile_retention(&self, db: &dyn Pool, ts: bool, keep: f64, prof: String, out: &mut Value) -> Result<(), String> {

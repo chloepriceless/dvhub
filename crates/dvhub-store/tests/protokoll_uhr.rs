@@ -54,10 +54,13 @@ impl Sql for Db {
         self.log.lock().unwrap().push(sql.to_string());
         let ms = |i: usize| p[i].as_str().and_then(parse_iso_ms).unwrap();
         let one = |v: Value| Rows { rows: vec![v.as_object().unwrap().clone()], row_count: 1 };
-        // Beleg für die Uhr: Lebenszeichen im gefragten Fenster?
+        // Beleg für die Uhr: Lebenszeichen im gefragten Fenster, oder davor gar keins (die Box ist jünger)?
         if sql.contains("AS ok") {
             let trifft = |(von, bis): (i64, i64)| ms(0) <= bis && ms(1) > von;
-            return Ok(one(json!({"ok": trifft(self.protokoll) || self.messwerte.is_some_and(trifft)})));
+            let davor = |(von, _): (i64, i64)| von < ms(0);
+            let im_fenster = trifft(self.protokoll) || self.messwerte.is_some_and(trifft);
+            let junge_box = sql.contains("ts_utc < $1") && !davor(self.protokoll) && !self.messwerte.is_some_and(davor);
+            return Ok(one(json!({"ok": im_fenster || junge_box})));
         }
         // Kalendertag eines Zeitpunkts; die Zeitzone spielt für diese Tests keine Rolle.
         if sql.starts_with("SELECT (($1::timestamptz) AT TIME ZONE $2)::date::text AS day") {
@@ -98,7 +101,7 @@ impl Pool for Db {
     }
 }
 
-/// Ein Lauf der Aufbewahrung zur Uhrzeit `jetzt`: Ergebnis und gemeldete Ereignisse.
+/// Ein Lauf der Aufbewahrung zur Uhrzeit `jetzt`: Ergebnis und gemeldete Ereignisse. Das Portal hat alle Fehler bestätigt.
 async fn lauf(db: &Arc<Db>, jetzt: i64) -> (Value, Vec<String>) {
     let ereignisse = Arc::new(Mutex::new(Vec::<String>::new()));
     let (e2, pool): (_, Arc<dyn Pool>) = (ereignisse.clone(), db.clone());
@@ -106,7 +109,7 @@ async fn lauf(db: &Arc<Db>, jetzt: i64) -> (Value, Vec<String>) {
         Arc::new(move || Some(pool.clone())),
         Arc::new(|| json!({"timeZone": "Europe/Berlin"})),
         Arc::new(move |e: &str, _d: Value| e2.lock().unwrap().push(e.into())),
-        Arc::new(|| None),
+        Arc::new(|| Some(1e9)),
         Arc::new(move || jetzt),
         Arc::new(|| None),
     );
@@ -158,5 +161,25 @@ async fn nach_langer_pause_setzt_das_aufraeumen_aus() {
     let db = Db::neu((heute() - 40 * DAY, bis), Some((heute() - 400 * DAY, bis)));
     let (out, _) = lauf(&db, heute()).await;
     assert_eq!(out, json!({"skipped": "clock"}));
+    assert_eq!(db.deletes(), Vec::<String>::new());
+}
+
+/// R3-2-7: Eine neue Box hat aus der Woche davor noch nichts. Ihre Uhr geht trotzdem richtig: keine Meldung „Uhr passt nicht“ bei
+/// jedem Lauf, und vom Portal bestätigte Fehler werden wie sonst nach einem Tag verdichtet. Springt die Uhr auf so einer Box
+/// vor, sehen ihre Einträge alt aus, und der Lauf setzt aus.
+#[tokio::test]
+async fn neue_box_raeumt_auf_ohne_die_uhr_zu_melden() {
+    let seit = heute() - 3 * DAY;
+    let db = Db::neu((seit, heute()), Some((seit, heute())));
+    let (out, gemeldet) = lauf(&db, heute()).await;
+    assert_eq!(gemeldet, Vec::<String>::new(), "{out}");
+    assert_eq!((&out["skipped"], &out["done"]), (&Value::Null, &json!(true)), "{out}");
+    assert!(db.deletes().iter().any(|s| s.contains("audit_log") && s.contains("id <= $2")), "bestätigte Fehler: {:?}", db.deletes());
+    assert_eq!((&out["controlDays"], &out["auditDays"], &out["errorDays"]), (&json!(0), &json!(0), &json!(0)), "{out}");
+
+    let db = Db::neu((seit, heute()), Some((seit, heute())));
+    let (out, gemeldet) = lauf(&db, heute() + 731 * DAY).await;
+    assert_eq!(out, json!({"skipped": "clock"}));
+    assert_eq!(gemeldet, ["log_retention_deferred_clock"]);
     assert_eq!(db.deletes(), Vec::<String>::new());
 }
