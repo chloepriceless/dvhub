@@ -4473,11 +4473,14 @@ function rulesSwitchedOffOnBox(before, now) {
 }
 
 // Nur für Regeln, die der Bediener nicht selbst geändert hat. Das Fenster gehört zur Zuordnung: gleiche Kennung, gleiche Zeit.
+// Die Tabelle wird danach neu gezeichnet: Scheitert das Speichern, zeigt sie sonst noch den Haken einer Zeile, die schon aus ist.
 function adoptSwitchedOffRules(rules) {
+  let adopted = false;
   for (const rule of rules) {
     const slot = scheduleRowsState.find((s) => Array.isArray(s.ruleIds) && s.ruleIds.includes(rule.id)
       && s.start === rule.start && s.end === rule.end);
     if (!slot || isRuleTouched(slot, rule.target)) continue;
+    adopted = true;
     const own = [...(slot.dcFeedRules || []), ...(slot.otherRules || [])];
     for (const r of own) if (r.id === rule.id) r.enabled = false;
     if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
@@ -4487,6 +4490,7 @@ function adoptSwitchedOffRules(rules) {
       .some(([target, present]) => present && !isRuleOffByBox(slot, target));
     slot.enabled = tableRuleOn || own.some((r) => r.enabled !== false);
   }
+  if (adopted) renderScheduleTable();
 }
 
 /** Regeln, die nur in einem der beiden Stände stehen (geändert = in beiden, je Fassung einmal; genannt wird die der Box). */

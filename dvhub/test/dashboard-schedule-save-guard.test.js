@@ -297,6 +297,36 @@ test('Box schaltet nach dem Laden ab, Fenster verlegt (auch hin und zurück): al
   assert.deepEqual(sentState(p), allOn);
 });
 
+// Gegenlesen zu R3-2-1: Übernimmt die Seite beim Speichern den Stand „von der Box abgeschaltet“ und scheitert das Speichern danach,
+// muss die Tabelle ihn zeigen. Sonst steht der Haken noch da, obwohl die Zeile intern aus ist und so gespeichert würde.
+function fakeTable(p) {
+  const el = (tag) => ({ ...fakeElement(tag), dataset: {}, style: {}, querySelector: () => null, querySelectorAll: () => [] });
+  const tbody = el('tbody');
+  Object.defineProperty(tbody, 'textContent', { get: () => '', set: () => { tbody.children.length = 0; } });
+  p.els.scheduleRowsDash = tbody;
+  p.sandbox.document.createElement = el;
+  return () => tbody.children.map((tr) => findAll(tr, (e) => e.className === 'sched-row-enabled')[0].checked);
+}
+
+for (const [name, opts, message] of [
+  ['anderswo geändert und nicht ersetzt', { elsewhere: true }, /anderswo geändert/],
+  ['die Box nimmt die Regeln nicht an', { post: () => json(500, { ok: false, error: 'voll' }) }, /Regeln nicht gespeichert: voll/],
+]) {
+  test(`Speichern scheitert, nachdem die Box abgeschaltet hat (${name}): die Tabelle zeigt die Zeile als aus`, async () => {
+    const server = [rule('a', '18:00', '20:00', -8000)];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false, post: opts.post });
+    const checked = fakeTable(p);
+    await p.sandbox.loadScheduleDash();
+    assert.deepEqual(checked(), [true]);
+    server[0].enabled = false;
+    if (opts.elsewhere) server.push(rule('neu', '06:00', '08:00', -3000));
+    await p.sandbox.saveScheduleDash();
+    assert.match(p.messages.at(-1), message);
+    assert.equal(vm.runInContext('scheduleRowsState[0].enabled', p.sandbox), false);
+    assert.deepEqual(checked(), [false]);
+  });
+}
+
 test('neu geladen (auch nach dem Speichern) zählt eine frühere Änderung nicht mehr: die Box entscheidet wieder', async () => {
   const { p, server } = await editThenSave(WINDOW_RULES, { 'sched-stop-soc-val': '20' });
   server[0].enabled = true;
