@@ -130,7 +130,7 @@ static READ_DONE: Condvar = Condvar::new();
 
 /// Wie [`read`], aber höchstens `max` (`None` = hängt). Das Lesen selbst lässt sich nicht abbrechen, es bleibt in seinem Faden zurück;
 /// je Datei höchstens einer. Hängt der schon so lange, wartet der nächste Aufruf nicht noch einmal.
-fn read_within(path: &Path, max: Duration) -> Option<io::Result<Vec<u8>>> {
+pub fn read_within(path: &Path, max: Duration) -> Option<io::Result<Vec<u8>>> {
     let reading = || READING.lock().unwrap_or_else(PoisonError::into_inner);
     let begun = Instant::now();
     blocking(|| {

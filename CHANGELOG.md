@@ -40,7 +40,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
   eines zweiten Victron-GX.
 - Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das
-  hängt, hält die anderen nicht auf.
+  hängt, hält die anderen nicht auf. Muss DVhub erst auf der Karte nachsehen, ob aus einem früheren Lauf noch ein Akku gesteuert wird, und
+  sie antwortet nicht, setzt es zuerst zurück, was es kennt. Der Rest steht als offen da und wird wiederholt.
 - Nach dem Not-Halt kommt keine schon wartende Einspeisevorgabe des Direktvermarkters mehr beim Wechselrichter an.
 - Startet EEBUS beim Not-Halt gerade neu, bleibt das Gerät als „noch nicht zurückgesetzt“ sichtbar, und DVhub holt die Freigabe nach.
 - Ein älteres Aufheben kann einen neueren Not-Halt nicht mehr aufheben.

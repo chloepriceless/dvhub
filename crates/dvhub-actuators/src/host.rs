@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Gerätename im Tor je Aktuator.
 pub fn gate_device(name: &str) -> String {
@@ -122,6 +123,9 @@ struct Store {
     file: Option<PathBuf>,
     bound_key: String,
     mem: Mutex<Value>,
+    /// Inhalt der Datei, den der Aufrufer schon gelesen hat (der Not-Halt liest mit Frist, bevor er den Aktuator anlegt). Gilt für das
+    /// erste [`Store::load`].
+    read: Mutex<Option<std::io::Result<Vec<u8>>>>,
 }
 
 impl Store {
@@ -131,7 +135,8 @@ impl Store {
             if name == crate::lg_ess_http::NAME { json!({"actuator": name, "driverState": {"unreadable": true}}) } else { Value::Null }
         };
         let Some(f) = &self.file else { return self.mem.lock().unwrap_or_else(PoisonError::into_inner).clone() };
-        let text = match dvhub_core::durable::read(f).and_then(|b| String::from_utf8(b).map_err(std::io::Error::other)) {
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or_else(|| dvhub_core::durable::read(f));
+        let text = match read.and_then(|b| String::from_utf8(b).map_err(std::io::Error::other)) {
             Ok(t) => t,
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
@@ -545,6 +550,20 @@ pub struct BatteryActuatorHost {
     instances: Mutex<BTreeMap<String, Arc<Inst>>>,
     halt_done_for: Mutex<Option<f64>>,
     orphan_logged: Mutex<BTreeSet<String>>,
+    /// Einstellungen, für die die Suche nach Besitz aus einem früheren Lauf zu Ende ist ([`Self::adopt_orphans`]).
+    orphans_sought: Mutex<Option<String>>,
+}
+
+/// So lange sieht DVhub in einem Zug höchstens in der Ablage nach Besitz aus einem früheren Lauf (Takt und Not-Halt). Antwortet sie
+/// nicht, geht es beim nächsten Takt oder bei der Wiederholung weiter.
+const LOOKUP_WAIT: Duration = Duration::from_millis(100);
+/// Ergebnis-Schlüssel für den Akku als Ganzes (kein einzelner Aktuator). So heißt das Ziel im Kern (`halt_retry`), der es als „Akku“ zeigt.
+const WHOLE: &str = "batteryActuators";
+
+/// Zustandsdatei lesen, höchstens bis `end` (`None` = die Ablage antwortet nicht).
+fn read_until(file: &std::path::Path, end: Instant) -> Option<std::io::Result<Vec<u8>>> {
+    let left = end.saturating_duration_since(Instant::now());
+    if left.is_zero() { None } else { dvhub_core::durable::read_within(file, left) }
 }
 
 /// Hat das Verzeichnis diesen Namen (nicht `sungrow-ems`)?
@@ -584,7 +603,13 @@ fn make_act(name: &str, deps: Arc<InstDeps>) -> Option<Act> {
 
 impl BatteryActuatorHost {
     pub fn new(env: Arc<dyn HostEnv>) -> Self {
-        Self { env, instances: Mutex::new(BTreeMap::new()), halt_done_for: Mutex::new(None), orphan_logged: Mutex::new(BTreeSet::new()) }
+        Self {
+            env,
+            instances: Mutex::new(BTreeMap::new()),
+            halt_done_for: Mutex::new(None),
+            orphan_logged: Mutex::new(BTreeSet::new()),
+            orphans_sought: Mutex::new(None),
+        }
     }
 
     fn map(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Inst>>> {
@@ -592,6 +617,11 @@ impl BatteryActuatorHost {
     }
 
     fn instance(&self, name: &str) -> Option<Arc<Inst>> {
+        self.instance_with(name, None)
+    }
+
+    /// `read`: Inhalt der Zustandsdatei, wenn der Aufrufer ihn schon (mit Frist) gelesen hat.
+    fn instance_with(&self, name: &str, read: Option<std::io::Result<Vec<u8>>>) -> Option<Arc<Inst>> {
         if let Some(i) = self.map().get(name) {
             return Some(Arc::clone(i));
         }
@@ -611,7 +641,7 @@ impl BatteryActuatorHost {
         let deps = Arc::new(InstDeps {
             env: Arc::clone(&self.env),
             inst: Arc::downgrade(&inst),
-            store: Store { file: self.env.state_path_for(name), bound_key: key, mem: Mutex::new(Value::Null) },
+            store: Store { file: self.env.state_path_for(name), bound_key: key, mem: Mutex::new(Value::Null), read: Mutex::new(read) },
         });
         let act = make_act(name, deps)?;
         *inst.act.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(act));
@@ -721,16 +751,31 @@ impl BatteryActuatorHost {
         Value::Object(m)
     }
 
-    /// Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr konfiguriert ist.
-    fn adopt_orphans(&self, cfg: &Value) {
+    /// Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr konfiguriert ist. `false` = die Suche ist nicht zu Ende, der nächste
+    /// Aufruf setzt sie fort.
+    ///
+    /// Gesucht wird einmal je Einstellung, nicht in jedem Takt: Die Dateien ändert nur ein lebender Aktuator, und den führt die Liste.
+    /// Gelesen wird mit Frist (`within` für alle Dateien zusammen): Eine Ablage, die nicht antwortet, hält weder den Takt noch den
+    /// Not-Halt auf.
+    fn adopt_orphans(&self, cfg: &Value, within: Duration) -> bool {
         let wanted: BTreeSet<String> = configured_battery_actuators(cfg).into_iter().collect();
         let key = endpoint_key(cfg);
+        let manufacturer = get(cfg, "manufacturer").and_then(Value::as_str);
+        let lg_endpoint = lgess_sig(cfg).ok().map(|s| s.endpoint());
+        // Alles, wovon das Ergebnis abhängt (unten wird nichts anderes aus der Einstellung gelesen).
+        let sought = format!("{wanted:?} {key} {manufacturer:?} {lg_endpoint:?}");
+        let done = || self.orphans_sought.lock().unwrap_or_else(PoisonError::into_inner);
+        if done().as_deref() == Some(sought.as_str()) {
+            return true;
+        }
+        let end = Instant::now() + within;
         for n in list_battery_actuators() {
             if wanted.contains(n) || self.map().contains_key(n) {
                 continue;
             }
-            let Some(file) = self.env.state_path_for(n) else { return };
-            let v: Value = dvhub_core::durable::read(&file).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or(Value::Null);
+            let Some(file) = self.env.state_path_for(n) else { return true };
+            let Some(read) = read_until(&file, end) else { return false };
+            let v: Value = read.as_ref().ok().and_then(|t| serde_json::from_slice(t).ok()).unwrap_or(Value::Null);
             if !v.is_object()
                 || !(is_true(get(&v, "owns"))
                     || is_true(get(&v, "owned"))
@@ -743,9 +788,9 @@ impl BatteryActuatorHost {
             // LG ESS: Die Sicherung nennt ihr Gerät selbst. Ist dessen Adresse noch eingetragen, geht die Rückgabe dorthin, gleich wie das
             // Profil heißt; der Schreibweg prüft vorher das Zertifikat. Das Gerät fällt von selbst nie zurück.
             let lg = (n == crate::lg_ess_http::NAME).then(|| get(&v, "driverState").and_then(crate::lg_ess_http::stored_backup)).flatten();
-            let same_lg = lg.as_ref().is_some_and(|(e, _)| lgess_sig(cfg).is_ok_and(|s| *e == s.endpoint()));
-            if same_lg || (get(cfg, "manufacturer").and_then(Value::as_str) == Some(n) && ek.is_none_or(|k| k == key)) {
-                self.instance(n);
+            let same_lg = lg.as_ref().is_some_and(|(e, _)| lg_endpoint.as_ref() == Some(e));
+            if same_lg || (manufacturer == Some(n) && ek.is_none_or(|k| k == key)) {
+                self.instance_with(n, Some(read));
                 continue;
             }
             if !self.orphan_logged.lock().unwrap_or_else(PoisonError::into_inner).insert(n.to_string()) {
@@ -765,18 +810,20 @@ impl BatteryActuatorHost {
                 Lv::Warn,
             );
         }
+        *done() = Some(sought);
+        true
     }
 
     /// Legt an, was DVhub kennen muss: jeden eingestellten Aktuator und Besitz aus einem früheren Lauf, dessen Aktuator nicht mehr
-    /// eingestellt ist ([`Self::adopt_orphans`]). Schreibt nichts. Gilt auch im Not-Halt: Sonst ginge nach einem Neustart oder vor dem
-    /// ersten Takt keine Rückgabe hinaus, und der offene Besitz stünde nirgends.
+    /// eingestellt ist ([`Self::adopt_orphans`]). Schreibt nichts. Der Takt ruft das, auch im Not-Halt (dort liest und zeigt er nur). Die
+    /// Rücknahme im Not-Halt sucht dasselbe, aber erst NACH dem, was sie schon kennt ([`Self::release_for_halt`]).
     fn ensure_instances(&self) {
         self.reconcile();
         let cfg = self.env.cfg();
         for n in configured_battery_actuators(&cfg) {
             self.instance(&n);
         }
-        self.adopt_orphans(&cfg);
+        self.adopt_orphans(&cfg, LOOKUP_WAIT);
         self.reconcile();
     }
 
@@ -847,37 +894,77 @@ impl BatteryActuatorHost {
         self.release_for_halt(false).await
     }
 
-    async fn release_for_halt(&self, retry: bool) -> Value {
-        self.ensure_instances();
-        let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
-        if insts.is_empty() {
-            self.publish();
-            return obj([("ok", true.into()), ("skipped", true.into()), ("reason", "none".into())]);
+    /// Not-Halt-Rücknahme eines Aktuators; trägt sein Ergebnis ein. `false` = gescheitert.
+    async fn halt_release(&self, inst: &Arc<Inst>, retry: bool, gate_err: Option<&str>, results: &mut Map<String, Value>) -> bool {
+        if let Some(e) = gate_err {
+            let owns = is_true(get(&inst.act().status(), "owns")) || (retry && inst.s().halt_open);
+            results.insert(
+                inst.name.clone(),
+                if owns {
+                    obj([("ok", false.into()), ("sent", false.into()), ("error", e.into())])
+                } else {
+                    obj([("ok", true.into()), ("skipped", true.into()), ("reason", "not_owned".into())])
+                },
+            );
+            return !owns;
         }
+        if retry && let Act::Core(c) = &*inst.act() {
+            c.rearm_halt_release();
+        }
+        let r = self.release_with(inst, "emergency_stop").await;
+        inst.s().halt_open = dvhub_core::ports::actuators::release_is_open(&r);
+        let ok = get(&r, "ok") != Some(&Value::Bool(false));
+        results.insert(inst.name.clone(), r);
+        ok
+    }
+
+    /// Rücknahme im Not-Halt. Zuerst alles, was dieser Lauf schon kennt: Dafür braucht es die Ablage nicht. Erst danach Besitz aus einem
+    /// früheren Lauf (eingestellter Aktuator, den dieser Lauf noch nicht angelegt hat, oder verwaister): Dafür muss die Ablage antworten.
+    /// Tut sie es nicht in [`LOOKUP_WAIT`], bleibt der Punkt offen stehen und der Kern wiederholt (Gegenprüfung Runde 3, R3-1-1).
+    async fn release_for_halt(&self, retry: bool) -> Value {
+        self.reconcile();
         let gate_err = self.env.device_gate();
         let mut results = Map::new();
         let mut ok = true;
-        for inst in insts {
-            if let Some(e) = &gate_err {
-                let owns = is_true(get(&inst.act().status(), "owns")) || (retry && inst.s().halt_open);
-                results.insert(
-                    inst.name.clone(),
-                    if owns {
-                        obj([("ok", false.into()), ("sent", false.into()), ("error", e.clone().into())])
-                    } else {
-                        obj([("ok", true.into()), ("skipped", true.into()), ("reason", "not_owned".into())])
-                    },
-                );
-                ok &= !owns;
+        let known: Vec<Arc<Inst>> = self.map().values().cloned().collect();
+        for inst in &known {
+            ok &= self.halt_release(inst, retry, gate_err.as_deref(), &mut results).await;
+        }
+        let cfg = self.env.cfg();
+        let end = Instant::now() + LOOKUP_WAIT;
+        let mut unread = Vec::new();
+        for n in configured_battery_actuators(&cfg) {
+            if self.map().contains_key(&n) || !supports(&n) {
                 continue;
             }
-            if retry && let Act::Core(c) = &*inst.act() {
-                c.rearm_halt_release();
+            match self.env.state_path_for(&n).map(|f| read_until(&f, end)) {
+                None => drop(self.instance(&n)),
+                Some(Some(read)) => drop(self.instance_with(&n, Some(read))),
+                Some(None) => unread.push(n),
             }
-            let r = self.release_with(&inst, "emergency_stop").await;
-            inst.s().halt_open = dvhub_core::ports::actuators::release_is_open(&r);
-            ok &= get(&r, "ok") != Some(&Value::Bool(false));
-            results.insert(inst.name.clone(), r);
+        }
+        let searched = self.adopt_orphans(&cfg, end.saturating_duration_since(Instant::now()));
+        self.reconcile();
+        let late: Vec<Arc<Inst>> = self.map().values().filter(|i| !known.iter().any(|k| Arc::ptr_eq(k, i))).cloned().collect();
+        for inst in &late {
+            ok &= self.halt_release(inst, retry, gate_err.as_deref(), &mut results).await;
+        }
+        let hangs = dvhub_core::durable::HANGS;
+        let open = |text: String| obj([("ok", false.into()), ("sent", false.into()), ("error", text.into())]);
+        for n in unread {
+            results.insert(n, open(format!("{hangs}, der gespeicherte Stand dieses Akkus ist nicht lesbar")));
+            ok = false;
+        }
+        if !searched {
+            results.insert(
+                WHOLE.into(),
+                open(format!("{hangs}: Ob aus einem früheren Lauf noch ein Akku gesteuert wird, ließ sich nicht nachsehen")),
+            );
+            ok = false;
+        }
+        if results.is_empty() {
+            self.publish();
+            return obj([("ok", true.into()), ("skipped", true.into()), ("reason", "none".into())]);
         }
         // Node `services/inverter/battery-actuator-host.js:352`: `publish()` am Ende des Not-Halts — nach der
         // Release-Schleife, vor dem Rückgabezweig (Reihenfolge, Tor und Ergebnis bleiben unverändert).

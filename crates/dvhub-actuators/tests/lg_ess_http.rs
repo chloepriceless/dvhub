@@ -1644,3 +1644,122 @@ async fn profilwechsel_auf_ein_anderes_geraet_nennt_die_kundenwerte() {
     let own: Vec<_> = logs.iter().filter(|l| l.starts_with("battery_actuator_orphan")).collect();
     assert!(own.len() == 1 && own[0].contains("Backup-SoC 20 %") && own[0].contains("LG-App"), "{logs:?}");
 }
+
+/// Das Lesen von `datei` bleibt hängen, bis `frei` kommt oder der Test endet, höchstens 5 s. Danach liegt dort wieder, was vorher da war.
+fn lesen_haengt(datei: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
+    let echt = datei.with_extension("echt");
+    let war_da = std::fs::rename(&datei, &echt).is_ok();
+    assert!(std::process::Command::new("mkfifo").arg(&datei).status().unwrap().success());
+    let (frei, warten) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = warten.recv_timeout(Duration::from_secs(5));
+        // Erst den Namen wegnehmen und die echte Datei zurücklegen, dann das Schreib-Ende einmal öffnen und schließen: Wer schon
+        // hängt, kommt durch und liest nichts; wer danach liest, bekommt die echte Datei.
+        let weg = datei.with_extension("haengt");
+        std::fs::rename(&datei, &weg).unwrap();
+        if war_da {
+            std::fs::rename(&echt, &datei).unwrap();
+        }
+        drop(std::fs::OpenOptions::new().read(true).write(true).open(&weg).unwrap());
+        std::fs::remove_file(&weg).unwrap();
+    });
+    frei
+}
+
+/// R3-1-1: Die Suche nach Besitz aus einem früheren Lauf liest Dateien von Treibern, die gar nicht eingestellt sind. Antwortet die
+/// Ablage dabei nicht, geht die Rückgabe des Akkus, den DVhub gerade führt, trotzdem sofort hinaus. Offen bleibt nur die Frage nach
+/// dem früheren Lauf, und die klärt die Wiederholung.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn haengende_ablage_beim_nachsehen_haelt_die_rueckgabe_nicht_auf() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-lesen").await;
+    grid_charge(&host).await;
+    let fremd = env.state_path_for("sma-speedwire").unwrap();
+    let frei = lesen_haengt(fremd);
+    *env.halted.lock().unwrap() = true;
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], false, "{r}");
+    let offen = r["actuators"]["batteryActuators"]["error"].as_str().unwrap_or_default();
+    assert!(offen.contains(dvhub_core::durable::HANGS), "{r}");
+    assert_ne!(r["actuators"]["batteryActuators"]["retry"], false, "{r}");
+
+    // Der Takt im Not-Halt bleibt daran nicht hängen.
+    let t = std::time::Instant::now();
+    host.tick_all().await;
+    assert!(t.elapsed() < Duration::from_millis(700), "Takt nach {:?}", t.elapsed());
+
+    frei.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = host.emergency_stop_retry().await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["actuators"]["batteryActuators"].is_null(), "{r}");
+}
+
+/// R3-1-1: Dasselbe für die eigene Zustandsdatei. Kommt der Not-Halt, bevor DVhub sie gelesen hat (gleich nach dem Start), und
+/// antwortet die Ablage nicht, kommt die Antwort trotzdem, und der Akku steht als offen da: Ob DVhub ihn noch führt, ist unbekannt.
+/// Die Wiederholung liest die Datei und gibt die Kundenwerte zurück.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn not_halt_vor_dem_lesen_der_eigenen_ablage_antwortet_und_holt_nach() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-eigen").await;
+    grid_charge(&host).await;
+    drop(host);
+    let frei = lesen_haengt(env.state_path_for(NAME).unwrap());
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains(dvhub_core::durable::HANGS), "{r}");
+    assert_eq!(sets(&sim).len(), 1, "ohne den gespeicherten Stand geht nichts hinaus");
+
+    frei.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = host.emergency_stop_retry().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+}
+
+/// R3-1-1: Hat der Takt die Ablage schon nach Besitz aus einem früheren Lauf durchsucht, liest der Not-Halt dort nichts mehr. Hängt
+/// die Karte erst danach, wartet weder die Rückgabe noch die Antwort, und es bleibt nichts offen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nach_der_suche_im_takt_liest_der_not_halt_die_ablage_nicht_mehr() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-gesucht").await;
+    grid_charge(&host).await;
+    host.tick_all().await;
+    let frei = lesen_haengt(env.state_path_for("sma-speedwire").unwrap());
+    *env.halted.lock().unwrap() = true;
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["actuators"]["batteryActuators"].is_null(), "{r}");
+    drop(frei);
+}
+
+/// R3-1-1: Gesucht wird einmal je Einstellung, nicht einmal je Lauf. Ist das LG erst nicht mehr eingetragen und trägt der Kunde
+/// seine Adresse dann wieder ein, sucht DVhub neu und gibt die Kundenwerte zurück.
+#[tokio::test]
+async fn wieder_eingetragenes_lg_bekommt_seine_werte_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "wieder-da").await;
+    grid_charge(&host).await;
+    drop(host);
+    let adresse = env.cfg.lock().unwrap()["victron"]["host"].clone();
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    let host = host_for(&env);
+    minutes(&env, &host, 2).await;
+    assert_eq!(sets(&sim).len(), 1, "anderes Gerät eingetragen: nichts gesendet");
+    env.cfg.lock().unwrap()["victron"]["host"] = adresse;
+    minutes(&env, &host, 5).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.logs.lock().unwrap());
+}
