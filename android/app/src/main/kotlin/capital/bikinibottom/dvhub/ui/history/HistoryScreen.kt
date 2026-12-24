@@ -144,6 +144,7 @@ fun HistoryScreen(
     val today = now.atZone(zone).toLocalDate()
     val period = selection.period
     val date = selection.date ?: today
+    val loader = remember(controller, zone) { HistoryLoader { p, d -> controller.history(p, d.toString(), zone, repeat = true) } }
     var loaded by remember(controller) { mutableStateOf<Loaded?>(null) }
     var previous by remember(controller) { mutableStateOf<HistorySummary?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -160,7 +161,7 @@ fun HistoryScreen(
         if (loaded?.answer !is HistoryAnswer.Ok) loaded = null
         loading = true
         try {
-            val answer = controller.history(period, date.toString(), zone, repeat = true)
+            val answer = loader.load(period, date)
             loaded = Loaded(period, date, answer)
         } finally {
             loading = false
