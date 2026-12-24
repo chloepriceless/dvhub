@@ -274,7 +274,10 @@ async fn not_halt_als_ob_aus_und_fortsetzen() {
     assert_eq!(st, 200);
     assert_eq!(r["paused"], true);
     assert_eq!(r["neutralize"], json!({"ok": true, "skipped": true, "reason": "setpoint_unchanged"}));
-    assert_eq!(r["persisted"], true);
+    // `null` = die Platte war langsamer als die Antwort warten darf (50 ms); was zählt, ist die Datei.
+    let gespeichert = |r: &Value| assert!(r["persisted"] == true || r["persisted"].is_null(), "{r}");
+    gespeichert(&r);
+    l.kern.flush_control_state().await;
     assert!(l.spur.is_halted(), "Tor im Halt");
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("control_state.json")).expect("Datei")).expect("JSON");
     assert_eq!(saved["discretionaryWritesPaused"], true);
@@ -295,7 +298,12 @@ async fn not_halt_als_ob_aus_und_fortsetzen() {
     assert_eq!(es["reason"], "operator");
     assert!(es["suspended"].as_array().is_some_and(|a| a.len() >= 2));
     // Fortsetzen
-    let (_, r3) = l.kern.set_emergency_stop(false, &actor).await;
+    let (_, mut r3) = l.kern.set_emergency_stop(false, &actor).await;
+    gespeichert(&r3);
+    r3["persisted"] = json!(true);
+    l.kern.flush_control_state().await;
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("control_state.json")).expect("Datei")).expect("JSON");
+    assert_ne!(saved["discretionaryWritesPaused"], true, "aufgehoben gespeichert: {saved}");
     // EEBUS-Dienst besteht in Node immer (server.js:2199) → ohne Hilfsprozess `not_running`.
     assert_eq!(r3, json!({"ok": true, "resumed": true, "persisted": true, "eebus": {"ok": true, "skipped": "not_running"}}));
     l.kern.evaluate_schedule().await;
@@ -491,7 +499,7 @@ async fn regeln_speichern_dc_regeln_und_datei() {
     assert_eq!(r["count"], 1);
     let (c, r) = l.kern.set_schedule_rules(&json!({"rules": [{"target": 5}]})).await;
     assert_eq!((c, r["error"].clone()), (400, json!("invalid rule structure")));
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(1));
     let (c, r) = l.kern.toggle_schedule_rules(&json!({"ids": ["b"], "enabled": false})).await;
     assert_eq!((c, r), (200, json!({"ok": true, "toggled": 1})));
@@ -550,7 +558,7 @@ async fn auto_abschaltung_ueberlebt_den_neustart() {
     l.clock.advance(3_600_000);
     l.kern.evaluate_schedule().await;
     assert_eq!(l.kern.ctx.state.get(Slice::Schedule)["rules"][0]["enabled"], false);
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"][0]["enabled"], false, "{saved}");
     // Neustart ohne Regeln in der Config: die Datei trägt sie.
     let l2 = lauf_in(l.dir.clone(), grund_cfg()).await;
@@ -566,10 +574,10 @@ async fn erster_start_uebernimmt_regeln_aus_der_config() {
     let mut cfg = grund_cfg();
     cfg["schedule"]["rules"] = json!([{"id": "alt", "target": "gridSetpointW", "value": 100, "start": "10:00", "end": "11:00"}]);
     let l = lauf("migration", cfg).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"][0]["id"], "alt", "{saved}");
     let leer = lauf("migration-leer", grund_cfg()).await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(leer.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&leer.dir, "schedule-rules.json");
     assert_eq!(saved["rules"], json!([]));
 }
 
@@ -585,7 +593,7 @@ async fn plan_regeln_werden_fuer_den_neustart_abgelegt() {
          "start": "11:45", "end": "12:15", "planAt": 123, "_stored": {"ageMs": 0, "mono": 0}}
     ]}});
     l.kern.handle_command("plan_rules_replace", &body).await.expect("Antwort");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("optimizer-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "optimizer-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(1), "{saved}");
     assert_eq!(saved["rules"][0]["id"], "opt-1");
     assert_eq!(saved["rules"][0]["planAt"], 123);
@@ -598,16 +606,17 @@ async fn plan_regeln_werden_fuer_den_neustart_abgelegt() {
 async fn gescheitertes_speichern_wird_nachgeholt() {
     let l = lauf("nachholen", grund_cfg()).await;
     let file = l.dir.join("schedule-rules.json");
-    // Ordner statt Datei: das Umbenennen schlägt fehl.
-    std::fs::remove_file(&file).expect("Datei weg");
-    std::fs::create_dir(&file).expect("Ordner");
+    liegt(&file);
+    // Ordner statt Zwischendatei: Das Schreiben scheitert sofort, ohne auf die Platte zu warten.
+    let sperre = l.dir.join("schedule-rules.json.tmp");
+    std::fs::create_dir(&sperre).expect("Ordner");
     let regel = |v: i32| json!({"rules": [{"id": "a", "target": "gridSetpointW", "value": v, "start": "10:00", "end": "11:00"}]});
     l.kern.set_schedule_rules(&regel(1)).await;
     l.kern.set_schedule_rules(&regel(2)).await;
     assert_eq!(events(&l.kern, "schedule_rules_store_error").len(), 1, "nur der erste Fehler einer Störung");
-    std::fs::remove_dir(&file).expect("Ordner weg");
+    std::fs::remove_dir(&sperre).expect("Ordner weg");
     l.kern.evaluate_schedule().await;
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("Datei")).expect("JSON");
+    let saved = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"][0]["value"], 2, "{saved}");
 }
 
@@ -670,7 +679,7 @@ async fn konfig_export_und_import_tragen_die_hand_regeln() {
     let s = l.kern.ctx.state.get(Slice::Schedule);
     let ids: Vec<&str> = s["rules"].as_array().expect("Regeln").iter().filter_map(|r| r["id"].as_str()).collect();
     assert_eq!(ids, vec!["opt-1", "neu", "neu2"], "Plan-Regeln bleiben vorn");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON");
+    let saved: Value = abgelegt(&l.dir, "schedule-rules.json");
     assert_eq!(saved["rules"].as_array().map(Vec::len), Some(2), "{saved}");
 }
 
@@ -2183,8 +2192,8 @@ async fn nicht_gespeicherte_regeln_und_standards_melden_es() {
     let regel = |id: &str| json!({"id": id, "target": "gridSetpointW", "value": 5, "start": "10:00", "end": "11:00"});
     let (_, r) = l.kern.set_schedule_rules(&json!({"rules": [regel("a")]})).await;
     assert!(r.get("persisted").is_none(), "{r}");
+    liegt(&l.dir.join("schedule-rules.json"));
     let sperre = l.dir.join("schedule-rules.json.tmp");
-    let _ = std::fs::remove_file(&sperre);
     std::fs::create_dir_all(&sperre).expect("Sperre");
     let unsicher = |r: &Value| {
         assert_eq!((&r["ok"], &r["persisted"]), (&json!(true), &json!(false)), "{r}");
@@ -2219,8 +2228,7 @@ async fn lade_vorrang_einer_handregel_bleibt_gespeichert() {
     let l = lauf("lade-vorrang", grund_cfg()).await;
     let r = json!({"id": "dc", "target": "dcExportMode", "value": 1, "start": "11:00", "end": "13:00", "chargeReserveW": 2500});
     l.kern.set_schedule_rules(&json!({"rules": [r]})).await;
-    let datei =
-        || -> Value { serde_json::from_str(&std::fs::read_to_string(l.dir.join("schedule-rules.json")).expect("Datei")).expect("JSON") };
+    let datei = || -> Value { abgelegt(&l.dir, "schedule-rules.json") };
     assert!(datei().to_string().contains("\"chargeReserveW\":2500"), "{}", datei());
     let port = l.kern.ctx.ports.schedule_rules.get();
     let export = port.manual_rules().await.expect("Regeln");
@@ -2282,8 +2290,8 @@ async fn eigener_sollwert_hoechstens_jede_minute_auf_die_platte() {
     cfg["schedule"]["rules"] = json!([]);
     let l = lauf("sollwert-bremse", cfg).await;
     let gemerkt = async || {
-        // Der Hintergrundfaden schreibt; ein nicht erwarteter Schreibvorgang wäre dann auch da.
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        // Erst lesen, wenn alles Vorgemerkte liegt: auch ein nicht erwarteter Schreibvorgang wäre dann da.
+        l.kern.flush_control_state().await;
         let t = std::fs::read_to_string(l.dir.join("control_state.json")).unwrap_or_else(|_| "{}".into());
         let v: Value = serde_json::from_str(&t).expect("JSON");
         v["releaseOpen"][0]["values"].as_array().and_then(|a| a.last()).cloned().unwrap_or(Value::Null)
@@ -2306,6 +2314,18 @@ async fn eigener_sollwert_hoechstens_jede_minute_auf_die_platte() {
     setze(4000.0).await;
     setze(0.0).await;
     assert_eq!(gemerkt().await, Value::Null, "das Ende sofort");
+}
+
+/// Wartet, bis zu dieser Datei nichts mehr aussteht. Nicht `durable::settle`: das wartet auch auf absichtlich gesperrte Dateien der
+/// anderen Tests.
+fn liegt(datei: &std::path::Path) {
+    dvhub_core::durable::outcome(datei, std::time::Duration::from_secs(60)).expect("gespeichert");
+}
+
+/// Datei lesen, nachdem ihr ausstehender Stand geschrieben ist (geschrieben wird in einem eigenen Faden).
+fn abgelegt(dir: &std::path::Path, datei: &str) -> Value {
+    liegt(&dir.join(datei));
+    serde_json::from_str(&std::fs::read_to_string(dir.join(datei)).expect("Datei")).expect("JSON")
 }
 
 /// Merkstand auf der Platte (`da`: mit bzw. ohne eigenen Netz-Sollwert); geschrieben wird in einem eigenen Faden.

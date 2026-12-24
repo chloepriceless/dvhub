@@ -141,6 +141,11 @@ fn rufe(ctx: &Ctx, name: &str, body: Value) -> tokio::task::JoinHandle<CommandRe
 fn hand(ctx: &Ctx, v: i64) -> tokio::task::JoinHandle<CommandReply> {
     rufe(ctx, "control_write", json!({"target": "gridSetpointW", "value": v}))
 }
+/// Die Handvorgabe endet: ab dem nächsten Takt gilt wieder der Netz-Standard.
+async fn hand_ende(ctx: &Ctx) {
+    let r = rufe(ctx, "control_write", json!({"target": "gridSetpointW", "clear": true})).await.unwrap().unwrap();
+    assert_eq!(r["body"]["cleared"], true, "{r}");
+}
 async fn schlafe(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
@@ -270,7 +275,7 @@ impl dvhub_watch::feed_in_cap::FeedInCapEnv for KeinCapEnv {
 fn begrenzer(a: &Anlage, kern: Arc<dvhub_kern::regeltakt::Kern>) -> Arc<dvhub_watch::feed_in_limit_arbiter::FeedInLimitArbiter> {
     let apply: dvhub_watch::feed_in_limit_arbiter::ApplyLimit = Arc::new(move |w, valid| {
         let k = kern.clone();
-        Box::pin(async move { k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| e.message) })
+        Box::pin(async move { k.apply_dv_feed_in_limit_if(w, valid).await.map_err(|e| dvhub_core::PortError::from(e).into()) })
     });
     let arb = Arc::new(dvhub_watch::feed_in_limit_arbiter::FeedInLimitArbiter::new(apply, None, None));
     let cap = Arc::new(dvhub_watch::feed_in_cap::FeedInCap::new(Arc::new(KeinCapEnv), Some(arb.clone()), Arc::new(FakeClock::new(NOON))));
@@ -505,6 +510,56 @@ async fn n7_alter_stand_nach_dem_aufheben() {
     assert_eq!(b.dev.writes().len(), n, "N7: fremder Wert mit altem Eigentumsnachweis genullt");
 }
 
+/// C-1: Gerät weg vom ersten Druck bis nach dem zweiten, dazwischen Fortsetzen. Der Netz-Standard kam nie an; der eigene Wert von
+/// vorher steht noch dort und wird zurückgenommen.
+#[tokio::test(start_paused = true)]
+async fn offener_sollwert_uebersteht_fortsetzen_ohne_bestaetigten_write() {
+    for (name, standard) in [("c1", -40), ("c1-null", 0)] {
+        let mut c = cfg();
+        c["schedule"]["defaultGridSetpointW"] = json!(standard);
+        let a = start_mit(c, &ordner(name), 0, Some(Arc::new(Leer))).await;
+        let r = register(&a);
+        assert_eq!(hand(&a.ctx, -2000).await.unwrap().unwrap()["status"], 200);
+        *r.hand.lock().unwrap() = Some(-2000.0); // was am Gerät steht, solange nichts ankommt
+        r.lesbar.store(false, SeqCst);
+        a.dev.stumm.store(true, SeqCst);
+        hand_ende(&a.ctx).await;
+        halt(&a).await;
+        assert_eq!(rel(&a)["open"], true, "Vorbedingung");
+        rufe(&a.ctx, "emergency_resume", json!({})).await.unwrap().unwrap();
+        let n = a.dev.writes().len();
+        schlafe(8_000).await;
+        assert!(a.dev.writes()[n..].contains(&("gridSetpointW".into(), f64::from(standard))), "Vorbedingung: Standard versucht");
+        halt(&a).await;
+        r.lesbar.store(true, SeqCst);
+        a.dev.stumm.store(false, SeqCst);
+        let n = a.dev.writes().len();
+        schlafe(300_000).await;
+        assert_eq!(a.dev.writes()[n..], [("gridSetpointW".to_string(), 0.0)], "Standard {standard}: {}", rel(&a));
+        assert_eq!(rel(&a)["open"], false);
+    }
+}
+
+/// Gegenstück zu N7 ohne Neustart: Ist der Standard nach dem Fortsetzen angekommen, gilt der alte Nachweis nicht mehr.
+#[tokio::test(start_paused = true)]
+async fn bestaetigter_standard_beendet_den_alten_nachweis() {
+    let a = start(&ordner("c1-n7"), 0, Some(Arc::new(Leer))).await;
+    let r = register(&a);
+    assert_eq!(hand(&a.ctx, -2000).await.unwrap().unwrap()["status"], 200);
+    r.lesbar.store(false, SeqCst);
+    hand_ende(&a.ctx).await;
+    halt(&a).await;
+    rufe(&a.ctx, "emergency_resume", json!({})).await.unwrap().unwrap();
+    schlafe(8_000).await;
+    assert_eq!(a.dev.writes().last(), Some(&("gridSetpointW".into(), -40.0)), "Vorbedingung: Standard angekommen");
+    *r.hand.lock().unwrap() = Some(-2000.0); // inzwischen von Hand
+    r.lesbar.store(true, SeqCst);
+    let n = a.dev.writes().len();
+    halt(&a).await;
+    schlafe(300_000).await;
+    assert_eq!(a.dev.writes()[n..], [], "fremder Wert mit altem Nachweis genullt");
+}
+
 /// Echte Zeit: ein hängender Schreib-Faden hielte die virtuelle Uhr an.
 /// N8: Platte hängt beim Aufheben; danach erneut Not-Halt. Kommt die Rücknahme noch dran?
 #[tokio::test(flavor = "multi_thread")]
@@ -522,16 +577,16 @@ async fn n8_aufheben_bei_haengender_platte() {
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let k = kern.clone();
     let auf = tokio::spawn(async move { k.set_emergency_stop(false, &Default::default()).await });
-    let warte = || async { tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1_500))).await.unwrap() };
-    warte().await;
-    assert!(!a.ctx.gate.is_halted() && auf.is_finished(), "Aufheben wartet auf die Platte");
+    // Der FIFO bleibt bis unten zu: Wer auf die Platte wartet, wird nie fertig. Die Grenze hängt deshalb nicht an der Rechnerlast.
+    let grenze = Duration::from_secs(20);
+    let auf = tokio::time::timeout(grenze, auf).await;
+    assert!(!a.ctx.gate.is_halted() && auf.is_ok(), "Aufheben wartet auf die Platte");
     let k = kern.clone();
     let neu = tokio::spawn(async move { k.set_emergency_stop(true, &Default::default()).await });
-    warte().await;
-    let (tor, durch) = (a.ctx.gate.is_halted(), neu.is_finished());
+    let neu = tokio::time::timeout(grenze, neu).await;
+    let (tor, durch) = (a.ctx.gate.is_halted(), neu.is_ok());
     // Beide Enden offen lassen: kein Schreiber hängt mehr, auch nicht beim Ende der Laufzeit (`fsync` auf den FIFO scheitert, er bleibt).
     std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&fifo).unwrap());
-    warte().await;
     assert!(tor && durch, "N8: Platte hängt, zweiter Not-Halt nimmt nichts zurück");
 }
 

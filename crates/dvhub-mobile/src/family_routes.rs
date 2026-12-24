@@ -63,7 +63,8 @@ pub fn shared(ctx: &Ctx) -> Arc<Shared> {
     let log: crate::family::LogFn = Arc::new(move |ev: &str, d: Value| crate::routes::push_log(&lc, ev, d, &Value::Null));
     let cc = ctx.clone();
     let clk = ctx.clone();
-    let tiles = crate::family_tiles::FamilyTiles::new(Arc::new(move || cc.config.effective()), Arc::new(move || clk.clock.now_ms()));
+    let tiles =
+        crate::family_tiles::FamilyTiles::new(Arc::new(move || cc.config.effective().to_value()), Arc::new(move || clk.clock.now_ms()));
     let s = Arc::new(Shared { family: FamilyService::new(log), tiles });
     all.push((ctx.paths.data_dir.clone(), Arc::downgrade(&s)));
     HOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::clone(&s));
@@ -85,7 +86,7 @@ pub async fn family_status(ctx: &Ctx, sh: &Arc<Shared>) -> Value {
         let (c, s) = (ctx.clone(), Arc::clone(sh));
         tokio::spawn(async move {
             let svc = app_services(&c);
-            s.family.refresh_today_kpis(svc.as_ref(), &|| c.config.effective(), c.clock.now_ms()).await;
+            s.family.refresh_today_kpis(svc.as_ref(), &|| c.config.effective().to_value(), c.clock.now_ms()).await;
         });
     }
     sh.family.build_family_status(now, || {

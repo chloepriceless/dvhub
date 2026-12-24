@@ -1,4 +1,4 @@
-// EosPlanCard.swift — „EOS-Plan · Leistung“ für Leitstand und Fahrplan.
+// EosPlanCard.swift — „EOS-Plan · Leistung“ im Reiter Plan.
 // Daten und Zustände: EosPlan im Paket; Beschreibung: ios/docs/ANSICHTEN.md.
 
 import SwiftUI
@@ -7,8 +7,6 @@ import DVhubLink
 
 struct EosPlanCard: View {
     let controller: SystemController
-    /// Im Leitstand führt die Kopfzeile zum Fahrplan.
-    var openPlan: (() -> Void)? = nil
     @Binding var selection: Date?
 
     /// Reihen des Diagramms — je eigener Strich, nicht nur eigene Farbe (wie im Web).
@@ -48,23 +46,8 @@ struct EosPlanCard: View {
         .accessibilityIdentifier("eosPlanCard")
     }
 
-    @ViewBuilder private var header: some View {
-        if let openPlan {
-            Button(action: openPlan) {
-                HStack {
-                    Eyebrow(text: "EOS-Plan · Leistung", icon: "calendar.day.timeline.left", tint: Brand.violet)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Brand.dim)
-                }
-                .frame(minHeight: 30)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Öffnet den Fahrplan")
-            .accessibilityIdentifier("eosPlanOpen")
-        } else {
-            Eyebrow(text: "EOS-Plan · Leistung", icon: "calendar.day.timeline.left", tint: Brand.violet)
-        }
+    private var header: some View {
+        Eyebrow(text: "EOS-Plan · Leistung", icon: "calendar.day.timeline.left", tint: Brand.violet)
     }
 
     static func text(_ answer: EosPlan.Answer) -> String {

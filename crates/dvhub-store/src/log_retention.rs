@@ -7,7 +7,11 @@
 //!
 //! Abweichung: den lokalen Kalendertag des Stichtags rechnet PostgreSQL (`AT TIME ZONE`), Node `Intl.DateTimeFormat`
 //! – gleiches Ergebnis, ohne Zeitzonen-Crate.
+//!
+//! Abweichung A-P11-35: Vor jedem Lauf wird geprüft, ob die Uhr zu den Daten passt (`clock_proof`). Sonst setzt der
+//! Lauf aus und meldet `log_retention_deferred_clock`.
 
+use crate::clock_proof::clock_fits;
 use crate::sql::{DbResult, Pool, Sql, iso, num};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -249,6 +253,17 @@ impl LogRetention {
         let day = 86_400_000.0;
         let cut = |days: f64| iso((t0 as f64 - days * day) as i64);
         let (detail, aggregate, error_detail) = (cut(detail_days), cut(aggregate_days), cut(error_detail_days));
+        match clock_fits(db.as_ref(), t0).await {
+            Ok(true) => {}
+            Ok(false) => {
+                (self.log)("log_retention_deferred_clock", json!({"now": iso(t0)}));
+                return json!({"skipped": "clock"});
+            }
+            Err(e) => {
+                (self.log)("log_retention_error", json!({"error": e.message}));
+                return json!({"error": e.message});
+            }
+        }
         match self.work(db.as_ref(), &r, &tz, t0, &detail, &aggregate, &error_detail).await {
             Ok(out) => {
                 if out["deleted"].as_u64().unwrap_or(0) > 0 {

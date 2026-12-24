@@ -100,16 +100,20 @@ final class SystemController {
     private(set) var todayAt: Date?
     private var todayLoading = false
 
-    /// Energie des heutigen Börsentags je Viertelstunde (Leitstand und Markt).
+    /// Energie des heutigen Börsentags je Viertelstunde (Markt).
     private(set) var energy = MarketEnergy()
     private var energyAt: Date?
     private var energyLoading = false
-    /// Letzte Antwort auf den EOS-Plan (Leitstand und Fahrplan); nil = noch nicht geladen.
+    /// Letzte Antwort auf den EOS-Plan (Überblick und Plan); nil = noch nicht geladen.
     private(set) var eosPlan: EosPlan.Answer?
     /// Warum der letzte Abruf des Plans scheiterte; ein schon geladener Plan bleibt stehen.
     private(set) var eosPlanError: String?
     private var eosPlanAt: Date?
     private var eosPlanLoading = false
+
+    /// Stand des E-Autos für den Überblick; nil = noch nicht geladen oder keins.
+    private var lastEV: EVState?
+    private var evAt: Date?
 
     private let dialer: any PlantDialer
     private var connection: (any PlantConnection)?
@@ -327,24 +331,55 @@ final class SystemController {
     }
 
     /// Anfrage an die Box (nur bei bestehender Sitzung).
-    func request(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> LinkResponse {
+    func request(_ method: String, _ path: String, body: JSONValue? = nil, timeout: TimeInterval = 20) async throws -> LinkResponse {
         guard let connection, isOnline else { throw LinkError.boxOffline }
-        return try await connection.request(method, path, body: body)
+        return try await connection.request(method, path, body: body, timeout: timeout)
     }
 
     // MARK: Zusatzdaten
 
+    /// Uhr für das Alter der Zusatzdaten; Tests stellen sie vor.
+    var clock: () -> Date = { Date() }
+
+    /// Hält den Überblick aktuell, solange die Verbindung steht: Grund der Vorgabe, Plan und E-Auto jede Minute,
+    /// die Tageswerte alle zehn Minuten.
+    func keepOverviewFresh(pause: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(60)) }) async {
+        // Die Historie von heute hat ihre eigene Schleife: Rechnet die Anlage lange daran, läuft alles andere weiter.
+        async let energy: Void = repeatWhileOnline(pause) { await self.refreshEnergy() }
+        await repeatWhileOnline(pause) {
+            await self.refreshDetail(maxAge: 50)
+            await self.refreshEosPlan()
+            await self.refreshEV()
+            await self.refreshToday()
+        }
+        await energy
+    }
+
+    private func repeatWhileOnline(_ pause: @MainActor () async -> Void, _ step: @MainActor () async -> Void) async {
+        while !Task.isCancelled && isOnline {
+            await step()
+            await pause()
+        }
+    }
+
+    /// Stand des E-Autos, so wie er jetzt noch gezeigt werden darf.
+    /// Nach fünf Minuten ohne Antwort ist es keiner mehr — auch ohne Verbindung, wo niemand neu fragt.
+    func ev(at now: Date) -> EVState? {
+        guard let evAt, now.timeIntervalSince(evAt) <= 300 else { return nil }
+        return lastEV
+    }
+
     /// Vollen Status holen, wenn der letzte älter als `maxAge` Sekunden ist.
     func refreshDetail(maxAge: TimeInterval = 4) async {
         guard isOnline, !detailLoading else { return }
-        if let detailAt, Date().timeIntervalSince(detailAt) < maxAge { return }
+        if let detailAt, clock().timeIntervalSince(detailAt) < maxAge { return }
         detailLoading = true
         defer { detailLoading = false }
         guard let r = try? await request("GET", "/api/status"), r.status == 200,
               let d = StatusDetail.from(status: r.body) else { return }
         detail = d
         statusRaw = r.body
-        detailAt = Date()
+        detailAt = clock()
     }
 
     /// Heutigen Verlauf holen (höchstens alle `maxAge` Sekunden).
@@ -376,13 +411,17 @@ final class SystemController {
         guard !Task.isCancelled else { return }
         switch result {
         case .ok(let s):
-            energy = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil)
+            let figures = HistoryFigures(s)
+            energy = MarketEnergy(key: key, slots: EnergyDay.slots(s, from: from, to: MarketTime.dayEnd(from)), error: nil,
+                                  pvKwh: figures.pvKwh, loadKwh: figures.loadKwh)
             energyAt = Date()
         case .proRequired:
             energy = MarketEnergy(key: nil, slots: [], error: String(localized: "Die Energiemengen des Tages gibt diese Anlage nicht frei."))
+        case .abandoned:
+            break
         case .failed(let message):
             // Werte desselben Tages bleiben stehen, die eines alten Tages nicht.
-            energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message) : MarketEnergy(key: nil, slots: [], error: message)
+            energy = energy.key == key ? MarketEnergy(key: key, slots: energy.slots, error: message, pvKwh: energy.pvKwh, loadKwh: energy.loadKwh) : MarketEnergy(key: nil, slots: [], error: message)
         }
     }
 
@@ -401,6 +440,16 @@ final class SystemController {
         } catch {
             if !Task.isCancelled { eosPlanError = userMessage(for: error) }
         }
+    }
+
+    /// E-Auto holen (höchstens alle `maxAge` Sekunden). Ohne Antwort bleibt der letzte Stand nur kurz stehen.
+    func refreshEV(maxAge: TimeInterval = 50) async {
+        guard isOnline else { return }
+        if let evAt, Date().timeIntervalSince(evAt) < maxAge { return }
+        // Ohne Antwort bleibt der letzte Stand nur kurz stehen (`ev(at:)`).
+        guard let r = try? await request("GET", "/api/ev"), r.status == 200, let s = EVState.from(r.body) else { return }
+        lastEV = s
+        evAt = Date()
     }
 
     /// Erlös, Kosten und Netto von heute. Ohne Zählerwerte meldet die Box 0 — das ist kein Messwert.

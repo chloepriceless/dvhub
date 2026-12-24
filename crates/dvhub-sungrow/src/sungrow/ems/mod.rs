@@ -76,7 +76,7 @@ pub trait EmsBus: Send + Sync {
 /// Umgebung des Aktuators: Konfig, Live-Zustand (`{ victron, meter, ctrl, sungrowSecond }` wie Node `state`),
 /// Status-Ausgabe (`state.ctrl[statusKey]`), Protokoll, Nur-Lese-Modus.
 pub trait EmsEnv: Send + Sync {
-    fn cfg(&self) -> Value;
+    fn cfg(&self) -> dvhub_core::SharedConfig;
     fn state(&self) -> Value;
     /// `state.ctrl[statusKey] = status`.
     fn publish(&self, status_key: &str, status: Value);
@@ -749,7 +749,7 @@ impl Run<'_> {
     pub fn mono(&self) -> f64 {
         mono_between(self.e.deps.mono_origin, self.e.deps.clock.mono())
     }
-    pub fn cfg(&self) -> Value {
+    pub fn cfg(&self) -> dvhub_core::SharedConfig {
         self.e.deps.env.cfg()
     }
     pub fn state(&self) -> Value {

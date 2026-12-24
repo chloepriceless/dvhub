@@ -25,6 +25,10 @@ public struct DemoPlant: Sendable {
     public static let feedInLimitW = 12_000.0
     /// Festpreis (ct/kWh), mit dem die Historie vergleicht, und Grundgebühr des Tarifs (€ im Monat).
     static let compareFixedCt = 29.9
+    /// Gestehungskosten je kWh (dieselben Werte nennt die Demo unter /api/status → costs).
+    static let pvCostCt = 6.4, batteryCostCt = 10.1
+    /// Direktvermarktung: anzulegender Wert und die feste Vergütung zum Vergleich.
+    static let applicableValueCt = 7.8, fixedFeedInCt = 6.9
     static let baseFeeEurMonth = 11.9
     static let batteryMaxKw = 9.0
     /// Spannung des Akkus (48-V-System): rechnet den Ladestrom in Leistung um.
@@ -445,6 +449,10 @@ public struct DemoPlant: Sendable {
         public var revenueEur = 0.0, costEur = 0.0, avoidedEur = 0.0
         public var batteryRevenueEur = 0.0
         public var negativeSlots = 0.0
+        /// Um so viel ist der Akku am Ende voller als am Anfang.
+        var storedDeltaKwh = 0.0
+        /// Vermiedener Bezug: Anteil des Solarstroms (der Rest kam aus dem Akku).
+        var avoidedPvEur = 0.0
         /// Summe aus Börsenpreis mal Stunden — für das zeitgewichtete Mittel.
         var spotHours = 0.0, hours = 0.0
         /// Summe aus Bezugspreis mal Stunden (Mittel je Viertelstunde) und Börsenpreis mal Bezug.
@@ -453,6 +461,9 @@ public struct DemoPlant: Sendable {
         var feeEur = 0.0, feeDays = 0
 
         public var netEur: Double { revenueEur - costEur }
+        /// Gestehungskosten des selbst verbrauchten Stroms, wie die Box sie ansetzt.
+        var pvCostEur: Double { solarToHomeKwh * DemoPlant.pvCostCt / 100 }
+        var batteryCostEur: Double { batteryToHomeKwh * DemoPlant.batteryCostCt / 100 }
         public var batteryChargeKwh: Double { solarToBatteryKwh + gridToBatteryKwh }
         public var batteryDischargeKwh: Double { batteryToHomeKwh + batteryToGridKwh }
         public var meanSpotCt: Double? { hours > 0 ? spotHours / hours : nil }
@@ -467,6 +478,8 @@ public struct DemoPlant: Sendable {
             revenueEur += s.revenueEur * share; costEur += s.costEur * share; avoidedEur += s.avoidedEur * share
             batteryRevenueEur += s.batteryToGridKwh * s.spotCt / 100 * share
             if s.spotCt < 0 { negativeSlots += share }
+            storedDeltaKwh += (s.socEnd - s.socStart) / 100 * DemoPlant.batteryKwh * share
+            avoidedPvEur += s.solarToHomeKwh * s.importCt / 100 * share
             spotHours += s.spotCt * s.hours * share
             importPriceHours += s.importCt * s.hours * share
             spotImportCt += s.spotCt * s.importKwh * share
@@ -482,6 +495,7 @@ public struct DemoPlant: Sendable {
             revenueEur += t.revenueEur; costEur += t.costEur; avoidedEur += t.avoidedEur
             batteryRevenueEur += t.batteryRevenueEur
             negativeSlots += t.negativeSlots
+            storedDeltaKwh += t.storedDeltaKwh; avoidedPvEur += t.avoidedPvEur
             spotHours += t.spotHours; hours += t.hours
             importPriceHours += t.importPriceHours; spotImportCt += t.spotImportCt
             feeEur += t.feeEur; feeDays += t.feeDays

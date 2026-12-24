@@ -610,7 +610,7 @@ impl OhmEngine {
             .collect()
     }
 
-    /// Ein Lauf (`POST /v1/optimize`), rechnet bis zu mehreren Sekunden: aus async-Code nur über `spawn_blocking`.
+    /// Ein Lauf (`POST /v1/optimize`), rechnet bis zu mehreren Sekunden: aus async-Code nur über [`crate::plan_thread::spawn`].
     /// Die Eingabe wird unter der Sperre zusammengestellt, gerechnet wird ohne sie (PL-1). Was währenddessen an
     /// Einstellungen, Prognosen und Messwerten ankommt, gilt ab dem nächsten Lauf, so als wäre es danach gekommen; Warmstart
     /// und Merkzettel der Reserve ändert nur ein Lauf, und davon läuft einer zur Zeit.

@@ -16,6 +16,10 @@ struct Resolved {
     valid_from: Value,
     pricing: Value,
     year_of_date: Option<i64>,
+    /// Beträge dürfen in die Monatsablage (kein Anbieter-Tarif, oder dessen Preise sind geladen).
+    cacheable: bool,
+    /// Ein Anbieter-Tarif wird benutzt.
+    provider_tariff: bool,
 }
 
 /// Anzulegende Werte und die daraus folgenden Vergleichswerte (Einspeisevergütung voll/Überschuss).
@@ -128,9 +132,12 @@ impl HistoryRuntime {
         let end = local_midnight_iso(&range.end_date_exclusive).unwrap_or_default();
         let configured = (d.pricing)();
         let tariff = d.tariff.clone();
-        if tariff.provider_mode_in_use(&configured) {
+        let provider_in_use = tariff.provider_mode_in_use(&configured);
+        if provider_in_use {
             tariff.when_provider_prices_loaded().await;
         }
+        // Vor dem Rechnen festhalten: Endet das Laden erst währenddessen, ist die Rechnung noch halb ohne Preise.
+        let cacheable = !provider_in_use || tariff.provider_prices_loaded();
         let first_provider = if configured.get("mode").and_then(Value::as_str) == Some("provider") {
             tariff.first_provider_slot_ms().map(local_date)
         } else {
@@ -147,7 +154,18 @@ impl HistoryRuntime {
         };
         let year_of_date =
             start_of_year(date).and_then(|s| parse_date_only(&s)).map(|p| p.0).or_else(|| parse_date_only(&today_wall).map(|p| p.0));
-        Ok(Resolved { range, start, end, tariff, current_date, valid_from, pricing, year_of_date })
+        Ok(Resolved {
+            range,
+            start,
+            end,
+            tariff,
+            current_date,
+            valid_from,
+            pricing,
+            year_of_date,
+            cacheable,
+            provider_tariff: provider_in_use,
+        })
     }
 
     /// Anzulegende Werte (je Anfrage geladen), gewichteter Wert, Wert für Volleinspeisung und die Vergleichsvergütungen.
@@ -171,7 +189,8 @@ impl HistoryRuntime {
         AppliedValues { wav, auto_av, weighted_av, aw_full, ev_full, ev_partial }
     }
 
-    /// Verarbeitet die Viertelstunden: Jahr/Alle Monat für Monat mit Ablage, sonst der ganze Bereich. Liefert die
+    /// Verarbeitet die Viertelstunden: Jahr/Alle Monat für Monat mit Ablage, sonst der ganze Bereich (ein abgeschlossener
+    /// Monat ebenfalls mit Ablage). Liefert die
     /// abgeschlossenen Monate für die Abregelung (`curtailSections`).
     async fn process_slots(&self, c: &mut Calc<'_>, r: &Resolved, view: &str, hour_based: bool) -> Result<Option<Value>, HistoryError> {
         let d = &self.deps;
@@ -186,9 +205,10 @@ impl HistoryRuntime {
                 c.last_neg_hour = None;
                 self.process_whole_range(c, raw, start, end, hour_based).await?;
             }
+        } else if view == "month" && start_of_month(current_date).is_some_and(|m| r.range.end_date_exclusive <= m) {
+            curtail_sections = self.process_closed_month(c, (start, end), pricing, hour_based, current_date).await?;
         } else {
-            let slots = self.list_energy_slots_for_range(start, end).await?;
-            self.process_whole_range(c, slots, start, end, hour_based).await?;
+            self.process_range(c, start, end, hour_based).await?;
         }
         Ok(curtail_sections)
     }
@@ -502,6 +522,8 @@ fn new_calc<'a>(
     let stages = dvhub_control::battery_stages::sanitize_battery_stages(optimizer.get("batteryStages"), &mut warn);
     let capacity_fallback = fin(optimizer.get("batteryCapacityWh"));
     Calc {
+        cacheable: r.cacheable,
+        provider_tariff: r.provider_tariff,
         _deps: d,
         view: view.to_string(),
         range: range.clone(),

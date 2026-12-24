@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""ci-hook.py — Claude-Code-Hooks: nach jedem Push die GitHub-CI abwarten.
+"""ci-hook.py — Claude-Code-Hooks: nach jedem Push auf eine rote GitHub-CI hinweisen.
 
 Eingebunden in .claude/settings.json (Vorlage: scripts/claude-settings.example.json):
 
   PostToolUse (Bash)  →  ci-hook.py pushed
       Merkt sich den Commit, wenn der Befehl ein `git push` war.
   Stop                →  ci-hook.py stop
-      Wartet auf die CI dieses Commits. Grün: nichts weiter. Rot oder nach der
-      Wartezeit noch offen: Ausgabe {"decision": "block", "reason": …} — Claude
-      bekommt die Meldung und kann die Arbeit nicht als erledigt abschließen,
-      ohne darauf einzugehen.
+      Sieht kurz nach dem Stand dieses Commits, wartet aber nicht: Solange der
+      Hook läuft, ist die Sitzung nicht ansprechbar. Grün: nichts weiter. Läuft
+      noch: still, beim nächsten Stop erneut nachsehen (gewartet wird mit
+      `ci-check.py --wait` im Hintergrund). Rot: Ausgabe
+      {"decision": "block", "reason": …} — Claude muss darauf eingehen.
 
 Jeder Commit wird nur einmal gemeldet (sonst hinge die Sitzung an einer roten
 CI fest, die sich gerade nicht beheben lässt). Der Merkzettel liegt unter
@@ -28,7 +29,7 @@ _spec = importlib.util.spec_from_file_location("ci_check", os.path.join(os.path.
 ci_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_check)
 
-WAIT_S = int(os.environ.get("DVHUB_CI_HOOK_WAIT_S", "780"))
+WAIT_S = int(os.environ.get("DVHUB_CI_HOOK_WAIT_S", "0"))
 
 
 def repo_root():
@@ -92,17 +93,14 @@ def stop(root):
     if code == 0:
         os.remove(pending_file)
         return 0
-    if code == 4:
-        # Kein Netz / kein Zugang: nicht blockieren, beim nächsten Mal erneut versuchen.
+    if code != 1:
+        # Läuft noch, kein Netz oder kein Zugang: nicht aufhalten, beim nächsten Mal erneut nachsehen.
         return 0
     with open(reported_file, "a") as fh:
         fh.write(sha + "\n")
     hint = (
         "Die GitHub-CI für den zuletzt gepushten Commit ist nicht grün. Bitte die Ursache klären und beheben "
         "(Job-Logs über die API, siehe scripts/ci-check.py) oder klar melden, dass die CI rot ist und warum."
-        if code == 1 else
-        "Die GitHub-CI für den zuletzt gepushten Commit ist nach der Wartezeit noch nicht fertig. "
-        "Bitte mit `python3 scripts/ci-check.py --wait 600` nachsehen, bevor die Arbeit als erledigt gilt."
     )
     # Stop-Hook: mit {"decision": "block"} bleibt die Sitzung offen und Claude
     # bekommt den Text als Grund (Rückgabe 0, Ausgabe als JSON auf stdout).

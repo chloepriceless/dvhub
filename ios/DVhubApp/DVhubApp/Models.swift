@@ -80,23 +80,43 @@ enum BoxData {
         case ok(HistorySummary)
         case proRequired
         case failed(String)
+        /// Der Zeitraum wird nicht mehr angezeigt (nur mit `wanted`).
+        case abandoned
     }
 
     /// `day`: fertiger `date`-Parameter (YYYY-MM-DD), wenn der Tag nicht dem
     /// Kalender des Handys folgt (Markt: deutscher Börsentag).
-    static func history(_ c: SystemController, view: HistoryPeriod, date: Date, day: String? = nil) async -> HistoryResult {
+    /// `wanted`: Rechnet die Anlage noch, wird weiter gefragt, solange es gilt (Historie). Ohne
+    /// bleibt es bei einer Anfrage (Markt, Details): Ein Tag ist in Sekunden gerechnet, und beide laden von selbst neu.
+    static func history(_ c: SystemController, view: HistoryPeriod, date: Date, day: String? = nil,
+                        wanted: (() -> Bool)? = nil) async -> HistoryResult {
         let param = day ?? HistorySummary.dateParam(date)
+        // Stand der Zahlen: bei Beginn der Abfrage, auch wenn die Anlage lange rechnet.
+        let asked = Date()
         do {
-            let r = try await c.request("GET", "/api/history/summary?view=\(view.rawValue)&date=\(param)&lean=1")
+            let outcome = try await HistoryFetch.load(path: HistoryFetch.path(view: view, date: param), retry: wanted != nil,
+                                                      wanted: { wanted?() ?? true }) { path, timeout in
+                try await c.request("GET", path, timeout: timeout)
+            }
+            let r: LinkResponse
+            switch outcome {
+            case .response(let response): r = response
+            case .stillComputing: return .failed(String(localized: "Die Anlage rechnet noch. Bitte später noch einmal öffnen."))
+            case .abandoned: return .abandoned
+            }
             if HistorySummary.isProRequired(status: r.status, body: r.body) { return .proRequired }
             switch r.status {
             case 200:
-                guard let s = HistorySummary.from(r.body, view: view, date: param) else { return .failed(String(localized: "Unerwartete Antwort der Anlage.")) }
+                guard var s = HistorySummary.from(r.body, view: view, date: param) else { return .failed(String(localized: "Unerwartete Antwort der Anlage.")) }
+                s.loadedAt = asked
                 return .ok(s)
             case 503: return .failed(String(localized: "Die Anlage hat keine Messwert-Datenbank."))
             // Ältere DVhub-Stände kennen lean=1 nicht und schicken alles.
             case 413: return .failed(String(localized: "Die Auswertung ist für die Übertragung zu groß. Ein neuerer DVhub-Stand schickt sie schlanker."))
             case 429: return .failed(String(localized: "Gerade zu viele Anfragen. Bitte gleich noch einmal."))
+            // Ältere DVhub-Stände kennen wait nicht und geben nach 20 s auf.
+            case 502 where r.body["error"]?.string == "loopback_timeout":
+                return .failed(String(localized: "Die Anlage braucht für diese Auswertung länger, als die Verbindung wartet. Mit einem neueren DVhub-Stand klappt es."))
             default: return .failed(String(localized: "Historie nicht verfügbar (HTTP \(r.status))."))
             }
         } catch {

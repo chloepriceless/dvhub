@@ -114,8 +114,15 @@ fn battery_power_w(cfg: &Value, key: &str) -> Option<f64> {
     Some(number(at(cfg, &["optimizer", key])).abs()).filter(|w| w.is_finite() && *w > 0.0)
 }
 
+/// Lade- und Entladeleistung des Akkus [W] für Rechenkern und Zeitplan (A-P09-56). Fehlt eine der beiden Zahlen, gilt die andere,
+/// ohne beide 5 kW.
+pub fn battery_powers_w(cfg: &Value) -> (f64, f64) {
+    let (charge, discharge) = (battery_power_w(cfg, "maxChargeW"), battery_power_w(cfg, "maxDischargeW"));
+    (charge.or(discharge).unwrap_or(5000.0), discharge.or(charge).unwrap_or(5000.0))
+}
+
 /// Node `buildEosBatteries(cfg, {minSocPct})`. Laden und Entladen getrennt (A-P09-56): Node gab für beides die
-/// Entladeleistung. Fehlt eine der beiden Zahlen, gilt die andere.
+/// Entladeleistung.
 pub fn build_eos_batteries(cfg: &Value, min_soc_pct: Option<f64>) -> Vec<Value> {
     let opt = |k: &str| at(cfg, &["optimizer", k]);
     let eff = split_round_trip_eff(number(opt("roundTripEfficiency")));
@@ -126,15 +133,15 @@ pub fn build_eos_batteries(cfg: &Value, min_soc_pct: Option<f64>) -> Vec<Value> 
         Some(m) => m,
         None => or(number(opt("hardFloorSocPct")), 5.0),
     };
-    let (charge_w, discharge_w) = (battery_power_w(cfg, "maxChargeW"), battery_power_w(cfg, "maxDischargeW"));
+    let (charge_w, discharge_w) = battery_powers_w(cfg);
     vec![json!({
         "device_id": BATTERY_DEVICE_ID,
         "capacity_wh": jnum(or(number(opt("batteryCapacityWh")), 8000.0)),
         "charging_efficiency": eff,
         "discharging_efficiency": eff,
         "levelized_cost_of_storage_kwh": jnum(levelised),
-        "max_charge_power_w": jnum(charge_w.or(discharge_w).unwrap_or(5000.0)),
-        "max_discharge_power_w": jnum(discharge_w.or(charge_w).unwrap_or(5000.0)),
+        "max_charge_power_w": jnum(charge_w),
+        "max_discharge_power_w": jnum(discharge_w),
         "min_charge_power_w": 50,
         "charge_rates": rates.iter().map(|r| jnum(*r)).collect::<Vec<_>>(),
         "min_soc_percentage": jnum(min_soc),

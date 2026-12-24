@@ -9,8 +9,9 @@
 //! Datenzugriff über [`CurtailmentStore`]: [`PgStore`] (SQL wie Node, über `ctx.db`) und [`MemStore`] (Tests).
 
 use crate::curtailment::{
-    ARRAY_ID, BinRow, Curtailment, GhiRow, build_actual_by_ts, build_dirty_days, build_ghi_index, build_samples, calibration_inputs_hash,
-    calibration_kwp_tag, calibration_matches_kwp, compute_curtailment_raw, latest_generation_bins, round2, stored_inputs_hash,
+    ARRAY_ID, BinRow, Curtailment, GhiRow, NegativeSlot, build_actual_by_ts, build_dirty_days, build_ghi_index, build_samples,
+    calibration_inputs_hash, calibration_kwp_tag, calibration_matches_kwp, curtailment_of_slots, latest_generation_bins, negative_slots,
+    round2, stored_inputs_hash,
 };
 use crate::curtailment_calibration::{Bin, CalOpts, OrdMap, bin_key, calibrate};
 use crate::js::{get, js_num, js_truthy, num, path};
@@ -29,9 +30,10 @@ pub const RECALIBRATE_AFTER_SIZE_CHANGE_MS: u64 = 60_000;
 pub const RECALIBRATE_SIZE_MIN_GAP_MS: u64 = 10 * 60_000;
 /// `createRecalibrationRequester({ waitMs = 9_000 })`.
 pub const RECALIBRATE_WAIT_MS: u64 = 9_000;
-pub const CURTAIL_CACHE_VERSION: u32 = 1;
+/// Form des Inhalts, steckt im Prüfwert. 2: Messwerte der Viertelstunden mit negativem Preis statt der fertigen Summen.
+pub const CURTAIL_CACHE_VERSION: u32 = 2;
+/// Bleibt bei `v1`: So überschreibt ein Monat seinen Eintrag aus älteren Versionen.
 pub const CURTAIL_CACHE_PREFIX: &str = "curtail|v1|";
-pub const CURTAIL_SUM_KEYS: [&str; 6] = ["curtailedKwh", "expectedKwh", "negSlots", "computedSlots", "fallbackSlots", "skippedSlots"];
 /// Bus-Ziel des Dienstes.
 pub const BUS_TARGET: &str = "curtailment";
 const DAY_MS: f64 = 86_400_000.0;
@@ -581,65 +583,52 @@ impl CurtailmentService {
                 p_ac_rated = r.p_ac_rated;
             }
         }
-        let bins = Arc::new(bins);
-        let compute_window = |f: String, t: String| {
-            let bins = Arc::clone(&bins);
+        let load = |f: String, t: String| {
             let primary = primary.clone();
             async move {
                 let rows = self.store.read_window(&f, &t, true).await?;
-                let c = tokio::task::spawn_blocking(move || {
+                let slots = tokio::task::spawn_blocking(move || {
                     let g = build_ghi_index(&rows.ghi, &primary);
-                    compute_curtailment_raw(&rows.price, &build_actual_by_ts(&rows.pv), &g, &bins, p_ac_rated, kwp, lat, lon)
+                    negative_slots(&rows.price, &build_actual_by_ts(&rows.pv), &g)
                 })
                 .await?;
-                anyhow::Ok(c)
+                anyhow::Ok(slots)
             }
         };
         let from_ms = js_date_parse(from).ok_or_else(|| anyhow::anyhow!("Invalid time value"))?;
         let to_ms = js_date_parse(to).ok_or_else(|| anyhow::anyhow!("Invalid time value"))?;
         let (from_iso, to_iso) = (iso(from_ms), iso(to_ms));
-        let mut parts: Vec<Curtailment> = Vec::new();
+        let mut parts: Vec<Vec<NegativeSlot>> = Vec::new();
         let mut live_from = from_iso.clone();
         let cached = match (sections, cache) {
             (Some(s), Some(_)) => usable_sections(s, &from_iso, &to_iso),
             _ => Vec::new(),
         };
         if let (false, Some(cache)) = (cached.is_empty(), cache) {
-            let attempt: anyhow::Result<(Vec<Curtailment>, String)> = async {
+            // Die Kalibrierung ändert sich täglich (wanderndes Fenster) und steckt deshalb nicht im Prüfwert: Abgelegt sind die
+            // Messwerte, gerechnet wird immer mit dem aktuellen Stand.
+            let attempt: anyhow::Result<(Vec<Vec<NegativeSlot>>, String)> = async {
                 let bounds: Vec<String> =
                     std::iter::once(cached[0].start_utc.clone()).chain(cached.iter().map(|s| s.end_utc.clone())).collect();
                 let weather = self.store.weather_fingerprints(&bounds).await?;
-                let mut rows: Vec<Value> = bin_rows
-                    .iter()
-                    .map(|r| json!([r.month, r.elev_band, opt_num(r.slope), r.sample_count, r.trusted, opt_num(r.p_ac_rated)]))
-                    .collect();
-                rows.sort_by_key(|x| (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)));
-                let mut base = Map::new();
-                base.insert("v".into(), CURTAIL_CACHE_VERSION.into());
-                base.insert("kWp".into(), num(kwp));
-                base.insert("lat".into(), inputs.lat.clone());
-                base.insert("lon".into(), inputs.lon.clone());
-                base.insert("primary".into(), primary.clone().into());
-                base.insert("pAcRated".into(), opt_num(p_ac_rated));
-                base.insert("bins".into(), Value::Array(rows));
-                let base = sha256_hex(&Value::Object(base).to_string());
                 let entries = cache.get(CURTAIL_CACHE_PREFIX).await?;
                 let mut out = Vec::new();
                 let mut live = from_iso.clone();
                 for (i, sec) in cached.iter().enumerate() {
                     let key = format!("{CURTAIL_CACHE_PREFIX}{}|{}", sec.start_utc, sec.end_utc);
-                    let fp = sha256_hex(&format!("{base}|{}|{}", sec.data_fp, weather.get(i).map_or("", String::as_str)));
-                    let part = entries.get(&key).filter(|(efp, _)| *efp == fp).and_then(|(_, payload)| part_from_payload(payload));
-                    let part = match part {
-                        Some(p) => p,
+                    let weather = weather.get(i).map_or("", String::as_str);
+                    let fp = sha256_hex(&format!("{CURTAIL_CACHE_VERSION}|{primary}|{}|{weather}", sec.data_fp));
+                    let stored =
+                        entries.get(&key).filter(|(efp, _)| *efp == fp).and_then(|(_, payload)| serde_json::from_slice(payload).ok());
+                    let slots = match stored {
+                        Some(slots) => slots,
                         None => {
-                            let p = compute_window(sec.start_utc.clone(), sec.end_utc.clone()).await?;
-                            let payload = Value::Object(curtailment_json(&p)).to_string().into_bytes();
-                            let _ = cache.put(&key, &fp, payload).await;
-                            p
+                            let slots = load(sec.start_utc.clone(), sec.end_utc.clone()).await?;
+                            let _ = cache.put(&key, &fp, serde_json::to_vec(&slots)?).await;
+                            slots
                         }
                     };
-                    out.push(part);
+                    out.push(slots);
                     live = sec.end_utc.clone();
                 }
                 Ok((out, live))
@@ -651,17 +640,22 @@ impl CurtailmentService {
             }
         }
         if js_date_parse(&live_from).unwrap_or(f64::NAN) < to_ms {
-            parts.push(compute_window(live_from, to_iso.clone()).await?);
+            parts.push(load(live_from, to_iso.clone()).await?);
         }
-        let mut sum = Curtailment::default();
-        for p in &parts {
-            sum.curtailed_kwh += p.curtailed_kwh;
-            sum.expected_kwh += p.expected_kwh;
-            sum.neg_slots += p.neg_slots;
-            sum.computed_slots += p.computed_slots;
-            sum.fallback_slots += p.fallback_slots;
-            sum.skipped_slots += p.skipped_slots;
-        }
+        let mut sum = tokio::task::spawn_blocking(move || {
+            let mut sum = Curtailment::default();
+            for slots in &parts {
+                let p = curtailment_of_slots(slots, &bins, p_ac_rated, kwp, lat, lon);
+                sum.curtailed_kwh += p.curtailed_kwh;
+                sum.expected_kwh += p.expected_kwh;
+                sum.neg_slots += p.neg_slots;
+                sum.computed_slots += p.computed_slots;
+                sum.fallback_slots += p.fallback_slots;
+                sum.skipped_slots += p.skipped_slots;
+            }
+            sum
+        })
+        .await?;
         sum.curtailed_kwh = round2(sum.curtailed_kwh);
         sum.expected_kwh = round2(sum.expected_kwh);
         let mut m = Map::new();
@@ -672,21 +666,6 @@ impl CurtailmentService {
         m.extend(curtailment_json(&sum));
         Ok(Value::Object(m))
     }
-}
-
-/// Abgelegter Monat: alle sechs Summen müssen endliche Zahlen sein, sonst neu rechnen.
-fn part_from_payload(payload: &[u8]) -> Option<Curtailment> {
-    let v: Value = serde_json::from_slice(payload).ok()?;
-    let f = |k: &str| get(&v, k).and_then(Value::as_f64).filter(|x| x.is_finite());
-    let vals: Vec<f64> = CURTAIL_SUM_KEYS.iter().map(|k| f(k)).collect::<Option<_>>()?;
-    Some(Curtailment {
-        curtailed_kwh: vals[0],
-        expected_kwh: vals[1],
-        neg_slots: vals[2] as u32,
-        computed_slots: vals[3] as u32,
-        fallback_slots: vals[4] as u32,
-        skipped_slots: vals[5] as u32,
-    })
 }
 
 /// `usableSections`: abgeschlossene Monate am Anfang des Fensters, lückenlos.
@@ -801,7 +780,7 @@ impl dvhub_core::Service for CurtailmentServiceRunner {
         let (c1, c2, c3) = (ctx.clone(), ctx.clone(), ctx.clone());
         let svc = CurtailmentService::new(
             store,
-            Arc::new(move || c1.config.effective()),
+            Arc::new(move || c1.config.effective().to_value()),
             Arc::new(move || c2.clock.now_ms() as f64),
             Arc::new(move |e: &str, d: Value, sev: Severity| c3.events.push(e, d, sev)),
         );
@@ -861,35 +840,36 @@ impl CurtailmentStore for NoStore {
     }
 }
 
-/// PostgreSQL über `ctx.db`. SQL wie Node (`readWindow`, `weatherFingerprints`, `forecast-store.js`); Zeiten
-/// gehen als Text hinein (`::text::timestamptz`) und kommen als Epoch-ms heraus (kein chrono nötig).
+/// PostgreSQL über `ctx.db`. SQL wie Node (`readWindow`, `weatherFingerprints`, `forecast-store.js`); Zeiten kommen als
+/// Epoch-ms heraus (kein chrono nötig).
 pub struct PgStore {
     pub db: dvhub_core::Db,
 }
 
 const SQL_PV: &str = "SELECT (EXTRACT(EPOCH FROM slot_start_utc) * 1000)::float8 AS ts, value_num::float8 AS v FROM energy_slots_15m
    WHERE series_key='pv_total_w' AND source_kind IN ('local_live','vrm_import')
-     AND slot_start_utc >= $1::text::timestamptz AND slot_start_utc < $2::text::timestamptz
+     AND slot_start_utc >= $1 AND slot_start_utc < $2
    ORDER BY slot_start_utc ASC, source_kind ASC";
 const SQL_PRICE: &str = "SELECT (EXTRACT(EPOCH FROM ts_utc) * 1000)::float8 AS ts, value_num::float8 AS v FROM timeseries_samples
    WHERE series_key='price_ct_kwh' AND value_num IS NOT NULL
-     AND ts_utc >= $1::text::timestamptz AND ts_utc < $2::text::timestamptz ORDER BY ts_utc ASC";
+     AND ts_utc >= $1 AND ts_utc < $2 ORDER BY ts_utc ASC";
 const SQL_GHI: &str = "SELECT (EXTRACT(EPOCH FROM ts_utc) * 1000)::float8 AS ts, ghi_wm2::float8 AS ghi, temperature_c::float8 AS temp,
           source, resolution_seconds::float8 AS res FROM weather_observed
-   WHERE ts_utc >= $1::text::timestamptz AND ts_utc < $2::text::timestamptz ORDER BY ts_utc ASC";
+   WHERE ts_utc >= $1 AND ts_utc < $2 ORDER BY ts_utc ASC";
 const SQL_FORECAST: &str =
     "SELECT (EXTRACT(EPOCH FROM ts_utc) * 1000)::float8 AS ts, ghi_wm2::float8 AS ghi, temperature_c::float8 AS temp,
           provider FROM weather_forecasts
-   WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $1::text::timestamptz AND ts_utc < $2::text::timestamptz ORDER BY ts_utc ASC";
+   WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $1 AND ts_utc < $2 ORDER BY ts_utc ASC";
 const SQL_BINS: &str = "SELECT array_id, month::int4 AS month, elev_band::int4 AS elev_band, slope::float8 AS slope,
           sample_count::int8 AS sample_count, trusted, p_ac_rated::float8 AS p_ac_rated, inputs_hash, computed_from, computed_to,
           (EXTRACT(EPOCH FROM updated_at) * 1000)::float8 AS updated_ms
    FROM pv_calibration WHERE array_id = $1 ORDER BY month, elev_band";
-const SQL_FP_OBS: &str = "SELECT width_bucket(ts_utc, $1::text[]::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+// Grenzen im SELECT: Als Text übergeben, wandelte PostgreSQL sie sonst für jede Zeile neu um.
+const SQL_FP_OBS: &str = "SELECT width_bucket(ts_utc, (SELECT $1::text[]::timestamptz[])) AS section, COUNT(*)::bigint AS n,
           md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(source, '~'), COALESCE(resolution_seconds::text, '~')),
                          ',' ORDER BY ts_utc, source)) AS h
      FROM weather_observed WHERE ts_utc >= $2::text::timestamptz AND ts_utc < $3::text::timestamptz GROUP BY 1";
-const SQL_FP_FC: &str = "SELECT width_bucket(ts_utc, $1::text[]::timestamptz[]) AS section, COUNT(*)::bigint AS n,
+const SQL_FP_FC: &str = "SELECT width_bucket(ts_utc, (SELECT $1::text[]::timestamptz[])) AS section, COUNT(*)::bigint AS n,
           md5(string_agg(concat_ws(':', (EXTRACT(EPOCH FROM ts_utc) * 1000)::bigint, COALESCE(ghi_wm2::text, '~'), COALESCE(temperature_c::text, '~'), COALESCE(provider, '~')),
                          ',' ORDER BY ts_utc, provider)) AS h
      FROM weather_forecasts WHERE ghi_wm2 IS NOT NULL AND ts_utc >= $2::text::timestamptz AND ts_utc < $3::text::timestamptz GROUP BY 1";
@@ -904,7 +884,12 @@ impl PgStore {
 impl CurtailmentStore for PgStore {
     async fn read_window(&self, from_iso: &str, to_iso: &str, include_forecast: bool) -> anyhow::Result<WindowRows> {
         let c = self.conn().await?;
-        let (f, t) = (from_iso.to_string(), to_iso.to_string());
+        // Als `timestamptz`, nicht als Text: Sonst plant TimescaleDB für die Preise jeden Datenblock der Tabelle durch.
+        let time = |iso: &str| {
+            let ms = js_date_parse(iso).ok_or_else(|| anyhow::anyhow!("Invalid time value"))?;
+            anyhow::Ok(std::time::UNIX_EPOCH + Duration::from_millis(ms as u64))
+        };
+        let (f, t) = (time(from_iso)?, time(to_iso)?);
         let pv = c.query(SQL_PV, &[&f, &t]).await?;
         let price = c.query(SQL_PRICE, &[&f, &t]).await?;
         let ghi = c.query(SQL_GHI, &[&f, &t]).await?;

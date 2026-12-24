@@ -5,6 +5,7 @@
 
 use crate::env::{Bump, DbFn, Env, SharedState, lock};
 use crate::forecast_store::ForecastStore;
+use crate::house_load::HouseLoad;
 use crate::js;
 use crate::load_bias_corrector::LoadBiasCorrector;
 use crate::tz;
@@ -46,35 +47,22 @@ pub fn next_load_forecast_state(current: &Value, source: &str, now_ms: i64) -> V
 }
 
 /// Mittlere Last je Wochentag und Stunde der letzten 28 Tage, beides in der Zone der Anlage (`$1`), Stand `$2`. Node
-/// mittelte nur den heutigen Wochentag (A-P13-48). `$3`: die Lasten abziehen, die DVhub selbst plant (A-P13-49) – je
-/// Viertelstunde der Unterschied der eigenen Reihen `load_power_w` und `load_power_w_ex_managed`; ohne beide Werte
-/// bleibt die gemessene Last.
-pub const LOAD_FORECAST_QUERY: &str = "
+/// mittelte nur den heutigen Wochentag (A-P13-48). Was als Last zählt, entscheidet [`HouseLoad`].
+pub fn load_forecast_query(load: HouseLoad) -> String {
+    let house = load.sql("$2::timestamptz", "$2::timestamptz - INTERVAL '28 days'", "$2::timestamptz");
+    format!(
+        "
     SELECT
       EXTRACT(DOW FROM l.slot_start_utc AT TIME ZONE $1) AS day_of_week,
       EXTRACT(HOUR FROM l.slot_start_utc AT TIME ZONE $1) AS hour_of_day,
-      AVG(GREATEST(l.value_num - COALESCE(p.kwh, 0), 0) * 4000) AS avg_power_w,
+      AVG(GREATEST(l.value_num, 0) * 4000) AS avg_power_w,
       COUNT(*) AS sample_count
-    FROM energy_slots_15m l
-    LEFT JOIN (
-      SELECT a.slot_start_utc, GREATEST(a.value_num - b.value_num, 0) AS kwh
-      FROM energy_slots_15m a
-      JOIN energy_slots_15m b ON b.slot_start_utc = a.slot_start_utc
-      WHERE a.series_key = 'load_power_w' AND b.series_key = 'load_power_w_ex_managed'
-        AND a.source_kind = 'local_live' AND b.source_kind = 'local_live'
-        AND a.unit = 'kWh' AND b.unit = 'kWh'
-        AND a.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-        AND b.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-        AND b.slot_start_utc >= (SELECT since FROM load_separation_since)
-    ) p ON $3::boolean AND p.slot_start_utc = l.slot_start_utc
-    WHERE l.series_key = 'load_power_w'
-      AND l.source_kind IN ('vrm_import', 'local_live')
-      AND l.unit = 'kWh'
-      AND l.slot_start_utc >= $2::timestamptz - INTERVAL '28 days'
-      AND l.slot_start_utc < $2::timestamptz
+    FROM ({house}) l
     GROUP BY 1, 2
     ORDER BY 1, 2
-  ";
+  "
+    )
+}
 
 /// Steht in `load_power_w_ex_managed`, was DVhub selbst plant (A-P13-49)? Mit E-Auto-Planung ja. Ohne sie nur mit einem
 /// geplanten Gerät – und nicht mit TeslaMate: Bis 1.1.0 zog die Reihe auch ein Auto ab, das DVhub nicht plant.
@@ -104,20 +92,12 @@ pub fn compute_load_confidence(sample_count: f64) -> f64 {
     }
 }
 
-/// `loadForecastHours(cfg)`: Horizont folgt dem EOS-Vorhersagehorizont (72…169 h).
+/// `loadForecastHours(cfg)`: der gemeinsame Zeitraum, über 72 h eine Stunde mehr (72…169 h).
 pub fn load_forecast_hours(cfg: &Value) -> f64 {
-    let opt = cfg.get("optimizer").filter(|v| js::truthy(Some(v)));
-    let mut p = js::number(opt.and_then(|o| o.get("eosPredictionHours"))).floor();
-    if p.is_nan() || p <= 0.0 {
-        let h = opt.and_then(|o| o.get("eosControlHorizonMaxHours"));
-        if js::to_js_string(h).trim().to_lowercase() == "forecast" {
-            p = LOAD_FORECAST_MAX_HOURS - 1.0;
-        }
-    }
-    if !p.is_finite() || p <= LOAD_FORECAST_HOURS {
-        return LOAD_FORECAST_HOURS;
-    }
-    LOAD_FORECAST_MAX_HOURS.min(p + 1.0)
+    // Wie bisher: Der Text „Infinity“ gilt hier als „keine Angabe“, auch mit Steuerzeitraum „forecast“ (EOS: 168 h).
+    let endless = js::number(cfg.pointer("/optimizer/eosPredictionHours")) == f64::INFINITY;
+    let window = dvhub_config::forecast_window::forecast_window_hours(Some(cfg));
+    if endless || window <= LOAD_FORECAST_HOURS { LOAD_FORECAST_HOURS } else { LOAD_FORECAST_MAX_HOURS.min(window + 1.0) }
 }
 
 /// Zone der Anlage (`schedule.timezone`), sonst Berlin.
@@ -129,6 +109,9 @@ fn site_tz(cfg: &Value) -> &str {
 const SOLID_SAMPLES: f64 = 7.0;
 /// Mindestens eine volle Stunde Messwerte.
 const HOUR_SAMPLES: f64 = 4.0;
+/// So viele Stunden am Stück werden aus den Nachbarstunden gefüllt: Länger kann weggelassenes Laden nicht sein (höchstens ein
+/// Fünftel der Werte, `house_load.rs`).
+const MAX_GAP_HOURS: usize = 5;
 
 /// Gemessenes Lastprofil: Summe und Anzahl je Wochentag (0 = Sonntag) und Stunde, Ortszeit.
 pub struct LoadProfile([[(f64, f64); 24]; 7]);
@@ -174,6 +157,26 @@ impl LoadProfile {
             .or_else(|| Some(self.mean(&[0, 1, 2, 3, 4, 5, 6], hour)).filter(|m| m.1 > 0.0))
             .map(|m| (m.0, 0.3))
     }
+
+    /// Wie [`Self::power`] für die Wochenstunde (0 = Sonntag 0 Uhr). Eine leere oder dünn belegte Stunde zwischen belastbaren
+    /// Nachbarn ist kein Zeichen für zu wenig Daten (täglich zur selben Zeit geladen, A-P13-54): Sie behält ihren Messwert,
+    /// ohne eine volle Stunde Messwerte liegt sie geradlinig zwischen den Nachbarn.
+    fn power_or_neighbours(&self, week_hour: usize) -> Option<(f64, f64)> {
+        let at = |h: usize| self.power(h % 168 / 24, h % 24);
+        let own = at(week_hour);
+        let solid = |m: &(f64, f64)| m.1 >= 0.5;
+        if own.as_ref().is_some_and(solid) {
+            return own;
+        }
+        let next = |step: usize| (1..=MAX_GAP_HOURS).find_map(|k| at(week_hour + k * step).filter(solid).map(|m| (k, m.0)));
+        // 167 Stunden vor = eine zurück.
+        let (Some((before, a)), Some((after, b))) = (next(167), next(1)) else { return own };
+        if before + after > MAX_GAP_HOURS + 1 {
+            return own;
+        }
+        let measured = own.filter(|_| self.mean(&[0, 1, 2, 3, 4, 5, 6], week_hour % 24).1 >= HOUR_SAMPLES);
+        Some((measured.map_or(a + (b - a) * before as f64 / (before + after) as f64, |m| m.0), 0.5))
+    }
 }
 
 /// Stundenslots ab der vollen Stunde, jeder mit dem Profil seines Wochentags in Ortszeit (`tz`). Weniger als sieben
@@ -198,7 +201,7 @@ pub fn format_load_slots(
             // Der 01.01.1970 war ein Donnerstag (4).
             let (dow, hour) = ((local_hours.div_euclid(24) + 4).rem_euclid(7), local_hours.rem_euclid(24));
             let (power, confidence) =
-                (!cold).then_some(profile).and_then(|p| p.power(dow as usize, hour as usize)).unwrap_or((default, 0.3));
+                (!cold).then_some(profile).and_then(|p| p.power_or_neighbours((dow * 24 + hour) as usize)).unwrap_or((default, 0.3));
             json!({ "ts_utc": js::iso(ts), "power_w": js::jnum(dvhub_types::js::math_round(power * 100.0) / 100.0), "confidence": js::jnum(confidence) })
         })
         .collect()
@@ -398,7 +401,7 @@ impl LoadForecast {
             self.env.log("load_separation_mark_error", json!({ "error": e.message }));
         }
         let rows: Vec<Value> = db
-            .query(LOAD_FORECAST_QUERY, &[json!(site_tz(&cfg)), json!(js::iso(now)), json!(planned_loads_separated(&cfg))])
+            .query(&load_forecast_query(HouseLoad::for_config(&cfg)), &[json!(site_tz(&cfg)), json!(js::iso(now))])
             .await
             .map_err(|e| e.message)?
             .rows

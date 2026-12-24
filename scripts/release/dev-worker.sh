@@ -11,8 +11,16 @@
 #   → schon veröffentlicht? (Zustandsdatei + Assets am Release dev/dev-bridge +
 #     signierter Eintrag in index-dev-v2.json)
 #   → CI grün? (scripts/ci-check.py) → Signier-Probe mit dem dev-Schlüssel
-#   → build-release.sh --sig-scope dev → publish-release.sh --sig-scope dev
+#   → Rust-Paket: packaging/build-release.sh --channel dev (aus genau diesem
+#     Commit, im eigenen Bau-Checkout) → publish-release.sh --sig-scope dev
 #   → Zustand schreiben, Mitteilung.
+#
+# Seit 23.12.2026 baut der Worker DVhub 1.1 (Rust), nicht mehr die Node-Pakete
+# (scripts/release/build-release.sh). Der Rust-Bau nimmt den Checkout, in dem er
+# liegt; darum gibt es neben dem Werkzeug-Klon ($DW_HOME/repo) einen zweiten
+# Arbeitsbaum desselben Klons nur zum Bauen ($DW_BUILD). Er liegt unter
+# ~/.worktrees, weil die Bau-VM rs-build nur diesen Ordner einbindet, und bleibt
+# zwischen den Läufen stehen: Cargo baut dann nur Geändertes neu.
 #
 # Signiert wird NUR mit dem dev-Schlüssel (~/.config/dvhub-release/dev_ed25519,
 # eine Datei, kein Agent, kein 1Password): Namensräume dvhub-release-dev und
@@ -50,7 +58,9 @@ DW_DOWNLOAD="${DVHUB_DW_DOWNLOAD:-https://github.com}"
 DW_KEY="${DVHUB_DW_KEY:-$HOME/.config/dvhub-release/dev_ed25519}"
 DW_ARCHS="${DVHUB_DW_ARCHS:-arm64,armhf,amd64}"
 DW_AGENT_TIMEOUT="${DVHUB_DW_AGENT_TIMEOUT:-60}"       # s: Signier-Probe
-DW_BUILD_TIMEOUT="${DVHUB_DW_BUILD_TIMEOUT:-5400}"     # s: build-release (3 Architekturen)
+DW_BUILD_TIMEOUT="${DVHUB_DW_BUILD_TIMEOUT:-5400}"     # s: Rust-Bau (3 Architekturen)
+DW_CONFIRM_TRIES="${DVHUB_DW_CONFIRM_TRIES:-10}"       # Gegenprobe nach dem Veröffentlichen: Versuche …
+DW_CONFIRM_WAIT="${DVHUB_DW_CONFIRM_WAIT:-30}"         # … und Abstand in s (GitHub liefert den alten Index kurz weiter aus)
 DW_PUBLISH_TIMEOUT="${DVHUB_DW_PUBLISH_TIMEOUT:-2700}" # s: publish-release
 DW_NET_TIMEOUT="${DVHUB_DW_NET_TIMEOUT:-600}"          # s: clone/fetch
 DW_LOCK_MAX_AGE="${DVHUB_DW_LOCK_MAX_AGE:-14400}"      # s: älter = Vorlauf hängt
@@ -58,7 +68,9 @@ DW_KEEP_BUILDS="${DVHUB_DW_KEEP_BUILDS:-2}"
 DW_MAX_FAILS="${DVHUB_DW_MAX_FAILS:-3}"                # Bau-/Veröffentlichungs-Versuche je Commit
 DW_LOG_MAX_BYTES="${DVHUB_DW_LOG_MAX_BYTES:-524288}"
 DW_PYTHON="${DVHUB_DW_PYTHON:-python3}"
-# Werkzeuge (build-/publish-release.sh): Vorgabe der Worker-Klon auf dem Stand
+DW_BUILD="${DVHUB_DW_BUILD:-$HOME/.worktrees/dvhub-dev-bau}"   # Bau-Checkout, nur für diesen Worker
+DW_DOCKER_HOST="${DVHUB_DW_DOCKER_HOST:-unix://$HOME/.colima/rs-build/docker.sock}"   # Bau-VM; nie das Profil default
+# Werkzeug (publish-release.sh; gebaut wird mit dem Skript des Commits selbst): Vorgabe der Worker-Klon auf dem Stand
 # von origin/main — auch für Trockenläufe älterer Commits (Codex f9e2e163).
 # DVHUB_DW_TOOLS: anderes Checkout mit scripts/release (z. B. vor dem Merge).
 DW_TOOLS="${DVHUB_DW_TOOLS:-}"
@@ -73,7 +85,7 @@ KEY="$DW_KEY"
 MODE=run
 DRY_REF=""
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) MODE=dry; shift ;;
@@ -172,7 +184,7 @@ xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>
 # geplante Lauf dieselben Ordner/Schlüssel nutzt (Codex 1ab4b3f4).
 plist_env() {
   local v
-  for v in DVHUB_DW_HOME DVHUB_DW_LOG DVHUB_DW_KEY DVHUB_DW_TOOLS DVHUB_DW_ARCHS DVHUB_DW_AGENT_TIMEOUT \
+  for v in DVHUB_DW_HOME DVHUB_DW_LOG DVHUB_DW_KEY DVHUB_DW_TOOLS DVHUB_DW_BUILD DVHUB_DW_DOCKER_HOST DVHUB_DW_ARCHS DVHUB_DW_AGENT_TIMEOUT \
            DVHUB_DW_BUILD_TIMEOUT DVHUB_DW_PUBLISH_TIMEOUT DVHUB_DW_KEEP_BUILDS DVHUB_DW_MAX_FAILS; do
     [[ -n "${!v:-}" ]] || continue
     printf '\t\t<key>%s</key>\n\t\t<string>%s</string>\n' "$v" "$(xml_escape "${!v}")"
@@ -196,8 +208,6 @@ print_plist() {
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-		<key>DOCKER_HOST</key>
-		<string>unix://$HOME/.colima/default/docker.sock</string>
 		<key>LANG</key>
 		<string>de_DE.UTF-8</string>
 $(plist_env)
@@ -348,6 +358,79 @@ ensure_repo() {
 }
 checkout() {  # $1 = SHA; nur im eigenen Klon
   git -C "$REPO" checkout -q --detach -f "$1" && git -C "$REPO" clean -qfdx
+}
+# Bau-Checkout auf den Commit stellen: sauber, ohne Reste früherer Bauten (nur der
+# Go-Zwischenspeicher bleibt). Er gehört immer genau einem Worker-Klon — ein Worker
+# mit anderem DVHUB_DW_HOME braucht auch ein eigenes DVHUB_DW_BUILD, sonst liefen
+# zwei Bauten im selben Ordner (die Sperre gilt je DW_HOME).
+build_checkout() {  # $1 = SHA
+  local common own i
+  git -C "$REPO" worktree prune
+  own="$(cd "$REPO/.git" && pwd -P)"
+  # Klon neu angelegt, Bau-Checkout des alten ist noch da: Sein .git zeigt in DIESEN Klon auf einen Eintrag, den es
+  # nicht mehr gibt. Er ist unser eigener — wegräumen und neu anlegen (sonst drei Fehlversuche je Commit, für immer).
+  if [[ -f "$DW_BUILD/.git" ]]; then
+    common="$(sed -n 's/^gitdir: //p' "$DW_BUILD/.git")"
+    if [[ "$common" == "$own/worktrees/"* && ! -e "$common" ]]; then
+      log "Bau-Checkout $DW_BUILD stammt vom früheren Klon — lege ihn neu an"
+      rm_tree "$DW_BUILD" || return 1
+    fi
+  fi
+  if [[ -e "$DW_BUILD/.git" ]]; then
+    common="$(cd "$DW_BUILD" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)"
+    [[ "$common" == "$own" ]] || { log "Bau-Checkout $DW_BUILD gehört nicht zu diesem Worker (DVHUB_DW_BUILD setzen)"; return 1; }
+    rm -f "$(git -C "$DW_BUILD" rev-parse --absolute-git-dir)/index.lock"   # Rest eines abgebrochenen Laufs; die Sperre halten wir
+  else
+    mkdir -p "$(dirname "$DW_BUILD")" && git -C "$REPO" worktree add -q --detach --no-checkout "$DW_BUILD" "$1" \
+      || { log "Bau-Checkout $DW_BUILD nicht anlegbar"; return 1; }
+  fi
+  git -C "$DW_BUILD" checkout -q --detach -f "$1" || return 1
+  # macOS legt nebenher .DS_Store an („Directory not empty“, 23.12.2026): dann noch einmal.
+  for i in 1 2 3; do
+    git -C "$DW_BUILD" clean -qfdx -e /bench-out/p19/gocache && break
+    [[ "$i" -lt 3 ]] || { log "Bau-Checkout $DW_BUILD nicht zu säubern"; return 1; }
+    sleep 1
+  done
+  [[ "$(git -C "$DW_BUILD" rev-parse HEAD)" == "$1" ]]
+}
+# Ordner löschen; legt macOS währenddessen eine .DS_Store an, noch einmal.
+rm_tree() {
+  local i
+  for i in 1 2 3; do
+    rm -rf "$1" 2>/dev/null
+    [[ -e "$1" ]] || return 0
+    sleep 1
+  done
+  log "$1 nicht zu löschen"; return 1
+}
+# Ein Bau-Container überlebt das Zeitlimit (docker beendet nur den Aufruf). Vor dem
+# nächsten Bau beenden — nur Container am eigenen target-Volume.
+stop_leftover_builds() {  # $1 = Volume
+  local ids; ids="$(run_to 30 docker ps -q --filter "volume=$1" 2>/dev/null)"
+  [[ -z "$ids" ]] && return 0
+  log "beende übrig gebliebenen Bau-Container ($(echo $ids))"
+  # shellcheck disable=SC2086
+  run_to 60 docker kill $ids >/dev/null 2>&1 || true
+}
+# Paketordner prüfen: genau dieser Commit, Kanal dev, alle Architekturen, Rust. Ausgabe: Version.
+check_build() {  # $1 = Ordner, $2 = SHA
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [dir, sha, archs] = process.argv.slice(1);
+    const die = (m) => { console.error(m); process.exit(1); };
+    const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    const r = read("release.json");
+    if (r.git_sha !== sha) die(`gebaut wurde ${r.git_sha}`);
+    if (r.channel !== "dev" || r.tag || !/^\d+\.\d+\.\d+-dev\.\d{14}\.[0-9a-f]{8}$/.test(r.version)) die(`${r.version} (Kanal ${r.channel}) ist kein dev-Stand — nie stable`);
+    for (const a of archs.split(",")) {
+      const x = r.artifacts?.[a]; if (!x) die(`Paket für ${a} fehlt`);
+      for (const f of [x.file, x.sig]) if (!fs.existsSync(path.join(dir, f))) die(`${f} fehlt`);
+      const m = read(x.manifest);
+      if (m.runtime !== "rust") die(`${x.file} ist kein Rust-Paket`);
+      if (m.version !== r.version || m.channel !== "dev" || m.arch !== a || m.git_sha !== sha) die(`Manifest zu ${x.file} passt nicht`);
+    }
+    console.log(r.version);
+  ' "$1" "$2" "$DW_ARCHS"
 }
 
 # ---------------------------------------------------------------- Übergang / veröffentlicht?
@@ -517,8 +600,8 @@ main() {
   fi
 
   # publish-release legt nach gescheitertem Umstellen UND Wiederherstellen das alte
-  # Index-Paar unter <build>/channels-restore ab. build-release löscht beim Neubau
-  # derselben Version den ganzen Ordner — darum dann nichts automatisch, bis das
+  # Index-Paar unter <build>/channels-restore ab. Ein Neubau derselben Version
+  # ersetzt den ganzen Ordner — darum dann nichts automatisch, bis das
   # Paar von Hand zurück am Release ist und der Ordner entfernt (Codex 1ab4b3f4).
   # Mit der Marke „bestaetigt“ hat publish-release das alte Paar selbst
   # zurückgebracht — dann geht es weiter (Codex 3aa7d678).
@@ -533,7 +616,7 @@ main() {
   fi
   state_clear restore-pending
 
-  # Klon auf origin/main (Werkzeuge, ci-check.py); gebaut wird $sha per git archive.
+  # Klon auf origin/main (publish-release.sh, ci-check.py); gebaut wird $sha im Bau-Checkout.
   checkout refs/remotes/origin/main || { log "Checkout origin/main im Worker-Klon fehlgeschlagen"; return 1; }
   local tools="${DW_TOOLS:-$REPO}"
 
@@ -562,23 +645,52 @@ main() {
   sign_ok || return 1
 
   runlog="$RUNS/$(date +%Y%m%d-%H%M%S)-$short.log"
-  log "main $short: CI grün — baue dev-Paket ($DW_ARCHS), Protokoll $runlog"
-  if [[ -z "${DOCKER_HOST:-}" && -S "$HOME/.colima/default/docker.sock" ]]; then
-    export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+  # Fertiger Bau dieses Commits (nur das Veröffentlichen war gescheitert): nicht noch einmal bauen.
+  build=""
+  if [[ "$MODE" != dry ]]; then
+    for d in "$OUT"/*."$short"; do
+      [[ -f "$d/release.json" ]] && version="$(check_build "$d" "$sha" 2>/dev/null)" && { build="$d"; break; }
+    done
   fi
-  run_to "$DW_BUILD_TIMEOUT" bash "$tools/scripts/release/build-release.sh" "$sha" --repo "$REPO" \
-      --arch "$DW_ARCHS" --out "$OUT" --sig-scope dev --key "$KEY" </dev/null >>"$runlog" 2>&1
-  rc=$?
-  if [[ "$rc" -ne 0 ]]; then
+  if [[ -n "$build" ]]; then
+    log "main $short: CI grün — $version ist schon gebaut, Protokoll $runlog"
+  else
+    # Bau-VM aus oder hängt: liegt nicht am Commit, zählt darum nicht als Fehlversuch.
+    export DOCKER_HOST="$DW_DOCKER_HOST"
+    if ! run_to 30 docker info >/dev/null 2>&1; then
+      log "main $short: Bau-VM nicht erreichbar ($DOCKER_HOST; colima start -p rs-build) — später"
+      notify_once docker-down "$DOCKER_HOST" "Bau-VM rs-build nicht erreichbar — dev-Paket wartet"
+      return 1
+    fi
+    state_clear docker-down
+    log "main $short: CI grün — baue dev-Paket ($DW_ARCHS), Protokoll $runlog"
+    local fresh vol; fresh="$OUT/.bau-$short"; vol="rs-target-$(basename "$DW_BUILD")"
+    for d in "$OUT"/.bau-*; do [[ -e "$d" ]] && rm_tree "$d"; done   # Reste abgebrochener Läufe
+    stop_leftover_builds "$vol"
+    if build_checkout "$sha"; then
+      if [[ -f "$DW_BUILD/packaging/build-release.sh" ]]; then
+        # Eigenes target-Volume; keine Wegwerf-Datenbank (die braucht nur der Test).
+        DVHUB_RS_WEGWERF=0 DVHUB_RS_TARGET_VOL="$vol" run_to "$DW_BUILD_TIMEOUT" \
+          bash "$DW_BUILD/packaging/build-release.sh" --channel dev --arch "$DW_ARCHS" --out "$fresh" --key "$KEY" \
+          </dev/null >>"$runlog" 2>&1
+        rc=$?
+      else
+        echo "packaging/build-release.sh fehlt in $sha — Stand vor DVhub 1.1, dafür gibt es keine dev-Pakete mehr" >>"$runlog"; rc=1
+      fi
+    else rc=1; fi
     [[ "$rc" -eq 124 ]] && log "Bau nach ${DW_BUILD_TIMEOUT}s abgebrochen (Zeitlimit)"
-    if [[ "$MODE" == dry ]]; then log "Bau fehlgeschlagen (rc $rc) — $runlog"; return 1; fi
-    count_fail "$sha" "Bau von $short fehlgeschlagen (rc $rc, $runlog)"
-    return 1
+    if [[ "$rc" -eq 0 ]]; then version="$(check_build "$fresh" "$sha" 2>>"$runlog")" || rc=1; fi
+    if [[ "$rc" -ne 0 ]]; then
+      cat "$fresh/programme.log" >>"$runlog" 2>/dev/null   # Meldungen von Cargo/Go behalten
+      rm_tree "$fresh"
+      if [[ "$MODE" == dry ]]; then log "Bau fehlgeschlagen (rc $rc) — $runlog"; return 1; fi
+      count_fail "$sha" "Bau von $short fehlgeschlagen (rc $rc, $runlog)"
+      return 1
+    fi
+    # Erst der fertige, geprüfte Ordner bekommt den Versionsnamen.
+    build="$OUT/$version"
+    rm_tree "$build" && mv "$fresh" "$build" || { log "$build nicht anlegbar"; return 1; }
   fi
-  build="$(ls -1dt "$OUT"/*."$short" 2>/dev/null | head -1)"
-  [[ -n "$build" && -f "$build/release.json" ]] || { log "Bau meldet Erfolg, aber $OUT/*.$short/release.json fehlt"; return 1; }
-  version="$(basename "$build")"
-  [[ "$version" == *-dev.* ]] || { log "$version ist kein dev-Stand — Abbruch (nie stable)"; return 1; }
 
   if [[ "$MODE" == dry ]]; then
     pubdest="$DW_HOME/dry/$version"
@@ -623,7 +735,13 @@ main() {
     count_fail "$sha" "Veröffentlichen von $version fehlgeschlagen (rc $rc, $runlog)"
     return 1
   fi
-  status="$(remote_status "$sha")" || status="unbekannt"
+  # GitHub liefert den vorigen Index nach dem Hochladen oft noch kurz aus: nachsehen, nicht gleich als Fehler zählen.
+  local i
+  for (( i = 1; i <= DW_CONFIRM_TRIES; i++ )); do
+    status="$(remote_status "$sha")" || status="unbekannt"
+    [[ "$status" == yes* || "$i" -eq "$DW_CONFIRM_TRIES" ]] && break
+    sleep "$DW_CONFIRM_WAIT"
+  done
   if [[ "$status" != yes* ]]; then
     count_fail "$sha" "publish-release meldet Erfolg, GitHub zeigt $version aber nicht vollständig ($status)"
     return 1

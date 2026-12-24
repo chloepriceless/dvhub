@@ -6,6 +6,7 @@
 mod common;
 
 use common::{Lauf, NOON, events, lauf};
+use dvhub_core::Slice;
 use dvhub_kern::regeltakt::ControlHooks;
 use dvhub_kern::zero_feed_in::cap_loop_step;
 use dvhub_record::write::{Action, Kind};
@@ -53,6 +54,26 @@ fn zfi_cfg(save_restore: bool) -> Value {
         cfg["controlWrite"]["wMaxLimEna"] = json!({"enabled": true, "address": 40246});
     }
     cfg
+}
+
+/// C-4: Ein gesicherter Kundenwert steht noch, `saveRestore` ist inzwischen aus: der Takt nimmt ihn im Not-Halt nicht zurück. Der
+/// Eintrag bleibt nicht für immer auf „läuft“, sondern wird versucht und angezeigt.
+#[tokio::test(start_paused = true)]
+async fn ruecknahme_die_der_takt_uebergeht_bleibt_nicht_haengen() {
+    let l = lauf("zfi-frist", zfi_cfg(false)).await;
+    l.kern.st.lock().await.ctrl["_dvSeqSaved"] = json!({"zfi:wMaxLimPct": 10_000, "zfi:owner": "vorher"});
+    l.spur.fail.lock().expect("Sperre").insert("wMaxLimEna".into(), ("Gerät lehnt ab".into(), None));
+    l.kern.set_emergency_stop(true, &Default::default()).await;
+    let stand = || l.kern.ctx.state.get(Slice::EmergencyStop)["release"]["devices"][0].clone();
+    assert_eq!(stand()["state"], "running", "Vorbedingung: wartet auf den Takt");
+    let mut gesehen = vec![];
+    for _ in 0..60 {
+        l.clock.advance(5_000);
+        l.kern.zero_feed_in_tick().await;
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        gesehen.push(stand()["state"].as_str().unwrap_or_default().to_owned());
+    }
+    assert!(gesehen.contains(&"retrying".to_owned()) && gesehen.last().is_some_and(|s| s == "failed"), "{gesehen:?}");
 }
 
 /// Live-Werte: Akku `soc`, Hauslast, Bezug/Einspeisung; Zähler frisch.

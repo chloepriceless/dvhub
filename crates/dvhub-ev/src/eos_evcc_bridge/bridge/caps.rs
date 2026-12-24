@@ -257,7 +257,7 @@ impl Inner {
             }
             let r = charger.unlimit(opt_num(g(&e, "origMaxCurrentA"))).await?;
             if !ok(&r) {
-                acc.errors.push(to_js_string(Some(&err_text(&r, "wallbox unlimit failed"))));
+                self.halt_error(acc, to_js_string(Some(&err_text(&r, "wallbox unlimit failed"))), true);
                 continue;
             }
             self.set_owned(&key, None);
@@ -432,9 +432,10 @@ impl Inner {
                 };
                 if !ok(&r) {
                     all_ok = false;
-                    acc.errors.push(to_js_string(Some(&err_text(&r, "maxcurrent failed"))));
+                    self.halt_error(acc, to_js_string(Some(&err_text(&r, "maxcurrent failed"))), true);
                 }
             }
+            let current_back = lowered && all_ok;
             let mut mode_done = !off;
             let rmode = restore.get("mode").cloned().unwrap_or(Value::Null);
             if off {
@@ -442,7 +443,10 @@ impl Inner {
                 let found = st.as_ref().filter(|s| ok(s)).map(|s| s.get("raw").and_then(|r| r.get("mode")).cloned().unwrap_or(Value::Null));
                 let modes = modes_of(self.owned(&key).as_ref());
                 match found {
-                    None => acc.skipped.push("state_unknown".into()),
+                    None => {
+                        self.halt_open("evcc nicht erreichbar, von DVhub abgeschalteter Ladepunkt nicht zurückgestellt", true);
+                        acc.skipped.push("state_unknown".into());
+                    }
                     Some(f) if f == rmode => mode_done = true,
                     Some(f) if !modes.contains(&f) => mode_done = true,
                     Some(_) => {
@@ -452,28 +456,42 @@ impl Inner {
                             mode_done = true;
                         } else {
                             all_ok = false;
-                            acc.errors.push(to_js_string(Some(&err_text(&r, "mode restore failed"))));
+                            self.halt_error(acc, to_js_string(Some(&err_text(&r, "mode restore failed"))), true);
                         }
                     }
                 }
             }
-            if !all_ok || !mode_done {
-                continue;
-            }
+            let mode_back = off && mode_done;
             let cur = self.owned(&key).unwrap_or_else(|| e.clone());
-            let mut extra = obj! {"gridCap" => false, "limitA" => Value::Null, "limitTried" => false, "limitOff" => false, "origMaxCurrentA" => Value::Null};
-            if off {
-                extra = spread(&extra, obj! {"restore" => Value::Null, "dvhubModes" => json!([]), "capOffTried" => false});
+            if all_ok && mode_done {
+                let mut extra = obj! {"gridCap" => false, "limitA" => Value::Null, "limitTried" => false, "limitOff" => false, "origMaxCurrentA" => Value::Null};
+                if off {
+                    extra = spread(&extra, obj! {"restore" => Value::Null, "dvhubModes" => json!([]), "capOffTried" => false});
+                }
+                let next = spread(&cur, extra);
+                let drop_it =
+                    str_of(g(&next, "cmd")) == Some("limit") && !truthy(g(&next, "restore")) && nn(g(&next, "phasesPrev")).is_none();
+                self.set_owned(&key, if drop_it { None } else { Some(next) });
+                acc.released.push(format!("evcc:{}", ns(tgt.loadpoint)));
+            } else if current_back {
+                // Nur ein Teil kam an. Er ist damit erledigt: Die Wiederholung schreibt ihn nicht noch einmal, denn der Kunde kann
+                // Strom oder Modus inzwischen in evcc selbst geändert haben.
+                self.set_owned(
+                    &key,
+                    Some(spread(&cur, obj! {"limitA" => Value::Null, "limitTried" => false, "origMaxCurrentA" => Value::Null})),
+                );
+            } else if mode_back {
+                let part = obj! {"restore" => Value::Null, "dvhubModes" => json!([]), "capOffTried" => false, "limitOff" => false};
+                self.set_owned(&key, Some(spread(&cur, part)));
             }
-            let next = spread(&cur, extra);
-            let drop_it = str_of(g(&next, "cmd")) == Some("limit") && !truthy(g(&next, "restore")) && nn(g(&next, "phasesPrev")).is_none();
-            self.set_owned(&key, if drop_it { None } else { Some(next) });
-            acc.released.push(format!("evcc:{}", ns(tgt.loadpoint)));
-            self.log(
-                "grid_connection_evcc_released",
-                json!({"loadpoint": num(tgt.loadpoint), "currentA": if lowered { or_null(g(&e, "origMaxCurrentA")) } else { Value::Null },
-                "mode": if off { rmode } else { Value::Null }, "reason": "emergency_stop"}),
-            );
+            // Das Protokoll nennt, was dieser Versuch zurückgestellt hat.
+            if current_back || mode_back {
+                self.log(
+                    "grid_connection_evcc_released",
+                    json!({"loadpoint": num(tgt.loadpoint), "currentA": if current_back { or_null(g(&e, "origMaxCurrentA")) } else { Value::Null },
+                    "mode": if mode_back { rmode } else { Value::Null }, "reason": "emergency_stop"}),
+                );
+            }
         }
         Ok(())
     }

@@ -34,6 +34,7 @@
 //! | [`db_routes`] | `routes/admin-routes.js (/api/db/*), routes-api.js (/api/storage/*)` |
 
 pub mod buffers;
+mod clock_proof;
 pub mod db_backup;
 pub mod db_backup_scheduler;
 pub mod db_client;

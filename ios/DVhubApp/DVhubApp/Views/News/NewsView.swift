@@ -29,7 +29,7 @@ struct NewsView: View {
     }
 
     var body: some View {
-        AuroraPage { width in
+        AuroraPage(inlineTitle: true) { width in
             if let err = news.error {
                 NoticeBanner(text: news.items.isEmpty ? err : String(localized: "\(err) Gezeigt wird der letzte Stand."), icon: "wifi.slash")
             }
@@ -89,9 +89,7 @@ struct NewsView: View {
                 chip(String(localized: "Alle"), nil)
                 ForEach(sources, id: \.self) { chip($0, $0) }
             }
-            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, -16)
     }
 
     private func chip(_ title: String, _ value: String?) -> some View {

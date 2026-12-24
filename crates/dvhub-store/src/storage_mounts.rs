@@ -363,7 +363,9 @@ pub fn record_sample(samples: &[Value], day: &str, mounts: &[Mount], db_mb: Opti
         }
     }
     let entry = json!({"day": day, "used": used, "dbMb": db_mb.filter(|x| x.is_finite()).map(crate::rows::js_num)});
-    let mut rest: Vec<Value> = samples.iter().filter(|s| s.get("day").and_then(Value::as_str) != Some(day)).cloned().collect();
+    // Nur frühere Tage behalten: Ein Punkt aus der Zukunft (Uhr sprang vor) stünde sonst für immer am Ende, und das
+    // Wachstum bliebe unbekannt. Geht die Uhr einmal nach, fehlen nur Messpunkte der Hochrechnung.
+    let mut rest: Vec<Value> = samples.iter().filter(|s| s.get("day").and_then(Value::as_str).is_some_and(|d| d < day)).cloned().collect();
     rest.push(entry);
     rest.sort_by(|a, b| {
         let (x, y) = (a["day"].as_str().unwrap_or_default(), b["day"].as_str().unwrap_or_default());
@@ -377,24 +379,80 @@ fn day_ms(d: &str) -> Option<f64> {
     crate::sql::parse_iso_ms(&format!("{d}T00:00:00Z")).map(|x| x as f64)
 }
 
-/// Node `growthMbPerDay` (Fenster 7 Tage).
-#[allow(clippy::neg_cmp_op_on_partial_ord)] // wie JS: `!(x > 0)` ist auch für NaN wahr
+/// Ein Anstieg zwischen zwei Messpunkten gilt erst über dieser Größe (MB) als einmaliges Ereignis …
+const JUMP_MIN_MB: f64 = 1024.0;
+/// … und nur, wenn er je Tag mehr als das Fünffache der üblichen Tagesänderung beträgt.
+const JUMP_FACTOR: f64 = 5.0;
+/// Fenster der Hochrechnung (Tage).
+const GROWTH_WINDOW_DAYS: f64 = 7.0;
+/// Hochgerechnet wird nur aus der Mehrheit des Fensters: So viele Tage ohne Sprung müssen es mindestens sein.
+const GROWTH_MIN_DAYS: f64 = 4.0;
+
+fn median(mut v: Vec<f64>) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    match n {
+        0 => None,
+        _ if n % 2 == 1 => Some(v[n / 2]),
+        _ => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
+    }
+}
+
+/// Nimmt einmalige Sprünge nach oben heraus (Umzug auf eine andere Platte, eingespielte Sicherung, große Kopie, Nacharbeit an den
+/// Tagen danach) und gibt die übrigen Schritte zurück. `steps`: je Schritt zwischen zwei Messpunkten (Tage, Änderung in MB).
+///
+/// Der größte Anstieg je Tag zuerst: Er ist ein Sprung, wenn er über [`JUMP_MIN_MB`] liegt und über dem Fünffachen des Üblichen,
+/// dem Median der Beträge der dann noch übrigen Änderungen je Tag. Ein schon erkannter Sprung steckt so nicht im Vergleichswert
+/// für den nächsten (R3-2-2). Ist der größte kein Sprung, ist es auch kein kleinerer: Dessen Vergleichswert wäre mindestens so
+/// groß. Ohne Vergleichswert belegt eine einzelne große Änderung kein anhaltendes Wachstum und gilt als Sprung. Rückgänge
+/// (Kompression) sind nie ein Sprung: Sie gehören zum Betrieb und zählen mit.
+fn without_jumps(mut steps: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let per_day = |s: &(f64, f64)| s.1 / s.0;
+    loop {
+        let mut top: Option<usize> = None;
+        for (i, s) in steps.iter().enumerate() {
+            if s.1 > JUMP_MIN_MB && top.is_none_or(|t| per_day(s) > per_day(&steps[t])) {
+                top = Some(i);
+            }
+        }
+        let Some(i) = top else { return steps };
+        let others = steps.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, s)| per_day(s).abs()).collect();
+        if median(others).is_some_and(|usual| per_day(&steps[i]) <= JUMP_FACTOR * usual) {
+            return steps;
+        }
+        steps.remove(i);
+    }
+}
+
+/// Anhaltendes Wachstum in MB je Tag (Node `growthMbPerDay`, Fenster 7 Tage). `None` = unbekannt; dann gelten nur die festen
+/// Schwellen für freien Platz. Abweichung A-P11-34:
+///
+/// - Einmalige Sprünge nach oben zählen nicht mit, weder ihr Zuwachs noch ihre Tage ([`without_jumps`]); alle übrigen Schritte
+///   werden gemittelt.
+/// - Hochgerechnet wird nur aus einem vollen Fenster: Die Aufzeichnung muss mindestens so weit zurückreichen wie das Fenster, und
+///   nach dem Herausnehmen der Sprünge müssen mindestens vier Tage übrig sein (die Mehrheit). Was ein Sprung ist, zeigt erst der
+///   Vergleich mit gewöhnlichen Tagen; fehlen sie, wäre jede Zahl geraten (R3-2-2: Umzug in den ersten Tagen einer neuen Box).
+///
+/// Folge: Plötzlich einsetzendes schnelles Wachstum zählt, sobald es die Mehrheit des Fensters ausmacht (vier von sieben Tagen).
+/// Vorher gilt jeder schnelle Tag als Sprung. Grenzen, bewusst so: Wiederkehrende einzelne Sprünge (bis drei je Woche) gelten als
+/// einmalig, und bei einer vorübergehenden Kopie zählt nur ihr Löschen mit. Beides rechnet zu niedrig; ein Fenster von sieben
+/// Tagen kann es nicht von mehreren einmaligen Ereignissen oder von Kompression nach einem Sprung unterscheiden, und ein
+/// falscher Alarm wiegt hier schwerer als ein später. Es warnen dann die festen Schwellen.
 pub fn growth_mb_per_day(samples: &[Value], role: &str) -> Option<f64> {
-    let pts: Vec<&Value> =
-        samples.iter().filter(|s| s.pointer(&format!("/used/{role}")).and_then(Value::as_f64).is_some_and(f64::is_finite)).collect();
-    if pts.len() < 2 {
+    const DAY_MS: f64 = 86_400_000.0;
+    let path = format!("/used/{role}");
+    let pts: Vec<(f64, f64)> = samples
+        .iter()
+        .filter_map(|s| Some((day_ms(s["day"].as_str()?)?, s.pointer(&path).and_then(Value::as_f64).filter(|u| u.is_finite())?)))
+        .collect();
+    let from = pts.last()?.0 - GROWTH_WINDOW_DAYS * DAY_MS;
+    if pts.first()?.0 > from {
         return None;
     }
-    let last = pts[pts.len() - 1];
-    let last_ms = day_ms(last["day"].as_str()?)?;
-    let from = last_ms - 7.0 * 86_400_000.0;
-    let first = pts.iter().find(|s| s["day"].as_str().and_then(day_ms).is_some_and(|d| d >= from)).copied().unwrap_or(pts[0]);
-    let days = (last_ms - day_ms(first["day"].as_str()?)?) / 86_400_000.0;
-    if !(days >= 2.0) {
-        return None;
-    }
-    let u = |s: &Value| s["used"][role].as_f64().unwrap_or(0.0);
-    Some((js_round((u(last) - u(first)) / days * 10.0) / 10.0).max(0.0))
+    let window = &pts[pts.iter().position(|p| p.0 >= from)?..];
+    let steps = window.windows(2).map(|w| (((w[1].0 - w[0].0) / DAY_MS).max(1.0), w[1].1 - w[0].1)).collect();
+    let (days, grown) = without_jumps(steps).iter().fold((0.0, 0.0), |a, s| (a.0 + s.0, a.1 + s.1));
+    (days >= GROWTH_MIN_DAYS).then(|| (js_round(grown / days * 10.0) / 10.0).max(0.0))
 }
 
 /// Node `reserveMb`.
@@ -491,5 +549,157 @@ mod tests {
         let r = record_sample(&s, "2026-11-08", &[], Some(12.0));
         assert_eq!(r.len(), 3);
         assert_eq!(r[2], json!({"day": "2026-11-08", "used": {}, "dbMb": 12}));
+    }
+
+    fn punkte(tage: &[(&str, f64)]) -> Vec<Value> {
+        tage.iter().map(|(d, u)| json!({"day": format!("2026-12-{d}"), "used": {"db": u}})).collect()
+    }
+    /// Ab dem 01.12. ein Messpunkt je Tag aus den Tagesänderungen.
+    fn aus_aenderungen(start: f64, d: &[f64]) -> Vec<Value> {
+        let mut u = start;
+        let mut v = vec![json!({"day": "2026-12-01", "used": {"db": u}})];
+        for (i, x) in d.iter().enumerate() {
+            u += x;
+            v.push(json!({"day": format!("2026-12-{:02}", i + 2), "used": {"db": u}}));
+        }
+        v
+    }
+
+    /// Umzug auf eine andere Box am 18.12. (Vorfall 23.12.2026): Der Sprung zählt nicht mit, die Tage davor und danach schon.
+    #[test]
+    fn umzug_ist_kein_wachstum() {
+        let mut p = punkte(&[
+            ("12", 21058.0),
+            ("13", 21081.0),
+            ("14", 21137.0),
+            ("15", 21462.0),
+            ("16", 21547.0),
+            ("17", 21846.0),
+            ("18", 21941.0),
+            ("19", 35194.0),
+            ("20", 34842.0),
+            ("21", 34982.0),
+            ("22", 35054.0),
+            ("23", 35089.0),
+        ]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(48.2), "(299+95-352+140+72+35)/6");
+        // Schon am Tag des Umzugs und am Tag danach: Es zählen die Tage ohne ihn.
+        assert_eq!(growth_mb_per_day(&p[..8], "db"), Some(147.2), "(23+56+325+85+299+95)/6");
+        assert_eq!(growth_mb_per_day(&p[..9], "db"), Some(84.7), "(56+325+85+299+95-352)/6");
+        assert_eq!(growth_mb_per_day(&p[6..8], "db"), None, "nur der Umzug: unbekannt");
+        // Zweiter Umzug im selben Fenster: Auch er zählt nicht mit.
+        p.push(json!({"day": "2026-12-24", "used": {"db": 50000}}));
+        p.push(json!({"day": "2026-12-25", "used": {"db": 50010}}));
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(0.0), "(-352+140+72+35+10)/5 < 0");
+        p.push(json!({"day": "2026-12-26", "used": {"db": 50340}}));
+        p.push(json!({"day": "2026-12-27", "used": {"db": 50640}}));
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(147.8), "(140+72+35+10+330+300)/6, der erste Umzug ist aus dem Fenster");
+    }
+
+    /// Täglich +200 MB, wöchentlich −1100 MB durch Kompression: über das Fenster gemittelt, kein Neubeginn.
+    #[test]
+    fn saegezahn_wird_gemittelt() {
+        let p = aus_aenderungen(20_000.0, &[200.0, 200.0, 200.0, -1100.0, 200.0, 200.0, 200.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(14.3), "(6*200-1100)/7");
+        // Große Zähne: der Rückgang ist weit über der Sprunggrenze, nach unten zählt er trotzdem nie als Neubeginn.
+        let p = aus_aenderungen(20_000.0, &[900.0, 900.0, -5000.0, 900.0, 900.0, 900.0, 900.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(57.1), "(6*900-5000)/7");
+    }
+
+    #[test]
+    fn stetig_schnelles_wachstum_bleibt_wachstum() {
+        assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &[2000.0; 7]), "db"), Some(2000.0));
+        // Größer als 1024 MB, aber nur gut das Vierfache des Üblichen: kein Sprung.
+        let p = aus_aenderungen(1000.0, &[300.0, 300.0, 300.0, 1300.0, 300.0, 300.0, 300.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(442.9));
+        // Weit über dem Üblichen, aber höchstens 1024 MB: kein Sprung.
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 1024.0, 10.0, 10.0, 10.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(154.9));
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 1025.0, 10.0, 10.0, 10.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+    }
+
+    /// F2-8: Beginnt schnelles Wachstum plötzlich, zählt es, sobald es die Mehrheit des Fensters ausmacht (vier von sieben
+    /// Tagen). Bis dahin sind die schnellen Tage Sprünge, wie ein Umzug mit Nacharbeit an den Tagen danach.
+    #[test]
+    fn ploetzlich_schnelles_wachstum_zaehlt_ab_der_mehrheit_der_tage() {
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 10.0, 3000.0, 3000.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 3000.0, 3000.0, 3000.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(1718.6), "(3*10+4*3000)/7");
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 10.0, 10.0, 13_000.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+    }
+
+    /// R3-2-2: Hochgerechnet wird nur aus einem vollen Fenster. Reicht die Aufzeichnung noch keine Woche zurück, fehlt der
+    /// Vergleich: Ein Umzug in den ersten Tagen mit Nacharbeit sähe sonst wie Wachstum aus (555 MB je Tag, „voll in etwa 39 Tagen“).
+    #[test]
+    fn in_der_ersten_woche_wird_nicht_hochgerechnet() {
+        let jung: [&[f64]; 4] =
+            [&[10.0, 13_000.0, 1100.0], &[13_000.0, 12_000.0], &[10.0, 13_000.0, 12_000.0], &[13_000.0, 12_000.0, 11_000.0, 10.0, 10.0]];
+        for d in jung {
+            assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, d), "db"), None, "{d:?}");
+        }
+        // Auch ohne Sprung: Sechs ruhige Tage sind noch kein volles Fenster, sieben schon.
+        assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &[10.0; 6]), "db"), None);
+        assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &[10.0; 7]), "db"), Some(10.0));
+        // Drei Tage Einspielen, dann Ruhe: Im vollen Fenster sind die drei Tage als Sprünge erkannt.
+        let p = aus_aenderungen(1000.0, &[13_000.0, 12_000.0, 11_000.0, 10.0, 10.0, 10.0, 10.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+    }
+
+    /// R3-2-2: Der größte Sprung wird zuerst herausgenommen, die übrigen Schritte werden ohne ihn neu bewertet. Vorher steckte der
+    /// Umzug im Vergleichswert für die Folgetage, und drei Tage Nacharbeit zählten als Wachstum (555 MB je Tag). Bleiben weniger
+    /// als vier gewöhnliche Tage, ist das Wachstum unbekannt, bis wieder vier im Fenster stehen.
+    #[test]
+    fn nach_mehreren_spruengen_braucht_es_vier_gewoehnliche_tage() {
+        let mut d = vec![10.0, 10.0, 10.0, 13_000.0, 1100.0, 1100.0, 1100.0];
+        assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &d), "db"), None, "drei gewöhnliche Tage");
+        for tag in 1..=3 {
+            d.push(10.0);
+            assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &d), "db"), None, "{tag}. ruhiger Tag danach");
+        }
+        d.push(10.0);
+        assert_eq!(growth_mb_per_day(&aus_aenderungen(1000.0, &d), "db"), Some(10.0), "vier ruhige Tage, die Nacharbeit zählt nicht");
+        // Bleibt es dagegen schnell, ist es ab dem vierten Tag Wachstum (F2-8); der Umzug selbst zählt nicht.
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 13_000.0, 1100.0, 1100.0, 1100.0, 1100.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(736.7), "(2*10+4*1100)/6");
+    }
+
+    /// Bekannte Grenzen (A-P11-34, R3-2-3): Ein Sieben-Tage-Fenster unterscheidet wiederkehrende Sprünge nicht von mehreren
+    /// einmaligen und eine vorübergehende Kopie nicht von einem Sprung mit späterer Kompression. Beides rechnet zu niedrig; dann
+    /// warnen nur die festen Schwellen für freien Platz. Die Werte stehen hier fest, damit eine Änderung daran bewusst geschieht.
+    #[test]
+    fn grenzen_wiederkehrende_spruenge_und_voruebergehende_kopie() {
+        // Jeden zweiten Tag 3000 MB: echt wären 1291 MB je Tag.
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 3000.0, 10.0, 3000.0, 10.0, 3000.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+        // 400 MB je Tag, dazu eine Kopie von 13 000 MB, am nächsten Tag gelöscht: Der Sprung zählt nicht, das Löschen schon.
+        let p = aus_aenderungen(1000.0, &[400.0, 400.0, 13_400.0, -12_600.0, 400.0, 400.0, 400.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(0.0));
+    }
+
+    /// R2-3-2: Ein Umzug mit zwei großen Folgetagen (Nacharbeit) ist kein Wachstum, und ein Umzug bei stetig hohem Zuwachs
+    /// verfälscht ihn nicht. Einmalige Sprünge zählen nicht mit, alle übrigen Tage schon.
+    #[test]
+    fn spruenge_zaehlen_nicht_mit_die_uebrigen_tage_schon() {
+        let p = aus_aenderungen(1000.0, &[10.0, 10.0, 10.0, 13_000.0, 1100.0, 1100.0, 10.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(10.0));
+        let p = aus_aenderungen(1000.0, &[1100.0, 1100.0, 1100.0, 13_000.0, 1100.0, 1100.0, 1100.0]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(1100.0));
+    }
+
+    /// Fehlende Tage: das Übliche wird je Tag gerechnet, sonst sähe eine Messlücke wie ein Sprung aus.
+    #[test]
+    fn messluecke_ist_kein_sprung() {
+        let p = punkte(&[("01", 0.0), ("02", 250.0), ("08", 1750.0)]);
+        assert_eq!(growth_mb_per_day(&p, "db"), Some(250.0));
+    }
+
+    /// Eine einzige Änderung im Fenster belegt kein anhaltendes Wachstum: über 1024 MB gilt sie als einmalig.
+    #[test]
+    fn einzelne_grosse_aenderung_ohne_vergleich() {
+        assert_eq!(growth_mb_per_day(&punkte(&[("01", 1000.0), ("08", 9000.0)]), "db"), None);
+        assert_eq!(growth_mb_per_day(&punkte(&[("01", 1000.0), ("08", 1900.0)]), "db"), Some(128.6), "900/7");
     }
 }

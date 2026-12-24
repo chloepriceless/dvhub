@@ -34,10 +34,11 @@ struct Geraet {
 }
 #[async_trait]
 impl HostEnv for Geraet {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         json!({"manufacturer": "goodwe-et", "victron": {"host": "127.0.0.1", "port": 1, "unitId": 247, "timeoutMs": 1000},
             "optimizer": {"maxChargeW": 8000, "maxDischargeW": 8000, "hardFloorSocPct": 10},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "goodwe-et", "batteryActuator": {"maxPowerW": 10000}}}})
+        .into()
     }
     fn now(&self) -> f64 {
         NOON as f64 + self.mono_now()

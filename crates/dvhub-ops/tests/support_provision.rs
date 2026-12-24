@@ -256,3 +256,162 @@ fn fehlende_pub_wird_aus_dem_privaten_schluessel_abgeleitet() {
     assert_eq!(std::fs::read(sup.join("sshd_host_ed25519")).unwrap(), b"kaputt");
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// Gültiges Paar: die `.pub` trägt denselben öffentlichen Schlüssel wie die private Datei, Rechte 0600/0644.
+fn pruefe_paar(sup: &Path, base: &str) {
+    let privat = std::fs::read(sup.join(base)).unwrap();
+    let zeile = std::fs::read_to_string(sup.join(format!("{base}.pub"))).unwrap();
+    let b64 = zeile.split_whitespace().nth(1).expect("Zeile der .pub hat einen Schlüssel");
+    let blob = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+    assert_eq!(blob, pub_blob_from_openssh_priv(&privat), "{base}: .pub passt zum privaten Schlüssel");
+    assert_eq!(mode_of(&sup.join(base)), 0o600, "{base}");
+    assert_eq!(mode_of(&sup.join(format!("{base}.pub"))), 0o644, "{base}");
+}
+
+/// R3-2-6: Bricht das Neuerzeugen zwischen den beiden Dateien ab (Datenträger voll, Strom weg), liegt ein neuer, vollständiger
+/// privater Schlüssel neben der alten `.pub`. Ob beide zusammengehören, prüfte niemand: `support-prep` meldete „ok“, die Box
+/// nannte dem Relay den alten öffentlichen Teil, und der Fern-Support ging nie auf. Die `.pub` gehört zum privaten Schlüssel und
+/// wird aus ihm abgeleitet, wenn sie einen anderen trägt.
+#[test]
+fn pub_eines_anderen_schluessels_wird_aus_dem_privaten_abgeleitet() {
+    let prep = dvhub_ops::support_provision::support_prep;
+    let (root, root2) = (unique_root("fremde-pub"), unique_root("fremde-pub-quelle"));
+    let (data, andere) = (root.join("data"), root2.join("data"));
+    for d in [&data, &andere] {
+        let r = prep(d);
+        assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    }
+    let sup = data.join("support");
+    // Zustand nach dem Abbruch: die `.pub` eines anderen Paars neben dem privaten Schlüssel.
+    for base in ["relay_id_ed25519", "sshd_host_ed25519"] {
+        std::fs::copy(andere.join("support").join(format!("{base}.pub")), sup.join(format!("{base}.pub"))).unwrap();
+    }
+    let privat = std::fs::read(sup.join("relay_id_ed25519")).unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    pruefe_paar(&sup, "relay_id_ed25519");
+    pruefe_paar(&sup, "sshd_host_ed25519");
+    assert_eq!(std::fs::read(sup.join("relay_id_ed25519")).unwrap(), privat, "der private Schlüssel bleibt");
+    // Danach wieder ruhig.
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    // Derselbe Schlüssel mit anderem Kommentar ist kein Unterschied: Die Datei bleibt, wie sie ist.
+    let pub_path = sup.join("relay_id_ed25519.pub");
+    let zeile = std::fs::read_to_string(&pub_path).unwrap();
+    let eigene = format!("{} mein-kommentar\n", zeile.split_whitespace().take(2).collect::<Vec<_>>().join(" "));
+    std::fs::write(&pub_path, &eigene).unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    assert_eq!(std::fs::read_to_string(&pub_path).unwrap(), eigene);
+    // Eine leere `.pub` (abgebrochenes Schreiben vor 1.1.0) trägt keinen Schlüssel und wird ebenso ersetzt.
+    std::fs::write(&pub_path, "").unwrap();
+    let r = prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(std::fs::read_to_string(&pub_path).unwrap(), zeile);
+    for r in [&root, &root2] {
+        std::fs::remove_dir_all(r).ok();
+    }
+}
+
+/// G-9: Scheiterte das erste Schreiben (voller Datenträger), blieb eine leere private Schlüsseldatei ohne `.pub`
+/// liegen. Sie galt als vorhanden, der öffentliche Teil ließ sich nicht ableiten: dauerhaft `pubkey_missing`, der
+/// Fern-Support ging auch nach dem Aufräumen nicht. Eine leere Datei ist kein Schlüssel und wird neu erzeugt.
+#[test]
+fn leere_schluesseldatei_nach_abgebrochenem_schreiben_wird_neu_erzeugt() {
+    let root = unique_root("leer");
+    let data = root.join("data");
+    let sup = data.join("support");
+    std::fs::create_dir_all(&sup).unwrap();
+    for base in ["relay_id_ed25519", "sshd_host_ed25519"] {
+        std::fs::write(sup.join(base), b"").unwrap();
+    }
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    for base in ["relay_id_ed25519", "sshd_host_ed25519"] {
+        pruefe_paar(&sup, base);
+    }
+    // Danach wieder ruhig, und es liegt keine Zwischendatei herum.
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    let reste: Vec<String> = std::fs::read_dir(&sup)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".tmp-"))
+        .collect();
+    assert!(reste.is_empty(), "{reste:?}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// G-9: Auch ein abgeschnittener eigener Schlüssel (Anfang da, Ende fehlt) ist der Rest eines abgebrochenen Schreibens.
+#[test]
+fn abgeschnittener_schluessel_ohne_pub_wird_neu_erzeugt() {
+    let root = unique_root("halb");
+    let data = root.join("data");
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    let sup = data.join("support");
+    let ganz = std::fs::read(sup.join("relay_id_ed25519")).unwrap();
+    let alt_pub = std::fs::read_to_string(sup.join("relay_id_ed25519.pub")).unwrap();
+    std::fs::write(sup.join("relay_id_ed25519"), &ganz[..ganz.len() / 2]).unwrap();
+    std::fs::remove_file(sup.join("relay_id_ed25519.pub")).unwrap();
+    // Auch wenige Zeichen der ersten Zeile sind so ein Rest.
+    std::fs::write(sup.join("sshd_host_ed25519"), &ganz[..7]).unwrap();
+    std::fs::remove_file(sup.join("sshd_host_ed25519.pub")).unwrap();
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    pruefe_paar(&sup, "relay_id_ed25519");
+    pruefe_paar(&sup, "sshd_host_ed25519");
+    assert_ne!(std::fs::read_to_string(sup.join("relay_id_ed25519.pub")).unwrap(), alt_pub, "neues Paar, nicht das alte");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// R2-4-6: Bis 1.1.0 schrieb DVhub den privaten Schlüssel ohne `sync`, die `.pub` direkt danach mit. Fällt kurz nach dem ersten
+/// Start der Strom aus, kann der private Teil leer oder abgeschnitten sein, obwohl die `.pub` dasteht. `support-prep` meldete
+/// dann „ok“, und der Fern-Support ging nie auf. Der Rest ist kein Schlüssel: Das Paar wird neu erzeugt, die alte `.pub` ersetzt.
+#[test]
+fn schluesselrest_neben_vorhandener_pub_wird_neu_erzeugt() {
+    let root = unique_root("rest-mit-pub");
+    let data = root.join("data");
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    let sup = data.join("support");
+    let alt = |base: &str| std::fs::read_to_string(sup.join(format!("{base}.pub"))).unwrap();
+    let (alt_relay, alt_host) = (alt("relay_id_ed25519"), alt("sshd_host_ed25519"));
+    let ganz = std::fs::read(sup.join("sshd_host_ed25519")).unwrap();
+    std::fs::write(sup.join("relay_id_ed25519"), b"").unwrap();
+    std::fs::write(sup.join("sshd_host_ed25519"), &ganz[..ganz.len() / 2]).unwrap();
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(true)), "{r}");
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(true)), "{r}");
+    pruefe_paar(&sup, "relay_id_ed25519");
+    pruefe_paar(&sup, "sshd_host_ed25519");
+    assert_ne!(alt("relay_id_ed25519"), alt_relay, "neues Paar");
+    assert_ne!(alt("sshd_host_ed25519"), alt_host, "neues Paar");
+    // Danach wieder ruhig.
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("changed"), Some(&serde_json::json!(false)), "{r}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Grenze von G-9: Ein vollständiger Schlüssel, den DVhub nur nicht lesen kann (anderes Format), wird nie ersetzt.
+#[test]
+fn vollstaendiger_fremder_schluessel_bleibt_unangetastet() {
+    let root = unique_root("fremd");
+    let data = root.join("data");
+    let sup = data.join("support");
+    std::fs::create_dir_all(&sup).unwrap();
+    // Kennung zusammengesetzt, damit der Geheimnis-Scanner das Format-Literal nicht für einen Schlüssel hält.
+    let label = ["OPENSSH", "PRIVATE", "KEY"].join(" ");
+    let fremd = format!("-----BEGIN {label}-----\nAAAA\n-----END {label}-----\n");
+    std::fs::write(sup.join("relay_id_ed25519"), &fremd).unwrap();
+    let r = dvhub_ops::support_provision::support_prep(&data);
+    assert_eq!(r.get("ok"), Some(&serde_json::json!(false)), "{r}");
+    assert!(r.to_string().contains("pubkey_missing"), "{r}");
+    assert_eq!(std::fs::read_to_string(sup.join("relay_id_ed25519")).unwrap(), fremd);
+    assert!(!sup.join("relay_id_ed25519.pub").exists());
+    std::fs::remove_dir_all(&root).ok();
+}

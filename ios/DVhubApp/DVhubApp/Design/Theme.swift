@@ -57,11 +57,12 @@ struct CardButtonStyle: ButtonStyle {
 // Beschriftungen nehmen wie SwiftUIs `Text` entweder ein Literal (Schlüssel im
 // String-Katalog, wird übersetzt) oder einen fertigen String (bleibt, wie er ist).
 
-/// Überzeile wie im Leitstand: Monospace, Versalien, gesperrt.
+/// Überzeile wie in der Weboberfläche: Monospace, Versalien, gesperrt.
 struct Eyebrow: View {
     private let label: Text
     var icon: String? = nil
     var tint: Color = Brand.dim
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(text: LocalizedStringKey, icon: String? = nil, tint: Color = Brand.dim) {
         label = Text(text); self.icon = icon; self.tint = tint
@@ -78,8 +79,10 @@ struct Eyebrow: View {
             label
                 .textCase(.uppercase)
                 .tracking(1.4)
-                .lineLimit(1)
+                // Bedienungshilfen-Größen: umbrechen statt mit „…“ abschneiden.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
         }
         .font(.caption2.monospaced().weight(.semibold))
         .foregroundStyle(tint)
@@ -261,6 +264,58 @@ struct EmptyState: View {
     }
 }
 
+// MARK: Zeilen in Karten
+
+/// Karte mit Überzeile und Zeilen darunter — der Ersatz für die Abschnitte einer Systemliste.
+struct RowCard<Content: View>: View {
+    let title: LocalizedStringKey
+    var icon: String? = nil
+    var tint: Color = Brand.cyan
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow(text: title, icon: icon, tint: tint).accessibilityAddTraits(.isHeader)
+                RowStack { content }.padding(.bottom, -8)
+            }
+        }
+    }
+}
+
+/// Inhalt einer antippbaren Zeile: Symbol, Titel, Zusatz.
+struct RowLabel<Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    let icon: String
+    var tint: Color = Brand.cyan
+    var titleColor: Color = Brand.text
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.body).foregroundStyle(tint).frame(width: iconWidth).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(titleColor)
+                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Brand.text2) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            trailing
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+extension RowLabel where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil, icon: String, tint: Color = Brand.cyan, titleColor: Color = Brand.text) {
+        self.init(title: title, subtitle: subtitle, icon: icon, tint: tint, titleColor: titleColor) { EmptyView() }
+    }
+}
+
 // MARK: Seite
 
 /// Rollbare Seite auf dem Aurora-Hintergrund. `width` meldet die Inhaltsbreite,
@@ -307,6 +362,10 @@ struct AuroraPage<Content: View>: View {
             .padding(.leading, fold.leading)
             .padding(.trailing, fold.trailing)
         }
+        #if DEBUG
+        // Nur für Bildschirmfotos: -DVHUB_SCROLL bottom
+        .defaultScrollAnchor(UserDefaults.standard.string(forKey: "DVHUB_SCROLL") == "bottom" ? .bottom : nil)
+        #endif
         // Die Fläche der Rollansicht hängt nicht vom Einzug ab — hier wird gemessen.
         .background(GeometryReader { g in
             // Nur einrücken, wenn danach zwei Spalten bleiben (große Schrift braucht mehr Breite).

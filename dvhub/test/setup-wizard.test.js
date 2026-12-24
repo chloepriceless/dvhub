@@ -390,6 +390,31 @@ test('save outcome highlights warnings and restart-sensitive manufacturer change
   assert.match(outcome.nextSteps.join(' '), /Leitstand/i);
 });
 
+// R2-2-5: Eine Sicherung ohne Netz-Standard kommt an, die Box sagt, welcher Wert jetzt gilt. Der Assistent leitet danach
+// weiter, der Hinweis muss also im Banner stehen und lesbar lange bleiben.
+test('import outcome shows the hint of the box and leaves time to read it', () => {
+  const hint = 'In der Sicherung fehlt der Netz-Standard. Es gilt die Werksvorgabe: -40 W.';
+  const outcome = buildSetupSaveOutcome({ meta: { warnings: [] }, restartRequired: false, restartRequiredPaths: [], hint }, 'import');
+  assert.equal(outcome.kind, 'warn');
+  assert.match(outcome.banner, /^Config importiert .*Werksvorgabe: -40 W\. Weiterleitung zum Leitstand/);
+  assert.ok(outcome.redirectDelayMs >= 8000, `nur ${outcome.redirectDelayMs} ms`);
+  const plain = buildSetupSaveOutcome({ meta: { warnings: [] }, restartRequired: false, restartRequiredPaths: [] }, 'import');
+  assert.equal(plain.redirectDelayMs, 1800);
+});
+
+// R3-2-5: Regeln gelten nur bis zum Neustart. Das ist ein Fehler, wie in den Einstellungen.
+test('import outcome shows a part that was not saved as an error', () => {
+  const base = { meta: { warnings: [] }, restartRequired: false, restartRequiredPaths: [], persisted: false };
+  const outcome = buildSetupSaveOutcome({ ...base, notice: 'nur bis zum Neustart', hint: 'Netz-Standard bleibt.' }, 'import');
+  assert.match(outcome.banner, /^Config importiert\. nur bis zum Neustart Netz-Standard bleibt\. Weiterleitung zum Leitstand/);
+  assert.equal(outcome.kind, 'error');
+  assert.ok(outcome.redirectDelayMs >= 8000, `nur ${outcome.redirectDelayMs} ms`);
+  // Ohne Text der Box gilt derselbe Ersatztext wie in den Einstellungen; ein nötiger Neustart macht daraus keine Warnung.
+  const bare = buildSetupSaveOutcome({ ...base, restartRequired: true }, 'import');
+  assert.match(bare.banner, /Ein Teil gilt nur bis zum Neustart\./);
+  assert.equal(bare.kind, 'error');
+});
+
 test('import outcome uses import-specific completion copy', () => {
   const outcome = buildSetupSaveOutcome({
     meta: { warnings: [] },

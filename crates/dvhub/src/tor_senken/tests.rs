@@ -501,7 +501,7 @@ async fn schattenmodus_haelt_alle_senken_still() {
         config_rev: None,
         license_pro: false,
     };
-    let pol = dvhub_gate::Policies::from_config(&dvhub_config::EffectiveConfig::new(ctx.config.effective())).unwrap();
+    let pol = dvhub_gate::Policies::from_config(&dvhub_config::EffectiveConfig::new(ctx.config.effective().to_value())).unwrap();
     let router = Arc::new(echtes_tor_senken(&ctx).unwrap());
     let gate: dvhub_core::GateHandle = Arc::new(dvhub_gate::Gate::new(router, dvhub_core::SystemClock, Arc::new(Leer), settings, pol));
     assert_eq!(alle_wege(&gate, g.port).await, vec![Outcome::ShadowSuppressed; 5]);

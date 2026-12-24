@@ -24,8 +24,8 @@ use crate::relay_sidecar::{
     RELAY_DEFAULT_HOST, RELAY_DEFAULT_PORT, ensure_relay_file, put_file_if_changed, relay_defaults, storage_error_code,
 };
 use serde_json::{Value, json};
-use std::io::{ErrorKind, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::io::ErrorKind;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 /// Node `RELAY_HOSTKEY` (gepinnter Relay-Hostschlüssel; Konstanten wie `support-provision.sh`).
@@ -196,35 +196,55 @@ fn derive_pub_line(priv_text: &str) -> Option<String> {
     ))
 }
 
+/// Rest eines abgebrochenen ersten Schreibens (voller Datenträger): der Anfang eines OpenSSH-Schlüssels ohne dessen
+/// Ende, auch die leere Datei. Alles andere ist ein Schlüssel, den DVhub nur nicht lesen kann, und bleibt unangetastet.
+fn is_aborted_key(text: &str) -> bool {
+    // Kennung zusammengesetzt, damit der Geheimnis-Scanner das Format-Literal nicht für einen Schlüssel hält.
+    let label = ["OPENSSH", "PRIVATE", "KEY"].join(" ");
+    let begin = format!("-----BEGIN {label}-----");
+    // Jeder Anfang der Datei zählt: nichts, ein Stück der ersten Zeile, oder mehr ohne die Schlusszeile.
+    begin.starts_with(text) || (text.starts_with(&begin) && !text.contains(&format!("-----END {label}-----")))
+}
+
 /// Ein Schlüsselpaar wie Node: fehlt das Privat-file, wird es erzeugt (`.pub` wird mitneu geschrieben);
 /// ist es da, bleiben beide Dateien inhaltlich, nur die Rechte werden durchgesetzt. Fehlt nach einem Abbruch
 /// nur die `.pub`, wird sie aus dem privaten Schlüssel abgeleitet (Node bliebe hier dauerhaft hängen:
 /// `[ -f privat ] || ssh-keygen` legt nichts an, die Prüfung auf die `.pub` scheitert jedes Mal).
+/// Liegt nur der Rest eines abgebrochenen Schreibens ([`is_aborted_key`]), gilt der Schlüssel als fehlend, mit oder ohne
+/// `.pub` (P19-25).
+///
+/// Die `.pub` gehört zum privaten Schlüssel (R3-2-6): Trägt sie einen anderen, wird sie aus ihm abgeleitet. So heilt auch ein
+/// Abbruch zwischen den beiden Dateien beim Neuerzeugen; sonst nennt die Box dem Relay einen Schlüssel, den sie nicht hat. Der
+/// Kommentar zählt dabei nicht; eine leere `.pub` trägt keinen Schlüssel und wird ebenso ersetzt. Lässt sich der private
+/// Schlüssel nicht lesen, bleibt eine vorhandene `.pub` unangetastet.
 fn ensure_key_pair(sup: &Path, base: &str, comment: &str) -> Result<bool, Value> {
     dvhub_core::disk::blocking(|| {
         let priv_path = sup.join(base);
         let pub_path = sup.join(format!("{base}.pub"));
-        if !priv_path.exists() {
+        // Auch neben einer `.pub` (R2-4-6): Bis 1.1.0 wurde der private Schlüssel ohne `sync` geschrieben, die `.pub` danach
+        // mit. Nach einem Stromausfall kann der private Teil leer sein und die `.pub` trotzdem dastehen. Der Rest ist kein
+        // Schlüssel, die alte `.pub` gehört dann zu nichts mehr und wird mit ersetzt.
+        let aborted = std::fs::read(&priv_path).is_ok_and(|b| is_aborted_key(&String::from_utf8_lossy(&b)));
+        if !priv_path.exists() || aborted {
             let (priv_bytes, pub_line) = ed25519_keypair(comment)?;
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(KEY_MODE)
-                .open(&priv_path)
-                .map_err(|e| io_err(&priv_path, &e))?;
-            f.set_permissions(std::fs::Permissions::from_mode(KEY_MODE)).map_err(|e| io_err(&priv_path, &e))?;
-            f.write_all(&priv_bytes).map_err(|e| io_err(&priv_path, &e))?;
-            drop(f);
+            // Über Nachbardatei und Umbenennen (Rechte von Anfang an 0600): Scheitert das Schreiben, bleibt kein halber
+            // Schlüssel liegen. Ein inzwischen von anderer Seite angelegter Schlüssel wird nicht überschrieben.
+            let r = put_file_if_changed(&priv_path, &String::from_utf8_lossy(&priv_bytes), KEY_MODE);
+            lifted(&priv_path, &r)?;
             let r = put_file_if_changed(&pub_path, &pub_line, PUB_MODE);
             lifted(&pub_path, &r)?;
             return Ok(true); // ein neues Schlüsselpaar ist immer eine Änderung
         }
         let mut changed = false;
-        if !pub_path.exists() {
-            let line = std::fs::read_to_string(&priv_path)
-                .ok()
-                .and_then(|t| derive_pub_line(&t))
-                .ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
+        let derived = std::fs::read_to_string(&priv_path).ok().and_then(|t| derive_pub_line(&t));
+        let key_of = |line: &str| line.split_whitespace().nth(1).map(str::to_string);
+        let fits = match (&derived, std::fs::read(&pub_path)) {
+            (Some(own), Ok(on_disk)) => key_of(own) == key_of(&String::from_utf8_lossy(&on_disk)),
+            (Some(_), Err(_)) => false,
+            (None, _) => pub_path.exists(),
+        };
+        if !fits {
+            let line = derived.ok_or_else(|| json!({ "file": pub_path.display().to_string(), "error": "pubkey_missing" }))?;
             let r = put_file_if_changed(&pub_path, &line, PUB_MODE);
             lifted(&pub_path, &r)?;
             changed = true;

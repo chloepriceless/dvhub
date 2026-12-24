@@ -13,6 +13,47 @@ use tokio::sync::watch;
 struct ResolvedControlWrite {
     base: Arc<LoadedConfig>,
     points: serde_json::Map<String, serde_json::Value>,
+    /// Konfiguration aus `base` mit den Punkten, einmal beim Melden gebaut.
+    merged: Arc<serde_json::Value>,
+}
+
+/// Geteilter Stand der effektiven Konfiguration; liest sich wie `&serde_json::Value`. Wer ihn ändern oder als eigenen Wert
+/// behalten will, macht mit [`SharedConfig::to_value`] ausdrücklich eine Kopie.
+#[derive(Clone)]
+pub struct SharedConfig(Shared);
+
+#[derive(Clone)]
+enum Shared {
+    Loaded(Arc<LoadedConfig>),
+    Own(Arc<serde_json::Value>),
+}
+
+impl SharedConfig {
+    pub fn to_value(&self) -> serde_json::Value {
+        (**self).clone()
+    }
+}
+
+impl From<serde_json::Value> for SharedConfig {
+    fn from(v: serde_json::Value) -> Self {
+        Self(Shared::Own(Arc::new(v)))
+    }
+}
+
+impl std::fmt::Debug for SharedConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl std::ops::Deref for SharedConfig {
+    type Target = serde_json::Value;
+    fn deref(&self) -> &serde_json::Value {
+        match &self.0 {
+            Shared::Loaded(c) => &c.effective_config,
+            Shared::Own(v) => v,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -55,28 +96,21 @@ impl ConfigHandle {
         Arc::clone(&self.tx.borrow())
     }
 
-    /// Effektive Konfig als JSON (`getCfg()` in Node).
-    pub fn effective(&self) -> serde_json::Value {
-        self.current().effective_config.clone()
+    /// Effektive Konfig als JSON (`getCfg()` in Node): geteilter, unveränderlicher Stand, keine Kopie.
+    pub fn effective(&self) -> SharedConfig {
+        SharedConfig(Shared::Loaded(self.current()))
     }
 
     /// Wie [`Self::effective`], aber mit den vom SunSpec-Scan aufgelösten Schreibadressen (`controlWrite.<name>`).
     /// Node: der Scan schreibt die Adresse in dasselbe `cfg`-Objekt, das der Regler über `getCfg()` liest
     /// (`polling.js:587–588,638–641`). Gilt nur, solange der Stand der Konfiguration derselbe ist wie beim Scan.
-    pub fn effective_resolved(&self) -> serde_json::Value {
+    pub fn effective_resolved(&self) -> SharedConfig {
         let cur = self.current();
-        let mut v = cur.effective_config.clone();
         let g = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(r) = g.as_ref().filter(|r| Arc::ptr_eq(&r.base, &cur))
-            && let Some(serde_json::Value::Object(cw)) = v.get_mut("controlWrite")
-        {
-            for (k, c) in &r.points {
-                if let Some(slot) = cw.get_mut(k) {
-                    *slot = c.clone();
-                }
-            }
+        match g.as_ref().filter(|r| Arc::ptr_eq(&r.base, &cur)) {
+            Some(r) => SharedConfig(Shared::Own(Arc::clone(&r.merged))),
+            None => SharedConfig(Shared::Loaded(cur)),
         }
-        v
     }
 
     /// Der Poller meldet die aufgelösten Schreibpunkte zu dem Stand `base`, aus dem er seinen Plan gebaut hat. Ein
@@ -86,7 +120,15 @@ impl ConfigHandle {
         if g.as_ref().is_some_and(|r| Arc::ptr_eq(&r.base, base) && r.points == points) {
             return false;
         }
-        *g = Some(ResolvedControlWrite { base: Arc::clone(base), points });
+        let mut merged = base.effective_config.clone();
+        if let Some(serde_json::Value::Object(cw)) = merged.get_mut("controlWrite") {
+            for (k, c) in &points {
+                if let Some(slot) = cw.get_mut(k) {
+                    *slot = c.clone();
+                }
+            }
+        }
+        *g = Some(ResolvedControlWrite { base: Arc::clone(base), points, merged: Arc::new(merged) });
         true
     }
 
@@ -250,6 +292,28 @@ mod resolved_tests {
         m.insert("wMaxLimPct".into(), json!({"enabled": true, "sunspec": {"model": 123}, "address": adr}));
         m.insert("fremd".into(), json!({"address": 1}));
         m
+    }
+
+    /// Regelung und Gerätelesen fragen die Konfiguration viele Male je Sekunde ab; das darf keine Kopie kosten. Ein gehaltener
+    /// Stand ändert sich nicht, wenn ein neuer kommt.
+    #[test]
+    fn lesen_kopiert_die_konfiguration_nicht() {
+        let mut c = crate::empty_config("/nicht/da/config.json");
+        c.effective_config = serde_json::json!({"controlWrite": {"a": {"address": null}}, "epex": {}, "optimizer": {"x": 1}});
+        let h = ConfigHandle::new(c);
+        let same = |a: &serde_json::Value, b: &serde_json::Value| std::ptr::eq(&a["optimizer"], &b["optimizer"]);
+        let (a, b, r) = (h.effective(), h.effective(), h.effective_resolved());
+        assert!(same(&a, &b) && same(&a, &r));
+        let points = serde_json::json!({"a": {"address": 7}}).as_object().cloned().unwrap_or_default();
+        assert!(h.publish_resolved_control_write(&h.current(), points));
+        let (a, b) = (h.effective_resolved(), h.effective_resolved());
+        assert!(same(&a, &b));
+        let mut next = (*h.current()).clone();
+        next.effective_config["optimizer"]["x"] = 2.into();
+        h.publish(next);
+        assert_eq!((&a["controlWrite"]["a"]["address"], &a["optimizer"]["x"]), (&7.into(), &1.into()));
+        let now = h.effective_resolved();
+        assert_eq!((&now["controlWrite"]["a"]["address"], &now["optimizer"]["x"]), (&serde_json::Value::Null, &2.into()));
     }
 
     #[test]

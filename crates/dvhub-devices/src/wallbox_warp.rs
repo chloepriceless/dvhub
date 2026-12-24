@@ -17,10 +17,13 @@ pub struct Warp {
     io: Io,
     /// „Externe Steuerung“ von DVhub eingeschaltet und quittiert.
     slot_on: AtomicBool,
+    /// Freigeben gescheitert, Ausgang offen (Antwort evtl. nur verloren): der Nachweis `slot_on` bleibt, der nächste Ladebefehl
+    /// verlässt sich aber nicht darauf, dass der Platz noch belegt ist.
+    release_open: AtomicBool,
 }
 
 pub fn create_warp_adapter(s: Settings, io: Io) -> ChargerRef {
-    Arc::new(Warp { s, io, slot_on: AtomicBool::new(false) })
+    Arc::new(Warp { s, io, slot_on: AtomicBool::new(false), release_open: AtomicBool::new(false) })
 }
 
 impl Warp {
@@ -90,7 +93,7 @@ impl Charger for Warp {
         }
         let ma = js_max(6.0, a.floor()) * 1000.0;
         let cur = json!({"current": n(js_min(32000.0, ma))});
-        let slot_on = self.slot_on.load(Ordering::SeqCst);
+        let slot_on = self.slot_on.load(Ordering::SeqCst) && !self.release_open.load(Ordering::SeqCst);
         if o.limited && !slot_on {
             let pre = self.post("evse/external_current", cur.clone()).await;
             if !is_ok(&pre) {
@@ -115,6 +118,7 @@ impl Charger for Warp {
             return en;
         }
         self.slot_on.store(true, Ordering::SeqCst);
+        self.release_open.store(false, Ordering::SeqCst);
         if known {
             return json!({"ok": true});
         }
@@ -135,9 +139,13 @@ impl Charger for Warp {
         if let Some(r) = self.guard() {
             return r;
         }
-        self.slot_on.store(false, Ordering::SeqCst);
         let r = self.post("evse/external_enabled", json!({"enabled": false})).await;
-        if is_ok(&r) { json!({"ok": true}) } else { r }
+        self.release_open.store(!is_ok(&r), Ordering::SeqCst);
+        if !is_ok(&r) {
+            return r;
+        }
+        self.slot_on.store(false, Ordering::SeqCst);
+        json!({"ok": true})
     }
     async fn status(&self, _fresh: bool) -> Value {
         if self.host().is_empty() {

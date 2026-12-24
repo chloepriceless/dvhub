@@ -5,8 +5,13 @@
     scripts/ci-check.py --wait 900      # bis zu 15 Minuten auf das Ergebnis warten
     scripts/ci-check.py --wait 900 <sha>
 
-Rückgabe: 0 = grün, 1 = rot, 3 = läuft noch / kein Lauf gefunden, 4 = Abfrage
-nicht möglich (kein Zugang, kein Netz).
+Rückgabe: 0 = grün, 1 = rot, 3 = läuft noch / kein Lauf gefunden / von einem neueren
+Lauf überholt, 4 = Abfrage nicht möglich (kein Zugang, kein Netz).
+
+Abgebrochene Läufe: Hat ein Handlauf denselben Commit geprüft, zählt dessen Ergebnis.
+Prüft die CI schon einen neueren Commit desselben Zweigs, gibt es für den alten kein
+Ergebnis (3). Sonst ist der Lauf von Hand oder am Zeitlimit abgebrochen worden: Das
+zählt als rot (1), damit ein hängender Lauf nicht unbemerkt bleibt.
 
 Anlass (08.10.2026): die CI war eine Woche lang über rund 50 Pushes rot, ohne
 dass es jemand merkte — geprüft wurde nur lokal. Dieses Skript ist die eine
@@ -23,6 +28,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # main prüft seit 1.1 rust-ci, die 1.0.x-Zweige weiter CI.
@@ -68,6 +74,37 @@ def find_run(slug, sha, tok):
     return runs[0] if runs else None
 
 
+def nach_abbruch(slug, run, sha, tok):
+    """Der Push-Lauf wurde abgebrochen. Gibt ("ersatz", lauf), ("ueberholt", lauf) oder (None, None) zurück.
+
+    cancel-in-progress bricht ihn ab, sobald auf demselben Zweig ein Handlauf oder der Lauf
+    eines neueren Commits startet. Ein Zeitlimit des Jobs meldet GitHub ebenfalls als
+    „cancelled“; dann gibt es weder Ersatz noch Nachfolger.
+    """
+    name = run.get("name")
+    hand = api(f"/repos/{slug}/actions/runs?head_sha={sha}&event=workflow_dispatch&per_page=50", tok).get("workflow_runs", [])
+    hand = [r for r in hand if r.get("name") == name and r.get("id") != run.get("id")]
+    # Neuester zuerst (so liefert die API); ein selbst wieder abgebrochener Handlauf ist kein Ersatz.
+    for r in hand:
+        if r.get("status") != "completed" or r.get("conclusion") != "cancelled":
+            return "ersatz", r
+    branch = run.get("head_branch")
+    if branch:
+        neuere = api(f"/repos/{slug}/actions/runs?branch={urllib.parse.quote(branch, safe='')}&event=push&per_page=30", tok).get("workflow_runs", [])
+        for r in neuere:
+            if r.get("name") == name and r.get("head_sha") != sha and str(r.get("created_at") or "") > str(run.get("created_at") or ""):
+                return "ueberholt", r
+    return None, None
+
+
+def stand_des_commits(slug, sha, tok):
+    """Gibt (push_lauf, art, anderer) zurück. Nach einem Abbruch des Push-Laufs sagt `art`, was an seine Stelle tritt."""
+    run = find_run(slug, sha, tok)
+    if run and run.get("status") == "completed" and run.get("conclusion") == "cancelled":
+        return (run, *nach_abbruch(slug, run, sha, tok))
+    return run, None, None
+
+
 def failed_jobs(slug, run, tok):
     lines = []
     for job in api(f"/repos/{slug}/actions/runs/{run['id']}/jobs?per_page=50", tok).get("jobs", []):
@@ -88,11 +125,13 @@ def check(sha=None, wait_s=0, quiet=False):
     short = sha[:8]
     tok = token()
     deadline = time.time() + max(0, wait_s)
-    run = None
+    run = art = anderer = None
     try:
         while True:
-            run = find_run(slug, sha, tok)
-            if run and run.get("status") == "completed":
+            run, art, anderer = stand_des_commits(slug, sha, tok)
+            # Nach einem Abbruch zählt der Handlauf: Auf ihn wird genauso gewartet wie auf den Push-Lauf.
+            offen = anderer if art == "ersatz" else run
+            if offen and offen.get("status") == "completed":
                 break
             if time.time() >= deadline:
                 break
@@ -108,6 +147,18 @@ def check(sha=None, wait_s=0, quiet=False):
         return 3, f"CI {short}: läuft noch — {run['html_url']}"
     if run.get("conclusion") == "success":
         return 0, f"CI {short}: grün — {run['html_url']}"
+    if run.get("conclusion") == "cancelled":
+        if art == "ueberholt":
+            return 3, f"CI {short}: abgebrochen, die CI prüft schon einen neueren Commit — kein Ergebnis für diesen ({anderer['html_url']})"
+        if art != "ersatz":
+            return 1, (f"CI {short}: ROT (abgebrochen, von Hand oder am Zeitlimit; kein anderer Lauf hat den Commit geprüft) "
+                       f"— Lauf neu starten: {run['html_url']}")
+        # Der Handlauf hat denselben Commit geprüft: Sein Ergebnis zählt.
+        run = anderer
+        if run.get("status") != "completed":
+            return 3, f"CI {short}: Handlauf läuft noch (der Push-Lauf wurde abgebrochen) — {run['html_url']}"
+        if run.get("conclusion") == "success":
+            return 0, f"CI {short}: grün (Handlauf; der Push-Lauf wurde abgebrochen) — {run['html_url']}"
     try:
         jobs = failed_jobs(slug, run, tok)
     except Exception:

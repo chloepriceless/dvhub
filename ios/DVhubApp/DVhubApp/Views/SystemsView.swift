@@ -11,72 +11,77 @@ struct SystemsView: View {
     @State private var endingDemo = false
 
     var body: some View {
-        List {
-            if let err = model.storageError {
-                SwiftUI.Section { Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-            }
-            SwiftUI.Section("Gekoppelte Anlagen") {
+        AuroraPage(inlineTitle: true) { _ in
+            if let err = model.storageError { NoticeBanner(text: err, icon: "exclamationmark.triangle") }
+            RowCard(title: "Gekoppelte Anlagen", icon: "bolt.fill") {
                 ForEach(model.systems) { sys in
-                    Button { model.select(sys.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(sys.boxName).font(.headline)
-                                Spacer()
-                                if sys.id == model.selectedId { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
-                            }
-                            Text(sys.canControl ? String(localized: "Anzeigen und steuern") : String(localized: "Nur anzeigen")).font(.footnote).foregroundStyle(.secondary)
-                            Text("\(routeText(sys)) · Kennung \(String(sys.boxId.prefix(6)))").font(.caption).foregroundStyle(.secondary)
-                            if let c = model.controllers[sys.id], sys.id == model.selectedId { ConnectionBadge(controller: c) }
+                    HStack(spacing: 8) {
+                        Button { model.select(sys.id) } label: {
+                            entry(sys.boxName, selected: sys.id == model.selectedId, demo: false,
+                                  lines: [sys.canControl ? String(localized: "Anzeigen und steuern") : String(localized: "Nur anzeigen"),
+                                          "\(routeText(sys)) · Kennung \(String(sys.boxId.prefix(6)))"], controller: model.controllers[sys.id])
                         }
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions {
-                        Button("Entfernen", role: .destructive) { removeId = sys.id }
+                        .buttonStyle(.plain)
+                        Button { removeId = sys.id } label: {
+                            Image(systemName: "trash").foregroundStyle(Brand.red).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(sys.boxName) entfernen")
+                        .accessibilityIdentifier("systems.remove")
                     }
                 }
                 if model.systems.isEmpty {
-                    Text("Noch keine Anlage gekoppelt.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Noch keine Anlage gekoppelt.").font(.footnote).foregroundStyle(Brand.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                 }
             }
             if model.demoActive {
-                SwiftUI.Section {
+                RowCard(title: "Demo", icon: "sparkles") {
                     Button { model.select(DemoPlant.boxId) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text(DemoStore.name).font(.headline)
-                                DemoTag()
-                                Spacer()
-                                if model.selectedIsDemo { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
-                            }
-                            Text("Beispielanlage mit Beispielwerten").font(.footnote).foregroundStyle(.secondary)
-                            Text("Kein Weg nach außen · nichts wird geschaltet").font(.caption).foregroundStyle(.secondary)
-                            if let c = model.controllers[DemoPlant.boxId], model.selectedIsDemo { ConnectionBadge(controller: c) }
-                        }
+                        entry(DemoStore.name, selected: model.selectedIsDemo, demo: true,
+                              lines: [String(localized: "Beispielanlage mit Beispielwerten"), String(localized: "Kein Weg nach außen · nichts wird geschaltet")],
+                              controller: model.controllers[DemoPlant.boxId])
                     }
                     .buttonStyle(.plain)
-                    .swipeActions {
-                        Button("Demo beenden", role: .destructive) { endingDemo = true }
-                    }
                     .accessibilityIdentifier("systems.demo")
-                    Button(role: .destructive) { endingDemo = true } label: { Label("Demo beenden", systemImage: "xmark.circle.fill") }
+                    Button { endingDemo = true } label: { RowLabel(title: String(localized: "Demo beenden"), icon: "xmark.circle.fill", tint: Brand.red) }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("demoEnd")
                         .demoEndDialog($endingDemo)
-                } header: {
-                    Text("Demo")
                 }
             }
-            SwiftUI.Section {
-                Button { showPairing = true } label: { Label("Anlage koppeln", systemImage: "qrcode.viewfinder") }
-                if !model.demoActive { DemoStartButton(compact: true) }
-            } footer: {
-                Text("Entfernen löscht die Zugangsdaten nur auf diesem Gerät. In DVhub unter Einstellungen → „Handy-App“ die Kopplung ebenfalls entfernen.")
+            GlassCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button { showPairing = true } label: { RowLabel(title: String(localized: "Anlage koppeln"), icon: "qrcode.viewfinder") { Chevron() } }
+                        .buttonStyle(.plain)
+                    if !model.demoActive { DemoStartButton(compact: true) }
+                }
+            }
+            if !model.systems.isEmpty {
+                Text("Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“.")
+                    .font(.caption).foregroundStyle(Brand.text2)
             }
         }
         .navigationTitle("Anlagen")
-        .auroraList()
         .confirmationDialog("Anlage von diesem Gerät entfernen?", isPresented: Binding(get: { removeId != nil }, set: { if !$0 { removeId = nil } }), titleVisibility: .visible) {
             Button("Entfernen", role: .destructive) { if let id = removeId { model.remove(id) }; removeId = nil }
         }
+    }
+
+    private func entry(_ name: String, selected: Bool, demo: Bool, lines: [String], controller: SystemController?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                if demo { DemoTag() }
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.cyan).accessibilityLabel("gewählt") }
+            }
+            ForEach(lines, id: \.self) { Text($0).font(.caption).foregroundStyle(Brand.text2) }
+            if selected, let controller { ConnectionBadge(controller: controller) }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
     }
 
     private func routeText(_ s: LinkCredentials) -> String {

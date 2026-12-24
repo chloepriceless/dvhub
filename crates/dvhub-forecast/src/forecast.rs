@@ -3,8 +3,9 @@
 //! pvnode-Kontingent, Inspektor, VRM-Prognose; `buildForecastResponse` und `forecastVersion`.
 
 use crate::accuracy_tracker::AccuracyTracker;
-use crate::env::{Bump, DbFn, Env, SharedState, Tasks, initial_forecast_state, lock};
+use crate::env::{Bump, DbFn, Env, SharedState, Tasks, initial_forecast_state, lock, spawn_every};
 use crate::fetch::Fetch;
+use crate::fog_guard::{DbFog, FogGuard};
 use crate::forecast_snapshots::ForecastSnapshots;
 use crate::forecast_solar::ForecastSolar;
 use crate::forecast_store::ForecastStore;
@@ -129,6 +130,8 @@ pub struct Hooks {
     /// Bau einer Prognose-Antwort setzen; `dvhub-api` (über `serve`) liefert die Umsetzung,
     /// [`dvhub_core::ports::NoForecastAgeSink`] sonst.
     pub forecast_age: Arc<dyn dvhub_core::ports::ForecastAgeSink>,
+    /// Port `EosReplan`: neuen Plan anstoßen (Anlass).
+    pub replan: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 /// `recalibrate(calFrom, calTo)` → Ergebnis in Node-Form (`{ok, trustedBins, sampleCount}`) oder Fehlertext.
@@ -146,6 +149,7 @@ impl Default for Hooks {
             recalibrate: None,
             slot_store: no_slot_store(),
             forecast_age: Arc::new(dvhub_core::ports::NoForecastAgeSink),
+            replan: Arc::new(|_| {}),
         }
     }
 }
@@ -169,6 +173,7 @@ pub struct ForecastRuntime {
     pub load: Arc<LoadForecast>,
     pub accuracy: Arc<AccuracyTracker>,
     pub snapshots: Arc<ForecastSnapshots>,
+    pub fog: Arc<FogGuard>,
     pub inspector: Inspector,
     pub actuals: Arc<DbActuals>,
     pub hooks: Hooks,
@@ -278,6 +283,10 @@ impl ForecastRuntime {
         let snapshots = ForecastSnapshots::new(env.clone(), store.clone());
         pv.set_snapshots(snapshots.clone());
         let actuals = Arc::new(DbActuals { db: Arc::clone(&db), slots: Arc::clone(&hooks.slot_store) });
+        let fog = FogGuard::new(env.clone(), Arc::new(DbFog { store: Arc::clone(&store), actuals: Arc::clone(&actuals) }));
+        pv.set_fog(Arc::clone(&fog));
+        weather.set_fog(Arc::clone(&fog));
+        pvnode.set_weather_sink(Arc::clone(&fog));
         let has_tel = Arc::clone(&hooks.has_telemetry);
         let plan_cfg = env.clone();
         let inspector = Inspector::new(
@@ -306,6 +315,7 @@ impl ForecastRuntime {
             load,
             accuracy,
             snapshots,
+            fog,
             inspector,
             actuals,
             hooks,
@@ -344,13 +354,36 @@ impl ForecastRuntime {
                     self.env.log("forecast_schema_ready", json!({}));
                     // Scheitert es hier, holt es die Lastprognose vor ihrer Abfrage nach.
                     let _ = self.store.mark_load_separation().await;
+                    // Scheitert es hier, wird nur nicht gedämpft.
+                    if let Err(e) = self.store.ensure_fog_schema().await {
+                        self.env.log("pv_fog_error", json!({ "step": "schema", "error": e.message }));
+                    }
                 }
                 Err(e) => self.env.log("forecast_schema_error", json!({ "error": e.message })),
             }
         }
+        let (pv, replan) = (Arc::clone(&self.pv), Arc::clone(&self.hooks.replan));
+        self.weather.on_fetched(Arc::new(move || {
+            let (pv, replan) = (Arc::clone(&pv), Arc::clone(&replan));
+            tokio::spawn(async move {
+                let filled = pv.rerun_after_weather().await;
+                if pv.refresh_fog().await || filled {
+                    replan("pv_forecast");
+                }
+            });
+        }));
         self.weather.start();
         self.mqtt.start();
         self.pv.start().await;
+        let (pv, replan) = (Arc::clone(&self.pv), Arc::clone(&self.hooks.replan));
+        self.tasks.push(spawn_every(15 * 60_000, move || {
+            let (pv, replan) = (Arc::clone(&pv), Arc::clone(&replan));
+            async move {
+                if pv.refresh_fog().await {
+                    replan("pv_forecast");
+                }
+            }
+        }));
         self.load.start();
         self.accuracy.start();
         self.env.log("forecast_started", json!({ "subsystems": ["weather", "mqtt_weather", "pv", "load", "accuracy"] }));
@@ -460,6 +493,17 @@ impl ForecastRuntime {
         self.store.close();
     }
 
+    /// Die Zeilen einzelner Dienste liegen ungedämpft in der Ablage. Fürs Diagramm zählt, was ausgeliefert wurde.
+    fn as_served(&self, rows: Vec<Value>) -> Vec<Value> {
+        let damping = self.fog.last();
+        if damping.is_none() {
+            return rows;
+        }
+        rows.into_iter()
+            .flat_map(|r| if r.get("model").and_then(Value::as_str) == Some("combined") { vec![r] } else { damping.apply(&[r]) })
+            .collect()
+    }
+
     fn price_section(&self) -> Value {
         let data = (self.hooks.epex_data)();
         let Some(rows) = data.as_array().filter(|a| !a.is_empty()) else { return json!({ "resolution": "15min", "slots": [] }) };
@@ -563,7 +607,15 @@ impl ForecastRuntime {
                 Some(json!({ "ts": t, "w": js::jnum(if w.is_nan() || w == 0.0 { 0.0 } else { w }) }))
             })
             .collect();
-        let daily = self.vrm.read_daily_totals().await.unwrap_or(Value::Null);
+        let mut daily = self.vrm.read_daily_totals().await.unwrap_or(Value::Null);
+        // Die VRM-Tagessummen gehen in der Oberfläche vor und wären sonst an Nebeltagen höher als die Prognose daneben.
+        for (key, f) in [("today", self.fog.day_factor(0)), ("tomorrow", self.fog.day_factor(1))] {
+            if f < 1.0
+                && let Some(kwh) = daily.get_mut(key).and_then(|d| d.get_mut("pvKwh"))
+            {
+                *kwh = js::jnum(js::number(Some(kwh)) * f);
+            }
+        }
 
         let mut actual: Vec<Value> = Vec::new();
         let mut past: Vec<Value> = Vec::new();
@@ -575,7 +627,7 @@ impl ForecastRuntime {
                     actual = a;
                     if self.store.is_ready() {
                         match self.store.get_latest_pv_forecast(&json!(js::iso(start)), &json!(js::iso(end))).await {
-                            Ok(rows) => past = past_forecast(&rows),
+                            Ok(rows) => past = past_forecast(&self.as_served(rows)),
                             Err(e) => self.env.log("forecast_historic_query_error", json!({ "error": e.message })),
                         }
                     }
@@ -626,7 +678,7 @@ impl ForecastRuntime {
         let live = ls.get("source").filter(|v| js::truthy(Some(v)) && v.as_str() != Some("unknown")).cloned();
         let load_model =
             live.or_else(|| cfg.pointer("/forecast/load/model").filter(|v| js::truthy(Some(v))).cloned()).unwrap_or(json!("sql_weekday"));
-        let resp = json!({
+        let mut resp = json!({
             "ok": true,
             "meta": {
                 "generatedAt": js::iso(self.env.now()),
@@ -648,6 +700,9 @@ impl ForecastRuntime {
             "consumption": consumption,
             "vrmSolar": cap(vrm_solar, "w"),
         });
+        if let Some(f) = self.fog.status() {
+            resp["meta"]["nebel"] = f;
+        }
         *self.last_response.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(resp.clone());
         resp
     }
@@ -776,6 +831,10 @@ pub fn hooks_from_ctx(ctx: &dvhub_core::Ctx) -> Hooks {
             })
         },
         forecast_age: Arc::new(PortForecastAge(ctx.ports.forecast_age.clone())),
+        replan: {
+            let slot = ctx.ports.eos_replan.clone();
+            Arc::new(move |reason: &str| slot.get().request_replan(reason))
+        },
     }
 }
 

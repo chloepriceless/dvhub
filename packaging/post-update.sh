@@ -3,6 +3,7 @@
 # Neustart) und bei jedem Start als ExecStartPre der Unit. Macht nur das, was 1.1 braucht, und nur, wenn es fehlt:
 #   1. /usr/local/libexec/dvhub-start (Starthilfe für 1.1 UND 1.0.x)
 #   2. Drop-in <unit>.d/50-dvhub-start.conf: ExecStart → dvhub-start
+#      und CPUWeight für DVhub und die lokale Datenbank (10-dvhub-cpu.conf)
 #   3. Box-Ausstattung wie der Node-Installer (P19-10): Hilfsskripte, dvhub-release (bash), Vertrauensanker, sudoers, Fern-Support;
 #      alles nur, wenn es fehlt – eine 1.0.x-Box behält ihr Eingerichtetes, so bleibt der Rückweg ein reines Umschalten.
 #   4. Herstellerprofile neben der Config abgleichen, Rechte der Config und ihrer Sicherungen (0600)
@@ -32,15 +33,21 @@ CONFIG_DIR=${CONFIG_DIR:-/etc/dvhub}; CONFIG_PATH=${CONFIG_PATH:-$CONFIG_DIR/con
 DATA_DIR=${DATA_DIR:-${DV_DATA_DIR:-$(unit_env DV_DATA_DIR)}}; DATA_DIR=${DATA_DIR:-/var/lib/dvhub}
 [ "$(id -u)" = 0 ] || { log "nur als root"; exit 1; }
 neu=0
-# Nur ersetzen, was sich geändert hat (wenig schreiben), immer über eine neue Datei + rename.
+# Nur ersetzen, was sich geändert hat (wenig schreiben), immer über eine neue Datei + rename. Umbenannt wird nur eine
+# vollständig geschriebene (voller Datenträger): sonst bleibt die alte Fassung, die halbe wird entfernt.
 setze() { # <ziel> <modus> <quelle-datei>
   if [ -f "$1" ] && [ ! -L "$1" ] && cmp -s "$3" "$1" && [ "$(stat -c %a "$1")" = "$2" ] && [ "$(stat -c %u "$1")" = 0 ]; then return 0; fi
-  mkdir -p "$(dirname "$1")" && install -o root -g root -m "$2" "$3" "$1.neu-$$" && sync -f "$1.neu-$$" 2>/dev/null; mv -f "$1.neu-$$" "$1" && log "geschrieben: $1" && neu=1
+  if mkdir -p "$(dirname "$1")" && install -o root -g root -m "$2" "$3" "$1.neu-$$" && cmp -s "$3" "$1.neu-$$"; then
+    sync -f "$1.neu-$$" 2>/dev/null || sync
+    mv -f "$1.neu-$$" "$1" && { log "geschrieben: $1"; neu=1; return 0; }
+  fi
+  rm -f "$1.neu-$$"; log "FEHLER: $1 nicht geschrieben (Datenträger voll oder schreibgeschützt?) — alte Fassung bleibt"; return 1
 }
 SERVICE_USER=${SERVICE_USER:-$(sed -n 's/^User=//p' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null | head -n 1)}; SERVICE_USER=${SERVICE_USER:-dvhub}
 helfer() { # <quelle> <ziel>: Platzhalter füllen wie dvhub_install_helper des Node-Installers, nur bei Änderung
   local src=$1 dest=$2 t; [ -f "$src" ] || return 0
-  t=$(mktemp "$dest.XXXXXX" 2>/dev/null || mktemp) || return 1
+  # Nebendatei nur im Zielordner: aus /tmp wäre das mv eine Kopie, die halb liegen bleiben kann.
+  t=$(mktemp "$dest.XXXXXX") || return 1
   sed -e "s|^INSTALL_DIR=\"@INSTALL_DIR@\"\$|INSTALL_DIR=\"$INSTALL_DIR\"|" -e "s|^CONFIG_DIR=\"@CONFIG_DIR@\"\$|CONFIG_DIR=\"$CONFIG_DIR\"|" \
       -e "s|^SERVICE_USER=\"@SERVICE_USER@\"\$|SERVICE_USER=\"$SERVICE_USER\"|" -e "s|^SERVICE_NAME=\"@SERVICE_NAME@\"\$|SERVICE_NAME=\"$SERVICE_NAME\"|" \
       -e 's|^INSTALLED="@INSTALLED@"$|INSTALLED="1"|' "$src" > "$t" && chmod 0755 "$t" && chown root:root "$t" || { rm -f "$t"; return 1; }
@@ -97,11 +104,29 @@ printf '%s\n' "# DVhub 1.1 (post-update.sh): Start über dvhub-start, startet 1.
   "# 1.0.x-Units brechen nach 15 s ab; die Rücknahmen und das Leeren der Puffer dürfen im schlimmsten Fall länger dauern." \
   "TimeoutStopSec=45" \
   "# Port 502 für den Direktvermarkter und HTTP/HTTPS unter 1024 ohne root (wie node-runtime-provision.sh)." \
-  "AmbientCapabilities=CAP_NET_BIND_SERVICE" > "$t"
+  "AmbientCapabilities=CAP_NET_BIND_SERVICE" > "$t" || { log "FEHLER: Drop-in nicht geschrieben (Zwischendatei)"; exit 1; }
 # Bei jedem Start post-update.sh laufen lassen (Hilfsskripte, Fern-Support, unterbrochenes Update) wie die Node-Unit,
 # wenn die Unit das nicht schon tut (1.0.x-Units haben es, frische 1.1-Units auch).
-grep -qE '^ExecStartPre=.*post-update\.sh' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || printf '%s\n' "ExecStartPre=-+/usr/bin/bash $INSTALL_DIR/current/post-update.sh" >> "$t"
+grep -qE '^ExecStartPre=.*post-update\.sh' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || printf '%s\n' "ExecStartPre=-+/usr/bin/bash $INSTALL_DIR/current/post-update.sh" >> "$t" \
+  || { log "FEHLER: Drop-in nicht geschrieben (Zwischendatei)"; exit 1; }
 setze "$UNIT_DIR/$SERVICE_NAME.service.d/50-dvhub-start.conf" 644 "$t" || { log "FEHLER: Drop-in nicht geschrieben"; exit 1; }
+
+# Rechenzeit bei Engpass (Volllast-Messung auf einem Gerät mit einem Kern): DVhub vor der Datenbank, sonst wartet die Regelung auf
+# sie. Ohne Engpass wirkungslos. Nicht schärfer als 4:1: bei 20:1 kam die Datenbank während der Planrechnung (sie zählt zu DVhub)
+# kaum noch dran, Verbindungen liefen in die Zeitgrenze. Nur wenn die Datenbank auf diesem Rechner als eigener Dienst läuft. Bei Debian liegen alle
+# Cluster in system-postgresql.slice; das Gewicht muss an die Scheibe, am Dienst gälte es nur innerhalb von ihr. „10-“: jedes
+# Drop-in des Betreibers (auch aus systemctl set-property) kommt danach und gewinnt.
+PG_UNIT=${DVHUB_PG_UNIT:-/lib/systemd/system/postgresql@.service}
+dbjson() { "$HERE/libexec/dvhub-json" "$CONFIG_PATH" "telemetry.$1" 2>/dev/null; }
+if [ -f "$PG_UNIT" ] && [ "$(dbjson enabled)" = b:true ]; then
+  case "$(dbjson database.host)" in ''|0:|s:|s:127.*|s:localhost|s:::1|s:/*)
+    grep -q '^CPUWeight=' "$UNIT_DIR/$SERVICE_NAME.service" 2>/dev/null || {
+      { printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit vor der Datenbank." "[Service]" "CPUWeight=200" > "$t" \
+        && setze "$UNIT_DIR/$SERVICE_NAME.service.d/10-dvhub-cpu.conf" 644 "$t"; } || log "WARNUNG: CPUWeight für DVhub nicht gesetzt"; }
+    { printf '%s\n' "# DVhub 1.1 (post-update.sh): bei knapper Rechenzeit nach DVhub." "[Slice]" "CPUWeight=50" > "$t" \
+      && setze "$UNIT_DIR/system-postgresql.slice.d/10-dvhub-cpu.conf" 644 "$t"; } || log "WARNUNG: CPUWeight für die Datenbank nicht gesetzt" ;;
+  esac
+fi
 
 # ── Box-Ausstattung wie der Node-Installer (P19-10): Hilfsskripte, dvhub-release, Vertrauensanker, sudoers, Fern-Support ──
 # Nur, was fehlt oder von uns stammt; ein vorhandener Node-dvhub-release (1.0.x-Box) bleibt, solange Node da ist,
@@ -130,7 +155,7 @@ if [ -f "$HERE/libexec/dvhub-release" ]; then
 fi
 TRUST=${DVHUB_RELEASE_TRUST:-/etc/dvhub-release/allowed_signers}
 if [ -f "$HERE/release-keys/allowed_signers" ] && ! grep -qE '^[^#]*(ssh-ed25519|ssh-rsa|ecdsa-sha2-)' "$TRUST" 2>/dev/null; then
-  install -d -o root -g root -m 0755 "$(dirname "$TRUST")" && install -o root -g root -m 0644 "$HERE/release-keys/allowed_signers" "$TRUST" \
+  { install -d -o root -g root -m 0755 "$(dirname "$TRUST")" && setze "$TRUST" 644 "$HERE/release-keys/allowed_signers"; } \
     || log "WARNUNG: Vertrauensanker $TRUST nicht angelegt"
 fi
 # sudoers: gleiche Regeln wie der Node-Installer für die vorhandenen Hilfsskripte; nur anlegen, wenn die Datei fehlt
@@ -156,7 +181,9 @@ if [ ! -e "$SUDOERS_FILE" ] && [ -d "$(dirname "$SUDOERS_FILE")" ]; then
       for a in pg_dump pg_restore psql; do printf '%s ALL=(postgres) NOPASSWD: /usr/bin/%s\n' "$U" "$a"; done
       echo "# END DVHUB SUDOERS"; } > "$t"
     chmod 440 "$t"
-    if command -v visudo >/dev/null 2>&1 && ! visudo -cf "$t" >/dev/null 2>&1; then log "sudoers: Prüfung fehlgeschlagen — nichts geschrieben"; rm -f "$t"
+    # Unvollständig (voller Datenträger) wäre auch eine an der Zeilengrenze abgeschnittene Datei für visudo gültig.
+    if [ "$(tail -n 1 "$t")" != "# END DVHUB SUDOERS" ]; then log "WARNUNG: sudoers nicht vollständig geschrieben — nichts angelegt"; rm -f "$t"
+    elif command -v visudo >/dev/null 2>&1 && ! visudo -cf "$t" >/dev/null 2>&1; then log "sudoers: Prüfung fehlgeschlagen — nichts geschrieben"; rm -f "$t"
     else mv -f "$t" "$SUDOERS_FILE" && log "sudoers $SUDOERS_FILE angelegt"; fi
   }
 fi
@@ -203,7 +230,7 @@ if [ -x "$INSTALL_DIR/current/bin/dvhub" ] && id "$SERVICE_USER" >/dev/null 2>&1
   runuser -u "$SERVICE_USER" -- env HOME=/nonexistent DV_DATA_DIR="$DATA_DIR" "$INSTALL_DIR/current/bin/dvhub" support-prep >/dev/null 2>&1 || log "WARNUNG: support-prep fehlgeschlagen"
   if [ -f "$HERE/dvhub-support-tunnel.sh" ] && [ -d "$UNIT_DIR" ]; then
     SUP_DIR=$DATA_DIR/support; RUN_SUP=/run/dvhub-support
-    t=$(mktemp); cat > "$t" <<UNIT
+    t=$(mktemp); if cat > "$t" <<UNIT
 # Angelegt von post-update.sh (1.1, wie support-provision.sh) — Änderungen werden beim nächsten Start überschrieben.
 [Unit]
 Description=DVhub Fern-Support-Tunnel (zeitbegrenzt, vom Kunden bzw. Portal geöffnet)
@@ -224,9 +251,10 @@ ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=$SUP_DIR -$RUN_SUP
 UNIT
-    setze "$UNIT_DIR/dvhub-support-tunnel.service" 644 "$t"; rm -f "$t"
+    then setze "$UNIT_DIR/dvhub-support-tunnel.service" 644 "$t"; else log "WARNUNG: dvhub-support-tunnel.service nicht geschrieben"; fi; rm -f "$t"
     if [ -d /etc/tmpfiles.d ]; then
-      t=$(mktemp); printf 'd %s 0700 %s %s -\n' "$RUN_SUP" "$SERVICE_USER" "$SERVICE_USER" > "$t"; setze /etc/tmpfiles.d/dvhub-support.conf 644 "$t"; rm -f "$t"
+      t=$(mktemp); { printf 'd %s 0700 %s %s -\n' "$RUN_SUP" "$SERVICE_USER" "$SERVICE_USER" > "$t" && setze /etc/tmpfiles.d/dvhub-support.conf 644 "$t"; } \
+        || log "WARNUNG: tmpfiles-Eintrag für den Fern-Support nicht geschrieben"; rm -f "$t"
     fi
     if [ -d /run ] && { [ ! -L "$RUN_SUP" ] || rm -f -- "$RUN_SUP"; }; then
       mkdir -p -m 0700 "$RUN_SUP" && chown -h "$SERVICE_USER:$SERVICE_USER" "$RUN_SUP" && chmod 0700 "$RUN_SUP" || true

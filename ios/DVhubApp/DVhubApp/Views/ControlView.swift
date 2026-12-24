@@ -47,58 +47,57 @@ struct ControlView: View {
     @State private var failures = 0
 
     private var stopped: Bool { controller.displayStatus?.emergencyStop == true }
+    /// Geräte, die trotz Not-Halt noch nicht zurückgesetzt sind.
+    private var release: HaltRelease? { stopped ? controller.displayStatus?.haltRelease : nil }
 
     var body: some View {
-        Form {
-            SwiftUI.Section {
-                HStack {
-                    Image(systemName: stopped ? "exclamationmark.octagon.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(stopped ? Brand.red : Brand.green)
-                        .font(.title2)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading) {
-                        Text(stopped ? "Not-Halt ist aktiv" : "Regelung läuft").font(.headline)
-                        Text(stopped ? "DVhub schreibt keine Sollwerte an die Anlage." : "DVhub regelt die Anlage normal.")
-                            .font(.footnote).foregroundStyle(.secondary)
+        AuroraPage(inlineTitle: true) { _ in
+            GlassCard(tint: stopped ? Brand.red : Brand.green) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Image(systemName: stopped ? "exclamationmark.octagon.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(stopped ? Brand.red : Brand.green)
+                            .font(.title2)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stopped ? "Not-Halt ist aktiv" : "Regelung läuft").font(.headline).foregroundStyle(Brand.text)
+                            Text(stopped ? "DVhub schreibt keine Sollwerte an die Anlage." : "DVhub regelt die Anlage normal.")
+                                .font(.footnote).foregroundStyle(Brand.text2)
+                        }
                     }
-                }
-                .accessibilityElement(children: .combine)
-            } header: { Text("Not-Halt") }
-
-            SwiftUI.Section {
-                if stopped {
-                    Button { confirmResume = true } label: {
-                        Label("Not-Halt aufheben", systemImage: "play.circle")
+                    .accessibilityElement(children: .combine)
+                    if let release { releaseSection(release) }
+                    if stopped {
+                        switchButton("Not-Halt aufheben", icon: "play.circle.fill", tint: Color(hex: 0x1a6fd0)) { confirmResume = true }
+                    } else {
+                        switchButton("Not-Halt auslösen", icon: "stop.circle.fill", tint: Color(hex: 0xc43a3a)) { confirmStop = true }
                     }
-                    .disabled(busy || !controller.isOnline)
-                } else {
-                    Button(role: .destructive) { confirmStop = true } label: {
-                        Label("Not-Halt auslösen", systemImage: "stop.circle")
-                            .foregroundStyle(.red)
+                    if busy { ProgressView() }
+                    if let result { Text(result).font(.footnote).foregroundStyle(Brand.text) }
+                    Group {
+                        if controller.isDemo {
+                            Text("In der Demo ändert sich nur die Beispielanlage. An einer gekoppelten Anlage bestätigst du jede Schaltung mit \(DeviceAuth.methodName).")
+                        } else {
+                            Text("Jede Schaltung bestätigst du mit \(DeviceAuth.methodName). Sie steht mit dem Namen dieses Geräts im DVhub-Protokoll.")
+                        }
                     }
-                    .disabled(busy || !controller.isOnline)
-                }
-                if busy { ProgressView() }
-                if let result { Text(result).font(.footnote) }
-            } footer: {
-                if controller.isDemo {
-                    Text("In der Demo ändert sich nur die Beispielanlage. An einer gekoppelten Anlage bestätigst du jede Schaltung mit \(DeviceAuth.methodName).")
-                } else {
-                    Text("Jede Schaltung bestätigst du mit \(DeviceAuth.methodName). Sie steht mit dem Namen dieses Geräts im DVhub-Protokoll.")
+                    .font(.caption).foregroundStyle(Brand.text2)
                 }
             }
             if !controller.isOnline {
-                SwiftUI.Section { Text("Schalten geht nur, wenn die Anlage verbunden ist.").foregroundStyle(.secondary) }
+                NoticeBanner(text: "Schalten geht nur, wenn die Anlage verbunden ist.", icon: "wifi.slash")
             }
-            SwiftUI.Section {
-                Label("Kontrollzentrum: Knopf „Not-Halt“ hinzufügen – er öffnet diese Rückfrage.", systemImage: "switch.2")
-                Label("Kurzbefehle und Siri: „Not-Halt auslösen“ fragt nach und verlangt das entsperrte iPhone.", systemImage: "mic")
-            } header: { Text("Schneller Zugriff") }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Eyebrow(text: "Schneller Zugriff", icon: "bolt", tint: Brand.cyan)
+                    Label("Kontrollzentrum: Knopf „Not-Halt“ hinzufügen – er öffnet diese Rückfrage.", systemImage: "switch.2")
+                    Label("Kurzbefehle und Siri: „Not-Halt auslösen“ fragt nach und verlangt das entsperrte iPhone.", systemImage: "mic")
+                }
+                .font(.footnote)
+                .foregroundStyle(Brand.text2)
+            }
         }
         .navigationTitle("Steuern")
-        .auroraList()
         .confirmationDialog("Not-Halt auslösen?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Not-Halt auslösen", role: .destructive) { Task { await send("/api/control/stop", String(localized: "Not-Halt auslösen")) } }
         } message: { Text("DVhub hört auf, Sollwerte an die Anlage zu schreiben.") }
@@ -114,6 +113,49 @@ struct ControlView: View {
         // Live-Zustand — der Knopf im Kontrollzentrum kennt nur den gespeicherten
         // Stand (ohne App-Gruppe gar keinen), und der kann veraltet sein.
         .task(id: externalRequestKey) { applyExternalRequest() }
+    }
+
+    @ViewBuilder
+    private func releaseSection(_ r: HaltRelease) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RowStack {
+                ForEach(r.devices) { d in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: d.isOpen ? "exclamationmark.triangle.fill" : (d.state == .running ? "hourglass" : "checkmark.circle.fill"))
+                            .foregroundStyle(d.isOpen ? Brand.red : (d.state == .running ? Brand.orange : Brand.green))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(d.name).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.text)
+                            Text(d.text).font(.footnote).foregroundStyle(Brand.text2)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("haltRelease.device")
+                }
+            }
+            Text(r.advice).font(.footnote).foregroundStyle(Brand.text).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("haltRelease.advice")
+            // Ein erneuter Druck beginnt die Versuche neu, mit derselben Rückfrage und Bestätigung.
+            if !r.open.isEmpty, !r.isRetrying {
+                Button("Not-Halt noch einmal auslösen") { confirmStop = true }
+                    .font(.subheadline.weight(.semibold)).disabled(busy || !controller.isOnline).accessibilityIdentifier("haltRelease.again")
+            }
+        }
+    }
+
+    /// Weiße Schrift auf festem Grund: in Hell und Dunkel gleich gut lesbar (mindestens 4,5:1).
+    private func switchButton(_ title: LocalizedStringKey, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(.white)
+                .background(tint.opacity(busy || !controller.isOnline ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(CardButtonStyle())
+        .disabled(busy || !controller.isOnline)
     }
 
     private var externalRequestKey: String {
@@ -139,7 +181,7 @@ struct ControlView: View {
         do {
             let outcome = ControlOutcome.from(try await controller.request("POST", path, body: [:]))
             result = outcome.message
-            if outcome == .done { successes += 1 } else { failures += 1 }
+            if outcome == .done || outcome == .stoppedStillReleasing { successes += 1 } else { failures += 1 }
         } catch {
             result = userMessage(for: error)
             failures += 1

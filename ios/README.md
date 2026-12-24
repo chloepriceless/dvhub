@@ -1,6 +1,6 @@
 # DVhub für iPhone
 
-Native App (SwiftUI, iOS 18+, Deutsch und Englisch) für die Handy-Kopplung mit DVhub: Leitstand mit
+Native App (SwiftUI, iOS 18+, Deutsch und Englisch) für die Handy-Kopplung mit DVhub: Überblick mit
 Energiefluss, Detailwerte, Börsenpreise und Residuallast-Frühwarnung, Historie,
 Fahrplan, E-Auto, Zustand der Anbindungen, Nachrichten, Widgets, Kurzbefehle/Siri, ein Knopf
 im Kontrollzentrum und eine Live-Aktivität. Mit Freigabe
@@ -60,12 +60,15 @@ Ein bezahlter Entwickler-Account ist dafür nicht nötig.
   die App beim Öffnen über den Briefkasten am Relay.
 - Kein TestFlight, höchstens 3 eigene Apps gleichzeitig.
 
-**Exportkontrolle (Verschlüsselung):** Die App bringt eine eigene
-Ende-zu-Ende-Verschlüsselung mit. Deshalb steht `ITSAppUsesNonExemptEncryption`
-bewusst **nicht** in der Info.plist. Beim ersten Hochladen nach App Store
-Connect/TestFlight fragt Apple die Einstufung ab; die Antwort ist dann dort zu
-geben (ggf. mit Selbsteinstufung nach US-Exportrecht). Beim Aufspielen über
-Xcode spielt das keine Rolle.
+**Exportkontrolle (Verschlüsselung):** Die App verschlüsselt Ende-zu-Ende,
+benutzt dafür aber nur die Verfahren, die iOS selbst mitbringt (CryptoKit und
+Security: ChaCha20-Poly1305, X25519, HKDF-SHA256, P-256-Signaturen). Eigene oder
+mitgebrachte Verschlüsselung gibt es nicht. Deshalb steht
+`ITSAppUsesNonExemptEncryption` = `false` in der Info.plist, und App Store
+Connect fragt beim Hochladen nicht mehr nach. Das entspricht dort der Antwort
+„Keinen der oben genannten Algorithmen“. Kommt je eine fremde Krypto-Bibliothek
+oder ein selbst gebautes Verfahren dazu, muss der Eintrag wieder raus, und die
+Einstufung ist neu zu beantworten.
 
 ## Koppeln
 
@@ -122,7 +125,7 @@ Was jede Ansicht braucht, steht in [`docs/ANSICHTEN.md`](docs/ANSICHTEN.md) (auc
 `DemoWorld` (Sonne, Wetter, Verbrauch und Börsenpreise als reine Funktionen der Zeit), `DemoPlant` (Lauf eines Tages
 in Viertelstunden samt den Vorgaben, die ein Optimierer fände; dazu der bediente Zustand) und `DemoPlant+API`
 (Antworten auf dieselben Pfade und in derselben Form wie die Box – Vorbild `interop/harness.mjs`). Derselbe Zeitpunkt
-ergibt überall dieselben Werte: Leitstand, Historie, Fahrplan, Markt und Widgets passen zusammen, und ein vergangener
+ergibt überall dieselben Werte: Überblick, Historie, Plan, Markt und Widgets passen zusammen, und ein vergangener
 Tag ändert sich nicht mehr. Die Anlage lebt in der Zeitzone des Geräts (Tag und Nacht passen zur Uhr), die Jahreszeit
 ist die echte; ab zwei Tagen vor dem Start der Demo ist das Wetter freundlich, damit es etwas zu sehen gibt. Die
 Tagesläufe hängen lückenlos aneinander (jeder Tag beginnt mit dem Ladestand, mit dem der Vortag endete). Was man
@@ -135,22 +138,28 @@ Not-Halt – vergangene Tage ändern sich dadurch nicht. Der bediente Zustand li
 Fünf Reiter (auf breiter Fläche – iPhone Duo aufgeklappt, iPad – stattdessen
 eine Seitenleiste mit allen Bereichen, siehe unten):
 
-- **Leitstand:** Jede Angabe steht einmal. Der Energiefluss zeigt, was
-  **jetzt** fließt: Leistung an jedem Knoten, angeordnet wie im Web-Leitstand
-  (PV oben, Haus links, Netz rechts, Akku unten; Netz mit Vorzeichen wie dort:
-  + Bezug, − Einspeisung, gerechnet als Bezug minus Einspeisung). Partikelstrom
-  nach dem Vorbild von `dvhub/public/dvhub-powerflow.js`: Leuchtpunkte mit
-  Schweif in der Farbe ihrer Quelle; Richtung, Dichte und Tempo folgen der
-  Leistung; mit „Bewegung reduzieren“ stehen Pfeile. Die Karten darunter zeigen,
-  was **heute** zusammenkam – erzeugt, verbraucht, Netzbezug, eingespeist und
-  Akku geladen/entladen, mit Spitze und Tagesverlauf – also keine zweite Anzeige
-  der Momentanwerte. Netzbezug und Einspeisung sind Zählerwerte der Box
-  (`costs`), nie gegeneinander verrechnet. Ohne Zählerwert steht „–“, und der
-  Verlauf erscheint nur, wenn er zum Zählerwert passt. Dazu Erlös und Kosten,
-  **Preise und Energie** in einem Diagramm (derselbe Baustein wie im Markt),
-  der **EOS-Plan (Leistung)**, Zustand und Meldungen. Karten und Knoten öffnen
-  Detailwerte, bei den beiden Diagrammen tut das die Kopfzeile. Ist die Anlage nicht erreichbar, zeigt die App den letzten Stand
+- **Überblick:** auf dem zugeklappten iPhone Duo bei normaler Schrift ganz ohne Rollen
+  (`OverviewPageTests` prüft das). Oben der **Statussatz**: was die Anlage tut, warum und was als
+  Nächstes kommt (`PlantSentence` im Paket, getestet). Vorrang: Not-Halt, keine Verbindung oder
+  eingefrorene Werte, Alarm, Abregelung durch den Direktvermarkter, §14a, negativer Preis, dann
+  Normalbetrieb. Nennt die Box keinen bekannten Grund, steht dort nur, was messbar geschieht.
+  Darunter der Energiefluss mit Ladestand: Leistung an jedem Knoten, angeordnet wie im Web-Leitstand
+  (PV oben, Haus links, Netz rechts, Akku unten; + Bezug, − Einspeisung). Partikelstrom
+  nach dem Vorbild von `dvhub/public/dvhub-powerflow.js`; mit „Bewegung reduzieren“ stehen Pfeile.
+  Dann **Heute** (Netto, Einnahmen, Kosten, erzeugt, verbraucht, Bezug, eingespeist), der Preis jetzt mit dem
+  nächsten günstigen Fenster (`PriceGlance`: zwei Stunden, mindestens 1 ct unter dem Mittel), das E-Auto,
+  falls vorhanden, und der Zugang zum Not-Halt. Bezug und Einspeisung sind Zählerwerte der Box
+  (`costs`), nie gegeneinander verrechnet; ohne Zählerwert steht „–“. Verläufe, Zustand und Meldungen öffnen sich
+  beim Antippen. Ist die Anlage nicht erreichbar, zeigt die App den letzten Stand
   aus dem Briefkasten mit Uhrzeit.
+  Breit stehen darunter zwei Spalten mit Tagesverlauf und nächsten Schritten.
+- **Plan:** oben die **nächsten Schritte** mit Uhrzeit, was geschieht und Grund (`PlanSteps`, dieselbe Liste wie im
+  Statussatz), darunter der EOS-Plan (`/api/eos/plan`, lesend), der Weg zum E-Auto und der Zeitplan der
+  Steuerung zum Bedienen: Regeln von Hand anlegen, ändern, löschen (Netz-Sollwert
+  mit Richtung „Einspeisen/Beziehen“ und optionalem Stopp bei einem Akku-Stand,
+  Ladestrom), jede Regel – auch die vom Optimierer – einzeln aus- und
+  einschalten, Grundwerte, Börsenautomatik (an/aus, Suchfenster, Reserve,
+  Entladeleistung) und „Neu planen“.
 - **Markt:** die nächsten Tage als Karten (Datum,
   Tagesmittel, Spanne, Ampel und die Lage des Tagesmittels zwischen den
   Schwellen P20 und P80 der letzten vier Wochen). Prognosetage tragen die
@@ -178,23 +187,21 @@ eine Seitenleiste mit allen Bereichen, siehe unten):
   ohne Fehlermeldung). Börse: `dvhub.online` (`/api/prices`,
   `/v1/residual-load/outlook`).
   Methodik, Bilanz und Vergleichsverfahren zeigt die App bewusst nicht.
-- **Historie:** Tag, Woche, Monat, Jahr aus `/api/history/summary?lean=1`
-  (Energie, Erlöse, Kosten, Autarkie, Kennzahlen); Zeile antippen öffnet den
-  Tag bzw. Monat. Woche, Monat und Jahr zeigen den **Arbeitspreis**:
-  Durchschnitt je kWh, Lastverschiebung, Vergleich mit einem Festpreis (auch
+- **Historie:** Tag, Woche, Monat, Jahr aus `/api/history/summary?lean=1` als Zahlenkarten wie in der
+  Web-Historie, gerechnet wie dort (`HistoryFigures`): Netto, Gesamtbilanz, Einnahmen, Netzbezug, vermiedene
+  Kosten, Gestehungskosten, Energiebilanz mit Herkunft, Autarkie, Akku-Verlust, Zyklen, Volllaststunden; Abregelung und
+  Direktvermarktung nur mit Werten. Antippen klappt die Einzelposten auf. Der **Vergleich** zum vorigen Zeitraum
+  (`HistoryComparison`) stellt einen laufenden Zeitraum nur demselben Abschnitt gegenüber und sagt das dazu; lässt sich eine
+  Zahl für den Abschnitt nicht summieren, steht dort kein Vergleich. Pfeil und Daumen zeigen Richtung und Wertung (`FigureChange`). Ein kleines Diagramm bleibt, die übrigen gibt es
+  im Browser. „Tage einzeln“ bzw. „Monate einzeln“ führt in den Tag bzw. Monat. Woche, Monat und Jahr zeigen den
+  **Arbeitspreis**: Durchschnitt je kWh, Lastverschiebung, Vergleich mit einem Festpreis (auch
   „mehr bezahlt“), geschätzter Anteil, Grundgebühr und Marktprämie getrennt. Woche/Monat/Jahr brauchen in DVhub Pro.
 - **Nachrichten:** Energie-Meldungen von `dvhub.online/api/news`, Filter nach
   Quelle. Antippen zeigt Bild und Auszug (schmal als Blatt, breit als Seite
   neben der Seitenleiste, Lesespalte höchstens 620 pt); „Ganzen Artikel lesen“
   öffnet die Website der Redaktion im eingebauten Browser (ohne erzwungenen
   Lesemodus).
-- **Mehr:**
-  - **Fahrplan:** EOS-Plan (`/api/eos/plan`, lesend) und der Zeitplan der
-    Steuerung zum Bedienen: Regeln von Hand anlegen, ändern, löschen (Netz-Sollwert
-    mit Richtung „Einspeisen/Beziehen“ und optionalem Stopp bei einem Akku-Stand,
-    Ladestrom), jede Regel – auch die vom Optimierer – einzeln aus- und
-    einschalten, Grundwerte, Börsenautomatik (an/aus, Suchfenster, Reserve,
-    Entladeleistung) und „Neu planen“.
+- **Mehr** ist kein Reiter, sondern ein Knopf auf jeder Seite (Blatt); das E-Auto steht unter „Plan“:
   - **E-Auto:** Zustand, nächste Abfahrt und der **Ladeplan von EOS**: wann
     das Auto mit welcher Leistung lädt, Ladestand, Ziel und Abfahrt. Vor der
     Ankunft zeigt er keine Ladezeit.
@@ -278,10 +285,10 @@ Was Apple vorgibt, und wie die App es umsetzt:
   Breiten-Größenklasse (`Views/RootView.swift`):
   - *schmal* (zugeklappt, gewöhnliches iPhone): `TabView` mit `Tab` und
     `.tabViewStyle(.sidebarAdaptable)`, je Reiter ein `NavigationStack`;
-    „Mehr“ ist eine Liste, die in den Bereich hineinführt.
+    „Mehr“ ist ein Knopf in der Toolbar und öffnet ein Blatt mit den übrigen Bereichen.
   - *breit* (aufgeklappt, iPad): eine `NavigationSplitView` (`.balanced`) mit
     **einer** Seitenleiste (`List(selection:)`, `.listStyle(.sidebar)`) für
-    alle Bereiche – Leitstand, Markt, Historie, Nachrichten und darunter, was
+    alle Bereiche – Überblick, Plan, Historie, Markt, Nachrichten und darunter, was
     schmal unter „Mehr“ steht. Es gibt keine zweite Navigation daneben; die
     Seitenleiste lässt sich mit dem Knopf des Systems einklappen.
 
@@ -314,9 +321,10 @@ Was Apple vorgibt, und wie die App es umsetzt:
 - **Aufgeklappt quer** (951 × 669 pt, Breite regular): geprüft mit `DuoTests` und `WideTests` – Seitenleiste links
   für alle Bereiche, Karten zweispaltig, Aktionen und Zurück-Knopf legt das System in seine Leiste am rechten Rand.
   **Aufgeklappt hochkant ist nicht geprüft:** Der aufgeklappte Simulator nahm die andere Ausrichtung nicht ein.
-  Auf- und Zuklappen geht nur in Device Hub (Inspektor → *Device Configuration*), nicht mit `simctl`. Die Tests
-  prüfen und fotografieren die Pose, in der der Simulator gerade steht (`TEST_RUNNER_DVHUB_POSE=auf` benennt die
-  Bilder; aufgeklappt liegt die App auf dem zweiten Bildschirm, die Bilder kommen im Hochformat des Panels heraus).
+  Auf- und Zuklappen geht in Device Hub (Inspektor → *Device Configuration*) und seit 22.12.2026 auch aus einem
+  UI-Test (`XCUIDevice.shared.hinge`, `Hinge` in `TestSupport.swift`), aber nur im Simulator ab iOS 27.3, nicht mit
+  `simctl`. `DuoTests` prüft dort beide Posen, `WideTests` klappt selbst auf und wieder zu
+  (`TEST_RUNNER_DVHUB_POSE=auf` benennt die Bilder; sie kommen im Hochformat des Panels heraus).
 - **Falz.** Das System meldet ihn als reservierte Fläche (`GeometryProxy.reservedRegions(kind: .division)`,
   iOS 27.1+). Meldet es einen aktiven senkrechten Falz und bleibt der Inhalt danach zweispaltig, rückt `AuroraPage`
   ihn so ein, dass seine Mitte auf dem Falz liegt – der Spaltenabstand liegt dann dort, keine Karte darüber
@@ -346,7 +354,7 @@ iPad-Simulator starten) – das bildet nur die Fläche nach, nicht die Leisten d
 
 **Widgets.** Zwei Widgets: **Anlage** (klein, mittel, Sperrbildschirm rund/rechteckig/einzeilig: Akkustand,
 Erzeugung, Einspeisung bzw. Bezug, Hausverbrauch) und **Heute** (klein, Sperrbildschirm rechteckig: verdient oder
-gekostet, Erlös, Kosten). Antippen öffnet den Leitstand bzw. die Tageswerte; das mittlere Widget hat einen
+gekostet, Erlös, Kosten). Antippen öffnet den Überblick bzw. die Tageswerte; das mittlere Widget hat einen
 Aktualisieren-Knopf (App Intent, nur Lesen).
 
 So bleiben sie aktuell (Apple: „Keeping a widget up to date“):
@@ -480,6 +488,10 @@ xcodebuild test -project ios/DVhubApp/DVhubApp.xcodeproj -scheme DVhubApp \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
+Ein Bau ganz ohne Signatur (`CODE_SIGNING_ALLOWED=NO`) hat im Simulator keinen Schlüsselbund (Fehler −34018): Koppeln geht dann
+nicht, nur die Demo. Für die Tests gegen die Gegenstelle reicht die Ad-hoc-Signatur, ohne Konto und Zertifikat:
+`CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=`.
+
 Nur im Debug-Build gibt es Startargumente für Simulator-Tests und Bildschirmfotos:
 `-DVHUB_PAIR '<QR-Text>'` koppelt beim Start,
 `-DVHUB_TAB dashboard|market|history|news|more|plan|ev|integrations|system|control|systems`
@@ -488,8 +500,9 @@ Detailansicht, `-DVHUB_HISTORY week|month|year` und `-DVHUB_MARKET_DAY <n>`
 wählen Zeitraum bzw. Tag, `-DVHUB_DUO closed|closed-landscape|open` zeigt die
 Flächen des iPhone Duo, `-navPlacement side|bottom` erzwingt die Leistenlage.
 `-DVHUB_DEMO on|off` startet bzw. beendet die Demo, `-DVHUB_DEMO_SHIFT <Stunden>` verstellt
-ihre Uhr (nachts den Mittag der Beispielanlage fotografieren),
-`-DVHUB_DEMO_EMPTY YES` lässt sie antworten wie eine Anlage ohne Werte.
+ihre Uhr (nachts den Mittag der Beispielanlage fotografieren), `-DVHUB_DEMO_STOP on|off` setzt ihren Not-Halt,
+`-DVHUB_EXPAND net|gross|revenue|…` klappt eine Karte der Historie auf, `-DVHUB_SCROLL bottom` rollt ans Ende,
+`-DVHUB_DEMO_EMPTY YES` lässt sie antworten wie eine Anlage ohne Werte, `-DVHUB_DEMO_RELEASE YES` meldet im Not-Halt Geräte, die noch nicht zurückgesetzt sind.
 
 Ohne Gegenstelle laufen die Tests der Demo: `DVhubAppTests/DemoModeTests` (im Prozess der App: Demo als eigener
 Eintrag, Bedienen ohne Bestätigung am Gerät, kein Weg zu einer gekoppelten Anlage, Quellenwechsel von Markt und
@@ -501,15 +514,19 @@ die Beispielanlage selbst – auch, dass sie kein Netz anfasst.
 die Werte), EOS-Plan, Prognosekarte, Ladeplan und Arbeitspreis. Mit `TEST_RUNNER_DVHUB_SHOTS=<Ordner>` legt es
 Bildschirmfotos ab.
 
-`ControlPagesTests` prüft die Bedien-Seiten in der Pose, in der der Simulator steht: Leitstand (Anordnung wie
+`OverviewPageTests` prüft an der Demo: Überblick ganz auf einem Bildschirm, Not-Halt zuerst im Statussatz, „Mehr“ auf jeder
+Seite, Karten der Historie klappen auf und nennen ihren Vergleich samt Wertung, der Plan beginnt mit dem Schritt aus dem
+Statussatz, und die Tageskarten im Markt liegen unter keinem Knopf.
+
+`ControlPagesTests` prüft die Bedien-Seiten in der Pose, in der der Simulator steht: Überblick (Anordnung wie
 im Web-Leitstand, Momentanwerte nur im Energiefluss), Markt (Einspeisung und Bezug in einem Diagramm, aktueller
 Preis klein), Integrationen (nichts auf der Seite sieht nach Adresse aus – der Harness legt Köder in die große
 Übersicht), E-Auto (Schalter speichert sofort und liest zurück; Sofort laden starten und beenden; Abfahrt anlegen und löschen) und Zeitplan (Regel anlegen, in der Liste sehen, löschen). Die
 Schreib-Tests brauchen `HARNESS_PERMS=read,control`, eingeschriebene Biometrie und die Freigabe in Schleife
 (iPhone Duo: `com.apple.BiometricKit_Sim.fingerTouch.match`).
 
-Weitere Oberflächentests: `AccessibilityTests` (Schriftgröße accessibility-XL: Karten einspaltig, nichts
-abgeschnitten), `DuoTests` (nur im iPhone-Duo-Simulator, in der Pose, in der er steht: Leisten des Systems bzw.
+Weitere Oberflächentests: (`NavigationTests`, `AccessibilityTests`, `DuoTests` und `WideTests` laufen ohne QR-Code an der Demo) `AccessibilityTests` (Schriftgröße accessibility-XL: Karten einspaltig, nichts
+abgeschnitten), `DuoTests` (nur im iPhone-Duo-Simulator, zu- und aufgeklappt: Leisten des Systems bzw.
 Seitenleiste, Ersatz aus, Artikel-Vorschau im Bild) und `WideTests` (breite Fläche – iPhone Duo aufgeklappt oder
 iPad: eine Seitenleiste für alle Bereiche, keine zweite Navigation, Artikel-Vorschau neben der Seitenleiste;
 schmal übersprungen):

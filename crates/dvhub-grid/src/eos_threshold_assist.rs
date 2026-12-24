@@ -50,7 +50,7 @@ pub struct AssistShape {
 /// Umgebung (Node `deps`).
 pub trait EtEnv {
     fn now(&mut self) -> f64;
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     /// `state.ctrl?.discretionaryWritesPaused === true`
     fn paused(&mut self) -> bool;
     /// `getAssist()`; `None` = keine Akku-Hilfe.
@@ -152,7 +152,7 @@ impl EosThresholdAssist {
             return Ok(self.info.clone());
         }
         let cfg = env.cfg();
-        let cfg = if truthy(Some(&cfg)) { cfg } else { json!({}) };
+        let cfg = if truthy(Some(&cfg)) { cfg } else { json!({}).into() };
         if !resolve_battery_lever(Some(&cfg)).setpoint {
             self.drop_req(env, assist);
             self.publish(env, with(json!({"requested": false, "reason": "battery_not_steerable"})));

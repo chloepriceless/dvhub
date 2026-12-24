@@ -43,7 +43,7 @@ struct MarketView: View {
     }
 
     var body: some View {
-        AuroraPage { width in
+        AuroraPage(inlineTitle: true) { width in
             let days = self.days
             if let err = market.priceError, market.prices.isEmpty { NoticeBanner(text: err, icon: "wifi.slash") }
             if !days.isEmpty {
@@ -84,8 +84,8 @@ struct MarketView: View {
         .task(id: BoxKey(system: systemID, online: controller?.isOnline)) {
             // Die Historie wächst alle Viertelstunde um einen Slot — solange die Seite offen ist, nachladen.
             while !Task.isCancelled {
-                await controller?.refreshEnergy()
                 await loadImportOutlook()
+                await controller?.refreshEnergy()
                 try? await Task.sleep(for: .seconds(300))
             }
         }
@@ -118,9 +118,9 @@ struct MarketView: View {
     /// Beide Wege zum Aktualisieren (Knopf und Herunterziehen) laden alles neu.
     private func refreshAll() async {
         await market.refresh(force: true)
-        await controller?.refreshEnergy(maxAge: 0)
         await loadBoxPrices()
         await loadImportOutlook()
+        await controller?.refreshEnergy(maxAge: 0)
     }
 
     /// Heute, morgen (sobald fest) und die Prognosetage (Aufbau im Paket, dort getestet).
@@ -135,7 +135,7 @@ struct MarketView: View {
         if boxPrices.contains(where: { $0.importCtKwh != nil }) { return nil }
         guard let controller else { return String(localized: "Den Bezugstarif zeigt das Diagramm, sobald eine Anlage gekoppelt ist.") }
         if !controller.isOnline { return String(localized: "Der Bezugstarif kommt von der Anlage – sie ist gerade nicht verbunden.") }
-        return boxLoaded ? String(localized: "In DVhub ist kein Bezugstarif eingerichtet (Einstellungen → Strompreise).") : nil
+        return boxLoaded ? String(localized: "Kein Bezugstarif eingerichtet. Das geht nur in DVhub unter „Strompreise“.") : nil
     }
 
     /// Warum (noch) keine Energiemengen im Diagramm stehen — nil, wenn sie da sind oder noch laden.
@@ -172,6 +172,9 @@ struct MarketEnergy: Equatable {
     var key: String?
     var slots: [EnergySlot] = []
     var error: String?
+    /// Erzeugt und verbraucht an diesem Tag, dieselben Zahlen wie in der Historie.
+    var pvKwh: Double?
+    var loadKwh: Double?
 }
 
 // MARK: - Farben und Texte
@@ -341,9 +344,18 @@ private struct DayStrip: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(days) { tile($0).frame(width: tileWidth).id($0.key) } }
-                            .padding(.horizontal, 16)
+                            .scrollTargetLayout()
                     }
-                    .padding(.horizontal, -16)
+                    .scrollTargetBehavior(.viewAligned)
+                    // Die Leiste endet an derselben Kante wie die Karten darunter: Zugeklappt liegen rechts daneben die
+                    // Leiste des Systems und ihre Knöpfe. Der weiche Rand zeigt, dass es weitergeht.
+                    .mask {
+                        HStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
+                        }
+                    }
+                    .accessibilityIdentifier("dayStrip")
                     .onChange(of: selected) { _, k in withAnimation { proxy.scrollTo(k, anchor: .center) } }
                 }
             }
@@ -538,6 +550,8 @@ private struct ExchangeCard: View {
     @State private var shownKey: String?
     @State private var selection: Date?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var day: MarketDay? { days.first { $0.key == shownKey } ?? days.first }
 
     var body: some View {
@@ -591,14 +605,20 @@ private struct ExchangeCard: View {
     private func nowLine(_ points: [TariffPoint]) -> some View {
         if let now {
             let importNow = (PriceSeries.current(box)?.importCtKwh) ?? points.first { $0.contains(Date()) }?.importCt
-            HStack(spacing: 4) {
+            // Bedienungshilfen-Größen: untereinander und umbrechend, sonst endet die Zeile in „…“.
+            let large = typeSize.isAccessibilitySize
+            let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+            row {
                 Text("Gerade gilt:")
-                Text(verbatim: MarketStyle.ct1(now.ctKwh)).accessibilityIdentifier("marketNowPrice")
-                Text(importNow.map { String(localized: "ct Einspeisung · \(MarketStyle.ct1($0)) ct Bezug") } ?? String(localized: "ct/kWh an der Börse"))
+                // Zahl und Einheit bleiben in einer Zeile beisammen.
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(verbatim: MarketStyle.ct1(now.ctKwh)).accessibilityIdentifier("marketNowPrice")
+                    Text(importNow.map { String(localized: "ct Einspeisung · \(MarketStyle.ct1($0)) ct Bezug") } ?? String(localized: "ct/kWh an der Börse"))
+                }
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(Brand.text2)
-            .lineLimit(1)
+            .lineLimit(large ? nil : 1)
             .minimumScaleFactor(0.7)
             .accessibilityElement(children: .combine)
         }

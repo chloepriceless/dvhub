@@ -50,6 +50,11 @@ pub fn parse_open_meteo_response(data: &Value) -> Result<Vec<Value>, String> {
     Ok(rows)
 }
 
+/// Beginn der Stunde (UTC-ms) → Wettercode; Stunden ohne Code fehlen.
+fn weather_codes(rows: &[Value]) -> std::collections::BTreeMap<i64, i64> {
+    rows.iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r.get("weather_code")?.as_f64()? as i64))).collect()
+}
+
 /// `resolveWeatherLocation(cfg)` → `{lat, lon}` (Prognose-Ort, sonst Ort der Marktautomatik).
 pub fn resolve_weather_location(cfg: &Value) -> Option<Value> {
     let pick = |base: &str| {
@@ -67,12 +72,35 @@ pub struct WeatherFetch {
     store: Arc<ForecastStore>,
     state: SharedState,
     bump: Bump,
+    /// Läuft nach jedem gelungenen Abruf (die Zeilen sind dann gespeichert).
+    fetched: std::sync::Mutex<Option<Bump>>,
+    /// Bekommt die Wettercodes für den Nebelmodus.
+    fog: std::sync::OnceLock<Arc<crate::fog_guard::FogGuard>>,
     tasks: Tasks,
 }
 
 impl WeatherFetch {
     pub fn new(env: Env, fetch: Arc<dyn Fetch>, store: Arc<ForecastStore>, state: SharedState, bump: Bump) -> Arc<Self> {
-        Arc::new(Self { env, fetch, store, state, bump, tasks: Tasks::default() })
+        Arc::new(Self {
+            env,
+            fetch,
+            store,
+            state,
+            bump,
+            fetched: std::sync::Mutex::new(None),
+            fog: std::sync::OnceLock::new(),
+            tasks: Tasks::default(),
+        })
+    }
+
+    /// Nebelmodus anschließen (einmal beim Bau).
+    pub fn set_fog(&self, f: Arc<crate::fog_guard::FogGuard>) {
+        let _ = self.fog.set(f);
+    }
+
+    /// Hängt einen Rückruf ein, der nach jedem gelungenen Abruf läuft.
+    pub fn on_fetched(&self, f: Bump) {
+        *self.fetched.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     fn set_weather(&self, f: impl FnOnce(&mut serde_json::Map<String, Value>)) {
@@ -105,6 +133,9 @@ impl WeatherFetch {
         match r {
             Ok(rows) => {
                 let n = rows.len();
+                if let Some(f) = self.fog.get() {
+                    f.note_open_meteo(weather_codes(&rows));
+                }
                 let now = self.env.now();
                 self.set_weather(|w| {
                     w.insert("lastFetchAt".into(), json!(now));
@@ -113,6 +144,10 @@ impl WeatherFetch {
                 });
                 (self.bump)();
                 self.env.log("weather_fetch_ok", json!({ "count": n }));
+                let fetched = self.fetched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                if let Some(f) = fetched.filter(|_| n > 0) {
+                    f();
+                }
             }
             Err(e) => {
                 let changed = lock(&self.state).pointer("/weather/error") != Some(&json!(e.clone()));

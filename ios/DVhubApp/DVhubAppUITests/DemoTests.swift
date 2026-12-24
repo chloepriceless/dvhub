@@ -55,6 +55,7 @@ final class DemoTests: XCTestCase {
 
     /// Bereich öffnen: Reiter antippen, auf breiter Fläche die Seitenleiste; sonst neu starten (die Demo bleibt über Neustarts).
     private func show(_ area: String, tab title: String) {
+        app.closeMore()
         let tab = app.tabBars.buttons[title].firstMatch
         if tab.exists && tab.isHittable { tab.tap(); return }
         let side = Sidebar(app: app)
@@ -67,7 +68,12 @@ final class DemoTests: XCTestCase {
         let side = Sidebar(app: app)
         if side.item(area).exists { side.open(area); return }
         let row = any("more.\(area)")
-        if !row.exists { show("more", tab: "Mehr") }
+        if !row.exists {
+            // Knopf „Mehr“ auf jeder Seite; das Blatt zeigt zuerst die Liste.
+            app.closeMore()
+            let more = app.buttons["moreButton"].firstMatch
+            if more.waitForExistence(timeout: 5), more.isHittable { more.tap() }
+        }
         if row.waitForExistence(timeout: 5) {
             reveal(row, tries: 4)
             if row.isHittable { row.tap(); return }
@@ -99,7 +105,11 @@ final class DemoTests: XCTestCase {
         var start = app.buttons["demoStart"].firstMatch
         let onboarding = start.waitForExistence(timeout: 15)
         if onboarding {
-            XCTAssertTrue(app.buttons["pairButton"].exists, "„Koppeln“ steht weiter daneben")
+            // Auf dem Außendisplay des iPhone Duo steht der Knopf unter dem Rand und entsteht erst beim Rollen.
+            let pair = app.buttons["pairButton"].firstMatch
+            reveal(pair, tries: 6)
+            XCTAssertTrue(pair.exists, "„Koppeln“ steht weiter daneben")
+            app.swipeDown()
         } else {
             launch(["-DVHUB_TAB", "systems"])
             start = app.buttons["demoStart"].firstMatch
@@ -108,14 +118,14 @@ final class DemoTests: XCTestCase {
         reveal(start, tries: 4)
         Shots.take("demo-einstieg", app: app, defaultPose: "ui")
         start.tap()
-        if !onboarding { show("dashboard", tab: "Leitstand") }
+        if !onboarding { show("dashboard", tab: "Überblick") }
 
-        // Leitstand: Live-Werte der Beispielanlage, als Demo gekennzeichnet.
+        // Überblick: Live-Werte der Beispielanlage, als Demo gekennzeichnet.
         let state = any("connectionState")
-        XCTAssertTrue(state.waitForExistence(timeout: 15), "Leitstand der Demo erscheint nicht")
+        XCTAssertTrue(state.waitForExistence(timeout: 15), "Überblick der Demo erscheint nicht")
         expectation(for: NSPredicate(format: "label CONTAINS 'Demo'"), evaluatedWith: state)
         waitForExpectations(timeout: 15)
-        expectDemoStrip("Leitstand")
+        expectDemoStrip("Überblick")
         XCTAssertTrue(app.navigationBars["Demo-Anlage"].firstMatch.exists || app.staticTexts["Demo-Anlage"].firstMatch.exists)
         let home = app.buttons["flowNode.home"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 10))
@@ -123,7 +133,7 @@ final class DemoTests: XCTestCase {
         let load = app.staticTexts["loadToday"].firstMatch
         expectation(for: NSPredicate(format: "label CONTAINS 'kWh'"), evaluatedWith: load)
         waitForExpectations(timeout: 20)
-        Shots.take("demo-leitstand", app: app, defaultPose: "ui")
+        Shots.take("demo-ueberblick", app: app, defaultPose: "ui")
 
         // Markt: Beispielpreise mit Bezugstarif der Anlage, Tageskarten bis in die Prognose.
         show("market", tab: "Markt")
@@ -141,7 +151,7 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["historyNet"].firstMatch.waitForExistence(timeout: 20), "Historie lädt nicht")
         expectDemoStrip("Historie")
         app.segmentedControls.buttons["Woche"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Erlöse und Kosten'")).firstMatch.waitForExistence(timeout: 20), "Wochenansicht ohne Inhalt")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Je Tag'")).firstMatch.waitForExistence(timeout: 20), "Wochenansicht ohne Inhalt")
         app.segmentedControls.buttons["Jahr"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Je Monat'")).firstMatch.waitForExistence(timeout: 20), "Jahresansicht ohne Inhalt")
         Shots.take("demo-historie", app: app, defaultPose: "ui")
@@ -155,9 +165,9 @@ final class DemoTests: XCTestCase {
         expectDemoStrip("Nachrichten")
         Shots.take("demo-nachrichten", app: app, defaultPose: "ui")
 
-        // Fahrplan: EOS-Plan und Zeitplan — eine Regel anlegen, in der Liste sehen.
-        showMore("plan")
-        XCTAssertTrue(app.staticTexts["Regeln von Hand"].firstMatch.waitForExistence(timeout: 30), "Fahrplan ohne Zeitplan")
+        // Plan: EOS-Plan und Zeitplan — eine Regel anlegen, in der Liste sehen.
+        show("plan", tab: "Plan")
+        XCTAssertTrue(app.staticTexts["Regeln von Hand"].firstMatch.waitForExistence(timeout: 30), "Plan ohne Zeitplan")
         let add = app.buttons["schedule.add"].firstMatch
         reveal(add, tries: 12)
         XCTAssertTrue(add.exists && add.isEnabled, "In der Demo lässt sich der Zeitplan bedienen")
@@ -177,7 +187,14 @@ final class DemoTests: XCTestCase {
         Shots.take("demo-fahrplan", app: app, defaultPose: "ui")
 
         // E-Auto: Sofort laden starten — ohne Bestätigung am Gerät — und beenden.
-        showMore("ev")
+        // Schmal führt die Zeile im Plan dorthin.
+        let evLink = any("plan.ev")
+        if Sidebar(app: app).item("ev").exists { Sidebar(app: app).open("ev") } else {
+            launch(["-DVHUB_TAB", "plan"])
+            XCTAssertTrue(evLink.waitForExistence(timeout: 30), "E-Auto ist vom Plan aus nicht erreichbar")
+            reveal(evLink, tries: 12)
+            evLink.tap()
+        }
         XCTAssertTrue(app.staticTexts["ev.soc"].firstMatch.waitForExistence(timeout: 30), "E-Auto ohne Werte")
         let charge = app.buttons["ev.chargeNow"].firstMatch
         reveal(charge)
@@ -223,7 +240,7 @@ final class DemoTests: XCTestCase {
         reveal(rule, tries: 12)
         XCTAssertTrue(rule.exists, "die Regel der Demo ist nach dem Neustart fort")
 
-        // Demo beenden — unter „Anlagen“ (in jeder Pose erreichbar; schmal steht dasselbe unter „Mehr“).
+        // Demo beenden — unter „Anlagen“ (in jeder Pose erreichbar; schmal im Blatt „Mehr“).
         launch(["-DVHUB_TAB", "systems"])
         XCTAssertTrue(any("systems.demo").waitForExistence(timeout: 15), "die Demo fehlt in der Anlagenliste")
         let endDemo = app.buttons["demoEnd"].firstMatch

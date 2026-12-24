@@ -217,7 +217,7 @@ struct CtxEnv<'a> {
     ctx: &'a Ctx,
     data_dir: &'a PathBuf,
     base: Instant,
-    cfg: Option<Value>,
+    cfg: Option<dvhub_core::SharedConfig>,
     state: Option<Value>,
     jobs: &'a mut Vec<Job>,
     p14a: bool,
@@ -246,8 +246,8 @@ impl GcEnv for CtxEnv<'_> {
     fn wall(&mut self) -> f64 {
         self.ctx.clock.now_ms() as f64
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.get_or_insert_with(|| self.ctx.config.current().effective_config.clone()).clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.get_or_insert_with(|| self.ctx.config.effective()).clone()
     }
     fn state(&mut self) -> Value {
         self.state.get_or_insert_with(|| node_state(self.ctx)).clone()

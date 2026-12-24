@@ -3,7 +3,7 @@
 
 use dvhub_core::{Ctx, Paths, SystemClock};
 use dvhub_mobile::crypto::Signer;
-use dvhub_mobile::link_agent::{Connect, Deps, Loopback, MobileLink, lan_socket, ws_connect};
+use dvhub_mobile::link_agent::{Connect, Deps, Loopback, MobileLink, http_loopback_with, lan_socket, ws_connect};
 use dvhub_mobile::link_client::{DevEvent, connect_device, pair_device};
 use dvhub_mobile::relay_core::{Limits, Relay, RelayOptions};
 use serde_json::{Value, json};
@@ -301,6 +301,152 @@ async fn fernweg_ueber_relay_server() {
     dev.close();
     ml.stop();
     relay.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Die Jahresansicht rechnet länger, als die App wartet: Mit `wait` sagt die Box das (202), und die nächste gleiche Anfrage
+/// bekommt das Ergebnis derselben Rechnung. Ohne `wait` und außerhalb der Historie bleibt die kurze Grenze.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn historie_rechnet_laenger_als_die_app_wartet() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = l.local_addr().expect("a").port();
+    let dir = tmp("wartezeit");
+    let ctx = ctx_with(&dir, json!({ "httpPort": port, "mobileLink": { "enabled": true, "useRelay": false } }));
+    let queue: dvhub_core::heavy::HeavyQueue<Value> = dvhub_core::heavy::HeavyQueue::new(2);
+    let (gerechnet, weiter) = (Arc::new(AtomicUsize::new(0)), Arc::new(tokio::sync::Semaphore::new(0)));
+    let anfragen = Arc::new(Mutex::new(Vec::new()));
+    let (g2, w2, a2) = (gerechnet.clone(), weiter.clone(), anfragen.clone());
+    let app = axum::Router::new()
+        .route(
+            "/api/history/summary",
+            axum::routing::get(move |uri: http::Uri| {
+                let key = uri.path_and_query().expect("query").to_string();
+                a2.lock().expect("a").push(key.clone());
+                let (q, g, w) = (queue.clone(), g2.clone(), w2.clone());
+                async move {
+                    let rechne = || async move {
+                        g.fetch_add(1, Ordering::SeqCst);
+                        w.acquire_owned().await.expect("offen").forget();
+                        json!({ "ok": true, "view": "year" })
+                    };
+                    axum::Json(q.run(Some(&key), || false, rechne).await.expect("Ergebnis"))
+                }
+            }),
+        )
+        .route("/api/status", axum::routing::get(std::future::pending::<String>));
+    tokio::spawn(async move { axum::serve(l, app).await.expect("serve") });
+    let holder: Arc<Mutex<Option<Arc<MobileLink>>>> = Arc::default();
+    let h2 = holder.clone();
+    let connect: Connect = Arc::new(move |_url: String| {
+        let ml = h2.lock().expect("h").clone();
+        Box::pin(async move { ml.and_then(|m| m.lan_relay()).map(lan_socket).ok_or_else(|| "off".to_string()) })
+    });
+    let loopback = http_loopback_with(ctx.clone(), Duration::from_millis(300));
+    let ml = MobileLink::new(ctx, deps(&dir, connect.clone(), loopback));
+    *holder.lock().expect("h") = Some(ml.clone());
+    ml.start();
+    wait_status(&ml, |s| s["lan"]["online"] == true).await;
+    let signer = Signer::generate();
+    let creds = pair(&ml, &signer, connect.clone(), Some("mem".into()), json!(["read"])).await;
+    let dev = Arc::new(connect_device(creds, signer, Some("mem"), &connect).await.expect("connect"));
+
+    let jahr = "/api/history/summary?view=year&date=2026-12-23&lean=1";
+    let zu_spaet = (502, json!({ "error": "loopback_timeout" }));
+    assert_eq!(dev.request("GET", jahr, None, 9000).await.expect("req"), zu_spaet, "ohne wait wie bisher");
+    assert_eq!(gerechnet.swap(0, Ordering::SeqCst), 1);
+    let r = dev.request("GET", &format!("{jahr}&wait=1"), None, 9000).await.expect("req");
+    assert_eq!(r, (202, json!({ "ok": false, "error": "computing", "retryAfterS": 2 })));
+    // Auch aus dem Browser kommt dieselbe Rechnung.
+    let browser = tokio::spawn(tokio::time::timeout(Duration::from_secs(9), reqwest::get(format!("http://127.0.0.1:{port}{jahr}"))));
+    let d = dev.clone();
+    let wieder = tokio::spawn(async move { d.request("GET", &format!("{jahr}&wait=60"), None, 9000).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    weiter.add_permits(1);
+    assert_eq!(wieder.await.expect("join").expect("req"), (200, json!({ "ok": true, "view": "year" })));
+    assert_eq!(browser.await.expect("join").expect("dieselbe Rechnung").expect("Antwort").status(), 200);
+    assert_eq!(gerechnet.load(Ordering::SeqCst), 1, "eine Rechnung für alle");
+    assert_eq!(*anfragen.lock().expect("a"), [jahr, jahr, jahr], "die lokale API sieht wait nicht");
+    assert_eq!(dev.request("GET", "/api/status?wait=60", None, 9000).await.expect("req"), zu_spaet, "nur für die Historie");
+    dev.close();
+    ml.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Attrappe der lokalen API: Alles hängt, bis `weiter` geöffnet wird; Not-Halt und Tagesansicht antworten sofort. `offen` =
+/// angekommen.
+fn hanging_loopback(weiter: &Arc<tokio::sync::Semaphore>, offen: &Arc<Mutex<Vec<String>>>) -> Loopback {
+    let (weiter, offen) = (weiter.clone(), offen.clone());
+    Arc::new(move |_, p: String, _, _| {
+        let weiter = weiter.clone();
+        offen.lock().expect("o").push(p.clone());
+        Box::pin(async move {
+            if p != "/api/control/stop" && !p.contains("view=day") {
+                weiter.acquire_owned().await.expect("offen").forget();
+            }
+            Ok((200, json!({ "p": p })))
+        })
+    })
+}
+
+/// Lange Abrufe der Historie (`wait`) halten weder die übrigen Anfragen des Handys auf noch den Not-Halt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lange_abrufe_haben_ihre_eigene_grenze() {
+    let dir = tmp("lang");
+    let ctx = ctx_with(&dir, json!({ "httpPort": 8080, "mobileLink": { "enabled": true, "useRelay": false } }));
+    let (weiter, offen) = (Arc::new(tokio::sync::Semaphore::new(0)), Arc::default());
+    let holder: Arc<Mutex<Option<Arc<MobileLink>>>> = Arc::default();
+    let h2 = holder.clone();
+    let connect: Connect = Arc::new(move |_url: String| {
+        let ml = h2.lock().expect("h").clone();
+        Box::pin(async move { ml.and_then(|m| m.lan_relay()).map(lan_socket).ok_or_else(|| "off".to_string()) })
+    });
+    let ml = MobileLink::new(ctx, deps(&dir, connect.clone(), hanging_loopback(&weiter, &offen)));
+    *holder.lock().expect("h") = Some(ml.clone());
+    ml.start();
+    wait_status(&ml, |s| s["lan"]["online"] == true).await;
+    let signer = Signer::generate();
+    let creds = pair(&ml, &signer, connect.clone(), Some("mem".into()), json!(["read", "control"])).await;
+    let dev = Arc::new(connect_device(creds, signer, Some("mem"), &connect).await.expect("connect"));
+    // Anfrage abschicken und warten, bis sie in der lokalen API hängt.
+    let open = async |path: &'static str| {
+        let n = offen.lock().expect("o").len();
+        let d = dev.clone();
+        let task = tokio::spawn(async move { d.request("GET", path, None, 60_000).await.expect("req") });
+        for _ in 0..200 {
+            if offen.lock().expect("o").len() > n {
+                return task;
+            }
+            assert!(!task.is_finished(), "{path}: {:?}", task.await);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{path} kam nicht an");
+    };
+    let jahr = open("/api/history/summary?view=year&wait=120").await;
+    let tag = dev.request("GET", "/api/history/summary?view=day&wait=120", None, 5000).await.expect("req");
+    assert_eq!(tag.0, 200);
+    let monat = open("/api/history/summary?view=month&wait=120").await;
+    let mut kurze = Vec::new();
+    for _ in 0..4 {
+        kurze.push(open("/api/status").await);
+    }
+    assert!(!jahr.is_finished(), "der fertige Tag belegt keinen Platz mehr");
+    assert_eq!(dev.request("GET", "/api/status", None, 5000).await.expect("req").0, 429, "die fünfte normale Anfrage");
+    assert_eq!(dev.request("POST", "/api/control/stop", None, 5000).await.expect("req").0, 200, "Not-Halt");
+    // Der dritte lange Abruf verdrängt den ältesten.
+    let woche = open("/api/history/summary?view=week&wait=120").await;
+    let r = tokio::time::timeout(Duration::from_secs(5), jahr).await.expect("Jahr wartet noch").expect("join");
+    assert_eq!(r, (202, json!({ "ok": false, "error": "computing", "retryAfterS": 10 })));
+    assert!(!monat.is_finished() && !woche.is_finished());
+    assert_eq!(dev.request("GET", "/api/status", None, 5000).await.expect("req").0, 429, "immer noch vier normale offen");
+    weiter.add_permits(100);
+    assert_eq!(monat.await.expect("join").0, 200);
+    assert_eq!(woche.await.expect("join").0, 200);
+    for k in kurze {
+        assert_eq!(k.await.expect("join").0, 200);
+    }
+    assert_eq!(dev.request("GET", "/api/status", None, 5000).await.expect("req").0, 200, "Plätze wieder frei");
+    dev.close();
+    ml.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

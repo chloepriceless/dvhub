@@ -85,7 +85,7 @@ pub struct P14aState {
 pub trait P14aEnv {
     fn now(&mut self) -> f64;
     /// `getCfg()` (wirksame Konfiguration).
-    fn cfg(&mut self) -> Value;
+    fn cfg(&mut self) -> dvhub_core::SharedConfig;
     fn state(&mut self) -> P14aState;
     fn has(&self, cap: Cap) -> bool;
     /// Mit diesem Herstellerprofil ist die Victron-Wallbox nicht steuerbar (`victronWallboxBlocked(cfg)`).
@@ -1248,7 +1248,7 @@ impl P14aService {
             if bc.enabled || direct {
                 let mut wb = Self::auto_wallbox(env, &cfg, &bc);
                 if bc.charger == "evcc" && evcc.is_some() {
-                    // Mit EOS-Steuerung bleibt alles wie in Node; nur den Abgleich mit EEBUS macht auch dieser Ladepunkt mit.
+                    // Mit EOS-Steuerung wie in Node, bis auf den Abgleich mit EEBUS und den PV-Überschuss ab zwei Wallboxen (`pv_credit_w`).
                     let lp = iter_list(prop(evcc.as_ref(), "loadpoints")).find(|l| to_number(prop(Some(l), "id")) == bc.loadpoint);
                     let label = Self::lp_label(lp, bc.loadpoint);
                     wb.evcc_lp = Some(EvccLp { label, rating: Rating::Large(bc.max_charge_w), named: lp.is_some() });
@@ -2285,8 +2285,8 @@ mod tests {
         fn now(&mut self) -> f64 {
             self.now
         }
-        fn cfg(&mut self) -> Value {
-            self.cfg.clone()
+        fn cfg(&mut self) -> dvhub_core::SharedConfig {
+            self.cfg.clone().into()
         }
         fn state(&mut self) -> P14aState {
             P14aState::default()

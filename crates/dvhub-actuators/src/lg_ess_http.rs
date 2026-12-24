@@ -20,9 +20,13 @@
 //! * **Kein Besitznachweis (Entscheidung 21.12.2026):** Der Betreiber bestätigt mit `lgEss.alleinigerSteuerer`, dass niemand sonst
 //!   den Akku steuert. DVhub prüft nicht, von wem eine Einstellung stammt; Änderungen in der LG-App überschreibt es.
 //! * **Kein Rückfall im Gerät (kein Decay), darum ist die Rückgabe Pflicht:** Vor dem ersten PUT speichert DVhub die gelesenen
-//!   Einstellungen mit dem Gerät (Adresse, Port, Zertifikat) dauerhaft. Solange sie gespeichert sind, steht die Rückgabe aus –
+//!   Einstellungen mit dem Gerät (Zertifikat, dazu die Adresse) dauerhaft. Solange sie gespeichert sind, steht die Rückgabe aus –
 //!   auch über einen Neustart. Freigabe, Schalter aus, 2 min ohne Sollwert, Herunterfahren und Not-Halt schreiben sie zurück.
 //!   Scheitert das, bleibt sie gespeichert, und DVhub wiederholt mit wachsendem Abstand (im Not-Halt höchstens fünfmal, gezählt in `dvhub-kern` `halt_retry`).
+//! * **DVhubs eigene Werte werden nie als Kundenwerte gesichert:** Dasselbe Zertifikat ist dasselbe Gerät, auch unter einer neuen
+//!   Adresse ([`same_device`]); seine alte Sicherung gilt weiter. Ist auch das Zertifikat neu, verrät sich das Gerät an den Werten:
+//!   Stehen dort Einstellungen, die DVhub geschrieben hat ([`Backup::may_be_ours`]), sichert und steuert es nicht. Gleichen sie
+//!   den Kundenwerten, gelten sie als die des Kunden.
 //! * **Bestätigte Rückgabe:** „success“ genügt nicht. Die Sicherung bleibt (`Ds::confirm`), bis das Rücklesen nach der
 //!   Einschwingzeit die Kundenwerte zeigt; ein Wiedereintritt bis dahin nutzt sie weiter. Bei Abweichung meldet DVhub und wiederholt.
 //! * **Unerreichbares Gerät:** nach einem Fehler fragt DVhub erst nach 30 s wieder, dann mit wachsendem Abstand ([`Mem::quiet_until`]).
@@ -41,6 +45,7 @@ use crate::a_util::f;
 use crate::battery_core::{AMethod, DriverA, Io, Lv};
 use crate::js::{JsError, JsResult, fin_num, get, is_true, num, obj, path};
 use async_trait::async_trait;
+use dvhub_control::schedule_eval::CONTROL_PROTECTIVE_SOURCES;
 use dvhub_core::ports::actuators::{RELEASE_NOT_APPLIED, RELEASE_OUTCOME_UNKNOWN, RELEASE_UNCONFIRMED};
 use serde_json::Value;
 use std::sync::{Mutex, PoisonError};
@@ -84,6 +89,13 @@ const SYSTEM_CACHE_MS: f64 = 600_000.0;
 const HALT_REREAD_MS: f64 = 60_000.0;
 /// Frisch geschriebene Einstellungen erst nach dieser Zeit zurücklesen (das Gerät übernimmt sie mit Verzug).
 const SETTLE_MS: f64 = 20_000.0;
+/// So lange dürfen Messwerte fehlen, bevor DVhub zurückgibt. Kurz gehalten: Eine Lücke verdeckt auch steigende Last, und der letzte
+/// Wert darf selbst schon 20 s alt sein (`telemetryMaxAgeMs`).
+const TELEMETRY_GAP_MS: f64 = 30_000.0;
+/// Abstand nach einer Ablehnung durch das Gerät: erst ein Regeltakt, dann doppelt, höchstens 5 min. Soll der Befehl ein womöglich
+/// laufendes Netzladen beenden, höchstens [`CHARGING_RETRY_MAX_MS`] ([`Mem::next_put`]).
+const REJECT_RETRY_MS: f64 = 10_000.0;
+const REJECT_RETRY_MAX_MS: f64 = 300_000.0;
 
 /// Fortsetzung einer Meldung „Rückgabe gescheitert“ im Not-Halt.
 const HALT_NEXT: &str = "Im Not-Halt versucht DVhub es höchstens fünfmal erneut, danach wieder nach dem Aufheben";
@@ -145,6 +157,10 @@ fn mode_of(v: &Value) -> Option<&str> {
 /// Feste Netzladeleistung des Geräts, wenn `gridChargeW` fehlt: obere Grenze der Berichte (4–6 kW, ioBroker #49).
 pub const DEFAULT_GRID_CHARGE_W: f64 = 6000.0;
 
+/// Ein laufendes Netzladen bleibt, solange der Plan noch diesen Anteil der festen Ladeleistung will (starten: die volle). Sonst
+/// beendete jede Lastschwankung es, und Stunden- und Tagesgrenze wären in Minuten verbraucht.
+const KEEP_CHARGE_SHARE: f64 = 0.5;
+
 /// Zielzustand aus Sollwert und Messwerten (rein, ohne E/A). Geplante Akku-Leistung (+ = Laden) aus der Energiebilanz:
 /// `PV + Netz-Soll − Last`. Ohne frischen SoC kein eigener Zustand.
 ///
@@ -152,6 +168,9 @@ pub const DEFAULT_GRID_CHARGE_W: f64 = 6000.0;
 ///   (`gridChargeW`, Vorgabe 6 kW, und `chargeMinW`) in den Akku gehen darf – sonst überschritte das Gerät den geplanten bzw.
 ///   von der Netzanschluss-Grenze geklemmten Bezug –, die Ladegrenze (`lim.maxChargeW`) sie zulässt, Netzladen erlaubt ist
 ///   (`noGridCharge`/`noCharge` nicht gesetzt) und der SoC weit genug unter dem Ziel liegt; sonst Halten.
+/// * Läuft das Netzladen, genügt dem Plan [`KEEP_CHARGE_SHARE`] davon. Echte Grenzen kennen diesen Spielraum nicht und beenden es
+///   sofort: Last − PV + feste Ladeleistung über der Decke für den Netzbezug (`lgess.importCeilingW`: Netzanschluss, §14a) oder ein
+///   Sollwert aus einer Schutz-Quelle (§14a, Akku-Hilfe des Netzanschlusses, auch für Peak Shaving).
 /// * Halten, wenn der Akku weder laden noch entladen soll (|geplant| < `holdBandW`) und es etwas zu halten gibt (Last über PV);
 ///   ein bestehendes Halten bleibt, bis der Plan deutlich (`holdBandW` + 200 W) Entladen will. Backup-SoC = SoC + 1 beim
 ///   Eintritt (wie evcc; ein höherer Backup-SoC ließe das Gerät weiter aus dem Netz laden, ioBroker #49); nachgezogen erst,
@@ -194,7 +213,10 @@ pub fn decide_mode(args: &Value, writes_today: u32) -> Value {
     let target_soc = charge_soc(cfg).max(floor);
     let grid_ok = !is_true(get(target, "noGridCharge")) && !is_true(get(target, "noCharge"));
     let lim_ok = fin_num(path(args, "lim.maxChargeW")).is_none_or(|m| m <= 0.0 || m >= grid_charge);
-    let wants_charge = grid_ok && lim_ok && setpoint > band && planned >= charge_min.max(grid_charge);
+    let protective = get(target, "source").and_then(Value::as_str).is_some_and(|s| CONTROL_PROTECTIVE_SOURCES.contains(&s));
+    let fits = fin_num(path(args, "lgess.importCeilingW")).is_none_or(|c| load - pv + grid_charge <= c);
+    let share = if prev == Some("charge") && !protective { KEEP_CHARGE_SHARE } else { 1.0 };
+    let wants_charge = grid_ok && lim_ok && fits && setpoint > band && planned >= charge_min.max(grid_charge * share);
     let (mode, reason) = if wants_charge {
         if prev != Some("charge") && soc >= f64::from(target_soc) - START_GAP_PCT {
             ("hold", "charge_target_near")
@@ -232,6 +254,12 @@ pub fn decide_mode(args: &Value, writes_today: u32) -> Value {
     ])
 }
 
+/// Gerät und Klartext der gespeicherten Sicherung aus dem dauerhaften Zustand (`driverState`), für den Rahmen nach einem Profilwechsel.
+pub fn stored_backup(driver_state: &Value) -> Option<(String, String)> {
+    let b = get(driver_state, "backup").and_then(Backup::parse)?;
+    Some((get(&b.device, "endpoint").and_then(Value::as_str)?.to_string(), b.text()))
+}
+
 type Triple = (bool, u8, bool);
 
 fn tv(t: Triple) -> Value {
@@ -244,16 +272,33 @@ fn device_of(v: &Value) -> Option<Value> {
     (get(d, "endpoint").and_then(Value::as_str).is_some() && get(d, "cert").and_then(Value::as_str).is_some()).then(|| d.clone())
 }
 
+/// Ist `now` das Gerät, zu dem die Sicherung gehört? Es zählt nur das Zertifikat: Die Adresse kann sich ändern (DHCP, neuer Router),
+/// und wer sie für ein Merkmal des Geräts hielte, sicherte danach DVhubs eigene Werte als Kundenwerte.
+pub fn same_device(bound: &Value, now: &Value) -> bool {
+    let cert = |d| get(d, "cert").and_then(Value::as_str);
+    cert(bound).is_some_and(|c| cert(now) == Some(c))
+}
+
 /// Akku-Einstellungen vor DVhub und das Gerät, zu dem sie gehören.
 #[derive(Clone, Debug, PartialEq)]
 struct Backup {
     settings: Triple,
     device: Value,
+    /// Alles, was DVhub seit dieser Sicherung als eigenen Zustand gesendet hat (ohne Wiederholungen). Welcher davon am Gerät steht, ist
+    /// nach einem nicht übernommenen Befehl offen, darum alle.
+    own: Vec<Triple>,
 }
 
 impl Backup {
     fn parse(v: &Value) -> Option<Self> {
-        Some(Self { settings: parse_settings(v)?, device: device_of(v)? })
+        let own = get(v, "own").and_then(Value::as_array).map(|a| a.iter().filter_map(parse_settings).collect()).unwrap_or_default();
+        Some(Self { settings: parse_settings(v)?, device: device_of(v)?, own })
+    }
+    /// Könnte das am Gerät Gelesene von DVhub stammen? Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß es nicht; dann
+    /// gilt jedes Netzladen als eigenes. Was den Kundenwerten gleicht, zählt nie als eigenes: Es zu sichern ist dem Wert nach richtig,
+    /// gleich wer es geschrieben hat (Halten gleicht bei hoher Reserve des Kunden genau seinen Werten).
+    fn may_be_ours(&self, got: Triple) -> bool {
+        !self.restored(got) && (self.own.contains(&got) || (self.own.is_empty() && got.0 && got.2))
     }
     /// Untergrenze für DVhubs eigene Zustände: der Backup-SoC des Kunden, wenn sein Backup-Modus an war.
     fn floor(&self) -> u8 {
@@ -268,6 +313,7 @@ impl Backup {
     fn to_value(&self) -> Value {
         let mut v = tv(self.settings);
         v["device"] = self.device.clone();
+        v["own"] = self.own.iter().map(|t| tv(*t)).collect();
         v
     }
     /// Klartext für Meldungen, damit sich die Werte auch von Hand in der LG-App zurückstellen lassen.
@@ -345,7 +391,8 @@ struct Mem {
     next_restore: f64,
     /// Letzter Rückgabeversuch, der hinausging (monoton): bei leerer Reserve einer je Stunde.
     last_restore: Option<f64>,
-    /// Lädt das Gerät womöglich aus dem Netz? `None` = unbekannt (nach einem Neustart), gilt wie ja.
+    /// Lädt das Gerät womöglich aus dem Netz? `None` = unbekannt, gilt wie ja: nach einem Neustart, oder die letzte Lesung kam, bevor
+    /// der Befehl davor eingeschwungen war ([`Self::saw_charging`]).
     charging: Option<bool>,
     /// Bestätigung: ab wann zurücklesen (monoton), und ob Fehlschlag/Unlesbarkeit schon gemeldet sind.
     confirm_at: Option<f64>,
@@ -358,6 +405,11 @@ struct Mem {
     system: Option<(Value, f64)>,
     /// Eintritte (monoton, ms) für die Stundengrenze.
     entries: Vec<f64>,
+    /// Letzte vollständige Messwerte (PV, Last, SoC) und Zeitpunkt (monoton), für kurze Lücken.
+    last_tel: Option<(Value, f64)>,
+    /// Vom Gerät abgelehnte Befehle in Folge und Zeitpunkt der letzten Ablehnung (monoton).
+    rejects: u32,
+    rejected_at: f64,
 }
 
 impl Mem {
@@ -370,13 +422,30 @@ impl Mem {
             quiet_until: m.quiet_until,
             quiet_why: m.quiet_why,
             system: m.system,
+            last_tel: m.last_tel,
             ..Self::default()
         };
+    }
+    /// Eine Lesung von „Aufladen vom Netz“. Sie gilt, sobald der letzte Befehl eingeschwungen ist; davor kann das Gerät noch das
+    /// Alte zeigen, dann zählt nur ein gelesenes Ja.
+    fn saw_charging(&mut self, on: bool, now: f64) {
+        let settled = self.last_put.is_none_or(|(_, at)| now - at >= SETTLE_MS);
+        self.charging = if on || settled { Some(on) } else { self.charging.filter(|c| *c) };
     }
     /// Wartezeit nach der `n`-ten gescheiterten Rückgabe in Folge.
     fn restore_wait(&self) -> f64 {
         let max = if self.charging.unwrap_or(true) { CHARGING_RETRY_MAX_MS } else { RESTORE_RETRY_MAX_MS };
         backoff(RESTORE_RETRY_MS, self.restore_fails, max)
+    }
+    /// Frühester nächster Befehl `target` nach Ablehnungen (monoton). Beendet er ein womöglich laufendes Netzladen, wartet DVhub
+    /// höchstens so lange wie bei der Rückgabe: Eine Grenze (§14a, Netzanschluss) darf nicht 5 min hinter alten Ablehnungen stehen.
+    fn next_put(&self, target: Triple) -> f64 {
+        if self.rejects == 0 {
+            return 0.0;
+        }
+        let ends_charging = !target.2 && self.charging.unwrap_or(true);
+        let max = if ends_charging { CHARGING_RETRY_MAX_MS } else { REJECT_RETRY_MAX_MS };
+        self.rejected_at + backoff(REJECT_RETRY_MS, self.rejects, max)
     }
 }
 
@@ -412,6 +481,11 @@ fn definitely_not_sent(e: &JsError) -> bool {
     crate::battery_core::is_blocked_error(e)
         || ["not_sent", "lgess_control_disabled", "config_unsafe", "endpoint_changed"].iter().any(|c| e.code_is(c))
         || e.extra.get("delivery").and_then(Value::as_str) == Some("notSent")
+}
+
+/// Hat das Gerät den Befehl eindeutig abgelehnt?
+fn rejected(e: &JsError) -> bool {
+    e.extra.get("delivery").and_then(Value::as_str) == Some("rejected")
 }
 
 fn not_sent(msg: impl Into<String>) -> JsError {
@@ -478,9 +552,13 @@ impl LgEssHttp {
     async fn put(&self, io: &Io, target: Triple, restore: bool, limit: f64, quick: bool) -> JsResult<()> {
         let before = Ds::load(io);
         let mut ds = before.clone();
-        let Some(device) = ds.backup.as_ref().map(|b| b.device.clone()) else {
+        let Some(b) = ds.backup.as_mut() else {
             return Err(not_sent("LG ESS: keine Sicherung gespeichert – nichts gesendet"));
         };
+        if !restore && !b.own.contains(&target) {
+            b.own.push(target);
+        }
+        let device = b.device.clone();
         let n = ds.writes_today(io.now());
         if f64::from(n) >= limit {
             return Err(not_sent("LG ESS: Tagesbudget für Schreibbefehle erschöpft – nichts gesendet"));
@@ -498,8 +576,15 @@ impl LgEssHttp {
                     self.note_unreachable(io, &e.message);
                 }
             }
+            // Eindeutig abgelehnt: am Gerät gilt weiter das Alte, der nächste Takt versucht es wieder, dann mit wachsendem Abstand.
+            Err(e) if !restore && rejected(e) => {
+                let mut m = self.mem();
+                m.rejects = m.rejects.saturating_add(1);
+                m.rejected_at = io.mono_now();
+            }
             _ => {
                 let mut m = self.mem();
+                (m.rejects, m.rejected_at) = (0, 0.0);
                 m.last_put = Some((target, io.mono_now()));
                 m.resend = false;
                 if restore {
@@ -536,7 +621,7 @@ impl LgEssHttp {
 
     fn log_restore_failed(&self, io: &Io, b: &Backup, why: &str, next: &str, other: bool) {
         let swap = if other {
-            " Wurde das Gerät getauscht, die Akku-Steuerung einmal aus- und nach einer Minute wieder einschalten."
+            " Am eingetragenen Gerät ist das Zertifikat ein anderes (neues Gerät oder neues Zertifikat). Zuerst dort in der LG-App die eigenen Akku-Einstellungen prüfen, danach die Akku-Steuerung aus- und nach einer Minute wieder einschalten."
         } else {
             ""
         };
@@ -620,7 +705,7 @@ impl DriverA for LgEssHttp {
                 return None;
             }
         };
-        if device.as_ref() != Some(&b.device) {
+        if !device.is_some_and(|d| same_device(&b.device, &d)) {
             if !halt && !control_enabled(&io.cfg()) {
                 self.park(io, ds, &b);
             } else {
@@ -682,10 +767,10 @@ impl DriverA for LgEssHttp {
             Ok(x) => x,
             Err(e) => return open(true, RELEASE_UNCONFIRMED, format!("Rückgabe gesendet, aber nicht nachprüfbar ({})", e.message)),
         };
-        if device.as_ref() != Some(&b.device) && !control_enabled(&io.cfg()) {
-            return Some(old_device_gone());
-        }
-        if device.as_ref() != Some(&b.device) {
+        if !device.is_some_and(|d| same_device(&b.device, &d)) {
+            if !control_enabled(&io.cfg()) {
+                return Some(old_device_gone());
+            }
             return open(true, RELEASE_UNCONFIRMED, "Rückgabe nicht nachprüfbar: anderes Gerät als beim Sichern".into());
         }
         if b.restored(got) {
@@ -734,9 +819,21 @@ impl DriverA for LgEssHttp {
         if !leading && self.quiet(io) {
             return Ok(selfr("device_unreachable"));
         }
-        if let Value::Object(m) = &mut args {
+        if let Value::Object(a) = &mut args {
             let floor = ds.backup.as_ref().map_or(0, Backup::floor);
-            m.insert("lgess".into(), obj([("entriesLastHour", Value::from(entries)), ("floorSoc", Value::from(floor))]));
+            let mut lg = obj([("entriesLastHour", Value::from(entries)), ("floorSoc", Value::from(floor))]);
+            if let Some(c) = io.grid_guard().import_ceiling_w {
+                lg["importCeilingW"] = num(c);
+            }
+            a.insert("lgess".into(), lg);
+            // Kurze Lücke in den Messwerten: solange DVhub führt, gelten die letzten vollständigen weiter (mit heutigem Plan und Grenzen).
+            let now = io.mono_now();
+            let mut m = self.mem();
+            if ["pvW", "loadW", "socPct"].iter().all(|k| fin_num(a.get("tel").and_then(|t| get(t, k))).is_some()) {
+                m.last_tel = a.get("tel").map(|t| (t.clone(), now));
+            } else if let Some((t, _)) = m.last_tel.as_ref().filter(|(_, at)| leading && now - at < TELEMETRY_GAP_MS) {
+                a.insert("tel".into(), t.clone());
+            }
         }
         let writes = ds.writes_today(io.now());
         let mut d = decide_mode(&args, writes);
@@ -829,16 +926,36 @@ impl DriverA for LgEssHttp {
             self.mem().system = None;
             return Ok(read_err(JsError::new("Gerät (Adresse/Port/Zertifikat) unbekannt oder gewechselt")));
         };
+        // Ob am Gerät Netzladen läuft, weiß DVhub ab dieser Lesung und nicht erst nach dem ersten eigenen Befehl (R3-1-2).
+        self.mem().saw_charging(got.2, io.mono_now());
         // Eine vorhandene Sicherung dieses Geräts geht vor: am Gerät stehen dann womöglich noch DVhubs eigene Werte.
-        if ds.backup.as_ref().is_some_and(|b| b.device != device) {
+        if let Some(b) = ds.backup.as_ref().filter(|b| !same_device(&b.device, &device)) {
             return refuse(
                 "other_device",
-                "LG ESS (HTTPS): Die Rückgabe an ein anderes Gerät steht noch aus oder ist noch nicht bestätigt — DVhub schreibt nichts."
-                    .into(),
+                format!(
+                    "LG ESS (HTTPS): Die Rückgabe an ein anderes Gerät ({}) steht noch aus oder ist noch nicht bestätigt — DVhub schreibt nichts.",
+                    b.text()
+                ),
             );
         }
-        let old = ds.backup.into_iter().chain(ds.parked).find(|b| b.device == device);
-        let b = old.unwrap_or(Backup { settings: got, device });
+        let known: Vec<Backup> = ds.backup.into_iter().chain(ds.parked).collect();
+        let old = known.iter().find(|b| b.device == device).or_else(|| known.iter().find(|b| same_device(&b.device, &device)));
+        let b = match old {
+            // Umgezogen: dieselbe Sicherung, neue Adresse.
+            Some(b) => Backup { device, ..b.clone() },
+            None => {
+                if let Some(b) = known.iter().find(|b| b.may_be_ours(got)) {
+                    return refuse(
+                        "own_values_on_device",
+                        format!(
+                            "LG ESS (HTTPS): Am Gerät stehen Akku-Einstellungen, die DVhub selbst gesetzt hat, aber sein Zertifikat ist neu. DVhub sichert sie nicht als Ihre Werte und steuert nicht. Bitte in der LG-App die Werte von vor DVhub einstellen: {}. Danach steuert DVhub von selbst weiter. (Ist es ein anderes Gerät und sind die Werte dort gewollt, den Backup-SoC um 1 % ändern.)",
+                            b.text()
+                        ),
+                    );
+                }
+                Backup { settings: got, device, own: Vec::new() }
+            }
+        };
         let info = obj([
             ("protocol", "https".into()),
             ("firmware", fw.into()),
@@ -863,8 +980,9 @@ impl DriverA for LgEssHttp {
         }
         {
             let mut m = self.mem();
-            // Eine unbestätigte Rückgabe kann noch Netzladen am Gerät bedeuten.
-            let charging = m.charging.filter(|c| *c);
+            // Was die Lesung vor dem Eintritt zum Netzladen ergab, bleibt. Eine noch nicht eingeschwungene Rückgabe kann Netzladen am
+            // Gerät bedeuten: Dann hat die Lesung ein Nein nicht übernommen ([`Mem::saw_charging`]).
+            let charging = m.charging;
             m.reset();
             m.charging = charging;
             m.entries.push(io.mono_now());
@@ -872,7 +990,7 @@ impl DriverA for LgEssHttp {
         // Sicherung und Kennzeichen dauerhaft vor dem ersten PUT.
         let before = Ds::load(io);
         let mut ds = before.clone();
-        ds.parked.retain(|p| p.device != b.device);
+        ds.parked.retain(|p| !same_device(&p.device, &b.device));
         ds.backup = Some(b);
         ds.confirm = None;
         if !ds.save(io) {
@@ -904,8 +1022,8 @@ impl DriverA for LgEssHttp {
             m.last_put.is_some_and(|p| p.0 == target) && !m.resend
         };
         if !done {
-            if self.quiet(io) {
-                // Gerade nicht zu erreichen: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
+            if self.quiet(io) || io.mono_now() < self.mem().next_put(target) {
+                // Gerade nicht zu erreichen oder eben abgelehnt: der Kern behält den alten Befehl und fragt im nächsten Takt wieder.
                 return Ok(obj([("written", false.into())]));
             }
             self.put(io, target, false, max_writes(&io.cfg()), false).await.inspect_err(|e| {
@@ -915,7 +1033,7 @@ impl DriverA for LgEssHttp {
         Ok(obj([("written", true.into())]))
     }
     /// Rückgabe: die Sicherung zurück, ohne vorher zu lesen. Nimmt das Gerät sie an, wartet sie auf die Bestätigung
-    /// ([`Self::follow_up`]). Nur ans Gerät der Sicherung (prüft der Host bis zum PUT). Gelingt sie
+    /// ([`Self::follow_up`]). Nur ans Gerät der Sicherung (Zertifikat; prüft der Host bis zum PUT). Gelingt sie
     /// nicht, bleibt alles gespeichert, und der Kern ruft wieder ([`DriverA::release_wait`]). Im Not-Halt gilt sie bis zum Rücklesen als offen.
     async fn exit(&self, io: &Io, ctx: Value) -> JsResult<Value> {
         let mut ds = Ds::load_leading(io);
@@ -979,7 +1097,8 @@ impl DriverA for LgEssHttp {
     async fn verify(&self, io: &Io, _expected: Value, _ctx: Value) -> JsResult<Value> {
         let ours = || Ok(obj([("state", "ours".into())]));
         let Some((want, at)) = self.mem().last_put else { return ours() };
-        let Some(b) = Ds::load(io).backup else { return ours() };
+        let mut ds = Ds::load(io);
+        let Some(b) = ds.backup.as_mut() else { return ours() };
         if io.mono_now() - at < SETTLE_MS {
             return ours();
         }
@@ -987,9 +1106,14 @@ impl DriverA for LgEssHttp {
             return Err(JsError::coded("lgess_quiet", self.mem().quiet_why.clone()));
         }
         let (got, device) = self.guarded(io, Self::read(io)).await?;
-        if device.as_ref() != Some(&b.device) {
+        let Some(device) = device.filter(|d| same_device(&b.device, d)) else {
             self.mem().other_device = true;
-            return Err(JsError::coded(crate::host::OTHER_DEVICE, "LG ESS: anderes Gerät als beim Sichern (Adresse/Port/Zertifikat)"));
+            return Err(JsError::coded(crate::host::OTHER_DEVICE, "LG ESS: anderes Gerät als beim Sichern (Zertifikat)"));
+        };
+        if b.device != device {
+            // Umgezogen: die Sicherung wandert an die neue Adresse.
+            b.device = device;
+            ds.save(io);
         }
         let differs = got != want;
         {
@@ -1172,6 +1296,25 @@ mod tests {
         let mut a = args(6000.0, 0.0, 500.0, 30.0, json!({"mode": "charge", "settings": settings(true, 95, true)}));
         a["lgess"] = json!({"entriesLastHour": 6});
         assert_eq!(mode(&decide_mode(&a, 0)), "charge");
+    }
+
+    /// Eine Sicherung ohne `own` (vor dem 23.12.2026 gespeichert) weiß nicht, was DVhub geschrieben hat: Netzladen gilt dann als eigenes.
+    #[test]
+    fn eigene_werte_erkennen() {
+        let mut v = settings(true, 20, false);
+        v["device"] = json!({"endpoint": "a:1", "cert": "x"});
+        let alt = Backup::parse(&v).unwrap();
+        assert!(alt.may_be_ours((true, 95, true)) && !alt.may_be_ours((true, 31, false)));
+        v["own"] = json!([settings(true, 31, false)]);
+        let neu = Backup::parse(&v).unwrap();
+        assert!(neu.may_be_ours((true, 31, false)) && !neu.may_be_ours((true, 95, true)));
+        assert_eq!(Backup::parse(&neu.to_value()), Some(neu), "übersteht das Speichern");
+        // Die Kundenwerte selbst sind nie „eigene“, auch wenn DVhub sie als Halten gesendet oder der Kunde selbst Netzladen eingestellt hat.
+        v["own"] = json!([settings(true, 20, false), settings(true, 95, true)]);
+        assert!(!Backup::parse(&v).unwrap().may_be_ours((true, 20, false)));
+        let mut laden = settings(true, 95, true);
+        laden["device"] = json!({"endpoint": "a:1", "cert": "x"});
+        assert!(!Backup::parse(&laden).unwrap().may_be_ours((true, 95, true)));
     }
 
     #[test]

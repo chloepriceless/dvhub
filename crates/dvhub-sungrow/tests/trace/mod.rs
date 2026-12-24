@@ -314,8 +314,8 @@ struct InstEnv {
 }
 
 impl EmsEnv for InstEnv {
-    fn cfg(&self) -> Value {
-        lock(&self.w.cfg).clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        lock(&self.w.cfg).clone().into()
     }
     fn state(&self) -> Value {
         let mut s = lock(&self.w.inputs).clone();

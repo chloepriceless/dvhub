@@ -1006,7 +1006,8 @@ async fn marktwert_gleichzeitige_abfragen_desselben_jahres_rufen_einmal_ab() {
 }
 
 /// O3-5 (A-P14-28): Ein abgeschlossenes, amtliches Jahr übernimmt eine Korrektur des Servers, geprüft alle 30 Tage. Fällt der
-/// Server aus oder antwortet nur die Ersatzquelle oder unvollständig, bleibt der Stand.
+/// Server aus oder antwortet nur die Ersatzquelle oder unvollständig, bleibt der Stand, und die Box fragt am nächsten Tag
+/// wieder (F2-6), nicht erst nach weiteren 30.
 #[tokio::test]
 async fn abgeschlossenes_jahr_uebernimmt_korrektur() {
     #[derive(Clone, Copy, PartialEq)]
@@ -1045,10 +1046,12 @@ async fn abgeschlossenes_jahr_uebernimmt_korrektur() {
         ("2026-01-11", Server::Right, 190.0, false),
         ("2026-02-08", Server::Right, 190.0, false),
         ("2026-02-10", Server::Down, 190.0, true),
-        ("2026-02-11", Server::Right, 190.0, false),
-        ("2026-03-13", Server::Partial, 190.0, true),
-        ("2026-04-13", Server::Right, 1.9, true),
-        ("2026-04-14", Server::Right, 1.9, false),
+        ("2026-02-10", Server::Right, 190.0, false),
+        ("2026-02-11", Server::Partial, 190.0, true),
+        ("2026-02-12", Server::Right, 1.9, true),
+        ("2026-02-13", Server::Right, 1.9, false),
+        ("2026-03-13", Server::Right, 1.9, false),
+        ("2026-03-15", Server::Right, 1.9, true),
     ] {
         *mode.lock().unwrap() = server;
         now.store(date_parse(&format!("{day}T10:00:00Z")).unwrap(), Ordering::SeqCst);

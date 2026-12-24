@@ -191,6 +191,27 @@
         }
       }
     },
+    "%@ Monate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ months"
+          }
+        }
+      }
+    },
+    "%@ Punkte" : {
+      "comment" : "Unterschied zweier Prozentwerte in Prozentpunkten",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ points"
+          }
+        }
+      }
+    },
     "%@ ab %@" : {
       "localizations" : {
         "de" : {
@@ -272,6 +293,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ of the imported energy is calculated with an estimated supplier price."
+          }
+        }
+      }
+    },
+    "%@ entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        }
+      }
+    },
+    "%@ geschätzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ estimated"
           }
         }
       }
@@ -395,22 +436,6 @@
         }
       }
     },
-    "%@ · Kennung %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · Kennung %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · ID %@"
-          }
-        }
-      }
-    },
     "%@ · PV %@" : {
       "localizations" : {
         "de" : {
@@ -439,16 +464,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · Rust core %@"
-          }
-        }
-      }
-    },
-    "%@ · kWh" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · kWh"
           }
         }
       }
@@ -1215,12 +1230,12 @@
         }
       }
     },
-    "Akku entladen" : {
+    "Akku bis %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Battery discharged"
+            "value" : "Battery to %@"
           }
         }
       }
@@ -1231,26 +1246,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Battery discharging"
-          }
-        }
-      }
-    },
-    "Akku geladen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Battery charged"
-          }
-        }
-      }
-    },
-    "Akku ins Netz" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Battery to grid"
           }
         }
       }
@@ -1285,12 +1280,12 @@
         }
       }
     },
-    "Akku-Zyklen" : {
+    "Akku-Verlust" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Battery cycles"
+            "value" : "Battery loss"
           }
         }
       }
@@ -1385,6 +1380,26 @@
         }
       }
     },
+    "Alle %lld Schritte im Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld steps in the plan"
+          }
+        }
+      }
+    },
+    "Alle %lld Schritte zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all %lld steps"
+          }
+        }
+      }
+    },
     "Alle Werte stammen von einer Beispielanlage und entstehen im Gerät – auch Preise und Meldungen. Du kannst alles bedienen: Es ändert sich nur die Demo, keine Anlage wird erreicht. „Demo beenden“ entfernt sie samt deinen Änderungen." : {
       "localizations" : {
         "en" : {
@@ -1451,26 +1466,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "System not responding (home network)"
-          }
-        }
-      }
-    },
-    "Anlage gerade nicht erreichbar – letzter Stand von %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System unreachable right now – last data from %@."
-          }
-        }
-      }
-    },
-    "Anlage gerade nicht erreichbar." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System unreachable right now."
           }
         }
       }
@@ -1605,6 +1600,16 @@
         }
       }
     },
+    "Anzulegender Wert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reference tariff"
+          }
+        }
+      }
+    },
     "App" : {
       "localizations" : {
         "en" : {
@@ -1711,16 +1716,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Self-sufficiency"
-          }
-        }
-      }
-    },
-    "Autarkie %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Self-sufficiency %@"
           }
         }
       }
@@ -2213,12 +2208,32 @@
         }
       }
     },
-    "Börsenpreis im Mittel" : {
+    "Börsenerlös Akku" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Average exchange price"
+            "value" : "Market revenue, battery"
+          }
+        }
+      }
+    },
+    "Börsenerlös Solar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market revenue, solar"
+          }
+        }
+      }
+    },
+    "Börsenpreis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market price %@"
           }
         }
       }
@@ -2229,6 +2244,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exchange price now"
+          }
+        }
+      }
+    },
+    "Börsenpreise" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange prices"
           }
         }
       }
@@ -2259,16 +2284,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exchange prices in detail"
-          }
-        }
-      }
-    },
-    "Börsenpreise in DVhub" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exchange prices in DVhub"
           }
         }
       }
@@ -2473,12 +2488,12 @@
         }
       }
     },
-    "Dafür braucht DVhub eine Wallbox, die es steuern kann. Eingerichtet wird sie in der Weboberfläche." : {
+    "Dafür braucht DVhub eine Wallbox, die es steuern kann." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This needs a wallbox DVhub can control. It is set up in the web interface."
+            "value" : "For this, DVhub needs a wallbox it can control."
           }
         }
       }
@@ -2934,12 +2949,22 @@
         }
       }
     },
-    "Der letzte Befehl an die Wallbox ist fehlgeschlagen. Einzelheiten stehen in der Weboberfläche." : {
+    "Der letzte Befehl an die Wallbox ist fehlgeschlagen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The last command to the wallbox failed. Details are in the web interface."
+            "value" : "The last command to the wallbox failed."
+          }
+        }
+      }
+    },
+    "Beim ersten Mal kann das ein paar Minuten dauern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first time this can take a few minutes."
           }
         }
       }
@@ -2960,6 +2985,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The alarm query is out of date – the last data is not reliable."
+          }
+        }
+      }
+    },
+    "Die Anlage braucht für diese Auswertung länger, als die Verbindung wartet. Mit einem neueren DVhub-Stand klappt es." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system needs longer for this report than the connection waits. A newer DVhub version will manage it."
           }
         }
       }
@@ -3010,6 +3045,26 @@
         }
       }
     },
+    "Die Anlage rechnet noch. Bitte später noch einmal öffnen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system is still calculating. Please open this again later."
+          }
+        }
+      }
+    },
+    "Die Anlage rechnet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system is calculating …"
+          }
+        }
+      }
+    },
     "Die Auswertung ist für die Übertragung zu groß. Ein neuerer DVhub-Stand schickt sie schlanker." : {
       "localizations" : {
         "en" : {
@@ -3050,12 +3105,12 @@
         }
       }
     },
-    "Die E-Auto-Planung baut auf EOS auf und braucht in DVhub Pro. Fahrzeug und Wallbox richtest du in der Weboberfläche ein." : {
+    "Die E-Auto-Planung baut auf EOS auf und braucht DVhub Pro. Fahrzeug und Wallbox richtest du in DVhub ein." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "EV planning builds on EOS and needs Pro in DVhub. You set up vehicle and wallbox in the web interface."
+            "value" : "EV planning builds on EOS and needs DVhub Pro. Set up the vehicle and wallbox in DVhub."
           }
         }
       }
@@ -3236,6 +3291,16 @@
         }
       }
     },
+    "Die nächsten Schritte kommen von der Anlage – sie ist gerade nicht verbunden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The next steps come from the system – it is not connected right now."
+          }
+        }
+      }
+    },
     "Die nächsten Tage" : {
       "localizations" : {
         "en" : {
@@ -3296,12 +3361,12 @@
         }
       }
     },
-    "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe „Anzeigen und steuern“ vergeben." : {
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device may only view. To make changes, grant “View and control” in DVhub under “Mobile app”."
+            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
           }
         }
       }
@@ -3322,6 +3387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Direct marketer is curtailing"
+          }
+        }
+      }
+    },
+    "Direktvermarktung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketing"
           }
         }
       }
@@ -3582,16 +3657,6 @@
         }
       }
     },
-    "EOS-Plan, Zeitplan, Börsenautomatik" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EOS plan, schedule, market automation"
-          }
-        }
-      }
-    },
     "ESS-Modus" : {
       "localizations" : {
         "en" : {
@@ -3632,16 +3697,6 @@
         }
       }
     },
-    "Eigenverbrauch %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Self-consumption %@"
-          }
-        }
-      }
-    },
     "Einfügen" : {
       "localizations" : {
         "en" : {
@@ -3668,6 +3723,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fed in"
+          }
+        }
+      }
+    },
+    "Eingespeist aus Solar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported from solar"
+          }
+        }
+      }
+    },
+    "Eingespeist aus dem Akku" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported from battery"
           }
         }
       }
@@ -3722,22 +3797,12 @@
         }
       }
     },
-    "Einnahmen, Bezugskosten und Netto je Zeitraum" : {
+    "Einrichten geht in DVhub unter „Integrationen“. Adressen und Zugangsdaten bleiben auf der Anlage." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revenue, import costs and net per period"
-          }
-        }
-      }
-    },
-    "Einrichten und Ändern der Anbindungen geht in der DVhub-Weboberfläche unter „Integrationen“. Adressen und Zugangsdaten zeigt die App nicht – sie verlassen die Anlage nicht.%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Integrations are set up and changed in the DVhub web interface under “Integrations”. The app does not show addresses or credentials – they never leave the system.%@"
+            "value" : "Set these up in DVhub under “Integrationen”. Addresses and credentials stay on the system."
           }
         }
       }
@@ -3862,6 +3927,16 @@
         }
       }
     },
+    "Energiebilanz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Energy balance"
+          }
+        }
+      }
+    },
     "Energiefluss" : {
       "localizations" : {
         "en" : {
@@ -3892,12 +3967,22 @@
         }
       }
     },
-    "Entfernen löscht die Zugangsdaten nur auf diesem Gerät. In DVhub unter Einstellungen → „Handy-App“ die Kopplung ebenfalls entfernen." : {
+    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removing deletes the credentials on this device only. Also remove the pairing in DVhub under Settings → “Phone app”."
+            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under “Handy-App”."
+          }
+        }
+      }
+    },
+    "Entgangener Börsenwert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lost market value"
           }
         }
       }
@@ -3918,16 +4003,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock iPhone – the connection to the system is only possible then."
-          }
-        }
-      }
-    },
-    "Ergebnis" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Result"
           }
         }
       }
@@ -3978,16 +4053,6 @@
         }
       }
     },
-    "Erlös je kWh Solar" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revenue per kWh solar"
-          }
-        }
-      }
-    },
     "Erlös und Kosten" : {
       "localizations" : {
         "en" : {
@@ -3998,32 +4063,12 @@
         }
       }
     },
-    "Erlös und Kosten heute" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revenue and costs today"
-          }
-        }
-      }
-    },
     "Erlöse" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Revenue"
-          }
-        }
-      }
-    },
-    "Erlöse und Kosten" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revenue and costs"
           }
         }
       }
@@ -4118,26 +4163,6 @@
         }
       }
     },
-    "Fahrplan" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan"
-          }
-        }
-      }
-    },
-    "Fahrplan, E-Auto, Integrationen, System und Einstellungen der App stehen links." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan, EV, integrations, system and app settings are on the left."
-          }
-        }
-      }
-    },
     "Fahrt braucht %@" : {
       "localizations" : {
         "en" : {
@@ -4204,6 +4229,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done"
+          }
+        }
+      }
+    },
+    "Feste Vergütung, Volleinspeisung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed tariff, full export"
+          }
+        }
+      }
+    },
+    "Feste Vergütung, Überschuss" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed tariff, surplus export"
           }
         }
       }
@@ -4278,6 +4323,16 @@
         }
       }
     },
+    "Förderung verlängert um" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subsidy extended by"
+          }
+        }
+      }
+    },
     "Für den dynamischen Tarif fehlen Preise – kein Vergleich möglich." : {
       "localizations" : {
         "en" : {
@@ -4344,6 +4399,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No energy figures for today yet."
+          }
+        }
+      }
+    },
+    "Fürs Haus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the home"
           }
         }
       }
@@ -4548,6 +4613,26 @@
         }
       }
     },
+    "Gesamtbilanz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overall balance"
+          }
+        }
+      }
+    },
+    "Gesamtverlust" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total loss"
+          }
+        }
+      }
+    },
     "Gespeicherte Anlagen konnten nicht gelesen werden (Gerät gesperrt?). Neuer Versuch beim nächsten Öffnen." : {
       "localizations" : {
         "en" : {
@@ -4568,12 +4653,12 @@
         }
       }
     },
-    "Gestehungskosten Eigenverbrauch" : {
+    "Gestehungskosten" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Generation cost of self-consumption"
+            "value" : "Generation costs"
           }
         }
       }
@@ -4664,22 +4749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change defaults"
-          }
-        }
-      }
-    },
-    "Günstiger Tag voraus: %@ ⌀ %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Günstiger Tag voraus: %1$@ ⌀ %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cheap day ahead: %@ avg %@"
           }
         }
       }
@@ -4794,28 +4863,18 @@
         }
       }
     },
-    "Heute %@ netto, Erlös %@, Kosten %@" : {
+    "Heute %@ netto, Einnahmen %@, Netzbezug %@" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Heute %1$@ netto, Erlös %2$@, Kosten %3$@"
+            "value" : "Heute %1$@ netto, Einnahmen %2$@, Netzbezug %3$@"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Today %@ net, revenue %@, costs %@"
-          }
-        }
-      }
-    },
-    "Heute bisher" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today so far"
+            "value" : "Today %@ net, revenue %@, grid import %@"
           }
         }
       }
@@ -4990,16 +5049,6 @@
         }
       }
     },
-    "In DVhub ist kein Bezugstarif eingerichtet (Einstellungen → Strompreise)." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No import tariff is set up in DVhub (Settings → Electricity prices)."
-          }
-        }
-      }
-    },
     "In den Akku" : {
       "localizations" : {
         "en" : {
@@ -5066,6 +5115,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Per month"
+          }
+        }
+      }
+    },
+    "Je Stunde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per hour"
           }
         }
       }
@@ -5147,6 +5206,16 @@
         }
       }
     },
+    "Kein Bezugstarif eingerichtet. Das geht nur in DVhub unter „Strompreise“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No import tariff set up. This is only possible in DVhub under “Strompreise”."
+          }
+        }
+      }
+    },
     "Kein EOS-Plan verfügbar." : {
       "localizations" : {
         "en" : {
@@ -5167,12 +5236,32 @@
         }
       }
     },
-    "Kein Vergleichspreis eingetragen (in DVhub: Einstellungen → Strompreise)." : {
+    "Kein Plan und keine Regel für die nächsten 24 Stunden. Es gilt die Grundeinstellung." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No comparison price entered (in DVhub: Einstellungen → Strompreise)."
+            "value" : "No plan and no rule for the next 24 hours. The default setting applies."
+          }
+        }
+      }
+    },
+    "Kein Schritt geplant: Der EOS-Plan ist nur eine Vorschau, er steuert die Anlage gerade nicht. Es gilt die Grundeinstellung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No step planned: The EOS plan is only a preview and is not controlling the system right now. The default setting applies."
+          }
+        }
+      }
+    },
+    "Kein Vergleichspreis eingetragen. Das geht nur in DVhub unter „Strompreise“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No comparison price entered. This is only possible in DVhub under “Strompreise”."
           }
         }
       }
@@ -5267,32 +5356,12 @@
         }
       }
     },
-    "Keine teuren Tage in Sicht" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No expensive days in sight"
-          }
-        }
-      }
-    },
     "Kennung" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ID"
-          }
-        }
-      }
-    },
-    "Kennzahlen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Key figures"
           }
         }
       }
@@ -5353,6 +5422,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cost of battery power"
+          }
+        }
+      }
+    },
+    "Kosten der Direktvermarktung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketing costs"
           }
         }
       }
@@ -5557,16 +5636,6 @@
         }
       }
     },
-    "Leitstand" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dashboard"
-          }
-        }
-      }
-    },
     "Letzte Abfrage des Direktvermarkters" : {
       "localizations" : {
         "en" : {
@@ -5727,6 +5796,16 @@
         }
       }
     },
+    "Marktwert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market value"
+          }
+        }
+      }
+    },
     "Max. Entladeleistung" : {
       "localizations" : {
         "en" : {
@@ -5757,22 +5836,22 @@
         }
       }
     },
+    "Mehr im Akku als zu Beginn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More in the battery than at the start"
+          }
+        }
+      }
+    },
     "Mehrwertsteuer" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "VAT"
-          }
-        }
-      }
-    },
-    "Mein Bezug" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My import"
           }
         }
       }
@@ -5927,12 +6006,12 @@
         }
       }
     },
-    "Monate" : {
+    "Monate einzeln" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Months"
+            "value" : "Individual months"
           }
         }
       }
@@ -5983,16 +6062,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "News on dvhub.online"
-          }
-        }
-      }
-    },
-    "Nachrichten im Browser" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "News in the browser"
           }
         }
       }
@@ -6183,16 +6252,6 @@
         }
       }
     },
-    "Netzstrom in den Akku" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grid power into the battery"
-          }
-        }
-      }
-    },
     "Netzzähler" : {
       "localizations" : {
         "en" : {
@@ -6289,6 +6348,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not connected – last loaded plan."
+          }
+        }
+      }
+    },
+    "Nicht verbunden – zuletzt geladener Stand." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected – last loaded state."
           }
         }
       }
@@ -6403,6 +6472,16 @@
         }
       }
     },
+    "Not-Halt aktiv: Davon wird gerade nichts ausgeführt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emergency stop active: None of this is being carried out."
+          }
+        }
+      }
+    },
     "Not-Halt auf dem Sperrbildschirm zeigen" : {
       "localizations" : {
         "en" : {
@@ -6513,6 +6592,16 @@
         }
       }
     },
+    "Not-Halt noch einmal auslösen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trigger emergency stop again"
+          }
+        }
+      }
+    },
     "Null" : {
       "localizations" : {
         "en" : {
@@ -6569,12 +6658,32 @@
         }
       }
     },
+    "Nur zum Ansehen. Einrichten geht in DVhub unter „Einstellungen“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View only. Set up in DVhub under “Einstellungen”."
+          }
+        }
+      }
+    },
     "Nächste Abfahrt" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next departure"
+          }
+        }
+      }
+    },
+    "Nächste Schritte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next steps"
           }
         }
       }
@@ -6665,6 +6774,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "password set"
+          }
+        }
+      }
+    },
+    "Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan"
           }
         }
       }
@@ -6775,32 +6894,12 @@
         }
       }
     },
-    "Preise" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prices"
-          }
-        }
-      }
-    },
     "Preise im Tagesverlauf" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prices over the day"
-          }
-        }
-      }
-    },
-    "Preise und Energie" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prices and energy"
           }
         }
       }
@@ -7533,22 +7632,6 @@
         }
       }
     },
-    "Spitze %@ · %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Spitze %1$@ · %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peak %@ · %@"
-          }
-        }
-      }
-    },
     "Stand %@" : {
       "localizations" : {
         "en" : {
@@ -7625,6 +7708,16 @@
         }
       }
     },
+    "Steuern, Integrationen, System und Einstellungen der App stehen links." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control, integrations, system and app settings are on the left."
+          }
+        }
+      }
+    },
     "Steuerung" : {
       "localizations" : {
         "en" : {
@@ -7645,12 +7738,22 @@
         }
       }
     },
-    "Strombezug" : {
+    "Strompreis %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Power import"
+            "value" : "Electricity price %@"
+          }
+        }
+      }
+    },
+    "Strompreis –" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Electricity price –"
           }
         }
       }
@@ -7745,12 +7848,12 @@
         }
       }
     },
-    "Tage" : {
+    "Tage einzeln" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Days"
+            "value" : "Individual days"
           }
         }
       }
@@ -7781,6 +7884,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get Today’s Earnings"
+          }
+        }
+      }
+    },
+    "Tagesverlauf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Course of the day"
           }
         }
       }
@@ -7821,22 +7934,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Most expensive 3 hours"
-          }
-        }
-      }
-    },
-    "Teurer Tag voraus: %@ ⌀ %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Teurer Tag voraus: %1$@ ⌀ %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expensive day ahead: %@ avg %@"
           }
         }
       }
@@ -7977,6 +8074,46 @@
         }
       }
     },
+    "Verbrauch aus %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consumption from %@"
+          }
+        }
+      }
+    },
+    "Verbrauch aus Solar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consumption from solar"
+          }
+        }
+      }
+    },
+    "Verbrauch aus dem Akku" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consumption from battery"
+          }
+        }
+      }
+    },
+    "Verbrauch aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consumption from grid"
+          }
+        }
+      }
+    },
     "Verbrauch der Fahrt angeben" : {
       "localizations" : {
         "en" : {
@@ -8047,12 +8184,112 @@
         }
       }
     },
+    "Vergleich mit dem Vorjahr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous year"
+          }
+        }
+      }
+    },
+    "Vergleich mit dem Vorjahr, beide Januar bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous year, both January to %@"
+          }
+        }
+      }
+    },
+    "Vergleich mit dem Vorjahr, beide nur Januar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous year, both January only"
+          }
+        }
+      }
+    },
+    "Vergleich mit dem Vormonat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous month"
+          }
+        }
+      }
+    },
+    "Vergleich mit dem Vormonat, beide 1. bis %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous month, both days 1 to %lld"
+          }
+        }
+      }
+    },
+    "Vergleich mit dem Vortag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the day before"
+          }
+        }
+      }
+    },
+    "Vergleich mit der Vorwoche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous week"
+          }
+        }
+      }
+    },
+    "Vergleich mit der Vorwoche, beide Montag bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous week, both Monday to %@"
+          }
+        }
+      }
+    },
+    "Vergleich mit der Vorwoche, beide nur Montag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with the previous week, both Monday only"
+          }
+        }
+      }
+    },
     "Vergleich mit einem Festpreis" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comparison with a fixed price"
+          }
+        }
+      }
+    },
+    "Vergleich mit gestern, beide bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with yesterday, both until %@"
           }
         }
       }
@@ -8087,12 +8324,12 @@
         }
       }
     },
-    "Vermieden" : {
+    "Vermiedene Kosten" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avoided"
+            "value" : "Avoided costs"
           }
         }
       }
@@ -8157,12 +8394,22 @@
         }
       }
     },
-    "Volllaststunden PV" : {
+    "Volllast-Viertelstunden" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PV full-load hours"
+            "value" : "Full-load quarter-hours"
+          }
+        }
+      }
+    },
+    "Volllaststunden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full-load hours"
           }
         }
       }
@@ -8207,12 +8454,12 @@
         }
       }
     },
-    "Vorteil Direktvermarktung" : {
+    "Vorteil gegenüber fester Vergütung" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Direct marketing advantage"
+            "value" : "Advantage over fixed tariff"
           }
         }
       }
@@ -8273,16 +8520,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "What self-consumption would have cost from the grid"
-          }
-        }
-      }
-    },
-    "Was der Plan vorgibt" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What the plan sets"
           }
         }
       }
@@ -8373,6 +8610,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep charging when it is cheap"
+          }
+        }
+      }
+    },
+    "Weniger zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show less"
           }
         }
       }
@@ -8477,6 +8724,16 @@
         }
       }
     },
+    "Wirkungsgrad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Efficiency"
+          }
+        }
+      }
+    },
     "Woche" : {
       "localizations" : {
         "en" : {
@@ -8527,16 +8784,6 @@
         }
       }
     },
-    "Woher kam der Strom?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Where did the power come from?"
-          }
-        }
-      }
-    },
     "Woher kommt der Strom?" : {
       "localizations" : {
         "en" : {
@@ -8563,16 +8810,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Where is the solar power going?"
-          }
-        }
-      }
-    },
-    "Wohin ging der Solarstrom?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Where did the solar power go?"
           }
         }
       }
@@ -8627,12 +8864,32 @@
         }
       }
     },
+    "Zeigt Zustand und Meldungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows status and messages"
+          }
+        }
+      }
+    },
     "Zeigt die App mit einer Beispielanlage. Geschaltet wird nichts." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shows the app with a sample system. Nothing is switched."
+          }
+        }
+      }
+    },
+    "Zeigt die Einzelposten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the breakdown"
           }
         }
       }
@@ -8887,16 +9144,6 @@
         }
       }
     },
-    "Zählerwert" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meter reading"
-          }
-        }
-      }
-    },
     "a" : {
       "localizations" : {
         "en" : {
@@ -8993,6 +9240,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "not responding"
+          }
+        }
+      }
+    },
+    "aufgeklappt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expanded"
           }
         }
       }
@@ -9147,6 +9404,16 @@
         }
       }
     },
+    "bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until %@"
+          }
+        }
+      }
+    },
     "bis zum Abstecken" : {
       "localizations" : {
         "en" : {
@@ -9203,6 +9470,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ct/kWh at the exchange"
+          }
+        }
+      }
+    },
+    "davon aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "of which from the grid"
           }
         }
       }
@@ -9287,6 +9564,23 @@
         }
       }
     },
+    "ein %@ · aus %@" : {
+      "comment" : "Einnahmen und Ausgaben heute, kurz",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ein %1$@ · aus %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %@ · out %@"
+          }
+        }
+      }
+    },
     "eingehalten" : {
       "localizations" : {
         "en" : {
@@ -9303,16 +9597,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "set up"
-          }
-        }
-      }
-    },
-    "entladen %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "discharged %@"
           }
         }
       }
@@ -9357,16 +9641,6 @@
         }
       }
     },
-    "gegenüber fester Einspeisevergütung" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "compared with a fixed feed-in tariff"
-          }
-        }
-      }
-    },
     "gekostet" : {
       "localizations" : {
         "en" : {
@@ -9407,6 +9681,64 @@
         }
       }
     },
+    "gewählt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "selected"
+          }
+        }
+      }
+    },
+    "günstig %@–%@ · ⌀ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "günstig %1$@–%2$@ · ⌀ %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cheap %@–%@ · avg %@"
+          }
+        }
+      }
+    },
+    "günstig bis %@ · ⌀ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "günstig bis %1$@ · ⌀ %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cheap until %@ · avg %@"
+          }
+        }
+      }
+    },
+    "günstig morgen %@–%@ · ⌀ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "günstig morgen %1$@–%2$@ · ⌀ %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cheap tomorrow %@–%@ · avg %@"
+          }
+        }
+      }
+    },
     "halten (0 W)" : {
       "localizations" : {
         "en" : {
@@ -9434,16 +9766,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "today %@"
-          }
-        }
-      }
-    },
-    "heute noch nichts" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nothing yet today"
           }
         }
       }
@@ -9724,16 +10046,6 @@
         }
       }
     },
-    "netto" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "net"
-          }
-        }
-      }
-    },
     "neu" : {
       "localizations" : {
         "en" : {
@@ -9800,16 +10112,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld more days"
-          }
-        }
-      }
-    },
-    "noch kein Verlauf" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no history yet"
           }
         }
       }
@@ -9914,6 +10216,16 @@
         }
       }
     },
+    "unbekannt, im Verlust noch enthalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown, still included in the loss"
+          }
+        }
+      }
+    },
     "unter dem Üblichen" : {
       "localizations" : {
         "en" : {
@@ -9984,6 +10296,16 @@
         }
       }
     },
+    "zugeklappt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collapsed"
+          }
+        }
+      }
+    },
     "zuhause ab %@" : {
       "localizations" : {
         "en" : {
@@ -10010,6 +10332,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "last %@"
+          }
+        }
+      }
+    },
+    "zum mittleren Börsenpreis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "at the average market price"
           }
         }
       }
@@ -10094,16 +10426,6 @@
         }
       }
     },
-    "Ändern geht in der DVhub-Weboberfläche unter „Einstellungen“. Die App liest hier nur mit." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Changes are made in the DVhub web interface under “Settings”. The app only reads here."
-          }
-        }
-      }
-    },
     "Ändern geht nur, wenn die Anlage verbunden ist." : {
       "localizations" : {
         "en" : {
@@ -10144,22 +10466,12 @@
         }
       }
     },
-    "Öffnet den Fahrplan" : {
+    "Öffnet den Plan" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens the schedule"
-          }
-        }
-      }
-    },
-    "Öffnet den Markt" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens Market"
+            "value" : "Opens the plan"
           }
         }
       }
@@ -10240,6 +10552,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usual range"
+          }
+        }
+      }
+    },
+    "Übriger Bezug" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other import"
           }
         }
       }

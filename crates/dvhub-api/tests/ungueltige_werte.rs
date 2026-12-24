@@ -72,7 +72,7 @@ async fn ungueltige_schutzgrenzen_werden_abgelehnt() {
     let datei = std::fs::read(dir.join("config.json")).expect("Datei");
     let neu = json!({ "apiToken": TOKEN, "peakShaving": {"enabled": true, "gridImportLimitW": 25}, "gridConnection": {"limitKw": 1.5, "phaseLimitA": 5},
         "optimizer": {"hardFloorSocPct": 120}, "security": {"lanTrust": "Strict"}, "feedInCap": {"mode": "watts", "watts": -1}, "scan": {"port": 503} });
-    let vorher = ctx.config.effective().clone();
+    let vorher = ctx.config.effective().to_value();
     for uri in ["/api/config", "/api/config/import"] {
         let (s, b) = post(&app, uri, json!({"config": neu})).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{uri}: {b}");
@@ -100,7 +100,7 @@ async fn ungueltige_schutzgrenzen_werden_abgelehnt() {
         );
         assert!(b["detail"].as_str().is_some_and(|d| d.contains("nichts gespeichert") && d.contains(m)), "{b}");
         // Nichts halb gespeichert: auch der gültige Wert daneben nicht.
-        assert_eq!(ctx.config.effective(), vorher, "{uri}");
+        assert_eq!(*ctx.config.effective(), vorher, "{uri}");
         assert_eq!(std::fs::read(dir.join("config.json")).expect("Datei"), datei, "{uri}");
     }
 }
@@ -193,4 +193,100 @@ async fn unbekannter_schaltertext_und_leerer_netzstandard_werden_abgelehnt() {
         post(&app, "/api/config", json!({"config": {"apiToken": TOKEN, "meterPollMs": 3000, "schedule": {"defaultGridSetpointW": null}}}))
             .await;
     assert_eq!(s, StatusCode::OK, "{b}");
+}
+
+fn datei(dir: &std::path::Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).expect("Datei")).expect("JSON")
+}
+
+/// D1-7: Auch ein Import mit Handregeln leert den Netz-Standard nicht. R2-2-5: Er scheitert aber auch nicht mehr an einer
+/// Sicherung ohne ihn. Der leere Wert der Datei gilt als nicht vorhanden, der Wert der Box bleibt, und die Antwort sagt das.
+#[tokio::test]
+async fn import_mit_handregeln_leert_den_netzstandard_nicht() {
+    let dir = tmp("import-standard");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": -50} }));
+    for leer in [json!(null), json!("")] {
+        let sicherung = json!({"meterPollMs": 3000, "schedule": {"defaultGridSetpointW": leer, "rules": []}});
+        let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -50);
+        assert_eq!(datei(&dir)["schedule"]["defaultGridSetpointW"], -50);
+        assert!(b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("bleibt") && h.contains("-50 W")), "{b}");
+    }
+}
+
+/// R3-2-4: Fehlt der Netz-Standard in der Sicherung ganz (die andere Box hatte nie einen gesetzt), gilt dasselbe wie für einen
+/// leeren: Der Eintrag dieser Box bleibt, wie er ist, und die Antwort sagt es. Bisher ersetzte still die Werksvorgabe von -40 W den
+/// Wert der Box, obwohl das Änderungsprotokoll „es bleibt der Wert der Box“ verspricht.
+#[tokio::test]
+async fn import_ohne_netzstandard_feld_laesst_den_eintrag_der_box() {
+    let sicherungen = [("feld", json!({"meterPollMs": 3000, "schedule": {"rules": []}})), ("abschnitt", json!({"meterPollMs": 3000}))];
+    for (name, sicherung) in sicherungen {
+        let dir = tmp(&format!("import-fehlt-{name}"));
+        let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": -50} }));
+        let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+        assert_eq!(s, StatusCode::OK, "{name}: {b}");
+        assert_eq!(ctx.config.effective()["meterPollMs"], 3000, "{name}: der Rest der Sicherung kommt an");
+        assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -50, "{name}");
+        assert_eq!(datei(&dir)["schedule"]["defaultGridSetpointW"], -50, "{name}");
+        assert!(
+            b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("bleibt") && h.contains("-50 W")),
+            "{name}: {b}"
+        );
+    }
+    // Ein Bestand ohne Netz-Standard bleibt ebenfalls, wie er ist: Es ändert sich nichts, also kein Hinweis.
+    let dir = tmp("import-fehlt-bestand");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": null} }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"meterPollMs": 3000, "schedule": {"rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_some_and(Value::is_null), "{}", datei(&dir)["schedule"]);
+    // Frische Box: Es galt die Werksvorgabe und gilt weiter, kein Hinweis.
+    let dir = tmp("import-fehlt-frisch");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"meterPollMs": 3000, "schedule": {"rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -40);
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_none(), "{}", datei(&dir)["schedule"]);
+}
+
+/// R2-2-5: Geräte-Tausch. Die alte Box hatte keinen Netz-Standard, die neue ist frisch. Bisher: 400, nichts kam an, auch
+/// Lizenz, Schlüssel und VPN-Profile nicht. Jetzt gilt die Werksvorgabe, mit Hinweis.
+#[tokio::test]
+async fn sicherung_ohne_netzstandard_laesst_sich_auf_frischer_box_einspielen() {
+    let dir = tmp("import-frisch");
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let sicherung = json!({"meterPollMs": 3000, "schedule": {"defaultGridSetpointW": null, "rules": []}});
+    let (s, b) = post(&app, "/api/config/import", json!({"config": sicherung})).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(ctx.config.effective()["meterPollMs"], 3000, "der Rest der Sicherung kommt an");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -40, "Werksvorgabe");
+    assert!(datei(&dir)["schedule"].get("defaultGridSetpointW").is_none(), "{}", datei(&dir)["schedule"]);
+    assert!(b["hint"].as_str().is_some_and(|h| h.contains("Netz-Standard") && h.contains("Werksvorgabe") && h.contains("-40 W")), "{b}");
+    // Eine Sicherung mit Netz-Standard kommt ohne Hinweis an.
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": -120, "rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    assert_eq!(ctx.config.effective()["schedule"]["defaultGridSetpointW"], -120);
+}
+
+/// Ein Bestand ohne Netz-Standard bleibt beim Import, wie er ist: Es ändert sich nichts, also auch kein Hinweis.
+#[tokio::test]
+async fn import_in_bestand_ohne_netzstandard_aendert_nichts() {
+    let dir = tmp("import-bestand-null");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "schedule": {"defaultGridSetpointW": null} }));
+    let (s, b) = post(&app, "/api/config/import", json!({"config": {"schedule": {"defaultGridSetpointW": null, "rules": []}}})).await;
+    assert_eq!((s, &b["hint"]), (StatusCode::OK, &Value::Null), "{b}");
+    let d = datei(&dir);
+    assert!(d["schedule"].get("defaultGridSetpointW").is_some_and(Value::is_null), "{}", d["schedule"]);
+}
+
+/// D1-5: Die Meldung nennt, was bei einem Steuerschalter erlaubt ist.
+#[tokio::test]
+async fn steuerschalter_als_text_wird_mit_klarer_meldung_abgelehnt() {
+    let dir = tmp("steuerschalter");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    for wert in [json!("true"), json!(1)] {
+        let (s, b) = post(&app, "/api/config", json!({"config": {"apiToken": TOKEN, "sma": {"controlEnabled": wert}}})).await;
+        assert_eq!((s, &b["fields"][0]["path"]), (StatusCode::BAD_REQUEST, &json!("sma.controlEnabled")), "{b}");
+        assert!(b["fields"][0]["message"].as_str().is_some_and(|m| m.contains("nur true oder false")), "{b}");
+    }
 }

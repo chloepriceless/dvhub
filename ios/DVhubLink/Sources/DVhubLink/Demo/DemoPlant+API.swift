@@ -178,7 +178,7 @@ extension DemoPlant {
                     "energyMarkupCtKwh": .double(DemoWorld.markupCt), "gridChargesCtKwh": .double(DemoWorld.gridChargesCt),
                     "leviesAndFeesCtKwh": .double(DemoWorld.leviesCt), "vatPct": .double(DemoWorld.vatPct),
                 ],
-                "costs": ["pvCtKwh": 6.4, "batteryBaseCtKwh": 2, "batteryLossMarkupPct": 20, "batteryEffectiveCtKwh": 10.1],
+                "costs": ["pvCtKwh": .double(Self.pvCostCt), "batteryBaseCtKwh": 2, "batteryLossMarkupPct": 20, "batteryEffectiveCtKwh": .double(Self.batteryCostCt)],
                 "current": current, "slots": .array(slots),
             ],
             "epex": [
@@ -239,17 +239,43 @@ extension DemoPlant {
             "batteryDirectUseKwh": num(t.batteryToHomeKwh, 3), "batteryToGridKwh": num(t.batteryToGridKwh, 3),
             "batteryChargeKwh": num(t.batteryChargeKwh, 3), "batteryDischargeKwh": num(t.batteryDischargeKwh, 3),
             "exportRevenueEur": num(t.revenueEur, 4), "gridCostEur": num(t.costEur, 4), "avoidedImportGrossEur": num(t.avoidedEur, 4),
-            "netEur": num(t.netEur, 4),
+            // `netEur` der Box zieht auch die Gestehungskosten ab (selfConsumptionCostEur).
+            "netEur": num(t.netEur - t.pvCostEur - t.batteryCostEur, 4),
+            "pvCostEur": num(t.pvCostEur, 4), "batteryCostEur": num(t.batteryCostEur, 4),
+            "selfConsumptionCostEur": num(t.costEur + t.pvCostEur + t.batteryCostEur, 4),
+            "avoidedImportPvGrossEur": num(t.avoidedPvEur, 4), "avoidedImportBatteryGrossEur": num(t.avoidedEur - t.avoidedPvEur, 4),
+            "grossReturnEur": num(t.netEur - t.pvCostEur - t.batteryCostEur + t.avoidedEur, 4),
             "exportPvRevenueEur": num(t.revenueEur - t.batteryRevenueEur, 4), "exportBatteryRevenueEur": num(t.batteryRevenueEur, 4),
             "curtailedPvKwh": num(t.curtailedKwh, 3), "negPriceQuarterHourCount": num(t.negativeSlots, 2),
         ]
         k.merge(tariffKpis(t)) { _, new in new }
         k["gridShareKwh"] = k["gridDirectUseKwh"]
+        k["pvShareKwh"] = k["solarDirectUseKwh"]
+        k["batteryShareKwh"] = k["batteryDirectUseKwh"]
         k["cycles"] = num(t.batteryDischargeKwh / batteryKwh, 2)
         k["pvFullLoadHours"] = num(t.pvKwh / kwp, 1)
         if let mean = t.meanSpotCt { k["avgSpotPriceCtKwh"] = num(mean, 2) }
         if t.solarToGridKwh > 0.01 { k["exportPvCtKwh"] = num((t.revenueEur - t.batteryRevenueEur) / t.solarToGridKwh * 100, 2) }
         return k
+    }
+
+    /// Marktprämie eines Monats: anzulegender Wert minus Marktwert Solar, auf die Einspeisung vom Dach.
+    static func premiumEur(_ t: Totals) -> Double {
+        guard t.solarToGridKwh > 0.01 else { return 0 }
+        return max(0, applicableValueCt - (t.revenueEur - t.batteryRevenueEur) / t.solarToGridKwh * 100) * t.solarToGridKwh / 100
+    }
+
+    /// Direktvermarktung: Börsenerlös plus Prämie, daneben die feste Vergütung, die es sonst gäbe.
+    static func marketingKpis(_ t: Totals, premiumEur: Double) -> [String: JSONValue] {
+        guard t.exportKwh > 0.01, t.solarToGridKwh > 0.01 else { return [:] }
+        let total = t.revenueEur + premiumEur, fixed = t.solarToGridKwh * fixedFeedInCt / 100
+        return [
+            "dvRevenueEur": num(total, 4), "dvRevenueCtKwh": num(total / t.exportKwh * 100, 2),
+            "marketPremiumEur": num(premiumEur, 4), "marketPremiumCtKwh": num(premiumEur / t.solarToGridKwh * 100, 2),
+            "periodMarketValueCtKwh": num((t.revenueEur - t.batteryRevenueEur) / t.solarToGridKwh * 100, 2),
+            "weightedApplicableValueCtKwh": num(applicableValueCt, 2),
+            "hypSurplusFeedInEur": num(fixed, 4), "dvExcessEur": num(total - fixed, 4),
+        ]
     }
 
     /// Arbeitspreis in der Form der Box (history-tariff.js finalizeTariffRow). Die
@@ -286,6 +312,8 @@ extension DemoPlant {
         var rows: [JSONValue] = []
         var charts: [String: JSONValue] = [:]
         var sum = Totals()
+        /// Marktprämie des Zeitraums; die Box kennt sie nur für Monat und Jahr.
+        var premium: Double?
         let first: DemoWorld.Day, endExclusive: Date
 
         func dayRow(_ d: DemoWorld.Day) -> Totals? {
@@ -296,8 +324,9 @@ extension DemoPlant {
             t.feeDays = 1
             return t
         }
-        func row(key: String, label: String, _ t: Totals) -> JSONValue {
+        func row(key: String, label: String, _ t: Totals, _ extra: [String: JSONValue] = [:]) -> JSONValue {
             var o = Self.kpis(t)
+            o.merge(extra) { _, new in new }
             o["key"] = .string(key)
             o["label"] = .string(label)
             return .object(o)
@@ -322,8 +351,13 @@ extension DemoPlant {
                     "batteryToGridKwh": Self.num(s.batteryToGridKwh * share, 4), "gridDirectUseKwh": Self.num(s.gridToHomeKwh * share, 4),
                     "gridToBatteryKwh": Self.num(s.gridToBatteryKwh * share, 4), "estimated": false, "incomplete": .bool(share < 1),
                 ])
+                let pvCost = s.solarToHomeKwh * Self.pvCostCt / 100, batteryCost = s.batteryToHomeKwh * Self.batteryCostCt / 100
+                let avoidedPv = s.solarToHomeKwh * s.importCt / 100
                 money.append(["ts": ts, "gridCostEur": Self.num(s.costEur * share, 4), "exportRevenueEur": Self.num(s.revenueEur * share, 4),
-                              "netEur": Self.num((s.revenueEur - s.costEur) * share, 4)])
+                              "pvCostEur": Self.num(pvCost * share, 4), "batteryCostEur": Self.num(batteryCost * share, 4),
+                              "avoidedImportGrossEur": Self.num(s.avoidedEur * share, 4), "avoidedImportPvGrossEur": Self.num(avoidedPv * share, 4),
+                              "avoidedImportBatteryGrossEur": Self.num((s.avoidedEur - avoidedPv) * share, 4),
+                              "netEur": Self.num((s.revenueEur - s.costEur - pvCost - batteryCost) * share, 4)])
                 prices.append(["ts": ts, "marketPriceCtKwh": Self.num(s.spotCt, 2), "userImportPriceCtKwh": Self.num(s.importCt, 2)])
             }
             charts = ["dayEnergyLines": .array(energy), "dayFinancialLines": .array(money), "dayPriceLines": .array(prices)]
@@ -344,15 +378,19 @@ extension DemoPlant {
                 sum.add(t)
                 d = world.day(after: d)
             }
+            if view == "month" { premium = Self.premiumEur(sum) }
         case "year":
             let year = cal.component(.year, from: anchor.start)
             first = world.day(containing: cal.date(from: DateComponents(year: year, month: 1, day: 1, hour: 12)) ?? anchor.start)
             endExclusive = cal.date(from: DateComponents(year: year + 1, month: 1, day: 1)) ?? first.end
             var d = first
             var month = Totals(), monthNumber = 1, any = false
+            var yearPremium = 0.0
             func flush() {
                 guard any else { return }
-                rows.append(row(key: String(format: "%04d-%02d", year, monthNumber), label: String(format: "%02d/%04d", monthNumber, year), month))
+                rows.append(row(key: String(format: "%04d-%02d", year, monthNumber), label: String(format: "%02d/%04d", monthNumber, year), month,
+                                ["marketPremiumEur": Self.num(Self.premiumEur(month), 4)]))
+                yearPremium += Self.premiumEur(month)
             }
             while d.start < endExclusive, let t = dayRow(d) {
                 let m = cal.component(.month, from: d.start)
@@ -363,19 +401,34 @@ extension DemoPlant {
                 d = world.day(after: d)
             }
             flush()
+            premium = yearPremium
         default:
             return Self.bad("invalid view")
         }
 
+        var kpis = Self.kpis(sum)
+        // Den Speicherunterschied nennt die Box nur für den ganzen Zeitraum, nicht je Zeile.
+        kpis["batteryStoredDeltaKwh"] = Self.num(sum.storedDeltaKwh, 3)
+        if let premium { kpis.merge(Self.marketingKpis(sum, premiumEur: premium)) { _, new in new } }
         return Self.ok([
             "view": .string(view), "date": .string(dayKey(anchor.start)),
             "range": ["startDate": .string(dayKey(first.start)), "endDateExclusive": .string(dayKey(endExclusive))],
-            "kpis": .object(Self.kpis(sum)), "series": ["financial": [], "energy": [], "prices": []],
-            "charts": .object(charts), "rows": .array(rows), "slots": [], "meta": ["demo": true],
+            "kpis": .object(kpis), "series": ["financial": [], "energy": [], "prices": []],
+            "charts": .object(charts), "rows": .array(rows), "slots": [],
+            "meta": ["demo": true, "unresolved": ["slotCount": Self.num((sum.hours * 4).rounded())]],
         ])
     }
 
     // MARK: EOS-Plan
+
+    /// Art der Vorgabe wie auf der Box (`zeitplanAction`).
+    static func planAction(_ s: Slot) -> JSONValue {
+        switch s.mode {
+        case .gridCharge: return "grid_charge"
+        case .feedIn: return "battery_export"
+        default: return planLabel(s) == .null ? "hold" : .null
+        }
+    }
 
     static func planLabel(_ s: Slot) -> JSONValue {
         switch s.mode {
@@ -399,7 +452,7 @@ extension DemoPlant {
             let estimated: [String: JSONValue] = s.start >= estimatedFrom ? ["priceEstimated": true, "priceSource": "residual_load"] : [:]
             let row: [String: JSONValue] = ["ts_utc": .string(Self.iso(s.start)), "socPct": Self.num(s.socStart), "pvWh": Self.num(s.pvKwh * 1000), "loadWh": Self.num(s.loadKwh * 1000),
              "gridFeedinWh": Self.num(s.exportKwh * 1000), "gridConsumptionWh": Self.num(s.importKwh * 1000), "priceCtKwh": Self.num(s.importCt, 2),
-             "zeitplanLabel": Self.planLabel(s)]
+             "zeitplanLabel": Self.planLabel(s), "zeitplanAction": Self.planAction(s)]
             return .object(row.merging(estimated) { a, _ in a })
         }
         let reachesForecast = slots.last.map { $0.start >= estimatedFrom } ?? false
@@ -441,7 +494,7 @@ extension DemoPlant {
     func planRules(at now: Date) -> [JSONValue] {
         run(containing: now).rules.map { r in
             ["id": .string(r.id), "enabled": .bool(!state.disabledPlanRules.contains(r.id)), "target": "gridSetpointW",
-             "start": .string(r.start), "end": .string(r.end), "value": Self.num(r.gridSetpointW), "source": "forecast_optimizer"]
+             "start": .string(r.start), "end": .string(r.end), "value": Self.num(r.gridSetpointW), "source": "forecast_optimizer", "optimizer": "eos"]
         }
     }
 

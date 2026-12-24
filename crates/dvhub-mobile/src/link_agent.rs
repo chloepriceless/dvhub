@@ -21,7 +21,8 @@ use crate::qr::{PairPayload, build_pair_payload, qr_svg};
 use crate::relay_core::{ChanSock, Limits, Relay, RelayOptions, SockEvent};
 use dvhub_core::durable::Flush;
 use dvhub_core::{Ctx, Severity};
-use futures_util::future::BoxFuture;
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared, WeakShared};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
@@ -29,6 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 pub const SIDECAR_NAME: &str = "mobile-link.json";
@@ -52,6 +54,18 @@ pub const MAX_RESPONSE_CHARS: usize = 900 * 1024;
 const MAX_FRAME_CHARS: usize = 1024 * 1024 - 1024;
 const MAX_REQUEST_BODY_CHARS: usize = 64 * 1024;
 const MAX_PARALLEL_REQUESTS: usize = 4;
+const LOOPBACK_TIMEOUT: Duration = Duration::from_secs(20);
+/// Lange Abrufe der Historie ([`take_wait`]): längste Wartezeit und wie viele je Handy zugleich laufen.
+const MAX_WAIT_S: u64 = 120;
+const MAX_LONG: usize = 2;
+/// `retryAfterS` nach abgelaufener Wartezeit.
+const RETRY_AFTER_S: u64 = 2;
+/// `retryAfterS`, wenn ein neuerer langer Abruf den Platz brauchte.
+const RETRY_DISPLACED_S: u64 = 10;
+/// So lange rechnet ein Abruf nach Ablauf der Wartezeit weiter und hebt sein Ergebnis auf, bis die App wieder fragt.
+const LONG_HOLD: Duration = Duration::from_secs(15);
+/// Grenze eines langen Abrufs an der lokalen API; vorher enden ihn [`wait_for`] und [`long_fetch`].
+const LONG_TIMEOUT: Duration = Duration::from_secs(3600);
 const REQ_PER_DEVICE_PER_MIN: usize = 60;
 const REQ_TOTAL_PER_MIN: usize = 240;
 const EVENT_REFS_KEPT: usize = 128;
@@ -218,7 +232,8 @@ pub struct LinkSock {
 pub type Connect = Arc<dyn Fn(String) -> BoxFuture<'static, Result<LinkSock, String>> + Send + Sync>;
 
 /// Loopback-Anfrage `(Methode, Pfad+Query, Körper, Gerät)` → `(Status, Körper)`.
-pub type Loopback = Arc<dyn Fn(String, String, Option<String>, String) -> BoxFuture<'static, Result<(u16, Value), String>> + Send + Sync>;
+pub type Loopback = Arc<dyn Fn(String, String, Option<String>, String) -> LoopbackReply + Send + Sync>;
+type LoopbackReply = BoxFuture<'static, Result<(u16, Value), String>>;
 
 /// Ping-Takt und Sendefrist des Fernwegs.
 const WS_PING: Duration = Duration::from_millis(25_000);
@@ -301,17 +316,89 @@ pub fn ws_connect() -> Connect {
     })
 }
 
+/// `wait=<Sekunden>` aus einer Historie-Abfrage nehmen: So lange wartet die App auf eine Rechnung, die auf kleinen Geräten
+/// länger dauert als [`LOOPBACK_TIMEOUT`]. Die lokale API sieht den Parameter nicht, sonst hielte `dvhub_core::heavy` die gleiche
+/// Anfrage mit anderer Wartezeit (oder aus dem Browser) für eine neue.
+fn take_wait(method: &str, path: &str) -> (String, Option<Duration>) {
+    let Some((base, query)) = path.split_once('?').filter(|(base, _)| method == "GET" && base.starts_with("/api/history/")) else {
+        return (path.to_string(), None);
+    };
+    let (wait, rest): (Vec<&str>, Vec<&str>) = query.split('&').partition(|p| p.starts_with("wait="));
+    let wait = wait.first().and_then(|p| p["wait=".len()..].parse::<u64>().ok());
+    let path = if rest.is_empty() { base.to_string() } else { format!("{base}?{}", rest.join("&")) };
+    (path, wait.map(|s| Duration::from_secs(s.clamp(1, MAX_WAIT_S))))
+}
+
+/// Antwort auf einen langen Abruf, dessen Rechnung noch läuft: Die App fragt nach `retry_after_s` Sekunden wieder.
+fn computing(retry_after_s: u64) -> (u16, Value) {
+    (202, json!({ "ok": false, "error": "computing", "retryAfterS": retry_after_s }))
+}
+
+/// Laufender langer Abruf eines Handys. Er hält die Verbindung zur lokalen API offen, solange ihm jemand zuhört; danach bricht
+/// die Rechnung ab wie bei einem geschlossenen Browser.
+struct LongFetch {
+    path: String,
+    reply: WeakShared<LoopbackReply>,
+    /// Fällt der Sender weg, bekommen alle Zuhörer 202, und die Rechnung bricht ab.
+    _displace: oneshot::Sender<()>,
+}
+
+/// Langer Abruf für `path` (ohne `wait`): Läuft er schon, hört diese Anfrage ihm zu. Sonst beginnt er mit `start`; laufen dann mehr
+/// als [`MAX_LONG`], weicht der älteste. Die App zeigt fast immer den neuesten Zeitraum und kann eine Anfrage nicht zurückrufen.
+fn long_fetch(running: &mut Vec<LongFetch>, path: &str, start: impl FnOnce() -> LoopbackReply) -> Shared<LoopbackReply> {
+    running.retain(|l| l.reply.upgrade().is_some());
+    if let Some(reply) = running.iter().find(|l| l.path == path).and_then(|l| l.reply.upgrade()) {
+        return reply;
+    }
+    let (fetch, (displace, displaced)) = (start(), oneshot::channel());
+    let reply = async move {
+        tokio::select! {
+            biased;
+            r = fetch => r,
+            _ = displaced => Ok(computing(RETRY_DISPLACED_S)),
+        }
+    }
+    .boxed()
+    .shared();
+    if running.len() >= MAX_LONG {
+        running.remove(0);
+    }
+    running.extend(reply.downgrade().map(|weak| LongFetch { path: path.into(), reply: weak, _displace: displace }));
+    reply
+}
+
+/// Höchstens `wait` auf einen langen Abruf warten.
+async fn wait_for(reply: Shared<LoopbackReply>, wait: Duration) -> Result<(u16, Value), String> {
+    if let Ok(r) = tokio::time::timeout(wait, reply.clone()).await {
+        return r;
+    }
+    tokio::spawn(async move {
+        let hold = async {
+            let _ = reply.clone().await;
+            std::future::pending::<()>().await;
+        };
+        let _ = tokio::time::timeout(LONG_HOLD, hold).await;
+    });
+    Ok(computing(RETRY_AFTER_S))
+}
+
 /// Loopback über HTTP an `127.0.0.1:<httpPort>` (Node `defaultLoopback`).
 pub fn http_loopback(ctx: Ctx) -> Loopback {
+    http_loopback_with(ctx, LOOPBACK_TIMEOUT)
+}
+
+/// Wie [`http_loopback`]; `limit` gilt für Anfragen ohne `wait`.
+pub fn http_loopback_with(ctx: Ctx, limit: Duration) -> Loopback {
     Arc::new(move |method: String, path: String, body: Option<String>, dev_id: String| {
         let ctx = ctx.clone();
         Box::pin(async move {
+            let (path, wait) = take_wait(&method, &path);
             let cfg = ctx.config.effective();
             let port = cfg.get("httpPort").and_then(Value::as_f64).filter(|p| *p > 0.0).map_or(80, |p| p as u16);
             let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
             let mut rb = ctx.http.lan(m, &format!("http://127.0.0.1:{port}{path}")).map_err(|e| e.to_string())?;
             rb = rb
-                .timeout(Duration::from_secs(20))
+                .timeout(if wait.is_some() { LONG_TIMEOUT } else { limit })
                 .header("accept", "application/json")
                 .header("x-dvhub-client", "mobile-link")
                 .header("user-agent", "DVhub-Handy-App");
@@ -489,6 +576,8 @@ struct Inner {
     timers: Vec<JoinHandle<()>>,
     save_pending: bool,
     inflight: HashMap<String, usize>,
+    /// Lange Abrufe je Handy, ältester zuerst.
+    long: HashMap<String, Vec<LongFetch>>,
     req_log: HashMap<String, Vec<i64>>,
     req_all: VecDeque<i64>,
     peer_error_at: i64,
@@ -1662,9 +1751,16 @@ impl MobileLink {
             "req" => {
                 let id = msg.get("id").cloned();
                 let inflight = st.inflight.get(&dev_id).copied().unwrap_or(0);
+                let path = msg.get("p").and_then(Value::as_str);
+                let m = match msg.get("m") {
+                    None | Some(Value::Null) => String::new(),
+                    Some(v) => dvhub_config::js::to_js_string(Some(v)),
+                };
+                // Lange Abrufe zählen nicht mit, sonst wiese DVhub so lange Status und Bedienung ab (eigene Grenze: [`MAX_LONG`]).
+                let long = path.map(|p| take_wait(&m.to_uppercase(), p)).and_then(|(p, wait)| Some((p, wait?)));
                 // Not-Halt: weder Anfragezahl noch hängende Anfragen halten ihn auf; Recht und Größe werden unten geprüft.
-                let stop = msg.get("p").and_then(Value::as_str) == Some("/api/control/stop");
-                if !stop && (inflight >= MAX_PARALLEL_REQUESTS || !self.take_request_slot(st, &dev_id)) {
+                let stop = path == Some("/api/control/stop");
+                if !stop && ((long.is_none() && inflight >= MAX_PARALLEL_REQUESTS) || !self.take_request_slot(st, &dev_id)) {
                     return self.reply(st, uid, id.as_ref(), 429, json!({ "error": "too_many_requests" }));
                 }
                 let perms: Vec<String> = dev
@@ -1672,11 +1768,7 @@ impl MobileLink {
                     .and_then(Value::as_array)
                     .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
                     .unwrap_or_default();
-                let m = match msg.get("m") {
-                    None | Some(Value::Null) => String::new(),
-                    Some(v) => dvhub_config::js::to_js_string(Some(v)),
-                };
-                let check = match msg.get("p").and_then(Value::as_str) {
+                let check = match path {
                     Some(p) => check_request(&perms, &m, p),
                     None => Check::Denied { status: 400, error: "bad_path" },
                 };
@@ -1698,8 +1790,15 @@ impl MobileLink {
                 if body.as_ref().is_some_and(|b| b.encode_utf16().count() > MAX_REQUEST_BODY_CHARS) {
                     return self.reply(st, uid, id.as_ref(), 413, json!({ "error": "body_too_large" }));
                 }
-                *st.inflight.entry(dev_id.clone()).or_default() += 1;
-                let fut = (self.deps.loopback)(method.clone(), format!("{path}{search}"), body, dev_id.clone());
+                let short = long.is_none();
+                let start = || (self.deps.loopback)(method.clone(), format!("{path}{search}"), body, dev_id.clone());
+                let fut = match long {
+                    Some((p, wait)) => wait_for(long_fetch(st.long.entry(dev_id.clone()).or_default(), &p, start), wait).boxed(),
+                    None => {
+                        *st.inflight.entry(dev_id.clone()).or_default() += 1;
+                        start()
+                    }
+                };
                 let w = self.me.clone();
                 let name = dev.get("name").cloned().unwrap_or(Value::Null);
                 tokio::spawn(async move {
@@ -1729,6 +1828,9 @@ impl MobileLink {
                             let e = if e.is_empty() { "loopback_failed".to_string() } else { e };
                             ml.reply(&mut st, uid, id.as_ref(), 502, json!({ "error": e }));
                         }
+                    }
+                    if !short {
+                        return;
                     }
                     let n = st.inflight.get(&dev_id).copied().unwrap_or(1).saturating_sub(1);
                     if n > 0 {
@@ -2051,4 +2153,87 @@ pub fn lan_socket(relay: Arc<Relay>) -> LinkSock {
         }
     });
     LinkSock { tx, rx }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wartezeit_nur_fuer_die_historie() {
+        let s = |n| Some(Duration::from_secs(n));
+        for (method, path, rest, wait) in [
+            ("GET", "/api/history/summary?view=year&wait=60&lean=1", "/api/history/summary?view=year&lean=1", s(60)),
+            ("GET", "/api/history/viz/heatmap?wait=5", "/api/history/viz/heatmap", s(5)),
+            ("GET", "/api/history/summary?view=year&wait=9999", "/api/history/summary?view=year", s(120)),
+            ("GET", "/api/history/summary?view=year&wait=0", "/api/history/summary?view=year", s(1)),
+            ("GET", "/api/history/summary?view=year&wait=bald", "/api/history/summary?view=year", None),
+            ("GET", "/api/history/summary?view=year", "/api/history/summary?view=year", None),
+            ("GET", "/api/history/summary", "/api/history/summary", None),
+            ("GET", "/api/status?wait=60", "/api/status?wait=60", None),
+            ("POST", "/api/history/import?wait=60", "/api/history/import?wait=60", None),
+        ] {
+            assert_eq!(take_wait(method, path), (rest.to_string(), wait), "{method} {path}");
+        }
+    }
+
+    /// Rechnung von `s` Sekunden; `laufend` zählt, wie viele gerade rechnen.
+    fn rechnung(s: u64, laufend: &Arc<AtomicUsize>) -> impl FnOnce() -> LoopbackReply + use<> {
+        struct Ende(Arc<AtomicUsize>);
+        impl Drop for Ende {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let laufend = laufend.clone();
+        move || {
+            laufend.fetch_add(1, Ordering::SeqCst);
+            let ende = Ende(laufend);
+            async move {
+                tokio::time::sleep(Duration::from_secs(s)).await;
+                drop(ende);
+                Ok((200, json!(s)))
+            }
+            .boxed()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn langer_abruf_ueberlebt_die_pause_bis_zur_naechsten_anfrage() {
+        let (mut running, laufend) = (Vec::new(), Arc::new(AtomicUsize::new(0)));
+        let nie = || -> LoopbackReply { panic!("rechnet von vorn") };
+        let s = Duration::from_secs;
+        // 150 s: Die zweite Anfrage hört derselben Rechnung zu.
+        assert_eq!(wait_for(long_fetch(&mut running, "jahr", rechnung(150, &laufend)), s(120)).await, Ok(computing(2)));
+        tokio::time::sleep(s(10)).await;
+        assert_eq!(wait_for(long_fetch(&mut running, "jahr", nie), s(120)).await, Ok((200, json!(150))));
+        // 125 s: Fertig, bevor die App wieder fragt. Das Ergebnis liegt bereit.
+        assert_eq!(wait_for(long_fetch(&mut running, "monat", rechnung(125, &laufend)), s(120)).await, Ok(computing(2)));
+        tokio::time::sleep(s(10)).await;
+        assert_eq!(wait_for(long_fetch(&mut running, "monat", nie), s(1)).await, Ok((200, json!(125))));
+        // Die App fragt nicht wieder: Die Rechnung bricht ab, die nächste Anfrage beginnt neu.
+        assert_eq!(wait_for(long_fetch(&mut running, "alle", rechnung(9999, &laufend)), s(120)).await, Ok(computing(2)));
+        assert_eq!(laufend.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(s(16)).await;
+        assert_eq!(laufend.load(Ordering::SeqCst), 0);
+        assert_eq!(wait_for(long_fetch(&mut running, "alle", rechnung(3, &laufend)), s(120)).await, Ok((200, json!(3))));
+        assert!(long_fetch(&mut running, "alle", rechnung(4, &laufend)).await == Ok((200, json!(4))), "Fertiges wird nicht aufgehoben");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dritter_langer_abruf_verdraengt_den_aeltesten() {
+        let (mut running, laufend) = (Vec::new(), Arc::new(AtomicUsize::new(0)));
+        let s = Duration::from_secs;
+        let mut start = |path: &str| tokio::spawn(wait_for(long_fetch(&mut running, path, rechnung(100, &laufend)), s(120)));
+        let (jahr, noch_einmal, monat) = (start("jahr"), start("jahr"), start("monat"));
+        tokio::time::sleep(s(1)).await;
+        assert_eq!(laufend.load(Ordering::SeqCst), 2, "zweimal dieselbe Ansicht rechnet einmal");
+        let woche = start("woche");
+        tokio::time::sleep(s(1)).await;
+        assert!(jahr.is_finished() && noch_einmal.is_finished() && !monat.is_finished());
+        assert_eq!(laufend.load(Ordering::SeqCst), 2, "die Rechnung des Verdrängten bricht ab");
+        assert_eq!((jahr.await.expect("join"), noch_einmal.await.expect("join")), (Ok(computing(10)), Ok(computing(10))));
+        assert_eq!((monat.await.expect("join"), woche.await.expect("join")), (Ok((200, json!(100))), Ok((200, json!(100)))));
+        assert_eq!(laufend.load(Ordering::SeqCst), 0);
+    }
 }

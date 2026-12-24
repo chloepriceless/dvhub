@@ -51,9 +51,6 @@ fn hint(provider: &str, reason: &str) -> Option<String> {
         ("vrm", "missing_token") => "kein VRM-Token hinterlegt (Integrationen → VRM Cloud)".into(),
         ("vrm", "missing_portal_id") => "keine VRM-Portal- oder Site-ID hinterlegt (Integrationen → VRM Cloud)".into(),
         ("vrm", "disabled") => "VRM-Anbindung ist ausgeschaltet (Integrationen → VRM Cloud: „History Import aktiv“)".into(),
-        ("forecast_solar", "multi_plane_detailed") => {
-            "Dachflächen zeigen in verschiedene Richtungen — die Gratis-Abfrage von Forecast.Solar rechnet nur eine Fläche".into()
-        }
         ("open_meteo", "missing_location") => format!("kein Standort für die Wetterdaten eingetragen ({WHERE_PLANT} → Standort)"),
         _ => return None,
     };
@@ -74,9 +71,6 @@ fn ok() -> Setup {
 }
 fn missing(p: &str, r: &str) -> Setup {
     Setup { configured: false, eligible: false, reason: Some(r.into()), hint: hint(p, r) }
-}
-fn not_applicable(p: &str, r: &str) -> Setup {
-    Setup { configured: true, eligible: false, reason: Some(r.into()), hint: hint(p, r) }
 }
 
 fn js_trim(s: &str) -> &str {
@@ -160,11 +154,6 @@ fn forecast_solar_setup(cfg: &Value) -> Setup {
     }
     if !truthy_num(crate::forecast_solar::forecast_solar_kwp(cfg)) {
         return missing("forecast_solar", "no_kwp");
-    }
-    if let Some(p) = crate::forecast_solar::resolve_forecast_solar_params(cfg)
-        && let Some(skip) = p.get("skip").filter(|s| js::truthy(Some(s)))
-    {
-        return not_applicable("forecast_solar", &js::to_js_string(Some(skip)));
     }
     ok()
 }

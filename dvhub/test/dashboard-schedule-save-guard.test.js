@@ -137,10 +137,216 @@ test('auf der Box abgelaufene Regel: keine Rückfrage, sie bleibt aus und wird n
   assert.doesNotMatch(p.questions[0], /18:00/);
 });
 
+// Leitstand und App vergeben immer eine Kennung, fremde Programme an der offenen Schnittstelle müssen das nicht.
+test('auf der Box abgeschaltete Regel ohne Kennung: Rückfrage statt stillem Einschalten', async () => {
+  const { id: _, ...noId } = rule('', '18:00', '19:00', -5000);
+  for (const [bare, confirm] of [[noId, false], [noId, true], [{ ...noId, id: '' }, false]]) {
+    let server = [bare];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm });
+    await p.sandbox.loadScheduleDash();
+    server = [{ ...bare, enabled: false }];
+    await p.sandbox.saveScheduleDash();
+    assert.equal(p.questions.length, 1);
+    assert.match(p.questions[0], /18:00–19:00/);
+    assert.equal(rulePosts(p).length, confirm ? 1 : 0);
+  }
+});
+
 test('Lade-Vorrang einer DC-Export-Regel übersteht das Speichern', async () => {
   const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 2500 };
   const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
   await p.sandbox.loadScheduleDash();
   await p.sandbox.saveScheduleDash();
   assert.equal(rulePosts(p)[0].body.rules[0].chargeReserveW, 2500);
+});
+
+// Nur so viel DOM, wie der Zeilen-Editor braucht.
+function fakeElement(tag) {
+  return {
+    tag, children: [], listeners: {}, textContent: '', classList: { add() {}, toggle() {} },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    setAttribute() {}, scrollIntoView() {}, focus() {},
+  };
+}
+const findAll = (el, pred) => [...(pred(el) ? [el] : []), ...el.children.flatMap((c) => findAll(c, pred))];
+
+test('Zeile im Editor bearbeiten und „Übernehmen“: der Lade-Vorrang bleibt', async () => {
+  const dc = { id: 'dc', enabled: true, target: 'dcExportMode', start: '11:00', end: '13:00', value: 1, chargeReserveW: 3000 };
+  const p = page({ get: () => json(200, { rules: [dc], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const host = fakeElement('div');
+  p.els.schedEditorHost = host;
+  p.sandbox.document.createElement = fakeElement;
+  p.sandbox.openSlotEditor(0);
+  findAll(host, (e) => e.className === 'sched-end')[0].value = '14:00';
+  findAll(host, (e) => e.textContent === 'Übernehmen')[0].listeners.click();
+  await p.sandbox.saveScheduleDash();
+  const [sent] = rulePosts(p)[0].body.rules;
+  assert.equal(sent.end, '14:00');
+  assert.equal(sent.chargeReserveW, 3000);
+});
+
+// D1-2: Der Aus-Zustand gehört zur Regel, nicht zur Zeile.
+const WINDOW_RULES = [
+  rule('grid', '18:00', '22:00', -8000, { stopSocPct: 30 }),
+  { id: 'charge', enabled: true, target: 'chargeCurrentA', start: '18:00', end: '22:00', value: 20 },
+  { id: 'dc', enabled: true, target: 'dcExportMode', start: '18:00', end: '22:00', value: 1 },
+];
+const sentState = (p) => Object.fromEntries(rulePosts(p).at(-1).body.rules.map((r) => [r.target, r.enabled]));
+
+for (const [name, offBeforeLoad] of [['nach dem Laden', false], ['vor dem Laden', true]]) {
+  for (const off of ['gridSetpointW', 'chargeCurrentA', 'dcExportMode']) {
+    test(`Box schaltet ${name} nur die Regel ${off} ab: die anderen Regeln des Fensters bleiben an`, async () => {
+      const server = WINDOW_RULES.map((r) => ({ ...r }));
+      const switchOff = () => { server.find((r) => r.target === off).enabled = false; };
+      if (offBeforeLoad) switchOff();
+      const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+      await p.sandbox.loadScheduleDash();
+      if (!offBeforeLoad) switchOff();
+      await p.sandbox.saveScheduleDash();
+      assert.equal(p.questions.length, 0);
+      assert.deepEqual(sentState(p), Object.fromEntries(WINDOW_RULES.map((r) => [r.target, r.target !== off])));
+    });
+  }
+}
+
+test('eine abgeschaltete Regel: Zeile bleibt an, die Regel ist als „aus“ erkennbar, Umschalten gilt für alle', async () => {
+  const server = [{ ...WINDOW_RULES[0], enabled: false }, WINDOW_RULES[1]];
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  const row = () => vm.runInContext('scheduleRowsState[0]', p.sandbox);
+  assert.equal(row().enabled, true);
+  assert.equal(p.sandbox.describeSlotControl(row()), 'Einspeisen 8.000 W (aus) · Laden 20 A · Stop-SoC 30% (aus)');
+  // Eine abgeschaltete Netz-Regel bringt keinen Erlös.
+  assert.equal(p.sandbox.estimateSlotEconomics({ ...row(), slotTs: 0, slotEndTs: 900000 }, [{ ts: 0, ct_kwh: 10 }]).eur, null);
+  const toggle = (checked) => p.sandbox.handleRowEnabledToggle(row(), { checked }, { querySelector: () => null, dataset: {}, classList: { toggle() {} }, style: {} });
+  await toggle(false);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sentState(p), { gridSetpointW: false, chargeCurrentA: false });
+  await toggle(true);
+  assert.doesNotMatch(p.sandbox.describeSlotControl(row()), /\(aus\)/);
+});
+
+// R2-2-1: Wer eine von der Box abgeschaltete Regel im Editor ändert, will sie benutzen. Was er nicht anfasst, bleibt aus.
+function editRow(p, changes, idx = 0) {
+  const host = fakeElement('div');
+  p.els.schedEditorHost = host;
+  p.sandbox.document.createElement = fakeElement;
+  p.sandbox.openSlotEditor(idx);
+  for (const [className, value] of Object.entries(changes)) findAll(host, (e) => e.className === className)[0].value = value;
+  findAll(host, (e) => e.textContent === 'Übernehmen')[0].listeners.click();
+}
+
+test('Editor: eine geänderte Regel gilt wieder, unberührte bleiben aus, ein verlegtes Fenster gilt für alle', async () => {
+  const cases = [
+    ['Stop-SoC gesenkt (gehört zur Netz-Regel)', { 'sched-stop-soc-val': '20' }, { gridSetpointW: true, chargeCurrentA: false }],
+    ['Netz-Sollwert geändert', { 'sched-grid-val': '-5000' }, { gridSetpointW: true, chargeCurrentA: false }],
+    ['Ladestrom geändert', { 'sched-charge-val': '25' }, { gridSetpointW: false, chargeCurrentA: true }],
+    ['nichts geändert', {}, { gridSetpointW: false, chargeCurrentA: false }],
+    ['Fenster verlegt', { 'sched-end': '23:00' }, { gridSetpointW: true, chargeCurrentA: true }],
+  ];
+  for (const [name, changes, expected] of cases) {
+    const server = [{ ...WINDOW_RULES[0], enabled: false }, { ...WINDOW_RULES[1], enabled: false }, WINDOW_RULES[2]];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+    await p.sandbox.loadScheduleDash();
+    editRow(p, changes);
+    // Die Zeile zeigt, was gespeichert wird.
+    const shown = p.sandbox.describeSlotControl(vm.runInContext('scheduleRowsState[0]', p.sandbox));
+    assert.equal(/W \(aus\)/.test(shown), !expected.gridSetpointW, `${name}: ${shown}`);
+    assert.equal(/A \(aus\)/.test(shown), !expected.chargeCurrentA, `${name}: ${shown}`);
+    await p.sandbox.saveScheduleDash();
+    assert.deepEqual(sentState(p), { ...expected, dcExportMode: true }, name);
+  }
+});
+
+test('Editor: eine ganz ausgeschaltete Zeile bleibt aus, bis der Bediener sie einschaltet', async () => {
+  const p = page({ get: () => json(200, { rules: [{ ...WINDOW_RULES[0], enabled: false }], config: {} }) });
+  await p.sandbox.loadScheduleDash();
+  editRow(p, { 'sched-stop-soc-val': '20' });
+  assert.equal(vm.runInContext('scheduleRowsState[0].enabled', p.sandbox), false);
+  await p.sandbox.saveScheduleDash();
+  assert.deepEqual(sentState(p), { gridSetpointW: false });
+});
+
+// R3-2-1: Die Seite war schon offen, als die Box abgeschaltet hat; sie erfährt es erst beim Speichern.
+async function editThenSave(serverRules, changes, { idx = 0, off = ['grid'] } = {}) {
+  const server = serverRules.map((r) => ({ ...r }));
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+  await p.sandbox.loadScheduleDash();
+  for (const id of off) server.find((r) => r.id === id).enabled = false;
+  for (const change of [changes].flat()) editRow(p, change, idx);
+  await p.sandbox.saveScheduleDash();
+  assert.equal(p.questions.length, 0);
+  return { p, server, rules: rulePosts(p).at(-1).body.rules };
+}
+
+test('Box schaltet nach dem Laden ab, Bediener ändert genau diese Regel: sie wird eingeschaltet gespeichert', async () => {
+  for (const rows of [[WINDOW_RULES[0]], WINDOW_RULES]) {
+    const { rules } = await editThenSave(rows, { 'sched-stop-soc-val': '20' });
+    const grid = rules.find((r) => r.target === 'gridSetpointW');
+    assert.equal(grid.stopSocPct, 20);
+    assert.equal(grid.enabled, true);
+  }
+});
+
+test('Box schaltet nach dem Laden ab, Bediener ändert nur die andere Regel oder eine andere Zeile: sie bleibt aus', async () => {
+  let { p } = await editThenSave(WINDOW_RULES, { 'sched-charge-val': '25' });
+  assert.deepEqual(sentState(p), { gridSetpointW: false, chargeCurrentA: true, dcExportMode: true });
+  const { rules } = await editThenSave([WINDOW_RULES[0], rule('b', '06:00', '08:00', -3000)], { 'sched-grid-val': '-4000' }, { idx: 1 });
+  assert.deepEqual(rules.map((r) => [r.start, r.value, r.enabled]), [['18:00', -8000, false], ['06:00', -4000, true]]);
+  ({ p } = await editThenSave(WINDOW_RULES, {}));
+  assert.equal(sentState(p).gridSetpointW, false, '„Übernehmen“ ohne Änderung');
+});
+
+test('Box schaltet nach dem Laden ab, Fenster verlegt (auch hin und zurück): alle Regeln der Zeile gelten, auch ohne eigene Spalte', async () => {
+  const own = (id, target, value) => ({ id, enabled: true, target, start: '18:00', end: '22:00', value });
+  const rows = [WINDOW_RULES[0], own('charge', 'chargeCurrentA', 20), own('dc', 'feedExcessDcPv', 1), own('soc', 'minSocPct', 40)];
+  const allOn = { gridSetpointW: true, chargeCurrentA: true, feedExcessDcPv: true, minSocPct: true };
+  for (const changes of [{ 'sched-end': '23:00' }, [{ 'sched-end': '23:00' }, { 'sched-end': '22:00' }]]) {
+    const { p } = await editThenSave(rows, changes, { off: ['grid', 'dc', 'soc'] });
+    assert.deepEqual(sentState(p), allOn);
+  }
+  // Schon beim Laden aus: dasselbe.
+  const { p } = await editThenSave(rows.map((r) => ({ ...r, enabled: r.id === 'charge' })), { 'sched-end': '23:00' }, { off: [] });
+  assert.deepEqual(sentState(p), allOn);
+});
+
+// Gegenlesen zu R3-2-1: Übernimmt die Seite beim Speichern den Stand „von der Box abgeschaltet“ und scheitert das Speichern danach,
+// muss die Tabelle ihn zeigen. Sonst steht der Haken noch da, obwohl die Zeile intern aus ist und so gespeichert würde.
+function fakeTable(p) {
+  const el = (tag) => ({ ...fakeElement(tag), dataset: {}, style: {}, querySelector: () => null, querySelectorAll: () => [] });
+  const tbody = el('tbody');
+  Object.defineProperty(tbody, 'textContent', { get: () => '', set: () => { tbody.children.length = 0; } });
+  p.els.scheduleRowsDash = tbody;
+  p.sandbox.document.createElement = el;
+  return () => tbody.children.map((tr) => findAll(tr, (e) => e.className === 'sched-row-enabled')[0].checked);
+}
+
+for (const [name, opts, message] of [
+  ['anderswo geändert und nicht ersetzt', { elsewhere: true }, /anderswo geändert/],
+  ['die Box nimmt die Regeln nicht an', { post: () => json(500, { ok: false, error: 'voll' }) }, /Regeln nicht gespeichert: voll/],
+]) {
+  test(`Speichern scheitert, nachdem die Box abgeschaltet hat (${name}): die Tabelle zeigt die Zeile als aus`, async () => {
+    const server = [rule('a', '18:00', '20:00', -8000)];
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false, post: opts.post });
+    const checked = fakeTable(p);
+    await p.sandbox.loadScheduleDash();
+    assert.deepEqual(checked(), [true]);
+    server[0].enabled = false;
+    if (opts.elsewhere) server.push(rule('neu', '06:00', '08:00', -3000));
+    await p.sandbox.saveScheduleDash();
+    assert.match(p.messages.at(-1), message);
+    assert.equal(vm.runInContext('scheduleRowsState[0].enabled', p.sandbox), false);
+    assert.deepEqual(checked(), [false]);
+  });
+}
+
+test('neu geladen (auch nach dem Speichern) zählt eine frühere Änderung nicht mehr: die Box entscheidet wieder', async () => {
+  const { p, server } = await editThenSave(WINDOW_RULES, { 'sched-stop-soc-val': '20' });
+  server[0].enabled = true;
+  await p.sandbox.loadScheduleDash();
+  server[0].enabled = false;
+  await p.sandbox.saveScheduleDash();
+  assert.equal(sentState(p).gridSetpointW, false);
 });

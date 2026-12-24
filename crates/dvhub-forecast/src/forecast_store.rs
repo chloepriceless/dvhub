@@ -95,18 +95,43 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Tabellen des Nebelmodus und des pvnode-Wetters (nur 1.1, getrennt vom Node-Schema).
+    pub async fn ensure_fog_schema(&self) -> DbResult<()> {
+        self.pool()?.batch(crate::fog_guard::FOG_SCHEMA_SQL).await
+    }
+
     /// Ersten Start mit 1.1.1 merken: Erst ab hier enthält `load_power_w_ex_managed` genau das, was DVhub selbst plant (A-P13-50).
-    /// Ein Zeitpunkt in der Zukunft (Uhr ging vor) wird auf jetzt gesetzt, aber nie auf eine offensichtlich zu alte Uhrzeit.
+    /// Ein Zeitpunkt in der Zukunft (Uhr ging vor) wird auf jetzt gesetzt. Eine offensichtlich zu alte Uhrzeit (Gerät ohne
+    /// Uhrenbatterie) wird nie gemerkt; bis die Uhr stimmt, gilt die gemessene Last.
     pub async fn mark_load_separation(&self) -> DbResult<()> {
         let pool = self.pool()?;
         pool.batch("CREATE TABLE IF NOT EXISTS load_separation_since (one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), since TIMESTAMPTZ NOT NULL)")
             .await?;
         let now = json!(js::iso((self.env.now)()));
         let sql = "
-      INSERT INTO load_separation_since (since) VALUES ($1::timestamptz)
+      INSERT INTO load_separation_since (since)
+      SELECT $1::timestamptz WHERE $1::timestamptz > '2026-12-01T00:00:00Z'
       ON CONFLICT (one) DO UPDATE SET since = EXCLUDED.since
-      WHERE load_separation_since.since > EXCLUDED.since AND EXCLUDED.since > '2026-12-01T00:00:00Z'";
+      WHERE load_separation_since.since > EXCLUDED.since";
         pool.query(sql, &[now]).await.map(|_| ())
+    }
+
+    /// Stand und Abrufzählung von Forecast.Solar ([`crate::forecast_solar`]); `None` = noch nie gespeichert.
+    pub async fn forecast_solar_state(&self) -> DbResult<Option<Value>> {
+        self.pool()?
+            .batch(
+                "CREATE TABLE IF NOT EXISTS forecast_solar_state (one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), state TEXT NOT NULL)",
+            )
+            .await?;
+        let r = self.q("SELECT state FROM forecast_solar_state WHERE one", &[]).await?;
+        Ok(r.rows.first().and_then(|r| r.get("state")).and_then(Value::as_str).and_then(|s| js::json_parse(s).ok()))
+    }
+
+    pub async fn set_forecast_solar_state(&self, state: &Value) -> DbResult<()> {
+        let sql = "
+      INSERT INTO forecast_solar_state (one, state) VALUES (TRUE, $1)
+      ON CONFLICT (one) DO UPDATE SET state = EXCLUDED.state";
+        self.q(sql, &[json!(js::stringify(state))]).await.map(|_| ())
     }
 
     /// `isReady()`.
@@ -356,6 +381,8 @@ impl ForecastStore {
                 &[],
             )
             .await?;
+        // Nur 1.1; fehlt die Tabelle noch, ist nichts zu löschen.
+        let _ = self.q("DELETE FROM pvnode_weather WHERE ts_utc < NOW() - INTERVAL '30 days'", &[]).await;
         let deleted = json!({ "weather_rows": weather.row_count, "telemetry_rows": 0 });
         self.env.log("retention_compress", json!({ "freePct": js::jnum(free), "minFree": min_free, "deleted": deleted }));
         Ok(json!({ "action": "compressed", "freePct": js::jnum(free), "deleted": deleted }))

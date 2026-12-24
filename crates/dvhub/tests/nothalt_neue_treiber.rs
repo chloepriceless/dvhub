@@ -72,12 +72,13 @@ impl Geraet {
 
 #[async_trait]
 impl HostEnv for Geraet {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         let an = json!({"controlEnabled": !self.aus.load(SeqCst), "alleinigerSteuerer": true});
         json!({"manufacturer": self.name, "victron": {"host": "127.0.0.1", "port": 1, "unitId": 3, "timeoutMs": 1000},
             "foxess": an, "lgEss": an, "sma": an,
             "optimizer": {"maxChargeW": 8000, "maxDischargeW": 8000, "hardFloorSocPct": 10},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": self.name, "batteryActuator": {"maxPowerW": 10000}}}})
+        .into()
     }
     fn now(&self) -> f64 {
         NOON as f64 + self.mono_now()
@@ -683,8 +684,8 @@ impl dvhub_iface::eebus::EebusEnv for EebusUmgebung {
     fn now(&self) -> dvhub_iface::eebus_limit_state::Now {
         dvhub_iface::eebus_limit_state::Now { wall: NOON as f64, mono: 0.0 }
     }
-    fn cfg(&self) -> Value {
-        json!({})
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        json!({}).into()
     }
     fn ctrl_get(&self, _key: &str) -> Option<Value> {
         None

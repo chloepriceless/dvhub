@@ -56,8 +56,13 @@ const TIER_1M_TABLE: &str = "timeseries_samples_1m";
 const TIER_15M_TABLE: &str = "timeseries_samples_15m";
 const TIERS_MISSING_RETRY_MS: i64 = 10 * 60_000;
 const FINGERPRINT_MEMO_TTL_MS: i64 = 6 * 3_600_000;
+const FINGERPRINT_MEMO_MAX: usize = 512;
 const BOUNDARY_START_MEMO_TTL_MS: i64 = 10 * 60_000;
 const BOUNDARY_START_MEMO_MAX: usize = 64;
+/// So weit ab vom Rand werden Randwerte zuerst gesucht.
+const BOUNDARY_NEAR_MS: i64 = 86_400_000;
+/// Raster der Viertelstunden-Stufe.
+const QUARTER_MS: i64 = 900_000;
 
 /// Prüfwert eines Abschnitts.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,8 +105,8 @@ pub type NowFn = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 #[derive(Default)]
 struct Memos {
-    fingerprint: HashMap<String, (i64, Vec<SectionFp>)>,
-    fingerprint_end_ms: i64,
+    /// (Beginn, Ende) in ms → (geprüft um, Prüfwert), je Abschnitt.
+    fingerprint: HashMap<(i64, i64), (i64, SectionFp)>,
     /// key → (at, value, foundMs); Reihenfolge = zuletzt benutzt hinten.
     boundary_start: Vec<(String, i64, f64, i64)>,
     history_write_gen: u64,
@@ -129,8 +134,17 @@ fn err(e: dvhub_core::ports::PortError) -> DbError {
 /// [`PortDb`](crate::pg::PortDb) als [`Pool`] gehen sie über [`typed_client_query`](crate::pg::typed_client_query)
 /// als echte Typen raus.
 pub async fn timed_query(db: &dyn Pool, sql: &str, params: &[Value]) -> DbResult<Vec<crate::pg::Row>> {
+    timed_query_set(db, "", sql, params).await
+}
+
+/// Beginn der eigenen Transaktion: Zeitlimit und weitere Einstellungen (`set`) für diese eine Abfrage.
+fn begin(set: &str) -> String {
+    format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}; {set}")
+}
+
+async fn timed_query_set(db: &dyn Pool, set: &str, sql: &str, params: &[Value]) -> DbResult<Vec<crate::pg::Row>> {
     let c = db.connect_sql().await?;
-    c.batch(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch(&begin(set)).await?;
     match c.query(sql, params).await {
         Ok(r) => {
             c.batch("COMMIT").await?;
@@ -149,8 +163,12 @@ pub async fn timed_query(db: &dyn Pool, sql: &str, params: &[Value]) -> DbResult
 /// `query` über `dvhub-sql` bereitet erst eine benannte Anweisung vor; an der DB-Kopie kosteten die Hypertabellen-
 /// Abfragen so bis doppelt so lang wie in Node. Zeilen bleiben `tokio_postgres::Row`.
 pub async fn unnamed_rows(db: &dvhub_core::ports::Db, sql: &str, params: &[Value]) -> DbResult<Vec<tokio_postgres::Row>> {
+    unnamed_rows_set(db, "", sql, params).await
+}
+
+async fn unnamed_rows_set(db: &dvhub_core::ports::Db, set: &str, sql: &str, params: &[Value]) -> DbResult<Vec<tokio_postgres::Row>> {
     let c = db.conn().await.map_err(err)?;
-    c.batch_execute(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch_execute(&begin(set)).await?;
     let tp = crate::pg::typed_params(params);
     let typed: Vec<(&(dyn ToSql + Sync), Type)> = crate::pg::typed_refs(&tp);
     match c.query_typed(sql, &typed).await {
@@ -180,7 +198,7 @@ pub async fn unnamed_each(
 ) -> DbResult<()> {
     use futures_util::TryStreamExt;
     let c = db.conn().await.map_err(err)?;
-    c.batch_execute(&format!("BEGIN; SET LOCAL statement_timeout = {HISTORY_STATEMENT_TIMEOUT_MS}")).await?;
+    c.batch_execute(&begin("")).await?;
     let tp = crate::pg::typed_params(params);
     let run = async {
         let typed: Vec<(&(dyn ToSql + Sync), Type)> = crate::pg::typed_refs(&tp);
@@ -251,9 +269,14 @@ impl PgHistoryStore {
     /// Eine Abfrage mit Zeitlimit (eigene Transaktion, `SET LOCAL`). BEGIN und SET in einem Text (einfaches
     /// Protokoll, ein Hin und Her) – die Messlatte zählt jede Runde.
     async fn q(&self, sql: &str, params: Vec<Value>) -> DbResult<Vec<crate::pg::Row>> {
+        self.q_set("", sql, params).await
+    }
+
+    /// Wie [`Self::q`] mit weiteren `SET LOCAL` für diese eine Abfrage.
+    async fn q_set(&self, set: &str, sql: &str, params: Vec<Value>) -> DbResult<Vec<crate::pg::Row>> {
         match &self.raw {
-            Some(raw) => unnamed_query(raw, sql, &params).await,
-            None => timed_query(self.db.as_ref(), sql, &params).await,
+            Some(raw) => crate::pg::rows_to_json(&unnamed_rows_set(raw, set, sql, &params).await?),
+            None => timed_query_set(self.db.as_ref(), set, sql, &params).await,
         }
     }
 
@@ -271,14 +294,14 @@ impl PgHistoryStore {
             m.history_write_gen += 1;
         }
         m.boundary_start.retain(|(_, _, _, found)| earliest > *found);
-        if m.fingerprint.is_empty() {
-            return;
-        }
-        let end = m.fingerprint_end_ms;
-        if times.iter().flatten().any(|t| *t < end) {
-            m.fingerprint.clear();
-            m.fingerprint_end_ms = 0;
-        }
+        m.fingerprint.retain(|(s, e), _| !times.iter().flatten().any(|t| (*s..*e).contains(t)));
+    }
+
+    /// Ein Nachtrag hat den UTC-Tag ab `from` neu geschrieben (Node `noteHistoryRangeChanged`).
+    pub fn note_history_day(&self, from: &str) {
+        // Erste und letzte Millisekunde: Am Monatswechsel liegt der Tag in zwei Abschnitten.
+        let last = parse_iso_ms(from).map(|t| json!({ "ts": iso(t + 86_400_000 - 1) })).unwrap_or(Value::Null);
+        self.note_history_write(&[json!({ "ts": from }), last]);
     }
 
     async fn query_fingerprints(&self, bounds: &[String], sections: usize) -> DbResult<Vec<SectionFp>> {
@@ -286,10 +309,15 @@ impl PgHistoryStore {
         let last = bounds[bounds.len() - 1].clone();
         let b: Vec<Value> = bounds.iter().map(|s| json!(s)).collect();
         let series: Vec<Value> = MATERIALIZED_ENERGY_SERIES.iter().map(|s| json!(s)).collect();
+        // `(SELECT $1::timestamptz[])`: Die Grenzen kommen als Text. Ohne das SELECT wandelt PostgreSQL sie für jede Zeile neu um,
+        // auf einem eHive 4,8 statt 0,6 s für einen Monat mit 13 Grenzen.
         let (energy, prices) = tokio::try_join!(
-            self.q(
+            // Alle Zeilen des Monats: über den Index gesammelt jede Seite einmal lesen (Bitmap). Zeile für Zeile fasste PostgreSQL
+            // dieselben Seiten zigfach an, weil es die Reihenfolge in der Tabelle für besser hält, als sie ist (eHive: doppelt so lang).
+            self.q_set(
+                "SET LOCAL enable_indexscan = off",
                 "
-        SELECT width_bucket(slot_start_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(slot_start_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                (EXTRACT(EPOCH FROM MAX(updated_at)) * 1000000)::bigint AS last_us
         FROM energy_slots_15m
@@ -302,7 +330,7 @@ impl PgHistoryStore {
             ),
             self.q(
                 "
-        SELECT width_bucket(ts_utc, $1::timestamptz[]) AS section,
+        SELECT width_bucket(ts_utc, (SELECT $1::timestamptz[])) AS section,
                COUNT(*)::bigint AS n,
                SUM(value_num::numeric)::text AS total,
                (EXTRACT(EPOCH FROM MAX(created_at)) * 1000000)::bigint AS last_us
@@ -397,28 +425,9 @@ impl PgHistoryStore {
             }
         }
         let write_gen = self.lock().history_write_gen;
-        let rows = self
-            .q(
-                "SELECT value_num, ts_utc FROM timeseries_samples
-       WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc ASC LIMIT 1",
-                vec![json!(series), json!(start), json!(end)],
-            )
-            .await?;
-        let r = rows.first();
-        let start_ms = parse_iso_ms(start).unwrap_or(0);
-        let end_ms = parse_iso_ms(end).unwrap_or(0);
-        let first_raw = r.and_then(|r| ts_ms(r.get("ts_utc")));
-        let mut value = r.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
-        let mut found = first_raw;
-        if first_raw.is_none_or(|f| f - start_ms >= 60_000) {
-            let until = first_raw.unwrap_or(end_ms);
-            if let Some((v, ms)) = self.tier_edge_value(true, series, start, &iso(until)).await {
-                value = Some(v);
-                found = Some(ms + 900_000);
-            }
-        }
+        let hit = self.edge(true, series, parse_iso_ms(start).unwrap_or(0), parse_iso_ms(end).unwrap_or(0)).await?;
         let now = (self.now)();
-        if let (Some(v), Some(f)) = (value, found) {
+        if let Some((v, f)) = hit {
             let mut m = self.lock();
             if f < now - 3_600_000 && write_gen == m.history_write_gen {
                 m.boundary_start.retain(|e| e.0 != key);
@@ -428,7 +437,45 @@ impl PgHistoryStore {
                 }
             }
         }
-        Ok(value)
+        Ok(hit.map(|(v, _)| v))
+    }
+
+    /// Erster (`first`) oder letzter Wert einer Reihe im Zeitraum, dazu die Zeit, bis zu der ein Nachtrag ihn ändern kann.
+    /// Sucht zuerst nur am Rand: Über ein Jahr plant TimescaleDB sonst jeden Tagesblock durch, auf einem eHive 6 s für
+    /// eine Zeile. Das Ergebnis ist dasselbe, denn alles außerhalb des Fensters liegt weiter vom Rand weg.
+    async fn edge(&self, first: bool, series: &str, start: i64, end: i64) -> DbResult<Option<(f64, i64)>> {
+        let near = if first {
+            // Auf der Viertelstunde enden, damit das Fenster keinen Eimer der Stufen-Tabellen durchschneidet.
+            (start, end.min((start + BOUNDARY_NEAR_MS).div_euclid(QUARTER_MS) * QUARTER_MS))
+        } else {
+            (start.max(end.min((self.now)()) - BOUNDARY_NEAR_MS), end)
+        };
+        if near != (start, end)
+            && let Some(hit) = self.edge_within(first, series, near.0, near.1).await?
+        {
+            return Ok(Some(hit));
+        }
+        self.edge_within(first, series, start, end).await
+    }
+
+    /// Einzelwert am Rand; liegt er eine Minute oder weiter davon weg, zählt der Wert der Stufen-Tabellen dazwischen.
+    async fn edge_within(&self, first: bool, series: &str, start: i64, end: i64) -> DbResult<Option<(f64, i64)>> {
+        let sql = format!(
+            "SELECT value_num, ts_utc FROM timeseries_samples
+       WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc {} LIMIT 1",
+            if first { "ASC" } else { "DESC" }
+        );
+        let rows = self.q(&sql, vec![json!(series), json!(iso(start)), json!(iso(end))]).await?;
+        let raw = rows.first();
+        let at = raw.and_then(|r| ts_ms(r.get("ts_utc")));
+        let value = raw.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
+        let (from, until) = if first { (start, at.unwrap_or(end)) } else { (at.map_or(start, |t| t + 1), end) };
+        if at.is_none_or(|t| if first { t - start } else { end - t } >= 60_000)
+            && let Some((v, bucket)) = self.tier_edge_value(first, series, &iso(from), &iso(until)).await
+        {
+            return Ok(Some((v, bucket + QUARTER_MS)));
+        }
+        Ok(value.zip(at))
     }
 }
 
@@ -476,22 +523,33 @@ impl HistoryStore for PgHistoryStore {
         if sections == 0 {
             return Ok(Vec::new());
         }
-        let key = format!("{}|vrm_import,local_live", bounds.join(","));
-        let now = (self.now)();
-        if let Some((at, v)) = self.lock().fingerprint.get(&key)
-            && now - at < FINGERPRINT_MEMO_TTL_MS
-        {
-            return Ok(v.clone());
+        // Je Abschnitt (Monat) eine Abfrage und ein Merker: über ein ganzes Jahr am Stück lief sie auf kleinen Geräten in
+        // die Zeitgrenze, und jedes Schreiben in einen Monat verwarf die Prüfwerte aller anderen.
+        let mut out = Vec::with_capacity(sections);
+        for w in bounds.windows(2) {
+            let key = (parse_iso_ms(&w[0]).unwrap_or(0), parse_iso_ms(&w[1]).unwrap_or(0));
+            let now = (self.now)();
+            let (known, write_gen) = {
+                let m = self.lock();
+                (m.fingerprint.get(&key).filter(|(at, _)| now - at < FINGERPRINT_MEMO_TTL_MS).map(|(_, v)| v.clone()), m.history_write_gen)
+            };
+            if let Some(v) = known {
+                out.push(v);
+                continue;
+            }
+            let value = self.query_fingerprints(w, 1).await?.pop().unwrap_or(SectionFp { slot_rows: 0.0, fp: "0||0||".into() });
+            let mut m = self.lock();
+            // Während der Abfrage in die Vergangenheit geschrieben: nicht merken, der Wert kann schon alt sein. Der Zähler
+            // zählt nur Schreiben älter als eine Stunde, darum auch keinen Abschnitt merken, der erst kürzlich endete.
+            if m.history_write_gen == write_gen && key.1 <= now - 3_600_000 {
+                if m.fingerprint.len() >= FINGERPRINT_MEMO_MAX {
+                    m.fingerprint.clear();
+                }
+                m.fingerprint.insert(key, (now, value.clone()));
+            }
+            out.push(value);
         }
-        let value = self.query_fingerprints(&bounds, sections).await?;
-        let mut m = self.lock();
-        if m.fingerprint.len() >= 32 {
-            m.fingerprint.clear();
-        }
-        m.fingerprint.insert(key, (now, value.clone()));
-        let last = parse_iso_ms(&bounds[bounds.len() - 1]).unwrap_or(0);
-        m.fingerprint_end_ms = m.fingerprint_end_ms.max(last);
-        Ok(value)
+        Ok(out)
     }
 
     async fn get_history_cache_entries(&self, prefix: &str) -> DbResult<HashMap<String, CacheEntry>> {
@@ -530,27 +588,12 @@ impl HistoryStore for PgHistoryStore {
     }
 
     async fn get_series_boundary_values(&self, series_key: &str, start: &str, end: &str) -> DbResult<(Option<f64>, Option<f64>)> {
-        let start = iso_ts(start)?;
-        let end = iso_ts(end)?;
-        let (start_value, end_rows) = tokio::try_join!(
+        let (start, end) = (iso_ts(start)?, iso_ts(end)?);
+        let (start_value, last) = tokio::try_join!(
             self.boundary_start(series_key, &start, &end),
-            self.q(
-                "SELECT value_num, ts_utc FROM timeseries_samples
-         WHERE series_key = $1 AND ts_utc >= $2 AND ts_utc < $3 ORDER BY ts_utc DESC LIMIT 1",
-                vec![json!(series_key), json!(start), json!(end)],
-            )
+            self.edge(false, series_key, parse_iso_ms(&start).unwrap_or(0), parse_iso_ms(&end).unwrap_or(0))
         )?;
-        let end_row = end_rows.first();
-        let mut end_value = end_row.and_then(|r| r.get("value_num")).filter(|v| !v.is_null()).map(|v| num(Some(v)).unwrap_or(f64::NAN));
-        let end_ms = parse_iso_ms(&end).unwrap_or(0);
-        let last_raw = end_row.and_then(|r| ts_ms(r.get("ts_utc")));
-        if last_raw.is_none_or(|l| end_ms - l >= 60_000) {
-            let from = last_raw.map_or(start.clone(), |l| iso(l + 1));
-            if let Some((v, _)) = self.tier_edge_value(false, series_key, &from, &end).await {
-                end_value = Some(v);
-            }
-        }
-        Ok((start_value, end_value))
+        Ok((start_value, last.map(|(v, _)| v)))
     }
 }
 
@@ -602,8 +645,7 @@ mod tests {
         {
             let mut m = s.lock();
             m.boundary_start = vec![("a".into(), 0, 1.0, NOW - 10 * 3_600_000), ("b".into(), 0, 2.0, NOW - 2 * 3_600_000)];
-            m.fingerprint.insert("k".into(), (0, Vec::new()));
-            m.fingerprint_end_ms = NOW - 5 * 3_600_000;
+            m.fingerprint.insert((0, NOW - 5 * 3_600_000), (0, SectionFp { slot_rows: 0.0, fp: String::new() }));
         }
         s
     }
@@ -613,7 +655,7 @@ mod tests {
     }
 
     /// Verwerf-Regeln wie Node `noteHistoryWrite` (`telemetry-store-pg.js` 1446): Zähler nur bei Schreiben älter als 1 h,
-    /// Anfangswerte mit `earliest <= foundMs` weg, Fingerabdrücke weg, sobald eine Zeile vor dem gemerkten Ende liegt.
+    /// Anfangswerte mit `earliest <= foundMs` weg, Fingerabdrücke weg, sobald eine Zeile in ihrem Abschnitt liegt.
     #[test]
     fn merkspeicher_verwerfen_wie_node() {
         // Live-Schreiben (jüngste Stunde): nichts verworfen, Zähler bleibt.
@@ -628,18 +670,106 @@ mod tests {
         let m = s.lock();
         assert_eq!(m.history_write_gen, 1);
         assert_eq!(m.boundary_start.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), vec!["a"]);
-        assert_eq!((m.fingerprint.len(), m.fingerprint_end_ms), (1, NOW - 5 * 3_600_000));
+        assert_eq!(m.fingerprint.len(), 1);
         drop(m);
-        // Eine Zeile vor dem Fingerabdruck-Ende: alles weg.
+        // Eine Zeile im gemerkten Abschnitt: dessen Prüfwert weg.
         let s = store();
         s.note_history_write(&[row(NOW - 30 * 60_000), row(NOW - 6 * 3_600_000)]);
         let m = s.lock();
-        assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len(), m.fingerprint_end_ms), (1, 1, 0, 0));
+        assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len()), (1, 1, 0));
         drop(m);
         // Ungültige Zeitpunkte zählen nicht (Node NaN): nichts verworfen.
         let s = store();
         s.note_history_write(&[json!({ "ts": "kaputt" }), json!({})]);
         let m = s.lock();
         assert_eq!((m.history_write_gen, m.boundary_start.len(), m.fingerprint.len()), (0, 2, 1));
+    }
+
+    /// Zählt die Abfragen und merkt sich deren Zeitraum (letzte zwei Zeitwerte der Parameter).
+    #[derive(Clone, Default)]
+    struct Zaehler(Arc<Mutex<Vec<(String, String)>>>);
+    #[async_trait::async_trait]
+    impl crate::pg::Sql for Zaehler {
+        async fn query(&self, _sql: &str, params: &[Value]) -> DbResult<crate::pg::Rows> {
+            let zeit: Vec<String> = params.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((zeit[0].clone(), zeit[1].clone()));
+            Ok(crate::pg::Rows::default())
+        }
+        async fn batch(&self, _sql: &str) -> DbResult<()> {
+            Ok(())
+        }
+    }
+    #[async_trait::async_trait]
+    impl Pool for Zaehler {
+        async fn connect_sql<'a>(&'a self) -> DbResult<Box<dyn crate::pg::Sql + 'a>> {
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    /// Kleine Geräte: eine Prüfabfrage über das ganze Jahr lief dort in die Zeitgrenze (120 s), dann galt kein Monat der
+    /// Ablage. Je Monat eine eigene Abfrage, jeder Monat bleibt für sich gemerkt.
+    #[tokio::test]
+    async fn gueltigkeit_je_monat_geprueft_und_gemerkt() -> DbResult<()> {
+        let db = Zaehler::default();
+        let s = PgHistoryStore::new(
+            Arc::new(db.clone()),
+            Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn PriceStore>),
+            Arc::new(|| NOW),
+        );
+        let g: Vec<String> =
+            ["2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01"].iter().map(|d| format!("{d}T00:00:00.000Z")).collect();
+        let abfragen = || std::mem::take(&mut *db.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        assert_eq!(s.history_section_fingerprints(&g[..3]).await?.len(), 2);
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[0].clone(), g[1].clone()), (g[1].clone(), g[2].clone())]);
+        // Ein Monat mehr: nur der neue wird geprüft.
+        assert_eq!(s.history_section_fingerprints(&g).await?.len(), 3);
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[2].clone(), g[3].clone())]);
+        // Schreiben in den Februar: nur der Februar wird neu geprüft.
+        s.note_history_write(&[json!({ "ts": "2025-02-10T00:00:00.000Z" })]);
+        s.history_section_fingerprints(&g).await?;
+        let mut a = abfragen();
+        a.dedup();
+        assert_eq!(a, vec![(g[1].clone(), g[2].clone())]);
+        Ok(())
+    }
+
+    /// F2-7: Der letzte UTC-Tag eines Monats enthält schon die ersten Ortsstunden des nächsten. Ein Nachtrag dort muss
+    /// beide Prüfwerte verwerfen.
+    #[test]
+    fn nachtrag_am_monatswechsel_verwirft_beide_monate() {
+        let ms = |t: &str| parse_iso_ms(t).unwrap_or(0);
+        let s = store();
+        let nov = (ms("2025-10-31T23:00:00.000Z"), ms("2025-11-30T23:00:00.000Z"));
+        let dez = (ms("2025-11-30T23:00:00.000Z"), ms("2025-12-31T23:00:00.000Z"));
+        {
+            let mut m = s.lock();
+            m.fingerprint.clear();
+            for k in [nov, dez] {
+                m.fingerprint.insert(k, (NOW, SectionFp { slot_rows: 0.0, fp: String::new() }));
+            }
+        }
+        s.note_history_day("2025-11-30T00:00:00.000Z");
+        assert_eq!(s.lock().fingerprint.len(), 0);
+    }
+
+    /// F2-7: Endete der Abschnitt vor weniger als einer Stunde, kann ein laufendes Schreiben ihn noch treffen, ohne den
+    /// Zähler zu erhöhen. So ein Prüfwert wird nicht gemerkt.
+    #[tokio::test]
+    async fn frisch_beendeter_abschnitt_wird_nicht_gemerkt() -> DbResult<()> {
+        let db = Zaehler::default();
+        let s = PgHistoryStore::new(
+            Arc::new(db.clone()),
+            Arc::new(|| Arc::new(dvhub_core::ports::NoPriceStore) as Arc<dyn PriceStore>),
+            Arc::new(|| NOW),
+        );
+        let g: Vec<String> = [NOW - 40 * 86_400_000, NOW - 2 * 3_600_000, NOW - 10 * 60_000].iter().map(|t| iso(*t)).collect();
+        s.history_section_fingerprints(&g).await?;
+        let gemerkt: Vec<i64> = s.lock().fingerprint.keys().map(|k| k.1).collect();
+        assert_eq!(gemerkt, vec![NOW - 2 * 3_600_000]);
+        Ok(())
     }
 }

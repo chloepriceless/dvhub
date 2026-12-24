@@ -63,13 +63,14 @@ impl Env {
 }
 #[async_trait]
 impl HostEnv for Env {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         json!({
             "victron": {"host": "127.0.0.1", "port": 502, "unitId": 3, "timeoutMs": 5000, "requestPacing": {"minRequestGapMs": 10000}},
             "optimizer": {"maxChargeW": 5000, "maxDischargeW": 5000},
             "sma": {"controlEnabled": true, "alleinigerSteuerer": true},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "sma-speedwire",
                 "batteryLoop": self.gain.map_or(json!({}), |g| json!({"gain": g}))}}})
+        .into()
     }
     fn now(&self) -> f64 {
         1_796_731_200_000.0 + self.mono_now()
@@ -172,6 +173,12 @@ async fn lauf(
     (e, tr, gap)
 }
 
+/// Die Grenzwert-Tests beweisen nur etwas, wenn DVhub wirklich führt und den Akku bewegt; ohne Aufzeichnung bestünde jede Grenze.
+fn gefuehrt(name: &str, tr: &[(f64, f64, f64)], secs: usize) {
+    let akku = tr.iter().map(|x| x.2.abs()).fold(0.0, f64::max);
+    assert!(tr.len() * 10 >= secs * 9 && akku >= 1000.0, "{name}: DVhub führte {} von {secs} s, Akku höchstens {akku:.0} W", tr.len());
+}
+
 fn zeig(name: &str, e: &Env, tr: &[(f64, f64, f64)], gap: f64) {
     let w: Vec<String> = e.w.lock().unwrap().writes.iter().take(22).map(|w| format!("{:.0}s:{}={}", w.0, w.1 % 100, w.2)).collect();
     let imp: f64 = tr.iter().map(|x| x.1.max(0.0)).sum::<f64>() / 3600.0;
@@ -189,6 +196,7 @@ async fn netzladen_verboten_konstanter_ueberschuss() {
     let mut schlecht = vec![];
     for resp in [0.1, 5.0] {
         let (e, tr, gap) = lauf(resp, false, Box::new(|_| -2000.0), 3600, |_| 3000.0, json!({"noGridCharge": true})).await;
+        gefuehrt("netzladen_verboten_konstanter_ueberschuss", &tr, 3600);
         zeig(&format!("PV-Laden, Antwort {resp} s"), &e, &tr, gap);
         let m = tr.iter().map(|x| x.1).fold(f64::MIN, f64::max);
         if m > 300.0 {
@@ -205,6 +213,7 @@ async fn regelkreis_schwingt_ein() {
     for resp in [0.1, 5.0] {
         for sp in [3000.0, -2000.0] {
             let (e, tr, gap) = lauf(resp, false, Box::new(|_| 1000.0), 3600, move |_| sp, json!({})).await;
+            gefuehrt("regelkreis_schwingt_ein", &tr, 3600);
             zeig(&format!("Sollwert {sp}, Antwort {resp} s"), &e, &tr, gap);
             let late: Vec<f64> = tr.iter().filter(|x| x.0 > 1200.0).map(|x| (x.1 - sp).abs()).collect();
             let m = late.iter().copied().fold(0.0, f64::max);
@@ -223,6 +232,7 @@ async fn einspeisung_gesperrt_konstante_last() {
     let mut schlecht = vec![];
     for resp in [0.1, 5.0] {
         let (e, tr, gap) = lauf(resp, true, Box::new(|_| 1500.0), 3600, |_| -3000.0, json!({})).await;
+        gefuehrt("einspeisung_gesperrt_konstante_last", &tr, 3600);
         zeig(&format!("nur Last decken, Antwort {resp} s"), &e, &tr, gap);
         let m = tr.iter().map(|x| x.1).fold(f64::MAX, f64::min);
         if m < -300.0 {
@@ -241,6 +251,7 @@ async fn netzladen_verboten_nach_sollwertwechsel() {
         let o = f64::from(off) * 5.0;
         let sp = move |t: f64| if ((t + o) / 900.0) as i64 % 2 == 0 { -5000.0 } else { 3000.0 };
         let (e, tr, gap) = lauf(0.1, false, Box::new(|_| -2000.0), 5400, sp, json!({"noGridCharge": true})).await;
+        gefuehrt("netzladen_verboten_nach_sollwertwechsel", &tr, 5400);
         let m = tr.iter().map(|x| x.1).fold(f64::MIN, f64::max);
         let s = tr.iter().filter(|x| x.1 > 100.0).count();
         if m > 300.0 {
@@ -260,6 +271,7 @@ async fn einspeisung_gesperrt_nach_sollwertwechsel() {
             let o = f64::from(off) * 5.0;
             let sp = move |t: f64| if ((t + o) / 900.0) as i64 % 2 == 0 { 5000.0 } else { -3000.0 };
             let (e, tr, gap) = lauf(resp, true, Box::new(|_| 1500.0), 5400, sp, json!({})).await;
+            gefuehrt("einspeisung_gesperrt_nach_sollwertwechsel", &tr, 5400);
             let m = tr.iter().map(|x| x.1).fold(f64::MAX, f64::min);
             if m < -300.0 {
                 zeig(&format!("Entladen nach Netzladen, Antwort {resp} s, Versatz {o} s"), &e, &tr, gap);

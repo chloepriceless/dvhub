@@ -479,7 +479,11 @@ async fn health(_req: Request, ctx: Ctx) -> Response {
     let meter = ctx.state.get(Slice::Meter);
     let ess = nn(meter.get("essMode"), Value::Null);
     payload.insert("featured".into(), json!({ "victronHeartbeatSec": heartbeat_sec(payload.get("victron"), now), "victronEssMode": ess }));
-    if !truthy(g(&ctx.config.effective(), &["mqtt", "enabled"])) {
+    if truthy(g(&ctx.config.effective(), &["mqtt", "enabled"])) {
+        let h = services();
+        let since = h.mqtt_status(0).and_then(|s| s.pointer("/status/connectedAt").and_then(Value::as_i64));
+        payload.insert("mqtt".into(), crate::integrations_health::mqtt_entry(h.mqtt_connected(), since, now));
+    } else {
         payload.remove("mqtt");
     }
     let p = Value::Object(payload);

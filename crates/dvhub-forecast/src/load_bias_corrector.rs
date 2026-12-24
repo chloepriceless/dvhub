@@ -3,11 +3,14 @@
 //! die Nacht-Slots der Prognose zum gemessenen Stunden-Median (schnell bei Abweichung, sonst sanft).
 
 use crate::env::{DbFn, Env};
+use crate::house_load::HouseLoad;
 use crate::js;
 use crate::tz;
 use serde_json::{Value, json};
 
 const NIGHT_QUERY: &str = include_str!("night_query.sql");
+/// Quelle der Abfrage in Node; [`night_source`] tritt an ihre Stelle (A-P13-54).
+pub const NIGHT_SOURCE: &str = "FROM energy_slots_15m";
 
 /// Wirksame Einstellungen (`selectNightConfig`).
 #[derive(Debug, Clone, PartialEq)]
@@ -111,21 +114,14 @@ pub fn build_night_query(start: Option<&Value>, end: Option<&Value>) -> String {
     NIGHT_QUERY.replace("{NIGHT_PRED}", &pred)
 }
 
-/// Nacht-Abfrage ohne die Lasten, die DVhub selbst plant (A-P13-49): je Viertelstunde der Unterschied der eigenen Reihen
-/// `load_power_w` und `load_power_w_ex_managed`.
-fn without_planned_loads(night_query: &str) -> String {
-    const VALUE: &str = "value_num * 4000 AS w";
-    debug_assert!(night_query.contains(VALUE));
-    night_query.replace(
-        VALUE,
-        "GREATEST(value_num - CASE WHEN series_key = 'load_power_w' THEN COALESCE((
-          SELECT GREATEST(a.value_num - b.value_num, 0)
-          FROM energy_slots_15m a JOIN energy_slots_15m b ON b.slot_start_utc = a.slot_start_utc
-          WHERE a.slot_start_utc = energy_slots_15m.slot_start_utc
-            AND a.series_key = 'load_power_w' AND b.series_key = 'load_power_w_ex_managed'
-            AND a.source_kind = 'local_live' AND b.source_kind = 'local_live'
-            AND a.unit = 'kWh' AND b.unit = 'kWh'
-            AND b.slot_start_utc >= (SELECT since FROM load_separation_since)), 0) ELSE 0 END, 0) * 4000 AS w",
+/// Quelle der Nacht-Abfrage: die Hauslast der Prognose ([`HouseLoad`]) und unverändert der Netzbezug.
+pub fn night_source(load: HouseLoad) -> String {
+    let house = load.sql("NOW()", "NOW() - ($1 || ' days')::interval", "NOW()");
+    format!(
+        "FROM (
+        SELECT slot_start_utc, 'load_power_w' AS series_key, 'kWh' AS unit, 'local_live' AS source_kind, value_num FROM ({house}) l
+        UNION ALL
+        SELECT slot_start_utc, series_key, unit, source_kind, value_num FROM energy_slots_15m WHERE series_key = 'grid_import_w') s"
     )
 }
 
@@ -301,10 +297,8 @@ impl LoadBiasCorrector {
             return json!({ "applied": false, "reason": "no_night_slots" });
         }
         let base = night.iter().map(|p| if p.is_nan() { 0.0 } else { *p }).sum::<f64>() / night.len() as f64;
-        let mut sql = build_night_query(Some(&js::jnum(c.night_start_hour)), Some(&js::jnum(c.night_end_hour)));
-        if crate::load_forecast::planned_loads_separated(&cfg) {
-            sql = without_planned_loads(&sql);
-        }
+        let sql = build_night_query(Some(&js::jnum(c.night_start_hour)), Some(&js::jnum(c.night_end_hour)))
+            .replace(NIGHT_SOURCE, &night_source(HouseLoad::for_config(&cfg)));
         let nights = match db.query(&sql, &[json!(js::num_to_string(c.lookback_days)), js::jnum(c.night_start_hour)]).await {
             Ok(r) => aggregate_nights(&r.rows.into_iter().map(Value::Object).collect::<Vec<_>>()),
             Err(e) => {

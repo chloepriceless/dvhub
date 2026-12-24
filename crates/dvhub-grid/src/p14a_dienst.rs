@@ -103,13 +103,13 @@ impl P14aRuntime {
 struct CtxEnv<'a> {
     ctx: &'a Ctx,
     rt: &'a P14aRuntime,
-    cfg: Value,
+    cfg: dvhub_core::SharedConfig,
     base: Instant,
 }
 
 impl<'a> CtxEnv<'a> {
     fn new(ctx: &'a Ctx, rt: &'a P14aRuntime) -> Self {
-        Self { ctx, rt, cfg: ctx.config.current().effective_config.clone(), base: ctx.clock.mono() }
+        Self { ctx, rt, cfg: ctx.config.effective(), base: ctx.clock.mono() }
     }
 
     /// Eine Quelle aus `WallboxPort::status_json()` (`{evcc, charger}`).
@@ -134,7 +134,7 @@ impl P14aEnv for CtxEnv<'_> {
     fn now(&mut self) -> f64 {
         self.ctx.clock.now_ms() as f64
     }
-    fn cfg(&mut self) -> Value {
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
         self.cfg.clone()
     }
     fn state(&mut self) -> P14aState {

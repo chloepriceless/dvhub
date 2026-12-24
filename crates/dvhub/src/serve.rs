@@ -775,7 +775,7 @@ impl dvhub_gate::EventOut for TorEreignisse {
 /// `LEGACY_CLASSES` (`battery_grid`, `dv_curtail`) plus `wallbox`, `heater`, `devices`. Nur lesend, solange der Prozess
 /// nur lesend ist.
 pub fn echtes_tor(ctx: &Ctx) -> anyhow::Result<Arc<EchtesTor>> {
-    let eff = dvhub_config::EffectiveConfig::new(ctx.config.effective());
+    let eff = dvhub_config::EffectiveConfig::new(ctx.config.effective().to_value());
     let policies = dvhub_gate::Policies::from_config(&eff).map_err(|e| anyhow::anyhow!("Richtlinien: {}: {}", e.path, e.msg))?;
     let router = Arc::new(echtes_tor_senken(ctx)?);
     // Heizstäbe kommen und gehen mit der Konfig (Node `mypv.js` öffnet je Heizstab eine Verbindung): nach jedem
@@ -921,7 +921,7 @@ fn planning_state_fn(ctx: &Ctx) -> dvhub_sungrow::planning::ValueFn {
 
 fn planning_cfg_fn(ctx: &Ctx) -> dvhub_sungrow::planning::ValueFn {
     let config = ctx.config.clone();
-    Arc::new(move || config.effective())
+    Arc::new(move || config.effective().to_value())
 }
 
 /// Frist für `curtailment_compute` (Vorschau/Historie, `dvhub-history`): der Dienst kalibriert und rechnet das ganze Fenster.

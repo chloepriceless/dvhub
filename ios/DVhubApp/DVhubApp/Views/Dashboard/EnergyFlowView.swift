@@ -90,13 +90,20 @@ struct EnergyFlowView: View {
         let r: CGFloat
         let hubR: CGFloat
         let hub: CGPoint
+        /// Abstand der Beschriftung unter Haus und Netz. Auf niedriger Fläche enger, sonst stieße sie an die des Akkus.
+        let labelDrop: CGFloat
+        /// Niedrige Fläche: jede Beschriftung in ihrer eigenen Ecke (PV links, Netz darüber). Sonst stehen Netz und Akku
+        /// rechts unten nebeneinander und längere Zahlen stoßen zusammen.
+        let tight: Bool
 
         init(size: CGSize) {
             self.size = size
             // Knoten eher klein: Die Strecken dazwischen gehören dem Partikelstrom.
             r = max(24, min(36, min(size.width, size.height) * 0.092))
             hubR = r * 0.64
+            labelDrop = size.height < 230 ? 19 : 24
             hub = CGPoint(x: size.width / 2, y: size.height / 2)
+            tight = size.height / 2 - 2 * r - 6 - labelDrop < 44
         }
 
         func center(_ n: FlowEdge.Node) -> CGPoint {
@@ -317,7 +324,8 @@ struct EnergyFlowView: View {
 
         // Beschriftung: bei PV und Akku seitlich (die Leitung läuft senkrecht),
         // bei Netz und Haus zur Mitte hin versetzt über/unter dem Knoten.
-        let label = VStack(alignment: n == .grid ? .trailing : .leading, spacing: 0) {
+        let pvLeft = n == .pv && m.tight
+        let label = VStack(alignment: n == .grid || pvLeft ? .trailing : .leading, spacing: 0) {
             Text(info.value)
                 .font(.system(.headline, design: .rounded).weight(.bold))
                 .monospacedDigit()
@@ -333,16 +341,16 @@ struct EnergyFlowView: View {
         switch n {
         case .pv, .battery:
             label
-                .frame(width: max(60, m.size.width / 2 - m.r - 18), alignment: .leading)
-                .position(x: c.x + m.r + 10 + max(60, m.size.width / 2 - m.r - 18) / 2, y: c.y)
+                .frame(width: max(60, m.size.width / 2 - m.r - 18), alignment: pvLeft ? .trailing : .leading)
+                .position(x: c.x + (pvLeft ? -1 : 1) * (m.r + 10 + max(60, m.size.width / 2 - m.r - 18) / 2), y: c.y)
         case .home:
             label
                 .frame(width: max(70, m.size.width / 2 - m.hubR - 16), alignment: .leading)
-                .position(x: 8 + max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + 24)
+                .position(x: 8 + max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + m.labelDrop)
         case .grid:
             label
                 .frame(width: max(70, m.size.width / 2 - m.hubR - 16), alignment: .trailing)
-                .position(x: m.size.width - 8 - max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + m.r + 24)
+                .position(x: m.size.width - 8 - max(70, m.size.width / 2 - m.hubR - 16) / 2, y: c.y + (m.tight ? -1 : 1) * (m.r + m.labelDrop))
         }
     }
 

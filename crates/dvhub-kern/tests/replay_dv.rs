@@ -307,7 +307,7 @@ fn mit_begrenzer(fall: &str) -> bool {
 struct KeinCapEnv(dvhub_core::ConfigHandle);
 impl dvhub_watch::feed_in_cap::FeedInCapEnv for KeinCapEnv {
     fn config(&self) -> Value {
-        self.0.effective()
+        self.0.effective().to_value()
     }
     fn transport_type(&self) -> Option<String> {
         Some("modbus".into())
@@ -334,7 +334,7 @@ fn begrenzer(kern: &Arc<Kern>, clock: &FakeClock) -> Arc<dvhub_watch::feed_in_li
         let k = k.clone();
         Box::pin(async move {
             let k = k.upgrade().ok_or_else(|| "Kern weg".to_string())?;
-            k.apply_dv_feed_in_limit_if(limit, valid).await.map_err(|e| e.message)
+            k.apply_dv_feed_in_limit_if(limit, valid).await.map_err(|e| dvhub_core::PortError::from(e).into())
         })
     });
     let k = Arc::downgrade(kern);

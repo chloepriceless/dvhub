@@ -2,8 +2,8 @@
 // Christin 24.11.2026: der Mac baut nach jedem grünen main-Push selbst das
 // dev-Paket, signiert mit dem eigenen dev-Schlüssel (Datei, kein 1Password).
 // Geprüft wird die Steuerlogik auf einem Wegwerf-Repo mit
-// Stellvertretern für ci-check.py, build-release.sh, publish-release.sh,
-// ssh-keygen und osascript; GitHub (API + Kanal-Index) ist ein lokaler HTTP-Server.
+// Stellvertretern für ci-check.py, packaging/build-release.sh (Rust-Paketbau), publish-release.sh,
+// ssh-keygen, docker und osascript; GitHub (API + Kanal-Index) ist ein lokaler HTTP-Server.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,18 +23,36 @@ function sh(cmd, args, opts = {}) {
   return r.stdout.trim();
 }
 
+// Wie packaging/build-release.sh: baut den Checkout, in dem es liegt, in einen leeren Ordner --out.
 const BUILD_STUB = `#!/usr/bin/env bash
 set -euo pipefail
-sha="$1"; shift; out=""; key=""; scope=release
-while [[ $# -gt 0 ]]; do case "$1" in --out) out="$2"; shift 2;; --key) key="$2"; shift 2;; --sig-scope) scope="$2"; shift 2;; *) shift;; esac; done
-echo "build $sha scope=$scope key=$(basename "$key") agent=\${SSH_AUTH_SOCK:-nein}" >> "$FAKE_CALLS"
+root="$(cd "$(dirname "$0")/.." && pwd)"; sha="$(git -C "$root" rev-parse HEAD)"; out=""; key=""; channel=""; archs=""
+while [[ $# -gt 0 ]]; do case "$1" in --out) out="$2";; --key) key="$2";; --channel) channel="$2";; --arch) archs="$2";; *) exit 2;; esac; shift 2; done
+echo "build $sha channel=$channel key=$(basename "$key") agent=\${SSH_AUTH_SOCK:-nein} docker=\${DOCKER_HOST##*/} ziel=$DVHUB_RS_TARGET_VOL" >> "$FAKE_CALLS"
+[[ -z "$(git -C "$root" status --porcelain)" && ! -e "$root/bench-out/p19/ctx-alt" ]] || { echo "Bau-Checkout nicht sauber" >&2; exit 1; }
+[[ ! -e "$out/release.json" ]] || { echo "Ordner belegt" >&2; exit 1; }
+mkdir -p "$out" "$root/bench-out/p19/ctx-alt" "$root/bench-out/p19/gocache"; echo x > "$root/bench-out/p19/gocache/x"
+v="1.1.1-dev.20261124000000.\${sha:0:8}"; arts=""
+for a in \${archs//,/ }; do
+  b="dvhub-$v-$a"; echo paket > "$out/$b.tar.gz"; echo sig > "$out/$b.tar.gz.sig"
+  printf '{"version":"%s","channel":"%s","git_sha":"%s","arch":"%s","runtime":"%s"}\\n' "$v" "$channel" "$sha" "$a" "\${FAKE_RUNTIME:-rust}" > "$out/$b.manifest.json"
+  arts="$arts\${arts:+,}\\"$a\\":{\\"file\\":\\"$b.tar.gz\\",\\"sig\\":\\"$b.tar.gz.sig\\",\\"manifest\\":\\"$b.manifest.json\\"}"
+done
 [[ "\${FAKE_BUILD_FAIL:-}" == 1 ]] && exit 1
-d="$out/1.0.12-dev.20261124000000.\${sha:0:8}"; mkdir -p "$d"
-printf '{"version":"%s","channel":"dev","git_sha":"%s"}\\n' "$(basename "$d")" "$sha" > "$d/release.json"
+printf '{"version":"%s","channel":"%s","tag":null,"git_sha":"%s","artifacts":{%s}}\\n' "$v" "$channel" "$sha" "$arts" > "$out/release.json"
+`;
+const NODE_BUILD_STUB = `#!/usr/bin/env bash
+echo "NODE-BAU $*" >> "$FAKE_CALLS"; exit 1
+`;
+// docker info/ps/kill; FAKE_DOCKER=aus: Bau-VM nicht erreichbar, FAKE_CONTAINER: läuft noch am target-Volume.
+const DOCKER_STUB = `#!/usr/bin/env bash
+[[ "\${FAKE_DOCKER:-an}" == an ]] || { echo "Cannot connect" >&2; exit 1; }
+case "$1" in ps) echo "\${FAKE_CONTAINER:-}" | sed '/^$/d'; echo "$*" >> "$FAKE_DOCKERLOG" ;; kill) echo "$*" >> "$FAKE_DOCKERLOG" ;; esac
 `;
 const PUBLISH_STUB = `#!/usr/bin/env bash
 set -euo pipefail
 echo "publish $* token=\${GH_TOKEN:+ja} agent=\${SSH_AUTH_SOCK:-nein}" >> "$FAKE_CALLS"
+[[ "\${FAKE_PUBLISH_FAIL:-}" == 1 ]] && exit 1
 build="$1"; dest=""; dry=0
 while [[ $# -gt 0 ]]; do case "$1" in --dry-run) dry=1; shift;; --dest) dest="$2"; shift 2;; *) shift;; esac; done
 if [[ $dry == 1 ]]; then mkdir -p "$dest"; else sed -n 's/.*"git_sha":"\\([0-9a-f]*\\)".*/\\1/p' "$build/release.json" >> "$FAKE_PUBLISHED"; fi
@@ -63,7 +81,10 @@ async function setup(t) {
   const origin = path.join(root, 'origin');
   fs.mkdirSync(path.join(origin, 'scripts/release'), { recursive: true });
   fs.writeFileSync(path.join(origin, 'scripts/ci-check.py'), CI_STUB);
-  fs.writeFileSync(path.join(origin, 'scripts/release/build-release.sh'), BUILD_STUB);
+  fs.mkdirSync(path.join(origin, 'packaging'));
+  fs.writeFileSync(path.join(origin, 'packaging/build-release.sh'), BUILD_STUB);
+  fs.writeFileSync(path.join(origin, '.gitignore'), '/bench-out/\n');
+  fs.writeFileSync(path.join(origin, 'scripts/release/build-release.sh'), NODE_BUILD_STUB);
   fs.writeFileSync(path.join(origin, 'scripts/release/publish-release.sh'), PUBLISH_STUB);
   // dev-Schlüssel (Stellvertreter-Dateien; signiert wird vom ssh-keygen-Stellvertreter).
   const key = path.join(root, 'devkey');
@@ -84,18 +105,22 @@ async function setup(t) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'ssh-keygen'), SSHKEYGEN_STUB, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'docker'), DOCKER_STUB, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'osascript'), OSASCRIPT_STUB, { mode: 0o755 });
 
-  const files = { calls: path.join(root, 'calls'), notify: path.join(root, 'notify'), published: path.join(root, 'published') };
+  const files = { calls: path.join(root, 'calls'), notify: path.join(root, 'notify'), published: path.join(root, 'published'),
+    docker: path.join(root, 'dockerlog') };
   // Schon veröffentlichte SHAs (von Hand), zusätzlich zu dem, was publish-Stub einträgt.
   // bridge: index-dev-v2.json steht (Übergang erledigt); bridgeShas liegen im Release dev-bridge.
-  const remote = { extra: new Set(), auth: [], indexSig: true, sigStatus: 200, bridge: true, bridgeShas: new Set() };
+  const remote = { extra: new Set(), auth: [], indexSig: true, sigStatus: 200, bridge: true, bridgeShas: new Set(), staleIndex: 0 };
   const publishedShas = () => new Set([...remote.extra,
     ...(fs.existsSync(files.published) ? fs.readFileSync(files.published, 'utf8').split('\n').filter(Boolean) : [])]);
-  const verOf = (s) => `1.0.12-dev.20261124000000.${s.slice(0, 8)}`;
+  const verOf = (s) => `1.1.1-dev.20261124000000.${s.slice(0, 8)}`;
   const server = http.createServer((req, res) => {
     remote.auth.push(req.headers.authorization || '');
-    const shas = [...publishedShas()];
+    let shas = [...publishedShas()];
+    // staleIndex: so oft liefert GitHub nach dem Veröffentlichen noch den alten Index.
+    if (req.url.endsWith('/index-dev-v2.json') && shas.length && remote.staleIndex > 0) { remote.staleIndex -= 1; shas = []; }
     const assetsOf = (list) => list.flatMap((s) => ['arm64', 'armhf', 'amd64'].flatMap((a) =>
       [`dvhub-${verOf(s)}-${a}.tar.gz`, `dvhub-${verOf(s)}-${a}.tar.gz.sig`, `dvhub-${verOf(s)}-${a}.manifest.json`]))
       .map((name, id) => ({ id, name }));
@@ -130,7 +155,8 @@ async function setup(t) {
     DVHUB_DW_HOME: dwHome, DVHUB_DW_LOG: log, DVHUB_DW_ORIGIN: origin, DVHUB_DW_API: base, DVHUB_DW_DOWNLOAD: base,
     DVHUB_DW_KEY: key, DVHUB_DW_TEST: '1', DVHUB_DW_FAKE_TOKEN: 'test-token',
     SSH_AUTH_SOCK: path.join(root, 'kein-agent'), // muss der Worker entfernen
-    DVHUB_DW_AGENT_TIMEOUT: '2',
+    DVHUB_DW_AGENT_TIMEOUT: '2', DVHUB_DW_BUILD: path.join(root, 'bau'), DVHUB_DW_CONFIRM_TRIES: '3', DVHUB_DW_CONFIRM_WAIT: '0',
+    FAKE_DOCKERLOG: files.docker,
     FAKE_CALLS: files.calls, FAKE_NOTIFY: files.notify, FAKE_PUBLISHED: files.published,
   };
   const run = (extraEnv = {}, args = []) => new Promise((resolve) => {
@@ -145,6 +171,7 @@ async function setup(t) {
     root, sha, oldSha, dwHome, remote, run, env, key, origin,
     calls: () => read(files.calls).split('\n').filter(Boolean),
     notes: () => read(files.notify).split('\n').filter(Boolean),
+    docker: () => read(files.docker),
     log: () => read(log),
     state: (n) => read(path.join(dwHome, 'state', n)),
   };
@@ -157,7 +184,7 @@ test('schon veröffentlicht → nichts bauen, Zustand nachtragen, kein Doppel-Pa
   assert.equal(r.code, 0, r.err + w.log());
   assert.deepEqual(w.calls(), []);
   assert.match(w.log(), /schon veröffentlicht \(nicht durch den Worker\)/);
-  assert.match(w.state('published'), new RegExp(`^${w.sha} 1\\.0\\.12-dev\\.\\d+\\.${w.sha.slice(0, 8)} \\S+ extern$`, 'm'));
+  assert.match(w.state('published'), new RegExp(`^${w.sha} 1\\.1\\.1-dev\\.\\d+\\.${w.sha.slice(0, 8)} \\S+ extern$`, 'm'));
   assert.deepEqual(w.notes(), []);
   assert.ok(w.remote.auth.every((a) => a === '' || a === 'Bearer test-token'));
   assert.ok(w.remote.auth.includes('Bearer test-token'), 'API-Abfrage mit Token (über curl -K -)');
@@ -186,8 +213,8 @@ test('grün → bauen, veröffentlichen, Zustand; zweiter Lauf tut nichts', { sk
   assert.equal(r.code, 0, r.err + w.log());
   const calls = w.calls();
   assert.equal(calls.length, 2, calls.join('\n'));
-  assert.equal(calls[0], `build ${w.sha} scope=dev key=devkey agent=nein`);
-  assert.match(calls[1], /^publish .*1\.0\.12-dev\.20261124000000\.[0-9a-f]{8} --repo .*\/repo --sig-scope dev --key .*devkey token=ja agent=nein$/);
+  assert.equal(calls[0], `build ${w.sha} channel=dev key=devkey agent=nein docker=docker.sock ziel=rs-target-bau`);
+  assert.match(calls[1], /^publish .*1\.1\.1-dev\.20261124000000\.[0-9a-f]{8} --repo .*\/repo --sig-scope dev --key .*devkey token=ja agent=nein$/);
   assert.doesNotMatch(calls[1], /--dry-run/);
   assert.match(w.state('published'), new RegExp(`^${w.sha} .* worker$`, 'm'));
   assert.match(w.notes().join('\n'), /veröffentlicht/);
@@ -269,8 +296,8 @@ test('--dry-run --sha: baut älteren main-Commit, publish nur --dry-run, kein Zu
   const r = await w.run({}, ['--dry-run', '--sha', w.oldSha]);
   assert.equal(r.code, 0, r.err + w.log());
   const calls = w.calls();
-  assert.equal(calls[0], `build ${w.oldSha} scope=dev key=devkey agent=nein`);
-  assert.match(calls[1], /--sig-scope dev --key \S+ --dry-run --dest .*dry\/1\.0\.12-dev/);
+  assert.equal(calls[0], `build ${w.oldSha} channel=dev key=devkey agent=nein docker=docker.sock ziel=rs-target-bau`);
+  assert.match(calls[1], /--sig-scope dev --key \S+ --dry-run --dest .*dry\/1\.1\.1-dev/);
   assert.match(calls[1], /token= agent=nein$/, 'Trockenlauf bekommt kein Token');
   assert.equal(w.state('published'), '');
   assert.match(w.log(), /Trockenlauf ok/);
@@ -313,7 +340,8 @@ test('Worker angehalten (sign-paused) → kein Signierversuch, kein Bau', { skip
   fs.rmSync(path.join(w.dwHome, 'state/sign-paused'));
   const r = await w.run();
   assert.equal(r.code, 0, w.log());
-  assert.equal(w.calls().length, 4, 'nach dem Entfernen läuft der Bau');
+  assert.equal(w.calls().length, 3, 'nach dem Entfernen wird veröffentlicht, mit dem fertigen Bau des Trockenlaufs');
+  assert.doesNotMatch(w.calls()[2], /--dry-run/);
 });
 
 test('Index ohne gültige Signatur zählt nicht als veröffentlicht → neu veröffentlichen', { skip }, async (t) => {
@@ -328,7 +356,7 @@ test('Index ohne gültige Signatur zählt nicht als veröffentlicht → neu ver�
 
 test('Wiederherstellungs-Paar von publish-release → nichts bauen, nie wegräumen', { skip }, async (t) => {
   const w = await setup(t);
-  const keep = path.join(w.dwHome, 'out/1.0.12-dev.20261124000000.aaaaaaaa/channels-restore');
+  const keep = path.join(w.dwHome, 'out/1.1.1-dev.20261124000000.aaaaaaaa/channels-restore');
   fs.mkdirSync(keep, { recursive: true });
   fs.writeFileSync(path.join(keep, 'index-dev.json'), '{}');
   for (let i = 0; i < 2; i++) assert.equal((await w.run()).code, 1);
@@ -439,4 +467,75 @@ test('Index zeigt auf ein Release ohne die Dateien → nicht „veröffentlicht�
   await w.run();
   assert.match(w.log(), /nur teilweise am Release dev/);
   assert.equal(w.calls().filter((c) => c.startsWith('build')).length, 1);
+});
+
+test('Bau-Checkout: eigener Arbeitsbaum, vor jedem Bau sauber, Werkzeug-Klon bleibt unberührt', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({}, ['--dry-run', '--sha', w.oldSha])).code, 0, w.log());
+  const bau = path.join(w.root, 'bau');
+  assert.equal(sh('git', ['-C', bau, 'rev-parse', 'HEAD']), w.oldSha);
+  // Reste eines früheren Laufs (geänderte Datei, fremde Datei, index.lock) stören den nächsten Bau nicht.
+  fs.writeFileSync(path.join(bau, 'scripts/ci-check.py'), 'kaputt');
+  fs.writeFileSync(path.join(bau, 'rest'), 'x');
+  fs.writeFileSync(path.join(sh('git', ['-C', bau, 'rev-parse', '--absolute-git-dir']), 'index.lock'), '');
+  assert.equal((await w.run()).code, 0, w.log());
+  assert.equal(sh('git', ['-C', bau, 'rev-parse', 'HEAD']), w.sha);
+  assert.ok(fs.existsSync(path.join(bau, 'bench-out/p19/gocache/x')), 'Go-Zwischenspeicher bleibt');
+  assert.equal(sh('git', ['-C', path.join(w.dwHome, 'repo'), 'status', '--porcelain', '--ignored']), '');
+  assert.ok(!w.calls().some((c) => c.startsWith('NODE-BAU')));
+  // Zweiter Worker (anderes DVHUB_DW_HOME) mit demselben Bau-Checkout: abgelehnt statt gleichzeitig zu bauen.
+  const r = await w.run({ DVHUB_DW_HOME: path.join(w.root, 'dw2') }, ['--dry-run']);
+  assert.equal(r.code, 1);
+  assert.match(w.log(), /gehört nicht zu diesem Worker/);
+});
+
+test('Bau-VM nicht erreichbar → später, kein Fehlversuch, einmal melden', { skip }, async (t) => {
+  const w = await setup(t);
+  for (let i = 0; i < 4; i++) assert.equal((await w.run({ FAKE_DOCKER: 'aus' })).code, 1);
+  assert.deepEqual(w.calls(), []);
+  assert.equal(w.state(`fails-${w.sha}`), '');
+  assert.equal(w.notes().length, 1);
+  assert.equal((await w.run()).code, 0, w.log());
+});
+
+test('Übrig gebliebener Bau-Container am eigenen Volume wird vor dem Bau beendet', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({ FAKE_CONTAINER: 'abc123' })).code, 0, w.log());
+  assert.match(w.docker(), /^ps -q --filter volume=rs-target-bau\nkill abc123$/m);
+});
+
+test('Veröffentlichen scheitert → nächster Lauf nimmt den fertigen Bau', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({ FAKE_PUBLISH_FAIL: '1' })).code, 1);
+  assert.equal((await w.run()).code, 0, w.log());
+  assert.equal(w.calls().filter((c) => c.startsWith('build')).length, 1);
+  assert.equal(w.calls().filter((c) => c.startsWith('publish')).length, 2);
+  assert.match(w.log(), /ist schon gebaut/);
+});
+
+test('Node-Paket oder unvollständiger Bau → nie veröffentlicht', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({ FAKE_RUNTIME: 'node' })).code, 1);
+  assert.ok(!w.calls().some((c) => c.startsWith('publish')));
+  assert.match(w.log(), /Bau von [0-9a-f]{8} fehlgeschlagen/);
+  assert.deepEqual(fs.readdirSync(path.join(w.dwHome, 'out')), [], 'kein halber Ordner bleibt liegen');
+});
+
+test('GitHub liefert kurz noch den alten Index → nachsehen, kein Fehlversuch', { skip }, async (t) => {
+  const w = await setup(t);
+  w.remote.staleIndex = 2;
+  assert.equal((await w.run()).code, 0, w.log());
+  assert.equal(w.state(`fails-${w.sha}`), '');
+  assert.match(w.state('published'), / worker$/m);
+});
+
+test('Klon neu angelegt, Bau-Checkout des alten liegt noch da → wird ersetzt, kein Fehlversuch', { skip }, async (t) => {
+  const w = await setup(t);
+  assert.equal((await w.run({}, ['--dry-run', '--sha', w.oldSha])).code, 0, w.log());
+  fs.rmSync(w.dwHome, { recursive: true, force: true });
+  const r = await w.run();
+  assert.equal(r.code, 0, r.err + w.log());
+  assert.equal(w.state(`fails-${w.sha}`), '');
+  assert.equal(sh('git', ['-C', path.join(w.root, 'bau'), 'rev-parse', 'HEAD']), w.sha);
+  assert.match(w.state('published'), / worker$/m);
 });

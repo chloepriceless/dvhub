@@ -425,7 +425,7 @@ pub trait EebusEnv: Send + Sync {
     /// Wanduhr (ms) und monotone Uhr (ms).
     fn now(&self) -> Now;
     /// Ganze Konfig (`getCfg()`).
-    fn cfg(&self) -> Value;
+    fn cfg(&self) -> dvhub_core::SharedConfig;
     fn ctrl_get(&self, key: &str) -> Option<Value>;
     fn ctrl_set(&self, key: &str, v: Value);
     /// `state.meter`.

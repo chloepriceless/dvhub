@@ -37,6 +37,7 @@
 //! | [`vrm_forecast`] | `services/forecast/vrm-forecast.js` |
 //! | [`weather_fetch`] | `services/forecast/weather-fetch.js` |
 //! | [`sun_times_cache`] | `sun-times-cache.js` |
+//! | [`fog_mode`], [`fog_guard`] | nur 1.1: Nebelmodus der PV-Prognose (A-P13-51) |
 //! | [`sun_times_compute`] | `sun-times-compute.js` |
 //! | [`pvlib`] | `services/python-bridge/scripts/pv_forecast.py` – native pvlib-Teilmenge (A-P13-1), Sonnentabellen in `spa_tables` |
 //! | [`statsforecast`] | `services/python-bridge/scripts/load_forecast_sf.py` – bewusst nicht nachgebaut (A-P13-2) |
@@ -48,10 +49,13 @@ pub mod ensemble;
 pub mod env;
 pub mod fetch;
 pub mod fog_correction;
+pub mod fog_guard;
+pub mod fog_mode;
 pub mod forecast;
 pub mod forecast_snapshots;
 pub mod forecast_solar;
 pub mod forecast_store;
+pub mod house_load;
 pub mod inspector;
 pub mod js;
 pub mod load_bias_corrector;

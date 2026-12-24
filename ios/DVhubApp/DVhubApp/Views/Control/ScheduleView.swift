@@ -112,9 +112,9 @@ struct ScheduleSection: View {
         let active = schedule["active"] ?? .null
         let manual = rules.filter { !$0.isAutomation }
         let planned = rules.filter(\.isAutomation)
-        return GlassCard(tint: Brand.yellow) {
+        return GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow(text: "Zeitplan der Steuerung", icon: "clock.badge.checkmark", tint: Brand.yellow)
+                Eyebrow(text: "Zeitplan der Steuerung", icon: "clock.badge.checkmark", tint: Brand.violet)
                 RowStack {
                     ForEach(["gridSetpointW", "minSocPct", "maxDischargeW", "chargeCurrentA"], id: \.self) { t in
                         if let v = active[t]?["value"]?.number {
@@ -366,10 +366,10 @@ struct ScheduleSection: View {
         let grid = cfg["defaultGridSetpointW"]?.number
         let charge = cfg["defaultChargeCurrentA"]?.number
         let dc = cfg["defaultFeedExcessDcPv"]?.number
-        return GlassCard(tint: Brand.blue) {
+        return GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Eyebrow(text: "Grundwerte", icon: "slider.horizontal.3", tint: Brand.blue)
+                    Eyebrow(text: "Grundwerte", icon: "slider.horizontal.3", tint: Brand.violet)
                     Spacer()
                     if controller.canControl && !editingDefaults {
                         Button("Ändern") {
@@ -447,10 +447,10 @@ struct ScheduleSection: View {
     private var automationCard: some View {
         if let automation, let cfg = automation["config"], cfg.object != nil {
             let on = cfg["enabled"]?.bool == true
-            GlassCard(tint: Brand.green) {
+            GlassCard(tint: Brand.violet) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Eyebrow(text: "Börsenautomatik", icon: "wand.and.stars", tint: Brand.green)
+                        Eyebrow(text: "Börsenautomatik", icon: "wand.and.stars", tint: Brand.violet)
                         Spacer()
                         Pill(text: on ? String(localized: "an") : String(localized: "aus"), tint: on ? Brand.green : Brand.dim)
                     }

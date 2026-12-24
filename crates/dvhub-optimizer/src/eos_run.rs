@@ -61,16 +61,9 @@ pub fn plan_action_to_power_w(mode: &str, factor: Option<&Value>, max_charge_w: 
     }
 }
 
-/// JS `x || d` für Konfig-Zahlen.
-fn or_num(v: Option<&Value>, d: f64) -> f64 {
-    let x = dvhub_config::js::to_number(v);
-    if x.is_nan() || x == 0.0 || v.is_none_or(Value::is_null) { d } else { x }
-}
-
 /// Node `convertEosPlanToSlots(entries, cfg, planEndTs, {maxGridChargeW})`.
 pub fn convert_eos_plan_to_slots(entries: &[Value], cfg: &Value, plan_end_ts: Option<f64>, max_grid_charge_w: Option<f64>) -> Vec<Value> {
-    let max_c = or_num(cfg.pointer("/optimizer/maxChargeW"), 5000.0);
-    let max_d = or_num(cfg.pointer("/optimizer/maxDischargeW"), 5000.0);
+    let (max_c, max_d) = crate::eos_config_sync::battery_powers_w(cfg);
     let mut list: Vec<(i64, f64, String, Option<f64>)> = Vec::new();
     for e in entries {
         if e.get("type").and_then(Value::as_str) != Some("FRBCInstruction") {

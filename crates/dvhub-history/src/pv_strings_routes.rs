@@ -25,7 +25,7 @@ pub fn build_pv_strings(ctx: &Ctx) -> Arc<PvStringsService> {
     let site_ports = ctx.ports.clone();
     let shutdown = ctx.shutdown.clone();
     PvStringsService::new(PvStringsDeps {
-        cfg: Arc::new(move || c1.config.effective()),
+        cfg: Arc::new(move || c1.config.effective().to_value()),
         log: Arc::new(move |ev: &str, d: Value| {
             c2.events.push(ev, d, if ev.ends_with("_error") { Severity::Error } else { Severity::Info });
         }),

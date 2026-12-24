@@ -5,6 +5,10 @@ use super::*;
 /// Rechenstand eines `getSummary`-Aufrufs (Node: die `let`-Variablen in `getSummary`).
 pub(super) struct Calc<'a> {
     pub(super) _deps: &'a HistoryDeps,
+    /// `false`: Anbieterpreise noch nicht geladen, nichts in die Monatsablage schreiben.
+    pub(super) cacheable: bool,
+    /// Ein Anbieter-Tarif wird benutzt: eigene Rechenstufe im Prüfwert der Monatsablage.
+    pub(super) provider_tariff: bool,
     pub(super) view: String,
     pub(super) range: ViewRange,
     pub(super) pricing: Value,

@@ -218,7 +218,7 @@ public enum WriteOutcome: Equatable, Sendable {
         switch self {
         case .done: return L("Gespeichert.")
         case .proRequired: return L("Dafür braucht DVhub eine Pro-Lizenz.")
-        case .notAllowed: return L("Dieses Gerät darf das nicht. Die Freigabe „Steuern“ vergibst du in DVhub unter „Handy-App“.")
+        case .notAllowed: return L("Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“.")
         case .busy: return L("Gerade zu viele Anfragen. Bitte gleich noch einmal.")
         case .invalid(let e):
             let text = e ?? L("unbekannt")

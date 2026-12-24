@@ -145,7 +145,7 @@ impl DeviceBridgeIo for DevicesBridgeIo {
     async fn ev_charging(&self, _ctx_now_ms: f64) -> Value {
         let ctx = self.ctx.clone();
         let cfg_ctx = ctx.clone();
-        let cfg: Arc<dyn Fn() -> Value + Send + Sync> = Arc::new(move || cfg_ctx.config.effective());
+        let cfg: Arc<dyn Fn() -> Value + Send + Sync> = Arc::new(move || cfg_ctx.config.effective().to_value());
         let evcc: Arc<dyn EvccApi> = Arc::new(PortEvcc { view: ctx.ports.vehicle_view.clone() });
         let adapters = ctx.ports.charger_adapters.clone();
         let get_adapter: Arc<dyn Fn(&str) -> Option<ChargerRef> + Send + Sync> = Arc::new(move |t| {

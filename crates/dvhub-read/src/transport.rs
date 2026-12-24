@@ -161,7 +161,7 @@ impl MqttHubService {
 /// Hub und Beobachter zu einem Kontext bauen (auch für Tests).
 pub fn build_hub(ctx: &Ctx) -> (MqttHub, TopicObserver) {
     let cfg_handle = ctx.config.clone();
-    let get_cfg: CfgFn = Arc::new(move || cfg_handle.effective());
+    let get_cfg: CfgFn = Arc::new(move || cfg_handle.effective().to_value());
     let events = ctx.events.clone();
     let push_log: LogFn = Arc::new(move |e, d, l| events.push(e, d, severity(l)));
     let clock = ctx.clock.clone();

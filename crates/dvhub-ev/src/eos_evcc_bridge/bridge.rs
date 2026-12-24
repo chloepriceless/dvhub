@@ -34,7 +34,7 @@ use dvhub_core::ports::EvccStepOpts;
 /// Abhängigkeiten wie Node `deps` (Vorgaben = Node-Vorgaben).
 #[derive(Clone)]
 pub struct BridgeDeps {
-    pub get_cfg: Arc<dyn Fn() -> Value + Send + Sync>,
+    pub get_cfg: Arc<dyn Fn() -> dvhub_core::SharedConfig + Send + Sync>,
     /// `eosAdapter.getOptimizationSolution(limit)`; `Err`/`None` = keine Lösung.
     pub get_solution: Arc<dyn Fn(usize) -> BoxFut<Result<Option<Value>, String>> + Send + Sync>,
     /// Roh-Adapter für `(cfg, bc)` (Node `getCharger`).
@@ -87,7 +87,7 @@ pub struct CarPower {
 impl BridgeDeps {
     /// Pflichtteile wie Node; alles andere mit Node-Vorgaben.
     pub fn new(
-        get_cfg: Arc<dyn Fn() -> Value + Send + Sync>,
+        get_cfg: Arc<dyn Fn() -> dvhub_core::SharedConfig + Send + Sync>,
         get_solution: Arc<dyn Fn(usize) -> BoxFut<Result<Option<Value>, String>> + Send + Sync>,
         get_charger: Arc<dyn Fn(&Value, &BridgeConfig) -> Option<Arc<dyn ChargerAdapter>> + Send + Sync>,
     ) -> Self {
@@ -458,11 +458,14 @@ impl EosEvccBridge {
         self.0.emergency_stop().await.unwrap_or_else(|e| json!({"ok": false, "error": e}))
     }
     /// Wie [`Self::emergency_stop`], aber `ok:true` nur, wenn nichts von DVhub an der Wallbox zurückbleibt. Node meldet auch „Zustand
-    /// unbekannt, nichts gesendet“ als Erfolg. `retry:false` = Wiederholen ändert nichts.
+    /// unbekannt, nichts gesendet“ als Erfolg. `retry:false` = bei keiner offenen Vorgabe ändert Wiederholen etwas.
     pub async fn emergency_stop_checked(&self) -> Value {
-        let mut r = self.emergency_stop().await;
+        // Eine Ausnahme bricht den Lauf ohne eigenen Eintrag ab: wiederholbar.
+        let (mut r, aborted) = match self.0.emergency_stop().await {
+            Ok(r) => (r, false),
+            Err(e) => (json!({"ok": false, "error": e}), true),
+        };
         let open = self.0.s().halt_open.clone();
-        let failed = r.get("ok") == Some(&Value::Bool(false));
         let untouched = r.get("error").and_then(Value::as_str) == Some(VICTRON_WALLBOX_UNTOUCHED_TEXT);
         if open.is_empty() && !untouched {
             return r;
@@ -475,9 +478,7 @@ impl EosEvccBridge {
         }
         r["ok"] = json!(false);
         r["error"] = json!(texts.join("; "));
-        // Ein Fehlschlag ohne eigenen Eintrag (Treiber meldet Fehler) darf wiederholt werden.
-        let plain_error = failed && !untouched && !open.iter().any(|(_, again)| !again);
-        if !plain_error && !open.iter().any(|(_, again)| *again) {
+        if !aborted && !open.iter().any(|(_, again)| *again) {
             r["retry"] = json!(false);
         }
         r

@@ -11,7 +11,7 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/ci-hook.py\" stop", "timeout": 900 }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/ci-hook.py\" stop", "timeout": 30 }
         ]
       }
     ]

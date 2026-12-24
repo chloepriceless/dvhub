@@ -20,7 +20,7 @@ struct SystemInfoView: View {
             if raw["userEnergyPricing"]?.object != nil { pricing }
             if raw["epex"]?.object != nil { market }
             if raw["schedule"]?.object != nil { control }
-            NoticeBanner(text: "Ändern geht in der DVhub-Weboberfläche unter „Einstellungen“. Die App liest hier nur mit.", icon: "lock", tint: Brand.cyan)
+            Text("Nur zum Ansehen. Einrichten geht in DVhub unter „Einstellungen“.").font(.caption).foregroundStyle(Brand.text2)
         }
         .navigationTitle("System")
         .refreshable { await controller.refreshDetail(maxAge: 0) }
@@ -30,9 +30,9 @@ struct SystemInfoView: View {
     private var operation: some View {
         let tel = raw["telemetry"] ?? .null
         let run = raw["runtime"] ?? .null
-        return GlassCard(tint: Brand.blue) {
+        return GlassCard(tint: Brand.cyan) {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow(text: "Betrieb", icon: "server.rack", tint: Brand.blue)
+                Eyebrow(text: "Betrieb", icon: "server.rack", tint: Brand.cyan)
                 RowStack {
                     ValueRow(label: "Anlage", value: controller.credentials.boxName)
                     ValueRow(label: "DVhub-Version", value: controller.boxVersion ?? controller.displayStatus?.version ?? "–")
@@ -56,9 +56,9 @@ struct SystemInfoView: View {
         let comp = p["dynamicComponents"] ?? .null
         let costs = p["costs"] ?? .null
         let windows = p["module3Windows"]?.array ?? []
-        return GlassCard(tint: Brand.violet) {
+        return GlassCard(tint: Brand.blue) {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow(text: "Strompreise", icon: "eurosign.circle", tint: Brand.violet)
+                Eyebrow(text: "Strompreise", icon: "eurosign.circle", tint: Brand.blue)
                 RowStack {
                     ValueRow(label: "Bezugstarif", value: Self.modeName(mode, configured: p["configured"]?.bool ?? false))
                     if mode == "fixed", let f = p["fixedGrossImportCtKwh"]?.number { ValueRow(label: "Festpreis brutto", value: Format.ct(f)) }
@@ -68,7 +68,7 @@ struct SystemInfoView: View {
                         if let v = comp["leviesAndFeesCtKwh"]?.number { ValueRow(label: "Umlagen und Abgaben", value: Format.ct(v)) }
                         if let v = comp["vatPct"]?.number { ValueRow(label: "Mehrwertsteuer", value: Format.percent(v)) }
                     }
-                    if let v = p["current"]?["importPriceCtKwh"]?.number { ValueRow(label: "Bezugspreis jetzt", value: Format.ct(v), tint: Brand.violet) }
+                    if let v = p["current"]?["importPriceCtKwh"]?.number { ValueRow(label: "Bezugspreis jetzt", value: Format.ct(v)) }
                     if let v = p["current"]?["exportPriceCtKwh"]?.number { ValueRow(label: "Einspeisepreis jetzt", value: Format.ct(v)) }
                     if let v = costs["pvCtKwh"]?.number { ValueRow(label: "Gestehungskosten Solar", value: Format.ct(v)) }
                     if let v = costs["batteryEffectiveCtKwh"]?.number { ValueRow(label: "Kosten Akku-Strom", value: Format.ct(v), hint: String(localized: "mit Verlusten")) }
@@ -97,7 +97,7 @@ struct SystemInfoView: View {
         let e = raw["epex"] ?? .null
         return GlassCard(tint: Brand.blue) {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow(text: "Börsenpreise in DVhub", icon: "chart.bar.fill", tint: Brand.blue)
+                Eyebrow(text: "Börsenpreise", icon: "chart.bar.fill", tint: Brand.blue)
                 RowStack {
                     if let z = e["bzn"]?.string { ValueRow(label: "Gebotszone", value: z) }
                     ValueRow(label: "Zustand", value: e["ok"]?.bool == true ? String(localized: "aktuell") : String(localized: "Störung"), tint: e["ok"]?.bool == true ? Brand.green : Brand.orange)
@@ -121,9 +121,9 @@ struct SystemInfoView: View {
         let cfg = s["config"] ?? .null
         let sma = s["smallMarketAutomation"] ?? .null
         let rules = s["rules"]?.array ?? []
-        return GlassCard(tint: Brand.yellow) {
+        return GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow(text: "Steuerung", icon: "slider.horizontal.3", tint: Brand.yellow)
+                Eyebrow(text: "Steuerung", icon: "slider.horizontal.3", tint: Brand.violet)
                 RowStack {
                     if let v = cfg["defaultGridSetpointW"]?.number { ValueRow(label: "Standard-Sollwert am Netzpunkt", value: Format.signedPower(v)) }
                     if let v = cfg["defaultChargeCurrentA"]?.number { ValueRow(label: "Standard-Ladestrom", value: "\(Format.number(v, digits: 0)) A") }

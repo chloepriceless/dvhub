@@ -19,10 +19,10 @@ impl EtEnv for Env {
     fn now(&mut self) -> f64 {
         self.now
     }
-    fn cfg(&mut self) -> Value {
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
         match self.e.get("manufacturer") {
-            Some(m) if !m.is_null() => json!({"manufacturer": m}),
-            _ => json!({}),
+            Some(m) if !m.is_null() => json!({"manufacturer": m}).into(),
+            _ => json!({}).into(),
         }
     }
     fn paused(&mut self) -> bool {

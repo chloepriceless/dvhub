@@ -250,7 +250,7 @@ impl Kern {
     }
 
     /// Begrenzer im Hintergrund setzen (Node `applyDvFeedInLimit(limitW)` nach `Promise.resolve()`); Fehlschlag →
-    /// Teilgrenze weg, ganz abregeln (`<reason>_limit_failed`). Läuft ohne Kern-Sperre: der Begrenzer schreibt über
+    /// Teilgrenze weg, ganz abregeln (`<reason>_limit_failed`) und die Quelle im Begrenzer aufheben. Läuft ohne Kern-Sperre: der Begrenzer schreibt über
     /// den Kern (`ports.dv_feed_in_limit`).
     pub(crate) fn spawn_dv_limit(self: &std::sync::Arc<Self>, p: f64, limit_w: f64, reason: String, generation: u64) {
         let Some(fut) = self.hooks().dv_source_limit(Some(limit_w)) else { return };
@@ -265,11 +265,12 @@ impl Kern {
                     me.info("dv_feedin_limit_error_stale", json!({"pct": n(p), "limitW": n(limit_w)}));
                     return;
                 }
-                st.set_ctrl("dvLimitPct", Value::Null);
-                st.set_ctrl("dvLimitUntil", json!(0));
                 let until = me.luox_lease_until(st);
                 let cfg = me.ctx.config.effective_resolved();
                 Box::pin(me.set_forced_off(st, &cfg, &format!("{reason}_limit_failed"), Some(until as i64))).await;
+                // `dvLimitPct` und die Quelle im Begrenzer gehören zusammen: Bliebe sie, fände keine spätere Freigabe sie mehr. Erst nach
+                // der Abregelung und noch unter der Kern-Sperre: eine neuere Vorgabe setzt ihre Grenze danach.
+                me.release_dv_limit(st);
                 me.publish(st);
             }
         });

@@ -85,14 +85,14 @@ struct EVView: View {
                     onceCard(ev)
                     weekCard(ev)
                 }
-                Text("Die E-Auto-Planung baut auf EOS auf und braucht in DVhub Pro. Fahrzeug und Wallbox richtest du in der Weboberfläche ein.")
+                Text("Die E-Auto-Planung baut auf EOS auf und braucht DVhub Pro. Fahrzeug und Wallbox richtest du in DVhub ein.")
                     .font(.caption2).foregroundStyle(Brand.dim)
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             }
         }
         .navigationTitle("E-Auto")
-        .screenActions(.more, [
+        .screenActions(.plan, [
             ScreenAction(id: "ev.refresh", title: String(localized: "Aktualisieren"), icon: "arrow.clockwise", disabled: loading) { Task { await load() } },
         ])
         .refreshable { await load() }
@@ -166,7 +166,7 @@ struct EVView: View {
                     }
                 }
                 if ev.lastCommandError != nil {
-                    NoticeBanner(text: "Der letzte Befehl an die Wallbox ist fehlgeschlagen. Einzelheiten stehen in der Weboberfläche.", icon: "exclamationmark.triangle")
+                    NoticeBanner(text: "Der letzte Befehl an die Wallbox ist fehlgeschlagen.", icon: "exclamationmark.triangle")
                 }
             }
         }
@@ -293,10 +293,10 @@ struct EVView: View {
     // MARK: Einmal-Ziel
 
     private func onceCard(_ ev: EVState) -> some View {
-        GlassCard(tint: Brand.yellow) {
+        GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Eyebrow(text: "Einmal-Ziel", icon: "flag.checkered", tint: Brand.yellow)
+                    Eyebrow(text: "Einmal-Ziel", icon: "flag.checkered", tint: Brand.violet)
                     Spacer()
                     if ev.once != nil { Pill(text: "aktiv", tint: Brand.yellow) }
                 }
@@ -379,7 +379,7 @@ struct EVView: View {
                         .disabled(!canEdit)
                         .accessibilityIdentifier("ev.overrideEnd")
                 } else if !ev.chargerConfigured || limits == nil {
-                    FormNote(text: "Dafür braucht DVhub eine Wallbox, die es steuern kann. Eingerichtet wird sie in der Weboberfläche.")
+                    FormNote(text: "Dafür braucht DVhub eine Wallbox, die es steuern kann.")
                 } else if let limits {
                     FormNote(text: "Jetzt laden, egal was EOS plant – oder das Laden anhalten.")
                     if limits.maxPowerW > limits.minPowerW {
@@ -459,10 +459,10 @@ struct EVView: View {
     }
 
     private func weekCard(_ ev: EVState) -> some View {
-        GlassCard(tint: Brand.cyan) {
+        GlassCard(tint: Brand.violet) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Eyebrow(text: "Wochenplan", icon: "calendar", tint: Brand.cyan)
+                    Eyebrow(text: "Wochenplan", icon: "calendar", tint: Brand.violet)
                     Spacer()
                     if !ev.departureEnabled { Pill(text: "aus", tint: Brand.dim) }
                 }

@@ -48,7 +48,7 @@ struct Env<'a> {
     ctx: &'a Ctx,
     gc: &'a Arc<crate::gc_dienst::GcRuntime>,
     boden: &'a Boden,
-    cfg: Value,
+    cfg: dvhub_core::SharedConfig,
     state: Value,
     kern: Option<&'a mut dyn KernTakt>,
 }
@@ -73,7 +73,7 @@ impl FhEnv for Env<'_> {
     fn mono(&mut self) -> f64 {
         self.ctx.clock.mono().saturating_duration_since(self.boden.base).as_secs_f64() * 1000.0
     }
-    fn cfg(&mut self) -> Value {
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
         self.cfg.clone()
     }
     fn state(&mut self) -> &mut Value {
@@ -226,7 +226,7 @@ impl Boden {
         }
         let state = self.state(ctx, Value::Object(ctrl), json!({"lastWrite": lw}));
         let mut guard = self.fh.lock().await;
-        let mut env = Env { ctx, gc, boden: self, cfg: cfg.clone(), state, kern: Some(kern) };
+        let mut env = Env { ctx, gc, boden: self, cfg: cfg.clone().into(), state, kern: Some(kern) };
         let fh = guard.get_or_insert_with(|| FloorHandoff::new(&mut env));
         fh.maintain(&mut env).await;
         // Eine Löschung ohne folgendes Schreiben (Node `delete … lastWrite`) noch an den Kern geben.
@@ -253,7 +253,7 @@ impl Boden {
         let ctrl = kern_state.get("ctrl").cloned().unwrap_or_else(|| json!({}));
         let schedule = kern_state.get("schedule").cloned().unwrap_or_else(|| json!({}));
         let state = self.state(ctx, ctrl, schedule);
-        let mut env = Env { ctx, gc, boden: self, cfg: cfg.clone(), state, kern: None };
+        let mut env = Env { ctx, gc, boden: self, cfg: cfg.clone().into(), state, kern: None };
         let fh = guard.get_or_insert_with(|| FloorHandoff::new(&mut env));
         let r = fh.on_floor_hold(&mut env, req);
         self.take_handoff(&env);

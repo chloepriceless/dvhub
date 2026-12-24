@@ -45,8 +45,8 @@ fn lock<'a, T>(m: &'a Mutex<T>) -> MutexGuard<'a, T> {
 
 #[async_trait]
 impl HostEnv for Fake {
-    fn cfg(&self) -> Value {
-        self.cfg.clone()
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn now(&self) -> f64 {
         1_700_000_000_000.0
@@ -176,8 +176,8 @@ impl FakeOwned {
 
 #[async_trait]
 impl HostEnv for FakeOwned {
-    fn cfg(&self) -> Value {
-        lock(&self.neue_cfg).clone().unwrap_or_else(|| self.inner.cfg())
+    fn cfg(&self) -> dvhub_core::SharedConfig {
+        lock(&self.neue_cfg).clone().map_or_else(|| self.inner.cfg(), Into::into)
     }
     fn now(&self) -> f64 {
         self.inner.now()

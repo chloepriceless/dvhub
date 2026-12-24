@@ -420,6 +420,7 @@ function loadAccessToken() {
     }
   }
 }
+window.addEventListener?.('dvhub:token-changed', loadAccessToken); // Einstellungen haben das Token geändert
 function toggleAccessTokenReveal() {
   const field = document.getElementById('accessTokenField');
   const btn = document.getElementById('toggleTokenBtn');

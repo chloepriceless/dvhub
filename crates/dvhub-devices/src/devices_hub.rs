@@ -334,7 +334,7 @@ pub struct DevicesHub {
 impl DevicesHub {
     pub fn new(ctx: &Ctx, wallbox: HubGetter) -> Arc<Self> {
         let c = ctx.config.clone();
-        let cfg: CfgFn = Arc::new(move || c.current().effective_config.clone());
+        let cfg: CfgFn = Arc::new(move || c.effective().to_value());
         let clock = Arc::clone(&ctx.clock);
         let now: Arc<dyn Fn() -> f64 + Send + Sync> = Arc::new(move || clock.now_ms() as f64);
         let ev = ctx.events.clone();

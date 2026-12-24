@@ -59,7 +59,9 @@ fi
 [ -d "$GOMODCACHE_HOST/pkg/mod" ] || { echo "build.sh: Go-Modulcache fehlt ($GOMODCACHE_HOST/pkg/mod) — in einem von der Bau-VM eingebundenen Ordner anlegen (GOMODCACHE_HOST)" >&2; exit 1; }
 
 VCS_REF=$(git rev-parse HEAD)
-if ! git diff --quiet HEAD -- || [ -n "$(git ls-files --others --exclude-standard -- crates docker Cargo.toml Cargo.lock)" ]; then
+# Auch packaging/ und ui-1.1/: Profile und Oberflächen-Ergänzungen kommen unten direkt aus dem Arbeitsordner
+# (profile-einhaengen.py, ui-einhaengen.py). Gleiche Liste wie packaging/build-release.sh und scripts/abendbau.sh.
+if ! git diff --quiet HEAD -- || [ -n "$(git ls-files --others --exclude-standard -- crates docker packaging scripts ui-1.1 Cargo.toml Cargo.lock)" ]; then
   [ "${P19_DIRTY:-0}" = 1 ] || { echo "build.sh: ungesicherte Änderungen — erst committen (oder P19_DIRTY=1 zum Probieren)" >&2; exit 1; }
   VCS_REF="$VCS_REF-dirty"
 fi

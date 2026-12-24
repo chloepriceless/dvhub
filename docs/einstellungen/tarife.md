@@ -96,7 +96,18 @@ Passend dazu kannst du die [Reserve des Akkus](akku.md#optimizer.eosReserveWindo
 ## Dynamischer Tarif
 
 Bei „Dynamisch aus EPEX + Preisbestandteilen“ rechnet DVhub je Viertelstunde:
-(Börsenpreis + Energie-Aufschlag + Netzentgelte + Umlagen) × (1 + MwSt).
+(Börsenpreis + Aufschlag in Prozent + Energie-Aufschlag + Netzentgelte + Umlagen) × (1 + MwSt).
+
+<a id="userEnergyPricing.dynamicComponents.energyMarkupPct"></a>
+### Aufschlag auf den Börsenpreis (%)
+
+- **Konfig-Pfad:** `userEnergyPricing.dynamicComponents.energyMarkupPct`, auch je Preiszeitraum
+- **Werte:** 0 bis 100. Leer = 0.
+- Manche Tarife rechnen Börsenpreis plus 3 %. Dann hier 3 eintragen. Bei negativem Börsenpreis zählt der Betrag: der
+  Aufschlag macht den Preis nicht noch negativer. Jeder Preiszeitraum hat seinen eigenen Wert.
+- **Beispiel:** Börse 7,97 ct, 3 %, Energie-Aufschlag 2,739 ct, Netzentgelte 8,5 ct, Umlagen 3 ct, MwSt 19 %:
+  (7,97 × 1,03 + 2,739 + 8,5 + 3) × 1,19 = 26,71 ct/kWh.
+- Beim Preis vom Stromanbieter rechnet DVhub diesen Aufschlag nicht.
 
 <a id="userEnergyPricing.dynamicComponents.energyMarkupCtKwh"></a>
 ### Energie-Aufschlag (ct/kWh)

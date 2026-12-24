@@ -174,7 +174,7 @@ public struct DemoMarket: Sendable {
         let market = L("Beispiel · Markt"), practice = L("Beispiel · Praxis"), tech = L("Beispiel · Technik")
         return [
             Sample(source: market, symbol: "sun.max.trianglebadge.exclamationmark.fill", title: L("Sonniger Mittag drückt den Börsenpreis ins Minus"),
-                   excerpt: L("An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Leitstand."),
+                   excerpt: L("An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Überblick."),
                    hour: 7.2, daysAgo: 0),
             Sample(source: practice, symbol: "battery.100percent.bolt", title: L("Abendspitze: Wann sich Einspeisen aus dem Akku lohnt"),
                    excerpt: L("Am frühen Abend ist Strom an der Börse am teuersten. Der Fahrplan zeigt, wie viel Akku dafür frei ist – und was für die Nacht bleiben muss."),

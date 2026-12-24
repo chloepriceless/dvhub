@@ -170,7 +170,7 @@ impl GridShareHooks {
 
 impl GridHooks for GridShareHooks {
     fn grid_share_locked(&self) -> bool {
-        let cfg = self.config.current().effective_config.clone();
+        let cfg = self.config.effective();
         self.view.with_clock(self.clock.as_ref(), |t| t.is_locked(&cfg))
     }
 }
@@ -364,8 +364,8 @@ pub fn route_limit(raw: Option<&str>) -> f64 {
     2000f64.min(1f64.max(n))
 }
 
-fn cfg(ctx: &Ctx) -> Value {
-    ctx.config.current().effective_config.clone()
+fn cfg(ctx: &Ctx) -> dvhub_core::SharedConfig {
+    ctx.config.effective()
 }
 
 /// `GET /api/battery/grid-share`.

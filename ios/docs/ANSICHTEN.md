@@ -22,10 +22,118 @@ Er wird nie 0 und nie überbrückt. Eine gemessene 0 bleibt 0.
 - **Netz netto:** Sind beide Richtungen bekannt, gilt Bezug − Einspeisung. Ist nur eine bekannt, zählt sie nur, wenn sie
   größer als 0 ist. Sonst ist das Netz unbekannt, nicht „ausgeglichen“.
 - **Historie:** Fehlende Einnahmen oder Kosten bleiben „–“. Fehlt eins davon, gibt es kein errechnetes Netto. Fehlende
-  Tages- und Monatswerte sind eine Lücke.
+  Tages- und Monatswerte sind eine Lücke. Netto ist wie im Web Einnahmen − Netzbezug (`HistoryFigures.netEur`), ohne
+  Gestehungskosten; das Feld `netEur` der Box zieht sie ab. Ohne eine einzige Viertelstunde mit Daten sind alle Zahlen „–“.
+- **Historie, Vergleich:** Ein laufender Zeitraum steht nur gegen denselben Abschnitt des vorigen (Tag bis zur gleichen
+  Uhrzeit, sonst nur abgeschlossene Tage bzw. Monate) und die Karte sagt das. Fehlen einer Seite Daten (weniger als 95 %) oder lässt sich
+  die Zahl für den Abschnitt nicht summieren (Autarkie am laufenden Tag, Akku-Verlust, Zyklen), steht kein Vergleich da.
 - **Energie je Viertelstunde:** Fehlen alle Flüsse einer Zeile (auch die vier des zweiten Akkus, `second…`), ist sie eine
   Lücke.
 - **Anteilsbalken:** Fehlt ein Teil, erscheinen keine Prozentwerte.
+
+## Statussatz (Überblick)
+
+Ein Satz über allem: was die Anlage tut, warum und was als Nächstes kommt. Vorbild für Android ist `PlantSentence` in
+`ios/DVhubLink/Sources/DVhubLink/Overview.swift`, die Fälle stehen in `OverviewTests.swift`. **Grundsatz:** Der Satz sagt nur, was
+gemessen ist oder was die Box ausdrücklich meldet. Fehlt der Grund oder der nächste Schritt, fehlt er auch im Satz.
+
+**Daten:** Kurzstatus (Leistungen, Not-Halt, Alarme, `controls`), `/api/status` → `schedule.active.gridSetpointW.source` und
+`schedule.rules` (nur, wenn höchstens drei Minuten alt), `/api/eos/plan`.
+
+**Vorrang** (der erste zutreffende Fall gewinnt):
+
+| Rang | Fall | Hauptzeile | Zusatz |
+|---|---|---|---|
+| 1 | Not-Halt, auch der zuletzt gemeldete ohne Verbindung | „Not-Halt aktiv“ | „DVhub gibt der Anlage nichts vor“ bzw. „keine Verbindung, Stand …“; kein nächster Schritt |
+| 2 | keine Verbindung | „Verbinde …“ / „Keine Verbindung zur Anlage“ | „Stand …“; nichts über „jetzt“ |
+| 3 | `telemetryFrozen` | „Messwerte eingefroren“ | „die Werte unten können veraltet sein“ |
+| 4 | Alarme | Zahl der Alarme | erster Alarmtext, nächster Schritt |
+| 5 | Direktvermarkter (`curtailed` oder `limitPct` < 100) | „Direktvermarkter begrenzt auf … %“ | was geschieht, nächster Schritt |
+| 6 | §14a aktiv | „§14a: höchstens … kW“ | wie 5 |
+| 7 | Negativpreis-Schutz aktiv | „Negativer Preis: Einspeisung aus“ | wie 5 |
+| 8 | Einspeisung gesperrt | „Einspeisung gesperrt“ | wie 5 |
+| 9 | Normalbetrieb | was messbar geschieht | Grund, nächster Schritt |
+
+**Was messbar geschieht:** Akku + heißt laden, Beträge unter der Ruheschwelle des Energieflusses (`FlowEdge.idleW`) zählen als 0. Woraus der Akku
+lädt, steht nur da, wenn eine Quelle mindestens 80 % deckt: „Akku lädt mit Solarstrom“, „Akku lädt aus dem Netz“, sonst „Akku lädt“.
+Entladen: „Akku versorgt das Haus“, bei Einspeisung ohne passenden Solarüberschuss „Akku speist ins Netz ein“. Ruht er: „Akku hält“,
+dazu „Haus am Netz“ oder „Überschuss ins Netz“. Ohne Akkuwert zählt nur das Netz.
+
+**Grund** (`SetpointOrigin`): EOS-Plan, Optimierer, Börsenautomatik, Zeitplan, von Hand gesetzt, Grundeinstellung. `rule:<id>` verweist auf eine
+Regel in `schedule.rules`. Eine unbekannte Quelle ergibt keinen Grund. **Satz und Liste nennen immer denselben Grund:** den des laufenden
+Schritts (`PlanSteps.currentOrigin`, siehe unten).
+
+## Not-Halt: Geräte noch nicht zurückgesetzt
+
+DVhub 1.1 nimmt im Not-Halt die letzten Vorgaben an den Geräten zurück. Ist etwas offen oder läuft der erste Durchgang, trägt der Kurzstatus
+`emergencyStopRelease` (Form wie `/api/status` → `emergencyStop.release`). Dann sagt die App nie nur „DVhub gibt der Anlage nichts vor“.
+Logik: `HaltRelease`, Fälle in `HaltReleaseTests.swift`. Gezeigt wird es nur bei aktivem Not-Halt, im Statussatz und je Gerät unter „Steuern“.
+
+| Gerät | Anzeige |
+|---|---|
+| `running` / `released` | „wird zurückgesetzt“ / „zurückgesetzt“ |
+| `retrying` | „nicht zurückgesetzt · Versuch 2 von 5“ |
+| `failed` oder unbekannter Zustand | „nicht zurückgesetzt · aufgegeben“ |
+| `outcome: notDelivered` | „nicht zurückgesetzt, Befehl kam nicht an“ |
+| `outcome: accepted` | „Abschaltbefehl angenommen, vom Gerät nicht bestätigt“ |
+| `outcome: unknown` | „nicht feststellbar, ob zurückgesetzt“ |
+
+Darunter steht, was zu tun ist. Versucht DVhub es nicht weiter, lässt sich der Not-Halt noch einmal auslösen, mit derselben Rückfrage und Bestätigung.
+Antwortet DVhub beim Auslösen mit `releasePending: true`, ist das kein Fehler: „DVhub setzt die Geräte gerade zurück.“
+
+## Nächste Schritte (oben auf „Plan“, breit auch auf dem Überblick)
+
+Liste aus Uhrzeit, was geschieht und Grund. Logik: `PlanSteps` im Paket. **Der Statussatz nennt immer den ersten kommenden Schritt
+derselben Liste**, höchstens einen Tag voraus.
+
+- **Quelle:** der EOS-Plan, aber nur, wenn im Zeitplan mindestens eine eingeschaltete Regel von EOS steht. Sonst ist er eine Vorschau und zählt nicht. Gibt er nach
+  dem laufenden Schritt nichts mehr vor, gelten die eingeschalteten Regeln mit Ziel `gridSetpointW` der nächsten 24 Stunden (täglich,
+  über Mitternacht erlaubt).
+- **Vorrang wie in der Box** (`schedule-eval.js`, `effectiveTargetValue`): je Zeitpunkt genau eine Vorgabe. Regeln von Hand gehen vor EOS-Plan und
+  Automatik, sonst gilt die erste der Liste. Überschneidungen werden an den Grenzen geteilt. Ende = Beginn gilt nie; Regeln mit `slotTs` gelten nur bis
+  `slotEndTs` (sonst 15 Minuten).
+- **Text** nach `zeitplanAction` (`PlantSentence.planText`), sonst das Etikett der Box; `unknown` ist kein Schritt. Regeln: ab 300 W „mit … kW aus dem
+  Netz“ bzw. „mit … kW einspeisen“, sonst „Eigenverbrauch“.
+- **Zusammenfassen:** Gleiche Schritte hintereinander sind einer. Nach einer Pause (`unknown`) beginnt ein neuer.
+- **Laufender Schritt = was die Box wirklich vorgibt** (`schedule.active.gridSetpointW`, höchstens drei Minuten alt). Meldet sie die Grundeinstellung und
+  der Plan sieht nur „Eigenverbrauch“, Solarladen oder Solareinspeisung vor, bleibt es beim EOS-Plan: Dafür schreibt DVhub keine Regel. Meldet sie sonst
+  etwas anderes (von Hand gesetzt, gesperrte Regel), stehen Text und Grund der Box da, ohne Preis und Ladestand des Plans. Ist die Meldung
+  älter als der Beginn des Schritts, zählt sie nicht.
+- **Zeit:** der laufende Schritt „bis 18:15 · jetzt“, die übrigen „18:15–19:00“ mit „heute“, „morgen“ oder Wochentag. Über Mitternacht stehen beide
+  Tage da: „heute bis morgen“ (Wochentage sichtbar kurz: „morgen bis Do“), laufend „jetzt bis morgen“; VoiceOver sagt „heute 19:00 bis morgen 11:30“. Im Statussatz heißt es „ab morgen 09:00 …“.
+- **Grund:** wer es vorgibt, dazu aus dem Plan der mittlere Preis („geschätzt“, sobald eine Viertelstunde geschätzt ist; ohne Angabe, wenn einer fehlt) und der
+  Ladestand am Ende („Akku bis 70 %“).
+
+| Zustand | Anzeige |
+|---|---|
+| Not-Halt aktiv | Hinweis „Davon wird gerade nichts ausgeführt“, die Liste bleibt |
+| EOS-Plan da, steuert aber nicht, keine Regeln | „nur eine Vorschau“, es gilt die Grundeinstellung |
+| weder Plan noch Regel | „Kein Plan und keine Regel für die nächsten 24 Stunden“ |
+| nicht verbunden | letzter Stand mit Hinweis; ohne Stand der Hinweis allein |
+
+Reihenfolge auf der Seite: nächste Schritte, EOS-Diagramme, E-Auto, Zeitplan, Börsenautomatik.
+
+## Historie: Vergleich zum vorigen Zeitraum
+
+Womit verglichen wird, regelt „Historie, Vergleich“ oben. So sieht es aus (`FigureChange` im Paket, `FigureChangeTests.swift`):
+
+- **Pfeil** hoch oder runter und der Betrag mit „mehr“ oder „weniger“. Gemeint ist immer die Größe selbst, nie das Vorzeichen auf der Karte: Netzbezug −46,84 € und
+  „0,31 € mehr“ heißt höhere Kosten. Was auf der Karte zu 0 gerundet würde, ist „unverändert“ (Gleichheitszeichen).
+- **Wertung** als Daumen hoch (grün) oder runter (rot), also durch Form und Farbe. VoiceOver sagt „0,31 € mehr als im vorigen Zeitraum, schlechter“.
+  Der Text selbst bleibt in der neutralen Schriftfarbe (Kontrast).
+
+| Größe | mehr ist |
+|---|---|
+| Netto, Gesamtbilanz, Einnahmen, vermiedene Kosten, Autarkie, Erzeugung, Volllaststunden, Erlös der Direktvermarktung | gut |
+| Netzbezug (€ und kWh), Akku-Verlust, Abgeregelt | schlecht |
+| Verbrauch, Einspeisung (kWh), Zyklen, Gestehungskosten | ohne Wertung, neutraler Pfeil |
+
+Gestehungskosten bleiben ohne Wertung, weil sie mit jeder erzeugten Kilowattstunde steigen.
+
+- **Anteile ergeben 100 %** (`Shares.percent`): erst abrunden, dann die fehlenden Punkte an die größten Reste geben, bei Gleichstand an den größeren Anteil.
+  42,5 / 28,5 / 29 wird 43 / 28 / 29. Gilt für jede Aufteilung in ganzen Prozent.
+- **Balken dazu** (`Shares.widths`): Jeder Abschnitt ist genau so breit wie sein angezeigter Anteil, 0 % ist kein Abschnitt. Strom **aus** dem Netz
+  hat die Farbe von „Bezug“ (rot), Strom **ins** Netz die von „Eingespeist“ (blau).
 
 ## Bezugspreis-Prognose (Markt, Karte „Preisprognose“)
 
@@ -90,9 +198,7 @@ Zwei Kacheln, nie gegeneinander verrechnet.
   höchstens `max(0,5 kWh; 20 % des größeren Werts) + Spitze in kW ÷ 6`. Sonst steht nur der Zählerwert da. Der Tageswert
   wird nie aus dem Verlauf berechnet.
 
-## Preis und Energie in einem Diagramm (Leitstand und Markt)
-
-Beide Ansichten nutzen denselben Baustein.
+## Preis und Energie in einem Diagramm (Markt; Android auch Leitstand)
 
 | Reihe | Quelle | Darstellung |
 |---|---|---|
@@ -117,7 +223,7 @@ Beide Ansichten nutzen denselben Baustein.
 
 ### Farben (Regel der Apps, nur „Preis und Energie“ samt Legende)
 
-Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
+Beide Apps nutzen dieselben Werte (Android zieht Netzbezug noch nach). Alle anderen Ansichten behalten ihre Farben.
 
 | Reihe | Hell | Dunkel |
 |---|---|---|
@@ -171,7 +277,7 @@ Beide Apps nutzen dieselben Werte. Alle anderen Ansichten behalten ihre Farben.
     `#0E957A` und Haus `#DA5E1C` allein erreichen dort 2,96:1 bis 2,97:1, im Diagramm selbst überall mindestens 3,2:1, hell
     überall mindestens 3,24:1. Deshalb der Rand der Legendenfelder (oben); `ChartColorTests` prüft ihn auf allen Karten.
 
-## EOS-Plan, Leistung (Leitstand und Fahrplan)
+## EOS-Plan, Leistung (iPhone: Reiter „Plan“)
 
 **Daten:** `GET /api/eos/plan?rows=192`. Rechnung wie `leitstand-charts.js eosPlanSeries`: kW = Wh ÷ (`slotMinutes` ÷ 60)
 ÷ 1000, ohne Angabe gelten 15 Minuten.

@@ -1,4 +1,4 @@
-// ControlPagesTests.swift — Bedienen und die neu geordneten Seiten: Leitstand
+// ControlPagesTests.swift — Bedienen und die neu geordneten Seiten: Überblick
 // ohne doppelte Werte, Einspeisung und Bezug in einem Diagramm, Integrationen
 // ohne Adressen, E-Auto und Zeitplan mit Schreiben.
 //
@@ -51,7 +51,7 @@ final class ControlPagesTests: XCTestCase {
         }
     }
 
-    // MARK: Leitstand
+    // MARK: Überblick
 
     func testDashboardShowsLiveValuesOnceAndFlowLikeTheWebControlRoom() throws {
         let app = try launch("dashboard")
@@ -77,9 +77,9 @@ final class ControlPagesTests: XCTestCase {
         waitForExpectations(timeout: 30)
         XCTAssertFalse(app.staticTexts["pvValue"].exists, "Momentanwert steht noch einmal in einer Karte")
         XCTAssertFalse(app.staticTexts["loadValue"].exists, "Momentanwert steht noch einmal in einer Karte")
-        Shots.take("leitstand", app: app, defaultPose: "ui")
+        Shots.take("ueberblick", app: app, defaultPose: "ui")
         scrollDown(app)
-        Shots.take("leitstand-karten", app: app, defaultPose: "ui")
+        Shots.take("ueberblick-karten", app: app, defaultPose: "ui")
     }
 
     // MARK: Markt

@@ -150,7 +150,7 @@ impl Wrapped {
         }
         Ok(res)
     }
-    pub(super) fn cfg_now(&self) -> Value {
+    pub(super) fn cfg_now(&self) -> dvhub_core::SharedConfig {
         self.b.cfg()
     }
     pub(super) fn install_hook(&self) {

@@ -50,7 +50,7 @@ fn step_json(s: &DvStep, cfg: &Value) -> Value {
 
 #[async_trait]
 impl DvEnv for CtxDvEnv {
-    fn cfg(&self) -> Value {
+    fn cfg(&self) -> dvhub_core::SharedConfig {
         self.ctx.config.effective()
     }
     fn now_ms(&self) -> f64 {
@@ -229,6 +229,8 @@ impl Service for DvDienst {
         let (c, s, stop) = (ctx.clone(), server, ctx.shutdown.clone());
         tasks.push(tokio::spawn(async move {
             loop {
+                // Systemhinweis des DV-Servers läuft auch ohne weitere Abfrage ab.
+                s.expire_warning();
                 if let Some(w) = &writers.0 {
                     w.set(dv_regs_slice(&s));
                 }

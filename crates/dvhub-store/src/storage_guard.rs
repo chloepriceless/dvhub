@@ -3,7 +3,11 @@
 //! Stufen nach freiem Platz bzw. Reichweite (ok/knapp/wenig/kritisch), Kompressions-Probe mit rotem Hinweis
 //! „Datenbank ohne Kompression“, Speicherprofil, Aufbewahrung nach Profil (5-s-Rohwerte, 1-min-Stufe),
 //! Zusammenlegen kleiner Blöcke, Notfall-Pfad (verdichten, dann löschen) und Systemhinweise. Ablauf und Texte wie Node.
+//!
+//! Zwei Stufen je Lauf (A-P11-34): `level` ist die angezeigte und darf aus der Hochrechnung kommen, `measuredLevel` ist der
+//! Teil davon, den der freie Platz allein trägt. Löschen und kürzere Aufbewahrung hängen nur an `measuredLevel`.
 
+use crate::clock_proof::clock_fits;
 use crate::raw_retention::{
     PRUNE_CHUNKS_PER_TX, has_15m_for, merge_small_chunks, oldest_live_raw_days, oldest_raw_unit, prune_raw_before, raw_compacted_until,
     raw_prune_cutoff, small_chunks_before,
@@ -16,8 +20,8 @@ use crate::storage_mounts::{
 };
 use crate::storage_profile::{
     Decision, NO_COMPRESSION_MIN_PROFILE, NO_COMPRESSION_TIER1M_KEEP_DAYS, StageInput, StorageProfile, capped_reserve_mb, choose_profile,
-    decide_profile, fallback_thresholds, profile, profile_for_size, profile_rank, read_profile_state, stage_rank, startup_profile,
-    storage_stage, write_profile_state,
+    decide_profile, fallback_thresholds, measured_stage, profile, profile_for_size, profile_rank, read_profile_state, stage_rank,
+    startup_profile, storage_stage, write_profile_state,
 };
 use crate::telemetry_tiers::prune_one_minute_tier;
 use async_trait::async_trait;
@@ -241,6 +245,7 @@ pub trait GuardHooks: Send + Sync {
     fn has_profile_change(&self) -> bool {
         false
     }
+    /// Die gemessene Stufe (`measuredLevel`) hat sich geändert.
     fn on_stage_change(&self, _level: &str, _prev: Option<&str>, _out: &Value) {}
     fn notify(&self, _msg: Value) {}
     /// `None` = kein Verdichter angeschlossen.
@@ -508,7 +513,7 @@ impl StorageGuard {
             (
                 size,
                 s.profile_state.clone(),
-                s.last.as_ref().and_then(|l| l.get("level")).and_then(Value::as_str).map(str::to_string),
+                s.last.as_ref().and_then(|l| l.get("measuredLevel")).and_then(Value::as_str).map(str::to_string),
                 s.last_effective.clone(),
             )
         };
@@ -558,6 +563,11 @@ impl StorageGuard {
     /// Node `status()`.
     pub fn status(&self) -> Option<Value> {
         self.lock().last.clone()
+    }
+
+    /// Stufe aus dem freien Platz allein (`measuredLevel` des letzten Laufs), für alles, was Daten entfernt.
+    pub fn measured_level(&self) -> Option<String> {
+        self.lock().last.as_ref().and_then(|l| l["measuredLevel"].as_str().map(str::to_string))
     }
 
     fn stat_free(&self, p: &Path) -> Option<f64> {
@@ -659,17 +669,18 @@ impl StorageGuard {
         let days = reach_days(free_mb, reserve, growth);
         out["daysLeft"] = days.map(js_num).unwrap_or(Value::Null);
         let prev_level = self.lock().last.as_ref().and_then(|l| l["level"].as_str().map(str::to_string));
-        let level = storage_stage(
-            &StageInput {
-                free_mb: free_mb.unwrap_or(f64::NAN),
-                total_mb: total_mb.unwrap_or(f64::NAN),
-                days_left: days,
-                reserve_mb: reserve,
-                growth_known: growth.is_some(),
-            },
-            prev_level.as_deref().unwrap_or("ok"),
-        );
+        let prev_measured = self.measured_level();
+        let stage = StageInput {
+            free_mb: free_mb.unwrap_or(f64::NAN),
+            total_mb: total_mb.unwrap_or(f64::NAN),
+            days_left: days,
+            reserve_mb: reserve,
+            growth_known: growth.is_some(),
+        };
+        let level = storage_stage(&stage, prev_level.as_deref().unwrap_or("ok"));
+        let measured = measured_stage(&stage, level, prev_measured.as_deref().unwrap_or("ok"));
         out["level"] = json!(level);
+        out["measuredLevel"] = json!(measured);
         if level == "ok" {
             self.lock().compress_fail = None;
         }
@@ -688,16 +699,16 @@ impl StorageGuard {
                         .rows
                         .is_empty(),
                 };
-                if !db_unmeasured && self.decide(db, total_mb, level, data_dir.as_deref()).await {
+                if !db_unmeasured && self.decide(db, total_mb, measured, data_dir.as_deref()).await {
                     probe = self.evaluate_compression(db).await.or(probe.take());
-                    self.decide(db, total_mb, level, data_dir.as_deref()).await;
+                    self.decide(db, total_mb, measured, data_dir.as_deref()).await;
                 }
                 let usable = probe.as_ref().is_some_and(|p| p.usable);
                 let big = if ts && usable { largest_uncompressed_chunk_mb(db).await } else { 0.0 };
                 out["largestUncompressedMb"] = js_num(big);
                 let free = free_mb.unwrap_or(f64::NAN);
                 if let (false, Some(p)) = (db_unmeasured, primary.as_ref())
-                    && (level == "kritisch" || (level == "wenig" && free < 2.0 * big))
+                    && (measured == "kritisch" || (measured == "wenig" && free < 2.0 * big))
                     && let Err(e) = self.emergency_free(db, ts, &mut out, p, total_mb.unwrap_or(f64::NAN), big).await
                 {
                     push_action(&mut out, json!({"action": "emergency_raw", "error": err_text(&e)}));
@@ -714,7 +725,7 @@ impl StorageGuard {
                 let raw_keep = eff.as_ref().and_then(|p| p.raw_keep_days).map(f64::from);
                 self.merge_if_due(db, &probe, raw_keep, &eff, &day, db_unmeasured, level, &ppath, total_mb, usable, &mut out).await;
                 self.run_retention(db, ts, raw_keep, tier1m, &day, db_unmeasured, &eff, &mut out).await;
-                self.drop_raw_if_still_critical(db, ts, level, &ppath, free_mb, total_mb, reserve, growth, free_pct, &mut out).await;
+                self.drop_raw_if_still_critical(db, ts, measured, &ppath, free_mb, total_mb, reserve, growth, free_pct, &mut out).await;
                 Ok(())
             }
             .await;
@@ -728,7 +739,7 @@ impl StorageGuard {
             out["db"] = db_breakdown(db.as_ref(), probe.as_ref()).await;
         }
         self.publish_storage_warnings(&out, &primary, level, db_unmeasured, &pg_data_dir);
-        self.finish_check(&out, level, prev_level.as_deref());
+        self.finish_check(&out, (level, prev_level.as_deref()), (measured, prev_measured.as_deref()));
         Some(out)
     }
 
@@ -746,7 +757,7 @@ impl StorageGuard {
     ) -> Value {
         let mut out = json!({
             "at": iso(now), "dir": dir.to_string_lossy(), "freePct": free_pct.map(js_num), "freeMb": free_mb.map(js_num), "totalMb": total_mb.map(js_num),
-            "level": "unbekannt", "dbMb": null, "actions": [], "compression": null,
+            "level": "unbekannt", "measuredLevel": "unbekannt", "dbMb": null, "actions": [], "compression": null,
             "mounts": mounts.iter().map(|m| {
                 let mut j = m.to_json();
                 j["level"] = json!(storage_stage(&StageInput { free_mb: m.free_mb, total_mb: m.total_mb, days_left: None, reserve_mb: 0.0, growth_known: false }, "ok"));
@@ -870,8 +881,9 @@ impl StorageGuard {
         }
     }
 
-    /// Meldet Speicherstufen-Wechsel (Log, Hook, Benachrichtigung) und merkt den Bericht als letzten Stand.
-    fn finish_check(self: &Arc<Self>, out: &Value, level: &str, prev_level: Option<&str>) {
+    /// Meldet Stufen-Wechsel (Log, Hook, Benachrichtigung) und merkt den Bericht als letzten Stand. `level`/`measured`:
+    /// je (jetzt, vorher). Eine Benachrichtigung gibt es ab „wenig“, auch wenn aus der Hochrechnung echter Mangel wird.
+    fn finish_check(self: &Arc<Self>, out: &Value, level: (&str, Option<&str>), measured: (&str, Option<&str>)) {
         let h = &self.hooks;
         if out.get("emergencyPending").is_some() {
             let me = self.clone();
@@ -881,23 +893,31 @@ impl StorageGuard {
             });
         }
         self.lock().last = Some(out.clone());
-        if Some(level) != prev_level {
+        let changed = |(now, prev): (&str, Option<&str>)| Some(now) != prev;
+        let rises = |(now, prev): (&str, Option<&str>)| {
+            stage_rank(now) >= stage_rank("wenig") && stage_rank(now) > stage_rank(prev.unwrap_or("ok"))
+        };
+        if changed(measured) {
+            h.on_stage_change(measured.0, measured.1, out);
+        }
+        if changed(level) || changed(measured) {
             h.log(
                 "storage_level",
-                json!({"level": level, "freePct": out["freePct"], "freeMb": out["freeMb"], "dbMb": out["dbMb"], "daysLeft": out["daysLeft"]}),
-                if level == "ok" { "info" } else { "warn" },
+                json!({"level": level.0, "measuredLevel": measured.0, "freePct": out["freePct"], "freeMb": out["freeMb"], "dbMb": out["dbMb"], "daysLeft": out["daysLeft"]}),
+                if level.0 == "ok" { "info" } else { "warn" },
             );
-            h.on_stage_change(level, prev_level, out);
-            if (level == "wenig" || level == "kritisch") && stage_rank(level) > stage_rank(prev_level.unwrap_or("ok")) {
-                let text = self.storage_warning_text(out);
-                h.log(
-                    "storage_space_error",
-                    json!({"level": level, "freePct": out["freePct"], "freeMb": out["freeMb"], "totalMb": out["totalMb"], "daysLeft": out["daysLeft"],
-                        "growthMbPerDay": out["growthMbPerDay"], "profile": out["profile"]["effective"], "compression": out["compression"]["ok"]}),
-                    if level == "kritisch" { "error" } else { "warn" },
-                );
-                h.notify(json!({"event": "storage_level", "level": if level == "kritisch" { "critical" } else { "warning" }, "title": format!("DVhub: Speicher {level}"), "body": text}));
-            }
+        }
+        if rises(level) || rises(measured) {
+            let forecast = is_forecast(out);
+            let critical = level.0 == "kritisch";
+            h.log(
+                if forecast { "storage_forecast" } else { "storage_space_error" },
+                json!({"level": level.0, "freePct": out["freePct"], "freeMb": out["freeMb"], "totalMb": out["totalMb"], "daysLeft": out["daysLeft"],
+                    "growthMbPerDay": out["growthMbPerDay"], "profile": out["profile"]["effective"], "compression": out["compression"]["ok"]}),
+                if critical { "error" } else { "warn" },
+            );
+            let title = if forecast { "DVhub: Speicher wird voraussichtlich voll".into() } else { format!("DVhub: Speicher {}", level.0) };
+            h.notify(json!({"event": "storage_level", "level": if critical { "critical" } else { "warning" }, "title": title, "body": self.storage_warning_text(out)}));
         }
     }
 
@@ -986,7 +1006,16 @@ impl StorageGuard {
         }
         if let Some(keep) = tier1m.filter(|k| *k > 0.0 && self.lock().retention_day.as_deref() != Some(day) && !db_unmeasured) {
             self.lock().retention_day = Some(day.to_string());
-            match prune_one_minute_tier(db, Some(h.now() - (keep * 86_400_000.0) as i64), 20_000, 500).await {
+            let older_than = Some(h.now() - (keep * 86_400_000.0) as i64);
+            let pruned = match self.clock_fits_data(db).await {
+                Ok(true) => prune_one_minute_tier(db, older_than, 20_000, 500).await.map_err(|e| e.message),
+                Ok(false) => {
+                    push_action(out, json!({"action": "retain_1m", "deferred": "clock"}));
+                    return;
+                }
+                Err(e) => Err(e),
+            };
+            match pruned {
                 Ok(r) => {
                     let dropped = r["droppedChunks"].as_f64().unwrap_or(0.0) + r["deletedRows"].as_f64().unwrap_or(0.0);
                     if !r["cutoff"].is_null() && dropped > 0.0 {
@@ -998,8 +1027,8 @@ impl StorageGuard {
                     }
                 }
                 Err(e) => {
-                    push_action(out, json!({"action": "retain_1m", "error": err_text(&e.message)}));
-                    self.log_guard_error(&e.message);
+                    push_action(out, json!({"action": "retain_1m", "error": err_text(&e)}));
+                    self.log_guard_error(&e);
                 }
             }
         }
@@ -1084,6 +1113,16 @@ impl StorageGuard {
     }
 
     fn storage_warning_text(&self, out: &Value) -> String {
+        const MORE_SPACE: &str = "Speicher erweitern: USB-Stick oder SD-Karte als Datenspeicher einrichten.";
+        let reach = out["daysLeft"].as_f64().map(|d| match (d + 0.5).floor() {
+            n if n < 1.0 => "bei gleichem Zuwachs voll in weniger als einem Tag".to_string(),
+            1.0 => "bei gleichem Zuwachs voll in etwa einem Tag".to_string(),
+            n => format!("bei gleichem Zuwachs voll in etwa {n} Tagen"),
+        });
+        if let Some(reach) = reach.as_ref().filter(|_| is_forecast(out)) {
+            let free = format!("{:.1}", out["freeMb"].as_f64().unwrap_or(0.0) / 1024.0).replace('.', ",");
+            return format!("Speicher: {reach} ({free} GB frei). {MORE_SPACE}");
+        }
         let actions = out["actions"].as_array().cloned().unwrap_or_default();
         let dropped = actions.iter().find(|a| a["action"] == "drop_raw" && a.get("error").is_none());
         let reason = self.lock().compression.reason;
@@ -1095,8 +1134,8 @@ impl StorageGuard {
             num_text(&out["freePct"]),
             num_text(&out["freeMb"])
         );
-        if let Some(d) = out["daysLeft"].as_f64() {
-            s.push_str(&format!(", voll in etwa {} Tagen", (d + 0.5).floor()));
+        if let Some(reach) = reach {
+            s.push_str(&format!(", {reach}"));
         }
         s.push_str(". ");
         s.push_str(&match dropped {
@@ -1126,7 +1165,7 @@ impl StorageGuard {
         if actions.iter().any(|a| a["mode"] == "delete" && a.get("error").is_none()) {
             s.push_str("Ohne TimescaleDB nutzt die Datenbank den frei gewordenen Platz nur für neue Messwerte; an die Festplatte zurück gibt ihn erst eine Wartung (VACUUM FULL, sperrt die Datenbank kurz) — dafür bitte den Support kontaktieren. ");
         }
-        s.push_str("Speicher erweitern: USB-Stick oder SD-Karte als Datenspeicher einrichten.");
+        s.push_str(MORE_SPACE);
         s
     }
 
@@ -1166,6 +1205,14 @@ impl StorageGuard {
         Ok(())
     }
 
+    /// Passt die Uhr zu den Daten ([`clock_fits`], A-P11-35)? Ohne Stand der Datenstufen löscht ohnehin nichts.
+    async fn clock_fits_data(&self, db: &dyn Pool) -> Result<bool, String> {
+        if raw_compacted_until(db).await.map_err(|e| e.message)?.is_none() {
+            return Ok(true);
+        }
+        clock_fits(db, self.hooks.now()).await.map_err(|e| e.message)
+    }
+
     async fn profile_retention(&self, db: &dyn Pool, ts: bool, keep: f64, prof: String, out: &mut Value) -> Result<(), String> {
         let now = self.hooks.now();
         let Some(cutoff) = raw_prune_cutoff(keep, now, raw_compacted_until(db).await.map_err(|e| e.message)?) else { return Ok(()) };
@@ -1173,6 +1220,11 @@ impl StorageGuard {
         match oldest {
             Some(o) if (now as f64 - o * 86_400_000.0) < cutoff as f64 => {}
             _ => return Ok(()),
+        }
+        if !self.clock_fits_data(db).await? {
+            push_action(out, json!({"action": "retain_raw", "deferred": "clock"}));
+            self.hooks.log("storage_retention_deferred_clock", json!({"profile": prof, "now": iso(now)}), "warn");
+            return Ok(());
         }
         let r = prune_raw_before(db, cutoff, ts, false).await.map_err(|e| e.message)?;
         let mut a = json!({"action": "retain_raw", "keepDays": js_num(keep), "before": r["before"], "mode": r["mode"]});
@@ -1278,6 +1330,12 @@ impl StorageGuard {
         );
         Ok(())
     }
+}
+
+/// Kommt die angezeigte Stufe aus der Hochrechnung, also nicht aus dem freien Platz?
+fn is_forecast(out: &Value) -> bool {
+    let rank = |k: &str| stage_rank(out[k].as_str().unwrap_or_default());
+    rank("level") > rank("measuredLevel")
 }
 
 fn strip_effective(v: &Value) -> Value {

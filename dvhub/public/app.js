@@ -469,6 +469,8 @@ function hhmmToMinutes(value) {
 function computeDynamicGrossImportCtKwh({ marketCtKwh = 0, components = {} } = {}) {
   const base =
     Number(marketCtKwh || 0)
+    // Prozentaufschlag auf den Börsenpreis, vom Betrag (wie im Dienst).
+    + Math.abs(Number(marketCtKwh || 0)) * Number(components.energyMarkupPct || 0) / 100
     + Number(components.energyMarkupCtKwh || 0)
     + Number(components.gridChargesCtKwh || 0)
     + Number(components.leviesAndFeesCtKwh || 0);
@@ -515,6 +517,50 @@ function createRefreshCoordinator({ refreshTask }) {
     }
   };
 }
+
+// Grenze für hängende Anfragen des Leitstands. Großzügig, weil ein kleines Gerät für die Historie viele Sekunden braucht.
+const DASHBOARD_FETCH_LIMIT_MS = 60_000;
+
+/** JSON einer GET-Anfrage; bricht nach limitMs ab und wirft dann. */
+async function fetchJsonWithin(url, limitMs = DASHBOARD_FETCH_LIMIT_MS) {
+  // Ohne AbortController (ältere Browser) bleibt die Anfrage offen, der Leitstand wartet aber nicht mehr auf sie.
+  const abort = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Zeitgrenze überschritten: ' + url));
+      if (abort) abort.abort();
+    }, limitMs);
+  });
+  const load = async () => (await apiFetch(url, abort ? { signal: abort.signal } : {})).json();
+  try {
+    return await Promise.race([load(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Lädt Historie und Prognose für die Preiskurve, höchstens eine Abfrage zugleich: Der 3-s-Takt stapelte auf langsamen
+ * Geräten sonst Anfragen, bis nichts mehr durchkam. Ein Takt während der Abfrage ersetzt nur, womit gezeichnet wird.
+ */
+function createChartOverlayLoader() {
+  let running = false;
+  let draw = null;
+  return {
+    run(urls, onLoaded) {
+      draw = onLoaded;
+      if (running) return;
+      running = true;
+      Promise.all(urls.map((url) => fetchJsonWithin(url).catch(() => null)))
+        .then((parts) => draw(parts))
+        .catch((err) => console.error('[preiskurve]', err))
+        .finally(() => { running = false; });
+    }
+  };
+}
+
+const chartOverlayLoader = createChartOverlayLoader();
 
 const CHART_DEFAULT_SLOT_MS = 60 * 60 * 1000;
 const chartSelectionState = {
@@ -3035,19 +3081,21 @@ function renderDashboardStatus(status) {
     const sunTimes = (smaPlan?.sunsetTs || smaPlan?.sunriseTs)
       ? { sunsetTs: smaPlan.sunsetTs ?? null, sunriseTs: smaPlan.sunriseTs ?? null }
       : null;
-    Promise.all([
-      apiFetch('/api/forecast').then(r => r.json()).catch(() => null),
-      apiFetch(`/api/history/summary?view=day&date=${yesterday}`).then(r => r.json()).catch(() => null),
-      apiFetch(`/api/history/summary?view=day&date=${today}`).then(r => r.json()).catch(() => null),
+    chartOverlayLoader.run([
+      '/api/forecast',
+      `/api/history/summary?view=day&date=${yesterday}`,
+      `/api/history/summary?view=day&date=${today}`,
       // Preisprognose hinter den festen Börsenpreisen (1.0.11).
-      apiFetch('/api/price/outlook').then(r => r.json()).catch(() => null)
-    ]).then(([fc, histYesterday, histToday, outlook]) => {
+      '/api/price/outlook'
+    ], ([fc, histYesterday, histToday, outlook]) => {
       const mergedSlots = [...(histYesterday?.slots || []), ...(histToday?.slots || [])];
       lastPriceOutlook = outlook?.ok ? outlook : null;
-      drawPriceChart(...baseChartArgs, fc?.ok ? fc : null, mergedSlots, userSlotTimestamps, sunTimes, optimizerSlotTimestamps, lastPriceOutlook);
+      try {
+        drawPriceChart(...baseChartArgs, fc?.ok ? fc : null, mergedSlots, userSlotTimestamps, sunTimes, optimizerSlotTimestamps, lastPriceOutlook);
+      } catch {
+        drawPriceChart(...baseChartArgs, null, [], userSlotTimestamps, sunTimes, optimizerSlotTimestamps);
+      }
       setText('chartMeta', priceChartMetaText(status, lastPriceOutlook));
-    }).catch(() => {
-      drawPriceChart(...baseChartArgs, null, [], userSlotTimestamps, sunTimes, optimizerSlotTimestamps);
     });
     setText('chartMeta', priceChartMetaText(status, lastPriceOutlook));
   }, { placeholderTarget: document.getElementById('priceChartContainer') });
@@ -3185,8 +3233,8 @@ function createDashboardRefreshTask({
 }
 
 const refreshDashboardTask = createDashboardRefreshTask({
-  fetchStatus: () => apiFetch('/api/status'),
-  fetchLog: () => apiFetch(getDashboardLogUrl()),
+  fetchStatus: () => fetchJsonWithin('/api/status'),
+  fetchLog: () => fetchJsonWithin(getDashboardLogUrl()),
   applyStatus: async (status) => renderDashboardStatus(status),
   applyLog: async (logs) => renderDashboardLog(logs)
 });
@@ -3406,6 +3454,9 @@ function collectScheduleRulesFromRowState(rows) {
     }
 
     const rowEnabled = row?.rowEnabled ?? row?.enabled ?? true;
+    // Der Aus-Zustand gehört zur Regel (D1-2): schaltet die Box nur eine Regel des Fensters ab, bleiben die anderen an.
+    // Was der Bediener selbst geändert hat, gilt als eingeschaltet (isRuleTouched).
+    const ruleEnabled = (target) => rowEnabled && !isRuleOffByBox(row, target);
     const gridEnabled = row?.gridEnabled ?? row?.grid != null;
     const chargeEnabled = row?.chargeEnabled ?? row?.charge != null;
     const stopSocEnabled = row?.stopSocEnabled ?? row?.stopSocPct != null;
@@ -3417,7 +3468,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (gridEnabled && Number.isFinite(gridVal)) {
       const gridRule = {
         id: `grid_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('gridSetpointW'),
         target: 'gridSetpointW',
         start,
         end,
@@ -3436,7 +3487,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (chargeEnabled && Number.isFinite(chargeVal)) {
       const chargeRule = {
         id: `charge_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('chargeCurrentA'),
         target: 'chargeCurrentA',
         start,
         end,
@@ -3453,7 +3504,7 @@ function collectScheduleRulesFromRowState(rows) {
     if (row?.dcExportEnabled) {
       rules.push({
         id: `dcexport_${idx}`,
-        enabled: rowEnabled,
+        enabled: ruleEnabled('dcExportMode'),
         target: 'dcExportMode',
         start,
         end,
@@ -3467,11 +3518,11 @@ function collectScheduleRulesFromRowState(rows) {
     // unverändert mit — nur Zeitfenster und Aktiv-Schalter der Zeile gelten auch für
     // sie. Vorher fielen sie hier weg, der Server behielt sie, und eine im Leitstand
     // gelöschte Zeile („abregel-sperre“) blieb stehen.
-    // Den Aktiv-Schalter der Zeile bekommt sie nur, wenn der Operator ihn umgeschaltet hat (Codex c49d6e82 und
-    // e245fe0a P2): eine Zeile ist „aus“, sobald eine ihrer Regeln aus ist — ohne Umschalten behält jede DC-Regel
+    // Den Aktiv-Schalter der Zeile bekommt sie nur, wenn der Operator ihn umgeschaltet oder das Fenster verlegt hat
+    // (Codex c49d6e82 und e245fe0a P2): eine Zeile ist „aus“, sobald eine ihrer Regeln aus ist — ohne Umschalten behält jede DC-Regel
     // ihren eigenen Schalter (sonst schaltete eine ausgeschaltete Netz-Regel im selben Fenster sie still aus);
     // umgeschaltet gilt der Endstand, auch nach an → aus.
-    const keepOwnEnabled = row?.dcFeedRowToggled !== true;
+    const keepOwnEnabled = row?.enabledTouched !== true;
     for (const dcRule of Array.isArray(row?.dcFeedRules) ? row.dcFeedRules : []) {
       if (!dcRule || typeof dcRule !== 'object') continue;
       const enabled = keepOwnEnabled ? dcRule.enabled !== false : rowEnabled;
@@ -3646,8 +3697,7 @@ function groupScheduleRulesForDashboard(rules) {
         grid: null,
         charge: null,
         stopSocPct: null,
-        dcExport: false,
-        enabled: rule.enabled !== false
+        dcExport: false
       });
     }
     const slot = timeSlots.get(key);
@@ -3680,7 +3730,11 @@ function groupScheduleRulesForDashboard(rules) {
       delete copy._wasActive;
       slot.otherRules.push(copy);
     }
-    if (rule.enabled === false) slot.enabled = false;
+    if (rule.enabled === false) slot.anyOff = true;
+    else slot.anyOn = true;
+    if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
+      slot.ruleOff = { ...slot.ruleOff, [rule.target]: rule.enabled === false };
+    }
     if (!slot.ruleId && rule.id) slot.ruleId = rule.id;
     // All rule ids of the window — the optimizer slot-disable toggle must flip
     // EVERY rule sharing the window (grid + dcExport can coexist).
@@ -3700,6 +3754,15 @@ function groupScheduleRulesForDashboard(rules) {
     if (!slot.activeDate) {
       slot.activeDate = rule.activeDate || formatSlotDate(rule.slotTs) || '';
     }
+  }
+
+  for (const slot of timeSlots.values()) {
+    // Hand-Zeile: aus erst, wenn keine Regel mehr an ist. Plan-Zeilen schalten immer alle Regeln zusammen.
+    const planned = isOptimizerSlot(slot) || isSmaSlot(slot);
+    slot.enabled = planned ? !slot.anyOff : slot.anyOn === true;
+    if (planned) delete slot.ruleOff;
+    delete slot.anyOn;
+    delete slot.anyOff;
   }
 
   return coalesceScheduleSlots(Array.from(timeSlots.values()));
@@ -3756,27 +3819,62 @@ function isOptimizerSlot(slot) {
     || (typeof slot?.ruleId === 'string' && slot.ruleId.startsWith(OPT_ID_PREFIX));
 }
 
+/**
+ * Merker des Bedieners nach „Übernehmen“ im Editor (R3-2-1). Eine Regel für alles: Was er seit dem Laden geändert hat,
+ * gilt als eingeschaltet, alles andere behält den Zustand der Box, egal wann sie abgeschaltet hat. Ein verlegtes Fenster
+ * betrifft wie der Haken die ganze Zeile (`enabledTouched`), sonst zählt die einzelne Regel (`touchedRules`). Der Stop-SoC
+ * gehört zur Netz-Regel. Neu laden baut die Zeilen neu auf, damit verfallen die Merker.
+ */
+function touchedAfterEdit(before, after) {
+  if (!before) return {};
+  const differs = (a, b) => (a == null || b == null ? (a == null) !== (b == null) : Number(a) !== Number(b));
+  const touched = new Set(before.touchedRules);
+  if (differs(before.grid, after.grid) || differs(before.stopSocPct, after.stopSocPct)) touched.add('gridSetpointW');
+  if (differs(before.charge, after.charge)) touched.add('chargeCurrentA');
+  if ((before.dcExport === true) !== (after.dcExport === true)) touched.add('dcExportMode');
+  const moved = before.start !== after.start || before.end !== after.end;
+  return { enabledTouched: before.enabledTouched === true || moved, touchedRules: [...touched] };
+}
+
+/** Hat der Bediener diese Regel seit dem Laden selbst geändert (allein oder mit der ganzen Zeile)? */
+function isRuleTouched(slot, target) {
+  return slot?.enabledTouched === true || slot?.touchedRules?.includes(target) === true;
+}
+
+/** Von der Box abgeschaltet und vom Bediener nicht angefasst. `ruleOff` hält nur den Zustand der Box fest. */
+function isRuleOffByBox(slot, target) {
+  return !isRuleTouched(slot, target) && slot?.ruleOff?.[target] === true;
+}
+
+/** Nur diese Regel der sonst eingeschalteten Zeile ist aus (D1-2). */
+function isRuleShownOff(slot, target) {
+  return slot?.enabled !== false && isRuleOffByBox(slot, target);
+}
+
 function describeSlotControl(slot) {
   const parts = [];
+  const off = (isOff) => (isOff ? ' (aus)' : '');
+  const gridOff = off(isRuleShownOff(slot, 'gridSetpointW'));
+  const ownOff = (r) => off(slot?.enabled !== false && slot?.enabledTouched !== true && r?.enabled === false);
   if (slot?.grid != null && Number.isFinite(Number(slot.grid))) {
     const g = Number(slot.grid);
-    if (g < 0) parts.push(`Einspeisen ${Math.abs(g).toLocaleString('de-DE')} W`);
-    else if (g > 0) parts.push(`Netzbezug ${g.toLocaleString('de-DE')} W`);
-    else parts.push('Halten (0 W)');
+    if (g < 0) parts.push(`Einspeisen ${Math.abs(g).toLocaleString('de-DE')} W${gridOff}`);
+    else if (g > 0) parts.push(`Netzbezug ${g.toLocaleString('de-DE')} W${gridOff}`);
+    else parts.push(`Halten (0 W)${gridOff}`);
   }
   if (slot?.charge != null && Number.isFinite(Number(slot.charge))) {
-    parts.push(`Laden ${Number(slot.charge).toLocaleString('de-DE')} A`);
+    parts.push(`Laden ${Number(slot.charge).toLocaleString('de-DE')} A${off(isRuleShownOff(slot, 'chargeCurrentA'))}`);
   }
   if (slot?.stopSocPct != null && Number.isFinite(Number(slot.stopSocPct))) {
-    parts.push(`Stop-SoC ${Number(slot.stopSocPct)}%`);
+    parts.push(`Stop-SoC ${Number(slot.stopSocPct)}%${gridOff}`);
   }
   // M20: DC-Einspeise-Regeln (feedExcessDcPv) — vorher zeigte die Zeile nur „—“.
   for (const r of Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : []) {
-    const text = Number(r?.value) === 1 ? 'DC-Einspeisung erlaubt' : 'DC-Einspeisung aus';
+    const text = `${Number(r?.value) === 1 ? 'DC-Einspeisung erlaubt' : 'DC-Einspeisung aus'}${ownOff(r)}`;
     if (!parts.includes(text)) parts.push(text);
   }
   for (const r of Array.isArray(slot?.otherRules) ? slot.otherRules : []) {
-    parts.push(r.target === 'minSocPct' ? `Mindest-SoC ${Number(r.value)}%` : `${r.target}: ${r.value}`);
+    parts.push(`${r.target === 'minSocPct' ? `Mindest-SoC ${Number(r.value)}%` : `${r.target}: ${r.value}`}${ownOff(r)}`);
   }
   // dcExport (Voll-/Teileinspeisung) wird in renderScheduleTable als eigenes
   // Badge gerendert (sched-feedin-badge), nicht mehr als Inline-Text.
@@ -3829,7 +3927,7 @@ function estimateSlotEconomics(slot, epexData, nowTs = Date.now()) {
   }
   if (!coveredMs) return null;
   const avgCt = weightedCt / coveredMs;
-  const gridW = Number(slot?.grid);
+  const gridW = isRuleShownOff(slot, 'gridSetpointW') ? NaN : Number(slot?.grid);
   if (!Number.isFinite(gridW) || gridW === 0) return { avgCt, kwh: null, eur: null };
   const hours = (win.endMs - win.startMs) / 3600000;
   const kwh = Math.abs(gridW) * hours / 1000;
@@ -3890,9 +3988,10 @@ function updateScheduleEconomicsCells(nowTs = lastStatusNow || Date.now()) {
 async function handleRowEnabledToggle(slot, cb, tr) {
   if (!isOptimizerSlot(slot)) {
     slot.enabled = cb.checked;
-    slot.enabledTouched = true; // M20: ausdrücklich umgeschaltet → gilt auch für die DC-Regeln der Zeile
+    slot.enabledTouched = true; // M20: vom Bediener entschieden → gilt für alle Regeln der Zeile
     updateScheduleRowVisualState(tr);
     updateScheduleEconomicsCells();
+    renderScheduleTable(); // „(aus)“ an einzelnen Regeln gilt jetzt nicht mehr
     setControlMsg('Aktiv-Status geändert — mit „Speichern“ übernehmen.');
     return;
   }
@@ -4057,7 +4156,7 @@ function renderScheduleTable() {
       const partial = reserveW > 0;
       const feedBadge = document.createElement('span');
       feedBadge.className = `sched-feedin-badge${partial ? ' sched-feedin-partial' : ''}`;
-      feedBadge.textContent = partial ? 'Teileinspeisung' : '100% Einspeisung';
+      feedBadge.textContent = `${partial ? 'Teileinspeisung' : '100% Einspeisung'}${isRuleShownOff(slot, 'dcExportMode') ? ' (aus)' : ''}`;
       feedBadge.title = partial
         ? `Teileinspeisung — EOS lädt in diesem Slot den Akku und speist nur den Überschuss oberhalb der Ladereserve ein (≈ ${Math.round(reserveW).toLocaleString('de-DE')} W Reserve).`
         : 'Volleinspeisung — der gesamte PV-Überschuss (PV − Hausverbrauch − Puffer) wird eingespeist, Akku-Nettostrom ~0.';
@@ -4245,10 +4344,12 @@ function openSlotEditor(idx = null) {
       charge: chargeEn.checked ? num(chargeVal) : null,
       stopSocPct: stopSocEn.checked ? num(stopSocVal) : null,
       dcExport: dcExportEn.checked,
+      // Lade-Vorrang (Teileinspeisung) hat kein Feld im Editor und bleibt deshalb erhalten.
+      chargeReserveW: slot?.chargeReserveW,
       // M20: DC-Einspeise-Regeln der Zeile bleiben beim Bearbeiten erhalten.
       dcFeedRules: Array.isArray(slot?.dcFeedRules) ? slot.dcFeedRules : undefined,
       otherRules: slot?.otherRules,
-      enabledTouched: slot?.enabledTouched === true,
+      ruleOff: slot?.ruleOff,
       enabled: slot ? slot.enabled !== false : true,
       ruleId: slot?.ruleId || '',
       ruleIds: slot?.ruleIds,
@@ -4259,6 +4360,7 @@ function openSlotEditor(idx = null) {
       autoManaged: slot?.autoManaged === true,
       activeDate: slot?.activeDate || ''
     };
+    Object.assign(next, touchedAfterEdit(slot, next));
     if (idx != null) scheduleRowsState[idx] = next;
     else scheduleRowsState.push(next);
     closeSlotEditor();
@@ -4336,7 +4438,9 @@ function collectScheduleRows() {
       chargeReserveW: slot.chargeReserveW,
       dcFeedRules: Array.isArray(slot.dcFeedRules) ? slot.dcFeedRules : [],
       otherRules: slot.otherRules,
-      dcFeedRowToggled: slot.enabledTouched === true,
+      ruleOff: slot.ruleOff,
+      enabledTouched: slot.enabledTouched === true,
+      touchedRules: slot.touchedRules,
       source: slot.source || '',
       displayTone: slot.displayTone || '',
       autoManaged: slot.autoManaged === true,
@@ -4361,22 +4465,35 @@ function manualRuleText(rule) {
   return JSON.stringify(Object.keys(full).filter((key) => !key.startsWith('_')).sort().map((key) => [key, full[key]]));
 }
 
-/** Regeln, die die Box seit dem Laden nur ausgeschaltet hat (abgelaufenes Fenster): das übernimmt die Seite still. */
+/**
+ * Regeln, die die Box seit dem Laden nur ausgeschaltet hat (abgelaufenes Fenster): das übernimmt die Seite still.
+ * Ohne Kennung findet sie die Zeile dazu nicht, dann gilt es als Änderung von anderswo und es wird nachgefragt.
+ */
 function rulesSwitchedOffOnBox(before, now) {
   const known = comparableManualRules(before);
   return [...comparableManualRules(now).values()]
-    .filter((rule) => rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
+    .filter((rule) => rule.id && rule.enabled === false && !known.has(manualRuleText(rule)) && known.has(manualRuleText({ ...rule, enabled: true })));
 }
 
-// Nicht, wenn der Bediener die Zeile selbst umgeschaltet oder auf ein anderes Fenster gelegt hat: das ist seine Entscheidung.
+// Nur für Regeln, die der Bediener nicht selbst geändert hat. Das Fenster gehört zur Zuordnung: gleiche Kennung, gleiche Zeit.
+// Die Tabelle wird danach neu gezeichnet: Scheitert das Speichern, zeigt sie sonst noch den Haken einer Zeile, die schon aus ist.
 function adoptSwitchedOffRules(rules) {
+  let adopted = false;
   for (const rule of rules) {
     const slot = scheduleRowsState.find((s) => Array.isArray(s.ruleIds) && s.ruleIds.includes(rule.id)
-      && s.start === rule.start && s.end === rule.end && s.enabledTouched !== true);
-    if (!slot) continue;
-    slot.enabled = false;
-    for (const own of [...(slot.dcFeedRules || []), ...(slot.otherRules || [])]) if (own.id === rule.id) own.enabled = false;
+      && s.start === rule.start && s.end === rule.end);
+    if (!slot || isRuleTouched(slot, rule.target)) continue;
+    adopted = true;
+    const own = [...(slot.dcFeedRules || []), ...(slot.otherRules || [])];
+    for (const r of own) if (r.id === rule.id) r.enabled = false;
+    if (SCHEDULE_TABLE_TARGETS.includes(rule.target) && rule.target !== 'feedExcessDcPv') {
+      slot.ruleOff = { ...slot.ruleOff, [rule.target]: true };
+    }
+    const tableRuleOn = [['gridSetpointW', slot.grid != null], ['chargeCurrentA', slot.charge != null], ['dcExportMode', slot.dcExport === true]]
+      .some(([target, present]) => present && !isRuleOffByBox(slot, target));
+    slot.enabled = tableRuleOn || own.some((r) => r.enabled !== false);
   }
+  if (adopted) renderScheduleTable();
 }
 
 /** Regeln, die nur in einem der beiden Stände stehen (geändert = in beiden, je Fassung einmal; genannt wird die der Box). */
@@ -5086,6 +5203,8 @@ const dashboardApi = {
   createMinSocPendingState,
   createDashboardRefreshTask,
   createRefreshCoordinator,
+  createChartOverlayLoader,
+  fetchJsonWithin,
   formatChartCentValue,
   getDashboardLogUrl,
   getChartHighlightSets,

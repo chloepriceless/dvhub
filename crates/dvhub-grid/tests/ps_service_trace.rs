@@ -146,8 +146,8 @@ impl PsEnv for Replay {
     fn mono(&mut self) -> f64 {
         self.with(|r| r.clock("mono"))
     }
-    fn cfg(&mut self) -> Value {
-        self.with(|r| r.cfg.clone())
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.with(|r| r.cfg.clone()).into()
     }
     fn state(&mut self) -> Value {
         self.with(|r| {
@@ -252,9 +252,9 @@ async fn play(svc: &mut Option<PsService>, rep: &mut Replay, e: &Value) -> Resul
                 "pollTick" => got = Some(s.poll_tick(rep).map_or(Value::Null, |c| c.to_json())),
                 "control" => {
                     let (c, t) = (arg(e, 0), arg(e, 1).and_then(|v| v.as_f64()));
-                    got = Some(s.control(rep, c, t).to_json());
+                    got = Some(s.control(rep, c.map(Into::into), t).to_json());
                 }
-                "eosTargetW" => got = Some(s.eos_target_w(rep, arg(e, 0)).map_or(Value::Null, |x| json!(x))),
+                "eosTargetW" => got = Some(s.eos_target_w(rep, arg(e, 0).map(Into::into)).map_or(Value::Null, |x| json!(x))),
                 "summary" => got = Some(s.summary(rep)),
                 "refreshPeaks" => {
                     if let Some(job) = s.refresh_begin(rep, arg(e, 0).and_then(|v| v.as_f64())) {

@@ -163,8 +163,8 @@ impl P14aEnv for Replay<'_> {
     fn now(&mut self) -> f64 {
         self.next("now").and_then(|e| e.get("result").and_then(Value::as_f64)).unwrap_or(f64::NAN)
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn state(&mut self) -> P14aState {
         self.state.clone()

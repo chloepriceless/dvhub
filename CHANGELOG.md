@@ -13,20 +13,52 @@ verweist hierher.
 Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den Betrieb gilt die letzte Version unter
 [Releases](https://github.com/chloepriceless/dvhub/releases).
 
+### Direktvermarkter (Modbus)
+- Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
+  liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.
+- Die Meldung nennt den Absender und sagt, ob DVhub den Befehl umgesetzt hat. Bisher stand dort immer „nicht umgesetzt“.
+- Erkennt DVhub keinen Direktvermarkter und fragt ein Gerät regelmäßig Unpassendes ab, weist DVhub auf ein möglicherweise falsches Profil hin.
+- Schaltet ein anderes Gerät im Netz die Abregelung, wirkt das wie bisher. DVhub zeigt es jetzt aber mit Absender an, fünf Minuten nach
+  dem Befehl. Erkennt DVhub den Absender als Direktvermarkter, zum Beispiel kurz nach einem Neustart, entfällt der Hinweis.
+- Eine Gerätesuche, die in Abständen über 20 Minuten wiederkommt (zum Beispiel täglich), gilt nicht mehr als Direktvermarkter. Unpassende
+  Werte erscheinen nicht mehr als Netzleistung. Viele offene Verbindungen legen die Schnittstelle nicht mehr lahm.
+- Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
+- Kam eine Teilgrenze des Direktvermarkters nicht sicher beim Wechselrichter an, wird sie bei der Freigabe auf 100 % jetzt zurückgestellt. Bisher
+  konnte die Anlage begrenzt bleiben.
+
+### Strompreis
+- Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
+  Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
+
 ### Not-Halt
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
 - Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das
   Gerät deutlich als „nicht zurückgesetzt“ da.
 - Der Not-Halt beendet auch eine Ladung, die über „Sofort laden“ in DVhub gestartet wurde. Mit Karte, am Gerät oder in der Hersteller-App
   gestartetes Laden läuft weiter.
-- Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt.
+- Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt, auch ein Akku, den DVhub noch führt.
+- Hat DVhub früher einen Akku gesteuert, dessen Gerät inzwischen nicht mehr eingetragen ist, nennt der Not-Halt ihn als „nicht
+  zurückgesetzt“, mit dem Hinweis, was am Gerät einzustellen ist. Bisher stand das nur im Protokoll, und der Not-Halt meldete nichts Offenes.
 - Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
   eines zweiten Victron-GX.
 - Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das
-  hängt, hält die anderen nicht auf.
+  hängt, hält die anderen nicht auf. Muss DVhub erst auf der Karte nachsehen, ob aus einem früheren Lauf noch ein Akku gesteuert wird, und
+  sie antwortet nicht, setzt es zuerst zurück, was es kennt. Der Rest steht als offen da und wird wiederholt.
 - Nach dem Not-Halt kommt keine schon wartende Einspeisevorgabe des Direktvermarkters mehr beim Wechselrichter an.
 - Startet EEBUS beim Not-Halt gerade neu, bleibt das Gerät als „noch nicht zurückgesetzt“ sichtbar, und DVhub holt die Freigabe nach.
 - Ein älteres Aufheben kann einen neueren Not-Halt nicht mehr aufheben.
+- Antwortet evcc beim Not-Halt nicht, zeigt DVhub den Ladepunkt als „nicht zurückgesetzt“ und versucht es erneut. Bisher stand dort „erledigt“,
+  obwohl der Ladepunkt aus oder die Phasen umgestellt blieben. Was bei evcc schon angekommen ist (Ladestrom oder Modus), schreibt der neue
+  Versuch nicht noch einmal: Eine Einstellung, die du inzwischen selbst geändert hast, bleibt stehen.
+- WARP und SmartEVSE: Scheitert das Zurücksetzen einmal, klappt es jetzt beim nächsten Versuch. Die SmartEVSE steht danach wieder in deinem
+  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen,
+  auch wenn DVhub sie davor selbst gestoppt hatte. Meldet die Box ihren Modus nicht, schreibt DVhub keinen ungültigen Modus mehr.
+- Eine Wallbox, die DVhub nicht zurücksetzen kann, verhindert nicht mehr den neuen Versuch bei einer anderen.
+- Antwortet der Wechselrichter beim Setzen einer Einspeisegrenze nicht, nimmt DVhub die Grenze beim Not-Halt trotzdem zurück.
+- Ein noch offener Netz-Sollwert bleibt nach dem Fortsetzen vorgemerkt, bis der Wechselrichter einen neuen Wert bestätigt hat.
+- Bleibt die Rücknahme einer PV-Abregelung oder Nulleinspeisung aus, wiederholt DVhub sie nach etwa einer Minute und zeigt es an.
+- Der Sollwert am zweiten Victron-GX wird auch nach vielen Schreibfehlern zurückgenommen. Bei EEBUS-Geräten bleibt die Grenze der
+  Wallbox-Steuerung auch bei einer Wiederholung bestehen.
 
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
@@ -35,38 +67,151 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - SMA kann das Abschalten nicht bestätigen. Nach einem Not-Halt steht dort: „Abschaltbefehl angenommen, Bestätigung ist bei SMA nicht möglich“. Bitte am
   Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
 - Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
+- LG ESS: Neue IP-Adresse? Deine eigenen Akku-Einstellungen bleiben gesichert. DVhub verwechselt sie nicht mehr mit seinen eigenen.
+  Das gilt auch, wenn deine Werte zufällig denen gleichen, die DVhub beim Halten setzt.
+- LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
+- LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut, dann in wachsenden Abständen. Soll der Befehl
+  das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute. Ob am Gerät aus dem Netz geladen wird, liest DVhub vor
+  dem Steuern; ist es aus, wächst der Abstand bis 5 Minuten, damit Ablehnungen das Tagesbudget nicht in 20 Minuten verbrauchen.
+- LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast. Das gilt auch, wenn
+  du den Not-Halt gleich nach dem Start drückst.
+- SMA: Der Akku zählt erst als steuerbar, wenn beide Schalter an sind. Gleiche Warnungen stehen nur noch einmal im Protokoll.
 
 ### Zugriff
 - Für heikle Funktionen brauchst du jetzt das API-Token deiner DVhub-Box, auch zu Hause: Sicherung mit Zugangsdaten, Datenbank herunterladen und
   wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
   Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
-  `docker exec <Name des Containers> grep '"apiToken"' /data/config/config.json`. (Befehle noch auf keinem Gerät ausprobiert.)
+  `docker exec <Name des Containers> grep '"apiToken"' /etc/dvhub/config.json` (Kombi-Container: `/data/config/config.json`),
+  beim Debian-Paket (`apt`) `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
+- Nach einer Token-Änderung zeigt „Zugang“ das neue Token. Nach einem Geräte-Tausch hat die Box das Token der alten Box: Der Browser vergisst sein
+  altes, sagt das beim Import und fragt bei Bedarf nach dem neuen.
+- Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
+- **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn
+  DVhub direkt auf dem System installiert ist. Die Verbindung kommt dann nicht mehr zustande. Bitte vorher ein Profil ohne diese Zeilen hochladen. Alle
+  anderen Profile laufen weiter.
 - Große Nachrichten anderer Geräte am MQTT-Broker trennen DVhub nicht mehr.
+- Integrationen: MQTT zeigt die tatsächliche Verbindung. Nach dem Wechsel von 1.0.x stand dort dauerhaft „Offline“ oder „keine Werte“, obwohl MQTT lief. Auch die Börsenpreise werden nicht mehr kurz nach jedem Abruf rot.
 - Wallboxen an evcc zählen bei der Leistungsbegrenzung nach §14a mit. Ist eine Wallbox direkt und über evcc verbunden, fragt DVhub, ob es dieselbe
   ist. Bitte beantworte die Frage: ohne Antwort kann die Box während einer Begrenzung stehen bleiben.
 - Eine Vorgabe des Direktvermarkters über LUOX gilt auch kurz vor Ablauf mindestens eine Minute.
 - Die EEBUS-Verbindung kommt nach einem Absturz des Hilfsprogramms sauber zurück.
+- EEBUS: Hängt das Hilfsprogramm schon beim Start, startet DVhub es neu.
+- §14a: Ab zwei Wallboxen, davon mindestens eine über evcc, zählt PV-Überschuss während einer Begrenzung nicht mehr mit. Die Autos laden dann
+  langsamer.
+- Der Schutz des Hausanschlusses begrenzt Wärmepumpen und Heizstäbe an evcc nicht mehr, außer du hast das Gerät selbst als Auto gewählt.
+  **Bitte prüfen**, wenn dein Anschluss knapp ist.
+- E3/DC-Farm-Skript: Die Akkugröße darf ein Komma haben (13,5). Bei einer ungültigen Angabe nennt das Skript Name und Beispiel.
+- Fern-Support: War der Speicher beim ersten Start voll, blieb ein leerer Schlüssel liegen und der Fern-Support ging danach nie mehr auf. DVhub legt so einen Rest jetzt von selbst neu an, auch wenn er nach einem Stromausfall neben dem öffentlichen Teil liegt. Passt der öffentliche Teil nicht zum Schlüssel (Abbruch mitten im Neuanlegen), schreibt DVhub ihn passend neu.
+
+### PV-Prognose
+- Forecast.Solar rechnet wieder mit bei Dächern, die in verschiedene Richtungen zeigen. DVhub fragt jede Fläche einzeln ab und addiert sie
+  (höchstens vier Abfragen; fast gleich ausgerichtete Flächen zählen als eine). Es zählt nur eine vollständige Summe.
+- DVhub hält die Grenze des kostenlosen Zugangs ein (12 Abfragen je Stunde), auch über Neustarts, und pausiert nach einer Ablehnung eine Stunde.
+  Die Pause gilt auch dann weiter, wenn die Datenbank nach einem Neustart kurz nicht antwortet.
+- Die Aktualisierung alle 6 Stunden fällt nicht mehr aus, wenn DVhub gerade Nebel oder neues Wetter auswertet. Vorher konnte die Prognose bis zu
+  12 Stunden alt werden.
 
 ### Planung
 - Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
-  doppelt; ältere Ladevorgänge fallen innerhalb von 28 Tagen heraus.
+  doppelt. Plant DVhub dein Auto, lässt die Prognose auch das Laden aus der Zeit vor dem Update weg (auffällig hoher Verbrauch).
+- Startet ein Gerät nach dem Update mit falscher, alter Uhrzeit, wird die Verbrauchsprognose dadurch nicht mehr zu niedrig.
+- Zeitplan: Ist nur die Lade- oder nur die Entladeleistung eingetragen, zeigt der Plan jetzt die richtige Leistung.
 - EOS plant Laden und Entladen mit den jeweils eingestellten Leistungen. Ist „Akku ins Netz“ nicht erlaubt, plant EOS keinen Verkauf aus dem Akku.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
+- Neu: Nebelmodus. Ist Nebel gemeldet, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt
+  aus den letzten Nebeltagen deiner Anlage und nimmt die Senkung zurück, wenn doch die Sonne kommt. Ausschalten: Einstellungen →
+  Preise & Daten → Vorhersage & PV → „Nebelmodus“.
+- Mit pvnode speichert DVhub jetzt auch das Wetter von dort. Das kostet keinen zusätzlichen Abruf.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
+- DVhub übernimmt Preise für morgen erst, wenn der Preisserver sie bestätigt hat, und fragt bis dahin weiter nach. Ändern sich die Preise für
+  morgen danach noch, gehen die neuen Preise sofort an den Planer; der nächste Planlauf rechnet damit. Bisher konnten
+  vorläufige, falsche Preise stundenlang gelten; das betraf auch 1.1.0. Kommt bis 23 Uhr keine Bestätigung, gelten die vorläufigen Preise,
+  damit um Mitternacht welche da sind.
+- Vorläufige Börsenpreise ersetzen keine bestätigten mehr, auch nicht nach Mitternacht. Solange nur vorläufige Preise da sind, fragt DVhub alle
+  15 Minuten nach. Kommen andere Preise, auch für heute, plant DVhub neu.
+- Auch in Zeitzonen westlich von Deutschland plant DVhub neu, sobald die Preise für morgen da sind.
+- Fällt die monatliche Prüfung der Marktwerte aus, holt DVhub sie am nächsten Tag nach.
+
+### Schwache Geräte
+- Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
+  vor, der Plan selbst bleibt gleich.
+- DVhub braucht im Dauerbetrieb weniger Rechenzeit: Die Konfiguration wird beim Lesen nicht mehr jedes Mal kopiert.
+- Der Leitstand fragt Historie und Prognose erst wieder ab, wenn die vorige Antwort da ist. Hängende Anfragen bricht er nach einer Minute ab.
+- Nach dem ersten Start ist die PV-Prognose da, sobald die Wetterdaten geladen sind, und EOS plant gleich damit. Vorher blieb der Plan oft lange
+  aus („Missing or invalid PV“).
+- Die Monatsansicht der Historie öffnet abgeschlossene Monate beim nächsten Mal schneller: DVhub rechnet sie nur noch einmal. Ändern sich ihre
+  Daten, rechnet es sie neu. Die Jahresansicht prüft jeden Monat einzeln, auf langsamen Geräten läuft das nicht mehr in die Zeitgrenze.
+- Die Jahresansicht der Historie öffnet auf schwachen Geräten deutlich schneller, vor allem beim ersten Aufruf am Tag: DVhub rechnet die
+  Abregelung abgeschlossener Monate nicht mehr täglich neu und liest weniger aus der Datenbank. Auch Tag und Monat kommen etwas schneller.
+- Auswertungen der Historie, die länger als 20 Sekunden rechnen, können jetzt auch in der Handy-App ankommen: DVhub rechnet weiter, während die App
+  wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
+- Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
+- Hängt die Speicherkarte, während du die Datenspende trennst, bleibt sie getrennt. Bisher konnte die alte Verknüpfung danach wieder auftauchen.
+  Das gilt jetzt auch, wenn DVhub im selben Moment seinen Fortschritt speichert oder eine neue Verknüpfung anlegt.
+- Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
+  verschoben wird.
+- Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
+  dem Update von selbst; eigene Vorgaben in systemd bleiben. Beim Debian-Paket und im Kombi-Container ändert sich nichts.
+
+### Speicherplatz
+- **Aus Platzmangel löscht DVhub alte Messwerte nur noch, wenn wirklich wenig Platz frei ist.** Bisher reichte eine Hochrechnung: Nach dem Umzug auf eine
+  andere Box oder Karte, einer eingespielten Sicherung oder einer großen Kopie hielt DVhub den Sprung für tägliches Wachstum, meldete „Speicher kritisch“ und
+  löschte alte 5-Sekunden-Werte, obwohl viel Platz frei war. Das betraf auch 1.1.0. Schon gelöschte 5-Sekunden-Werte kommen nicht zurück, die
+  15-Minuten-Werte sind erhalten.
+- Ein einmaliger Sprung zählt nicht mehr als Wachstum, auch nicht mit Nacharbeit an den Tagen danach und nicht in den ersten Tagen einer neuen
+  Box. Hochgerechnet wird erst, wenn eine Woche Messpunkte da ist; bis dahin steht in der Speicherkarte „Wachstum wird noch gemessen“, und es zählt
+  nur der freie Platz. Nach dem Update stimmt die Anzeige auf betroffenen Anlagen sofort wieder.
+- Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
+  tatsächlich fehlt.
+- Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
+- Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen. Das
+  gilt jetzt auch für das Protokoll: Es wird dann nicht mehr zusammengefasst und gekürzt.
+- Wächst deine Datenbank plötzlich schnell, rechnet DVhub das ab dem vierten Tag hoch. Bis dahin warnt es wie immer, sobald wirklich wenig
+  Platz frei ist. Nach einem Uhrensprung funktioniert die Warnung vor vollem Speicher wieder von selbst.
+
+### Historie und Protokoll
+- Die Monats- und Jahresansicht merkt sich keine Beträge, die kurz nach einem Neustart ohne die Preise deines Stromanbieters gerechnet wurden.
+  Hast du einen Anbieter-Tarif, rechnet DVhub die abgeschlossenen Monate nach dem Update einmal neu. So verschwinden auch solche Beträge, die
+  sich 1.1.0 schon gemerkt hatte. Das erste Öffnen von Monat, Jahr und „Alle“ dauert deshalb einmal länger.
+- Am Monatswechsel siehst du nachgetragene Werte auch im neuen Monat sofort.
+- Im Protokoll steht bei jedem Eintrag die Zeit, zu der er passiert ist, auch wenn die Datenbank gerade beschäftigt war.
+
+### Handy-App (iPhone)
+- Die Historie zeigt den laufenden Monat und das laufende Jahr wieder aktuell, und der Vergleich zählt nur ganze Tage.
+- Beim schnellen Blättern durch die Historie lädt die App nur noch den Zeitraum, bei dem du stehen bleibst.
+- Der Ladekreis in der Historie verschwindet nicht mehr, während noch geladen wird.
+- Bei zwei Akkus siehst du beim Börsenerlös jetzt beide zusammen.
+- Ohne Verbindung zeigt dir der Überblick keinen veralteten Ladezustand deines E-Autos mehr an.
+- Dauert die Historie auf deiner Anlage länger, bleiben Status, Plan und E-Auto trotzdem aktuell.
+
+### Updates
+- Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.
+- Nach einem Release wird dir keine ältere Testversion mehr als Update angeboten.
+- Ist der Speicher voll, bleiben beim Update die alten Startdateien erhalten.
 
 ### Speichern und Einstellungen
 - Ungültige Eingaben werden mit Begründung abgelehnt, die bisherige Einstellung bleibt. Für eine ungültige alte Schutzgrenze gilt ein sicherer
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
-- Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch wenn DVhub in der
-  Zwischenzeit neu gestartet wurde.
+- Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch nach einem normalen
+  Neustart. Ausnahme: Bei Stromausfall oder Absturz bis zu einer Minute nach einer Änderung kann der letzte Sollwert stehen bleiben.
+  Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung oder ist er dort leer, kommt sie trotzdem an, zum
+  Beispiel beim Geräte-Tausch: Es bleibt der Wert der Box, und DVhub sagt dir das nach dem Import. Auf einer frischen Box gilt die
+  Werksvorgabe von -40 W.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
+- Rückfragen erscheinen auf Leitstand, Historie, Integrationen, Explorer und Familienseite wieder als Fenster in der Mitte (etwa „Zeitplan geändert“ oder „API-Token eingeben“). Vorher standen sie ungestaltet am Ende der Seite und waren leicht zu übersehen.
 - Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
+- Zeitplan: Wer eine Zeile mit Teileinspeisung bearbeitet, behält die Teileinspeisung. Schaltet die Box eine Regel ab, bleiben die anderen
+  Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert. Wer eine solche Regel bearbeitet (Wert, Stop-SoC oder Zeitfenster), schaltet
+  sie damit wieder ein.
+- Eine alte ntfy-Adresse auf der Box selbst verhindert das Speichern nicht mehr.
+- Warnungen zu einem ganzen Einstellungs-Abschnitt lassen sich mit „Wert übernehmen“ bestätigen.
+- Die Schalter der Akku-Steuerung für SMA, FoxESS und LG nehmen nur true oder false an. Anderes wird abgelehnt.
 
 **Bei Rückkehr auf 1.1.0:** vor dem erneuten Update die Tabelle `load_separation_since` löschen, sonst ist die Verbrauchsprognose bis zu 28 Tage ungenau.
 Wer die Akku-Steuerung für SMA, FoxESS oder LG eingerichtet hat, entfernt diese Einrichtung **vor** der Rückkehr: Steuerung ausschalten, warten, bis der Akku

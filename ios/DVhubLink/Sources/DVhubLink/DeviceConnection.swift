@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct LinkResponse: Sendable {
+public struct LinkResponse: Equatable, Sendable {
     public let status: Int
     public let body: JSONValue
 

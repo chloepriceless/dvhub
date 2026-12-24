@@ -32,7 +32,7 @@ OHM_FIX=${OHM_FIX:-$HOME/Projects/eos-bench/ohmrakel42/rust-release/fixtures}
 # ---- Vorprüfung ------------------------------------------------------------------------------------------------
 fehlt=()
 [ -n "$KEY" ] && [ -f "$KEY" ] && [ -f "$KEY.pub" ] || fehlt+=("Schlüssel: --key PFAD mit PFAD und PFAD.pub (Wegwerf: ssh-keygen -t ed25519 -N '' -f PFAD)")
-git diff --quiet HEAD -- && [ -z "$(git ls-files --others --exclude-standard -- crates docker packaging scripts Cargo.toml Cargo.lock)" ] \
+git diff --quiet HEAD -- && [ -z "$(git ls-files --others --exclude-standard -- crates docker packaging scripts ui-1.1 Cargo.toml Cargo.lock)" ] \
   || fehlt+=("ungesicherte Änderungen im Arbeitsbaum — erst committen (build.sh und build-release.sh verweigern sonst)")
 [ -S "${DOCKER_HOST#unix://}" ] && docker info >/dev/null 2>&1 || fehlt+=("Bau-VM nicht erreichbar: $DOCKER_HOST (colima start -p rs-build)")
 if [ ${#fehlt[@]} = 0 ]; then

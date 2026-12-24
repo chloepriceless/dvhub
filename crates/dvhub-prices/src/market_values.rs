@@ -353,6 +353,9 @@ const OFFICIAL_SOURCE: &str = "netztransparenz";
 /// Ein amtlich vollständiges Jahr so oft auf Korrekturen prüfen (O3-5).
 const CLOSED_YEAR_RECHECK_MS: i64 = 30 * 86_400_000;
 
+/// Kam bei der Nachprüfung keine brauchbare Antwort (Ausfall, unvollständig), am nächsten Tag wieder fragen (F2-6).
+const CLOSED_YEAR_RETRY_MS: i64 = 86_400_000;
+
 /// Vollständig und amtlich gespeichert: Nur amtliche Werte dürfen das ersetzen (siehe [`correct_settled`]).
 fn is_settled(persisted: Option<&Value>) -> bool {
     let p = |k: &str| persisted.and_then(|x| x.get(k));
@@ -381,6 +384,17 @@ fn pending_corrections(persisted: Option<&Value>) -> Map<String, Value> {
         .and_then(|t| serde_json::from_str::<Value>(t).ok())
         .and_then(|v| v.get("pending").and_then(Value::as_object).cloned())
         .unwrap_or_default()
+}
+
+/// Ist der letzte Abruf gescheitert? Der Fehlertext ist reiner Text oder steckt neben den wartenden Werten im JSON.
+fn last_attempt_failed(persisted: Option<&Value>) -> bool {
+    let Some(text) = persisted.and_then(|p| p.pointer("/attempt/error")).and_then(Value::as_str).filter(|t| !t.is_empty()) else {
+        return false;
+    };
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) if v.get("pending").is_some() => v.get("error").is_some_and(|e| !e.is_null()),
+        _ => true,
+    }
 }
 
 /// Fehlertext des Abrufs, bei Bedarf mit den wartenden Werten.
@@ -449,7 +463,7 @@ fn correct_settled(
 }
 
 /// `needsRefresh({year, persisted, nowValue})` mit Ablage. Node fragte ein amtlich vollständiges Jahr nie wieder an; eine
-/// Korrektur des Servers kam nie an. Jetzt alle 30 Tage (A-P14-28).
+/// Korrektur des Servers kam nie an. Jetzt alle 30 Tage, nach einem gescheiterten Abruf am nächsten Tag (A-P14-28).
 pub fn needs_refresh(year: i64, persisted: Option<&Value>, now_iso: &str) -> bool {
     let p = |k: &str| persisted.and_then(|x| x.get(k));
     if !js::truthy(p("hasAny")) {
@@ -470,9 +484,10 @@ pub fn needs_refresh(year: i64, persisted: Option<&Value>, now_iso: &str) -> boo
         }
         return !was_attempted_today(last_attempt, now_iso);
     }
+    let recheck = if last_attempt_failed(persisted) { CLOSED_YEAR_RETRY_MS } else { CLOSED_YEAR_RECHECK_MS };
     if p("hasComplete") != Some(&Value::Bool(false))
         && p("attempt").and_then(|a| a.get("status")).and_then(Value::as_str) == Some(OFFICIAL_STATUS)
-        && !(is_settled(persisted) && age_ms(last_attempt, now_iso).is_none_or(|a| !(0..CLOSED_YEAR_RECHECK_MS).contains(&a)))
+        && !(is_settled(persisted) && age_ms(last_attempt, now_iso).is_none_or(|a| !(0..recheck).contains(&a)))
     {
         return false;
     }
@@ -621,15 +636,15 @@ impl MarketValueService {
                         fetched = Ok((s, annual_official));
                         None
                     }
-                    None => Some(None),
+                    None => Some("keine vollständige amtliche Antwort".to_string()),
                 },
-                Err(e) => Some(Some(e)),
+                Err(e) => Some(e),
             };
             if let Some(error) = error {
                 store
                     .mark_solar_market_value_attempt(json!({
                         "year": y, "attemptedAt": attempted_at, "status": OFFICIAL_STATUS,
-                        "error": attempt_error(error, &pending), "cooldownUntil": null,
+                        "error": attempt_error(Some(error), &pending), "cooldownUntil": null,
                     }))
                     .await;
                 return Ok(stored);

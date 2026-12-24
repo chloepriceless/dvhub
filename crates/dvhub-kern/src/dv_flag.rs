@@ -117,8 +117,17 @@ pub struct SeqError {
     pub budget_hold: bool,
     pub readback_mismatch: bool,
     pub steps_written: u32,
+    /// Mindestens ein Write der Folge kann am Gerät angekommen sein.
+    pub maybe_applied: bool,
     /// Wo es scheiterte (Node `dvPoint`, `dvAddress`, `dvValue`).
     pub at: Option<Box<SeqAt>>,
+}
+
+/// [`dvhub_core::PortError::Rejected`] = nachweislich ohne Wirkung am Gerät.
+impl From<SeqError> for dvhub_core::PortError {
+    fn from(e: SeqError) -> Self {
+        if e.maybe_applied { Self::Other(e.message) } else { Self::Rejected { code: "not_applied".into(), message: Some(e.message) } }
+    }
 }
 
 /// Grund einer Sperr-Folge, die der Not-Halt abgebrochen hat.
@@ -154,6 +163,8 @@ pub struct SeqOpts {
 pub(crate) struct SubmitErr {
     pub message: String,
     pub exception: Option<u8>,
+    /// Kann trotzdem am Gerät angekommen sein (Zeitüberschreitung).
+    pub maybe_applied: bool,
 }
 
 impl SubmitErr {
@@ -352,12 +363,12 @@ impl Kern {
         self.ctx.gate.set_release(INVERTER_DEVICE, inverter_release_state(&self.ctx.config.current().effective_config));
         let mqtt = transport_is_mqtt(cfg);
         let wire = if mqtt {
-            self.mqtt_target_current(cfg).map_err(|message| SubmitErr { message, exception: None })?;
+            self.mqtt_target_current(cfg).map_err(|message| SubmitErr { message, exception: None, maybe_applied: false })?;
             Some(LegacyWire::mqtt())
         } else {
             match wire {
                 Ok(w) => Some(w),
-                Err(message) => return Err(SubmitErr { message, exception: None }),
+                Err(message) => return Err(SubmitErr { message, exception: None, maybe_applied: false }),
             }
         };
         st.run_seq += 1;
@@ -400,9 +411,10 @@ impl Kern {
                 Err(SubmitErr {
                     message: crate::read_only_guard::legacy_violation_message(transport_is_mqtt(&cfg), fc, point),
                     exception: None,
+                    maybe_applied: false,
                 })
             }
-            Outcome::BlockedNothalt => Err(SubmitErr { message: "emergency_stop_active".into(), exception: None }),
+            Outcome::BlockedNothalt => Err(SubmitErr { message: "emergency_stop_active".into(), exception: None, maybe_applied: false }),
             _ => {
                 let message = r
                     .error
@@ -411,7 +423,9 @@ impl Kern {
                     .or(r.reason.clone())
                     .or(r.detail.clone())
                     .unwrap_or_else(|| "write failed".into());
-                Err(SubmitErr { message, exception: r.exception_code })
+                // Vor dem Senden abgewiesen hat das Tor alles außer `Error`; dort sagt die Zustellung, ob etwas ankam.
+                let maybe_applied = r.outcome == Outcome::Error && r.delivery.is_none_or(|d| d.possibly_effective());
+                Err(SubmitErr { message, exception: r.exception_code, maybe_applied })
             }
         }
     }
@@ -564,6 +578,7 @@ impl Kern {
         }
         res.map_err(|mut e| {
             e.steps_written = steps_written;
+            e.maybe_applied |= steps_written > 0;
             e
         })
     }
@@ -699,6 +714,7 @@ impl Kern {
             }
             return SeqStep::Fail(SeqError {
                 message: e.message,
+                maybe_applied: e.maybe_applied,
                 at: Some(Box::new(SeqAt {
                     point: point.to_owned(),
                     address: pconf.get("address").cloned().unwrap_or(Value::Null),

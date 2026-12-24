@@ -271,9 +271,13 @@ impl LgEssClient {
         Ok(())
     }
 
-    /// Eine Anfrage, eine Verbindung, zusammen höchstens `to`. `write` = Schreibbefehl (für `maybe_sent`).
-    async fn exchange(&self, method: &str, path: &str, body: &Value, write: bool, to: Duration) -> Result<http::Response, LgEssError> {
-        let until = tokio::time::Instant::now() + to;
+    /// Nur den TLS-Handschlag: prüft bzw. merkt das Zertifikat ([`Self::pinned_fingerprint`]), ohne Anfrage und ohne Passwort.
+    pub async fn learn_certificate(&self, to: Duration) -> Result<(), LgEssError> {
+        self.connect(tokio::time::Instant::now() + to).await.map(drop)
+    }
+
+    /// Verbindung mit geprüftem und gespeichertem Zertifikat.
+    async fn connect(&self, until: tokio::time::Instant) -> Result<tokio_rustls::client::TlsStream<TcpStream>, LgEssError> {
         let addr = format!("{}:{}", self.cfg.host, self.cfg.port);
         if let Some(e) = &self.pin_store_error {
             return Err(LgEssError::new(
@@ -293,7 +297,7 @@ impl LgEssClient {
         let name = rustls::pki_types::ServerName::try_from(self.cfg.host.clone())
             .map_err(|_| LgEssError::new(ErrorKind::Connect, format!("LG ESS: ungültige Adresse {}", self.cfg.host), false))?;
         let conn = tokio_rustls::TlsConnector::from(Arc::clone(&self.tls));
-        let mut tls = match tokio::time::timeout_at(until, conn.connect(name, tcp)).await {
+        let tls = match tokio::time::timeout_at(until, conn.connect(name, tcp)).await {
             Err(_) => return Err(LgEssError::new(ErrorKind::Timeout, format!("LG ESS {addr}: TLS: Zeitüberschreitung"), false)),
             Ok(Err(e)) => {
                 let t = crate::mqtt_tls::tls_error_text(&e);
@@ -313,6 +317,14 @@ impl LgEssClient {
             Ok(Ok(s)) => s,
         };
         self.store_learned()?;
+        Ok(tls)
+    }
+
+    /// Eine Anfrage, eine Verbindung, zusammen höchstens `to`. `write` = Schreibbefehl (für `maybe_sent`).
+    async fn exchange(&self, method: &str, path: &str, body: &Value, write: bool, to: Duration) -> Result<http::Response, LgEssError> {
+        let until = tokio::time::Instant::now() + to;
+        let addr = self.pin_key();
+        let mut tls = self.connect(until).await?;
         let raw = serde_json::to_vec(body).unwrap_or_default();
         let req = http::build_request(method, &self.cfg.host, path, &raw);
         let io = async {
@@ -325,7 +337,7 @@ impl LgEssClient {
             Ok(Err(e)) => return Err(LgEssError::new(ErrorKind::Io, format!("LG ESS {addr} {method} {path}: {e}"), write)),
             Ok(Ok(r)) => r,
         };
-        let _ = tls.shutdown().await;
+        close(&mut tls, until).await;
         Ok(res)
     }
 
@@ -497,10 +509,37 @@ impl LgEssClient {
     }
 }
 
+/// Verbindung bis `until` schließen. Die Antwort ist schon da; ein Fehler dabei ändert nichts.
+async fn close<S: tokio::io::AsyncWrite + Unpin>(s: &mut S, until: tokio::time::Instant) {
+    let _ = tokio::time::timeout_at(until, s.shutdown()).await;
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// Gegenstelle, die das Schließen nie abschließt.
+    struct Haengt;
+    impl tokio::io::AsyncWrite for Haengt {
+        fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, b: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(b.len()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn schliessen_haelt_die_gesamtfrist_ein() {
+        let t = tokio::time::Instant::now();
+        let to = Duration::from_secs(8);
+        let r = tokio::time::timeout(Duration::from_secs(60), close(&mut Haengt, t + to)).await;
+        assert!(r.is_ok() && t.elapsed() <= to + Duration::from_millis(5), "hängt {:?} statt höchstens {to:?}", t.elapsed());
+    }
 
     #[test]
     fn felder_tolerant_lesen() {

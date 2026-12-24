@@ -73,7 +73,7 @@ async fn wiederholung_bei_laufendem_auftrag_schreibt_nur_bei_abweichung() {
             Box::pin(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 w.lock().expect("l").push(x);
-                if f.load(Ordering::SeqCst) { Err("Gerät weg".into()) } else { Ok(()) }
+                if f.load(Ordering::SeqCst) { Err("Gerät weg".to_string().into()) } else { Ok(()) }
             })
         }),
         None,
@@ -89,6 +89,70 @@ async fn wiederholung_bei_laufendem_auftrag_schreibt_nur_bei_abweichung() {
     let r = a.reapply();
     let s = a.set("dv", Some(3000.0));
     assert!(r.await.is_err());
-    assert_eq!(s.await, Err("Gerät weg".to_string()), "Fehler des Vorgängers bleibt sichtbar");
-    assert_eq!(writes.lock().expect("l").len(), 3);
+    assert_eq!(s.await, Err("Gerät weg".to_string()), "Fehler bleibt sichtbar");
+    // Nach dem Fehler ist unbekannt, was am Gerät gilt (C-2): der wartende Auftrag versucht es selbst.
+    assert_eq!(writes.lock().expect("l").len(), 4);
+}
+
+/// Begrenzer, dessen Writes am Gerät ankommen, solange `stumm` gesetzt ist aber keine Antwort liefern.
+fn ohne_antwort() -> (FeedInLimitArbiter, Arc<AtomicBool>, Geteilt<Option<f64>>) {
+    let (writes, stumm) = (Geteilt::default(), Arc::new(AtomicBool::new(false)));
+    let (w, s) = (writes.clone(), stumm.clone());
+    let a = FeedInLimitArbiter::new(
+        Arc::new(move |x, _| {
+            w.lock().expect("l").push(x);
+            let r = if s.load(Ordering::SeqCst) { Err("modbus timeout".to_string().into()) } else { Ok(()) };
+            Box::pin(async move { r })
+        }),
+        None,
+        None,
+    );
+    (a, stumm, writes)
+}
+
+/// Nach einem Write ohne Antwort ist unbekannt, was gilt: auch die Grenze von vorher wird wieder geschrieben.
+#[tokio::test(flavor = "current_thread")]
+async fn nach_write_ohne_antwort_gilt_der_alte_stand_nicht_mehr() {
+    let (a, stumm, writes) = ohne_antwort();
+    a.set("fixed", Some(6000.0)).await.expect("ok");
+    stumm.store(true, Ordering::SeqCst);
+    a.set("dv", Some(3000.0)).await.expect_err("keine Antwort");
+    stumm.store(false, Ordering::SeqCst);
+    a.set("dv", None).await.expect("ok");
+    assert_eq!(*writes.lock().expect("l"), vec![Some(6000.0), Some(3000.0), Some(6000.0)]);
+    a.set("dv", None).await.expect("ok");
+    assert_eq!(writes.lock().expect("l").len(), 3, "bestätigt: kein weiterer Write");
+}
+
+/// Dasselbe für die Rücknahme im Not-Halt: Kam sie ohne Antwort an, wird dieselbe Vorgabe nach dem Aufheben neu geschrieben.
+#[tokio::test(flavor = "current_thread")]
+async fn ruecknahme_ohne_antwort_laesst_den_stand_offen() {
+    let (a, _stumm, writes) = ohne_antwort();
+    a.set("dv", Some(3000.0)).await.expect("ok");
+    assert_eq!(a.emergency_stop_limit(), Some(None));
+    assert_eq!(a.emergency_stop_written(Err("modbus timeout".into())).expect("Ergebnis")["ok"], false);
+    a.set("dv", Some(3000.0)).await.expect("ok");
+    assert_eq!(*writes.lock().expect("l"), vec![Some(3000.0); 2]);
+}
+
+/// Hat das Tor nachweislich nichts gesendet, gilt der alte Stand weiter: kein zusätzlicher Write.
+#[tokio::test(flavor = "current_thread")]
+async fn nie_gesendeter_write_laesst_den_alten_stand_gelten() {
+    let writes = Geteilt::default();
+    let w = writes.clone();
+    let a = FeedInLimitArbiter::new(
+        Arc::new(move |x, _| {
+            w.lock().expect("l").push(x);
+            let nie = || dvhub_core::PortError::Rejected { code: "not_applied".into(), message: Some("nur lesend".into()) };
+            let r = if x == Some(3000.0) { Err(nie().into()) } else { Ok(()) };
+            Box::pin(async move { r })
+        }),
+        None,
+        None,
+    );
+    a.set("fixed", Some(6000.0)).await.expect("ok");
+    a.set("dv", Some(3000.0)).await.expect_err("nicht gesendet");
+    assert_eq!(a.emergency_stop_limit(), None, "es gilt noch die feste Grenze");
+    let _ = a.set("dv", None).await; // ohne eigenen Write: Ergebnis des Vorgängers
+    assert_eq!(*writes.lock().expect("l"), vec![Some(6000.0), Some(3000.0)]);
 }

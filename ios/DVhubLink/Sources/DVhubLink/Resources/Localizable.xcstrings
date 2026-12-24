@@ -1,6 +1,130 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "%@ %@ bis %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ bis %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ to %@"
+          }
+        }
+      }
+    },
+    "%@ %@ bis %@ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ bis %3$@ %4$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ to %@ %@"
+          }
+        }
+      }
+    },
+    "%@ bis %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ bis %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to %@"
+          }
+        }
+      }
+    },
+    "%@ mehr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more"
+          }
+        }
+      }
+    },
+    "%@ mehr als im vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more than in the previous period"
+          }
+        }
+      }
+    },
+    "%@ nicht zurückgesetzt, bitte am Gerät abschalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ not reset, please switch off at the device"
+          }
+        }
+      }
+    },
+    "%@ und %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ und %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %@"
+          }
+        }
+      }
+    },
+    "%@ weniger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ less"
+          }
+        }
+      }
+    },
+    "%@ weniger als im vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ less than in the previous period"
+          }
+        }
+      }
+    },
+    "%@: nicht feststellbar, ob zurückgesetzt, bitte am Gerät prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: unable to tell whether it was reset, please check at the device"
+          }
+        }
+      }
+    },
     "%lld Alarme aktiv" : {
       "localizations" : {
         "en" : {
@@ -41,6 +165,16 @@
         }
       }
     },
+    "Abschaltbefehl angenommen, vom Gerät nicht bestätigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop command accepted, not confirmed by the device"
+          }
+        }
+      }
+    },
     "Akku (Laden +)" : {
       "localizations" : {
         "en" : {
@@ -61,12 +195,142 @@
         }
       }
     },
+    "Akku entlädt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery discharging"
+          }
+        }
+      }
+    },
+    "Akku halten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold battery"
+          }
+        }
+      }
+    },
+    "Akku hält" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding"
+          }
+        }
+      }
+    },
+    "Akku hält, Haus am Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding, home on grid"
+          }
+        }
+      }
+    },
+    "Akku hält, Überschuss ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery holding, surplus to grid"
+          }
+        }
+      }
+    },
+    "Akku ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery to grid"
+          }
+        }
+      }
+    },
     "Akku ins Netz entladen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discharge battery to the grid"
+          }
+        }
+      }
+    },
+    "Akku laden, Rest einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charge battery, export the rest"
+          }
+        }
+      }
+    },
+    "Akku lädt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging"
+          }
+        }
+      }
+    },
+    "Akku lädt aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging from grid"
+          }
+        }
+      }
+    },
+    "Akku lädt mit Solarstrom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery charging from solar"
+          }
+        }
+      }
+    },
+    "Akku mit Solarstrom laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charge battery from solar"
+          }
+        }
+      }
+    },
+    "Akku speist ins Netz ein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery exporting to grid"
+          }
+        }
+      }
+    },
+    "Akku versorgt das Haus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery powering the home"
           }
         }
       }
@@ -101,12 +365,12 @@
         }
       }
     },
-    "An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Leitstand." : {
+    "An sonnigen Tagen fällt der Day-Ahead-Preis um die Mittagszeit unter null. Die Demo-Anlage lädt dann den Akku und setzt die Einspeisung aus – zu sehen im Markt und im Überblick." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On sunny days the day-ahead price drops below zero around midday. The demo system then charges the battery and pauses feed-in – visible under Market and on the Dashboard."
+            "value" : "On sunny days the day-ahead price drops below zero around midday. The demo system then charges the battery and pauses feed-in – see Market and Overview."
           }
         }
       }
@@ -211,6 +475,16 @@
         }
       }
     },
+    "Bitte am Gerät prüfen, ob es wieder selbst regelt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check at the device whether it is back to controlling itself."
+          }
+        }
+      }
+    },
     "Bitte die Uhrzeiten vollständig angeben." : {
       "localizations" : {
         "en" : {
@@ -227,6 +501,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please choose a weekday."
+          }
+        }
+      }
+    },
+    "Börsenautomatik" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Market automation"
+          }
+        }
+      }
+    },
+    "DVhub gibt der Anlage nichts vor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub is not controlling the system"
+          }
+        }
+      }
+    },
+    "DVhub setzt die Geräte gerade zurück" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub is resetting the devices"
+          }
+        }
+      }
+    },
+    "DVhub versucht es nicht weiter. Neu versuchen: Not-Halt noch einmal auslösen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub has stopped trying. To try again, trigger the emergency stop once more."
+          }
+        }
+      }
+    },
+    "DVhub versucht es weiter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub keeps trying"
+          }
+        }
+      }
+    },
+    "DVhub versucht es weiter, nur mit dem Abschaltbefehl." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub keeps trying, with the stop command only."
           }
         }
       }
@@ -401,6 +735,16 @@
         }
       }
     },
+    "Die letzte Vorgabe von DVhub kann dort noch wirken. Bitte am Gerät selbst abschalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last DVhub setpoint may still be active there. Please switch it off at the device itself."
+          }
+        }
+      }
+    },
     "Diese Art von Regel lässt sich in der App nicht anlegen." : {
       "localizations" : {
         "en" : {
@@ -431,16 +775,6 @@
         }
       }
     },
-    "Dieses Gerät darf das nicht. Die Freigabe „Steuern“ vergibst du in DVhub unter „Handy-App“." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device is not allowed to do that. You grant “Control” in DVhub under “Mobile app”."
-          }
-        }
-      }
-    },
     "Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben." : {
       "localizations" : {
         "en" : {
@@ -451,12 +785,42 @@
         }
       }
     },
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
+          }
+        }
+      }
+    },
     "Dieses Gerät wurde in DVhub entkoppelt. Bitte neu koppeln." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This device was unpaired in DVhub. Please pair again."
+          }
+        }
+      }
+    },
+    "Direktvermarkter begrenzt auf %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketer limits to %@"
+          }
+        }
+      }
+    },
+    "Direktvermarkter regelt ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct marketer is curtailing"
           }
         }
       }
@@ -511,12 +875,42 @@
         }
       }
     },
+    "EOS-Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EOS plan"
+          }
+        }
+      }
+    },
+    "Eigenverbrauch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Self-consumption"
+          }
+        }
+      }
+    },
     "Einspeisung aussetzen (negativer Preis)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pause feed-in (negative price)"
+          }
+        }
+      }
+    },
+    "Einspeisung gesperrt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export blocked"
           }
         }
       }
@@ -567,6 +961,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Too many requests right now. Please try again in a moment."
+          }
+        }
+      }
+    },
+    "Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device"
           }
         }
       }
@@ -627,6 +1031,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yesterday"
+          }
+        }
+      }
+    },
+    "Grundeinstellung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default setting"
           }
         }
       }
@@ -711,12 +1125,32 @@
         }
       }
     },
+    "Keine Leistungswerte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No power readings"
+          }
+        }
+      }
+    },
     "Keine Verbindung (Netzwerkfehler %@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No connection (network error %@)."
+          }
+        }
+      }
+    },
+    "Keine Verbindung zur Anlage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connection to the system"
           }
         }
       }
@@ -771,6 +1205,16 @@
         }
       }
     },
+    "Messwerte eingefroren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Readings frozen"
+          }
+        }
+      }
+    },
     "Mindest-Ladestand" : {
       "localizations" : {
         "en" : {
@@ -791,6 +1235,16 @@
         }
       }
     },
+    "Negativer Preis: Einspeisung aus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negative price: export off"
+          }
+        }
+      }
+    },
     "Netz" : {
       "localizations" : {
         "en" : {
@@ -801,12 +1255,32 @@
         }
       }
     },
+    "Netz ausgeglichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid balanced"
+          }
+        }
+      }
+    },
     "Netz-Sollwert" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grid setpoint"
+          }
+        }
+      }
+    },
+    "Neue Vorgaben sendet DVhub nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DVhub no longer sends new setpoints."
           }
         }
       }
@@ -837,6 +1311,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emergency stop is active, but the inverter could not be set to 0 W%@. The last setpoint may still be in effect — please check at the system."
+          }
+        }
+      }
+    },
+    "Not-Halt ist aktiv. DVhub setzt die Geräte gerade zurück." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emergency stop is active. DVhub is resetting the devices."
+          }
+        }
+      }
+    },
+    "Optimierer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optimizer"
           }
         }
       }
@@ -911,12 +1405,52 @@
         }
       }
     },
+    "Solarüberschuss einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export solar surplus"
+          }
+        }
+      }
+    },
     "Sonniger Mittag drückt den Börsenpreis ins Minus" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sunny midday pushes the exchange price below zero"
+          }
+        }
+      }
+    },
+    "Stand %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %@"
+          }
+        }
+      }
+    },
+    "Strom aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power from grid"
+          }
+        }
+      }
+    },
+    "Strom kommt aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power is coming from the grid"
           }
         }
       }
@@ -1001,6 +1535,16 @@
         }
       }
     },
+    "Verbinde …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting …"
+          }
+        }
+      }
+    },
     "Verbindung geschlossen (%@)" : {
       "localizations" : {
         "en" : {
@@ -1033,6 +1577,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connection lost (code %@)."
+          }
+        }
+      }
+    },
+    "Versuch %@ von %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Versuch %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "attempt %@ of %@"
           }
         }
       }
@@ -1087,6 +1647,16 @@
         }
       }
     },
+    "Zeitplan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule"
+          }
+        }
+      }
+    },
     "Zeitüberschreitung" : {
       "localizations" : {
         "en" : {
@@ -1127,6 +1697,58 @@
         }
       }
     },
+    "ab %@ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ab %1$@ %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "from %@ %@"
+          }
+        }
+      }
+    },
+    "ab %@ %@ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ab %1$@ %2$@ %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "from %@ %@ %@"
+          }
+        }
+      }
+    },
+    "angesteckt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "plugged in"
+          }
+        }
+      }
+    },
+    "aufgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "given up"
+          }
+        }
+      }
+    },
     "berechnet aus der Energiebilanz" : {
       "localizations" : {
         "en" : {
@@ -1147,12 +1769,78 @@
         }
       }
     },
+    "besser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "better"
+          }
+        }
+      }
+    },
+    "die Werte unten können veraltet sein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the values below may be out of date"
+          }
+        }
+      }
+    },
     "günstig" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "cheap"
+          }
+        }
+      }
+    },
+    "heute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today"
+          }
+        }
+      }
+    },
+    "jetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "now"
+          }
+        }
+      }
+    },
+    "jetzt, bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "now, until %@"
+          }
+        }
+      }
+    },
+    "jetzt, bis %@ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "jetzt, bis %1$@ %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "now, until %@ %@"
           }
         }
       }
@@ -1177,6 +1865,16 @@
         }
       }
     },
+    "keine Verbindung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no connection"
+          }
+        }
+      }
+    },
     "lädt" : {
       "localizations" : {
         "en" : {
@@ -1187,12 +1885,102 @@
         }
       }
     },
+    "lädt mit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "charging at %@"
+          }
+        }
+      }
+    },
+    "mit %@ aus dem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ from the grid"
+          }
+        }
+      }
+    },
+    "mit %@ einspeisen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "export at %@"
+          }
+        }
+      }
+    },
+    "morgen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tomorrow"
+          }
+        }
+      }
+    },
+    "nicht angesteckt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not plugged in"
+          }
+        }
+      }
+    },
+    "nicht feststellbar, ob zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unable to tell whether it was reset"
+          }
+        }
+      }
+    },
+    "nicht zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not reset"
+          }
+        }
+      }
+    },
+    "nicht zurückgesetzt, Befehl kam nicht an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not reset, command did not arrive"
+          }
+        }
+      }
+    },
     "normal" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "normal"
+          }
+        }
+      }
+    },
+    "schlechter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "worse"
           }
         }
       }
@@ -1213,6 +2001,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "unverändert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unchanged"
+          }
+        }
+      }
+    },
+    "unverändert zum vorigen Zeitraum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unchanged from the previous period"
+          }
+        }
+      }
+    },
+    "von Hand gesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "set manually"
+          }
+        }
+      }
+    },
+    "wird zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "being reset"
+          }
+        }
+      }
+    },
+    "zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reset"
+          }
+        }
+      }
+    },
+    "§14a-Begrenzung aktiv" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "§14a limit active"
+          }
+        }
+      }
+    },
+    "§14a: höchstens %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "§14a: at most %@"
+          }
+        }
+      }
+    },
+    "Überschuss geht ins Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surplus going to the grid"
           }
         }
       }

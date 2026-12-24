@@ -43,13 +43,16 @@ fi
 # setzte – sonst still „grün“ (Qwen-P12: falsch kodierte Text-Listen fielen erst so auf). Jetzt startet jeder Lauf eine
 # eigene leere TimescaleDB pg-wegwerf-<worktree> im Netz rs-wegwerf (eigene je Worktree: parallele Läufe löschen sich
 # sonst gegenseitig die Test-Datenbanken). Nur in der Bau-VM, kein Port nach außen. Abschalten: DVHUB_RS_WEGWERF=0.
+# 23.12.2026: dieselbe Datenbank auch als DVHUB_TEST_PG (host:port:pw; Anmeldung ohne Passwortprüfung). Vorher setzte das
+# niemand: die pg_*-Tests (dvhub-store, dvhub-forecast; 32 Tests) meldeten in jeder Prüfung „ok“, ohne zu laufen.
+# crates/dvhub-store/tests/pg_pflicht.rs hält das fest. Wer DVHUB_TEST_PG selbst mitgibt (DVHUB_RS_DOCKER_ARGS), gewinnt.
 WEGWERF_ARGS=""
 if [ "${DVHUB_RS_WEGWERF:-1}" != 0 ]; then
   wb=$(printf %s "$(basename "$ROOT")" | tr -c 'a-zA-Z0-9_.-' '-')
   wc="pg-wegwerf-$wb"
   docker network inspect rs-wegwerf >/dev/null 2>&1 || docker network create rs-wegwerf >/dev/null
   if [ "$(docker inspect -f '{{.State.Running}}' "$wc" 2>/dev/null)" != true ]; then
-    docker rm -f "$wc" >/dev/null 2>&1 || true
+    docker rm -f -v "$wc" >/dev/null 2>&1 || true   # -v: das namenlose Daten-Volume mit, sonst bleibt je Neuanlage eines liegen
     docker run -d --name "$wc" --network rs-wegwerf --memory 512m -e POSTGRES_HOST_AUTH_METHOD=trust \
       "${DVHUB_RS_WEGWERF_IMAGE:-timescale/timescaledb:2.30.2-pg17}" >/dev/null
     i=0; until docker exec "$wc" pg_isready -q -U postgres 2>/dev/null || [ $i -ge 60 ]; do sleep 1; i=$((i+1)); done
@@ -71,7 +74,7 @@ docker run --rm -i $TTY \
   -e RUST_BACKTRACE=1 \
   -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
   --ulimit nofile="${DVHUB_RS_NOFILE:-65536}:${DVHUB_RS_NOFILE:-65536}" \
-  $WEGWERF_ARGS ${WEGWERF_ARGS:+-e "DVHUB_P12_WEGWERF=$spec" -e "DVHUB_P09_WEGWERF=$spec"} \
+  $WEGWERF_ARGS ${WEGWERF_ARGS:+-e "DVHUB_P12_WEGWERF=$spec" -e "DVHUB_P09_WEGWERF=$spec" -e "DVHUB_TEST_PG=$wc:5432:wegwerf"} \
   ${DVHUB_RS_DOCKER_ARGS:-} \
   -w /w "$IMAGE" "$@" || rc=$?
 # Aufräumen nach jedem Lauf (Runde 7, Bau-VM war voll): im target-Volume ausführbare Testprogramme in */deps älter als

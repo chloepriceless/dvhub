@@ -239,6 +239,8 @@ pub type StillValid = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 ///
 /// `still_valid` fragt der Anbieter unter seiner eigenen Sperre unmittelbar vor dem Write: `false` = der Auftrag ist
 /// inzwischen überholt (Not-Halt nahm die Grenze zurück, während er wartete) → nichts schreiben, Fehler zurück.
+///
+/// Fehler: [`super::PortError::Rejected`] nur, wenn am Gerät nachweislich der alte Wert gilt; alles andere heißt „kann angekommen sein“.
 #[async_trait::async_trait]
 pub trait DvFeedInLimit: Send + Sync {
     async fn apply(&self, _limit_w: Option<f64>, _still_valid: StillValid) -> super::PortResult<()> {

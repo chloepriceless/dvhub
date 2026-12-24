@@ -38,6 +38,18 @@ final class DemoModeTests: XCTestCase {
         XCTAssert(condition(), what, file: file, line: line)
     }
 
+    /// Ohne Signatur gebaut (CODE_SIGNING_ALLOWED=NO) sperrt iOS der App den Schlüsselbund (-34018). Dann bleibt nur die
+    /// Prüfung am Schlüsselbund aus, und der Test meldet sich am Ende als übersprungen statt als bestanden.
+    private var keychainBlocked: Bool {
+        do { _ = try KeyStore.loadSystems(); return false }
+        catch LinkError.keychain(let status) { return status == errSecMissingEntitlement }
+        catch { return false }
+    }
+
+    private func reportSkippedKeychain() throws {
+        if keychainBlocked { throw XCTSkip("Alles geprüft bis auf den Schlüsselbund: Die App ist ohne Signatur gebaut") }
+    }
+
     // MARK: Starten, bedienen, beenden
 
     func testDemoIsItsOwnMarkedEntryAndEndsCleanly() async throws {
@@ -69,7 +81,7 @@ final class DemoModeTests: XCTestCase {
         await eventually("die Meldungen der Demo stehen im Briefkasten") { !demo.events.isEmpty }
 
         // Im Schlüsselbund steht von der Demo nichts.
-        XCTAssertFalse(try KeyStore.loadSystems().contains { $0.isDemo })
+        if !keychainBlocked { XCTAssertFalse(try KeyStore.loadSystems().contains { $0.isDemo }) }
 
         // Neustart der App: Die Demo ist noch da und gewählt.
         let again = AppModel()
@@ -87,6 +99,7 @@ final class DemoModeTests: XCTestCase {
         XCTAssertFalse(DemoStore.isSelected)
         XCTAssertNil(UserDefaults.standard.data(forKey: "mailbox.\(DemoPlant.boxId)"), "Meldungen der Demo sind fort")
         model.deactivate()
+        try reportSkippedKeychain()
     }
 
     func testControlsWorkWithoutDeviceConfirmationAndChangeOnlyTheDemo() async throws {
@@ -162,10 +175,11 @@ final class DemoModeTests: XCTestCase {
         XCTAssert(SnapshotRefresher.ahead().isEmpty, "ohne Demo zeichnet kein Widget voraus")
         XCTAssertNil(DemoStore.snapshot())
         // Jetzt gilt wieder die übliche Antwort: keine Anlage — oder die erste gekoppelte.
-        if model.systems.isEmpty {
+        if model.systems.isEmpty, !keychainBlocked {
             XCTAssertThrowsError(try LinkAccess.selected()) { XCTAssertEqual($0 as? LinkAccess.Failure, .noSystem) }
         }
         model.deactivate()
+        try reportSkippedKeychain()
     }
 
     /// Gegenprüfung adb63bc9 (P1): Zwischen Rückfrage und Ausführung kann sich die Auswahl ändern
@@ -335,5 +349,233 @@ final class DemoModeTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: live.newsSeenKey) as? Date, live.newsAt)
         await eventually("die echten Meldungen laden") { news.items.first?.source == "Quelle echt" }
         XCTAssertEqual(news.unseenCount, 0)
+    }
+}
+
+
+/// Historie gegen eine nachgestellte Anlage: Sie verhält sich wie die Demo, beantwortet aber die Historie
+/// mit den vorgegebenen Antworten (die letzte gilt weiter).
+private actor ScriptedPlant: PlantConnection {
+    private let inner: DemoConnection
+    private var answers: [LinkResponse]
+    private(set) var asked: [(path: String, timeout: TimeInterval)] = []
+    /// Angehalten: Historie-Abfragen warten auf `release` — wie bei der echten Anlage nicht abbrechbar.
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    func hold(_ on: Bool) { holding = on }
+    /// Die älteste wartende Abfrage beantworten.
+    func release() { if !held.isEmpty { held.removeFirst().resume() } }
+    nonisolated let events: AsyncStream<LinkEvent>
+    nonisolated let route: LinkRoute
+
+    init(_ inner: DemoConnection, _ answers: [LinkResponse]) {
+        self.inner = inner
+        self.answers = answers
+        events = inner.events
+        route = inner.route
+    }
+
+    var isSessionReady: Bool { get async { await inner.isSessionReady } }
+    func subscribe(live: Bool, intervalMs: Int) async throws { await inner.subscribe(live: live, intervalMs: intervalMs) }
+    func fetchMailbox(timeout: TimeInterval) async throws -> [MailboxItem] { [] }
+    func ackMailbox(_ ids: [String]) async throws {}
+    func close() async { await inner.close() }
+
+    func request(_ method: String, _ path: String, body: JSONValue?, timeout: TimeInterval) async throws -> LinkResponse {
+        asked.append((path, timeout))
+        guard path.hasPrefix("/api/history/") else { return try await inner.request(method, path, body: body, timeout: timeout) }
+        if holding { await withCheckedContinuation { held.append($0) } }
+        return answers.count > 1 ? answers.removeFirst() : answers[0]
+    }
+}
+
+private struct ScriptedDialer: PlantDialer {
+    let plant: ScriptedPlant
+    let confirmsOnDevice = false
+    func routes(for credentials: LinkCredentials) -> [LinkRoute] { [plant.route] }
+    func prepare(_ credentials: LinkCredentials) throws -> (LinkRoute) async throws -> any PlantConnection {
+        let plant = plant
+        return { _ in plant }
+    }
+}
+
+@MainActor
+final class HistoryLoadingTests: XCTestCase {
+    private let computing = LinkResponse(status: 202, body: ["ok": false, "error": "computing"])
+    private let empty = LinkResponse(status: 200, body: ["ok": true, "view": "day", "date": "2026-12-23", "kpis": [:], "charts": [:], "rows": []])
+    private var controller: SystemController?
+
+    override func tearDown() async throws {
+        controller?.stop()
+        SystemController.forgetMailbox(DemoPlant.boxId)
+    }
+
+    private func connected(_ answers: [LinkResponse]) async throws -> (SystemController, ScriptedPlant) {
+        let box = DemoBox(state: .init(startedAt: Date()), clock: { Date() }, onChange: { _ in })
+        let plant = ScriptedPlant(DemoConnection(box: box, name: "Probe"), answers)
+        let c = SystemController(credentials: .demo(name: "Probe"), dialer: ScriptedDialer(plant: plant))
+        controller = c
+        c.start()
+        let deadline = Date().addingTimeInterval(5)
+        while !c.isOnline, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssert(c.isOnline)
+        return (c, plant)
+    }
+
+    private func history(_ plant: ScriptedPlant) async -> [(path: String, timeout: TimeInterval)] {
+        await plant.asked.filter { $0.path.hasPrefix("/api/history/") }
+    }
+
+    func testHistoryWaitsForThePlantOtherRequestsDoNot() async throws {
+        let (c, plant) = try await connected([empty])
+        _ = await BoxData.history(c, view: .day, date: Date())
+        _ = try await c.request("GET", "/api/status")
+        let asked = await plant.asked
+        let history = try XCTUnwrap(asked.first { $0.path.hasPrefix("/api/history/") })
+        XCTAssert(history.path.hasSuffix("&wait=120"), history.path)
+        XCTAssertEqual(history.timeout, 130)
+        let status = try XCTUnwrap(asked.last { $0.path == "/api/status" })
+        XCTAssertEqual(status.timeout, 20)
+    }
+
+    func testResultArrivesAfterThePlantWasStillComputing() async throws {
+        let (c, plant) = try await connected([computing, computing, empty])
+        let result = await BoxData.history(c, view: .day, date: Date()) { true }
+        guard case .ok = result else { return XCTFail("\(result)") }
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 3)
+    }
+
+    func testAnOlderPlantIsAskedOnceAndTheMessageIsUnderstandable() async throws {
+        let (c, plant) = try await connected([LinkResponse(status: 502, body: ["error": "loopback_timeout"])])
+        let result = await BoxData.history(c, view: .year, date: Date())
+        guard case .failed(let message) = result else { return XCTFail("\(result)") }
+        XCTAssertFalse(message.contains("502"), message)
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    /// Markt und Details fragen einmal; der Markt darf an einer rechnenden Anlage nicht hängen bleiben.
+    func testMarketDoesNotRepeatWhileThePlantIsComputing() async throws {
+        let (c, plant) = try await connected([computing])
+        await c.refreshEnergy(maxAge: 0)
+        let asked = await history(plant)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertNotNil(c.energy.error)
+    }
+
+    // MARK: Laden der Ansicht (HistoryLoader)
+
+    private func day(_ y: Int, _ m: Int, _ d: Int = 1) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+    }
+
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !(await condition()), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let ok = await condition()
+        XCTAssert(ok, what, file: file, line: line)
+    }
+
+    /// Jahr → Monat → Jahr, während das erste Jahr noch rechnet: Endet die erste, abgebrochene Ladung,
+    /// bleibt der Ladekreis der dritten stehen.
+    func testAnOldLoadDoesNotTurnOffTheSpinnerOfTheNewOne() async throws {
+        let (c, plant) = try await connected([empty])
+        await plant.hold(true)
+        let loader = HistoryLoader()
+        let year = day(2025, 1), month = day(2025, 3)
+        let first = Task { await loader.load(c, period: .year, date: year, force: false) }
+        try await until("erste Abfrage") { await self.history(plant).count == 1 }
+        first.cancel()
+        let second = Task { await loader.load(c, period: .month, date: month, force: false) }
+        try await until("zweite Abfrage") { await self.history(plant).count == 2 }
+        second.cancel()
+        let third = Task { await loader.load(c, period: .year, date: year, force: false) }
+        try await until("dritte Abfrage") { await self.history(plant).count == 3 }
+        await plant.release()
+        await first.value
+        XCTAssert(loader.loading, "die dritte Ladung läuft noch")
+        third.cancel()
+        await plant.release()
+        await plant.release()
+        await second.value
+        await third.value
+    }
+
+    /// Viermal schnell „Zurück“: Die Anlage bekommt nur den Zeitraum, bei dem man stehen bleibt. Jede Abfrage
+    /// belegt an älteren Anlagen 20 s lang einen der vier Plätze, die auch Status und Bedienung brauchen.
+    func testQuickBrowsingAsksOnlyForThePeriodOneStaysOn() async throws {
+        let (c, plant) = try await connected([empty])
+        let loader = HistoryLoader()
+        await loader.load(c, period: .month, date: day(2025, 8), force: false)
+        let before = await history(plant).count
+        await plant.hold(true)
+        var tasks: [Task<Void, Never>] = []
+        for month in [7, 6, 5, 4] {
+            tasks.last?.cancel()
+            let date = day(2025, month)
+            tasks.append(Task { await loader.load(c, period: .month, date: date, force: false) })
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        try await Task.sleep(for: .milliseconds(1200))
+        let asked = await history(plant).dropFirst(before).map(\.path)
+        XCTAssertEqual(asked.count, 1, "\(asked)")
+        XCTAssert(asked.last?.contains("date=2025-04-01") == true, "\(asked)")
+        XCTAssert(loader.loading)
+        tasks.last?.cancel()
+        await plant.hold(false)
+        for _ in 0..<4 { await plant.release() }
+        for task in tasks { await task.value }
+    }
+
+    /// Der laufende Zeitraum wächst weiter, auch wenn das gewählte Datum nicht „heute“ ist (Monat aus der
+    /// Jahrestabelle: Datum = Monatserster). Ein abgeschlossener wird nicht noch einmal geholt.
+    func testARunningPeriodIsLoadedAgainAFinishedOneIsNot() async throws {
+        let (c, plant) = try await connected([empty])
+        let loader = HistoryLoader()
+        let year = Calendar.current.component(.year, from: Date())
+        func asked(_ date: Date) async -> Int {
+            let param = "date=\(HistorySummary.dateParam(date))&"
+            return await history(plant).filter { $0.path.contains(param) }.count
+        }
+        for (date, expected) in [(day(year, 1), 2), (day(year - 2, 1), 1)] {
+            await loader.load(c, period: .year, date: date, force: false)
+            await loader.load(c, period: .year, date: date, force: false)
+            let count = await asked(date)
+            XCTAssertEqual(count, expected, "\(date)")
+        }
+    }
+
+    // MARK: Überblick (SystemController)
+
+    /// Die Historie von heute rechnet lange: Status, Plan und E-Auto kommen trotzdem jede Minute.
+    func testASlowHistoryDoesNotHoldUpStatus() async throws {
+        let (c, plant) = try await connected([empty])
+        await plant.hold(true)
+        var now = Date()
+        c.clock = { now }
+        let loop = Task {
+            await c.keepOverviewFresh(pause: {
+                now += 61
+                try? await Task.sleep(for: .milliseconds(30))
+            })
+        }
+        try await until("Status kommt weiter") { await plant.asked.filter { $0.path == "/api/status" }.count >= 4 }
+        let history = await history(plant)
+        XCTAssertEqual(history.count, 1, "die hängende Historie wird nicht ein zweites Mal gefragt")
+        loop.cancel()
+        await plant.hold(false)
+        await plant.release()
+        await loop.value
+    }
+
+    /// Ohne Verbindung darf die E-Auto-Zeile nicht stundenlang „lädt mit 11 kW“ behaupten.
+    func testAnOldCarStandIsNotShownAsNow() async throws {
+        let (c, _) = try await connected([empty])
+        await c.refreshEV()
+        XCTAssertNotNil(c.ev(at: Date()))
+        c.stop()
+        XCTAssertNotNil(c.ev(at: Date().addingTimeInterval(240)), "kurz bleibt der Stand stehen")
+        XCTAssertNil(c.ev(at: Date().addingTimeInterval(600)))
     }
 }

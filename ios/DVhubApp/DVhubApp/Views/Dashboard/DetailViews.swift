@@ -1,4 +1,4 @@
-// DetailViews.swift — Detailwerte hinter den Karten des Leitstands: PV, Akku,
+// DetailViews.swift — Detailwerte hinter den Karten des Überblicks: PV, Akku,
 // Netz, Haus, Heute (Erlöse/Kosten), Zustand. Live-Werte kommen im
 // 2-Sekunden-Takt, Zusatzwerte (Phasen, Flüsse, Zähler) alle 5 s aus
 // /api/status, der Tagesverlauf aus /api/telemetry/series.
@@ -31,9 +31,13 @@ struct DetailView: View {
             }
         }
         .navigationTitle(title)
+        // Die Historie für sich: Rechnet die Anlage lange, laufen die Live-Werte trotzdem.
         .task(id: controller.isOnline) {
             guard controller.isOnline else { return }
             if case .ok(let s) = await BoxData.history(controller, view: .day, date: Date()) { day = s }
+        }
+        .task(id: controller.isOnline) {
+            guard controller.isOnline else { return }
             await controller.refreshToday()
             while !Task.isCancelled && controller.isOnline {
                 await controller.refreshDetail()
@@ -154,7 +158,7 @@ struct DetailView: View {
                     if (w ?? 0) >= 0 {
                         Eyebrow(text: "Womit wird geladen?", icon: "arrow.down.to.line", tint: Brand.battery)
                         ShareBar(parts: [.init(name: String(localized: "Solar"), value: detail.solarToBatteryW, color: Brand.pv),
-                                         .init(name: String(localized: "Netz"), value: detail.gridToBatteryW, color: Brand.grid)], format: Format.power)
+                                         .init(name: String(localized: "Netz"), value: detail.gridToBatteryW, color: Brand.red)], format: Format.power)
                     } else {
                         Eyebrow(text: "Wohin entlädt der Akku?", icon: "arrow.up.to.line", tint: Brand.battery)
                         ShareBar(parts: [.init(name: String(localized: "Haus"), value: detail.batteryDirectUseW, color: Brand.home),
@@ -268,7 +272,17 @@ struct DetailView: View {
         case "small_market_automation", "sma": return String(localized: "aus der Börsenautomatik")
         case "default", "default_setpoint": return String(localized: "Standardwert")
         case "schedule", "rule": return String(localized: "aus dem Zeitplan")
-        default: return String(localized: "aus der Steuerung")
+        default: break
+        }
+        // Neuere Kennungen („rule:…“, „eos_grid_hold“ …) versteht die geprüfte Zuordnung im Paket.
+        switch SetpointOrigin.from(s, rules: []) {
+        case .eos: return String(localized: "aus dem EOS-Plan")
+        case .optimizer: return String(localized: "aus dem Optimierer")
+        case .marketAutomation: return String(localized: "aus der Börsenautomatik")
+        case .schedule: return String(localized: "aus dem Zeitplan")
+        case .manual: return String(localized: "von Hand gesetzt")
+        case .standard: return String(localized: "Standardwert")
+        case nil: return String(localized: "aus der Steuerung")
         }
     }
 
@@ -285,7 +299,7 @@ struct DetailView: View {
                 ShareBar(parts: [
                     .init(name: String(localized: "Solar"), value: detail.solarDirectUseW, color: Brand.pv),
                     .init(name: String(localized: "Akku"), value: detail.batteryDirectUseW, color: Brand.battery),
-                    .init(name: String(localized: "Netz"), value: detail.gridDirectUseW, color: Brand.grid),
+                    .init(name: String(localized: "Netz"), value: detail.gridDirectUseW, color: Brand.red),
                 ], format: Format.power)
             }
         }
@@ -300,7 +314,7 @@ struct DetailView: View {
                     ShareBar(parts: [
                         .init(name: String(localized: "Solar"), value: kpi("solarDirectUseKwh"), color: Brand.pv),
                         .init(name: String(localized: "Akku"), value: kpi("batteryDirectUseKwh"), color: Brand.battery),
-                        .init(name: String(localized: "Netz"), value: kpi("gridDirectUseKwh"), color: Brand.grid),
+                        .init(name: String(localized: "Netz"), value: kpi("gridDirectUseKwh"), color: Brand.red),
                     ], format: Format.energy)
                     RowStack {
                         ValueRow(label: "Verbraucht", value: Format.energy(kpi("loadKwh")), tint: Brand.home)
@@ -347,7 +361,7 @@ struct DetailView: View {
                 }
             }
         }
-        if let rows = day?.rows, rows.contains(where: { $0.values["netEur"] != nil }) {
+        if let rows = day?.rows, rows.contains(where: { HistoryFigures(values: $0.values).netEurUnrounded != nil }) {
             NetCurveCard(rows: rows)
         }
         Button(action: openHistory) {
@@ -523,41 +537,58 @@ struct SocRing: View {
     }
 }
 
-/// Anteile als gestapelter Balken mit Legende.
+/// Balken, dessen Abschnitte genau so breit sind wie die Prozente daneben.
+struct SegmentBar: View {
+    let parts: [(percent: Int, color: Color)]
+    var height: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { g in
+            let widths = Shares.widths(parts.map(\.percent), total: g.size.width, gap: 2)
+            HStack(spacing: 2) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
+                    if p.percent > 0 { RoundedRectangle(cornerRadius: 3).fill(p.color).frame(width: widths[i]) }
+                }
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Anteile als gestapelter Balken mit Legende. Strom aus dem Netz ist rot (Bezug), Strom ins Netz blau (Einspeisung).
 struct ShareBar: View {
     struct Part: Identifiable { let name: String; let value: Double?; let color: Color; var id: String { name } }
     let parts: [Part]
     let format: (Double?) -> String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Bedienungshilfen-Größen: Name über Anteil und Wert, sonst bräche „382 W“ mitten auseinander.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
         let vals = parts.map { max(0, $0.value ?? 0) }
         // Fehlt ein Anteil, sind auch die Prozente der anderen unbekannt.
         let total = parts.contains { $0.value == nil } ? 0 : vals.reduce(0, +)
+        let shares = Shares.percent(vals) ?? []
         VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { g in
-                HStack(spacing: 2) {
-                    if total <= 0 {
-                        Capsule().fill(Brand.hairline)
-                    } else {
-                        ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                            if vals[i] > 0 {
-                                RoundedRectangle(cornerRadius: 4).fill(p.color)
-                                    .frame(width: max(4, (g.size.width - CGFloat(parts.count) * 2) * CGFloat(vals[i] / total)))
-                            }
-                        }
-                    }
-                }
+            if total > 0, shares.count == parts.count {
+                SegmentBar(parts: zip(shares, parts).map { ($0, $1.color) }, height: 12)
+            } else {
+                Capsule().fill(Brand.hairline).frame(height: 12).accessibilityHidden(true)
             }
-            .frame(height: 12)
-            .accessibilityHidden(true)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                HStack {
-                    Circle().fill(p.color).frame(width: 8, height: 8)
-                    Text(p.name).font(.subheadline).foregroundStyle(Brand.text2)
-                    Spacer()
-                    if total > 0 { Text(Format.percent(vals[i] / total * 100)).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
-                    Text(format(p.value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
-                        .frame(minWidth: 72, alignment: .trailing)
+                row {
+                    HStack {
+                        Circle().fill(p.color).frame(width: 8, height: 8)
+                        Text(p.name).font(.subheadline).foregroundStyle(Brand.text2)
+                        Spacer(minLength: 0)
+                    }
+                    HStack {
+                        if total > 0, shares.indices.contains(i) { Text(Format.percent(Double(shares[i]))).font(.caption.monospacedDigit()).foregroundStyle(Brand.dim) }
+                        Text(format(p.value)).font(.system(.subheadline, design: .rounded).weight(.semibold)).monospacedDigit().foregroundStyle(Brand.text)
+                            .frame(minWidth: 72, alignment: .trailing)
+                    }
+                    .fixedSize()
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -632,7 +663,7 @@ struct DayChartCard: View {
         let start = Calendar.current.startOfDay(for: Date())
         return Chart {
             ForEach(lines) { l in
-                let pts = Sparkline.thin(l.points, to: 288)
+                let pts = Thinning.thin(l.points, to: 288)
                 ForEach(pts) { p in
                     if l.area {
                         AreaMark(x: .value("Zeit", p.date), y: .value(unit, p.value / scale), series: .value("Reihe", l.name + "-Fläche"))
@@ -702,14 +733,15 @@ func PlainYAxis() -> some AxisContent {
     }
 }
 
-/// Netto-Ergebnis über den Tag aufsummiert (aus den Viertelstunden der Historie).
+/// Netto-Ergebnis über den Tag aufsummiert (aus den Viertelstunden der Historie): Einnahmen minus Netzbezug wie die
+/// Zahl darüber. Das Feld `netEur` der Box zöge zusätzlich die Gestehungskosten ab.
 struct NetCurveCard: View {
     let rows: [HistoryRow]
 
     var body: some View {
         var sum = 0.0
         let pts: [(Date, Double)] = rows.compactMap { r in
-            guard let d = r.date, let v = r.values["netEur"] else { return nil }
+            guard let d = r.date, let v = HistoryFigures(values: r.values).netEurUnrounded else { return nil }
             sum += v
             return (d, sum)
         }

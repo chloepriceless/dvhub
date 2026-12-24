@@ -4,10 +4,11 @@
 // Zwei Anordnungen, beide aus Standard-Bausteinen, gewählt nach der
 // Breiten-Größenklasse (nie nach Gerätetyp):
 //   • schmal (zugeklappt, gewöhnliches iPhone): TabView mit fünf Reitern;
-//     „Mehr“ ist eine Liste, die in ihre Bereiche hineinführt.
+//     „Mehr“ ist ein Knopf auf jeder Seite und öffnet ein Blatt mit den
+//     übrigen Bereichen (Steuern, Integrationen, System, Anlagen …).
 //   • breit (aufgeklappt, iPad): eine NavigationSplitView mit EINER
-//     Seitenleiste für alle Bereiche — Leitstand, Markt, Historie,
-//     Nachrichten und die Bereiche, die schmal unter „Mehr“ stehen.
+//     Seitenleiste für alle Bereiche — die Reiter, das E-Auto und die
+//     Bereiche, die schmal unter „Mehr“ stehen.
 //
 // Schmal nutzt die App TabView, NavigationStack und .toolbar.
 // Gebaut mit dem iOS-27.1-SDK legt das System deren Leisten selbst um:
@@ -25,39 +26,43 @@ import SwiftUI
 import DVhubLink
 
 enum AppTab: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, market, history, news, more
+    case dashboard, plan, history, market, news
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .dashboard: return String(localized: "Leitstand")
+        case .dashboard: return String(localized: "Überblick")
+        case .plan: return String(localized: "Plan")
         case .market: return String(localized: "Markt")
         case .history: return String(localized: "Historie")
         case .news: return String(localized: "Nachrichten")
-        case .more: return String(localized: "Mehr")
         }
     }
 
     var icon: String {
         switch self {
         case .dashboard: return "bolt.circle.fill"
+        case .plan: return "calendar.day.timeline.left"
         case .market: return "chart.bar.xaxis"
         case .history: return "calendar"
         case .news: return "newspaper.fill"
-        case .more: return "square.grid.2x2.fill"
         }
     }
 }
 
 enum MoreRoute: String, Hashable, Identifiable {
     var id: String { rawValue }
-    case plan, ev, integrations, system, control, systems, appearance, about
+    case integrations, system, control, systems, appearance, about
 }
 
-/// Eintrag der Seitenleiste auf breiter Fläche: ein Reiter oder ein Bereich,
-/// der schmal unter „Mehr“ steht.
+/// Seiten hinter dem Reiter „Plan“.
+enum PlanRoute: Hashable { case ev }
+
+/// Eintrag der Seitenleiste auf breiter Fläche: ein Reiter, das E-Auto (schmal
+/// hinter „Plan“) oder ein Bereich, der schmal unter „Mehr“ steht.
 enum SidebarItem: Hashable {
     case tab(AppTab)
+    case ev
     case more(MoreRoute)
 }
 
@@ -85,6 +90,13 @@ final class Chrome {
     var railActive = false
     /// Zählt angetippte Aktionen (Aktualisieren, Heute …) — löst die Haptik aus.
     var actionTaps = 0
+
+    /// „Mehr“: schmal ein Blatt, breit der gewählte Bereich neben der Seitenleiste. Beides liest
+    /// denselben Zustand — beim Auf- und Zuklappen bleibt man, wo man war.
+    var moreOpen = false
+    var moreRoute: MoreRoute?
+    func openMore(_ route: MoreRoute? = nil) { moreRoute = route; moreOpen = true }
+    func closeMore() { moreOpen = false; moreRoute = nil }
 
     enum Placement: String, CaseIterable, Identifiable {
         case auto, bottom, side
@@ -138,15 +150,17 @@ final class Chrome {
 }
 
 private struct ScreenActionsModifier: ViewModifier {
-    let owner: AppTab
+    /// nil: ein Bereich unter „Mehr“. Er steht schmal in einem Blatt, neben dem es keine Seitenleiste gibt.
+    let owner: AppTab?
     let actions: [ScreenAction]
     @Environment(Chrome.self) private var chrome
+    private var key: String { owner?.rawValue ?? "more" }
 
     func body(content: Content) -> some View {
         content
             .toolbar {
                 // Mit Seitenleiste stehen die Aktionen dort, nicht doppelt oben.
-                if !chrome.railActive {
+                if !chrome.railActive || owner == nil {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ForEach(actions) { a in
                             Button { chrome.actionTaps += 1; a.run() } label: { Label(a.title, systemImage: a.icon) }
@@ -155,11 +169,11 @@ private struct ScreenActionsModifier: ViewModifier {
                     }
                 }
             }
-            .onAppear { chrome.actions[owner.rawValue] = actions }
-            .onChange(of: actions) { _, new in chrome.actions[owner.rawValue] = new }
+            .onAppear { chrome.actions[key] = actions }
+            .onChange(of: actions) { _, new in chrome.actions[key] = new }
             // Nur die eigenen Aktionen abräumen: In der geteilten Ansicht kann die
             // nächste Seite schon erschienen sein, bevor diese verschwindet.
-            .onDisappear { if chrome.actions[owner.rawValue] == actions { chrome.actions[owner.rawValue] = nil } }
+            .onDisappear { if chrome.actions[key] == actions { chrome.actions[key] = nil } }
     }
 }
 
@@ -167,8 +181,28 @@ extension View {
     /// Aktionen dieser Ansicht: als Toolbar-Knöpfe (Label mit Symbol und
     /// Titel — das System legt sie auf dem iPhone Duo an die Seite) bzw. in
     /// der Ersatz-Seitenleiste.
-    func screenActions(_ owner: AppTab, _ actions: [ScreenAction]) -> some View {
+    func screenActions(_ owner: AppTab?, _ actions: [ScreenAction]) -> some View {
         modifier(ScreenActionsModifier(owner: owner, actions: actions))
+    }
+
+    /// Der Knopf „Mehr“ — auf jeder Seite der Reiter. Mit Ersatz-Seitenleiste steht er dort,
+    /// auf breiter Fläche zeigt die Seitenleiste dieselben Bereiche.
+    func moreButton() -> some View { modifier(MoreButtonModifier()) }
+}
+
+private struct MoreButtonModifier: ViewModifier {
+    @Environment(Chrome.self) private var chrome
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if hSize != .regular, !chrome.railActive {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { chrome.openMore() } label: { Label("Mehr", systemImage: "ellipsis") }
+                        .accessibilityIdentifier("moreButton")
+                }
+            }
+        }
     }
 }
 
@@ -221,6 +255,16 @@ struct SideRail: View {
                 .accessibilityIdentifier("rail.\(t.rawValue)")
             }
             Spacer(minLength: 4)
+            Button { chrome.openMore() } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: compact ? 34 : 40)
+                    .background(Brand.glassStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Brand.text)
+            .accessibilityLabel("Mehr")
+            .accessibilityShowsLargeContentViewer { Label("Mehr", systemImage: "ellipsis") }
+            .accessibilityIdentifier("rail.more")
             if !actions.isEmpty {
                 Rectangle().fill(Brand.border).frame(width: 30, height: 1)
                 ForEach(actions) { a in
@@ -260,10 +304,15 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage("navPlacement") private var placementRaw = Chrome.Placement.auto.rawValue
     @State private var columns: NavigationSplitViewVisibility = .all
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chrome = Chrome()
     @State private var tab: AppTab = .dashboard
     @State private var dashboardPath: [DetailKind] = []
-    @State private var moreRoute: MoreRoute?
+    /// Schmal: Ebenen über „Plan“.
+    @State private var planPath: [PlanRoute] = []
+    /// Breit: Das E-Auto ist ein eigener Eintrag der Seitenleiste, also eine eigene Seite. Als Ebene über „Plan“
+    /// nähme das System sie beim Wechsel der Auswahl sofort wieder weg.
+    @State private var evPage = false
     @State private var showPairing = false
     @State private var size: CGSize = .zero
     @State private var screen: CGSize = .zero
@@ -292,6 +341,10 @@ struct RootView: View {
                 .onChange(of: g.reservedRegionsText) { _, _ in logGeometry(g) }
         }.ignoresSafeArea())
         .environment(chrome)
+        // Auf- und Zuklappen: Wer beim E-Auto war, bleibt dort.
+        .onChange(of: wide) { _, w in
+            if w, planPath.last == .ev { planPath = []; evPage = true } else if !w, evPage { evPage = false; planPath = [.ev] }
+        }
         .onChange(of: rail, initial: true) { _, r in chrome.railActive = r }
         // Nachrichten verlassen (Reiter oder Seitenleiste): Gesehenes gilt als gesehen.
         .onChange(of: tab) { old, _ in if old == .news { news.markSeen() } }
@@ -305,9 +358,9 @@ struct RootView: View {
             default: return nil
             }
         }
-        .sheet(isPresented: $showPairing) {
-            NavigationStack { PairView(onboarding: false, initialText: model.pendingPairLink) }
-        }
+        .sheet(isPresented: moreSheet) { moreStack }
+        // Steht das Blatt „Mehr“ offen, kommt das Koppeln aus ihm heraus (moreStack): Eine Ansicht zeigt nur ein Blatt.
+        .sheet(isPresented: Binding(get: { showPairing && !moreSheet.wrappedValue }, set: { if !$0, !moreSheet.wrappedValue { showPairing = false } })) { pairSheet }
         .onChange(of: model.pendingPairLink) { _, link in
             if link != nil { showPairing = true }
         }
@@ -359,7 +412,7 @@ struct RootView: View {
                                  compact: size.height < 520, narrow: size.width < 420) { t in
                             // Gewählten Reiter erneut antippen: zurück zur ersten Ebene.
                             if t == .dashboard { dashboardPath = [] }
-                            if t == .more { moreRoute = nil }
+                            if t == .plan { openPlan() }
                         }
                         .transition(.move(edge: .trailing))
                     }
@@ -376,11 +429,15 @@ struct RootView: View {
     /// Auf- und Zuklappen bleibt man, wo man war.
     private var sidebarSelection: Binding<SidebarItem?> {
         Binding(
-            get: { tab == .more ? moreRoute.map(SidebarItem.more) : .tab(tab) },
+            get: {
+                if chrome.moreOpen { return chrome.moreRoute.map(SidebarItem.more) }
+                return tab == .plan && evPage ? .ev : .tab(tab)
+            },
             set: { new in
                 switch new {
-                case .tab(let t): tab = t
-                case .more(let r): tab = .more; moreRoute = r
+                case .tab(let t): chrome.closeMore(); if t == .plan { openPlan() }; tab = t
+                case .ev: chrome.closeMore(); openEV()
+                case .more(let r): chrome.openMore(r)
                 case nil: break
                 }
             })
@@ -389,23 +446,34 @@ struct RootView: View {
     private var split: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(selection: sidebarSelection, newsBadge: news.unseenCount)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 280)
+                // Bei sehr großer Schrift breiter, sonst brechen die Bereiche mitten im Wort um.
+                .navigationSplitViewColumnWidth(min: 200, ideal: typeSize.isAccessibilitySize ? 330 : 236, max: typeSize.isAccessibilitySize ? 360 : 280)
         } detail: {
-            switch tab {
-            case .dashboard: dashboardStack
-            case .market: marketStack
-            case .history: historyStack
-            case .news: newsStack
-            case .more:
+            if chrome.moreOpen {
                 NavigationStack {
-                    if let route = moreRoute {
+                    if let route = chrome.moreRoute {
                         moreDestination(route)
                     } else {
                         MoreOverview()
                     }
                 }
                 // Je Bereich ein eigener Stapel: kein Zustand des vorigen Bereichs bleibt stehen.
-                .id(moreRoute)
+                .id(chrome.moreRoute)
+            } else {
+                switch tab {
+                case .dashboard: dashboardStack
+                case .plan:
+                    if evPage {
+                        NavigationStack {
+                            if let c = model.selected { EVView(controller: c).id(c.credentials.boxId) } else { needsSystem(String(localized: "diesen Bereich")) }
+                        }
+                    } else {
+                        planStack
+                    }
+                case .history: historyStack
+                case .market: marketStack
+                case .news: newsStack
+                }
             }
         }
         // Seitenleiste und Inhalt nebeneinander — auch hochkant, wo das System
@@ -422,27 +490,51 @@ struct RootView: View {
             Tab(AppTab.dashboard.title, systemImage: AppTab.dashboard.icon, value: AppTab.dashboard) {
                 dashboardStack.tabBarHidden(rail)
             }
-            Tab(AppTab.market.title, systemImage: AppTab.market.icon, value: AppTab.market) {
-                marketStack.tabBarHidden(rail)
+            Tab(AppTab.plan.title, systemImage: AppTab.plan.icon, value: AppTab.plan) {
+                planStack.tabBarHidden(rail)
             }
             Tab(AppTab.history.title, systemImage: AppTab.history.icon, value: AppTab.history) {
                 historyStack.tabBarHidden(rail)
+            }
+            Tab(AppTab.market.title, systemImage: AppTab.market.icon, value: AppTab.market) {
+                marketStack.tabBarHidden(rail)
             }
             Tab(AppTab.news.title, systemImage: AppTab.news.icon, value: AppTab.news) {
                 newsStack.tabBarHidden(rail)
             }
             .badge(news.unseenCount)
-            Tab(AppTab.more.title, systemImage: AppTab.more.icon, value: AppTab.more) {
-                // Liste, die in den Bereich hineinführt.
-                NavigationStack(path: Binding(get: { moreRoute.map { [$0] } ?? [] }, set: { moreRoute = $0.last })) {
-                    MoreView()
-                        .navigationDestination(for: MoreRoute.self) { moreDestination($0) }
-                }
-                .tabBarHidden(rail)
-            }
         }
         // Wie bisher: Stil, mit dem das System die Leiste selbst passend legt.
         .tabViewStyle(.sidebarAdaptable)
+    }
+
+    /// „Mehr“ als Blatt — nur schmal; breit steht derselbe Bereich neben der Seitenleiste.
+    private var moreSheet: Binding<Bool> {
+        // Beim Aufklappen schließt das System das Blatt: Der gewählte Bereich bleibt dann stehen.
+        Binding(get: { chrome.moreOpen && !wide }, set: { if !$0, !wide { chrome.closeMore() } })
+    }
+
+    /// Liste, die in den Bereich hineinführt.
+    private var moreStack: some View {
+        NavigationStack(path: Binding(get: { chrome.moreRoute.map { [$0] } ?? [] }, set: { chrome.moreRoute = $0.last })) {
+            MoreView()
+                .toolbar { closeMoreItem }
+                .navigationDestination(for: MoreRoute.self) { moreDestination($0).toolbar { closeMoreItem } }
+        }
+        .environment(chrome)
+        .tint(Brand.cyan)
+        .sheet(isPresented: $showPairing) { pairSheet }
+    }
+
+    @ToolbarContentBuilder
+    private var closeMoreItem: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Fertig") { chrome.closeMore() }.accessibilityIdentifier("moreClose")
+        }
+    }
+
+    private var pairSheet: some View {
+        NavigationStack { PairView(onboarding: false, initialText: model.pendingPairLink) }
     }
 
     // MARK: Bereiche (für beide Anordnungen dieselben)
@@ -450,42 +542,69 @@ struct RootView: View {
     private var dashboardStack: some View {
         NavigationStack(path: $dashboardPath) {
             dashboardRoot
+                .moreButton()
                 .navigationDestination(for: DetailKind.self) { kind in
                     if let c = model.selected {
                         DetailView(kind: kind, controller: c) { tab = .history }
                             .id(c.credentials.boxId)
+                            .moreButton()
                     }
                 }
         }
     }
 
+    private var planStack: some View {
+        NavigationStack(path: $planPath) {
+            Group {
+                if let c = model.selected {
+                    PlanView(controller: c, openEV: openEV).id(c.credentials.boxId)
+                } else {
+                    needsSystem(String(localized: "Plan"))
+                }
+            }
+            .moreButton()
+            .navigationDestination(for: PlanRoute.self) { _ in
+                if let c = model.selected { EVView(controller: c).id(c.credentials.boxId).moreButton() }
+            }
+        }
+    }
+
     private var marketStack: some View {
-        NavigationStack { MarketView(controller: model.selected, chrome: chrome) }
+        NavigationStack { MarketView(controller: model.selected, chrome: chrome).moreButton() }
     }
 
     private var historyStack: some View {
         NavigationStack {
-            if let c = model.selected {
-                // Je Anlage eigene Ansichts-Identität: Werte der vorigen
-                // Anlage dürfen nach dem Wechsel nicht stehen bleiben.
-                HistoryView(controller: c, chrome: chrome).id(c.credentials.boxId)
-            } else {
-                needsSystem(String(localized: "Historie"))
+            Group {
+                if let c = model.selected {
+                    // Je Anlage eigene Ansichts-Identität: Werte der vorigen
+                    // Anlage dürfen nach dem Wechsel nicht stehen bleiben.
+                    HistoryView(controller: c, chrome: chrome).id(c.credentials.boxId)
+                } else {
+                    needsSystem(String(localized: "Historie"))
+                }
             }
+            .moreButton()
         }
     }
 
     private var newsStack: some View {
         // Mit der Quelle (Demo gewählt bzw. verlassen) beginnt der Leser neu: Ein Filter auf eine Quelle
         // der Beispielmeldungen blendete sonst alle echten aus, eine geöffnete Beispielmeldung bliebe stehen.
-        NavigationStack { NewsView().id(news.epoch) }
+        NavigationStack { NewsView().id(news.epoch).moreButton() }
     }
 
     @ViewBuilder
     private var dashboardRoot: some View {
         if let c = model.selected {
-            DashboardView(controller: c, open: { dashboardPath = [$0] }, openMarket: { tab = .market },
-                          openPlan: { tab = .more; moreRoute = .plan })
+            DashboardView(controller: c, open: { dashboardPath = [$0] }, go: { target in
+                switch target {
+                case .market: tab = .market
+                case .ev: open("ev")
+                case .control: open("control")
+                case .plan: openPlan(); tab = .plan
+                }
+            })
                 .id(c.credentials.boxId)
                 .toolbar {
                     if model.entries.count > 1 {
@@ -536,8 +655,6 @@ struct RootView: View {
             if let c = model.selected {
                 Group {
                     switch route {
-                    case .plan: PlanView(controller: c)
-                    case .ev: EVView(controller: c)
                     case .integrations: IntegrationsView(controller: c)
                     case .system: SystemInfoView(controller: c)
                     default: ControlView(controller: c)
@@ -550,24 +667,37 @@ struct RootView: View {
         }
     }
 
-    /// Bereich nach Namen öffnen: Reiter (`market`), Bereich unter „Mehr“
-    /// (`control`) oder Detailansicht des Leitstands (`money`).
+    /// „Plan“ von vorn, ohne E-Auto.
+    private func openPlan() { planPath = []; evPage = false }
+
+    private func openEV() {
+        if wide { evPage = true } else { planPath = [.ev] }
+        tab = .plan
+    }
+
+    /// Bereich nach Namen öffnen: Reiter (`market`), E-Auto (`ev`), „Mehr“ (`more`), ein Bereich
+    /// darunter (`control`) oder eine Detailansicht des Überblicks (`money`).
     private func open(_ name: String) {
         if name == "pair" {
             // „Eigene Anlage koppeln“ (aus der Demo heraus).
             showPairing = true
-        } else if let known = AppTab(rawValue: name) {
+            return
+        }
+        if name == "more" { chrome.openMore(); return }
+        if let route = MoreRoute(rawValue: name) { chrome.openMore(route); return }
+        if let known = AppTab(rawValue: name == "overview" ? "dashboard" : name) {
             tab = known
             if known == .dashboard { dashboardPath = [] }
-        } else if name == "overview" {
-            tab = .dashboard
-        } else if let route = MoreRoute(rawValue: name) {
-            tab = .more
-            moreRoute = route
+            if known == .plan { openPlan() }
+        } else if name == "ev" {
+            openEV()
         } else if let detail = DetailKind(rawValue: name) {
             tab = .dashboard
             dashboardPath = [detail]
+        } else {
+            return
         }
+        chrome.closeMore()
     }
 
     #if DEBUG
@@ -575,6 +705,9 @@ struct RootView: View {
     ///   -DVHUB_DEMO on|off        Demo starten bzw. beenden
     ///   -DVHUB_DEMO_SHIFT <h>     Uhr der Demo um so viele Stunden verstellen (Shared/DemoStore.swift)
     ///   -DVHUB_DEMO_EMPTY YES     die Demo antwortet wie eine Anlage ohne Werte (EmptyDemo.swift)
+    ///   -DVHUB_DEMO_STOP on|off   Not-Halt der Demo auslösen bzw. aufheben (an einer echten Anlage ohne Wirkung)
+    ///   -DVHUB_DEMO_RELEASE YES   im Not-Halt der Demo sind Geräte noch nicht zurückgesetzt (EmptyDemo.swift)
+    ///   -DVHUB_SCROLL bottom      Seiten am unteren Ende beginnen (Design/Theme.swift)
     ///   -DVHUB_PAIR '<QR-Text>'   beim Start koppeln
     ///   -DVHUB_TAB  dashboard|market|history|news|more|plan|ev|integrations|system|control|systems
     ///   -DVHUB_OPEN pv|battery|grid|home|money|state
@@ -585,6 +718,12 @@ struct RootView: View {
         case "on": if !model.selectedIsDemo { model.startDemo() }
         case "off": model.endDemo()
         default: break
+        }
+        if let stop = d.string(forKey: "DVHUB_DEMO_STOP"), model.selectedIsDemo, let demo = model.selected, demo.isDemo {
+            Task {
+                while !demo.isOnline { try? await Task.sleep(nanoseconds: 200_000_000) }
+                _ = try? await demo.request("POST", stop == "on" ? "/api/control/stop" : "/api/control/resume")
+            }
         }
         if let t = d.string(forKey: "DVHUB_TAB") { open(t) }
         if let o = d.string(forKey: "DVHUB_OPEN"), DetailKind(rawValue: o) != nil { open(o) }

@@ -127,7 +127,7 @@ impl PricesRuntime {
     /// [`store_from_ctx`]). Die Marktwert-Ablage kommt aus dem `Ctx` (Port, nur mit `ctx.db`).
     pub fn new(ctx: &Ctx, fetch: Arc<dyn Fetch>, store: Store) -> Self {
         let config = ctx.config.clone();
-        let get_cfg: GetCfg = Arc::new(move || config.effective());
+        let get_cfg: GetCfg = Arc::new(move || config.effective().to_value());
         let clock = Arc::clone(&ctx.clock);
         let now: Arc<dyn Fn() -> i64 + Send + Sync> = Arc::new(move || clock.now_ms());
         let prices = Arc::new(ProviderStore::new());
@@ -435,6 +435,9 @@ impl dvhub_core::ports::TariffModel for RuntimeTariffModel {
         if let Some(rt) = self.0.upgrade() {
             rt.prices.when_loaded(std::time::Duration::from_millis(15_000)).await;
         }
+    }
+    fn provider_prices_loaded(&self) -> bool {
+        self.0.upgrade().is_some_and(|rt| rt.tariff.stored_prices_loaded())
     }
     fn first_provider_slot_ms(&self) -> Option<i64> {
         self.0.upgrade()?.prices.first_slot_ms()

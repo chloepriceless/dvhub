@@ -183,7 +183,7 @@ impl ActuatorIo for CtxActuatorIo {
         self.dev.raw(topic, json!(payload), dvhub_record::write::TargetKind::Mqtt, wire, send).await
     }
     fn prefix(&self) -> String {
-        let cfg = self.ctx.config.current().effective_config.clone();
+        let cfg = self.ctx.config.effective();
         match cfg.pointer("/mqtt/topicPrefix") {
             Some(v) if dvhub_config::js::truthy(Some(v)) => dvhub_config::js::to_js_string(Some(v)),
             _ => "dvhub".into(),

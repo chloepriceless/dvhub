@@ -460,7 +460,7 @@ async fn post_preview(req: Request, ctx: Ctx) -> axum::response::Response {
     if !(body.is_object() || body.is_array()) {
         return bad("object required");
     }
-    let cfg = ctx.config.current().effective_config.clone();
+    let cfg = ctx.config.effective();
     let dep = body.get("departure").cloned().unwrap_or(Value::Null);
     let out = preview_ev_departure(&cfg, &dep, now_ms(&ctx), body.get("capacityWh"));
     let status = if is_true(out.get("ok")) { StatusCode::OK } else { StatusCode::BAD_REQUEST };

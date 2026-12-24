@@ -841,7 +841,7 @@ impl EosDeviceBridge {
     /// S13-Planer P1 „Neustart“: den gespeicherten Stand (Laufbeginne, Tageszähler) vor dem ersten EOS-Push laden und im
     /// geteilten Store bereitlegen. Die Zuordnung Geräte-ID → eosId kennt erst der Dienst, der pusht ([`merge_restored`]).
     pub fn publish_restored(&self) {
-        let cfg = self.ctx.config.current().effective_config.clone();
+        let cfg = self.ctx.config.effective();
         let tz = cfg.get("timeZone").and_then(Value::as_str).unwrap_or(crate::tz::BERLIN).to_string();
         self.load_runs_once(self.ctx.clock.now_ms(), &tz);
         // Während DVhub aus war ersetzte Geräte: ihr Stand geht nicht erst an den Planer (A-P09-44).

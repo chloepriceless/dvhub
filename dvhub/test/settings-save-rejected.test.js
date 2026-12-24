@@ -4,6 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import vm from 'node:vm';
 import { loadSettingsPage, makeElement } from './helpers/settings-page.js';
 
@@ -127,4 +128,108 @@ test('Import: nicht gespeicherte Regeln stehen in der Meldung', async () => {
   await vm.runInContext("saveConfig({}, 'import')", p.context);
   assert.match(p.banner.textContent, /nur bis zum Neustart/);
   assert.match(p.banner.className, /error|warn/);
+});
+
+// R2-2-5: Ein Hinweis der Box zum Import ist kein Fehler. Er steht im Banner und in der Import-Meldung.
+test('Import: Hinweis der Box steht in beiden Meldungen, als Hinweis und nicht als Fehler', async () => {
+  const hint = 'In der Sicherung fehlt der Netz-Standard. Der Wert dieser Box bleibt: -50 W.';
+  const run = async (answer) => {
+    const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {}, ...answer });
+    const importBanner = makeElement('div');
+    p.inputs.set('importBanner', importBanner);
+    Object.assign(p.context.window, { dvPrompt: async () => 'eingabe', dvConfirm: async () => true, dispatchEvent() {} });
+    p.context.__file = { text: async () => JSON.stringify({ meterPollMs: 3000 }) };
+    await vm.runInContext('importConfigFromFile(__file)', p.context);
+    return { banner: p.banner, importBanner };
+  };
+  const mit = await run({ hint });
+  assert.match(mit.banner.textContent, /^Konfiguration gespeichert\. In der Sicherung fehlt der Netz-Standard.*-50 W\.$/);
+  assert.match(mit.banner.className, /warn/);
+  assert.match(mit.importBanner.textContent, /^Config importiert.*Der Wert dieser Box bleibt: -50 W\.$/);
+  assert.match(mit.importBanner.className, /warn/);
+  const ohne = await run({});
+  assert.match(ohne.importBanner.className, /success/);
+  // Zusammen mit nicht gespeicherten Regeln bleibt es ein Fehler, der Hinweis steht trotzdem da.
+  const beides = await run({ hint, persisted: false, notice: 'Die Regeln gelten nur bis zum Neustart.' });
+  assert.match(beides.importBanner.textContent, /nur bis zum Neustart.*Netz-Standard/);
+  assert.match(beides.importBanner.className, /error/);
+});
+
+test('Hinweis zu einem ganzen Abschnitt mit falschem Typ lässt sich bestätigen', async () => {
+  for (const [section, fieldPath] of [['security', 'security.lanTrust'], ['gridConnection', 'gridConnection.limitKw'],
+    ['peakShaving', 'peakShaving.gridImportLimitW'], ['feedInCap', 'feedInCap.mode']]) {
+    const p = page(200, { ok: true, config: {}, effectiveConfig: {}, meta: {} });
+    const row = makeElement('div');
+    const input = makeElement('input');
+    input.closest = () => row;
+    p.inputs.set(vm.runInContext(`fieldId(${JSON.stringify(fieldPath)})`, p.context), input);
+    p.context.__payload = { config: {}, effectiveConfig: {}, definition: { fields: [{ path: fieldPath, type: 'text', label: 'x' }], areas: [] },
+      meta: { review: [{ path: section, message: `Abschnitt ${section} ist unlesbar.` }] } };
+    vm.runInContext('loadConfigPayloadState(__payload); showOpenFields()', p.context);
+    const note = row.children.find((c) => c.className.includes('config-field-open'));
+    assert.ok(note, `${section}: Hinweis mit Knopf am ersten Feld des Abschnitts`);
+    note.children.find((c) => c.type === 'button').listeners.click[0]();
+    await vm.runInContext('saveConfig({}, "settings")', p.context);
+    assert.deepEqual(p.sent[0].body.confirmFields, [section]);
+  }
+});
+
+test('nach einer Token-Änderung kennt der Browser das neue Token, die Karte „Zugang“ wird neu geladen', async () => {
+  const NEU = 'Ab7#kq2Lm9Pz4Rt8Vb3Nc6Hd1Fg5Js0Zz';
+  const answer = (changedPaths) => ({ ok: true, changedPaths, config: { apiToken: '***' }, effectiveConfig: { apiToken: '***' }, meta: {} });
+  const run = async (status, body, config) => {
+    const p = page(status, body);
+    const stored = [];
+    const events = [];
+    p.context.window.DVhubCommon.setStoredApiToken = (t) => stored.push(t);
+    p.context.window.dispatchEvent = (e) => events.push(e.type);
+    p.context.CustomEvent = class { constructor(type) { this.type = type; } };
+    p.context.__config = config;
+    await vm.runInContext('saveConfig(__config)', p.context);
+    return { stored, events };
+  };
+  assert.deepEqual(await run(200, answer(['apiToken']), { apiToken: NEU }), { stored: [NEU], events: ['dvhub:token-changed'] });
+  assert.deepEqual(await run(200, answer(['apiToken']), { apiToken: '' }), { stored: [''], events: ['dvhub:token-changed'] });
+  // Geräte-Tausch (R2-2-3): Das Token der Box kam aus dem verschlüsselten Teil, in der Datei steht „***“. Der Browser
+  // kennt das neue nicht und vergisst das alte, sonst zeigte „Zugang“ weiter ein ungültiges.
+  assert.deepEqual(await run(200, answer(['apiToken']), { apiToken: '***' }), { stored: [''], events: ['dvhub:token-changed'] });
+  assert.deepEqual(await run(200, answer(['apiToken']), {}), { stored: [''], events: ['dvhub:token-changed'] });
+  // Unverändert zurückgeschickt, von der Box nicht übernommen oder abgelehnt: nichts merken.
+  for (const [status, body, config] of [[200, answer(['meterPollMs']), { apiToken: '***' }], [200, answer([]), { apiToken: NEU }],
+    [400, REJECT, { apiToken: NEU }]]) {
+    assert.deepEqual(await run(status, body, config), { stored: [], events: [] });
+  }
+});
+
+test('Geräte-Tausch: der Import sagt, dass dieser Browser das Token der alten Box noch nicht kennt', async () => {
+  const run = async (changedPaths) => {
+    const p = page(200, { ok: true, changedPaths, config: { apiToken: '***' }, effectiveConfig: { apiToken: '***' }, meta: {} });
+    const banner = makeElement('div');
+    p.inputs.set('importBanner', banner);
+    Object.assign(p.context.window, { dvPrompt: async () => 'eingabe', dvConfirm: async () => true, dispatchEvent() {} });
+    p.context.CustomEvent = class { constructor(type) { this.type = type; } };
+    p.context.__file = { text: async () => JSON.stringify({ apiToken: '***', _encryptedSecrets: { paths: ['apiToken'] } }) };
+    await vm.runInContext('importConfigFromFile(__file)', p.context);
+    return banner;
+  };
+  const changed = await run(['apiToken']);
+  assert.match(changed.textContent, /^Geräte-Tausch importiert.*API-Token dieser Box ist jetzt das der alten Box/);
+  assert.match(changed.className, /success/);
+  assert.doesNotMatch((await run(['meterPollMs'])).textContent, /API-Token/);
+});
+
+test('Karte „Zugang“ liest das Token nach der Änderung neu', () => {
+  const listeners = {};
+  const field = { value: '', dataset: {}, type: 'password' };
+  let token = 'alt';
+  const sandbox = {
+    console,
+    window: { DVhubCommon: { getStoredApiToken: () => token, apiFetch: () => new Promise(() => {}) }, addEventListener: (type, fn) => { listeners[type] = fn; } },
+    document: { getElementById: (id) => (id === 'accessTokenField' ? field : null), querySelector: () => null, addEventListener() {} },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(new URL('../public/tools.js', import.meta.url), 'utf8'), sandbox);
+  token = 'neu';
+  listeners['dvhub:token-changed']();
+  assert.equal(field.value, 'neu');
 });

@@ -182,8 +182,8 @@ impl GcEnv for Replay {
     fn wall(&mut self) -> f64 {
         self.clock("wall")
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.clone().into()
     }
     fn state(&mut self) -> Value {
         self.state.clone()

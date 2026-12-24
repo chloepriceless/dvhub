@@ -137,6 +137,8 @@ public struct EosPlan: Equatable, Sendable {
         /// Der Preis ist geschätzt (ab `estimatedFrom`).
         public let priceEstimated: Bool
         public let label: String?
+        /// Art der Vorgabe (`zeitplanAction`): „hold“, „grid_charge“, „unknown“ …; ältere Versionen nennen sie nicht.
+        public let action: String?
         public var id: Date { start }
         public func contains(_ d: Date) -> Bool { d >= start && d < end }
         public func kwh(_ kw: Double?) -> Double? { kw.map { $0 * end.timeIntervalSince(start) / 3600 } }
@@ -180,7 +182,7 @@ public struct EosPlan: Equatable, Sendable {
                        pvKw: kw("pvWh"), loadKw: kw("loadWh"), feedInKw: kw("gridFeedinWh"), importKw: kw("gridConsumptionWh"),
                        priceCt: r["priceCtKwh"]?.number,
                        priceEstimated: r["priceEstimated"]?.bool == true || from.map { start >= $0 } == true,
-                       label: r["zeitplanLabel"]?.string)
+                       label: r["zeitplanLabel"]?.string, action: r["zeitplanAction"]?.string)
         }.sorted { $0.start < $1.start }
         guard !rows.isEmpty else { return .noPlan }
         return .plan(EosPlan(rows: rows, generatedAt: parseISODate(output["generatedAt"]?.string),

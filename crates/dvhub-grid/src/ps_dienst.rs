@@ -90,18 +90,18 @@ impl PsRuntime {
 
     /// Node schedule-eval `peakShavingControl(cfg)` vor der Hebel-Prüfung: Ergebnis von `ctx.peakShaving.control(cfg)`.
     pub fn control_r(&self, ctx: &Ctx, cfg: &Value) -> dvhub_control::peak_shaving::PeakShaving {
-        self.with(ctx, |s, e| s.control(e, Some(cfg.clone()), None)).r
+        self.with(ctx, |s, e| s.control(e, Some(cfg.clone().into()), None)).r
     }
 
     /// Node `eosTargetW(cfg)`: eingestelltes bzw. an die Spitze angepasstes Ziel (`None` = aus).
     pub fn eos_target_w(&self, ctx: &Ctx, cfg: &Value) -> Option<f64> {
-        self.with(ctx, |s, e| s.eos_target_w(e, Some(cfg.clone())))
+        self.with(ctx, |s, e| s.eos_target_w(e, Some(cfg.clone().into())))
     }
 
     /// Deckel des Netz-Sollwerts im Regeltakt (Node schedule-eval: `peakShavingControl(cfg)` – nur der Victron-Hebel
     /// regelt dort – und `clampGridSetpoint(value, ps, peakShavingTelemetry(state, cfg, ps))`). `None` = nicht aktiv.
     pub fn clamp(&self, ctx: &Ctx, cfg: &Value, value: f64) -> Option<PeakClamp> {
-        let ps = self.with(ctx, |s, e| s.control(e, Some(cfg.clone()), None));
+        let ps = self.with(ctx, |s, e| s.control(e, Some(cfg.clone().into()), None));
         if !ps.r.active || ps.r.lever != Lever::Victron {
             return None;
         }
@@ -129,7 +129,7 @@ impl PsRuntime {
 struct CtxEnv<'a> {
     ctx: &'a Ctx,
     rt: &'a PsRuntime,
-    cfg: Option<Value>,
+    cfg: Option<dvhub_core::SharedConfig>,
 }
 
 impl PsEnv for CtxEnv<'_> {
@@ -139,8 +139,8 @@ impl PsEnv for CtxEnv<'_> {
     fn mono(&mut self) -> f64 {
         self.rt.base.elapsed().as_secs_f64() * 1000.0
     }
-    fn cfg(&mut self) -> Value {
-        self.cfg.get_or_insert_with(|| self.ctx.config.current().effective_config.clone()).clone()
+    fn cfg(&mut self) -> dvhub_core::SharedConfig {
+        self.cfg.get_or_insert_with(|| self.ctx.config.effective()).clone()
     }
     fn state(&mut self) -> Value {
         let mut s = node_state(self.ctx);

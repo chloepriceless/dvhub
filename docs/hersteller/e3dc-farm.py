@@ -2,19 +2,43 @@
 """Liest zwei E3/DC-Geräte (Farm: Master + Slave) per Modbus und schickt die Summe an DVhub.
 Liest nur, schreibt nichts an die E3/DC. Braucht nur Python 3, keine Zusatzpakete.
 Anleitung: docs/hersteller/e3dc-farm.md im DVhub-Repository."""
-import json, os, socket, struct, time, urllib.request
+import json, math, os, socket, struct, time, urllib.request
+
+
+def akku_kwh(name, default):
+    """Akkugröße in kWh, Komma oder Punkt; 0 = Gerät ohne Akku."""
+    text = os.environ.get(name, default).strip()
+    try:
+        value = float(text.replace(",", "."))
+    except ValueError:
+        value = -1
+    if not (math.isfinite(value) and value >= 0):
+        raise SystemExit(f"{name}: '{text}' ist keine gültige Akkugröße. Bitte eine Zahl in kWh ohne Einheit "
+                         f"eintragen, z. B. {name}=13,5 (in /etc/e3dc-farm.env).")
+    return value
+
+
+def tcp_port(name, default):
+    text = os.environ.get(name, default).strip()
+    if not (text.isascii() and text.isdigit() and 1 <= int(text) <= 65535):
+        raise SystemExit(f"{name}: '{text}' ist kein gültiger Port. Bitte eine ganze Zahl von 1 bis 65535 eintragen, "
+                         f"z. B. {name}=502 (in /etc/e3dc-farm.env), oder die Zeile löschen.")
+    return int(text)
+
 
 # ---------- hier anpassen ----------
 # Jeder Wert lässt sich auch über die Datei /etc/e3dc-farm.env setzen (siehe Anleitung); dann bleibt das Skript unverändert.
 MASTER = os.environ.get("E3DC_MASTER", "192.168.1.50")      # IP des Master (misst am Netzanschluss), optional mit Port: "192.168.1.50:502"
 SLAVE = os.environ.get("E3DC_SLAVE", "192.168.1.51")        # IP des Slave
-MASTER_KWH = float(os.environ.get("E3DC_MASTER_KWH", "13"))  # nutzbare Akkugröße Master, nur für den gemeinsamen Ladestand
-SLAVE_KWH = float(os.environ.get("E3DC_SLAVE_KWH", "13"))    # nutzbare Akkugröße Slave
+MASTER_KWH = akku_kwh("E3DC_MASTER_KWH", "13")              # nutzbare Akkugröße Master, nur für den gemeinsamen Ladestand
+SLAVE_KWH = akku_kwh("E3DC_SLAVE_KWH", "13")                # nutzbare Akkugröße Slave
 DVHUB = os.environ.get("DVHUB_URL", "http://192.168.1.10")   # Adresse von DVhub
 PUSH_KEY = os.environ.get("DVHUB_PUSH_KEY", "").strip()   # in DVhub: Einstellungen, Freigaben, "Eingang für Home Assistant / Loxone"
 INTERVAL_S = 10
 # -----------------------------------
-PORT = int(os.environ.get("E3DC_PORT", "502"))
+PORT = tcp_port("E3DC_PORT", "502")
+if MASTER_KWH + SLAVE_KWH == 0:
+    raise SystemExit("E3DC_MASTER_KWH und E3DC_SLAVE_KWH sind beide 0. Mindestens ein Gerät braucht eine Akkugröße, z. B. E3DC_MASTER_KWH=13,5.")
 
 
 def recv(s, n):

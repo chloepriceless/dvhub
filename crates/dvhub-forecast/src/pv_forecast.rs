@@ -4,12 +4,13 @@
 
 use crate::ensemble::{compute_weights, merge_forecasts, resample_to_15min};
 use crate::env::{Bump, Env, SharedState, Tasks, lock, spawn_every};
+use crate::fog_guard::FogGuard;
 use crate::js;
 use crate::pv_provider_setup::{PvPlan, plan_pv_providers};
 use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const FORECAST_INTERVAL_MS: u64 = 6 * 60 * 60 * 1000;
@@ -175,13 +176,50 @@ pub fn normalize_provider_rows(rows: Option<&Value>) -> Vec<Value> {
     out
 }
 
-/// Veröffentlichte Zeilen einer 15-min-Reihe (`ts` und `ts_utc`, wie die Mischung).
-fn pv_data_of(slots: &[Value]) -> Vec<Value> {
-    slots.iter().map(|r| json!({ "ts": r["ts_utc"], "ts_utc": r["ts_utc"], "power_w": r["power_w"] })).collect()
+/// Fertige Prognose vor der Nebeldämpfung: genug, um sie nach neuem Wetter ohne Anbieterabruf noch einmal zu veröffentlichen.
+#[derive(Clone)]
+struct Published {
+    model: String,
+    confidence: f64,
+    /// Nur bei der Mischung.
+    weights: Option<Value>,
+    /// Ungedämpfte 15-min-Reihe `{ts_utc, power_w}`.
+    raw: Arc<Vec<Value>>,
 }
 
-fn slots_by_model(slots: &[(&str, Vec<Value>)], model: &str) -> Vec<Value> {
-    slots.iter().find(|(k, _)| *k == model).map(|(_, v)| pv_data_of(v)).unwrap_or_default()
+impl Published {
+    fn single(model: &str, confidence: f64, slots: &[Value]) -> Self {
+        Self { model: model.into(), confidence, weights: None, raw: Arc::new(slots.to_vec()) }
+    }
+
+    fn combined(merged: Vec<Value>, weights: &Value) -> Self {
+        Self { model: "combined".into(), confidence: 0.5, weights: Some(weights.clone()), raw: Arc::new(merged) }
+    }
+
+    /// Zustand `state.forecast.pv` mit den ausgelieferten (gegebenenfalls gedämpften) Zeilen.
+    fn state(&self, served: &[Value], fetched_at: Value) -> Value {
+        let with_conf = self.weights.is_some();
+        let data: Vec<Value> = served
+            .iter()
+            .map(|r| {
+                let mut o = json!({ "ts": r["ts_utc"], "ts_utc": r["ts_utc"], "power_w": r["power_w"] });
+                if with_conf {
+                    o["confidence"] = json!(self.confidence);
+                }
+                o
+            })
+            .collect();
+        let mut v = json!({ "lastFetchAt": fetched_at, "model": self.model, "data": data, "confidence": self.confidence });
+        if let Some(w) = &self.weights {
+            v["ensembleWeights"] = w.clone();
+        }
+        v
+    }
+}
+
+/// Zeilen der Mischung für die Ablage.
+fn combined_rows(served: &[Value]) -> Vec<Value> {
+    served.iter().map(|r| json!({ "model": "combined", "ts_utc": r["ts_utc"], "power_w": r["power_w"], "confidence": 0.5 })).collect()
 }
 
 /// Größte Lücke innerhalb einer zusammenhängenden Prognose. Open-Meteo reicht höchstens 16 Tage
@@ -367,12 +405,26 @@ fn weather_to_input(rows: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Rohreihen eines Laufs je Dienst.
+struct Series {
+    vrm: Vec<Value>,
+    fsolar: Vec<Value>,
+    ometeo: Vec<Value>,
+    pvnode: Vec<Value>,
+    solcast: Vec<Value>,
+    pvlib: Vec<Value>,
+}
+
+/// So weit muss die veröffentlichte PV-Prognose mindestens reichen, sonst fehlt dem Planer etwas.
+const PV_COVER_MS: i64 = 24 * 3_600_000;
+
 #[derive(Default)]
 struct Inner {
     last_provider_slots: Option<Map<String, Value>>,
     last_pvnode_sig: Option<String>,
     last_plan_key: Option<String>,
     last_plan_log_key: Option<String>,
+    published: Option<Published>,
 }
 
 pub struct PvForecast {
@@ -382,8 +434,14 @@ pub struct PvForecast {
     store: Arc<dyn PvStore>,
     p: PvProviders,
     snapshots: Mutex<Option<Arc<dyn SnapshotSink>>>,
+    fog: std::sync::OnceLock<Arc<FogGuard>>,
     inner: Mutex<Inner>,
-    running: AtomicBool,
+    /// Ein Lauf zur Zeit. Wer es hält, ruft nie selbst einen Weg, der darauf wartet; bei Abbruch oder Absturz wird es frei.
+    running: tokio::sync::Mutex<()>,
+    /// Laufende Nummer der Anlässe für einen vollen Lauf.
+    wanted: AtomicU64,
+    /// Bis zu dieser Nummer sind die Anlässe durch einen vollen Lauf erledigt, der nach ihnen begonnen hat.
+    covered: AtomicU64,
     tasks: Tasks,
 }
 
@@ -407,8 +465,11 @@ impl PvForecast {
             store,
             p: providers,
             snapshots: Mutex::new(None),
+            fog: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner::default()),
-            running: AtomicBool::new(false),
+            running: tokio::sync::Mutex::new(()),
+            wanted: AtomicU64::new(0),
+            covered: AtomicU64::new(0),
             tasks: Tasks::default(),
         })
     }
@@ -416,6 +477,67 @@ impl PvForecast {
     /// `ctx.forecastSnapshots` (wird nach dem Bau gesetzt, wie in Node).
     pub fn set_snapshots(&self, s: Arc<dyn SnapshotSink>) {
         *self.snapshots.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(s);
+    }
+
+    /// Nebelmodus einhängen (einmal beim Bau); ohne ihn wird nie gedämpft.
+    pub fn set_fog(&self, f: Arc<FogGuard>) {
+        let _ = self.fog.set(f);
+    }
+
+    /// Einzige Stelle, an der gedämpft wird: ungedämpfte Reihe hinein, auszuliefernde Reihe heraus.
+    async fn served(&self, raw: &[Value]) -> Vec<Value> {
+        match self.fog.get() {
+            Some(f) => f.evaluate(raw).await.apply(raw),
+            None => raw.to_vec(),
+        }
+    }
+
+    /// Einzige Stelle, an der eine Prognose in den Zustand kommt.
+    fn publish(&self, p: Published, served: &[Value]) {
+        self.set_pv(p.state(served, json!(js::iso(self.env.now()))));
+        self.inner().published = Some(p);
+    }
+
+    /// Nach neuem Wetter und viertelstündlich: Nebel neu beurteilen und die letzte Prognose, wenn sich etwas ändert, anders
+    /// gedämpft noch einmal veröffentlichen. Fragt keinen Anbieter. `true`: die Prognose hat sich geändert.
+    pub async fn refresh_fog(&self) -> bool {
+        let Some(fog) = self.fog.get() else { return false };
+        fog.daily().await;
+        let _running = self.running.lock().await;
+        self.republish().await
+    }
+
+    async fn republish(&self) -> bool {
+        let Some(p) = self.inner().published.clone() else { return false };
+        let served = self.served(&p.raw).await;
+        let old = lock(&self.state).get("pv").cloned().unwrap_or(Value::Null);
+        // Der Abruf bleibt so alt, wie er ist.
+        let new = p.state(&served, old.get("lastFetchAt").cloned().unwrap_or(Value::Null));
+        if old.get("data") == new.get("data") {
+            return false;
+        }
+        if p.weights.is_some() {
+            let from = self.env.now() - 15 * 60_000;
+            let old_power: std::collections::HashMap<&str, &Value> = old
+                .get("data")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|r| Some((r.get("ts_utc")?.as_str()?, r.get("power_w")?))).collect())
+                .unwrap_or_default();
+            let changed: Vec<Value> = served
+                .iter()
+                .filter(|r| js::ts_of(r.get("ts_utc")).is_some_and(|t| t > from))
+                .filter(|r| r["ts_utc"].as_str().and_then(|t| old_power.get(t)) != Some(&&r["power_w"]))
+                .cloned()
+                .collect();
+            if !changed.is_empty()
+                && let Err(e) = self.store.insert_pv_forecast_batch(&combined_rows(&changed)).await
+            {
+                self.env.log("pv_fog_error", json!({ "step": "combined", "error": e }));
+            }
+        }
+        self.set_pv(new);
+        self.bump();
+        true
     }
 
     fn inner(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -480,6 +602,7 @@ impl PvForecast {
         let want = |k: &str| plan.wants(k);
 
         if plan.fetch.is_empty() {
+            self.inner().published = None;
             let reset = {
                 let s = lock(&self.state);
                 s.get("pv")
@@ -498,7 +621,12 @@ impl PvForecast {
         let pvnode = run_provider(&self.env, &self.p.pvnode, want("pvnode"), "pv_pvnode_error").await;
         let solcast = run_provider(&self.env, &self.p.solcast, want("solcast"), "pv_solcast_error").await;
         let pvlib = self.run_pvlib(&cfg, want("pvlib")).await;
+        self.merge_and_publish(&plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
+    }
 
+    /// Mischt die Reihen der Dienste, speichert und veröffentlicht sie.
+    async fn merge_and_publish(&self, plan: &PvPlan, series: Series) -> Result<(), String> {
+        let Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib } = series;
         let slots: Vec<(&str, Vec<Value>)> = vec![
             ("pvnode", resample(&pvnode)),
             ("solcast", resample(&solcast)),
@@ -516,18 +644,14 @@ impl PvForecast {
         let present = slots.iter().filter(|(_, v)| !v.is_empty()).count();
 
         let mut weights: Option<Value> = None;
-        let mut merged: Vec<Value> = Vec::new();
         let mut updated = false;
         if present >= 2 {
-            let (m, w) = merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
-            merged = m;
+            let (merged, w) =
+                merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
             weights = Some(w);
             if !merged.is_empty() {
-                let rows: Vec<Value> = merged
-                    .iter()
-                    .map(|r| json!({ "model": "combined", "ts_utc": r["ts_utc"], "power_w": r["power_w"], "confidence": 0.5 }))
-                    .collect();
-                self.store.insert_pv_forecast_batch(&rows).await?;
+                let served = self.served(&merged).await;
+                self.store.insert_pv_forecast_batch(&combined_rows(&served)).await?;
                 // Issue #36: pvlib schreibt seine Zeilen nicht selbst (anders als VRM, Open-Meteo, Forecast.Solar, Solcast und
                 // pvnode in ihren Clients). Ohne sie fehlen im Leitstand Tages-Peak, kWh, Zeit und Einzelkurve von pvlib.
                 if !pvlib.is_empty() {
@@ -544,11 +668,7 @@ impl PvForecast {
                         self.env.log("pv_pvlib_rows_error", json!({ "error": e }));
                     }
                 }
-                let data: Vec<Value> = merged
-                    .iter()
-                    .map(|r| json!({ "ts": r["ts_utc"], "ts_utc": r["ts_utc"], "power_w": r["power_w"], "confidence": 0.5 }))
-                    .collect();
-                self.set_pv(json!({ "lastFetchAt": js::iso(self.env.now()), "model": "combined", "data": data, "confidence": 0.5, "ensembleWeights": weights }));
+                self.publish(Published::combined(merged, weights.as_ref().unwrap_or(&Value::Null)), &served);
                 updated = true;
                 self.bump();
             }
@@ -574,7 +694,7 @@ impl PvForecast {
             }),
         );
 
-        self.write_forecast_snapshot(updated, merged, by_slot).await;
+        self.write_forecast_snapshot(updated, by_slot).await;
         Ok(())
     }
 
@@ -617,11 +737,6 @@ impl PvForecast {
         // (abweichend von Node): ein einzelner Dienst wird – wie die Mischung – als 15-min-Reihe
         // veröffentlicht. Die Roh-Stunden-/30-min-/5-min-Werte zählten Abnehmer (Vermarktungsautomatik, /api/forecast)
         // je 15 min, bei Stundenwerten also nur ein Viertel der Energie (A-P15-1).
-        let single = |model: &str, _raw: &[Value], conf: f64, me: &Self| {
-            let data = slots_by_model(slots, model);
-            me.set_pv(json!({ "lastFetchAt": js::iso(me.env.now()), "model": model, "data": data, "confidence": conf }));
-            me.bump();
-        };
         let nn = |r: &Value, keys: &[&str]| keys.iter().find_map(|k| r.get(*k).filter(|v| !v.is_null()).cloned()).unwrap_or(Value::Null);
         if !pvlib.is_empty() {
             let rows: Vec<Value> = pvlib
@@ -629,7 +744,7 @@ impl PvForecast {
                 .map(|r| json!({ "model": "pvlib", "ts_utc": r.get("ts"), "power_w": r.get("power_w"), "confidence": 0.4 }))
                 .collect();
             self.store.insert_pv_forecast_batch(&rows).await?;
-            single("pvlib", pvlib, 0.4, self);
+            self.publish_single(slots, "pvlib", 0.4).await;
             return Ok(true);
         } else if !solcast.is_empty() {
             let rows: Vec<Value> = solcast
@@ -637,7 +752,7 @@ impl PvForecast {
                 .map(|r| json!({ "model": "solcast", "ts_utc": nn(r, &["ts", "ts_utc"]), "power_w": nn(r, &["power_w", "powerW"]), "confidence": 0.6 }))
                 .collect();
             self.store.insert_pv_forecast_batch(&rows).await?;
-            single("solcast", solcast, 0.6, self);
+            self.publish_single(slots, "solcast", 0.6).await;
             return Ok(true);
         } else if !pvnode.is_empty() {
             let rows: Vec<Value> = pvnode
@@ -646,33 +761,50 @@ impl PvForecast {
                 .filter(|r| !r["ts_utc"].is_null())
                 .collect();
             self.store.insert_pv_forecast_batch(&rows).await?;
-            single("pvnode", pvnode, 0.5, self);
+            self.publish_single(slots, "pvnode", 0.5).await;
             return Ok(true);
         } else if !vrm.is_empty() {
-            single("vrm", vrm, 0.5, self);
+            self.publish_single(slots, "vrm", 0.5).await;
             return Ok(true);
         } else if !fsolar.is_empty() {
-            single("forecast_solar", fsolar, 0.35, self);
+            self.publish_single(slots, "forecast_solar", 0.35).await;
             return Ok(true);
         } else if !ometeo.is_empty() {
-            single("open_meteo", ometeo, 0.3, self);
+            self.publish_single(slots, "open_meteo", 0.3).await;
             return Ok(true);
         }
         Ok(false)
     }
 
-    /// Schreibt die Schichten (je Dienst, Mischung) als Schnappschuss, wenn die Prognose neu gesetzt wurde.
-    async fn write_forecast_snapshot(&self, updated: bool, merged: Vec<Value>, by_slot: Map<String, Value>) {
+    async fn publish_single(&self, slots: &[(&str, Vec<Value>)], model: &str, confidence: f64) {
+        let raw = slots.iter().find(|(k, _)| *k == model).map(|(_, v)| v.as_slice()).unwrap_or_default();
+        let served = self.served(raw).await;
+        self.publish(Published::single(model, confidence, raw), &served);
+        self.bump();
+    }
+
+    /// Ungedämpfte Zeilen der Viertelstunden, die gedämpft ausgeliefert wurden.
+    fn raw_where_damped(&self, served: &[Value]) -> Vec<Value> {
+        let Some(p) = self.inner().published.clone() else { return Vec::new() };
+        let of: std::collections::HashMap<&str, f64> =
+            served.iter().filter_map(|s| Some((s["ts_utc"].as_str()?, js::number(s.get("power_w"))))).collect();
+        let damped = |r: &&Value| r["ts_utc"].as_str().and_then(|t| of.get(t)).is_some_and(|w| *w < js::number(r.get("power_w")));
+        p.raw.iter().filter(damped).cloned().collect()
+    }
+
+    /// Schreibt die Schichten (je Dienst, ausgelieferte Prognose, an Nebeltagen dazu die ungedämpfte) als Schnappschuss, wenn die
+    /// Prognose neu gesetzt wurde.
+    async fn write_forecast_snapshot(&self, updated: bool, by_slot: Map<String, Value>) {
         let snaps = self.snapshots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if updated && let Some(sn) = snaps {
-            let merged_layer = if merged.is_empty() {
-                let data = lock(&self.state).pointer("/pv/data").cloned();
-                Value::Array(normalize_provider_rows(data.as_ref()))
-            } else {
-                Value::Array(merged)
-            };
+            let data = lock(&self.state).pointer("/pv/data").cloned();
+            let served = normalize_provider_rows(data.as_ref());
+            let raw = self.raw_where_damped(&served);
             let mut layers = by_slot;
-            layers.insert("merged".into(), merged_layer);
+            layers.insert("merged".into(), Value::Array(served));
+            if !raw.is_empty() {
+                layers.insert(crate::forecast_snapshots::RAW_LAYER.into(), Value::Array(raw));
+            }
             layers.insert("ml".into(), json!([]));
             layers.insert("source".into(), json!("forecast_version_bump"));
             if let Err(e) = sn.write_snapshot(Value::Object(layers)).await {
@@ -685,45 +817,102 @@ impl PvForecast {
     /// noch einmal rechnen, damit sie nicht bis zum nächsten 6-h-Lauf auf einer leeren VRM-Tabelle sitzt.
     pub async fn rerun_after_vrm_import(&self) {
         let plan = self.current_plan(&self.env.cfg());
-        if !plan.wants("vrm") || self.running.swap(true, Ordering::SeqCst) {
-            return;
+        if plan.wants("vrm") {
+            self.full_run("pv_forecast_interval_error").await;
         }
+    }
+
+    /// Voller Lauf für einen Anlass (Start, 6-h-Takt, VRM-Import). Rechnet gerade ein anderer, wartet der Anlass, statt
+    /// auszufallen (abweichend von Node). Warten mehrere, rechnet nur der erste: Sein Lauf beginnt nach allen und erledigt sie mit.
+    async fn full_run(&self, err_event: &str) {
+        let ticket = self.wanted.fetch_add(1, Ordering::SeqCst) + 1;
+        let _running = self.running.lock().await;
+        if self.covered.load(Ordering::SeqCst) < ticket {
+            self.run_locked(err_event).await;
+        }
+    }
+
+    /// Voller Lauf; der Aufrufer hält `running`. Erledigt sind die Anlässe erst am Ende: Bricht der Lauf ab, rechnet der nächste.
+    async fn run_locked(&self, err_event: &str) {
+        let upto = self.wanted.load(Ordering::SeqCst);
         if let Err(e) = self.run_forecast().await {
-            self.env.log("pv_forecast_interval_error", json!({ "error": e }));
+            self.env.log(err_event, json!({ "error": e }));
         }
-        self.running.store(false, Ordering::SeqCst);
+        self.covered.store(upto, Ordering::SeqCst);
+    }
+
+    /// Endet die veröffentlichte PV-Prognose zu früh (oder fehlt sie)?
+    fn pv_gap(&self) -> bool {
+        let last = lock(&self.state)
+            .pointer("/pv/data")
+            .and_then(Value::as_array)
+            .and_then(|a| a.last())
+            .and_then(|r| ["ts_utc", "ts"].iter().find_map(|k| js::ts_of(r.get(*k))));
+        last.is_none_or(|t| t < self.env.now() + PV_COVER_MS)
+    }
+
+    /// Nach einem Wetterabruf (abweichend von Node): Beim Start rechnet die PV-Prognose, bevor Wetterdaten da sind, und bliebe
+    /// bis zum nächsten 6-h-Lauf leer. Fehlt noch etwas, rechnen hier nur die Dienste neu, die aus den gespeicherten Wetterdaten
+    /// rechnen (pvlib, Open-Meteo); die Reihen der anderen bleiben, es geht keine Anfrage hinaus. `true`, wenn die Prognose
+    /// vorher zu kurz war und jetzt reicht.
+    pub async fn rerun_after_weather(&self) -> bool {
+        let cfg = self.env.cfg();
+        let plan = self.current_plan(&cfg);
+        if !plan.wants("pvlib") && !plan.wants("open_meteo") {
+            return false;
+        }
+        // Der erste Lauf kann noch auf einen anderen Dienst warten; danach steht fest, was fehlt.
+        let _running = self.running.lock().await;
+        self.rerun_from_weather(&cfg, &plan).await.unwrap_or_else(|e| {
+            self.env.log("pv_forecast_interval_error", json!({ "error": e }));
+            false
+        })
+    }
+
+    async fn rerun_from_weather(&self, cfg: &Value, plan: &PvPlan) -> Result<bool, String> {
+        let last = self.inner().last_provider_slots.clone().unwrap_or_default();
+        let kept = |k: &str| last.get(k).filter(|_| plan.wants(k)).and_then(Value::as_array).cloned().unwrap_or_default();
+        let gap = self.pv_gap();
+        if !gap && ["pvlib", "open_meteo"].iter().all(|k| !plan.wants(k) || !kept(k).is_empty()) {
+            return Ok(false);
+        }
+        let ometeo = run_provider(&self.env, &self.p.open_meteo, plan.wants("open_meteo"), "pv_open_meteo_solar_error").await;
+        let pvlib = self.run_pvlib(cfg, plan.wants("pvlib")).await;
+        if ometeo.is_empty() && pvlib.is_empty() {
+            return Ok(false);
+        }
+        self.env.log("pv_forecast_after_weather", json!({ "pvlibCount": pvlib.len(), "openMeteoCount": ometeo.len() }));
+        let series =
+            Series { vrm: kept("vrm"), fsolar: kept("forecast_solar"), pvnode: kept("pvnode"), solcast: kept("solcast"), ometeo, pvlib };
+        self.merge_and_publish(plan, series).await?;
+        Ok(gap && !self.pv_gap())
     }
 
     /// `refreshPvnodeOnly()`: alle 15 min nur pvnode neu holen und – wenn sich etwas geändert hat – neu mischen.
+    /// Rechnet gerade ein anderer, wartet der Nachzug; war das ein voller Lauf, ist pvnode schon gefragt.
     pub async fn refresh_pvnode_only(&self) -> Result<(), String> {
-        if self.running.load(Ordering::SeqCst) || self.inner().last_provider_slots.is_none() {
+        if self.inner().last_provider_slots.is_none() {
             return Ok(());
         }
+        let covered = self.covered.load(Ordering::SeqCst);
+        let _running = self.running.lock().await;
         let cfg = self.env.cfg();
         let plan = self.current_plan(&cfg);
         let key = plan.fetch.join(",");
         let last = self.inner().last_plan_key.clone();
         if Some(&key) != last.as_ref() {
-            if self.running.swap(true, Ordering::SeqCst) {
-                return Ok(());
-            }
             let before: Vec<String> = last.filter(|l| !l.is_empty()).map(|l| l.split(',').map(String::from).collect()).unwrap_or_default();
             self.env.log("pv_forecast_setup_changed", json!({ "before": before, "after": plan.fetch }));
-            if let Err(e) = self.run_forecast().await {
-                self.env.log("pv_forecast_interval_error", json!({ "error": e }));
-            }
-            self.running.store(false, Ordering::SeqCst);
+            self.run_locked("pv_forecast_interval_error").await;
+            return Ok(());
+        }
+        if self.covered.load(Ordering::SeqCst) != covered {
             return Ok(());
         }
         let Some(client) = self.p.pvnode.as_ref().filter(|_| plan.wants("pvnode")) else { return Ok(()) };
-        if self.running.swap(true, Ordering::SeqCst) {
-            return Ok(());
-        }
-        let r = self.refresh_inner(client.as_ref(), &plan).await;
-        if let Err(e) = r {
+        if let Err(e) = self.refresh_inner(client.as_ref(), &plan).await {
             self.env.log("ensemble_merge_error", json!({ "error": e }));
         }
-        self.running.store(false, Ordering::SeqCst);
         Ok(())
     }
 
@@ -760,9 +949,8 @@ impl PvForecast {
             .collect();
         if present < 2 {
             self.store.insert_pv_forecast_batch(&pvnode_rows).await?;
-            self.set_pv(
-                json!({ "lastFetchAt": js::iso(self.env.now()), "model": "pvnode", "data": pv_data_of(&slots), "confidence": 0.5 }),
-            );
+            let served = self.served(&slots).await;
+            self.publish(Published::single("pvnode", 0.5, &slots), &served);
             {
                 let mut i = self.inner();
                 i.last_provider_slots = Some(by_slot);
@@ -775,45 +963,28 @@ impl PvForecast {
         let (merged, weights) =
             merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
         if !merged.is_empty() {
-            let rows: Vec<Value> = merged
-                .iter()
-                .map(|r| json!({ "model": "combined", "ts_utc": r["ts_utc"], "power_w": r["power_w"], "confidence": 0.5 }))
-                .collect();
-            self.store.insert_pv_forecast_batch(&rows).await?;
+            let served = self.served(&merged).await;
+            self.store.insert_pv_forecast_batch(&combined_rows(&served)).await?;
             self.store.insert_pv_forecast_batch(&pvnode_rows).await?;
-            let data: Vec<Value> = merged
-                .iter()
-                .map(|r| json!({ "ts": r["ts_utc"], "ts_utc": r["ts_utc"], "power_w": r["power_w"], "confidence": 0.5 }))
-                .collect();
-            self.set_pv(json!({ "lastFetchAt": js::iso(self.env.now()), "model": "combined", "data": data, "confidence": 0.5, "ensembleWeights": weights }));
+            self.publish(Published::combined(merged, &weights), &served);
             {
                 let mut i = self.inner();
                 i.last_provider_slots = Some(by_slot);
                 i.last_pvnode_sig = Some(sig);
             }
             self.bump();
-            self.env.log("pvnode_refresh_merged", json!({ "slots": merged.len() }));
+            self.env.log("pvnode_refresh_merged", json!({ "slots": served.len() }));
         }
         Ok(())
     }
 
     /// `start()`: erster Lauf sofort, dann alle 6 h; pvnode-Nachzug alle 15 min.
     pub async fn start(self: &Arc<Self>) {
-        if let Err(e) = self.run_forecast().await {
-            self.env.log("pv_forecast_first_run_error", json!({ "error": e }));
-        }
+        self.full_run("pv_forecast_first_run_error").await;
         let me = Arc::clone(self);
         self.tasks.push(spawn_every(FORECAST_INTERVAL_MS, move || {
             let me = Arc::clone(&me);
-            async move {
-                if me.running.swap(true, Ordering::SeqCst) {
-                    return;
-                }
-                if let Err(e) = me.run_forecast().await {
-                    me.env.log("pv_forecast_interval_error", json!({ "error": e }));
-                }
-                me.running.store(false, Ordering::SeqCst);
-            }
+            async move { me.full_run("pv_forecast_interval_error").await }
         }));
         let me = Arc::clone(self);
         self.tasks.push(spawn_every(PVNODE_REFRESH_TICK_MS, move || {

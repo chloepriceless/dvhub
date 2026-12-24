@@ -361,7 +361,8 @@ Funde außerhalb der Pakete:
    scripts/release/publish-release.sh ~/Projects/dvhub-release-out/1.0.9                               # GitHub
    ```
    Danach den Tag wie gewohnt ausrollen: git-Boxen holen v1.0.9 per git und stellen sich nach ~2 min selbst um.
-5. **Bleeding Edge (dev-Pakete), vorerst von Hand** — bis die CI das übernimmt, nach jedem Stand von `main`, der an
+5. **Bleeding Edge (dev-Pakete) von Hand** — überholt, nur für Node-Stände 1.0.x (seit 23.12.2026 baut der Worker in
+   Schritt 6 Rust-Pakete; `scripts/release/build-release.sh` baut weiter nur Node). Früher: bis die CI das übernimmt, nach jedem Stand von `main`, der an
    Paket-Boxen auf Bleeding Edge gehen soll:
    ```bash
    git fetch origin
@@ -379,8 +380,11 @@ Funde außerhalb der Pakete:
    (`zone.bikini.dvhub-dev-worker`, alle 10 min) in einem eigenen Klon unter
    `~/Library/Application Support/dvhub-dev-worker/` und macht Schritt 5 selbst, mit dem **dev-Schlüssel** (unten):
    origin/main holen → Übergang erledigt? → schon in `index-dev-v2.json` (Signatur gültig) und am Release `dev`/
-   `dev-bridge`? → CI grün (`scripts/ci-check.py`)? → Signier-Probe → `build-release.sh --sig-scope dev` →
-   `publish-release.sh --sig-scope dev`. CI rot, fehlender Übergang und Fehler meldet er einmal als macOS-Mitteilung;
+   `dev-bridge`? → CI grün (`scripts/ci-check.py`)? → Signier-Probe → Rust-Paket
+   `1.1.1-dev.<Zeit>.<sha8>` für arm64, armhf und amd64 (`packaging/build-release.sh --channel dev`) →
+   `publish-release.sh --sig-scope dev`. Gebaut wird in einem eigenen Bau-Checkout `~/.worktrees/dvhub-dev-bau`
+   (`DVHUB_DW_BUILD`; die Bau-VM rs-build bindet nur `~/.worktrees` ein) mit eigenem target-Volume
+   `rs-target-dvhub-dev-bau`. Ist die Bau-VM aus, wartet der Worker, ohne einen Fehlversuch zu zählen. CI rot, fehlender Übergang und Fehler meldet er einmal als macOS-Mitteilung;
    Protokoll `~/Library/Logs/dvhub-dev-worker.log`, Bau-Protokolle unter `runs/`. Einrichten:
    `scripts/release/dev-worker.sh --install`; Trockenlauf: `… --dry-run [--sha REF]`; anhalten: Datei
    `state/sign-paused` anlegen; stoppen: `launchctl bootout gui/$(id -u)/zone.bikini.dvhub-dev-worker`.

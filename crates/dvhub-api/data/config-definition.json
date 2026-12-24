@@ -5203,6 +5203,23 @@
         "group": "dynamic",
         "groupLabel": "Dynamische Preisbestandteile",
         "groupDescription": "Diese Bestandteile werden auf den EPEX-Preis pro Slot addiert und anschließend mit MwSt beaufschlagt.",
+        "path": "userEnergyPricing.dynamicComponents.energyMarkupPct",
+        "label": "Aufschlag auf den Börsenpreis (%)",
+        "type": "number",
+        "step": 0.01,
+        "min": 0,
+        "max": 100,
+        "visibleWhenPath": {
+          "path": "userEnergyPricing.mode",
+          "equals": "dynamic"
+        },
+        "help": "Manche Tarife rechnen Börsenpreis plus 3 %. Dann hier 3 eintragen. Leer = 0."
+      },
+      {
+        "section": "pricing",
+        "group": "dynamic",
+        "groupLabel": "Dynamische Preisbestandteile",
+        "groupDescription": "Diese Bestandteile werden auf den EPEX-Preis pro Slot addiert und anschließend mit MwSt beaufschlagt.",
         "path": "userEnergyPricing.dynamicComponents.energyMarkupCtKwh",
         "label": "Energie-Aufschlag (ct/kWh)",
         "type": "number",
@@ -5602,6 +5619,27 @@
           }
         ],
         "help": "Woher die PV-Prognose kommt. Das Ensemble mischt alle Dienste, die Daten liefern (z. B. Solcast, pvnode, pvlib, VRM, Forecast.Solar, Open-Meteo) — je treffsicherer ein Dienst zuletzt war, desto mehr Gewicht bekommt er. Die „Nur …“-Auswahl ist für Diagnosezwecke gedacht."
+      },
+      {
+        "section": "forecast",
+        "group": "pv",
+        "groupLabel": "PV-Anlage",
+        "groupDescription": "PV-Konfiguration für die Ertragsprognose.",
+        "path": "forecast.pv.fogMode",
+        "label": "Nebelmodus",
+        "type": "select",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Automatisch (empfohlen)"
+          },
+          {
+            "value": "off",
+            "label": "Aus"
+          }
+        ],
+        "help": "Meldet der Wetterdienst Nebel oder Hochnebel, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt aus den letzten Nebeltagen deiner Anlage. Kommt doch die Sonne, nimmt DVhub die Senkung im Lauf des Tages zurück."
       },
       {
         "section": "forecast",

@@ -21,6 +21,9 @@ while [ $# -gt 0 ]; do case "$1" in
 case "$CHANNEL" in dev) NS=dvhub-release-dev ;; stable) NS=dvhub-release ;; *) echo "build-release: --channel dev|stable" >&2; exit 2 ;; esac
 [ "$SIGN" = 0 ] || [ -f "$KEY" ] || { echo "build-release: Schlüssel fehlt (--key PFAD oder --no-sign)" >&2; exit 2; }
 git diff --quiet HEAD -- || { echo "build-release: ungesicherte Änderungen — erst committen" >&2; exit 1; }
+# Neue Dateien sieht „git diff“ nicht; Profile, Skripte und Oberfläche kommen aber ordnerweise ins Paket.
+NEU=$(git ls-files --others --exclude-standard -- crates docker packaging scripts ui-1.1 Cargo.toml Cargo.lock)
+[ -z "$NEU" ] || { printf 'build-release: nicht eingecheckte Dateien — erst committen oder wegräumen:\n%s\n' "$NEU" >&2; exit 1; }
 SHA=$(git rev-parse HEAD); CT=$(git show -s --format=%ct HEAD)
 BASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 source packaging/version.sh
@@ -48,6 +51,9 @@ BINS=bench-out/p19/ctx-$SHA/bins
 echo "build-release: $VERSION ($SHA, Kanal $CHANNEL), Node-Dateien $NODE_REF, $ARCHS -> $OUT"
 ARTEFAKTE="$OUT/.artefakte.jsonl"; : > "$ARTEFAKTE"
 ZU_SIGNIEREN=()
+# Arbeitsordner: Hakt nur das Löschen (macOS legt nebenher .DS_Store an, „Directory not empty“), ist der Bau trotzdem gut.
+T=""; weg() { [ -z "$T" ] || rm -rf "$T" || echo "build-release: Hinweis: Arbeitsordner $T nicht ganz gelöscht" >&2; T=""; }
+trap weg EXIT
 for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
@@ -110,7 +116,7 @@ with open(out, "wb") as fh:
 print(json.dumps({"arch": arch, "file": os.path.basename(out), "sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(), "size": os.path.getsize(out), "files": len(files)}))
 PY
   ZU_SIGNIEREN+=("$F")
-  rm -rf "$T"
+  weg
 done
 # Alle Pakete in EINEM ssh-keygen-Aufruf: mit 1Password nur eine Freigabe statt einer je Paket.
 [ "$SIGN" = 0 ] || ssh-keygen -q -Y sign -f "$KEY" -n "$NS" "${ZU_SIGNIEREN[@]}" >/dev/null

@@ -176,11 +176,11 @@ pub(crate) async fn run_backfill(
     let log = move |e: &str, d: serde_json::Value| ev.push(e, d, dvhub_core::http::infer_severity(e));
     let c = ctx.clone();
     let now = move || c.clock.now_ms();
-    // `telemetryStore.noteHistoryRangeChanged(ts)` = `noteHistoryWrite([{ ts }])`.
+    // `telemetryStore.noteHistoryRangeChanged(ts)`, `ts` = Beginn des nachgetragenen UTC-Tags.
     let store = pkg.store.clone();
     let changed = move |from: &str| {
         if let Some(s) = &store {
-            s.note_history_write(&[serde_json::json!({ "ts": from })]);
+            s.note_history_day(from);
         }
     };
     if pv_ac {

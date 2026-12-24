@@ -32,7 +32,7 @@ tokio-tungstenite.workspace = true
 rumqttc.workspace = true
 dvhub-config.workspace = true
 reqwest.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["std"] }
 regex-lite.workspace = true
 
 [dev-dependencies]

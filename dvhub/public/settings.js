@@ -491,6 +491,7 @@ function removePricingPeriod(periods = [], periodId) {
 }
 
 const DYNAMIC_COMPONENT_LABELS = {
+  energyMarkupPct: 'Aufschlag auf den Börsenpreis',
   energyMarkupCtKwh: 'Energie-Aufschlag',
   gridChargesCtKwh: 'Netzentgelte',
   leviesAndFeesCtKwh: 'Umlagen & Abgaben',
@@ -559,7 +560,14 @@ function validatePricingPeriods(periods = []) {
     }
     if (period.mode === 'dynamic') {
       const components = period.dynamicComponents || {};
-      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS).filter((key) => components[key] === undefined);
+      // Der Prozentaufschlag ist freiwillig (fehlt = 0), aber nur von 0 bis 100.
+      const pct = components.energyMarkupPct;
+      if (pct !== undefined && (pct < 0 || pct > 100)) {
+        messages.push(`Zeitraum ${period.label || period.id}: Der Aufschlag auf den Börsenpreis muss zwischen 0 und 100 % liegen.`);
+        continue;
+      }
+      const missing = Object.keys(DYNAMIC_COMPONENT_LABELS)
+        .filter((key) => key !== 'energyMarkupPct' && components[key] === undefined);
       if (missing.length) {
         messages.push(`Zeitraum ${period.label || period.id}: Dynamische Preisbestandteile sind unvollständig, es fehlt: `
           + `${missing.map((key) => DYNAMIC_COMPONENT_LABELS[key]).join(', ')}. Fällt nichts an, bitte 0 eintragen.`);
@@ -2184,6 +2192,7 @@ const HIDDEN_FIELD_PATHS = [
   'userEnergyPricing.validFrom',
   'userEnergyPricing.baseFeeEurMonth',
   'userEnergyPricing.comparisonFixedBaseFeeEurMonth',
+  'userEnergyPricing.dynamicComponents.energyMarkupPct',
   'userEnergyPricing.dynamicComponents.energyMarkupCtKwh',
   'userEnergyPricing.dynamicComponents.gridChargesCtKwh',
   'userEnergyPricing.dynamicComponents.leviesAndFeesCtKwh',
@@ -3521,6 +3530,17 @@ function renderPricingPeriodsEditor() {
     </div>
     <div class="svc-meta">Ein dynamischer Tarif zählt erst ab diesem Tag. Davor rechnet DVhub an Tagen ohne eigenen Zeitraum mit dem festen Bruttopreis davor, nie rückwirkend dynamisch. Leer = automatisch: ab dem ersten gespeicherten Anbieterpreis bzw. ab dem Tag nach dem letzten Festpreis-Zeitraum (die Historie nennt das Datum).</div>
   `;
+  // Aufschlag in Prozent nur beim eigenen dynamischen Tarif: beim Anbieterpreis rechnet DVhub ihn nicht.
+  const marketPctHint = 'Manche Tarife rechnen Börsenpreis plus 3 %. Dann hier 3 eintragen. Leer = kein Aufschlag in Prozent.';
+  const stdPctHtml = stdMode !== 'dynamic' ? '' : `
+    <div class="config-row-grid">
+      <div class="config-row">
+        <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupPct', 'Aufschlag auf den Börsenpreis (%)')}</span>
+        <input class="config-input sa-w-num" data-std-path="dynamicComponents.energyMarkupPct" type="number" step="0.01" min="0" max="100" value="${escapeHtml(stdDc.energyMarkupPct ?? '')}" />
+      </div>
+    </div>
+    <div class="svc-meta">${marketPctHint}</div>
+  `;
   const stdFieldsHtml = stdMode === 'fixed' ? `
     <div class="config-row-grid">
       <div class="config-row">
@@ -3528,7 +3548,7 @@ function renderPricingPeriodsEditor() {
         <input class="config-input sa-w-num" data-std-path="fixedGrossImportCtKwh" type="number" step="0.01" value="${escapeHtml(uep.fixedGrossImportCtKwh ?? '')}" />
       </div>
     </div>
-  ` : `
+  ` : `${stdPctHtml}
     <div class="config-row-grid">
       <div class="config-row">
         <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupCtKwh', 'Energie-Aufschlag (ct/kWh)')}</span>
@@ -3662,7 +3682,14 @@ function renderPricingPeriodsEditor() {
               <input class="config-input sa-w-num" data-period-id="${escapeHtml(period.id)}" data-period-path="fixedGrossImportCtKwh" type="number" step="0.01" value="${escapeHtml(period.fixedGrossImportCtKwh ?? '')}" />
             </div>
           </div>
-        ` : `
+        ` : `${period.mode !== 'dynamic' ? '' : `
+          <div class="config-row-grid">
+            <div class="config-row">
+              <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupPct', 'Aufschlag auf den Börsenpreis (%)')}</span>
+              <input class="config-input sa-w-num" data-period-id="${escapeHtml(period.id)}" data-period-path="dynamicComponents.energyMarkupPct" type="number" step="0.01" min="0" max="100" value="${escapeHtml(period.dynamicComponents?.energyMarkupPct ?? '')}" />
+            </div>
+          </div>
+          <div class="svc-meta">${marketPctHint}</div>`}
           <div class="config-row-grid">
             <div class="config-row">
               <span class="config-row-label">${fieldLabelHtml('userEnergyPricing.dynamicComponents.energyMarkupCtKwh', 'Energie-Aufschlag (ct/kWh)')}</span>
@@ -4007,7 +4034,12 @@ function renderSettingsShell() {
 const confirmedFields = new Set();
 function showOpenFields() {
   for (const item of Array.isArray(currentMeta?.review) ? currentMeta.review : []) {
-    const input = document.getElementById(fieldId(String(item?.path || '')));
+    const path = String(item?.path || '');
+    // Ein ganzer Abschnitt mit falschem Typ („security“) hat kein eigenes Feld: Hinweis und Knopf an sein erstes Feld.
+    const input = document.getElementById(fieldId(path)) || (definition?.fields || [])
+      .filter((field) => path && field.path.startsWith(`${path}.`))
+      .map((field) => document.getElementById(fieldId(field.path)))
+      .find(Boolean);
     const row = input?.closest?.('.config-row') || input?.parentElement;
     if (!row) continue;
     const note = document.createElement('p');
@@ -4348,6 +4380,10 @@ function showFieldErrors(fields) {
 let lastSaveError = null;
 // Hinweis der Box zum letzten erfolgreichen saveConfig, wenn ein Teil nicht dauerhaft gespeichert ist (persisted: false).
 let lastSaveNotice = '';
+// Das Token der Box hat sich geändert, ohne dass dieser Browser das neue kennt (Geräte-Tausch).
+let lastSaveTokenForgotten = false;
+// Hinweis der Box zum letzten erfolgreichen saveConfig, der kein Fehler ist (Import: Sicherung ohne Netz-Standard).
+let lastSaveHint = '';
 
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -4362,6 +4398,8 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   if (typeof opts.bootstrapToken === 'string' && opts.bootstrapToken) headers['x-bootstrap-token'] = opts.bootstrapToken;
   lastSaveError = null;
   lastSaveNotice = '';
+  lastSaveTokenForgotten = false;
+  lastSaveHint = '';
   const reqBody = buildConfigSaveBody(config, source, opts, currentRawConfig);
   const res = await tokenFetch(source === 'import' ? '/api/config/import' : '/api/config', {
     method: 'POST',
@@ -4389,6 +4427,16 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     return false;
   }
 
+  // Die Antwort enthält nur „***“: Ein neu eingegebenes (oder gelöschtes) Token merkt sich der Browser aus der Eingabe,
+  // sonst zeigte „Zugang“ weiter das alte. Kennt er das neue nicht (Geräte-Tausch: es kam aus dem verschlüsselten Teil
+  // der Sicherung, in der Datei steht „***“), vergisst er das alte: es gilt nicht mehr.
+  if (payload.changedPaths?.includes('apiToken')) {
+    const known = typeof config?.apiToken === 'string' && config.apiToken !== '***';
+    common.setStoredApiToken?.(known ? config.apiToken : '');
+    window.dispatchEvent?.(new CustomEvent('dvhub:token-changed'));
+    lastSaveTokenForgotten = !known;
+  }
+
   confirmedFields.clear();
   applyConfigPayload({
     ok: true,
@@ -4399,16 +4447,18 @@ async function saveConfig(config, source = 'settings', opts = {}) {
     referenceData: payload.referenceData
   });
 
+  lastSaveHint = typeof payload.hint === 'string' ? payload.hint.trim() : '';
+  const hintText = lastSaveHint ? ` ${lastSaveHint}` : '';
   if (payload.restartRequired) {
-    setBanner(`Konfiguration gespeichert. Neustart empfohlen für: ${payload.restartRequiredPaths.join(', ')}`, 'warn');
+    setBanner(`Konfiguration gespeichert. Neustart empfohlen für: ${payload.restartRequiredPaths.join(', ')}${lastSaveHint ? `.${hintText}` : ''}`, 'warn');
     showSettingsRestartButton();
   } else {
-    setBanner('Konfiguration gespeichert.', 'success');
+    setBanner(`Konfiguration gespeichert.${hintText}`, lastSaveHint ? 'warn' : 'success');
   }
   // Import: die Einstellungen sind gespeichert, die Zeitplan-Regeln gelten aber nur bis zum Neustart.
   if (payload.persisted === false) {
     lastSaveNotice = payload.notice || 'Ein Teil gilt nur bis zum Neustart.';
-    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}`, 'error');
+    setBanner(`Konfiguration gespeichert. ${lastSaveNotice}${hintText}`, 'error');
   }
   await loadHistoryImportStatus();
   tariffProviderStatsCache = null;   // Anbieter oder Lesart evtl. geändert
@@ -4688,8 +4738,11 @@ async function importConfigFromFile(file) {
     setImportBanner(
       ok ? (migrate
         ? 'Geräte-Tausch importiert — bitte DVhub neu starten, damit Lizenz, Kennung und Kopplungen greifen.'
-        : 'Config importiert und angewendet — Werte oben aktualisiert.') + (lastSaveNotice ? ` ${lastSaveNotice}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
-      ok && !lastSaveNotice ? 'success' : 'error'
+        : 'Config importiert und angewendet — Werte oben aktualisiert.')
+        + (lastSaveTokenForgotten ? ' Das API-Token dieser Box ist jetzt das der alten Box. Dieser Browser kennt es noch nicht und fragt bei Bedarf danach.' : '')
+        + (lastSaveNotice ? ` ${lastSaveNotice}` : '')
+        + (lastSaveHint ? ` ${lastSaveHint}` : '') : 'Nicht importiert, es wurde nichts geändert — Details im Banner oben.',
+      !ok || lastSaveNotice ? 'error' : lastSaveHint ? 'warn' : 'success'
     );
   } catch (error) {
     setImportBanner(`Import fehlgeschlagen: ${error.message}`, 'error');
@@ -4953,11 +5006,15 @@ function storageCardView(st) {
   const lvl = st.level || 'unbekannt';
   const days = st.daysLeft != null && Number.isFinite(Number(st.daysLeft)) ? Math.round(Number(st.daysLeft)) : null;
   const reach = days != null ? `voll in etwa ${days} Tagen` + (Number(st.growthMbPerDay) > 0 ? ` (wächst ${fmtMb(st.growthMbPerDay)} pro Tag)` : '')
-    : (st.growthMbPerDay === 0 ? 'wächst gerade nicht' : 'Wachstum wird noch gemessen (ab 2 Tagen)');
+    : (st.growthMbPerDay === 0 ? 'wächst gerade nicht' : 'Wachstum wird noch gemessen (ab einer Woche)');
   const free = `${fmtMb(st.freeMb)} frei von ${fmtMb(st.totalMb)}`;
+  const stages = ['ok', 'knapp', 'wenig', 'kritisch'];
+  const forecast = days != null && stages.includes(st.measuredLevel) && stages.indexOf(lvl) > stages.indexOf(st.measuredLevel);
   let bannerHtml;
   if (st.dbUnmeasured) bannerHtml = '<span class="sa-text-warn">Die Platte der Datenbank ist nicht messbar — DVhub räumt in der Datenbank nichts auf.</span>';
   else if (lvl === 'kritisch') bannerHtml = `<strong class="sa-text-err">Speicher kritisch: ${free}, ${reach}.</strong> Alte 5-s-Rohwerte werden stufenweise entfernt; die 15-min-Werte bleiben.`;
+  // Stufe nur aus der Hochrechnung (measuredLevel = Stufe aus dem freien Platz): kein „Speicher wenig“ bei viel freiem Platz.
+  else if (forecast) bannerHtml = `<strong class="sa-text-warn">Speicher: bei gleichem Zuwachs ${reach}, ${free}.</strong>`;
   else if (lvl === 'wenig' || lvl === 'knapp') bannerHtml = `<strong class="sa-text-warn">Speicher ${lvl}: ${free}, ${reach}.</strong>`;
   else if (lvl === 'ok') bannerHtml = `<span class="sa-text-ok">Speicher ok: ${free}, ${reach}.</span>`;
   else bannerHtml = '<span class="sa-text-warn">Speicher nicht messbar.</span>';
@@ -5000,7 +5057,7 @@ function storageCardView(st) {
   if (st.logMode === 'full') {
     hints.push('Datenvorhaltung „Vollständig“ kostet etwa 15–20 MB pro Tag zusätzlich'
       + (days != null ? `; Reichweite heute etwa ${days} Tage` : '')
-      + '. Bei „wenig“ Speicher gilt automatisch Standard, bis wieder Platz ist.');
+      + '. Ist wirklich wenig Platz frei, gilt automatisch Standard, bis wieder Platz ist.');
   }
   if (st.container) {
     hints.push('Docker: Alte Images nach Updates belegen oft mehrere GB. Auf dem Host prüfen mit „docker system df“, aufräumen mit „docker image prune“.');

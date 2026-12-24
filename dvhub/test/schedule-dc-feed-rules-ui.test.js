@@ -102,8 +102,8 @@ test('M20 Leitstand: Aktiv-Schalter und Zeitfenster der Zeile gelten für ihre D
   assert.equal(dc.id, 'abregel-sperre');
 });
 
-// Codex c49d6e82 P2: teilt eine eingeschaltete DC-Regel ihr Zeitfenster mit einer ausgeschalteten Netz-Regel, zeigt
-// der Leitstand die Zeile als „aus“. Ohne Änderung an der Zeile darf das Speichern die DC-Regel nicht ausschalten
+// Codex c49d6e82 P2: teilt eine eingeschaltete DC-Regel ihr Zeitfenster mit einer ausgeschalteten Netz-Regel, gilt
+// der Schalter je Regel (D1-2). Ohne Änderung an der Zeile darf das Speichern die DC-Regel nicht ausschalten
 // (für eine Regel mit Wert 0 hieße das: Einspeise-Sperre still weg). Erst ein Umschalten der Zeile gilt für alle.
 test('M20 Leitstand: gemeinsame Zeile mit ausgeschalteter Netz-Regel schaltet die DC-Regel beim Speichern nicht aus', async () => {
   const dcOn = { ...DC_RULE, enabled: true, start: '06:00', end: '07:00' };
@@ -127,8 +127,8 @@ test('M20 Leitstand: gemeinsame Zeile mit ausgeschalteter Netz-Regel schaltet di
   assert.equal(dcRulesOf(second.posted()[0])[0].enabled, false);
 });
 
-// Codex e245fe0a P2: zählt, DASS der Operator die Zeile umgeschaltet hat — nicht nur der Endstand. Aus (Anzeige,
-// weil die Netz-Regel aus ist) → an → aus heißt ausdrücklich „aus“, auch für die DC-Regel.
+// Codex e245fe0a P2: zählt, DASS der Operator die Zeile umgeschaltet hat — nicht nur der Endstand.
+// An → aus heißt ausdrücklich „aus“, auch für die DC-Regel.
 test('M20 Leitstand: Umschalten an→aus vor dem Speichern schaltet die DC-Regel aus (Codex e245fe0a)', async () => {
   const dcOn = { ...DC_RULE, enabled: true, start: '06:00', end: '07:00' };
   const gridOff = { ...GRID_RULE, enabled: false };
