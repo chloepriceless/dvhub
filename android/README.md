@@ -269,7 +269,11 @@ Die Prüfungen der folgenden Liste stammen vom 29.11. und wurden nach dem Umbau 
   wenn die Anlage es bestätigt.
 - Ansichten auf Handy, kleinem Handy mit 200 % Schrift, Foldable und Tablet, hell und dunkel (nicht jede Kombination).
 
-**Noch nicht geprüft:** Android Lint (offline fehlen dafür die Bibliotheken der Compose-Tests), echte Geräte, Android 9 bis 14, StrongBox, Biometrie, Kamera-Scan, TalkBack, Compose-Tests,
+**Beta 0.1.0 (24.12.2026), verkleinert mit R8 und mit dem Release-Schlüssel signiert, im Emulator mit Android 15:** alle fünf
+Reiter der Demo, Kopplung per Link, Live-Werte im Heimnetz und nur über das Relay, Neustart ohne neue Kopplung,
+Not-Halt mit PIN (genau ein Aufruf an der Testanlage). Lint: 0 Fehler, 7 Warnungen. APK: 5,8 MB.
+
+**Noch nicht geprüft:** echte Geräte, Android 9 bis 14, StrongBox, Biometrie, Kamera-Scan, TalkBack, Compose-Tests,
 Akkuverbrauch und Geschwindigkeit. Im überlasteten Emulator dauerte der erste Start der Demo über
 10 Sekunden, auf dem Mac 0,4 bis 1 Sekunde. R8 ist für Release-Builds eingestellt, die Größe damit ist aber noch nicht gemessen.
 Das Debug-APK ist ohne R8 37,5 MB groß.
@@ -300,7 +304,10 @@ enthalten. Emulator-Tests kosten viel Zeit und laufen deshalb besser nur nächtl
 2. **targetSdk:** zurzeit 35. Google Play verlangt voraussichtlich mindestens 36 (Annahme, zu 90 % safe, vorher
    nachsehen). Dann braucht es `platforms;android-36` und passende Build-Tools. Größe und Lizenz nenne ich vor dem
    Laden, installiert wird erst nach Christins Ja.
-3. **Release-Schlüssel und Play-Konto:** nicht angelegt. Es gibt nur Debug-Builds.
+3. **Release-Schlüssel:** seit 24.12.2026 angelegt, liegt nie im Repo. Bau der Beta:
+   `./gradlew :app:assembleRelease -Pdvhub.signieren=<Datei mit storeFile, keyAlias, passwortDatei>`. Ohne die Angabe
+   bleibt das APK unsigniert. Beta-Dateien stehen als Vorabversion `android-v…` bei den GitHub-Releases.
+   **Play-Konto:** nicht angelegt.
 4. **Exportkontrolle:** Die App bringt eigene Verschlüsselung mit. Die Angaben dazu wie auf iOS prüfen.
 5. **Sprachbefehle** über Google-Dienste: ja oder nein.
 

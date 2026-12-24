@@ -1,9 +1,16 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Der Release-Schlüssel liegt nie im Repo: -Pdvhub.signieren=<Datei> nennt storeFile, keyAlias und passwortDatei.
+// Ohne die Angabe bleibt der Release-Bau unsigniert.
+val signieren = providers.gradleProperty("dvhub.signieren").orNull?.let { datei ->
+    Properties().apply { file(datei).inputStream().use { load(it) } }
 }
 
 android {
@@ -19,9 +26,18 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signieren?.let { angaben ->
+        signingConfigs.create("beta") {
+            storeFile = file(angaben.getProperty("storeFile"))
+            storePassword = file(angaben.getProperty("passwortDatei")).readText().trim()
+            keyAlias = angaben.getProperty("keyAlias")
+            keyPassword = storePassword
+        }
+    }
     buildTypes {
         release {
-            // Kein Release-Schlüssel hinterlegt. R8 nimmt nur die benötigten Teile der Bibliotheken.
+            signingConfig = signingConfigs.findByName("beta")
+            // R8 nimmt nur die benötigten Teile der Bibliotheken.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -58,7 +74,7 @@ val r8checkVectors by tasks.registering(Sync::class) {
 }
 android.sourceSets.getByName("r8check").assets.srcDir(layout.buildDirectory.dir("r8checkAssets"))
 tasks.configureEach {
-    val needsAssets = name.contains("R8check") && (name.endsWith("Assets") || name.contains("Lint"))
+    val needsAssets = name.contains("R8check") && (name.endsWith("Assets") || name.contains("Lint", ignoreCase = true))
     if (needsAssets) dependsOn(r8checkVectors)
 }
 
