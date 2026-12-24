@@ -1489,6 +1489,27 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
 }
 
+/// R3-1-2: Vor dem Eintritt gelesen: „Aufladen vom Netz“ ist am Gerät aus. Lehnt es Halten dauernd ab, wächst der Abstand bis 5 min.
+/// Die kurze Grenze von 1 min gilt nur, solange dort womöglich Netzladen läuft; sonst wäre das Tagesbudget nach 20 min verbraucht.
+#[tokio::test]
+async fn abgelehntes_halten_ohne_netzladen_wartet_bis_fuenf_minuten() {
+    let zehn_minuten = async |state: SimState| {
+        let (sim, env, host) = setup(state).await;
+        sim.lock().reject_set = true;
+        for _ in 0..60 {
+            env.advance(10_000.0);
+            hold(&host).await;
+            host.tick_all().await;
+        }
+        sets(&sim).len()
+    };
+    let n = zehn_minuten(SimState::default()).await;
+    assert!((4..=7).contains(&n), "10 min Ablehnung ohne Netzladen: {n} PUTs");
+    // Hat der Kunde selbst „Aufladen vom Netz“ an, beendet Halten es: dann höchstens 1 min Abstand (R2-1-3).
+    let n = zehn_minuten(SimState { auto_charge: true, ..SimState::default() }).await;
+    assert!((10..=14).contains(&n), "10 min Ablehnung bei Netzladen des Kunden: {n} PUTs");
+}
+
 /// R2-1-3: Läuft am Gerät womöglich Netzladen, wartet DVhub nach Ablehnungen mit dem Beenden höchstens 60 s (wie bei der
 /// Rückgabe), nicht bis zu 5 min. `halten`: abgelehnt wurde Halten selbst, sonst das Nachsenden des Netzladens.
 #[tokio::test]

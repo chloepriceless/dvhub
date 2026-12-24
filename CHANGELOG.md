@@ -71,7 +71,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Das gilt auch, wenn deine Werte zufällig denen gleichen, die DVhub beim Halten setzt.
 - LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
 - LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut, dann in wachsenden Abständen. Soll der Befehl
-  das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute.
+  das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute. Ob am Gerät aus dem Netz geladen wird, liest DVhub vor
+  dem Steuern; ist es aus, wächst der Abstand bis 5 Minuten, damit Ablehnungen das Tagesbudget nicht in 20 Minuten verbrauchen.
 - LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast. Das gilt auch, wenn
   du den Not-Halt gleich nach dem Start drückst.
 - SMA: Der Akku zählt erst als steuerbar, wenn beide Schalter an sind. Gleiche Warnungen stehen nur noch einmal im Protokoll.
